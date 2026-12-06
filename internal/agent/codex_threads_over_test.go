@@ -144,8 +144,9 @@ func TestCodexThreadsFollowMagpieIn(t *testing.T) {
 			t.Fatalf("rollout not back on custom:\n%s", b)
 		}
 	})
-	// a relay's id of another length is rewritten, a copy kept, the last
-	// 30 days of it; an older thread stays for Sessions to move
+	// a relay's id of another length is rewritten, a copy kept, of any
+	// age: one past 30 days was left once, and the Codex app refused it
+	// (xiaoguoba962464 on X)
 	t.Run("on a relay's table of another length", func(t *testing.T) {
 		const old = "019a0000-0000-7000-8000-0000000000c4"
 		cfg := "model = \"m\"\nmodel_provider = \"myrelay\"\n\n[model_providers.myrelay]\nname = \"My relay\"\nbase_url = \"https://relay.example/v1\"\nwire_api = \"responses\"\n"
@@ -168,7 +169,7 @@ func TestCodexThreadsFollowMagpieIn(t *testing.T) {
 		if err := cx.Fields[0].Set("fake/m1"); err != nil {
 			t.Fatal(err)
 		}
-		for id, want := range map[string]string{plain: "magpie", theirs: "magpie", packed: "magpie", old: "myrelay"} {
+		for id, want := range map[string]string{plain: "magpie", theirs: "magpie", packed: "magpie", old: "magpie"} {
 			if p := codexRowOn(t, dir, id); p != want {
 				t.Errorf("connected: thread %s on %q, want %q", id, p, want)
 			}

@@ -918,26 +918,26 @@ func codexIn(at place) *Agent {
 	// 出来模型了"), so they move as OpenAI's do. Disconnected, or with CC
 	// Switch back on that provider, bringBack gives them back to it. An id
 	// of magpie's length moves in place; any other is rewritten with a
-	// copy kept, the last 30 days of it as the packed ones below; older
-	// ones from Sessions.
+	// copy kept, as the packed ones below.
 	//
 	// Codex 0.166 resumes a thread only on the provider it is on now (the
 	// app: "This chat uses openai, but your current provider is magpie.
 	// Switch to openai to continue", 毅 on Discord), so a packed thread
-	// left on OpenAI could no longer be reopened at all. Those whose last
-	// turn was in the last 30 days move too, rewritten with a copy kept
-	// as bringBack's are (MovePackedCodexThreads), newest first and
-	// packedBudget bytes a sync: the rest of a big history follows over
-	// the next syncs, each asked for at once while some are left (one
-	// left for a sync hours away was refused all that while, Lice9735 on
-	// X), and older ones from Sessions (ResumeNow moves one
-	// as it is reopened).
+	// left on OpenAI could no longer be reopened at all. They move too,
+	// rewritten with a copy kept as bringBack's are
+	// (MovePackedCodexThreads), newest first and packedBudget bytes a
+	// sync: the rest of a big history follows over the next syncs, each
+	// asked for at once while some are left (one left for a sync hours
+	// away was refused all that while, Lice9735 on X). Of any age: those
+	// past 30 days stayed on OpenAI once, and the Codex app left them out
+	// of a project's chats and refused each one (xiaoguoba962464 on X:
+	// "看不到之前的一部分旧会话记录").
 	//
 	// A paginated thread (Codex 0.166 on) goes by its row in Codex's state
 	// database, not its files: Codex lists and resumes it on the provider
 	// the row names. Every one moves by that row alone, of any age, packed
-	// or not, any id's length (RetagPagedCodexThreads): the 30 days and
-	// the budget above left an API-key user's older OpenAI threads, and
+	// or not, any id's length (RetagPagedCodexThreads): a 30 days' bound
+	// and the budget above left an API-key user's older OpenAI threads, and
 	// the Codex app refused each one ("This chat uses openai, but your
 	// current provider is magpie", Parry_Moody and Cyrus on Discord).
 	// bringBack moves them back the same way.
@@ -1097,8 +1097,7 @@ func codexIn(at place) *Agent {
 	// custom to continue", yikelizi9438 on Discord, the Codex app on
 	// Windows). Those threads move to OpenAI, where Codex resumes them
 	// through magpie, as bringOver moves them onto magpie: in place when
-	// the id is OpenAI's length, the last 30 days of them rewritten with a
-	// copy kept otherwise. Each one moved is kept (codex.brought) for the
+	// the id is OpenAI's length, rewritten with a copy kept otherwise. Each one moved is kept (codex.brought) for the
 	// Disconnect, which puts the provider back, to give them back to it
 	// (giveBeside); OpenAI's own threads stay. None while a profile is
 	// chosen or names that provider, and none from a distro's Codex.
@@ -1609,9 +1608,8 @@ func codexIn(at place) *Agent {
 	// harris on Discord, the Codex app after CC Switch), and switching
 	// would refuse every thread of theirs instead. Those threads move to
 	// that provider, where Codex resumes them, as bringBeside moves that
-	// provider's onto OpenAI: in place when the id is OpenAI's length, the
-	// last 30 days of them rewritten with a copy kept otherwise, a
-	// paginated one by its row. Each one moved is kept (codex.lent) for
+	// provider's onto OpenAI: in place when the id is OpenAI's length,
+	// rewritten with a copy kept otherwise, a paginated one by its row. Each one moved is kept (codex.lent) for
 	// giveLent to give back once Codex is on OpenAI again. CC Switch's
 	// OpenAI mirror at the top is such a provider too: the Codex app
 	// names both by the name "OpenAI" and refused OpenAI's threads with
@@ -2781,12 +2779,9 @@ func codexAPILogin(v string) bool { return v == "api" || v == codexGatewayLogin 
 // official ChatGPT account through its local proxy.
 const ccSwitchOfficial = "cc-switch-official"
 
-// packedSince and packedBudget bound codexOnto's move of the threads it
-// rewrites: those with a turn in the last 30 days, 128 MB of them a call,
-// another asked for at once while some are left. packedBudget is a var
-// for a test.
-const packedSince = 30 * 24 * time.Hour
-
+// packedBudget bounds codexOnto's move of the threads it rewrites: 128 MB
+// of them a call, newest first, another asked for at once while some are
+// left. A var for a test.
 var packedBudget int64 = 128 << 20
 
 // codexThreadTableOurs says whether config.toml's provider id, decoded as
@@ -3185,9 +3180,8 @@ func codexStaleCache(path, tag string) error {
 // codexOnto moves the threads of the Codex home dir on the provider from
 // to the provider to, where Codex lists and resumes them: in place when
 // the ids are the same length (RelabelCodexThreads), a paginated one by
-// its row at any age (RetagPagedCodexThreads), and the rest whose last
-// turn is in the last packedSince rewritten with a copy kept, newest
-// first and packedBudget bytes a call. It says the ids it moved, and more
+// its row at any age (RetagPagedCodexThreads), and the rest, of any age,
+// rewritten with a copy kept, newest first and packedBudget bytes a call. It says the ids it moved, and more
 // when the budget left some for another call. bringOver, bringBeside and
 // lendOwn move with it.
 func codexOnto(dir, from, to string) (ids []string, more bool) {
@@ -3207,7 +3201,7 @@ func codexOnto(dir, from, to string) (ids []string, more bool) {
 	if len(from) != len(to) {
 		move = sessions.MoveRecentCodexThreads
 	}
-	packed, more, err := move(dir, from, to, time.Now().Add(-packedSince), packedBudget)
+	packed, more, err := move(dir, from, to, time.Time{}, packedBudget)
 	for _, m := range packed {
 		ids = append(ids, m.ID)
 	}

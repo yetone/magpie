@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,8 +29,9 @@ import (
 // Every paginated thread of OpenAI's now moves to magpie by its row
 // alone, of any age, its files neither rewritten nor copied, and back at
 // the Disconnect the same way. One a Codex has open stays, as its writer
-// would put its provider back, and so does a legacy thread past 30 days
-// (its provider is its file's, the Sessions page moves it).
+// would put its provider back. A legacy thread's provider is its file's,
+// so it is rewritten with a copy kept, of any age since 12-06
+// (xiaoguoba962464 on X; before, one past 30 days stayed on OpenAI).
 func TestCodexPagedThreadsFollowByRow(t *testing.T) {
 	const (
 		old    = "019a0000-0000-7000-8000-0000000000d1"
@@ -64,7 +66,9 @@ func TestCodexPagedThreadsFollowByRow(t *testing.T) {
 		os.Chtimes(path, ago, ago)
 		packThread(t, path)
 		fi, _ := os.Stat(path + ".zst")
-		stamp[id] = fi.ModTime()
+		if id != legacy {
+			stamp[id] = fi.ModTime()
+		}
 		mode := "paginated"
 		if id == legacy {
 			mode = "legacy"
@@ -90,7 +94,7 @@ func TestCodexPagedThreadsFollowByRow(t *testing.T) {
 	if p, _ := edit.GetTOMLTop(filepath.Join(dir, "config.toml"), "model_provider"); p != "magpie" {
 		t.Fatalf("provider %q, want magpie as Codex's provider with an API key", p)
 	}
-	want := map[string]string{old: "magpie", open: "openai", legacy: "openai", theirs: "custom"}
+	want := map[string]string{old: "magpie", open: "openai", legacy: "magpie", theirs: "custom"}
 	for _, id := range many {
 		want[id] = "magpie"
 	}
@@ -115,8 +119,16 @@ func TestCodexPagedThreadsFollowByRow(t *testing.T) {
 				t.Fatalf("%s: thread %s's file names %q", when, id, p)
 			}
 		}
-		if l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*")); len(l) > 0 {
-			t.Fatalf("%s: copied to the trash: %v", when, l)
+		lz := filepath.Join(dir, "sessions", "2026", "10", "21", "rollout-2026-10-21T10-00-00-"+legacy+".jsonl.zst")
+		if p := zstMetaProvider(t, lz); p != want[legacy] {
+			t.Fatalf("%s: the legacy thread's file names %q, want %q", when, p, want[legacy])
+		}
+		// only the legacy thread's file is copied, never a paginated one's
+		l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*"))
+		for _, f := range l {
+			if !strings.Contains(filepath.Base(f), legacy) {
+				t.Fatalf("%s: copied to the trash: %s", when, f)
+			}
 		}
 	}
 	check("connected")

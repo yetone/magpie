@@ -57,25 +57,39 @@ type CodexMove struct {
 // rollout names, "openai" (Codex's default) when it names none, and "" when
 // the file has no session_meta in its first lines.
 func codexMetaProvider(path string) string {
+	p, ok := codexMetaNames(path)
+	if !ok {
+		return ""
+	}
+	if p == "" {
+		return "openai"
+	}
+	return p
+}
+
+// codexMetaNames is the model_provider the first session_meta of a
+// rollout names, "" when it names none (no key, null or empty: a Codex
+// before 0.4x wrote none), and ok false when the file has no session_meta
+// in its first lines. Codex takes a rollout that names none as on the
+// provider it uses now (codex-rs thread-store, read_thread_from_rollout_path),
+// and its row in the state database as on the one backfill found then.
+func codexMetaNames(path string) (provider string, ok bool) {
 	r, err := openLines(path)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer r.Close()
 	br := bufio.NewReaderSize(r, 64<<10)
 	for i := 0; i < 8; i++ {
 		line, err := br.ReadBytes('\n')
 		if gjson.GetBytes(line, "type").String() == "session_meta" {
-			if p := gjson.GetBytes(line, "payload.model_provider").String(); p != "" {
-				return p
-			}
-			return "openai"
+			return gjson.GetBytes(line, "payload.model_provider").String(), true
 		}
 		if err != nil {
 			break
 		}
 	}
-	return ""
+	return "", false
 }
 
 // codexHomeOf is the Codex folder a rollout is kept in: the one holding its
@@ -318,12 +332,14 @@ func MoveCodexProvider(id, to string) (CodexMove, error) {
 	if len(paths) == 0 {
 		return CodexMove{}, errors.New("no such session")
 	}
-	return moveCodexPaths(id, to, paths, time.Now())
+	return moveCodexPaths(id, to, paths, time.Now(), false)
 }
 
 // moveCodexPaths moves one Codex thread, whose files are paths, to the
-// provider to, as MoveCodexProvider says; storeMu and mu are held.
-func moveCodexPaths(id, to string, paths []string, now time.Time) (CodexMove, error) {
+// provider to, as MoveCodexProvider says; storeMu and mu are held. auto
+// is a move no one asked for by hand (a budgeted one of a whole
+// history), whose copy pruneProviderTrash takes away in time.
+func moveCodexPaths(id, to string, paths []string, now time.Time, auto bool) (CodexMove, error) {
 	for _, p := range paths {
 		if recent(p, now) {
 			return CodexMove{}, ErrActive
@@ -375,7 +391,8 @@ func moveCodexPaths(id, to string, paths []string, now time.Time) (CodexMove, er
 		To    string    `json:"to"`
 		At    time.Time `json:"at"`
 		Items []item    `json:"items"`
-	}{id, mv.From, to, now, items}, "", "  ")
+		Auto  bool      `json:"auto,omitempty"`
+	}{id, mv.From, to, now, items, auto}, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "move.json"), note, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return CodexMove{}, err
@@ -769,6 +786,9 @@ func moveCodexThreadIDs(home, from, to string, ids []string, budget int64) (move
 	mu.Lock()
 	defer mu.Unlock()
 	loadCache()
+	if budget > 0 {
+		pruneProviderTrash(time.Now())
+	}
 	// each thread's files: its rollout, its segments (<id>_<child>) and
 	// their compressed twins, in sessions/ or archived_sessions/
 	files := map[string][]string{}
@@ -801,7 +821,7 @@ func moveCodexThreadIDs(home, from, to string, ids []string, budget int64) (move
 				spent += fi.Size()
 			}
 		}
-		mv, err := moveCodexPaths(id, to, files[id], now)
+		mv, err := moveCodexPaths(id, to, files[id], now, budget > 0)
 		if err != nil {
 			if !errors.Is(err, ErrActive) && first == nil {
 				first = fmt.Errorf("thread %s: %w", id, err)
@@ -814,18 +834,54 @@ func moveCodexThreadIDs(home, from, to string, ids []string, budget int64) (move
 	return moved, more, first
 }
 
+// providerTrashKeep is how long the copy a budgeted move kept of a
+// thread's files stays in magpie's trash: long enough to see a move went
+// wrong, and no longer, as every such move of a whole history keeps one
+// of every thread again.
+const providerTrashKeep = 30 * 24 * time.Hour
+
+// pruneProviderTrash takes the copies budgeted moves kept (move.json's
+// auto) out of magpie's trash once they are providerTrashKeep old, by the
+// time their folder is named for. A copy of a move by hand stays, and so
+// does a folder whose name or move.json can't be read.
+func pruneProviderTrash(now time.Time) {
+	root := filepath.Join(settings.Dir(), "trash", "codex-provider")
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		stamp, _, ok := strings.Cut(e.Name(), "-")
+		if !ok || !e.IsDir() {
+			continue
+		}
+		at, err := time.Parse("20060102T150405.000000000", stamp)
+		if err != nil || now.Sub(at) < providerTrashKeep {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(root, e.Name(), "move.json"))
+		if err != nil || !gjson.GetBytes(b, "auto").Bool() {
+			continue
+		}
+		os.RemoveAll(filepath.Join(root, e.Name()))
+	}
+}
+
 // MovePackedCodexThreads moves the threads of a Codex folder that
 // RelabelCodexThreads leaves, those Codex has packed (.zst, a week after
 // their last turn), from the provider from to the provider to, as
 // MoveCodexThreads moves one: a copy of its files kept in magpie's trash,
 // its file written beside it and renamed over it, and one Codex has open
 // or wrote to in the last minute left. Only those whose last turn is
-// since since, newest first, and no more once the files moved come to
-// budget bytes: a history of thousands of packed threads is gigabytes,
-// and the threads a user goes back to are the recent ones. The rest wait
-// for the next call, and more says there are some: nothing else may call
-// again for hours, and the Codex app refuses each one left (Lice9735 on
-// X, a chat from 25 days before). A database whose threads have no updated_at (an
+// since since (the zero time for every one), newest first, and no more
+// once the files moved come to budget bytes: a history of thousands of
+// packed threads is gigabytes, and the threads a user goes back to are
+// the recent ones. The rest wait for the next call, and more says there
+// are some: nothing else may call again for hours, and the Codex app
+// refuses each one left (Lice9735 on X, a chat from 25 days before). The
+// copies a budgeted move keeps go after providerTrashKeep
+// (pruneProviderTrash), so a history moved back and forth isn't kept
+// again each time. A database whose threads have no updated_at (an
 // older Codex) moves none. Codex 0.166 resumes a thread only on the
 // provider it is on now ("This chat uses openai, but your current
 // provider is magpie"), so a packed thread left on OpenAI couldn't be
@@ -871,13 +927,15 @@ func moveRecentCodexThreads(home, from, to string, since time.Time, budget int64
 					continue
 				}
 				// packed: the plain file gone, the .zst there and on
-				// from; or, packedOnly not, the plain file on from
+				// from; or, packedOnly not, the plain file on from. A
+				// file that names no provider (an old Codex's) is on the
+				// one its row names: its row is its move
 				plain, _ := strings.CutSuffix(path, zstSuffix)
 				if fi, err := os.Lstat(plain); err == nil {
-					if packedOnly || !fi.Mode().IsRegular() || codexMetaProvider(plain) != from {
+					if packedOnly || !fi.Mode().IsRegular() || !metaOn(plain, from) {
 						continue
 					}
-				} else if fi, err := os.Lstat(plain + zstSuffix); err != nil || !fi.Mode().IsRegular() || codexMetaProvider(plain+zstSuffix) != from {
+				} else if fi, err := os.Lstat(plain + zstSuffix); err != nil || !fi.Mode().IsRegular() || !metaOn(plain+zstSuffix, from) {
 					continue
 				}
 				ids = append(ids, id)
@@ -887,6 +945,13 @@ func moveRecentCodexThreads(home, from, to string, since time.Time, budget int64
 		db.Close()
 	}
 	return moveCodexThreadIDs(home, from, to, ids, budget)
+}
+
+// metaOn says whether a rollout's session_meta names the provider from,
+// or names none, so that its row's provider is the one it is on.
+func metaOn(path, from string) bool {
+	p, ok := codexMetaNames(path)
+	return ok && (p == from || p == "")
 }
 
 func contains(list []string, s string) bool {
@@ -1068,10 +1133,12 @@ func moveCodexThread(path, id, to string) (bool, error) {
 // thread's row follows. Nothing else of the file is read or written, so a
 // history of thousands of threads moves in moments where MoveCodexThreads
 // would copy and rewrite every one of them; moving it back is the undo,
-// and no copy is kept. Rollouts Codex has packed (.zst, a week after
-// their last turn) are left on from, and so is a thread written to in the
-// last minute, one whose file names another provider, and one outside the
-// folder's sessions. It says the ids it moved and the first error it met,
+// and no copy is kept. A rollout that names no provider (Codex before
+// 0.4x wrote none) is on whichever one Codex uses now, so only its row
+// moves. Rollouts Codex has packed (.zst, a week after their last turn)
+// are left on from, and so is a thread written to in the last minute, one
+// whose file names another provider, and one outside the folder's
+// sessions. It says the ids it moved and the first error it met,
 // having gone on past it.
 func RelabelCodexThreads(home, from, to string) ([]string, error) {
 	if !codexProviderRe.MatchString(from) || !codexProviderRe.MatchString(to) || from == to || len(from) != len(to) {
@@ -1152,16 +1219,20 @@ func RelabelCodexThreads(home, from, to string) ([]string, error) {
 
 // relabelHead writes to over from as the model_provider of a rollout's
 // first line, its session_meta, in place, and puts the file's time back.
-// It says whether the file now names to: false, with no error, for a file
-// whose first line isn't a session_meta naming from or to.
+// It says whether the thread's row may follow: the file names to now, or
+// it names no provider at all (no key, null or "", as Codex before 0.4x
+// wrote it), which Codex reads as the provider it is on, so its row is
+// all there is to move. False, with no error, for a file whose first line
+// isn't a session_meta naming from, to or nothing.
 func relabelHead(path, from, to string, mod time.Time) (bool, error) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return false, err
 	}
-	// the first line, up to 1MB: a session_meta carries the base
-	// instructions, tens of KB
-	line, err := bufio.NewReaderSize(io.LimitReader(f, 1<<20), 64<<10).ReadBytes('\n')
+	// the whole first line, up to relabelLine: a session_meta carries the
+	// base instructions, tens of KB, and a user's own instructions can
+	// take it past a megabyte
+	line, err := bufio.NewReaderSize(io.LimitReader(f, relabelLine), 64<<10).ReadBytes('\n')
 	if err != nil {
 		f.Close()
 		if errors.Is(err, io.EOF) {
@@ -1176,6 +1247,14 @@ func relabelHead(path, from, to string, mod time.Time) (bool, error) {
 		return false, nil
 	}
 	r := gjson.GetBytes(line, "payload.model_provider")
+	if !gjson.GetBytes(line, "payload").IsObject() {
+		f.Close()
+		return false, nil
+	}
+	if !r.Exists() || r.Type == gjson.Null || r.Type == gjson.String && r.Str == "" {
+		f.Close()
+		return true, nil
+	}
 	if r.Type != gjson.String || r.Index <= 0 || r.Index+len(r.Raw) > end {
 		f.Close()
 		return false, nil
@@ -1199,6 +1278,10 @@ func relabelHead(path, from, to string, mod time.Time) (bool, error) {
 	}
 	return true, os.Chtimes(path, mod, mod)
 }
+
+// relabelLine is the longest first line relabelHead reads: past it the
+// thread stays where it is.
+const relabelLine = 64 << 20
 
 // sameDir says whether a and b are one folder, however spelled: a Codex
 // home reached through a link, or in another case on Windows.
@@ -1228,8 +1311,8 @@ func sameDir(a, b string) bool {
 // Codex is on ("This chat uses openai, but your current provider is
 // magpie. Switch to openai to continue", Parry_Moody and Cyrus on
 // Discord). The file moves (RelabelCodexThreads, MovePackedCodexThreads)
-// left every packed one older than 30 days, and every one past a sync's
-// budget, on the provider it was started on; a row is a few bytes, so
+// left every packed one older than 30 days then, and every one past a
+// sync's budget, on the provider it was started on; a row is a few bytes, so
 // every one moves at once, of any age and any id's length, no file read,
 // written or copied, and moving them back is the undo. A thread a Codex
 // has open, whose writer would put its provider back, and one written to
