@@ -296,8 +296,8 @@ type Group struct {
 	Classifier string `json:"classifier,omitempty"`
 	// ClassifierMore are the classifiers asked after Classifier, in order,
 	// each only when the one before it couldn't answer (a refusal, a
-	// vendor's 5xx or 429, a dropped connection, no answer in its part of
-	// the wait; qinzhidaoa on X: the one classifier answered 502, and every
+	// vendor's 5xx or 429, a dropped connection, no answer in its wait;
+	// qinzhidaoa on X: the one classifier answered 502, and every
 	// turn lost its intent). Classifier stays the first, so a magpie from
 	// before it still asks that one, and a group of one classifier writes
 	// none (Classifiers, SetClassifiers).

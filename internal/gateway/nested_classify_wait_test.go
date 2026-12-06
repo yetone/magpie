@@ -11,25 +11,33 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Routing groups nested in one another, each with rules a decision model
-// judges, share one classifier wait for the request, not one each
-// (heatonz on Discord, v0.1.2215): each level asked its own classifier
-// with the whole wait, so a request through three ruled levels whose
-// classifiers didn't answer was held three waits before it was routed,
-// past the unrouted watch's bar, and answered 504 "held this request for
-// 2m0s without routing it". A level asked after the wait is spent goes by
-// its group's order at once, and a classifier cut short by the shared
-// wait isn't rested for it: it had less than its own wait.
+// judges, give each level's classifier its whole wait (Yi_timeL on X:
+// Intent classifier timeout is each classifier's), but no more than
+// classifyAllTimeout together (heatonz on Discord, v0.1.2215): with no
+// bound, a request through three ruled levels whose classifiers didn't
+// answer was held three waits before it was routed, past the unrouted
+// watch's bar, and answered 504 "held this request for 2m0s without
+// routing it". A level asked once that is spent goes by its group's
+// order at once, and a classifier cut short by it isn't rested for it:
+// it had less than its own wait.
 func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 	fresh(t)
 	resetClassified(t)
 	was := classifyUnit
-	classifyUnit = 32 * time.Millisecond // the 15 seconds unset are 480ms
+	classifyUnit = 40 * time.Millisecond // 25 seconds are 1s, the 60 together 2.4s
 	t.Cleanup(func() { classifyUnit = was })
-	// three waits are 1.44s, held past 1.1s; one wait routes at ~0.5s
-	unroutedLimits(t, 50*time.Millisecond, 1100*time.Millisecond)
+	st := settings.Load()
+	st.ClassifyTimeout = 25
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	// three whole waits are 3s, held past 2.8s; within the 60 together
+	// the turn routes at ~2.4s, the inner cut short
+	unroutedLimits(t, 50*time.Millisecond, 2800*time.Millisecond)
 	unknownLimit(t, 30*time.Second)
 
 	a := &keyed{}
@@ -73,15 +81,19 @@ func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 		t.Fatalf("after %s: %d %s", took, code, body)
 	}
 	r := lastRoute(s)
-	if r.Rule == nil || r.Rule.Classified == nil || !strings.Contains(r.Rule.Classified.Error, "no answer") {
+	if r.Rule == nil || r.Rule.Classified == nil || !strings.Contains(r.Rule.Classified.Error, "no answer in 1s") {
 		t.Fatalf("the outer group's classifier: %+v", r.Rule)
 	}
 	if len(r.Nested) != 2 {
 		t.Fatalf("nested rules: %+v", r.Nested)
 	}
 	for _, n := range r.Nested {
-		if n.Rule == nil || n.Rule.Classified == nil || !strings.Contains(n.Rule.Classified.Error, "spent") {
-			t.Fatalf("%s's classifier, after the wait was spent above it: %+v", n.Group, n.Rule)
+		want := "spent" // inner: given what was left of the 60 together
+		if n.Group == "mid" {
+			want = "no answer in 1s" // its whole wait, as the outer's
+		}
+		if n.Rule == nil || n.Rule.Classified == nil || !strings.Contains(n.Rule.Classified.Error, want) {
+			t.Fatalf("%s's classifier: want %q: %+v", n.Group, want, n.Rule.Classified)
 		}
 	}
 	mu.Lock()
@@ -89,13 +101,13 @@ func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 		t.Errorf("the outer classifier wasn't asked: %v", asked)
 	}
 	mu.Unlock()
-	// only the classifier given its whole wait rests for not answering
+	// only the classifiers given their whole wait rest for not answering
 	classified.Lock()
 	_, rest1 := classified.failed["c/cls1"]
 	_, rest2 := classified.failed["c/cls2"]
 	_, rest3 := classified.failed["c/cls3"]
 	classified.Unlock()
-	if !rest1 || rest2 || rest3 {
+	if !rest1 || !rest2 || rest3 {
 		t.Fatalf("resting: cls1 %v cls2 %v cls3 %v", rest1, rest2, rest3)
 	}
 }

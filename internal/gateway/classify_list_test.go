@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // clsListed is intented's group asking c/cls first and d/cls2 when c/cls
@@ -105,14 +106,48 @@ func TestClassifierListAnswerIsNotPassedOver(t *testing.T) {
 	}
 }
 
-// A first classifier that hangs leaves the next the rest of the request's
-// wait, and is rested for it as for a 502.
-func TestClassifierListSharesTheWait(t *testing.T) {
+// classifyWaitSet saves Settings' Intent classifier timeout as seconds,
+// as the GUI's choice does.
+func classifyWaitSet(t *testing.T, seconds int) {
+	t.Helper()
+	st := settings.Load()
+	st.ClassifyTimeout = seconds
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Yi_timeL on X: with Intent classifier timeout set to 15 seconds and two
+// classifiers in a routing group, the first was stopped at 10 seconds
+// (499, canceled) and the second asked. One with others after it was
+// given two thirds of the wait, left*(Then+1)/(Then+2), not the 15 the
+// setting names. Each classifier is given the whole of it: a first that
+// answers at 12 of its 15 seconds routes the turn, and the second isn't
+// asked.
+func TestClassifierListGivesEachTheWholeWait(t *testing.T) {
 	was := classifyUnit
-	// 15 seconds unset are 6s: the first is given 4s of it, and the next
-	// the 2s left, room for an answer on a busy machine (#8717: with 100ms,
-	// d had 0.5s and gave none under load)
+	// 15 seconds are 6s, the first answers at 4.8s; two thirds were 4s
 	classifyUnit = 400 * time.Millisecond
+	t.Cleanup(func() { classifyUnit = was })
+	s, c, d := clsListed(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	classifyWaitSet(t, 15)
+	c.set("1", 0)
+	c.mu.Lock()
+	c.wait = 12 * classifyUnit
+	c.mu.Unlock()
+	d.set("1", 0)
+	out, r := postOK(t, s, "ew1", chat("rename this package", nil, 0, ""))
+	cl := r.Rule.Classified
+	if !strings.Contains(out, "from kb") || cl.By != "c/cls" || cl.Intent != "refactoring" || cl.Error != "" || len(cl.Tried) != 0 || d.n() != 0 {
+		t.Fatalf("the first answering at 12 of its 15 seconds: %s %+v (d asked %d)", out, cl, d.n())
+	}
+}
+
+// A first classifier that hangs is given its whole wait, and is rested
+// for it as for a 502; the next is then given a whole wait of its own.
+func TestClassifierListHangingFirstHasItsWait(t *testing.T) {
+	was := classifyUnit
+	classifyUnit = 400 * time.Millisecond // 15 seconds unset are 6s
 	t.Cleanup(func() { classifyUnit = was })
 	s, c, d := clsListed(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
 	c.set("1", 0)
@@ -122,17 +157,54 @@ func TestClassifierListSharesTheWait(t *testing.T) {
 	d.set("1", 0)
 	t0 := time.Now()
 	out, r := postOK(t, s, "sw1", chat("rename this package", nil, 0, ""))
+	took := time.Since(t0)
 	cl := r.Rule.Classified
-	if !strings.Contains(out, "from kb") || cl.By != "d/cls2" || cl.Intent != "refactoring" || len(cl.Tried) != 1 || !strings.Contains(cl.Tried[0].Error, "no answer in its") {
+	if !strings.Contains(out, "from kb") || cl.By != "d/cls2" || cl.Intent != "refactoring" || len(cl.Tried) != 1 || !strings.Contains(cl.Tried[0].Error, "no answer in 6s") {
 		t.Fatalf("the first hanging: %s %+v", out, cl)
 	}
-	if took := time.Since(t0); took > 15*time.Second { // the 6s wait, not the first's 30s hang
+	if took < 6*time.Second || took > 20*time.Second { // its 6s, not the 30s hang
 		t.Fatalf("took %s", took)
 	}
 	asked := c.n()
 	_, r = postOK(t, s, "sw2", chat("rename that package", nil, 0, ""))
 	if c.n() != asked || r.Rule.Classified.By != "d/cls2" || r.Rule.N != 1 {
 		t.Fatalf("after: asked %d more, %+v", c.n()-asked, r.Rule.Classified)
+	}
+}
+
+// A request's classifiers together are given no more than the most the
+// setting goes to (ClassifyTimeoutMost), so a turn is never held past
+// the unrouted watch by classifiers that don't answer: given 40 seconds,
+// the first hanging has its 40, and the next only the 20 left, cut
+// short by it, so not rested.
+func TestClassifierListWaitsNoMoreThanTheMost(t *testing.T) {
+	was := classifyUnit
+	classifyUnit = 50 * time.Millisecond // 40 seconds are 2s, the most 3s
+	t.Cleanup(func() { classifyUnit = was })
+	s, c, d := clsListed(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	classifyWaitSet(t, 40)
+	for _, u := range []*clsUp{c, d} {
+		u.set("1", 0)
+		u.mu.Lock()
+		u.wait = 30 * time.Second
+		u.mu.Unlock()
+	}
+	t0 := time.Now()
+	out, r := postOK(t, s, "mo1", chat("rename this package", nil, 0, ""))
+	took := time.Since(t0)
+	cl := r.Rule.Classified
+	if !strings.Contains(out, "from ka") || cl.By != "d/cls2" || len(cl.Tried) != 1 || !strings.Contains(cl.Tried[0].Error, "no answer in 2s") || !strings.Contains(cl.Error, "left of") {
+		t.Fatalf("both hanging: %s %+v", out, cl)
+	}
+	if took < 3*time.Second || took > 15*time.Second {
+		t.Fatalf("took %s", took)
+	}
+	classified.Lock()
+	_, restC := classified.failed["c/cls"]
+	_, restD := classified.failed["d/cls2"]
+	classified.Unlock()
+	if !restC || restD {
+		t.Fatalf("resting: c %v d %v", restC, restD)
 	}
 }
 
