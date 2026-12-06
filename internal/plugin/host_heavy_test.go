@@ -91,3 +91,27 @@ func TestLightHostIsKept(t *testing.T) {
 		t.Fatal("a host under its memory bound was replaced")
 	}
 }
+
+// The host's bound fits the memory magpie may use: in a 512 MiB container
+// heavyMB alone was the whole container, so the kernel ended a growing
+// host, and magpie with it, before magpie replaced it.
+func TestHeavyBoundFitsTheContainer(t *testing.T) {
+	was := heavyMemLimit
+	t.Cleanup(func() { heavyMemLimit = was })
+	for _, c := range []struct {
+		limit int64
+		want  int
+	}{
+		{0, heavyMB},
+		{200 << 20, heavyFloorMB},
+		{512 << 20, 256},
+		{768 << 20, 384},
+		{1 << 30, heavyMB},
+		{16 << 30, heavyMB},
+	} {
+		heavyMemLimit = func() (int64, string) { return c.limit, "test" }
+		if got := heavyBound(); got != c.want {
+			t.Errorf("limit %d MiB: bound %d MiB, want %d", c.limit>>20, got, c.want)
+		}
+	}
+}
