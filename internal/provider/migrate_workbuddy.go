@@ -16,7 +16,7 @@ func init() {
 	for _, w := range []*wbSite{wbCN, wbAI} {
 		movers[w.id] = &mover{
 			pkg:    "@magpie-community/opencode-workbuddy-auth",
-			min:    "0.2.54", // 0.2.54: a browser sign-in that can't finish says why instead of waiting on "this finishes by itself": checks to copilot.tencent.com that get no answer end it after 3 in a row, naming the host and the proxy, and 5 minutes of WorkBuddy answering "not yet" says its page never finished this sign-in (Bjing on Discord); the reasons for earlier mins are in this line's git history
+			min:    "0.2.55", // 0.2.55: a conversation goes on after magpie restarts in the bytes WorkBuddy cached: the salt its X-Conversation-ID is made with, and the system prompts sent moved or with a comma, are kept on disk instead of per run (unscientific-9 on Discord, 387,584 cached tokens before an update and 640 after; plugins#2102); the reasons for earlier mins are in this line's git history
 			agents: []string{w.id},
 			out: func() ([]Moving, error) {
 				var out []Moving
