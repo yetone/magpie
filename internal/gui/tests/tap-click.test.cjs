@@ -5,7 +5,8 @@
 // and swallowed the click that followed, so the tap opened nothing and the
 // reader tapped again. A press let go quickly and close to where it came down
 // is a click; a real drag still moves the row. MAGPIE_ASSETS selects an older
-// asset directory for a failing comparison. The real trackpad can't be driven
+// asset directory for a failing comparison. A drag put back with Escape and
+// then let go clicks nothing either. The real trackpad can't be driven
 // from a test. Chromium and WebKit, English and Chinese; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -81,6 +82,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelector("#agents > .row.dragging") === null);
         assert.equal(f.posted.length, 1, "a drag past the next row moved nothing");
         assert.notDeepEqual(f.posted[0].order.slice(0, 3), before);
+
+        // a drag put back with Escape, then let go over the handle, opens
+        // nothing (WebKit clicked it), and the next tap still opens the menu
+        const held = page.locator("#agents > .row.agent").nth(1);
+        const hb = await held.locator(".ag-handle").boundingBox(), hx = hb.x + hb.width / 2, hy = hb.y + hb.height / 2;
+        await page.mouse.move(hx, hy);
+        await page.mouse.down();
+        await page.mouse.move(hx, hy + 12, { steps: 3 });
+        await page.locator("#agents > .row.dragging").waitFor();
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.querySelector("#agents > .row.dragging") === null);
+        await page.mouse.move(hx, hy);
+        await page.mouse.up();
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert.equal(await page.getByRole("menuitem").count(), 0, "letting go after Escape clicked the handle");
+        await page.mouse.down();
+        await page.mouse.up();
+        await page.getByRole("menuitem").first().waitFor();
+        await page.keyboard.press("Escape");
       });
     }
   });

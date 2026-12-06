@@ -3157,6 +3157,15 @@ function dragListen(handle, move, finish) {
   return () => { for (const [t, n, f, o] of on) t.removeEventListener(n, f, o); };
 }
 
+// A drag's handle is marked so the click after letting go opens, renames
+// or removes nothing. Escape ends a drag with the button still down, and
+// WebKit clicks the handle once it is let go: the mark waits for that.
+function dragDone(handle, ev) {
+  const clear = () => setTimeout(() => delete handle.dataset.dragged, 0);
+  if (ev || !handle.dataset.dragged) clear();
+  else document.addEventListener("pointerup", clear, { once: true, capture: true });
+}
+
 // A trackpad tap can slide a few px: a press let go within 300ms and 12px is a click, not a drag.
 const tapLike = (t0, x0, y0, ev) => ev?.type === "pointerup" && performance.now() - t0 < 300 && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 12;
 
@@ -3234,7 +3243,7 @@ function dragRows(e, handle, row, list, rows, commit, start = () => {}, idle = (
     idle();
     // The click dispatched after pointerup must not rename, toggle or remove
     // (a tap-like press lets it through).
-    setTimeout(() => delete handle.dataset.dragged, 0);
+    dragDone(handle, ev);
   };
   const off = dragListen(handle, move, finish);
   return true;
@@ -3329,7 +3338,7 @@ function dragCards(e, handle, card, list, cards, commit, idle = () => {}, layout
     cards.forEach((c) => { c.style.transform = ""; });
     if (save && dragging && to !== from) commit(to);
     idle();
-    setTimeout(() => delete handle.dataset.dragged, 0);
+    dragDone(handle, ev);
   };
   const off = dragListen(handle, move, finish);
   return true;

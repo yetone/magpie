@@ -244,7 +244,7 @@
       providerArranging = false;
       then?.();
       if (accountRenderPending && !accountArranging) { accountRenderPending = false; renderProviders(); }
-      setTimeout(() => delete handle.dataset.dragged, 0);
+      dragDone(handle, ev);
     };
     const off = dragListen(handle, move, finish);
   }
