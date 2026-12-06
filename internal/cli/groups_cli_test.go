@@ -261,6 +261,16 @@ func TestGroupAddSetRemove(t *testing.T) {
 	if g, err := restoreGroup("auto-m"); err != nil || g.Hidden {
 		t.Fatalf("restore: %+v %v", g, err)
 	}
+	// changed, restore gives it back to magpie (chen on Discord)
+	if _, err := setGroup("auto-m", []string{"routing=rotate"}); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := restoreGroup("auto-m"); err != nil || !g.Auto || g.Routing == "rotate" {
+		t.Fatalf("restore of a changed found group: %+v %v", g, err)
+	}
+	if _, err := restoreGroup("auto-m"); err == nil {
+		t.Fatal("restored a group that is magpie's already")
+	}
 
 	if _, err := addGroup("Second", []string{"models=a/only-a"}); err != nil {
 		t.Fatal(err)

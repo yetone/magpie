@@ -8896,7 +8896,7 @@ function routingPage(part) {
   // Compare — and Restore saves it as a new version, so going back can be
   // undone too.
   const HIST_ICON = "M2.6 8a5.4 5.4 0 1 0 1.6-3.8M2.6 2.6v2.6h2.6M8 5.2v3l2 1.3";
-  const HIST_KIND = { before: "Before the first change", created: "Created", changed: "Changed", renamed: "Renamed", restored: "Restored v{n}", removed: "Removed" };
+  const HIST_KIND = { before: "Before the first change", created: "Created", changed: "Changed", renamed: "Renamed", restored: "Restored v{n}", removed: "Removed", found: "Restored magpie's auto-discovered group" };
   // each field as the editor labels it; a list is told apart item by item
   const HIST_FIELDS = [["name", "Name"], ["note", "Note"], ["members", "Models", "list"], ["match", "Patterns", "list"], ["rules", "Rules", "list"],
     ["routing", "Routing"], ["affinity", "Stays"], ["unlists", "Model lists"], ["sink", "Rate limited"], ["firstToken", "Slow to start"], ["patience", "Every member busy"],
@@ -11288,6 +11288,14 @@ function routingPage(part) {
       { name: "Smart edit", icon: SPARK, tip: t("Say what to change and magpie drafts it from your models"), run: () => openSmart(g) },
       // each version kept, to compare and go back to
       { name: "History…", icon: HIST_ICON, tip: t("Each version of {name} saved, to compare and go back to", { name: g.name }), run: () => openHistory(g) },
+      // a found group the user changed, magpie's again; their version
+      // stays in its history (chen on Discord)
+      ...g.refind ? [{ name: "Restore magpie's auto-discovered group", icon: "M3 8a5 5 0 1 0 1.5-3.6M3 2.5V5h2.5",
+        run: async () => {
+          if (!await confirmAction(t("Restore {name} to magpie's auto-discovered group?", { name: g.name }),
+            t("Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to."), t("Restore"))) return;
+          groupAction("refind", { id: g.id }, t("{name} is magpie's auto-discovered group again", { name: g.name }));
+        } }] : [],
       { name: "Move up", icon: MOVE_UP, sep: true, key: ALT + "↑", off: up < 0, run: () => moveGroup(g.id, up, true) },
       { name: "Move down", icon: MOVE_DOWN, key: ALT + "↓", off: down < 0, run: () => moveGroup(g.id, down, true) },
       // the group as it is, models, routing and rules, listed after it, to

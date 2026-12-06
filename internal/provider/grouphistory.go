@@ -31,8 +31,9 @@ type GroupVersion struct {
 	At time.Time `json:"at"`
 	// Kind is what made it: "before" (the group as it was before the
 	// first change kept), "created", "changed", "renamed", "restored"
-	// (From is the version gone back to) or "removed" (Group is the last
-	// it was).
+	// (From is the version gone back to), "removed" (Group is the last
+	// it was) or "found" (a found group the user changed, given back to
+	// magpie: Group is the one magpie found then).
 	Kind  string `json:"kind"`
 	From  int    `json:"from,omitempty"`
 	Group Group  `json:"group"`
@@ -217,6 +218,15 @@ func recordGroups(was, now []Group) {
 			if len(h.Groups[id]) == 0 {
 				add(id, "before", 0, o)
 			}
+			// given back to magpie (RefindGroup): what it is now is the
+			// group magpie finds, the user's version the one before
+			refinding.Lock()
+			found, back := refinding.to[id]
+			refinding.Unlock()
+			if back {
+				add(id, "found", 0, found)
+				continue
+			}
 			add(id, "removed", 0, o)
 		}
 	}
@@ -272,6 +282,11 @@ func RestoreGroup(id string, v int) error {
 	i := slices.IndexFunc(vs, func(x GroupVersion) bool { return x.V == v })
 	if i < 0 {
 		return fmt.Errorf("%s has no version %d", id, v)
+	}
+	// magpie's found group: given back to magpie, which follows what it
+	// finds from then on, rather than saved as the user's copy of it
+	if vs[i].Kind == "found" {
+		return RefindGroup(id)
 	}
 	g := cloneGroup(vs[i].Group)
 	g.ID = id

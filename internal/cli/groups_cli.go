@@ -84,7 +84,8 @@ const groupUsage = `usage:
                                           you don't have goes to the same model from a provider you have, or is
                                           left out; --over <id> replaces that group (the author's newer version)
   magpie group rm <id>…                   remove groups (one magpie found is hidden instead)
-  magpie group restore <id>               bring back a group magpie found that you removed
+  magpie group restore <id>               bring back a group magpie found that you removed, or give one you
+                                          changed back to magpie (your version stays in its history)
   magpie group auto [on|off]              whether magpie finds groups on its own (on by default); off, none is
                                           listed or served — yours, and found ones you changed, stay — and an
                                           agent set to one is moved to its model from one provider; on brings
@@ -1025,7 +1026,15 @@ func restoreGroup(ref string) (provider.Group, error) {
 		return g, err
 	}
 	if !g.Hidden {
-		return g, fmt.Errorf("%s isn't removed", g.ID)
+		if strings.HasPrefix(g.ID, "auto-") && !g.Auto {
+			// a found group the user changed: magpie's again, the one it
+			// finds now (their version stays in its history)
+			if err := provider.RefindGroup(g.ID); err != nil {
+				return g, err
+			}
+			return findGroup(g.ID)
+		}
+		return g, fmt.Errorf("%s isn't removed or changed", g.ID)
 	}
 	if err := provider.ShowGroup(g.ID); err != nil {
 		return g, err

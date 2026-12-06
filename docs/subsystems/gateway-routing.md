@@ -29,6 +29,17 @@ select-all Remove) also turns found groups off (`SetAutoGroups(false)`,
 xwang_sh on X), so a model a provider lists later brings no new one; the
 removed records stay and turning them on again restores the groups as they were.
 
+A found group the user changed is stored under its `auto-` id and is theirs
+from then on. `provider.RefindGroup` (the group's right-click "Restore
+magpie's auto-discovered group", `routing-groups/refind`, `magpie group
+restore <id>`, `u` twice on the TUI's routing list) takes that record out, so the group is the one magpie finds
+now and follows what it finds again; its id, and so every agent and group
+set to it, stays. It is refused while found groups are off or magpie no
+longer finds the model, when the group would be gone instead. The history
+records the change as `found`, holding magpie's group, after the user's
+version, which `RestoreGroup` brings back as theirs; restoring a `found`
+version refinds the group (chen on Discord, `TestRefindGroup`).
+
 A found group can go without the user removing it: one of its two providers
 is removed, or its list no longer has the model. `Reseat` moves an agent's
 config off it, but a conversation saved on it (a Codex thread names its
