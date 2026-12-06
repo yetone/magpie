@@ -1655,6 +1655,21 @@ failure behind it.**
   the run's colour says nothing about them at all.
 - Seen 2× (2026-10-17, 2026-12-03).
 
+**A release is out when the package managers have it too, not when its
+assets and the Latest mark are.**
+- #8486 (12-01): two release runs minutes apart both push
+  magpie-releases' tap, and the later one is refused ("fetch first"). 4
+  of 40 runs went red that way and sat with no owner for five days. On
+  12-06 v0.1.5817 was Latest with its 17 assets while Homebrew, Scoop,
+  winget and Nix stayed on 0.1.5816, and this loop's own release check,
+  which counts assets and reads Latest, called it fine.
+- Fixed in magpie-releases 1c6a742e: each try starts from main as it is
+  now, and an older release never moves the tap back.
+- Check `Formula/magpie.rb` on magpie-releases' main names the Latest
+  version, and read a red release run's failed step even when the
+  release itself is published.
+- Seen 1× (2026-12-06).
+
 **A GUI suite with hundreds of known reds is not a baseline.** "The same
 files fail at base" passes any change while main carries that many.
 - 8608ce024 (11-16) recorded 1041 GUI fails at its head and 971 at
