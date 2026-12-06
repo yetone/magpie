@@ -120,6 +120,42 @@ func TestSearchCLIOllama(t *testing.T) {
 	}
 }
 
+// Context.dev (#9260) is named by both help pages and the empty list; add
+// with no key gives its keyless search, and a key given later is kept.
+func TestSearchCLIContextDev(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for name, text := range map[string]string{"search help": searchUsage, "root help": usage} {
+		if !strings.Contains(text, "Context.dev") {
+			t.Errorf("%s doesn't name Context.dev", name)
+		}
+	}
+	if !strings.Contains(searchUsage, "contextdev, searxng") {
+		t.Errorf("search help's apis don't list contextdev")
+	}
+	out, err := stdoutOf(t, func() error { return searchCmd(nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "contextdev") {
+		t.Fatalf("the empty list doesn't name contextdev:\n%s", out)
+	}
+
+	if err := searchCmd([]string{"add", "contextdev"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.SearchAPIs(); len(as) != 1 || !reflect.DeepEqual(as[0], provider.SearchAPI{Vendor: "contextdev"}) {
+		t.Fatalf("after keyless add %+v", as)
+	}
+	if err := searchCmd([]string{"add", "contextdev", "ctxt_secret_k"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.SearchAPIs(); len(as) != 1 || as[0].Key != "ctxt_secret_k" {
+		t.Fatalf("after add with a key %+v", as)
+	}
+}
+
 // magpie search off keeps an API, key and all, out of every search, on
 // puts it back, and move puts it at another place in the order (#2286).
 func TestSearchCLIOffAndMove(t *testing.T) {

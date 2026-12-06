@@ -195,7 +195,7 @@
     <p>有几个供应商会先给自己的模型搜索：Kimi Code 计划用它自己的搜索服务，GLM Coding Plan 用计划自带的 Web Search MCP 服务器（用同一个 Key，不用另外配置），WorkBuddy 计划用它的搜索服务，Google 登录用 Google 搜索。ChatGPT 账号用 ChatGPT 后台自己的搜索，也就是 Codex 的 web.run 发的那个请求。</p>
     <p>想只用搜索 API，可以把供应商代搜关掉：这时所有模型都只用已配置的搜索 API，一个都没有时 magpie 不添加搜索工具。供应商自带的联网搜索不受影响。</p>
     <h2 id="apis"><a class="anchor" href="#apis">搜索 API</a></h2>
-    <p>可以添加的搜索 API：Tavily、Brave Search、Exa、Firecrawl、You.com、DeepSeek、Ollama、Doubao Search (Volcengine)、Yuanbao Search (Tencent Cloud)、TinyFish、Jina、SearXNG，以及插件提供的。它们按列表顺序调用，可以拖动排序，也可以单独关闭（保留它和它的密钥，但不再调用）。命令行也能设置：</p>
+    <p>可以添加的搜索 API：Tavily、Brave Search、Exa、Firecrawl、You.com、DeepSeek、Ollama、Doubao Search (Volcengine)、Yuanbao Search (Tencent Cloud)、TinyFish、Jina、Context.dev、SearXNG，以及插件提供的。它们按列表顺序调用，可以拖动排序，也可以单独关闭（保留它和它的密钥，但不再调用）。命令行也能设置：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ws-cli">复制</button><pre id="ws-cli">magpie search add tavily <key>
 magpie search add you              # You.com: free with no key (100 searches a day)
 magpie search add searxng url=<address>

@@ -3,8 +3,8 @@ package provider
 // Search APIs answer a model's web search when no provider can (#419):
 // Tavily, Brave Search, Exa, Firecrawl, You.com, DeepSeek, Ollama,
 // Volcengine's Doubao Search, Tencent Cloud's Yuanbao Search, TinyFish,
-// Jina, a SearXNG of the user's. They are kept in providers.json beside
-// the providers, their keys with theirs.
+// Jina, Context.dev, a SearXNG of the user's. They are kept in
+// providers.json beside the providers, their keys with theirs.
 
 import (
 	"crypto/sha256"
@@ -116,6 +116,12 @@ var SearchVendors = []SearchVendor{
 	{ID: "tinyfish", Name: "TinyFish", Base: "https://api.search.tinyfish.ai", KeysURL: "https://agent.tinyfish.ai/api-keys", Paths: []string{"/"}},
 	// Jina Reader's s.jina.ai search (s.jinaai.cn in China, jina-ai/reader#1237)
 	{ID: "jina", Name: "Jina", Base: "https://s.jina.ai", KeysURL: "https://jina.ai/api-dashboard/key-manager", Paths: []string{"/"}},
+	// Context.dev's Web Search (docs.context.dev/api-reference/web-scraping/
+	// search, #9260): POST /v1/web/search, a key from its dashboard as
+	// Bearer (1,000 free credits a month, a credit for each 10 results),
+	// or none: a search with no key is rate limited and never billed
+	// (docs.context.dev/keyless)
+	{ID: "contextdev", Name: "Context.dev", Base: "https://api.context.dev", KeysURL: "https://www.context.dev/dashboard/api-keys", KeyOptional: true, Paths: []string{"/v1/web/search"}},
 	{ID: "searxng", Name: "SearXNG", KeyOptional: true, Paths: []string{"/search"}},
 }
 

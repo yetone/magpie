@@ -23,6 +23,8 @@ const searchUsage = `usage:
                                              or with pick=order the first until it is refused)
   magpie search add searxng url=<address> [<key>]
   magpie search add you [<key>]              You.com: free with no key (100 searches a day)
+  magpie search add contextdev [<key>]       Context.dev: with no key, rate limited and never
+                                             billed; a free key has 1,000 credits a month
   magpie search off <api>                    keep one, key and all, but never ask it
   magpie search on <api>                     ask it again
   magpie search move <api> <n>               put one at place n in the order they are asked
@@ -36,7 +38,7 @@ const searchUsage = `usage:
                                              "magpie search count default" puts 6 back
 
   apis: tavily, brave, exa, firecrawl, you, deepseek, ollama, volcengine, wsa, tinyfish, jina,
-        searxng
+        contextdev, searxng
         and the ones a plugin gives (its search hook), as <plugin>:<id> in magpie's Settings
         › Models › Web search; a plugin that is off gives none. The plugin's name or the
         id alone will do when it names one of them (magpie search add agy-cli)
@@ -77,7 +79,7 @@ func searchCmd(args []string) error {
 	if len(args) == 0 {
 		as := provider.StoredSearchAPIs()
 		if len(as) == 0 {
-			fmt.Println(muted.Render("  no search API · magpie search add <tavily|brave|exa|firecrawl|you|deepseek|ollama|volcengine|wsa|tinyfish|jina|searxng> <key>"))
+			fmt.Println(muted.Render("  no search API · magpie search add <tavily|brave|exa|firecrawl|you|deepseek|ollama|volcengine|wsa|tinyfish|jina|contextdev|searxng> <key>"))
 			// the plugins' too, which no list of magpie's own names (#7632)
 			if ids := pluginSearchIDs(); len(ids) > 0 {
 				fmt.Println(muted.Render("  from a plugin · magpie search add <" + strings.Join(ids, "|") + ">"))

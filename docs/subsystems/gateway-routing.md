@@ -3416,7 +3416,7 @@ answers as that API does (#1580). Empty is the vendor's own
 takes only an `http://` or `https://` URL with a host and no `?query` or
 `#fragment`, since `askSearchAPI` puts the vendor's path after it
 (`/search`, `/res/v1/web/search`, `/v2/search`, `/v1/tools/search`,
-`/api/web_search`, `/search_api/web_search`, `/SearchPro`, the root `/` for TinyFish and Jina;
+`/api/web_search`, `/search_api/web_search`, `/SearchPro`, `/v1/web/search`, the root `/` for TinyFish and Jina;
 `SearchVendor.Paths`) with the slash at its end trimmed. A URL given ending in that path (`…/search` for Tavily, any
 case) is its base: `SetSearchAPI` saves it without the path, and
 `SearchAPI.Base` drops it from one saved with it before, so it is asked
@@ -3627,7 +3627,19 @@ about 10, cut to the count. Jina (`jina`, `https://s.jina.ai`, `POST /` with
 Ollama (`ollama`, `https://ollama.com`, `POST /api/web_search` with
 `{"query": …, "max_results": …}` and the ollama.com account key as
 Bearer) gives at most 10 results a call, so it is asked for the count up
-to 10 and its `results[]` are cut to the count (`TestOllamaSearchAPI`). A resting key is not dropped:
+to 10 and its `results[]` are cut to the count (`TestOllamaSearchAPI`).
+Context.dev (`contextdev`, `https://api.context.dev`, `POST /v1/web/search`
+with `{"query": …, "numResults": …}`, the query cut to its 500
+characters, the key as Bearer, #9260) is key-optional: with no key it is
+asked with no `Authorization`, its keyless search, rate limited and never
+billed. Its results' `markdown` and `highlights` are objects, so
+`readContextDevSearch` reads only `url`, `title` and `description`. 401
+(a wrong key, one turned off, or a keyless refusal), 402
+`USAGE_EXCEEDED`, 403 and 429 `RATE_LIMITED`/`KEYLESS_LIMIT_REACHED`
+rest the key as any other API's; a 401 `NOT_FOUND` to a key, which can
+say only that an endpoint wasn't found, says the key is wrong, and a 400's
+`message` list of issues is said as `path: message`
+(`contextDevMessage`, `TestContextDevSearchAPI`). A resting key is not dropped:
 it is asked after every key that isn't, the one back soonest first, so a
 search still has every key to fall back on. A key that answers wakes.
 Rests are held by vendor and a hash of the key (`searchKeyID`), never the
@@ -5160,7 +5172,7 @@ go test -tags nogui ./internal/gateway -run 'TestCreditsExhaustedIsOutOfCredit|T
 go test -tags nogui ./internal/gateway ./internal/usage -run 'TestRetriedRequestCountsOnce|TestRequestsCountedOnceWithTheirRetries'
 go test -tags nogui ./internal/gateway -run 'TestRemoteMagpie|TestRedactedKinds|TestKeyLimitTellsOnlyTheCaller'
 go test -tags nogui ./internal/gateway -run 'TestSearchMCP|TestVisionMCP|TestWorkBuddySearchesForItsModels|TestWorkBuddyPluginSearches|TestAutoVisionPassesOverOneOut|TestAutoVisionTierAmongThoseWithAllowance|TestSpentModelAcrossAccounts|TestVisionDoesNotAskSpentDescriber|TestSearcherPassesOverOneOut'
-go test -tags nogui ./internal/gateway ./internal/gui . -run 'TestSearchAPIAtItsOwnBaseURL|TestSearchKeyStaysAtItsBaseURL|TestSearchAPIBaseURLFromSettings|TestSearchCLI|TestJinaSearchAPI'
+go test -tags nogui ./internal/gateway ./internal/gui . -run 'TestSearchAPIAtItsOwnBaseURL|TestSearchKeyStaysAtItsBaseURL|TestSearchAPIBaseURLFromSettings|TestSearchCLI|TestJinaSearchAPI|TestContextDevSearchAPI'
 go test -tags nogui ./internal/redact ./internal/gui -run 'TestMoreKinds|TestCategoryDefaults|TestRedactKindsAreRedacts|TestRedactRuleEdit'
 go test -tags nogui ./internal/provider -run 'TestCodexCompressed|TestCodexWarmGoesZstd'
 go test -tags nogui ./internal/gateway -run 'TestCodexAccountTextTurnGoesZstd|TestCodexRelayedTextTurnGoesZstd|TestCodexTurnAskedAgainGoesZstdAgain|TestCodexCompactAndAPIKeyStayPlain|TestKeyProviderTurnStaysPlain|TestCodexResetJudgedByTheBytesSent'

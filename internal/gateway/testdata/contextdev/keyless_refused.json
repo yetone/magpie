@@ -1,0 +1,5 @@
+{
+  "message": "Keyless requests cannot use formats.screenshot. Create a free API key at https://context.dev/dashboard and send it as Authorization: Bearer <your-api-key> to lift keyless limits.",
+  "error_code": "NOT_FOUND",
+  "request_id": "431f2147-77b6-4fd2-884e-762c7b768753"
+}

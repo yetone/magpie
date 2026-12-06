@@ -443,6 +443,12 @@ func (s *Server) askSearchAPI(ctx context.Context, a provider.SearchAPI, query s
 		// jina-ai/reader#1237): X-Respond-With: no-content asks for the
 		// SERP's snippets without crawling each page
 		post("/", map[string]any{"q": query, "num": n})
+	case "contextdev":
+		// Context.dev's Web Search (docs.context.dev/api-reference/
+		// web-scraping/search): a query of 1 to 500 characters and 1 to
+		// 100 results; no markdownOptions or highlightsOptions, which cost
+		// more and need a key, so its pages are their descriptions
+		post("/v1/web/search", map[string]any{"query": firstRunes(query, contextDevQueryMax), "numResults": n})
 	case "searxng":
 		get("/search", url.Values{"q": {query}, "format": {"json"}})
 	case "you":
@@ -544,6 +550,11 @@ func (s *Server) askSearchAPI(ctx context.Context, a provider.SearchAPI, query s
 				msg = e.ReadableMessage
 			}
 		}
+		if a.Vendor == "contextdev" {
+			if m := contextDevMessage(b, status, a.Key != ""); m != "" {
+				msg = m
+			}
+		}
 		// an API that says the key back in its error doesn't get it into
 		// magpie's logs or the model's turn
 		if a.Key != "" {
@@ -629,6 +640,8 @@ func readSearchAPI(vendor string, b []byte) ([]foundPage, error) {
 		return readVolcSearch(b)
 	case "wsa":
 		return readWSASearch(b)
+	case "contextdev":
+		return readContextDevSearch(b)
 	}
 	type result struct {
 		Title         string `json:"title"`
@@ -702,6 +715,86 @@ const deepseekQueryMax = 128
 
 // volcQueryMax is the most characters Doubao Search takes in a query.
 const volcQueryMax = 100
+
+// contextDevQueryMax is the most characters Context.dev's Web Search takes
+// in a query; a longer one is turned away with 400.
+const contextDevQueryMax = 500
+
+// readContextDevSearch reads Context.dev's Web Search reply: results[] of
+// url, title and description (its snippet, "" when it has none), each with
+// a markdown and a highlights object that are empty unless asked for.
+func readContextDevSearch(b []byte) ([]foundPage, error) {
+	var out struct {
+		Results []struct {
+			URL         string `json:"url"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	var pages []foundPage
+	for _, r := range out.Results {
+		if r.URL == "" {
+			continue
+		}
+		title := searchPlain(r.Title)
+		if title == "" {
+			title = r.URL
+		}
+		pages = append(pages, foundPage{Title: title, URL: r.URL, Text: clipText(searchPlain(r.Description), pageText)})
+	}
+	return pages, nil
+}
+
+// contextDevMessage is what a Context.dev error says: its message, or the
+// list of issues a request it turned away has in its place, each as
+// "path: message". Its 401 NOT_FOUND for a key it doesn't know can say only
+// that an endpoint wasn't found (docs.context.dev/optimization/
+// troubleshooting), so with a key that one says the key is wrong; with
+// none, NOT_FOUND is a refusal its message explains (docs.context.dev/
+// keyless). "" when the body has no message.
+func contextDevMessage(b []byte, status int, keyed bool) string {
+	var e struct {
+		Code    string          `json:"error_code"`
+		Message json.RawMessage `json:"message"`
+	}
+	if json.Unmarshal(b, &e) != nil || len(e.Message) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(e.Message, &s) == nil {
+		switch {
+		case !keyed || status != http.StatusUnauthorized:
+		case e.Code == "NOT_FOUND":
+			return "the API key is wrong or was removed (" + s + ")"
+		case e.Code == "DISABLED":
+			return "the API key is turned off (" + s + ")"
+		}
+		return s
+	}
+	var issues []struct {
+		Path    []any  `json:"path"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(e.Message, &issues) != nil {
+		return ""
+	}
+	var said []string
+	for _, i := range issues {
+		var path []string
+		for _, p := range i.Path {
+			path = append(path, fmt.Sprint(p))
+		}
+		if len(path) > 0 {
+			said = append(said, strings.Join(path, ".")+": "+i.Message)
+		} else if i.Message != "" {
+			said = append(said, i.Message)
+		}
+	}
+	return strings.Join(said, "; ")
+}
 
 // volcSearchError is the status a Doubao Search reply stands for, and its
 // error's words: its ResponseMetadata.Error, read by its code, as a key

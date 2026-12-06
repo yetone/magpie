@@ -1,0 +1,33 @@
+{
+  "partial": false,
+  "results": [
+    {
+      "url": "https://www.npmjs.com/package/next",
+      "title": "Next.js",
+      "description": "Latest version: 16.5.0, last published: a day ago. Next.js enables you to create full-stack web applications by extending the latest React ...",
+      "relevance": "high",
+      "markdown": {"markdown": null, "code": "NOT_REQUESTED"},
+      "highlights": {"highlights": null, "code": "NOT_REQUESTED"}
+    },
+    {
+      "url": "https://next-changelog.vercel.app/",
+      "title": "Next.js Changelog",
+      "description": "Latest release v16.5.0-rc.1 ...",
+      "relevance": "medium",
+      "markdown": {"markdown": null, "code": "NOT_REQUESTED"},
+      "highlights": {"highlights": null, "code": "NOT_REQUESTED"}
+    },
+    {
+      "url": "https://nextjs.org/blog",
+      "title": "",
+      "description": "",
+      "relevance": "low",
+      "markdown": {"markdown": null, "code": "NOT_REQUESTED"},
+      "highlights": {"highlights": null, "code": "NOT_REQUESTED"}
+    }
+  ],
+  "query": "latest Next.js release",
+  "cache_metadata": {"status": "miss", "age_ms": 0},
+  "key_metadata": {"credits_consumed": 1, "credits_remaining": 999},
+  "request_id": "3f1c2a6e-8b4d-4c1e-9f0a-2d7b5e6c8a91"
+}
