@@ -84,8 +84,8 @@ func TestFx(t *testing.T) {
 	}
 }
 
-// fx is also the JSON viewer's name: a command of that name on PATH is no
-// sign of the agent, its folder is.
+// fx is also the JSON viewer's name: a command of that name on PATH that
+// doesn't say a 0.x version is no sign of the agent, its folder is.
 func TestFxDetected(t *testing.T) {
 	home := t.TempDir()
 	bin := t.TempDir()
@@ -277,5 +277,126 @@ func TestFxVersionIsTheAgents(t *testing.T) {
 	says["bin/fx"] = "0.0.17"
 	if v := fxVersion(home); v != "0.0.17" {
 		t.Errorf("the installer's fx: %q", v)
+	}
+}
+
+// eachg0 on X: fx installed and never run yet has no ~/.fx, which it makes
+// at its first start, and magpie didn't list it. Its installer's
+// ~/.local/bin/fx, saying a 0.x version, is fx; a model picked for it then
+// writes ~/.fx/settings.json, the folder too, for fx's first start to read.
+func TestFxFoundBeforeItsFirstStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fx runs on macOS and Linux")
+	}
+	home := keptEffortHome(t)
+	t.Setenv("PATH", t.TempDir())
+	bin := filepath.Join(home, ".local", "bin", "fx")
+	os.MkdirAll(filepath.Dir(bin), 0o755)
+	testenv.Program(t, bin, "#!/bin/sh\n")
+	wasRun := runVersion
+	runVersion = func(b string) string {
+		if samePath(b, bin) {
+			return "0.0.18"
+		}
+		return ""
+	}
+	t.Cleanup(func() { runVersion = wasRun })
+
+	a := fx(home)
+	if !a.Detected() {
+		t.Fatal("fx installed, not run yet, not found")
+	}
+	if isDir(filepath.Join(home, ".fx")) {
+		t.Fatal("finding fx made its folder")
+	}
+	if err := a.Field("model").Set("magpie/think/deep"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".fx", "settings.json")
+	var s struct {
+		Provider  string
+		Models    map[string]string
+		Providers map[string]struct {
+			Protocol      string `json:"protocol"`
+			BaseURL       string `json:"base_url"`
+			ModelMetadata map[string]struct {
+				Efforts map[string]any `json:"reasoning_efforts"`
+			} `json:"model_metadata"`
+		}
+	}
+	if err := json.Unmarshal([]byte(readFile(path)), &s); err != nil {
+		t.Fatalf("%v\n%s", err, readFile(path))
+	}
+	m := s.Providers["magpie"]
+	if s.Provider != "magpie" || s.Models["magpie"] != "think/deep" || m.BaseURL != gatewayV1() || m.Protocol != "openai-chat-completions" {
+		t.Fatalf("settings:\n%s", readFile(path))
+	}
+	if len(m.ModelMetadata["think/deep"].Efforts) == 0 {
+		t.Errorf("fx 0.0.18 given no levels:\n%s", readFile(path))
+	}
+	if a.Field("model").Get() != "magpie/think/deep" || a.Check() != "" {
+		t.Errorf("get %q, check %q", a.Field("model").Get(), a.Check())
+	}
+}
+
+// The JSON viewer's fx (30 on) on PATH, with no ~/.fx, is not fx the
+// agent; nor is a ~/.local/bin/fx that says no version.
+func TestFxViewerNotTakenForIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fx runs on macOS and Linux")
+	}
+	home := keptEffortHome(t)
+	path := t.TempDir()
+	t.Setenv("PATH", path)
+	viewer := filepath.Join(path, "fx")
+	testenv.Program(t, viewer, "#!/bin/sh\n# viewer\n")
+	local := filepath.Join(home, ".local", "bin", "fx")
+	os.MkdirAll(filepath.Dir(local), 0o755)
+	testenv.Program(t, local, "#!/bin/sh\n# says nothing\n")
+	wasRun := runVersion
+	runVersion = func(b string) string {
+		if samePath(b, viewer) {
+			return "39.2.0"
+		}
+		return ""
+	}
+	t.Cleanup(func() { runVersion = wasRun })
+	if fx(home).Detected() {
+		t.Error("the JSON viewer's fx taken for the agent")
+	}
+	// its folder says fx, whatever is on PATH
+	os.MkdirAll(filepath.Join(home, ".fx"), 0o755)
+	os.WriteFile(filepath.Join(home, ".fx", "settings.json"), []byte(`{}`), 0o644)
+	if !fx(home).Detected() {
+		t.Error("fx with its folder not found")
+	}
+}
+
+// In WSL the probe asks the distro's fx its version, its installer's
+// ~/.local/bin/fx before the one on PATH: one saying 0.x is fx before its
+// first start, and takes each model's levels from 0.0.17 (#6636); the JSON
+// viewer's is neither found nor taken for fx's version.
+func TestWSLFxByItsVersion(t *testing.T) {
+	k := wslKindOf("fx")
+	if s := wslProbeScript(); !strings.Contains(s, `p=$({ [ -f "$HOME/.local/bin/fx" ] && [ -x "$HOME/.local/bin/fx" ] && echo "$HOME/.local/bin/fx"; } || wslcmd fx) && echo "bin:fx $p" && case`) {
+		t.Error("the probe doesn't ask ~/.local/bin/fx before PATH's")
+	}
+	agent := parseProbe("U", "home:/home/me\nbin:fx /home/me/.local/bin/fx\nver:fx 0.0.18\n")
+	if agent == nil || !k.found(*agent) {
+		t.Fatal("fx 0.0.18 with no ~/.fx not found")
+	}
+	if v := agent.place("fx@wsl:U").fxVersion(); v != "0.0.18" {
+		t.Errorf("fx's version %q", v)
+	}
+	viewer := parseProbe("U", "home:/home/me\nbin:fx /usr/bin/fx\nver:fx 39.2.0\n")
+	if viewer == nil || k.found(*viewer) {
+		t.Error("the JSON viewer's fx taken for the agent")
+	}
+	both := parseProbe("U", "home:/home/me\ndir:.fx\nbin:fx /usr/bin/fx\nver:fx 39.2.0\n")
+	if both == nil || !k.found(*both) {
+		t.Fatal("fx with its folder not found")
+	}
+	if v := both.place("fx@wsl:U").fxVersion(); v != "" {
+		t.Errorf("the viewer's version taken for fx's: %q", v)
 	}
 }
