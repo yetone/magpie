@@ -38,14 +38,9 @@ func trayUsageEvery() time.Duration {
 	return time.Duration(settings.Shared().TrayUsageEvery) * time.Minute
 }
 
-// trayCardID names a card for settings.TrayUsage: its provider, and the
-// account when there is one, as two of one vendor can be signed in.
-func trayCardID(q provider.SubscriptionQuota) string {
-	if q.User == "" {
-		return q.Provider
-	}
-	return q.Provider + "|" + q.User
-}
+// trayCardID names a card for settings.TrayUsages: provider.QuotaCardID,
+// its provider and the account, or a key's fingerprint (#9103).
+func trayCardID(q provider.SubscriptionQuota) string { return provider.QuotaCardID(q) }
 
 // trayWindows are the windows a card's text shows: those that stop the
 // account (not on-demand spending, nor one that counts a single model's
@@ -794,7 +789,12 @@ func trayPick(cards []provider.SubscriptionQuota, ids []string, now time.Time) [
 			}
 			continue
 		}
-		if i := slices.IndexFunc(cards, func(q provider.SubscriptionQuota) bool { return trayCardID(q) == id }); i >= 0 {
+		// or a key's card by the name an older magpie kept it by (#9103),
+		// unless its fingerprint is kept too (ticked again in Settings,
+		// which lists the old id as its own row): one cell, not two
+		if i := slices.IndexFunc(cards, func(q provider.SubscriptionQuota) bool {
+			return trayCardID(q) == id || provider.QuotaCardWas(q) == id && !slices.Contains(ids, trayCardID(q))
+		}); i >= 0 {
 			out = append(out, cards[i])
 		}
 	}

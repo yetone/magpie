@@ -771,7 +771,8 @@ function keyCards(list) {
   for (const p of list) {
     if (!plan(p)) continue;
     const of = list.filter((b) => b.provider === p.provider && (b.from || "") === (p.from || "") && bal(b));
-    const b = of.find((x) => p.user && x.user === p.user)
+    // a key's by its fingerprint: two keys can be named alike (#9103)
+    const b = of.find((x) => p.user && (p.key && x.key ? x.key === p.key : x.user === p.user))
       || (!p.user && of.length === 1 && list.filter((x) => x.provider === p.provider && plan(x)).length === 1 ? of[0] : null);
     if (!b || b.error || b.asOf || gone.has(b)) continue;
     gone.add(b);
@@ -1700,8 +1701,8 @@ async function hideUsageAgent(id, hide) {
 // card's own menu (quotaCardMenus). Only from what is shown: routing, caps
 // and the counting never hear of it; the tray panel's Allowances tab
 // (panelPageCut) and the menu bar (trayShown, onkashiko on X) leave it out
-// too. Each is kept by its tray card id and its kind
-// (cardHideKey), in magpie's settings (usageCardsHidden), so every window
+// too. Each is kept by its tray card id (a key's by its fingerprint,
+// #9103) and its kind (cardHideKey), in magpie's settings (usageCardsHidden), so every window
 // and magpie web agree; one line at the section's end says how many, and
 // has them back.
 let quotaHidOpen = false; // the hidden cards listed under their line
@@ -1712,7 +1713,19 @@ const cardHideKey = (q) => trayCardID(q) + "|" + cardHideKind(q);
 // the keys a card as drawn stands for: a plan's card carrying its key's
 // balance (keyCards) hides both
 const cardHideKeys = (q) => [cardHideKey(q), ...(q.balanceCard ? [q.balanceCard + "|balance"] : [])];
-const hiddenCards = () => new Set(state.settings?.usageCardsHidden || []);
+// trayCardWas: a key's card as a magpie before kept it, by the key's name
+// (provider.QuotaCardWas, #9103)
+const trayCardWas = (q) => q.key && q.user ? q.provider + "|" + q.user : "";
+// the keys kept, a key's card kept by its name before read as its
+// fingerprint's too; was gets those names
+function hiddenCards(was) {
+  const hid = new Set(state.settings?.usageCardsHidden || []);
+  if (hid.size) for (const q of quotas || []) for (const kind of ["plan", "balance"]) {
+    const w = trayCardWas(q) && trayCardWas(q) + "|" + kind;
+    if (w && hid.has(w)) { hid.add(trayCardID(q) + "|" + kind); was?.add(w); }
+  }
+  return hid;
+}
 const cardPeeked = (q) => !!usagePeek && (trayCardID(q) === usagePeek || q.provider === usagePeek);
 // spendCards: a card for each provider the period's calls went to that
 // has none of its own, no balance or plan to read (Puremilk_chun on X: a
@@ -2237,8 +2250,10 @@ async function hideQuotaRows(keys, hide) {
 // hideQuotaCards hides cards from the Overview, or has them back: drawn at
 // once, put back if the save fails
 async function hideQuotaCards(keys, hide) {
-  const prev = state.settings || {};
-  const cur = (prev.usageCardsHidden || []).filter((k) => !keys.includes(k));
+  const prev = state.settings || {}, was = new Set();
+  // a key's card kept by its name is kept by its fingerprint from now on,
+  // so Unhide has it back and another key of that name keeps its own
+  const cur = [...hiddenCards(was)].filter((k) => !was.has(k) && !keys.includes(k));
   const cardsHidden = hide ? [...cur, ...keys] : cur;
   usagePeek = "";
   state.settings = { ...prev, usageCardsHidden: cardsHidden };
