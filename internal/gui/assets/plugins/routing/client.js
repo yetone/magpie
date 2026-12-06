@@ -8269,14 +8269,21 @@ function routingPage(part) {
     rest.sort((a, b) => windowHours(b) - windowHours(a) || (b.used || 0) - (a.used || 0)); // NaN, two endless, is a tie
     return [bar, ...rest];
   }
+  // binds: whether a window holds an account's tokens for planTokens:
+  // one of a day or longer (budgetSpan), credits that don't say too
+  function binds(w) { return !((w.period > 0 ? w.period / 3600 : windowHours(w)) < 24); }
   // planTokens: the tokens the group's members' plans hold and have
-  // left, together: each account's window that is its bar on the card
-  // (barWindow), as windowTokens has it, else the next of its windows
-  // that tells a figure (tokenWindows; chen in #help: Command Code's bar
-  // is its Credits, which told nothing, while its Weekly did), the one
-  // most of a provider's accounts tell by where they differ, added up
-  // over the accounts the group can send through, a provider once (as
-  // groupQuota's bars).
+  // left, together: each account by its window with the fewest tokens
+  // left, as windowTokens has them (tokenWindows: its bar first, a tie
+  // to it), since routing stops an account when any of its windows runs
+  // out (Allowance.Full). chen on Discord (v0.1.5805): Command Code's
+  // Credits told 2.7M left while its Weekly, used up, held every card,
+  // and OpenCode's Month 4.1M while its 7 days had 1.7M. Windows of a
+  // day or longer only (budgetSpan): a few hours' window is back before
+  // long, and its bar says so in red. One of those used up and telling
+  // no figure leaves the account at none left, out of the count with
+  // when it is back. Added up over the accounts the group can send
+  // through, a provider once (as groupQuota's bars).
   // Pay-as-you-go members hold no figure. Each provider keeps how many
   // of its accounts were counted (n of all), each one left out with why
   // (out), the windows counted (ws) and how they were told (how)
@@ -8291,7 +8298,7 @@ function routingPage(part) {
       seen.add(key);
       const rate = gTokens?.rates?.[g.id]?.[i.provider], cost = gTokens?.costs?.[g.id]?.[i.provider];
       const p = { name: i.cards ? subs[0].name || key : i.name || i.provider, whole: 0, left: 0, n: 0, all: 0, out: [], ws: [], how: new Set(), rate, cost };
-      const cards = [], told = new Map(); // each window name, the cards it tells a figure for
+      const cards = [];
       for (const q of subs) {
         // its windows as its plan bar has them: a model family's one
         // window (familyWindows), a balance alone no plan
@@ -8300,14 +8307,14 @@ function routingPage(part) {
         if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
         p.all++;
         const tries = (q.error ? [] : tokenWindows(ws)).map((w) => ({ w, got: windowTokens(w, rate, cost, q) }));
-        for (const x of tries) if (x.got) told.set(x.w.name, (told.get(x.w.name) || 0) + 1);
         cards.push({ q, tries });
       }
-      // a tie goes to the first told, cards in order and each one's bar first
-      let best = null;
-      for (const [name, n] of told) if (n > (told.get(best) || 0)) best = name;
       for (const { q, tries } of cards) {
-        const pick = tries.find((x) => x.got && x.w.name === best) || tries.find((x) => x.got);
+        const long = tries.filter((x) => binds(x.w)), spent = long.find((x) => usedUp(x.w) && !x.w.notReadSince && !(Date.parse(x.w.resetsAt) <= now()));
+        const told = (long.some((x) => x.got) ? long : tries).filter((x) => x.got);
+        const pick = spent?.got ? spent : spent ? null : told.reduce((a, x) => (!a || x.got.left < a.got.left ? x : a), null);
+        if (spent && !spent.got) { p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: spentSay(spent.w) }); continue; }
+        if (told.length > 1 || spent) p.tight = true; // the tooltip says how the window was chosen
         const got = pick?.got, w = pick?.w;
         if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true;
           if (got.lapse) { p.lapse = (p.lapse || 0) + got.lapse; p.lapseAt = Math.min(p.lapseAt || Infinity, got.lapseAt); } }
@@ -8330,6 +8337,12 @@ function routingPage(part) {
     if (w.period > 0) return w.period / 3600;
     const h = windowHours(w);
     return Number.isFinite(h) ? h : "name:" + (w.name || "");
+  }
+  // sinceText: the earliest since of xs (WindowSpend's, WindowHolds'), a
+  // date and time; "" with none
+  function sinceText(xs) {
+    const at = Math.min(...xs.map((x) => Date.parse(x.since || "")).filter((n) => n > 0));
+    return Number.isFinite(at) ? dateFmt({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...hourClock() }).format(new Date(at)) : "";
   }
   // sharedWith: how many other groups send through the accounts this
   // one counts: what is left is theirs as much as its own
@@ -8369,14 +8382,34 @@ function routingPage(part) {
           lines.push("   " + t(sp.every((x) => x.sure === "measured") ? "≈ {cost} a window at API prices: what magpie spent through it until it ran out"
             : sp.some((x) => x.sure === "medium") ? "≈ {cost} a window at API prices, a rough fit of magpie's spend through it against its share used"
               : "≈ {cost} a window at API prices, from magpie's spend through it against its share used", { cost: usd(whole) }));
-          lines.push("   " + (p.cost?.perM > 0 ? t("at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: usd(p.cost.perM), models: (p.cost.models || []).join(", ") })
+          // groupRate.average: none of the group's models priced on this
+          // provider, so the price is every call's here together (chen)
+          lines.push("   " + (p.cost?.perM > 0 ? t(p.cost.average ? "at ≈ {n} per 1M tokens, what every call here cost together at API prices, as no call of {models} was priced here ({calls} calls)"
+            : "at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: usd(p.cost.perM), models: (p.cost.models || []).join(", "), calls: p.cost.calls })
             : t("at ≈ {n} per 1M tokens, what its calls cost at API prices", { n: usd(sp[0].perM) })));
+          // how sure: the readings the fit stands on, since when, and its
+          // worst fit (chen: 13 readings since Dec 4 told a month's whole)
+          const reads = sp.reduce((a, x) => a + (x.readings || 0), 0);
+          if (reads > 0 && sinceText(sp)) lines.push("   " + t("from {n} readings since {when}, r² {r2}", { n: reads, when: sinceText(sp), r2: Math.min(...sp.map((x) => x.r2 ?? 1)).toFixed(3) }));
+          // the vendor's own count beside it: the dollars are no price of
+          // its credits (chen: "6.06 / 10 credits" was nowhere)
+          const counted = p.ws.filter((w) => w.spend?.cost > 0 && w.limit > 0);
+          if (counted.length) {
+            const limit = counted.reduce((a, w) => a + w.limit, 0), left = counted.reduce((a, w) => a + Math.max(0, w.limit - Math.max(0, w.amount || 0)), 0);
+            lines.push("   " + t("{count} left by its vendor's own count. The dollars are magpie's calls at API prices, not a price of its credits.",
+              { count: (countFormat.format(left) + " / " + countFormat.format(limit) + (counted[0].unit ? " " + t(counted[0].unit) : "")).trim() }));
+          }
         }
         if (p.lapse) lines.push("   " + t("at least {n} of the tokens left run out before it starts again, the first {when}", { n: fmtN(p.lapse), when: resetClock(new Date(p.lapseAt)) }));
-        if (p.how.has("holds")) lines.push("   " + t("from the tokens magpie sent through it over the share used: use outside magpie makes it low"));
+        if (p.how.has("holds")) {
+          lines.push("   " + t("from the tokens magpie sent through it over the share used: use outside magpie makes it low"));
+          const hs = p.ws.filter((w) => !(w.spend?.cost > 0) && w.holds?.tokens > 0).map((w) => w.holds), calls = hs.reduce((a, x) => a + (x.routed?.calls || 0), 0);
+          if (calls > 0 && sinceText(hs)) lines.push("   " + t(calls === 1 ? "from 1 call since {when}" : "from {n} calls since {when}", { n: calls, when: sinceText(hs) }));
+        }
         if (p.how.has("tokens")) lines.push("   " + t("counted in tokens by its vendor"));
         for (const o of p.out) lines.push("   " + o.who + ": " + o.why);
       }
+      if (est.by.some((p) => p.tight)) lines.push(t("Each account is counted by its window with the fewest tokens left, of those a day or longer: routing stops it when any runs out."));
       const spans = new Set(est.by.flatMap((p) => p.ws.map(windowSpan)));
       if (spans.size > 1) lines.push(t("The windows run for different lengths: the sum is what each has left now, before it starts again."));
       const others = sharedWith(g, est.keys);

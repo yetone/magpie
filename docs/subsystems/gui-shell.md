@@ -750,13 +750,19 @@ left, used, and their trend at a glance):
 
 - what the group's plans hold and have left, added up (`planTokens`):
   for each account the group can send through, a provider once as the
-  plan bars count them, its bar's window (`barWindow`) in tokens
-  (`windowTokens`), else the next of its windows that tells a figure,
-  longest first (`tokenWindows`; chen in #help: Command Code's bar is
-  its Credits, which told nothing, while its Weekly did). Where a
-  provider's accounts differ, each takes the window most of them tell,
-  so the sum mostly adds like to like. A window is told one of three
-  ways:
+  plan bars count them, its windows in tokens (`windowTokens`), and of
+  those a day or longer (`binds`, as `budgetSpan`) the one with the
+  fewest tokens left, a tie to its bar (`tokenWindows`), since routing
+  stops an account when any of its windows runs out
+  (`Allowance.Full`; chen on Discord, v0.1.5805: Command Code was told
+  by its Credits, 2.7M left, while every card's Weekly was used up,
+  and OpenCode by its Month while its 7 days had less). One of those
+  used up and telling no figure leaves the account out, its reason
+  that window used up and when it is back (`spentSay`). A window of a
+  few hours counts only where an account has no longer one that tells
+  a figure: it is back within hours, and its bar says when it is used
+  up. The tooltip says how the window was chosen. A window is told one
+  of three ways:
   - its own limit when the vendor counts in tokens;
   - in a window counted in credits (a unit of credits, 积分 or points),
     its credits over what a token of the group's models costs there
@@ -776,7 +782,7 @@ left, used, and their trend at a glance):
   - else its whole as the Usage page reckons it (`holds.tokens`,
     `usage.WithWindowHolds`) times the share left. That counts only
     what magpie routed, so use outside magpie makes it low, and the
-    tooltip says so. A window of money has no per-call price from the
+    tooltip says so, with the calls it counts and since when. A window of money has no per-call price from the
     vendor and is reckoned this way;
   - else, where the vendor tells only a share used (OpenCode's and
     Command Code's plans; chen on Discord: they said "not reckoned
@@ -802,7 +808,14 @@ left, used, and their trend at a glance):
     is never reckoned. A card that names no account is the provider's
     one key, and is reckoned only when it is the provider's only card.
     `sure` is `measured` when magpie ran it to its end alone, `high`
-    at R² ≥ 0.95, else `medium`, and the tooltip words it so. A window
+    at R² ≥ 0.95, else `medium`, and the tooltip words it so, with the
+    readings, the earliest `since` and the lowest R² it stands on.
+    Where the window also has the vendor's own count (`limit`, Command
+    Code's 10 credits), the tooltip puts what is left of it beside the
+    dollars, and says those are magpie's calls at API prices, not a
+    price of the credits. Where none of the group's models was priced
+    on the provider (`costs`' `average`), the price is said as every
+    call there together, not as the group's models' (chen). A window
     whose holds are told, and a `limit` in tokens, keep their own
     way. A window with a reset time but no length (Command Code's
     Credits) has no known start, so its holds aren't told (`holdsWhy`
