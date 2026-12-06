@@ -33,6 +33,10 @@ type accountsBackend struct {
 	// failRead, when set, is the one read of /wham/usage, counted from 1,
 	// that answers 500
 	failRead, reads int
+	// turnGate and readGate, when set, hold a turn before what it spends
+	// is counted, and a read of /wham/usage once it took what it tells,
+	// till they are closed
+	turnGate, readGate chan struct{}
 }
 
 func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte) float64, hold time.Duration) *accountsBackend {
@@ -69,6 +73,12 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 			case <-r.Context().Done():
 			}
 			b.mu.Lock()
+			gate := b.turnGate
+			b.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
+			b.mu.Lock()
 			b.used[acct] += b.cost(body)
 			b.mu.Unlock()
 			io.WriteString(w, sse(`data: {"type":"response.output_text.delta","delta":"pong"}`,
@@ -78,7 +88,11 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 			told := math.Floor(b.used[acct])
 			b.reads++
 			fail := b.reads == b.failRead
+			gate := b.readGate
 			b.mu.Unlock()
+			if gate != nil {
+				<-gate
+			}
 			if fail {
 				w.WriteHeader(500)
 				return
@@ -207,4 +221,163 @@ func TestCapOverrunUnevenTurns(t *testing.T) {
 		}
 		return 500
 	})
+}
+
+// sendCodexTurn sends one Codex turn through srv as acct-1, and answers
+// its status and body.
+func sendCodexTurn(srv *Server) (int, string) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"x"}`))
+	req.Header.Set("Authorization", "Bearer chatgpt-token")
+	req.Header.Set("chatgpt-account-id", "acct-1")
+	srv.Handler().ServeHTTP(rec, req)
+	return rec.Code, rec.Body.String()
+}
+
+// jumpedAccount is the signed-in account, capped at capAt, at start, each
+// turn spending a hundredth of a point told in whole percents. Its first
+// turn comes back, then its usage rises by jump with no turn of this
+// magpie's out, as another computer signed in to the same account spends
+// it, and the second turn's reply tells the rise: what a turn there
+// spends is learned from it, taken as that one turn's (maxTurnSpend).
+func jumpedAccount(t *testing.T, capAt, start, jump float64) (*Server, *accountsBackend) {
+	t.Helper()
+	codexSignedIn(t)
+	b := newAccountsBackend(t, map[string]float64{"acct-1": start}, func([]byte) float64 { return 0.01 }, 0)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		provider.LoginReadsDone(ctx)
+	})
+	nearCapAccounts(t, capAt, start)
+	srv := New()
+	if code, body := sendCodexTurn(srv); code != 200 {
+		t.Fatalf("first turn: %d %s", code, body)
+	}
+	b.mu.Lock()
+	b.used["acct-1"] += jump
+	b.mu.Unlock()
+	if code, body := sendCodexTurn(srv); code != 200 {
+		t.Fatalf("second turn: %d %s", code, body)
+	}
+	return srv, b
+}
+
+// learnedJump fails t unless srv learned the jump as one turn's: the
+// tests built on jumpedAccount prove nothing without it.
+func learnedJump(t *testing.T, srv *Server) {
+	t.Helper()
+	srv.turnSpend.mu.Lock()
+	defer srv.turnSpend.mu.Unlock()
+	for _, s := range srv.turnSpend.m {
+		if s.learned && s.per == maxTurnSpend {
+			return
+		}
+	}
+	t.Fatalf("what a turn spends: %+v; want the jump learned as one turn's, %v", srv.turnSpend.m, maxTurnSpend)
+}
+
+// readSince has acct-1's usage read again once both of its turns came
+// back, as magpie reads it every minute it is asked, and waits for the
+// reading to say want.
+func readSince(t *testing.T, srv *Server, want float64) {
+	t.Helper()
+	waitFor(t, "both turns back", func() bool {
+		srv.lanes.mu.Lock()
+		defer srv.lanes.mu.Unlock()
+		for _, n := range srv.lanes.turns {
+			if n >= 2 {
+				return true
+			}
+		}
+		return false
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if !provider.ReadUsageNow(ctx, "codex", "me@example.com") {
+		t.Fatal("never read")
+	}
+	waitFor(t, fmt.Sprintf("read at %v%%", want), func() bool {
+		n, _ := provider.Allowances("codex")["me@example.com"].For("gpt-5.5", time.Now())
+		return n == want
+	})
+}
+
+// #7877: a reading begun after the last turn came back, as magpie reads
+// one every minute it is asked, has that turn in it. Told nothing of it,
+// the turn stayed ahead of the reading at maxTurnSpend, and the account
+// at 81% of a 95% cap, a turn there taken to spend 5 points, was held
+// (81 + 5 + 10 > 95) till its window renewed.
+func TestNearCapReadingSinceTheLastTurnHasIt(t *testing.T) {
+	srv, _ := jumpedAccount(t, 95, 70, 11)
+	readSince(t, srv, 81)
+	if code, body := sendCodexTurn(srv); code != 200 {
+		t.Fatalf("at 81%% of a 95%% cap: %d %s", code, body)
+	}
+	learnedJump(t, srv)
+}
+
+// A reading is dated when it came back, and one asked before a turn was
+// spent at the vendor can come back after the turn did, without it. Taken
+// to have it, as read since the last turn came back, that turn was
+// counted at nothing, and the account, at 91% of a 95% cap with a turn
+// there taken to spend 5 points, let another in on the 81% the reading
+// said (TestCapOverrunAfterAFailedRead at -cpu 1: 92% of its 90% cap).
+// The turn reads it again first.
+func TestNearCapReadAskedBeforeATurnEnded(t *testing.T) {
+	srv, b := jumpedAccount(t, 95, 70, 11)
+	readSince(t, srv, 81)
+	turnGate, readGate := make(chan struct{}), make(chan struct{})
+	var turnOpen, readOpen sync.Once
+	openTurn := func() { turnOpen.Do(func() { close(turnGate) }) }
+	openRead := func() { readOpen.Do(func() { close(readGate) }) }
+	t.Cleanup(func() { openTurn(); openRead() })
+	b.mu.Lock()
+	b.turnGate = turnGate
+	b.mu.Unlock()
+	third := make(chan nearReply, 1)
+	go func() {
+		code, body := sendCodexTurn(srv)
+		third <- nearReply{code, body}
+	}()
+	waitFor(t, "the third turn at the vendor", func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.turns["acct-1"] == 3
+	})
+	// a reading asked now takes 81%, and comes back after the turn
+	b.mu.Lock()
+	b.readGate, b.turnGate = readGate, nil
+	reads := b.reads
+	b.mu.Unlock()
+	asked := make(chan bool, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		asked <- provider.ReadUsageNow(ctx, "codex", "me@example.com")
+	}()
+	waitFor(t, "the reading at the vendor", func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.reads > reads
+	})
+	b.mu.Lock()
+	b.used["acct-1"] += 10 // what the third turn spent
+	b.readGate = nil       // reads asked after it answer at once
+	b.mu.Unlock()
+	openTurn()
+	if r := <-third; r.code != 200 {
+		t.Fatalf("the third turn: %d %s", r.code, r.body)
+	}
+	openRead()
+	if !<-asked {
+		t.Fatal("never read")
+	}
+	if n, _ := provider.Allowances("codex")["me@example.com"].For("gpt-5.5", time.Now()); n != 81 {
+		t.Fatalf("the reading asked before the third turn ended: %v%%, want 81%%", n)
+	}
+	if code, body := sendCodexTurn(srv); code != 429 {
+		t.Fatalf("at 91%% of a 95%% cap, read at 81%% before its last turn ended: %d %s", code, body)
+	}
+	learnedJump(t, srv)
 }

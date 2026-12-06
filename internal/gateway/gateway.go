@@ -5133,7 +5133,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					held = true
 				}
 				_, ended, back := s.lanes.out(c.who())
-				if nearCapAgain(r.Context(), c, nearUsed, nearAhead, held, ended) {
+				if nearCapAgain(r.Context(), c, nearUsed, nearAhead, held, ended, back > s.lanes.inReading(c.who())) {
 					// every turn back before it was read is in it
 					s.readTold(c.who(), back)
 				}
