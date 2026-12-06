@@ -189,6 +189,55 @@ func TestNoteCodexLimitsKnowsAnUnreadAccount(t *testing.T) {
 	}
 }
 
+// A read that fails hands back the last good reading (keepLast), which
+// is older than what a reply told since: routing keeps what it knows.
+// Taken instead, an account read at 80% and told 84% by a reply went
+// back to 80%, and an eighth four-point turn took it to 92% of its 90%
+// cap (#9237).
+func TestAFailedReadKeepsWhatARepliesTold(t *testing.T) {
+	signIn(t)
+	rememberLogins(true)
+	resetUsed(t)
+	five := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+	good := SubscriptionQuota{Provider: "codex", Windows: []QuotaWindow{{Name: "5 hours", Used: 80, ResetsAt: &five, Span: 5 * time.Hour}}}
+	readAgain := func(e loginUsageEntry) Allowance {
+		loginUsageCache.Lock()
+		loginUsageCache.m = map[string]loginUsageEntry{"codex/me@example.com": e}
+		loginUsageCache.Unlock()
+		usedCache.Lock()
+		usedCache.at["codex"] = time.Time{}
+		usedCache.Unlock()
+		Allowances("codex")
+		for {
+			usedCache.Lock()
+			done := usedCache.loading["codex"]
+			usedCache.Unlock()
+			if done == nil {
+				break
+			}
+			<-done
+		}
+		return Allowances("codex")["me@example.com"]
+	}
+	read := time.Now()
+	if u, _ := readAgain(loginUsageEntry{at: read, q: good, read: good}).For("gpt-5.5", time.Now()); u != 80 {
+		t.Fatalf("read at 80%%, routing has %v%%", u)
+	}
+	NoteCodexLimits("codex", "me@example.com", []CodexLimit{{Used: 84, Span: 5 * time.Hour, Resets: five}})
+	// the next read fails: the last good reading, at 80%, comes back kept
+	kept := good
+	kept.AsOf, kept.ReadError = &read, "usage: HTTP 500"
+	if u, _ := readAgain(loginUsageEntry{at: time.Now(), q: kept, read: kept}).For("gpt-5.5", time.Now()); u != 84 {
+		t.Fatalf("after a failed read routing has %v%%, want the 84%% a reply told", u)
+	}
+	// a read that comes back is the account's, lower or not
+	lower := good
+	lower.Windows = []QuotaWindow{{Name: "5 hours", Used: 82, ResetsAt: &five, Span: 5 * time.Hour}}
+	if u, _ := readAgain(loginUsageEntry{at: time.Now(), q: lower, read: lower}).For("gpt-5.5", time.Now()); u != 82 {
+		t.Fatalf("a good reading said 82%%, routing has %v%%", u)
+	}
+}
+
 // creditsTold records the accounts OnCredits tells of, from now on.
 func creditsTold(t *testing.T) func() []string {
 	t.Helper()
