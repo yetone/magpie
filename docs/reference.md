@@ -3162,7 +3162,8 @@ Each subscription window there also has the Usage page's whole-window
 estimate (#2333): `holds` (`tokens`, `cost` at API list prices, `priced`)
 reckoned from magpie's own calls through the account since the window
 began, over the share used. Where it can't be told honestly, `holdsWhy`
-says why instead: `low` (under 5% used), `clock` (no reset clock), `log`
+says why instead: `low` (under 5% used), `clock` (no reset clock), `span`
+(a reset clock but no length, so no known start), `log`
 (the window began before magpie's log), `none` (nothing routed in it) or
 `credits` (a call in it may have been paid from credits). A window with
 neither is one no whole is told for: a pool, a family, money, or a card

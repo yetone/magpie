@@ -114,6 +114,11 @@ func holdsBounds(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.T
 	}
 	start, end, ok := w.Bounds(at)
 	if !ok {
+		// a reset without a length (Command Code's Credits, chen in
+		// #help) is not a window with no reset: its card says when
+		if w.ResetsAt != nil || w.ResetSecs > 0 {
+			return time.Time{}, time.Time{}, provider.HoldsNoSpan
+		}
 		return time.Time{}, time.Time{}, provider.HoldsNoClock
 	}
 	if !end.After(at) || !start.Before(at) {

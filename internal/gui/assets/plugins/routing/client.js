@@ -8101,15 +8101,29 @@ function routingPage(part) {
     return {
       low: t("under 5% used, too little to reckon from"),
       clock: t("its vendor tells no reset time"),
+      span: t("its vendor doesn't tell how long its window runs"),
       log: t("its window began before magpie's log"),
       none: t("magpie sent nothing through it in this window"),
       credits: t("its calls may have been paid from credits"),
     }[w.holdsWhy] || t("not reckoned yet");
   }
+  // tokenWindows: a card's windows in the order its tokens are tried:
+  // the one its bar is (barWindow), then the others, longest first
+  function tokenWindows(ws) {
+    const bar = barWindow(ws);
+    if (!bar) return [];
+    const rest = ws.filter((w) => w !== bar && !w.unlimited && !quotaNoShare(w));
+    rest.sort((a, b) => windowHours(b) - windowHours(a) || (b.used || 0) - (a.used || 0)); // NaN, two endless, is a tie
+    return [bar, ...rest];
+  }
   // planTokens: the tokens the group's members' plans hold and have
   // left, together: each account's window that is its bar on the card
-  // (barWindow), as windowTokens has it, added up over the accounts the
-  // group can send through, a provider once (as groupQuota's bars).
+  // (barWindow), as windowTokens has it, else the next of its windows
+  // that tells a figure (tokenWindows; chen in #help: Command Code's bar
+  // is its Credits, which told nothing, while its Weekly did), the one
+  // most of a provider's accounts tell by where they differ, added up
+  // over the accounts the group can send through, a provider once (as
+  // groupQuota's bars).
   // Pay-as-you-go members hold no figure. Each provider keeps how many
   // of its accounts were counted (n of all), each one left out with why
   // (out), the windows counted (ws) and how they were told (how)
@@ -8124,6 +8138,7 @@ function routingPage(part) {
       seen.add(key);
       const rate = gTokens?.rates?.[g.id]?.[i.provider], cost = gTokens?.costs?.[g.id]?.[i.provider];
       const p = { name: i.cards ? subs[0].name || key : i.name || i.provider, whole: 0, left: 0, n: 0, all: 0, out: [], ws: [], how: new Set(), rate, cost };
+      const cards = [], told = new Map(); // each window name, the cards it tells a figure for
       for (const q of subs) {
         // its windows as its plan bar has them: a model family's one
         // window (familyWindows), a balance alone no plan
@@ -8131,10 +8146,19 @@ function routingPage(part) {
         if (!q.error && !ws.length) continue;
         if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
         p.all++;
-        const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost, q);
+        const tries = (q.error ? [] : tokenWindows(ws)).map((w) => ({ w, got: windowTokens(w, rate, cost, q) }));
+        for (const x of tries) if (x.got) told.set(x.w.name, (told.get(x.w.name) || 0) + 1);
+        cards.push({ q, tries });
+      }
+      // a tie goes to the first told, cards in order and each one's bar first
+      let best = null;
+      for (const [name, n] of told) if (n > (told.get(best) || 0)) best = name;
+      for (const { q, tries } of cards) {
+        const pick = tries.find((x) => x.got && x.w.name === best) || tries.find((x) => x.got);
+        const got = pick?.got, w = pick?.w;
         if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true;
           if (got.lapse) { p.lapse = (p.lapse || 0) + got.lapse; p.lapseAt = Math.min(p.lapseAt || Infinity, got.lapseAt); } }
-        else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w, rate) });
+        else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, tries[0]?.w || null, rate) });
       }
       if (!p.all) continue;
       out.whole += p.whole;

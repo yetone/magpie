@@ -277,6 +277,15 @@ const pct = {
     // too much used outside magpie
     { provider: CC, name: "Command Code", user: "dd@example.com", plan: "Pro", readAt: iso(now),
       windows: [{ name: "Credits", used: 60, holdsWhy: "clock", spendWhy: "outside" }] },
+    // chen in #help (v0.1.5791): its bar, Credits, tells nothing, its
+    // Weekly does, run to its end by magpie alone: 8 at 4 a million, 2M
+    { provider: CC, name: "Command Code", user: "ee@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Credits", used: 30, resetsAt: iso(now + 20 * 864e5), holdsWhy: "span", spendWhy: "few" },
+        { name: "Weekly", used: 100, resetsAt: iso(now + 3 * 864e5),
+          spend: { cost: 8, perM: 4, used: 100, readings: 6, calls: 5, r2: 1, sure: "measured", since: iso(now - 4 * 864e5) } }] },
+    // a reset clock and no length: said as that, not as no reset time
+    { provider: CC, name: "Command Code", user: "ff@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Credits", used: 30, resetsAt: iso(now + 20 * 864e5), holdsWhy: "span" }] },
   ],
   models: [{ id: `${OC}/glm-5.3`, name: "GLM-5.3", providerName: "OpenCode Go", icon: "generic" },
     { id: `${CC}/glm-5.3`, name: "GLM-5.3", providerName: "Command Code", icon: "generic" }],
@@ -308,18 +317,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const n = (x) => page.evaluate((x) => fmtN(x), x);
           const usd = (v) => page.evaluate((v) => { const y = costInYuan(), x = y ? v * fx.rate : v; return (y ? "¥" : "$") + (x >= 1 ? x.toFixed(2) : x.toFixed(3)); }, v);
           // OpenCode: 20 at 2 a million, 10M whole, half left; Command
-          // Code's first: 16 at its calls' own 4 a million, 4M, none left
-          const want = await say("≈ {n} / {whole} left", { n: await n(5e6), whole: await n(14e6) });
+          // Code's first: 16 at its calls' own 4 a million, 4M, none
+          // left; ee's Weekly: 2M, none left
+          const want = await say("≈ {n} / {whole} left", { n: await n(5e6), whole: await n(16e6) });
           await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="pct"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
             .catch(async () => assert.fail(`${lang}: "${await line.locator(".say").textContent().catch(() => "")}" wants "${want}"`));
           const text = await line.locator(".say").textContent();
-          assert.ok(text.includes(await say("{n}/{total} accounts", { n: 2, total: 3 })), `${lang}: "${text}" says 2 of 3 accounts`);
+          assert.ok(text.includes(await say("{n}/{total} accounts", { n: 3, total: 5 })), `${lang}: "${text}" says 3 of 5 accounts`);
 
           const tip = await line.getAttribute("title");
           for (const [rule, vars] of [
             ["≈ {cost} a window at API prices, from magpie's spend through it against its share used", { cost: await usd(20) }],
             ["at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: await usd(2), models: "glm-5.3" }],
-            ["≈ {cost} a window at API prices: what magpie spent through it until it ran out", { cost: await usd(16) }],
+            ["≈ {cost} a window at API prices: what magpie spent through it until it ran out", { cost: await usd(16 + 8) }],
             ["at ≈ {n} per 1M tokens, what its calls cost at API prices", { n: await usd(4) }],
           ]) {
             const how = await say(rule, vars);
@@ -327,6 +337,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }
           assert.ok(tip.includes("dd@example.com: " + await say("too much of it was used outside magpie to reckon from")), `${lang}: the account left out, and why:\n${tip}`);
           assert.ok(!tip.includes(await say("its vendor tells no reset time")), `${lang}: the spend's reason, not the reset clock's:\n${tip}`);
+          assert.ok(!tip.includes("ee@example.com"), `${lang}: ee is told by its Weekly, not left out:\n${tip}`);
+          assert.ok(tip.includes("ff@example.com: " + await say("its vendor doesn't tell how long its window runs")), `${lang}: a reset clock with no length says so:\n${tip}`);
           assert.ok(tip.includes(await say("≈ {n} of {whole} tokens left", { n: await n(5e6), whole: await n(10e6) })), `${lang}: OpenCode's own:\n${tip}`);
 
           const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();

@@ -740,7 +740,12 @@ left, used, and their trend at a glance):
 - what the group's plans hold and have left, added up (`planTokens`):
   for each account the group can send through, a provider once as the
   plan bars count them, its bar's window (`barWindow`) in tokens
-  (`windowTokens`), told one of three ways:
+  (`windowTokens`), else the next of its windows that tells a figure,
+  longest first (`tokenWindows`; chen in #help: Command Code's bar is
+  its Credits, which told nothing, while its Weekly did). Where a
+  provider's accounts differ, each takes the window most of them tell,
+  so the sum mostly adds like to like. A window is told one of three
+  ways:
   - its own limit when the vendor counts in tokens;
   - in a window counted in credits (a unit of credits, 积分 or points),
     its credits over what a token of the group's models costs there
@@ -776,17 +781,29 @@ left, used, and their trend at a glance):
     spend over the fall used, checked against a fit through the origin:
     it is told only with 5 readings, 3 stretches with spend, 10 points
     moved, no more than 20% of the fall outside magpie, and a fit of
-    R² ≥ 0.85 within 30% of it. A window of 5 hours or less rolls and
+    R² ≥ 0.85 within 30% of it. When the whole cycle fails that, the fit
+    starts again at the last break that passes: a stretch over a day
+    with no fall (idle), or a stretch whose price per token is over 3×
+    off what came before it since the last break (another model; chen
+    in #help: OpenCode's month, nine idle days and then models ~6×
+    dearer per point, was "unsteady" whole and $14.82 a window from the
+    break on). A window of 5 hours or less rolls and
     is never reckoned. A card that names no account is the provider's
     one key, and is reckoned only when it is the provider's only card.
     `sure` is `measured` when magpie ran it to its end alone, `high`
     at R² ≥ 0.95, else `medium`, and the tooltip words it so. A window
-    whose holds are told, and WorkBuddy's credits (a `limit`), keep
-    their own way. A gateway key's `/v1/magpie/quotas` blanks it with
+    whose holds are told, and a `limit` in tokens, keep their own
+    way. A window with a reset time but no length (Command Code's
+    Credits) has no known start, so its holds aren't told (`holdsWhy`
+    `span`, said as the vendor not telling how long it runs, not as no
+    reset time), and it is reckoned from spend as one with no clock.
+    WorkBuddy's credits are still told by their credits where calls
+    price themselves in them. A gateway key's `/v1/magpie/quotas` blanks it with
     the holds.
 
   An account that can't be told (unread, no share, not read since its
-  window started again, or any `holdsWhy`: under 5% used, no clock,
+  window started again, or any `holdsWhy`: under 5% used, no clock, a
+  clock but no length,
   before magpie's log, nothing routed, maybe paid from credits; for a
   share-used plan its `spendWhy`: a short window, too few readings, too
   little moved, too much outside magpie, a loose fit, a call with no

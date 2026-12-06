@@ -3,6 +3,7 @@ package usage
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -170,5 +171,222 @@ func TestWithWindowHoldsTellsASoleKeysSpend(t *testing.T) {
 	two := append(cards, provider.SubscriptionQuota{Provider: "opencode", User: "other", ReadAt: &readAt, Windows: []provider.QuotaWindow{{Name: "Monthly", Used: 10, ResetsAt: &reset, Span: 30 * 24 * time.Hour}}})
 	if w := WithWindowHolds(two, now)[0].Windows[0]; w.Spend != nil || w.SpendWhy != "" {
 		t.Errorf("with a second card: %+v", w)
+	}
+}
+
+// chenRow is one stretch of chen's tables (#help, v0.1.5791): the
+// reading that ends it, the share left then, and magpie's calls in it,
+// how many, what they cost at API prices and their tokens.
+type chenRow struct {
+	to     string
+	left   float64
+	calls  int
+	cost   float64
+	tokens int64
+}
+
+// chenSeries is the readings of rows after one at since with left
+// sinceLeft, each with reset, and each row's calls spread evenly through
+// its stretch, its cost and tokens split among them.
+func chenSeries(t *testing.T, since string, sinceLeft float64, reset string, rows []chenRow) ([]provider.QuotaPoint, []spendCall) {
+	t.Helper()
+	parse := func(s string) time.Time {
+		at, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	end := parse(reset)
+	pts := []provider.QuotaPoint{{At: parse(since), Left: sinceLeft, ResetsAt: &end}}
+	var calls []spendCall
+	for _, r := range rows {
+		from, to := pts[len(pts)-1].At, parse(r.to)
+		for j := range r.calls {
+			c := spendCall{at: from.Add(to.Sub(from) * time.Duration(j+1) / time.Duration(r.calls+1)), cost: r.cost / float64(r.calls), tokens: r.tokens / int64(r.calls), priced: true}
+			if j == 0 {
+				c.tokens += r.tokens % int64(r.calls)
+			}
+			calls = append(calls, c)
+		}
+		pts = append(pts, provider.QuotaPoint{At: to, Left: r.left, ResetsAt: &end})
+	}
+	return pts, calls
+}
+
+// chen's OpenCode Go month: deepseek-v4.1-flash on 11-24 and 11-25,
+// nine days with no fall, then minimax-m4 from 12-04 at six times its
+// price a token. The vendor doesn't follow the API's ratio of the two,
+// so the cycle fits whole only at R² 0.75, and was "unsteady"; from where
+// the calls changed price and the account lay idle it fits at 0.999.
+var chenMonth = []chenRow{
+	{"2026-11-24T05:59:28Z", 99, 361, 0.827073, 2036183},
+	{"2026-11-24T06:10:45Z", 98, 126, 0.395133, 800449},
+	{"2026-11-24T06:53:50Z", 98, 249, 0.697580, 1151632},
+	{"2026-11-24T07:01:37Z", 97, 12, 0.028826, 41393},
+	{"2026-11-24T07:56:35Z", 97, 213, 0.601063, 948948},
+	{"2026-11-24T08:53:50Z", 96, 298, 1.306420, 2305632},
+	{"2026-11-24T09:30:06Z", 95, 189, 0.577352, 907841},
+	{"2026-11-24T10:44:35Z", 95, 95, 0.334265, 1481852},
+	{"2026-11-24T10:53:23Z", 94, 146, 0.263279, 1141011},
+	{"2026-11-24T10:59:53Z", 94, 71, 0.181753, 778268},
+	{"2026-11-24T11:39:37Z", 93, 259, 0.698521, 3351453},
+	{"2026-11-24T14:22:09Z", 93, 332, 0.673445, 2383798},
+	{"2026-11-24T15:05:20Z", 92, 63, 0.092827, 409557},
+	{"2026-11-24T18:10:03Z", 92, 429, 0.811150, 1805838},
+	{"2026-11-25T03:13:56Z", 90, 732, 1.443671, 3684214},
+	{"2026-11-25T07:52:08Z", 90, 219, 0.536569, 1567324},
+	{"2026-11-25T08:29:29Z", 89, 46, 0.267633, 634694},
+	{"2026-11-25T12:00:05Z", 89, 178, 0.605910, 2065779},
+	{"2026-11-25T12:20:56Z", 88, 258, 0.357713, 1147584},
+	{"2026-11-25T14:14:41Z", 88, 412, 0.927317, 2949377},
+	{"2026-11-25T14:16:08Z", 87, 10, 0.048473, 198471},
+	{"2026-12-04T06:56:40Z", 87, 76, 0.166168, 605581},
+	{"2026-12-04T07:11:49Z", 85, 30, 0.269438, 139174},
+	{"2026-12-04T08:54:30Z", 84, 25, 0.210255, 162635},
+	{"2026-12-04T10:24:45Z", 68, 157, 2.430030, 1088062},
+	{"2026-12-04T10:29:24Z", 67, 5, 0.124676, 39145},
+	{"2026-12-04T10:31:53Z", 67, 2, 0.052648, 16162},
+	{"2026-12-04T10:36:19Z", 66, 6, 0.126342, 49896},
+	{"2026-12-04T10:49:04Z", 64, 9, 0.251867, 109470},
+	{"2026-12-05T07:17:10Z", 64, 0, 0, 0},
+	{"2026-12-05T07:24:08Z", 63, 0, 0, 0},
+	{"2026-12-05T07:27:53Z", 60, 2, 0.387448, 96538},
+	{"2026-12-06T02:25:43Z", 60, 0, 0, 0},
+	{"2026-12-06T02:25:43Z", 60, 0, 0, 0},
+}
+
+func TestReckonSpendFitsAgainFromAnotherModel(t *testing.T) {
+	first := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	pts, calls := chenSeries(t, "2026-11-24T03:40:21Z", 99, "2026-12-23T17:42:57Z", chenMonth)
+	// the whole cycle, as v0.1.5791 fitted it: chen's 0.749776, drift 0.3961
+	if s, why := fitSpend(pts, calls); s != nil || why != provider.SpendUnsteady {
+		t.Fatalf("the whole month: %+v %q, want unsteady", s, why)
+	}
+	check := func(name string, pts []provider.QuotaPoint, calls []spendCall, since time.Time) {
+		t.Helper()
+		got, why := reckonSpend(pts, calls, first)
+		if why != "" || got == nil {
+			t.Fatalf("%s: none, %q", name, why)
+		}
+		// chen: 14.818095 a window, 2.2648553685 a million tokens, R² 0.999154,
+		// from 12-04T06:56:40Z (their rows' cost is rounded to 1e-6)
+		if math.Abs(got.Cost-14.818095) > 1e-5 || math.Abs(got.PerM-2.2648553685) > 1e-6 || got.R2 != 0.999 ||
+			!near(got.Used, 26) || !near(got.Outside, 1) || got.Readings != 13 || got.Calls != 236 || got.Sure != "high" || !got.Since.Equal(since) {
+			t.Errorf("%s: %+v, want 14.818095 from 26 points, 1 outside, 13 readings, 236 calls, since %v", name, got, since)
+		}
+	}
+	at := time.Date(2026, 12, 4, 6, 56, 40, 0, time.UTC)
+	check("idle nine days and dearer after", pts, calls, at)
+
+	// the price alone: the nine days made 16 hours, the fit still starts
+	// where minimax-m4 did
+	const early = 8 * 24 * time.Hour
+	rows := slices.Clone(chenMonth)
+	for i := 21; i < len(rows); i++ {
+		to, _ := time.Parse(time.RFC3339, rows[i].to)
+		rows[i].to = to.Add(-early).Format(time.RFC3339)
+	}
+	pts, calls = chenSeries(t, "2026-11-24T03:40:21Z", 99, "2026-12-23T17:42:57Z", rows)
+	check("dearer after, not idle", pts, calls, at.Add(-early))
+}
+
+// A day or more with no fall, the vendor's price then halved for the
+// same calls: the cycle fits from the end of the idle stretch, and its
+// spend carried over it is dropped.
+func TestReckonSpendFitsAgainAfterAnIdleDay(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	pts, calls := spendSeries(start, []float64{100, 98, 96, 94, 92, 90, 90, 80, 70, 60, 50}, []float64{4, 4, 4, 4, 4, 2, 2, 2, 2, 2})
+	for i := 6; i < len(pts); i++ {
+		pts[i].At = pts[i].At.Add(72 * time.Hour)
+	}
+	for i := range calls {
+		if calls[i].at.After(pts[5].At) {
+			calls[i].at = calls[i].at.Add(72 * time.Hour)
+		}
+	}
+	got, why := reckonSpend(pts, calls, start.Add(-time.Hour))
+	if why != "" || got == nil || !near(got.Cost, 20) || !near(got.Used, 40) || got.Calls != 4 || got.Readings != 5 || !got.Since.Equal(pts[6].At) {
+		t.Fatalf("%+v %q, want 20 from the last 4 calls, since %v", got, why, pts[6].At)
+	}
+	// short of a day apart, the same readings are one fit, and don't bear it out
+	pts, calls = spendSeries(start, []float64{100, 98, 96, 94, 92, 90, 90, 80, 70, 60, 50}, []float64{4, 4, 4, 4, 4, 2, 2, 2, 2, 2})
+	if got, why := reckonSpend(pts, calls, start.Add(-time.Hour)); got != nil || why != provider.SpendUnsteady {
+		t.Errorf("an hour apart: %+v %q, want unsteady", got, why)
+	}
+}
+
+// chen's OpenCode Go 7 days, which fitted whole on v0.1.5791 and gave
+// the API's spend digit for digit: it gives the same now.
+func TestReckonSpendChensSevenDaysAsBefore(t *testing.T) {
+	pts, calls := chenSeries(t, "2026-12-04T07:11:49Z", 97, "2026-12-07T00:00:00Z", []chenRow{
+		{"2026-12-04T08:54:30Z", 94, 25, 0.210255, 162635},
+		{"2026-12-04T10:24:45Z", 62, 157, 2.430030, 1088062},
+		{"2026-12-04T10:29:24Z", 61, 5, 0.124676, 39145},
+		{"2026-12-04T10:31:53Z", 60, 2, 0.052648, 16162},
+		{"2026-12-04T10:36:19Z", 58, 6, 0.126342, 49896},
+		{"2026-12-04T10:49:04Z", 55, 9, 0.251867, 109470},
+		{"2026-12-05T07:17:10Z", 55, 0, 0, 0},
+		{"2026-12-05T07:24:08Z", 52, 0, 0, 0},
+		{"2026-12-05T07:27:53Z", 47, 2, 0.387448, 96538},
+		{"2026-12-06T02:25:43Z", 47, 0, 0, 0},
+		{"2026-12-06T02:25:43Z", 47, 0, 0, 0},
+	})
+	whole, _ := fitSpend(pts, calls)
+	got, why := reckonSpend(pts, calls, time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	if why != "" || got == nil || whole == nil || *got != *whole {
+		t.Fatalf("%+v %q, want the whole fit %+v", got, why, whole)
+	}
+	// the API's: cost 7.623970638297872, perM 2.29415957918136, used 47,
+	// outside 3, 12 readings, 206 calls, high
+	if math.Abs(got.Cost-7.623970638297872) > 1e-5 || math.Abs(got.PerM-2.29415957918136) > 1e-6 || !near(got.Used, 47) || !near(got.Outside, 3) ||
+		got.Readings != 12 || got.Calls != 206 || got.Sure != "high" || !got.Since.Equal(pts[0].At) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// chen in #help: Command Code's Credits tells its credits and when they
+// come back, but not how long a period runs, so its whole isn't told
+// from holds ("span", which the Routing page said as "no reset time").
+// Its calls say nothing of credits, so it is reckoned from its readings
+// as a share-used window is; a window counted in tokens still isn't.
+func TestWithWindowHoldsReckonsCreditsWithNoSpan(t *testing.T) {
+	holdsHome(t)
+	now := holdClock(t, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
+	reset := time.Date(2026, 12, 25, 14, 22, 57, 0, time.UTC)
+	start := now.Add(-7 * time.Hour)
+	left := []float64{100, 90, 80, 70, 60, 50}
+	var pts []provider.QuotaPoint
+	for i, l := range left {
+		pts = append(pts, provider.QuotaPoint{At: start.Add(time.Duration(i) * time.Hour), Left: l, ResetsAt: &reset})
+	}
+	const user = "API key …abcd"
+	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{"commandcode-plan|" + user: {"Credits": pts, "Tokens": pts}})
+	if err := provider.MergeQuotaHistory(b, now); err != nil {
+		t.Fatal(err)
+	}
+	Append(Record{Time: start.Add(-48 * time.Hour), Provider: "commandcode-plan", ProviderAccount: user, Model: "claude-opus-4-7", Output: 10, Status: 200})
+	for i := range 5 { // 2 each, at 25 a million out
+		Append(Record{Time: start.Add(time.Duration(i)*time.Hour + 30*time.Minute), Provider: "commandcode-plan", ProviderAccount: user, Model: "claude-opus-4-7", Output: 80000, Status: 200})
+	}
+	readAt := start.Add(5 * time.Hour)
+	cards := []provider.SubscriptionQuota{{Provider: "commandcode-plan", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
+		{Name: "Credits", Used: 50, Amount: 5, Limit: 10, Unit: "credits", ResetsAt: &reset},
+		{Name: "Tokens", Used: 50, Amount: 5e6, Limit: 1e7, Unit: "tokens", ResetsAt: &reset},
+	}}}
+	got := WithWindowHolds(cards, now)[0]
+	c := got.Windows[0]
+	if c.HoldsWhy != provider.HoldsNoSpan || c.Holds != nil {
+		t.Errorf("Credits holds: %+v why %q, want %q", c.Holds, c.HoldsWhy, provider.HoldsNoSpan)
+	}
+	if c.Spend == nil || c.SpendWhy != "" || !near(c.Spend.Cost, 20) || c.Spend.Calls != 5 {
+		t.Errorf("Credits spend: %+v why %q, want 20 from 5 calls", c.Spend, c.SpendWhy)
+	}
+	if tk := got.Windows[1]; tk.Spend != nil || tk.SpendWhy != "" {
+		t.Errorf("Tokens: %+v why %q, want neither", tk.Spend, tk.SpendWhy)
+	}
+	// no reset at all is still no clock
+	if _, _, why := holdsBounds(provider.SubscriptionQuota{User: user}, provider.QuotaWindow{Name: "Credits", Used: 50}, now); why != provider.HoldsNoClock {
+		t.Errorf("no reset: %q", why)
 	}
 }

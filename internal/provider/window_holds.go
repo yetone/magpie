@@ -93,6 +93,7 @@ const HoldsFloor = 5.0
 const (
 	HoldsLow        = "low"     // under HoldsFloor used
 	HoldsNoClock    = "clock"   // no reset clock, so no known start
+	HoldsNoSpan     = "span"    // a reset clock but no length, so no known start
 	HoldsBeforeLog  = "log"     // began before magpie's log does
 	HoldsNoneRouted = "none"    // magpie routed nothing it counts in it
 	HoldsCredits    = "credits" // a call in it may have been paid from credits
