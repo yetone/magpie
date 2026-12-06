@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -279,5 +281,39 @@ func TestPluginLoginSaysItIsSwitchedOff(t *testing.T) {
 	}
 	if row := lineWith(out, "fakeco"); !strings.Contains(row, "switched off") || !strings.Contains(row, "magpie provider on fakeco") {
 		t.Errorf("magpie providers, off: %q", row)
+	}
+}
+
+// magpie plugin login --account signs in to that account again when its
+// vendor named it another way since (WorkBuddy's nickname, where it was
+// named by its phone): the sign-in is that account's, under the name it
+// had, and the row it was added as twice before goes (Yanzhongixuy on X).
+func TestPluginLoginToAnAccountRenamed(t *testing.T) {
+	t.Setenv("FAKE_SAME", "1")
+	ctx := fakeCoHome(t)
+	noBrowser(t)
+	old := map[string]any{
+		"fakeco":        map[string]any{"type": "oauth", "refresh": "r-dead1", "access": "a", "expires": 0, "accountId": "17100571056", "uid": "u1"},
+		"fakeco#bbbbbb": map[string]any{"type": "oauth", "refresh": "r-31", "access": "a", "expires": 0, "accountId": "31@fake", "uid": "u1"},
+	}
+	b, _ := json.Marshal(old)
+	if err := os.WriteFile(plugin.AuthPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Providers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	piped(t, "2", "2", "nick/u1", "good")
+	out, err := said(t, func() error {
+		return pluginCmd([]string{"plugin", "login", "fakeco", "--account", "31@fake", "--no-open"})
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var m map[string]map[string]any
+	b, _ = os.ReadFile(plugin.AuthPath())
+	json.Unmarshal(b, &m)
+	if len(m) != 1 || m["fakeco#bbbbbb"]["refresh"] != "r-nick/u1" || m["fakeco#bbbbbb"]["accountId"] != "31@fake" {
+		t.Fatalf("saved %v", m)
 	}
 }

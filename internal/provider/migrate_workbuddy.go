@@ -16,7 +16,7 @@ func init() {
 	for _, w := range []*wbSite{wbCN, wbAI} {
 		movers[w.id] = &mover{
 			pkg:    "@magpie-community/opencode-workbuddy-auth",
-			min:    "0.2.55", // 0.2.55: a conversation goes on after magpie restarts in the bytes WorkBuddy cached: the salt its X-Conversation-ID is made with, and the system prompts sent moved or with a comma, are kept on disk instead of per run (unscientific-9 on Discord, 387,584 cached tokens before an update and 640 after; plugins#2102); the reasons for earlier mins are in this line's git history
+			min:    "0.2.56", // 0.2.56: auth.same says one uid and one enterprise is one account, so a sign-in again to an account WorkBuddy now names by its nickname renews its row by phone instead of adding it again as "31" (Yanzhongixuy on X); the reasons for earlier mins are in this line's git history
 			agents: []string{w.id},
 			out: func() ([]Moving, error) {
 				var out []Moving

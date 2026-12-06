@@ -265,6 +265,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
   auth: {
     provider: ID,
     single: process.env.FAKE_KEYLESS === "1",
+    // FAKE_SAME: one account is one uid, whatever it is named by now, as
+    // WorkBuddy's plugin says (its nickname names it, or its phone)
+    same: process.env.FAKE_SAME === "1" ? (a, b) => (a.uid && b.uid ? a.uid === b.uid : undefined) : undefined,
     methods: [
       { type: "api", label: "API key", ...(process.env.FAKE_KEYLESS === "1" ? { keyless: true, authorize: async (inputs) => ({ type: "success", key: inputs.credential || "public-fixture" }) } : {}) },
       {

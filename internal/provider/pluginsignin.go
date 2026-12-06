@@ -18,7 +18,9 @@ import (
 // shows is pasted back (SubmitSignInCallback). SignInStatus follows it,
 // as it does a built-in sign-in; its Agent is the provider's magpie id.
 // The account goes beside those signed in already, or replaces the one it
-// is. A built-in moved onto its plugin installs the CLI it runs through
+// is: the one it was started for (o.User, Sign in again on its row) first,
+// so a sign-in to that account renews its row and never adds it twice. A
+// built-in moved onto its plugin installs the CLI it runs through
 // first, as the built-in's sign-in did.
 func StartPluginSignIn(id string, method int, inputs map[string]string) (SignInState, error) {
 	return StartPluginSignInWith(id, method, inputs, SignInOptions{})
@@ -149,7 +151,8 @@ func InstallPluginCLI(ctx context.Context, id string) error {
 // sign-in to finish there, or for the code the page shows.
 func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string) error {
 	ctx, cancel := context.WithTimeout(s.via(context.Background()), time.Minute)
-	a, err := plugin.Authorize(ctx, id, method, inputs, plugin.NewAccount)
+	// signed in to again from its row: kept there when it is that account
+	a, err := plugin.AuthorizeAgain(ctx, id, method, inputs, PluginAccountKey(id, s.user))
 	cancel()
 	if err != nil {
 		return err
@@ -338,6 +341,31 @@ func pluginUsing(saved plugin.Saved, user string) bool {
 		}
 	}
 	return false
+}
+
+// PluginAccountKey is the key the plugin (OpenCode's id) keeps the account
+// user under, user as the accounts list names it: "" when none is.
+func PluginAccountKey(id, user string) string {
+	if user = strings.TrimSpace(user); user == "" {
+		return ""
+	}
+	for _, pp := range plugin.Cached() {
+		if pp.ID != id {
+			continue
+		}
+		names := pluginNames(pp)
+		for k, n := range names {
+			if n == user {
+				return k
+			}
+		}
+		for k, n := range names {
+			if strings.EqualFold(n, user) {
+				return k
+			}
+		}
+	}
+	return ""
 }
 
 // PluginUser is the account a plugin saved a sign-in under, as the

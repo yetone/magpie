@@ -641,23 +641,24 @@ type loginOpts struct {
 	account string
 }
 
-// pluginAccount is the account of pp that name names: its user, as the
-// accounts list names it, or its key. An error lists them when none is.
-func pluginAccount(pp plugin.Provider, name string) (string, error) {
+// pluginAccount is the account of pp that name names (its user, as the
+// accounts list names it, or its key): that user and its key. An error
+// lists them when none is.
+func pluginAccount(pp plugin.Provider, name string) (string, string, error) {
 	var users []string
 	for _, a := range pp.Accounts {
 		user := provider.PluginUser(plugin.Saved{Provider: pp.ID, Account: a.Key})
 		if strings.EqualFold(user, name) || a.Key == name {
-			return user, nil
+			return user, a.Key, nil
 		}
 		if user != "" {
 			users = append(users, user)
 		}
 	}
 	if len(users) == 0 {
-		return "", fmt.Errorf("%s has no account %q: none is signed in", pp.Name, name)
+		return "", "", fmt.Errorf("%s has no account %q: none is signed in", pp.Name, name)
 	}
-	return "", fmt.Errorf("%s has no account %q: its accounts are %s", pp.Name, name, strings.Join(users, ", "))
+	return "", "", fmt.Errorf("%s has no account %q: its accounts are %s", pp.Name, name, strings.Join(users, ", "))
 }
 
 func pluginLoginAs(ctx context.Context, name, method string, o loginOpts) error {
@@ -668,9 +669,11 @@ func pluginLoginAs(ctx context.Context, name, method string, o loginOpts) error 
 	if len(pp.Methods) == 0 {
 		return fmt.Errorf("%s's plugin has no way to sign in", pp.Name)
 	}
-	target := ""
+	// target is the account as the list names it, again its key: the
+	// sign-in is kept there when it is that account, under that name
+	target, again := "", ""
 	if o.account != "" {
-		if target, err = pluginAccount(pp, o.account); err != nil {
+		if target, again, err = pluginAccount(pp, o.account); err != nil {
 			return err
 		}
 	}
@@ -752,11 +755,11 @@ func pluginLoginAs(ctx context.Context, name, method string, o loginOpts) error 
 				return err
 			}
 		}
-		if saved, err = plugin.APIKey(ctx, pp.ID, m, inputs, key, plugin.NewAccount); err != nil {
+		if saved, err = plugin.APIKeyAgain(ctx, pp.ID, m, inputs, key, again); err != nil {
 			return err
 		}
 	} else {
-		a, err := plugin.Authorize(ctx, pp.ID, m, inputs, plugin.NewAccount)
+		a, err := plugin.AuthorizeAgain(ctx, pp.ID, m, inputs, again)
 		if err != nil {
 			return err
 		}

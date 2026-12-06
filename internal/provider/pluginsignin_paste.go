@@ -243,7 +243,7 @@ func (s *signInFlow) pastedPluginKey(raw string) error {
 	}
 	ctx, cancel := context.WithTimeout(s.via(context.Background()), time.Minute)
 	defer cancel()
-	saved, err := plugin.APIKey(ctx, s.pluginKey.id, s.pluginKey.method, nil, key, plugin.NewAccount)
+	saved, err := plugin.APIKeyAgain(ctx, s.pluginKey.id, s.pluginKey.method, nil, key, PluginAccountKey(s.pluginKey.id, s.user))
 	if err != nil {
 		s.mu.Lock()
 		s.claimed = false // the browser's own may still come, or a right key

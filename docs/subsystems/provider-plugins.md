@@ -534,7 +534,7 @@ A plugin's account whose sign-in its vendor refused (`lapsed`, or an allowance r
 
 A plugin sign-in's page is opened once. An `authorize` result may say `opened: true` (not OpenCode's field): the plugin's own CLI opened the page already. Grok's `grok login --device-auth` does this on macOS and Windows, where nothing turns it off, and magpie's opening it too showed two pages (andyfmyth on X; plugin 0.1.17, which on other systems gives grok a `BROWSER` that opens nothing instead). `host.js` passes it on as `Authorization.Opened`, then `SignInState.Opened`, and the desktop's `/api/plugin-signin`, `magpie plugin login` and the window in a browser tab (`startPluginSignIn`, and `followSignIn` after an install) then open nothing; the page's link is still shown (`TestPluginSignInPageOpensOnce`, `plugin-signin-opened.test.cjs`).
 
-`magpie plugin login <provider> --account <user>` signs in to one account again (#8763). The account is named as the accounts list names it, or by its key, and an unknown one is an error listing the provider's accounts before anything is asked. The sign-in goes through that account's proxy (`provider.ViaLogin`), as the window's Sign in again does, and still saves through `plugin.NewAccount`: the host's `settle` merges it into the account the vendor says it is, so a sign-in that lands on another account renews that one and never writes over the account asked for. That case is an error naming both accounts (`provider.PluginUser`), with how to sign in in a private window. `--no-open` prints the link and opens no browser, as `signInLinkOnly` does for every sign-in; a device code was taken at once by a default browser signed in to another account. `proc.OpenBrowser` opens a page in the browser `BROWSER` names (the first command found, `%s` the link, `none` for no browser), and in the system's default without one. `TestPluginLoginToAnAccount`, `TestBrowserIsTheOneBrowserNames`.
+`magpie plugin login <provider> --account <user>` signs in to one account again (#8763). The account is named as the accounts list names it, or by its key, and an unknown one is an error listing the provider's accounts before anything is asked. The sign-in goes through that account's proxy (`provider.ViaLogin`), as the window's Sign in again does, and still saves through `plugin.NewAccount`, with the account's key as `again` (`plugin.AuthorizeAgain`): the host's `settle` merges it into the account the vendor says it is, that one first, so a sign-in that lands on another account renews that one and never writes over the account asked for. That case is an error naming both accounts (`provider.PluginUser`), with how to sign in in a private window. `--no-open` prints the link and opens no browser, as `signInLinkOnly` does for every sign-in; a device code was taken at once by a default browser signed in to another account. `proc.OpenBrowser` opens a page in the browser `BROWSER` names (the first command found, `%s` the link, `none` for no browser), and in the system's default without one. `TestPluginLoginToAnAccount`, `TestBrowserIsTheOneBrowserNames`.
 
 A plugin sign-in magpie gives up on ends in the host too (#5016). The user's Cancel, or the sign-in's timeout (`signInTimeout`), ends `plugin.Finish`'s context, and `authorize`, `callback` and `apiKey` are cancellable calls (`cancellable` in [`host.go`](../../internal/plugin/host.go)), as a gateway request is: magpie writes `abort` for the call, and `host.js` (`signInSteps`) drops whatever the plugin answers after it, so nothing is saved, and counts the call as done at once. The plugin's own wait is told where the host can tell it: every fetch the plugin makes for the sign-in carries the sign-in's signal (`whileSigningIn`), and magpie's hook hands the signal to the plugin as a second argument, `callback(code, { signal })` and `authorize(inputs, { signal })` (OpenCode passes none), so a plugin that polls a file or its vendor for minutes (AStudio's waits on its desktop app's session file, plugins#658) can stop. Before, a session file written after Cancel still signed the account in. An `oauth` method's `authorize` that can't start says why as an `api` method's does, `{ type: "failed", error }`; `host.js` answers it, or a result with no `callback`, as the sign-in's failure (`plugin.Authorize` gives `ErrFailed` with the reason) instead of calling the callback it lacks, which reached the user as "s.a.callback is not a function". `TestCancelledSignInSavesNothing`, `TestCancelledSignInEndsThePluginsWait`, `TestCancelledSignInEndsItsFetch` and `TestSignInFailsWithThePluginsReason` in [`plugin_signinend_test.go`](../../internal/plugin/plugin_signinend_test.go).
 
@@ -610,6 +610,32 @@ answers are still omitted from metadata (`TestAPIPromptsKeyAskedAndMetadata`).
 its account slot and the account action says Sign in again. Existing records
 are not deleted. Other plugins keep multiple accounts. OpenCode ignores
 these optional fields; no provider id is special-cased in magpie.
+
+`auth.same(a, b)` says which two sign-ins (as `plugin-auth.json` keeps
+them) are one account: `true`, `false`, or anything else to leave it to
+the host's own rules (the same account id, a uid one of them is named by,
+the same secret). The host's `settle` asks it of a new sign-in against
+each account of its provider; the one it says is the same is replaced and
+keeps its account id (the name the user's settings, proxy and gateway keys
+know it by), and any other account it says is the same goes too (one
+added twice before). A hook that throws counts as no answer. A WorkBuddy
+account its vendor names by its nickname, where it was named by its
+phone, was added again by its next sign-in, named "31", beside its row
+that still said to sign in again (Yanzhongixuy on X); WorkBuddy's plugin
+from 0.2.56 says one uid and one enterprise is one account, and leaves
+desktop and key sign-ins to the host. A uid alone is not an account for
+every plugin (Kiro's is how it was signed in, "google" for every Google
+account), so the host never joins by uid without the plugin's word.
+
+Sign in again on an account's row tells the host which account it is
+for: the GUI sends the row's user (`POST /api/plugin-signin {user}`),
+`provider.PluginAccountKey` finds its key, and `plugin.AuthorizeAgain`
+(`plugin.APIKeyAgain` for a pasted key) sends it as `again`. The sign-in
+still saves to a new key; `settle` tries that account first, so of the
+accounts the sign-in is, that row is the one kept, and a sign-in that
+lands on another account never goes over it. `TestPluginSameAccountRenamedByItsVendor`,
+`TestPluginAgainWithoutSameKeepsApart`, `TestPluginSignInAgainKeepsItsRow`,
+`TestPluginLoginToAnAccountRenamed` (the fake plugin's `FAKE_SAME`).
 
 ### Accounts from a file
 
