@@ -2,11 +2,16 @@ package sessions
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Stats is what every session spent, day by day: all of them, not only the
@@ -25,6 +30,55 @@ type Stats struct {
 	// line — and a session whose last line is a setting or a fork's seed,
 	// written long after its last call, was listed but not counted.
 	Keys []string `json:"keys"`
+	// gateway are the sessions magpie knows only from the gateway's
+	// records (MergeExternalStats), the most recently active first. They
+	// are kept apart from Sessions, which the merge copied whole to add
+	// them: ~10 MB over a full history beside the Sessions it was copied
+	// from, kept for each range (#2278).
+	gateway []Summary
+	// shift is the days added to a session's days for the range's: the
+	// gateway's history can start before Sessions' From.
+	shift int
+}
+
+// eachSession calls f with Sessions and the gateway's, the most recently
+// active first, a Sessions one first of two as recent.
+func (st *Stats) eachSession(f func(*Summary)) {
+	i, j := 0, 0
+	for i < len(st.Sessions) || j < len(st.gateway) {
+		if j == len(st.gateway) || i < len(st.Sessions) && !st.gateway[j].Last.After(st.Sessions[i].Last) {
+			f(&st.Sessions[i])
+			i++
+		} else {
+			f(&st.gateway[j])
+			j++
+		}
+	}
+}
+
+// AllSessions is every session st counts, the gateway's among them, in
+// eachSession's order, each with its days in the range's: a copy, for a
+// reader that wants them as one list.
+func (st Stats) AllSessions() []Summary {
+	out := make([]Summary, 0, len(st.Sessions)+len(st.gateway))
+	st.eachSession(func(s *Summary) { out = append(out, st.shifted(*s)) })
+	return out
+}
+
+// shifted is s with its days in the range's.
+func (st Stats) shifted(s Summary) Summary {
+	if st.shift == 0 {
+		return s
+	}
+	s.Days = slices.Clone(s.Days)
+	for j := range s.Days {
+		s.Days[j] += st.shift
+	}
+	s.perDay = slices.Clone(s.perDay)
+	for j := range s.perDay {
+		s.perDay[j].day += st.shift
+	}
+	return s
 }
 
 // Summary is one session's share of a range.
@@ -57,16 +111,60 @@ type Summary struct {
 	Replies   int `json:"replies"`
 	ToolCalls int `json:"tool_calls"`
 
-	tools     map[string]int      // calls by tool
-	skills    map[string]int      // calls by skill
-	skillLast map[string]string   // the last date each skill was called
-	perDay    map[int]*summaryDay // by day after From
+	// slices and not maps: each range statsFor keeps holds them for every
+	// session, and a map of one or two names is a few hundred bytes
+	tools  counts       // calls by tool
+	skills counts       // calls by skill, with the last date of each
+	perDay []summaryDay // by day after From, in order
+	// threads are the ids summed in, its own first, when other threads
+	// of its conversation were (conversationsOf)
+	threads []string
+}
+
+// Threads are the ids of the sessions summed into s: its own, then any
+// Codex subagent threads of its conversation.
+func (s *Summary) Threads() []string {
+	if len(s.threads) == 0 {
+		return []string{s.ID}
+	}
+	return s.threads
 }
 
 // summaryDay is a session's day, for the overview's calendar and trends.
 type summaryDay struct {
+	day              int // after From
 	messages, output int
-	tools            map[string]int // calls by tool category
+	tools            counts // calls by tool category
+}
+
+// counts are calls by name, in the names' order.
+type counts []nameCount
+
+type nameCount struct {
+	name string
+	n    int
+	last string // a skill's: the last date it was called
+}
+
+// of is name's calls.
+func (c counts) of(name string) int {
+	if i, ok := slices.BinarySearchFunc(c, name, func(c nameCount, name string) int { return strings.Compare(c.name, name) }); ok {
+		return c[i].n
+	}
+	return 0
+}
+
+// countsOf is m in the names' order, with last's date for each when given.
+func countsOf(m map[string]int, last map[string]string) counts {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(counts, 0, len(m))
+	for name, n := range m {
+		out = append(out, nameCount{name: name, n: n, last: last[name]})
+	}
+	slices.SortFunc(out, func(a, b nameCount) int { return strings.Compare(a.name, b.name) })
+	return out
 }
 
 // Day is one local date's usage, cut fine enough for the page to filter
@@ -93,8 +191,10 @@ type Active struct {
 	Agent   string `json:"agent"`
 	Cwd     string `json:"cwd"`
 	Seconds int64  `json:"seconds"`
-	// Hours is Seconds again by the local hour of the day (24, or none)
-	Hours []int64 `json:"hours,omitempty"`
+	// Hours is Seconds again by the local hour of the day (24 in JSON, or
+	// none), only the hours with time held: each range statsFor keeps has
+	// one for every day, agent and folder, ~4.5 MB of mostly zeros at 24
+	Hours hours `json:"hours,omitempty"`
 }
 
 // StatsFor reads the usage of the last days days up to today, today
@@ -113,23 +213,49 @@ func StatsAt(days int, now time.Time) Stats { return statsAt(days, now) }
 // from one only magpie saw. Both come of one pass over the files, as the
 // overview asks for both on every poll (#2776).
 func StatsAndNative(days int) (Stats, map[string]bool) {
-	native := map[string]bool{}
-	return statsIn(days, time.Now(), native), native
+	st, native := StatsAndNativeAll([]int{days})
+	return st[0], native
+}
+
+// StatsAndNativeAll is StatsAndNative for each of days, from one pass:
+// the listing, the reads of changed files and every session's own sums
+// are the same whatever the range, and the page keeps 7, 30 and every
+// day, each read again behind it (statsFor in internal/gui, #2278).
+func StatsAndNativeAll(days []int) ([]Stats, map[string]bool) {
+	alias, names := provider.UsageAliasKeyed()
+	return statsKept(days, time.Now(), true, alias, names)
 }
 
 func statsAt(days int, now time.Time) Stats { return statsIn(days, now, nil) }
 
 // statsIn is statsAt, filling native as StatsAndNative says when not nil.
 func statsIn(days int, now time.Time, native map[string]bool) Stats {
-	now = now.In(time.Local)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	var since time.Time
-	from := ""
-	if days > 0 {
-		since = today.AddDate(0, 0, 1-days)
-		from = since.Format(time.DateOnly)
+	// read before the locks: it reads settings.json
+	alias, names := provider.UsageAliasKeyed()
+	return statsReadAll([]int{days}, now, native, alias, names)[0]
+}
+
+func statsRead(days int, now time.Time, native map[string]bool) Stats {
+	return statsReadAll([]int{days}, now, native, nil, "")[0]
+}
+
+// statsReadAll is statsRead for each of days, sharing what doesn't
+// depend on the range, with the models counted under alias's names (none
+// when nil), which names stands for (provider.UsageNamesKey).
+func statsReadAll(ranges []int, now time.Time, native map[string]bool, alias func(string) string, names string) []Stats {
+	out, listed := statsKept(ranges, now, native != nil, alias, names)
+	if native != nil {
+		maps.Copy(native, listed)
 	}
-	out := Stats{From: from, To: today.Format(time.DateOnly), Days: []Day{}, Sessions: []Summary{}, Keys: []string{}}
+	return out
+}
+
+// statsKept is statsReadAll, and the agent|id of every session listed when
+// native is asked for. The ranges' Stats, aliased, and the map are kept for
+// the next read (keptStats), so neither is written.
+func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) string, names string) ([]Stats, map[string]bool) {
+	now = now.In(Local())
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, Local())
 
 	storeMu.RLock()
 	defer storeMu.RUnlock()
@@ -141,28 +267,52 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 	// every changed file, whatever the range, so a wider range picked later
 	// finds them read rather than starting another run
 	refresh(files, files)
+	price, titles := pricer(), codexTitleOf()
+	if alias == nil {
+		names = "\x00none"
+	}
+	keptFor(files, today, names, price, titles)
+	out := make([]Stats, len(ranges))
+	var todo []int
+	for i, days := range ranges {
+		st, ok := keptStats.ranges[days]
+		if !ok {
+			todo = append(todo, i)
+		}
+		out[i] = st
+	}
+	if len(todo) == 0 && (!wantNative || keptStats.native != nil) {
+		return out, keptStats.native
+	}
+	price, titles = keptPrice(price), keptTitle(titles)
 	identities := codexIdentitySnapshot(files)
 	taskTitles := codexSubagentTaskTitles(files)
-	if native != nil {
-		groups := map[string][]file{}
-		for _, f := range files {
-			groups[f.key] = append(groups[f.key], f)
-		}
-		price := pricer()
-		for _, fs := range groups {
+	// each session as listed, by key: what native is made of, and what a
+	// range's sessions are summed up from
+	var listed map[string]Session
+	if wantNative {
+		groups := byKey(files, nil)
+		listed = make(map[string]Session, len(groups))
+		native := make(map[string]bool, len(groups))
+		for key, fs := range groups {
 			// as List: a session nothing was said in is not listed
-			if s, ok := assemble(fs, price); ok {
-				native[s.Agent+"|"+s.ID] = true
+			if s, ok := assembleListed(fs, price, titles); ok {
+				for _, k := range GatewayKeys(s) {
+					native[k] = true
+				}
+				listed[key] = s
 			}
 		}
+		keptStats.native = native
 	}
-	var want []file
-	for _, f := range files {
-		if !f.mod.Before(since) {
-			want = append(want, f)
-		}
-	}
-
+	// a copy of a conversation is counted in the session it is kept in
+	// (ccCopies): its subagents' files, and what its own file holds that
+	// the keeper's doesn't (ccCopyStates), not the messages both hold. A
+	// branch (ccFamily) is its own session, and counts only what the
+	// session it was forked from doesn't hold, so the shared part is
+	// counted once.
+	copies, branches := ccFamily(files)
+	copied := ccCopyStates(files, ccJoin(copies, branches))
 	// a subagent's file counts in the folder of its session's own file
 	folder := map[string]string{}
 	for _, f := range files {
@@ -170,28 +320,99 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 			folder[f.key] = st.Cwd
 		}
 	}
+	for _, i := range todo {
+		st := statsOfRange(ranges[i], today, files, copies, copied, folder, listed, identities, taskTitles, price, titles)
+		keepDesktop(st)
+		if alias != nil {
+			aliasOwned(&st, alias)
+		}
+		keepRange(ranges[i], st, ranges)
+		out[i] = st
+	}
+	keptStats.titles.settle()
+	return out, keptStats.native
+}
+
+// appsOf is the agent each session ran in, by key, where it isn't the one
+// whose files hold it (Session.App): a Claude Code session Claude Desktop's
+// Code tab ran is Desktop's, as its calls are (claudeCallLine), though its
+// transcript is in Claude Code's own folder; and one Cindy ran in Codex or
+// agy is Cindy's (cindyRan).
+func appsOf(files []file) map[string]string {
+	out := map[string]string{}
+	cindy := cindyRoots()
+	for _, f := range files {
+		if st := cache[f.path]; f.main && f.agent == "claude" && st != nil && desktopEntrypoint(st.Entry) {
+			out[f.key] = "claude-desktop"
+		}
+		// and a Codex rollout or agy conversation Cindy ran is Cindy's
+		if f.main && cindyRan(cindy, f.agent, f.path) {
+			out[f.key] = "cindy"
+		}
+	}
+	return out
+}
+
+// statsOfRange is one range's Stats from what statsReadAll read, with the
+// locks it holds. listed is every session as listed, by key, or nil to
+// assemble the range's own.
+func statsOfRange(days int, today time.Time, files []file, copies map[string]string, copied map[string]*state,
+	folder map[string]string, listed map[string]Session, identities map[string]CodexIdentity, taskTitles map[codexTaskTitle]string,
+	price func(string) *catalog.Price, titles func(string) string) Stats {
+	var since time.Time
+	from := ""
+	if days > 0 {
+		since = today.AddDate(0, 0, 1-days)
+		from = since.Format(time.DateOnly)
+	}
+	out := Stats{From: from, To: today.Format(time.DateOnly), Days: []Day{}, Sessions: []Summary{}, Keys: []string{}}
+
 	type uk struct{ date, agent, cwd, model string }
 	type ak struct{ date, agent, cwd string }
 	type act0 struct {
 		ms    int64
-		hours []int64
+		hours hours
 	}
 	use := map[uk]Tokens{}
 	act := map[ak]*act0{}
+	// each day's shares in peak hours, by peakKey: most days have none
+	hot := map[ak]map[string]Tokens{}
 	dates := map[string]bool{}
-	// each session's share: its files' models and dates in range
+	// each session's share: its files' models and dates in range. A
+	// session has few of either, so they are slices, not maps: each poll
+	// made a session's maps for every session of every range (#2278)
+	type dayShare struct {
+		date             string
+		counted          bool // something was said, spent or worked that day
+		messages, output int
+		tools            map[string]int
+	}
+	type modelShare struct {
+		model string
+		t     Tokens
+	}
 	type share struct {
-		models           map[string]Tokens
+		models           []modelShare
 		active           int64
-		dates            map[string]bool
 		prompts, replies int
 		tools, skills    map[string]int
 		skillLast        map[string]string
-		perDate          map[string]*summaryDay
+		perDate          []dayShare
+		peaks            map[string]Tokens
 	}
 	shares := map[string]*share{}
-	for _, f := range want {
+	apps := appsOf(files)
+	for _, f := range files {
+		if f.mod.Before(modOf(since)) || (copies[f.key] != "" && copied[f.path] == nil) {
+			continue
+		}
 		st := cache[f.path]
+		if keeper := copies[f.key]; keeper != "" {
+			st, f.key = copied[f.path], keeper
+		} else if own := copied[f.path]; own != nil {
+			// a branch's file: what it said on its own
+			st = own
+		}
 		if st == nil {
 			continue
 		}
@@ -199,70 +420,93 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 		if cwd == "" {
 			cwd = st.Cwd
 		}
-		for date, d := range st.Days {
+		agent := cmp.Or(apps[f.key], f.agent)
+		for date, d := range st.Days.all() {
 			if date == "" || date < from || date > out.To {
 				continue
 			}
-			for model, t := range d.Models {
+			for model, t := range d.Models.all() {
 				if t.zero() {
 					continue
 				}
-				k := uk{date, f.agent, cwd, model}
+				k := uk{date, agent, cwd, model}
 				u := use[k]
 				u.add(t)
 				use[k] = u
 				dates[date] = true
 			}
+			if d.Peaks != nil {
+				k := ak{date, agent, cwd}
+				hot[k] = peaksOf(hot[k], d)
+			}
 			if d.Active > 0 {
-				k := ak{date, f.agent, cwd}
+				k := ak{date, agent, cwd}
 				a := act[k]
 				if a == nil {
 					a = &act0{}
 					act[k] = a
 				}
 				a.ms += d.Active
-				if len(d.Hours) == 24 {
-					if a.hours == nil {
-						a.hours = make([]int64, 24)
-					}
-					for h, ms := range d.Hours {
-						a.hours[h] += ms
+				if d.Hours != nil {
+					for _, e := range d.Hours {
+						a.hours.add(hourOf(e), msOf(e))
 					}
 				}
 				dates[date] = true
 			}
 			sh := shares[f.key]
 			if sh == nil {
-				sh = &share{models: map[string]Tokens{}, dates: map[string]bool{}, tools: map[string]int{},
-					skills: map[string]int{}, skillLast: map[string]string{}, perDate: map[string]*summaryDay{}}
+				// tools and skills are made once a day has some: most
+				// sessions' days have none
+				sh = &share{}
 				shares[f.key] = sh
 			}
-			pd := sh.perDate[date]
-			if pd == nil {
-				pd = &summaryDay{tools: map[string]int{}}
-				sh.perDate[date] = pd
+			// a session's files mostly come in date order: look from the end
+			pi := len(sh.perDate) - 1
+			for pi >= 0 && sh.perDate[pi].date != date {
+				pi--
 			}
-			for model, t := range d.Models {
+			if pi < 0 {
+				sh.perDate = append(sh.perDate, dayShare{date: date})
+				pi = len(sh.perDate) - 1
+			}
+			pd := &sh.perDate[pi]
+			for model, t := range d.Models.all() {
 				if !t.zero() {
-					u := sh.models[model]
-					u.add(t)
-					sh.models[model] = u
-					sh.dates[date] = true
+					mi := slices.IndexFunc(sh.models, func(m modelShare) bool { return m.model == model })
+					if mi < 0 {
+						sh.models = append(sh.models, modelShare{model: model})
+						mi = len(sh.models) - 1
+					}
+					sh.models[mi].t.add(t)
+					pd.counted = true
 					pd.output += t.Output
 				}
+			}
+			if d.Peaks != nil {
+				sh.peaks = peaksOf(sh.peaks, d)
 			}
 			sh.prompts += d.Prompts
 			sh.replies += d.Replies
 			if d.Prompts+d.Replies > 0 {
-				sh.dates[date] = true
+				pd.counted = true
 				dates[date] = true
 			}
 			pd.messages += d.Prompts + d.Replies
-			for name, n := range d.Tools {
+			for name, n := range d.Tools.all() {
+				if sh.tools == nil {
+					sh.tools = map[string]int{}
+				}
+				if pd.tools == nil {
+					pd.tools = map[string]int{}
+				}
 				sh.tools[name] += n
 				pd.tools[ToolCategory(name)] += n
 			}
-			for name, n := range d.Skills {
+			for name, n := range d.Skills.all() {
+				if sh.skills == nil {
+					sh.skills, sh.skillLast = map[string]int{}, map[string]string{}
+				}
 				sh.skills[name] += n
 				if date > sh.skillLast[name] {
 					sh.skillLast[name] = date
@@ -270,29 +514,37 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 			}
 			if d.Active > 0 {
 				sh.active += d.Active
-				sh.dates[date] = true
+				pd.counted = true
 			}
 		}
 	}
 
+	// each day's rows made to size: grown by append, every range kept
+	// held the slack of each doubling (#2278)
+	nUse, nAct := map[string]int{}, map[string]int{}
+	for k := range use {
+		nUse[k.date]++
+	}
+	for k := range act {
+		nAct[k.date]++
+	}
 	byDate := map[string]*Day{}
 	for date := range dates {
-		byDate[date] = &Day{Date: date, Usage: []Usage{}, Active: []Active{}}
+		byDate[date] = &Day{Date: date, Usage: make([]Usage, 0, nUse[date]), Active: make([]Active, 0, nAct[date])}
 	}
-	price := pricer()
 	for k, t := range use {
 		u := Usage{Agent: k.agent, Cwd: k.cwd, Model: k.model, Tokens: t}
 		if p := price(k.model); p != nil {
-			u.Cost, u.Priced = p.At(0).CostSplit(t.Input, t.Output, t.CacheRead, t.CacheWrite, t.CacheWrite1h), true
+			u.Cost, u.Priced = costIn(*p, k.model, t, hot[ak{k.date, k.agent, k.cwd}]), true
 		}
 		byDate[k.date].Usage = append(byDate[k.date].Usage, u)
 	}
 	for k, a := range act {
 		v := Active{Agent: k.agent, Cwd: k.cwd, Seconds: a.ms / 1000}
 		if a.hours != nil {
-			v.Hours = make([]int64, 24)
-			for h, ms := range a.hours {
-				v.Hours[h] = ms / 1000
+			v.Hours = make(hours, len(a.hours))
+			for i, e := range a.hours {
+				v.Hours[i] = hourEntry(hourOf(e), msOf(e)/1000)
 			}
 		}
 		byDate[k.date].Active = append(byDate[k.date].Active, v)
@@ -325,57 +577,67 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 		}
 	}
 
-	groups := map[string][]file{}
-	for _, f := range files {
-		if shares[f.key] != nil {
-			groups[f.key] = append(groups[f.key], f)
-		}
+	var groups map[string][]file
+	if listed == nil {
+		groups = byKey(files, func(f *file) bool { return shares[f.key] != nil })
 	}
-	first, _ := time.ParseInLocation(time.DateOnly, out.From, time.Local)
+	first, _ := time.ParseInLocation(time.DateOnly, out.From, Local())
+	// made to size: grown by append, 34k sessions' list held a quarter
+	// more than its rows, and every copy it was grown through (#2278)
+	out.Sessions = make([]Summary, 0, len(shares))
 	for key, sh := range shares {
-		if len(sh.dates) == 0 {
+		if !slices.ContainsFunc(sh.perDate, func(pd dayShare) bool { return pd.counted }) {
 			continue
 		}
-		s, ok := assemble(groups[key], price)
+		var s Session
+		var ok bool
+		if listed != nil {
+			s, ok = listed[key]
+		} else {
+			s, ok = assembleListed(groups[key], price, titles)
+		}
 		if !ok {
 			continue
 		}
 		setSessionCodexIdentity(&s, identities)
 		setSessionCodexTaskTitle(&s, taskTitles)
-		sum := Summary{Key: key, Agent: s.Agent, ID: s.ID, Cwd: cmp.Or(folder[key], s.Cwd), Title: clip(s.Title, 160),
+		sum := Summary{Key: key, Agent: cmp.Or(s.App, s.Agent), ID: s.ID, Cwd: cmp.Or(folder[key], s.Cwd), Title: clip(s.Title, titleKept),
 			Nickname: s.Nickname,
 			Last:     s.Last, Role: s.Role, ParentSession: s.ParentSession, RootSession: s.RootSession, Priced: true, Active: sh.active / 1000, Models: []string{}, Days: []int{},
-			Prompts: sh.prompts, Replies: sh.replies, tools: sh.tools, skills: sh.skills, skillLast: sh.skillLast,
-			perDay: map[int]*summaryDay{}}
+			Prompts: sh.prompts, Replies: sh.replies, tools: countsOf(sh.tools, nil), skills: countsOf(sh.skills, sh.skillLast)}
 		for _, n := range sh.tools {
 			sum.ToolCalls += n
 		}
-		for date, pd := range sh.perDate {
-			if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil {
-				sum.perDay[int(math.Round(t.Sub(first).Hours()/24))] = pd
+		sum.perDay = make([]summaryDay, 0, len(sh.perDate))
+		for _, pd := range sh.perDate {
+			t, err := time.ParseInLocation(time.DateOnly, pd.date, Local())
+			if err != nil {
+				continue
+			}
+			// whole days, across a change of the clocks too
+			day := int(math.Round(t.Sub(first).Hours() / 24))
+			sum.perDay = append(sum.perDay, summaryDay{day: day, messages: pd.messages, output: pd.output, tools: countsOf(pd.tools, nil)})
+			if pd.counted {
+				sum.Days = append(sum.Days, day)
 			}
 		}
-		for model, t := range sh.models {
-			sum.Tokens.add(t)
-			sum.Models = append(sum.Models, model)
-			if p := price(model); p != nil {
-				sum.Cost += p.At(0).CostSplit(t.Input, t.Output, t.CacheRead, t.CacheWrite, t.CacheWrite1h)
+		slices.SortFunc(sum.perDay, func(a, b summaryDay) int { return cmp.Compare(a.day, b.day) })
+		// in the models' order, as assembleListed sums a session's cost
+		slices.SortFunc(sh.models, func(a, b modelShare) int { return cmp.Compare(a.model, b.model) })
+		for _, m := range sh.models {
+			sum.Tokens.add(m.t)
+			if p := price(m.model); p != nil {
+				sum.Cost += costIn(*p, m.model, m.t, sh.peaks)
 			} else {
 				sum.Priced = false
 			}
 		}
-		sort.Slice(sum.Models, func(i, j int) bool {
-			a, b := sh.models[sum.Models[i]], sh.models[sum.Models[j]]
-			if a.Input+a.Output != b.Input+b.Output {
-				return a.Input+a.Output > b.Input+b.Output
-			}
-			return sum.Models[i] < sum.Models[j]
+		slices.SortStableFunc(sh.models, func(a, b modelShare) int {
+			return cmp.Compare(b.t.Input+b.t.Output, a.t.Input+a.t.Output)
 		})
-		for date := range sh.dates {
-			if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil {
-				// whole days, across a change of the clocks too
-				sum.Days = append(sum.Days, int(math.Round(t.Sub(first).Hours()/24)))
-			}
+		sum.Models = make([]string, 0, len(sh.models))
+		for _, m := range sh.models {
+			sum.Models = append(sum.Models, m.model)
 		}
 		sort.Ints(sum.Days)
 		out.Sessions = append(out.Sessions, sum)
@@ -388,18 +650,25 @@ func statsIn(days int, now time.Time, native map[string]bool) Stats {
 		return a.Key < b.Key
 	})
 	// keys after the sort, so they name the sessions in the order they are in
+	out.Keys = make([]string, 0, len(out.Sessions))
 	for _, s := range out.Sessions {
 		out.Keys = append(out.Keys, s.Key)
 	}
 	return out
 }
 
-// clip cuts s to at most n characters, with an ellipsis.
+// titleKept is as long as a title gets from title(): 160 characters and
+// the ellipsis.
+const titleKept = 161
+
+// clip cuts s to at most n characters, with an ellipsis. One that fits is
+// s itself: the overview's titles are the cached sessions' own strings, not
+// a copy of each in every range kept (statsFor).
 func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
+	r := []rune(s)
 	return strings.TrimSpace(string(r[:n-1])) + "…"
 }
 
@@ -484,34 +753,44 @@ type Skill struct {
 // ("" for any), with the n that spent the most each way.
 func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 	out := Overview{Days: []int{}, Top: map[string][]Summary{}}
-	first, err1 := time.ParseInLocation(time.DateOnly, st.From, time.Local)
-	last, err2 := time.ParseInLocation(time.DateOnly, st.To, time.Local)
+	first, err1 := time.ParseInLocation(time.DateOnly, st.From, Local())
+	last, err2 := time.ParseInLocation(time.DateOnly, st.To, Local())
 	if err1 == nil && err2 == nil && !last.Before(first) {
 		out.Days = make([]int, int(math.Round(last.Sub(first).Hours()/24))+1)
 	}
 	out.Messages, out.Output = make([]int, len(out.Days)), make([]int, len(out.Days))
-	var in []Summary
-	var spent []int
-	for _, s := range st.Sessions {
+	// the sessions are pointed to, not copied: a Summary is ~400 bytes, and
+	// the Sessions page's poll copied all of them four times, ~1.5 GB in
+	// two minutes over 34k sessions while an agent worked (#2278)
+	all := len(st.Sessions) + len(st.gateway)
+	in := make([]*Summary, 0, all)
+	st.eachSession(func(s *Summary) {
 		if agent != "" && s.Agent != agent || cwd != "" && s.Cwd != cwd || model != "" && !slices.Contains(s.Models, model) {
-			continue
+			return
 		}
 		in = append(in, s)
+	})
+	// what is counted is conversations: a Codex subagent thread is summed
+	// into the conversation over it (shangyuan0818 on X)
+	in = conversationsOf(in)
+	spent := make([]int, 0, len(in))
+	for _, s := range in {
 		spent = append(spent, s.Input+s.Output)
 		for _, d := range s.Days {
-			if d >= 0 && d < len(out.Days) {
+			if d += st.shift; d >= 0 && d < len(out.Days) {
 				out.Days[d]++
 			}
 		}
-		for d, pd := range s.perDay {
-			if d >= 0 && d < len(out.Days) {
+		for _, pd := range s.perDay {
+			if d := pd.day + st.shift; d >= 0 && d < len(out.Days) {
 				out.Messages[d] += pd.messages
 				out.Output[d] += pd.output
 			}
 		}
 	}
 	out.Shape = shapes(in)
-	out.Tools = toolUse(in, first, n)
+	// a session's days are after the day st.shift days after From
+	out.Tools = toolUse(in, first.AddDate(0, 0, st.shift), n)
 	out.Skills = skillUse(in, n)
 	out.Count = len(in)
 	if len(spent) > 0 {
@@ -520,25 +799,140 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 		rank := func(p float64) int { return spent[max(0, int(math.Ceil(p*float64(len(spent))))-1)] }
 		out.Median, out.P90 = rank(0.5), rank(0.9)
 	}
-	for by, v := range map[string]func(Summary) float64{
-		"tokens": func(s Summary) float64 { return float64(s.Input + s.Output) },
-		"cost":   func(s Summary) float64 { return s.Cost },
-		"active": func(s Summary) float64 { return float64(s.Active) },
+	top := make([]*Summary, len(in))
+	for by, v := range map[string]func(*Summary) float64{
+		"tokens": func(s *Summary) float64 { return float64(s.Input + s.Output) },
+		"cost":   func(s *Summary) float64 { return s.Cost },
+		"active": func(s *Summary) float64 { return float64(s.Active) },
 	} {
-		top := slices.Clone(in)
+		copy(top, in)
 		sort.SliceStable(top, func(i, j int) bool { return v(top[i]) > v(top[j]) })
 		k := 0
 		for k < len(top) && k < n && v(top[k]) > 0 {
 			k++
 		}
-		out.Top[by] = top[:k]
+		out.Top[by] = make([]Summary, k)
+		for i, s := range top[:k] {
+			out.Top[by][i] = st.shifted(*s)
+		}
+	}
+	return out
+}
+
+// conversationsOf is in with each subagent that is a session of its own
+// (Codex's threads, Role "subagent") summed into the conversation at the
+// top of its chain of parents, when that one is in too: one session, what
+// its threads spent, said and called added up, as a Claude Code session's
+// subagent files are added into it. The overview then counts, ranks and
+// buckets conversations, as the lists show them (Whole). A conversation
+// with subagents is a copy; every other is in's own pointer.
+func conversationsOf(in []*Summary) []*Summary {
+	key := func(agent, id string) string { return agent + "\x00" + id }
+	t := tops(len(in), func(i int) (string, string) {
+		s := in[i]
+		if s.Role != codexRoleSubagent || s.ParentSession == "" {
+			return key(s.Agent, s.ID), ""
+		}
+		return key(s.Agent, s.ID), key(s.Agent, s.ParentSession)
+	})
+	var under map[int][]int
+	for i, top := range t {
+		if top != i {
+			if under == nil {
+				under = map[int][]int{}
+			}
+			under[top] = append(under[top], i)
+		}
+	}
+	if under == nil {
+		return in
+	}
+	out := make([]*Summary, 0, len(in))
+	for i, top := range t {
+		if top != i {
+			continue
+		}
+		kids := under[i]
+		if len(kids) == 0 {
+			out = append(out, in[i])
+			continue
+		}
+		c := *in[i]
+		c.Models, c.Days, c.perDay = slices.Clone(c.Models), slices.Clone(c.Days), slices.Clone(c.perDay)
+		c.threads = append(make([]string, 0, 1+len(kids)), c.ID)
+		for _, k := range kids {
+			c.fold(in[k])
+			c.threads = append(c.threads, in[k].ID)
+		}
+		out = append(out, &c)
+	}
+	return out
+}
+
+// fold adds o's share of the range into s, whose slices are its own.
+func (s *Summary) fold(o *Summary) {
+	s.Tokens.add(o.Tokens)
+	s.Cost += o.Cost
+	if o.Last.After(s.Last) {
+		s.Last = o.Last
+	}
+	s.Priced = s.Priced && o.Priced
+	s.Active += o.Active
+	s.Prompts += o.Prompts
+	s.Replies += o.Replies
+	s.ToolCalls += o.ToolCalls
+	for _, m := range o.Models {
+		if !slices.Contains(s.Models, m) {
+			s.Models = append(s.Models, m)
+		}
+	}
+	for _, d := range o.Days {
+		if i, ok := slices.BinarySearch(s.Days, d); !ok {
+			s.Days = slices.Insert(s.Days, i, d)
+		}
+	}
+	s.tools = s.tools.plus(o.tools)
+	s.skills = s.skills.plus(o.skills)
+	for _, od := range o.perDay {
+		i, ok := slices.BinarySearchFunc(s.perDay, od.day, func(d summaryDay, day int) int { return cmp.Compare(d.day, day) })
+		if !ok {
+			s.perDay = slices.Insert(s.perDay, i, summaryDay{day: od.day})
+		}
+		d := &s.perDay[i]
+		d.messages += od.messages
+		d.output += od.output
+		d.tools = d.tools.plus(od.tools)
+	}
+}
+
+// plus is c and o's calls together, a new list, in the names' order; a
+// skill's last date the later of the two.
+func (c counts) plus(o counts) counts {
+	if len(o) == 0 {
+		return c
+	}
+	out := make(counts, 0, len(c)+len(o))
+	i, j := 0, 0
+	for i < len(c) || j < len(o) {
+		switch {
+		case j == len(o) || i < len(c) && c[i].name < o[j].name:
+			out = append(out, c[i])
+			i++
+		case i == len(c) || o[j].name < c[i].name:
+			out = append(out, o[j])
+			j++
+		default:
+			out = append(out, nameCount{name: c[i].name, n: c[i].n + o[j].n, last: max(c[i].last, o[j].last)})
+			i++
+			j++
+		}
 	}
 	return out
 }
 
 // shapes buckets the sessions that told their messages, or for minutes
 // those that were at work.
-func shapes(in []Summary) map[string]Shape {
+func shapes(in []*Summary) map[string]Shape {
 	out := map[string]Shape{}
 	for by, edges := range shapeEdges {
 		sh := Shape{Edges: edges, Counts: make([]int, len(edges))}
@@ -572,10 +966,13 @@ func shapes(in []Summary) map[string]Shape {
 	return out
 }
 
-// toolUse sums up the sessions' tool calls, the n most called.
-func toolUse(in []Summary, first time.Time, n int) ToolUse {
+// toolUse sums up the sessions' tool calls, the n most called. The callers
+// spell a tool's name either way ("bash", "Bash"), so its spellings are one
+// tool here, shown as its summary spells it.
+func toolUse(in []*Summary, first time.Time, n int) ToolUse {
 	out := ToolUse{Top: []ToolStat{}, Categories: []ToolStat{}, Weeks: []ToolWeek{}}
 	tools, cats := map[string]*ToolStat{}, map[string]*ToolStat{}
+	shown, said := map[string]string{}, map[string]int{} // the spelling a tool is shown by, the calls each spelling has
 	weeks := map[string]map[string]int{}
 	for _, s := range in {
 		if s.ToolCalls == 0 {
@@ -583,43 +980,60 @@ func toolUse(in []Summary, first time.Time, n int) ToolUse {
 		}
 		out.Sessions++
 		out.Calls += s.ToolCalls
-		seen := map[string]bool{}
-		for name, c := range s.tools {
-			t := tools[name]
+		seen, seenTool := map[string]bool{}, map[string]bool{}
+		for _, tc := range s.tools {
+			name, c := tc.name, tc.n
+			key := strings.ToLower(name) // one tool apiece, its spellings together
+			t := tools[key]
 			if t == nil {
-				t = &ToolStat{Name: name, Category: ToolCategory(name)}
-				tools[name] = t
+				t = &ToolStat{Name: name}
+				tools[key] = t
 			}
 			t.Calls += c
-			t.Sessions++
-			cat := cats[t.Category]
+			if !seenTool[key] {
+				seenTool[key] = true
+				t.Sessions++
+			}
+			said[name] += c
+			if best := shown[key]; best == "" || said[name] > said[best] || (said[name] == said[best] && name < best) {
+				shown[key] = name // its most called spelling, the first in byte order on a tie
+			}
+			// the legend counts each spelling under its own category, as
+			// the weeks do (pd.tools): "task" and "Task" are two there
+			k := ToolCategory(name)
+			cat := cats[k]
 			if cat == nil {
-				cat = &ToolStat{Name: t.Category}
-				cats[t.Category] = cat
+				cat = &ToolStat{Name: k}
+				cats[k] = cat
 			}
 			cat.Calls += c
-			if !seen[t.Category] {
-				seen[t.Category] = true
+			if !seen[k] {
+				seen[k] = true
 				cat.Sessions++
 			}
 		}
 		if first.IsZero() {
 			continue
 		}
-		for d, pd := range s.perDay {
-			day := first.AddDate(0, 0, d)
+		for _, pd := range s.perDay {
+			day := first.AddDate(0, 0, pd.day)
 			mon := day.AddDate(0, 0, -(int(day.Weekday())+6)%7).Format(time.DateOnly)
 			w := weeks[mon]
 			if w == nil {
 				w = map[string]int{}
 				weeks[mon] = w
 			}
-			for cat, c := range pd.tools {
-				w[cat] += c
+			for _, c := range pd.tools {
+				w[c.name] += c.n
 			}
 		}
 	}
-	for _, t := range tools {
+	for key, t := range tools {
+		t.Name = shown[key]
+		t.Category = ToolCategory(t.Name)
+		if strings.EqualFold(t.Name, t.Category) {
+			t.Name = t.Category // "bash" shown as the summary's "Bash"
+		}
 		out.Top = append(out.Top, *t)
 	}
 	for _, c := range cats {
@@ -637,12 +1051,13 @@ func toolUse(in []Summary, first time.Time, n int) ToolUse {
 }
 
 // skillUse sums up the skills the sessions called up, the n most called.
-func skillUse(in []Summary, n int) SkillUse {
+func skillUse(in []*Summary, n int) SkillUse {
 	out := SkillUse{Top: []Skill{}}
 	skills := map[string]*Skill{}
 	projects := map[string]map[string]int{}
 	for _, s := range in {
-		for name, c := range s.skills {
+		for _, sc := range s.skills {
+			name, c := sc.name, sc.n
 			k := skills[name]
 			if k == nil {
 				k = &Skill{Name: name, Agents: map[string]int{}, Projects: []ToolStat{}}
@@ -652,7 +1067,7 @@ func skillUse(in []Summary, n int) SkillUse {
 			k.Calls += c
 			k.Sessions++
 			k.Agents[s.Agent] += c
-			k.Last = max(k.Last, s.skillLast[name])
+			k.Last = max(k.Last, sc.last)
 			projects[name][s.Cwd] += c
 			out.Calls += c
 		}

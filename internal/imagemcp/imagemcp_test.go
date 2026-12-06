@@ -16,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/gateway"
 )
 
 var png = []byte("\x89PNG\r\n\x1a\n fake")
@@ -30,6 +33,10 @@ type gw struct {
 
 func (g *gw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
+	if r.URL.Path == gateway.ImageMCPPath {
+		modelsMCP(w, b)
+		return
+	}
 	g.mu.Lock()
 	g.path, g.body, g.ua = append(g.path, r.URL.Path), append(g.body, string(b)), append(g.ua, r.Header.Get("User-Agent"))
 	g.mu.Unlock()
@@ -46,6 +53,33 @@ func (g *gw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data = append(data, map[string]string{"b64_json": base64.StdEncoding.EncodeToString(png), "mime_type": "image/png"})
 	}
 	json.NewEncoder(w).Encode(map[string]any{"model": "art/gpt-image-1", "data": data})
+}
+
+// modelsMCP is the gateway's image MCP server as the stdio one asks it:
+// the model argument tools/list gives, and which model one asked is.
+func modelsMCP(w http.ResponseWriter, b []byte) {
+	var m struct {
+		ID     any    `json:"id"`
+		Method string `json:"method"`
+		Params struct {
+			Model string `json:"model"`
+		} `json:"params"`
+	}
+	json.Unmarshal(b, &m)
+	out := map[string]any{"jsonrpc": "2.0", "id": m.ID}
+	switch m.Method {
+	case "tools/list":
+		out["result"] = map[string]any{"tools": []any{map[string]any{"name": "generate_image", "inputSchema": map[string]any{"properties": map[string]any{
+			"model": map[string]any{"type": "string", "enum": []string{"art/gpt-image-1", "art/painter"}, "description": "The image model to use."}}}}}}
+	case gateway.MediaModelMethod:
+		switch m.Params.Model {
+		case "art/painter", "painter":
+			out["result"] = map[string]any{"model": "art/painter"}
+		default:
+			out["error"] = map[string]any{"code": -32602, "message": "generate_image: \"" + m.Params.Model + "\" isn't an image model that can be used here. Pick one of: art/gpt-image-1, art/painter"}
+		}
+	}
+	json.NewEncoder(w).Encode(out)
 }
 
 // client talks to a server over pipes, answering roots/list with root, and
@@ -125,7 +159,7 @@ func TestGenerateSavesInTheProject(t *testing.T) {
 	c := start(t, g, project)
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"roots": map[string]any{}}, "clientInfo": map[string]any{"name": "claude-code", "version": "2.1.0"}})
 	tools := c.call("tools/list", map[string]any{})
-	if b, _ := json.Marshal(tools); !strings.Contains(string(b), `"generate_image"`) {
+	if b, _ := json.Marshal(tools); !strings.Contains(string(b), `"generate_image"`) || !strings.Contains(string(b), `"enum":["art/gpt-image-1","art/painter"]`) {
 		t.Fatalf("tools %s", b)
 	}
 	r := c.call("tools/call", map[string]any{"name": "generate_image", "arguments": map[string]any{"prompt": "A Magpie, on a branch!", "n": 2}})
@@ -162,11 +196,11 @@ func TestGenerateSavesInTheProject(t *testing.T) {
 func TestGatewayRefusalIsAToolError(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
-		io.WriteString(w, `{"error":{"message":"no model draws: pick one in Settings → Images → Image generation"}}`)
+		io.WriteString(w, `{"error":{"message":"no model draws: pick one in Settings → Models → Images → Image generation"}}`)
 	}))
 	defer up.Close()
 	s := &server{gateway: up.URL, client: http.DefaultClient, agent: "x", pending: map[string]chan rpc{}}
-	_, err := s.generate(json.RawMessage(`{"prompt":"x"}`))
+	_, err := s.generate(json.RawMessage(`{"prompt":"x"}`), nil, caller{agent: s.agent})
 	if err == nil || !strings.Contains(err.Error(), "Image generation") {
 		t.Fatalf("err = %v", err)
 	}
@@ -203,10 +237,19 @@ type vgw struct {
 	asked   int
 	ending  string // completed (default), failed, stuck
 	content []byte
+	// busy status checks are answered 429, as WorkBuddy's edge did for
+	// SKULLVEK, with retryAfter as their Retry-After; at is when each came
+	busy       int
+	retryAfter string
+	at         []time.Time
 }
 
 func (g *vgw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
+	if r.URL.Path == gateway.ImageMCPPath {
+		http.NotFound(w, r)
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.path, g.body = append(g.path, r.Method+" "+r.URL.Path), append(g.body, string(b))
@@ -220,6 +263,16 @@ func (g *vgw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, `{"id":"video_grok.r1.1","object":"video","status":"queued","model":"grok/grok-imagine-video"}`)
 	case r.URL.Path == "/v1/videos/video_grok.r1.1":
+		g.at = append(g.at, time.Now())
+		if g.busy > 0 {
+			g.busy--
+			if g.retryAfter != "" {
+				w.Header().Set("Retry-After", g.retryAfter)
+			}
+			w.WriteHeader(429)
+			io.WriteString(w, `{"error":{"message":"workbuddy: 429 Too Many Requests: Too many requests.; the video is still being made: ask again in 5 s"}}`)
+			return
+		}
 		g.asked++
 		switch {
 		case g.ending == "stuck" || g.asked <= g.polls:
@@ -289,7 +342,7 @@ func TestVideoToolSaysEveryVideoModel(t *testing.T) {
 	if desc == "" {
 		t.Fatalf("no generate_video in %v", res)
 	}
-	for _, want := range []string{"Grok", "Seedance", "another Magpie", "model list marks video models"} {
+	for _, want := range []string{"Grok", "Seedance", "MiniMax H3", "another Magpie", "model list marks video models"} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("description leaves out %q: %s", want, desc)
 		}
@@ -375,6 +428,71 @@ func TestGenerateVideoGivesUpWaiting(t *testing.T) {
 	r := film(c, map[string]any{"prompt": "x"})
 	if r["isError"] != true || !strings.Contains(text(r), "video_grok.r1.1") || !strings.Contains(text(r), "wasn't ready") {
 		t.Fatalf("%v", r)
+	}
+}
+
+// A status check the vendor answers 429 (SKULLVEK's WorkBuddy videos,
+// "workbuddy: 429 Too Many Requests: Too many requests.") hasn't failed
+// the video: it is asked after again, no sooner than the Retry-After, and
+// saved once made.
+func TestGenerateVideoWaitsOutABusyVendor(t *testing.T) {
+	g := &vgw{polls: 1, busy: 3}
+	project := t.TempDir()
+	c := startVideo(t, g, project)
+	r := film(c, map[string]any{"prompt": "a kite"})
+	if r["isError"] == true || !strings.Contains(text(r), filepath.Join(project, VideoFolder)) {
+		t.Fatalf("a busy vendor failed the video: %v", r)
+	}
+	if files, _ := filepath.Glob(filepath.Join(project, VideoFolder, "a-kite-*.mp4")); len(files) != 1 {
+		t.Fatalf("saved %v", files)
+	}
+	// 3 busy answers, 1 in progress, 1 done
+	if len(g.at) != 5 || g.asked != 2 {
+		t.Fatalf("asked %d times (%d answered): %v", len(g.at), g.asked, g.path)
+	}
+
+	// the vendor's Retry-After is waited out before asking again
+	g = &vgw{busy: 1, retryAfter: "1"}
+	c = startVideo(t, g, t.TempDir())
+	if r := film(c, map[string]any{"prompt": "a kite"}); r["isError"] == true {
+		t.Fatalf("%v", r)
+	}
+	if len(g.at) != 2 || g.at[1].Sub(g.at[0]) < 900*time.Millisecond {
+		t.Fatalf("asked again %v after a Retry-After of 1 s", g.at[1].Sub(g.at[0]))
+	}
+}
+
+// A video's own id, which an error answered with (or the gateway's own
+// image server started), is waited on by generation_result and saved,
+// not "magpie-image may have been restarted".
+func TestGenerationResultWaitsOnAVideoByItsID(t *testing.T) {
+	g := &vgw{polls: 1, busy: 1}
+	project := t.TempDir()
+	c := startVideo(t, g, project)
+	r := c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video_grok.r1.1"}})
+	out := text(r)
+	if r["isError"] == true || !strings.Contains(out, "video with grok/grok-imagine-video") || !strings.Contains(out, filepath.Join(project, VideoFolder)) {
+		t.Fatalf("%v", r)
+	}
+	files, _ := filepath.Glob(filepath.Join(project, VideoFolder, "video-*.mp4"))
+	if len(files) != 1 {
+		t.Fatalf("saved %v", files)
+	}
+	if b, _ := os.ReadFile(files[0]); string(b) != string(mp4) {
+		t.Fatalf("file %q", b)
+	}
+	// asked again, it is the same job's answer: not fetched twice
+	r = c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video_grok.r1.1"}})
+	if r["isError"] == true || text(r) != out {
+		t.Fatalf("again: %v", r)
+	}
+	if n := strings.Count(strings.Join(g.path, "\n"), "/content"); n != 1 {
+		t.Fatalf("fetched %d times: %v", n, g.path)
+	}
+	// an id that names no video is still no job
+	r = c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video-1-9"}})
+	if r["isError"] != true || !strings.Contains(text(r), "no image or video is being made") {
+		t.Fatalf("unknown: %v", r)
 	}
 }
 
@@ -491,3 +609,95 @@ func TestSlowImageAnswersBeforeTheAgentGivesUp(t *testing.T) {
 		t.Fatalf("an unknown id: %v", r)
 	}
 }
+
+// The model asked is the one the gateway says it is, named to the images
+// API; one it doesn't know is a tool error and nothing is drawn.
+func TestGenerateTakesTheModel(t *testing.T) {
+	g := &gw{}
+	project := t.TempDir()
+	c := start(t, g, project)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"roots": map[string]any{}}, "clientInfo": map[string]any{"name": "claude-code", "version": "2.1.0"}})
+	r := c.call("tools/call", map[string]any{"name": "generate_image", "arguments": map[string]any{"prompt": "a magpie", "model": "painter", "complexity": "low"}})
+	if r["isError"] == true || len(g.body) != 1 || !strings.Contains(g.body[0], `"model":"art/painter"`) || !strings.Contains(g.body[0], `"complexity":"low"`) {
+		t.Fatalf("%v: asked %v", r, g.body)
+	}
+	r = c.call("tools/call", map[string]any{"name": "generate_image", "arguments": map[string]any{"prompt": "a magpie", "model": "art/nope"}})
+	if r["isError"] != true || !strings.Contains(text(r), "art/gpt-image-1, art/painter") || len(g.body) != 1 {
+		t.Fatalf("%v: asked %v", r, g.body)
+	}
+	r = c.call("tools/call", map[string]any{"name": "generate_image", "arguments": map[string]any{"prompt": "a magpie"}})
+	if r["isError"] == true || len(g.body) != 2 || strings.Contains(g.body[1], `"model"`) {
+		t.Fatalf("%v: asked %v", r, g.body)
+	}
+}
+
+// With MAGPIE_ADDR pinned beyond loopback, the gateway takes only a named
+// key, and refused the loopback token every image call sent with 401
+// (#8879). Each of the server's three ways of asking the gateway sends the
+// sharing key there; at a loopback address it still sends the token.
+func TestImageServerSendsTheSharingKeyBeyondLoopback(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "192.0.2.1:3425") // the gateway pinned to that address
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	key := access.LANSecret()
+	if key == "" {
+		t.Fatal("no sharing key made")
+	}
+	var mu sync.Mutex
+	var got []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/images/generations":
+			// refused, so nothing is saved: only the request's key is looked at
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"message":"no model draws"}}`)
+		case gateway.ImageMCPPath:
+			io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	}))
+	defer up.Close()
+	to, _ := url.Parse(up.URL)
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	for _, c := range []struct{ base, want string }{
+		{"http://192.0.2.1:3425", "Bearer " + key},
+		{"http://127.0.0.1:3425", "Bearer " + gateway.Token},
+		// MAGPIE_GATEWAY naming another computer: never this magpie's key
+		{"http://198.51.100.7:3425", "Bearer " + gateway.Token},
+	} {
+		got = nil
+		s := &server{gateway: c.base, client: client, agent: "x", pending: map[string]chan rpc{}}
+		if _, err := s.generate(json.RawMessage(`{"prompt":"x"}`), nil, caller{agent: "x"}); err == nil || !strings.Contains(err.Error(), "no model draws") {
+			t.Fatalf("%s: generate: %v", c.base, err)
+		}
+		if _, _, err := s.call(caller{agent: "x"}, http.MethodGet, "/v1/models", nil); err != nil {
+			t.Fatalf("%s: call: %v", c.base, err)
+		}
+		if _, _, err := s.ask("tools/list", nil); err != nil {
+			t.Fatalf("%s: ask: %v", c.base, err)
+		}
+		mu.Lock()
+		if len(got) != 3 {
+			t.Fatalf("%s: asked %q, want 3 requests", c.base, got)
+		}
+		for _, g := range got {
+			if !strings.HasSuffix(g, " "+c.want) {
+				t.Errorf("%s: %s, want %s", c.base, g, c.want)
+			}
+		}
+		mu.Unlock()
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

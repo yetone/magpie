@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy masking: keep API keys and personal data out of LLM requests · magpie</title>
+<meta name="description" content="How to turn on magpie's local privacy masking: what it masks before a request leaves your computer, how values come back in replies, how to check it worked, and its limits.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa">
+<script>
+(() => {
+  let mode = "system";
+  try { mode = localStorage.getItem("theme") || "system"; } catch {}
+  const q = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const t = mode === "system" ? (q.matches ? "dark" : "light") : mode;
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b0b0c" : "#fafafa";
+    document.querySelectorAll("button.theme").forEach((b) => { b.dataset.mode = mode; b.title = "Theme: " + mode; });
+  };
+  q.addEventListener("change", () => mode === "system" && apply());
+  window.setTheme = (m) => { mode = m; try { m === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", m); } catch {} apply(); };
+  window.themeMode = () => mode;
+  apply();
+})();
+</script>
+<script>try{if(/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent)||localStorage.getItem("omarchy")||/[?&]omarchy=/.test(location.search))document.write('<script src="/omarchy.js"><\/script>')}catch(e){}</script>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon-256.png">
+<link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/masking">
+<link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/masking">
+<link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/masking">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/masking">
+<link rel="canonical" href="https://usemagpie.ai/docs/masking">
+<link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
+<meta property="og:title" content="Privacy masking">
+<meta property="og:description" content="Keep keys, passwords and personal data on your computer: masked before a request leaves it, restored in the reply.">
+<meta property="og:image" content="https://usemagpie.ai/img/og.png">
+<meta property="og:url" content="https://usemagpie.ai/docs/masking">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "Privacy masking",
+   "description": "How to turn on magpie's local privacy masking: what it masks before a request leaves your computer, how values come back in replies, how to check it worked, and its limits.",
+   "inLanguage": "en",
+   "url": "https://usemagpie.ai/docs/masking",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Docs",
+     "item": "https://usemagpie.ai/docs/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "Privacy masking",
+     "item": "https://usemagpie.ai/docs/masking"
+    }
+   ]
+  }
+ ]
+}
+</script>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="/"><img class="bird" src="/img/magpie-small.svg" alt="">magpie <small>Docs</small></a>
+  <div class="links">
+    <a href="/">Home</a>
+    <a href="/docs/start">Get started</a>
+    <a href="/docs/intent">Intent routing</a>
+    <a href="/docs/plugins">Plugins</a>
+    <a class="toc-only" href="/docs/remote">Remote magpie</a>
+    <a class="toc-only" href="/docs/docker">Docker</a>
+    <a class="toc-only" href="/docs/privacy">Privacy</a>
+    <a class="toc-only" href="/docs/masking">Privacy masking</a>
+    <a class="toc-only" href="/docs/mcp-router">MCP router</a>
+    <a class="toc-only" href="/docs/library">Library</a>
+    <a class="toc-only" href="/docs/claude-code-models">Models in Claude Code</a>
+    <a class="toc-only" href="/docs/codex-models">Models in Codex</a>
+    <a class="toc-only" href="/docs/gemini-cli-models">Models in Gemini CLI</a>
+    <a class="toc-only" href="/docs/subscriptions">Subscriptions in any agent</a>
+    <a class="toc-only" href="/docs/local-models">Local models</a>
+    <a class="toc-only" href="/docs/opencode-models">Models in OpenCode</a>
+    <a class="toc-only" href="/docs/alternatives">magpie vs CC Switch vs CCR</a>
+    <a href="/docs/import">Add to magpie</a>
+    <a href="/docs/integrate">Integrate</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">Releases</a>
+  </div>
+  <div class="langs">
+    <button class="icon-btn lang" type="button" aria-label="Language" title="Language" aria-haspopup="true" aria-expanded="false" aria-controls="langs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.75 2.55 3.83 2.55 6.25S9.7 12.5 8 14.25M8 1.75C6.3 3.5 5.45 5.58 5.45 8S6.3 12.5 8 14.25"/></svg></button>
+    <div class="lang-menu" id="langs" hidden>
+      <a href="/docs/masking" hreflang="en" lang="en">English</a>
+      <a href="/docs/zh/masking" hreflang="zh" lang="zh">中文</a>
+      <a href="/docs/ja/masking" hreflang="ja" lang="ja">日本語</a>
+    </div>
+  </div>
+  <a class="icon-btn" href="https://discord.gg/vGSnD3ZKQF" aria-label="magpie on Discord" title="Join us on Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a>
+  <a class="icon-btn" href="https://github.com/yetone/magpie" aria-label="magpie on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+  <button class="icon-btn theme" type="button" aria-label="Theme" title="Theme: system"><svg class="i-system" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.25V14"/></svg><svg class="i-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="i-dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></svg></button>
+  <a class="btn small" href="/#get">Download</a>
+</div></nav>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <p>Privacy masking</p>
+    <a href="#overview">Overview</a>
+    <a href="#on">Turn it on</a>
+    <a href="#what">What is masked</a>
+    <a href="#example">An example</a>
+    <a href="#check">Check that it works</a>
+    <a href="#found">When a value is found</a>
+    <a href="#limits">What it leaves alone, and limits</a>
+  </aside>
+
+  <article>
+    <p class="eyebrow" id="overview">Docs · Privacy masking</p>
+    <h1>Privacy masking</h1>
+    <p class="lede">magpie can mask what your agents send before it leaves this computer. API keys, passwords and tokens, and when you ask, emails, phone numbers and words of your own, go to the vendor as placeholders such as <code>{{API_KEY_es6eu6jk}}</code>. In the reply each placeholder turns back into its value, so your agent and your files keep the real thing and the vendor never sees it. It runs on this computer, in magpie’s gateway, and is <b>off by default</b>.</p>
+
+    <div class="callout"><b>It covers what goes through magpie.</b> An agent <a href="/docs/start">connected to magpie</a> sends its requests through the gateway, and they are masked whichever provider or account answers. An agent that calls a vendor directly, not through magpie, is not covered.</div>
+
+    <h2 id="on"><a class="anchor" href="#on">Turn it on</a></h2>
+    <ol class="steps">
+      <li><b>Open the page</b>Go to <span class="ui">Settings</span> → <span class="ui">Privacy</span>.</li>
+      <li><b>Mask secrets</b>Under <span class="ui">What to mask</span>, set <span class="ui">Mask secrets</span> to <span class="ui">On</span>: API keys, private keys, tokens and passwords.</li>
+      <li><b>Personal data, if you want it</b>Set <span class="ui">Mask personal data</span> to <span class="ui">On</span> for emails, phone numbers, ID and bank card numbers. Each further kind of personal data then gets its own switch below it.</li>
+      <li><b>Your own words</b>In <span class="ui">Masked words</span>, list names, codenames or hosts to keep from vendors, one on each row (several pasted with commas between become a row each). <span class="ui">Masked words in any case</span> makes <em>Nightjar</em> mask <em>NIGHTJAR</em> too. A secret magpie doesn’t know, such as your gateway’s own keys, goes under <span class="ui">Masking rules</span>: what it starts with, or a regular expression.</li>
+      <li><b>Try it</b>Paste a text into <span class="ui">Try it</span> to see exactly what the vendor would get. What you paste there isn’t kept.</li>
+    </ol>
+    <p>It applies from the next request, with no restart and nothing to change in your agent. The work is done by the built-in plugin <span class="ui">Privacy masking</span> (<code>redact</code>, in <span class="ui">Settings</span> → <span class="ui">Plugins</span>), which is on whenever any masking is asked for.</p>
+    <p>There is no CLI command for it. Without the window (<code>magpie serve</code>, <a href="/docs/docker">Docker</a>), open the same page with <code>magpie web</code>, or set it in <code>~/.config/magpie/settings.json</code> (<code>/config/magpie/settings.json</code> in Docker). The masker reads the file on every request:</p>
+    <div class="code">
+      <span class="lang">settings.json</span>
+      <button class="copy" data-copy="ex-settings">Copy</button>
+      <pre id="ex-settings">{
+  <span class="s">"redact"</span>: true,
+  <span class="s">"redactPersonal"</span>: true,
+  <span class="s">"redactWords"</span>: [<span class="s">"Nightjar"</span>, <span class="s">"db.acme-corp.cn"</span>]
+}</pre>
+    </div>
+
+    <h2 id="what"><a class="anchor" href="#what">What is masked</a></h2>
+    <div class="table-wrap"><table>
+      <tr><th>Switch</th><th>What it finds</th></tr>
+      <tr><td><span class="ui">Mask secrets</span></td><td>Private key blocks (<code>-----BEGIN … PRIVATE KEY-----</code>). API keys by their shape: <code>sk-…</code> (OpenAI, Anthropic, OpenRouter), <code>ghp_</code>/<code>github_pat_</code>, <code>glpat-</code>, <code>AIza…</code>, <code>xox…-</code>, <code>sk_live_</code>, <code>AKIA</code>/<code>ASIA</code>, <code>hf_</code>, <code>gsk_</code>, <code>xai-</code>, <code>npm_</code>, <code>pypi-</code>, <code>dop_v1_</code>, <code>SG.</code>, Cloudflare's (<code>cfut_</code>, <code>cfat_</code>, <code>cfk_</code>, <code>cfoat_</code>, Origin CA <code>v1.0-</code>, tunnel tokens), and relay keys like <code>oc_sk_…</code>. JWTs. The password in <code>user:password@host</code>. The value of a field named for a secret, as <code>.env</code> files and configs have them: <code>DB_PASSWORD=…</code>, <code>api_key: …</code>, <code>client_secret</code>, <code>token</code>, <code>credential</code>. Your own <span class="ui">Masking rules</span>. Wallet private keys by the shape their wallets export: a Bitcoin WIF, a BIP32 <code>xprv</code>, an Ethereum or TRON <code>0x</code> key, a Solana key or <code>id.json</code> keypair, a Sui <code>suiprivkey1…</code>, an Aptos <code>ed25519-priv-0x…</code>, a Stellar seed, a NEAR <code>ed25519:…</code> key, a Nostr <code>nsec1…</code>, an age identity, a Zcash extended spending key, and a 12 to 25 word seed phrase after <em>seed</em> or <em>mnemonic</em> whose every word is in the BIP39 list. A key with no prefix of its own is masked only when it checks out: a WIF or <code>xprv</code> by its checksum, a Solana key by its public half, a Stellar seed by its CRC, so a Solana transaction signature goes as written. A <code>0x</code> key has the shape of a transaction hash, so it is masked only after a key&rsquo;s name (<code>PRIVATE_KEY=</code>, <code>--private-key</code>, <code>new Wallet(…)</code>, 私钥); a hash, a storage slot or a sha256 sum goes as written. An exchange&rsquo;s API key, secret and <code>passphrase</code> go by their fields&rsquo; names.</td></tr>
+      <tr><td><span class="ui">Mask personal data</span></td><td>Emails, mainland China mobile numbers (not an 11-digit id: one under <code>order_id</code> or after 订单号, a log’s <em>trace</em> or <em>req</em>, a count or an amount such as <code>15012345678 bytes</code> or <code>$15012345678</code>, or a path’s piece such as <code>/users/15012345678</code> goes as written), Chinese ID numbers and bank card numbers whose checksum adds up. Also on by default: US Social Security numbers, passport numbers (after <em>passport</em>, 护照 or パスポート), IBANs, birthdays (next to <em>birthday</em>, <em>DOB</em> or 生日, and over a year ago, so today&rsquo;s date stays), MAC addresses and serial numbers (after <em>S/N</em>). Off until you turn them on, since agents send them in nearly every request: the user name in home folders (sent as a made-up name, the same every turn, so the model reads a real folder rather than a placeholder), user and computer names (<code>user@host</code>), public IP addresses (sent as a name such as <code>public-ip-kvxqmrtz</code>, so the model still knows the address is public and connects with it, and the real address goes back into its commands) and cloud storage buckets. A wallet or contract address (<code>0x</code> and 40 hex digits) is public and goes as written; a private key is still masked.</td></tr>
+      <tr><td><span class="ui">Masked words</span></td><td>Each word you listed, exactly, as <code>{{TERM_…}}</code>. A date, such as <em>1990-05-12</em>, matches that day however it is written: <em>1990/5/12</em>, <em>1990.05.12</em>, <em>1990年5月12日</em>, <em>19900512</em>, <em>May 12, 1990</em>, and <em>13/05/1990</em> style only where the day can’t be read as a month. Never another date or a version like <em>1990.5.12.1</em>.</td></tr>
+      <tr><td><span class="ui">Find with a local model</span></td><td>Under <span class="ui">How it’s found</span>. A model on this computer finds what no rule can: a name or an address in free text. It is on unless you turned it off, and AstrLink Guard downloads with the first masked request; until it is on disk, the rules mask alone. It needs <span class="ui">Mask secrets</span> or <span class="ui">Mask personal data</span> on, and finds under the same switches. The menu beside it picks the model: AstrLink Guard (Chinese and English, a 39 MB download, few false alarms in code, on a Mac it runs on the Neural Engine; the default) or OpenAI’s Privacy Filter (1.6 GB, uses the GPU, masks more ordinary values in code). A plugin can add models of its own to the menu (<a href="plugins.html#privacy-models">a local masking model</a>), each under the name its options give; one whose plugin is off or whose files are gone says so, and until it is back the rules mask alone. <span class="ui">Confidence threshold</span> under it is how sure the model must be before a value is masked: Privacy Filter’s default is 0.5, AstrLink Guard’s 0.8, its publisher’s. Higher masks fewer ordinary values, and lets more real names and addresses through: the rules after the model drop most false alarms already, so the default is where we measured the fewest real values lost. The models are kept in magpie’s cache folder. To keep them elsewhere (on Windows, off the C: drive), open <span class="ui">Advanced</span> under the model and choose <span class="ui">Models folder</span> › <span class="ui">Move…</span>: what is downloaded is copied there, checked, and only then deleted from the old place; <span class="ui">Move back</span> returns it.</td></tr>
+    </table></div>
+    <p>A placeholder is the kind plus eight characters of a keyed hash. The same value gets the same placeholder every time, so the conversation reads the same turn after turn and the vendor’s prompt cache stays valid. The values are held in memory only.</p>
+
+    <h2 id="example"><a class="anchor" href="#example">An example</a></h2>
+    <p>With <span class="ui">Mask secrets</span> and <span class="ui">Mask personal data</span> on and <em>Nightjar</em> in <span class="ui">Masked words</span>, your agent sends:</p>
+    <div class="code">
+      <span class="lang">Your agent sends</span>
+      <pre>Deploy Nightjar with OPENAI_API_KEY=sk-proj-8fK2mQx7Lp4Rt9Vw3Yz6Ab1Cd, then mail li.wei@acme-corp.cn or call 13800138000.</pre>
+    </div>
+    <div class="code">
+      <span class="lang">The vendor gets</span>
+      <pre>Deploy {{TERM_5hmsrhdc}} with OPENAI_API_KEY={{API_KEY_srhjgvja}}, then mail {{EMAIL_eh5um6mb}} or call {{PHONE_uf7iy2qq}}.</pre>
+    </div>
+    <p>When the model answers <em>“I set OPENAI_API_KEY to {{API_KEY_srhjgvja}} in .env”</em>, your agent reads the real key there, in streamed text and tool-call arguments alike, so the file it writes has the real key. A placeholder the model rewrote a little (spaces inside the braces, another case) is still turned back.</p>
+
+    <h2 id="agent"><a class="anchor" href="#agent">What the agent makes of a placeholder</a></h2>
+    <p>A placeholder is not a reference. Nothing resolves it: the value is held in magpie’s memory and put back in the reply. The model doesn’t know that. An agent that reads <code>{{SECRET_…}}</code> in a tool result, where the real token used to be, may take the text for a variable of the agent’s own tooling and go looking for whatever fills it in — the keychain, a database, an environment variable. On 2026-10-26 an agent on a DeepSeek model did exactly that: it read the tokens out of a config file as placeholders, said they were “stored as references”, and spent most of its 26 turns hunting for the store instead of using the token it already had.</p>
+    <p>Two things keep it from that turn:</p>
+    <ul>
+      <li><b>Say it in the agent’s instructions.</b> One paragraph in <code>AGENTS.md</code>, <code>CLAUDE.md</code> or the agent’s system prompt is read on every turn, and a masked value then reads as “paste this back as it is” rather than as a puzzle:</li>
+    </ul>
+    <div class="code">
+      <span class="lang">AGENTS.md</span>
+      <pre>Text shaped like {{SECRET_xxxxxxxx}} or {{API_KEY_xxxxxxxx}} is masked by the local proxy.
+Copy it whole into a command or a file: the real value is put back before the command runs
+or the file is written. It is not a reference to a store — don’t look for one, and don’t
+shorten, join or re-case it.
+
+You can’t read a masked value: comparing two, taking its first characters, checking its
+length or decoding it fails. If a task needs that, ask for the value to be unmasked.</pre>
+    </div>
+    <ul>
+      <li><b>Never mask what the task has to read.</b> A value the agent must compare, decode or tell apart goes under <span class="ui">Never mask</span>. Only a value it has to pass on can stay masked.</li>
+    </ul>
+    <p><span class="ui">Keep a key’s form</span> takes the other way around it: a key with a prefix magpie knows (<code>sk-…</code>, <code>ghp_…</code>) goes as a made-up key of the same form, and no placeholder is in the text at all.</p>
+
+    <h2 id="check"><a class="anchor" href="#check">Check that it works</a></h2>
+    <ul>
+      <li><b>Before:</b> <span class="ui">Try it</span> on <span class="ui">Settings</span> → <span class="ui">Privacy</span> shows the text as the vendor would get it, with each value’s kind.</li>
+      <li><b>Each request:</b> a shield badge with a count appears on the request in the <span class="ui">Gateway</span> page’s recent calls and in the <span class="ui">Routing</span> log. Point at it for the kinds; click it to open the request’s record.</li>
+      <li><b>Over time:</b> <span class="ui">Insights</span> → <span class="ui">Masking</span> (also <span class="ui">What was masked</span> on the Privacy page) shows the values masked over 7 or 30 days by kind, agent and provider, and each request’s text as the vendor saw it, placeholders marked.</li>
+    </ul>
+    <p>The records are kept in <code>~/.config/magpie/masking</code> for 30 days: the agent, provider, model, and each placeholder’s kind, length and first characters, never the value.</p>
+
+    <h2 id="found"><a class="anchor" href="#found">When a value is found</a></h2>
+    <p>Under <span class="ui">When a value is found</span>, choose per kind:</p>
+    <ul>
+      <li><span class="ui">Mask</span> (the default): sent as a placeholder.</li>
+      <li><span class="ui">Warn</span>: sent as written, and the badge counts it in amber.</li>
+      <li><span class="ui">Block</span>: the request is held back with a 400, <em>“magpie held this request back: Settings › Privacy blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> The message never has the value.</li>
+    </ul>
+    <p>A value the task needs as it is, such as a team address or a test key, goes in <span class="ui">Never mask</span>: it is sent as written wherever it is found whole.</p>
+
+    <h2 id="limits"><a class="anchor" href="#limits">What it leaves alone, and limits</a></h2>
+    <ul>
+      <li><b>Thinking stays as the vendor wrote it.</b> A thinking block with its signature, Gemini’s thoughts and Responses’ encrypted reasoning are sealed by the vendor and go back unchanged, so the signature still matches. Only values already masked elsewhere in the request are swapped in them.</li>
+      <li><b>Ids and tool definitions go as written:</b> model ids, message and call ids, UUIDs, tool names, MCP server names, and tool schemas (their descriptions are masked), so a vendor or a tool can still check them.</li>
+      <li><b>Images and file data are sent as they are.</b> Text inside a screenshot is not masked.</li>
+      <li><b>It fails closed.</b> If masking is on and can’t run (the <span class="ui">Privacy masking</span> plugin turned off by hand, or the local model you turned on can’t answer), the request gets a 503 that says nothing was sent. It is never sent unmasked instead. The model on by default that can’t answer leaves the rules to mask alone.</li>
+      <li><b>A provider can skip it.</b> <span class="ui">Send requests unmasked</span> on a provider sends its requests as written: a model on this computer or your local network (Ollama, LM Studio), and, if you choose, any other provider, a subscription or a plugin’s provider too. Turned on for one that isn’t local, the editor says its vendor gets your requests unmasked. A request that can fall back to a provider still masked is masked. <code>magpie provider set ollama unmasked=yes</code> does the same.</li>
+      <li><b>Or send what masking would change to one of them.</b> In <span class="ui">Settings › Privacy</span>, <span class="ui">Instead of masking, send to</span> picks such a model. An agent’s request that masking would change then goes to it as written, so it can answer about the real names, and a request with nothing to mask goes where it was going. If that model fails, the request fails: it is never masked and sent to a vendor instead. Off by default.</li>
+      <li><b>The model sees placeholders.</b> It can’t read or reason about a masked value; it can only pass it on. Put a value it must read under <span class="ui">Never mask</span>, and tell the agent what a placeholder is (<a href="#agent">above</a>).</li>
+      <li><b>Rules find shapes.</b> A phone number in another country’s format or a name in free text needs <span class="ui">Find with a local model</span>, or your own <span class="ui">Masked words</span> and <span class="ui">Masking rules</span>. Try your own text in <span class="ui">Try it</span> first.</li>
+    </ul>
+    <p>See also <a href="/docs/privacy">Privacy</a> for everything magpie sends by itself. The code is <a href="https://github.com/yetone/magpie/tree/main/internal/redact">internal/redact</a> and <a href="https://github.com/yetone/magpie/blob/main/internal/masking/masking.go">internal/masking</a>.</p>
+  </article>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 magpie · MIT</span>
+  <div class="links">
+    <a href="/">Home</a>
+    <a href="/docs/start">Get started</a>
+    <a href="/docs/intent">Intent routing</a>
+    <a href="/docs/plugins">Plugins</a>
+    <a href="/docs/remote">Remote magpie</a>
+    <a href="/docs/docker">Docker</a>
+    <a href="/docs/privacy">Privacy</a>
+    <a href="/docs/masking">Privacy masking</a>
+    <a href="/docs/mcp-router">MCP router</a>
+    <a href="/docs/library">Library</a>
+    <a href="/docs/claude-code-models">Models in Claude Code</a>
+    <a href="/docs/codex-models">Models in Codex</a>
+    <a href="/docs/gemini-cli-models">Models in Gemini CLI</a>
+    <a href="/docs/subscriptions">Subscriptions in any agent</a>
+    <a href="/docs/local-models">Local models</a>
+    <a href="/docs/opencode-models">Models in OpenCode</a>
+    <a href="/docs/alternatives">magpie vs CC Switch vs CCR</a>
+    <a href="/docs/import">Add to magpie</a>
+    <a href="/docs/integrate">Integrate</a>
+    <a href="https://github.com/yetone/magpie">GitHub</a>
+    <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/contributors">Contributors</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">Releases</a>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const next = { system: "light", light: "dark", dark: "system" };
+  document.querySelectorAll("button.theme").forEach((b) => {
+    b.dataset.mode = themeMode();
+    b.title = "Theme: " + themeMode();
+    b.addEventListener("click", () => setTheme(next[themeMode()]));
+  });
+
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1400);
+    } catch {}
+  }));
+})();
+</script>
+<script src="/docs.js"></script>
+</body>
+</html>

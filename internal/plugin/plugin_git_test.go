@@ -1,9 +1,17 @@
 package plugin
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -72,13 +80,19 @@ func init() {
 
 func fakeBun(args []string) error {
 	if f, err := os.OpenFile(os.Getenv("MAGPIE_FAKE_BUN_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
-		fmt.Fprintln(f, strings.Join(args, " "))
+		line := strings.Join(args, " ")
+		if os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS") != "" {
+			// where it was told to install from
+			line += " registry=" + os.Getenv("BUN_CONFIG_REGISTRY")
+		}
+		fmt.Fprintln(f, line)
 		f.Close()
 	}
 	if len(args) < 3 || args[1] != "--ignore-scripts" {
 		return fmt.Errorf("unexpected %q", args)
 	}
 	var pj map[string]any
+	failSays := "" // what Bun says failing after it wrote package.json
 	b, err := os.ReadFile("package.json")
 	if err != nil {
 		return err
@@ -103,6 +117,42 @@ func fakeBun(args []string) error {
 			if s == spec && lock[n] != "" {
 				return nil // as bun: the lock's commit stays
 			}
+		}
+		// a version npmmirror hasn't copied yet, asked of it, as Bun 1.4.5
+		// says it: nothing written
+		if v := os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS"); v != "" && strings.HasSuffix(spec, "@"+v) &&
+			strings.Contains(os.Getenv("BUN_CONFIG_REGISTRY"), "npmmirror") {
+			fmt.Println("bun add v1.4.5 (1e4d3b63)")
+			fmt.Println("Resolving dependencies")
+			fmt.Printf("error: No version matching %q found for specifier %q (but package exists)\n", v, Name(spec))
+			fmt.Println("error: " + spec + " failed to resolve")
+			return errors.New("exit 1")
+		}
+		// a package npm doesn't have, as Bun 1.4.4 says it: nothing written
+		if n := os.Getenv("MAGPIE_FAKE_BUN_NPM404"); n != "" && !IsPath(spec) && Name(spec) == n {
+			fmt.Println("bun add v1.4.4 (38afee6c8)")
+			fmt.Println("Resolving dependencies")
+			fmt.Println("Resolved, downloaded and extracted [1]")
+			fmt.Println("error: GET https://registry.npmjs.org/" + strings.Replace(n, "/", "%2f", 1) + " - 404")
+			return errors.New("exit 1")
+		}
+		// a tarball of plugins/dist (installDist): the package it holds,
+		// copied as Bun 1.4.4 copies it, from its install cache's entry
+		// for the tarball, which it trusts whole once it is there
+		if IsPath(spec) && strings.HasSuffix(spec, ".tgz") {
+			name, held, err := fakeDistAdd(spec)
+			if err != nil {
+				return err
+			}
+			deps[name] = spec
+			if held {
+				// as the reporter's Bun 1.4.4 said it: installed, the
+				// dependency written, and exit 1
+				failSays = "bun add v1.4.4 (38afee6c8)\nResolving dependencies\nResolved, downloaded and extracted [1]\n" +
+					"Unexpected: failed copying files from cache to destination for package " + name + "\n" +
+					"Saved lockfile\n\ninstalled " + name + "@" + spec + "\n\n1 package removed [43.00ms]\nFailed to install 1 package\n"
+			}
+			break
 		}
 		if !IsGit(spec) {
 			name := Name(spec)
@@ -129,6 +179,9 @@ func fakeBun(args []string) error {
 		}
 		deps[name], lock[name] = spec, commit
 	case "update":
+		if os.Getenv("MAGPIE_FAKE_BUN_STUCK") == "1" {
+			return nil // as bun whose cache's clone of the repository is stale: the lock's commit stays (#2954)
+		}
 		for _, n := range args[2:] {
 			if deps[n] == "" {
 				return fmt.Errorf("no dependency %s", n)
@@ -140,6 +193,9 @@ func fakeBun(args []string) error {
 			lock[name] = commit
 		}
 	case "remove":
+		if os.Getenv("MAGPIE_FAKE_BUN_NOREMOVE") == "1" {
+			return errors.New("error: lockfile had changes, but lockfile is frozen")
+		}
 		for _, n := range args[2:] {
 			delete(deps, n)
 			delete(lock, n)
@@ -154,7 +210,139 @@ func fakeBun(args []string) error {
 		return err
 	}
 	b, _ = json.Marshal(lock)
-	return os.WriteFile("fake.lock", b, 0o644)
+	if err := os.WriteFile("fake.lock", b, 0o644); err != nil {
+		return err
+	}
+	if failSays != "" {
+		fmt.Print(failSays)
+		return errors.New("exit 1")
+	}
+	// as bun does on Windows with a file of a package's copy held open:
+	// package.json written, then every command fails over that package
+	// while it is a dependency (CHENGJIAHEGOXIS's agency-agents)
+	// ($MAGPIE_FAKE_BUN_BUSY_SAYS: Bun's whole output instead)
+	if n := os.Getenv("MAGPIE_FAKE_BUN_BUSY"); n != "" && deps[n] != "" {
+		if says := os.Getenv("MAGPIE_FAKE_BUN_BUSY_SAYS"); says != "" {
+			fmt.Print(says)
+			return errors.New("exit 1")
+		}
+		fmt.Println("bun add v1.4.2 (fake)")
+		fmt.Println("EBUSY: failed copying files from cache to destination for package " + n)
+		return errors.New("exit 1")
+	}
+	return nil
+}
+
+// fakeDistAdd puts the package in the tarball at path into node_modules
+// as Bun 1.4.4 does: extracted into the install cache's entry for the
+// tarball (@T@sha512-<32 hex>@@@1) when there is none, and copied from
+// that entry, whatever it holds. A copy over a folder holding .held (a
+// file of the old copy held open, as on Windows) isn't made, and held
+// says so; $MAGPIE_FAKE_BUN_HELD=1 is a copy it can never make (the
+// reporter's, v0.1.4241), and $MAGPIE_FAKE_BUN_LOSE a file that never
+// reaches the copy. A copy whose .bun-tag is the tarball's integrity is
+// taken as installed and never copied over.
+func fakeDistAdd(path string) (name string, held bool, err error) {
+	tgz, err := os.ReadFile(path)
+	if err != nil {
+		return "", false, err
+	}
+	name, _, err = fakeTarball(path)
+	if err != nil {
+		return "", false, err
+	}
+	if os.Getenv("BUN_INSTALL_CACHE_DIR") == "" {
+		return "", false, errors.New("no BUN_INSTALL_CACHE_DIR")
+	}
+	sum := sha512.Sum512(tgz)
+	entry := filepath.Join(os.Getenv("BUN_INSTALL_CACHE_DIR"), "@T@sha512-"+hex.EncodeToString(sum[:])[:32]+"@@@1")
+	if _, err := os.Stat(entry); err != nil {
+		gz, err := gzip.NewReader(bytes.NewReader(tgz))
+		if err != nil {
+			return "", false, err
+		}
+		tr := tar.NewReader(gz)
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return "", false, err
+			}
+			_, rel, _ := strings.Cut(h.Name, "/")
+			to := filepath.Join(entry, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+				return "", false, err
+			}
+			b, _ := io.ReadAll(tr)
+			if err := os.WriteFile(to, b, 0o644); err != nil {
+				return "", false, err
+			}
+		}
+		link := filepath.Join(os.Getenv("BUN_INSTALL_CACHE_DIR"), filepath.FromSlash(name))
+		os.MkdirAll(link, 0o755)
+		os.Symlink(entry, filepath.Join(link, filepath.Base(entry)))
+	}
+	at := filepath.Join("node_modules", filepath.FromSlash(name))
+	// a copy whose .bun-tag is the tarball's integrity is installed, as
+	// Bun 1.4.4 checks a tarball's copy, and left as it is
+	if tag, err := os.ReadFile(filepath.Join(at, ".bun-tag")); err == nil && string(tag) == "sha512-"+base64.StdEncoding.EncodeToString(sum[:]) {
+		return name, false, nil
+	}
+	if _, err := os.Stat(filepath.Join(at, ".held")); err == nil || os.Getenv("MAGPIE_FAKE_BUN_HELD") == "1" {
+		return name, true, nil
+	}
+	err = filepath.WalkDir(entry, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(entry, p)
+		if rel == os.Getenv("MAGPIE_FAKE_BUN_LOSE") {
+			return nil // a file taken out of every copy as it is made
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(at, rel)), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(at, rel), b, 0o644)
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return name, false, nil
+}
+
+// fakeTarball is the name and version of the package in the tarball at
+// path.
+func fakeTarball(path string) (name, version string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return "", "", err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			return "", "", fmt.Errorf("%s has no package/package.json: %v", path, err)
+		}
+		if h.Name != "package/package.json" {
+			continue
+		}
+		var p struct{ Name, Version string }
+		if err := json.NewDecoder(tr).Decode(&p); err != nil {
+			return "", "", err
+		}
+		return p.Name, p.Version, nil
+	}
 }
 
 // fakeFetch clones spec's repository and puts the package in it at
@@ -163,7 +351,9 @@ func fakeFetch(spec string) (name, commit string, err error) {
 	s, ref, _ := strings.Cut(spec, "#")
 	var url, ghRepo string
 	switch {
-	case strings.HasPrefix(s, "git+file://"):
+	case strings.HasPrefix(s, "git+file://"), strings.HasPrefix(s, "git+https://"), strings.HasPrefix(s, "git+http://"):
+		// an http(s) one through git itself, as bun clones a host that
+		// isn't GitHub's: a test points it at a folder by insteadOf
 		url = strings.TrimPrefix(s, "git+")
 	case strings.HasPrefix(s, "github:"), strings.HasPrefix(s, "https://github.com/"), IsGit(s) && !strings.Contains(s, ":"):
 		ghRepo = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "github:"), "https://github.com/"), ".git")
@@ -258,12 +448,19 @@ func (r gitRepo) release(v string) {
 
 func newGitRepo(t *testing.T, bare string) gitRepo {
 	t.Helper()
+	return newGitRepoOf(t, bare, "sha1")
+}
+
+// newGitRepoOf is newGitRepo's repository in an object format of git's:
+// sha1, or sha256 (#9159).
+func newGitRepoOf(t *testing.T, bare, format string) gitRepo {
+	t.Helper()
 	r := gitRepo{t: t, work: filepath.Join(t.TempDir(), "work"), bare: bare}
 	if err := os.MkdirAll(r.work, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.git(r.work, "init", "-q", "-b", "main")
-	r.git(filepath.Dir(r.work), "init", "-q", "--bare", "-b", "main", bare)
+	r.git(r.work, "init", "-q", "-b", "main", "--object-format="+format)
+	r.git(filepath.Dir(r.work), "init", "-q", "--bare", "-b", "main", "--object-format="+format, bare)
 	js, err := os.ReadFile("testdata/fake/index.js")
 	if err != nil {
 		t.Fatal(err)
@@ -287,9 +484,9 @@ func TestGitPlugin(t *testing.T) {
 	realBun, _ := exec.LookPath("bun")
 	asked := false
 	origLatest := latestOf
-	latestOf = func(ctx context.Context, names []string) map[string]string {
+	latestOf = func(ctx context.Context, names []string) map[string]NPM {
 		asked = asked || slices.Contains(names, "my-oc-plugin")
-		return map[string]string{"my-oc-plugin": "9.0.0"}
+		return map[string]NPM{"my-oc-plugin": {Version: "9.0.0"}}
 	}
 	t.Cleanup(func() { latestOf = origLatest })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -333,7 +530,7 @@ func gitSandbox(t *testing.T) (github, log string) {
 		}
 		cmd := exec.CommandContext(ctx, self, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "MAGPIE_FAKE_BUN=1", "MAGPIE_FAKE_GITHUB="+github, "MAGPIE_FAKE_BUN_LOG="+log)
+		cmd.Env = append(os.Environ(), "MAGPIE_FAKE_BUN=1", "MAGPIE_FAKE_GITHUB="+github, "MAGPIE_FAKE_BUN_LOG="+log, "BUN_INSTALL_CACHE_DIR="+installCacheDir())
 		return cmd
 	}
 	t.Cleanup(func() { bunCommand = orig })
@@ -430,10 +627,7 @@ func gitPluginRest(t *testing.T, ctx context.Context, repo gitRepo, spec string,
 	}
 
 	// the same package from another URL takes the entry's place
-	file := "git+file://" + filepath.ToSlash(repo.bare)
-	if !strings.HasPrefix(file, "git+file:///") {
-		file = "git+file:///" + strings.TrimPrefix(file, "git+file://")
-	}
+	file := gitFileURL(repo.bare)
 	if _, err := Add(ctx, file); err != nil {
 		t.Fatal(err)
 	}

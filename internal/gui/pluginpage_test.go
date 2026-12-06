@@ -1,16 +1,26 @@
 package gui
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+	xhtml "golang.org/x/net/html"
 )
 
 // pagePlugins writes plugins.json with the example page plugin
@@ -69,7 +79,7 @@ func pagePlugins(t *testing.T) (on, off string) {
 
 func pageMux() http.Handler {
 	mux := http.NewServeMux()
-	pluginPageRoutes(mux)
+	pluginPageRoutes(mux, false)
 	mux.HandleFunc("GET /api/state", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]string{"secret": "the window's"})
 	})
@@ -106,7 +116,7 @@ func TestPluginPageServedShutIn(t *testing.T) {
 		t.Fatalf("the page: %d %s", w.Code, w.Body)
 	}
 	csp := w.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"sandbox allow-scripts", "default-src 'none'", "connect-src 'none'", "script-src 127.0.0.1:3437" + pluginPagePrefix + tok + "/;", "form-action 'none'", "frame-src 'none'"} {
+	for _, want := range []string{"sandbox allow-scripts", "default-src 'none'", "connect-src 'none'", "script-src https://127.0.0.1:3437" + pluginPagePrefix + tok + "/ http://127.0.0.1:3437" + pluginPagePrefix + tok + "/;", "form-action 'none'", "frame-src 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("policy %q has no %q", csp, want)
 		}
@@ -136,7 +146,7 @@ func TestPluginPageServedShutIn(t *testing.T) {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.URL.Path = path
 		w := httptest.NewRecorder()
-		servePluginPage(w, r)
+		servePluginPage(w, r, false)
 		if w.Code == 200 || strings.Contains(w.Body.String(), "SECRET") || strings.Contains(w.Body.String(), `"name"`) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
@@ -183,8 +193,162 @@ func TestPluginPageReadsWhatItDeclared(t *testing.T) {
 	if w := post("/api/plugin-pages/options", `{"spec":`+string(offSpec)+`,"options":{"x":1}}`); w.Code == 200 {
 		t.Errorf("another plugin's options set: %d", w.Code)
 	}
-	if !pageSetAllowed("x", time.Now()) || pageSetAllowed("x", time.Now()) || !pageSetAllowed("x", time.Now().Add(2*time.Second)) {
+	// a key of this run's own: the limiter is package state, and the
+	// last call leaves "now + 2s" in it for the next -count round
+	key := "x" + time.Now().String()
+	if !pageSetAllowed(key, time.Now()) || pageSetAllowed(key, time.Now()) || !pageSetAllowed(key, time.Now().Add(2*time.Second)) {
 		t.Error("pageSetAllowed")
+	}
+}
+
+func TestPluginPageUsageSummaryMergesModelsBeforeTop20(t *testing.T) {
+	sandboxHome(t)
+	at := time.Now()
+	add := func(provider, model string, input, output int) {
+		cost := 0.125
+		usage.Append(usage.Record{Time: at, Agent: "opencode", Provider: provider, Model: model,
+			Input: input, Output: output, Source: usage.SourceReported, OwnCost: &cost, Status: 200})
+	}
+	// Each of these rows is smaller than every other model, but together
+	// they have more calls than either model with the same token total.
+	for i := range 22 {
+		add(fmt.Sprintf("relay-%02d", i), "shared-model", 2, 3)
+	}
+	add("relay-00", "largest-model", 111, 0)
+	add("relay-00", "a-tied-model", 110, 0)
+	add("relay-00", "z-tied-model", 0, 110)
+	for i := range 18 {
+		add("relay-00", fmt.Sprintf("other-model-%02d", i), 100-i, 0)
+	}
+
+	v, err := pageRead("usage:summary", map[string]any{"period": "7d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	writeJSON(w, v)
+	type model struct {
+		Model  string  `json:"model"`
+		Calls  int     `json:"calls"`
+		Input  int     `json:"input"`
+		Output int     `json:"output"`
+		Cost   float64 `json:"cost"`
+	}
+	var got struct {
+		Calls  int     `json:"calls"`
+		Models []model `json:"models"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Calls != 43 || len(got.Models) != 20 {
+		t.Fatalf("summary has %d calls and %d models, want 43 calls and 20 models", got.Calls, len(got.Models))
+	}
+	want := model{Model: "shared-model", Calls: 22, Input: 44, Output: 66, Cost: 2.75}
+	if got.Models[1] != want {
+		t.Fatalf("second model = %+v, want %+v", got.Models[1], want)
+	}
+	order := []string{"largest-model", "shared-model", "a-tied-model", "z-tied-model"}
+	for i := range 16 {
+		order = append(order, fmt.Sprintf("other-model-%02d", i))
+	}
+	for i, name := range order {
+		if got.Models[i].Model != name {
+			t.Errorf("model %d = %q, want %q", i, got.Models[i].Model, name)
+		}
+	}
+}
+
+// A page whose plugin has a part for the host too has the host up before
+// its HTML is served: Magiczerowxy/magpie-chat's page sends its frame to
+// the chat server that part starts, and with the host stopped (after a
+// Restart, nothing else asking) WebKit left the frame on "connecting…"
+// for good (guesssssssswhat on X). A page-only plugin starts no host,
+// nor does any other file of the page, and a host slower than
+// pageHostWait doesn't hold the page past it.
+func TestPluginPageStartsItsHost(t *testing.T) {
+	on, _ := pagePlugins(t)
+	hosted := filepath.Join(filepath.Dir(on), "chat")
+	if err := os.CopyFS(hosted, os.DirFS("testdata/page-plugin")); err != nil {
+		t.Fatal(err)
+	}
+	pkg := `{"name": "page-chat", "main": "./index.mjs", "magpie": {"page": {"title": "Chat", "file": "page/index.html"}}}`
+	if err := os.WriteFile(filepath.Join(hosted, "package.json"), []byte(pkg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hosted, "index.mjs"), []byte("export default {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": on}, {"spec": hosted}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	warmed := 0
+	hold := make(chan struct{})
+	warmHost = func(ctx context.Context) error {
+		mu.Lock()
+		warmed++
+		mu.Unlock()
+		<-hold
+		return nil
+	}
+	t.Cleanup(func() { warmHost = plugin.Warm })
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return warmed
+	}
+
+	pages := pluginPages()
+	if len(pages) != 2 {
+		t.Fatalf("pages: %+v", pages)
+	}
+	glance, chat := pages[0], pages[1]
+	h := pageMux()
+	// the page-only plugin's page: no host
+	if w := do(h, httptest.NewRequest("GET", glance.URL, nil)); w.Code != 200 || count() != 0 {
+		t.Fatalf("a page-only plugin's page: %d, host started %d times", w.Code, count())
+	}
+	// the hosted plugin's page waits for its host
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- do(h, httptest.NewRequest("GET", chat.URL, nil)) }()
+	for deadline := time.Now().Add(5 * time.Second); count() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("opening the hosted plugin's page didn't start its host")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case w := <-served:
+		t.Fatalf("the page was served (%d) before its host was up", w.Code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(hold)
+	if w := <-served; w.Code != 200 || !strings.Contains(w.Body.String(), "Usage glance") {
+		t.Fatalf("the hosted page: %d %s", w.Code, w.Body)
+	}
+	// its other files ask nothing of the host
+	n := count()
+	tok := strings.Split(strings.TrimPrefix(chat.URL, pluginPagePrefix), "/")[0]
+	for _, f := range []string{"style.css", "app.js", pluginBridgePath} {
+		if w := do(h, httptest.NewRequest("GET", pluginPagePrefix+tok+"/"+f, nil)); w.Code != 200 || count() != n {
+			t.Errorf("%s: %d, host started %d times", f, w.Code, count()-n)
+		}
+	}
+	// a host that never comes up holds the page pageHostWait, no longer
+	stuck := make(chan struct{})
+	defer close(stuck)
+	warmHost = func(ctx context.Context) error { <-stuck; return nil }
+	old := pageHostWait
+	pageHostWait = 100 * time.Millisecond
+	t.Cleanup(func() { pageHostWait = old })
+	start := time.Now()
+	if w := do(h, httptest.NewRequest("GET", chat.URL, nil)); w.Code != 200 {
+		t.Fatalf("the page with its host stuck: %d", w.Code)
+	}
+	if d := time.Since(start); d < 100*time.Millisecond || d > 3*time.Second {
+		t.Errorf("the page with its host stuck waited %v; want pageHostWait (100ms)", d)
 	}
 }
 
@@ -235,7 +399,7 @@ func TestPluginPageNoAPI(t *testing.T) {
 // nothing, and the rest of the page still wants the key.
 func TestPluginPageWebGuard(t *testing.T) {
 	pagePlugins(t)
-	g := webGuard("magpie_web_1", "key", 0, pageMux())
+	g := webGuard("magpie_web_1", "key", "", nil, pageMux())
 	var pages []pluginPage
 	_ = json.Unmarshal(do(pageMux(), httptest.NewRequest("GET", "/api/plugin-pages", nil)).Body.Bytes(), &pages)
 	if len(pages) != 1 {
@@ -275,5 +439,172 @@ func TestPluginPageActions(t *testing.T) {
 	}
 	if a[1].ID != "logs" || a[1].Menu != "agent" || a[1].Title != "Usage glance" || a[1].Titles["zh"] != "用量速览" {
 		t.Errorf("an action with no title: %+v, want the page's", a[1])
+	}
+}
+
+// Behind a reverse proxy that doesn't pass the browser's Host on (nginx's
+// default proxy_pass), the Host magpie sees is its own address. The page's
+// policy then named an address the browser never used, so every script and
+// style was refused and the page drew as bare HTML (xuanwo on X, Day card).
+// The window names the address the browser used in the frame's address.
+func TestPluginPagePolicyBehindProxyHost(t *testing.T) {
+	pagePlugins(t)
+	h := pageMux()
+	var pages []pluginPage
+	w := do(h, httptest.NewRequest("GET", "/api/plugin-pages", nil))
+	if err := json.Unmarshal(w.Body.Bytes(), &pages); err != nil || len(pages) != 1 {
+		t.Fatalf("pages: %s %v", w.Body, err)
+	}
+	tok := strings.Split(strings.TrimPrefix(pages[0].URL, pluginPagePrefix), "/")[0]
+	csp := func(origin string) string {
+		r := httptest.NewRequest("GET", pages[0].URL+"?"+pageOriginParam+"="+url.QueryEscape(origin), nil)
+		r.Host = "127.0.0.1:3437"
+		return do(h, r).Header().Get("Content-Security-Policy")
+	}
+	named := "https://proxy.example.com/_magpie/plugin/" + tok + "/"
+	if p := csp("https://proxy.example.com"); !strings.Contains(p, "script-src https://127.0.0.1:3437/_magpie/plugin/"+tok+"/ http://127.0.0.1:3437/_magpie/plugin/"+tok+"/ "+named+";") ||
+		!strings.Contains(p, "style-src https://127.0.0.1:3437/_magpie/plugin/"+tok+"/ http://127.0.0.1:3437/_magpie/plugin/"+tok+"/ "+named+" 'unsafe-inline'") {
+		t.Fatalf("the proxy's address isn't named: %s", p)
+	}
+	// nothing but a plain http(s) host is carried into a policy
+	for _, bad := range []string{"", "https://x.example; script-src */", "https://u:p@x.example/", "ftp://x.example/", "https://x.example,y.example/", "javascript:alert(1)"} {
+		p := csp(bad)
+		if strings.Contains(p, "x.example") || strings.Contains(p, "*") || strings.Contains(p, "alert") {
+			t.Fatalf("origin %q reached the policy: %s", bad, p)
+		}
+	}
+	// the Host's own address is named once
+	if p := csp("http://127.0.0.1:3437"); strings.Count(p, "127.0.0.1:3437/_magpie/plugin/"+tok+"/") != 10 {
+		t.Fatalf("the Host's address twice: %s", p)
+	}
+}
+
+// Behind a proxy that signs readers in by cookie (Cloudflare Access), a
+// page's sandboxed frame sends no cookie for its stylesheet and scripts,
+// and the proxy turns them away. In magpie web the page comes as one
+// document, its scripts allowed by hash (xuanwo on X, Day card).
+func TestPluginPageWebComesAsOneDocument(t *testing.T) {
+	on, _ := pagePlugins(t)
+	dir := filepath.Join(on, "page")
+	html := `<!doctype html><link rel="stylesheet" href="s.css"><script src="_magpie/bridge.js"></script><script src="a.js"></script><script src="b.js" defer></script><script src="https://x.example/c.js"></script><body><p id=p></p></body>`
+	for name, body := range map[string]string{"index.html": html, "s.css": "p{color:red}", "a.js": "window.A=1", "b.js": "window.B=document.getElementById('p')"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the proxy: no cookie, no file
+	proxy := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			c, _ := r.Cookie("CF_Authorization")
+			sub := r.URL.Path != "" && !strings.HasSuffix(r.URL.Path, "/index.html")
+			if sub && c == nil {
+				http.Redirect(rw, r, "https://team.cloudflareaccess.com/cdn-cgi/access/login", http.StatusFound)
+				return
+			}
+			next.ServeHTTP(rw, r)
+		})
+	}
+	mux := http.NewServeMux()
+	pluginPageRoutes(mux, true)
+	var pages []pluginPage
+	_ = json.Unmarshal(do(mux, httptest.NewRequest("GET", "/api/plugin-pages", nil)).Body.Bytes(), &pages)
+	w := do(proxy(mux), httptest.NewRequest("GET", pages[0].URL, nil))
+	body := w.Body.String()
+	if w.Code != 200 || strings.Contains(body, `src="a.js"`) || strings.Contains(body, `href="s.css"`) {
+		t.Fatalf("the files aren't in the page: %d %s", w.Code, body)
+	}
+	if !strings.Contains(body, "window.A=1") || !strings.Contains(body, "p{color:red}") || !strings.Contains(body, "__magpieInlined") || !strings.Contains(body, `src="https://x.example/c.js"`) {
+		t.Errorf("the page: %s", body)
+	}
+	if strings.Index(body, "window.B=") < strings.Index(body, "<p id=p>") {
+		t.Errorf("a deferred script runs before the page is read: %s", body)
+	}
+	csp := w.Header().Get("Content-Security-Policy")
+	if n := strings.Count(csp, "'sha256-"); n != 3 || !strings.Contains(csp, "data:") {
+		t.Errorf("hashes of the three scripts: %s", csp)
+	}
+	// each hash is the sha256 of the exact bytes between the tags, as served
+	inl := regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	got := inl.FindAllStringSubmatch(body, -1)
+	if len(got) != 3 {
+		t.Fatalf("inline scripts: %d in %s", len(got), body)
+	}
+	for _, m := range got {
+		sum := sha256.Sum256([]byte(m[1]))
+		if h := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(csp, h) {
+			t.Errorf("served script %q has hash %s, not in the policy: %s", m[1], h, csp)
+		}
+	}
+	// not in a browser (the desktop window): files as they are
+	mux = http.NewServeMux()
+	pluginPageRoutes(mux, false)
+	if b := do(mux, httptest.NewRequest("GET", pages[0].URL, nil)).Body.String(); !strings.Contains(b, `src="a.js"`) {
+		t.Errorf("the window's page was rewritten: %s", b)
+	}
+}
+
+// CSP hashes a script's text as the HTML parser hands it over, and the
+// parser turns CRLF and a lone CR into LF: a page whose scripts were saved
+// with Windows line endings had every one of them blocked in magpie web
+// (m0eaki on X, the magpie-compress-core page and its usage panel). Each
+// hash is checked against the text a real HTML parser reads from the page.
+func TestPluginPageScriptHashIsOfParsedText(t *testing.T) {
+	on, _ := pagePlugins(t)
+	dir := filepath.Join(on, "page")
+	html := "<!doctype html>\r\n<script src=\"_magpie/bridge.js\"></script>\r\n<script src=\"view.js\"></script>\r\n<script src=\"ui.js\"></script>\r\n<script src=\"lf.js\"></script>\r\n<script src=\"nul.js\"></script>\r\n<body></body>\r\n"
+	for name, body := range map[string]string{
+		"index.html": html,
+		"view.js":    "// view\r\nwindow.V = `a\r\nb`;\r\n",
+		"ui.js":      "window.U = 1;\r// lone CR\rwindow.U2 = 2;\r\n\r",
+		"lf.js":      "window.L = 1;\n",
+		"nul.js":     "window.N = '\x00';\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	pluginPageRoutes(mux, true)
+	var pages []pluginPage
+	_ = json.Unmarshal(do(mux, httptest.NewRequest("GET", "/api/plugin-pages", nil)).Body.Bytes(), &pages)
+	w := do(mux, httptest.NewRequest("GET", pages[0].URL, nil))
+	body, csp := w.Body.String(), w.Header().Get("Content-Security-Policy")
+	if w.Code != 200 {
+		t.Fatalf("page: %d %s", w.Code, body)
+	}
+	doc, err := xhtml.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	var walk func(*xhtml.Node)
+	walk = func(n *xhtml.Node) {
+		if n.Type == xhtml.ElementNode && n.Data == "script" && n.FirstChild != nil {
+			texts = append(texts, n.FirstChild.Data)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if len(texts) != 4 {
+		t.Errorf("inline scripts: %d, want the bridge, view.js, ui.js and lf.js", len(texts))
+	}
+	for _, s := range texts {
+		sum := sha256.Sum256([]byte(s))
+		if h := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(csp, h) {
+			t.Errorf("parsed script %.60q has hash %s, not in the policy", s, h)
+		}
+	}
+	if n := strings.Count(csp, "'sha256-"); n != 4 {
+		t.Errorf("hashes: %d in %s", n, csp)
+	}
+	// the served bytes are the parsed text: no CR is left in a script
+	if strings.Contains(body, "window.V = `a\r\n") || strings.Contains(body, "window.U = 1;\r") {
+		t.Error("a CR was served in a script")
+	}
+	// a NUL, which the parser replaces, stays a reference
+	if !strings.Contains(body, `src="nul.js"`) {
+		t.Error("a script with a NUL was written in")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -97,6 +98,59 @@ func TestPluginLoginReadsUsageAfresh(t *testing.T) {
 	}
 }
 
+// magpie plugin login --account signs in to that account again, and
+// --no-open prints the link without opening a browser: a browser signed
+// in to another account took each sign-in's code at once, and four
+// sign-ins meant for four accounts all landed on one (#8763). One that
+// lands on another account says so, and leaves the asked one as it was.
+func TestPluginLoginToAnAccount(t *testing.T) {
+	fakeCoHome(t)
+	var opened atomic.Int32
+	old := openInBrowser
+	openInBrowser = func(string) { opened.Add(1) }
+	t.Cleanup(func() { openInBrowser = old })
+	login := func(team string, args ...string) (string, error) {
+		t.Helper()
+		piped(t, "2", "2", team, "good")
+		return said(t, func() error { return pluginCmd(append([]string{"plugin", "login", "fakeco"}, args...)) })
+	}
+	for _, team := range []string{"alpha", "beta"} {
+		if out, err := login(team); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	opened.Store(0)
+
+	// the browser is signed in to alpha: the sign-in meant for beta lands there
+	out, err := login("alpha", "--account", "BETA@fake", "--no-open")
+	if err == nil || !strings.Contains(err.Error(), "alpha@fake") || !strings.Contains(err.Error(), "beta@fake") {
+		t.Fatalf("a sign-in that landed on another account read as done: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "https://fake.invalid/auth") {
+		t.Errorf("--no-open didn't print the link:\n%s", out)
+	}
+	if n := opened.Load(); n != 0 {
+		t.Errorf("--no-open opened the browser %d times", n)
+	}
+	if ls := provider.Logins("fakeco"); len(ls) != 2 {
+		t.Fatalf("a sign-in that landed on another account changed the accounts: %+v", ls)
+	}
+
+	// signed in as beta, it is beta's
+	if out, err := login("beta", "--account=beta@fake"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if n := opened.Load(); n != 1 {
+		t.Errorf("without --no-open the browser opened %d times, want 1", n)
+	}
+
+	// an account it hasn't: said, with the ones it has, before any sign-in
+	_, err = said(t, func() error { return pluginCmd([]string{"plugin", "login", "fakeco", "--account", "nobody@fake"}) })
+	if err == nil || !strings.Contains(err.Error(), "alpha@fake, beta@fake") {
+		t.Fatalf("an unknown account: %v", err)
+	}
+}
+
 // fakeCoHome is a HOME of the test's own with the plugin host's test
 // plugin (FakeCo) added, as TestAccountsOfAPlugin sets one up.
 func fakeCoHome(t *testing.T) context.Context {
@@ -182,5 +236,48 @@ func TestPluginLoginInstallsItsCLIFirst(t *testing.T) {
 	}
 	if len(installed) != 2 {
 		t.Fatalf("installed for a key: %v", installed)
+	}
+}
+
+// A sign-in to a provider the user switched off keeps it off, and says so
+// with the command that turns it on (Atlas: WorkBuddy AI signed in, then
+// "○ switched off" with nothing saying why or how). One that is on says
+// nothing of it. magpie providers says the same command beside the row.
+func TestPluginLoginSaysItIsSwitchedOff(t *testing.T) {
+	fakeCoHome(t)
+	noBrowser(t)
+	login := func() string {
+		t.Helper()
+		piped(t, "1", "sk-one-key-1111")
+		out, err := said(t, func() error { return pluginCmd([]string{"plugin", "login", "fakeco"}) })
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return out
+	}
+	if out := login(); strings.Contains(out, "switched off") {
+		t.Fatalf("a provider that is on said switched off:\n%s", out)
+	}
+	if err := provider.SetOff("fakeco", true); err != nil {
+		t.Fatal(err)
+	}
+	out := login()
+	if !strings.Contains(out, "switched off") || !strings.Contains(out, "magpie provider on fakeco") {
+		t.Fatalf("signed in to a switched-off provider, and nothing said how to turn it on:\n%s", out)
+	}
+	if p, err := provider.Find("fakeco"); err != nil || !p.Off {
+		t.Fatalf("the sign-in turned the user's switch over: %+v %v", p, err)
+	}
+	// magpie accounts add, the same sign-in, says it too
+	piped(t, "1", "sk-two-key-2222")
+	if out, err := said(t, func() error { return accountsCmd([]string{"accounts", "add", "fakeco"}) }); err != nil || !strings.Contains(out, "magpie provider on fakeco") {
+		t.Fatalf("accounts add: %v\n%s", err, out)
+	}
+	out, err := printed(t, providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := lineWith(out, "fakeco"); !strings.Contains(row, "switched off") || !strings.Contains(row, "magpie provider on fakeco") {
+		t.Errorf("magpie providers, off: %q", row)
 	}
 }

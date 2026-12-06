@@ -2,7 +2,11 @@ package plugin
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +45,13 @@ func TestPluginOwnIconAndKeyHint(t *testing.T) {
 	if lemon.MaxConcurrency != 3 || lime.MaxConcurrency != 5 {
 		t.Errorf("maxConcurrency = %d, %d, want 3, 5", lemon.MaxConcurrency, lime.MaxConcurrency)
 	}
-	if len(lemon.Methods) != 2 || lemon.Methods[0] != (Method{Type: "api", Label: "Lemon API key (from lemon.example/keys)", Placeholder: "sk-lemon-…"}) || lemon.Methods[1].Placeholder != "" {
+	// how many of its accounts take requests at once (01huadalang on
+	// Discord: ZCode bans an address three accounts are used from at once):
+	// read the same way
+	if lemon.MaxAccounts != 4 || lime.MaxAccounts != 2 {
+		t.Errorf("maxAccounts = %d, %d, want 4, 2", lemon.MaxAccounts, lime.MaxAccounts)
+	}
+	if len(lemon.Methods) != 2 || !reflect.DeepEqual(lemon.Methods[0], Method{Type: "api", Label: "Lemon API key (from lemon.example/keys)", Placeholder: "sk-lemon-…"}) || lemon.Methods[1].Placeholder != "" {
 		t.Fatalf("lemon's methods = %+v", lemon.Methods)
 	}
 	if len(lime.Methods) != 1 || lime.Methods[0].Placeholder != "" {
@@ -61,5 +71,24 @@ func TestPluginOwnIconAndKeyHint(t *testing.T) {
 		if p.ID == "lemon" && p.Icon != lemon.Icon {
 			t.Errorf("cached icon = %.60q", p.Icon)
 		}
+	}
+}
+
+func TestInstalledIconFromAPathUsesTheEntrysPackage(t *testing.T) {
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "index.js")
+	if err := os.WriteFile(entry, []byte("export default async () => ({})\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	icon := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("small fixture"))
+	pkg, err := json.Marshal(map[string]any{"magpie": map[string]string{"icon": icon}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), pkg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := InstalledIcon(entry); got != icon {
+		t.Fatalf("InstalledIcon of a path to an entry file = %q, want its package's %q", got, icon)
 	}
 }

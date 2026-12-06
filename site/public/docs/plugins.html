@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Writing plugins · magpie docs</title>
+<title>Writing plugins: add a provider with an OpenCode plugin or pi package · magpie</title>
 <meta name="description" content="How to write a magpie plugin: the OpenCode plugin hooks magpie calls, the pi packages it runs, how it turns them into a provider with accounts, models, requests and usage, and how to test, publish and list one.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
@@ -30,12 +30,63 @@
 <link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/plugins">
 <link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/plugins">
 <link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/plugins">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/plugins">
+<link rel="canonical" href="https://usemagpie.ai/docs/plugins">
 <link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Writing plugins">
 <meta property="og:description" content="Turn any service into a magpie provider with an OpenCode plugin or a pi package.">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/plugins">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "Writing a plugin",
+   "description": "How to write a magpie plugin: the OpenCode plugin hooks magpie calls, the pi packages it runs, how it turns them into a provider with accounts, models, requests and usage, and how to test, publish and list one.",
+   "inLanguage": "en",
+   "url": "https://usemagpie.ai/docs/plugins",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Docs",
+     "item": "https://usemagpie.ai/docs/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "Writing a plugin",
+     "item": "https://usemagpie.ai/docs/plugins"
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 
@@ -49,6 +100,16 @@
     <a class="toc-only" href="/docs/remote">Remote magpie</a>
     <a class="toc-only" href="/docs/docker">Docker</a>
     <a class="toc-only" href="/docs/privacy">Privacy</a>
+    <a class="toc-only" href="/docs/masking">Privacy masking</a>
+    <a class="toc-only" href="/docs/mcp-router">MCP router</a>
+    <a class="toc-only" href="/docs/library">Library</a>
+    <a class="toc-only" href="/docs/claude-code-models">Models in Claude Code</a>
+    <a class="toc-only" href="/docs/codex-models">Models in Codex</a>
+    <a class="toc-only" href="/docs/gemini-cli-models">Models in Gemini CLI</a>
+    <a class="toc-only" href="/docs/subscriptions">Subscriptions in any agent</a>
+    <a class="toc-only" href="/docs/local-models">Local models</a>
+    <a class="toc-only" href="/docs/opencode-models">Models in OpenCode</a>
+    <a class="toc-only" href="/docs/alternatives">magpie vs CC Switch vs CCR</a>
     <a href="/docs/import">Add to magpie</a>
     <a href="/docs/integrate">Integrate</a>
     <a href="https://github.com/yetone/magpie-releases/releases">Releases</a>
@@ -79,6 +140,9 @@
     <a href="#requests">Requests</a>
     <a href="#signin-state">Sign-in state</a>
     <a href="#usage">Usage</a>
+    <a href="#checkin">Check-in</a>
+    <a href="#card-actions">Card actions</a>
+    <a href="#load">Model load</a>
     <a href="#input">What a plugin is given</a>
     <a href="#ids">Provider ids</a>
     <a href="#test">Testing</a>
@@ -105,6 +169,8 @@
         <li><code>provider.models</code> lists the models one account has.</li>
         <li><code>auth.usage</code> says how much of the plan is used. It is magpie’s own hook, and OpenCode ignores it.</li>
         <li><code>auth.refresh</code> renews an account’s token before it runs out, once at a time. It is magpie’s own hook too.</li>
+        <li><code>auth.checkin</code> presses the vendor’s daily check-in for an account. It is magpie’s own hook too.</li>
+        <li><code>auth.action</code> runs a button the account’s usage card names, when the user clicks it. It is magpie’s own hook too.</li>
       </ul>
       An agent can send in any API. The gateway translates the request into the API the model speaks (chat completions, Responses, Anthropic Messages or Gemini), hands it to the plugin’s <code>fetch</code>, and streams the answer back.</div>
 
@@ -209,6 +275,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>Installing.</b>
         <ul>
           <li>An npm package is installed with <code>bun add</code>, with its install scripts left unrun, as OpenCode installs plugins. A dependency that needs a <code>postinstall</code> build won’t work.</li>
+          <li>Packages come from the npm registry you already use: the <code>registry=</code> in your <code>~/.npmrc</code>, <code>install.registry</code> in <code>~/.bunfig.toml</code>, or <code>NPM_CONFIG_REGISTRY</code> / <code>BUN_CONFIG_REGISTRY</code> in your shell, before the Mirrors in China switch. A token your <code>.npmrc</code> keeps for that registry is sent to it alone. To use another, change <span class="ui">npm registry</span> on <span class="ui">Plugins</span> → Discover, or run <code>magpie plugin registry &lt;url&gt;</code> (<code>default</code> goes back).</li>
           <li>A git repository is fetched by Bun: <code>github:owner/repo[#ref]</code>, <code>git+https://…</code> or <code>owner/repo</code>.</li>
           <li>A path to a folder or file is loaded where it is.</li>
         </ul></li>
@@ -217,6 +284,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>Updates.</b>
         <ul>
           <li>The community’s packages (<code>@magpie-community/*</code>) update by themselves a little after magpie starts, then every hour.</li>
+          <li>Each plugin’s page has an <span class="ui">Automatic updates</span> switch: off keeps a community package on the version it has, on lets any other package (or a git repository) update by itself the same way. <code>magpie plugin autoupdate &lt;name&gt; on|off|default</code> does the same. A package a subscription was moved onto is still raised to the version that subscription needs, and no further, while its switch is off.</li>
           <li>Any other package with a newer version shows a dot on <span class="ui">Plugins</span>, and in the sidebar <span class="ui">Installed</span> reads “1 update”. Plugins then opens on Installed, which names the plugins with a newer version at the top beside <span class="ui">Update all</span>; the user updates them with a click or <code>magpie plugin update</code>.</li>
           <li>A spec pinned to a version (<code>name@1.2.3</code>) stays on it until the user updates it: <span class="ui">Update to …</span>, <span class="ui">Update all</span> and <code>magpie plugin update</code> install the newest version and unpin it.</li>
           <li>A git repository has no version to compare. It shows an update when its branch or tag (the default branch without <code>#ref</code>) is at another commit than the one Bun installed: GitHub is asked through its API, any other host with <code>git ls-remote</code>, at most every ten minutes, and the hourly check asks again. A spec pinned to a commit never has one. The row shows the commit installed.</li>
@@ -259,7 +327,10 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>Field</th><th>Meaning</th></tr>
       <tr><td><code>magpie.icon</code></td><td>The plugin’s picture, on its card in Discover (read from npm, or from the repository for one on GitHub) and its row in Installed, and the picture of each of its providers that doesn’t give its own: an <code>https://</code> URL or a <code>data:image/…</code> URI, at most 1 MB. SVG, PNG and the like.</td></tr>
+      <tr><td><code>magpie.name</code></td><td>The plugin’s name on its row in Installed, and on its sidebar tab when its page gives no title, for a plugin the community’s list doesn’t name (the list’s name wins). The package’s npm name has to be ASCII, so a name like 华为云 HUAWEI goes here. One line, at most 80 bytes; anything else is ignored. It is never shown as reviewed, and never used to find a plugin by name. A repository tagged <code>magpie-plugin</code> shows it on its card under Discover → Unofficial, on GitHub too, in place of the repository’s name.</td></tr>
+      <tr><td><code>magpie.summary</code></td><td>Its card’s line under Discover → Unofficial, on GitHub, by language: <code>{ "en": "…", "zh": "…" }</code>, in the window’s language (zh-TW reads <code>zh</code>), else English, else GitHub’s description. One line of at most 300 bytes a language; anything else is ignored. A card showing a name or summary of the package’s own says “Its own words”: nobody reviewed them.</td></tr>
       <tr><td><code>magpie.maxConcurrency</code></td><td>How many requests each account takes at once, a whole number from 1 to 1000. A limit the user sets on the provider wins over it.</td></tr>
+      <tr id="privacy-models"><td><code>magpie.privacyModels</code></td><td>A local masking model, picked in Settings › Privacy beside AstrLink Guard and Privacy Filter: <code>{ "command": "bin/detect", "args": ["--quiet"] }</code>. <code>command</code> is a program on the PATH, an absolute path, or a file in the package (a path with a slash). It speaks pf-serve’s protocol on stdin and stdout, and is started with <code>args</code> and then the picked model’s path, from the plugin’s folder. The user lists the models in the plugin’s options: <code>{ "models": [{ "id": "v1", "name": "My detector", "path": "/abs/model", "revision": "r2", "minScore": 0.8 }] }</code> (an id of a–z, 0–9, <code>-</code> and <code>_</code>; an absolute path; <code>revision</code> and <code>minScore</code> optional, <code>minScore</code> from 0.5 to under 1). A new name or minScore applies at once; a new path, revision, launcher or version, or the model’s files changing, stops the program and starts again with nothing remembered of what the old one found. A plugin that is only this starts no host.</td></tr>
     </table></div>
     <p>The same fields can be set on the <code>auth</code> hook (<code>auth.icon</code>, <code>auth.maxConcurrency</code>), where they win over <code>package.json</code>. A plugin that signs in to several providers can give each its own <code>auth.icon</code> and keep <code>magpie.icon</code> for the plugin itself.</p>
 
@@ -291,8 +362,24 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     </div>
     <p>A model can also say <code>provider: { npm, api }</code> to use another API or address than the provider’s, <code>headers</code>, <code>options</code>, and <code>disabled: true</code> to hide it.</p>
 
+        <h3 id="vendor">In front of a vendor magpie knows</h3>
+    <p>When the provider’s <code>api</code> is the API of a vendor magpie has a preset for (<code>https://api.mistral.ai/v1</code>, <code>https://api.deepseek.com/v1</code>, <code>https://openrouter.ai/api/v1</code>, …), magpie shapes requests to your provider as it does for that vendor before they reach your <code>fetch</code>: Mistral’s thinking parts in place of <code>reasoning_content</code>, DeepSeek’s and xAI’s schema rules, OpenRouter’s free pool, and the rest. There is nothing to add; the base URL you already give is what it reads, even when your loader’s <code>baseURL</code> sends elsewhere. A base on no preset’s host, on <code>localhost</code> or on your network gets no vendor’s handling.</p>
+
         <h3 id="searches">An upstream that searches the web</h3>
     <p>When your plugin sits in front of Anthropic’s or OpenAI’s own API, which runs the hosted web search tool itself, set <code>searches: true</code> on the provider in the <code>config</code> hook. A client’s web search (Claude Code’s WebSearch, Codex’s <code>web_search</code>) then reaches your <code>fetch</code> as it was sent, on the provider’s Anthropic or Responses models, rather than going through magpie’s own search. Its Chat models are unaffected. magpie doesn’t search with it for other models by itself, but it can be named as the searcher in Settings.</p>
+    <p>When only some of your provider’s models run the web search tool, mark those models instead: <code>searchTool: true</code> on the model, in the <code>config</code> hook or on the <code>models</code> hook’s list. A client’s web search to a marked model reaches your <code>fetch</code> as it was sent on the model’s Anthropic or Responses API (its <code>npm</code> or <code>also</code>); the other models, and chat completions, keep magpie’s search. magpie can also search with a marked model for other models.</p>
+
+        <h3 id="passthrough">An upstream that wants the agent’s request as sent</h3>
+    <p>When your plugin forwards to a service that checks what the agent sends (Claude Code’s headers, its <code>?beta=true</code>, the body’s exact bytes), set <code>passthrough: true</code> on the provider in the <code>config</code> hook:</p>
+      <pre>cfg.provider[<span class="s">"acme"</span>] = { ...cfg.provider[<span class="s">"acme"</span>], passthrough: <span class="k">true</span> }</pre>
+    <p>A request sent to the provider in the agent’s own API (Claude Code’s Messages to your Anthropic models, Codex’s Responses to your Responses models) then reaches your <code>fetch</code> as the agent sent it:</p>
+    <ul>
+      <li>the body’s bytes, with only <code>model</code> renamed to your model’s name: no keys reordered, nothing added or dropped;</li>
+      <li>the agent’s query, <code>?beta=true</code> included;</li>
+      <li>the agent’s headers, <code>User-Agent</code>, <code>anthropic-beta</code>, <code>x-app</code> and <code>x-stainless-*</code> among them, but never its key to magpie, its cookies or <code>X-Forwarded-*</code>;</li>
+      <li>the <a href="#caller">headers about who asked</a>, as without it.</li>
+    </ul>
+    <p>The reply goes back to the agent as your <code>fetch</code> returns it; magpie only reads its usage. A request magpie has to change goes as usual: one that masking changed, one a gateway hook or middleware changed, one in another API than the agent’s, and Gemini’s.</p>
 
         <h3 id="decide">A decision API (System One)</h3>
     <p>A plugin can serve TypeSafe’s System One API for its provider, so its models can be a <a href="/docs/intent">routing group’s classifier</a>. Set <code>decide: true</code> on the provider in the <code>config</code> hook, and <code>decides: true</code> on each model that answers questions rather than a conversation, in the <code>config</code> hook or on the <code>models</code> hook’s list. magpie then posts each question as <code>POST {baseURL}/systemone</code> through your loader’s <code>fetch</code>, with the account’s sign-in, as it sends any other request. The body is <code>{"model", "questions", "state"}</code>; answer <code>{"model", "answers": {"&lt;question&gt;": {"choice", "score", "confidence"}}}</code>.</p>
@@ -344,9 +431,10 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
         Spreading a model from <code>provider.models</code> and changing a few fields is the easy way. A model whose <code>status</code> is <code>"deprecated"</code> isn’t shown.</li>
       <li>magpie also reads these fields on a model, which OpenCode ignores:
         <ul>
-          <li><code>free: true</code>: the plan serves it at no cost to its allowance.</li>
-          <li><code>rate</code>: the credits a request costs, as a multiple, given as a number (<code>0.5</code>) or as the vendor writes it (<code>"x0.5"</code>).</li>
+          <li><code>free: true</code>: the plan serves it at no cost to its allowance. Only this flag makes a model free, and magpie never reads it from <code>rate</code>: set it from the vendor’s own word (its list marks the model free, or prices it at $0), not from a rate you worked out.</li>
+          <li><code>rate</code>: the credits a request costs, as a multiple, given as a number (<code>0.5</code>) or as the vendor writes it (<code>"x0.5"</code>). <code>0</code> reads as no rate given, not as free.</li>
           <li><code>rateWas</code>: the rate before a discount that is running now.</li>
+          <li><code>tag</code>: a few words of your own that tell the model apart, such as <code>"1M context"</code> or <code>"vision"</code>. Shown as written beside the model’s load, as plain text (markup is shown as typed), trimmed, at most 16 characters. One per model; a model without one shows nothing. The plugin can change it while it runs, with <code>input.magpie.tag</code> (see <a href="#load">Model load</a>).</li>
         </ul>
         Model pickers show them.</li>
       <li><code>serviceTiers</code>, on a model the <code>models</code> hook gives: the service tiers its vendor serves it at, as ids, such as <code>["priority", "ultrafast"]</code>. Codex is offered them in its model list (<code>priority</code> as Fast), and a Chat or Responses request that asks for one of them reaches your <code>fetch</code> with its <code>service_tier</code>. A tier the model doesn’t list isn’t sent where magpie translates the request.</li>
@@ -359,10 +447,11 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li>throws;</li>
       <li>returns a list of its own with <code>list[Symbol.for("magpie.fellBack")] = true</code>.</li>
     </ul>
+    <p>The editor then says why under the account’s models: a thrown error’s message, or, beside the mark, <code>list[Symbol.for("magpie.fellBackWhy")]</code>, a sentence the user can act on, such as <code>"agy isn't signed in, so it can't list this account's models. Sign in again."</code> Without either it says what your last fetch got, or that the plugin couldn’t get its vendor’s list. Keep setting the mark to <code>true</code> beside it: older magpie releases read the mark alone.</p>
     <p>If what failed was the sign-in, throw an error with <code>signIn: "expired"</code> on it. The account is then marked as needing a new sign-in (see <a href="#signin-state">Sign-in state</a>).</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">Signing in</a></h2>
-    <p>The <code>auth</code> hook is <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, icon?, maxConcurrency? }</code>. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> asks which one.</p>
+    <p>The <code>auth</code> hook is <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code>. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> asks which one.</p>
     <h3>An API key</h3>
     <div class="code">
       <span class="lang">api method</span>
@@ -401,6 +490,8 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li>A success with <code>key</code> is saved as an API key.</li>
       <li><code>provider: "other-id"</code> on the result saves the sign-in to another provider the plugin signs in to.</li>
       <li><code>error</code> on a failure is magpie’s own field: the user sees why (up to 500 characters). Without it, they see only that the sign-in failed.</li>
+      <li>When <code>authorize</code> can’t start the sign-in, throw, or return <code>{type: "failed", error}</code> with no <code>callback</code>: the user sees that reason.</li>
+      <li>A sign-in the user cancels, or that times out, is over: whatever <code>callback</code> returns after it is dropped, and the fetches it makes for it fail. magpie also passes the sign-in’s <code>AbortSignal</code> as <code>callback(code, { signal })</code> (and <code>authorize(inputs, { signal })</code>), so a callback that waits a long time can stop when it aborts.</li>
       <li><code>inputs</code> is passed only to a method with <code>prompts</code>. A method without prompts gets <code>undefined</code>, as OpenCode’s TUI calls it. An empty object is how OpenCode’s CLI calls, and some plugins then ask on the terminal.</li>
     </ul>
     <h3>Questions before signing in</h3>
@@ -482,7 +573,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>Return a <code>Response</code>. Its status, headers and body go back as they come, streamed chunk by chunk. If you rewrite a streaming body, drop <code>content-length</code> and <code>content-encoding</code> from the headers.</p>
     <h3>Failures and failover</h3>
     <ul>
-      <li>A non-2xx response is the vendor’s answer. The gateway handles it as it would any provider’s: a rate limit or a server error moves the request to the next account or model, and a 401 marks the account (see <a href="#signin-state">Sign-in state</a>).</li>
+      <li>A non-2xx response is the vendor’s answer. The gateway handles it as it would any provider’s: a rate limit or a server error moves the request to the next account or model, and a 401 marks the account (see <a href="#signin-state">Sign-in state</a>). Answer a model the account may not use with 403 or 404 and the vendor’s words, not 401: the gateway reads that as the model refused, not the sign-in.</li>
       <li>A thrown error fails the request, and failover moves on.</li>
       <li>Answer in the API’s own error shape where you can, so the agent shows the vendor’s message.</li>
     </ul>
@@ -494,6 +585,35 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
   if (input.model.providerID === <span class="s">"acme"</span>) output.headers[<span class="s">"x-acme-session"</span>] = input.sessionID
 }</pre>
     </div>
+    <h3 id="caller">The agent that asked</h3>
+    <p><code>input.caller</code> is the agent the request came from: its id, the name people know it by, and <code>via</code>, the computers it came through when another magpie passed it on with a Remote magpie provider, the agent’s computer first. <code>via</code> is empty for an agent on this computer. A request passed on names the agent on the first computer, never the magpie in between. <code>input.agent</code> stays <code>"build"</code>, as in OpenCode, and OpenCode never sets <code>caller</code>, so check that it is there.</p>
+    <div class="code">
+      <span class="lang">input.caller</span>
+      <pre>{ agent: <span class="s">"claude"</span>, name: <span class="s">"Claude Code"</span>, via: [<span class="s">"MacBook-Pro"</span>] }</pre>
+    </div>
+    <p>Your <code>fetch</code> gets the same as <code>x-magpie-caller-agent</code>, <code>x-magpie-caller-name</code> and <code>x-magpie-caller-via</code> (comma-separated) in <code>init.headers</code>, each percent-encoded (<code>decodeURIComponent</code>). magpie takes these headers off what your plugin sends, so the vendor never sees them, and the request it gets is the same whoever asked.</p>
+
+    <h3 id="pin"><a class="anchor" href="#pin">One account, by its id</a></h3>
+    <p>To test whether one account or key works, list them all and send a request pinned to one. <code>GET /v1/magpie/accounts</code> names every account and API key of every provider, whether or not its vendor tells a quota: its provider, <code>id</code> (a key’s is a fingerprint, never the key), <code>kind</code> (<code>account</code> or <code>key</code>), <code>label</code>, <code>on</code> and <code>pin</code>. No key or token is in it. <code>?provider=&lt;id&gt;</code> lists one provider’s. Send <code>pin</code> as <code>X-Magpie-Account</code> and only that account is tried: no routing, no failover, and its failure comes back as the vendor said it. An account or key turned off (<code>on: false</code>) can be pinned too, to try it before turning it on: it takes that request alone, routing still leaves it out, and a failure doesn’t rest it. A gateway key held to models, accounts or limits gets 403 for one that is off.</p>
+    <div class="code">
+      <span class="lang">JavaScript</span>
+      <pre><span class="k">const</span> base = <span class="s">"http://"</span> + process.env.MAGPIE_ADDR
+<span class="k">const</span> { data } = <span class="k">await</span> (<span class="k">await</span> fetch(base + <span class="s">"/v1/magpie/accounts"</span>)).json()
+<span class="c">// [{ provider: "openai", id: "3f9a1c02d4", pin: "openai/3f9a1c02d4", kind: "key", label: "sk-p…x9Qa", on: true }, …]</span>
+<span class="k">const</span> res = <span class="k">await</span> fetch(base + <span class="s">"/v1/chat/completions"</span>, {
+  method: <span class="s">"POST"</span>,
+  headers: { authorization: <span class="s">"Bearer magpie"</span>, <span class="s">"content-type"</span>: <span class="s">"application/json"</span>,
+    <span class="s">"x-magpie-account"</span>: encodeURIComponent(data[0].pin) },
+  body: JSON.stringify({ model: <span class="s">"openai/gpt-5.5"</span>, messages: [{ role: <span class="s">"user"</span>, content: <span class="s">"ping"</span> }] }),
+})</pre>
+    </div>
+    <p>Add <code>?models=1</code> and each one also has <code>models</code>: the id of every model it can be asked for, its provider’s whole list. Agents are offered only the first 24 of a provider’s list when no models are picked; this list stops at none of them, and leaves out only what the account can’t be asked for (a model the user kept off that account, or one on none of the provider’s APIs). Ask each as <code>&lt;provider&gt;/&lt;id&gt;</code>, offered to agents or not: <code>openai/o4-mini</code>.</p>
+    <p>Add <code>?models=full</code> instead and each of <code>models</code> is the model as <code>/v1/models</code> lists it, field for field: <code>id</code> (<code>&lt;provider&gt;/&lt;id&gt;</code>), <code>display_name</code>, <code>reasoning</code>, <code>reasoning_levels</code>, <code>context_window</code>, <code>max_output_tokens</code>, <code>modalities</code>, <code>pricing</code>, <code>magpie_label</code> and the rest, for the models <code>/v1/models</code> leaves out too. <code>?models=1</code> still gives ids.</p>
+    <div class="code">
+      <span class="lang">JavaScript</span>
+      <pre><span class="k">const</span> { data } = <span class="k">await</span> (<span class="k">await</span> fetch(base + <span class="s">"/v1/magpie/accounts?models=full"</span>)).json()
+<span class="c">// data[0].models: [{ id: "openai/o4-mini", display_name: "o4-mini", reasoning_levels: ["low", "medium", "high"], context_window: 200000, pricing: { prompt: "0.0000011", … }, … }, …]</span></pre>
+    </div>
 
     <h2 id="signin-state"><a class="anchor" href="#signin-state">Sign-in state</a></h2>
     <p>magpie marks an account whose sign-in the vendor refused. It shows the mark to the user and stops sending to the account until it works again. By default a 401 marks the account and a success clears the mark. A plugin can say more precisely what an answer means with the <code>X-Magpie-Sign-In</code> response header, which magpie removes before the answer goes on:</p>
@@ -503,6 +623,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>kept</code></td><td>Leave the account as it is (a 401 that is about something else).</td></tr>
       <tr><td><code>renewed</code></td><td>The sign-in renewed: clear the mark, whatever the request then met.</td></tr>
     </table></div>
+    <p>A 401 without the header whose body says only that the model isn’t served (“model … not available”, <code>model_not_found</code>, “模型不支持”) and nothing of a token, key, session or sign-in is read as <code>kept</code>. Before, it marked every account the request failed over to as needing a new sign-in. A 401 that names the model and also says the token is invalid still marks the account.</p>
     <p>From <code>fetch</code> or <code>provider.models</code>, throw an error with <code>signIn: "expired"</code> on it for the same effect:</p>
     <div class="code">
       <span class="lang">index.mjs</span>
@@ -529,14 +650,118 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     amount: 370, limit: 1000, unit: <span class="s">"credits"</span>, <span class="c">// its own count, when it counts amounts</span>
     model: <span class="s">"opus"</span>,              <span class="c">// counts only models whose ids hold this word</span>
     models: [], notModels: [],  <span class="c">// or exactly these ids, or all but these</span>
+    family: <span class="s">"Gemini"</span>, pool: <span class="s">"Gemini"</span>, <span class="c">// a model's family, and the group sharing its allowance: the card shows a pool's own windows (no model, no family) in place of its models'</span>
     aside: false,               <span class="c">// true: using it up doesn't stop the account</span>
     runsOutAt: <span class="s">"2026-10-05T00:00:00Z"</span>, runsOut: 120, <span class="c">// when the soonest credits left are lost, and how many</span>
+    outlasts: 80,               <span class="c">// how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)</span>
+    balance: 6291,              <span class="c">// a prepaid wallet: what is left, in unit; no used or limit</span>
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// resets the account may spend</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// as X-Magpie-Sign-In</span>
+  actions: [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"Use a banked reset"</span>, confirm: <span class="s">"…"</span> }], <span class="c">// the card's buttons, see Card actions</span>
 }</pre>
     </div>
     <p>Times are ISO strings or epoch numbers, in seconds or in milliseconds. Without <code>signIn</code>, an <code>error</code> that says to sign in again marks the account, and a clean read clears the mark.</p>
+    <p>Leave <code>used</code> out when the vendor doesn’t tell it, never send 0 for “not known”. Left out with <code>amount</code> and <code>limit</code>, the share is theirs (370 of 1000 is 37 used). Left out with no count, the window is its <code>display</code> alone: routing doesn’t read it, and an account whose windows all say nothing is weighed as one never read, not as the one with the most left. A window with <code>aside: true</code> is shown on the account’s card, with its share and count, and in <code>GET /v1/magpie/quotas</code>, but routing never reads it: using it up doesn’t stop the account or weigh it against the others, whatever <code>amount</code> and <code>limit</code> say. Leave <code>aside</code> off a window the account really stops at.</p>
+
+    <h2 id="checkin"><a class="anchor" href="#checkin">Check-in</a></h2>
+    <p>A vendor that gives credits for a daily check-in can have the plugin press it with <code>auth.checkin</code>, magpie’s own hook (OpenCode ignores it). magpie runs it for each signed-in account once a Beijing day while the user has check-in on for the provider, and shows what came of it on the account’s Usage card and in Settings.</p>
+    <div class="code">
+      <span class="lang">auth hook</span>
+      <pre>auth: {
+  provider: <span class="s">"acme"</span>,
+  <span class="k">async</span> checkin(getAuth, provider) {
+    <span class="k">const</span> auth = <span class="k">await</span> getAuth()
+    <span class="k">const</span> r = <span class="k">await</span> claim(auth.access)
+    <span class="k">if</span> (r.already) <span class="k">return</span> { outcome: <span class="s">"done"</span> }
+    <span class="k">return</span> { outcome: <span class="s">"claimed"</span>, credit: r.points, streak: r.days, message: r.text }
+  },
+}</pre>
+    </div>
+    <p>It answers <code>{ outcome, credit?, streak?, message? }</code>:</p>
+    <div class="table-wrap"><table>
+      <tr><th><code>outcome</code></th><th>Meaning</th></tr>
+      <tr><td><code>claimed</code></td><td>Checked in now. <code>credit</code> is what it gave.</td></tr>
+      <tr><td><code>done</code></td><td>Checked in already today. A vendor that answers 2xx with nothing left to claim is <code>done</code>, not <code>failed</code>.</td></tr>
+      <tr><td><code>ineligible</code></td><td>The account can’t take part.</td></tr>
+      <tr><td><code>inactive</code></td><td>No check-in is running.</td></tr>
+      <tr><td><code>captcha</code></td><td>The vendor asks for a captcha. Never solve it: the user checks in in the vendor’s own app.</td></tr>
+      <tr><td><code>failed</code></td><td>It didn’t work. magpie asks again later that day.</td></tr>
+    </table></div>
+    <p><code>streak</code> is the days in a row, and <code>message</code> is shown as it is. A hook that throws, or answers no outcome above, is <code>failed</code>. It runs in the account’s scope, so a token it renews with <code>client.auth.set</code> is saved to that account.</p>
+
+    <h2 id="card-actions"><a class="anchor" href="#card-actions">Card actions</a></h2>
+    <p>An account’s usage card can carry buttons of the plugin’s own: use one of the vendor’s banked resets, say, or open the vendor’s top-up page. <code>auth.usage</code> names them in <code>actions</code>, and <code>auth.action</code>, magpie’s own hook (OpenCode ignores it), runs one when the user clicks it. magpie shows them where its own cards’ buttons are: on the Usage page, in the menu bar panel, on the terminal’s Usage page (<kbd>a</kbd>) and in <code>magpie quota action &lt;provider&gt;[/&lt;account&gt;] [&lt;id&gt;]</code>. An action runs only on the user’s click, never on a timer, a reading or a request.</p>
+    <div class="code">
+      <span class="lang">auth hook</span>
+      <pre><span class="k">export const</span> AcmePlugin = <span class="k">async</span> ({ magpie }) =&gt; ({
+  auth: {
+    provider: <span class="s">"acme"</span>,
+    <span class="k">async</span> usage(getAuth) {
+      <span class="k">const</span> r = <span class="k">await</span> readPlan((<span class="k">await</span> getAuth()).access)
+      <span class="k">return</span> {
+        windows: r.windows,
+        resets: { count: r.banked },
+        <span class="c">// a magpie that shows them says so; an older one ignores the field</span>
+        actions: magpie?.cardActions ? [
+          ...(r.banked ? [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"Use a banked reset"</span>, confirm: <span class="s">"Uses one of your "</span> + r.banked + <span class="s">" banked resets now."</span> }] : []),
+          { id: <span class="s">"top-up"</span>, label: <span class="s">"Top up"</span> },
+        ] : <span class="k">undefined</span>,
+      }
+    },
+    <span class="k">async</span> action(getAuth, provider, { id, signal }) {
+      <span class="k">if</span> (id === <span class="s">"top-up"</span>) <span class="k">return</span> { url: <span class="s">"https://acme.example/billing"</span> }
+      <span class="k">await</span> spendReset((<span class="k">await</span> getAuth()).access, signal) <span class="c">// throws with the vendor's reason</span>
+      <span class="k">return</span> { message: <span class="s">"Reset used"</span> }
+    },
+  },
+})</pre>
+    </div>
+    <div class="table-wrap"><table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td>What <code>auth.action</code> is given: lower-case letters, digits, <code>_</code> and <code>-</code>, 40 at most.</td></tr>
+      <tr><td><code>label</code></td><td>The button, as written: 40 characters at most. Shown in every language that <code>labels</code> doesn’t name.</td></tr>
+      <tr><td><code>labels</code></td><td>Optional: the button in other languages, by the app’s language code (<code>zh</code>, <code>zh-TW</code>, <code>ja</code>, <code>de</code>), each 40 characters at most. A window in <code>zh-TW</code> with no <code>zh-TW</code> takes <code>zh</code>.</td></tr>
+      <tr><td><code>confirm</code></td><td>A question magpie asks in its own sheet before the action runs, for one that spends something. 300 characters at most. Left out, a click runs it at once.</td></tr>
+      <tr><td><code>confirms</code></td><td>Optional: <code>confirm</code> in other languages, as <code>labels</code> is.</td></tr>
+    </table></div>
+    <p><code>auth.action(getAuth, provider, { id, signal })</code> runs in the account’s scope, as <code>usage</code> does, and answers <code>{ message?, messages?, url? }</code>. magpie shows <code>messages</code>’ words in the window’s language when it has them (as <code>labels</code> are picked), else <code>message</code> (300 characters at most), or “Done” when there is neither. An <code>https://</code> <code>url</code> is opened in the user’s browser after the click, and any other is dropped. A hook that throws failed, and its message is shown. Then the card is read again, so <code>usage</code> says what changed.</p>
+    <p>magpie keeps the first 4 actions with a good <code>id</code> and a <code>label</code>, and drops an <code>id</code> seen before. It keeps them only when the plugin has <code>auth.action</code>, and runs only an <code>id</code> the account’s last reading named. A card read from another computer’s magpie, or kept from an earlier reading because the last one failed, shows none. magpie handles no payments: a top-up is the vendor’s own page, which <code>url</code> opens.</p>
+    <p>A magpie older than v0.1.5169 shows no actions and never calls <code>auth.action</code>. Check <code>magpie?.cardActions</code> in the plugin’s input before naming them. Where it isn’t <code>true</code>, leave <code>actions</code> out: the card still shows <code>resets</code>, and OpenCode, which has no <code>magpie</code> input, runs the plugin as before.</p>
+
+    <h2 id="load"><a class="anchor" href="#load">Model load</a></h2>
+    <p>A vendor that queues requests to a busy model can have the plugin say how busy each model is, with <code>input.magpie.load(provider, loads)</code>, magpie’s own (OpenCode has none). <code>loads</code> maps a model id to a percent from 0 up, or to <code>null</code> to say it isn’t known any more. The plugin calls it whenever it likes, from its own timer: magpie doesn’t ask for it.</p>
+    <div class="code">
+      <span class="lang">plugin</span>
+      <pre><span class="k">export default async</span> (input) =&gt; {
+  <span class="k">const</span> report = <span class="k">async</span> () =&gt; {
+    <span class="k">const</span> r = <span class="k">await</span> fetch(<span class="s">`${BASE}/load`</span>).then((r) =&gt; r.json()).catch(() =&gt; <span class="k">null</span>)
+    <span class="k">if</span> (r) input.magpie?.load?.(<span class="s">"acme"</span>, { <span class="s">"acme-large"</span>: r.large, <span class="s">"acme-small"</span>: r.small })
+  }
+  report()
+  setInterval(report, 60_000)  <span class="c">// within five minutes, or the load is unknown again</span>
+  <span class="k">return</span> { auth: { <span class="c">/* … */</span> } }
+}</pre>
+    </div>
+    <ul>
+      <li><b>Values.</b> 100 is as busy as the vendor serves at once; a vendor that queues reports past it (200 is twice that). A number below 0 counts as 0, and one past 10000 as 10000, a sanity cap. Anything else (a string, <code>NaN</code>) is dropped. Model ids match whatever their case, and <code>model@256k</code> has its model’s load unless reported itself. One call takes up to 1000 models and returns how many it took. A provider that isn’t a string, or a <code>loads</code> that isn’t an object, throws a <code>TypeError</code>.</li>
+      <li><b>Accounts.</b> When a provider’s accounts differ in how busy a model is (each its own plan, permissions or pool), report for one of them with a third argument: <code>input.magpie.load(provider, loads, { account })</code>, <code>account</code> the key <code>input.magpie.account(provider)</code> gives in that account’s request. Each account keeps its own; an account with none of its own goes by the provider’s, reported without <code>account</code>. An account that isn’t one of the provider’s throws a <code>TypeError</code>. A load reported without <code>account</code> is the provider’s, even from inside one account’s request: a timer started there isn’t that account’s.</li>
+      <li><b>Freshness.</b> Each model’s load counts for five minutes from the call that reported it. After that it is unknown, never 0: a plugin that stops calling leaves its models where they were. A model a call doesn’t name keeps its last load until its own five minutes run out.</li>
+      <li><b>Where it shows.</b> The provider editor shows it by the model, a small grey number; when the accounts on differ, the least to the most busy (18–60%). Its tooltip names each account’s, a lone account’s too. The Agents page shows it by the model picked and in the model picker, with the same tooltip; an agent set to one account shows that account’s alone.</li>
+      <li><b>Routing.</b> With Settings › Models › Routing › Busy models last set (Off by default; over 50, 70, 80 or 90%, or Custom… for any number from 1 to 9999, such as 150 for a vendor that queues), a model reported busier than that goes behind every other candidate a request could go to, ahead of those resting after a failure. A conversation it answered moves to the one that leads at its next turn; within a turn it stays. Each account is judged by its own load, else the provider’s. A model with no load known keeps its place. The Routing trace says <code>busy</code> with the load.</li>
+    </ul>
+    <p>What doesn’t change from minute to minute (a long context, a model that sees images) goes in the model’s own <code>tag</code> (see <a href="#provider">models</a>), drawn beside the load in the same places. A tag that does change, such as what the vendor is doing now, the plugin sends with <code>input.magpie.tag(provider, tags)</code> whenever it learns it, without listing its models again:</p>
+    <div class="code">
+      <span class="lang">plugin</span>
+      <pre>input.magpie?.tag?.(<span class="s">"acme"</span>, { <span class="s">"acme-large"</span>: <span class="s">"queue 2 min"</span>, <span class="s">"acme-small"</span>: <span class="s">""</span>, <span class="s">"acme-mini"</span>: <span class="k">null</span> })</pre>
+    </div>
+    <ul>
+      <li><b>Values.</b> <code>tags</code> maps a model id to its whole tag: a string, cleaned as <code>tag</code> is (plain text, trimmed, at most 16 characters); <code>""</code> to show none; or <code>null</code> to give back the tag the model was listed with. Each call sends the whole tag, never a part to add to the last one. A model a call doesn’t name keeps its tag. Anything else is dropped. Model ids match whatever their case, and <code>model@256k</code> has its model’s tag unless sent itself. One call takes up to 1000 models and returns how many it took. A provider that isn’t a string, or a <code>tags</code> that isn’t an object, throws a <code>TypeError</code>.</li>
+      <li><b>Before the model.</b> A tag may name a model the provider doesn’t list yet: it shows once the model is listed.</li>
+      <li><b>How long.</b> A tag stands until the plugin sends another; it doesn’t run out. None is kept when the plugin host starts again, so the listed tags stand until the plugin sends them again, as it loads.</li>
+      <li><b>Where it shows.</b> In place of the listed tag, in the provider editor, on the Agents page and in the model picker, within a minute while they are open.</li>
+    </ul>
+    <p>A plugin written for older hosts checks <code>input.magpie?.load</code> and <code>input.magpie?.tag</code> first, as above.</p>
 
     <h2 id="input"><a class="anchor" href="#input">What a plugin is given</a></h2>
     <p>magpie hands a plugin what OpenCode’s <code>PluginInput</code> has, as far as it has meaning without an OpenCode server:</p>
@@ -551,8 +776,10 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>project</code></td><td><code>{ id: "magpie", worktree }</code>.</td></tr>
       <tr><td><code>$</code></td><td>Bun’s shell.</td></tr>
       <tr><td><code>serverUrl</code></td><td>A placeholder; no OpenCode server is behind it.</td></tr>
+      <tr><td><code>magpie.option</code>, <code>.options</code>, <code>.load</code>, <code>.tag</code></td><td>magpie’s own: the plugin’s options as the user set them, and <a href="#load">its models’ load and tags</a>.</td></tr>
+      <tr><td><code>magpie.cardActions</code></td><td><code>true</code> where magpie shows a card’s <a href="#card-actions">actions</a>.</td></tr>
     </table></div>
-    <p>The hooks magpie calls are <code>config</code>, <code>auth</code> (its methods, <code>loader</code> and <code>usage</code>), <code>provider.models</code> and <code>chat.headers</code>. A plugin’s other hooks (<code>tool</code>, <code>event</code>, <code>chat.params</code>, …) are not called. The agent runs its own tools.</p>
+    <p>The hooks magpie calls are <code>config</code>, <code>auth</code> (its methods, <code>loader</code>, <code>usage</code>, <code>refresh</code>, <code>checkin</code> and <code>action</code>), <code>provider.models</code> and <code>chat.headers</code>. A plugin’s other hooks (<code>tool</code>, <code>event</code>, <code>chat.params</code>, …) are not called. The agent runs its own tools.</p>
 
     <h2 id="ids"><a class="anchor" href="#ids">Provider ids</a></h2>
     <ul>
@@ -591,6 +818,7 @@ m plugin logout acme</pre>
     <h2 id="publish"><a class="anchor" href="#publish">Publishing and listing</a></h2>
     <ul>
       <li><b>npm.</b> Publish the package as usual. Users add it by name (<code>magpie plugin add opencode-acme-auth</code>), by a version (<code>…@0.2.0</code>), from git, or from a folder.</li>
+      <li><b>Link.</b> <code>magpie://plugin?name=opencode-acme-auth</code> (a scoped name encoded or not: <code>?name=@acme/opencode-auth</code>) opens magpie’s <span class="ui">Plugins</span> on the package’s sheet: its README, publisher and <span class="ui">Install</span>, which the reader presses. The link installs nothing. It takes an npm package’s name only, no version, path, git or URL; a package the list doesn’t have says nobody at magpie has reviewed it.</li>
       <li><b>Search.</b> The search on <span class="ui">Plugins</span> asks npm for <code>&lt;query&gt; opencode</code>. It shows a package whose name or keywords hold <code>opencode</code> and one of <code>auth</code>, <code>plugin</code> or <code>provider</code>. Keywords like <code>["opencode", "opencode-plugin", "&lt;vendor&gt;"]</code> do it. It also asks for <code>keywords:pi-package &lt;query&gt;</code> and shows a pi package whose name or keywords mention <code>auth</code> or <code>provider</code>.</li>
       <li><b>README.</b> A plugin’s page in magpie shows its npm README. Say what it signs in to, how, where the sign-in is kept, and which models it has.</li>
       <li><b>The list.</b> <span class="ui">Plugins</span> suggests the plugins in <a href="https://github.com/magpie-community/plugins/blob/main/registry.json"><code>registry.json</code></a> of the community repository. magpie fetches it at most every six hours and builds in a copy for when it can’t. To be listed, open a pull request adding an entry:
@@ -600,21 +828,22 @@ m plugin logout acme</pre>
   <span class="s">"providers"</span>: [<span class="s">"acme"</span>],
   <span class="s">"summary"</span>: { <span class="s">"en"</span>: <span class="s">"Your Acme Coding Plan."</span>, <span class="s">"zh"</span>: <span class="s">"使用你的 Acme Coding Plan。"</span> } }</pre>
         </div>
-        A middleware’s entry has <code>"kind": "middleware"</code> and no <code>providers</code>; it is listed under <span class="ui">Gateway middleware</span>. The other kinds are listed the same way: <code>"kind": "tools"</code> under <span class="ui">Tools for agents</span>, <code>"kind": "page"</code> under <span class="ui">Pages</span> and <code>"kind": "agent"</code> under <span class="ui">Agents</span>. <code>MAGPIE_PLUGIN_MARKET=&lt;url&gt;</code> points magpie at another list, which is useful to check yours, and <code>off</code> keeps to the built-in copy.</li>
-      <li><b>A GitHub topic.</b> A repository tagged <code>magpie-plugin</code> on GitHub is shown under <span class="ui">Plugins → Discover → Unofficial, on GitHub</span>, the most starred first, marked as reviewed by no one. Keep <code>package.json</code> at the repository’s root. Published to npm with <code>repository</code> naming the repository, it is installed from npm; otherwise from the repository as it stands, so the file it loads must be committed: one whose <code>dist</code> is built only to publish is left out. Forks, archived repositories and magpie-community’s own are left out too. magpie asks GitHub at most every ten minutes, so a repository shows within minutes of being tagged. Its card shows the icon <code>"magpie": { "icon": "…" }</code> in its <code>package.json</code> gives, else a puzzle piece.</li>
+        A middleware’s entry has <code>"kind": "middleware"</code> and no <code>providers</code>; it is listed under <span class="ui">Gateway middleware</span>. The other kinds are listed the same way: <code>"kind": "tools"</code> under <span class="ui">Tools for agents</span>, <code>"kind": "page"</code> under <span class="ui">Pages</span> and <code>"kind": "agent"</code> under <span class="ui">Agents</span>. Those sections hold the community’s own packages, whose entries have <code>"community": true</code>. A package published from your own repository leaves that out: it isn’t in the sections, the search on <span class="ui">Plugins</span> finds it by its name, summary or publisher, and its card shows its npm publisher, not the magpie community badge. <code>MAGPIE_PLUGIN_MARKET=&lt;url&gt;</code> points magpie at another list, which is useful to check yours, and <code>off</code> keeps to the built-in copy.</li>
+      <li><b>A GitHub topic.</b> A repository tagged <code>magpie-plugin</code> on GitHub is shown under <span class="ui">Plugins → Discover → Unofficial, on GitHub</span>, the most starred first, marked as reviewed by no one. Keep <code>package.json</code> at the repository’s root. Published to npm with <code>repository</code> naming the repository, it is installed from npm; otherwise from the repository as it stands, so the file it loads must be committed: one whose <code>dist</code> is built only to publish is left out. Forks, archived repositories and magpie-community’s own are left out too. magpie asks GitHub at most every ten minutes, so a repository shows within minutes of being tagged. Its card shows the icon <code>"magpie": { "icon": "…" }</code> in its <code>package.json</code> gives, else a puzzle piece. Its licence is the one GitHub reads from the repository’s <code>LICENSE</code> file; when GitHub can’t match the file to a licence (it says <code>NOASSERTION</code>, as for MIT’s text with a line added) or there is none, the card shows <code>package.json</code>’s <code>license</code>. A plugin installed from npm shows <code>package.json</code>’s.</li>
       <li><b>The community packages.</b> To contribute one to <a href="https://github.com/magpie-community/plugins">magpie-community/plugins</a>:
         <ul>
           <li>Put it under <code>packages/&lt;name&gt;</code>, named <code>@magpie-community/opencode-&lt;name&gt;-auth</code> (a provider) , <code>@magpie-community/middleware-&lt;name&gt;</code> (middleware or a routing strategy), <code>@magpie-community/tools-&lt;name&gt;</code> (tools), <code>@magpie-community/page-&lt;name&gt;</code> (a page) or <code>@magpie-community/agent-&lt;name&gt;</code> (an agent), with no runtime dependencies unless one is really needed.</li>
           <li>Pushing a version bump to <code>main</code> publishes it.</li>
-          <li>These packages update by themselves in every magpie.</li>
+          <li>These packages update by themselves in every magpie, unless the user switched a plugin’s automatic updates off.</li>
         </ul></li>
     </ul>
 
     <h2 id="gateway-request"><a class="anchor" href="#gateway-request">Async gateway request hooks</a></h2>
     <p>A plugin can await I/O before an agent request is routed, for example to recall project context. Declare <code>"magpie": { "hooks": "./hooks.js" }</code> in package.json, or add a <code>*.hooks.js</code> / <code>.mjs</code> / <code>.ts</code> / <code>.mts</code> file (Bun runs TypeScript without a build step). Export a named async <code>onRequest(body, ctx)</code>. A gateway-only package needs no OpenCode main/exports.</p>
     <p>Optional async <code>onResponse(reply, ctx)</code> receives a best-effort completion notification after output finishes. It cannot change the reply and never holds the live stream. Client tool declarations and tool loops stay with the client.</p>
-<p>It runs in Bun once per agent request, before the JS gateway middleware, for every provider, Codex's own ChatGPT sign-in included. body is the agent API object. ctx contains <code>protocol</code>, <code>model</code>, <code>stream</code>, <code>path</code>, <code>agent</code>, <code>session</code>, <code>cwd</code>, <code>query</code>, <code>options</code> and <code>signal</code>. The query is the latest user text, excluding tool results and images. Missing identity fields are empty; authorization headers are never included.</p>
-<p>Return an object to replace the request, or undefined to keep it. A hook that changes the model, streaming, the client's tools or its tool choice is rolled back, as a failure, and gets no <code>onResponse</code> for that request. Each hook receives a clone; mutations from failed or undefined hooks are discarded. Successful changes follow enabled plugin order. Each hook defaults to one second; <code>gatewayTimeoutMs</code> accepts integers from 100 to 10000 milliseconds. The chain sums budgets, clamped to 2–10 seconds; startup plus RPC is bounded to 11 seconds. Settings → Plugins offers JSON options and call, latency, failure and outcome diagnostics. <code>ctx.report(code, bytes)</code> accepts ready/empty/unbound/unauthorized/unavailable/invalid/skipped and byte counts only. Statistics reset on reload and retain no private text. Use <code>ctx.signal</code> with fetch. Errors, invalid returns, timeouts and a host busy starting keep the request. Bun plugins have host privileges; install trusted code.</p>
+    <p>Optional async <code>onSignIn(event, ctx)</code> hears of a subscription account that has to be signed in again: <code>event</code> is <code>{provider, providerName, account, state, endsAt?}</code>, <code>state</code> <code>signed-out</code>, or <code>ending</code> for a Claude sign-in within three days of its end. It is told once until the account works again, and carries no token. A hooks file may export only <code>onSignIn</code>.</p>
+<p>It runs in Bun once per agent request, before the JS gateway middleware, for every provider, Codex's own ChatGPT sign-in included. body is the agent API object. ctx contains <code>protocol</code>, <code>model</code>, <code>stream</code>, <code>path</code>, <code>agent</code>, <code>caller</code>, <code>key</code>, <code>session</code>, <code>cwd</code>, <code>query</code>, <code>options</code> and <code>signal</code>. <code>caller</code> is <code>{agent, name, via}</code>, as the <a href="#middleware">middleware’s</a> <code>ctx.caller</code>, in <code>onRequest</code> and <code>onResponse</code> alike. <code>key</code> is <code>{id, name}</code>, the gateway key the request came with, as Gateway keys lists it; it is absent with no key and never holds the secret. A request hook can’t turn a request away; a middleware’s <code>ctx.reject</code> can, before any provider is asked. The query is the latest user text, excluding tool results and images. Missing identity fields are empty; authorization headers are never included.</p>
+<p>Return an object to replace the request, or undefined to keep it. A hook that changes the model, streaming, the client's tools or its tool choice is rolled back, as a failure, and gets no <code>onResponse</code> for that request. Each hook receives a clone; mutations from failed or undefined hooks are discarded. Successful changes follow enabled plugin order. Each hook defaults to one second; <code>gatewayTimeoutMs</code> accepts integers from 100 to 30000 milliseconds; a value outside that range is clamped to the nearer bound. The chain sums budgets, clamped to 2–10 seconds, or takes the longest hook's own timeout when that is longer; host startup is bounded to 11 seconds, and startup plus RPC to the chain budget plus one second (at least 11 seconds). Settings → Plugins offers JSON options and call, latency, failure and outcome diagnostics. <code>ctx.report(code, bytes)</code> accepts ready/empty/unbound/unauthorized/unavailable/invalid/skipped and byte counts only. Statistics reset on reload and retain no private text. Use <code>ctx.signal</code> with fetch. Errors, invalid returns, timeouts and a host busy starting keep the request. Bun plugins have host privileges; install trusted code.</p>
 <p>Install with <code>magpie plugin add ./my-plugin</code>; save options with <code>magpie plugin options my-plugin '&lbrace;"serverUrl":"http://127.0.0.1:8000"&rbrace;'</code>. On/off and options changes reload the host; source-only edits need a configuration reload. Internal title/classifier requests skip the hook.</p>
 
     <h2 id="middleware"><a class="anchor" href="#middleware">Gateway middleware</a></h2>
@@ -660,9 +889,9 @@ m plugin logout acme</pre>
 magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}'</pre>
     </div>
     <h3 id="middleware-options"><a class="anchor" href="#middleware-options">Options</a></h3>
-    <p>A middleware reads its settings from <code>ctx.options</code>, which are its entry’s <code>options</code> in <code>plugins.json</code>. Set them in <span class="ui">Plugins → Installed</span> with the middleware’s <span class="ui">Options</span> button, which edits them as JSON in its row, or with <code>magpie plugin options &lt;name&gt; '&lt;json&gt;'</code> (<code>off</code> clears them). The name can be the package’s, its spec, or its short name: <code>model-map</code> for <code>@magpie-community/middleware-model-map</code>. They apply from the next request on. A package can suggest options with <code>"magpie": { "options": { … } }</code> in its <code>package.json</code>: the editor starts from those when none are set, but a middleware runs with no options until you save some.</p>
+    <p>A middleware reads its settings from <code>ctx.options</code>, which are its entry’s <code>options</code> in <code>plugins.json</code>. Set them in <span class="ui">Plugins → Installed</span> with the middleware’s <span class="ui">Options</span> button, which edits them as JSON in its row, or with <code>magpie plugin options &lt;name&gt; '&lt;json&gt;'</code> (<code>off</code> clears them). The name can be the package’s, its spec, or its short name: <code>model-map</code> for <code>@magpie-community/middleware-model-map</code>. They apply from the next request on. A package can suggest options with <code>"magpie": { "options": { … } }</code> in its <code>package.json</code>: the editor starts from those when none are set, but a middleware runs with no options until you save some. A key that a provider plugin declares as a switch (its editor’s <span class="ui">Plugin options</span>, such as Cursor’s <code>wire_trace</code>) is saved as that switch: <code>magpie plugin options cursor '&lbrace;"wire_trace": true&rbrace;'</code> turns it on, and <code>off</code> puts every switch back to the plugin’s default.</p>
     <h3>How it runs</h3>
-    <p>Middleware isn’t run on Bun. It runs inside the gateway’s own process, in <a href="https://github.com/Calcium-Ion/moejs">moejs</a>, a JavaScript engine written in Go, because a reply streams thousands of events and each one waits for it. A hook on one event costs about a microsecond; a round trip to Bun would cost tens. Each middleware is compiled once, and each request gets a runtime of its own, so requests run in parallel and a request’s hooks share <code>ctx.state</code>.</p>
+    <p>Middleware isn’t run on Bun. It runs inside the gateway’s own process, in <a href="https://github.com/MoeForge/moejs">moejs</a>, a JavaScript engine written in Go, because a reply streams thousands of events and each one waits for it. A hook on one event costs about a microsecond; a round trip to Bun would cost tens. Each middleware is compiled once, and each request gets a runtime of its own, so requests run in parallel and a request’s hooks share <code>ctx.state</code>.</p>
     <ul>
       <li><b>Declaring it.</b> <code>"magpie": { "middleware": "./mw.js" }</code> in <code>package.json</code>, or a single file named <code>*.middleware.js</code> (or <code>.mjs</code>). A package with no <code>main</code> and no <code>exports</code> is only middleware, and the plugin host leaves it alone; one with both is a provider plugin and middleware at once.</li>
       <li><b>Imports.</b> Only files inside the plugin, by relative path. There is no <code>node_modules</code> here: bundle what you import into the file.</li>
@@ -674,14 +903,23 @@ magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}
     <div class="table-wrap"><table>
       <tr><th>Hook</th><th>Is given</th><th>Returns</th></tr>
       <tr><td><code>onRequest(body, ctx)</code></td><td>The request body, before routing: a new <code>model</code> routes it elsewhere.</td><td>The body, or nothing. <code>ctx.reject(status, message)</code> turns the request away with that error, in the agent’s API (403 when no status is given).</td></tr>
-      <tr><td><code>onProvider(body, ctx)</code></td><td>The request body as it is about to go to one provider; <code>ctx.provider</code> has its <code>id</code>, <code>name</code>, <code>account</code> (the subscription’s kind, such as <code>claude</code> or <code>antigravity</code>; absent for an API key) and <code>model</code>. It is called again for each provider a request is tried on, each time with the body <code>onRequest</code> left, so a change for one provider reaches no other.</td><td>The body, or nothing. The request is routed by now: it can’t be turned away or sent elsewhere.</td></tr>
+      <tr><td><code>onAccount(account, ctx)</code></td><td>The subscription account a try is about to go to, before anything is sent: <code>account</code> has <code>ref</code>, <code>provider</code>, <code>name</code>, <code>kind</code> (such as <code>codex</code> or <code>claude</code>) and <code>model</code>. <code>ref</code> stands for the account without naming it: 32 hex characters, the same on every request and after magpie restarts, and different for each middleware, so a middleware can remember an account without ever being told its email or id. A new plan gives the account a new <code>ref</code>. Not called for an API key. <code>ctx.account</code> is the same object in the hooks after it for that try.</td><td><code>{skip: true}</code> passes the account over for this request: the next account or key is tried, and the account isn’t rested or held against. When every one is passed over, the agent gets the usual error that none is ready, and nothing is sent. Anything else, or nothing, uses the account.</td></tr>
+      <tr><td><code>onProvider(body, ctx)</code></td><td>The request body as it is about to go to one provider; <code>ctx.provider</code> has its <code>id</code>, <code>name</code>, <code>account</code> (the subscription’s kind, such as <code>claude</code> or <code>antigravity</code>; absent for an API key), <code>model</code> and <code>origin</code>, the <code>scheme://host[:port]</code> it is sent to (absent for a plugin’s provider, or one whose APIs are on different hosts). It is called again for each provider a request is tried on, each time with the body <code>onRequest</code> left, so a change for one provider reaches no other.</td><td>The body, or nothing. The request is routed by now: it can’t be turned away or sent elsewhere.</td></tr>
       <tr><td><code>onEvent(event, ctx)</code></td><td>Each event of a streamed reply: its <code>data:</code> JSON.</td><td>The event, nothing, or <code>null</code> to leave the event out.</td></tr>
       <tr><td><code>onResponse(body, ctx)</code></td><td>A reply that isn’t streamed, whole; <code>ctx.status</code> is its status.</td><td>The body, or nothing.</td></tr>
     </table></div>
     <p><code>export const events = ["content_block_delta"]</code> calls <code>onEvent</code> only for events of those names (Anthropic Messages and Responses name theirs). Chat Completions and Gemini events have no name, so leave <code>events</code> out for them. An event holds a piece of the reply, so a word can be split over two events. A <code>data: [DONE]</code> line and comments pass by unseen. A compressed reply passes as it is.</p>
-    <p><code>ctx</code> has <code>protocol</code> (<code>anthropic</code>, <code>chat</code>, <code>responses</code> or <code>gemini</code>), <code>model</code> and <code>stream</code> as the agent asked, <code>path</code>, <code>agent</code> when magpie knows it, <code>options</code> (the plugin’s <a href="#middleware-options">options</a>) and <code>state</code>, an object of the request’s own.</p>
+    <p><code>ctx</code> has <code>protocol</code> (<code>anthropic</code>, <code>chat</code>, <code>responses</code> or <code>gemini</code>), <code>model</code> and <code>stream</code> as the agent asked, <code>path</code>, <code>agent</code> when magpie knows it, <code>caller</code>, <code>options</code> (the plugin’s <a href="#middleware-options">options</a>) and <code>state</code>, an object of the request’s own.</p>
+    <p><code>ctx.caller</code> is the agent the request came from, <code>{agent, name, via}</code>, the same as a provider plugin’s <code>chat.headers</code> gets as <code>input.caller</code>: for a request another magpie passed on with a Remote magpie provider it names the agent on the first computer, and <code>via</code> the computers it came through, the agent’s first (empty for an agent on this computer). <code>ctx.agent</code> is the client that sent this request, which for a request passed on is <code>magpie</code>. To refuse an agent before any provider is asked, turn it away in <code>onRequest</code>:</p>
+    <div class="code">
+      <span class="lang">no-pi.middleware.js</span>
+      <button class="copy" data-copy="mw-caller">Copy</button>
+      <pre id="mw-caller"><span class="k">export function</span> onRequest(body, ctx) {
+  <span class="k">if</span> (ctx.caller?.agent === <span class="s">"pi"</span>) <span class="k">return</span> ctx.reject(403, <span class="s">"not for Pi"</span>)
+}</pre>
+    </div>
     <h3>When a hook fails</h3>
-    <p>A hook has 250 ms for a request, a provider’s try or a whole reply and 50 ms for an event; loading has a second. A hook that throws, runs out of time or returns something else goes on as if it weren’t there: the request or the event is sent as it was. Settings → Plugins shows each middleware’s hooks, how many calls it had, the average time each took and how many failed, with the last error. The hooks see what the agent sent and gets back, before magpie’s redaction on the way out and after it on the way back. magpie’s own requests (thread titles, the router’s classifier) don’t go through middleware.</p>
+    <p>A hook has 250 ms for a request, a provider’s try or a whole reply and 50 ms for an event; loading has a second. A hook that throws, runs out of time or returns something else goes on as if it weren’t there: the request or the event is sent as it was. Settings → Plugins shows each middleware’s hooks, how many calls it had, the average time each took and how many failed, with the last error. The hooks see what the agent sent and gets back, before magpie’s redaction on the way out and after it on the way back. magpie’s own requests (thread titles, the router’s classifier, the web searches and image descriptions it makes for an agent’s request) don’t go through middleware.</p>
 
     <h3 id="gateway-points"><a class="anchor" href="#gateway-points">Routings and usage rows</a></h3>
     <p>The same module can also export <code>strategies</code> and <code>onUsage</code>. Such a file can be named <code>*.gateway.js</code>, and a package can say <code>"magpie": { "gateway": "./gw.js" }</code>.</p>
@@ -743,6 +981,8 @@ claude mcp add --transport http magpie-tools http://127.0.0.1:3425/mcp/magpie/to
     </div>
     <p>Settings → Plugins lists each plugin’s tools by these names and copies the server’s address. <code>args</code> is a zod shape (<code>tool.schema</code> is zod), a zod object or a JSON Schema object. The agent is shown it, and magpie checks a call’s arguments against it before <code>execute</code> runs; a wrong argument is answered as an error naming it. <code>ctx</code> is OpenCode’s, with <code>agent</code> the agent that called. A tool has 55 seconds, and <code>ctx.abort</code> fires when they are up.</p>
     <p>The built-in plugin <span class="ui">Plugin tools</span> serves the server. It stays on while a plugin that is on gives a tool; off, no tool is listed and a call says so. A call made with a gateway key counts against that key’s limits. A tool runs in the plugin host with your rights, as a provider plugin does, and its answer goes only to the agent that called it.</p>
+    <p>Each plugin that gives tools is also a server of its own in the Library’s MCP tab, named by the plugin’s short name (<code>search1api</code>), so you don’t have to add the address by hand. With the <a href="mcp-router.html">MCP router</a> on, its tools are in the router of every agent the router is given, as <code>search1api__search</code>; switch it on or off per agent, or turn single tools off, as with any Library server. Removed, it comes back only when you remove the plugin and add it again.</p>
+    <p>To keep a plugin for its providers but give its tools to no agent, press <span class="ui">Hide from agents</span> on its tools line under <span class="ui">Plugins</span> › <span class="ui">Installed</span>. Its server is then given to no agent, nor to an app at the router’s address, through updates, the plugin off and on, and restarts. <span class="ui">Give to agents</span> gives it back to the agents it had.</p>
 
     <h2 id="agents"><a class="anchor" href="#agents">Agent plugins</a></h2>
     <p>A plugin can also add an <em>agent</em>: one magpie has no setup of its own for. It says where the agent keeps its model and what else to write there for the agent to use magpie’s gateway. The agent is then on the <span class="ui">Agents</span> page like magpie’s own: pick one of magpie’s models in its row and magpie writes it into the agent’s config, with the gateway’s address and a key of the agent’s own; switch it off and everything goes back to how the user had it. The example below adds <a href="https://aider.chat">Aider</a>.</p>
@@ -778,17 +1018,23 @@ claude mcp add --transport http magpie-tools http://127.0.0.1:3425/mcp/magpie/to
       <tr><td><code>id</code></td><td>Its id, as the Agents page, usage and the CLI name it: lower-case letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. One of magpie’s own agents’ ids (<code>codex</code>, <code>claude</code>, …) is refused: a plugin adds an agent, it doesn’t replace one.</td></tr>
       <tr><td><code>name</code></td><td>What the page calls it. The id when left out.</td></tr>
       <tr><td><code>config</code></td><td>The file magpie edits. <code>~</code> and <code>$VAR</code> are expanded. It is made when it isn’t there.</td></tr>
-      <tr><td><code>format</code></td><td><code>json</code>, <code>yaml</code> or <code>env</code>, when the file’s name doesn’t say it (<code>.json</code>/<code>.jsonc</code>, <code>.yaml</code>/<code>.yml</code>, <code>.env</code>). TOML isn’t supported yet.</td></tr>
-      <tr><td><code>model</code></td><td>The key of the model in the file, as a dotted path for JSON and YAML (<code>llm.model</code>). Leave it out for an agent whose model is picked in the agent itself, among the models <code>connect</code> writes (Raycast): the row is then a switch with no model picker, and <code>connect</code>, which such a plugin must have, is called without <code>model</code>.</td></tr>
+      <tr><td><code>format</code></td><td><code>json</code>, <code>yaml</code>, <code>toml</code> or <code>env</code>, when the file’s name doesn’t say it (<code>.json</code>/<code>.jsonc</code>, <code>.yaml</code>/<code>.yml</code>, <code>.toml</code>, <code>.env</code>). In TOML a key path’s last part is a key in the table the other parts name (<code>"model_providers.magpie.base_url"</code> is <code>base_url</code> in <code>[model_providers.magpie]</code>), and an object is written as a table of its own. A TOML file that doesn’t parse is left as it is.</td></tr>
+      <tr><td><code>model</code></td><td>The key of the model in the file, as a dotted path for JSON, YAML and TOML (<code>llm.model</code>). Leave it out for an agent whose model is picked in the agent itself, among the models <code>connect</code> writes (Raycast): the row is then a switch with no model picker, and <code>connect</code>, which such a plugin must have, is called without <code>model</code>.</td></tr>
+      <tr><td><code>startup</code></td><td>For an agent that keeps the model a session starts on in another file than the one <code>connect</code> writes, in place of <code>model</code>: <code>config</code> and <code>format</code> of that file, <code>model</code> the key of the model in it, and <code>keys</code> written beside the model as they are. PiG keeps its providers in <code>models.json</code> and its default in <code>settings.json</code>: <code>startup: { config: "~/.pig/agent/settings.json", model: "defaultModel", keys: { defaultProvider: "magpie" } }</code>. The row then picks the model, and each file is put back as it was. A magpie older than v0.1.3008 reads such a plugin as one with no <code>model</code>.</td></tr>
       <tr><td><code>prefix</code></td><td>Written before magpie’s model id: <code>openai/</code> for an agent that reaches OpenAI-compatible endpoints through LiteLLM. The id itself is <code>&lt;provider&gt;/&lt;model&gt;</code>, as the gateway takes it.</td></tr>
       <tr><td><code>bin</code>, <code>dir</code></td><td>The command on <code>PATH</code> and the folder that say the agent is installed.</td></tr>
       <tr><td><code>ua</code></td><td>Words of the agent’s User-Agent, to name its requests in Usage when they come without its key.</td></tr>
       <tr><td><code>icon</code></td><td>A picture for its row: an icon name, an <code>https://</code> or <code>data:</code> URL. The plugin’s own icon, else a generic one, when left out.</td></tr>
       <tr><td><code>notice</code></td><td>Said after its model is changed, as for magpie’s own agents.</td></tr>
-      <tr><td><code>library</code></td><td>Where the agent reads what the <span class="ui">Library</span> gives: <code>instructions</code> (a Markdown file it reads before every conversation), <code>mcp</code> (its MCP servers file) with <code>mcpFormat</code>, the agent whose file it is shaped like (<code>alma</code>, <code>antigravity</code>, <code>claude</code>, <code>cline</code>, <code>codex</code>, <code>commandcode</code>, <code>copilot</code>, <code>crush</code>, <code>cursor</code>, <code>devin</code>, <code>gemini</code>, <code>goose</code>, <code>grok</code>, <code>hermes</code>, <code>kimi</code>, <code>omp</code>, <code>opencode</code>, <code>zed</code>; <code>claude</code> is <code>{"mcpServers": {…}}</code>), and <code>skills</code> (a folder of <code>SKILL.md</code> folders). Each is optional, with <code>~</code> and <code>$VAR</code> expanded: <code>library: { instructions: "~/.toy/AGENTS.md", mcp: "~/.toy/mcp.json", mcpFormat: "claude", skills: "~/.toy/skills" }</code>. Without it the agent is given nothing from the Library, and giving it an item is refused, naming the key its plugin would set.</td></tr>
+      <tr><td><code>library</code></td><td>Where the agent reads what the <span class="ui">Library</span> gives: <code>instructions</code> (a Markdown file it reads before every conversation), <code>mcp</code> (its MCP servers file) with <code>mcpFormat</code>, the agent whose file it is shaped like (<code>alma</code>, <code>antigravity</code>, <code>claude</code>, <code>cline</code>, <code>codex</code>, <code>commandcode</code>, <code>copilot</code>, <code>crush</code>, <code>cursor</code>, <code>devin</code>, <code>freehand</code>, <code>gemini</code>, <code>goose</code>, <code>grok</code>, <code>hermes</code>, <code>kimi</code>, <code>omp</code>, <code>opencode</code>, <code>zed</code>; <code>claude</code> is <code>{"mcpServers": {…}}</code>), and <code>skills</code> (a folder of <code>SKILL.md</code> folders). Each is optional, with <code>~</code> and <code>$VAR</code> expanded: <code>library: { instructions: "~/.toy/AGENTS.md", mcp: "~/.toy/mcp.json", mcpFormat: "claude", skills: "~/.toy/skills" }</code>. Without it the agent is given nothing from the Library, and giving it an item is refused, naming the key its plugin would set.</td></tr>
+      <tr><td><code>launch</code></td><td>For an agent that takes the gateway only from how it is started: <code>env</code>, the variables it is started with, each <code>{key}</code>, <code>{url}</code> or <code>{v1}</code> with a path after the address at most, and <code>model</code>, the flag that names the model. While it is on one of magpie’s models, magpie puts a function named after its <code>bin</code> in the user’s shells (zsh, bash, fish, PowerShell), which runs <code>magpie &lt;id&gt; run</code> to start it on the gateway: <code>launch: { env: { GEMINI_API_KEY: "{key}", GOOGLE_GEMINI_BASE_URL: "{url}" }, model: "--model" }</code>. Its own model takes the function out. <code>args</code> are flags put before the user’s arguments, each <code>{config}</code>, the config’s path: <code>args: { "--settings": "{config}" }</code>. <code>plain</code> are arguments, a subcommand or a flag, that start the agent as it is, never on the gateway: <code>plain: ["remote-control"]</code>.</td></tr>
+      <tr><td><code>base</code></td><td>For an agent handed its <code>config</code> by <code>launch.args</code>, so that the config is magpie’s own file: the agent’s own settings file. <code>connect</code> and <code>own</code> get it parsed as <code>base</code>, the user’s own model is written there, and stepping out takes the config away whole: <code>base: "~/.gemini/antigravity-cli/settings.json"</code>.</td></tr>
+      <tr><td><code>merge</code></td><td>For a json <code>config</code>: key paths whose object <code>connect</code> returns magpie’s members of, written beside the user’s own and taken out alone: <code>merge: ["customModelsConfig.customModels"]</code>.</td></tr>
+      <tr><td><code>effort</code>, <code>wsl</code>, <code>aliases</code></td><td><code>effort: true</code> gives the agent the Effort field; <code>wsl: true</code> lists it in WSL distros too; <code>aliases</code> are other names <code>magpie &lt;name&gt;</code> takes.</td></tr>
     </table></div>
     <h3>connect</h3>
-    <p><code>connect(input)</code> returns the other keys to write beside the model, by key path, each with its value; it may be <code>async</code>. It is given <code>gateway</code> (<code>url</code>, <code>v1</code> — the URL ending in <code>/v1</code> — and <code>key</code>, the agent’s own key, which counts its requests under its id), <code>model</code> (<code>id</code>, <code>name</code>, <code>context</code>, <code>output</code>, <code>images</code>, <code>efforts</code>), <code>models</code> (every model magpie offers the agent, the same way) and <code>agent</code> (<code>id</code>, <code>config</code>). A plugin without <code>connect</code> writes only the model. It is called again when magpie’s models change, so a list it writes stays current.</p>
+    <p><code>connect(input)</code> returns the other keys to write beside the model, by key path, each with its value; it may be <code>async</code>. It is given <code>gateway</code> (<code>url</code>, <code>v1</code> — the URL ending in <code>/v1</code> — and <code>key</code>, the agent’s own key, which counts its requests under its id), <code>model</code> (<code>id</code>, <code>name</code>, <code>context</code>, <code>output</code>, <code>images</code>, <code>efforts</code>, and as <code>/v1/models</code> names them <code>native_endpoints</code>, the gateway paths a request for it goes on untranslated such as <code>["/v1/chat/completions"]</code>, and <code>pricing</code>, USD a token as decimal strings: <code>prompt</code>, <code>completion</code>, <code>input_cache_read</code>, <code>input_cache_write</code>; each left out when not known, never empty or 0), <code>models</code> (every model magpie offers the agent, the same way), <code>decisionModels</code> (magpie’s decision models — Jev, Clef, a model a plugin marks <code>decides</code> — and the routing groups of them, kept out of <code>models</code> and <code>/v1/models</code>, each <code>id</code>, <code>name</code>, <code>provider</code> or <code>group: true</code>, and <code>endpoints</code>, the paths it is asked on: <code>["/v1/systemone", "/v1/decisions"]</code>; <code>[]</code> for none) and <code>agent</code> (<code>id</code>, <code>config</code>). A plugin without <code>connect</code> writes only the model. It is called again when magpie’s models change, so a list it writes stays current.</p>
+    <p><code>own({ config, base, model })</code>, when exported, gives the agent’s own models for the row’s picker: it gets the config file parsed (<code>{}</code> for none), <code>base</code> too when the agent has one, and the model the agent is on, and returns a list of <code>{ value, model, direct }</code>, <code>value</code> what is written as the model, <code>model</code> its name at the vendor and <code>direct</code> the vendor it goes to (<code>Google</code>, <code>OpenAI</code>, <code>Anthropic</code>). Without it the picker lists the model the agent is on.</p>
     <h3>What magpie does with it</h3>
     <ul>
       <li><b>Writing.</b> Each key is set in place, the user’s comments and other keys kept. Before the first write, what each key held is kept aside, typed (a number stays a number).</li>
@@ -797,6 +1043,7 @@ claude mcp add --transport http magpie-tools http://127.0.0.1:3425/mcp/magpie/to
       <li><b>How it runs.</b> As <a href="#middleware">middleware</a> does: in moejs, in magpie’s own process, with imports inside the plugin only, no Node APIs and <code>console.log</code> into magpie’s log. Loading and <code>connect</code> each have a second. A plugin whose module doesn’t load, or whose <code>connect</code> throws, says why in its row on the Plugins page and writes nothing.</li>
       <li><b>The Library.</b> With <code>library</code>, the agent is one of the Library’s agents: its instructions go between magpie’s marker lines in the file, its MCP servers into the file beside the user’s own (whose other fields are kept), and its skills linked or copied into the folder. Taking one off takes away only what magpie wrote there, and what a file held before is kept in magpie’s backups. An <code>mcpFormat</code> that isn’t one of the list, or an <code>mcp</code> without one, keeps the plugin from loading.</li>
       <li><b>Declaring it.</b> <code>"magpie": { "agent": "./agent.js" }</code> in <code>package.json</code>, or a single file named <code>*.agent.js</code> (or <code>.mjs</code>). A package can be a provider, middleware and an agent at once. In the plugin market an agent’s entry has <code>"kind": "agent"</code> and is listed under <span class="ui">Agents</span>; a community one is named <code>@magpie-community/agent-&lt;name&gt;</code>.</li>
+      <li><b>An agent that needs a runtime.</b> The agent file stays a moejs module, with no timers and nothing imported from outside the plugin. When the agent needs more (a timer, a file watched, a value carried over into the app’s own config), the package can also have a Bun module as its <code>main</code>, run as a provider plugin’s is. It is still an agent plugin: a package that declares <code>magpie.agent</code> is listed under <span class="ui">Agents</span>, on GitHub too, with a <code>main</code> or without, and its row in <span class="ui">Installed</span> wears the Agent chip, and the Provider chip only when its module serves a provider.</li>
     </ul>
 
     <h2 id="pages"><a class="anchor" href="#pages">Pages in the window</a></h2>
@@ -843,11 +1090,13 @@ document.getElementById(<span class="s">"calls"</span>).textContent = `${s.calls
       <tr><td><code>magpie.theme, magpie.onTheme(fn)</code></td><td><code>{ dark, lang, tokens }</code>. The bridge also sets <code>data-theme</code>, <code>lang</code>, <code>color-scheme</code> and <code>--magpie-bg</code>, <code>--magpie-fg</code>, <code>--magpie-accent</code> and so on on <code>&lt;html&gt;</code>, and again on each change.</td></tr>
       <tr><td><code>magpie.options.get(), .set(o)</code></td><td>The plugin’s own options in plugins.json, never another plugin’s. <code>set</code> takes an object and answers with the options saved. It can be called at most once a second.</td></tr>
       <tr><td><code>magpie.read(name, params)</code></td><td>A read that <code>magpie.permissions</code> declares. Anything else is refused, by the window and again by magpie. <code>usage:summary</code> (<code>period</code>: <code>today</code>, <code>7d</code> or <code>30d</code>) gives calls, errors, tokens and cost, with the top 20 models. <code>providers:list</code> gives each provider’s id and name. No read gives keys, accounts, sign-ins or request bodies.</td></tr>
+      <tr><td><code>magpie.openPlugin(name)</code></td><td>Opens the sheet of the npm package <code>name</code> over the page, with <span class="ui">Install</span> for the reader to press; it installs nothing. Only while the page is in view and no other dialog is open, and once each 1.5 seconds. An older magpie has no <code>openPlugin</code>, so test for it (<code>typeof magpie.openPlugin === "function"</code>) and show the name to copy otherwise.</td></tr>
     </table></div>
     <h3>What the page can’t do</h3>
     <ul>
       <li>The page runs in a frame sandboxed to scripts alone (<code>sandbox="allow-scripts"</code>, and the same in its <code>Content-Security-Policy</code>), in an origin of its own. It can’t reach the window, magpie’s cookie or the window’s storage.</li>
       <li>Its policy allows its own files and nothing else: <code>connect-src 'none'</code>, so no <code>fetch</code>, WebSocket or beacon, and no forms or frames. Scripts must be files (<code>&lt;script src&gt;</code>), not inline. Inline styles and <code>data:</code> pictures are fine.</li>
+      <li>In a sandboxed frame, WebKit (Safari on iPhone and Mac, the Mac and Linux window) may match <code>'self'</code>, or a source without a scheme, to nothing: a <code>fetch</code> under <code>connect-src 'self'</code> is refused. A page your plugin’s service serves, which runs sandboxed too, should name whole sources (<code>https://…</code>) in its own policy. magpie adds the service’s address next to each <code>'self'</code> in a <code>Content-Security-Policy</code> header the service sends through <code>magpie web</code>, but not in a <code>&lt;meta&gt;</code> tag.</li>
       <li>magpie’s API refuses any request a frame like this one can make (<code>Origin: null</code>, a frame or another site’s request), so it is closed to the page even without the policy. Its files are served at <code>/_magpie/plugin/&lt;token&gt;/</code>, a token that changes each time magpie starts.</li>
       <li>A page can still send itself to another site, which then holds its frame. That is why reads give nothing secret. Treat what a page can read as public.</li>
       <li>An error the page doesn’t catch shows <span class="ui">This page stopped working</span> in its place, with <span class="ui">Try again</span>. Its own scripts’ errors reach it as “Script error.”, so look in the window’s console for the rest.</li>
@@ -875,7 +1124,7 @@ document.getElementById(<span class="s">"calls"</span>).textContent = `${s.calls
       <tr><td><code>agents</code></td><td>The end of the Agents page</td><td><code>{}</code></td></tr>
       <tr><td><code>usage</code></td><td>The end of Usage’s Overview</td><td><code>{}</code></td></tr>
       <tr><td><code>settings</code></td><td>A <span class="ui">Plugins</span> tab in Settings, there only while a plugin has a panel in it</td><td><code>{}</code></td></tr>
-      <tr><td><code>provider</code></td><td>Each saved provider’s editor</td><td><code>{ provider: { id, name } }</code></td></tr>
+      <tr><td><code>provider</code></td><td>The editor of each provider the plugin gives (every saved provider’s when it gives none), as a row before Advanced</td><td><code>{ provider: { id, name } }</code></td></tr>
     </table></div>
     <p>A plugin has at most 8 panels. A panel’s height follows its <code>&lt;html&gt;</code> (up to 2400px), so let the page size itself and don’t give <code>html</code> or <code>body</code> a fixed height. A panel that throws, or doesn’t answer in 10 seconds, shows <span class="ui">{name} stopped working</span> with <span class="ui">Try again</span> in its own place; the page around it and the panels beside it go on.</p>
     <h3 id="replaces"><a class="anchor" href="#replaces">Taking a built-in page’s place</a></h3>
@@ -960,10 +1209,21 @@ document.getElementById(<span class="s">"calls"</span>).textContent = `${s.calls
     <a href="/docs/remote">Remote magpie</a>
     <a href="/docs/docker">Docker</a>
     <a href="/docs/privacy">Privacy</a>
+    <a href="/docs/masking">Privacy masking</a>
+    <a href="/docs/mcp-router">MCP router</a>
+    <a href="/docs/library">Library</a>
+    <a href="/docs/claude-code-models">Models in Claude Code</a>
+    <a href="/docs/codex-models">Models in Codex</a>
+    <a href="/docs/gemini-cli-models">Models in Gemini CLI</a>
+    <a href="/docs/subscriptions">Subscriptions in any agent</a>
+    <a href="/docs/local-models">Local models</a>
+    <a href="/docs/opencode-models">Models in OpenCode</a>
+    <a href="/docs/alternatives">magpie vs CC Switch vs CCR</a>
     <a href="/docs/import">Add to magpie</a>
     <a href="/docs/integrate">Integrate</a>
     <a href="https://github.com/yetone/magpie">GitHub</a>
     <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/contributors">Contributors</a>
     <a href="https://github.com/yetone/magpie-releases/releases">Releases</a>
   </div>
 </div></footer>

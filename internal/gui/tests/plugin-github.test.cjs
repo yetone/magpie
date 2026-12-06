@@ -1,18 +1,19 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Repositories their authors tagged magpie-plugin on GitHub (yetone: 在插件页
 //能否自动识别打了 magpie-plugin 的 github repo 来显示为非官方插件): Discover
-// shows them in a section of their own after the community's, each card
-// saying Unofficial, its owner and its stars. One whose package the market
+// shows them among the community's, by kind (Origin picks them alone),
+// each card saying Unreviewed, its owner and its stars. One whose package the market
 // already lists is the market's card alone. Install sends the spec magpie
 // gave: the npm name of one its author published there from the
 // repository, else github:owner/repo; one installed by any spec naming the
 // repository reads Installed. Its page warns that nobody reviewed it and
 // says which of the two is installed, links GitHub (and npm when it is
-// npm's), shows the README and when the repository was last pushed. A
+// npm's), shows the README and the date of its release or tag, before and
+// after it is installed, or else when the repository was last pushed (#5206). A
 // search finds them too. The repositories are /api/plugins/github's real
 // answer for four repositories (asked of a magpie built to search topic:opencode-plugin, as
 // none is tagged magpie-plugin yet); the API is faked here. English,
-// Chinese, Japanese and German, wide and 440px, nothing scrolls on a click.
+// Simplified and Traditional Chinese, Japanese and German, wide and 440px, nothing scrolls on a click.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -55,7 +56,7 @@ function server(lang, asked) {
     if (url.pathname === "/api/plugins/updates") return json({ waiting: [], updated: [] });
     if (url.pathname === "/api/plugins/page") {
       asked.push(["page", url.searchParams.get("name")]);
-      return json({ readme: README[url.searchParams.get("name")] || "", updated: "0001-01-01T00:00:00Z" });
+      return json({ readme: README[url.searchParams.get("name")] || "", updated: url.searchParams.get("name").startsWith("github:") ? "2025-09-01T00:00:00Z" : "0001-01-01T00:00:00Z" });
     }
     if (url.pathname === "/api/plugins/add") {
       const b = body();
@@ -77,6 +78,7 @@ function server(lang, asked) {
 const L = {
   en: { section: "Unofficial, on GitHub", chip: "Unofficial", install: "Install", installed: "Installed", updated: "Updated", warn: /Unofficial: griffinmartin tagged it magpie-plugin on GitHub/, fromNPM: /installed from npm/, fromGit: /installed from the repository as it stands/ },
   zh: { section: "非官方插件 · GitHub", chip: "非官方", install: "安装", installed: "已安装", updated: "更新于", warn: /非官方插件：griffinmartin 在 GitHub 上给它打了 magpie-plugin 标签/, fromNPM: /从这个仓库发布到 npm/, fromGit: /仓库当前的代码/ },
+  "zh-TW": { section: "非官方外掛 · GitHub", chip: "非官方", install: "安裝", installed: "已安裝", updated: "更新於", warn: /非官方外掛：griffinmartin 在 GitHub 上給它打了 magpie-plugin 標籤/, fromNPM: /從這個倉庫釋出到 npm/, fromGit: /倉庫目前的程式碼/ },
   ja: { section: "非公式 · GitHub", chip: "非公式", install: "インストール", installed: "インストール済み", updated: "更新日", warn: /非公式：griffinmartin が GitHub で magpie-plugin タグを付けた/, fromNPM: /npm に公開したもの/, fromGit: /リポジトリの現在のコード/ },
   de: { section: "Inoffiziell, auf GitHub", chip: "Inoffiziell", install: "Installieren", installed: "Installiert", updated: "Aktualisiert", warn: /Inoffiziell: griffinmartin hat es auf GitHub mit magpie-plugin getaggt/, fromNPM: /auf npm veröffentlicht/, fromGit: /das Repository, wie es gerade ist/ },
 };
@@ -100,6 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const asked = [];
           const page = await (await browser.newContext({ viewport: { width, height: 860 } })).newPage();
           page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, asked));
@@ -109,30 +112,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const view = page.locator("#view-plugins");
           await view.waitFor({ state: "visible" });
 
-          // a section of their own, after the community's, before the field
-          const sec = view.locator(".pm-sec", { has: page.locator("h3", { hasText: w.section }) });
-          await sec.waitFor();
+          // one market with the community's (the owner: 统筹起来): Origin
+          // picks GitHub's alone, and they are shelved by kind like any
+          await view.locator(".pm-card", { hasText: "agy-staff" }).waitFor();
           const order = await view.locator(".pm-body > *").evaluateAll((es) => es.map((e) => e.className.split(" ")[0]));
           assert.ok(order.indexOf("pm-manual") > order.lastIndexOf("pm-sec"), "the field stays last: " + order);
-          assert.match(await sec.locator(".pm-sechead span").innerText(), /magpie-plugin/);
-          const cards = sec.locator(".pm-card");
-          assert.deepEqual(await cards.locator(".pm-name b").allInnerTexts(), ["opencode-claude-auth", "opencode-quota", "agy-staff"], "the market's own package is its card alone");
+          await view.locator(".pm-bar .pm-pop").first().click();
+          await page.locator(".proto-menu .pm-item", { hasText: w.section }).click();
+          await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-sec[data-kind] .pm-card").length === 3);
+          const sec = view.locator(".pm-sec[data-kind]").first();
+          const cards = view.locator(".pm-sec[data-kind] .pm-card");
+          assert.deepEqual((await cards.locator(".pm-name b").allInnerTexts()).sort(), ["agy-staff", "opencode-claude-auth", "opencode-quota"], "the market's own package is its card alone");
+          await view.locator(".pm-bar .pm-pop").first().click();
+          await page.locator(".proto-menu .pm-item").first().click();
+          await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-sec[data-kind] .pm-card").length === 4);
           assert.equal(await view.locator(".pm-card", { hasText: "Open Cursor" }).count(), 1);
+          await view.locator(".pm-bar .pm-pop").first().click();
+          await page.locator(".proto-menu .pm-item", { hasText: w.section }).click();
+          await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-sec[data-kind] .pm-card").length === 3);
 
-          const c = cards.first();
-          assert.equal((await c.locator(".pm-by").innerText()).trim(), "griffinmartin");
+          const c = cards.filter({ hasText: "opencode-claude-auth" });
+          assert.equal((await c.locator(".pm-by > span").first().innerText()).trim(), "griffinmartin");
           // the picture its package.json gives (magpie.icon), as magpie keeps it; one that gives none, the puzzle
           assert.equal(await c.locator(".pm-logo img").getAttribute("src"), "/api/icons/claude-auth.svg");
-          assert.equal(await cards.nth(2).locator(".pm-logo img").count(), 0);
+          assert.equal(await cards.filter({ hasText: "agy-staff" }).locator(".pm-logo img").count(), 0);
           // a provider and a middleware part by hue (yetone: 中间件和供应商稍微有点区分吧)
           assert.equal(await c.locator(".pm-chip.kind.pv").count(), 1);
-          assert.equal((await c.locator(".pm-chip.warn").innerText()).trim(), w.chip);
-          assert.match(await c.locator(".pm-chip.warn").getAttribute("title"), /magpie-plugin/);
+          // among the community's, each says nobody reviewed it: a quiet
+          // outlined word by its author, not a chip in its facts (the
+          // Kiko03O1 reply on X: ui 设计能不能好看点)
+          assert.equal(await cards.locator(".pm-by .pm-chip.warn").count(), 3);
+          assert.equal(await cards.locator(".pm-meta", { hasText: w.chip }).count(), 0);
           assert.equal((await c.locator(".pm-dl").innerText()).trim(), "1.3k");
           assert.equal((await c.locator(".pm-ver").innerText()).trim(), "v2.2.1");
           // installed by its page's URL: Installed all the same
-          await cards.nth(1).locator(".pm-act.done").waitFor();
-          assert.match(await cards.nth(1).locator(".pm-act").innerText(), new RegExp(w.installed));
+          const quota = cards.filter({ hasText: "opencode-quota" });
+          await quota.locator(".pm-act.done").waitFor();
+          assert.match(await quota.locator(".pm-act").innerText(), new RegExp(w.installed));
           // nothing cut or spilling at this width
           for (const card of await cards.all()) {
             const fit = await card.evaluate((e) => [e.scrollWidth <= e.clientWidth + 1, ...[...e.querySelectorAll(".pm-chip, .pm-act, .pm-name b")].map((x) => x.getBoundingClientRect().width > 8 && x.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1)]);
@@ -150,6 +166,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             for (let i = 0; i < 60 && !(await card.evaluate((e) => { const r = e.getBoundingClientRect(), v = e.closest(".view").getBoundingClientRect(); return r.top >= v.top && r.bottom <= v.bottom; })); i++) {
               await page.mouse.wheel(0, 80);
               await page.waitForTimeout(15);
+            }
+            // WebKit's wheel scroll goes on after the last wheel: wait for it
+            // to come to rest, so what is measured next is the click's own
+            for (let last = "", i = 0; i < 100; i++) {
+              const now = await scrolls(page);
+              if (now === last) break;
+              last = now;
+              await page.waitForTimeout(50);
             }
           };
           // and clicks it where it is: Playwright's own click scrolls a card
@@ -184,26 +208,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           };
           await install("opencode-claude-auth");
           assert.equal(await scrolls(page), before, "a click scrolls nothing");
-          await cards.first().locator(".pm-act.done").waitFor();
+          await c.locator(".pm-act.done").waitFor();
 
           // one npm hasn't from its repository: GitHub's, installed from there
-          await reach(cards.nth(2));
-          await press(cards.nth(2));
+          const agy = cards.filter({ hasText: "agy-staff" });
+          await reach(agy);
+          await press(agy);
           await dlg.locator(".pm-md", { hasText: "Hire agy as a staffer." }).waitFor();
           assert.deepEqual(asked.filter(([k]) => k === "page").pop(), ["page", "github:keli-wen/agy-staff"]);
           assert.match(await dlg.locator(".pm-note.warn").innerText(), w.fromGit);
           assert.equal(await dlg.locator(".pm-links a", { hasText: "npm" }).count(), 0, "npm has no page for it");
           assert.equal(await dlg.locator(".pm-links a", { hasText: "GitHub" }).getAttribute("href"), "https://github.com/keli-wen/agy-staff");
+          assert.match(await upd.innerText(), /2025/, "release/tag date precedes the newer repository push");
           await install("github:keli-wen/agy-staff");
-          await cards.nth(2).locator(".pm-act.done").waitFor();
+          await reach(agy);
+          await press(agy);
+          await dlg.locator(".pm-md", { hasText: "Hire agy as a staffer." }).waitFor();
+          assert.match(await upd.innerText(), /2025/, "installed GitHub plugin keeps its release/tag date");
+          await dlg.locator(".bar button.text").last().click();
+          await page.waitForFunction(() => document.querySelector("#modal").hidden);
+          await agy.locator(".pm-act.done").waitFor();
 
           // a search finds them too
           await view.locator(".pm-find input").fill("quota");
-          const found = view.locator(".pm-sec", { has: page.locator("h3", { hasText: w.section }) });
+          const found = view.locator(".pm-sec").first();
           await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-sec .pm-card").length === 1);
           assert.deepEqual(await found.locator(".pm-name b").allInnerTexts(), ["opencode-quota"]);
           await view.locator(".pm-find input").fill("nothing-like-it");
-          await page.waitForFunction(() => !document.querySelector("#view-plugins .pm-sec .pm-card .pm-chip.warn"));
+          await page.waitForFunction(() => !document.querySelector("#view-plugins .pm-card"));
 
           assert.equal(asked.filter(([k]) => k === "fetched").length, 0, "nothing fetched from outside: " + JSON.stringify(asked.filter(([k]) => k === "fetched")));
           assert.deepEqual(errors, []);

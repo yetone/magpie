@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A JS gateway plugin's strategies are routings "<plugin>/<name>"
 // (internal/middleware/points.go). The ones the gateway serves now
-// (jsRoutings in the settings state) are offered in a provider's editor
+// (jsRoutings in the state) are offered in a provider's editor
 // beside the built-in ones, say which plugin routes, and are saved as
 // picked. A routing saved whose plugin serves it no more shows as it is,
 // saying its accounts go in their listed order. With the JS gateway
@@ -28,7 +28,7 @@ const relay = {
 };
 
 function serve(lang, posts, off = []) {
-  const state = { agents: [], profiles: [], settings: { lang, theme: "light", jsRoutings: [{ id: "spread/fewest-tokens", name: "fewest-tokens", plugin: "spread" }] } };
+  const state = { agents: [], profiles: [], settings: { lang, theme: "light" }, jsRoutings: [{ id: "spread/fewest-tokens", name: "fewest-tokens", plugin: "spread" }] };
   const providers = { providers: [sub, relay], presets: [], excluded: [], gateway: { running: true, window: true } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -36,6 +36,9 @@ function serve(lang, posts, off = []) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:true,featuresOff:${JSON.stringify(off)}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
+    // what the real one answers: the state's settings (a provider's editor
+    // reads them for its own warm-ups and check-ins)
+    if (url.pathname === "/api/settings" && route.request().method() === "GET") return json(state.settings);
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -59,6 +62,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const width of [900, 420]) {
         const page = await (await browser.newContext({ viewport: { width, height: 720 }, reducedMotion: "reduce" })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], posts = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, posts));
@@ -75,6 +79,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const where = `${width}px ${p.name}`;
           await page.locator(".row.provider", { hasText: p.name }).first().click();
           await page.locator(".editor .accts").first().waitFor();
+          // Routing is under Advanced, open already when one is set (Relay's)
+          const adv = page.locator(".editor details.advanced");
+          assert.equal(await adv.evaluate((d) => d.open), p === relay, `${where}: Advanced open`);
+          if (p !== relay) await adv.locator(":scope > summary").click();
           const opts = await shown();
           assert.ok(opts.some(([n]) => n === "spread/fewest-tokens"), `${where}: offered ${JSON.stringify(opts)}`);
           if (p === relay) {
@@ -98,6 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 720 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       await page.route("**/*", serve(lang, [], ["middleware"]));
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: sub.name }).first().click();

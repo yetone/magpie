@@ -1,4 +1,5 @@
-// Defaults keep the authored cascade, including a code span under bold UI.
+// Defaults keep the authored cascade, including a code span under bold UI;
+// a chosen weight moves the authored emphasis with it.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -33,7 +34,9 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.equal(picked[0].weight, "700");
       assert.equal(picked[0].style, "italic");
       assert.equal(picked[1].weight, "500");
-      assert.equal(picked[2].weight, "450", "component emphasis stays explicit");
+      // emphasis moves with the chosen face, the code font's own here:
+      // 450 is Regular's 400 and 50 more, so Bold's 700 makes it 750
+      assert.equal(picked[2].weight, "750", "component emphasis keeps its distance from the chosen weight");
       await page.evaluate(() => window.desktopFonts.apply({}));
       assert.deepEqual(await read(), defaults, "reset restores every original font trait");
       await page.evaluate(s => window.desktopFonts.apply(s), { uiFont: choice("Arial", 600, "italic"), codeFont: choice("Consolas", 400, "normal") });

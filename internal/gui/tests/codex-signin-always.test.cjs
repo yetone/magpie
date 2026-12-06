@@ -3,7 +3,12 @@
 // magpie is Codex's provider while the Codex app blocks the ChatGPT account
 // (out of allowance, no credits left), so the app still sends; Always
 // ChatGPT, which never does that and says what it costs; and magpie API,
-// which says Codex's Chrome control needs the ChatGPT sign-in (#1824).
+// which says the Codex app keeps its ChatGPT account, Chrome control
+// included, while it has room (#1824, Qyburn3 on X); and Always magpie
+// (magpie gateway before #6140), which says nothing switches at the limit
+// or the reset and the app signs in through magpie's gateway too, the
+// ChatGPT accounts in magpie serving it through magpie's models and
+// routing groups (stonesfill on X).
 // The square opens the app's picker with each way's sentence whole, in
 // the page's language; Always ChatGPT is posted as "chatgpt" and lights the
 // square, ChatGPT posts "" again. A click scrolls nothing. At 1100px and
@@ -21,7 +26,8 @@ const models = [{ value: "gpt-5.5", label: "GPT-5.5", ref: "openai/gpt-5.5" }];
 const ways = [
   { value: "", label: "ChatGPT", note: "magpie's models join Codex's own; Codex stays signed in to ChatGPT, and while the Codex app blocks its account (out of allowance, no credits left) magpie is Codex's provider, so the app still sends" },
   { value: "chatgpt", label: "Always ChatGPT", note: "as ChatGPT, and kept so while the Codex app blocks its account: magpie never becomes Codex's provider. The Codex app may then send nothing till the account has room; Codex CLI goes on through magpie" },
-  { value: "api", label: "magpie API", note: "magpie is Codex's provider; the Codex app is in its API state, with magpie's models only. Codex's Chrome control needs the ChatGPT sign-in, so pick ChatGPT to keep it" },
+  { value: "api", label: "magpie API", note: "magpie is Codex's provider, with magpie's models only; the Codex app keeps its ChatGPT account (its chats, projects and Chrome control) while the account has room" },
+  { value: "gateway", label: "Always magpie", note: "magpie is Codex's provider for good, with magpie's models only: nothing switches at the limit or the reset. The Codex app signs in through magpie's gateway too, and ChatGPT accounts added in magpie serve it through magpie's models and routing groups. The app has none of its ChatGPT chats, projects or Chrome control" },
 ];
 const fresh = () => ({
   agents: [{
@@ -78,6 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await browser.newPage({ viewport: { width, height: 760 } });
         pages.push(page);
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], sets = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, sets));
@@ -85,8 +92,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(codex).waitFor();
         const words = await page.evaluate(([ways, lang]) => ways.map((w) => lang === "en" ? [w.label, w.note] : [I18N[lang][w.label] || w.label, I18N[lang][w.note]]), [ways, lang]);
         assert(words.every(([, n]) => n), `every sentence has its ${lang}`);
-        assert.match(words[2][1], /Chrome.*ChatGPT/, `magpie API says Chrome control needs ChatGPT in ${lang}`);
+        assert.match(words[2][1], /ChatGPT.*Chrome/, `magpie API says the app keeps its ChatGPT account, Chrome control too, in ${lang}`);
         assert.equal(words[1][0] === "Always ChatGPT", lang === "en", `"Always ChatGPT" has its ${lang}`);
+        assert.equal(words[3][0] === "Always magpie", lang === "en", `"Always magpie" has its ${lang}`);
         await page.locator(`${codex} .ag-link`).click();
         await page.locator(`${codex} .ag-exp`).waitFor();
         const square = page.locator(`${codex} .field[data-key="login"]`).first();
@@ -111,6 +119,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await way(0).click();
         await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .field.set[data-key="login"]'));
         assert.deepEqual(sets.at(-1), { agent: "codex", field: "login", value: "" });
+        await square.click();
+        await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+        await way(3).click();
+        await page.waitForFunction(() => document.querySelector('.row.agent[data-id="codex"] .field.set[data-key="login"]'));
+        assert.deepEqual(sets.at(-1), { agent: "codex", field: "login", value: "gateway" });
+        await square.click();
+        await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+        assert.equal(await page.locator("#pop #list li.cur .v").textContent(), words[3][0]);
         assert.deepEqual(errors, []);
       }
     });

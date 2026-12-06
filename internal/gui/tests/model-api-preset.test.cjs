@@ -5,15 +5,16 @@
 // A model chip's right-click has "Asked on: Auto…" beside its test, for a
 // provider with more than one API: it opens the app's menu (never a native
 // <select>), Auto saying what the vendor's list says, and the pick is
-// staged as Names & levels stages it — the chip tagged with it, the page
+// staged as Model settings stages it — the chip tagged with it, the page
 // not moved — and sent with the Save as modelPrefs. A subscription's model
-// gets the same, and Names & levels' API row too. A provider with one API
+// gets the same, and Model settings' API row too. A provider with one API
 // has nothing to pick. In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const base = { icon: "generic", catalog: "", agents: [], fallback: [], headers: {}, keyList: [], balanceToken: { takes: false, set: false }, proxy: "" };
@@ -83,6 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const posts = [];
@@ -127,30 +129,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await top(), before, "the page didn't move");
       assert.equal(await page.locator(".editor .mchips .mchip.on").count(), picked, "nothing picked or unpicked");
       assert.equal(posts.length, 0, "staged, not saved");
-      // the menu now says it, and Names & levels shows it too
+      // the menu now says it, and Model settings shows it too
       await rclick(chip("DeepSeek V4.1 Flash"));
       await rowMenu.getByRole("menuitem", { name: w.resp }).waitFor();
       await page.keyboard.press("Escape");
+      await sheetDone(page);
       await page.locator(".editor").getByRole("button", { name: w.save, exact: true }).click();
       for (let i = 0; i < 40 && !posts.length; i++) await page.waitForTimeout(50);
       assert.deepEqual(posts[0]?.modelPrefs, { "deepseek-v4.1-flash": { api: "responses" } });
 
-      // a subscription's model: its pick shown, and Names & levels has the row
+      // a subscription's model: its pick shown, and Model settings has the row
       await open("GitHub Copilot");
       assert.equal(await chip("GPT-9").locator(".mapi-tag").textContent(), "Responses");
       await rclick(chip("GPT-9"));
       await rowMenu.getByRole("menuitem", { name: w.resp }).waitFor();
       await page.keyboard.press("Escape");
-      await page.locator(".editor").getByRole("button", { name: lang === "en" ? "Names & levels" : /名称/ }).click();
+      await page.locator(".editor").getByRole("button", { name: lang === "en" ? "Model settings" : "模型设置" }).click();
+      await sheetIn(page);
       await page.locator(".editor .mnames .mapi").waitFor();
 
-      // one API: nothing to pick
+      // one API: nothing to pick; Escape closes the sheet, then the editor
       await page.keyboard.press("Escape");
+      await page.locator(".msheet").waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("#modal").hidden);
       await open("Solo");
       await rclick(chip("solo-1"));
       await rowMenu.waitFor();
-      // its test and Copy model ID (81879b90), no API to pick
-      assert.equal(await rowMenu.getByRole("menuitem").count(), 2, "the test and the copy only");
+      // its test, Copy model ID (81879b90), image input, its proxy and
+      // Model settings… (jwaitq on Discord), no API to pick
+      assert.deepEqual(await rowMenu.getByRole("menuitem").allTextContents(), lang === "en"
+        ? ["Test this model", "Copy model ID", "Turn on image input", "Proxy: Provider's proxy…", "Model settings…"]
+        : ["测试此模型", "复制模型 ID", "开启图片输入", "代理：供应商代理…", "模型设置…"]);
       assert.equal(await rowMenu.getByRole("menuitem", { name: /Asked on|协议/ }).count(), 0, "no API to pick");
       assert.deepEqual(errors, []);
     });

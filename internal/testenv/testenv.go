@@ -15,6 +15,7 @@ package testenv
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,6 +52,28 @@ var folderVars = []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_H
 // ALL_PROXY alone for that reason), and Offline's refused hosts are carried
 // for real by the machine's proxy standing on loopback.
 var proxyVars = []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"}
+
+// NoTestLog keeps a package's tests from writing go test's test log, the
+// list of every file they stat or open that go test reads back after the
+// binary exits, to key a cached result. A package whose tests stat
+// millions of paths in their temp homes calls it in its TestMain, before
+// the tests run. go test holds that whole log in memory and resolves each
+// line's symlinks before it prints the package's line or any after it.
+// internal/library's 32.3M lines took 426s after a 353s run on mica, with
+// the go command at 6.8 GB, and kept macOS CI's 1/3 shard silent to its
+// 45 minute cap (#8401). A cache hit reads the same log again, so it was
+// no faster than a run. Without the log go test doesn't cache the
+// package, as with -count=1. TestHeavyLogsAreOff lists who calls it.
+// A binary started again by one of the tests (Marker set) keeps the flag:
+// go test never reads its log, and a test that asks for one reads it
+// itself (TestWSLColdPlaceOpensNothing).
+func NoTestLog() {
+	if os.Getenv(Marker) != "" {
+		return
+	}
+	flag.Parse()
+	flag.Set("test.testlogfile", "")
+}
 
 // ClearProxy unsets the machine's proxy variables. Isolate calls it before
 // the tests run; a package that isolates itself in its own TestMain calls
@@ -99,13 +122,22 @@ func RunIn(m *testing.M, setup func(home string)) int {
 	if setup != nil {
 		setup(home)
 	}
-	return m.Run()
+	code := m.Run()
+	for _, check := range []func() error{eagerHere, docsIndexHere} {
+		if err := check(); err != nil {
+			fmt.Fprintln(os.Stderr, "testenv:", err)
+			return 1
+		}
+	}
+	return code
 }
 
 // Isolate points the home and the config, cache and data folders into a
 // new temporary folder, clears the agents' variables, puts the stand-ins
 // first on PATH and gives the folder. It fails when Go would still
-// resolve any of them, or a stand-in's tool, outside that folder.
+// resolve any of them, or a stand-in's tool, outside that folder. The
+// system's config folders ($XDG_CONFIG_DIRS, /etc/xdg when unset), where
+// a package keeps its autostart entry (#3372), are one in it too.
 func Isolate() (string, error) {
 	home, err := os.MkdirTemp("", prefix)
 	if err != nil {
@@ -114,6 +146,7 @@ func Isolate() (string, error) {
 	for k, v := range map[string]string{
 		"HOME": home, "USERPROFILE": home,
 		"XDG_CONFIG_HOME": filepath.Join(home, ".config"),
+		"XDG_CONFIG_DIRS": filepath.Join(home, "etc", "xdg"),
 		"XDG_CACHE_HOME":  filepath.Join(home, ".cache"),
 		"XDG_DATA_HOME":   filepath.Join(home, ".local", "share"),
 		"XDG_STATE_HOME":  filepath.Join(home, ".local", "state"),
@@ -131,6 +164,9 @@ func Isolate() (string, error) {
 		}
 	}
 	ClearProxy()
+	if err := dropWindowsPath(); err != nil {
+		return "", err
+	}
 	if err := inertTools(home); err != nil {
 		return "", err
 	}
@@ -187,8 +223,14 @@ func SetHome(t testing.TB, dir string) {
 
 // tools are the programs a test must never reach for real: the system
 // keychains (macOS' security, Linux's secret-tool), which hold the user's
-// sign-ins outside any home, and the agents' CLIs.
-var tools = []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli"}
+// sign-ins outside any home, the agents' CLIs, and wsl.exe, which opens
+// the WSL distros' homes: a home of its own doesn't cover those, and a
+// test on Windows listed the real distro's Codex sessions beside its
+// fixtures (#4177). A test of the real WSL puts System32 before the
+// stand-in itself. qwen's version picks the settings' schema magpie
+// writes (1.x's or 0.x's, #6867), so the machine's own qwen would decide
+// what a test sees.
+var tools = []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli", "qwen", "wsl.exe"}
 
 // inertTools puts a failing stand-in for each of tools first on PATH, in
 // home/bin. Tests can still put their own fakes before it.
@@ -203,6 +245,47 @@ func inertTools(home string) error {
 	return os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// dropWindowsPath takes Windows' folders off PATH in WSL. WSL's interop
+// appends them (/mnt/c/Windows/System32, …\VS Code\bin and the rest)
+// over 9P, where a stat takes milliseconds, and a test binary takes the
+// PATH folders' stamp again at every look (proc's lookFreshInTests): a
+// `magpie <agent> <field>` run looked for each agent's command through
+// them, and internal/cli's TestEveryAgentFieldNameWritesNothing ran past
+// 40 minutes in the magpie-desktop distro (0.3s without them). They
+// also hold the machine's own Windows programs, such as VS Code's `code`
+// script, which no Linux test is to find.
+func dropWindowsPath() error {
+	if runtime.GOOS != "linux" || !inWSL() {
+		return nil
+	}
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	kept := slices.DeleteFunc(slices.Clone(dirs), windowsDrive)
+	if len(kept) == len(dirs) {
+		return nil
+	}
+	return os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
+}
+
+// inWSL is whether this Linux runs in WSL, with Windows' interop on.
+func inWSL() bool {
+	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
+		return true
+	}
+	_, err := os.Stat("/proc/sys/fs/binfmt_misc/WSLInterop")
+	return err == nil
+}
+
+// windowsDrive is whether dir is on a Windows drive WSL mounts:
+// /mnt/<letter> or below it.
+func windowsDrive(dir string) bool {
+	rest, ok := strings.CutPrefix(dir, "/mnt/")
+	if !ok || rest == "" {
+		return false
+	}
+	c := rest[0] | 0x20
+	return c >= 'a' && c <= 'z' && (len(rest) == 1 || rest[1] == '/')
+}
+
 // StandIns writes a failing program for each name in bin. On macOS each
 // is run once now, in the background, so that the check macOS makes of a
 // new program's first run (Program) is made while the tests start rather
@@ -212,10 +295,22 @@ func inertTools(home string) error {
 // own codex.cmd further down PATH: without it the gateway's tests, which
 // make their stand-ins here, read the installed Codex's version (#1827,
 // EdwinDigital: TestCodexPoolSaysTheClientsVersion saw 0.162.0).
+//
+// macOS' security answers as a keychain with nothing in it does (exit 44,
+// errSecItemNotFound), not as one that couldn't be read: a saved Claude
+// account's sign-in is then read from the file beside its item, as Claude
+// Code reads it, and a keychain read that failed otherwise is unknown
+// (readClaudeDirErr), so an exit 1 left every test's file-held Claude
+// accounts unread (#8158). A test of an unreadable keychain writes its
+// own security.
 func StandIns(bin string, names []string) error {
 	for _, name := range names {
 		p := filepath.Join(bin, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		code := "1"
+		if name == "security" {
+			code = "44"
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit "+code+"\n"), 0o755); err != nil {
 			return err
 		}
 		if runtime.GOOS == "windows" {
@@ -227,8 +322,9 @@ func StandIns(bin string, names []string) error {
 			warming.Add(1)
 			go func() {
 				defer warming.Done()
-				if proc, err := os.StartProcess(p, []string{p}, &os.ProcAttr{}); err == nil {
-					proc.Wait()
+				// one that never ends is let go: the warm-up only saves a
+				// test the wait (#5267)
+				if _, err := firstRun(p); err == nil {
 					record(p)
 				}
 			}()
@@ -261,5 +357,26 @@ func within(path, dir string) bool {
 func remove(home string) {
 	if filepath.IsAbs(home) && filepath.Dir(home) == filepath.Clean(os.TempDir()) && strings.HasPrefix(filepath.Base(home), prefix) {
 		os.RemoveAll(home)
+	}
+}
+
+// CompactEnv sets the process's environment again to only what it holds
+// now. On Unix a variable unset leaves its slot in the environment Go
+// keeps, and os.Environ() copies every slot: after a package's earlier
+// tests set and cleaned up their variables, one call copied ~25,000 of
+// them (401 KB) for 144 live in internal/gui. A test that bounds what a
+// call allocates, where the call reads the environment, compacts it first
+// (#7032).
+func CompactEnv(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return // Windows' environment is the system's, with no slots kept
+	}
+	kept := os.Environ()
+	os.Clearenv()
+	for _, kv := range kept {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			os.Setenv(k, v)
+		}
 	}
 }

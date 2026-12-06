@@ -17,7 +17,8 @@ import (
 // streamed is only known for one through the upstream that sent it
 // (streamTranslated's summaryUpstream). With no reasoning count, a summary
 // that went unmarked would time the hidden reasoning's tokens as a tool
-// call's speed (#1463).
+// call's speed (#1463); marked, the reply is timed from its request going
+// out, the summary's start telling nothing (Anotiaww on X).
 func TestSummaryAfterEndpointFallbackStaysHidden(t *testing.T) {
 	fresh(t)
 	summary := &paced{events: []string{
@@ -53,7 +54,10 @@ func TestSummaryAfterEndpointFallbackStaysHidden(t *testing.T) {
 	if u.TTFT <= 0 || u.Output != 1500 {
 		t.Fatalf("the reply wasn't timed as a stream: %+v", u)
 	}
-	if n, w := u.Decode(); !u.ReasoningHidden || n != 0 || w != 0 {
-		t.Fatalf("a Responses summary was timed as the reply's speed (%d tokens in %d ms): %+v", n, w, u)
+	if !u.ReasoningHidden || u.FirstReasoning <= 0 || u.FirstReasoning > u.TTFT/2 {
+		t.Fatalf("a Responses summary was timed from %d ms, its first content at %d: %+v", u.FirstReasoning, u.TTFT, u)
+	}
+	if n, w := u.Decode(); n != 1500 || w != u.Millis-u.FirstReasoning {
+		t.Fatalf("speed %d tokens in %d ms; want all 1500 over the %d from the request: %+v", n, w, u.Millis-u.FirstReasoning, u)
 	}
 }

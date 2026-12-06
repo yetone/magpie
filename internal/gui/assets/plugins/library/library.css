@@ -1,35 +1,56 @@
 /* Library: instructions, MCP servers and skills for every agent. */
 #view-library { gap: 0; }
+/* The page is drawn anew whole and put back where it was (render), and a
+   click holds what it pressed (app.js): the browser's own anchoring, which
+   WebKit lacks, picked a row of the new page and moved the view again when
+   the rows above it settled, 84px under a chip of the Select bar at 420px */
+#view-library { overflow-anchor: none; }
 /* The tabs stay at the top while the page scrolls under them, on a frosted
-   strip as wide as the view; a hairline shows once something is beneath.
-   The strip's own box keeps to the view's content box and its ::before
-   reaches out over the view's padding (--bleed-l/-r): a box that ran past
-   the content's end edge, by a negative margin, was 16px of sideways
+   strip that shows, with a hairline, once something is beneath. At the
+   page's top nothing is: the strip is not drawn, so over a background
+   picture there is no square box around the rounded tabs (CHENGJIAHEGOXIS
+   on X). Under the tabs it is 4px out from them at the sides and the foot,
+   with the tabs' radius plus those 4px. The strip's own box keeps to the
+   view's content box and only its ::before reaches past it: a box that ran
+   past the content's end edge, by a negative margin, was 16px of sideways
    scroll in macOS 15's WebKit, which leaves a negative margin-end out of
    a flex scroller's scrollable width (#1236). */
 .lib-head {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 8px; flex: none;
   margin: 0; padding: 6px 0 4px;
-  --bleed-l: 12px; --bleed-r: 12px;
 }
 .lib-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: 0; bottom: 0; left: calc(-1 * var(--bleed-l)); right: calc(-1 * var(--bleed-r));
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  top: 0; bottom: 0; left: -4px; right: -4px; border-radius: 0 0 11px 11px;
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
-  box-shadow: 0 1px 0 transparent; transition: box-shadow .18s var(--ease);
+  box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }
 /* the window's view is padded 2px at the top: the strip reaches over it */
-body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed-l: 16px; --bleed-r: 16px; }
+body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
+/* a control reached with Tab, or brought into view, stops under the head
+   and its strip, not behind them (#8669): the room is the head's height
+   (--head-h, app.js headRoom) and 6px more. Beside the sidebar the head
+   is in the title bar, over nothing */
+body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc(var(--head-h, 0px) + 6px); }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .lib-head {
     flex-wrap: wrap;
     margin: -2px 0 0; padding: 8px 0 4px;
-    --bleed-l: var(--view-left); --bleed-r: var(--view-right);
   }
   body.web .lib-tabs { max-width: 100%; flex-wrap: wrap; }
-  body.web .lib-more, body.web .lib-discover, body.web .lib-backups { flex: none; }
+  body.web .lib-more, body.web .lib-discover, body.web .lib-backups, body.web .lib-toart { flex: none; }
+  /* Artifacts by its glyph alone: the name stays its aria-label, and the
+     line keeps room for Library folder and Backups */
+  body.web .lib-toart > span:not(.lib-mini) { display: none; }
+  /* the rules' or instructions' market by its glyph too: its name is
+     longer than Discover's, and Backups keeps its line */
+  body.web .lib-tomarket > span:not(.lib-mini) { display: none; }
+  /* a phone's inputs are 44pt with 16px text: the search box grows round it */
+  body.web .editor.lib-hubsheet label.lib-hubsearch { height: 44px; border-radius: 10px; }
+  /* the card's × as big to tap as the buttons beside it */
+  body.web .lib-problems-head .lib-x { width: 44px; }
 }
 /* a window too narrow for the tabs and the buttons beside them (Discover,
    Library folder, Backups) on one line has the buttons on a line of their own, at
@@ -39,9 +60,9 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
    tabs wrap onto a second line rather than scroll the view sideways */
 .lib-tabs { max-width: 100%; flex-wrap: wrap; }
 .lib-headacts { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
-.lib-head.stuck::before { box-shadow: 0 1px 0 var(--line-2); }
+.lib-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
 .lib-tabs .opt { height: 24px; padding: 0 12px; font-size: 12.5px; }
-.lib-more, .lib-discover, .lib-backups { display: inline-flex; align-items: center; gap: 5px; }
+.lib-more, .lib-discover, .lib-backups, .lib-toart { display: inline-flex; align-items: center; gap: 5px; }
 .lib-mini { display: inline-grid; place-items: center; color: var(--muted); }
 .lib-mini svg { width: 13px; height: 13px; }
 .lib-body { display: flex; flex-direction: column; flex: none; }
@@ -52,10 +73,106 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 .lib-intro { margin: 8px 2px 10px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .lib-aside { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--faint); }
 .lib-aside.center { text-align: center; margin-top: 14px; }
+/* the MCP hub's switch, under the servers (#2679) */
+.lib-hublist { margin-top: 16px; }
+/* a router over a tab's list (the Skill router, the MCP router) keeps the
+   same room under it, before the card that follows: a .list has no margin,
+   so the install card sat on the router's (the owner, 11-23). The room
+   goes under the router's last piece, its row or the last why under it */
+.lib-hublist:not(:has(+ .lib-hub-why)), .lib-hub-why:not(:has(+ .lib-hub-why)) { margin-bottom: 16px; }
+.lib-hub .lib-switch { align-self: center; }
+/* its switch stays beside its text in a narrow window, as a setting's does */
+.lib-list .row.lib-hub { flex-wrap: nowrap; }
+.lib-hub .name { white-space: normal; }
+/* one line, cut where it runs out: a check ending adds its tools to it in
+   place, and the router sits over the list, so a line more would move
+   every server row under the pointer (the whole count is its title) */
+.lib-hub .lib-hubstats { margin-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the address any other app connects at, under the switch */
+.lib-list .row.lib-hubat { flex-wrap: nowrap; align-items: center; }
+.lib-hubat > .lib-glyph { align-self: center; margin-top: 0; }
+.lib-hubat .who { min-width: 0; }
+.lib-hubat .lib-hubURL { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.lib-hubat .lib-hubconnect { flex: none; }
+.lib-list .row.lib-hubnoterow { flex-wrap: nowrap; align-items: center; }
+.lib-hubnoterow > .lib-glyph { align-self: center; margin-top: 0; }
+.lib-hubnoterow .who { min-width: 0; }
+.lib-hubnoterow .lib-hubname { flex: 0 1 200px; min-width: 96px; margin: 0; }
+/* Connect an app: Agents | Other apps, as System Settings draws a pane:
+   one line of where things stand, then inset groups with hairlines */
+/* one column: the dialog's body (.ebody) is the editor's label/field grid */
+.modal .editor.lib-hubsheet > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 16px; }
+.lib-hubsheet .ebody > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+.lib-hubsheet .ebody > .segs { justify-self: center; max-width: 100%; }
+.lib-hubsheet .segs .opt { flex: none; }
+.lib-hubpane { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 240px; }
+/* agents → magpie → servers */
+.lib-hubflow { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 2px; text-align: center; }
+.lib-hubroute { display: flex; align-items: center; width: 100%; max-width: 320px; margin-bottom: 10px; }
+.lib-hubstack { display: inline-flex; align-items: center; flex: none; }
+.lib-hubstack > * { flex: none; box-shadow: 0 0 0 2px var(--card); border-radius: 7px; background: var(--card); }
+.lib-hubstack > * + * { margin-left: -7px; }
+.lib-hubroute .lib-hubstack > :is(.ic, .lib-glyph, .lib-logo) { width: 24px; height: 24px; }
+.lib-hubmore { display: grid; place-items: center; min-width: 24px; padding: 0 5px; border-radius: 7px; background: var(--pill); color: var(--muted); font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; }
+.lib-hubwire { flex: 1; min-width: 12px; height: 1px; margin: 0 8px; background: linear-gradient(90deg, var(--line), var(--faint), var(--line)); }
+.lib-hubnode { flex: none; width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; color: var(--fg); background: var(--card); box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 6%), 0 4px 12px -4px rgb(0 0 0 / 12%); }
+.lib-hubsheet .lib-hublead { margin: 0; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); text-wrap: balance; font-variant-numeric: tabular-nums; }
+.lib-hubsheet .lib-hubapps { align-self: center; text-align: center; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--fg-2); }
+.lib-hubsub { margin: 0; font-size: 12px; color: var(--muted); text-wrap: balance; }
+.lib-hubsub > span { display: inline-block; }
+/* a label in an .editor: its form rows' padding-top, right-aligned 12px
+   text (more under body.web) would push the glass and the text off the
+   middle, so the box says its own */
+.editor.lib-hubsheet label.lib-hubsearch { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; background: var(--pill); color: var(--muted); text-align: left; font-size: 13px; }
+.editor.lib-hubsheet .lib-hubsearch input { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; border: 0; padding: 0; background: transparent; font: inherit; font-size: 13px; color: var(--fg); outline: none; box-shadow: none; }
+.lib-hubsheet .lib-hubsearch input:is(:focus, :focus-visible) { border: 0; box-shadow: none; outline: none; }
+.lib-hubsearch input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.lib-hubsearch:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* a group: a quiet heading, its count, a fold; then its inset list */
+.lib-hubgrp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-hubsheet .lib-hubsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
+.lib-hubn { color: var(--faint); font-variant-numeric: tabular-nums; }
+.lib-hubsec .lib-hubfold { margin-left: auto; height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-size: 11.5px; }
+.lib-hubsheet .lib-list .row { min-height: 40px; padding: 6px 12px; gap: 10px; flex-wrap: nowrap; }
+.lib-hubsheet .lib-list .row + .row { border-top: 0; box-shadow: inset 44px 0 0 var(--card), inset 0 1px 0 var(--line-2); }
+.lib-hubsheet .lib-list .row > .ic { width: 22px; height: 22px; flex: none; }
+.lib-hubagent .name, .lib-hubapp .name { font-weight: calc(400 + var(--ui-shift, 0)); }
+.lib-hubagent .sub { white-space: normal; text-wrap: pretty; }
+.lib-hubkept .name { color: var(--muted); }
+.lib-hubkept > .ic { opacity: .7; }
+.lib-hubtag { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.lib-hubinfo { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--faint); }
+.lib-hubinfo:hover, .lib-hubinfo[aria-expanded="true"] { color: var(--accent); }
+.lib-hubwhy { margin: 0; padding: 0 12px 10px 44px; margin-top: -4px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+button.row.lib-hubfolded { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.row.lib-hubfolded:hover { background: var(--pill); }
+.lib-hubfolded .lib-foldmark { color: var(--faint); }
+.lib-hubfolded .name { flex: 1; min-width: 0; }
+.lib-hubfolded .lib-foldwhy { flex: none; white-space: nowrap; }
+.lib-hubfolded > svg { flex: none; color: var(--faint); }
+.lib-hubnone { margin: 16px 0; text-align: center; color: var(--muted); }
+/* other apps */
+.lib-hubaddr { display: flex; align-items: center; gap: 6px; min-width: 0; height: 36px; padding: 0 6px 0 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+.lib-hubaddr code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-2); user-select: all; }
+.lib-hubcap { margin: -10px 12px 0; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.lib-hubapp .sub { white-space: normal; text-wrap: pretty; }
+.lib-hubpill { flex: none; height: 24px; padding: 0 11px; border: 0; border-radius: 12px; background: var(--pill); color: var(--fg); font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
+.lib-hubpill:hover { background: var(--pill-hover); }
+.lib-hubpill.lib-hubadd { background: var(--accent-soft); color: var(--accent); }
+.lib-hubpill.quiet { background: none; color: var(--muted); padding: 0 6px; }
+.lib-hubpill.quiet:hover { color: var(--fg); background: var(--pill); }
+.lib-hubsheet .bar .lib-hubnote { font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .lib-hubsheet .lib-list .row { flex-wrap: nowrap; }
+  .lib-hubtag { display: none; }
+}
 
 /* the glyph at the front of a row: drawn, in the text colour */
 .lib-glyph { flex: none; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--fg-2); background: var(--pill); }
 .lib-glyph svg { width: 15px; height: 15px; }
+/* the hub's mark: magpie's bird on the glyph's tile */
+.lib-glyph.lib-hubmark { color: var(--fg); }
+.lib-glyph.lib-hubmark svg { width: 17px; height: 17px; }
 .lib-rtk-logo .mask { width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 .mk-icon.lib-logo { flex: none; width: 26px; height: 26px; border-radius: 7px; }
 .lib-editor .ehead .mk-icon.lib-logo { width: 24px; height: 24px; }
@@ -63,7 +180,7 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 /* cards: the shared text, the skill finder */
 .lib-card { display: flex; flex-direction: column; }
 .lib-cardhead { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; }
-.lib-cardhead b { font-weight: 600; font-size: 13px; }
+.lib-cardhead b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-cardhead .note { font-size: 11px; color: var(--faint); }
 .lib-text {
   display: block; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: none; background: none; color: var(--fg);
@@ -96,7 +213,7 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 .lib-row.with-agents > .who { min-width: min(140px, 32%); }
 /* a server's or skill's picture sits level with the top of its name */
 .lib-row > .lib-logo, .lib-row > .lib-glyph { align-self: flex-start; margin-top: 1px; }
-.lib-row .name.mono, .lib-pick .name.mono { font: var(--code-style, normal) 500 12.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+.lib-row .name.mono, .lib-pick .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 12.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
 .lib-row .sub { max-width: 100%; }
 .lib-row .sub.mono, .lib-pick .sub.mono { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 .lib-row .chev { flex: none; color: var(--faint); transition: transform .2s var(--ease); display: grid; place-items: center; }
@@ -105,6 +222,19 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 .lib-skill .sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
 .lib-skill.missing .name { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .lib-skill.missing .sub { color: var(--amber); }
+/* off on this computer: its agents' ticks are the other computers', shown faded and not to be changed here */
+.lib-skill.offhere > .lib-glyph, .lib-skill.offhere > .lib-logo, .lib-skill.offhere .sub { opacity: .55; }
+.lib-skill.offhere > .lib-agents { opacity: .4; pointer-events: none; }
+/* a server off for everyone (serverSwitch): its switch turns it on again,
+   giving back the agents it had, so its chips wait for that */
+.lib-server.off > .lib-glyph, .lib-server.off > .lib-logo, .lib-server.off .name, .lib-server.off .sub { opacity: .55; }
+.lib-server.off > .lib-agents { opacity: .4; pointer-events: none; }
+.lib-server > .lib-switch { align-self: center; margin-left: 8px; }
+.lib-hereline { display: flex; margin-top: 3px; min-width: 0; }
+.lib-hereline > .lib-tag.lib-offhere { cursor: pointer; margin-left: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.lib-tag.lib-offhere:hover { color: var(--fg); }
+.lib-icon.lib-here.on { color: var(--accent); }
+.lib-icon.lib-routedirect.on { color: var(--accent); }
 .lib-src { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11px; color: var(--faint); min-width: 0; }
 /* "linked from" stays whole, one line, and the path beside it gives way:
    CJK can break after any character, so the label shrank to a column of
@@ -113,23 +243,46 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 .lib-src > .lib-path, .lib-src > .lib-srclink { flex: 0 1 auto; min-width: 0; }
 .lib-srclink { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-srclink:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+/* kept in ~/.agents/skills: moved into the library on a click (tnt1223) */
+.lib-src > .lib-handover { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: auto; border: 0; background: none; font-size: 11px; color: var(--accent); padding: 0 2px; margin-left: 4px; border-radius: 3px; white-space: nowrap; }
+/* a native row's plugin or package: shows only what it declares */
+.lib-srcpick { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; height: auto; border-radius: 3px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .lib-srcpick:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; } }
+.lib-src > .lib-handover:hover { text-decoration: underline; text-underline-offset: 2px; }
+.lib-confirm.lib-muted { color: var(--muted); }
 
 /* a path: shown in the file manager on a click */
 .lib-path { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); padding: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; border-radius: 3px; }
 .lib-path:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 
 /* tags beside a name */
+.lib-row .name > .lib-filemark { display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--amber); vertical-align: 1px; }
 .lib-tags { display: flex; gap: 5px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .lib-tag { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; color: var(--fg-2); background: var(--pill); white-space: nowrap; }
 .lib-tag.warn { color: var(--amber); background: var(--amber-soft); }
 .lib-tag.warn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* what a check for updates found, beside a skill's name */
-.lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: 500; vertical-align: 1px; }
+.lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); vertical-align: 1px; }
+/* a tag that can be clicked wraps under a long name instead of being cut off
+   by its ellipsis, where a narrow window or a long translation needs it */
+.lib-row .name:has(> .lib-tag.link) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .lib-tag.lib-new { color: var(--accent); background: var(--accent-soft); }
 .lib-tag.lib-new::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .lib-tag.lib-new.link { cursor: pointer; }
+.lib-tag.lib-bundle.link { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .lib-tag.lib-bundle.link:hover { color: var(--fg); } }
 .lib-tag.lib-new.link:hover { background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft)); }
-.lib-tag.lib-unchecked { color: var(--faint); font-weight: 400; }
+.lib-tag.lib-unchecked { color: var(--faint); font-weight: calc(400 + var(--ui-shift, 0)); }
+.lib-tag.lib-unchecked.link { cursor: pointer; }
+.lib-tag.lib-unchecked.link:hover { color: var(--fg-2); }
+/* through the MCP router or each agent's own entry, turned from the row */
+.lib-tag.lib-route { cursor: pointer; transition: color .15s ease, background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.lib-tag.lib-route::before { content: ""; box-sizing: border-box; width: 6px; height: 6px; border-radius: 50%; border: 1.25px solid currentColor; }
+.lib-tag.lib-route.on::before { background: currentColor; }
+.lib-tag.lib-route.lib-direct { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: hover) and (pointer: fine) { .lib-tag.lib-route:hover { color: var(--fg); } }
+.lib-tag.lib-route:active { transform: scale(.97); }
+.lib-row .name:has(> .lib-tag.lib-route) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .lib-tag.lib-signed { color: var(--green); background: var(--green-soft); }
 .lib-tag.lib-signed::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 
@@ -139,26 +292,30 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; --bleed
 .lib-app { display: flex; gap: 6px; width: 100%; align-items: center; flex-wrap: wrap; }
 .lib-app input { flex: 1 1 9em; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12px; }
 .lib-app input.port { flex: 0 1 7.5em; }
+.lib-editor input.lib-startup { max-width: 140px; }
 .lib-signin-err { margin-top: 6px; font-size: 12px; color: var(--red); line-height: 1.45; overflow-wrap: anywhere; }
 .lib-signin-link { display: flex; align-items: center; gap: 4px; margin-top: 5px; min-width: 0; }
 .lib-signin-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px/1.3 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); user-select: all; -webkit-user-select: all; cursor: text; }
+.lib-signin > .note { margin-top: 6px; font-size: 12px; color: var(--fg-2); line-height: 1.45; }
+.lib-signin-callback { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.lib-signin-callback input { flex: 1 1 14em; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12px; }
 
 /* the switch */
 .lib-switch { flex: none; position: relative; width: 32px; height: 19px; border-radius: 10px; background: var(--line); transition: background .2s var(--ease); }
+/* an empty line of text at the switch's middle: its baseline is a text
+   line's, so a form row's name sits level with it (form-align.test.cjs) */
+.lib-switch::before { content: "\200b"; font-size: 12px; line-height: 19px; }
 .lib-switch i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .22s var(--ease); }
-.lib-switch.on { background: var(--fg); }
+.lib-switch.on { background: var(--mark); }
 .lib-switch.on i { transform: translateX(13px); background: var(--card); }
 :root[data-theme="dark"] .lib-switch.on i { background: var(--bg); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-switch.on i { background: var(--bg); } }
 
-/* the sets of shared instructions: a radio picks the one the agents read */
+/* the sets of shared instructions, each switched on or off */
 .lib-sets .lib-cardhead { padding-bottom: 8px; }
-.lib-radio { flex: none; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--faint); display: grid; place-items: center; transition: border-color .14s; }
-.lib-radio:hover { border-color: var(--fg-2); }
-.lib-radio.on { border-color: var(--fg); }
-.lib-radio.on::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--fg); }
-.lib-set.on .name { font-weight: 600; }
-.lib-sets .lib-detail { padding-left: 40px; }
+.lib-set.on .name { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-sets .lib-detail { padding-left: 11px; }
+.lib-setagents { padding: 0; min-height: 0; }
 .lib-sets > .lib-cardhead + .row, .lib-sets .lib-detail + .row, .lib-sets .lib-detail + .lib-setadd, .lib-sets .row + .lib-setadd { border-top: 1px solid var(--line-2); }
 .lib-setadd { padding: 8px 10px 10px; }
 input.lib-setname { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; outline: none; max-width: 280px; transition: border-color .12s, box-shadow .12s; }
@@ -170,16 +327,23 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* an agent's instructions, opened */
 .lib-detail { padding: 4px 14px 14px 50px; background: var(--card-2); display: flex; flex-direction: column; gap: 8px; border-top: 0 !important; animation: content-in .2s var(--ease); }
+/* open before the render that drew it again: no second entrance */
+.lib-detail.kept { animation: none; }
 .lib-lab { font-size: 11.5px; color: var(--muted); }
 .lib-detail .lib-aside { margin: 0; }
-.lib-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.lib-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lib-warn { font-size: 12px; line-height: 1.5; color: var(--fg); background: var(--amber-soft); border-radius: 8px; padding: 8px 10px; }
 .lib-warn .lib-path { display: inline; }
 /* what the last change couldn't write: for which agent, and why */
 .lib-problems { flex: none; margin: 8px 0 6px; padding: 9px 12px 10px; border-radius: 10px; background: var(--amber-soft); color: var(--fg); font-size: 12px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
-.lib-problems-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.lib-problems-head b { font-weight: 600; min-width: 0; }
-.lib-problems-head .action { flex: none; }
+/* the title keeps its words whole: with less than 10em left beside it,
+   Try again and the × go to a line of their own, at its end (German on a
+   320px phone broke "Bibliothek" with the × beside it) */
+.lib-problems-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.lib-problems-head b { flex: 1 1 10em; font-weight: calc(600 + var(--ui-shift, 0)); min-width: 0; overflow-wrap: break-word; }
+.lib-problems-head .action { flex: none; margin-left: auto; }
+.lib-problems-head .lib-problems-all { margin-left: auto; height: 24px; }
+.lib-problems-head .lib-x { margin: -4px -6px -4px -2px; color: var(--muted); }
 .lib-problems-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 .lib-problems ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 15px; display: grid; gap: 4px; }
 .lib-problems li { min-width: 0; }
@@ -217,13 +381,20 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-ag.warn::after { content: ""; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--card); }
 .lib-ag.blocked { opacity: .35; }
 .lib-ag.blocked:hover { background: none; }
+/* a stopped WSL distro's agent: shown as last seen, quietly greyer */
+.lib-ag.asleep .ic, .lib-row.asleep > .ic { opacity: .55; filter: grayscale(1); }
+/* another computer's agent: quieter than this one's */
+.lib-ag.elsewhere .ic, .lib-row.elsewhere > .ic { opacity: .6; }
+.lib-row.asleep .lib-path:hover { color: var(--muted); text-decoration: none; }
+.lib-row.asleep .lib-switch[aria-disabled="true"] { opacity: .35; cursor: default; }
+.lib-localbox .lib-switch[aria-disabled="true"] { opacity: .35; cursor: default; }
 .lib-ag:active:not(.blocked) { transform: scale(.92); }
 .editor .lib-agents { max-width: none; justify-content: flex-start; gap: 5px; }
 .editor .lib-ag { padding: 0 9px 0 6px; border-color: var(--line); }
 .editor .lib-ag.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--fg) 30%, transparent); }
 .lib-probefoot .lib-agents { max-width: none; justify-content: flex-start; }
 /* All, ahead of a picker's chips (#1531): a word, set a little apart */
-.lib-agents > .lib-ag.all { padding: 0 8px; margin-right: 4px; font-weight: 500; }
+.lib-agents > .lib-ag.all { padding: 0 8px; margin-right: 4px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-agents > .lib-ag.all.on { color: var(--fg); }
 
 /* in a list row they sit stacked like a hand of cards, on one line, and fan
@@ -237,13 +408,13 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    it never move. The cards are dealt out one after another, the one with
    the furthest to go first, so none passes over another, and go back
    together, quicker. Transform stays free for the press. */
-.lib-row > .lib-agents .lib-ag[data-agent] { translate: calc(var(--k, 0) * (var(--lib-fan) - var(--lib-stack))) 0; }
-.lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent] { translate: 0 0; transition-delay: 0s, 0s, 0s, 0s, 0s, calc((var(--lib-agent-count, 1) - 1 - var(--k, 0)) * var(--lib-step)); }
+.lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents .lib-ag[data-members] { translate: calc(var(--k, 0) * (var(--lib-fan) - var(--lib-stack))) 0; }
+.lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent], .lib-row > .lib-agents:hover .lib-ag[data-members], .lib-row > .lib-agents:focus-within .lib-ag[data-members] { translate: 0 0; transition-delay: 0s, 0s, 0s, 0s, 0s, calc((var(--lib-agent-count, 1) - 1 - var(--k, 0)) * var(--lib-step)); }
 .lib-row > .lib-agents .lib-ag { flex: none; width: 24px; min-width: 0; height: 24px; padding: 0 0 0 4px; justify-content: flex-start; background: var(--card); border-color: var(--line-2); box-shadow: none; transition: background .14s, border-color .14s, transform .14s var(--ease), outline-color .2s, box-shadow .2s, translate .22s cubic-bezier(.32, .72, 0, 1); }
 .lib-row > .lib-agents:hover .lib-ag, .lib-row > .lib-agents:focus-within .lib-ag { transition-duration: .14s, .14s, .14s, .2s, .2s, .3s; transition-timing-function: ease, ease, var(--ease), ease, ease, cubic-bezier(.23, 1, .32, 1); }
 .lib-row > .lib-agents { --lib-step: min(16ms, calc(120ms / max(1, var(--lib-agent-count, 1) - 1))); }
 @media (prefers-reduced-motion: reduce) {
-  .lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent] { transition-duration: .14s, .14s, .14s, .2s, .2s, 0s; transition-delay: 0s; }
+  .lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent], .lib-row > .lib-agents .lib-ag[data-members], .lib-row > .lib-agents:hover .lib-ag[data-members], .lib-row > .lib-agents:focus-within .lib-ag[data-members] { transition-duration: .14s, .14s, .14s, .2s, .2s, 0s; transition-delay: 0s; }
 }
 .lib-row > .lib-agents .lib-ag .ic { width: 14px; height: 14px; }
 /* the ring in the card's colour that cuts each chip out of the one under
@@ -255,15 +426,16 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    (#936), so the hand stays in about half the row and the name beside it
    keeps its room: --lib-stack is how far a chip goes under the one before,
    -7px while they fit, --lib-fan the same fanned out, 3px while they fit.
-   A WebKit without container units keeps -7px and 3px. */
-@supports (width: 1cqw) {
-  .lib-row.with-agents { container-type: inline-size; }
-  .lib-row > .lib-agents {
-    --lib-n: var(--lib-agent-count, 1);
-    --lib-gap: calc((48cqw - 60px - var(--lib-n) * 24px) / max(1, var(--lib-n) - 1));
-    --lib-stack: clamp(-19px, var(--lib-gap), -7px);
-    --lib-fan: clamp(var(--lib-stack), var(--lib-gap), 3px);
-  }
+   --lib-gap is the room each chip has, set in whole pixels from the row's
+   width (handGap in client.js), never from container units here: those
+   make every chip's style be worked out again on every change of the
+   window's width. While the window is resized the chips don't slide
+   (.lib-resizing, client.js): thousands of slides started at once took
+   most of each step in WebKit. */
+.lib-resizing .lib-row > .lib-agents .lib-ag { transition: none; }
+.lib-row > .lib-agents {
+  --lib-stack: clamp(-19px, var(--lib-gap, -7px), -7px);
+  --lib-fan: clamp(var(--lib-stack), var(--lib-gap, 3px), 3px);
 }
 .lib-row > .lib-agents .lib-ag.on { border-color: var(--line); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .lib-row > .lib-agents .lib-ag.via { border-style: dashed; }
@@ -274,9 +446,21 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-row.click:hover > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
 .lib-row.click:hover > .lib-agents:hover .lib-ag:not(:focus-visible) { outline-color: transparent; }
 /* All, ahead of the hand: a word, apart from the chips it lights */
-.lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: 500; color: var(--muted); }
+.lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-row > .lib-agents .lib-ag.all.on { color: var(--fg); }
 .lib-row > .lib-agents .lib-ag.all + .lib-ag { margin-left: 0; }
+/* +n: the agents not chosen on the Agents page, after the hand, not in it */
+.lib-agents > .lib-ag.more { justify-content: center; padding: 0 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lib-row > .lib-agents .lib-ag.more { width: auto; min-width: 24px; padding: 0 5px; margin-left: 3px; justify-content: center; }
+@media not all and (max-width: 560px) {
+  .lib-list > .lib-server > .lib-agents {
+    --lib-stack: clamp(-19px, var(--lib-mcp-gap, -7px), -7px);
+    --lib-fan: clamp(var(--lib-stack), var(--lib-mcp-gap, 3px), 3px);
+  }
+  .lib-list > .lib-server > .lib-agents > .lib-ag.all {
+    margin-right: calc(6px + (var(--lib-mcp-count, 0) - var(--lib-agent-count)) * (24px + var(--lib-fan)));
+  }
+}
 
 /* agents that have one of their own, not in the library */
 .lib-have { display: flex; gap: 4px; flex: none; }
@@ -286,15 +470,23 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-rowacts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .14s; }
 .lib-row:hover .lib-rowacts, .lib-rowacts:focus-within { opacity: 1; }
 .lib-icon { width: 26px; height: 26px; padding: 0; display: inline-grid; place-items: center; }
-.lib-icon.busy svg { animation: lib-bob .8s var(--ease) infinite alternate; }
-@keyframes lib-bob { to { transform: translateY(-2px); } }
+/* a row's buttons keep their size: a long command squeezed them, so each
+   row's Bring in and Remove sat at another x down the list */
+.lib-row > .lib-icon, .lib-row > .action { flex: none; }
+.lib-rowacts.busy { opacity: 1; }
+.lib-icon.busy, .lib-icon.busy:disabled { opacity: 1; color: var(--muted); }
+/* busy: app.js glyphBusy has put the spinner's arc in place of the glyph */
+.lib-icon.busy svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .lib-icon.busy svg > * { animation: none; } }
 
 /* the skill finder */
-.lib-install { margin-bottom: 4px; }
+.lib-install { margin-bottom: var(--find-gap); }
 .lib-find { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; }
 .lib-find input { flex: 1; min-width: 0; height: 28px; border: 0; outline: none; background: none; font-size: 13px; color: var(--fg); }
 .lib-find input::placeholder { color: var(--faint); }
 .lib-find .text.busy { color: var(--muted); }
+.lib-find .lib-findnote { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.lib-pick .lib-cmdfrom { -webkit-line-clamp: 1; }
 .lib-err { padding: 0 14px 10px 36px; font-size: 12px; color: var(--red); line-height: 1.45; overflow-wrap: anywhere; }
 .lib-probe { border-top: 1px solid var(--line-2); padding: 8px 8px 8px; display: flex; flex-direction: column; gap: 6px; animation: content-in .22s var(--ease); }
 .lib-probehead { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
@@ -305,16 +497,22 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pick { display: flex; align-items: flex-start; gap: 10px; padding: 7px 6px; border-radius: 8px; cursor: default; }
 .lib-pick:hover:not(.dim) { background: var(--pill); }
 .lib-pick.dim { opacity: .55; }
+/* a row is a label, and an editor sets its labels (a form's names) right:
+   in a sheet the row still reads from its tick (AXmake110 on X) */
+.editor label.lib-pick { text-align: start; }
 .lib-pick input { margin: 2px 0 0; accent-color: var(--fg); flex: none; }
 .lib-pick .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.lib-pick .name { font-size: 13px; font-weight: 500; }
+.lib-pick .name { font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-pick .sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* "adds as skill-creator-openai": a name can be 64 letters long, so the
+   tag gives way to the skill's own name and is cut short, its title whole */
+.lib-pick > .lib-tag { flex: 0 1 auto; min-width: 0; max-width: 45%; display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 .lib-probefoot { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid var(--line-2); flex-wrap: wrap; }
 .lib-probefoot .note { font-size: 12px; color: var(--muted); }
 
 /* nothing yet */
 .lib-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 20px 30px; text-align: center; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
-.lib-empty b { font-weight: 600; font-size: 13px; }
+.lib-empty b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-empty p { margin: 0 0 8px; font-size: 12px; color: var(--muted); max-width: 380px; line-height: 1.5; }
 .lib-none { padding: 14px; font-size: 12px; color: var(--muted); }
 .lib-none.lib-left { padding: 4px 4px 2px; overflow-wrap: anywhere; }
@@ -334,6 +532,11 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* the dialog */
 .lib-editor .ehead .lib-glyph { width: 24px; height: 24px; }
+/* a saved server's icon: a click opens its menu (Change Icon…) */
+.lib-iconpick { flex: none; display: inline-flex; padding: 0; margin: 0; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; transition: opacity .15s ease, transform 120ms cubic-bezier(.23, 1, .32, 1); }
+.lib-iconpick:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .lib-iconpick:hover { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .lib-iconpick { transition: opacity .15s ease; } .lib-iconpick:active { transform: none; } }
 .lib-editor .ehead .note { font-size: 11.5px; color: var(--faint); margin-left: auto; }
 .lib-editor .lib-slot { display: contents; }
 .lib-editor .lib-grid { display: contents; }
@@ -346,10 +549,15 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pair input:first-child { flex: .8; }
 .lib-x { width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; flex: none; }
 .lib-addpair { padding-left: 0; }
+.lib-cmdbox { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; }
+.lib-cmdbox .lib-cmd { width: 100%; }
 .lib-addpair:hover { background: none; }
 .lib-editor .lib-picks { grid-column: 1 / -1; max-height: 320px; }
 .lib-editor .lib-keep { grid-column: 1 / -1; margin: 0 -6px; }
 .lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--fg-2); }
+/* the skills a Clean up takes out, by name; one changed here says so */
+.lib-gonelist { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+.lib-gonelist li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
 .text.danger-fill { background: var(--red); color: #fff; }
 /* one agent's skills or servers on or off at once (#475) */
 .lib-byagent-sheet .lib-byagent-list { grid-column: 1 / -1; max-height: min(52vh, 420px); overflow: auto; }
@@ -369,10 +577,41 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-reader { grid-template-columns: minmax(0, 1fr); }
 .lib-md { margin: 0; max-height: min(60vh, 520px); overflow: auto; font: var(--code-style, normal) var(--code-weight, 400) 12px/1.6 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card-2); border-radius: 8px; padding: 12px 14px; user-select: text; -webkit-user-select: text; }
 .lib-reader .bar .lib-path { max-width: 70%; }
+/* a skill's files: Markdown as it reads, its front matter as rows, edited in place */
+/* a skill's files take the window's height, its width as a roomy dialog's,
+   and the file alone scrolls between the fixed note and bar (ZeeJune1112,
+   #8550) */
+.modal.lib .dialog:has(> .lib-skillfile) { width: min(max(600px, 56vw), 880px, 100%); height: min(90dvh, 100%); }
+.modal.lib .dialog > .lib-skillfile { flex: 1; }
+.modal.lib .lib-skillfile.framed > .ebody { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
+.lib-skillbody { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overscroll-behavior: contain; }
+.lib-skillbody > :is(.lib-mdview, .lib-md, .lib-text.lib-skilltext) { flex: 1; width: 100%; min-width: 0; height: 100%; max-height: none; min-height: 0; overscroll-behavior: contain; resize: none; }
+.lib-skillfile .ehead { min-width: 0; }
+.lib-filepick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; cursor: pointer; }
+.lib-filepick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-filepick:hover { color: var(--fg); border-color: var(--line-2); }
+.lib-mdview { max-height: min(60vh, 520px); overflow: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); user-select: text; -webkit-user-select: text; }
+.lib-fm { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--line-2); font-size: 12px; line-height: 1.5; }
+.lib-fm dt { color: var(--faint); }
+.lib-fm dd { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+.lib-text.lib-skilltext { height: min(60vh, 520px); min-height: 200px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.lib-text.lib-skilltext:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.lib-skillfile .bar .lib-reaches { min-width: 0; flex: 0 1 auto; font-size: 11.5px; }
 .editor .editor-error:empty { display: none; }
 
 @media (max-width: 560px) {
   .lib-list .row { flex-wrap: wrap; }
+  /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
+  .lib-list > .row.lib-found { flex-wrap: nowrap; }
+  /* so a tag beside them gives way first, cut short (its title says it
+     whole), and the trash stays in the row (#9015) */
+  .lib-list > .row.lib-found > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+  .lib-list > .row.lib-found > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+  /* a long command ellipsizes beside the row's picture rather than taking
+     the name to a line under it (tao0194) */
+  .lib-list .lib-row > .lib-glyph + .who, .lib-list .lib-row > .lib-logo + .who { max-width: calc(100% - var(--lib-indent)); }
+  .lib-skillfile .bar { flex-wrap: wrap; }
+  .lib-skillfile .bar .lib-reaches { flex-basis: 100%; }
   .lib-agents { max-width: 100%; }
 }
 
@@ -386,13 +625,36 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pickbar .lib-pickrm { color: var(--red); }
 .lib-pickbar .lib-pickrm:hover { background: var(--red-soft); }
 
+/* the markets of shared rules and instructions (renderLibMarket), in
+   place of the tab's list */
+.lib-tomarket.on { color: var(--fg); background: var(--pill); }
+.lib-mkthead { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 10px; }
+.lib-mktback { flex: none; white-space: nowrap; }
+.lib-mkttitle { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mkthead .pm-pop { flex: none; }
+.lib-mkthead .pm-pop + .pm-pop { margin-left: -4px; }
+.proto-menu.lib-sharemenu .pm-note:empty { display: none; }
+.lib-mktcard .mk-desc { white-space: pre-line; }
+.lib-like { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.lib-like:active { transform: scale(.97); }
+.lib-like.on { color: var(--red); }
+.lib-like.on svg path { fill: currentColor; }
+.mk-sheet .mk-sheethead .lib-like { margin-left: auto; }
+.lib-mkttext { max-height: 340px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: var(--code-style, normal) var(--code-weight, 400) 12px/1.5 var(--code-font, var(--code)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-mktpaths { font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.lib-sharelink { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lib-sharelink code { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.lib-sharejson { max-height: 220px; margin: 6px 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 11px; line-height: 1.4; white-space: pre; }
+
 /* the market: servers and skills to add, each with its own picture */
 .mk { display: flex; flex-direction: column; }
-.mk-find { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-bottom: 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); transition: border-color .14s, box-shadow .14s; }
+.mk-find { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-bottom: var(--find-gap); border-radius: 10px; background: var(--card); border: 1px solid var(--line); transition: border-color .14s, box-shadow .14s; }
 .mk-find:focus-within { border-color: color-mix(in srgb, var(--fg) 35%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 7%, transparent); }
 .mk-find input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; font-size: 13px; color: var(--fg); }
 .mk-find input::placeholder { color: var(--faint); }
 .mk-find input::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* omp's install field, apart from the last omp's list above it */
+.lib-omp-add { margin-top: 20px; }
 .mk-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--fg-2); opacity: 0; transition: opacity .15s; }
 .mk.loading .mk-spin { opacity: 1; animation: mk-spin .7s linear infinite; }
 @keyframes mk-spin { to { transform: rotate(360deg); } }
@@ -408,17 +670,22 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mk-icon {
   flex: none; width: 36px; height: 36px; border-radius: 9px; overflow: hidden; display: grid; place-items: center;
-  background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .07);
+  position: relative; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .07);
 }
-.mk-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* The white sits on a plate 1px in, not on the tile: under an opaque logo
+   a white background bleeds through the rounded clip's soft edge as a white
+   fringe at each corner. */
+.mk-icon::before { content: ""; position: absolute; inset: 1px; border-radius: inherit; background: #fff; }
+.mk-icon.mono::before { content: none; }
+.mk-icon img { position: relative; width: 100%; height: 100%; object-fit: cover; display: block; }
 .mk-icon.svg img { width: 72%; height: 72%; object-fit: contain; }
 .mk-icon.mono { background: var(--pill); box-shadow: none; }
-.mk-mono { font-size: 15px; font-weight: 600; color: var(--fg-2); }
+.mk-mono { font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); }
 .mk-icon.skeleton { box-shadow: none; }
 :root[data-theme="dark"] .mk-icon:not(.mono):not(.skeleton) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-icon:not(.mono):not(.skeleton) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); } }
 .mk-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.mk-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.2; }
+.mk-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); line-height: 1.2; }
 .mk-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-name.big { font-size: 15px; }
 .mk-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
@@ -426,16 +693,51 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 6px; border-radius: 5px; background: var(--pill); color: var(--fg-2); font-size: 10.5px; font-family: var(--code-font, var(--code)); }
 :where(html[data-fonts]) .mk-badge { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mk-badge.mk-needs { width: 17px; padding: 0; justify-content: center; }
+/* one of magpie's own whose model or search isn't set up (matrix0487): the badge gives way before the row runs wide */
+.mk-badge.mk-unready { flex: 0 1 auto; min-width: 0; display: block; line-height: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mk-official { flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: var(--fg); color: var(--card); }
 .mk-desc { margin: 0; min-height: 2.9em; font-size: 12px; line-height: 1.45; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-desc.wait { background: linear-gradient(90deg, var(--pill) 25%, var(--pill-hover) 45%, var(--pill) 65%); background-size: 240% 100%; animation: skeleton-shift 1.4s ease-in-out infinite; border-radius: 5px; min-height: 0; height: 8px; margin: 6px 20% 10px 0; }
 .mk-foot { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-top: auto; }
 .mk-id { min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mk-installs { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk-installs { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mk-add { flex: none; height: 26px; }
 .mk-add.busy { color: var(--muted); }
+/* a skill's download (client.js download): a bar that fills as its files
+   come, or runs along while their size isn't known, and × to stop it; one
+   that failed says why in its place, with Try again */
+.lib-dl { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; animation: lib-dl-in .18s cubic-bezier(.23, 1, .32, 1); }
+.lib-dl-track { position: relative; flex: 1; min-width: 48px; height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.lib-dl-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform .25s linear; }
+.lib-dl-track.wait .lib-dl-fill { right: auto; width: 40%; transform: none; transition: none; animation: lib-dl-run 1.1s linear infinite; }
+.lib-dl-x { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; transition: background .15s ease, color .15s ease; }
+.lib-dl-x:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .lib-dl-x:hover { background: var(--pill); color: var(--fg); } }
+.lib-dl-x[hidden] { display: none; }
+.lib-dl.failed { gap: 4px; }
+.lib-dl-err { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-dl-again { flex: none; height: 24px; }
+.mk-addslot { flex: none; display: flex; justify-content: flex-end; min-width: 0; }
+.mk-addslot[data-dl="run"] { flex: 0 1 120px; }
+.mk-addslot[data-dl="failed"] { flex: 99 1 0; } /* the room the foot has, its spacer's too */
+.mk-addslot .lib-dl { flex: 1; }
+.lib-dlbox:not(:empty) { padding: 0 14px 8px 36px; }
+.lib-dlbox .lib-dl.failed .lib-dl-err { white-space: normal; overflow-wrap: anywhere; }
+.mk-scan .lib-dl, .mk-repowait .lib-dl { max-width: 320px; }
+.mk-repowait .lib-dlbox:not(:empty) { padding: 4px 0 0; }
+@keyframes lib-dl-in { from { opacity: 0; } }
+@keyframes lib-dl-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .lib-dl-fill { transition: none; }
+  .lib-dl-track.wait .lib-dl-fill { width: 100%; animation: lib-dl-pulse 1.1s linear infinite alternate; }
+  .lib-dl-x:active { transform: none; }
+}
+@keyframes lib-dl-pulse { from { opacity: .25; } to { opacity: .7; } }
 .mk-have { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px; font-size: 12px; color: var(--muted); }
 .mk-card.have .mk-icon { opacity: .9; }
+/* the rest of a long list, a page at a time, across the grid under it */
+.mk-more { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
+.lib-memnext { display: block; margin: 8px auto 0; }
 .mk-msg { grid-column: 1 / -1; padding: 22px 12px; text-align: center; font-size: 12px; color: var(--muted); }
 .mk-msg.mk-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 12px; overflow-wrap: anywhere; }
 .mk-msg.mk-partial { padding: 4px 2px 2px; text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
@@ -455,6 +757,18 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 :where(html[data-fonts]) .mk-sheet .mk-hint .mk-ext { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mk-sheet .mk-hint .mk-ext:hover { background: none; text-decoration: underline; text-underline-offset: 2px; }
 .mk-sheet .bar .mk-id { margin-left: 2px; }
+/* a repository's skills, to pick all or a few */
+/* its skill list scrolls in the room the agent choices leave, wrapped to
+   several lines too, its last one clear of them (Gavinchen92, #8071) */
+.mk-reposheet .mk-repopicks { grid-column: 1 / -1; align-self: stretch; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+/* framed dialogs give each row at least its content's height (app.css),
+   so this sheet alone keeps rows sized auto: the picks column, a list that
+   scrolls itself, shrinks to the room left and the agent choices stay in
+   sight, instead of the whole body scrolling (#8071) */
+.modal .editor.framed.mk-reposheet > .ebody { grid-auto-rows: auto; }
+.mk-reposheet .mk-repopicks .lib-probehead { padding: 0 6px; }
+.mk-reposheet .mk-repowait, .mk-reposheet .mk-repoerr { padding: 2px 6px; font-size: 11.5px; color: var(--muted); }
+.mk-reposheet .mk-sheethead .mk-ext { margin-left: auto; }
 .lib-rtk-gain { margin: 6px 12px 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .lib-card > .lib-acts { padding: 0 12px 12px; }
 .lib-rtk-note { margin: 6px 12px 0; font-size: 12px; line-height: 1.5; color: var(--amber); }
@@ -476,12 +790,18 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-projhead .lib-tags { max-width: 45%; overflow: hidden; flex-wrap: nowrap; }
 /* whether a server works, beside its name: a dot and a few words, the
    whole reason in the tooltip; a click checks it again */
-.lib-srvwho { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; }
+/* The name and its tags share the line with the status: each column grows
+   to its words, and when they can't both, the room is shared, so the
+   status keeps its count whole instead of being squeezed to its dot
+   (@qingnianxiaozhe on X). It sits on the name's first line. The lines
+   under them span the last, flexible column too, so they take the whole
+   width and size neither. */
+.lib-srvwho { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); align-items: start; }
 .lib-srvwho > .name { min-width: 0; }
 .lib-srvwho > .lib-health { justify-self: start; max-width: min(220px, 100%); }
 .lib-srvwho > :not(.name):not(.lib-health) { grid-column: 1 / -1; }
 .lib-health { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 5px; max-width: 220px; height: 17px; margin-left: 7px; padding: 0 6px; border-radius: 6px;
-  font: var(--ui-style, normal) 400 11px var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--muted); white-space: nowrap; transition: background .14s var(--ease); }
+  font: var(--ui-style, normal) calc(400 + var(--ui-shift, 0)) 11px var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--muted); white-space: nowrap; transition: background .14s var(--ease); }
 .lib-health > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lib-health[hidden] { display: none; }
 .lib-health:hover { background: var(--pill); }
@@ -490,13 +810,13 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-health.auth { color: var(--amber); }
 .lib-health.auth::before { background: var(--amber); }
 .lib-health.err { color: var(--red); }
-.lib-health.err::before { background: var(--red); }
+.lib-health.err::before { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
 /* not checked here, nothing known against it: a ring, not a red dot (#2308) */
 .lib-health.unknown::before { background: transparent; box-shadow: inset 0 0 0 1.2px var(--faint); }
 /* a server that listed its tools: its status opens them, a chevron says so */
 .lib-health.has-list::after { content: ""; flex: none; width: 4px; height: 4px; margin: 0 1px 2px 1px; border: solid currentColor; border-width: 0 1.2px 1.2px 0; transform: rotate(45deg); opacity: .7; transition: transform .14s var(--ease); }
 .lib-health.has-list[aria-expanded="true"]::after { transform: rotate(-135deg); margin-bottom: -2px; }
-.lib-tools { margin-top: 6px; min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); cursor: auto; }
+.lib-tools { min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); cursor: auto; }
 .lib-tools[hidden] { display: none; }
 .lib-toollist { list-style: none; margin: 0; padding: 4px 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .lib-toollist li { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-width: 0; user-select: text; }
@@ -504,11 +824,12 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-tooltxt { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .lib-tool .lib-switch { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
 .lib-tool .lib-switch i { width: 12px; height: 12px; }
+.lib-tool .lib-switch::before { line-height: 16px; }
 .lib-tool .lib-switch.on i { transform: translateX(12px); }
 .lib-tool.off .lib-tooltxt { opacity: .5; }
 .lib-tool.off .lib-toolname { text-decoration: line-through; }
 .lib-toolcant { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line-2); font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
-.lib-toolname { font: var(--code-style, normal) 500 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }
+.lib-toolname { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }
 .lib-tooldesc { font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
 .lib-toolfoot { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-top: 1px solid var(--line-2); }
 .lib-toolfoot .note { font-size: 11px; color: var(--faint); }
@@ -519,10 +840,17 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-tag.lib-dot::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
 .lib-projopts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px 8px 49px; border-top: 1px solid var(--line-2); background: var(--card-2); }
 .lib-projopts .note { font-size: 11px; color: var(--faint); line-height: 1.45; min-width: 0; flex: 1 1 220px; }
+.lib-projopts .lib-projpick { height: 26px; color: var(--fg); }
 .lib-projcopy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); cursor: default; }
 .lib-project .lib-projskill { border-top: 1px solid var(--line-2); }
 .lib-projfoot { margin: 0; padding: 8px 12px 10px 49px; border-top: 1px solid var(--line-2); }
 .lib-projfoot + .lib-projfoot { border-top: 0; padding-top: 0; }
+.lib-projown { border-top: 1px solid var(--line-2); }
+.lib-projownhead { padding: 8px 12px 2px 49px; font-size: 11px; color: var(--muted); }
+.lib-projownrow { opacity: .8; }
+.lib-projpi { border-top: 1px solid var(--line-2); }
+.lib-projpiadd { display: flex; gap: 8px; padding: 8px 12px 10px 49px; border-top: 1px solid var(--line-2); }
+.lib-projpiadd input { min-width: 0; }
 
 /* the library's skills: a card for each GitHub repository they came from,
    and one for those on this computer, folded to its heading line */
@@ -531,7 +859,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    its repository in bold, its chips cut out of the shade */
 .lib-row.lib-grouphead { background: var(--card-2); }
 .lib-row.lib-grouphead.click:hover { background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
-.lib-grouphead .name, .lib-grouphead .name.mono { font-weight: 600; }
+.lib-grouphead .name { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-grouphead .name.mono { font-weight: calc(600 + var(--code-shift, 0)); }
 .lib-grouphead > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
 .lib-grouphead .sub { font-size: 11px; }
 .lib-grouphead > .lib-logo, .lib-grouphead > .lib-glyph { align-self: center; margin-top: 0; }
@@ -555,9 +884,35 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 #view-library .row-head.lib-skillshead .lib-skillq { flex: 1 1 90px; max-width: 190px; }
 #view-library .row-head .lib-skillq { width: 190px; height: 24px; margin: 0; flex: 0 1 auto; min-width: 90px; }
 .lib-skillq::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* one agent's skills: as tall as the filter beside it, but for a
+   phone's taller picker (body.web .sess-pick), which wins */
+.row-head .lib-skillagent { height: 24px; flex: 0 1 auto; min-width: 0; max-width: 180px; gap: 6px; }
+.lib-skillagent .ic { width: 13px; height: 13px; }
+/* on In your agents' heading (no skill in the library): whole, and the
+   heading takes a second line before the pick is cut to "All…" */
+#view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) { flex-wrap: wrap; row-gap: 6px; padding-block: 1px; }
+#view-library .row-head.lib-foundhead > .lib-skillagent, #view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .label { flex: none; }
+/* the note takes what room is left, and never pushes the buttons down */
+#view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .note { flex: 1 1 0; text-align: right; }
+/* in a narrow window it would show a letter or two: none */
+@media (max-width: 640px) { #view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .note { display: none; } }
+/* its menu: each agent's icon, its count at the end (as Sessions' agent menu) */
+.pop.proto-menu.lib-agentmenu { width: min(260px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; }
+.lib-agentmenu .pm-item { align-items: center; }
+.lib-agentmenu .pm-words { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; }
+.lib-agentmenu .pm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-agentmenu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 /* a project's skills out of view are neither laid out nor painted until they near it */
 .lib-projskill { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 .lib-grouphead .lib-rowacts { min-width: 26px; }
+/* narrow, a heading's trash beside its link (rigentei on X) keeps the
+   chevron in the card: a closer row, no gap for empty tags, and a name
+   that gives up some of the room #936 keeps for it */
+@media (max-width: 560px) {
+  .lib-row.lib-grouphead { gap: 8px; }
+  .lib-grouphead > .lib-tags:empty { display: none; }
+  .lib-row.lib-grouphead.with-agents > .who { min-width: min(140px, 24%); }
+}
 /* A group's skills are drawn near the view first (library.js, windowed),
    room kept for the rest, which are drawn in while nothing else is going
    on and then stay. Every row is held to the height the list counts on —
@@ -573,13 +928,17 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-vl.bare > .row.first { border-top: 0; }
 .lib-vl > .row.lib-skill { height: 51px; min-height: 0; padding: 7px 10px 7px 12px; gap: 11px; }
 .lib-vl > .row.lib-skill.src { height: 67px; }
+/* the "Off on this computer" tag's line (.lib-hereline: 20px and 3px
+   above it) is room the list counts too (library.js, HERE_H) */
+.lib-vl > .row.lib-skill.offhere { height: 74px; }
+.lib-vl > .row.lib-skill.src.offhere { height: 90px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
 .lib-vl > .lib-skill .lib-src { margin-top: 2px; }
 /* a part of a group: the folder its skills sit in, or the start of their names */
-.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 12px 0 14px; gap: 8px; }
+.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 10px 0 14px; gap: 8px; }
 .lib-subhead { background: var(--card-2); }
 .lib-subhead .name { font-size: 12px; color: var(--fg-2); }
-.lib-subhead .name.mono { font: var(--code-style, normal) 500 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+.lib-subhead .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
 .lib-subhead .sub { margin: 0; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .lib-subhead .lib-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .lib-row.lib-subhead:hover { background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
@@ -590,17 +949,44 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pickbox { margin: 0; flex: none; }
 .lib-vl > .row.lib-skill.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-server.picked { background: var(--accent-soft); }
-.lib-list > .row.lib-found.picked { background: var(--accent-soft); }
+.lib-list > .row.lib-found.picked, .lib-list > .row.lib-foundserver.picked { background: var(--accent-soft); }
+.lib-list > .row.lib-subagent.picked { background: var(--accent-soft); }
 .lib-pickbar { position: sticky; bottom: 12px; z-index: 3; margin-top: 8px; min-height: 44px; flex-wrap: wrap; row-gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
 .lib-pickall { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
-.lib-pickn { font-size: 12px; font-weight: 500; color: var(--fg); white-space: nowrap; }
-.lib-pickn.none { font-weight: 400; color: var(--faint); white-space: normal; }
+.lib-pickn { font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
+.lib-pickn.none { font-weight: calc(400 + var(--ui-shift, 0)); color: var(--faint); white-space: normal; }
 .lib-pickbar .lib-updall { height: 24px; padding: 0 9px; font-size: 12px; flex: none; }
 /* one the bar's Remove left (#1852): why, in its line's place */
 .lib-row .sub.lib-pickerr { color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-subhead > .lib-agents { margin-left: auto; }
+/* One column of chips down the skills (YujunT46308 on X: each row's All
+   at another x, the headings' further left). Each hand is as wide as the
+   widest a row can have (--lib-hand-cols, drawSkills): All at its start,
+   the chips at its end, and room between them for the chips a row hasn't.
+   That room is the first to go when a row hasn't the width (narrow, a
+   GitHub skill's buttons): the name keeps its least and the hand gives
+   up that room, then runs out past its end as the row did before. +n is
+   a chip's width in any font, 3px after the hand rather than --lib-fan,
+   and the room makes up the difference. */
+.lib-groups .lib-row > .who { flex-basis: 0; }
+.lib-groups .lib-row > .lib-agents { flex-shrink: 1; min-width: 0; }
+.lib-groups .lib-row > .lib-agents > .lib-ag.all { order: -1; }
+.lib-groups .lib-row > .lib-agents::before {
+  content: ""; flex: 0 1 auto; min-width: 0;
+  width: max(0px, calc((var(--lib-hand-cols, 0) - var(--lib-agent-count, 0)) * (24px + var(--lib-fan))));
+}
+.lib-groups .lib-row > .lib-agents > .lib-ag.more { width: 24px; padding: 0; }
+.lib-groups .lib-row > .lib-agents:has(> .lib-ag.more)::before {
+  width: max(0px, calc(var(--lib-fan) - 3px + (var(--lib-hand-cols, 0) - var(--lib-agent-count, 0)) * (24px + var(--lib-fan))));
+}
+/* the heading's chevron in room kept at its end, which its rows and parts
+   keep too */
+.lib-group { --lib-chev-room: 25px; }
+.lib-group .lib-vl > .row > .lib-agents { margin-right: var(--lib-chev-room); }
+.lib-group > .row.lib-grouphead { position: relative; padding-right: calc(10px + var(--lib-chev-room)); }
+.lib-group > .row.lib-grouphead > .chev { position: absolute; inset-block: 0; right: 12px; width: 11px; height: 11px; margin-block: auto; }
 .lib-pickbar .lib-groupname { flex: 1 1 140px; min-width: 100px; max-width: 240px; margin: 0; }
-.lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: 500; }
+.lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: calc(500 + var(--ui-shift, 0)); }
 
 /* Safari before 15.4 has no :focus-visible and drops the chips' rings
    above: there they go by :focus */
@@ -631,11 +1017,32 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-subagent > .who { flex-basis: 240px; }
 .lib-subagent .lib-subagentdesc { font-size: 12px; line-height: 1.45; color: var(--fg); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; }
 .lib-subagent .lib-subagentuses { white-space: normal; overflow-wrap: anywhere; }
+.lib-plugin > .who { flex-basis: 240px; }
+.lib-plugin.off .name, .lib-plugin.off .lib-subagentdesc { opacity: .55; }
+.lib-plugin .lib-plparts, .lib-plpick .lib-plparts { white-space: normal; overflow-wrap: anywhere; }
+/* Claude Code loads the plugin natively: why magpie gives Claude Code none of it */
+.lib-row .sub.lib-plnative { white-space: normal; overflow-wrap: anywhere; color: var(--fg-2); }
+.lib-row .sub.lib-pltwice { color: var(--amber); }
+.lib-pldetail > :is(p, details, .hint), .lib-pldetail .ebody > :is(p, details, .hint) { grid-column: 1 / -1; margin: 0; }
+.lib-pldetail p { font-size: 12.5px; line-height: 1.5; }
+.lib-pldetail .lib-plgroup > summary { cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
+.lib-pldetail .lib-plgroup .lib-plnames { margin-top: 4px; font-size: 12px; }
+.lib-pldetail .lib-plnames, .lib-pldetail .lib-plsource { white-space: normal; overflow-wrap: anywhere; }
 .lib-subagentedit .lib-menu { max-width: 100%; height: 28px; color: var(--fg); }
 .lib-subagentedit .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-subagentedit .lib-subagentdescin, .lib-subagentedit .lib-subagentprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
 .lib-subagentedit .lib-subagentprompt { max-height: 40vh; overflow-y: auto; }
+/* its front matter: whose words, then the YAML as written, in code type */
+.lib-subagentedit .lib-subagentfront { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.lib-subagentedit .lib-subagentfrontin { width: 100%; font-size: 12px; line-height: 1.45; max-height: 40vh; overflow-y: auto; }
 .lib-subagentedit .hint:empty { display: none; }
+/* a slash command's row: its /name in mono, its description under it;
+   its editor's prompt a box that grows */
+.lib-command > .who { flex-basis: 240px; }
+.lib-command .lib-commanddesc { font-size: 12px; line-height: 1.45; color: var(--fg); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; }
+.lib-commandedit .lib-commanddescin, .lib-commandedit .lib-commandprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
+.lib-commandedit .lib-commandprompt { max-height: 40vh; overflow-y: auto; }
+.lib-commandedit .hint:empty { display: none; }
 
 /* a chip whose agent has the item whatever is ticked (it reads
    ~/.agents/skills itself, #595): lit, as it has it, with a lock on its
@@ -645,3 +1052,435 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-ag.always::before { background: var(--card); box-shadow: 0 0 0 1px var(--line); }
 .lib-ag.always::after { background: var(--fg-2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 7V5.5a3 3 0 0 1 6 0V7h.3a1 1 0 0 1 1 1v4.7a1 1 0 0 1-1 1H4.7a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm1.6 0h2.8V5.5a1.4 1.4 0 0 0-2.8 0z'/%3E%3C/svg%3E") center / 7px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 7V5.5a3 3 0 0 1 6 0V7h.3a1 1 0 0 1 1 1v4.7a1 1 0 0 1-1 1H4.7a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm1.6 0h2.8V5.5a1.4 1.4 0 0 0-2.8 0z'/%3E%3C/svg%3E") center / 7px no-repeat; }
 .lib-foldall[hidden] { display: none; }
+.mk-sheet .mk-browser { grid-column: 1 / -1; display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.mk-sheet .mk-browser-state { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.mk-sheet .mk-browser-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.mk-sheet .mk-browser-dot.on { background: var(--green); }
+.mk-sheet .mk-browser-update { margin: 0; font-size: 12px; color: var(--fg-2); }
+.mk-sheet .mk-browser-update[hidden] { display: none; }
+.mk-sheet .mk-browser-steps { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: grid; gap: 2px; }
+.mk-sheet .mk-browser-folder { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; max-width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--card); cursor: var(--grab); user-select: none; -webkit-user-select: none; touch-action: none; }
+.mk-sheet .mk-browser-folder[hidden] { display: none; }
+.mk-sheet .mk-browser-folder > svg { grid-row: span 2; color: var(--fg-2); }
+.mk-sheet .mk-browser-folder-name { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); }
+.mk-sheet .mk-browser-folder-path { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+/* the ask is a line of its own under the row, from the name's left edge
+   to the row's right one (tao0194: in the name's column it was squeezed
+   between the command and the agents' chips); the line above keeps its
+   name, command and chips as every other server's row has them */
+.lib-row.lib-asking { flex-wrap: wrap; row-gap: 6px; }
+/* where a row's name starts: its picture (26px) and the row's gap, 12px in the window */
+.lib-list .lib-row { --lib-indent: 37px; }
+body.window .lib-list .lib-row { --lib-indent: 38px; }
+@media not all and (max-width: 560px) { .lib-row.lib-asking > .who { flex-basis: 0; } }
+/* a server's tools, opened from its status, are a line of their own the
+   same way (KwenSiu on X: in the name's column the card took about half
+   the row, with nothing under the chips beside it). The line above keeps
+   its height, so the chips and switch stay where they were (the owner);
+   on a narrow window, where they are a line of their own, the list goes
+   under them. */
+.lib-list .lib-row:has(> .lib-tools:not([hidden])) { flex-wrap: wrap; }
+@media not all and (max-width: 560px) {
+  .lib-list .lib-row:has(> .lib-tools:not([hidden])) { row-gap: 6px; }
+  .lib-list .lib-row:has(> .lib-tools:not([hidden])) > .who { flex-basis: 0; }
+}
+.lib-row > .lib-tools { order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); }
+.lib-browserask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); min-width: 0; font-size: 12px; color: var(--fg-2); cursor: default; }
+.lib-browserask[hidden] { display: none; }
+.lib-browserask-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
+.lib-browserask-q { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
+.lib-browserask-picks { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.lib-browserask-pick { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 6px; font-size: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); }
+.lib-browserask-pick:hover { background: var(--accent-soft); }
+.lib-browserask-pick .ic { width: 14px; height: 14px; }
+
+/* an MCP server's command wraps, read whole (hema_17384 on Discord), and
+   a note is a line too: each starts as tall as an input beside it */
+.lib-editor :is(.lib-cmd, .lib-notein) { min-height: 0; height: 27px; padding: 4px 9px; border-radius: 7px; line-height: 17px; overflow: hidden; }
+.lib-editor .lib-cmd { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-editor .lib-notein { font: inherit; font-size: 12.5px; line-height: 17px; }
+/* the server as JSON: wrapped, so a long argument never scrolls sideways */
+.lib-editor .lib-json { min-height: 160px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-editor .lib-json[aria-invalid="true"], .lib-editor .lib-json[aria-invalid="true"]:focus { border-color: var(--red); }
+.lib-serverhead { flex-wrap: wrap; row-gap: 6px; }
+.lib-serverhead .lib-viewpick { margin-left: auto; flex: none; }
+.lib-serverhead .note + .lib-viewpick { margin-left: 0; }
+/* a row's note, the user's own words, over the muted line it stands for */
+.lib-row .sub.lib-subnote { color: var(--fg-2); }
+.lib-row .sub.lib-twins { white-space: normal; overflow-wrap: anywhere; color: var(--muted); }
+.lib-row .sub.lib-twins[hidden] { display: none; }
+/* a skill's note, over its SKILL.md */
+.lib-skillnote { display: flex; flex-direction: column; gap: 4px; }
+.lib-reader .lib-skillnote label { text-align: left; padding-top: 0; }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .lib-editor :is(.lib-cmd, .lib-notein) { min-height: 44px; font-size: 16px; line-height: 22px; padding: 10px 9px; }
+  /* a handover link is a word in the source line, not a 44px button: at its
+     height the line pushed a skill's name out of the top of its row (#8883) */
+  body.web .lib-src > .lib-handover { min-height: 0; padding: 0 2px; }
+}
+
+/* the ⋯ at a list's heading (ryanpascal on Discord), and its Remove all red as the bar's was */
+#view-library .row-head .lib-barmore { display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; }
+.row-menu .rm-item.lib-everyrm, .row-menu .rm-item.lib-everyrm svg { color: var(--red); }
+.row-menu .rm-item.lib-everyrm:not(:disabled):is(:hover, :focus) { background: var(--red-soft); }
+
+/* a long "In your agents" list folded to its first rows */
+.lib-foundmore { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border: 0; border-top: 1px solid var(--line-2); background: none; font: inherit; font-size: 12px; color: var(--muted); padding: 9px; cursor: pointer; transition: color .2s ease, background-color .2s ease; }
+.lib-foundmore span { display: inline-flex; }
+.lib-foundmore.open .chev { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .lib-foundmore:hover { color: var(--fg); background: var(--card-2); } }
+/* Pi's extensions: a heading per Pi, its path beside it */
+.lib-pi-head > .lib-path { flex: 0 1 auto; min-width: 0; }
+.lib-pi-row > .lib-pi-copy { flex: none; }
+.lib-pi + .lib-pi-head { margin-top: 18px; }
+
+/* Memory's numbers (memstats.js): four tiles, each a value and its days
+   as small columns, and the picked one's chart under them. Ink is the
+   app's greys; the one accent is the data. Nothing moves but hover */
+.lib-memstats-hold { height: 160px; margin-bottom: 12px; }
+.lib-memstats { margin-bottom: 12px; }
+.lib-memstats.wait .ms-tiles { opacity: .55; }
+.lib-memstats .ms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 2px 16px; }
+.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 4px 6px 6px; transition: opacity .15s ease; }
+.lib-memstats .ms-tile { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px 10px 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+@media (hover: hover) and (pointer: fine) { .lib-memstats .ms-tile:hover { background: var(--pill); } }
+.lib-memstats .ms-tile:active { transform: scale(.97); }
+.lib-memstats .ms-tile.on { background: var(--accent-soft); }
+.lib-memstats .ms-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-memstats .ms-name { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-value { display: flex; align-items: baseline; gap: 3px; margin-top: 3px; color: var(--fg); white-space: nowrap; }
+.lib-memstats .ms-value span { font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; line-height: 1.15; }
+.lib-memstats .ms-value small { font-size: 12px; color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
+.lib-memstats .ms-sub { margin-top: 1px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-spark { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 9px; box-shadow: inset 0 -1px 0 var(--line-2); }
+.lib-memstats .ms-spark span { flex: 1 1 0; min-width: 1px; height: 100%; display: flex; align-items: flex-end; }
+.lib-memstats .ms-spark i { display: block; width: 100%; max-width: 10px; margin: 0 auto; border-radius: 1.5px 1.5px 0 0; background: var(--faint); opacity: .55; }
+.lib-memstats .ms-spark span.now i { background: var(--accent); opacity: 1; }
+.lib-memstats .ms-chart { margin: 0 12px; padding: 12px 0 12px; border-top: 1px solid var(--line-2); }
+.lib-memstats .ms-plot { position: relative; height: 148px; margin: 20px 0 0; outline: none; }
+.lib-memstats .ms-plot:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
+.lib-memstats .ms-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line-2); pointer-events: none; }
+.lib-memstats .ms-grid span { position: absolute; right: 0; bottom: 3px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lib-memstats .ms-cols { position: absolute; inset: 0; display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.lib-memstats .ms-col { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 2px; border-radius: 6px 6px 0 0; transition: background-color .12s ease; }
+.lib-memstats .ms-col.hot { background: var(--pill); }
+.lib-memstats .ms-col i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.lib-memstats .ms-cols.dense .ms-col { padding: 0 1px; }
+.lib-memstats .ms-cols.dense .ms-col i { border-radius: 2px 2px 0 0; }
+.lib-memstats .ms-side { display: flex; align-items: center; gap: 6px; flex: none; }
+.lib-memstats .ms-style .opt { display: inline-flex; align-items: center; padding: 0 6px; }
+.lib-memstats .ms-style svg { display: block; }
+/* the line: the columns stay as the pointer's targets, drawn bare; the
+   day under the pointer is a hairline and a dot on the line */
+.lib-memstats .ms-plot.line .ms-col { position: relative; background: none; }
+.lib-memstats .ms-plot.line .ms-col.hot::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); }
+.lib-memstats .ms-marks { position: absolute; inset: 0 0 1px; pointer-events: none; }
+.lib-memstats .ms-marks svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.lib-memstats .ms-marks .ms-stroke { fill: none; stroke: var(--accent); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.lib-memstats .ms-marks .ms-area { fill: var(--accent); opacity: .1; }
+:root[data-theme="dark"] .lib-memstats .ms-marks .ms-area { opacity: .06; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-memstats .ms-marks .ms-area { opacity: .06; } }
+.lib-memstats .ms-pt, .lib-memstats .ms-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card); }
+.lib-memstats .ms-axis { display: flex; margin-top: 6px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lib-memstats .ms-axis span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: visible; }
+.lib-memstats .ms-axis.dense span:first-child { text-align: left; }
+.lib-memstats .ms-axis.dense span:last-child { text-align: right; }
+.lib-memstats .ms-axis span:empty { flex-basis: 0; }
+.lib-memstats .ms-note { margin-top: 10px; font-size: 11px; color: var(--muted); }
+.lib-memstats .ms-none { display: flex; align-items: center; justify-content: center; height: 96px; font-size: 12px; color: var(--muted); text-align: center; }
+.lib-memstats .ms-read { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px; min-height: 34px; margin-top: 2px; font-size: 11.5px; line-height: 16px; color: var(--fg-2); }
+.lib-memstats .ms-read .ms-about { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-memstats .ms-read b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
+.lib-memstats .ms-read strong { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); font-variant-numeric: tabular-nums; }
+.lib-memstats .ms-read em { font-style: normal; color: var(--fg); font-variant-numeric: tabular-nums; }
+.lib-memstats .ms-read .ms-muted { color: var(--muted); }
+/* narrow: two tiles a row */
+@media (max-width: 560px) {
+  .lib-memstats .ms-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lib-memstats-hold { height: 278px; }
+}
+@media (prefers-reduced-motion: reduce) { .lib-memstats .ms-tile:active { transform: none; } }
+
+/* Memory: the digest switch, a search with its filters, and the memories */
+.lib-memcard { margin-bottom: 12px; }
+.lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
+.lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
+.lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
+.lib-membar .lib-menu > span:first-child, .lib-memline .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-mems .lib-mem > .who .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: calc(400 + var(--ui-shift, 0)); }
+.lib-mems .lib-mem.open > .who .name { -webkit-line-clamp: unset; white-space: pre-wrap; }
+.lib-mems .lib-mem > .who .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-memdetail { padding-left: 12px; }
+/* Select: a box on each memory, the ones picked tinted, the bar under the list */
+.lib-mems.picking .lib-mem > .chev { display: none; }
+.lib-mems .lib-mem.picked { background: var(--accent-soft); }
+/* a row moved to with ↑ ↓ stops above the bar, not under it */
+.lib-mems.picking .lib-mem { scroll-margin-bottom: 96px; }
+.lib-mems .lib-mem > .lib-pickbox { margin: 0; flex: none; }
+.lib-membar .lib-memselect { height: 28px; }
+.lib-mempickbar .lib-memdel.danger { color: var(--red); }
+.lib-memline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lib-memline .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
+.lib-memline .lib-memtags { flex: 1 1 160px; min-width: 0; height: 28px; }
+.lib-memdetail .lib-memwhy { height: 28px; }
+input.lib-memq, input.lib-memtags, input.lib-memwhy { padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12.5px; outline: none; box-sizing: border-box; transition: border-color .12s, box-shadow .12s; }
+input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.lib-follow .link { font-size: inherit; padding: 0; margin-left: 2px; }
+
+/* a server's accounts, one in use (Elorynth on X) */
+.lib-accts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.lib-acct { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
+.lib-acct.on { border-color: var(--accent); background: var(--accent-soft); }
+.lib-acct-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.lib-acct.on .lib-acct-pick { cursor: default; }
+.lib-acct-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-acct-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; transition: background-color .12s ease, border-color .12s ease; }
+.lib-acct.on .lib-acct-dot { background: var(--accent); border-color: var(--accent); }
+.lib-acct .lib-x { margin-right: 4px; }
+.lib-acct-new { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lib-acct-new input { width: 11em; max-width: 100%; }
+.lib-acct-form { display: flex; flex-direction: column; gap: 6px; }
+.lib-acct-form > input { max-width: 16em; }
+.lib-acct-act { display: flex; gap: 8px; }
+@media (hover: hover) and (pointer: fine) { .lib-acct:not(.on):hover { background: var(--hover, var(--accent-soft)); } }
+@media (prefers-reduced-motion: reduce) { .lib-acct, .lib-acct-dot { transition: none; } }
+
+/* an agent's profiles as one chip: how many have the item, in the corner */
+.lib-ag.profiles .cnt { position: absolute; right: -3px; bottom: -3px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); color: var(--fg-2); font-size: 9px; line-height: 10px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.lib-ag.profiles .cnt:empty { display: none; }
+.lib-ag.profiles.open { background: var(--pill); }
+
+/* billion-context.json's settings: the nudge step a small number field in
+   the row; under Advanced (advFold) a card as the one above, the
+   philosophy's row its name, words, note and Save at the card's padding */
+.lib-bili-set .lib-bili-growth { width: 96px; font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+.lib-bili-set .lib-bili-growth:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-bili-set .lib-bili-model { max-width: 40%; }
+.lib-bili-set .lib-bili-model > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-bili-phil { flex-direction: column; align-items: stretch; gap: 6px; }
+.lib-bili-phil .lib-rtk-note { margin: 0; }
+.lib-bili-phil .lib-acts { justify-content: flex-end; }
+/* the servers turned off, folded below the ones on, as Providers' */
+#view-library .lib-offhead .fold:disabled { cursor: default; opacity: 1; }
+.lib-rule > .who { flex-basis: 240px; }
+.lib-rule .lib-ruledesc { font-size: 12px; line-height: 1.45; color: var(--fg-2); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.lib-ruleedit .lib-rulebody, .lib-ruleedit .lib-rulepaths { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
+.lib-ruleedit .lib-rulepaths { font-family: var(--code-font, var(--code)); font-size: 12px; }
+.lib-ruleedit .lib-rulebody { max-height: 40vh; overflow-y: auto; }
+.lib-ruleedit .hint:empty { display: none; }
+.lib-rulefiles { display: grid; gap: 4px; min-width: 0; }
+.lib-rulefile { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.lib-rulefile > .note { flex: none; font-size: 12px; color: var(--fg-2); }
+.lib-rulefile > .lib-path { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* the box keeping a removed skill's folder in the backups, under what the sheet says */
+.lib-editor label.tick.lib-keepbox { grid-column: 1 / -1; font-size: 12.5px; }
+.lib-plpin { display: grid; gap: 6px; }
+.lib-plpintags { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Work › Artifacts (artifacts.js): a list of the pages agents made */
+#view-artifacts { gap: 10px; padding-top: 12px; }
+.art-head[hidden] { display: none; }
+.art-row { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .art-row:hover { background: var(--card-2); } }
+.art-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.art-ic { display: inline-flex; color: var(--muted); flex: none; }
+.art-empty > span { display: block; max-width: 460px; margin: 0 auto; line-height: 1.5; }
+.art-asks { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 18px auto 0; max-width: 460px; }
+.art-ask { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 10px 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .art-ask:hover { background: var(--pill-hover); } }
+.art-ask svg { flex: none; color: var(--muted); }
+.art-ask:active { transform: scale(.97); }
+.art-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.art-who { margin-top: 16px; font-size: 12px; }
+
+/* MCP calls (the owner, 11-27). A server's week on its row: its bars and
+   count, quiet until hovered; a click opens the view on that server */
+.lib-spark { display: block; flex: none; overflow: visible; }
+.lib-spark .ok { fill: color-mix(in srgb, var(--accent) 70%, var(--card)); }
+.lib-spark .bad { fill: var(--red); }
+.lib-spark .nil { fill: var(--line); }
+.lib-calls { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; margin: 0 -2px; border: 0; border-radius: 8px; background: none; color: var(--fg-2); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; transition: background .15s ease, color .15s ease; }
+.lib-calls[hidden] { display: none; }
+.lib-calls.none { color: var(--faint); }
+.lib-calls .lib-callsn { min-width: 2ch; text-align: right; }
+@media (hover: hover) and (pointer: fine) { .lib-calls:hover { background: var(--pill); color: var(--fg); } }
+.lib-calls:active { transform: scale(.97); }
+.lib-calls:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the way in, under the router's switch */
+.lib-list .row.lib-mcpcallsrow { flex-wrap: nowrap; align-items: center; }
+.lib-mcpcallsrow > .lib-glyph { align-self: center; margin-top: 0; }
+.lib-mcpcallsrow .lib-callssub { font-variant-numeric: tabular-nums; }
+.lib-mcpcallsrow > svg:last-child { flex: none; color: var(--faint); }
+.lib-mcpcallsrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 560px) {
+  .lib-calls .lib-spark, .lib-mcpcallsrow > .lib-spark { display: none; }
+  .lib-list .row.lib-server > .lib-calls { order: 0; }
+}
+
+/* the view: as a System Settings pane, figures over a chart over inset
+   groups, every number in tabular figures */
+.modal .editor.lib-mcpcalls > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 18px; }
+.lib-mcpcalls .ebody > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+.lib-mcpcalls .ebody > .segs { justify-self: center; max-width: 100%; }
+.lib-mcpcalls .segs .opt { flex: none; }
+.lib-mcppane { display: flex; flex-direction: column; gap: 22px; min-width: 0; min-height: 280px; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
+.lib-mcppane.busy { opacity: .5; }
+/* the period in one card: four figures parted by hairlines, the bars
+   under them, as Screen Time's summary */
+.lib-mcpsum { display: flex; flex-direction: column; min-width: 0; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.lib-mcpfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line-2); }
+.lib-mcpfig { min-width: 0; padding: 13px 16px 14px; }
+.lib-mcpfig + .lib-mcpfig { box-shadow: inset 1px 0 0 var(--line-2); }
+.lib-mcpfl { font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfig.bad .lib-mcpfv { color: var(--red); }
+.lib-mcpff { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the chart: a readout, the bars, three dates under them */
+.lib-mcpchart { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px 12px; }
+.lib-mcpread { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 18px; font-size: 12px; }
+.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpwhat { flex: none; display: inline-flex; gap: 10px; color: var(--fg-2); }
+.lib-mcpwhat .bad { color: var(--red); }
+.lib-mcpplot { position: relative; display: flex; align-items: stretch; gap: 4px; height: 132px; padding-top: 14px; border-bottom: 1px solid var(--line); }
+.lib-mcpplot[data-n="24"] { gap: 3px; }
+.lib-mcpplot[data-n="30"] { gap: 2px; }
+.lib-mcpmax, .lib-mcpmid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line-2); pointer-events: none; }
+.lib-mcpmax { top: 14px; }
+.lib-mcpmid { top: calc(14px + (100% - 14px) / 2); }
+.lib-mcpmax > span { position: absolute; right: 0; bottom: 2px; font-size: 10.5px; color: var(--faint); }
+.lib-mcpcol { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.lib-mcpbar { position: relative; width: 100%; max-width: 36px; overflow: hidden; border-radius: 4px 4px 1px 1px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); transform-origin: bottom; transition: opacity .15s ease; }
+.lib-mcpplot[data-n="30"] .lib-mcpbar, .lib-mcpplot[data-n="24"] .lib-mcpbar { border-radius: 2px 2px 1px 1px; }
+.lib-mcpbar.nil { height: 2px; border-radius: 1px; background: var(--line); }
+.lib-mcpfail { position: absolute; inset: auto 0 0; background: var(--red); }
+@media (hover: hover) and (pointer: fine) { .lib-mcpplot:hover .lib-mcpcol:not(:hover) .lib-mcpbar:not(.nil) { opacity: .35; } }
+.lib-mcpaxis { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+/* a group: a quiet heading and its count over an inset list */
+.lib-mcpgrp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-mcpsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
+.lib-mcpn { color: var(--faint); }
+.lib-mcpcalls .lib-mcplist .row { min-height: 44px; padding: 7px 12px; gap: 10px; flex-wrap: nowrap; }
+.lib-mcpcalls .lib-mcplist > .row { border-top: 0; }
+.lib-mcpcalls .lib-mcplist > .row:not(:first-child) { box-shadow: inset 0 1px 0 var(--line-2); }
+.lib-mcpcalls .lib-mcplist .row > :is(.ic, .lib-glyph, .lib-logo) { width: 24px; height: 24px; flex: none; }
+.lib-mcpcalls .lib-mcplist .name { font-weight: calc(400 + var(--ui-shift, 0)); }
+/* a server's figures in columns, under a line naming them */
+.lib-mcpservers { display: flex; flex-direction: column; gap: 4px; }
+.lib-mcpcols { display: flex; gap: 10px; padding: 0 13px; font-size: 11px; color: var(--faint); }
+.lib-mcpcols > .lib-mcpc-name { flex: 1; margin-left: 34px; }
+.lib-mcpc { flex: none; width: 58px; text-align: right; font-size: 12.5px; color: var(--fg-2); white-space: nowrap; }
+/* a column's name longer than its figures reaches left, over nothing */
+.lib-mcpcols > .lib-mcpc { display: flex; justify-content: flex-end; font-size: 11px; color: var(--faint); }
+.lib-mcpc.bad { color: var(--red); }
+.lib-mcpc.quiet { color: var(--faint); }
+.lib-mcpc-spark { flex: none; width: 48px; }
+.lib-mcpc-chev { flex: none; width: 12px; display: grid; place-items: center; color: var(--faint); }
+.lib-mcpc-chev svg { transition: transform .2s cubic-bezier(.77, 0, .175, 1); }
+button.row.lib-mcpsrv { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: default; transition: background .14s ease; }
+@media (hover: hover) and (pointer: fine) { button.row.lib-mcpsrv:hover { background: var(--pill); } }
+button.row.lib-mcpsrv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-mcpsrv[aria-expanded="true"] .lib-mcpc-chev svg { transform: rotate(90deg); }
+/* its tools, under it, indented past its picture */
+.lib-mcptools { background: var(--card-2); box-shadow: inset 0 1px 0 var(--line-2); }
+.lib-mcptools[hidden] { display: none; }
+.lib-mcpcalls .lib-mcptools .row.lib-mcptool { min-height: 40px; padding-left: 46px; align-items: flex-start; }
+.lib-mcptool > .lib-mcpc { padding-top: 2px; }
+.lib-mcptool .name { font-size: 12.5px; }
+.lib-mcperr { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--red) 85%, var(--fg)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+/* what failed: a line a tool and message, its count and when; opened,
+   the message in full and the calls that met it */
+button.row.lib-mcpfailrow { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: default; align-items: flex-start; transition: background .14s ease; }
+@media (hover: hover) and (pointer: fine) { button.row.lib-mcpfailrow:hover { background: var(--pill); } }
+button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-mcpfailrow[aria-expanded="true"] .lib-mcpc-chev svg { transform: rotate(90deg); }
+.lib-mcpfailrow > .lib-mcpc-chev { align-self: center; }
+.lib-mcpfailrow > .lib-glyph.lib-mcpbadic { color: var(--red); background: var(--red-soft); }
+.lib-mcpsrvname { color: var(--muted); }
+.lib-mcpwhenat { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lib-mcpx { padding: 0 6px; height: 18px; line-height: 18px; border-radius: 9px; background: var(--pill); color: var(--fg-2); font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); }
+.lib-mcpfaildet { padding: 2px 12px 12px 46px; background: var(--card-2); box-shadow: inset 0 1px 0 var(--line-2); overflow: hidden; }
+.lib-mcpfaildet[hidden] { display: none; }
+.lib-mcperrfull { margin: 10px 0 8px; max-height: 168px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 11.5px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.lib-mcpfailcalls { display: flex; flex-direction: column; }
+.lib-mcpfailcall { display: flex; gap: 12px; padding: 3px 0; font-size: 12px; color: var(--fg-2); }
+.lib-mcpfailcall > span:first-child { flex: 1; min-width: 0; }
+.lib-mcpfailcall .quiet, .lib-mcpfailcall.quiet { color: var(--muted); }
+.lib-mcpms { min-width: 52px; text-align: right; }
+.lib-mcpall { align-self: center; margin-top: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--accent); font-size: 12px; }
+@media (hover: hover) and (pointer: fine) { .lib-mcpall:hover { background: var(--accent-soft); } }
+/* who called: each agent's share under its name */
+.lib-mcpmeter { height: var(--px4); margin-top: 6px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.lib-mcpmeter > i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); }
+.lib-mcpagent .lib-mcpc:last-child { width: auto; min-width: 58px; }
+.lib-mcpnote { margin: -6px 12px 0; }
+.lib-mcpnone { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto; padding: 36px 12px; text-align: center; color: var(--muted); }
+.lib-mcpnone > b { color: var(--fg); font-weight: calc(600 + var(--ui-shift, 0)); font-size: 14px; }
+.lib-mcpnone > p { margin: 0; max-width: 380px; font-size: 12.5px; line-height: 1.5; text-wrap: balance; }
+.lib-glyph.lib-mcpnoneic { width: 40px; height: 40px; border-radius: 11px; margin-bottom: 6px; }
+.lib-glyph.lib-mcpnoneic svg { width: 20px; height: 20px; }
+.lib-mcpcalls .bar .lib-mcpreqs { color: var(--accent); }
+@media (max-width: 560px) {
+  .lib-mcpfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lib-mcpfig:nth-child(3) { box-shadow: none; }
+  .lib-mcpfig:nth-child(n + 3) { border-top: 1px solid var(--line-2); }
+  .lib-mcpfig, .lib-mcpchart { padding-left: 13px; padding-right: 13px; }
+  .lib-mcpfaildet { padding-left: 12px; }
+  .lib-mcpservers .lib-spark, .lib-mcpc-spark, .lib-mcpc-ms, .lib-mcpcols > .lib-mcpc-ms { display: none; }
+  .lib-mcpc { width: 48px; }
+  .lib-mcpcalls .lib-mcptools .row.lib-mcptool { padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-mcpc-chev svg { transition: none; }
+  .lib-mcpbar, button.row.lib-mcpfailrow, button.row.lib-mcpsrv { transition: none; }
+}
+/* skills found in the agents since: one line to take them over (newFoundPart) */
+.lib-list.lib-newfound { margin-bottom: 16px; }
+.lib-list .row.lib-newfound-row { flex-wrap: nowrap; align-items: center; }
+.lib-newfound-row .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-newfound-row > button { flex: none; }
+
+/* The tray panel's newest artifacts (panelart.js), its Artifacts tab:
+   rows as tall as the agents', the glyph where their icon is */
+.panel-art { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; }
+.panel-art[hidden] { display: none; }
+.panel-art .row-head { padding: 0 2px 0 4px; }
+.panel-art .pa-all { flex: none; margin-left: auto; }
+.pa-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; padding: 0 12px; }
+.pa-row .art-ic { justify-content: center; }
+.pa-ago { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* the skill check (skillcheck.js): each finding's kind, file:line and
+   words; a warning marked by its tag's dot, never a stripe */
+.lib-scanbox:empty { display: none; }
+/* in an editor's label | value grid it is a row of its own, across both
+   columns: as one cell it took a label's place and moved every field
+   after it over a column (library-check-grid.test.cjs) */
+.lib-scanbox { flex: none; min-width: 0; grid-column: 1 / -1; }
+.lib-skillfile .lib-scanbox { max-height: min(34dvh, 260px); overflow-y: auto; overscroll-behavior: contain; }
+.lib-scan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-scantitle { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.lib-scantitle b { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-scanremove { flex: none; }
+.lib-scanlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lib-scanlist[hidden] { display: none; }
+.lib-scanitem { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--card-2); }
+.lib-scanhead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; }
+.lib-scankind { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.lib-scanitem.warn .lib-scankind { color: var(--amber); }
+.lib-scanitem.warn .lib-scankind::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.lib-scanat { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); color: var(--muted); background: none; border: 0; padding: 0; text-align: start; }
+button.lib-scanat { cursor: pointer; transition: color .15s ease; }
+@media (hover: hover) and (pointer: fine) { button.lib-scanat:hover { color: var(--fg); text-decoration: underline; } }
+.lib-scantext { display: block; min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.45 var(--code-font, var(--code)); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-scannotes { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; border: 0; background: none; font: inherit; font-size: 11.5px; color: var(--muted); padding: 2px 0; cursor: pointer; transition: color .15s ease; }
+.lib-scannotes .chev { display: inline-flex; transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
+.lib-scannotes.open .chev { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .lib-scannotes:hover { color: var(--fg); } }
+.lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr { font-size: 11.5px; }
+.lib-scanerr { overflow-wrap: anywhere; }
+.lib-tag.lib-scantag { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .lib-tag.lib-scantag:hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
+.lib-scanunder { margin: 0 6px 6px 32px; }
+.mk-scan { margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { .lib-scannotes .chev { transition: none; } }

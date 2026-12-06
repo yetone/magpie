@@ -302,3 +302,49 @@ func TestJcodeHome(t *testing.T) {
 		t.Fatalf("check: %q", c)
 	}
 }
+
+// moshi-hook 0.4.69's `install --target jcode` appends its block, between
+// a begin and an end comment, to the end of jcode's config.toml, and its
+// doctor wants it the file's tail. Connecting puts magpie's profile before
+// it; a profile a magpie before 0.1.5239 left after it goes before it on
+// the next sync, as it was, the file ending where the block does
+// (@CNSA0422 on X, for Kimi Code).
+func TestJcodeKeepsMoshiHooksTheTail(t *testing.T) {
+	b, err := os.ReadFile("../edit/testdata/moshi-hook-0.4.69-jcode.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := string(b)
+	home, path := jcodeHome(t, jcodeConfig+"\n"+block)
+	a := jcode(home)
+	if err := a.Pick("model", "magpie/kimi/k2"); err != nil {
+		t.Fatal(err)
+	}
+	read := func(step string) string {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(got)
+		if !strings.HasSuffix(s, "\n\n"+block) || strings.HasSuffix(s, "\n\n\n"+block) || strings.Count(s, "# moshi-hook:") != 2 {
+			t.Fatalf("%s: moshi-hook's block isn't the tail it wrote:\n%s", step, s)
+		}
+		return s
+	}
+	want := read("connect")
+	i := strings.Index(want, "[providers.magpie]")
+	if i < 0 || i > strings.Index(want, "# moshi-hook:") {
+		t.Fatalf("magpie's profile isn't before the block:\n%s", want)
+	}
+	profile := strings.TrimSuffix(want, block)[i:]
+	writeFile(t, path, want[:i]+block+"\n"+strings.TrimRight(profile, "\n")+"\n")
+	for _, step := range []string{"sync", "second sync"} {
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(step); got != want {
+			t.Fatalf("%s:\n%s\nwant:\n%s", step, got, want)
+		}
+	}
+}

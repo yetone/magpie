@@ -1,0 +1,93 @@
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "SessionStart"
+matcher = "startup|resume"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "UserPromptSubmit"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "Stop"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "StopFailure"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "Interrupt"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PermissionRequest"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PermissionResult"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PreToolUse"
+matcher = "AskUserQuestion"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PostToolUse"
+matcher = "AskUserQuestion"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PostToolUseFailure"
+matcher = "AskUserQuestion"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PreToolUse"
+matcher = "ExitPlanMode"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PostToolUse"
+matcher = "ExitPlanMode"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "PostToolUseFailure"
+matcher = "ExitPlanMode"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+
+# moshi-hook: managed Kimi hook - do not edit
+[[hooks]]
+event = "SessionEnd"
+matcher = "exit"
+command = "'/Users/x/.local/bin/moshi-hook' kimi-hook"
+timeout = 300
+

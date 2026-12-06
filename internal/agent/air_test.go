@@ -2,8 +2,12 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +21,21 @@ import (
 func airHome(t *testing.T, bin string) (home, dir string) {
 	home, _ = codexHome(t, "", "")
 	dir = airDir(home, filepath.Join(home, ".config"))
-	was := airOpenCode
-	airOpenCode = func(string) string { return bin }
-	t.Cleanup(func() { airOpenCode = was })
+	airOpenCodeAt(t, home, bin)
 	return home, dir
+}
+
+// airOpenCodeAt makes bin the OpenCode Air finds, in place of whatever
+// this computer has on PATH or in its IDEs' folders: a test of every
+// agent passed where OpenCode was installed and was red on CI where it
+// wasn't (#8984).
+func airOpenCodeAt(t *testing.T, home, bin string) {
+	was, sys, ver := airOpenCode, openCodeSystemDir, runVersion
+	airOpenCode = func(string) string { return bin }
+	// OpenCode's system folder is this computer's, outside the sandbox
+	openCodeSystemDir = func() string { return filepath.Join(home, "system", "opencode") }
+	runVersion = func(string) string { return "" }
+	t.Cleanup(func() { airOpenCode, openCodeSystemDir, runVersion = was, sys, ver })
 }
 
 // Air's model menu is the ACP agent's: magpie adds one, Magpie, to
@@ -131,6 +146,215 @@ func TestAirWithoutOpenCode(t *testing.T) {
 	}
 }
 
+// A model picked while no OpenCode was found wrote the bare "opencode",
+// which an IDE started from the Dock or Start has no PATH to find, and
+// nothing wrote it again once OpenCode was installed (0xt7ink on X: Air
+// listed no models). The row says to install it while there is none; once
+// there is, the row says where it is and the next sync points the entry at
+// it, as it does when the OpenCode it named is gone (an update, the IDE's
+// registry agent removed). A command of another name is the user's.
+func TestAirMendsAGoneOpenCode(t *testing.T) {
+	home, dir := airHome(t, "")
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	acp := filepath.Join(dir, "acp.json")
+	cmd := func() string { v, _ := edit.GetJSON(acp, "agent_servers.Magpie.command"); return v }
+	if cmd() != "opencode" {
+		t.Fatalf("command = %q", cmd())
+	}
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "install OpenCode") {
+		t.Fatalf("drift with no OpenCode: %+v", d)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != "opencode" {
+		t.Fatalf("sync with no OpenCode wrote %q", cmd())
+	}
+
+	// OpenCode installed after the pick
+	bin := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, bin, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return bin }
+	if d := a.Drift(); d == nil || d.Kind != "unwired" || !strings.Contains(d.Detail, bin) {
+		t.Fatalf("drift with OpenCode found: %+v", d)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != bin {
+		t.Fatalf("sync left command %q, want %q\n%s", cmd(), bin, readFile(acp))
+	}
+	if v, _ := edit.GetJSON(acp, "agent_servers.Magpie.args.0"); v != "acp" {
+		t.Fatalf("args: %s", readFile(acp))
+	}
+	if d := a.Drift(); d != nil {
+		t.Fatalf("drift after sync: %+v", d)
+	}
+
+	// the IDE removed the OpenCode it named, another is found
+	os.Remove(bin)
+	moved := filepath.Join(home, "Library", "Caches", "JetBrains", "IntelliJIdea2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")
+	writeFile(t, moved, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return moved }
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != moved {
+		t.Fatalf("sync left a gone command %q, want %q", cmd(), moved)
+	}
+
+	// a command of the user's own stays, whatever is found
+	if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: "bunx"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != "bunx" {
+		t.Fatalf("sync wrote over the user's command: %q", cmd())
+	}
+}
+
+// An OpenCode path the stat of which fails for another reason than not
+// being there (a folder it can't read) is unknown, never gone: the user's
+// command stays, whatever OpenCode is found elsewhere. One not there, or a
+// folder, is gone.
+func TestAirKeepsAnOpenCodeItCantStat(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder this user can't search")
+	}
+	home, dir := airHome(t, "")
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	acp := filepath.Join(dir, "acp.json")
+	cmd := func() string { v, _ := edit.GetJSON(acp, "agent_servers.Magpie.command"); return v }
+	found := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, found, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return found }
+	locked := filepath.Join(home, "locked")
+	mine := filepath.Join(locked, "bin", "opencode")
+	writeFile(t, mine, "#!/bin/sh\n")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if _, err := os.Stat(mine); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("stat through a 000 folder: %v", err)
+	}
+	if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != mine {
+		t.Fatalf("an OpenCode that couldn't be read was written over with %q", cmd())
+	}
+	for _, gone := range []string{filepath.Join(home, "gone", "opencode"), filepath.Join(home, "opencode")} {
+		os.MkdirAll(filepath.Join(home, "opencode"), 0o755)
+		if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: gone}); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if cmd() != found {
+			t.Fatalf("a gone OpenCode %s left as %q", gone, cmd())
+		}
+	}
+}
+
+// OpenCode 2 reads the user's own config before the one Air's Magpie
+// agent is started on, and an enabled_providers there without magpie
+// denies magpie's provider: Air's session/new gets "No models are
+// available" and Air lists none (0xt7ink on X; run with OpenCode 2.4.4).
+// The row says which file and what to add, and the file stays as the user
+// wrote it. A disabled_providers naming magpie does the same on any
+// OpenCode; OpenCode 1 lets magpie's own list stand. A file magpie can't
+// read or parse is said too, never taken as letting magpie in.
+func TestAirSaysOpenCodeShutsMagpieOut(t *testing.T) {
+	home, _ := airHome(t, "")
+	bin := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, bin, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return bin }
+	one := filepath.Join(home, "old", "opencode")
+	writeFile(t, one, "#!/bin/sh\n")
+	runVersion = func(b string) string {
+		if b == one {
+			return "1.19.6"
+		}
+		return "2.4.4"
+	}
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	if d := a.Drift(); d != nil {
+		t.Fatalf("drift with no config of the user's: %+v", d)
+	}
+	global := filepath.Join(home, ".config", "opencode", "opencode.json")
+	system := filepath.Join(home, "system", "opencode", "opencode.jsonc")
+	for _, c := range []struct {
+		name, file, body, says string
+	}{
+		{"enabled without magpie", global, `{"enabled_providers": ["anthropic"]}`, `add "magpie" to enabled_providers`},
+		{"enabled empty", global, `{"enabled_providers": []}`, `add "magpie" to enabled_providers`},
+		{"enabled with magpie, JSONC", global, "// mine\n{\"enabled_providers\": [\"anthropic\", \"magpie\",],}", ""},
+		{"no list", global, `{"model": "anthropic/claude"}`, ""},
+		{"empty file", global, "", ""},
+		{"disabled", global, `{"disabled_providers": ["magpie"]}`, `take "magpie" out of disabled_providers`},
+		{"not parsed", global, `{"enabled_providers": [`, "couldn't read"},
+		{"not a list of names", global, `{"enabled_providers": "anthropic"}`, "couldn't read"},
+		{"system folder's", system, `{"enabled_providers": ["openai"]}`, `add "magpie" to enabled_providers`},
+	} {
+		os.Remove(global)
+		os.Remove(system)
+		writeFile(t, c.file, c.body)
+		d := a.Drift()
+		switch {
+		case c.says == "" && d != nil:
+			t.Errorf("%s: drift %+v", c.name, d)
+		case c.says != "" && (d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, c.says) || !strings.Contains(d.Detail, c.file)):
+			t.Errorf("%s: drift %+v, want outside saying %q of %s", c.name, d, c.says, c.file)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFile(c.file); got != c.body {
+			t.Errorf("%s: the user's file was written: %q", c.name, got)
+		}
+	}
+	os.Remove(global)
+	os.Remove(system)
+
+	// a file that can't be read is unknown, not fine
+	if err := os.MkdirAll(global, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "couldn't read") {
+		t.Fatalf("unreadable config: drift %+v", d)
+	}
+	os.Remove(global)
+
+	// OpenCode 1 keeps magpie's own list; a disabled magpie is still off
+	if err := edit.SetJSON(a.Path, edit.KV{Path: "agent_servers.Magpie.command", Value: one}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, global, `{"enabled_providers": ["anthropic"]}`)
+	if d := a.Drift(); d != nil {
+		t.Fatalf("OpenCode 1 with its own list: drift %+v", d)
+	}
+	writeFile(t, global, `{"disabled_providers": ["magpie"]}`)
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "disabled_providers") {
+		t.Fatalf("OpenCode 1, magpie disabled: drift %+v", d)
+	}
+}
+
 // Magpie's entry taken out of acp.json by hand while its config still
 // names one of magpie's models is wiring gone, which setting it again puts
 // back; providers added later reach the config's model list, and Sync
@@ -228,7 +452,8 @@ func TestAirProviderWritesKeepCustomFields(t *testing.T) {
 				}
 				want := magpieProviderJSONFor("opencode", "air").(map[string]any)
 				for k, v := range want["options"].(map[string]any) {
-					if got, _ := edit.GetJSON(cfg, "provider.magpie.options."+k); got != v {
+					// a string as it is, any other value as its JSON
+					if got, _ := edit.GetJSON(cfg, "provider.magpie.options."+k); got != fmt.Sprint(v) {
 						t.Errorf("options.%s = %q, want %v", k, got, v)
 					}
 				}
@@ -316,5 +541,29 @@ func TestAirFindsACPRegistryOpenCode(t *testing.T) {
 		if got := acpOpenCode(home, c.name, c.goos); got != c.want {
 			t.Fatalf("%s: got %q, want %q", c.goos, got, c.want)
 		}
+	}
+}
+
+// The ACP registry lists OpenCode under a legacy id too, opencode-v2
+// ("OpenCode (legacy ID)", the same archives), and an IDE that installed
+// that one unpacked it into acp-agents/opencode-v2: Air's Magpie agent got
+// a bare "opencode" on a computer with OpenCode only there (0xt7ink on X,
+// Air listed no models).
+func TestAirFindsACPRegistryOpenCodeUnderItsLegacyID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	for _, c := range []struct{ goos, name, want string }{
+		{"darwin", "opencode", filepath.Join(home, "Library", "Caches", "JetBrains", "IntelliJIdea2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")},
+		{"linux", "opencode", filepath.Join(home, ".cache", "JetBrains", "PyCharm2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")},
+		{"windows", "opencode.exe", filepath.Join(home, "AppData", "Local", "JetBrains", "GoLand2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode.exe")},
+		{"darwin", "opencode", filepath.Join(home, "Library", "Application Support", "Zed", "external_agents", "registry", "opencode-v2", "v_2.4.4", "opencode")},
+	} {
+		writeFile(t, c.want, "#!/bin/sh\n")
+		if got := acpOpenCode(home, c.name, c.goos); got != c.want {
+			t.Fatalf("%s: got %q, want %q", c.goos, got, c.want)
+		}
+		os.RemoveAll(filepath.Dir(filepath.Dir(c.want)))
 	}
 }

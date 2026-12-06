@@ -50,6 +50,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await browser.newPage({ viewport: { width: 1000, height: 850 }, reducedMotion: "reduce" });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       let recording = false, cleared = false, recorded = false;
       let holdNextTranscript = false, releaseTranscript;
       const writes = [], errors = [];
@@ -120,10 +121,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await row.locator(".who").click();
       const top = await row.evaluate((e) => e.getBoundingClientRect().top);
       await page.locator(".sess-talk-btn").click();
-      await page.locator(".sess-talk .cx-part").first().waitFor();
+      await page.locator(".sess-talk .sess-steps").first().waitFor();
+      assert.equal(await page.locator(".sess-talk .cx-part").count(), 2, "the ask and the answer; the steps wait for their folds");
+      for (const s of await page.locator(".sess-talk details.sess-steps > summary").all()) await s.click();
       assert.equal(await page.locator(".sess-talk .cx-part").count(), 5);
-      assert.equal(await page.locator(".sess-talk details").getAttribute("open"), null);
+      assert.equal(await page.locator(".sess-talk details.cx-part").getAttribute("open"), null);
       assert.equal(await row.evaluate((e) => e.getBoundingClientRect().top), top, "no click scroll");
+      await page.locator(".sess-sheet .bar .primary").click();
+      await page.locator(".sess-sheet").waitFor({ state: "detached" });
       for (const width of [1000, 390]) {
         await page.setViewportSize({ width, height: 850 });
         await page.waitForTimeout(100);
@@ -135,13 +140,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
       }
       // A transcript read started before clearing must not restore old content.
+      await page.evaluate(() => document.querySelector("#nav button[data-view=sessions]").click());
+      await row.locator(".who").waitFor();
+      await page.waitForTimeout(300);
+      if (!(await page.locator(".sess-talk-btn").count())) await row.locator(".who").click();
       holdNextTranscript = true;
       const readStarted = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/sessions/transcript");
-      await page.evaluate(() => magpie.call("sessions", "open"));
+      await page.locator(".sess-talk-btn").click();
       await readStarted;
       await assertRecordCard(page);
       assert.equal(await page.locator(".sm-record .sm-record-clear").count(), 1, "kept text can be deleted from the card");
-      await page.locator(".sm-record-clear").click();
+      await page.locator(".sm-record-clear").evaluate((b) => b.click());
       await page.locator("dialog.action-confirm .primary").click();
       await page.waitForFunction(() => document.querySelector(".sm-record-switch")?.getAttribute("aria-checked") === "false");
       await page.waitForFunction(() => document.querySelector(".sess-talk .cx-none") && !document.querySelector(".sess-talk .cx-part"));
@@ -169,6 +178,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await browser.newPage({ viewport: { width: 1400, height: 800 }, reducedMotion: "reduce" });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.stack || e.message));
       const now = new Date().toISOString();

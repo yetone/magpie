@@ -22,13 +22,31 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
+// tierHints is each request tierAccounts' backend was asked, as
+// "account:tier hint" with the x-codex-routing-hint it carried.
+var tierHints struct {
+	sync.Mutex
+	got []string
+}
+
+// takeTierHints is tierHints' requests since it was last taken.
+func takeTierHints() []string {
+	tierHints.Lock()
+	defer tierHints.Unlock()
+	out := tierHints.got
+	tierHints.got = nil
+	return out
+}
+
 // tierAccounts signs Codex in to a Plus ChatGPT account, first, with a Pro
 // one saved beside it, against a fake ChatGPT backend whose model lists
 // offer gpt-6-luna's Ultrafast only to the Pro account. It returns the
 // account and service tier each request was tried with, in order. With
 // echo set, a reply says the tier it ran at, as OpenAI's API does
-// (service_tier on the response: the one asked, or "default").
-func tierAccounts(t *testing.T, proOut, echo *bool) func() []string {
+// (service_tier on the response: the one asked, or "default"). With said
+// given, response.created and response.completed say the tiers it gives
+// for the one asked.
+func tierAccounts(t *testing.T, proOut, echo *bool, said ...func(asked string) (created, completed string)) func() []string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -76,19 +94,26 @@ func tierAccounts(t *testing.T, proOut, echo *bool) func() []string {
 		mu.Lock()
 		tried = append(tried, acct+":"+q.Tier)
 		mu.Unlock()
+		tierHints.Lock()
+		tierHints.got = append(tierHints.got, acct+":"+q.Tier+" "+r.Header.Get(provider.CodexRoutingHintHeader))
+		tierHints.Unlock()
 		if acct == "acct-pro" && proOut != nil && *proOut {
 			w.WriteHeader(429)
 			io.WriteString(w, `{"error":{"message":"You've hit your usage limit"}}`)
 			return
 		}
-		said := ""
+		began, ended := "", ""
 		if echo != nil && *echo {
-			said = `,"service_tier":"` + cmp.Or(q.Tier, "default") + `"`
+			ended = `,"service_tier":"` + cmp.Or(q.Tier, "default") + `"`
+		}
+		if len(said) > 0 {
+			c, d := said[0](q.Tier)
+			began, ended = `,"service_tier":"`+c+`"`, `,"service_tier":"`+d+`"`
 		}
 		io.WriteString(w, sse(
-			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-6-luna"}}`,
+			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-6-luna"`+began+`}}`,
 			`data: {"type":"response.output_text.delta","delta":"pong"}`,
-			`data: {"type":"response.completed","response":{"id":"r1"`+said+`,"usage":{"input_tokens":7,"output_tokens":1}}}`))
+			`data: {"type":"response.completed","response":{"id":"r1"`+ended+`,"usage":{"input_tokens":7,"output_tokens":1}}}`))
 	}))
 	t.Cleanup(up.Close)
 	old := provider.CodexBase
@@ -277,18 +302,20 @@ func TestTierRecordedPerTry(t *testing.T) {
 	if sr := sessionRouteOf(r); sr.Tier != "ultrafast" || sr.TierServed != "ultrafast" {
 		t.Errorf("route: %+v", sr)
 	}
-	// none asked: none in the log, and the reply's "default" as it said
+	// none asked: none in the log, and the ChatGPT backend's "default"
+	// kept as unknown, which it is there (servedTierAt)
 	postFrom(t, s, "omp", "/v1/responses", `{"model":"codex/gpt-6-luna","input":"ping"}`)
 	tried()
 	recs = usage.Load(time.Time{})
 	if n := len(recs); n < 3 || recs[n-2].TierAsked != "ultrafast" || recs[n-2].TierSent != "ultrafast" || recs[n-2].TierServed != "ultrafast" ||
-		recs[n-1].TierAsked != "" || recs[n-1].TierSent != "" || recs[n-1].TierServed != "default" {
+		recs[n-1].TierAsked != "" || recs[n-1].TierSent != "" || recs[n-1].TierServed != "" {
 		t.Fatalf("usage: %+v", recs)
 	}
 
 	// the CSV's last columns
 	var b strings.Builder
-	if err := usage.WriteCSV(&b, []usage.Row{{Record: recs[0]}}); err != nil {
+	first, _ := answersOf(recs)
+	if err := usage.WriteCSV(&b, []usage.Row{{Record: first[0]}}); err != nil {
 		t.Fatal(err)
 	}
 	cells, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()

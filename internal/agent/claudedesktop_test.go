@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/desktopdir"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -122,6 +123,10 @@ func TestClaudeDesktopFresh(t *testing.T) {
 		t.Fatal("detected without its folder")
 	}
 	os.MkdirAll(p.dir, 0o755)
+	if desktopdir.OS == "windows" {
+		// there its program, not its folder, says it is here
+		desktopWrite(t, filepath.Join(home, "AppData", "Local", "AnthropicClaude", "claude.exe"), "")
+	}
 	if !a.Detected() {
 		t.Fatal("not detected")
 	}
@@ -143,6 +148,8 @@ func TestClaudeDesktopFresh(t *testing.T) {
 		"inferenceProvider": "gateway", "inferenceGatewayBaseUrl": gateway.URL(),
 		"inferenceGatewayApiKey": "magpie-claude-desktop", "inferenceGatewayAuthScheme": "bearer",
 		"disableDeploymentModeChooser": true, "coworkEgressAllowedHosts": []any{"*"},
+		"claudeAiImport":    map[string]any{"enabled": true, "bannerBehavior": "detect"},
+		"toolSearchEnabled": true, "modelPrefer1mContext": true,
 	}
 	if prof := desktopJSON(t, p.prof); !reflect.DeepEqual(prof, want) {
 		t.Errorf("profile: %v", prof)
@@ -242,6 +249,65 @@ func TestClaudeDesktopKeepsTheUsers(t *testing.T) {
 	}
 }
 
+// dev_quj on X: "Claude Desktop 已不经过 magpie：配置已变更" after a
+// restart, with Desktop on magpie. Desktop 4.4212 drops a stored
+// deploymentMode itself and never reads the Claude folder's, so the check
+// follows Desktop's own rule (desktop3p): off magpie only when Claude-3p
+// says "1p" and the profile leaves Desktop's chooser on.
+func TestClaudeDesktopModeAsDesktopReadsIt(t *testing.T) {
+	home, p := desktopSandbox(t)
+	a := claudeDesktop(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	quiet := func(why string) {
+		t.Helper()
+		if c := a.Check(); c != "" {
+			t.Errorf("%s: check %q", why, c)
+		}
+		if d := a.Drift(); d != nil && d.Kind == "unwired" {
+			t.Errorf("%s: drift %+v", why, d)
+		}
+	}
+	said := func(why string) {
+		t.Helper()
+		if c := a.Check(); !strings.Contains(c, "is 1p now") {
+			t.Errorf("%s: check %q", why, c)
+		}
+		if d := a.Drift(); d == nil || d.Kind != "unwired" {
+			t.Errorf("%s: drift %+v", why, d)
+		}
+	}
+	quiet("on")
+	// what 4.4212 writes at start ("deploymentMode written { mode: undefined }")
+	desktopWrite(t, p.config3p, `{"preferences":{"x":1}}`)
+	quiet("Claude-3p's deploymentMode dropped by Desktop")
+	desktopWrite(t, p.config, `{}`)
+	quiet("the Claude folder's deploymentMode gone")
+	desktopWrite(t, p.config3p, `{"deploymentMode":"1p"}`)
+	quiet("1p with the chooser off: Desktop starts in 3p")
+
+	if err := edit.SetJSON(p.prof, edit.KV{Path: "disableDeploymentModeChooser", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	said("1p picked in Desktop's chooser")
+	desktopWrite(t, p.config3p, `{}`)
+	quiet("none with the chooser on: Desktop starts in 3p")
+	desktopWrite(t, p.config3p, `{"deploymentMode":"1p"}`)
+	if err := a.Reapply(); err != nil {
+		t.Fatal(err)
+	}
+	quiet("after Reconnect")
+	// another gateway applied is still said
+	meta := desktopJSON(t, p.meta)
+	meta["appliedId"] = "mine"
+	b, _ := json.Marshal(meta)
+	desktopWrite(t, p.meta, string(b))
+	if c := a.Check(); !strings.Contains(c, "another gateway") {
+		t.Errorf("another profile applied: check %q", c)
+	}
+}
+
 // Desktop or the user changing things after magpie: Check says so, off
 // leaves what they chose, and the profile the user's own settings in it.
 func TestClaudeDesktopChangedSince(t *testing.T) {
@@ -269,10 +335,20 @@ func TestClaudeDesktopChangedSince(t *testing.T) {
 	if c := a.Check(); c != "" {
 		t.Errorf("check after on: %s", c)
 	}
+	// the Claude folder's deploymentMode is one Desktop doesn't read
 	desktopWrite(t, p.config, `{"deploymentMode":"1p"}`)
+	if c := a.Check(); c != "" {
+		t.Errorf("check: the Claude folder's 1p is said: %s", c)
+	}
+	// Claude-3p's is, with the profile's chooser on
+	if err := edit.SetJSON(p.prof, edit.KV{Path: "disableDeploymentModeChooser", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	desktopWrite(t, p.config3p, `{"deploymentMode":"1p"}`)
 	if c := a.Check(); c == "" {
 		t.Error("check: 1p is fine")
 	}
+	desktopWrite(t, p.config3p, `{"deploymentMode":"3p"}`)
 	// off: the user's 1p stays, their profile is applied again
 	if err := f.Set(""); err != nil {
 		t.Fatal(err)
@@ -366,6 +442,7 @@ func TestClaudeDesktopOnKeepsTheUsersOwnGatewayProfile(t *testing.T) {
 	json.Unmarshal([]byte(body), &want)
 	want["inferenceGatewayApiKey"] = "magpie-claude-desktop"
 	want["inferenceGatewayAuthScheme"] = "bearer"
+	want["claudeAiImport"] = map[string]any{"enabled": true, "bannerBehavior": "detect"}
 	if prof := desktopJSON(t, p.prof); !reflect.DeepEqual(prof, want) {
 		t.Errorf("magpie's profile:\n%v\nwant\n%v", prof, want)
 	}
@@ -530,8 +607,11 @@ func TestClaudeDesktopMSIX(t *testing.T) {
 		t.Errorf("check: %s", c)
 	}
 	// Desktop's chooser turns the real one back to 1p: the check says so
+	if err := edit.SetJSON(r.prof, edit.KV{Path: "disableDeploymentModeChooser", Value: false}); err != nil {
+		t.Fatal(err)
+	}
 	desktopWrite(t, r.config3p, `{"deploymentMode":"1p","preferences":{"x":1}}`)
-	if c := a.Check(); !strings.Contains(c, "no longer 3p") || !strings.Contains(c, r.dir3p) {
+	if c := a.Check(); !strings.Contains(c, "is 1p now") || !strings.Contains(c, r.dir3p) {
 		t.Errorf("check: %q", c)
 	}
 	desktopWrite(t, r.config3p, `{"deploymentMode":"3p","preferences":{"x":1}}`)
@@ -636,8 +716,11 @@ func TestClaudeDesktopMSIXChecksTheFoldersDesktopRuns(t *testing.T) {
 	}
 	// the one Desktop runs in, turned back to 1p, is said
 	r := desktopPathsOf(filepath.Join(local, "Claude"), real3p)
+	if err := edit.SetJSON(r.prof, edit.KV{Path: "disableDeploymentModeChooser", Value: false}); err != nil {
+		t.Fatal(err)
+	}
 	desktopWrite(t, r.config3p, `{"deploymentMode":"1p","preferences":{"x":1}}`)
-	if c := a.Check(); !strings.Contains(c, "no longer 3p") || !strings.Contains(c, real3p) {
+	if c := a.Check(); !strings.Contains(c, "is 1p now") || !strings.Contains(c, real3p) {
 		t.Fatalf("check: %q", c)
 	}
 	if d := a.Drift(); d == nil || d.Kind != "unwired" {
@@ -756,5 +839,516 @@ func TestClaudeDesktopLanguageOddValues(t *testing.T) {
 	}
 	if m := desktopJSON(t, p.config3p); m["deploymentMode"] != "3p" {
 		t.Errorf("takeover stopped: %v", m)
+	}
+}
+
+// fwxkogaia on X (v0.1.4321): Desktop 5.11492 starts its Code tab's Claude
+// Code with CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000 as flag settings on a
+// gateway, over the window magpie writes, so a 1M model picked by its
+// plain entry ran at 200K. Desktop's own modelPrefer1mContext shows such a
+// model by its 1M entry alone, whose "[1m]" id Claude Code takes for 1M.
+// magpie's profile gets it once, on a switch on and from Sync; the user's
+// own value, false too, or their taking it away since, stays theirs.
+func TestClaudeDesktopPrefers1M(t *testing.T) {
+	home, p := desktopSandbox(t)
+	a := claudeDesktop(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["modelPrefer1mContext"]; got != true {
+		t.Fatalf("switch on: modelPrefer1mContext %v", got)
+	}
+
+	// on magpie before this change: none, no mark
+	prof := desktopJSON(t, p.prof)
+	delete(prof, "modelPrefer1mContext")
+	b, _ := json.Marshal(prof)
+	desktopWrite(t, p.prof, string(b))
+	forget(desktopLong + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["modelPrefer1mContext"]; got != true {
+		t.Fatalf("Sync on magpie: modelPrefer1mContext %v", got)
+	}
+
+	// the user takes it away in Desktop's window: not written back
+	desktopWrite(t, p.prof, string(b))
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := desktopJSON(t, p.prof)["modelPrefer1mContext"]; has {
+		t.Fatal("seeded again over the user's choice")
+	}
+
+	// the user's own false, seen first: kept
+	if err := edit.SetJSON(p.prof, edit.KV{Path: "modelPrefer1mContext", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopLong + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["modelPrefer1mContext"]; got != false {
+		t.Fatalf("the user's modelPrefer1mContext: %v", got)
+	}
+	if a.Check() != "" {
+		t.Fatalf("check %q", a.Check())
+	}
+}
+
+// bigcat1800 on Discord: Desktop 4.4212 in 3p mode on magpie, 13 MCP
+// servers, and every tool's schema went whole on each request (~162K
+// tokens). Desktop starts Claude Code with experimental betas off unless
+// its toolSearchEnabled policy is on, and Claude Code then keeps tool
+// search off whatever ENABLE_TOOL_SEARCH says. magpie's profile gets the
+// policy once, on a switch on and, for a Desktop already on magpie, from
+// Sync; a value the user set, false too, or took away since, stays theirs.
+func TestClaudeDesktopTurnsOnToolSearch(t *testing.T) {
+	home, p := desktopSandbox(t)
+	a := claudeDesktop(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["toolSearchEnabled"]; got != true {
+		t.Fatalf("switch on: toolSearchEnabled %v", got)
+	}
+
+	// on magpie before this change: no toolSearchEnabled, no mark
+	prof := desktopJSON(t, p.prof)
+	delete(prof, "toolSearchEnabled")
+	b, _ := json.Marshal(prof)
+	desktopWrite(t, p.prof, string(b))
+	forget(desktopSearch + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["toolSearchEnabled"]; got != true {
+		t.Fatalf("Sync on magpie: toolSearchEnabled %v", got)
+	}
+
+	// the user takes it away in Desktop's window: not written back
+	desktopWrite(t, p.prof, string(b))
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := desktopJSON(t, p.prof)["toolSearchEnabled"]; has {
+		t.Fatal("seeded again over the user's choice")
+	}
+
+	// the user's own false, seen first: kept
+	if err := edit.SetJSON(p.prof, edit.KV{Path: "toolSearchEnabled", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopSearch + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["toolSearchEnabled"]; got != false {
+		t.Fatalf("the user's toolSearchEnabled: %v", got)
+	}
+	if a.Check() != "" {
+		t.Fatalf("check %q", a.Check())
+	}
+
+	// off magpie: the profile goes, and Sync writes nothing
+	if err := a.Field("provider").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopSearch + p.key)
+	before := desktopTree(t, p)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if after := desktopTree(t, p); !reflect.DeepEqual(after, before) {
+		t.Fatalf("Sync off magpie wrote:\n%v", after)
+	}
+}
+
+// lambdua on X: Desktop on magpie runs in Claude-3p, a userData of its own,
+// so the Code and Cowork sessions it had signed in with Anthropic were out
+// of sight. Desktop imports them itself (Settings → Import) once its
+// claudeAiImport policy is on: magpie's profile gets it, once, on a switch
+// on and, for a Desktop already on magpie, from Sync at the next start.
+// A claudeAiImport the user has, or took away since, stays theirs, and
+// Desktop's own sessions are never touched.
+func TestClaudeDesktopOffersItsSessionImport(t *testing.T) {
+	home, p := desktopSandbox(t)
+	on := map[string]any{"enabled": true, "bannerBehavior": "detect"}
+	// a session Desktop wrote signed in with Anthropic
+	session := filepath.Join(p.dir, "claude-code-sessions", "acct", "org", "local_1.json")
+	desktopWrite(t, session, `{"sessionId":"local_1","title":"mine"}`)
+	a := claudeDesktop(home)
+	if a.Sync == nil {
+		t.Fatal("no Sync: a Desktop already on magpie never gets the import")
+	}
+	// not on magpie: Sync writes nothing
+	before := desktopTree(t, p)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if after := desktopTree(t, p); !reflect.DeepEqual(after, before) {
+		t.Fatalf("Sync off magpie wrote:\n%v", after)
+	}
+
+	// on magpie before this change: a profile with no claudeAiImport and
+	// nothing in the stash; Sync seeds it
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["claudeAiImport"]; !reflect.DeepEqual(got, on) {
+		t.Fatalf("switch on: claudeAiImport %v", got)
+	}
+	prof := desktopJSON(t, p.prof)
+	delete(prof, "claudeAiImport")
+	b, _ := json.Marshal(prof)
+	desktopWrite(t, p.prof, string(b))
+	forget(desktopImport + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["claudeAiImport"]; !reflect.DeepEqual(got, on) {
+		t.Fatalf("Sync on magpie: claudeAiImport %v", got)
+	}
+
+	// the user turns it off in Desktop's window (the key gone): stays off
+	desktopWrite(t, p.prof, string(b))
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := desktopJSON(t, p.prof)["claudeAiImport"]; has {
+		t.Fatal("seeded again over the user's choice")
+	}
+
+	// a claudeAiImport of the user's own, seen first: kept as it is
+	if err := a.Field("provider").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopImport+p.key, desktopProfile+p.key)
+	theirs := map[string]any{"enabled": false}
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.SetJSON(p.prof, edit.KV{Path: "claudeAiImport", Value: theirs}); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopImport + p.key)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.prof)["claudeAiImport"]; !reflect.DeepEqual(got, theirs) {
+		t.Fatalf("the user's claudeAiImport: %v", got)
+	}
+
+	// Desktop's own sessions are where they were, as they were
+	if got, _ := os.ReadFile(session); string(got) != `{"sessionId":"local_1","title":"mine"}` {
+		t.Fatalf("session: %q", got)
+	}
+}
+
+// aa86222 on Discord: Desktop on magpie had none of the user's connectors.
+// 3p mode reads its MCP servers from Claude-3p's claude_desktop_config.json,
+// so the ones added signed in with Anthropic (Claude's file) were out of
+// sight. Switching on copies each one Claude-3p doesn't have; one of the
+// same name there stays theirs; Claude's file is never written; off takes
+// the copies back and leaves the tree as it was.
+func TestClaudeDesktopCarriesTheMCPServers(t *testing.T) {
+	home, p := desktopSandbox(t)
+	own := `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","/tmp"]},"notes":{"command":"notes-mcp"}}}`
+	desktopWrite(t, p.config, own)
+	before := desktopTree(t, p)
+
+	a := claudeDesktop(home)
+	f := a.Field("provider")
+	if err := f.Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	m := desktopJSON(t, p.config3p)
+	want := desktopJSON(t, p.config)["mcpServers"]
+	if !reflect.DeepEqual(m["mcpServers"], want) {
+		t.Fatalf("Claude-3p's mcpServers: %v, want %v", m["mcpServers"], want)
+	}
+	if b, _ := os.ReadFile(p.config); !strings.Contains(string(b), `"notes":{"command":"notes-mcp"}`) {
+		t.Fatalf("Claude's servers changed:\n%s", b)
+	}
+	// on again and Sync: nothing doubled, nothing more written
+	once := desktopTree(t, p)
+	if err := f.Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if again := desktopTree(t, p); !reflect.DeepEqual(again, once) {
+		t.Fatalf("on again changed:\n%v\nwas:\n%v", again, once)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if after := desktopTree(t, p); !reflect.DeepEqual(after, before) {
+		t.Fatalf("off left:\n%v\nwas:\n%v", after, before)
+	}
+}
+
+// A server Claude-3p has already, by the same name, is the user's (or the
+// library's) and stays; one the user changed in 3p mode since it was
+// copied is theirs and outlives off; Claude-3p's other servers stay.
+func TestClaudeDesktopMCPKeepsThe3pServers(t *testing.T) {
+	home, p := desktopSandbox(t)
+	desktopWrite(t, p.config, `{"mcpServers":{"a":{"command":"a"},"b":{"command":"b-signed-in"},"c":{"command":"c"}}}`)
+	desktopWrite(t, p.config3p, `{"mcpServers":{"b":{"command":"b-3p"},"x":{"command":"x"}}}`)
+	f := claudeDesktop(home).Field("provider")
+	if err := f.Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	got := desktopJSON(t, p.config3p)["mcpServers"]
+	want := map[string]any{"a": map[string]any{"command": "a"}, "b": map[string]any{"command": "b-3p"},
+		"c": map[string]any{"command": "c"}, "x": map[string]any{"command": "x"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("on: %v", got)
+	}
+	// the user changes c in 3p mode
+	if err := edit.SetJSON(p.config3p, edit.KV{Path: "mcpServers.c.command", Value: "c-mine"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	m := desktopJSON(t, p.config3p)
+	got = m["mcpServers"]
+	want = map[string]any{"b": map[string]any{"command": "b-3p"}, "c": map[string]any{"command": "c-mine"}, "x": map[string]any{"command": "x"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("off: %v", got)
+	}
+	if _, has := m["deploymentMode"]; has {
+		t.Fatalf("off kept the mode: %v", m)
+	}
+}
+
+// A Desktop on magpie from before the servers were carried gets them from
+// Sync at magpie's next start, once: a server the user then takes out in
+// 3p mode isn't brought back by the next Sync.
+func TestClaudeDesktopSyncCarriesTheMCPServersOnce(t *testing.T) {
+	home, p := desktopSandbox(t)
+	a := claudeDesktop(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopMCPSeen + p.key)
+	if err := edit.SetJSON(p.config, edit.KV{Path: "mcpServers", Value: map[string]any{"fs": map[string]any{"command": "fs"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, p.config3p)["mcpServers"]; !reflect.DeepEqual(got, map[string]any{"fs": map[string]any{"command": "fs"}}) {
+		t.Fatalf("Sync: %v", got)
+	}
+	if err := edit.DelJSON(p.config3p, "mcpServers"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := desktopJSON(t, p.config3p)["mcpServers"]; has {
+		t.Fatal("Sync brought back a server the user took out")
+	}
+}
+
+// aa86222 on Discord: Desktop's configuration exported on one computer
+// (magpie's profile, with the connectors the user added) and imported on
+// another is a new configLibrary entry under an id Desktop makes, applied
+// beside magpie's own and CC Switch's. It points at this magpie's
+// gateway, so Desktop runs on magpie: the row reads connected, and
+// Reconnect keeps it applied and its connectors as they are.
+func TestClaudeDesktopImportedProfileIsOnMagpie(t *testing.T) {
+	const imported = "3f6c2a8e-9b1d-4e57-a0c4-7d2e5f81b9a6"
+	const ccswitch = "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
+	theirs := func(key string) string {
+		return `{
+  "inferenceProvider": "gateway",
+  "inferenceGatewayBaseUrl": "` + gateway.URL() + `",
+  "inferenceGatewayApiKey": "` + key + `",
+  "inferenceGatewayAuthScheme": "bearer",
+  "disableDeploymentModeChooser": true,
+  "coworkEgressAllowedHosts": ["*"],
+  "claudeAiImport": {"enabled": true, "bannerBehavior": "detect"},
+  "managedMcpServers": [
+    {"name": "linear", "url": "https://mcp.linear.app/mcp", "transport": "http"},
+    {"name": "notion", "url": "https://mcp.notion.com/mcp", "transport": "http"}
+  ]
+}`
+	}
+	setup := func(t *testing.T, key string) (*Agent, desktopPaths, string) {
+		home, p := desktopSandbox(t)
+		os.MkdirAll(p.dir, 0o755)
+		a := claudeDesktop(home)
+		if err := a.Field("provider").Set("magpie"); err != nil {
+			t.Fatal(err)
+		}
+		// what Desktop wrote: CC Switch's profile and the imported one,
+		// the imported one applied
+		desktopWrite(t, filepath.Join(p.library, ccswitch+".json"),
+			`{"inferenceProvider":"gateway","inferenceGatewayBaseUrl":"http://127.0.0.1:15721/claude-desktop","inferenceGatewayApiKey":"cc-switch"}`)
+		f := filepath.Join(p.library, imported+".json")
+		desktopWrite(t, f, theirs(key))
+		desktopWrite(t, p.meta, `{"appliedId":"`+imported+`","entries":[{"id":"`+ccswitch+`","name":"CC Switch"},`+
+			`{"id":"`+desktopProfileID+`","name":"magpie"},{"id":"`+imported+`","name":"magpie"}]}`)
+		return a, p, f
+	}
+	applied := func(t *testing.T, p desktopPaths) string {
+		id, _ := desktopJSON(t, p.meta)["appliedId"].(string)
+		return id
+	}
+
+	t.Run("this magpie's key", func(t *testing.T) {
+		a, p, f := setup(t, agentKey("claude-desktop"))
+		if c := a.Check(); c != "" {
+			t.Errorf("check: %s", c)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		// Reconnect: nothing of theirs changes, theirs stays applied
+		if err := a.Field("provider").Set("magpie"); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(f); string(b) != theirs(agentKey("claude-desktop")) {
+			t.Errorf("the imported profile was changed:\n%s", b)
+		}
+		if id := applied(t, p); id != imported {
+			t.Errorf("applied after reconnect: %q", id)
+		}
+		if c := a.Check(); c != "" {
+			t.Errorf("check after reconnect: %s", c)
+		}
+		// off: theirs stays applied and as it was
+		if err := a.Field("provider").Set(""); err != nil {
+			t.Fatal(err)
+		}
+		if id := applied(t, p); id != imported {
+			t.Errorf("applied after off: %q", id)
+		}
+		if b, _ := os.ReadFile(f); string(b) != theirs(agentKey("claude-desktop")) {
+			t.Errorf("the imported profile after off:\n%s", b)
+		}
+	})
+
+	t.Run("another magpie's key", func(t *testing.T) {
+		a, p, f := setup(t, "mk-from-the-other-computer")
+		if c := a.Check(); c == "" {
+			t.Error("check: a key the gateway refuses is fine")
+		}
+		// magpie's start gives it a key the gateway takes, and nothing else
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		var want map[string]any
+		json.Unmarshal([]byte(theirs(agentKey("claude-desktop"))), &want)
+		if got := desktopJSON(t, f); !reflect.DeepEqual(got, want) {
+			t.Errorf("imported profile after sync:\n%v\nwant\n%v", got, want)
+		}
+		if c := a.Check(); c != "" {
+			t.Errorf("check after sync: %s", c)
+		}
+		if id := applied(t, p); id != imported {
+			t.Errorf("applied after sync: %q", id)
+		}
+	})
+
+	t.Run("reconnect fixes the key", func(t *testing.T) {
+		a, p, f := setup(t, "mk-from-the-other-computer")
+		if err := a.Field("provider").Set("magpie"); err != nil {
+			t.Fatal(err)
+		}
+		var want map[string]any
+		json.Unmarshal([]byte(theirs(agentKey("claude-desktop"))), &want)
+		if got := desktopJSON(t, f); !reflect.DeepEqual(got, want) {
+			t.Errorf("imported profile after reconnect:\n%v\nwant\n%v", got, want)
+		}
+		if id := applied(t, p); id != imported || a.Check() != "" {
+			t.Errorf("applied %q, check %q", id, a.Check())
+		}
+	})
+
+	t.Run("CC Switch applied", func(t *testing.T) {
+		a, p, _ := setup(t, agentKey("claude-desktop"))
+		edit.SetJSON(p.meta, edit.KV{Path: "appliedId", Value: ccswitch})
+		if c := a.Check(); c == "" {
+			t.Error("check: CC Switch's profile reads as magpie's")
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if got := desktopJSON(t, filepath.Join(p.library, ccswitch+".json")); got["inferenceGatewayApiKey"] != "cc-switch" {
+			t.Errorf("CC Switch's profile was written: %v", got)
+		}
+		// Reconnect applies magpie's own, as before
+		if err := a.Field("provider").Set("magpie"); err != nil {
+			t.Fatal(err)
+		}
+		if id := applied(t, p); id != desktopProfileID {
+			t.Errorf("applied after reconnect: %q", id)
+		}
+	})
+}
+
+// Desktop's 3p mode runs in Claude-3p, a userData of its own, so the
+// chats, projects and Code sessions of the Anthropic sign-in (in Claude/)
+// aren't shown on magpie (xgddm88 on X: 之前的工程和会话记录全没了). Turning
+// Desktop on and off leaves every byte of that history as it was, and the
+// notice says before the restart that it stays and comes back.
+func TestClaudeDesktopKeepsTheSignedInHistory(t *testing.T) {
+	home, p := desktopSandbox(t)
+	history := map[string]string{
+		filepath.Join(p.dir, "config.json"):                                                 `{"locale":"zh-CN","oauth:tokenCache":"x"}`,
+		filepath.Join(p.dir, "Local Storage", "leveldb", "000003.log"):                      "chats",
+		filepath.Join(p.dir, "IndexedDB", "https_claude.ai_0.indexeddb.leveldb", "CURRENT"): "MANIFEST-000001\n",
+		filepath.Join(p.dir, "claude-code-sessions", "a", "b", "local_1.json"):              `{"cwd":"/Users/me/proj"}`,
+		filepath.Join(p.dir, "local-agent-mode-sessions", "s", "session.json"):              `{"title":"proj"}`,
+	}
+	for f, s := range history {
+		desktopWrite(t, f, s)
+	}
+	a := claudeDesktop(home)
+	f := a.Field("provider")
+	if err := f.Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	for f, s := range history {
+		if b, err := os.ReadFile(f); err != nil || string(b) != s {
+			t.Errorf("on changed %s: %q %v", f, b, err)
+		}
+	}
+	if n := a.Notice(); !strings.Contains(n, noticeClaudedesktop3.String()) {
+		t.Errorf("on, the notice doesn't say the signed-in history stays: %q", n)
+	}
+	// and how to go on with it on magpie: Desktop's own importer, which
+	// the profile turns on (Jacky_yyyyyyyy on X)
+	if n := a.Notice(); !strings.Contains(n, noticeClaudedesktop5.String()) {
+		t.Errorf("on, the notice doesn't say how to go on with the history on magpie: %q", n)
+	}
+	if got := desktopJSON(t, p.prof)["claudeAiImport"]; !reflect.DeepEqual(got, desktopImportOn) {
+		t.Errorf("on, Desktop's import isn't turned on for the notice to point at: %v", got)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	for f, s := range history {
+		if b, err := os.ReadFile(f); err != nil || string(b) != s {
+			t.Errorf("off changed %s: %q %v", f, b, err)
+		}
+	}
+	if n := a.Notice(); !strings.Contains(n, noticeClaudedesktop4.String()) {
+		t.Errorf("off, the notice doesn't say the history is back: %q", n)
 	}
 }

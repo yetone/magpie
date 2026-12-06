@@ -26,7 +26,7 @@ import (
 // WorkBuddy's CLI asks them, at <site>/v2/images/generations and
 // /v2/images/edits, in JSON, an edit's images as data URLs; the answer is
 // OpenAI's wrapped in WorkBuddy's {code, msg, data}. Hunyuan answers with
-// an image's URL, GPT Image with its bytes when asked for b64_json. Each
+// an image's URL, GPT Image with its bytes or URL as the caller asks. Each
 // image costs the plan's credits, so AutoDrawer never picks one.
 //
 // It is the same for the built-in and for a WorkBuddy moved onto its
@@ -46,11 +46,13 @@ func drawsWorkBuddy(p provider.Provider) bool {
 	return isWorkBuddy(p) && p.Base(provider.Chat) != ""
 }
 
-// wbImageModel is an image model a WorkBuddy config lists.
+// wbImageModel is an image or video model a WorkBuddy config lists, a
+// video model with what it takes (video_workbuddy.go).
 type wbImageModel struct {
-	ID   string   `json:"id"`
-	Name string   `json:"name"`
-	Tags []string `json:"tags"`
+	ID    string       `json:"id"`
+	Name  string       `json:"name"`
+	Tags  []string     `json:"tags"`
+	Video *wbVideoSpec `json:"videoGeneration"`
 }
 
 func (m wbImageModel) tagged(tag string) bool {
@@ -96,10 +98,10 @@ var wbConfigClient = &http.Client{Timeout: 30 * time.Second, Transport: netproxy
 
 func wbImagesKey(p provider.Provider) string { return p.ID + "\x00" + accountOf(p) }
 
-// wbImageModelsOf is the image models p's config lists, as last asked
-// within wbImagesFor. With wait it asks the config when that is older and
-// answers with what it says; without, it answers at once with what it has
-// (nothing, the first time) and asks in the background.
+// wbImageModelsOf is the image and video models p's config lists, as last
+// asked within wbImagesFor. With wait it asks the config when that is
+// older and answers with what it says; without, it answers at once with
+// what it has (nothing, the first time) and asks in the background.
 func wbImageModelsOf(ctx context.Context, client *http.Client, p provider.Provider, wait bool) ([]wbImageModel, error) {
 	key := wbImagesKey(p)
 	wbImages.Lock()
@@ -161,7 +163,7 @@ func wbAskImages(ctx context.Context, client *http.Client, p provider.Provider, 
 }
 
 // wbFetchImageModels asks <site>/v3/config, signed as p's chats are, for
-// the models it tags as drawing.
+// the models it tags as drawing or filming.
 func wbFetchImageModels(ctx context.Context, client *http.Client, p provider.Provider) ([]wbImageModel, error) {
 	origin := p.Origin(ctx)
 	if origin == "" {
@@ -183,7 +185,7 @@ func wbFetchImageModels(ctx context.Context, client *http.Client, p provider.Pro
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s's config: %d%s", p.Name, res.StatusCode, vendorSaid(vendorMessage(b)))
+		return nil, fmt.Errorf("%s's config: %d%s", p.Name, res.StatusCode, errorSaid(b))
 	}
 	var env struct {
 		Code json.RawMessage `json:"code"`
@@ -200,7 +202,7 @@ func wbFetchImageModels(ctx context.Context, client *http.Client, p provider.Pro
 	}
 	var out []wbImageModel
 	for _, m := range env.Data.Models {
-		if m.ID != "" && (m.tagged("text-to-image") || m.tagged("image-to-image")) {
+		if m.ID != "" && (m.tagged("text-to-image") || m.tagged("image-to-image") || m.films()) {
 			out = append(out, m)
 		}
 	}
@@ -223,21 +225,10 @@ func wbDrawers(p provider.Provider) []catalog.Model {
 	return out
 }
 
-// drawWorkBuddy asks WorkBuddy's images API as its CLI does: GPT Image with
-// OpenAI's parameters and b64_json, Hunyuan with the prompt, n and size
-// alone; an edit goes to the model that edits (wbEditor), its images as
-// data URLs.
-func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
-	target := model
-	if len(d.Images) > 0 {
-		ms, err := wbImageModelsOf(ctx, s.client, p, true)
-		if err != nil {
-			return drawn{}, 502, err
-		}
-		if target = wbEditor(ms, model); target == "" {
-			return drawn{}, 400, fmt.Errorf("%s draws %s from a prompt only: its config lists no model to edit images with", p.Name, model)
-		}
-	}
+// wbImageBody is d as WorkBuddy takes it for target: GPT Image gets OpenAI's
+// fields and the caller's response format, Hunyuan the prompt, n and size
+// alone.
+func wbImageBody(target string, d drawing) map[string]any {
 	gpt := strings.Contains(strings.ToLower(target), "gpt-image")
 	req := map[string]any{"model": target, "prompt": d.Prompt, "n": d.N}
 	if d.Size != "" && (gpt || d.Size != "auto") {
@@ -249,8 +240,28 @@ func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model s
 				req[k] = v
 			}
 		}
-		req["response_format"] = "b64_json"
+		req["response_format"] = imagesFormat(d.Want)
 	}
+	return req
+}
+
+// drawWorkBuddy asks WorkBuddy's images API as its CLI does: GPT Image with
+// OpenAI's parameters and response format, Hunyuan with the prompt, n and
+// size alone; an edit goes to the model that edits (wbEditor), its images
+// as data URLs.
+func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
+	target := model
+	if len(d.Images) > 0 {
+		ms, err := wbImageModelsOf(ctx, s.client, p, true)
+		if err != nil {
+			return drawn{}, 502, err
+		}
+		if target = wbEditor(ms, model); target == "" {
+			return drawn{}, 400, fmt.Errorf("%s draws %s from a prompt only: its config lists no model to edit images with", p.Name, model)
+		}
+	}
+	req := wbImageBody(target, d)
+	gpt := strings.Contains(strings.ToLower(target), "gpt-image")
 	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/images/generations"
 	if len(d.Images) > 0 {
 		var imgs []string

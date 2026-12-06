@@ -153,7 +153,7 @@ func clineGet(ctx context.Context, key, path string, out any) error {
 	ClineClient(req.Header)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return err
 	}
@@ -166,8 +166,14 @@ func clineGet(ctx context.Context, key, path string, out any) error {
 	}
 	_ = json.Unmarshal(b, &env)
 	if res.StatusCode >= 300 {
-		if env.Error != "" {
-			return fmt.Errorf("%w: %s", clineStatus(res.StatusCode), env.Error)
+		msg := env.Error
+		if res.StatusCode == http.StatusUnauthorized {
+			// the key itself, which is all clineGet is asked with: the
+			// card says so, not only Cline's advice to its own app
+			msg = strings.TrimPrefix(msg+" — "+ClineKeyHint, " — ")
+		}
+		if msg != "" {
+			return fmt.Errorf("%w: %s", clineStatus(res.StatusCode), msg)
 		}
 		return clineStatus(res.StatusCode)
 	}

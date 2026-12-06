@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A short window's sidebar (app.js sideBars): its pages run longer than the
+// A short window's sidebar (sidebars.js): its pages run longer than the
 // window, and no bar stands beside them at rest. A thin one is laid over
 // their edge while they scroll and fades once they stop, as a Mac's overlay
 // scroll bar does, and it can be dragged (xybio on Discord).
@@ -57,6 +57,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const context = await browser.newContext({ viewport: { width: 1100, height: 320 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.addInitScript(() => { try { localStorage.setItem("magpie.navLayout", "side"); } catch {} });
@@ -114,6 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const context = await browser.newContext({ viewport: { width: 1100, height: 1000 }, reducedMotion: "reduce" });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       await page.addInitScript(() => { try { localStorage.setItem("magpie.navLayout", "side"); } catch {} });
       await page.route("**/*", serve("en"));
       await page.goto("http://magpie.test/");

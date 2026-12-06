@@ -7,11 +7,14 @@ package provider
 // the account's name in lower case; the vendor's or plugin's sign-in is
 // never written to. It is shown wherever the account is: the Usage page,
 // the menu bar, magpie accounts, magpie quota and /v1/magpie/quotas
-// (SubscriptionQuota.Alias, Quota.Alias).
+// (SubscriptionQuota.Alias, Quota.Alias), the Usage page's Accounts and
+// the request log's Account filter, a gateway key's accounts, and the
+// Routing page (which reads accountNames from /api/providers).
 
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -62,6 +65,38 @@ func (p Provider) AccountName(user string) string {
 	return names[accountKey(user)]
 }
 
+// AccountByName is the one of users, accounts of the subscription id, that
+// the user named ref (AccountNameOf, compared without case), "" when none
+// is: an alias picks an account wherever its email does (#4532). It is an
+// error when the name is two accounts', or another account's email or
+// name as magpie lists it, which would then pick one of them by guess.
+func AccountByName(id string, users []string, ref string) (string, error) {
+	ref = cleanAccountName(ref)
+	if ref == "" {
+		return "", nil
+	}
+	var named []string
+	for _, u := range users {
+		if strings.EqualFold(AccountNameOf(id, u), ref) {
+			named = append(named, u)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return "", nil
+	case 1:
+	default:
+		return "", fmt.Errorf("%q is the name of %d accounts, %q: name one by its email, or give them names apart (magpie accounts alias)", ref, len(named), named)
+	}
+	for _, u := range users {
+		email, _, _ := strings.Cut(u, " · ")
+		if !strings.EqualFold(u, named[0]) && (strings.EqualFold(u, ref) || strings.EqualFold(strings.TrimSpace(email), ref)) {
+			return "", fmt.Errorf("%q is the name of %s and the email of %s: name it by its email, or give %s another name (magpie accounts alias)", ref, named[0], u, named[0])
+		}
+	}
+	return named[0], nil
+}
+
 // AccountNameOf is the name the user gave the account user of the
 // subscription id, "" when none.
 func AccountNameOf(id, user string) string {
@@ -72,6 +107,91 @@ func AccountNameOf(id, user string) string {
 		return s.AccountNames[accountKey(user)]
 	}
 	return ""
+}
+
+// AccountShown is how the account user of p is shown: by the name the
+// user gave it, else by the name its plugin's usage gives it (PluginUserOf),
+// else as its vendor names it. Records and lists keep the vendor's name,
+// the key the user's name is kept by, and look this up as they are shown,
+// so a rename reaches what came before it too
+// (magpie-community/plugins#310: a renamed Kiro account read by its old
+// name on the requests after).
+func (p Provider) AccountShown(user string) string {
+	if n := p.AccountName(user); n != "" {
+		return n
+	}
+	return cmp.Or(p.PluginUser(user), user)
+}
+
+// PluginUser is PluginUserOf the account user of p, "" for a provider no
+// plugin gives.
+func (p Provider) PluginUser(user string) string {
+	if !p.IsPlugin() {
+		return ""
+	}
+	return usageUser(p.Account.plugin.ID, user)
+}
+
+// AccountShownOf is AccountShown for the account user of the provider id.
+func AccountShownOf(id, user string) string { return cmp.Or(AccountLabelOf(id, user), user) }
+
+// AccountLabelOf is the name the account user of id goes by besides
+// user itself: the user's own (AccountNameOf), else its plugin's
+// (PluginUserOf); "" for none. id is a provider's or "plugin:<id>", as
+// logins name a plugin's accounts.
+func AccountLabelOf(id, user string) string {
+	id = labelProvider(id)
+	return cmp.Or(AccountNameOf(id, user), PluginUserOf(id, user))
+}
+
+// labelProvider is the provider id behind id, a provider's or
+// "plugin:<id>" as logins name a plugin's accounts.
+func labelProvider(id string) string {
+	if p, ok := strings.CutPrefix(id, "plugin:"); ok {
+		return PluginID(p)
+	}
+	return id
+}
+
+// PluginUserOf is the name a plugin's usage gives its account user
+// (usage().user, a masked phone) where that isn't user itself, "" for
+// none or one not read. A plugin's accountId is the account's key in
+// magpie (its own name, proxy and gateway key are kept by it), so
+// codearts keeps an IAM id there, iam::<domain>:user:<name>, and tells
+// the phone only in usage (#4416). It is shown, never kept: what was read
+// this run, else the last reading quotas.json has, so a read that fails
+// or hasn't been made yet shows what was known, or user, never nothing.
+func PluginUserOf(id, user string) string {
+	pp, ok := pluginOfAgent(id)
+	if !ok {
+		return ""
+	}
+	return usageUser(pp.ID, user)
+}
+
+// usageUser is PluginUserOf of the plugin's provider pid.
+func usageUser(pid, user string) string {
+	key := strings.ToLower(strings.TrimSpace(user))
+	if key == "" {
+		return ""
+	}
+	other := func(u string) string {
+		if u = strings.TrimSpace(u); strings.EqualFold(u, key) {
+			return ""
+		}
+		return u
+	}
+	loginUsageCache.Lock()
+	e := loginUsageCache.m["plugin:"+pid+"/"+key]
+	loginUsageCache.Unlock()
+	if u := other(e.q.User); u != "" {
+		return u
+	}
+	c := &lastQuotas
+	c.Lock()
+	defer c.Unlock()
+	c.load()
+	return other(c.m[PluginID(pid)+"/"+key].Q.User)
 }
 
 // SetAccountName names the account ref of the subscription id; "" takes
@@ -111,14 +231,54 @@ func SetAccountName(id, ref, name string) error {
 
 // withAccountNames is qs with each account's name of the user's own on
 // its card, else the name of the key plan it stands for (Seat), as
-// Alias. qs is not changed: it is a cache's.
+// Alias; Named when Alias is the user's own name. qs is not changed: it
+// is a cache's.
 func withAccountNames(qs []SubscriptionQuota) []SubscriptionQuota {
-	out := make([]SubscriptionQuota, len(qs))
-	for i, q := range qs {
+	out := withKeyNames(qs)
+	for i, q := range out {
 		if q.From == "" {
-			q.Alias = cmp.Or(AccountNameOf(q.Provider, q.User), q.Seat)
+			own := AccountNameOf(labelProvider(q.Provider), q.User)
+			q.Alias, q.Named = AccountAlias(q.Provider, q.User, q.Seat), own != ""
 		}
 		out[i] = q
 	}
 	return out
 }
+
+// withKeyNames is a copy of qs with each key's card (Key) named as the
+// key is now (KeyShownOf): a card keeps the name its key had when it was
+// read, and a rename shows on the next card served, not the next read.
+// The kept cards are left as they were read.
+func withKeyNames(qs []SubscriptionQuota) []SubscriptionQuota {
+	out := slices.Clone(qs)
+	for i, q := range out {
+		if q.Key != "" && q.From == "" {
+			out[i].User = KeyShownOf(q.Provider, q.Key, q.User)
+		}
+	}
+	return out
+}
+
+// Named is qs with each account's name on its card, as withAccountNames
+// gives it: for cards read outside the Usage page's (LoginUsage's, a
+// check-in's), so every card names an account the same way.
+func Named(qs []SubscriptionQuota) []SubscriptionQuota { return withAccountNames(qs) }
+
+// AccountAlias is the name a card or row of the account user of id goes
+// by besides user (its Alias): the user's own, else its plugin's
+// (AccountLabelOf), else seat, the key plan it stands in for.
+func AccountAlias(id, user, seat string) string {
+	return cmp.Or(AccountLabelOf(id, user), seat)
+}
+
+// NamedBy is Named of cards kept by account, as LoginUsage keeps them.
+func NamedBy(m map[string]SubscriptionQuota) map[string]SubscriptionQuota {
+	for k, q := range m {
+		m[k] = withAccountNames([]SubscriptionQuota{q})[0]
+	}
+	return m
+}
+
+// Shown is how the card's account is shown: its name (Alias, set by
+// withAccountNames), else as its vendor names it.
+func (q SubscriptionQuota) Shown() string { return cmp.Or(q.Alias, q.User) }

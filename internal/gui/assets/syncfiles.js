@@ -1,0 +1,700 @@
+// Settings › Sync's forms: the server's (WebDAV, S3, GitHub or Azure
+// Blob), Export and
+// Import, what putting a file's sign-ins in came to (qianxunji,
+// curtinp118 on Discord), and the asks before a Restore or an Upload
+// (#847, #5720). app.js imports this when one of them opens (syncFile), so
+// it weighs nothing on the core.
+
+// syncBar ends a Sync form with its error line and its buttons, and gives
+// back what says the error; autobackup.js's passphrase form uses it too
+window.syncBar = function (ed, err, ...tools) {
+  const bar = el("div", "bar");
+  bar.append(...tools);
+  const error = el("div", "editor-error", "");
+  error.setAttribute("role", "alert");
+  ed.append(error, bar);
+  return (msg) => { ed.querySelector(".editor-error").textContent = msg || ""; };
+};
+
+// davForm: the kind picked shows one set of fields; drafts survive switching.
+// Inactive servers keep their settings for moving sync back.
+window.davForm = function (v) {
+  const ed = el("div", "editor sync-form");
+  const active = v.on ? (v.kind || "webdav") : "";
+  let kind = active || "webdav";
+  const saved = t("saved · type a new one to replace it");
+  const servers = syncServers(v);
+  const server = (k) => active === k ? v : servers[k] || {};
+  const dav = server("webdav"), bk = server("s3"), gh = server("github"), az = server("azure");
+  const url = input(dav.url || "", "https://dav.jianguoyun.com/dav/");
+  const user = input(dav.user || "", t("user name"));
+  const pass = input("", dav.passwordSet ? saved : t("password, or an app password"), "password");
+  // s3://bucket/prefix, as the address is kept
+  const [bucketName, prefixName] = (() => { const m = /^s3:\/\/([^/]*)\/?(.*)$/i.exec(bk.url || ""); return m ? [m[1], m[2]] : ["", ""]; })();
+  const endpoint = input(bk.endpoint || "", "https://<account>.r2.cloudflarestorage.com");
+  const bucket = input(bucketName, t("bucket name"));
+  const prefix = input(prefixName, t("optional"));
+  const region = input(bk.region || "", t("us-east-1, or auto for R2"));
+  const keyID = input(bk.user || "", "AKIA…");
+  const secret = input("", bk.passwordSet ? saved : t("secret access key"), "password");
+  const [pathL, pathStyle] = tick(t("Path-style: the bucket in the path, not the host name"), !!bk.pathStyle);
+  const ghParts = /^github:\/\/([^/]+\/[^/]+)\/?(.*)$/i.exec(gh.url || "");
+  const repo = input(ghParts?.[1] || "", "owner/repo");
+  const branch = input(gh.branch || "", t("default branch"));
+  const ghPrefix = input(ghParts?.[2] || "", t("optional"));
+  const token = input("", gh.passwordSet ? saved : t("GitHub token"), "password");
+  // Azure Blob's (canlee886 on X): the container's SAS URL as the portal
+  // gives it, pasted whole; the server keeps its token as the secret and
+  // shows the address back without it. The account key instead goes under
+  // Advanced
+  const container = input(az.container || "", "https://<account>.blob.core.windows.net/<container>?sv=…&sig=…");
+  const accountKey = input("", az.accountKey ? saved : t("storage account key"), "password");
+  accountKey.setAttribute("aria-label", t("Account key"));
+  const azKeyL = el("div", "sync-azure-key");
+  azKeyL.append(el("span", "", t("Account key")), accountKey);
+  const phrase = input("", v.passphraseSet ? saved : t("the same on every computer"), "password");
+  // what syncs (#6428, jinpwng on X): a part not ticked stays as it is on
+  // each computer, and the server keeps the others' copy of it
+  const [provL, prov] = tick(t("Providers"), v.providers !== false);
+  const [keysL, keys] = tick(t("With their API keys"), v.keys !== false);
+  keysL.classList.add("sync-sub-tick");
+  const [setL, sets] = tick(t("Settings"), v.settings !== false);
+  const [agentsL, agents] = tick(t("Agents' models"), v.agents !== false);
+  const [libL, lib] = tick(t("Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins"), v.library !== false);
+  const [memL, mem] = tick(t("Memory: what the agents know, merged memory by memory"), v.memory !== false);
+  // the library's skills and MCP servers, each left out on its own
+  // (GenevaVelm7852 on X: Ubuntu and Windows 11, each with servers of its
+  // own): one left out stays as it is here and the server's goes on for
+  // the others. This computer's choice, never in the setup text
+  const [skL, sk] = tick(t("Skills"), v.skills !== false);
+  const [mcpL, mcp] = tick(t("MCP servers"), v.mcp !== false);
+  const libShow = () => { skL.hidden = mcpL.hidden = !lib.checked; };
+  libShow();
+  lib.onchange = libShow;
+  // rarely changed: under Advanced, open when one is set away from its default
+  // only the providers' list and keys sync, each provider's settings stay
+  // on this computer (StudyingPython on X). This computer's choice, never
+  // in the setup text
+  const [ownL, own] = tick(t("Sync only the providers' list and API keys"), !!v.providerSettingsHere);
+  const keysShow = () => { keysL.hidden = ownL.hidden = !prov.checked; };
+  keysShow();
+  prov.onchange = keysShow;
+  const [profL, prof] = tick(t("Profiles"), v.profiles !== false);
+  // usage: off unless picked, each computer its own (#542)
+  const [useL, use] = tick(t("Usage: this computer's calls, for the Usage page on the others"), !!v.usage);
+  // sign-ins: off unless picked, sealed with the passphrase like the rest
+  // (qianxunji, curtinp118 on Discord); what it lets in is said beside it
+  const [siL, si] = tick(t("Sign-ins: subscription accounts and plugin sign-ins"), !!v.signIns);
+  const siSay = el("div", "hint sync-signins-say", t("Another computer that syncs is signed in without signing in again. Anyone with the passphrase and the server's file can use these accounts. An account used on two computers can be signed out on one when the other renews it."));
+  // subscriptions whose sign-ins stay on this computer (Ethereal499 on X:
+  // Claude, wary of where it is used): theirs here never go up, the
+  // server's never come in, and none here is taken away
+  let except = [...(v.signInsExcept || [])];
+  const exL = el("div", "sync-sub-tick sync-except");
+  const exPick = el("div", "sync-except-pick");
+  // one left out that isn't here now stays, to be taken out of the field
+  const exDraw = () => provCombo("provField", exPick, {
+    items: (providers?.providers || []).filter((p) => p.account).map((p) => ({ id: p.id, name: p.name || p.id, icon: p.icon })),
+    value: except, label: "Not synced", placeholder: "None", empty: "No subscriptions yet", pick: (ids) => { except = ids; exDraw(); },
+  });
+  exDraw();
+  if (!providers) loadProviders().catch(() => {}).then(() => exPick.isConnected && exDraw());
+  exL.append(el("span", "", t("Not synced")), exPick);
+  const siShow = () => { siSay.hidden = exL.hidden = !si.checked; };
+  siShow();
+  si.onchange = siShow;
+  // the agents' own settings files, key by key (library.CollectAgentFiles):
+  // off unless picked, and what never goes is said beside it
+  const [afL, af] = tick(t("Agents' own settings: Claude Code, Codex and Pi"), !!v.agentFiles);
+  const afSay = el("div", "hint sync-agentfiles-say", t("Without keys, sign-ins, models or magpie's own entries. Nothing here is taken out, and a file is copied aside before it changes."));
+  const afShow = () => { afSay.hidden = !af.checked; };
+  afShow();
+  af.onchange = afShow;
+  // GitHub's: who the commits are by (IceCodeNew, #4579). GitHub Actions'
+  // bot unless another is named, so no sync counts in the token owner's
+  // contributions; a GitHub App's bot can go here. Sent only when it isn't
+  // the default, or wasn't before
+  const def = v.commitDefault || {};
+  const gitName = input(gh.gitName || def.name || "", t("Name"));
+  const gitEmail = input(gh.gitEmail || def.email || "", t("Email"), "email");
+  gitName.setAttribute("aria-label", t("Name"));
+  gitEmail.setAttribute("aria-label", t("Email"));
+  const asDefault = el("button", "text sync-commit-default", t("Use default"));
+  const commitL = el("div", "sync-commit-as");
+  commitL.append(el("span", "", t("Commit as")), gitName, gitEmail, asDefault);
+  const commitSay = el("div", "hint sync-commit-say", t("A GitHub App's bot: <slug>[bot] and <app id>+<slug>[bot]@users.noreply.github.com"));
+  const commitDefault = () => { const n = gitName.value.trim(), m = gitEmail.value.trim(); return !n && !m || n === def.name && m === def.email; };
+  const defShow = () => { asDefault.hidden = commitDefault(); };
+  for (const i of [gitName, gitEmail]) i.addEventListener("input", defShow);
+  defShow();
+  asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
+  const what = el("div", "stack");
+  what.append(provL, keysL, setL, agentsL, libL, memL);
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey });
+  advIn.append(commitL, commitSay, azKeyL, ownL, profL, skL, mcpL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
+    ...field(t("User"), user),
+    ...field(t("Password"), pass)];
+  const s3Fields = [...field(t("Endpoint"), endpoint, t("Empty for AWS S3; for R2, B2, MinIO and the like, their S3 API address.")),
+    ...field(t("Bucket"), bucket),
+    ...field(t("Prefix"), prefix, t("The backup goes in a folder named magpie under it.")),
+    ...field(t("Region"), region),
+    ...field(t("Access key"), keyID),
+    ...field(t("Secret"), secret),
+    ...field("", pathL, t("MinIO and most NAS servers need it."))];
+  const ghFields = [...field(t("Repository"), repo, t("An existing private GitHub repository, in owner/repo form.")),
+    ...field(t("Branch"), branch, t("Empty uses the repository's default branch. Empty repositories are initialized by the first sync; other branches must already exist.")),
+    ...field(t("Folder"), ghPrefix, t("The encrypted backup goes in <folder>/magpie/magpie.magpie-backup. Each update creates a commit.")),
+    ...field(t("GitHub token"), token, t("A fine-grained token for this repository with Contents: read and write. Kept on this computer, separately from the library's GitHub token."))];
+  const azFields = field(t("Container"), container, az.passwordSet && !az.accountKey
+    ? t("Its SAS token is saved: paste a new SAS URL to replace it.")
+    : t("The container's SAS URL, with Read, Add, Create, Write, Delete and List. A folder named magpie is made in it."));
+  // which one is synced to, and that the other's settings stay
+  const to = field(t("Sync to"), segs(Object.entries(syncNames).map(([id, n]) => [id, id === active ? t("{kind} · on", { kind: n }) : n]), kind, (k) => { kind = k; show(); }), " ");
+  const where = to[1].querySelector(".hint");
+  const save = el("button", "text primary", "");
+  const other = Object.keys(servers).map((k) => syncNames[k]).filter(Boolean).join(" / ");
+  const show = () => {
+    for (const x of davFields) x.hidden = kind !== "webdav";
+    for (const x of s3Fields) x.hidden = kind !== "s3";
+    for (const x of ghFields) x.hidden = kind !== "github";
+    for (const x of azFields) x.hidden = kind !== "azure";
+    azKeyL.hidden = kind !== "azure";
+    commitL.hidden = commitSay.hidden = kind !== "github";
+    where.textContent = !active ? ""
+      : kind === active ? (other ? t("Syncing here now. The {other} settings are kept, not synced to: pick {other} to see them.", { other }) : t("Syncing here now."))
+      : t("{active} is synced to now. Saving moves sync here; the {active} settings are kept for moving back.", { active: syncNames[active] });
+    where.hidden = !active;
+    save.textContent = !active ? t("Turn on") : kind === active ? t("Save") : t("Move sync to {kind}", { kind: syncNames[kind] });
+  };
+  ed.append(...to,
+    ...davFields, ...s3Fields, ...ghFields, ...azFields,
+    ...field(t("Passphrase"), phrase, t("The file is sealed with it on this computer; the server only ever sees it sealed. Keep it: without it the file can't be opened.")),
+    ...field(t("What syncs"), what, t("What isn't ticked stays as it is on each computer.")),
+    ...field("", adv));
+  show();
+  const off = v.on ? el("button", "text danger", t("Turn off")) : el("span");
+  const cancel = el("button", "text", t("Cancel"));
+  // this setup as text, for another computer (WJaunita45604 on X): sealed
+  // with the passphrase, which the text never holds
+  const copySetup = v.on ? el("button", "text sync-copy", t("Copy setup")) : el("span");
+  // what saving would sync, before it does (#6428)
+  const peek = el("button", "text sync-peek", t("Preview"));
+  const said = syncBar(ed, "", off, copySetup, el("span", "grow"), cancel, peek, save);
+  const say = (msg, note) => { said(msg); ed.querySelector(".editor-error").classList.toggle("note", !!note); };
+  copySetup.onclick = async () => {
+    try {
+      const r = await api("davsync/setup-text", {});
+      await copy(r.text, t("Sync setup"), copySetup, t("Sync setup copied: the server and its password, sealed with your passphrase. On the other computer, paste it into this form and type the same passphrase."));
+    } catch (e) { say(t(e.message)); }
+  };
+  // a setup copied on another computer, pasted in any field here, fills
+  // the form once the passphrase it was sealed with is typed
+  let pasted = "";
+  const fill = (s) => {
+    kind = /^s3:\/\//i.test(s.url) ? "s3" : /^github:\/\//i.test(s.url) ? "github" : /^azure:\/\//i.test(s.url) ? "azure" : "webdav";
+    if (kind === "s3") {
+      const m = /^s3:\/\/([^/]*)\/?(.*)$/i.exec(s.url);
+      bucket.value = m[1]; prefix.value = m[2];
+      endpoint.value = s.endpoint || ""; region.value = s.region || ""; keyID.value = s.user || ""; secret.value = s.password || ""; pathStyle.checked = !!s.pathStyle;
+    } else if (kind === "github") {
+      const m = /^github:\/\/([^/]+\/[^/]+)\/?(.*)$/i.exec(s.url);
+      repo.value = m?.[1] || ""; ghPrefix.value = m?.[2] || ""; branch.value = s.branch || ""; token.value = s.password || "";
+      gitName.value = s.gitName || def.name || ""; gitEmail.value = s.gitEmail || def.email || ""; defShow();
+      if (s.gitName) adv.open = true;
+    } else if (kind === "azure") {
+      // azure://<account>/<container>[/<prefix>] back to the portal's
+      // address, the SAS token after it; an account key in its own field
+      const m = /^azure:\/\/([^/]+)\/?(.*)$/i.exec(s.url) || [];
+      const e = (s.endpoint || "").replace(/\/+$/, "");
+      const sas = /(^|&)sig=/.test(s.password || "");
+      container.value = (e ? (e.includes("://") ? e : "https://" + e) : "https://" + m[1] + ".blob.core.windows.net") + "/" + (m[2] || "") + (sas ? "?" + s.password : "");
+      accountKey.value = sas ? "" : s.password || "";
+      if (accountKey.value) adv.open = true;
+    } else { url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; }
+    keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles;
+    // left out only when the setup says so: one from before the choice syncs them
+    prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
+    keysShow();
+    libShow();
+    if (!prof.checked || use.checked || si.checked || af.checked) adv.open = true;
+    siShow();
+    afShow();
+    // the kind picked as a click on it would, its thumb moved too
+    to[1].querySelector(`.segs [data-seg="${kind}"]`)?.click();
+    show();
+  };
+  const openPasted = async () => {
+    if (!pasted) return true;
+    if (!phrase.value) {
+      say(t("Type the passphrase sync uses on the other computer: the pasted setup is sealed with it"), true);
+      phrase.focus();
+      return false;
+    }
+    try {
+      fill(await api("davsync/setup-open", { text: pasted, passphrase: phrase.value }));
+      pasted = "";
+      say(t("Filled in from the pasted setup."), true);
+      return true;
+    } catch (e) { say(t(e.message)); return false; }
+  };
+  ed.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text") || "";
+    if (!text.includes("magpie-sync:")) return;
+    e.preventDefault();
+    pasted = text;
+    openPasted();
+  });
+  phrase.addEventListener("keydown", (e) => { if (e.key === "Enter" && pasted) openPasted(); });
+  phrase.addEventListener("change", () => { if (pasted) openPasted(); });
+  cancel.onclick = () => { syncOpen = ""; renderSync(); };
+  off.onclick = async () => { syncOpen = ""; renderSync(await api("davsync/off", {}).catch(() => null) || undefined); };
+  // form: the setup as typed, or a reason it can't be saved yet
+  const form = () => {
+    const b = bucket.value.trim(), p = prefix.value.trim().replace(/^\/+|\/+$/g, "");
+    if (kind === "s3" && !b) return t("Name the bucket");
+    const azURL = container.value.trim();
+    if (kind === "azure" && !/^https?:\/\/[^/?#]+\/[^/?#]/i.test(azURL)) return t("Paste the container's SAS URL");
+    if (kind === "azure" && !az.passwordSet && !/[?&]sig=/.test(azURL) && !accountKey.value.trim()) return t("Paste the SAS URL with its token, or give the account key under Advanced");
+    const repository = repo.value.trim().replace(/^https:\/\/github\.com\//i, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+    const ghFolder = ghPrefix.value.trim().replace(/^\/+|\/+$/g, "");
+    if (kind === "github" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return t("Name the GitHub repository as owner/repo");
+    if (kind === "github" && !gh.passwordSet && !token.value.trim()) return t("Enter a GitHub token with Contents read and write permission");
+    const asName = gitName.value.trim(), asEmail = gitEmail.value.trim(), custom = !commitDefault();
+    if (kind === "github" && custom && (!asName || !asEmail)) return t("Give the name and the email commits are made as, or Use default");
+    if (kind === "github" && custom && !/^[^\s<>@]+@[^\s<>@.]+(\.[^\s<>@.]+)+$/.test(asEmail)) return t("The email commits are made as must be an address");
+    if (kind === "github" && custom && /[<>]/.test(asName)) return t("The name commits are made as can't have < or > in it");
+    if (!v.passphraseSet && !phrase.value) return t("Pick a passphrase: the file is sealed with it");
+    const where = kind === "github"
+      ? { url: "github://" + repository + (ghFolder ? "/" + ghFolder : ""), branch: branch.value.trim(), password: token.value.trim(),
+        ...(custom || gh.gitName ? { gitName: custom ? asName : "", gitEmail: custom ? asEmail : "" } : {}) }
+      : kind === "azure"
+      ? { container: azURL, password: accountKey.value.trim() }
+      : kind === "s3"
+      ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked }
+      : { url: url.value.trim(), user: user.value.trim(), password: pass.value };
+    // a part left out is said; one synced only when it was left out before,
+    // so a setup from before the choice is saved as it was
+    const outs = {};
+    for (const [k, c] of [["providers", prov], ["settings", sets], ["profiles", prof]]) if (!c.checked || v[k] === false) outs[k] = c.checked;
+    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}) };
+  };
+  peek.onclick = async () => {
+    if (!(await openPasted())) return;
+    const f = form();
+    if (typeof f === "string") return say(f);
+    peek.classList.add("busy");
+    try { askSyncPreview(await api("davsync/preview", { form: f }), () => save.click()); } catch (e) { say(t(e.message)); }
+    peek.classList.remove("busy");
+  };
+  save.onclick = async () => {
+    if (!(await openPasted())) return;
+    const f = form();
+    if (typeof f === "string") return say(f);
+    save.classList.add("busy");
+    try {
+      const r = await api("davsync/save", f);
+      if (!r.error) syncOpen = "";
+      renderSync(r);
+      if (r.error) return;
+      refreshAfterSync();
+    } catch (e) {
+      save.classList.remove("busy");
+      say(e.message);
+    }
+  };
+  return ed;
+};
+
+// libraryParts: Export's and Import's Advanced, the library's skills and
+// MCP servers each left out on its own (GenevaVelm7852 on X: Ubuntu and
+// Windows 11, each with servers of its own); one left out of an import
+// stays as it is here. Shown while the library is ticked.
+function libraryParts(lib) {
+  const [skL, sk] = tick(t("Skills"), true);
+  const [mcpL, mcp] = tick(t("MCP servers"), true);
+  const [adv, inner] = advFold({ cls: "advanced sync-library-parts", editor: true, inner: "stack" });
+  inner.append(skL, mcpL);
+  const show = () => { adv.hidden = !lib.checked; };
+  show();
+  lib.onchange = show;
+  return [adv, sk, mcp];
+}
+
+window.exportForm = function () {
+  const ed = el("div", "editor sync-form");
+  const p1 = input("", t("passphrase"), "password");
+  const p2 = input("", t("again"), "password");
+  const [keysL, keys] = tick(t("With the providers' API keys"), true);
+  const [libL, lib] = tick(t("With the library: instructions, MCP servers, skills, hooks, subagents and Claude plugins"), true);
+  const [memL, mem] = tick(t("With memory: what the agents know"), true);
+  const [useL, use] = tick(t("With the usage history"), true);
+  // sign-ins: off unless picked (qianxunji, curtinp118 on Discord)
+  const [siL, si] = tick(t("With the sign-ins: subscription accounts and plugin sign-ins"), false);
+  // the agents' own settings: off unless picked, never a key or magpie's own
+  const [afL, af] = tick(t("With the agents' own settings: Claude Code, Codex and Pi"), false);
+  const what = el("div", "stack");
+  what.append(keysL, libL, memL, useL, siL, afL);
+  const [libAdv, sk, mcp] = libraryParts(lib);
+  const passF = field(t("Passphrase"), p1, t("Needed to open the file. Subscriptions aren't in it: sign in to them on the other computer."));
+  const passSay = passF[1].querySelector(".hint");
+  si.onchange = () => {
+    passSay.textContent = si.checked ? t("Needed to open the file. The sign-ins are in it: anyone with the file and the passphrase can use those accounts, so pick a strong one.")
+      : t("Needed to open the file. Subscriptions aren't in it: sign in to them on the other computer.");
+  };
+  ed.append(...passF, ...field("", p2), ...field("", what), libAdv);
+  const go = el("button", "text primary", t("Export"));
+  const cancel = el("button", "text", t("Cancel"));
+  const say = syncBar(ed, "", el("span", "grow"), cancel, go);
+  cancel.onclick = () => { syncOpen = ""; renderSync(); };
+  go.onclick = async () => {
+    if (!p1.value) return say(t("Pick a passphrase: the file is sealed with it"));
+    if (p1.value !== p2.value) return say(t("The two passphrases differ"));
+    go.classList.add("busy");
+    try {
+      const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
+      ed.replaceChildren(el("div", "done", t("Saved to {path}", { path: r.path })));
+    } catch (e) {
+      go.classList.remove("busy");
+      say(e.message);
+    }
+  };
+  return ed;
+};
+
+// signInsSaid: what putting a backup's sign-ins in did, as lines
+window.signInsSaid = function (r) {
+  const lines = [t("Sign-ins: {added} added, {updated} updated, {kept} kept as they are here", { added: r.added || 0, updated: r.updated || 0, kept: r.kept || 0 })];
+  if (r.kept) lines.push(t("One kept as it is here was renewed later here, or is the account the agent itself is signed in with."));
+  if (r.codex) lines.push(t("Codex is signed in with the backup's account."));
+  return lines;
+};
+
+window.importForm = function () {
+  const ed = el("div", "editor sync-form");
+  let data = "";
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".magpie-backup";
+  file.hidden = true;
+  const name = el("span", "fname", t("No file chosen"));
+  const pick = el("button", "text", t("Choose…"));
+  pick.onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files[0];
+    if (!f) return;
+    // as base64 in JSON: the app's web view drops a File sent as the body
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    data = btoa(bin);
+    name.textContent = f.name;
+  };
+  const pf = el("div", "pair");
+  pf.append(name, pick, file);
+  const pass = input("", t("passphrase"), "password");
+  const [agentsL, agents] = tick(t("Set the agents' models too"), true);
+  const [libL, lib] = tick(t("Bring in the library too: instructions, MCP servers, skills, hooks, subagents and Claude plugins"), true);
+  const [memL, mem] = tick(t("Bring in memory too, merged with the memories here"), true);
+  const [useL, use] = tick(t("Bring in the usage history too, merged with the one here"), true);
+  const [siL, si] = tick(t("Bring in the sign-ins too, when the file has them"), true);
+  const [afL, af] = tick(t("Bring in the agents' own settings too, when the file has them"), true);
+  const what = el("div", "stack");
+  what.append(agentsL, libL, memL, useL, siL, afL);
+  const [libAdv, sk, mcp] = libraryParts(lib);
+  ed.append(...field(t("File"), pf), ...field(t("Passphrase"), pass), ...field("", what, t("Providers with the same id are replaced; one that came without a key keeps the key it has here. The library replaces the one here, which is kept with its backups.")), libAdv);
+  const go = el("button", "text primary", t("Import"));
+  const cancel = el("button", "text", t("Cancel"));
+  const say = syncBar(ed, "", el("span", "grow"), cancel, go);
+  cancel.onclick = () => { syncOpen = ""; renderSync(); };
+  go.onclick = async () => {
+    if (!data) return say(t("Choose a file first"));
+    go.classList.add("busy");
+    try {
+      const r = await api("backup/import", { data, pass: pass.value, agents: agents.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
+      const lines = [t("Providers: {added} added, {replaced} replaced; {profiles} profiles; {agents} agent settings changed", { added: r.Added, replaced: r.Replaced, profiles: r.Profiles, agents: r.Agents })];
+      if (r.NeedKey?.length) lines.push(t("Needs a key: {names}", { names: r.NeedKey.join(", ") }));
+      if (r.SignIns) lines.push(...signInsSaid(r.SignIns));
+      // a backup carries a subscription's settings, its sign-in only when
+      // made with them
+      if (r.SignIn?.length) lines.push(r.SignIns
+        ? t("This backup's settings use {names}, which isn't signed in on this computer, and the backup has no sign-in for it. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(r.SignIn) })
+        : t("This backup's settings use {names}, which isn't signed in on this computer. A backup carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(r.SignIn) }));
+      if (r.Plugins?.length) lines.push(t("Plugins added: {names}", { names: r.Plugins.join(", ") }));
+      for (const [spec, error] of Object.entries(r.PluginErrors || {})) lines.push(t("Couldn't add the plugin {spec}: {error}", { spec, error }));
+      if (r.Library) lines.push(t("Library brought in and written into the agents"));
+      if (r.Usage != null) lines.push(t("Usage history: {n} calls added", { n: r.Usage }));
+      for (const p of r.LibraryProblems || []) lines.push(t("{agent} couldn't get {what}: {error}", { agent: p.agent, what: p.what, error: p.error }));
+      const ar = r.AgentFiles, agentName = (id) => ({ claude: "Claude Code", codex: "Codex", pi: "Pi" })[id] || state?.agents?.find((a) => a.id === id)?.name || id;
+      const names = ar?.written?.map(agentName).join(t(", "));
+      if (names) lines.push(ar.backup ? t("Agents' settings put in: {names}. The files as they were are in {path}", { names, path: ar.backup }) : t("Agents' settings put in: {names}", { names }));
+      else if (ar) lines.push(t("Agents' settings: the same as here"));
+      for (const p of ar?.problems || []) lines.push(t("{agent}'s settings couldn't be put in: {error}", { agent: agentName(p.agent), error: p.error }));
+      ed.replaceChildren(...lines.map((l) => el("div", "done", l)));
+      refreshAfterSync();
+    } catch (e) {
+      go.classList.remove("busy");
+      say(e.message);
+    }
+  };
+  return ed;
+};
+
+// askRestore asks before the server's setup replaces this computer's
+// (#847); what is here is kept, and the notice it leaves can undo it.
+window.askRestore = function (v, parts) {
+  const ed = el("div", "editor restore-ask");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("Restore from the server?")));
+  ed.append(head);
+  const goes = ["providers", "settings", "profiles", "agents", "library"].filter((p) => v[p] !== false);
+  ed.append(el("p", "lib-confirm", t("This computer's {parts} become the ones on the server, as your other computers last synced them. Whatever was changed here since is replaced.", { parts: parts(goes) })));
+  ed.append(el("p", "lib-confirm", t("What is here now is sealed into the sync folder first, and Undo puts it back.")));
+  const err = el("p", "editor-error", "");
+  ed.append(err);
+  const bar = el("div", "bar");
+  const go = el("button", "text primary danger-fill", t("Restore setup"));
+  go.onclick = async (e) => {
+    e.stopPropagation();
+    go.disabled = true;
+    go.classList.add("busy");
+    try {
+      const r = await api("davsync/restore", {});
+      closeConfirmAsk();
+      renderSync(r);
+      if (r.error) return;
+      if (r.brought?.length) refreshAfterSync();
+      else status(t("This computer's setup is already the server's: nothing to restore"), "ok");
+    } catch (x) {
+      go.disabled = false;
+      go.classList.remove("busy");
+      err.textContent = x.message;
+    }
+  };
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.onclick = cancelAsk;
+  bar.append(el("span", "grow"), cancel, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  cancel.focus(NO_SCROLL);
+};
+
+// askUpload asks before this computer's setup replaces a server file that
+// isn't a backup; the server's file is kept in the sync folder first.
+window.askUpload = function (f) {
+  const ed = el("div", "editor restore-ask upload-ask");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("Replace the file on the server?")));
+  ed.append(head);
+  ed.append(el("p", "lib-confirm", t("This computer's setup goes up in place of the file on the server, and your other computers sync with it from then on.")));
+  if (f.what === "cut") ed.append(el("p", "lib-confirm", t("What another computer wrote into that file and has nowhere else is lost. If one of them synced it last, Sync now there may rebuild it instead.")));
+  ed.append(el("p", "lib-confirm", t("The file on the server is kept in the sync folder first.")));
+  const err = el("p", "editor-error", "");
+  ed.append(err);
+  const bar = el("div", "bar");
+  const go = el("button", "text primary danger-fill", t("Upload this computer's setup"));
+  go.onclick = async (e) => {
+    e.stopPropagation();
+    go.disabled = true;
+    go.classList.add("busy");
+    try {
+      const r = await api("davsync/upload", {});
+      closeConfirmAsk();
+      renderSync(r);
+    } catch (x) {
+      go.disabled = false;
+      go.classList.remove("busy");
+      err.textContent = x.message;
+    }
+  };
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.onclick = cancelAsk;
+  bar.append(el("span", "grow"), cancel, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  cancel.focus(NO_SCROLL);
+};
+
+// askSyncPreview shows what syncing now would do (#6428, jinpwng on X),
+// nothing done yet: what comes here, what goes to the server, and what
+// stays as it is. go is the form's save, when the preview is of a setup
+// not saved yet; otherwise the sync shown is the one run, or none.
+window.askSyncPreview = function (plan, go) {
+  const ed = el("div", "editor restore-ask sync-preview");
+  const draw = (plan, note) => {
+    ed.replaceChildren();
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("Preview of the sync")));
+    ed.append(head);
+    const by = (d) => (plan.parts ?? []).filter((p) => p.do === d);
+    const items = (p) => {
+      const list = el("div", "sync-items");
+      const shown = (p.items || []).slice(0, 8);
+      for (const it of shown) {
+        const r = el("div", "sync-item");
+        r.append(el("span", "", it.name || t(it.kind)), el("span", "sub", t({ added: "added", removed: "removed", changed: "changed" }[it.change] || it.change)));
+        list.append(r);
+      }
+      if ((p.items || []).length > shown.length) list.append(el("div", "sub", t("and {n} more", { n: p.items.length - shown.length })));
+      return list;
+    };
+    const ins = by("in"), ups = by("up");
+    const mem = plan.memory || { in: 0, up: 0 };
+    if (plan.empty) ed.append(el("p", "lib-confirm", t("The server has no backup yet: this computer's setup goes up.")));
+    for (const p of ins) {
+      ed.append(el("p", "lib-confirm", t("Comes here from the server: {part}", { part: syncParts([p.part]) })));
+      if (p.replaces) ed.append(el("p", "lib-confirm sub", t("It was changed here too: the server's newer one replaces it, and what is here is kept in the sync folder first.")));
+      if (p.items?.length) ed.append(items(p));
+    }
+    for (const p of ups) {
+      ed.append(el("p", "lib-confirm", t("Goes to the server from here: {part}", { part: syncParts([p.part]) })));
+      if (!plan.empty && p.items?.length) ed.append(items(p));
+    }
+    if (mem.in) ed.append(el("p", "lib-confirm", t("Memory: {n} come here", { n: mem.in })));
+    if (mem.up) ed.append(el("p", "lib-confirm", t("Memory: {n} go to the server", { n: mem.up })));
+    if (plan.signIns) ed.append(el("p", "lib-confirm", t("Sign-ins: {n} change here", { n: plan.signIns })));
+    if (plan.pluginsGone?.length) ed.append(el("p", "lib-confirm", t("Plugins removed here, as another computer removed them: {names}", { names: plan.pluginsGone.join(", ") })));
+    const nothing = !ins.length && !ups.length && !mem.in && !mem.up && !plan.signIns && !plan.pluginsGone?.length;
+    if (nothing) ed.append(el("p", "lib-confirm", t("Nothing to sync: this computer and the server are the same.")));
+    const same = by("same").map((p) => p.part), off = by("off").map((p) => p.part);
+    if (same.length && !nothing) ed.append(el("p", "lib-confirm sub", t("Already the same: {parts}", { parts: syncParts(same) })));
+    if (off.length) ed.append(el("p", "lib-confirm sub", t("Stays as it is on each computer: {parts}", { parts: syncParts(off) })));
+    const err = el("p", "editor-error", note || "");
+    err.setAttribute("role", "alert");
+    ed.append(err);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t(nothing && !go ? "Close" : "Cancel"));
+    cancel.onclick = cancelAsk;
+    bar.append(el("span", "grow"), cancel);
+    if (go || !nothing) {
+      const ok = el("button", "text primary", t(go ? "Save and sync" : "Sync now"));
+      ok.onclick = async (e) => {
+        e.stopPropagation();
+        if (go) { closeConfirmAsk(); go(); return; }
+        ok.disabled = true;
+        ok.classList.add("busy");
+        try {
+          const r = await api("davsync/sync-previewed", { token: plan.token });
+          closeConfirmAsk();
+          renderSync(r);
+          if (!r.error) refreshAfterSync();
+        } catch (x) {
+          // the server or this computer changed since: shown again, as it is now
+          try { draw(await api("davsync/preview", {}), t(x.message)); } catch (y) { ok.disabled = false; ok.classList.remove("busy"); err.textContent = t(y.message); }
+        }
+      };
+      bar.append(ok);
+    }
+    ed.append(bar);
+    cancel.focus(NO_SCROLL);
+  };
+  draw(plan);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  ed.querySelector(".bar .text")?.focus(NO_SCROLL);
+};
+
+// askUndoSync asks before the parts the last sync brought in go back to
+// how they were on this computer (#6428). A part changed here since is
+// named, and written over only when asked again.
+window.askUndoSync = function (v) {
+  const ed = el("div", "editor restore-ask sync-undo-ask");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("Undo the last sync?")));
+  ed.append(head);
+  const a = v.applied;
+  ed.append(el("p", "lib-confirm", t("This computer's {parts} go back to how they were before the sync {when}. The server and your other computers keep theirs.", { parts: syncParts(a.parts), when: syncWhen(a.at) })));
+  ed.append(el("p", "lib-confirm", t("What is here now is kept in the sync folder first.")));
+  const err = el("p", "editor-error", "");
+  err.setAttribute("role", "alert");
+  ed.append(err);
+  const bar = el("div", "bar");
+  const go = el("button", "text primary danger-fill", t("Undo sync"));
+  let force = false;
+  go.onclick = async (e) => {
+    e.stopPropagation();
+    go.disabled = true;
+    go.classList.add("busy");
+    try {
+      const r = await api("davsync/undo-sync", { force });
+      closeConfirmAsk();
+      renderSync(r);
+      refreshAfterSync();
+    } catch (x) {
+      go.disabled = false;
+      go.classList.remove("busy");
+      if (x.changed?.length) {
+        force = true;
+        err.classList.add("note");
+        err.textContent = t("{parts} changed here since the sync. Undoing replaces those changes too.", { parts: syncParts(x.changed) });
+        go.textContent = t("Undo anyway");
+      } else err.textContent = t(x.message);
+    }
+  };
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.onclick = cancelAsk;
+  bar.append(el("span", "grow"), cancel, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  cancel.focus(NO_SCROLL);
+};
+
+// askPreviewRows draws Settings › Sync's Preview a sync, and Undo the last
+// sync while there is one to undo (#6428), into at: renderSync's place for
+// them, kept here so the core weighs nothing more. Under sub, the sync's
+// line, it says which parts each computer keeps as it is.
+// askOwnRow: the agent fields set back here after a sync changed them
+// (hayden4608), in place of at, with Follow the others giving them back to
+// sync.
+window.askOwnRow = function (at, v) {
+  const fields = v.own.map((f) => t("{agent} {field}", { agent: f.agent, field: t(f.field) })).join(t(", "));
+  const r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val"), follow = el("button", "text", t("Follow the others"));
+  who.append(el("div", "name", t("Kept on this computer")), el("div", "sub wraps sync-own", t("{fields}: set back here after a sync changed them, so they stay as picked here.", { fields })));
+  follow.onclick = async () => {
+    follow.classList.add("busy");
+    renderSync(await api("davsync/follow", {}).catch((x) => ({ ...v, error: x.message })));
+    refreshAfterSync();
+  };
+  val.append(follow);
+  r.append(who, val);
+  at.replaceWith(r);
+};
+
+window.askPreviewRows = function (at, v, sub) {
+  const left = ["providers", "settings", "profiles", "agents", "library", "memory"].filter((p) => v[p] === false);
+  if (left.length) sub.after(el("div", "sub wraps sync-left", t("Stays as it is on each computer: {parts}", { parts: syncParts(left) })));
+  // the library's files too big to sync, and skills a sync couldn't fetch
+  // from their source here: said, never a silent success (#5715)
+  const lib = [v.libraryLeft?.length && t("Files too big to sync stay on this computer only, in: {names}", { names: v.libraryLeft.join(t(", ")) }), ...v.libraryProblems || []].filter(Boolean);
+  if (!v.error && lib.length) {
+    const d = el("div", "sub bad wraps sync-lib");
+    for (const l of lib) d.append(el("div", "", l));
+    sub.after(d);
+  }
+  const row = (name, sub, b, cls) => {
+    const r = el("div", "row pref wraps " + cls), who = el("div", "who"), val = el("div", "val");
+    who.append(el("div", "name", name), el("div", "sub", sub));
+    val.append(b);
+    r.append(who, val);
+    at.append(r);
+  };
+  const peek = el("button", "text", t("Preview…"));
+  peek.onclick = async () => {
+    peek.classList.add("busy");
+    try { askSyncPreview(await api("davsync/preview", {})); } catch (x) { status(t(x.message), "err"); }
+    peek.classList.remove("busy");
+  };
+  row(t("Preview a sync"), t("What syncing now would change, here and on the server. Nothing changes until you sync."), peek, "sync-preview-row");
+  if (v.applied?.parts?.length) {
+    const undo = el("button", "text", t("Undo…"));
+    undo.onclick = () => askUndoSync(v);
+    row(t("Undo the last sync"), t("It brought {parts} here {when}. Undo puts back what was here before, on this computer only.", { parts: syncParts(v.applied.parts), when: syncWhen(v.applied.at) }), undo, "sync-undo-row");
+  }
+};

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -22,6 +25,7 @@ type clsUp struct {
 	answer string
 	fail   int
 	wait   time.Duration
+	hold   <-chan struct{}
 	asked  []string
 	agents []string
 }
@@ -30,8 +34,15 @@ func (u *clsUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	u.mu.Lock()
 	u.asked = append(u.asked, string(b))
-	answer, fail, wait := u.answer, u.fail, u.wait
+	answer, fail, wait, hold := u.answer, u.fail, u.wait, u.hold
 	u.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if wait > 0 {
 		select {
 		case <-time.After(wait):
@@ -246,10 +257,10 @@ func TestIntentNotAskedWhenItCantMatter(t *testing.T) {
 	g, ms, _ := provider.FindGroup("group/r")
 	img := &Request{Messages: []Message{{Role: "user", Parts: []Part{{Kind: Image}}}}}
 	asked := 0
-	hit := ruleFor("img", g, ms, img, "claude", func(string, []string, before, bool, string) (verdict, error) {
+	hit := ruleFor("img", g, ms, img, "claude", func(access.Identity, string, []string, before, bool, string) (verdict, error) {
 		asked++
 		return verdict{Intent: "debugging"}, nil
-	})
+	}, "")
 	if hit.N != 0 || hit.Classified == nil || !strings.Contains(hit.Classified.Error, "no words") || asked != 0 {
 		t.Fatalf("image: %+v %+v", hit, hit.Classified)
 	}
@@ -281,9 +292,9 @@ func TestIntentClassifierFails(t *testing.T) {
 		t.Fatalf("rested: %s %+v", out, r.Rule)
 	}
 	// slow: past the timeout it's no answer
-	was := classifyTimeout
-	classifyTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { classifyTimeout = was })
+	was := classifyUnit
+	classifyUnit = 20 * time.Millisecond // the 15 seconds unset are 300ms
+	t.Cleanup(func() { classifyUnit = was })
 	c.mu.Lock()
 	c.wait = 2 * time.Second
 	c.mu.Unlock()
@@ -291,6 +302,104 @@ func TestIntentClassifierFails(t *testing.T) {
 	out, r = postOK(t, s, "f4", chat("rename everything", nil, 0, ""))
 	if !strings.Contains(out, "from ka") || !strings.Contains(r.Rule.Classified.Error, "no answer") || time.Since(t0) > 1500*time.Millisecond {
 		t.Fatalf("slow: %s %+v %s", out, r.Rule, time.Since(t0))
+	}
+}
+
+// #2934 (aurochs-code): a Kiro subscription's haiku answered past the 8
+// seconds a classifier was given, so every turn fell back. Settings'
+// Classifier timeout gives it longer: a classifier slower than the 15
+// seconds unset routes the turn by its answer once it is given 60, and
+// one given 8 is no answer.
+func TestClassifierTimeoutSetting(t *testing.T) {
+	was := classifyUnit
+	classifyUnit = 100 * time.Millisecond // 15 seconds unset are 1.5s, 8 are 800ms, 60 are 6s
+	t.Cleanup(func() { classifyUnit = was })
+	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	c.set("1", 0)
+	c.mu.Lock()
+	c.wait = 2 * time.Second
+	c.mu.Unlock()
+	for i, x := range []struct {
+		seconds int
+		answers bool
+		wait    string
+	}{{0, false, "1.5s"}, {60, true, ""}, {8, false, "800ms"}} {
+		st := settings.Load()
+		st.ClassifyTimeout = x.seconds
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		// a failure rests the classifier: each case asks it afresh
+		classified.Lock()
+		delete(classified.failed, "c/cls")
+		classified.Unlock()
+		out, r := postOK(t, s, fmt.Sprintf("ct%d", i), chat(fmt.Sprintf("rename package %d", i), nil, 0, ""))
+		cl := r.Rule.Classified
+		if x.answers && (!strings.Contains(out, "from kb") || r.Rule.N != 1 || cl.Intent != "refactoring" || cl.Error != "") {
+			t.Fatalf("given %ds: %s %+v %+v", x.seconds, out, r.Rule, cl)
+		}
+		if !x.answers && (!strings.Contains(out, "from ka") || r.Rule.N != 0 || !strings.Contains(cl.Error, "no answer in "+x.wait)) {
+			t.Fatalf("given %ds: %s %+v %+v", x.seconds, out, r.Rule, cl)
+		}
+	}
+}
+
+// ESern29751 on X: a routing group whose classifier reasons before it
+// answers (MiniMax, which thinks even asked for none; Grok 4.6 and GPT-6
+// Luna, which go no lower than low) lost its intent routing on most turns.
+// Asked with a real routing prompt they answered in 4 to 10 seconds, past
+// the 8 a classifier was given unset, and every such call was logged 499
+// "the agent canceled the request", though no agent had. Unset, a
+// classifier has 15 seconds to answer. Check that policy separately from
+// routing an answer: racing two scaled sleeps left only 250ms of slack
+// under load (#7141). Cancellation and its accounting are checked below.
+func TestReasoningClassifierAnswersInTheWaitUnset(t *testing.T) {
+	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	if settings.Shared().ClassifyTimeout != 0 || classifyUnit != time.Second {
+		t.Fatal("the classifier test must start with the unset, unscaled wait")
+	}
+	if got := classifyTimeout(); got != 15*time.Second {
+		t.Fatalf("unset classifier wait = %s, want 15s", got)
+	}
+	c.set("1", 0)
+	out, r := postOK(t, s, "rs1", chat("rename the parser package and move its tests", nil, 0, ""))
+	if cl := r.Rule.Classified; !strings.Contains(out, "from kb") || r.Rule.N != 1 || cl.Intent != "refactoring" || cl.Error != "" {
+		t.Fatalf("a classifier answering within the unset wait: %s %+v %+v", out, r.Rule, cl)
+	}
+}
+
+// The fake cannot answer before cancellation, irrespective of scheduler load.
+func TestReasoningClassifierPastTheWaitIsItsFailure(t *testing.T) {
+	was := classifyUnit
+	classifyUnit = 50 * time.Millisecond
+	t.Cleanup(func() { classifyUnit = was })
+	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	c.mu.Lock()
+	c.hold = hold
+	c.mu.Unlock()
+	out, r := postOK(t, s, "rs2", chat("rename everything under internal", nil, 0, ""))
+	if cl := r.Rule.Classified; !strings.Contains(out, "from ka") || !strings.Contains(cl.Error, "no answer") {
+		t.Fatalf("a classifier past its wait: %s %+v %+v", out, r.Rule, cl)
+	}
+	var cut []usage.Record
+	for i := 0; i < 100 && len(cut) == 0; i++ {
+		for _, rec := range usage.Load(time.Time{}) {
+			if rec.Model == "cls" && rec.Status == usage.StatusCanceled {
+				cut = append(cut, rec)
+			}
+		}
+		if len(cut) == 0 {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if len(cut) != 1 {
+		t.Fatalf("the classifier's cut call in the usage log: %+v", cut)
+	}
+	rec := cut[0]
+	if !strings.Contains(rec.Error, "magpie stopped waiting") || !strings.Contains(rec.Error, "decision model") || usage.CanceledBy(rec.Status, rec.Error) || !rec.Failed() {
+		t.Fatalf("the classifier's cut call: %d %q", rec.Status, rec.Error)
 	}
 }
 
@@ -342,12 +451,13 @@ func TestIntentOddAnswerDoesNotRest(t *testing.T) {
 }
 
 // A classifier that reasons is asked to reason least, with room for its
-// reasoning and the number; one whose levels aren't known is asked plainly.
+// reasoning and the number; one whose levels aren't known is asked for
+// none (TestClassifierAsksThinkingOff).
 func TestIntentClassifierEffort(t *testing.T) {
 	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
 	c.set("1", 0)
 	postOK(t, s, "e1", chat("rename this package", nil, 0, ""))
-	if asked := c.last(); strings.Contains(asked, "reasoning_effort") || !strings.Contains(asked, `"max_tokens":2048`) {
+	if asked := c.last(); !strings.Contains(asked, `"reasoning_effort":"none"`) || !strings.Contains(asked, `"max_tokens":2048`) {
 		t.Fatalf("plain: %s", asked)
 	}
 	p, _ := provider.Find("c")
@@ -392,12 +502,16 @@ func TestUserText(t *testing.T) {
 		t.Fatalf("%d", len(got))
 	}
 	for in, want := range map[string]string{"1": "x", "2": "y", " 0 ": "", "2\n": "y"} {
-		if got, err := readIntent(in, []string{"x", "y"}); err != nil || got != want {
+		got, said, err := readIntent(in, []string{"x", "y"})
+		if err != nil || got != want {
 			t.Fatalf("%q: %q %v", in, got, err)
+		}
+		if said != strings.TrimSpace(in) {
+			t.Fatalf("%q: said %q", in, said)
 		}
 	}
 	for _, in := range []string{"3", "-", "none", ""} {
-		if _, err := readIntent(in, []string{"x", "y"}); err == nil {
+		if _, _, err := readIntent(in, []string{"x", "y"}); err == nil {
 			t.Fatalf("%q read", in)
 		}
 	}

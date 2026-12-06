@@ -35,6 +35,11 @@ type SharedDay struct {
 	Name     string       `json:"name"`     // what it is called, its host name
 	Day      string       `json:"day"`      // 2006-01-02, the day where it is
 	Calls    []SharedCall `json:"calls"`
+	// Served are the rids of the calls its gateway served through a
+	// plugin that lists its account's calls (auth.calls), the plugin's
+	// own: a copy another computer read of the account's listing is
+	// counted already, by this computer's own row (plugins#1835)
+	Served []string `json:"served,omitempty"`
 }
 
 // SharedCall is a call as the ledger has it: Source "log" for one read from
@@ -118,7 +123,7 @@ func OwnDays(since time.Time) map[string][]SharedCall {
 		if r.Via != "" {
 			continue
 		}
-		r.Archive, r.Computer = "", ""
+		r.Archive, r.Computer, r.ClientIP, r.ClientFwd = "", "", "", "" // the address a call came from stays here
 		if len(r.Error) > 300 {
 			r.Error = r.Error[:300]
 		}
@@ -133,8 +138,12 @@ func sharedFile(computer, day string) string {
 	return filepath.Join(OthersDir(), computer, day+".json")
 }
 
-// KeepShared keeps another computer's day here, over the one kept before.
+// KeepShared keeps another computer's day here, over the one kept before,
+// as it came: SettleShared, after the days a sync brought in, holds back
+// the copies of a reported call counted elsewhere.
 func KeepShared(d SharedDay) error {
+	settleMu.Lock()
+	defer settleMu.Unlock()
 	if !validID(d.Computer) {
 		return os.ErrInvalid
 	}
@@ -218,6 +227,8 @@ func DropShared(computer, day string) {
 	if !validID(computer) {
 		return
 	}
+	settleMu.Lock()
+	defer settleMu.Unlock()
 	os.Remove(sharedFile(computer, day))
 	if latestDay(computer) == "" {
 		os.Remove(nameFile(computer))
@@ -227,7 +238,11 @@ func DropShared(computer, day string) {
 
 // DropAllShared lets every other computer's usage go: sync, or its sharing
 // of usage, was turned off.
-func DropAllShared() { os.RemoveAll(OthersDir()) }
+func DropAllShared() {
+	settleMu.Lock()
+	defer settleMu.Unlock()
+	os.RemoveAll(OthersDir())
+}
 
 // sharedSource is one kept day, for the request page to read when it changed.
 type sharedSource struct {
@@ -245,8 +260,11 @@ func sharedSources(since time.Time) (out []sharedSource, some bool) {
 	}
 	self, _ := Computer()
 	from := ""
-	if !since.IsZero() { // a day's calls began where it was a day: one before
-		from = since.AddDate(0, 0, -1).Format(time.DateOnly)
+	// A day's calls began where it was a day, and since is the reader's
+	// day, which can begin up to 26 hours from that computer's (UTC-12 and
+	// UTC+14): two days before.
+	if !since.IsZero() {
+		from = since.AddDate(0, 0, -2).Format(time.DateOnly)
 	}
 	for _, k := range kept {
 		c, day, _ := strings.Cut(k, "/")

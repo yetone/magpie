@@ -25,16 +25,19 @@ func otelInt(key string, value int64) otelAttribute {
 	return otelAttribute{key, map[string]any{"intValue": strconv.FormatInt(value, 10)}}
 }
 
-// Only this allowlist leaves the machine: never record JSON, account/key
-// names, session titles, raw errors, prompts, completions or tool arguments.
-// The one exception is traces' input and output, sent only when the user
-// turned bodies on (#538).
+// Only this allowlist leaves the machine: never record JSON, provider
+// account/key names, session titles, raw errors, prompts, completions or
+// tool arguments. The one exception is traces' input and output, sent only
+// when the user turned bodies on (#538). The gateway key a call came with
+// goes by the name the user gave it (gatewayKeyAttr), never its id or
+// secret.
 func otelAttributes(r Record) []otelAttribute {
 	op := r.Operation
 	if op == "" {
 		op = "chat"
 	}
 	a := []otelAttribute{otelString("gen_ai.operation.name", op), otelString("gen_ai.provider.name", r.Provider), otelString("gen_ai.request.model", r.Model), otelString("magpie.agent", r.Agent)}
+	a = gatewayKeyAttr(a, r)
 	if r.Served != "" {
 		a = append(a, otelString("gen_ai.response.model", r.Served))
 	}
@@ -48,9 +51,19 @@ func otelAttributes(r Record) []otelAttribute {
 	return a
 }
 
+// gatewayKeyAttr adds the name of the gateway key a call came with
+// (Record.CallerKeyName) as magpie.gateway_key.name; a call without one
+// has no such attribute.
+func gatewayKeyAttr(a []otelAttribute, r Record) []otelAttribute {
+	if r.CallerKeyName == "" {
+		return a
+	}
+	return append(a, otelString("magpie.gateway_key.name", r.CallerKeyName))
+}
+
 func otelEnvelope(signal string, data any) map[string]any {
 	return map[string]any{"resource" + signal: []any{map[string]any{
-		"resource":       map[string]any{"attributes": []otelAttribute{otelString("service.name", "magpie")}},
+		"resource":       map[string]any{"attributes": otelResourceAttributes()},
 		"scope" + signal: []any{map[string]any{"scope": map[string]any{"name": "github.com/yetone/magpie"}, map[string]string{"Spans": "spans", "Metrics": "metrics"}[signal]: data}},
 	}}}
 }
@@ -130,10 +143,13 @@ func (e *otelExporter) traces(items []otelItem) any {
 			if sp.Root {
 				span["name"], span["kind"] = "gateway "+r.Model, 2
 				a = []otelAttribute{otelString("magpie.agent", r.Agent), otelString("magpie.requested_model", r.Model), otelInt("http.response.status_code", int64(r.Status))}
+				a = gatewayKeyAttr(a, r)
 				if r.RouteID != 0 {
 					a = append(a, otelInt("magpie.route.id", r.RouteID))
 				}
-				if r.Status >= 400 {
+				// a request its agent canceled is no failure
+				// (Record.Canceled): its status code alone says 499
+				if r.Failed() {
 					a = append(a, otelString("error.type", strconv.Itoa(r.Status)))
 				}
 				a = append(a, otelString("langfuse.observation.type", "span"))
@@ -178,10 +194,16 @@ func (e *otelExporter) traces(items []otelItem) any {
 		// included in output tokens. Use the ledger's effective tariff, including
 		// explicit free models, and leave unknown prices for Langfuse to infer.
 		generation := sp == nil || !sp.Root && (!sp.Session || sp.Type == "generation")
+		// Registered agent IDs are bounded identities; client and routing labels
+		// don't establish an agent name. Keep this out of metric dimensions.
+		if generation && r.Agent != "magpie" && !usage.IsLibrary(r.Agent) && usage.IsAgent(r.Agent) {
+			a = append(a, otelString("gen_ai.agent.name", r.Agent))
+			span["attributes"] = a
+		}
 		if generation && !r.IsRejected() {
 			if pr := priceOf(r); pr != nil {
 				// the call's tier, by its whole input, for both halves
-				f := pr.At(r.Input + r.CacheRead + r.CacheWrite)
+				f := pr.In(r.Time).At(r.Input + r.CacheRead + r.CacheWrite)
 				cost, err := json.Marshal(map[string]float64{
 					"input":  f.CostSplit(r.Input, 0, r.CacheRead, r.CacheWrite, r.CacheWrite1h),
 					"output": f.Cost(0, r.Output, 0, 0),

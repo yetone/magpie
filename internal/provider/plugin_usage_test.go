@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,9 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/testenv"
 )
+
+// fptr is a plugin's window share, for the tests' literals.
+func fptr(v float64) *float64 { return &v }
 
 // A plugin's accounts show their allowance as the built-ins' do: beside
 // each account, on the usage page, and to the gateway, a window counting
@@ -79,6 +83,11 @@ func TestPluginUsage(t *testing.T) {
 		}
 		if extra.RunsOutAt != nil || extra.RunsOut != 0 || w.RunsOutAt != nil {
 			t.Fatalf("%s: extra runs out %v, %v; five hours %v", agent, extra.RunsOutAt, extra.RunsOut, w.RunsOutAt)
+		}
+		// what of its left outlasts the reset, through the host
+		// (plugins#1731); none told is none
+		if extra.Outlasts != 7 || week.Outlasts != 0 {
+			t.Fatalf("%s: outlasts %v, %v", agent, extra.Outlasts, week.Outlasts)
 		}
 		if e := u["API key"].Error; e != "an API key has no plan" {
 			t.Fatalf("%s: the key's usage error = %q (%v)", agent, e, u)
@@ -373,7 +382,7 @@ func TestPluginAccountModels(t *testing.T) {
 // provider had, whatever the plugin calls itself.
 func TestMovedProviderName(t *testing.T) {
 	claudeHome(t)
-	for id, want := range map[string]string{CommandCodePlanID: "Command Code Plan", "grok": "Grok (SuperGrok)", "kiro": "Kiro"} {
+	for id, want := range map[string]string{CommandCodePlanID: "Command Code Plan", "grok": "Grok", "kiro": "Kiro"} {
 		if err := setMigration(id, func(m *Migration) { m.State = MovePlugin }); err != nil {
 			t.Fatal(err)
 		}
@@ -420,5 +429,53 @@ func TestPluginModelsSayExpired(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("lapsed after reading the models: %v, want gone@fake alone (dead@fake's hook said nothing)", lapsed)
 		}
+	}
+}
+
+// young02036 on Discord: Select all available ticked every model shown
+// for a plugin's account, so a ZCode account with only GLM-5.3-Flash got
+// the models of the provider's other account too. It now ticks the
+// models the plugin lists for that account; a provider with no account
+// list of its own (one account) and an account it doesn't know stay
+// unknown, which ticks every model shown.
+func TestKeyListedIsAPluginAccountsOwnList(t *testing.T) {
+	bun := testenv.Bun(t)
+	claudeHome(t)
+	t.Setenv("MAGPIE_BUN", bun)
+	t.Cleanup(plugin.Settle)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	abs, _ := filepath.Abs("../plugin/testdata/fake/index.js")
+	if _, err := plugin.Add(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Providers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := StartPluginSignIn("fakeco", 1, map[string]string{"where": "work", "team": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SubmitSignInCallback(st.ID, "good"); err != nil {
+		t.Fatal(err)
+	}
+	id := PluginID("fakeco")
+	if got := KeyListed(id, "a@fake"); got != nil {
+		t.Fatalf("one account, which has every model: %v, want nil", got)
+	}
+	if _, err := PluginAPIKey(ctx, "fakeco", 0, nil, "few"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Providers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := KeyListed(id, "api KEY"); !slices.Equal(got, []string{"fake-1"}) {
+		t.Errorf("the key account's list: %v, want [fake-1]", got)
+	}
+	if got := KeyListed(id, "a@fake"); len(got) < 2 || !slices.Contains(got, "fake-1") || !slices.IsSorted(got) {
+		t.Errorf("the signed-in account's list: %v", got)
+	}
+	if got := KeyListed(id, "nobody@fake"); got != nil {
+		t.Errorf("an account the plugin doesn't have: %v, want nil", got)
 	}
 }

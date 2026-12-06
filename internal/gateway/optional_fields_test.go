@@ -170,6 +170,10 @@ func TestRefusedOptionalNamesOnlyUnsupportedFields(t *testing.T) {
 		{"other-unsupported-parameter", `{"error":{"message":"Unsupported parameter: 'metadata'","param":"model","code":"unsupported_parameter"}}`, 400, nil},
 		{"unsupported-value", `{"error":{"message":"Unsupported value: 'service_tier' is not supported with this model.","param":"service_tier","code":"unsupported_value"}}`, 400, nil},
 		{"unsupported-value-no-code", `{"error":{"message":"Unsupported value: 'service_tier' is not supported with this model."}}`, 400, nil},
+		// litellm's own, naming the value it turned away before the field (#3978)
+		{"litellm-tier-value-first", `{"error":{"message":"litellm.BadRequestError: OpenAIException - 'priority' is not supported for 'service_tier' on this model. Received Model Group=gpt-6.1-sol\nAvailable Model Group Fallbacks=None","type":"invalid_request_error","param":null,"code":"400"}}`, 400, []string{"service_tier"}},
+		// and the same refusal with the backend's JSON embedded in its message (0.1.1829, #3978)
+		{"litellm-tier-json-embedded", `{"error":{"message":"litellm.BadRequestError: OpenAIException - {\"error\":{\"message\":\"'priority' is not supported for 'service_tier' on this model\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"validation_error\"}}","type":"invalid_request_error","param":null,"code":"validation_error"}}`, 400, []string{"service_tier"}},
 		{"missing-value", `{"detail":[{"type":"missing","loc":["body","metadata"],"msg":"Field required"}]}`, 422, nil},
 		{"multiple-extras", `{"detail":[{"type":"extra_forbidden","loc":["body","thinking"],"msg":"Extra inputs are not permitted"},{"type":"extra_forbidden","loc":["body","store"],"msg":"Extra inputs are not permitted"}]}`, 422, []string{"store", "thinking"}},
 		{"root-location", `{"detail":[{"type":"extra_forbidden","loc":["store"],"msg":"Extra inputs are not permitted"}]}`, 422, []string{"store"}},
@@ -177,6 +181,10 @@ func TestRefusedOptionalNamesOnlyUnsupportedFields(t *testing.T) {
 		{"codex-unquoted-unsupported-parameter", `{"code":null,"message":"Codex: Unsupported parameter: prompt_cache_retention","param":null,"type":"invalid_request_error"}`, 400, []string{"prompt_cache_retention"}},
 		// the ChatGPT backend's, as it gave it on 2026-10-14 (#2154)
 		{"openai-bare-name", `{"error":{"message":"prompt_cache_options is not supported on this model","type":"invalid_request_error","param":"prompt_cache_options","code":"invalid_parameter"}}`, 400, []string{"prompt_cache_options"}},
+		// a relay's Chinese refusal (基元律动, ldl123292 on X)
+		{"chinese-unknown-field", `{"error":{"message":"未知请求字段：prompt_cache_retention","type":"invalid_request_error"}}`, 400, []string{"prompt_cache_retention"}},
+		{"chinese-unsupported-quoted", `{"error":{"message":"不支持的参数: 'prompt_cache_retention'"}}`, 400, []string{"prompt_cache_retention"}},
+		{"chinese-other-field", `{"error":{"message":"未知请求字段：foo_bar"}}`, 400, nil},
 		{"bare-name-not-leading", `{"error":{"message":"The input said metadata is not supported here"}}`, 400, nil},
 		{"bare-name-other-field", `{"error":{"message":"reasoning is not supported on this model"}}`, 400, nil},
 		{"plain-error", `Unknown name "store": Cannot find field.`, 400, []string{"store"}},
@@ -187,6 +195,9 @@ func TestRefusedOptionalNamesOnlyUnsupportedFields(t *testing.T) {
 		{"nested-status-prefix", `[[400]] Unknown name "store": Cannot find field.`, 400, []string{"store"}},
 		{"quoted-error", `{"error":{"message":"'store' is unsupported"}}`, 400, []string{"store"}},
 		{"unrecognized-argument", `{"error":{"message":"Unrecognized request argument supplied: 'store'","param":null,"code":null}}`, 400, []string{"store"}},
+		{"poe-unsupported-field", `[400]: This bot does not support these request fields: store`, 400, []string{"store"}},
+		{"poe-unsupported-fields", `{"error":{"message":"This bot does not support these request fields: store, service_tier"}}`, 400, []string{"store", "service_tier"}},
+		{"poe-other-field", `[400]: This bot does not support these request fields: store_extra`, 400, nil},
 		{"unknown-root", `{"error":{"message":"Unknown name \"store\" at '': Cannot find field."}}`, 400, []string{"store"}},
 		{"model-error", `{"error":{"message":"The model 'metadata' is not supported."}}`, 400, nil},
 		{"rate-limit", `{"error":{"message":"Unknown name \"store\": Cannot find field."}}`, 429, nil},
@@ -272,5 +283,40 @@ func TestPromptCacheOptionsRefusedRetried(t *testing.T) {
 		if sent["prompt_cache_options"] != nil || sent["prompt_cache_key"] == nil {
 			t.Errorf("turn %d: options kept or the key lost: %s", turn+1, f.got)
 		}
+	}
+}
+
+// A litellm relay in front of a model that serves no tier names the value
+// it turned away before the field: "'priority' is not supported for
+// 'service_tier' on this model" (#3978). Asked again without the tier,
+// and not sent it again.
+func TestServiceTierRefusedForTheValueRetried(t *testing.T) {
+	f := &fake{t: t, reply: optionalFieldReply(provider.Responses)}
+	f.refuse = func(b []byte) (int, string) {
+		var v map[string]json.RawMessage
+		json.Unmarshal(b, &v)
+		if _, present := v["service_tier"]; present {
+			return 400, `{"error":{"message":"litellm.BadRequestError: OpenAIException - 'priority' is not supported for 'service_tier' on this model. Received Model Group=gpt-6.1-sol\nAvailable Model Group Fallbacks=None","type":"invalid_request_error","param":null,"code":"400"}}`
+		}
+		return 0, ""
+	}
+	setup(t, provider.Responses, f)
+	srv := New()
+	path, body := optionalFieldAsk(provider.Responses)
+	request := string(withFields([]byte(body), map[string]any{"service_tier": "priority", "metadata": map[string]string{"session": "synthetic"}}))
+	for turn, want := range []int{2, 1} {
+		calls := f.calls
+		code, reply := postTo(t, srv, path, request)
+		if code != 200 || f.calls-calls != want {
+			t.Fatalf("turn %d: %d after %d calls, want %d: %s", turn+1, code, f.calls-calls, want, reply)
+		}
+		var sent map[string]json.RawMessage
+		json.Unmarshal(f.got, &sent)
+		if sent["service_tier"] != nil || sent["metadata"] == nil {
+			t.Errorf("turn %d: the tier kept or unrelated metadata lost: %s", turn+1, f.got)
+		}
+	}
+	if srv.fits("fake", tierField, provider.Responses) {
+		t.Errorf("the tier not remembered unfit for the provider")
 	}
 }

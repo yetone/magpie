@@ -6,7 +6,8 @@
 // account in a group, or among a provider's keys, all at 90% or more. A
 // key not known is told as before. A lone key bought as a plan (#1016:
 // Kimi Code's, 49% of its 5 hours used) says what it has left too, at
-// 440px as well. In English, Chinese, Japanese and German.
+// 440px as well. A key whose month its weeks can no longer use up goes by
+// its week, and says so (#5639). In English, Chinese, Japanese and German.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -56,6 +57,16 @@ const scenes = {
       { id: "kimi-code-cn", provider: "kimi-code-cn", name: "Kimi Code (China)", kind: "provider", model: "kimi-for-coding", known: true, used: 49, renews: [ahead(26), ahead(2)], usedRenews: ahead(2) },
     ],
   },
+  // #5639: a Volcengine Agent Plan key whose month (renewing in 15 days)
+  // its weeks can't use up any more goes by its week, renewing in a day,
+  // ahead of an account whose week renews in three
+  unreached: {
+    group: { id: "g", name: "Daily", routing: "" },
+    order: [
+      { id: "volcengine", provider: "volcengine", name: "Volcengine", kind: "provider", model: "doubao-seed-2.0-pro", known: true, used: 8, renews: [ahead(360), ahead(24), ahead(2)], unreached: 1, usedRenews: ahead(360) },
+      { id: "codex", provider: "codex", name: "Codex", who: "me@example.com", kind: "account", agent: "codex", model: "doubao-seed-2.0-pro", known: true, used: 10, renews: [ahead(72)] },
+    ],
+  },
   // keys whose windows aren't read: as before
   plain: {
     order: [
@@ -97,6 +108,7 @@ async function open(t, engine, lang, scene, width = 1100) {
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", serve(lang, scene));
@@ -139,16 +151,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: keys all at 90% or more say so, keys and all`, async (t) => {
       const { page, errors, say, row, why } = await open(t, engine, lang, "low");
-      const want = await say("Every key and account here is at 90% or more of its allowance, so the one with the most left goes first: {who}, at {n}.", { who: "relay-a", n: "92%" });
+      const want = await say("Every key and account here is at 90% or more of its allowance, so the one with the most left goes first: {who}, at {n}.", { who: "Relay · relay-a", n: "92%" });
       assert.equal((await why()).trim(), want);
       // the other key's place is told as an account's would be
-      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "relay-b", n: "95%" });
+      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "Relay · relay-b", n: "95%" });
       const steps = await page.locator(".rt-steps li").allTextContents();
       assert.ok(steps.some((s) => s.includes(aside)), steps.join("\n"));
       assert.match(await row("relay-b").locator("em").textContent(), /95%/);
       // the header tells Smart as it weighs them, not as keys in their order
       assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-        await say("Smart: of the accounts with quota to spare, the one whose allowance renews soonest goes first — what it has left would be lost at the reset. The week decides; an account with five hours and no week goes by its five hours. One at 90% or more waits until the others can't answer; one resting after a failure goes last."));
+        await say("Quota first: of the accounts with quota to spare, the one whose allowance renews soonest goes first — what it has left would be lost at the reset. The week decides; an account with five hours and no week goes by its five hours, and one whose month its weeks can no longer use up before it renews by its week. One at 90% or more waits until the others can't answer; one resting after a failure goes last."));
+      assert.deepEqual(errors, []);
+    });
+    test(`${engine} ${lang}: one whose month its weeks can't use up says its week decides (#5639)`, async (t) => {
+      const { errors, say, why } = await open(t, engine, lang, "unreached");
+      const want = await say("{who} goes first: its longer window has more left than its shorter one can still let through before it renews, so the shorter one decides — it renews soonest, in {d}, and what it has left then is lost. {other} renews later and keeps its own.", { who: "Volcengine", d: await say("{n} h", { n: "24" }), other: "{other}" });
+      const head = want.split("{other}")[0];
+      assert.ok(head.length > 40 && (await why()).startsWith(head), `${await why()}\nwant ${head}…`);
       assert.deepEqual(errors, []);
     });
     for (const width of [1100, 440]) {
@@ -177,24 +196,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   for (const lang of ["en", "zh"]) {
     test(`${engine} ${lang}: a key not read yet beside one read is told as weighed with it`, async (t) => {
       const { page, errors, say, why } = await open(t, engine, lang, "mixed");
-      assert.equal((await why()).trim(), await say("{who} goes first.", { who: "relay-b" }));
-      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "relay-a", n: "95%" });
+      assert.equal((await why()).trim(), await say("{who} goes first.", { who: "Relay · relay-b" }));
+      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "Relay · relay-a", n: "95%" });
       const steps = await page.locator(".rt-steps li").allTextContents();
       assert.ok(steps.some((s) => s.includes(aside)), steps.join("\n"));
       assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-        await say("Smart: of the accounts with quota to spare, the one whose allowance renews soonest goes first — what it has left would be lost at the reset. The week decides; an account with five hours and no week goes by its five hours. One at 90% or more waits until the others can't answer; one resting after a failure goes last."));
+        await say("Quota first: of the accounts with quota to spare, the one whose allowance renews soonest goes first — what it has left would be lost at the reset. The week decides; an account with five hours and no week goes by its five hours, and one whose month its weeks can no longer use up before it renews by its week. One at 90% or more waits until the others can't answer; one resting after a failure goes last."));
       assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: least used, a key not read yet beside one read isn't told by its tokens`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "mixedUsage");
-      assert.equal((await why()).trim(), await say("Least used first: {who} goes first.", { who: "relay-b" }));
+      assert.equal((await why()).trim(), await say("Least used first: {who} goes first.", { who: "Relay · relay-b" }));
       assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: keys whose windows aren't read are told as before`, async (t) => {
       const { errors, say, row, why } = await open(t, engine, lang, "plain");
-      assert.equal((await why()).trim(), await say("{who} goes first: keys go in their order, those that suit the request first.", { who: "relay-a" }));
+      assert.equal((await why()).trim(), await say("{who} goes first: keys go in their order, those that suit the request first.", { who: "Relay · relay-a" }));
       assert.equal((await row("relay-b").locator("em").textContent()).trim(), await say("API key"));
       assert.equal(await row("relay-b").evaluate((li) => li.classList.contains("nobar")), true);
       assert.deepEqual(errors, []);

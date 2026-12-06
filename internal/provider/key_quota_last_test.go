@@ -39,7 +39,9 @@ func TestKeyQuotasKeepLast(t *testing.T) {
 	var down atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Host")+r.URL.Path == "api.commandcode.ai/alpha/billing/subscriptions" {
-			w.WriteHeader(http.StatusServiceUnavailable) // the plan not known: its windows alone
+			// no subscription: the windows alone, and the bought dollars
+			// alone as the balance (#4774)
+			w.Write([]byte(`{"success":true,"data":null}`))
 			return
 		}
 		if r.Header.Get("X-Host")+r.URL.Path != "api.commandcode.ai/alpha/billing/credits" {
@@ -86,7 +88,7 @@ func TestKeyQuotasKeepLast(t *testing.T) {
 	if q := plans["commandcode"]; len(q.Windows) != 2 || q.Windows[0].Used != 30 || q.AsOf != nil {
 		t.Fatalf("plan read: %+v", q)
 	}
-	if q := bals["commandcode"]; q.Balance != "$46.20" || q.AsOf != nil {
+	if q := bals["commandcode"]; q.Balance != "$5.00" || q.AsOf != nil {
 		t.Fatalf("balance read: %+v", q)
 	}
 
@@ -98,7 +100,7 @@ func TestKeyQuotasKeepLast(t *testing.T) {
 	if q := plans["commandcode"]; q.Error != "" || q.AsOf == nil || len(q.Windows) != 2 || q.Windows[1].Used != 30 || q.Name != "commandCode" {
 		t.Fatalf("plan while down: %+v", q)
 	}
-	if q := bals["commandcode"]; q.Error != "" || q.AsOf == nil || q.Balance != "$46.20" || q.Name != "commandCode" {
+	if q := bals["commandcode"]; q.Error != "" || q.AsOf == nil || q.Balance != "$5.00" || q.Name != "commandCode" {
 		t.Fatalf("balance while down: %+v", q)
 	}
 	// a key never read: no plan card, and its balance says why

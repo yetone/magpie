@@ -112,7 +112,7 @@ func titleUserText(content gjson.Result, title bool) string {
 func titlePromptDigest(body []byte, title bool) string {
 	var digest string
 	i := 0
-	input := gjson.GetBytes(body, "input")
+	input := getIn(body, "input")
 	if !input.IsArray() {
 		return ""
 	}
@@ -235,7 +235,7 @@ func titleReplyDigest(body []byte, shape *titleShape) string {
 		if !completed {
 			return ""
 		}
-	} else if status := gjson.GetBytes(body, "status").String(); status != "" && status != "completed" {
+	} else if status := topGet(body, "status").String(); status != "" && status != "completed" {
 		return ""
 	}
 	res, err := compactReply(body)

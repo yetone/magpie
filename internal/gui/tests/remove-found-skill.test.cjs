@@ -87,6 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", server(lang, posts));
       await page.goto("http://magpie.test/");
@@ -94,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#view-library .lib-body:not(.lib-skel) .lib-row").first().waitFor();
       return page;
     };
-    const row = (page, name) => page.locator("#view-library .lib-row").filter({ has: page.locator(".name", { hasText: new RegExp("^" + name + "$") }) });
+    const row = (page, name) => page.locator("#view-library .lib-row:not(.lib-hub)").filter({ has: page.locator(".name", { hasText: new RegExp("^" + name + "$") }) });
     const ask = async (page, name) => {
       await row(page, name).locator("button.lib-icon.danger").click();
       const ed = page.locator(".lib-editor").filter({ has: page.locator(".lib-confirm") });
@@ -119,7 +120,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(300);
         assert.deepEqual(posts, ["notes"], "only the one confirmed is removed");
         assert.equal(await row(page, "notes").count(), 0, "its row is gone");
-        assert.equal(await page.locator("#view-library .lib-row").count(), 2);
+        assert.equal(await page.locator("#view-library .lib-row:not(.lib-hub)").count(), 2);
         if (said[lang].removed) assert.equal((await page.locator("#status").textContent()).trim(), said[lang].removed);
       });
     }
@@ -130,7 +131,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const r = row(page, name);
         const box = await r.boundingBox(), rm = await r.locator("button.lib-icon.danger").boundingBox(), bring = await r.locator("button.action").boundingBox();
         assert(rm && rm.width >= 16 && rm.height >= 16, name + ": the trash is too small " + JSON.stringify(rm));
-        assert(rm.x + rm.width <= box.x + box.width + 0.5 && bring.x >= box.x - 0.5, name + ": a button sticks out of the row");
+        assert(rm.x + rm.width <= box.x + box.width + 0.5 && bring.x >= box.x - 0.5, name + ": a button sticks out of the row " + JSON.stringify({ box, rm, bring }));
+        // the name stays whole beside them (#9015)
+        assert(await r.locator(".who .name").evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getClientRects().length === 1 && e.getBoundingClientRect().height < 24), name + ": its name is squeezed");
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
     });

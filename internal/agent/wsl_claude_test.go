@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -46,10 +47,10 @@ func noOwnClaude(t *testing.T) {
 // The probe asks after Claude Code as after Codex and Pi, and reads what
 // it says.
 func TestWSLProbeFindsClaude(t *testing.T) {
-	for _, want := range []string{`[ -d "$HOME/.claude" ] && echo dir:.claude`, `p=$(command -v claude 2>/dev/null || wslbin claude) && echo "bin:claude $p"`,
+	for _, want := range []string{`[ -d "$HOME/.claude" ] && echo dir:.claude`, `p=$(wslcmd claude) && echo "bin:claude $p"`,
 		`[ -d "$HOME/.pi" ] && echo dir:.pi`, `[ -d "$HOME/.codex" ] && echo dir:.codex`} {
-		if !strings.Contains(wslProbeScript, want) {
-			t.Errorf("probe lacks %q:\n%s", want, wslProbeScript)
+		if !strings.Contains(wslProbeScript(), want) {
+			t.Errorf("probe lacks %q:\n%s", want, wslProbeScript())
 		}
 	}
 	d := parseProbe("Debian", "home:/home/user\ndir:.claude\nbin:claude\n")
@@ -172,7 +173,11 @@ func TestWSLClaudePick(t *testing.T) {
 		n.Field("model").Set("relay/glm-4.6")
 		n.Field("effort").Set("max")
 		want := strings.ReplaceAll(readFile(filepath.Join(nat, ".claude", "settings.json")), `"`+gateway.URL()+`"`, `"`+gw+`"`)
-		if got := readFile(path); got != want {
+		// native Claude Code's main model is a tier alias for the id the
+		// distro's file keeps (writeTiers' mainWord)
+		got := regexp.MustCompile(`"model":\s*"[^"]*"`).ReplaceAllString(readFile(path), `"model": "relay/glm-4.6"`)
+		want = regexp.MustCompile(`"model":\s*"[^"]*"`).ReplaceAllString(want, `"model": "relay/glm-4.6"`)
+		if got != want {
 			t.Fatalf("mirrored %v:\n got %s\nwant %s", mirrored, got, want)
 		}
 		// a tier of its own
@@ -204,8 +209,9 @@ func TestWSLClaudePick(t *testing.T) {
 		managed := filepath.Join(root, "etc", "claude-code", "managed-settings.json")
 		os.MkdirAll(filepath.Dir(managed), 0o755)
 		os.WriteFile(managed, []byte(`{"env": {"ANTHROPIC_BASE_URL": "https://corp.example"}}`), 0o644)
-		if c := a.Check(); !strings.Contains(c, "/etc/claude-code/managed-settings.json") || !strings.Contains(c, "corp.example") {
-			t.Fatalf("managed: %q", c)
+		// what setting it again can't change: drift of its own kind
+		if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "/etc/claude-code/managed-settings.json") || !strings.Contains(d.Detail, "corp.example") {
+			t.Fatalf("managed: %+v", d)
 		}
 		os.Remove(managed)
 

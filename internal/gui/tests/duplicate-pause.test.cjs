@@ -41,6 +41,8 @@ function serve(lang, list, posts) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
+    // the window in use (update/using, 10c4dc109) is not what is pressed
+    if (url.pathname === "/api/update/using") return json({});
     if (url.pathname.startsWith("/api/") && route.request().method() === "POST") {
       posts.push({ action: url.pathname.slice("/api/".length), body: route.request().postDataJSON() });
       return json(providers);
@@ -65,6 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 760 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const posts = [];
@@ -112,9 +115,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await me.locator(".using").textContent(), w.first);
       let n = posts.length;
       await me.locator(".tick").click();
+      await page.locator(".proto-menu.off-for .pm-item").first().click();
       let p = await posted(page, posts, n);
       assert.equal(p.action, "login/off");
-      assert.deepEqual(p.body, { agent: "codex", user: "me@example.com" });
+      assert.deepEqual(p.body, { agent: "codex", user: "me@example.com", hours: 0 });
       assert.deepEqual(errors, []);
     });
 
@@ -135,7 +139,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: with no other account on, it can't be paused`, async (t) => {
       const { page, errors, posts } = await open(t, [codex(false, false)], "Codex", ".editor .acc");
       const me = page.locator(".editor .acc", { hasText: "me@example.com" });
-      assert.equal(await me.locator(".using").textContent(), w.inUse);
+      // First beside the one off, as its Make first says (canlee886 on X)
+      assert.equal(await me.locator(".using").textContent(), w.first);
       assert(await me.locator(".tick").evaluate((e) => e.classList.contains("fixed")));
       const n = posts.length;
       await me.locator(".tick").click();

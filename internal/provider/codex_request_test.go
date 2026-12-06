@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -151,6 +152,43 @@ func TestCodexBodyAsCodexSendsIt(t *testing.T) {
 	}
 }
 
+// A Responses Lite turn, as Codex 0.165 sends it (its system prompt as
+// developer items, its tools in an additional_tools item, no instructions),
+// goes without instructions and without a reasoning summary it didn't ask
+// for, as Codex itself sends it to chatgpt.com.
+func TestCodexBodyLiteGetsNoInstructions(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-6-astra","model_messages":{"instructions_template":"You are Codex, a coding agent.\n{{ personality }}"}}]}`), 0o644)
+	for name, body := range map[string]string{
+		"additional_tools": `{"model":"gpt-6-astra","reasoning":{"effort":"high"},"input":[
+		  {"type":"additional_tools","tools":[{"type":"function","name":"exec_command","parameters":{"type":"object"}}]},
+		  {"type":"message","role":"developer","content":[{"type":"input_text","text":"You are Codex, a coding agent."}]},
+		  {"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`,
+		"all_turns": `{"model":"gpt-6-astra","reasoning":{"effort":"high","context":"all_turns"},"input":[
+		  {"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`,
+	} {
+		var m map[string]any
+		out := codexBody([]byte(body))
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := m["instructions"]; ok {
+			t.Errorf("%s: instructions added: %s", name, out)
+		}
+		if _, ok := m["reasoning"].(map[string]any)["summary"]; ok {
+			t.Errorf("%s: summary added: %s", name, out)
+		}
+	}
+	// a request that isn't Lite still gets Codex's
+	var m map[string]any
+	json.Unmarshal(codexBody([]byte(`{"model":"gpt-6-astra","reasoning":{"effort":"high"},"input":"hi"}`)), &m)
+	if m["instructions"] != "You are Codex, a coding agent.\n{{ personality }}" || m["reasoning"].(map[string]any)["summary"] != "auto" {
+		t.Fatalf("%v", m)
+	}
+}
+
 // A conversation whose client names none gets a key of its own, the same on
 // every turn; a client's own key stays.
 func TestCodexPromptCacheKey(t *testing.T) {
@@ -199,6 +237,11 @@ func TestCodexInstructionsSaved(t *testing.T) {
 	if got := codexInstructions("gpt-9"); got != codexcat.Prompt {
 		t.Fatalf("unknown model: %q", got)
 	}
+	// a model neither list has but Codex's bundled catalog does: that
+	// catalog's, as Codex CLI sends it, not its prompt for an unknown model
+	if got := codexInstructions("gpt-6-astra"); got != codexcat.Official("gpt-6-astra") || got == codexcat.Prompt {
+		t.Fatalf("bundled model: %.60q", got)
+	}
 	saveCodexPrompts([]byte(`{"models":[{"slug":"gpt-5.5","model_messages":{"instructions_template":"fetched"}},{"slug":"gpt-4","base_instructions":"base"}]}`))
 	if got := codexInstructions("gpt-5.5"); got != "fetched" {
 		t.Fatalf("after a fetch: %q", got)
@@ -236,7 +279,8 @@ func TestCodexPromptsSameMtime(t *testing.T) {
 }
 
 // Codex's Fast mode reaches the ChatGPT backend as service_tier "priority",
-// its Ultrafast as "ultrafast"; any other tier is dropped as before.
+// whether asked as "priority" or "fast", its Ultrafast as "ultrafast"; any
+// other tier is dropped as before.
 func TestCodexBodyServiceTier(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -252,7 +296,12 @@ func TestCodexBodyServiceTier(t *testing.T) {
 	if v, _ := tier(`{"model":"gpt-6-sol","service_tier":"ultrafast","input":"hi"}`); v != "ultrafast" {
 		t.Errorf("ultrafast: %v", v)
 	}
-	for _, s := range []string{`"flex"`, `"auto"`, `"default"`, `"fast"`, `null`} {
+	// "fast", Codex's older word for Fast, as Codex sends it (Archivemylife
+	// on X)
+	if v, _ := tier(`{"model":"gpt-6-sol","service_tier":"fast","input":"hi"}`); v != "priority" {
+		t.Errorf("fast: %v", v)
+	}
+	for _, s := range []string{`"flex"`, `"auto"`, `"default"`, `"Fast"`, `null`} {
 		if v, ok := tier(`{"model":"gpt-6-sol","service_tier":` + s + `,"input":"hi"}`); ok {
 			t.Errorf("%s kept as %v", s, v)
 		}
@@ -294,6 +343,8 @@ func TestDeclareSearch(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const search = `{"type":"web_search_call","status":"completed","action":{"type":"search","query":"go release"}}`
 	const user = `{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}`
+	// web.run as Codex declares it (codex-rs/ext/web-search, tool.rs)
+	const webRun = `{"type":"namespace","name":"web","description":"Tools in the web namespace.","tools":[{"type":"function","name":"run","description":"Search the web.","strict":false,"parameters":{"type":"object","properties":{"search_query":{"type":"array"}}}}]}`
 	type sent struct {
 		Input []struct {
 			Type  string           `json:"type"`
@@ -319,6 +370,12 @@ func TestDeclareSearch(t *testing.T) {
 		{"Lite with no tools item: one first", `{"model":"gpt-6.1-sol","parallel_tool_calls":false,"reasoning":{"effort":"low","context":"all_turns"},"input":[` + search + `,{"type":"compaction_trigger"}]}`, false, "", "web_search", "additional_tools", "none"},
 		{"declared already", `{"model":"gpt-5.5","tools":[{"type":"web_search_preview"}],"input":[` + search + `]}`, false, "web_search_preview", "", "web_search_call", "auto"},
 		{"declared in additional_tools", `{"model":"gpt-5.5","input":[{"type":"additional_tools","tools":[{"type":"web_search"}]},` + search + `]}`, false, "", "web_search", "additional_tools", "auto"},
+		// Codex's web.run is its search: the backend refuses it beside the
+		// hosted tool (Savin on Discord, Codex 0.163.0-alpha)
+		{"web.run in Lite's additional_tools", `{"model":"gpt-6.1-sol","reasoning":{"effort":"low","context":"all_turns"},"input":[{"type":"additional_tools","role":"developer","tools":[` + webRun + `]},` + search + `,` + user + `]}`, false, "", "namespace", "additional_tools", "auto"},
+		{"web.run among the tools", `{"model":"gpt-5.5","tools":[{"type":"function","name":"shell","parameters":{"type":"object"}},` + webRun + `],"input":[` + search + `,` + user + `]}`, false, "function,namespace", "", "web_search_call", "auto"},
+		{"web.run flat", `{"model":"gpt-5.5","tools":[{"type":"function","name":"web.run","parameters":{"type":"object"}}],"input":[` + search + `]}`, false, "function", "", "web_search_call", "auto"},
+		{"another namespace's run", `{"model":"gpt-5.5","tools":[{"type":"namespace","name":"functions","tools":[{"type":"function","name":"run","parameters":{"type":"object"}}]}],"input":[` + search + `]}`, false, "namespace,web_search", "", "web_search_call", "auto"},
 	} {
 		var got sent
 		if err := json.Unmarshal(codexBody([]byte(c.body)), &got); err != nil {
@@ -365,5 +422,144 @@ func TestCodexBodyDropsPromptCacheOptions(t *testing.T) {
 	}
 	if m["prompt_cache_key"] != "k" {
 		t.Errorf("cache key lost: %v", m)
+	}
+}
+
+// A message's status goes with its id, and Codex's reasoning items carry
+// none, so both lose it with the id (Doby on Discord: Pi's assistant
+// message sent again with status "completed" was refused 400 "Unknown
+// parameter: 'input[8].status'"). A tool call keeps its status, as Codex
+// sends it.
+func TestCodexInputDropsStatusWithID(t *testing.T) {
+	in := []any{}
+	json.Unmarshal([]byte(`[
+	  {"role":"user","content":"hi","status":"completed"},
+	  {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"e","status":"completed"},
+	  {"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok","annotations":[]}],"status":"completed","id":"msg_1"},
+	  {"type":"function_call","id":"fc_1","call_id":"c1","name":"ls","arguments":"{}","status":"completed"},
+	  {"type":"local_shell_call","id":"lsh_1","call_id":"c2","status":"completed","action":{"type":"exec","command":["ls"]}},
+	  {"type":"function_call_output","call_id":"c1","output":"a"},
+	  {"type":"local_shell_call_output","call_id":"c2","output":"b"}]`), &in)
+	out := codexInput(in)
+	want := []bool{false, false, false, true, true, false, false}
+	if len(out) != len(want) {
+		t.Fatalf("items: %v", out)
+	}
+	for i, item := range out {
+		_, has := item.(map[string]any)["status"]
+		if has != want[i] {
+			t.Errorf("input[%d] status kept %v, want %v: %v", i, has, want[i], item)
+		}
+	}
+}
+
+// The Codex client magpie presents is the user's choice (ouhthuo on X): Codex
+// CLI unless "desktop" is set, and then the Codex app's originator and
+// User-Agent on a model request and on the account calls alike (/wham, the
+// token refresh), and as a test is asked as Codex asks. Anything else is
+// refused, and read as Codex CLI from a file edited by hand.
+func TestCodexClientSetting(t *testing.T) {
+	signIn(t)
+	p, _ := find(All(), "codex")
+	sign := func() http.Header {
+		t.Helper()
+		req, _ := http.NewRequest("POST", p.Responses+"/responses", nil)
+		if err := p.Sign(context.Background(), req, Responses, []byte(`{"prompt_cache_key":"thread-1"}`)); err != nil {
+			t.Fatal(err)
+		}
+		return req.Header
+	}
+	cli := func(h http.Header) bool {
+		return h.Get("originator") == "codex_cli_rs" && strings.HasPrefix(h.Get("User-Agent"), "codex_cli_rs/0.")
+	}
+	if h := sign(); !cli(h) {
+		t.Fatalf("by default: %v", h)
+	}
+	for _, bad := range []string{"Codex Desktop", "codex_cli_rs", "evil", "desktop2"} {
+		if err := SetCodexClient(bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if err := SetCodexClient("desktop"); err != nil {
+		t.Fatal(err)
+	}
+	h := sign()
+	if h.Get("originator") != "Codex Desktop" || !regexp.MustCompile(`^Codex Desktop/0\.\d+[^ ]* \([^;]+; [^)]+\) unknown \(Codex Desktop; \d+\.\d+\.\d+\)$`).MatchString(h.Get("User-Agent")) {
+		t.Fatalf("as the Codex app: %v", h)
+	}
+	if h.Get("version") == "" || h.Get("session-id") != "thread-1" || h.Get("chatgpt-account-id") != "acct-1" {
+		t.Fatalf("the rest of the headers: %v", h)
+	}
+	acct := codexAccountHeaders("acct-1")
+	if acct["Originator"] != "Codex Desktop" || !strings.HasPrefix(acct["User-Agent"], "Codex Desktop/") {
+		t.Fatalf("an account call: %v", acct)
+	}
+	asked := http.Header{}
+	clientHeaders(ClientCodex, asked)
+	if asked.Get("originator") != "Codex Desktop" || !strings.HasPrefix(asked.Get("User-Agent"), "Codex Desktop/") {
+		t.Fatalf("a test asked as Codex: %v", asked)
+	}
+	if err := SetCodexClient(""); err != nil {
+		t.Fatal(err)
+	}
+	if h := sign(); !cli(h) {
+		t.Fatalf("back to the default: %v", h)
+	}
+}
+
+// A turn of one of OpenAI's own Codex clients, signed by an account of
+// magpie's, says the client that sent it (AdamLin on Discord: the Codex
+// app's turns went out as codex_cli_rs through four ChatGPT accounts),
+// its version made the one the version header says; an app running Codex
+// under its own name, or a User-Agent that isn't its originator's, gets
+// magpie's own. A client set in Settings is said instead, as the user
+// chose.
+func TestCodexSignKeepsTheClientsName(t *testing.T) {
+	signIn(t)
+	p, _ := find(All(), "codex")
+	sign := func(originator, ua string) http.Header {
+		t.Helper()
+		req, _ := http.NewRequest("POST", p.Responses+"/responses", nil)
+		if originator != "" {
+			req.Header.Set("originator", originator)
+		}
+		req.Header.Set("User-Agent", ua)
+		req.Header.Set("version", "0.166.0")
+		if err := p.Sign(context.Background(), req, Responses, []byte(`{"model":"gpt-6.2-sol","prompt_cache_key":"t1"}`)); err != nil {
+			t.Fatal(err)
+		}
+		return req.Header
+	}
+	cli := func(h http.Header) bool {
+		return h.Get("originator") == "codex_cli_rs" && strings.HasPrefix(h.Get("User-Agent"), "codex_cli_rs/0.")
+	}
+	h := sign("Codex Desktop", "Codex Desktop/0.166.0 (Mac OS 26.6.0; arm64) unknown (Codex Desktop; 26.1026.10807)")
+	ver := h.Get("version")
+	if h.Get("originator") != "Codex Desktop" || h.Get("User-Agent") != "Codex Desktop/"+ver+" (Mac OS 26.6.0; arm64) unknown (Codex Desktop; 26.1026.10807)" {
+		t.Fatalf("the Codex app's turn: %v", h)
+	}
+	if h.Get("chatgpt-account-id") != "acct-1" || h.Get("session-id") != "t1" || h.Get(CodexRoutingHintHeader) != "model=gpt-6.2-sol" {
+		t.Fatalf("the rest of the headers: %v", h)
+	}
+	if h := sign("codex_exec", "codex_exec/0.166.0-alpha.2 (Ubuntu 24.4.0; x86_64) unknown"); h.Get("originator") != "codex_exec" || h.Get("User-Agent") != "codex_exec/"+h.Get("version")+" (Ubuntu 24.4.0; x86_64) unknown" {
+		t.Fatalf("codex exec's turn: %v", h)
+	}
+	for _, c := range [][2]string{
+		{"@agentclientprotocol/codex-acp", "@agentclientprotocol/codex-acp/0.172.0 (Mac OS 26.2.0; arm64) unknown"},
+		{"vscode_agent_host", "vscode_agent_host/0.172.0"},
+		{"Codex Desktop", "Mozilla/5.0"},
+		{"Codex Desktop", "Codex Desktop/unknown"},
+		{"", "claude-cli/3.0.0"},
+	} {
+		if h := sign(c[0], c[1]); !cli(h) {
+			t.Errorf("%q %q: %v", c[0], c[1], h)
+		}
+	}
+	if err := SetCodexClient("desktop"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetCodexClient("") })
+	if h := sign("codex_cli_rs", "codex_cli_rs/0.166.0 (Mac OS 26.6.0; arm64) kitty"); h.Get("originator") != "Codex Desktop" || !strings.HasPrefix(h.Get("User-Agent"), "Codex Desktop/") {
+		t.Fatalf("the app set in Settings, a CLI's turn: %v", h)
 	}
 }

@@ -40,12 +40,12 @@ func TestNPMUpdateNeedsAdmin(t *testing.T) {
 	}))
 	defer reg.Close()
 
-	oldReg, oldRun, oldAdmin, oldWrite, oldNPM := npmRegistry, runUpdate, runAdmin, canWrite, adminNPM
+	oldRun, oldAdmin, oldWrite, oldNPM := runUpdate, runAdmin, canWrite, adminNPM
 	t.Cleanup(func() {
-		npmRegistry, runUpdate, runAdmin, canWrite, adminNPM = oldReg, oldRun, oldAdmin, oldWrite, oldNPM
+		runUpdate, runAdmin, canWrite, adminNPM = oldRun, oldAdmin, oldWrite, oldNPM
 		versions, latests = memo{}, memo{}
 	})
-	npmRegistry = reg.URL + "/"
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	modules := filepath.Join(prefix, "lib", "node_modules")
 	canWrite = func(dir string) bool { return dir != modules }

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地脱敏：发给大模型前遮掉密钥和个人信息 · magpie 文档</title>
+<meta name="description" content="怎么打开 magpie 的本地脱敏：请求离开电脑前会遮掉什么、回复里怎么还原、怎么确认生效，以及它的限制。">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa">
+<script>
+(() => {
+  let mode = "system";
+  try { mode = localStorage.getItem("theme") || "system"; } catch {}
+  const q = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const t = mode === "system" ? (q.matches ? "dark" : "light") : mode;
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b0b0c" : "#fafafa";
+    document.querySelectorAll("button.theme").forEach((b) => { b.dataset.mode = mode; b.title = "Theme: " + mode; });
+  };
+  q.addEventListener("change", () => mode === "system" && apply());
+  window.setTheme = (m) => { mode = m; try { m === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", m); } catch {} apply(); };
+  window.themeMode = () => mode;
+  apply();
+})();
+</script>
+<script>try{if(/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent)||localStorage.getItem("omarchy")||/[?&]omarchy=/.test(location.search))document.write('<script src="/omarchy.js"><\/script>')}catch(e){}</script>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon-256.png">
+<link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/masking">
+<link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/masking">
+<link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/masking">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/masking">
+<link rel="canonical" href="https://usemagpie.ai/docs/zh/masking">
+<link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
+<meta property="og:title" content="本地脱敏">
+<meta property="og:description" content="密钥、密码和个人信息留在你的电脑上：请求发出前脱敏，回复里还原。">
+<meta property="og:image" content="https://usemagpie.ai/img/og.png">
+<meta property="og:url" content="https://usemagpie.ai/docs/zh/masking">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "本地脱敏",
+   "description": "怎么打开 magpie 的本地脱敏：请求离开电脑前会遮掉什么、回复里怎么还原、怎么确认生效，以及它的限制。",
+   "inLanguage": "zh-CN",
+   "url": "https://usemagpie.ai/docs/zh/masking",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/zh/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "文档",
+     "item": "https://usemagpie.ai/docs/zh/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "本地脱敏",
+     "item": "https://usemagpie.ai/docs/zh/masking"
+    }
+   ]
+  }
+ ]
+}
+</script>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="/zh/"><img class="bird" src="/img/magpie-small.svg" alt="">magpie <small>文档</small></a>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a class="toc-only" href="/docs/zh/remote">远程 magpie</a>
+    <a class="toc-only" href="/docs/zh/docker">Docker</a>
+    <a class="toc-only" href="/docs/zh/privacy">隐私</a>
+    <a class="toc-only" href="/docs/zh/masking">本地脱敏</a>
+    <a class="toc-only" href="/docs/zh/mcp-router">MCP 路由</a>
+    <a class="toc-only" href="/docs/zh/library">资源库</a>
+    <a class="toc-only" href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a class="toc-only" href="/docs/zh/local-models">本地模型</a>
+    <a class="toc-only" href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+  <div class="langs">
+    <button class="icon-btn lang" type="button" aria-label="语言" title="语言" aria-haspopup="true" aria-expanded="false" aria-controls="langs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.75 2.55 3.83 2.55 6.25S9.7 12.5 8 14.25M8 1.75C6.3 3.5 5.45 5.58 5.45 8S6.3 12.5 8 14.25"/></svg></button>
+    <div class="lang-menu" id="langs" hidden>
+      <a href="/docs/masking" hreflang="en" lang="en">English</a>
+      <a href="/docs/zh/masking" hreflang="zh" lang="zh">中文</a>
+      <a href="/docs/ja/masking" hreflang="ja" lang="ja">日本語</a>
+    </div>
+  </div>
+  <a class="icon-btn" href="https://discord.gg/vGSnD3ZKQF" aria-label="magpie on Discord" title="Join us on Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a>
+  <a class="icon-btn" href="https://github.com/yetone/magpie" aria-label="magpie on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+  <button class="icon-btn theme" type="button" aria-label="Theme" title="Theme: system"><svg class="i-system" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.25V14"/></svg><svg class="i-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="i-dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></svg></button>
+  <a class="btn small" href="/#get">下载</a>
+</div></nav>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <p>本地脱敏</p>
+    <a href="#overview">概览</a>
+    <a href="#on">打开它</a>
+    <a href="#what">会遮掉什么</a>
+    <a href="#example">一个例子</a>
+    <a href="#check">怎么确认生效</a>
+    <a href="#found">发现敏感值时</a>
+    <a href="#limits">不处理的内容与限制</a>
+  </aside>
+
+  <article>
+    <p class="eyebrow" id="overview">文档 · 本地脱敏</p>
+    <h1>本地脱敏</h1>
+    <p class="lede">magpie 可以在 Agent 发出的请求离开这台电脑之前先做脱敏。API Key、密码和 Token，以及你选择的邮箱、手机号和自定义词，会以 <code>{{API_KEY_es6eu6jk}}</code> 这样的占位符发给模型厂商；回复里的占位符再换回原值，所以 Agent 和你的文件里始终是真值，厂商看不到。脱敏在这台电脑上、在 magpie 的网关里完成，<b>默认关闭</b>。</p>
+
+    <div class="callout"><b>只覆盖经过 magpie 的请求。</b><a href="/docs/zh/start">接入 magpie</a> 的 Agent 通过网关发请求，不管由哪个供应商或账号回答都会脱敏。绕过 magpie、直接请求厂商的 Agent 不在范围内。</div>
+
+    <h2 id="on"><a class="anchor" href="#on">打开它</a></h2>
+    <ol class="steps">
+      <li><b>打开页面</b>进入 <span class="ui">设置</span> → <span class="ui">隐私</span>。</li>
+      <li><b>脱敏密钥</b>在 <span class="ui">要遮什么</span> 下把 <span class="ui">脱敏密钥</span> 设为 <span class="ui">开启</span>：API Key、私钥、Token 和密码。</li>
+      <li><b>个人信息（按需）</b>把 <span class="ui">脱敏个人信息</span> 设为 <span class="ui">开启</span>，邮箱、手机号、身份证号和银行卡号也一并脱敏。打开后，下面会列出其他各类个人信息，每类有自己的开关。</li>
+      <li><b>自定义词</b>在 <span class="ui">脱敏词</span> 里填不想让厂商看到的人名、项目代号或主机名，每行一个（粘贴用逗号隔开的几个词，会各占一行）。<span class="ui">脱敏词不区分大小写</span> 打开后，<em>Nightjar</em> 也会遮掉 <em>NIGHTJAR</em>。magpie 不认识的密钥（比如你自己网关的 key）加到 <span class="ui">自定义脱敏规则</span>：填它的开头，或一个正则表达式。</li>
+      <li><b>试一试</b>把一段文字粘到 <span class="ui">试一试</span>，就能看到厂商实际会收到什么。粘进去的内容不会保存。</li>
+    </ol>
+    <p>改动从下一个请求开始生效，不用重启，Agent 那边也不用改。实际做脱敏的是内置插件 <span class="ui">隐私遮盖</span>（<code>redact</code>，在 <span class="ui">设置</span> → <span class="ui">插件</span>），只要设置里要求了任何脱敏，它就是开着的。</p>
+    <p>没有专门的命令行命令。没有窗口时（<code>magpie serve</code>、<a href="/docs/zh/docker">Docker</a>），可以用 <code>magpie web</code> 打开同一个页面，或者直接写 <code>~/.config/magpie/settings.json</code>（Docker 里是 <code>/config/magpie/settings.json</code>）。每个请求都会重新读这个文件：</p>
+    <div class="code">
+      <span class="lang">settings.json</span>
+      <button class="copy" data-copy="ex-settings">复制</button>
+      <pre id="ex-settings">{
+  <span class="s">"redact"</span>: true,
+  <span class="s">"redactPersonal"</span>: true,
+  <span class="s">"redactWords"</span>: [<span class="s">"Nightjar"</span>, <span class="s">"db.acme-corp.cn"</span>]
+}</pre>
+    </div>
+
+    <h2 id="what"><a class="anchor" href="#what">会遮掉什么</a></h2>
+    <div class="table-wrap"><table>
+      <tr><th>开关</th><th>能找到什么</th></tr>
+      <tr><td><span class="ui">脱敏密钥</span></td><td>私钥块（<code>-----BEGIN … PRIVATE KEY-----</code>）。按格式识别的 API Key：<code>sk-…</code>（OpenAI、Anthropic、OpenRouter）、<code>ghp_</code>/<code>github_pat_</code>、<code>glpat-</code>、<code>AIza…</code>、<code>xox…-</code>、<code>sk_live_</code>、<code>AKIA</code>/<code>ASIA</code>、<code>hf_</code>、<code>gsk_</code>、<code>xai-</code>、<code>npm_</code>、<code>pypi-</code>、<code>dop_v1_</code>、<code>SG.</code>、Cloudflare 的（<code>cfut_</code>、<code>cfat_</code>、<code>cfk_</code>、<code>cfoat_</code>、Origin CA <code>v1.0-</code>、Tunnel token），以及 <code>oc_sk_…</code> 这类中转站的 key。JWT。<code>user:password@host</code> 里的密码。<code>.env</code> 和配置文件里以密钥命名的字段的值：<code>DB_PASSWORD=…</code>、<code>api_key: …</code>、<code>client_secret</code>、<code>token</code>、<code>credential</code>。以及你的 <span class="ui">自定义脱敏规则</span>。 钱包私钥按钱包导出的格式匹配：比特币 WIF、BIP32 <code>xprv</code>、以太坊和 TRON 的 <code>0x</code> 私钥、Solana 私钥与 <code>id.json</code> 密钥对、Sui <code>suiprivkey1…</code>、Aptos <code>ed25519-priv-0x…</code>、Stellar 种子、NEAR <code>ed25519:…</code>、Nostr <code>nsec1…</code>、age 身份、Zcash 扩展支出密钥，以及 <em>seed</em>、<em>助记词</em> 后面、每个词都在 BIP39 词表里的 12 到 25 个单词。没有固定前缀的私钥要先通过校验才会被替换：WIF 和 <code>xprv</code> 看校验和，Solana 私钥看后半段公钥，Stellar 种子看 CRC，所以 Solana 交易签名照原样发送。<code>0x</code> 私钥和交易哈希形状相同，只在私钥的名字后面才替换（<code>PRIVATE_KEY=</code>、<code>--private-key</code>、<code>new Wallet(…)</code>、私钥）；哈希、存储槽和 sha256 校验值照原样发送。交易所的 API key、secret 和 <code>passphrase</code> 按字段名替换。</td></tr>
+      <tr><td><span class="ui">脱敏个人信息</span></td><td>邮箱、中国大陆手机号（11 位的编号不算：在 <code>order_id</code> 下、跟在「订单号」或日志的 <em>trace</em>、<em>req</em> 后面的，<code>15012345678 bytes</code>、<code>共 15012345678 条</code>、<code>$15012345678</code> 这样的数量和金额，以及 <code>/users/15012345678</code> 这样的路径片段，照原样发出）、校验位对得上的身份证号和银行卡号。默认也开着的：美国社会安全号、护照号（跟在 <em>passport</em>、护照或パスポート后面）、IBAN、生日（旁边有 <em>birthday</em>、<em>DOB</em> 或「生日」，且是一年以前的日期，所以今天的日期不动）、MAC 地址、序列号（跟在 <em>S/N</em> 后面）。默认关闭、需要自己打开的（Agent 几乎每个请求都会带）：主目录里的用户名（以一个每轮都相同的假名发出，模型看到的是正常的文件夹，而不是占位符）、用户名和主机名（<code>user@host</code>）、公网 IP 地址（以 <code>public-ip-kvxqmrtz</code> 这样的名字发出，模型仍知道这是公网地址，照常用它连接，命令里再换回真实地址）、云存储桶。钱包或合约地址（<code>0x</code> 加 40 位十六进制）是公开的，照原样发出；私钥照样脱敏。</td></tr>
+      <tr><td><span class="ui">脱敏词</span></td><td>你填的每个词，精确匹配，换成 <code>{{TERM_…}}</code>。填的是日期（比如 <em>1990-05-12</em>）时，同一天的各种写法都会遮掉：<em>1990/5/12</em>、<em>1990.05.12</em>、<em>1990年5月12日</em>、<em>19900512</em>、<em>May 12, 1990</em>；<em>13/05/1990</em> 这种日在前的写法只在日和月不会混淆时才算。别的日期和 <em>1990.5.12.1</em> 这样的版本号不会被遮。</td></tr>
+      <tr><td><span class="ui">用本地模型查找</span></td><td>在 <span class="ui">怎么找</span> 下面。一个在这台电脑上运行的模型能找出规则找不到的东西：自由文本里的人名、地址。除非你关掉，它默认打开：第一个要脱敏的请求开始下载 AstrLink Guard，下载完成前只用规则脱敏。需要先打开 <span class="ui">脱敏密钥</span> 或 <span class="ui">脱敏个人信息</span>，找到的内容按同样的开关处理。旁边的菜单选择模型：AstrLink Guard（中英文，下载 39 MB，代码里很少误判，在 Mac 上用神经网络引擎运行；默认）或 OpenAI 的 Privacy Filter（1.6 GB，可用 GPU，代码里会遮盖更多普通值）。插件也能往菜单里加自己的模型（<a href="plugins.html#privacy-models">本地脱敏模型</a>），按插件选项里起的名字显示；插件关了或模型文件不在时会注明，恢复前只用规则脱敏。下面的 <span class="ui">置信度阈值</span> 是模型要多确定才遮盖一个值：Privacy Filter 默认 0.5，AstrLink Guard 默认 0.8（发布者的值）。调高会少遮一些普通值，也会让更多真实的人名、地址原样发出去；模型之后的规则已经去掉了大部分误判，所以默认值是我们测下来漏掉真实信息最少的那一档。 模型默认放在 magpie 的缓存文件夹。想放到别处（比如 Windows 上不占 C 盘），在模型下方展开<span class="ui">高级</span>，点<span class="ui">模型文件夹</span> › <span class="ui">移动…</span>：已下载的模型会复制过去、校验无误后才删除旧的；<span class="ui">移回</span>可放回原处。</td></tr>
+    </table></div>
+    <p>占位符是「类型 + 8 位带密钥的哈希」。同一个值每次得到同一个占位符，所以对话每一轮读起来都一样，厂商的提示词缓存也不会失效。原值只保存在内存里。</p>
+
+    <h2 id="example"><a class="anchor" href="#example">一个例子</a></h2>
+    <p>打开 <span class="ui">脱敏密钥</span> 和 <span class="ui">脱敏个人信息</span>，并在 <span class="ui">脱敏词</span> 里填 <em>Nightjar</em>。Agent 发出：</p>
+    <div class="code">
+      <span class="lang">Agent 发出</span>
+      <pre>Deploy Nightjar with OPENAI_API_KEY=sk-proj-8fK2mQx7Lp4Rt9Vw3Yz6Ab1Cd, then mail li.wei@acme-corp.cn or call 13800138000.</pre>
+    </div>
+    <div class="code">
+      <span class="lang">厂商收到</span>
+      <pre>Deploy {{TERM_5hmsrhdc}} with OPENAI_API_KEY={{API_KEY_srhjgvja}}, then mail {{EMAIL_eh5um6mb}} or call {{PHONE_uf7iy2qq}}.</pre>
+    </div>
+    <p>模型回复 <em>“我已在 .env 里把 OPENAI_API_KEY 设为 {{API_KEY_srhjgvja}}”</em> 时，Agent 读到的是真实的 key，流式文本和工具调用参数里都一样，所以它写进文件的也是真 key。模型把占位符稍微改了样子（花括号里加了空格、大小写变了）也照样能换回来。</p>
+
+    <h2 id="agent"><a class="anchor" href="#agent">Agent 怎么看占位符</a></h2>
+    <p>占位符不是引用，没有什么地方去解析它：真实的值留在 magpie 的内存里，在回复里换回来。模型并不知道这一点。Agent 在工具结果里原本是 token 的地方读到 <code>{{SECRET_…}}</code>，可能把它当成自己工具链里的变量，转而去找填它的地方：钥匙串、数据库、环境变量。2026-10-26 就有一个用 DeepSeek 模型的 Agent 这样做了：它从配置文件里读到占位符形式的 token，说它们「以引用方式存放」，26 轮里大半都在找这个存储，而没有直接用手上已有的 token。</p>
+    <p>有两种办法让它不走这条路：</p>
+    <ul>
+      <li><b>写进 Agent 的指令。</b>在 <code>AGENTS.md</code>、<code>CLAUDE.md</code> 或 Agent 的系统提示词里加一段，每轮都会读到，被遮掉的值就读作「原样贴回去」，而不是一道谜题：</li>
+    </ul>
+    <div class="code">
+      <span class="lang">AGENTS.md</span>
+      <pre>Text shaped like {{SECRET_xxxxxxxx}} or {{API_KEY_xxxxxxxx}} is masked by the local proxy.
+Copy it whole into a command or a file: the real value is put back before the command runs
+or the file is written. It is not a reference to a store — don’t look for one, and don’t
+shorten, join or re-case it.
+
+You can’t read a masked value: comparing two, taking its first characters, checking its
+length or decoding it fails. If a task needs that, ask for the value to be unmasked.</pre>
+    </div>
+    <ul>
+      <li><b>任务要读的值不要遮。</b>Agent 必须比较、解码或区分的值，放进 <span class="ui">从不脱敏</span>。只需要原样传递的值才可以继续遮掉。</li>
+    </ul>
+    <p><span class="ui">保留密钥格式</span> 是另一条路：magpie 认得前缀的密钥（<code>sk-…</code>、<code>ghp_…</code>）会以同样格式的假密钥发出，文本里根本没有占位符。</p>
+
+    <h2 id="check"><a class="anchor" href="#check">怎么确认生效</a></h2>
+    <ul>
+      <li><b>事前：</b><span class="ui">设置</span> → <span class="ui">隐私</span> 里的 <span class="ui">试一试</span> 会显示厂商收到的文本，以及每个值的类型。</li>
+      <li><b>每个请求：</b>在 <span class="ui">网关</span> 页的最近调用和 <span class="ui">路由</span> 日志里，被脱敏的请求会带一个盾牌徽标和数字。鼠标指上去看类型，点开看这个请求的记录。</li>
+      <li><b>一段时间：</b><span class="ui">观测</span> → <span class="ui">脱敏</span>（隐私页的 <span class="ui">脱敏记录</span> 也能进）按类型、Agent、供应商显示 7 天或 30 天里遮掉的值，以及每个请求在厂商眼里的原文，占位符会标出来。</li>
+    </ul>
+    <p>记录保存在 <code>~/.config/magpie/masking</code>，保留 30 天：Agent、供应商、模型，以及每个占位符的类型、长度和开头几个字符，从不保存原值。</p>
+
+    <h2 id="found"><a class="anchor" href="#found">发现敏感值时</a></h2>
+    <p>在 <span class="ui">发现敏感值时</span> 下，每种类型可以选：</p>
+    <ul>
+      <li><span class="ui">脱敏</span>（默认）：换成占位符发出。</li>
+      <li><span class="ui">提醒</span>：原样发出，徽标用琥珀色计数。</li>
+      <li><span class="ui">拦截</span>：请求被拦下，返回 400：<em>“magpie held this request back: Settings › Privacy blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> 消息里不会出现原值。</li>
+    </ul>
+    <p>任务必须原样使用的值（团队邮箱、测试用的 key）加进 <span class="ui">从不脱敏</span>：只要整段匹配，就原样发出。</p>
+
+    <h2 id="limits"><a class="anchor" href="#limits">不处理的内容与限制</a></h2>
+    <ul>
+      <li><b>思考内容保持厂商原样。</b>带签名的 thinking 块、Gemini 的 thoughts、Responses 的加密推理都由厂商签过名，原样发回，签名才对得上。里面只会替换请求其他地方已经遮掉的值。</li>
+      <li><b>ID 和工具定义原样发送：</b>模型 ID、消息和调用 ID、UUID、工具名、MCP 服务名、工具 schema（其中的描述文字会脱敏），这样厂商和工具还能校验它们。</li>
+      <li><b>图片和文件数据原样发送。</b>截图里的文字不会被遮。</li>
+      <li><b>失败即不发送。</b>脱敏已打开却运行不了（手动关掉了 <span class="ui">隐私遮盖</span> 插件，或你打开的本地模型没响应），请求返回 503，说明什么都没发出，绝不会退回成不脱敏直接发送。默认打开的模型没响应时，只用规则脱敏。</li>
+      <li><b>供应商可以跳过。</b>打开供应商的 <span class="ui">请求不脱敏</span>，它的请求就原样发出：本机或局域网的模型（Ollama、LM Studio），以及你选择的任何其他供应商，订阅和插件提供的供应商也可以。对不在本地的供应商打开时，编辑器会提示请求会不脱敏地发给它的服务商。可能回退到仍在脱敏的供应商的请求照样脱敏。命令行是 <code>magpie provider set ollama unmasked=yes</code>。</li>
+      <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。智能体的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
+      <li><b>模型只看到占位符。</b>它无法读懂或推理被遮掉的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>，并告诉 Agent 占位符是什么（见<a href="#agent">上文</a>）。</li>
+      <li><b>规则按格式匹配。</b>其他国家格式的电话号码、自由文本里的人名，需要 <span class="ui">用本地模型查找</span>，或者自己的 <span class="ui">脱敏词</span> 和 <span class="ui">自定义脱敏规则</span>。先用 <span class="ui">试一试</span> 测一下你自己的文本。</li>
+    </ul>
+    <p>magpie 自己会发出什么，见 <a href="/docs/zh/privacy">隐私</a>。代码在 <a href="https://github.com/yetone/magpie/tree/main/internal/redact">internal/redact</a> 和 <a href="https://github.com/yetone/magpie/blob/main/internal/masking/masking.go">internal/masking</a>。</p>
+  </article>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 magpie · MIT</span>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a href="/docs/zh/remote">远程 magpie</a>
+    <a href="/docs/zh/docker">Docker</a>
+    <a href="/docs/zh/privacy">隐私</a>
+    <a href="/docs/zh/masking">本地脱敏</a>
+    <a href="/docs/zh/mcp-router">MCP 路由</a>
+    <a href="/docs/zh/library">资源库</a>
+    <a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a href="/docs/zh/local-models">本地模型</a>
+    <a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie">GitHub</a>
+    <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/zh/contributors">贡献墙</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const next = { system: "light", light: "dark", dark: "system" };
+  document.querySelectorAll("button.theme").forEach((b) => {
+    b.dataset.mode = themeMode();
+    b.title = "Theme: " + themeMode();
+    b.addEventListener("click", () => setTheme(next[themeMode()]));
+  });
+
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "已复制"; setTimeout(() => (b.textContent = "复制"), 1400);
+    } catch {}
+  }));
+})();
+</script>
+<script src="/docs.js"></script>
+</body>
+</html>

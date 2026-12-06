@@ -151,7 +151,7 @@ func TestKeyOutOfItsWindowRestsUntilReset(t *testing.T) {
 	}
 	s := &Server{}
 	body := []byte(`{"error":{"message":"api key 7天限额已用完","type":"rate_limit_exceeded"}}`)
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	r := s.restAfter(key("sk-full"), 429, http.Header{}, body)
 	if r.Why != failQuota || r.By != "window" || !near(time.Until(r.Until), 3*24*time.Hour) {

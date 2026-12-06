@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // yuexian7 on Discord: models.dev lists their model as reasoning, and the
 // vendor answers any reasoning parameter with 422 while the request
-// without it works. In the provider editor's Names & levels, a model's
+// without it works. In the provider editor's Model settings, a model's
 // levels can all be unticked: magpie then sends it no reasoning field, said
 // beside the levels, and the Save sends {reasonless: true}. A model saved
 // so shows none ticked, and ticking one takes it back. Every language,
@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -63,6 +64,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await browser.close();
         });
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], posts = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, posts));
@@ -70,13 +72,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const tr = (k, v = {}) => page.evaluate(([k, v]) => t(k, v), [k, v]);
         await page.locator(".row.provider").click();
 
-        if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Names & levels"), exact: true }).click();
+        if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
+        await sheetIn(page);
         const row = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
-        const boxes = (id) => row(id).locator(".mlevels input[type=checkbox]");
-        const hint = (id) => row(id).locator(".mlevels .mnone");
+        const offered = (id) => row(id).locator(":scope > .mlevels");
+        const boxes = (id) => offered(id).locator("input[type=checkbox]");
+        const hint = (id) => offered(id).locator(".mnone");
         const ticked = (id) => boxes(id).evaluateAll((bs) => bs.map((b) => b.checked));
         const none = await tr("No reasoning field sent");
-        assert.equal(await row("model-1").locator(".mlevels").getAttribute("title"), await tr(keys[1]));
+        assert.equal(await offered("model-1").getAttribute("title"), await tr(keys[1]));
 
         // model-1: both unticked, no error, the hint shows
         assert.deepEqual(await ticked("model-1"), [true, true]);
@@ -101,9 +105,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // model-3, levels not known: none ticked is as it was, no hint
         assert(!(await hint("model-3").isVisible()));
 
-        const rect = await row("model-1").locator(".mlevels").boundingBox();
+        const rect = await offered("model-1").boundingBox();
         assert(rect.x >= 0 && rect.x + rect.width <= width, `levels in the window: ${JSON.stringify(rect)}`);
         assert.deepEqual(posts, [], "nothing is sent before the Save");
+        await sheetDone(page);
         await page.getByRole("button", { name: await tr("Save"), exact: true }).click();
         await page.waitForFunction(() => !document.querySelector(".mnames"));
         const save = posts.find((p) => p.path === "/api/provider/save");

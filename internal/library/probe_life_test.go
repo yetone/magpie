@@ -43,36 +43,40 @@ func TestProbeDownloadEndsWithIt(t *testing.T) {
 }
 
 // #2321: a download a magpie that quit left behind goes at the next probe;
-// one that may be in use, and what isn't ours, stays.
+// one that may be in use, and what isn't ours, stays. Downloads are in the
+// library's folder (atongrun on X), and an older magpie's in the temp dir.
 func TestStaleDownloadsSwept(t *testing.T) {
-	dir := t.TempDir()
+	sandbox(t)
+	tmp := t.TempDir()
 	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(k, dir)
+		t.Setenv(k, tmp)
 	}
-	if os.TempDir() != dir {
-		t.Fatalf("the temp dir is %s, not %s", os.TempDir(), dir)
+	if os.TempDir() != tmp {
+		t.Fatalf("the temp dir is %s, not %s", os.TempDir(), tmp)
 	}
-	old := filepath.Join(dir, skillTemp+"1")
-	fresh := filepath.Join(dir, skillTemp+"2")
-	other := filepath.Join(dir, "someone-else-1")
-	for _, d := range []string{old, fresh, other} {
-		if err := os.MkdirAll(filepath.Join(d, "skills"), 0o755); err != nil {
-			t.Fatal(err)
+	for _, dir := range []string{downloadsDir(), tmp} {
+		old := filepath.Join(dir, skillTemp+"1")
+		fresh := filepath.Join(dir, skillTemp+"2")
+		other := filepath.Join(dir, "someone-else-1")
+		for _, d := range []string{old, fresh, other} {
+			if err := os.MkdirAll(filepath.Join(d, "skills"), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	long := time.Now().Add(-2 * time.Hour)
-	for _, d := range []string{old, other} {
-		if err := os.Chtimes(d, long, long); err != nil {
-			t.Fatal(err)
+		long := time.Now().Add(-2 * time.Hour)
+		for _, d := range []string{old, other} {
+			if err := os.Chtimes(d, long, long); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	sweepStaleDownloads()
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Errorf("a download two hours old is still there: %v", err)
-	}
-	for _, d := range []string{fresh, other} {
-		if _, err := os.Stat(d); err != nil {
-			t.Errorf("%s was swept: %v", filepath.Base(d), err)
+		sweepStaleDownloads()
+		if _, err := os.Stat(old); !os.IsNotExist(err) {
+			t.Errorf("%s: a download two hours old is still there: %v", dir, err)
+		}
+		for _, d := range []string{fresh, other} {
+			if _, err := os.Stat(d); err != nil {
+				t.Errorf("%s: %s was swept: %v", dir, filepath.Base(d), err)
+			}
 		}
 	}
 }

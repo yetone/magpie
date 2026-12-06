@@ -1,10 +1,15 @@
 package access
 
 import (
+	"github.com/yetone/magpie/internal/dayzone"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+
 	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -33,10 +38,52 @@ type Limit struct {
 	// the same window doesn't count. Zero for a calendar limit never
 	// reset, as every limit from before #1509 is.
 	Since time.Time `json:"since,omitzero"`
+	// Models scope the limit to some models (zola_xynb on X: a cap for
+	// one model or one provider under one key): "<provider>/<model>" or
+	// "<provider>/*", as a key's models are written. The limit counts
+	// only the key's calls a model of them answered, and holds only
+	// requests that would go to one: a routing group goes on to its
+	// members outside it. None, the whole key, as every limit from
+	// before this.
+	Models []string `json:"models,omitempty"`
+	// Account and AccountWindow are an "account" limit's window
+	// (ljayic on X): the window of that name ("5h", "Weekly") of one
+	// subscription account ("codex/me@example.com", as a key's accounts
+	// are written), so the key's budget starts again when the account's
+	// does. Empty for the others.
+	Account       string `json:"account,omitempty"`
+	AccountWindow string `json:"accountWindow,omitempty"`
+	// UsedPct is an "account" limit's stop (pppuuu on Discord): the key
+	// is refused once the account's window is UsedPct percent used, as
+	// the vendor last reported it, whatever the key itself has spent, so
+	// the rest is left for the account's owner. 1 to 100; 0 for none and
+	// for every other period. A reading magpie doesn't have holds the key
+	// too (budget's refusal says so): a key limit fails closed.
+	UsedPct int `json:"usedPct,omitempty"`
+}
+
+// Scoped: l counts only some models' calls (Limit.Models).
+func (l *Limit) Scoped() bool { return l != nil && len(l.Models) > 0 }
+
+// Scope is l's models as one string, the same for the same models in any
+// order or letter case; "" for the whole key.
+func (l *Limit) Scope() string {
+	if !l.Scoped() {
+		return ""
+	}
+	ms := make([]string, len(l.Models))
+	for i, m := range l.Models {
+		ms[i] = strings.ToLower(m)
+	}
+	slices.Sort(ms)
+	return strings.Join(ms, ",")
 }
 
 // MaxLimits is how many limits one key can have (#2227).
 const MaxLimits = 5
+
+// MaxLimitModels is how many models one limit can count.
+const MaxLimitModels = 50
 
 // Limits are k's limits, its Limit first; none for a key with no limit.
 // Each holds the key on its own: a request passes only while all of them
@@ -85,11 +132,25 @@ func (k *Key) setLimits(ls []Limit) {
 // sameWindow: l and o count in the same window, so two limits of one key
 // that do are one limit with two caps.
 func (l *Limit) sameWindow(o *Limit) bool {
-	return l.Period == o.Period && l.Days == o.Days && l.Hours == o.Hours
+	return l.Period == o.Period && l.Days == o.Days && l.Hours == o.Hours &&
+		strings.EqualFold(l.Account, o.Account) && provider.WindowCapID(l.AccountWindow) == provider.WindowCapID(o.AccountWindow)
+}
+
+// sameLimit: l and o count the same calls in the same window, so a key
+// with both would have one limit twice. Limits of other models in one
+// window are each their own.
+func (l *Limit) sameLimit(o *Limit) bool {
+	return l.sameWindow(o) && l.Scope() == o.Scope()
 }
 
 // Periods are the windows a limit can be set for.
-var Periods = []string{"day", "week", "month", "days", "hours"}
+//
+// "account" follows one subscription account's window (Account,
+// AccountWindow): it starts and resets when that window does, as the
+// account's last reading tells. "total" never resets by the calendar: it
+// counts from when it was set, or last reset, and only a reset starts it
+// again.
+var Periods = []string{"day", "week", "month", "days", "hours", "account", "total"}
 
 // MaxDays is the longest "days" cycle, ten years.
 const MaxDays = 3650
@@ -110,7 +171,7 @@ func (l *Limit) cycle() time.Duration {
 }
 
 // Limited: l caps something.
-func (l *Limit) Limited() bool { return l != nil && (l.Tokens > 0 || l.Cost > 0) }
+func (l *Limit) Limited() bool { return l != nil && (l.Tokens > 0 || l.Cost > 0 || l.UsedPct > 0) }
 
 // Valid is l as it is kept: nil for no limit, an error for one that
 // can't be. Since is left as it came; Update decides it.
@@ -121,6 +182,12 @@ func (l *Limit) Valid() (*Limit, error) {
 	if l.Tokens < 0 || l.Cost < 0 || math.IsNaN(l.Cost) || math.IsInf(l.Cost, 0) {
 		return nil, errors.New("A limit can't be negative")
 	}
+	if l.UsedPct < 0 || l.UsedPct > 100 {
+		return nil, errors.New("A limit's stop at the account's use is a whole percent from 1 to 100")
+	}
+	if l.UsedPct > 0 && l.Period != "account" {
+		return nil, errors.New("Only a limit that follows an account's window can stop at a share of that window's use")
+	}
 	if !l.Limited() {
 		return nil, nil
 	}
@@ -129,8 +196,14 @@ func (l *Limit) Valid() (*Limit, error) {
 		v.Period = "day"
 	}
 	switch v.Period {
-	case "day", "week", "month":
+	case "day", "week", "month", "total":
 		v.Days, v.Hours = 0, 0
+	case "account":
+		v.Days, v.Hours = 0, 0
+		v.Account, v.AccountWindow = strings.TrimSpace(v.Account), strings.TrimSpace(v.AccountWindow)
+		if pid, user, ok := strings.Cut(v.Account, "/"); !ok || pid == "" || user == "" || v.AccountWindow == "" {
+			return nil, errors.New("A limit that follows an account's window names the account, like codex/me@example.com, and the window, like 5h")
+		}
 	case "days":
 		v.Hours = 0
 		if v.Days < 1 || v.Days > MaxDays {
@@ -142,16 +215,39 @@ func (l *Limit) Valid() (*Limit, error) {
 			return nil, fmt.Errorf("A limit's cycle is a whole number of hours from 1 to %d", MaxHours)
 		}
 	default:
-		return nil, errors.New("A limit's period is day, week, month, every N days or every N hours")
+		return nil, errors.New("A limit's period is day, week, month, total, every N days, every N hours or an account's window")
+	}
+	if v.Period != "account" {
+		v.Account, v.AccountWindow = "", ""
 	}
 	v.Cost = math.Round(v.Cost*1e4) / 1e4
+	ms, err := CleanModels(v.Models)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range ms {
+		if m == NoModels {
+			// a key's "no model" counts nothing: a limit names what it counts
+			return nil, errors.New("A limit counts models or providers, like openai/* or openai/gpt-5: " + m)
+		}
+		if strings.HasPrefix(strings.ToLower(m), "group/") || strings.HasPrefix(strings.ToLower(m), "auto/") {
+			return nil, errors.New("A limit counts models or providers, like openai/* or openai/gpt-5, not a routing group: " + m)
+		}
+	}
+	if len(ms) > MaxLimitModels {
+		return nil, fmt.Errorf("A limit can count at most %d models", MaxLimitModels)
+	}
+	v.Models = ms
 	return &v, nil
 }
 
 // Per is the window as a sentence ends it: "day", "week", "month",
-// "10-day cycle" or "5-hour cycle".
+// "total", "10-day cycle", "5-hour cycle" or "codex/me@example.com 5h
+// window".
 func (l *Limit) Per() string {
 	switch l.Period {
+	case "account":
+		return l.Account + " " + l.AccountWindow + " window"
 	case "days":
 		return fmt.Sprintf("%d-day cycle", l.Days)
 	case "hours":
@@ -160,13 +256,21 @@ func (l *Limit) Per() string {
 	return l.Period
 }
 
+// Counts says a call model answered ("<provider>/<model>") counts toward
+// l: every call for a limit of the whole key.
+func (l *Limit) Counts(model string) bool {
+	return !l.Scoped() || ModelAllowed(l.Models, model)
+}
+
 // sinceOf is the Since a limit set as next keeps, with prev the key's
 // limit before: its own while the period and cycle stay the same (a new
 // cap doesn't restart the window), else a new cycle from now for "days"
-// and "hours", and none for a calendar period.
+// and "hours" and for "total" and "account" (an account's window counts
+// from when the limit was set, the calls before it in that window
+// aside), and none for a calendar period.
 func sinceOf(prev, next *Limit, now time.Time) time.Time {
-	cyclic := next.cycle() > 0
-	if prev != nil && prev.Period == next.Period && prev.Days == next.Days && prev.Hours == next.Hours && (!cyclic || !prev.Since.IsZero()) {
+	cyclic := next.cycle() > 0 || next.Period == "total" || next.Period == "account"
+	if prev != nil && prev.sameWindow(next) && (!cyclic || !prev.Since.IsZero()) {
 		return prev.Since
 	}
 	if cyclic {
@@ -186,6 +290,19 @@ var epoch = time.Unix(0, 0)
 // in it.
 func (l *Limit) Window(now time.Time) (start, reset time.Time) {
 	loc := now.Location()
+	if l.Period == "account" {
+		return l.accountWindow(now)
+	}
+	if l.Period == "total" {
+		// counted from when it was set or reset (a hand-written one with
+		// no Since, from the epoch), and never ends: the reset a refusal
+		// names is a hundred years off
+		start = l.Since
+		if start.Before(epoch) {
+			start = epoch
+		}
+		return start.In(loc), start.AddDate(100, 0, 0).In(loc)
+	}
 	if n := l.cycle(); n > 0 {
 		anchor := l.Since
 		if anchor.Before(epoch) {
@@ -207,8 +324,20 @@ func (l *Limit) Window(now time.Time) (start, reset time.Time) {
 // Window is the calendar window of period that now is in, in now's
 // location: its start and when the next begins.
 func Window(period string, now time.Time) (start, reset time.Time) {
+	// a day that starts after midnight (settings.DayStart) moves the
+	// calendar: the week and the month begin at that hour too. Asked in
+	// this computer's zone, the days are Settings' time zone's (JackyFill
+	// on X): the Usage page's.
+	home := now.Location()
+	s := settings.Shared()
+	base := home
+	if home == time.Local {
+		base = s.Location()
+	}
+	loc := dayzone.Shift(base, s.DayStart)
+	now = now.In(loc)
 	y, m, d := now.Date()
-	loc := now.Location()
+	defer func() { start, reset = start.In(home), reset.In(home) }()
 	switch period {
 	case "week":
 		back := (int(now.Weekday()) + 6) % 7 // days since Monday
@@ -219,4 +348,37 @@ func Window(period string, now time.Time) (start, reset time.Time) {
 	default:
 		return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d+1, 0, 0, 0, 0, loc)
 	}
+}
+
+// accountWindow is an "account" limit's window at now: the account's own,
+// from its last reading (provider.AccountWindow), begun no earlier than
+// the limit was set or reset.
+//
+// When that window isn't known (no reading, the read failing, its reset
+// passed with no reading since), reset is zero, "unknown", and the
+// window is taken to have begun at the latest time known to be no later
+// than its real start: the reset that passed, else when the limit was
+// set or reset. That counts every call of the real window and maybe a
+// few before it, never fewer: the key is held a little early rather
+// than let through on a guess, and it is never reset on one. It starts
+// again once a reading tells the new window.
+func (l *Limit) accountWindow(now time.Time) (start, reset time.Time) {
+	loc := now.Location()
+	s, end, known := provider.AccountWindow(l.Account, l.AccountWindow, now)
+	since := l.Since
+	if since.Before(epoch) {
+		since = epoch
+	}
+	if !known {
+		start = since
+		if s.After(start) && !s.After(now) {
+			start = s
+		}
+		return start.In(loc), time.Time{}
+	}
+	start = s
+	if since.After(start) && since.Before(end) {
+		start = since
+	}
+	return start.In(loc), end.In(loc)
 }

@@ -6,7 +6,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/claudecode"
+	"github.com/yetone/magpie/internal/desktopdir"
 )
 
 // An agent uninstalled outside magpie leaves its folder behind (~/.dsh,
@@ -32,15 +34,14 @@ var goneOS = runtime.GOOS
 // folder as the agent does, so the folder is no leftover; known is false
 // when magpie can't tell, which never counts as gone.
 func (a *Agent) cliHeld() (held, known bool) {
-	if a.Bin != "" && (binAt(a.Bin) != "" || proc.FindTool(a.Bin) != "") {
+	if a.ownBin() != "" {
 		if a.ID != "goose" {
 			return true, true
 		}
-		// pressly's goose, a Go program, is not Block's (see goose's detect)
-		for _, bin := range []string{binAt(a.Bin), proc.FindTool(a.Bin)} {
-			if bin != "" && !goProgram(bin) {
-				return true, true
-			}
+		// pressly's goose, a Go program, is not Block's (see goose's
+		// detect); Block's may be further down PATH
+		if binPast(binAt(a.Bin), a.Bin, goProgram) != "" {
+			return true, true
 		}
 	}
 	if a.HasApp() {
@@ -58,17 +59,37 @@ func (a *Agent) cliHeld() (held, known bool) {
 	switch a.ID {
 	case "claude":
 		at = []string{filepath.Join(home, ".claude", "local", exe("claude"))}
+		// the Claude Code magpie downloaded for a machine with none (a
+		// server's, claudecode.Install): magpie's own runs make ~/.claude,
+		// and `magpie claude` starts it, so the folder is no leftover. A
+		// systemd service's Agents page said Claude's CLI was not found
+		// while that Claude Code answered its requests (Wing8Aqua on X).
+		if p, _ := claudecode.Downloaded(); p != "" {
+			at = append(at, p)
+		}
 	case "opencode":
 		at = []string{filepath.Join(home, ".opencode", "bin", exe("opencode"))}
 	case "codex":
 		at = []string{filepath.Join(home, ".codex", "packages", "standalone")}
 	case "hermes":
 		at = []string{filepath.Join(a.Dir, "hermes-agent")}
+		// a profile magpie connects (hermesActive): the checkout is in
+		// the root its profiles are under
+		if filepath.Base(filepath.Dir(a.Dir)) == "profiles" {
+			at = append(at, filepath.Join(filepath.Dir(filepath.Dir(a.Dir)), "hermes-agent"))
+		}
 	}
 	for _, p := range at {
 		if _, err := os.Stat(p); err == nil {
 			return true, true
 		}
+	}
+	// an editor's chat runs the agent's program from a copy it downloaded
+	// itself, with no CLI on PATH and no installer's folder: VS Code's chat
+	// keeps Claude Code's and Codex's under agent-host's cache, and reads
+	// the folder's .complete as its own sign that the copy is whole
+	if agentHostSDK(home, a.ID) {
+		return true, true
 	}
 	// On Windows the programs that read a shared folder can't all be
 	// told: a Store app, an editor run portable or with its extensions
@@ -108,11 +129,14 @@ func (a *Agent) cliHeld() (held, known bool) {
 		}
 		return false, !jetBrainsHere(home)
 	case "opencode":
-		// its desktop app: known by its bundle on a Mac only
+		// its desktop apps (opencode_desktop.go), found by HasApp above;
+		// here a bundle of theirs whose Info.plist doesn't say, on a Mac.
+		// Elsewhere a desktop app installed where magpie doesn't look
+		// (an AppImage with no desktop entry) can't be ruled out.
 		if runtime.GOOS != "darwin" {
 			return false, false
 		}
-		return appHere("OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app"), true
+		return appHere("OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app", "OpenCode (Rune).app"), true
 	case "goose":
 		// Goose Desktop: known by its bundle on a Mac only
 		if runtime.GOOS != "darwin" {
@@ -123,6 +147,156 @@ func (a *Agent) cliHeld() (held, known bool) {
 	// Gemini CLI's folder is Antigravity's and Gemini Code Assist's too,
 	// and Gemini is listed only by its program (gemini.go)
 	return false, false
+}
+
+// claudeOnlyCindys reports whether a's folder, the default ~/.claude, is
+// there for Cindy's bundled Claude Code alone: Cindy's copy is here and
+// nothing else that is Claude Code or reads the folder as it does (as
+// cliHeld looks for them): no claude command where magpie or a terminal
+// finds one, no ~/.claude/local, no copy of magpie's, no editor
+// extension, no Claude Desktop, no JetBrains or Zed agent. Cindy strips
+// CLAUDE_CONFIG_DIR when it starts, so a folder that variable names is
+// the user's own Claude Code's.
+func claudeOnlyCindys(a *Agent, home string) bool {
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		home = h
+	}
+	if filepath.Clean(a.Dir) != filepath.Join(home, ".claude") || !cindyClaudeHere() {
+		return false
+	}
+	if a.ownBin() != "" {
+		return false
+	}
+	if isFile(filepath.Join(home, ".claude", "local", exe("claude"))) {
+		return false
+	}
+	if p, _ := claudecode.Downloaded(); p != "" {
+		return false
+	}
+	if agentHostSDK(home, "claude") || extensionHere(home, "anthropic.claude-code") || appHere("Claude.app") || desktopdir.OS == "windows" && desktopInstalled(home) {
+		return false
+	}
+	return !jetBrainsHere(home) && !zedAgentsHere(home)
+}
+
+// codexOnlyCindys reports whether a's folder, the default ~/.codex, is
+// there for Cindy's bundled Codex alone: Cindy's copy is here and nothing
+// else that is Codex or reads the folder as it does (as cliHeld looks for
+// them): no codex command where magpie or a terminal finds one, no copy
+// from Codex's own installer (~/.codex/packages/standalone), no Codex or
+// ChatGPT app, no editor extension, no JetBrains or Zed agent. A folder
+// CODEX_HOME names is the user's own Codex's: a is then at that folder,
+// and nothing is hidden.
+func codexOnlyCindys(a *Agent, home string) bool {
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		home = h
+	}
+	if a.WSL != "" || filepath.Clean(a.Dir) != filepath.Join(home, ".codex") || !cindyCodexHere() {
+		return false
+	}
+	if a.ownBin() != "" {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "packages", "standalone")); err == nil {
+		return false
+	}
+	if a.HasApp() || agentHostSDK(home, "codex") || extensionHere(home, "openai.chatgpt") {
+		return false
+	}
+	return !jetBrainsHere(home) && !zedAgentsHere(home)
+}
+
+// agentHostSDK reports whether an editor's chat has downloaded the agent's
+// program and left it in its cache: VS Code's chat keeps Claude Code's and
+// Codex's under agent-host/sdk-cache/<id>/<version>/<platform>/, the
+// program inside the copy of its package the vendor publishes, and writes
+// .complete beside it once the copy is whole (agentHostMain.js,
+// AgentSdkDownloader). That program is what its chat runs, so an agent
+// whose CLI is nowhere else is installed here, not a folder left behind
+// (#2177): a user who installed neither Claude Code nor Codex still had
+// both in the editor's chat, and magpie showed "CLI not found" with their
+// settings hidden.
+//
+// The cache is VS Code's, under its user data folder: ~/.config/Code on
+// Linux, Application Support/Code on a Mac, %APPDATA%\Code on Windows.
+func agentHostSDK(home, id string) bool {
+	dirs := agentHostSdkDirs(home, id)
+	for _, d := range dirs {
+		if isFile(filepath.Join(d, ".complete")) {
+			return true
+		}
+	}
+	return false
+}
+
+// agentHostSdkDirs are the cached copies of an agent's program under each
+// editor's user data folder that has any: the newest version first is not
+// needed, one whole copy is enough.
+func agentHostSdkDirs(home, id string) []string {
+	if id != "claude" && id != "codex" {
+		return nil
+	}
+	// AgentSdkDownloader uses Node's process.platform and process.arch,
+	// not Go's names, and a cache copied from another host is not runnable
+	platform := desktopdir.OS
+	if platform == "windows" {
+		platform = "win32"
+	}
+	arch := runtime.GOARCH
+	if arch == "amd64" {
+		arch = "x64"
+	}
+	if (platform != "win32" && platform != "darwin" && platform != "linux") || (arch != "x64" && arch != "arm64") {
+		return nil
+	}
+	target := platform + "-" + arch
+	var roots []string
+	switch desktopdir.OS {
+	case "darwin":
+		roots = []string{filepath.Join(home, "Library", "Application Support")}
+	case "windows":
+		for _, v := range []string{"APPDATA", "LOCALAPPDATA"} {
+			if x := appdir.Getenv(v); x != "" {
+				roots = append(roots, x)
+			}
+		}
+		if len(roots) == 0 {
+			roots = []string{filepath.Join(home, "AppData", "Roaming")}
+		}
+	default:
+		x := appdir.Getenv("XDG_CONFIG_HOME")
+		if x == "" {
+			x = filepath.Join(home, ".config")
+		}
+		roots = []string{x}
+	}
+	var out []string
+	for _, root := range roots {
+		// VS Code's own folder, and Insiders' beside it; VSCodium's chat is
+		// Copilot Chat's extension and keeps its cache the same way
+		for _, name := range []string{"Code", "Code - Insiders", "VSCodium"} {
+			base := filepath.Join(root, name, "agent-host", "sdk-cache", id)
+			vs, err := os.ReadDir(base)
+			if err != nil {
+				continue
+			}
+			for _, v := range vs {
+				if !v.IsDir() {
+					continue
+				}
+				out = append(out, filepath.Join(base, v.Name(), target))
+			}
+		}
+	}
+	return out
 }
 
 // extensionHere reports whether an editor here has the extension id

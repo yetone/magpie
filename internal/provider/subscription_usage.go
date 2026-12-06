@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -32,7 +33,30 @@ type QuotaWindow struct {
 	Used      float64    `json:"used"`
 	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
 	ResetSecs int64      `json:"resetSecs,omitempty"`
-	Display   string     `json:"display,omitempty"`
+	// NotReadSince is set on a window of a reading kept from before (one
+	// standing in for a read that failed or was held, keepLast's, or a
+	// Claude account's kept windows) whose reset has passed since it was
+	// read: that reset. The window has started again, so its Used is 0
+	// and its ResetsAt nil, as routing goes by (resetPassed), but nothing
+	// has read it since, so what it holds now is unknown: the GUI, the
+	// menu bar, the TUI and `magpie quota` say that, never "100% left"
+	// (shrekcg, plugins#1923: agy's held reads showed a 5 hours at 56%
+	// used as 100% left for an hour and a half).
+	NotReadSince *time.Time `json:"notReadSince,omitempty"`
+	Display      string     `json:"display,omitempty"`
+	// Text is set on a window that is its Display alone, with no share
+	// to tell: a plugin's row of what an account holds or has done
+	// (AutoClaw's 积分余额 and 每日签到, Cursor's on-demand spend, ZCode's
+	// gift to claim), which plugins send set aside with used 0 and no
+	// count. Its Used is no reading, so it is told as its text, never as
+	// "100% left". Claude's "Extra usage" row (claudeOveragesWindow) is
+	// the one Text window with Used 100: the account counts as spent.
+	Text bool `json:"text,omitempty"`
+	// Lane names a window of an allowance apart from the account's own
+	// ("images", ImageLane): its row is Text, and says only when it comes
+	// back, if known. Added as cards are handed out (WithImageLane), never
+	// cached.
+	Lane string `json:"lane,omitempty"`
 	// Amount of Limit is the window's own count in Unit, when the vendor
 	// counts it so (WorkBuddy's credits): Used is Amount as a share of
 	// Limit. The GUI says it as used or left, as it says the share (#659).
@@ -45,6 +69,28 @@ type QuotaWindow struct {
 	// day. Smart routing takes it for the window's renewal (cdredfox on X).
 	RunsOutAt *time.Time `json:"runsOutAt,omitempty"`
 	RunsOut   float64    `json:"runsOut,omitempty"`
+	// Outlasts is how much of what is left, in Unit, outlasts the
+	// window's reset: credits it counts that don't renew with it, as the
+	// extra credits in WorkBuddy's Total credits, which renews with the
+	// plan's. Routing takes only the rest as lost at the reset
+	// (Allowance.Pace, Renewal; yegetables, plugins#1731). Zero when all
+	// of it is lost there.
+	Outlasts float64 `json:"outlasts,omitempty"`
+	// Balance is how much is left of the window in Unit, when the vendor
+	// tells only that: a prepaid wallet, with no total to take a share of
+	// (SuperMagic's points, #3950). Used is then no reading (0); the GUI
+	// says the figure left, and routing knows the account by it and puts
+	// the one with the most left first among a provider's accounts in the
+	// same unit (Allowance.Left). nil when not told. On an account with a
+	// usage cap, Amount of Limit and Used are what the wallet spent in the
+	// cap's period instead (wallet_spend.go, #5770), for the cap to hold.
+	Balance *float64 `json:"balance,omitempty"`
+	// Spent is, on a wallet's window (Balance), how much of it magpie saw
+	// go since SpentSince, the first reading of the period a cap counts it
+	// over: the window's own until its reset, else the local day
+	// (wallet_spend.go). nil when not counted.
+	Spent      *float64   `json:"spent,omitempty"`
+	SpentSince *time.Time `json:"spentSince,omitempty"`
 	// Family is the model family a per-model window belongs to (Antigravity's
 	// "Gemini 3.1 Pro (High)" is Gemini's), for the GUI to show one figure a
 	// family, the tightest; each window is still here, and routing reads
@@ -61,10 +107,34 @@ type QuotaWindow struct {
 	// not known; the only models it counts, by a word in their ids
 	// ("opus"), when it doesn't count them all; and Aside when using it up
 	// doesn't stop the account — on-demand spending past the allowance,
-	// or Copilot's code completions, which no request here makes.
+	// or Copilot's code completions, which no request here makes. Aside
+	// is told in the json too: a place that shows one window for an
+	// account or a provider (the Routing page's folds and groups) shows
+	// one that stops it, as routing goes by, not WorkBuddy's plan credits
+	// used up beside its Total credits (chen on Discord: an empty bar
+	// over accounts with 72% left).
 	Span  time.Duration `json:"-"`
 	Model string        `json:"-"`
-	Aside bool          `json:"-"`
+	Aside bool          `json:"aside,omitempty"`
+	// Group is set on a custom provider's quota group (quota_groups.go),
+	// and AlertAt on one with an alert share of its own, which the usage
+	// alert tells it at in place of Settings' (dueAlerts).
+	Group   bool `json:"group,omitempty"`
+	AlertAt int  `json:"alertAt,omitempty"`
+	// Credits is set on each window of a ChatGPT account that holds
+	// credits (has_credits with a balance left, or unlimited): using the
+	// window up doesn't stop it, the vendor spends the credits instead
+	// (codexGoesOnCredits); and on each of a Kimi Code key's while its
+	// booster holds money (kimiBooster), and of a GLM Coding Plan key's
+	// while its booster packs hold credits (withZhipuBooster). Routing
+	// reads it (Allowance.OnCredits); kept with the reading, so one shown
+	// from before still says it.
+	Credits bool `json:"credits,omitempty"`
+	// Extra is set on a Claude account's "Usage credits" window
+	// (claudeExtraWindow): the extra usage Anthropic bills past the plan,
+	// set aside. A cap the user sets on it holds the account at 100% of a
+	// plan window once reached (Allowance.extraCapped), never outright.
+	Extra bool `json:"extra,omitempty"`
 	// Capped is set, for the GUI only (WithCapped), on a window an
 	// account's usage cap counts: neither Aside nor unlimited. One model's
 	// own counts for that model (CapHeld), so it is marked like the rest.
@@ -76,6 +146,10 @@ type QuotaWindow struct {
 	// CapID is, beside Capped, how the window is known to a cap of its
 	// own (WindowCapID), for the GUI to set and show one.
 	CapID string `json:"capId,omitempty"`
+	// OwnCap is set beside Capped on a window set aside: only a cap the
+	// user set on it itself holds the account there (WindowCaps.own),
+	// never the account's, and the GUI offers none new.
+	OwnCap bool `json:"ownCap,omitempty"`
 	// Holds is what the whole window holds, reckoned from magpie's own
 	// calls through the account (usage.WithWindowHolds), for the GUI and,
 	// through ReckonHolds, magpie quota --json and /v1/magpie/quotas
@@ -83,21 +157,65 @@ type QuotaWindow struct {
 	Holds *WindowHolds `json:"holds,omitempty"`
 	// HoldsWhy is, where Holds is nil on a window of an account's own card
 	// that runs out and starts again, why its whole isn't told (#2045):
-	// HoldsLow, HoldsNoClock, HoldsBeforeLog, HoldsNoneRouted or
-	// HoldsCredits. Empty where no whole is ever told (a pool, a family,
+	// HoldsLow, HoldsNoClock, HoldsNoSpan, HoldsBeforeLog,
+	// HoldsNoneRouted or HoldsCredits. Empty where no whole is ever told (a pool, a family,
 	// money aside, another magpie's card).
 	HoldsWhy string `json:"holdsWhy,omitempty"`
+	// Spend is the window's whole in money, from magpie's spend against
+	// the share's fall (usage.WithWindowHolds), where Holds isn't told and
+	// the vendor gives only a share used; SpendWhy, where it was tried and
+	// isn't told, why (Spend*). Neither on any other window.
+	Spend    *WindowSpend `json:"spend,omitempty"`
+	SpendWhy string       `json:"spendWhy,omitempty"`
 	// StartsAt is when the window began (Bounds), for the GUI only
 	// (WithWindowStarts): with ResetsAt it places an even pace through the
 	// window, which the card's Pace number is measured from (fflake33).
 	StartsAt *time.Time `json:"startsAt,omitempty"`
+	// Period is, for the GUI only (WithWindowPeriods), how long the window
+	// runs in seconds, as magpie knows it (Length): the Usage table puts
+	// a window in the column of its length, whatever its name (LotusDecoder
+	// on X). 0 when not known.
+	Period int64 `json:"period,omitempty"`
+	// TrayKind is, for the GUI only, how Settings names the window among
+	// those the menu bar can show (gui.withTrayKinds): "5h", "7d",
+	// "month", "7d:grok bot"; empty on one the menu bar can't say as a
+	// percent.
+	TrayKind string `json:"trayKind,omitempty"`
+	// TrayExtra is, for the GUI only, set on a window with a TrayKind that
+	// the menu bar shows only when picked (gui.trayChoices): money aside,
+	// one model's window, Cursor's Grok Bot.
+	TrayExtra bool `json:"trayExtra,omitempty"`
+	// HeldBy is, for the GUI only (WithHeldWindows), the name of another
+	// window of the account that is used up and stops it for every model
+	// ("7 days"): what is left of this one can't be used until that one
+	// starts again, so a sum over accounts counts it as nothing left
+	// (#4791).
+	HeldBy string `json:"heldBy,omitempty"`
+	// ModelsOff is, for the GUI only (WithModelsOff), set on a window that
+	// counts some models only, every one of which the card's account was
+	// set not to serve (Axel Burks on Discord): Usage › Overview and the
+	// menu bar leave it out, the provider's editor shows it.
+	ModelsOff bool `json:"modelsOff,omitempty"`
+	// ForModels is, for the GUI only (WithModelScope), on a window that
+	// counts some models only, those of its card's Models it counts: a
+	// Routing seat shows it only for one of them.
+	ForModels []string `json:"forModels,omitempty"`
 	// matches further scopes pools whose membership isn't one model word.
 	matches func(string) bool
+	// models and notModels are the lists a plugin's window named matches
+	// by (quotaOfPlugin), so the reading is kept on disk with them
+	// (keepLast) and matches made again from them when it is read back.
+	models, notModels []string
 	// partial is set on the windows of a reading that may leave some out:
 	// a Claude account only heard of as Claude Code answered (its
 	// rate_limit_event names one window at a time), never read whole by
 	// /usage — five hours alone there needn't mean no week.
 	partial bool
+	// noShare is set on a window set aside whose used the plugin left
+	// out: its Used is 0 for want of a share said, not a reading at 0, so
+	// quota history keeps no line for it (#4825). The card still tells
+	// the row's text and routing still sets it aside.
+	noShare bool
 }
 
 // SubscriptionQuota is provider-reported allowance usage. This is separate
@@ -110,7 +228,10 @@ type SubscriptionQuota struct {
 	AccessSKU string        `json:"accessSku,omitempty"`
 	User      string        `json:"user,omitempty"` // the account, so two of one vendor tell apart
 	Windows   []QuotaWindow `json:"windows"`
-	Balance   string        `json:"balance,omitempty"` // what is left on an API key, instead of windows
+	// Models is, for the GUI only (WithModelScope), what a window's
+	// ForModels are out of: the models the account is listed with.
+	Models  []string `json:"models,omitempty"`
+	Balance string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
 	// BalanceParts are the Balance's amounts each apart, when the balance
 	// field the user wrote has several or a percent (cardParts)
 	BalanceParts []BalancePart `json:"balanceParts,omitempty"`
@@ -121,6 +242,19 @@ type SubscriptionQuota struct {
 	// BalanceTrend is the Balance over time, as magpie read it, and when
 	// it runs out at that pace (balance_history.go)
 	BalanceTrend *BalanceTrend `json:"balanceTrend,omitempty"`
+	// Estimate is set when the Balance is one the user typed less what
+	// magpie priced the key's calls at since (key_balance_own.go), not a
+	// vendor's reading
+	Estimate *BalanceEstimate `json:"estimate,omitempty"`
+	// SharedBalance is set on each key of a provider found to read one
+	// account's balance with others (balance_shared.go): the name of the
+	// first of them, whose card shows it once for all
+	SharedBalance string `json:"sharedBalance,omitempty"`
+	// SamePlan is set on a ChatGPT API account's row in the account lists
+	// (LoginUsageShown) that shows the reading of the Codex account that
+	// is the same ChatGPT account: that Codex account's user, whose card
+	// a refresh reads again (samePlanReadings). Never cached.
+	SamePlan string `json:"samePlan,omitempty"`
 	// Until is when the plan's paid time ends: it renews then when Renew
 	// is "auto", is over when "off", and either when "" (the vendor
 	// doesn't say which).
@@ -145,6 +279,16 @@ type SubscriptionQuota struct {
 	// ReadDeferred distinguishes a reading deliberately not requested from
 	// a request that failed. AsOf and ReadAt still date the cached values.
 	ReadDeferred bool `json:"readDeferred,omitempty"`
+	// ReadWhenAsked says the reading AsOf is the one the user last asked
+	// for, kept until the next (agy-cli's, keptAgyUsage): its time is that
+	// refresh's, and nothing was put off, so the app doesn't say the
+	// reading wasn't refreshed this time (Zhenbao TONG on Discord: right
+	// after a refresh it said 本次未主动刷新).
+	ReadWhenAsked bool `json:"readWhenAsked,omitempty"`
+	// ReadError is why the reading AsOf stands in for failed, so a
+	// stand-in that has lasted days says why (tmr11235 on X: agy-cli's
+	// quota "as of" four days back, with no reason given).
+	ReadError string `json:"readError,omitempty"`
 	// ReadAt is when what is shown was read: a key's balance, kept a
 	// minute (KeyBalances), or an account's allowance, which a cache (a
 	// minute's, or a Claude account's until Claude Code tells it again)
@@ -161,9 +305,11 @@ type SubscriptionQuota struct {
 	// now (codexHeld): not on a window at 100% alone, which credits get
 	// past.
 	Held bool `json:"held,omitempty"`
-	// Daily is a WorkBuddy account's credits used day by day, as magpie
-	// counted them from its readings (credits_daily.go).
-	Daily *DailyCredits `json:"daily,omitempty"`
+	// Daily is the account's credits used day by day, as magpie counted
+	// them from its readings (credits_daily.go): its first credits
+	// window's, and MoreDaily its other pools', each apart.
+	Daily     *DailyCredits   `json:"daily,omitempty"`
+	MoreDaily []*DailyCredits `json:"moreDaily,omitempty"`
 	// Checkins is set on a WorkBuddy (China) or Trae CN account whose
 	// daily check-in is pressed for, CheckinBy whose ("" WorkBuddy's,
 	// "trae" Trae CN's), and Checkin is how its last one went, nil before
@@ -174,12 +320,25 @@ type SubscriptionQuota struct {
 	// CheckinOff is set on such an account the user left out of its
 	// vendor's check-in (settings.CheckinOff, #1902): it isn't checked in.
 	CheckinOff bool `json:"checkinOff,omitempty"`
+	// CheckinKey is such an account's entry in its vendor's check-in, the
+	// key Check in now presses it by (CheckInAccount).
+	CheckinKey string `json:"checkinKey,omitempty"`
 	// Kind is the card's kind as another magpie is told it (CachedCards):
 	// subscription, plan or balance; "" here.
 	Kind string `json:"kind,omitempty"`
+	// Actions are the buttons a plugin's card names (auth.usage's
+	// actions), each run by the plugin on the user's click
+	// (RunPluginAction); never kept for a stand-in, nor told to another
+	// magpie.
+	Actions []plugin.UsageAction `json:"actions,omitempty"`
 	// From is the remote magpie a card is that one's (remote_quotas.go),
 	// by its name here; "" for this computer's own.
 	From string `json:"from,omitempty"`
+	// Via is the magpies (catalog.Self) a card told another magpie
+	// passed through, the one that read it first, this one last
+	// (CachedCards): the receiver leaves out a card that comes back to
+	// it (catalog.Loops). Only between magpies; nil here.
+	Via []string `json:"via,omitempty"`
 	// LastServedAt is when the account, plan or key last answered a
 	// request through this computer's gateway, nil when it hasn't in the
 	// last 30 days (served.go); set by Quotas, never cached.
@@ -191,13 +350,44 @@ type SubscriptionQuota struct {
 	// handed out, never cached.
 	Alias string `json:"alias,omitempty"`
 	Seat  string `json:"seat,omitempty"`
+	// Named is set when Alias is the user's own name (AccountNames), not
+	// the plugin's name for the account (PluginUserOf, a masked phone) or
+	// Seat: the GUI's Hide accounts keeps the user's own name in sight
+	// and hides the others as accounts (#3656).
+	Named bool `json:"named,omitempty"`
+	// Key is, on the card of one of a provider's several keys, that key's
+	// fingerprint (KeyID): User is the key's name or mask as the card was
+	// read, and keeps it apart from the others, while the page names it
+	// by the key's name now (KeyShownOf), a rename before the next read
+	// too (quentin_hsu on X). "" on any other card.
+	Key string `json:"key,omitempty"`
 	// GatewayKey is set on the card of a gateway key a remote magpie gave
 	// this computer (#1547, remote_key_limits.go): the limit that magpie
 	// holds the key to, beside the windows that show it.
 	GatewayKey *GatewayKeyLimit `json:"gatewayKey,omitempty"`
+	// Routing is, on a card told another magpie (RemoteCardsPath), what
+	// routing reads of each window that its json leaves out (Span, Model)
+	// or an older magpie's did (Aside), in
+	// the windows' order: that magpie weighs its Remote magpie by the card
+	// (RemoteAllowance, #6708). Set only as cards are told; nil elsewhere.
+	Routing []lastWindow `json:"routing,omitempty"`
+	// ToldOutlasts says a card told another magpie carries its windows'
+	// Outlasts values, even when one is zero. A card from a magpie too old
+	// to tell them leaves this out: the receiver can't tell a zero from a
+	// missing value, so it leaves the card out of routing instead of
+	// treating all that is left as lost at the reset (#8352). Kept on a
+	// card read from another magpie so one forwarded again claims no more
+	// than its source told.
+	ToldOutlasts bool `json:"toldOutlasts,omitempty"`
+	// routable: a remote magpie's card whose windows have Routing laid
+	// back on them (keepRemoteCards), so routing may go by them
+	routable bool
 	// In-process read order, separate from the vendor's ReadAt and never
 	// persisted: restarting starts a new sequence.
 	readSeq uint64
+	// wideBalance marks a balance that is the account's, not the key's
+	// own (balanceAccountWide)
+	wideBalance bool
 	// glmPlan marks a key's quota read from the GLM Coding Plan endpoint,
 	// including custom providers. Only these can share ZCode's allowance.
 	glmPlan bool
@@ -270,10 +460,10 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 		}
 		readCtx, seq := quotaReading(bg)
 		asked := claudeAskGeneration.Load()
-		go func() {
+		goRead(func() {
 			out := fetchSubscriptionUsage(readCtx)
 			noteDailyCredits(out, time.Now())
-			noteQuotaHistory(out, time.Now())
+			noteCardHistory(out, time.Now())
 			c.Lock()
 			c.data = cacheCards(c.data, out, seq, false)
 			c.at, c.pending = time.Now(), nil
@@ -285,7 +475,7 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 			// has it finished, hook and all
 			toldUsage()
 			close(done)
-		}()
+		})
 	}
 	pending := c.pending
 	c.Unlock()
@@ -293,13 +483,66 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 		select {
 		case <-pending:
 		case <-ctx.Done():
-			return nil
+			// the caller stopped waiting before the first read since
+			// magpie started landed: a new `magpie quota` process, whose
+			// 15 seconds ran out while an account was still being read.
+			// Nothing said meant every account's card was gone, and the
+			// CLI then called the provider a key with no balance endpoint
+			// (#9061). What was kept stands, saying it wasn't read now.
+			out := visibleQuotas(stillReading(keptCards()))
+			return withDailyCredits(withHeardClaudeCards(out), time.Now())
 		}
 	}
 	c.Lock()
 	out := visibleQuotas(c.data)
 	c.Unlock()
-	return withDailyCredits(out, time.Now())
+	return withDailyCredits(withHeardClaudeCards(out), time.Now())
+}
+
+// errStillReading is a card's ReadError when its reading kept stands in
+// for one still under way when the caller stopped waiting.
+const errStillReading = "still being read: this is the reading kept from before"
+
+// keptCards are the accounts' cards as last read, asking no one: each
+// account's reading kept (withAccountReadings), and agy-cli's and
+// agy-tui's as their cards keep them (keptAgyUsage, keptAgyTUIUsage),
+// which LoginUsage's accounts leave out (usageWithheld). An account with
+// nothing kept has no card.
+func keptCards() []SubscriptionQuota {
+	out := withAccountReadings(nil)
+	if settings.AccountDiscoveryOff() {
+		return out
+	}
+	add := func(pp plugin.Provider, kept map[string]SubscriptionQuota) {
+		face := pluginCardFace(pp)
+		for _, user := range slices.Sorted(maps.Keys(kept)) {
+			q := kept[user]
+			if q.AsOf == nil {
+				continue // nothing read yet: no figure to stand
+			}
+			q.Provider, q.Name, q.Icon, q.User = PluginID(pp.ID), face.name, face.icon, user
+			out = append(out, q)
+		}
+	}
+	if pp, ok := agyCLIPlugin(); ok {
+		add(pp, keptAgyUsage(pp, pluginAskableLogins(pp)))
+	}
+	if pp, ok := cachedPluginProvider(agyTUIID); ok {
+		add(pp, keptAgyTUIUsage(pluginAskableLogins(pp)))
+	}
+	return out
+}
+
+// stillReading marks each of cards, a reading kept, as standing in for
+// one still under way (errStillReading), but one that says already why
+// the reading kept stands.
+func stillReading(cards []SubscriptionQuota) []SubscriptionQuota {
+	for i, q := range cards {
+		if q.AsOf != nil && q.Error == "" && q.ReadError == "" {
+			cards[i].ReadError = errStillReading
+		}
+	}
+	return cards
 }
 
 // SubscriptionUsageReading says a read of the accounts' usage is under way:
@@ -327,7 +570,7 @@ func visibleQuotas(all []SubscriptionQuota) []SubscriptionQuota {
 		}
 		if q.Provider == "gemini" || q.Provider == "antigravity" {
 			if chosen == nil {
-				chosen = exposedIDs()
+				chosen = keptExposedIDs("gemini", "antigravity")
 			}
 			var base func(string) string
 			if q.Provider == "antigravity" {
@@ -347,15 +590,62 @@ func visibleQuotas(all []SubscriptionQuota) []SubscriptionQuota {
 	return out
 }
 
-// exposedIDs is, for each provider, the models magpie offers from it.
-func exposedIDs() map[string]map[string]bool {
+// keptExposed is exposedIDs for Gemini's and Antigravity's quotas, kept
+// while StampNow stays the same, and no longer than exposedFor. The tray
+// reads usage every few minutes, and building it each time loaded the
+// whole catalog (5.6 MB of a tray-only magpie's 12.8 MB live heap) before
+// catalog's loadIdle could let it go.
+var keptExposed struct {
+	sync.Mutex
+	ids   map[string]map[string]bool
+	key   string
+	stamp Stamp
+	at    time.Time
+}
+
+// exposedFor bounds how long keptExposed is trusted across what a Stamp
+// can't see: a model retired by its date, another app's account file.
+const exposedFor = 30 * time.Minute
+
+// exposedBuilds counts keptExposedIDs' builds, for a test.
+var exposedBuilds atomic.Int64
+
+// keptExposedIDs is exposedIDs(ids...), built again only after a change
+// or for other ids. What it gives is shared: read only.
+func keptExposedIDs(ids ...string) map[string]map[string]bool {
+	key := strings.Join(ids, "\x00")
+	now := StampNow()
+	keptExposed.Lock()
+	defer keptExposed.Unlock()
+	if keptExposed.ids != nil && keptExposed.key == key && keptExposed.stamp == now && time.Since(keptExposed.at) < exposedFor {
+		return keptExposed.ids
+	}
+	exposedBuilds.Add(1)
+	built := exposedIDs(ids...)
+	// a change while it was built: the next read builds it again
+	if StampNow() == now {
+		keptExposed.ids, keptExposed.key, keptExposed.stamp, keptExposed.at = built, key, now, time.Now()
+	} else {
+		keptExposed.ids = nil
+	}
+	return built
+}
+
+// exposedIDs is, for each provider of ids, the models magpie offers from
+// it. Only those are built: every provider's whole list, each account's
+// and plugin's, was built for the two whose quotas are narrowed, on each
+// usage read (20 MB of a live magpie's idle two minutes).
+func exposedIDs(ids ...string) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, p := range All() {
-		ids := map[string]bool{}
-		for _, m := range p.Exposed() {
-			ids[m.ID] = true
+		if !slices.Contains(ids, p.ID) {
+			continue
 		}
-		out[p.ID] = ids
+		offered := map[string]bool{}
+		for _, m := range p.Exposed() {
+			offered[m.ID] = true
+		}
+		out[p.ID] = offered
 	}
 	return out
 }
@@ -457,11 +747,13 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	moved("grok")
 	if home, err := os.UserHomeDir(); err == nil {
 		if p, ok := codexAccount(home); ok && !hidden["codex"] {
-			if ls := accountsOf("codex"); len(ls) > 1 {
+			if ls := accountsOf("codex"); len(ls) > 1 || p.Account.standIn {
 				fetches = append(fetches, perLogin(via("codex"), ls, accountCard("codex"))...)
 			} else {
 				dir := appdir.CodexHomeIn(home)
-				fetches = append(fetches, withUser(ctx, p.Account.User, func() SubscriptionQuota { return codexSubscriptionUsage(viaLogin("codex", p.Account.User), dir) }))
+				fetches = append(fetches, withUser(ctx, p.Account.User, func() SubscriptionQuota {
+					return codexSubscriptionUsage(viaLogin("codex", p.Account.User), dir, p.Account.User)
+				}))
 			}
 		}
 		// Every Copilot account magpie knows, the editors' or the CLI's own
@@ -490,10 +782,19 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 			} else if ok {
 				forgetLoginReading(l.Login)
 			}
-			fetches = append(fetches, func() SubscriptionQuota { return loginReading(viaLogin(agent, l.User), l.Login).read })
+			fetches = append(fetches, func() SubscriptionQuota {
+				q := loginReading(viaLogin(agent, l.User), l.Login).read
+				if q.User == "" {
+					q.User = l.User // as perLogin names it
+				}
+				return q
+			})
 		}
 	}
 	fetches = append(fetches, pluginUsageFetches(via, hidden, placed)...)
+	// agy's usage, read only when the user refreshes it (agy_asked.go)
+	fetches = append(fetches, agyCardFetches(ctx, via, hidden)...)
+	fetches = append(fetches, agyTUICardFetches(ctx, via, hidden)...)
 	// each fetch keeps what it read (keepLast) itself: an account's
 	// reading, shared with LoginUsage, is kept once
 	out := make([]SubscriptionQuota, len(fetches))
@@ -548,14 +849,14 @@ func accountJSON(ctx context.Context, url, token string, headers map[string]stri
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		e := &accountStatusError{status: res.StatusCode}
+		e := &accountStatusError{status: res.StatusCode, body: b[:min(len(b), 4<<10)]}
 		if secs, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && secs > 0 {
 			e.retryAfter = time.Duration(secs) * time.Second
 		}
@@ -567,6 +868,7 @@ func accountJSON(ctx context.Context, url, token string, headers map[string]stri
 type accountStatusError struct {
 	status     int
 	retryAfter time.Duration // what the vendor asked to wait, when it said
+	body       []byte        // the start of what it answered (accountJSON)
 }
 
 func (e *accountStatusError) Error() string { return http.StatusText(e.status) }
@@ -577,12 +879,16 @@ func (e *accountStatusError) Error() string { return http.StatusText(e.status) }
 // a Team seat isn't the email alone `claude auth status` gives.
 func claudeSubscriptionUsage(ctx context.Context, user string) SubscriptionQuota {
 	q := SubscriptionQuota{Provider: "claude", Name: "Claude Code", Icon: "claude-color", Windows: []QuotaWindow{}}
-	if _, _, ok := claudeCredential(); !ok {
+	c, _, ok := claudeCredential()
+	if !ok {
 		q.Error = "Claude Code is signed out; run claude auth login"
 		return q
 	}
-	_, plan, _ := claudeIdentity()
-	q.Plan = plan
+	// named as the account is (claudeAccount): `claude auth status` says
+	// "max" for Max 20x too, which Claude sells as Ultra (shangyuan0818 on X)
+	_, statusPlan, _ := claudeIdentity()
+	acct, _ := claudeProfileAccount()
+	q.Plan = claudeLivePlan(c, statusPlan, acct)
 	var err error
 	q.Windows, err = claudeWindows(ctx, user, true)
 	if err != nil {
@@ -636,15 +942,31 @@ type claudeUsageEntry struct {
 	wait     time.Duration // how long after tried it runs again unasked
 	err      error         // what the last run said, when it failed
 	whole    bool          // /usage was read: ws has every window the account has
+	// statuses is each window's status Claude Code told, by kind: a new map
+	// each telling, never written to in place (KeptClaudeLimits)
+	statuses map[string]claudeStatusTold
 }
 
 // windows is what e keeps as of now, partial where /usage never read it.
 func (e claudeUsageEntry) windows(now time.Time) []QuotaWindow {
-	ws := elapsed(e.ws, now)
+	ws := elapsed(e.ws, e.at, now)
 	for i := range ws {
 		ws[i].partial = !e.whole
 	}
 	return ws
+}
+
+// claudeHeardStands says what Claude Code said as it answered still stands
+// for user's allowance in place of a /usage read that failed: for
+// claudeHeard, and for a setup-token account, which /usage can't read at
+// all, so a reply's headers are the only reading it will ever have, until
+// its windows renew (windows reads those as started again), however long
+// ago it answered (mayne_wong on X).
+func claudeHeardStands(e claudeUsageEntry, user string, now time.Time) bool {
+	if e.ws == nil || e.heard.IsZero() {
+		return false
+	}
+	return now.Sub(e.heard) < claudeHeard || claudeTokenAccount(user)
 }
 
 // claudeAskFloor is the least time between two readings, however often the
@@ -698,14 +1020,35 @@ var claudeAsked atomic.Int64
 // in one wall-clock tick. tried and wait still schedule the next /usage.
 var claudeAskGeneration atomic.Uint64
 
-func markClaudeUsageAsked() {
+// claudeEveryAsked is the ask generation of the user's last refresh of
+// every allowance at once (AskEveryClaudeUsage): a saved account read
+// before it (claudeUsageEntry.asked) is read again, as its card's refresh
+// would read it (#5380), by a read that starts within claudeEveryFor of
+// the ask (claudeEveryAt): one the 30-second floor put off isn't run by a
+// timed read long after.
+var (
+	claudeEveryAsked atomic.Uint64
+	claudeEveryAt    atomic.Int64
+)
+
+const claudeEveryFor = 2 * time.Minute
+
+func markClaudeUsageAsked() { markClaudeAsk(false) }
+
+// markClaudeAsk is an ask of Claude's usage; every, the user's refresh of
+// every allowance, whose saved accounts are read too.
+func markClaudeAsk(every bool) {
 	// Serialize the ask with both caches' snapshots and publications:
 	// neither may observe the old generation, then publish after this ask.
 	// When both locks are needed, the subscription cache comes first.
 	subscriptionUsageCache.Lock()
 	loginUsageCache.Lock()
-	claudeAsked.Store(time.Now().UnixNano())
-	claudeAskGeneration.Add(1)
+	at := time.Now().UnixNano()
+	claudeAsked.Store(at)
+	if g := claudeAskGeneration.Add(1); every {
+		claudeEveryAt.Store(at)
+		claudeEveryAsked.Store(g)
+	}
 	loginUsageCache.Unlock()
 	subscriptionUsageCache.Unlock()
 }
@@ -714,8 +1057,21 @@ func markClaudeUsageAsked() {
 // Usage page, refreshing it, `magpie quota` — so Claude Code's /usage is
 // run at once rather than when the next unasked reading is due
 // (claudeUsageWait); the next SubscriptionUsage waits for it.
-func AskClaudeUsage() {
-	markClaudeUsageAsked()
+func AskClaudeUsage() { askClaudeUsage(false) }
+
+// AskEveryClaudeUsage is the user refreshing every allowance by hand: the
+// tray panel's or the Usage page's Refresh, routing's read of the
+// allowances, the TUI's r (#5380: the panel said "Allowances refreshed"
+// while each saved Claude account kept its old reading, which only its
+// own card's refresh read again). As AskClaudeUsage, and each saved
+// Claude account's /usage is run too, as its card's refresh runs it, the
+// 30-second floor and all. Opening the page, its timer and `magpie
+// quota` ask with AskClaudeUsage, which starts no saved account's Claude
+// Code (savedRefresh).
+func AskEveryClaudeUsage() { askClaudeUsage(true) }
+
+func askClaudeUsage(every bool) {
+	markClaudeAsk(every)
 	AskUsage()
 	l := &loginUsageCache
 	l.Lock()
@@ -749,12 +1105,17 @@ func AskUsage() {
 
 // claudeWindows is the allowance of the Claude account user, read by
 // Claude Code's own /usage. The account Claude Code is signed in to
-// (active) is read when the user asked since it last was, or when the last
-// reading's claudeUsageWait is up and Claude Code was used since. A saved
-// account is read only when its card is refreshed (savedRefresh), by Claude
-// Code run in the account's own config directory (readSavedClaudeUsage),
-// Claude Code's own sign-in left as it is (#1630). Any other time it is
-// what was kept.
+// (active) is read when the user asked since it last was, when the last
+// reading's claudeUsageWait (claudeNearOutWait near out) is up and Claude
+// Code was used since, or when Claude Code was refused for its limit
+// since. A saved account is read only when its card is refreshed
+// (savedRefresh) or every allowance was refreshed by hand since it was
+// read (AskEveryClaudeUsage), or when the switch off a spent account
+// has no reading of it (spareRead), or when the keep-alive runs Claude
+// Code on it (keepingAlive), by Claude Code run in the account's own
+// config directory
+// (readSavedClaudeUsage), Claude Code's own sign-in left as it is (#1630).
+// Any other time it is what was kept.
 // magpie itself never asks Anthropic.
 func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow, error) {
 	key := strings.ToLower(user)
@@ -764,10 +1125,34 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	c.Lock()
 	e, ok := c.m[key]
 	c.Unlock()
+	// the account Claude Code is on is read sooner near out
+	// (claudeWaitOf), and at once once Claude Code was refused for its
+	// limit since (claudeLimitHitAfter, #4443)
 	due := e.tried.IsZero() || claudeAsked.Load() != 0 && asked > e.asked ||
-		active && now.Sub(e.tried) >= e.wait && (e.heard.After(e.tried) || claudeUsedSince(e.tried))
+		active && now.Sub(e.tried) >= claudeWaitOf(user, e, now) && (e.heard.After(e.tried) || claudeUsedSince(e.tried)) ||
+		active && claudeLimitHitAfter(e.tried) ||
+		// a first reading that failed (Claude Code not on a GUI's PATH, a
+		// network blink) is tried again after the wait, as nothing is kept
+		// to show and nobody need have used Claude Code since: a user who
+		// never routes Claude through magpie would see "not read" for good
+		active && e.ws == nil && e.err != nil && now.Sub(e.tried) >= e.wait
+	// a saved account the switch off a spent one has no reading of
+	// (spareRead): read once, and again only after a wait while its read
+	// keeps failing, never every look; one read longer ago than its
+	// shortest window is read again as well (claudeStale), as what it
+	// said then tells nothing of the account now
+	spare := !active && spareRead(ctx) && (e.ws == nil || claudeStale(e.ws, e.at, now)) && (e.tried.IsZero() || now.Sub(e.tried) >= e.wait)
 	// nor, with allowances read only when asked, one nobody asked for
-	read := (active || savedRefresh(ctx, user)) && due && now.Sub(e.tried) >= claudeAskFloor && !holding(ctx)
+	// and the keep-alive's run on a saved account (renewClaude), an hour
+	// apart at the most, whose run is the renewal: not put off by the floor
+	alive := keepAliveOf(ctx, user)
+	if active {
+		alive = nil
+	}
+	// every allowance refreshed by hand since this saved account's last
+	// read (AskEveryClaudeUsage), as its own card's refresh would
+	every := !active && claudeEveryAsked.Load() > e.asked && now.Sub(time.Unix(0, claudeEveryAt.Load())) < claudeEveryFor
+	read := ((active || savedRefresh(ctx, user) || every) && due || spare || alive != nil) && (now.Sub(e.tried) >= claudeAskFloor || alive != nil) && !holding(ctx)
 	c.Lock()
 	// one reading an ask or a wait, its first caller's; the others keep
 	// to it
@@ -783,15 +1168,18 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		c.m[key] = e
 	}
 	c.Unlock()
-	heard := e.ws != nil && now.Sub(e.heard) < claudeHeard
+	heard := claudeHeardStands(e, user, now)
 	if !read {
 		switch {
-		case ok && e.err != nil && !(heard && !claudeUsageDenied.MatchString(e.err.Error())):
+		case ok && e.err != nil && !(heard && !claudeDenied(e.err.Error())):
 			return []QuotaWindow{}, e.err
 		case ok && e.ws != nil:
 			return e.windows(now), nil
 		case active:
 			return []QuotaWindow{}, errClaudeNotAsked
+		case claudeTokenAccount(user):
+			// a refresh wouldn't read it either (readSavedClaudeUsage)
+			return []QuotaWindow{}, errClaudeSetupToken
 		default:
 			return []QuotaWindow{}, errClaudeSaved
 		}
@@ -815,16 +1203,20 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		ws, err = readClaudeUsage(ctx, "")
 	} else {
 		ws, err = readSavedClaudeUsage(ctx, user)
+		if alive != nil {
+			alive.done(err)
+		}
 	}
 	if active && ClaudeCodeMovedOff(user) {
 		return kept()
 	}
 	if err != nil {
+		noteClaudeSaid(user, err.Error(), time.Now()) // "You've hit your … limit" (claude_said_out.go)
 		c.Lock()
 		if f, ok := c.m[key]; ok {
 			// A failed read cannot establish that an account refusal cleared.
 			// A successful reading or a new header clears it instead.
-			if f.err != nil && claudeUsageDenied.MatchString(f.err.Error()) && !claudeUsageDenied.MatchString(err.Error()) {
+			if f.err != nil && claudeDenied(f.err.Error()) && !claudeDenied(err.Error()) {
 				err = f.err
 			}
 			if f.tried.Equal(now) {
@@ -834,21 +1226,37 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 			e = f // headers received while /usage ran are newer than e
 		}
 		c.Unlock()
-		if e.ws != nil && time.Since(e.heard) < claudeHeard && !claudeUsageDenied.MatchString(err.Error()) {
+		if claudeHeardStands(e, user, time.Now()) && !claudeDenied(err.Error()) {
 			return e.windows(time.Now()), nil // a fresh header stands unless the account was refused
 		}
 		return ws, err
+	}
+	// a whole reading: a window it leaves out hasn't started, unless the
+	// account is seen used with none (claudeNoFiveHour)
+	prev, prevAt := e.ws, e.at
+	if prev == nil {
+		if q, ok := lastReading("claude/" + key); ok {
+			prev, prevAt = q.Windows, e.at
+			if q.ReadAt != nil {
+				prevAt = *q.ReadAt
+			}
+		}
+	}
+	if !claudeNoFiveHour(prev, prevAt, ws, now) {
+		ws = claudeWithUnstarted(ws)
 	}
 	c.Lock()
 	if c.m == nil {
 		c.m = map[string]claudeUsageEntry{}
 	}
-	c.m[key] = claudeUsageEntry{at: now, ws: ws, heard: e.heard, tried: now, asked: asked, wait: e.wait, whole: true}
+	// a status told stands while /usage reads its window as told
+	c.m[key] = claudeUsageEntry{at: now, ws: ws, heard: e.heard, statuses: c.m[key].statuses, tried: now, asked: asked, wait: e.wait, whole: true}
 	c.Unlock()
+	clearClaudeSaid(user, ws) // read well: the reading decides (claude_said_out.go)
 	// as of now, as a kept reading is: /usage gives a reset to the minute
 	// and can lag it, so a window it still counts full may have started
 	// again already
-	return elapsed(ws, time.Now()), nil
+	return elapsed(ws, now, time.Now()), nil
 }
 
 var (
@@ -857,7 +1265,8 @@ var (
 )
 
 // savedRefresh says ctx is the refresh of the card of the saved Claude
-// account user, the one ask that runs Claude Code for a saved account. The
+// account user, one ask that runs Claude Code for a saved account; the
+// other is the user's refresh of every allowance (AskEveryClaudeUsage). The
 // Usage page opened, its timer, `magpie quota` and routing keep to what
 // was read: a run in every saved account's directory for each of them
 // would start Claude Code once per account.
@@ -866,12 +1275,39 @@ func savedRefresh(ctx context.Context, user string) bool {
 	return ok && wasAsked(ctx) && r.wants("claude", user)
 }
 
-// elapsed is ws as of now: a window that has reset since it was read
-// starts again from nothing.
-func elapsed(ws []QuotaWindow, now time.Time) []QuotaWindow {
+type spareReadKey struct{}
+
+// readingSpare is ctx for the switch off a spent account (NextLogin)
+// reading a saved Claude account it has nothing on: with Claude Code kept
+// to its own sign-in (switch-only), no request of a saved account passes
+// magpie to tell its allowance, and one never signed in to in Claude Code
+// since had no reading at all, so the switch found no account with room
+// and never moved (cn_Vincentzyx on X).
+func readingSpare(ctx context.Context) context.Context {
+	return context.WithValue(ctx, spareReadKey{}, true)
+}
+
+// spareRead says ctx is readingSpare's.
+func spareRead(ctx context.Context) bool {
+	b, _ := ctx.Value(spareReadKey{}).(bool)
+	return b
+}
+
+// elapsed is ws, read at read, as of now: a window whose reset has passed
+// starts again from nothing (Used 0, no reset), as routing goes by. One
+// whose reset came after read is marked NotReadSince that reset: it has
+// started again since the reading, and what it holds now is unknown, not
+// full. One whose reset had passed by read is a late reading's (Claude
+// Code's /usage gives a reset to the minute and can lag it) and is left
+// unmarked. A zero read marks every window whose reset has passed.
+func elapsed(ws []QuotaWindow, read, now time.Time) []QuotaWindow {
 	out := make([]QuotaWindow, len(ws))
 	for i, w := range ws {
 		if w.ResetsAt != nil && !now.Before(*w.ResetsAt) {
+			if read.IsZero() || w.ResetsAt.After(read) {
+				at := *w.ResetsAt
+				w.NotReadSince = &at
+			}
 			w.Used, w.ResetsAt = 0, nil
 		}
 		out[i] = w
@@ -886,8 +1322,10 @@ func claudeScopeModel(name string) string {
 	return strings.NewReplacer(" ", "-", ".", "-").Replace(strings.ToLower(name))
 }
 
-func codexSubscriptionUsage(ctx context.Context, dir string) SubscriptionQuota {
-	q := SubscriptionQuota{Provider: "codex", Name: "Codex", Icon: "codex-color", Windows: []QuotaWindow{}}
+// codexSubscriptionUsage is the card of the Codex account user, signed in
+// in dir.
+func codexSubscriptionUsage(ctx context.Context, dir, user string) SubscriptionQuota {
+	q := SubscriptionQuota{Provider: "codex", Name: "ChatGPT", Icon: "codex-color", Windows: []QuotaWindow{}}
 	if holding(ctx) {
 		q.Error = errNotAsked.Error()
 		return q
@@ -897,7 +1335,14 @@ func codexSubscriptionUsage(ctx context.Context, dir string) SubscriptionQuota {
 		q.Error = err.Error()
 		return q
 	}
-	q.Plan, q.Windows, q.Resets, q.Balance, q.Held, err = codexWindows(ctx, token, accountID)
+	renew := func(ctx context.Context, stale string) (string, string, error) {
+		return codexTokenRenewing(ctx, dir, stale)
+	}
+	var left *float64
+	q.Plan, q.Windows, q.Resets, q.Balance, left, q.Held, err = codexWindowsLeftRenewing(ctx, token, accountID, renew)
+	if err == nil {
+		noteWeekCredits(user, q.Windows, q.Resets, left, time.Now())
+	}
 	if b, _, rerr := readCodexLogin(dir, false); rerr == nil {
 		q.Until = codexUntil(b, time.Now())
 	}
@@ -915,12 +1360,25 @@ func codexUntil(auth []byte, now time.Time) *time.Time {
 	if json.Unmarshal(auth, &a) != nil {
 		return nil
 	}
-	s := claimString(jwtClaims(a.Tokens.IDToken), "https://api.openai.com/auth", "chatgpt_subscription_active_until")
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil || !t.After(now) {
-		return nil
+	return chatgptUntil(now, a.Tokens.IDToken)
+}
+
+// chatgptUntil is when the ChatGPT plan the first of tokens to name one
+// is paid until (chatgpt_subscription_active_until), nil when none does
+// or the time it names is gone by.
+func chatgptUntil(now time.Time, tokens ...string) *time.Time {
+	for _, tok := range tokens {
+		s := claimString(jwtClaims(tok), "https://api.openai.com/auth", "chatgpt_subscription_active_until")
+		if s == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil || !t.After(now) {
+			return nil
+		}
+		return &t
 	}
-	return &t
+	return nil
 }
 
 // codexWindows is the plan, allowance, rate-limit resets and credits of
@@ -929,15 +1387,26 @@ func codexUntil(auth []byte, now time.Time) *time.Time {
 // a window is used up, "" when it holds none or they are unlimited. held
 // is whether the Codex app sends nothing for the account now (codexHeld).
 func codexWindows(ctx context.Context, token, accountID string) (plan string, out []QuotaWindow, resets *ResetCredits, credits string, held bool, err error) {
+	plan, out, resets, credits, _, held, err = codexWindowsLeft(ctx, token, accountID)
+	return
+}
+
+// codexWindowsLeft is codexWindows with the credits left as the backend
+// said them, in full (nil when not said, or unlimited): credits words
+// them rounded, too coarse to tell a few spent (noteWeekCredits).
+func codexWindowsLeft(ctx context.Context, token, accountID string) (plan string, out []QuotaWindow, resets *ResetCredits, credits string, left *float64, held bool, err error) {
 	var data codexUsage
 	base := strings.TrimSuffix(CodexBase, "/codex")
 	out = []QuotaWindow{}
-	if err = accountJSON(ctx, base+"/wham/usage", token, map[string]string{"chatgpt-account-id": accountID}, &data); err != nil {
-		return "", out, nil, "", false, err
+	if err = accountJSON(ctx, base+"/wham/usage", token, codexAccountHeaders(accountID), &data); err != nil {
+		return "", out, nil, "", nil, false, codexUsageWords(err)
 	}
 	if c := data.Credits; c != nil && c.Has && !c.Unlimited {
-		if n, perr := strconv.ParseFloat(strings.TrimSpace(c.Balance), 64); perr == nil && n > 0 {
-			credits = fmt.Sprintf("%s credits", compactNumber(math.Round(n*100)/100))
+		if n, perr := strconv.ParseFloat(strings.TrimSpace(c.Balance), 64); perr == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+			left = &n
+			if n > 0 {
+				credits = fmt.Sprintf("%s credits", compactNumber(math.Round(n*100)/100))
+			}
 		}
 	}
 	if data.Resets != nil {
@@ -949,7 +1418,33 @@ func codexWindows(ctx context.Context, token, accountID string) (plan string, ou
 	if data.RateLimit.Secondary != nil {
 		out = append(out, data.RateLimit.Secondary.window())
 	}
-	return data.PlanType, out, resets, credits, codexHeld(data), nil
+	if codexGoesOnCredits(data) {
+		for i := range out {
+			out[i].Credits = true
+		}
+	}
+	// a workspace seat with no rate-limit window of its own (ent26,
+	// self_serve_business_usage_based) is held to the spend limit its
+	// workspace set it instead (#4259, #8431). It is the cap the credits
+	// are spent against, never credits to go on past it.
+	if len(out) == 0 {
+		if w, ok := codexSpendWindow(data); ok {
+			out = append(out, w)
+		}
+	}
+	if resets != nil {
+		resets.WeekEnds = weekUsedUp(out, time.Now())
+	}
+	return data.PlanType, out, resets, credits, left, codexHeld(data), nil
+}
+
+// codexGoesOnCredits reports whether the ChatGPT account goes on past its
+// allowance on credits, as the Codex app reads it (codexHeld): it has
+// them (has_credits) or they are unlimited. A balance said and spent (0
+// or less) is none left, whatever has_credits says.
+func codexGoesOnCredits(u codexUsage) bool {
+	c := u.Credits
+	return c != nil && CodexGoesOnCredits(c.Has, c.Unlimited, c.Balance)
 }
 
 // codexUsage is what /wham/usage tells of a ChatGPT account.
@@ -967,12 +1462,16 @@ type codexUsage struct {
 	RateLimit struct {
 		// false once its allowance is used up; held only with no credits
 		// to go on with (codexHeld)
-		Allowed   *bool        `json:"allowed"`
-		Primary   *codexWindow `json:"primary_window"`
-		Secondary *codexWindow `json:"secondary_window"`
+		Allowed *bool `json:"allowed"`
+		// the backend's own word that a limit is hit
+		LimitReached *bool        `json:"limit_reached"`
+		Primary      *codexWindow `json:"primary_window"`
+		Secondary    *codexWindow `json:"secondary_window"`
 	} `json:"rate_limit"`
 	SpendControl *struct {
 		Reached bool `json:"reached"`
+		// the member's own spend limit in its workspace (codexSpendWindow)
+		IndividualLimit *codexSpendLimit `json:"individual_limit"`
 	} `json:"spend_control"`
 	// why the account is held: "rate_limit_reached", or a workspace's
 	// "workspace_owner_usage_limit_reached" and the like
@@ -982,6 +1481,70 @@ type codexUsage struct {
 	Resets *struct {
 		Available int `json:"available_count"`
 	} `json:"rate_limit_reset_credits"`
+}
+
+// codexSpendLimit is spend_control.individual_limit of /wham/usage: the
+// spend limit a workspace sets a member, as an ent26 seat tells it
+// (#8431) {"unit":"usd","limit":"100","used":"12.34","remaining":"87.66",
+// "used_percent":12,"remaining_percent":88,"reset_after_seconds":86400,
+// "reset_at":1798761600}, and a usage-based one in "credit" (#4259). Its
+// figures come as strings or as numbers.
+type codexSpendLimit struct {
+	Unit       string `json:"unit"`
+	Limit      any    `json:"limit"`
+	Used       any    `json:"used"`
+	ResetAt    any    `json:"reset_at"`
+	ResetAfter any    `json:"reset_after_seconds"`
+}
+
+// CodexSpendLimit is the name of a ChatGPT workspace seat's spend limit
+// window (codexSpendWindow).
+const CodexSpendLimit = "Spending limit"
+
+// codexSpendWindow is the window of a workspace seat's own spend limit:
+// what it used of the limit, in the limit's unit, and when it resets.
+// Its share is used over limit, not the rounded used_percent: a seat at
+// 89.99% of a 90% cap isn't at it (#8431). A limit not above 0, or a
+// used figure missing, negative or not a number, is no window: unknown,
+// never 0 or full. No span is guessed: the backend tells none.
+func codexSpendWindow(u codexUsage) (QuotaWindow, bool) {
+	if u.SpendControl == nil || u.SpendControl.IndividualLimit == nil {
+		return QuotaWindow{}, false
+	}
+	l := u.SpendControl.IndividualLimit
+	limit, ok1 := finiteNumber(l.Limit)
+	used, ok2 := finiteNumber(l.Used)
+	if !ok1 || !ok2 || limit <= 0 || used < 0 {
+		return QuotaWindow{}, false
+	}
+	w := QuotaWindow{Name: CodexSpendLimit, Used: min(100, used/limit*100), Amount: used, Limit: limit, Unit: codexSpendUnit(l.Unit)}
+	if at, ok := finiteNumber(l.ResetAt); ok && at > 0 {
+		t := time.Unix(int64(at), 0)
+		w.ResetsAt = &t
+	} else if after, ok := finiteNumber(l.ResetAfter); ok && after > 0 {
+		w.ResetSecs = int64(after)
+	}
+	return w, true
+}
+
+// finiteNumber is number, for a finite one only.
+func finiteNumber(v any) (float64, bool) {
+	n, ok := number(v)
+	return n, ok && !math.IsNaN(n) && !math.IsInf(n, 0)
+}
+
+// codexSpendUnit is a spend limit's unit as a window says it: "credit"
+// as "credits", a currency code ("usd") in capitals as other windows
+// write theirs ("USD").
+func codexSpendUnit(u string) string {
+	u = strings.TrimSpace(u)
+	switch l := strings.ToLower(u); {
+	case l == "credit" || l == "credits":
+		return "credits"
+	case len(l) == 3 && strings.Trim(l, "abcdefghijklmnopqrstuvwxyz") == "":
+		return strings.ToUpper(l)
+	}
+	return u
 }
 
 // codexWorkspacePlans are the plans of a ChatGPT workspace: every plan
@@ -1025,7 +1588,7 @@ var codexReservePlans = []string{"team", "self_serve_business_prolite"}
 // says held: wrongly held costs the app its ChatGPT extras while magpie
 // serves the turn, wrongly not held leaves it sending nothing at all.
 func codexHeld(u codexUsage) bool {
-	if u.RateLimit.Allowed == nil || *u.RateLimit.Allowed {
+	if !codexAtLimit(u) {
 		return false
 	}
 	c := u.Credits
@@ -1040,6 +1603,28 @@ func codexHeld(u codexUsage) bool {
 		return false
 	}
 	return true
+}
+
+// codexAtLimit is whether the reading says the allowance is used up as
+// the Codex app's composer reads it: rate_limit.allowed false, and that
+// alone. Not said is not at the limit, and neither is allowed true with a
+// window at 100%: the app's gate returns open on anything but allowed
+// false (ChatGPT.app 26.1029.61003, the macOS build of the version
+// xiaoq6285 runs on Windows, async chunk "a6kU": search
+// "n.rate_limit?.allowed!==!1||"; the same in OpenAI.Codex 26.1027 on the
+// Windows box and in 26.1021), and its remaining-percent reading keeps a
+// window of an allowed account at 1% or more (search
+// "Math.max(100-e,+(!0===t))"), so to the app such an account still has
+// room. Holding it would take the app out of ChatGPT (durable threads,
+// remote control, its usage meter, #996) for no Send it would grey.
+//
+// A used-up 5h window with the week open is held through allowed: the
+// backend says allowed false and limit_reached true there (the real Team
+// reply in testdata, 5h at 100% and the week at 63%), which is what
+// greys the app's Send.
+func codexAtLimit(u codexUsage) bool {
+	a := u.RateLimit.Allowed
+	return a != nil && !*a
 }
 
 type codexWindow struct {
@@ -1077,6 +1662,12 @@ func copilotSubscriptionUsage(ctx context.Context, githubToken, host string) Sub
 		Reset     string                      `json:"quota_reset_date_utc"`
 		ResetDay  string                      `json:"quota_reset_date"`
 	}
+	if err := copilotHeld(githubToken); err != nil {
+		// GitHub turned the account away under its terms: not asked
+		// again till the hold ends (copilot_tos.go)
+		q.Error = err.Error()
+		return q
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, copilotUserURL(host), nil)
 	if err == nil {
 		req.Header.Set("Authorization", "token "+githubToken)
@@ -1085,11 +1676,13 @@ func copilotSubscriptionUsage(ctx context.Context, githubToken, host string) Sub
 			req.Header.Set(k, v)
 		}
 		var res *http.Response
-		res, err = http.DefaultClient.Do(req)
+		res, err = Keyed(http.DefaultClient).Do(req)
 		if err == nil {
 			defer res.Body.Close()
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-			if res.StatusCode < 200 || res.StatusCode >= 300 {
+			if copilotToSRefused(res.StatusCode, b) {
+				err = copilotToSHeld(githubToken, res.Header, res.Status, b)
+			} else if res.StatusCode < 200 || res.StatusCode >= 300 {
 				err = &accountStatusError{status: res.StatusCode}
 			} else {
 				err = json.Unmarshal(b, &data)

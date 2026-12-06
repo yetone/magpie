@@ -54,21 +54,34 @@ func copilotCLIHome() string {
 	return filepath.Join(home, ".copilot")
 }
 
-// CopilotWSLHomes, set by internal/agent, are the homes, as magpie opens
-// them, of the WSL distros that run now: magpie on Windows finds a Copilot
-// CLI signed in inside one (#723, jia2). nil, or none, off Windows. A
-// stopped distro isn't in it: reading its files would start it.
-var CopilotWSLHomes func() []string
+// CopilotWSLDirs, set by internal/agent, are the Copilot CLI's folders
+// (~/.copilot), as magpie opens them, in the WSL distros that run now:
+// magpie on Windows finds a Copilot CLI signed in inside one (#723,
+// jia2). Where ~/.copilot is a link the folder is where it leads (#4502).
+// nil, or none, off Windows. A stopped distro isn't in it: reading its
+// files would start it.
+var CopilotWSLDirs func() []string
 
 // copilotWSLAge is how long a WSL distro's Copilot CLI sign-in is kept as
 // read: its files are read over WSL's file share, slower than a disk's.
 var copilotWSLAge = 20 * time.Second
 
+// copilotWSLWait is how long a request waits for a distro's sign-in to
+// be read the first time, from when that read started (a read again
+// answers the last one meanwhile): one read at a time, outside
+// copilotWSL's lock, and a read WSL holds up answers the sign-in read
+// before. Held under the lock, a hung WSL queued every request behind
+// the first, and the gateway sent 504s after 30s (vsoullai on X, #6167).
+// A var for tests.
+var copilotWSLWait = 2 * time.Second
+
 var copilotWSL struct {
 	sync.Mutex
-	at  time.Time
-	app copilotApp
-	ok  bool
+	at    time.Time
+	app   copilotApp
+	ok    bool
+	done  *inFlight // the read in flight, nil with none
+	start time.Time // when it started
 }
 
 // copilotCLILogin is the account the Copilot CLI is signed in to, with its
@@ -83,23 +96,53 @@ func copilotCLILogin() (copilotApp, bool) {
 	if app, ok := copilotCLILoginIn(copilotCLIHome(), copilotCLISecret); ok {
 		return app, true
 	}
-	if CopilotWSLHomes == nil {
+	if CopilotWSLDirs == nil {
 		return copilotApp{}, false
 	}
 	c := &copilotWSL
 	c.Lock()
-	defer c.Unlock()
 	if !c.at.IsZero() && time.Since(c.at) < copilotWSLAge {
+		defer c.Unlock()
 		return c.app, c.ok
 	}
-	c.app, c.ok = copilotApp{}, false
-	for _, home := range CopilotWSLHomes() {
-		if app, ok := copilotCLILoginIn(filepath.Join(home, ".copilot"), nil); ok {
-			c.app, c.ok = app, true
-			break
-		}
+	if c.done == nil {
+		done, dirs := newInFlight(), CopilotWSLDirs
+		c.done, c.start = done, time.Now()
+		go func() {
+			var found copilotApp
+			ok := false
+			for _, dir := range dirs() {
+				if app, in := copilotCLILoginIn(dir, nil); in {
+					found, ok = app, true
+					break
+				}
+			}
+			c.Lock()
+			c.app, c.ok, c.at, c.done = found, ok, time.Now(), nil
+			c.Unlock()
+			done.end()
+		}()
 	}
-	c.at = time.Now()
+	if !c.at.IsZero() {
+		// what was read before is answered while it is read again: each
+		// read waiting for it held a page's first ask (the Sessions page's,
+		// on a slow WSL) copilotWSLWait every copilotWSLAge (shangyuan0818
+		// on X)
+		defer c.Unlock()
+		return c.app, c.ok
+	}
+	done, start := c.done, c.start
+	c.Unlock()
+	t := time.NewTimer(time.Until(start.Add(copilotWSLWait)))
+	defer t.Stop()
+	ended, stop := done.ended()
+	defer stop()
+	select {
+	case <-ended:
+	case <-t.C:
+	}
+	c.Lock()
+	defer c.Unlock()
 	return c.app, c.ok
 }
 
@@ -218,13 +261,16 @@ func copilotDirect(ctx context.Context, app copilotApp) (copilotSession, error) 
 	if s, ok := copilotSessions[github]; ok && time.Until(time.Unix(s.ExpiresAt, 0)) > 2*time.Minute {
 		return s, nil
 	}
+	if err := copilotHeld(github); err != nil {
+		return copilotSession{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, copilotUserURL(app.Host), nil)
 	if err != nil {
 		return copilotSession{}, err
 	}
 	req.Header.Set("Authorization", "token "+github)
 	req.Header.Set("Accept", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return copilotSession{}, errors.New("Copilot sign-in: " + err.Error())
 	}
@@ -236,6 +282,10 @@ func copilotDirect(ctx context.Context, app copilotApp) (copilotSession, error) 
 		} `json:"endpoints"`
 	}
 	if res.StatusCode != 200 || json.Unmarshal(b, &u) != nil {
+		if copilotToSRefused(res.StatusCode, b) {
+			// the account's use, not its token (copilot_tos.go)
+			return copilotSession{}, copilotToSHeld(github, res.Header, res.Status, b)
+		}
 		// 401 is GitHub refusing the token itself; a 403 here can be an
 		// account without Copilot, and a 5xx is GitHub's own trouble
 		if res.StatusCode == http.StatusUnauthorized {

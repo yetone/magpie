@@ -11,7 +11,8 @@ import (
 // (#1052): Claude Code's /model picker (viaMagpie, which writePicker turns
 // into settings.json's modelPicker) and the model files magpie writes for
 // the others (magpieModels) list the models in it, and one agent's order
-// leaves another's alone.
+// leaves another's alone. A model the order doesn't name goes after the
+// last of its provider's it does (Discord, 12-03).
 func TestModelOrderReachesEveryAgent(t *testing.T) {
 	syncHome(t)
 	if err := provider.Save(provider.Provider{ID: "other", Name: "Other", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1", "m2"}}); err != nil {
@@ -36,7 +37,7 @@ func TestModelOrderReachesEveryAgent(t *testing.T) {
 	if err := provider.SetModelOrder("claude", []string{"other/m2", "relay/glm-4.6"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := refs("claude"), []string{"other/m2", "relay/glm-4.6", "other/m1"}; !slices.Equal(got, want) {
+	if got, want := refs("claude"), []string{"other/m2", "other/m1", "relay/glm-4.6"}; !slices.Equal(got, want) {
 		t.Errorf("Claude Code's picker %v, want %v", got, want)
 	}
 	if got := ids("opencode"); !slices.Equal(got, was) {
@@ -45,7 +46,7 @@ func TestModelOrderReachesEveryAgent(t *testing.T) {
 	if err := provider.SetModelOrder("opencode", []string{"other/m1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ids("opencode"), []string{"other/m1", "relay/glm-4.6", "other/m2"}; !slices.Equal(got, want) {
+	if got, want := ids("opencode"), []string{"other/m1", "other/m2", "relay/glm-4.6"}; !slices.Equal(got, want) {
 		t.Errorf("opencode's models %v, want %v", got, want)
 	}
 }

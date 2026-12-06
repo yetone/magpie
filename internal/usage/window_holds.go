@@ -25,17 +25,47 @@ func init() { provider.ReckonHolds = WithWindowHolds }
 
 // WithWindowHolds is qs with each window's Holds reckoned from the log, as
 // it stood at now. qs itself, which the caller may share, is left as it is.
+//
+// A window whose whole Holds doesn't tell, where its vendor gives only a
+// share used, has its whole in money (Spend) from magpie's spend against
+// the share's fall instead, where the readings bear it out
+// (window_spend.go); the log is read once for both.
 func WithWindowHolds(qs []provider.SubscriptionQuota, now time.Time) []provider.SubscriptionQuota {
+	hist := func(prov string) []provider.QuotaHistory {
+		return provider.QuotaHistories(now.Add(-spendKept), prov, "")
+	}
 	since, ok := holdsSince(qs, now)
 	if !ok { // none can be reckoned: each one only says why
-		return windowHolds(qs, now, time.Time{}, nil, nil, nil, func(func(Record)) {})
+		spends := planSpends(qs, now, time.Time{}, hist)
+		out := carryHolds(windowHolds(qs, now, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {}), now)
+		from, wait := spends.since()
+		if !wait {
+			return spends.apply(out, time.Time{})
+		}
+		s := readLogSnapshot()
+		priceOf, renamed, same := apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts()
+		s.visit(from, func(r Record) { spends.see(qs, r, priceOf, renamed, same) })
+		return spends.apply(out, s.firstOwn)
 	}
 	s := readLogSnapshot()
-	hist := provider.QuotaHistories(since, "", "")
-	started := withRecordedWindowStarts(qs, hist, now)
-	dry := dryRuns(started, hist, now)
-	out := windowHolds(started, now, s.firstOwn, apiPricer(), provider.Renamed(), dry, func(fn func(Record)) { s.visit(since, fn) })
-	return withSpansOf(out, qs)
+	h := provider.QuotaHistories(since, "", "")
+	started := withRecordedWindowStarts(qs, h, now)
+	dry := dryRuns(started, h, now)
+	spends := planSpends(started, now, s.firstOwn, hist)
+	priceOf, renamed, same := apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts()
+	from := since
+	if t, wait := spends.since(); wait && t.Before(from) {
+		from = t
+	}
+	out := windowHolds(started, now, s.firstOwn, priceOf, renamed, same, dry, func(fn func(Record)) {
+		s.visit(from, func(r Record) {
+			spends.see(started, r, priceOf, renamed, same)
+			if !r.Time.Before(since) { // holds reads what it always read
+				fn(r)
+			}
+		})
+	})
+	return spends.apply(carryHolds(withSpansOf(out, qs), now), s.firstOwn)
 }
 
 // holdsSince is the earliest start of a window that could be reckoned.
@@ -70,7 +100,13 @@ func holdsBounds(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.T
 	if q.Error != "" || q.From != "" || q.User == "" || q.Balance != "" {
 		return time.Time{}, time.Time{}, "-"
 	}
-	if w.Unlimited || w.Aside || w.Family != "" || w.Pool != "" || math.IsNaN(w.Used) {
+	// An Antigravity pool's window is told, by its models' calls (max2020 on
+	// Discord); the models' own windows drawing on it, and a pool whose
+	// models aren't known, aren't.
+	pool := w.PoolWindow() && len(provider.PoolMembers(q.Windows, w)) > 0
+	// a wallet (Balance) has no whole: its Used, on a capped account, is
+	// what it spent in the cap's period (provider's wallet_spend.go)
+	if w.Unlimited || w.Aside && !pool || w.Family != "" || w.Pool != "" && !pool || w.Balance != nil || math.IsNaN(w.Used) {
 		return time.Time{}, time.Time{}, "-"
 	}
 	if w.Used < provider.HoldsFloor {
@@ -78,6 +114,11 @@ func holdsBounds(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.T
 	}
 	start, end, ok := w.Bounds(at)
 	if !ok {
+		// a reset without a length (Command Code's Credits, chen in
+		// #help) is not a window with no reset: its card says when
+		if w.ResetsAt != nil || w.ResetSecs > 0 {
+			return time.Time{}, time.Time{}, provider.HoldsNoSpan
+		}
 		return time.Time{}, time.Time{}, provider.HoldsNoClock
 	}
 	if !end.After(at) || !start.Before(at) {
@@ -92,8 +133,27 @@ func holdsBounds(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.T
 // or the first reading that had some again, whichever is earlier (zero
 // while neither is known). A call the vendor answered in it
 // may have been paid from credits (Codex) or extra usage (Claude), not
-// from the windows, and nothing in the log tells which.
-type dryRun struct{ lastLeft, firstDry, refilled time.Time }
+// from the windows, and nothing in the log tells which. line is the
+// window's (LineName): only a call that window counts drew on it.
+type dryRun struct {
+	lastLeft, firstDry, refilled time.Time
+	line                         string
+}
+
+// draws is whether a call to model drew on the window that ran dry, by
+// ws, its card's windows. Antigravity's Claude & GPT pool running dry
+// left every Gemini call answered meanwhile looking paid from credits,
+// and the Gemini rows said "not enough data" though the account has no
+// credits (tmr11235 on X). A window the card no longer has may have
+// counted any call.
+func (d dryRun) draws(ws []provider.QuotaWindow, model string) bool {
+	for _, w := range ws {
+		if w.Family == "" && w.LineName() == d.line {
+			return w.CountsIn(ws, model)
+		}
+	}
+	return true
+}
 
 func (d dryRun) holds(t time.Time) bool {
 	return !t.Before(d.lastLeft) && (d.refilled.IsZero() || t.Before(d.refilled))
@@ -118,7 +178,9 @@ func dryRuns(qs []provider.SubscriptionQuota, hist []provider.QuotaHistory, now 
 			if w.Unlimited || w.Aside || w.Family != "" || math.IsNaN(w.Used) {
 				continue
 			}
-			k := q.Provider + "\x00" + strings.ToLower(q.User) + "\x00" + w.Name
+			// kept under its line's name, as history keeps it: two
+			// pools' "7 days" are two windows
+			k := q.Provider + "\x00" + strings.ToLower(q.User) + "\x00" + w.LineName()
 			pts := lines[k]
 			if n := len(pts); n == 0 || pts[n-1].At.Before(at) {
 				p := provider.QuotaPoint{At: at, Left: max(0, 100-w.Used), ResetsAt: w.ResetsAt}
@@ -132,7 +194,8 @@ func dryRuns(qs []provider.SubscriptionQuota, hist []provider.QuotaHistory, now 
 		}
 	}
 	for k, pts := range lines {
-		acct := k[:strings.LastIndex(k, "\x00")]
+		cut := strings.LastIndex(k, "\x00")
+		acct, line := k[:cut], k[cut+1:]
 		var run *dryRun
 		var lastLeft time.Time
 		for _, p := range pts {
@@ -156,7 +219,7 @@ func dryRuns(qs []provider.SubscriptionQuota, hist []provider.QuotaHistory, now 
 			case p.Left > 0:
 				lastLeft = p.At
 			case run == nil:
-				run = &dryRun{lastLeft: lastLeft, firstDry: p.At}
+				run = &dryRun{lastLeft: lastLeft, firstDry: p.At, line: line}
 			}
 			if run != nil && p.ResetsAt != nil {
 				run.refilled = *p.ResetsAt
@@ -176,14 +239,19 @@ func dryRuns(qs []provider.SubscriptionQuota, hist []provider.QuotaHistory, now 
 // it has calls magpie can't see, and isn't reckoned. Nor is a window with a
 // call in one of its account's dry runs that may have been paid otherwise:
 // one where the vendor answered a call after a reading of none left, or
-// where no reading with some left is known before it.
-func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf func(Record) *catalog.Price, renamed map[string]string, dry map[string][]dryRun, read func(func(Record))) []provider.SubscriptionQuota {
+// where no reading with some left is known before it. same maps an account
+// to the one whose card reads the plan it draws on (a ChatGPT API account
+// to the same ChatGPT account in Codex, provider.SamePlanAccounts): its
+// calls are counted as that one's.
+func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf func(Record) *catalog.Price, renamed provider.Renames, same map[string]string, dry map[string][]dryRun, read func(func(Record))) []provider.SubscriptionQuota {
 	type slot struct{ q, w int }
 	type span struct{ start, end time.Time }
 	want := map[slot]span{}
 	why := map[slot]string{} // a window not reckoned, and why
 	byAccount := map[string][]slot{}
+	cards := map[string][]provider.QuotaWindow{} // account → its card's windows
 	for i, q := range qs {
+		cards[q.Provider+"\x00"+strings.ToLower(q.User)] = q.Windows
 		at := readAtOf(q, now)
 		for j, w := range q.Windows {
 			start, _, no := holdsBounds(q, w, at)
@@ -217,13 +285,22 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		if r.IsRejected() || r.IsReported() || r.Input+r.Output == 0 {
 			return
 		}
-		if next, ok := renamed[r.Provider]; ok {
-			r.Provider = next
+		// who answered, not who a merge shows it under (Renames.Own)
+		r.Provider = renamed.Own(r.Provider, r.Time)
+		// the call answers as the account it went out as, or, when it went
+		// on a key (which names no account, #557), as the key: a plan's
+		// card is on the key, named as the ledger names it (#3747)
+		who := r.Account()
+		if who == "" {
+			who = r.ProviderKeyName
 		}
-		acct := r.Provider + "\x00" + strings.ToLower(r.Account())
+		acct := r.Provider + "\x00" + strings.ToLower(who)
+		if to, ok := same[acct]; ok {
+			acct = to
+		}
 		var runs []runKey
 		for i, d := range dry[acct] {
-			if !d.holds(r.Time) {
+			if !d.holds(r.Time) || !d.draws(cards[acct], r.Model) {
 				continue
 			}
 			k := runKey{acct, i}
@@ -234,7 +311,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		}
 		for _, s := range byAccount[acct] {
 			b := want[s]
-			if r.Time.Before(b.start) || r.Time.After(b.end) || !qs[s.q].Windows[s.w].Counts(r.Model) {
+			if r.Time.Before(b.start) || r.Time.After(b.end) || !qs[s.q].Windows[s.w].CountsIn(qs[s.q].Windows, r.Model) {
 				continue
 			}
 			inRun[s] = append(inRun[s], runs...)
@@ -247,8 +324,9 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 			h.Routed.Tokens += int64(r.Input + r.Output)
 			h.Routed.CacheRead += int64(r.CacheRead)
 			h.Routed.CacheWrite += int64(r.CacheWrite)
-			if pr := priceOf(r); pr != nil {
+			if pr := holdsPrice(qs[s.q].Provider, r, priceOf); pr != nil {
 				h.Routed.Cost += r.CostAt(*pr)
+				h.Routed.BaseCost += r.CostAt(baseRates(*pr))
 			} else {
 				unpriced[s] = true
 			}
@@ -287,39 +365,113 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		if !unpriced[s] && h.Routed.Cost > 0 {
 			h.Priced = true
 			h.Cost = h.Routed.Cost * scale
+			// told only where a premium was paid: the same figure twice
+			// would ask the reader to tell them apart for nothing
+			if math.Abs(h.Routed.Cost-h.Routed.BaseCost) > 1e-9 {
+				h.BaseCost = h.Routed.BaseCost * scale
+			} else {
+				h.Routed.BaseCost = 0
+			}
+		} else {
+			h.Routed.BaseCost = 0
 		}
 		w.Holds = h
 	}
 	return out
 }
 
+// holdsPrice is what a call weighs in the whole of a window of card's: its
+// API price (priceOf), except where card is a ChatGPT plan's (Codex) and
+// OpenAI says how fast the plan's included usage goes in the call's tier
+// (catalog.PlanTierTimes): there it is the Standard price that many times
+// over. A Fast or Ultrafast call priced at its API rate while it drew the
+// window down faster made the whole read smaller the more of them there
+// were (mu33410 on X: GPT-6.2 Ultrafast is 3x in the API, 6x of the plan).
+func holdsPrice(card string, r Record, priceOf func(Record) *catalog.Price) *catalog.Price {
+	tier := r.billedTier()
+	if card != "codex" || tier == "" {
+		return priceOf(r)
+	}
+	for _, m := range []string{strings.TrimSpace(r.Served), r.Model} {
+		x, ok := catalog.PlanTierTimes(m, tier)
+		if m == "" || !ok {
+			continue
+		}
+		std := r
+		std.TierAsked, std.TierSent, std.TierServed = "", "", ""
+		pr := priceOf(std)
+		if pr == nil {
+			return nil
+		}
+		v := pr.Times(x)
+		return &v
+	}
+	return priceOf(r)
+}
+
+// baseRates is pr without its long-context tiers: every call at the base
+// rates however large its input (WindowHolds.BaseCost, #5861). A peak
+// hour's price is kept, as that is what the vendor's base rate is then.
+func baseRates(pr catalog.Price) catalog.Price {
+	pr.Tiers = nil
+	return pr
+}
+
 // apiPricer is each call's model at its API list price: its maker's, else
 // the provider's own list, else the maker's of the model the user said it
 // is the same as (provider.SamePriceIn), never a price the user set for the
-// subscription (which may well be nothing) nor a rate it bills at. A price
-// of nothing at all is no API price.
+// subscription (which may well be nothing) nor a rate it bills at. A model
+// none of those prices is priced as the model the reply named (Served), as
+// the ledger is (#1498), and so is a call the vendor answered with another
+// model (servedInstead, #5340) when that one has a price. A price of
+// nothing at all is no API price.
 func apiPricer() func(Record) *catalog.Price {
 	st := settings.Load()
-	prices := map[[2]string]*catalog.Price{}
-	return func(r Record) *catalog.Price {
-		k := [2]string{r.Provider, r.Model}
-		if pr, ok := prices[k]; ok {
-			return pr
-		}
-		var pr *catalog.Price
-		v, ok := provider.MakerPrice(r.Model)
+	wires := st.Wires()
+	prices := map[[5]string]*catalog.Price{}
+	one := func(providerID, model string) *catalog.Price {
+		v, ok := provider.MakerPrice(model)
 		if !ok || v.Cost(1e6, 1e6, 0, 0) == 0 {
 			ok = false
-			if p, err := provider.Find(r.Provider); err == nil {
-				v, ok = p.ListPrice(r.Model)
+			if p, err := provider.Find(providerID); err == nil {
+				v, ok = p.ListPrice(model)
 			}
 		}
 		if !ok || v.Cost(1e6, 1e6, 0, 0) == 0 { // the model the user said it is (#2344)
-			v, ok = provider.SamePriceIn(st, r.Provider, r.Model)
+			v, ok = provider.SamePriceIn(st, providerID, model)
 		}
-		if ok && v.Cost(1e6, 1e6, 0, 0) > 0 {
-			pr = &v
+		if !ok || v.Cost(1e6, 1e6, 0, 0) == 0 {
+			return nil
 		}
+		pr := v
+		return &pr
+	}
+	return func(r Record) *catalog.Price {
+		served := strings.TrimSpace(r.Served)
+		if served == r.Model {
+			served = ""
+		}
+		id := r.priceID()
+		tier := r.billedTier()
+		k := [5]string{id, r.Model, served, r.Effort, r.tierKey(tier, served)}
+		if pr, ok := prices[k]; ok {
+			return pr
+		}
+		// a call the vendor answered with another model is priced as the
+		// model that ran (#5340), the asked-for one's price standing when
+		// that one has none
+		var pr *catalog.Price
+		if servedInstead(wires, id, r.Model, r.Effort, served) {
+			pr = one(id, served)
+		}
+		if pr == nil {
+			pr = one(id, r.Model)
+		}
+		if pr == nil && served != "" {
+			pr = one(id, served)
+		}
+		// a Fast call is worth Fast's API price (Pricer)
+		pr = tierPriced(pr, tier, r.Time, served, r.Model)
 		prices[k] = pr
 		return pr
 	}

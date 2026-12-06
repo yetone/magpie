@@ -18,11 +18,31 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}${{ matrix.part && format(', {0}', matrix.part) || '' }})
+    # actions: write is for deleting the part's older Go cache on main
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
+      # macOS runs in four parts at once: the packages but the gateway in
+      # three shares (build/pkg-shards.sh), and the gateway. In one job it
+      # took ~93 minutes on a 3-core runner, and its Test step met the 75m
+      # cap with no test failing (#6903): the cap was set when that step
+      # took 31. Windows runs whole.
+      # The race steps run once, on Linux, in a part of their own. The
+      # gateway has no macOS-only code (cpu_unix.go is shared), and its race
+      # suite ran on both: ~30 of macOS gateway's ~46 minutes, and ~22 of
+      # ubuntu's ~40, the two longest jobs of the run.
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+          - {os: ubuntu-latest, part: race}
+          - os: windows-latest
+          - {os: macos-latest, part: '1/3'}
+          - {os: macos-latest, part: '2/3'}
+          - {os: macos-latest, part: '3/3'}
+          - {os: macos-latest, part: gateway}
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -31,6 +51,43 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
+
+      # Each part keeps its own Go build cache. setup-go's one key per
+      # system was saved by whichever macOS part finished first, so the
+      # others built their packages from cold each run: on a9f694e8a 3/3's
+      # first test ran 1 minute into its step, 2/3's 10 and 1/3's 29, and
+      # 1/3 met its 45m cap on bc2234077 with no test failing (#6903).
+      # A key that changes only with go.sum is saved once and never again
+      # ("Cache hit occurred on the primary key, not saving"), so every
+      # later run built all that changed since; main's run saves its part
+      # anew at the end (Save Go cache).
+      - name: Go cache paths
+        id: gocache
+        shell: bash
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "mod=$(go env GOMODCACHE)"
+            echo "key=go-$RUNNER_OS-$RUNNER_ARCH-${PART:-whole}-"
+          } >> "$GITHUB_OUTPUT"
+        env:
+          PART: ${{ matrix.part }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: ${{ steps.gocache.outputs.key }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.gocache.outputs.key }}
+            setup-go-${{ runner.os }}-
+
+      # lean_test.go builds for every system with GOPROXY off, and the
+      # module cache holds only what this one built before.
+      - name: Modules
+        timeout-minutes: 10
+        run: go mod download
 
       # The GUI links GTK 3 and WebKitGTK 4.1 through cgo on Linux (see the
       # Makefile), so vet and test need their headers and the gtk3 tag.
@@ -52,22 +109,49 @@ jobs:
       # Unformatted files reached main 8 times from 10-01 to 10-06 and each
       # took a gofmt commit of its own. Linux only: Windows checks out CRLF.
       - name: Gofmt
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == ''
         shell: bash
         run: |
           bad=$(gofmt -l $(git ls-files '*.go'))
           if [ -n "$bad" ]; then echo "not gofmt'd:"; echo "$bad"; exit 1; fi
 
       - name: Vet
+        if: matrix.part == '' || matrix.part == '1/3'
         run: go vet -tags "${{ steps.tags.outputs.tags }}" ./...
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
 
+      # A step cap: on 0dbdc7481's macOS run internal/library printed
+      # nothing for 44 minutes past go test's own -timeout 30m (no panic, no
+      # stack, #5267), and main's later runs queued behind it until it was
+      # cancelled by hand. A share of macOS's packages takes ~20 minutes, and
+      # ubuntu's whole run ~11.
       - name: Test
-        if: runner.os != 'Windows'
-        run: go test -tags "${{ steps.tags.outputs.tags }}" ./...
+        if: runner.os != 'Windows' && matrix.part != 'gateway' && matrix.part != 'race'
+        timeout-minutes: 45
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          go list -tags "${{ steps.tags.outputs.tags }}" ./... | grep -v '/internal/gateway$' |
+            if [ -n "$PART" ]; then build/pkg-shards.sh "${PART%/*}" "${PART#*/}"; else cat; fi |
+            xargs go test -timeout 30m -tags "${{ steps.tags.outputs.tags }}"
+
+      # internal/gateway's tests run one at a time (t.Setenv rules out
+      # t.Parallel): 892s on mote for 4286 tests on 11-15, none over 20s,
+      # 965s on macOS CI, and past the 30m alarm on f1c9014cd with no test
+      # hung (#2191). It grew from 450-600s on 10-28, so a longer timeout
+      # would only be met again. Its plain run goes in chunks, one process
+      # per core, as the Race step's does.
+      - name: Gateway
+        if: runner.os != 'Windows' && (matrix.part == '' || matrix.part == 'gateway')
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          go test -c -o "$RUNNER_TEMP/gateway.test" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
+          build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.test" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=20m
 
       # Windows skips the Test step above, so the two plugin stderr tests run
       # here. The end-to-end one needs bun on PATH; without it it skips.
@@ -79,7 +163,7 @@ jobs:
           go test -v -count=1 ./internal/plugin/ -run '^(TestHostStartsPastAnOverlongStderrLine|TestDrainStderrKeepsTheChildGoing)$'
 
       - name: Production plugin flow
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == ''
         timeout-minutes: 10
         env:
           MAGPIE_FLOW_BIG: '1'
@@ -89,10 +173,11 @@ jobs:
 
       # The redaction tests reuse this binary in fresh processes to check
       # first-use races, so it must include the race detector. The gateway's
-      # tests can't call t.Parallel (t.Setenv), so its suite runs split over
-      # one process per core (#923); each process isolates its own home.
+      # tests can't call t.Parallel (t.Setenv), so its suite runs in chunks,
+      # one process per core at a time, each taking the next chunk when done
+      # (#923, #5361); each process isolates its own home.
       - name: Race
-        if: runner.os != 'Windows'
+        if: matrix.part == 'race'
         shell: bash
         run: |
           go test -race -c -o "$RUNNER_TEMP/gateway.race" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
@@ -101,7 +186,7 @@ jobs:
 
       # Account usage mixes cached results with concurrent fetches.
       - name: Race account usage
-        if: runner.os != 'Windows'
+        if: matrix.part == 'race'
         run: go test -race -tags "${{ steps.tags.outputs.tags }}" ./internal/provider/ -run '^Test(LoginUsage|SubscriptionUsageEachAccount)'
 
       # Some tests fake a home through $HOME, which Windows doesn't read
@@ -147,6 +232,38 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -v -count=1 ./internal/agent -run '^TestVSCodeDetected$'
 
+      # The Installed apps entry is written in HKCU under test-only keys,
+      # and the shortcut in a temporary folder. Run them on Windows: the
+      # entry's name is what winget matches packages by (liushiqi on X).
+      - name: Windows Installed apps entry
+        if: runner.os == 'Windows'
+        run: go test -v -count=1 ./internal/shortcut -run '^Test(Write|InstalledAppsEntry|OwnUninstall)'
+
+      # One cache per part: the repo's 10GB of caches is shared with the
+      # image builds' layers, so the part's older one is deleted first.
+      # Main's runs don't overlap (concurrency above), and a red run's
+      # builds are as good as a green one's. A tidy-up that can't reach
+      # api.github.com leaves the old cache and the part's result as it
+      # was (#9145).
+      - name: Drop the older Go cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.gocache.outputs.key }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$KEY" --limit 100 --json id -q '.[].id' |
+            while read -r id; do gh cache delete -R "$GITHUB_REPOSITORY" "$id"; done
+      - name: Save Go cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: ${{ steps.gocache.outputs.key }}${{ github.run_id }}
+
   cli:
     name: cli (${{ matrix.goos }}/${{ matrix.goarch }}, nogui)
     strategy:
@@ -176,3 +293,9 @@ jobs:
         run: |
           sh -n site/public/install.sh
           node --test site/*.test.mjs
+      - name: GUI guards that need no browser
+        if: matrix.goos == 'linux'
+        # the rest of internal/gui/tests needs Playwright and isn't run here;
+        # these read the sources, and went red on main after pushes that ran
+        # chosen GUI files only (#5425)
+        run: node --test internal/gui/tests/nav-timeout.test.cjs internal/gui/tests/i18n-keys.test.cjs internal/gui/tests/i18n-en-no-cjk.test.cjs

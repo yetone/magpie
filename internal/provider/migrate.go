@@ -35,16 +35,17 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
@@ -146,7 +147,7 @@ func WhyOf(err error) *MoveWhy {
 
 // unreachable is an install that never got through to npm (or to Bun's
 // download): Bun's words for it, and Go's.
-var unreachable = regexp.MustCompile(`(?i)ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|Unable to connect|network|no such host|dial tcp|i/o timeout|TLS handshake`)
+var unreachable = lazyre.New(`(?i)ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|Unable to connect|network|no such host|dial tcp|i/o timeout|TLS handshake`)
 
 // installFailed says why the plugin couldn't be installed.
 func installFailed(pkg string, err error) error {
@@ -181,6 +182,9 @@ type movedAccount struct {
 	Key  string `json:"key"`
 	User string `json:"user"`
 	Own  bool   `json:"own,omitempty"`
+	// ID is the vendor's id of the account (WorkBuddy's uid), where the
+	// mover reads one: two accounts of one name are told apart by it.
+	ID string `json:"id,omitempty"`
 	// Was is what the plugin kept at Key before, when the user had signed
 	// in to the same account through the plugin already.
 	Was map[string]any `json:"was,omitempty"`
@@ -199,28 +203,39 @@ func signinHash(a map[string]any) string {
 // sent: the built-in renewed them while the move went on (a request, a
 // refresh) and, a refresh token being spent once used, the plugin's copy
 // may be dead.
-func renewedSince(mv *mover, moved []movedAccount) []string {
+func renewedSince(mv *mover, moved []movedAccount) []movedAccount {
 	now, err := mv.out()
 	if err != nil {
 		return nil
 	}
-	var out []string
+	var out []movedAccount
 	for _, ma := range moved {
 		if ma.Own {
 			continue
 		}
-		for _, a := range now {
-			if strings.EqualFold(a.User, ma.User) && signinHash(a.Auth) != ma.Sent {
-				out = append(out, ma.User)
-			}
+		if slices.ContainsFunc(now, func(a Moving) bool { return !a.Own && a.same(ma) && signinHash(a.Auth) != ma.Sent }) {
+			out = append(out, ma)
 		}
 	}
 	return out
 }
 
+// same is whether a is the account moved as ma: by the vendor's id where
+// both have one, a name being no one's own (wakkana on Discord), else by
+// name.
+func (a Moving) same(ma movedAccount) bool {
+	if a.ID != "" && ma.ID != "" {
+		return a.ID == ma.ID
+	}
+	return strings.EqualFold(a.User, ma.User)
+}
+
 // Moving is one of a built-in's accounts on its way to the plugin.
 type Moving struct {
-	User      string
+	User string
+	// ID is the vendor's id of the account, where the built-in kept one
+	// (WorkBuddy's uid).
+	ID        string
 	First, On bool
 	// Lapsed is an account the vendor already refused: it goes along, but
 	// isn't tried.
@@ -237,7 +252,10 @@ type Moving struct {
 // A mover carries one built-in's accounts to its plugin and back.
 type mover struct {
 	pkg string
-	// min is the oldest version of pkg that runs the accounts as moved
+	// min is the oldest version of pkg that runs the accounts as moved.
+	// Its comment says what that version brings and nothing older: a
+	// raise replaces the comment, it doesn't prepend to it (the comments
+	// had grown to 90 KB of one-line changelogs; git log -L keeps them).
 	min string
 	// agents are the logins.json agents its accounts are saved under.
 	agents []string
@@ -278,7 +296,26 @@ func Movable(id string) bool { return movers[id] != nil }
 // is listed by MoveCandidates with why, until it moves. The built-ins are
 // retired one by one, each with its code (the owner, 10-16: 陆续把内置
 // Provider下线掉), so this is the set retired so far.
-func BuiltinRetired(id string) bool { return Movable(id) && retiredBuiltins[id] }
+func BuiltinRetired(id string) bool {
+	if id == "antigravity" && antigravityBuiltinForTest.Load() > 0 {
+		return false
+	}
+	return Movable(id) && retiredBuiltins[id]
+}
+
+// antigravityBuiltinForTest counts the tests that serve the built-in
+// Antigravity again (AntigravityBuiltinForTest).
+var antigravityBuiltinForTest atomic.Int32
+
+// AntigravityBuiltinForTest serves the built-in Antigravity again until the
+// returned func runs. Its route has served nothing since it was retired on
+// 11-15, and its code is still shared with Gemini CLI's: the tests of that
+// route use this until the code is taken out (#6723).
+func AntigravityBuiltinForTest() func() {
+	antigravityBuiltinForTest.Add(1)
+	var once sync.Once
+	return func() { once.Do(func() { antigravityBuiltinForTest.Add(-1) }) }
+}
 
 // retiredBuiltins are the built-in subscriptions whose code is gone.
 var retiredBuiltins = map[string]bool{
@@ -295,6 +332,11 @@ var retiredBuiltins = map[string]bool{
 	"grok":            true,
 	"devin":           true,
 	CommandCodePlanID: true,
+	// Google bans accounts it sees on Code Assist through Antigravity's
+	// own client (the owner, 11-15): the built-in asks Google nothing, and
+	// its plugin serves the users who have it, withdrawn for anyone new
+	// (plugin.WithdrawnOf), who are pointed to Antigravity (local agy CLI)
+	"antigravity": true,
 }
 
 // PluginServes is whether the built-in id's subscription is its plugin's to
@@ -325,7 +367,14 @@ type MoveCandidate struct {
 }
 
 // MoveCandidates are the built-ins not on their plugins that have accounts
-// to move, by name.
+// to move, by name. One whose plugin the user removed (MoveRemoved) is
+// none: its accounts moved already and are kept with the plugin's sign-ins,
+// and installing the plugin again gives it back (HandOver), as MoveRetiring
+// and HandOver leave it too. A login row of the built-in's left behind kept
+// it here, so the Providers page's line said its accounts "haven't moved
+// yet" for good, with a Move that would install the plugin the user had
+// just removed (plugins#404: Grok, after the plugin, the provider and its
+// sign-ins were removed; #3542: ZCode).
 func MoveCandidates() []MoveCandidate {
 	if settings.AccountDiscoveryOff() {
 		return nil
@@ -333,6 +382,9 @@ func MoveCandidates() []MoveCandidate {
 	out := []MoveCandidate{}
 	for id, mv := range movers {
 		if Moved(id) {
+			continue
+		}
+		if m, ok := MigrationOf(id); ok && m.State == MoveRemoved {
 			continue
 		}
 		if accts, err := mv.out(); err == nil && len(accts) > 0 {
@@ -346,6 +398,10 @@ func MoveCandidates() []MoveCandidate {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
+
+// a retired subscription's id names its plugin to `magpie plugin add`
+// and the Plugins page's field (qoder-cn, commandcode-plan)
+func init() { plugin.SubscriptionPlugin = MovePackage }
 
 // MovePackage is the plugin the built-in id moves to.
 func MovePackage(id string) string {
@@ -459,6 +515,16 @@ func setMigration(id string, f func(m *Migration)) error {
 	return writePrivate(migrationsPath(), append(b, '\n'))
 }
 
+// movesHost is the machine's (or pod's) name, which a moves lock names
+// beside its pid.
+var movesHost = func() string {
+	h, _ := os.Hostname()
+	if h == "" || strings.ContainsAny(h, " \t\n") {
+		return "-"
+	}
+	return h
+}()
+
 // lockMoves keeps two magpies (the app and a CLI, a dev build beside a
 // release) from moving at once.
 func lockMoves() (func(), error) {
@@ -469,14 +535,18 @@ func lockMoves() (func(), error) {
 	for range 2 {
 		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			fmt.Fprint(f, os.Getpid())
+			fmt.Fprint(f, os.Getpid(), " ", movesHost)
 			f.Close()
 			return func() { os.Remove(p) }, nil
 		}
 		// one left by a magpie that died moving (killed, or stopped
-		// mid-move) holds nothing
+		// mid-move) holds nothing. Its pid is asked after only where it
+		// is one: another pod's magpie on the same volume has pids of
+		// its own namespace, so its lock is judged by its age alone.
 		if b, rerr := os.ReadFile(p); rerr == nil {
-			if pid, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && pid != os.Getpid() && !update.Alive(pid) {
+			f := strings.Fields(string(b))
+			here := len(f) == 1 || len(f) == 2 && f[1] == movesHost
+			if pid, perr := strconv.Atoi(strings.Join(f[:min(len(f), 1)], "")); perr == nil && here && pid != os.Getpid() && !update.Alive(pid) {
 				os.Remove(p)
 				continue
 			}
@@ -490,35 +560,74 @@ func lockMoves() (func(), error) {
 	return nil, errors.New("another magpie is moving subscriptions to plugins")
 }
 
+// errPluginOff is installPlugin's answer for a plugin the user turned
+// off in Plugins, and a heldPlugin its answer for one they hold below the
+// version asked for, run from a folder or pinned: each theirs to change,
+// not magpie's.
+var errPluginOff = errors.New("turned off in Plugins")
+
+// errUpdateWaits is installPlugin's answer, for an update magpie makes by
+// itself (unasked), to a plugin installed below min while the plugins
+// answer requests: installing it restarts every plugin (plugin.UpdateWaits).
+var errUpdateWaits = errors.New("the update waits for the plugins to be quiet")
+
+// unaskedKey marks a context as an update no one asked for
+// (keepMovedCurrent), which waits while the plugins are in use.
+type unaskedKey struct{}
+
+func unasked(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unaskedKey{}, true)
+}
+
+type heldPlugin string
+
+func (h heldPlugin) Error() string { return string(h) }
+
 // Hooks the tests stand in for.
 var (
 	installPlugin = func(ctx context.Context, pkg, min string) error {
 		// what the user has is theirs: a version they pinned stays, and
 		// a git one is reinstalled from its own repository, where a bare
 		// name would replace either with <pkg>@latest
-		found, older := pkg, false
-		for _, e := range plugin.Load().Plugins {
+		found, older, held := pkg, false, false
+		// a list that can't be read is unknown: added to as empty, it
+		// was saved with this plugin alone, the user's others gone (#8183)
+		l, err := plugin.LoadNow()
+		if err != nil {
+			return err
+		}
+		for _, e := range l.Plugins {
 			if plugin.PackageName(e.Spec) != pkg {
 				continue
 			}
 			if e.Off {
-				return fmt.Errorf("%s is turned off in Plugins", pkg)
+				return fmt.Errorf("%s is %w", pkg, errPluginOff)
 			}
 			v := plugin.Version(e.Spec)
 			if min == "" || !update.Newer(min, v) {
 				return nil
 			}
 			if plugin.IsPath(e.Spec) {
-				return fmt.Errorf("%s at %s is %s; moving needs %s or newer", pkg, e.Spec, v, min)
+				return heldPlugin(fmt.Sprintf("%s at %s is %s; moving needs %s or newer", pkg, e.Spec, v, min))
 			}
 			if plugin.Pinned(e.Spec) {
-				return fmt.Errorf("%s is pinned at %s; moving needs %s or newer", pkg, e.Spec, min)
+				return heldPlugin(fmt.Sprintf("%s is pinned at %s; moving needs %s or newer", pkg, e.Spec, min))
 			}
 			found, older = e.Spec, !plugin.IsGit(e.Spec)
+			// automatic updates the user switched off hold it where it
+			// is, but min is a fix the subscription needs: raised to min,
+			// not to npm's newest
+			held = older && e.AutoUpdate == plugin.AutoUpdateOff
+			// installed, so it serves the subscription meanwhile: an
+			// update no one asked for waits while the plugins are in use
+			if ctx.Value(unaskedKey{}) != nil && plugin.UpdateWaits(pkg, min) {
+				return errUpdateWaits
+			}
 			break
 		}
-		var err error
-		if older {
+		if held {
+			err = raisePlugin(ctx, pkg, min)
+		} else if older {
 			// npm's newest, which bun says why it won't install (a
 			// minimumReleaseAge), where bun's own latest is an older
 			// version without a word (sweanng424 on Discord)
@@ -539,6 +648,12 @@ var (
 	// so a test can read what it is handed
 	addPlugin     = plugin.Add
 	upgradePlugin = plugin.Upgrade
+	// raisePlugin installs a moved subscription's min exactly, for a
+	// plugin whose automatic updates the user switched off
+	raisePlugin = plugin.InstallVersion
+	// addPluginExact is a backup's or a sync's install: the spec as the
+	// other computer has it, never taken for a name
+	addPluginExact = plugin.AddExact
 	// importAuth keeps a built-in's sign-in as one of the plugin's
 	importAuth = plugin.Import
 )
@@ -601,7 +716,10 @@ func Adopt(ctx context.Context, id string) error {
 	if Moved(id) {
 		return nil
 	}
-	had := pluginListed(mv.pkg)
+	had, err := pluginListed(mv.pkg)
+	if err != nil {
+		return err
+	}
 	if err := installPlugin(ctx, mv.pkg, mv.min); err != nil {
 		return installFailed(mv.pkg, err)
 	}
@@ -641,8 +759,13 @@ func move(ctx context.Context, id string, mv *mover) (err error) {
 	if len(accts) == 0 {
 		return fmt.Errorf("no %s account to move", id)
 	}
-	had := pluginListed(mv.pkg)
-	if err := installPlugin(ctx, mv.pkg, mv.min); err != nil {
+	had, err := pluginListed(mv.pkg)
+	if err != nil {
+		return err
+	}
+	// the user's own accounts: a package withdrawn for anyone new is
+	// still theirs (plugin.KeepWithdrawn)
+	if err := installPlugin(plugin.KeepWithdrawn(ctx), mv.pkg, mv.min); err != nil {
 		return installFailed(mv.pkg, err)
 	}
 	installed := !had
@@ -688,7 +811,7 @@ func move(ctx context.Context, id string, mv *mover) (err error) {
 		if err != nil {
 			return fmt.Errorf("%s: %w", a.User, err)
 		}
-		ma := movedAccount{Key: key, User: a.User, Own: a.Own, Was: before[key], Sent: signinHash(a.Auth)}
+		ma := movedAccount{Key: key, User: a.User, Own: a.Own, ID: a.ID, Was: before[key], Sent: signinHash(a.Auth)}
 		moved = append(moved, ma)
 		if err := setMigration(id, func(m *Migration) { m.Accounts = moved }); err != nil {
 			return err
@@ -725,9 +848,15 @@ func refused(u *plugin.Usage) bool {
 	return u != nil && (u.SignIn == "expired" || u.SignIn == "" && signInGone.MatchString(u.Error))
 }
 
-// pluginListed is whether the package is in the plugin list already.
-func pluginListed(pkg string) bool {
-	return slices.ContainsFunc(plugin.Load().Plugins, func(e plugin.Entry) bool { return plugin.PackageName(e.Spec) == pkg })
+// pluginListed is whether the package is in the plugin list already, an
+// error when the list can't be read: taken as not, a failed move removed
+// the user's own plugin as one it had installed.
+func pluginListed(pkg string) (bool, error) {
+	l, err := plugin.LoadNow()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(l.Plugins, func(e plugin.Entry) bool { return plugin.PackageName(e.Spec) == pkg }), nil
 }
 
 // keepOrder lists the accounts moved as the built-in had them: the one in
@@ -769,7 +898,11 @@ func keepOrder(pp plugin.Provider, accts []Moving, moved []movedAccount) error {
 // commitMove hands the id over: the built-in's accounts go aside.
 func commitMove(id string, mv *mover, moved []movedAccount, installed bool, host string) error {
 	if r := renewedSince(mv, moved); len(r) > 0 {
-		return fmt.Errorf("%s renewed while moving; tried again later", strings.Join(r, ", "))
+		var users []string
+		for _, ma := range r {
+			users = append(users, ma.User)
+		}
+		return fmt.Errorf("%s renewed while moving; tried again later", strings.Join(users, ", "))
 	}
 	var kept json.RawMessage
 	if mv.take != nil {
@@ -848,7 +981,7 @@ func putBack(ctx context.Context, id string, mv *mover, why string) {
 	}
 	renewed := renewedSince(mv, m.Accounts)
 	skip := func(ma movedAccount, a map[string]any) bool {
-		return signinHash(a) == ma.Sent || slices.ContainsFunc(renewed, func(u string) bool { return strings.EqualFold(u, ma.User) })
+		return signinHash(a) == ma.Sent || slices.ContainsFunc(renewed, func(r movedAccount) bool { return r.Key == ma.Key })
 	}
 	_, _, _ = handBack(ctx, id, mv, m.Accounts, keys, skip, nil, func(ls []savedLogin, _ map[string]string) []savedLogin { return ls })
 	for _, ma := range m.Accounts {
@@ -1068,19 +1201,39 @@ func pluginReady(mv *mover) bool {
 
 // keepMovedCurrent updates the plugin of each built-in moved onto one to
 // the version its move needs, when older: a built-in came up to date with
-// magpie, and its plugin does too. One turned off or run from a folder is
-// left as it is.
+// magpie, and its plugin does too. One turned off, run from a folder or
+// pinned is left as it is. Turned off, nothing is said: the user chose
+// it, and it was said every hour (plugins#1886). Held below the version
+// its subscription needs, it is said once, until what is said changes.
+// An update while the plugins answer requests waits, as the hourly
+// look's do (plugin.UpdateWaits): it would restart every plugin.
 func keepMovedCurrent(ctx context.Context) {
 	for _, id := range OnPlugins() {
 		mv := movers[id]
 		if mv.min == "" {
 			continue
 		}
-		if err := installPlugin(ctx, mv.pkg, mv.min); err != nil {
+		err := installPlugin(unasked(plugin.KeepWithdrawn(ctx)), mv.pkg, mv.min)
+		switch {
+		case errors.Is(err, errUpdateWaits):
+			// said once by UpdateWaits; looked at again next hour
+		case err == nil, errors.Is(err, errPluginOff):
+			heldSaid.Delete(id)
+			plugin.UpdateGoes(mv.pkg)
+		case errors.As(err, new(heldPlugin)):
+			if was, ok := heldSaid.Swap(id, err.Error()); ok && was == err.Error() {
+				continue
+			}
+			log.Printf("updating %s's plugin: %s", id, err)
+		default:
 			log.Printf("updating %s's plugin: %s", id, err)
 		}
 	}
 }
+
+// heldSaid is what keepMovedCurrent last said of each moved built-in
+// whose plugin the user holds below its move's version.
+var heldSaid sync.Map
 
 // KeepRetiringMoved moves the built-ins being retired, and hands over
 // those whose plugin the user installed (HandOver), run by the magpie
@@ -1146,12 +1299,36 @@ func MovedOnto(name string) []string {
 	return out
 }
 
+// PluginAgentGoing, set by internal/agent, takes magpie out of the config
+// of the agent the plugin spec adds and puts back what the user had, as
+// `magpie <agent> default` does. It runs before the plugin is turned off
+// or removed, while magpie still knows the agent: after, nothing could
+// (#3810).
+var PluginAgentGoing func(spec string) error
+
+// agentGoing runs PluginAgentGoing for the installed plugin named; an
+// error keeps the plugin as it is.
+func agentGoing(name, left string) error {
+	spec := installedSpec(name)
+	if spec == "" || PluginAgentGoing == nil {
+		return nil
+	}
+	if err := PluginAgentGoing(spec); err != nil {
+		return fmt.Errorf("%s is left %s: magpie couldn't put back its agent's config as it was (%w); switch the agent off magpie first", name, left, err)
+	}
+	return nil
+}
+
 // RemovePlugin removes the plugin named and sets aside the model picks of
 // its providers it leaves in providers.json (plugin_left.go). A built-in
 // moved onto it isn't moved back, as the built-in is going: it is
 // MoveRemoved, its accounts kept with the plugin's sign-ins for when the
-// plugin is installed again.
+// plugin is installed again. The agent it adds is taken off magpie first
+// (PluginAgentGoing).
 func RemovePlugin(ctx context.Context, name string) error {
+	if err := agentGoing(name, "installed"); err != nil {
+		return err
+	}
 	// what it served is read while it is still on the list
 	moved := MovedOnto(name)
 	spec := installedSpec(name)
@@ -1178,7 +1355,14 @@ func RemovePlugin(ctx context.Context, name string) error {
 
 // SetPluginOff turns the plugin named off, or back on. A built-in moved
 // onto it stays moved, off with it: nothing moves it back, as the built-in
-// is going.
+// is going. The agent it adds is taken off magpie before it is off
+// (PluginAgentGoing), and stays off when it is on again: the agent's
+// switch puts back the model it was on.
 func SetPluginOff(_ context.Context, name string, off bool) error {
+	if off {
+		if err := agentGoing(name, "on"); err != nil {
+			return err
+		}
+	}
 	return plugin.SetOff(name, off)
 }

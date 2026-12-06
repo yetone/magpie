@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"crypto/sha256"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,20 +36,47 @@ func (k *keyed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func fresh(t *testing.T) {
 	t.Helper()
+	// an image description an earlier test began, its request canceled,
+	// records its call when it stops, under whatever HOME is set then: a
+	// call to "eye" in this test's usage.jsonl (#6487)
+	if !describedAll(describedWithin) {
+		t.Error("an image description an earlier test began was still being made 10s later")
+	}
 	home := t.TempDir() // no agent signed in
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows finds the home there
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	restingUntil.Lock()
-	restingUntil.m = map[string]time.Time{}
-	restingUntil.Unlock()
+	// after the test's own cleanups have let its vendors answer, and
+	// before HOME is given back
+	t.Cleanup(func() {
+		if !describedAll(describedWithin) {
+			t.Error("an image description this test began was still being made 10s after it ended")
+		}
+	})
+	// a rest recorded here is let go when the test ends too: the next test
+	// in the process may not come through fresh (#6717)
+	noRests()
+	t.Cleanup(noRests)
+	// the accounts and their cards read under another test's home (a
+	// Claude card a bridge test read) are not this one's: kept, a held
+	// key told none of this home's cards is answered as held (#8130)
+	provider.ForgetAccounts()
+	t.Cleanup(provider.ForgetAccounts)
 	sticks.Lock()
 	sticks.m = map[string]stick{}
 	sticks.Unlock()
+	provider.ForgetReorders()
+	t.Cleanup(provider.ForgetReorders)
 	refusedSeals.Lock()
 	refusedSeals.m = map[string]sealsRefused{}
 	refusedSeals.Unlock()
+	sealedWho.Lock()
+	sealedWho.m = map[[sha256.Size]byte]sealing{}
+	sealedWho.Unlock()
+	overflowLearned.Lock()
+	overflowLearned.m = map[string]map[string]refusedLong{}
+	overflowLearned.Unlock()
 	turnRules.Lock()
 	turnRules.m = map[string]turnRule{}
 	turnRules.Unlock()
@@ -58,14 +86,42 @@ func fresh(t *testing.T) {
 	levelled.Lock()
 	levelled.m = map[string]levelling{}
 	levelled.Unlock()
+	// a turn's state another test's account was told: its fake upstream
+	// numbers states by request, so -count=2 sent the first count's state
+	// on the second count's first request
+	codexTurnStates.Lock()
+	codexTurnStates.byTurn, codexTurnStates.byState = map[string]codexTurnState{}, map[string]codexTurnState{}
+	codexTurnStates.Unlock()
 	provider.ForgetCopilotForTest()
 	provider.ForgetRemoteCardsForTest()
 	provider.ForgetKeptCardsForTest()
+	provider.ForgetCodexClientsForTest()
 	remoteRefreshes.Lock()
 	remoteRefreshes.at = map[string]time.Time{}
 	remoteRefreshes.Unlock()
 	resetAuthThrottle()
 	forgetRouting()
+}
+
+// describedWithin is how long fresh waits for the image descriptions still
+// being made.
+const describedWithin = 10 * time.Second
+
+// describedAll waits for every image description still being made, by any
+// Server, to end; false when one hasn't within d.
+func describedAll(d time.Duration) bool {
+	descriptionsOut.Lock()
+	idle := descriptionsOut.idle
+	descriptionsOut.Unlock()
+	if idle == nil {
+		return true
+	}
+	select {
+	case <-idle:
+		return true
+	case <-time.After(d):
+		return false
+	}
 }
 
 // forgetRouting clears what routing keeps for the gateway's life — each
@@ -74,7 +130,7 @@ func fresh(t *testing.T) {
 // rather than a turn on, or with a failure already counted.
 func forgetRouting() {
 	routed.Lock()
-	routed.used, routed.failures = map[string]tokenUse{}, map[string]int{}
+	routed.used, routed.failures, routed.slow, routed.answered = map[string]tokenUse{}, map[string]int{}, map[string]slowRun{}, map[string]time.Time{}
 	routed.Unlock()
 	routes.Forget()
 }
@@ -240,7 +296,7 @@ func TestRoutingGroups(t *testing.T) {
 			ids = append(ids, e.ID)
 		}
 	}
-	if got := strings.Join(ids, " "); got != "group/auto-m a/m a/only-a b/vendor/m" {
+	if got := strings.Join(ids, " "); got != "auto/m a/m a/only-a b/vendor/m" {
 		t.Fatalf("catalog: %s", got)
 	}
 	if err := provider.SaveGroup(provider.Group{Name: "Mine", Members: []string{"b/vendor/m", "a/only-a"}, Routing: provider.Ordered}); err != nil {
@@ -258,6 +314,21 @@ func TestRoutingGroups(t *testing.T) {
 	r := s.trace.routes[len(s.trace.routes)-1]
 	if r.Group == nil || r.Group.ID != "mine" || len(r.Order) != 2 || r.Order[0].Provider != "b" || r.Order[1].Model != "only-a" {
 		t.Fatalf("trace: %+v", r)
+	}
+
+	// renamed, the group still takes requests on its old id (xinvxueyuan
+	// on Discord); renamed back, it is its own id again
+	if err := provider.RenameGroup("mine", "ours"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := postAs(t, s, "", `{"model":"group/mine","messages":[{"role":"user","content":"hi"}]}`); code != 200 || !strings.Contains(body, "from ka") {
+		t.Fatalf("old id: %d %s", code, body)
+	}
+	if r := s.trace.routes[len(s.trace.routes)-1]; r.Group == nil || r.Group.ID != "ours" {
+		t.Fatalf("old id trace: %+v", r)
+	}
+	if err := provider.RenameGroup("ours", "mine"); err != nil {
+		t.Fatal(err)
 	}
 
 	// removing one magpie found hides it; showing it brings it back

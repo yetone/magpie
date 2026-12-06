@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP 路由：一个地址把 MCP 服务器给所有 Agent 用 · magpie 文档</title>
+<meta name="description" content="magpie 的 MCP 路由是做什么的：每个 Agent 只配一个 magpie MCP 服务器来代替资源库里的服务器，命令型服务器只运行一份，其他应用用一个地址接入。">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa">
+<script>
+(() => {
+  let mode = "system";
+  try { mode = localStorage.getItem("theme") || "system"; } catch {}
+  const q = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const t = mode === "system" ? (q.matches ? "dark" : "light") : mode;
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b0b0c" : "#fafafa";
+    document.querySelectorAll("button.theme").forEach((b) => { b.dataset.mode = mode; b.title = "Theme: " + mode; });
+  };
+  q.addEventListener("change", () => mode === "system" && apply());
+  window.setTheme = (m) => { mode = m; try { m === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", m); } catch {} apply(); };
+  window.themeMode = () => mode;
+  apply();
+})();
+</script>
+<script>try{if(/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent)||localStorage.getItem("omarchy")||/[?&]omarchy=/.test(location.search))document.write('<script src="/omarchy.js"><\/script>')}catch(e){}</script>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon-256.png">
+<link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/mcp-router">
+<link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/mcp-router">
+<link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/mcp-router">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/mcp-router">
+<link rel="canonical" href="https://usemagpie.ai/docs/zh/mcp-router">
+<link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
+<meta property="og:title" content="MCP 路由">
+<meta property="og:description" content="MCP 服务器在 magpie 资源库里配一次，通过一个地址给所有 Agent 和应用使用。">
+<meta property="og:image" content="https://usemagpie.ai/img/og.png">
+<meta property="og:url" content="https://usemagpie.ai/docs/zh/mcp-router">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "MCP 路由",
+   "description": "magpie 的 MCP 路由是做什么的：每个 Agent 只配一个 magpie MCP 服务器来代替资源库里的服务器，命令型服务器只运行一份，其他应用用一个地址接入。",
+   "inLanguage": "zh-CN",
+   "url": "https://usemagpie.ai/docs/zh/mcp-router",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/zh/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "文档",
+     "item": "https://usemagpie.ai/docs/zh/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "MCP 路由",
+     "item": "https://usemagpie.ai/docs/zh/mcp-router"
+    }
+   ]
+  }
+ ]
+}
+</script>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="/zh/"><img class="bird" src="/img/magpie-small.svg" alt="">magpie <small>文档</small></a>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a class="toc-only" href="/docs/zh/remote">远程 magpie</a>
+    <a class="toc-only" href="/docs/zh/docker">Docker</a>
+    <a class="toc-only" href="/docs/zh/privacy">隐私</a>
+    <a class="toc-only" href="/docs/zh/masking">本地脱敏</a>
+    <a class="toc-only" href="/docs/zh/mcp-router">MCP 路由</a>
+    <a class="toc-only" href="/docs/zh/library">资源库</a>
+    <a class="toc-only" href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a class="toc-only" href="/docs/zh/local-models">本地模型</a>
+    <a class="toc-only" href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+  <div class="langs">
+    <button class="icon-btn lang" type="button" aria-label="语言" title="语言" aria-haspopup="true" aria-expanded="false" aria-controls="langs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.75 2.55 3.83 2.55 6.25S9.7 12.5 8 14.25M8 1.75C6.3 3.5 5.45 5.58 5.45 8S6.3 12.5 8 14.25"/></svg></button>
+    <div class="lang-menu" id="langs" hidden>
+      <a href="/docs/mcp-router" hreflang="en" lang="en">English</a>
+      <a href="/docs/zh/mcp-router" hreflang="zh" lang="zh">中文</a>
+      <a href="/docs/ja/mcp-router" hreflang="ja" lang="ja">日本語</a>
+    </div>
+  </div>
+  <a class="icon-btn" href="https://discord.gg/vGSnD3ZKQF" aria-label="magpie on Discord" title="Join us on Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a>
+  <a class="icon-btn" href="https://github.com/yetone/magpie" aria-label="magpie on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+  <button class="icon-btn theme" type="button" aria-label="Theme" title="Theme: system"><svg class="i-system" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.25V14"/></svg><svg class="i-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="i-dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></svg></button>
+  <a class="btn small" href="/#get">下载</a>
+</div></nav>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <p>MCP 路由</p>
+    <a href="#overview">概述</a>
+    <a href="#on">打开</a>
+    <a href="#apps">其他应用</a>
+    <a href="#away">从另一台电脑连接</a>
+    <a href="#kept">保留各自条目的 Agent</a>
+    <a href="#when">什么时候用</a>
+  </aside>
+
+  <article>
+    <p class="eyebrow" id="overview">文档 · MCP 路由</p>
+    <h1>MCP 路由</h1>
+    <p class="lede">你在 magpie <span class="ui">资源库</span> 里添加的 MCP 服务器，平时会写进每个 Agent 自己的配置，一个服务器一条。打开 <b>MCP 路由</b> 后，每个 Agent 只拿到一个名为 <code>magpie</code> 的服务器，magpie 再把每次调用转给后面对应的资源库服务器。<b>默认关闭</b>。</p>
+    <ul>
+      <li><b>配一次。</b>资源库里写好一次的服务器，通过一个条目给所有 Agent 和应用使用。</li>
+      <li><b>只运行一份。</b>命令型服务器（以程序启动的，比如 <code>npx …</code>）在 magpie 里只运行一份，而不是每个 Agent 各起一份。10 分钟没有调用的服务器会被停掉，下次调用时再启动。</li>
+      <li><b>其他应用一个地址。</b>Cursor、VS Code、Windsurf 或另一台电脑上的应用，连上 magpie 就能用资源库里的服务器（另一台电脑上的应用只拿到<a href="#away">其中一部分</a>）。</li>
+    </ul>
+    <p>工具在 Agent 里显示为 <code>服务器__工具</code>。只提供工具（不含 resources 和 prompts），在资源库里关掉的工具既不会列出也不会运行。</p>
+
+    <h2 id="on"><a class="anchor" href="#on">打开</a></h2>
+    <ol class="steps">
+      <li><b>打开页面</b>进入 <span class="ui">资源库</span> → <span class="ui">MCP</span>。</li>
+      <li><b>打开开关</b>在服务器列表下方打开 <span class="ui">MCP 路由</span>。每个勾选了资源库服务器、且能通过 HTTP（Streamable HTTP）连接服务器的 Agent，会得到一个 <code>magpie</code> 条目，地址是 magpie 网关上的 <code>/mcp/magpie/hub/&lt;agent&gt;</code>，那些服务器原来的条目会从它的配置里移除。</li>
+      <li><b>重启 Agent</b>Agent 重新启动后才会读到改动。</li>
+    </ol>
+    <p>关闭后，每个服务器自己的条目会写回去，只移除 magpie 写入的那个 <code>magpie</code> 条目，MCP 路由启动的服务器也会全部停掉。命令行：</p>
+    <div class="code">
+      <span class="lang">终端</span>
+      <button class="copy" data-copy="ex-cli">复制</button>
+      <pre id="ex-cli">magpie library mcp router on
+magpie library mcp router off</pre>
+    </div>
+    <p><code>magpie library</code> 会列出哪些 Agent 用上了 MCP 路由、哪些保留各自的条目，以及原因。</p>
+
+    <h2 id="on-demand"><a class="anchor" href="#on-demand">按需加载工具</a></h2>
+    <p>给 Agent 的每个工具，连同完整的参数定义，会随每次请求一起发出。所以通过 MCP 路由拿到超过 10 个工具的 Agent，会改为拿到两个工具，<b>默认开启</b>：</p>
+    <ul>
+      <li><b><code>find_tools</code></b>：按任务需要的关键词查找匹配的工具，最匹配的 5 个附带描述和参数，其后最多再列 15 个工具名。它自己的描述里列出了每个服务器和它的工具，模型知道有哪些可找。</li>
+      <li><b><code>call_tool</code></b>：按名字运行一个工具，并传入参数。</li>
+    </ul>
+    <p>自己会搜索 MCP 工具的 Agent 仍会拿到全部工具，由它自己的工具搜索把工具挡在每次请求之外：Claude Code、Claude Desktop、Codex、Pi、Droid 和 omp。工具不超过 10 个的 Agent，以及连接 <a href="#apps">其他应用</a> 地址的应用（magpie 无法知道是哪个应用），也拿到全部工具。连接这个地址的应用如果不会自己搜索工具，可以要求按需加载：在地址后面加上 <code>?tools=on-demand</code>，例如 <code>http://127.0.0.1:3425/mcp/magpie/hub?tools=on-demand</code>。</p>
+    <p>想让所有 Agent 都拿到全部工具，在 <span class="ui">资源库</span> → <span class="ui">MCP</span> 的 <span class="ui">MCP 路由</span> 下关闭 <span class="ui">按需加载工具</span>，然后重启 Agent。</p>
+
+    <h2 id="apps"><a class="anchor" href="#apps">其他应用</a></h2>
+    <p>MCP 路由打开后，<span class="ui">其他应用</span> 一行显示一个以 <code>/mcp/magpie/hub</code> 结尾的地址，它提供资源库里的所有服务器。<span class="ui">连接…</span> → <span class="ui">其他应用</span> 里还有带 <code>?tools=on-demand</code> 的地址，给需要<a href="#on-demand">按需加载工具</a>的应用使用。<span class="ui">连接…</span> 会打开一个面板，里面有给 Cursor、VS Code、Windsurf 或任何接受 JSON MCP 配置的应用准备好的条目，可直接复制；在应用窗口里，Cursor 和 VS Code 还有 <span class="ui">添加</span>，会打开对应应用让你确认。另一台电脑上的应用需要网关密钥，和局域网里的其他请求一样（见 <a href="/docs/zh/remote">远程 magpie</a>）。</p>
+    <div class="callout"><b>命令型服务器运行在这台电脑上。</b>局域网里持有不限模型、账号和花费的网关密钥的人，都能通过 MCP 路由调用它们，权限就是你在这台电脑上的权限。密钥只给信任的人。</div>
+
+    <h2 id="away"><a class="anchor" href="#away">从另一台电脑连接</a></h2>
+    <p>另一台电脑上的应用，拿到的比 magpie 所在电脑上的应用少。经隧道或代理连进来的应用也算，Docker 里的 magpie 所在主机上的应用也算，因为它是从容器外面连进来的。</p>
+    <ul>
+      <li><b>在这里以程序运行的服务器</b>（<code>npx …</code>、<code>uvx …</code> 这类命令，或插件提供的工具）只给不限模型、账号和花费的网关密钥。限定了其中任何一项的密钥，只拿到资源库里的 URL 服务器。</li>
+      <li><b>以你的身份在这里操作的服务器</b>从不给：magpie 的图片、会话和设置服务器，以及另一个 magpie 的路由。带着网关密钥的话，magpie 的图片服务器照样给：它由 magpie 自己提供，不以你的身份运行，遵守密钥对模型、账号和花费的限制。</li>
+      <li><b>magpie 的图片、图片识别和联网搜索服务器</b>给任何网关密钥，有限制的密钥也给，由 magpie 自己在密钥的限制内提供。图片识别在这里只读网址的图片，不读这台电脑上的文件。</li>
+      <li><b>Magpie Browser</b> 给任何网关密钥，但只能用同一个密钥连上的浏览器。</li>
+      <li><b>Magpie Memory</b> 只给允许使用记忆的密钥（见 <a href="/docs/zh/remote#memory">其他电脑使用记忆</a>）。</li>
+      <li>只允许使用部分 MCP 服务器的密钥，只拿到那些服务器。</li>
+    </ul>
+    <p>应用会被告知少了哪些。magpie 给它的说明最后，每类没给的服务器各有一行 <code>Not given to this caller: …</code>，写明是哪些、为什么、怎样才能拿到；调用其中的工具时也会得到同样的原因。密钥不允许使用的服务器只给出数量，不写名字。</p>
+    <p><b>要拿到所有服务器</b>，给应用一个不限模型、账号和花费的网关密钥（<span class="ui">网关</span> → <span class="ui">网关密钥</span>），或者在 magpie 所在的电脑上运行它。以你的身份操作的服务器无论如何都只留在那台电脑上。</p>
+
+    <h2 id="kept"><a class="anchor" href="#kept">保留各自条目的 Agent</a></h2>
+    <p>以下 Agent 会保留每个服务器自己的条目，资源库页面会写明是哪些、为什么：</p>
+    <ul>
+      <li><b>Claude Desktop。</b>它的服务器留在它自己的设置里，离开 magpie 的网关后仍在。</li>
+      <li><b>有服务器叫 magpie。</b>你资源库里有个服务器本身就叫 <code>magpie</code>，名字会冲突。</li>
+      <li><b>自己有 magpie 条目。</b>Agent 已经有一个不是 magpie 写入的 <code>magpie</code> 条目，会原样保留。</li>
+    </ul>
+
+    <h2 id="when"><a class="anchor" href="#when">什么时候用</a></h2>
+    <ul>
+      <li><b>适合打开：</b>多个 Agent 用同一批服务器；命令型服务器被每个 Agent 各起一份；想让编辑器或其他电脑也用你的资源库。</li>
+      <li><b>可以不开：</b>只用一个 Agent；希望每个 Agent 直接连自己的服务器；不想让局域网里的其他人碰到你的命令型服务器。所有调用都经过 magpie，所以 magpie 需要在运行。</li>
+    </ul>
+  </article>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 magpie · MIT</span>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a href="/docs/zh/remote">远程 magpie</a>
+    <a href="/docs/zh/docker">Docker</a>
+    <a href="/docs/zh/privacy">隐私</a>
+    <a href="/docs/zh/masking">本地脱敏</a>
+    <a href="/docs/zh/mcp-router">MCP 路由</a>
+    <a href="/docs/zh/library">资源库</a>
+    <a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a href="/docs/zh/local-models">本地模型</a>
+    <a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie">GitHub</a>
+    <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/zh/contributors">贡献墙</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const next = { system: "light", light: "dark", dark: "system" };
+  document.querySelectorAll("button.theme").forEach((b) => {
+    b.dataset.mode = themeMode();
+    b.title = "Theme: " + themeMode();
+    b.addEventListener("click", () => setTheme(next[themeMode()]));
+  });
+
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "已复制"; setTimeout(() => (b.textContent = "复制"), 1400);
+    } catch {}
+  }));
+})();
+</script>
+<script src="/docs.js"></script>
+</body>
+</html>

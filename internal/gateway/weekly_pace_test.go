@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -8,7 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Weekly pace puts first the account with the most of its week left per
+// Use before expiry puts first the account with the most of its week left per
 // hour until it renews — the one with the most to lose at its reset — not
 // the one with the most left: 20% left and an hour to go beats 60% left
 // and five days. Alike within a tenth go by the tokens sent lately, then
@@ -48,7 +50,7 @@ func TestWeeklyPace(t *testing.T) {
 
 	// the owner's case: 80% used renewing in an hour has the most to lose
 	share["a@x.com"] = week(40, 5*24*time.Hour) // 60 left / 120 h = 0.5
-	share["b@x.com"] = week(80, time.Hour)      // 20 left / 1 h = 20
+	share["b@x.com"] = week(80, time.Hour)      // 20 left in 1 h; its five hours let 90 / 7 ≈ 12.9 through
 	if got := order(acct("a@x.com"), acct("b@x.com")); got != "ba" {
 		t.Fatalf("imminent renewal first: %s", got)
 	}
@@ -108,9 +110,13 @@ func TestWeeklyPace(t *testing.T) {
 	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
 		t.Fatalf("a Sonnet request goes by the general week: %s", got)
 	}
-	// one not known counts as a fresh week: ahead of one half through its,
-	// behind one about to lose what it has
+	// one not known counts as a fresh week once it has answered lately
+	// (a Codex account not known is asked first before, its reply to tell
+	// its week: TestUnknownCodexAccountIsAsked): ahead of one half
+	// through its, behind one about to lose what it has
 	delete(share, "c@x.com")
+	freshAnswered(t)
+	noteCodexAnswered("codex", "c@x.com", now)
 	share["a@x.com"] = week(40, 5*24*time.Hour)
 	share["b@x.com"] = week(80, time.Hour)
 	if got := order(acct("a@x.com"), acct("c@x.com"), acct("b@x.com")); got != "bca" {
@@ -160,6 +166,7 @@ func TestWeeklyPace(t *testing.T) {
 	share["b@x.com"] = provider.Allowance{{Used: 5, Resets: now.Add(time.Hour), Span: 5 * time.Hour}}  // 95 / 1 h
 	share["c@x.com"] = provider.Allowance{{Used: 0, Resets: now.Add(time.Hour), Span: 5 * time.Hour}}  // 100 / 1 h
 	delete(share, "d@x.com")
+	noteCodexAnswered("codex", "d@x.com", now) // answered lately: a fresh week, not asked first
 	if got := order(acct("a@x.com"), acct("d@x.com"), acct("c@x.com"), acct("b@x.com")); got != "cbad" {
 		t.Fatalf("five hours alone go by what they lose at their reset: %s", got)
 	}
@@ -171,9 +178,16 @@ func TestWeeklyPace(t *testing.T) {
 	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
 		t.Fatalf("five hours alone ahead of a far week: %s", got)
 	}
-	share["b@x.com"] = week(60, time.Hour)
+	share["b@x.com"] = provider.Allowance{{Used: 60, Resets: now.Add(time.Hour), Span: 7 * 24 * time.Hour}}
 	if got := order(acct("a@x.com"), acct("b@x.com")); got != "ba" {
 		t.Fatalf("a week renewing sooner with more to lose first: %s", got)
+	}
+	// with five hours beside that week, only what they have left can be
+	// spent before it renews: 90 of them, a seventh of the week each, is
+	// 12.9 an hour, behind the five hours alone (xianhongtao on Discord)
+	share["b@x.com"] = week(60, time.Hour)
+	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
+		t.Fatalf("a week capped by its five hours: %s", got)
 	}
 	// three paces a twelfth apart: alike pairwise all round, yet an order
 	// — bands drawn from the top, so the first two are alike and the
@@ -219,10 +233,11 @@ func TestWeeklyPace(t *testing.T) {
 		t.Fatal("a key before a subscription")
 	}
 	// the trace tells the pace and the window it went by, the week's
+	// (20 / 2 h, under what its five hours let through: 90 / 7 / 1 h)
 	share["a@x.com"] = week(40, 5*24*time.Hour)
-	share["b@x.com"] = week(80, time.Hour)
+	share["b@x.com"] = week(80, 2*time.Hour)
 	got, wg := weigh(p, []candidate{acct("a@x.com"), acct("b@x.com")}, "gpt-5.6-sol", provider.Chat)
-	if w := weighed(got[0], p, wg, false, provider.Chat); w.Pace < 19 || w.Pace > 21 || w.Due == nil || !w.Due.Equal(share["b@x.com"][1].Resets) {
+	if w := weighed(got[0], p, wg, false, provider.Chat); w.Pace < 9.5 || w.Pace > 10.5 || w.Due == nil || !w.Due.Equal(share["b@x.com"][1].Resets) || w.DueBy != "" {
 		t.Fatalf("the trace: pace %v due %v", w.Pace, w.Due)
 	}
 	// Least used keeps its meaning: the most left first, whatever renews when
@@ -230,4 +245,81 @@ func TestWeeklyPace(t *testing.T) {
 	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
 		t.Fatalf("least used is most left first: %s", got)
 	}
+}
+
+// Eleven ChatGPT accounts under Use before expiry (and Smart), one of them
+// not known — its usage reading fails, or named no window: it was a whole
+// fresh week (provider.FreshPace) under Use before expiry and after every
+// account known under Smart, so with ten others with room it was never
+// sent a request, and never known (peterpark8527 on Discord: "有个账号始终
+// 没有被调用"). It goes first while it hasn't answered lately, as a Claude
+// account not known does, for its reply to tell its week
+// (provider.NoteCodexLimits); once it answered, it goes where its pace,
+// as not known, puts it, until it is known or an hour has gone by.
+func TestUnknownCodexAccountIsAsked(t *testing.T) {
+	old := allowances
+	defer func() { allowances = old }()
+	freshAnswered(t)
+	now := time.Now()
+	share := map[string]provider.Allowance{}
+	allowances = func(string) map[string]provider.Allowance { return share }
+	var cs []candidate
+	for i := range 11 {
+		user := fmt.Sprintf("u%02d@x.com", i)
+		cs = append(cs, candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: user}}, model: "gpt-5.6-sol", rest: "codex#" + user})
+		if i == 7 {
+			continue // its reading never came back
+		}
+		share[user] = provider.Allowance{
+			{Used: 5, Resets: now.Add(3 * time.Hour), Span: 5 * time.Hour},
+			{Used: float64(10 + 5*i), Resets: now.Add(time.Duration(30+10*i) * time.Hour), Span: 7 * 24 * time.Hour},
+		}
+	}
+	for _, routing := range []string{provider.Pace, ""} {
+		p := provider.Provider{ID: "codex", Routing: routing}
+		got, _ := weigh(p, slices.Clone(cs), "gpt-5.6-sol", provider.Chat)
+		if u := got[0].p.Account.User; u != "u07@x.com" {
+			t.Fatalf("routing %q: %s first, the account not known is never asked", routing, u)
+		}
+	}
+	noteCodexAnswered("codex", "u07@x.com", now)
+	for _, routing := range []string{provider.Pace, ""} {
+		p := provider.Provider{ID: "codex", Routing: routing}
+		got, _ := weigh(p, slices.Clone(cs), "gpt-5.6-sol", provider.Chat)
+		if u := got[0].p.Account.User; u == "u07@x.com" {
+			t.Fatalf("routing %q: answered a moment ago and still first", routing)
+		}
+	}
+	noteCodexAnswered("codex", "u07@x.com", now.Add(-codexLearnAgain-time.Minute))
+	p := provider.Provider{ID: "codex", Routing: provider.Pace}
+	if got, _ := weigh(p, slices.Clone(cs), "gpt-5.6-sol", provider.Chat); got[0].p.Account.User != "u07@x.com" {
+		t.Fatalf("an hour on, not known still, it isn't asked again: %s", got[0].p.Account.User)
+	}
+	// none known (every reading held, or not back yet): the order stands,
+	// no week started before it is needed
+	for k := range share {
+		delete(share, k)
+	}
+	noteCodexAnswered("codex", "u00@x.com", now) // not to be asked behind the rest
+	for _, routing := range []string{provider.Pace, ""} {
+		p := provider.Provider{ID: "codex", Routing: routing}
+		got, _ := weigh(p, slices.Clone(cs), "gpt-5.6-sol", provider.Chat)
+		if u := got[0].p.Account.User; u != "u00@x.com" {
+			t.Fatalf("routing %q, none known: %s first, not the first listed", routing, u)
+		}
+	}
+}
+
+// freshAnswered has no Codex account answered lately, until t ends.
+func freshAnswered(t *testing.T) {
+	t.Helper()
+	codexAnswered.Lock()
+	was := codexAnswered.m
+	codexAnswered.m = map[string]time.Time{}
+	codexAnswered.Unlock()
+	t.Cleanup(func() {
+		codexAnswered.Lock()
+		codexAnswered.m = was
+		codexAnswered.Unlock()
+	})
 }

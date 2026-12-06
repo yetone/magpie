@@ -7,8 +7,8 @@ import (
 )
 
 // An account that spends a Codex reset about to run out by itself has its
-// windows started again then, resetExpiryLead before the reset runs out:
-// Weekly pace goes by the hours until that, when it is sooner than the week
+// windows started again then, resetLead before the reset runs out:
+// Use before expiry goes by the hours until that, when it is sooner than the week
 // renews, and Smart's renewals do too (#717, #718). A reset that runs out
 // after the week renews, or has run out, changes nothing.
 func TestPaceUntilAutoUsedReset(t *testing.T) {
@@ -25,9 +25,11 @@ func TestPaceUntilAutoUsedReset(t *testing.T) {
 		return a
 	}
 	// the issue's A: 80% left, the week renewing in five days, a reset
-	// running out in an hour and a half — spent in one
+	// running out in an hour and a half — spent in one; what can be spent
+	// before then is what its five hours have left, 90 of them, a
+	// seventh of the week each (xianhongtao on Discord)
 	a := week(20, 120*time.Hour, 90*time.Minute)
-	if p, due := a.Pace("m", now); !near(p, 80) || !due.Equal(now.Add(time.Hour)) {
+	if p, due := a.Pace("m", now); !near(p, 90.0/7) || !due.Equal(now.Add(time.Hour)) {
 		t.Fatalf("by the reset spent: %v %v", p, due)
 	}
 	if r := a.Renewal("m", now); len(r) != 2 || !r[0].Equal(now.Add(time.Hour)) || !r[1].Equal(now.Add(time.Hour)) {
@@ -46,7 +48,7 @@ func TestPaceUntilAutoUsedReset(t *testing.T) {
 		t.Fatalf("week sooner, renewals: %v", r)
 	}
 	// within the lead already: spent on the next look
-	if p, due := week(20, 120*time.Hour, 20*time.Minute).Pace("m", now); !near(p, 80) || !due.Equal(now) {
+	if p, due := week(20, 120*time.Hour, 20*time.Minute).Pace("m", now); !near(p, 90.0/7) || !due.Equal(now) {
 		t.Fatalf("within the lead: %v %v", p, due)
 	}
 	// run out already: nothing to spend
@@ -116,7 +118,7 @@ func TestResetRunsOutForRouting(t *testing.T) {
 	firstWait = 5 * time.Second
 	t.Cleanup(func() { firstWait = oldWait })
 	all := Allowances("codex")
-	if got := all["me@example.com"].Restarts(now); !got.Equal(until.Add(-resetExpiryLead)) {
+	if got := all["me@example.com"].Restarts(now); !got.Equal(until.Add(-resetLead())) {
 		t.Fatalf("allowance read: restarts %v", got)
 	}
 	if got := all["other@example.com"].Restarts(now); !got.IsZero() {

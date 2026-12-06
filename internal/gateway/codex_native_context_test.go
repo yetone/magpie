@@ -22,6 +22,7 @@ import (
 // made from Codex's cache, which keeps what magpie handed it.
 func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 	codexSignedIn(t)
+	forgetCodexLists(t)
 	if err := provider.Save(provider.Provider{ID: "codex", Contexts: map[string]int{"gpt-6.1-sol": 600000, "gpt-5.5": 400000}}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,10 +49,15 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 		req := httptest.NewRequest("GET", CodexPath+"/models", nil)
 		req.Header.Set("Authorization", "Bearer chatgpt-token")
 		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("model list: HTTP %d: %s", rec.Code, rec.Body.String())
+		}
 		var got struct {
 			Models []map[string]any `json:"models"`
 		}
-		json.Unmarshal(rec.Body.Bytes(), &got)
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("model list: %v", err)
+		}
 		out := map[string]map[string]any{}
 		for _, m := range got.Models {
 			s, _ := m["slug"].(string)
@@ -65,6 +71,10 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 		return int(c), int(x)
 	}
 
+	// The first request can return a fallback while the backend fetch is
+	// still running. Check the window overrides on the fetched list.
+	list()
+	codexLists.asking.Wait()
 	got, set := list()
 	if c, x := window(got["gpt-6.1-sol"]); c != 600000 || x != 872000 {
 		t.Errorf("gpt-6.1-sol %d/%d, want 600000/872000", c, x)
@@ -108,13 +118,79 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 		{ID: "gpt-5.5", Context: 272000},
 	})
 	down = true
+	forgetCodexLists(t) // its list, kept codexListFor, gone too
 	got, _ = list()
+	codexLists.asking.Wait()
 	if c, x := window(got["gpt-6.1-sol"]); c != 272000 || x != 872000 {
 		t.Errorf("cached gpt-6.1-sol %d/%d, want 272000/872000", c, x)
 	}
 	// the live list has no max for it: the cache's own stays
 	if c, x := window(got["gpt-5.5"]); c != 272000 || x != 400000 {
 		t.Errorf("cached gpt-5.5 %d/%d, want 272000/400000", c, x)
+	}
+}
+
+func TestCodexDesktopCatalogTakesAgentWindow(t *testing.T) {
+	codexSignedIn(t)
+	codexDeskReset(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"models":[{"slug":"gpt-6-luna","context_window":272000,"max_context_window":872000},{"slug":"other","context_window":64000}]}`)
+	}))
+	defer up.Close()
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	defer func() { provider.CodexBase = was }()
+	CodexDesktopCatalog()
+	codexDeskAsked(t)
+	for _, c := range []struct {
+		key            string
+		window, other  int
+		providerWindow int
+	}{
+		{"gpt-6-luna", 512000, 64000, 0},
+		{"", 272000, 64000, 0},
+		{"codex/gpt-6-luna", 512000, 64000, 350000},
+		{"codex/*", 512000, 512000, 350000},
+		{"*", 128000, 64000, 350000},
+		{"", 350000, 64000, 350000},
+	} {
+		if c.providerWindow > 0 {
+			if err := provider.Save(provider.Provider{ID: "codex", Contexts: map[string]int{"gpt-6-luna": c.providerWindow}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := codexListTag()
+		var windows map[string]int
+		if c.key != "" {
+			windows = map[string]int{c.key: c.window}
+		}
+		if err := provider.SetAgentContexts("codex", windows); err != nil {
+			t.Fatal(err)
+		}
+		if codexListTag() == before {
+			t.Errorf("%q: unchanged model list tag", c.key)
+		}
+		b, ok := CodexDesktopCatalog()
+		var list struct {
+			Models []struct {
+				Slug   string
+				Window int `json:"context_window"`
+				Max    int `json:"max_context_window"`
+			}
+		}
+		if err := json.Unmarshal(b, &list); !ok || err != nil {
+			t.Fatalf("desktop catalog: ok=%t, err=%v", ok, err)
+		}
+		got := map[string]int{}
+		for _, m := range list.Models {
+			got[m.Slug] = m.Window
+			if m.Slug == "gpt-6-luna" && m.Max != 872000 {
+				t.Errorf("%q: maximum window changed to %d", c.key, m.Max)
+			}
+		}
+		if got["gpt-6-luna"] != c.window || got["other"] != c.other {
+			t.Errorf("%q: windows %d/%d, want %d/%d", c.key, got["gpt-6-luna"], got["other"], c.window, c.other)
+		}
 	}
 }
 

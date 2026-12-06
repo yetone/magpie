@@ -26,7 +26,7 @@ func TestQuotaRestsUntilItsReset(t *testing.T) {
 		return candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: user}}, model: "gpt-5.6-sol", rest: "codex#" + user}
 	}
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	// ChatGPT's refusal, put in words for the agent, with the headers
 	// keepRetry gave it
@@ -78,8 +78,11 @@ func TestQuotaRestsUntilItsReset(t *testing.T) {
 		t.Fatalf("a month off: %v", time.Until(r.Until))
 	}
 
-	// a Codex reset spent on a@x.com brings it back, and it alone
+	// a Codex reset spent on a@x.com brings it back, and it alone: a
+	// reset spent tells both hooks (provider.renewedNow), the refusal's
+	// own time included
 	renewed("codex", "A@x.com")
+	restarted("codex", "A@x.com")
 	if _, ok := restOf(acct("a@x.com").restKey()); ok {
 		t.Fatal("still resting after its windows started again")
 	}

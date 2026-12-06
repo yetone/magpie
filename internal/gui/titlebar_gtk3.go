@@ -3,12 +3,42 @@
 package gui
 
 /*
-#cgo pkg-config: gtk+-3.0
+#cgo pkg-config: gtk+-3.0 webkit2gtk-4.1
 #include <gtk/gtk.h>
+#include <webkit2/webkit2.h>
 #include <stdlib.h>
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/gdkwayland.h>
 #endif
+
+// side_press tells the page which of the mouse's side buttons is down:
+// WebKitGTK hands both to it as button 0 (WebEventFactory's buttonForEvent
+// knows 1 to 3 only), and backforward.js takes the auxclick that follows as
+// this one. Run before WebKit's own handler; the event goes on to it.
+static gboolean side_press(GtkWidget *wv, GdkEventButton *e, gpointer data) {
+	if (e->type == GDK_BUTTON_PRESS && (e->button == 8 || e->button == 9)) {
+		const char *js = e->button == 8 ? "window.magpieSide={b:3,at:performance.now()}" : "window.magpieSide={b:4,at:performance.now()}";
+		webkit_web_view_evaluate_javascript(WEBKIT_WEB_VIEW(wv), js, -1, NULL, NULL, NULL, NULL, NULL);
+	}
+	return FALSE;
+}
+
+static GtkWidget *find_webview(GtkWidget *w) {
+	if (WEBKIT_IS_WEB_VIEW(w)) return w;
+	if (!GTK_IS_CONTAINER(w)) return NULL;
+	GList *kids = gtk_container_get_children(GTK_CONTAINER(w));
+	GtkWidget *found = NULL;
+	for (GList *l = kids; l != NULL && found == NULL; l = l->next) found = find_webview(GTK_WIDGET(l->data));
+	g_list_free(kids);
+	return found;
+}
+
+static void side_buttons(void *w) {
+	GtkWidget *wv = find_webview(GTK_WIDGET(w));
+	if (wv == NULL || g_object_get_data(G_OBJECT(wv), "magpie-side") != NULL) return;
+	g_object_set_data(G_OBJECT(wv), "magpie-side", wv);
+	g_signal_connect(wv, "button-press-event", G_CALLBACK(side_press), NULL);
+}
 
 static void plain_titlebar(void *w) {
 	GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -52,10 +82,14 @@ import (
 // keeps the shadow and the edges and shows no bar: the page's header drags
 // it, and has the close button. The corners stay square: GTK 3 rounds only
 // a title bar it draws, and doesn't clip the page to the window's corners.
+// The main window's page is also told which side button the mouse pressed
+// (side_buttons), which WebKitGTK doesn't tell it, for its Back and
+// Forward (backforward.js).
 func plainTitlebar(w *application.WebviewWindow) {
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
 			C.plain_titlebar(p)
+			C.side_buttons(p)
 		}
 	})
 }

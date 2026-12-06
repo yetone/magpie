@@ -1,0 +1,270 @@
+package applog
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
+)
+
+// A run that ended without a word in the log. A panic or a fatal error of
+// Go's own is in app.log (SetCrashOutput), but a magpie ended from outside
+// (Task Manager, an installer, Windows shutting down or ending an app that
+// stopped answering) or crashed in a system library (WebView2's, a
+// driver's) left nothing: the log stopped mid-run and the next start began
+// below it, and a user whose magpie "quits by itself" (Yuanshennbon32 on
+// X, 0.1.5471 on Windows 11) had nothing to send. Each run of the app
+// keeps a marker beside the log while it runs (app.<pid>.run, from
+// Running), which a quit removes; the next start that finds one whose process is gone says
+// so in the log, with what is known of how it ended.
+
+// runMark is what a running app's marker holds.
+type runMark struct {
+	PID      int       `json:"pid"`
+	Version  string    `json:"version"`
+	How      string    `json:"how"`
+	Started  time.Time `json:"started"`
+	Quitting time.Time `json:"quitting,omitzero"`
+
+	dir string // the folder it is kept in
+}
+
+const (
+	markPrefix = "app."
+	markSuffix = ".run"
+)
+
+// markPath is where pid's marker is, in dir.
+func markPath(dir string, pid int) string {
+	return filepath.Join(dir, markPrefix+strconv.Itoa(pid)+markSuffix)
+}
+
+// next is the run Start began, which Running marks; mine is this
+// process's marker, nil when it keeps none; ended is set once its end was
+// logged.
+var (
+	mineMu sync.Mutex
+	next   runMark
+	mine   *runMark
+	ended  bool
+)
+
+// Running marks this run as the app's, once it is the one that runs: a
+// second launch hands its arguments to the running app and exits inside
+// Wails (os.Exit, no quit), so a marker written before would read as a
+// run that ended without quitting.
+func Running() {
+	mineMu.Lock()
+	m := next
+	mineMu.Unlock()
+	if m.PID == 0 {
+		return
+	}
+	markRun(m.dir, m)
+}
+
+// markRun writes this run's marker in dir.
+func markRun(dir string, m runMark) {
+	m.dir = dir
+	b, _ := json.Marshal(m)
+	if err := edit.WriteAtomic(markPath(dir, m.PID), b); err != nil {
+		log.Println("log: this run's marker:", err)
+		return
+	}
+	mineMu.Lock()
+	mine, ended = &m, false
+	mineMu.Unlock()
+}
+
+// Quitting logs that the app has begun to quit, and notes it in its
+// marker: a quit that never finishes (a step that hangs, then Windows
+// ending it at shutdown) is told apart from one that never began.
+func Quitting() {
+	mineMu.Lock()
+	m := mine
+	if m == nil || ended || !m.Quitting.IsZero() {
+		mineMu.Unlock()
+		return
+	}
+	m.Quitting = time.Now()
+	c := *m
+	mineMu.Unlock()
+	log.Printf("magpie %s (pid %d) quitting", c.Version, c.PID)
+	b, _ := json.Marshal(c)
+	_ = edit.WriteAtomic(markPath(c.dir, c.PID), b)
+}
+
+// Ended logs that this run ends, and why, and removes its marker; once a
+// run.
+func Ended(why string) {
+	mineMu.Lock()
+	m := mine
+	if m == nil || ended {
+		mineMu.Unlock()
+		return
+	}
+	ended = true
+	c := *m
+	mineMu.Unlock()
+	log.Printf("magpie %s (pid %d) ended: %s, after %s", c.Version, c.PID, why, time.Since(c.Started).Round(time.Second))
+	_ = os.Remove(markPath(c.dir, c.PID))
+}
+
+// unendedRuns logs each run whose marker is in dir but whose process is
+// gone, and removes its marker. The log at logPath is read for what the
+// runtime wrote of its crash.
+func unendedRuns(dir, logPath string, self int) {
+	names, err := filepath.Glob(filepath.Join(dir, markPrefix+"*"+markSuffix))
+	if err != nil {
+		return
+	}
+	var tail []byte
+	for _, name := range names {
+		pid, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), markPrefix), markSuffix))
+		if err != nil || pid == self {
+			continue
+		}
+		var m runMark
+		b, err := os.ReadFile(name)
+		if err != nil {
+			continue // unknown, not gone: looked at again next start
+		}
+		if json.Unmarshal(b, &m) != nil || m.PID != pid {
+			m = runMark{PID: pid}
+		}
+		if running(m) {
+			continue
+		}
+		if tail == nil {
+			tail = logTail(logPath, tailRead)
+		}
+		log.Print(unendedLine(m, crashIn(tail, pid), systemRecord(m)))
+		_ = os.Remove(name)
+	}
+}
+
+// running says the run m is still going: its pid is a process that
+// started no later than the run did (a pid used again since is another
+// process). One that can't be looked into is taken as running: the marker
+// stays for a next start.
+func running(m runMark) bool {
+	switch procState(m.PID) {
+	case procGone:
+		return false
+	case procUnknown:
+		return true
+	}
+	at, err := procStarted(m.PID)
+	if err != nil || m.Started.IsZero() {
+		return true
+	}
+	// Linux counts from a boot time in whole seconds
+	return !at.After(m.Started.Add(2 * time.Second))
+}
+
+// What procState can tell of a pid.
+const (
+	procRuns = iota
+	procGone
+	procUnknown
+)
+
+// procState and procStarted are pidState and proc.Started; vars for the
+// tests.
+var (
+	procState   = pidState
+	procStarted = proc.Started
+)
+
+// tailRead is how much of the log's end is read for a crash.
+const tailRead = 2 << 20
+
+// logTail is up to the last n bytes of the file at path.
+func logTail(path string, n int64) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return []byte{}
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > n {
+		_, _ = f.Seek(fi.Size()-n, io.SeekStart)
+	}
+	b, _ := io.ReadAll(f)
+	return b
+}
+
+// crashFirst is the first line of what the runtime writes as it dies: a
+// panic, a fatal error (out of memory, concurrent map writes), and on
+// Windows an exception in code outside Go's. traceFirst is where the trace
+// begins, for a fatal error whose first line went to stderr alone (the
+// runtime writes it there before it counts itself as crashing, and only
+// what follows goes to the crash output); a stack the app logged itself
+// begins at runtime/debug.Stack and isn't one.
+var (
+	crashFirst = lazyre.New(`(?m)^(panic: .*|fatal error: .*|runtime: out of memory.*|Exception 0x[0-9a-fA-F]+ .*|unexpected signal .*|SIG[A-Z]+: .*)$`)
+	traceFirst = lazyre.New(`(?m)^(runtime stack:|goroutine \d+ .*\[running\]:\n[^\n]*)$`)
+)
+
+// crashIn is the first line of a crash's trace written after pid's start
+// line in the log's tail b, "" when there is none.
+func crashIn(b []byte, pid int) string {
+	i := bytes.LastIndex(b, []byte(fmt.Sprintf(", pid %d, ", pid)))
+	if i < 0 {
+		return ""
+	}
+	after := b[i:]
+	if loc := crashFirst.FindIndex(after); loc != nil {
+		return strings.TrimSpace(string(after[loc[0]:loc[1]]))
+	}
+	for _, m := range traceFirst.FindAll(after, -1) {
+		if !bytes.Contains(m, []byte("runtime/debug.Stack(")) {
+			return "a fatal error, whose reason went to stderr"
+		}
+	}
+	return ""
+}
+
+// unendedLine is what the log says of the run m, which ended without
+// quitting: crash is its trace's first line in the log, system what the
+// system recorded of its end.
+func unendedLine(m runMark, crash, system string) string {
+	var who strings.Builder
+	who.WriteString("magpie")
+	if m.Version != "" {
+		who.WriteString(" " + m.Version)
+	}
+	fmt.Fprintf(&who, " (")
+	if m.How != "" {
+		who.WriteString(m.How + ", ")
+	}
+	fmt.Fprintf(&who, "pid %d", m.PID)
+	if !m.Started.IsZero() {
+		fmt.Fprintf(&who, ", started %s", m.Started.Local().Format("2006-01-02 15:04:05"))
+	}
+	who.WriteString(")")
+	var why []string
+	switch {
+	case crash != "":
+		why = append(why, "it crashed: "+crash+" (its trace is above)")
+	case !m.Quitting.IsZero():
+		why = append(why, fmt.Sprintf("it began to quit at %s and never finished", m.Quitting.Local().Format("15:04:05")))
+	}
+	if system != "" {
+		why = append(why, system)
+	}
+	if len(why) == 0 {
+		why = append(why, "nothing of its own was recorded, so it was ended from outside (Task Manager, an installer, the system shutting down or short of memory) or crashed in a system library")
+	}
+	return who.String() + " ended without quitting: " + strings.Join(why, "; ")
+}

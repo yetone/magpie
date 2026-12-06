@@ -1,11 +1,12 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
-	"regexp"
 	"strconv"
+	"sync/atomic"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Codex offers custom tools on Responses (exec in code mode, apply_patch):
@@ -20,9 +21,10 @@ import (
 // the start.
 
 // customToolRefusal is an upstream turning a custom tool away: DeepSeek's
-// "Unsupported custom tool: 'exec'", or the type named unsupported. A
+// "Unsupported custom tool: 'exec'", or the type named unsupported — as
+// xAI names it, Rust's own wording, "unknown variant `custom`" (#3392). A
 // refusal of anything else about a tool doesn't match.
-var customToolRefusal = regexp.MustCompile(`(?i)unsupported custom tool|custom tools? (?:is |are )?not (?:supported|allowed)|(?:unsupported|unknown|invalid) tool type[^\n{}]{0,20}?['"\x60]custom['"\x60]|tool type ['"\x60]custom['"\x60] (?:is )?(?:not supported|unsupported)`)
+var customToolRefusal = lazyre.New(`(?i)unsupported custom tool|custom tools? (?:with a grammar format )?(?:is |are )?not (?:supported|allowed)|(?:unsupported|unknown|invalid) tool type[^\n{}]{0,20}?['"\x60]custom['"\x60]|tool type ['"\x60]custom['"\x60] (?:is )?(?:not supported|unsupported)|unknown variant[^\n{}]{0,20}?['"\x60]custom['"\x60]`)
 
 // customToolRefused is how unfit remembers model turning custom tools
 // away.
@@ -30,41 +32,43 @@ func customToolRefused(model string) string { return "custom tools\x00" + model 
 
 // hasCustomTool reports whether a Responses body offers a custom tool:
 // among its tools, in a namespace there, or in an input item that carries
-// tools (Responses Lite's additional_tools, a tool search's output).
+// tools (Responses Lite's additional_tools, a tool search's output). It is
+// read where the values are, as decoding the body into a map[string]any
+// reads it (the last member of a name, escapes read): that decode was a
+// walk building every item of the conversation, on every try of a long
+// Codex turn (#8033).
 func hasCustomTool(body []byte) bool {
-	if !bytes.Contains(body, []byte(`"custom"`)) {
+	if !bodyHas(body, `"custom"`) {
 		return false
 	}
-	var m map[string]any
-	if json.Unmarshal(body, &m) != nil {
+	customToolScans.Add(1)
+	tools, _, ok := topMember(body, "tools")
+	if !ok {
 		return false
 	}
-	if customIn(m["tools"]) {
+	if customIn(tools) {
 		return true
 	}
-	items, _ := m["input"].([]any)
-	for _, it := range items {
-		if im, _ := it.(map[string]any); im != nil && customIn(im["tools"]) {
-			return true
-		}
-	}
-	return false
+	return anyInputItem(body, func(it []byte) bool { return customIn(memberOrNil(it, "tools")) })
 }
 
-// customIn reports whether a list of tools has a custom one, a namespace's
-// included.
-func customIn(v any) bool {
-	tools, _ := v.([]any)
-	for _, t := range tools {
-		tm, _ := t.(map[string]any)
-		if tm == nil {
-			continue
-		}
-		if tm["type"] == "custom" || tm["type"] == "namespace" && customIn(tm["tools"]) {
-			return true
-		}
+// customToolScans counts the bodies hasCustomTool read past its first
+// check, for a test that a try with custom tools never turned away reads
+// none.
+var customToolScans atomic.Int64
+
+// customIn reports whether raw, a valid JSON value, is a list of tools
+// with a custom one, a namespace's included.
+func customIn(raw []byte) (found bool) {
+	if len(raw) == 0 || raw[0] != '[' {
+		return false
 	}
-	return false
+	eachElement(raw, func(t []byte) bool {
+		typ, _ := stringBytes(memberOrNil(t, "type"))
+		found = string(typ) == "custom" || string(typ) == "namespace" && customIn(memberOrNil(t, "tools"))
+		return !found
+	})
+	return found
 }
 
 // customStream gives a custom tool's input as its call's arguments come,

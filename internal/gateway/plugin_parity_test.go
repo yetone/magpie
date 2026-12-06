@@ -26,9 +26,7 @@ func movedFake(t *testing.T, id string, up http.Handler) {
 	t.Setenv("MAGPIE_BUN", bun)
 	t.Setenv("FAKE_ID", id)
 	t.Cleanup(plugin.Settle)
-	srv := httptest.NewServer(up)
-	t.Cleanup(srv.Close)
-	t.Setenv("FAKE_BASE", srv.URL+"/v1")
+	testenv.FakeVendor(t, up)
 	dir := filepath.Dir(provider.Path())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -118,17 +116,20 @@ func TestCursorPluginFast(t *testing.T) {
 
 // A Command Code Go conversation moved onto its plugin keeps its
 // reasoning, as the built-in replayed it to /alpha/generate: its plugin
-// reads reasoning_content. DeepSeek still gets it, others don't.
+// reads reasoning_content. DeepSeek, Qoder's plugin, which sends it on
+// as Qoder's client does, Devin's, which gives it to swe-2 as its
+// thinking (plugins#703), and an official Moonshot or Kimi host get it
+// too; others don't.
 func TestCommandCodePluginReasoning(t *testing.T) {
 	reasoning := func(host string) any {
 		return chatBody(t, host)["messages"].([]any)[1].(map[string]any)["reasoning_content"]
 	}
-	for _, host := range []string{provider.CommandCodePlanID, "api.deepseek.com"} {
+	for _, host := range []string{provider.CommandCodePlanID, "api.deepseek.com", "qoder", "qoder-cn", "devin", "api.moonshot.cn", "api.moonshot.ai", "api.kimi.com", "api.kimi.ai"} {
 		if got := reasoning(host); got != "pondered" {
 			t.Errorf("%s got reasoning %v", host, got)
 		}
 	}
-	for _, host := range []string{"api.openai.com", "cursor", "zed"} {
+	for _, host := range []string{"api.openai.com", "cursor", "zed", "copilot.tencent.com"} {
 		if got := reasoning(host); got != nil {
 			t.Errorf("%s got reasoning_content %v", host, got)
 		}

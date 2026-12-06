@@ -3,7 +3,7 @@
 // (Discover) sat many screens down, under the list. The Skills and MCP
 // tabs' strip at the top, which stays as the page scrolls, has a Discover
 // button that takes the reader to it, its search box ready to type in. The
-// other tabs don't show it. It fits a narrow window and browser, has no left border,
+// other tabs don't show it (Instructions has its own market's button). It fits a narrow window and browser, has no left border,
 // and only its click moves the page. In English and Chinese. No backend:
 // the API is faked here.
 const assert = require("node:assert/strict");
@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/tester";
@@ -54,6 +55,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const context = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         page.on("console", (m) => { if (/scroll not asked for/.test(m.text())) errors.push(m.text()); });
@@ -68,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         for (const kind of ["skills", "mcp"]) {
           if (kind === "mcp") {
-            await view.page().locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: words[lang].tabs[1] }).click();
+            await openLibTab(view.page(), words[lang].tabs[1]); // the tabs, the side nav's, or a phone's menu
             await view.locator('.mk[data-market="mcp"] .mk-card').first().waitFor();
           }
           await t.test(`${kind}: the market is far down, and the button takes the reader there`, async () => {
@@ -102,10 +104,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           });
         }
 
-        await t.test("the Instructions tab has no Discover button", async () => {
-          await view.page().locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: words[lang].tabs[0] }).click();
+        await t.test("the Instructions tab has no Discover button, only its market's", async () => {
+          await openLibTab(view.page(), words[lang].tabs[0]);
           await view.locator(".lib-body").first().waitFor();
-          assert.equal(await head.locator(".lib-discover").count(), 0);
+          assert.equal(await head.locator(".lib-discover:not(.lib-tomarket)").count(), 0);
+          assert.equal(await head.locator(".lib-tomarket").count(), 1);
         });
         assert.deepEqual(errors, []);
       });

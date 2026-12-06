@@ -20,7 +20,7 @@ func TestCodexCatalogKeepsOwnEntries(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"), []byte(`{"models":[
-		{"slug":"gpt-5.5","display_name":"GPT-5.5","priority":3,"visibility":"list","input_modalities":["text","image"],
+		{"slug":"gpt-5.5","display_name":"GPT-5.5","priority":3,"visibility":"list","supported_in_api":false,"input_modalities":["text","image"],
 		 "context_window":272000,"upgrade":{"model":"gpt-6"},"availability_nux":{"message":"new"}}]}`), 0o644)
 
 	var got struct {
@@ -40,14 +40,53 @@ func TestCodexCatalogKeepsOwnEntries(t *testing.T) {
 		own["context_window"] != float64(272000) || len(own["input_modalities"].([]any)) != 2 {
 		t.Errorf("own entry: %v", own)
 	}
-	if own["base_instructions"] != Prompt {
-		t.Error("own entry without base_instructions")
+	if own["supported_in_api"] != true {
+		t.Errorf("own entry not listed for Codex with an API key (#8381): %v", own["supported_in_api"])
+	}
+	if own["base_instructions"] != codexOwn(t)["gpt-5.5"] {
+		t.Error("own entry without Codex's own base_instructions for it")
 	}
 	if _, ok := own["upgrade"]; ok {
 		t.Error("upgrade prompt kept")
 	}
 	if _, ok := own["availability_nux"]; ok {
 		t.Error("start-up notice kept")
+	}
+}
+
+// A vendor's Codex-shaped row can say its model isn't in that vendor's API.
+// Once magpie serves it through Codex, that field describes magpie's API and
+// must list the model (#8381).
+func TestCodexCatalogListsVendorEntriesInAPI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	raw := json.RawMessage(`{
+		"slug":"glm-4.6",
+		"display_name":"GLM 4.6",
+		"base_instructions":"Be useful.",
+		"supported_reasoning_levels":[{"effort":"high"}],
+		"shell_type":"shell_command",
+		"visibility":"list",
+		"supported_in_api":false,
+		"priority":1,
+		"support_verbosity":false,
+		"truncation_policy":{"mode":"tokens","limit":10000},
+		"experimental_supported_tools":[],
+		"input_modalities":["text"]
+	}`)
+	var got struct {
+		Models []struct {
+			Slug        string `json:"slug"`
+			SupportedIn bool   `json:"supported_in_api"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(Catalog([]catalog.Model{{
+		ID: "relay/glm-4.6", Name: "GLM 4.6", Codex: raw,
+	}}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) != 1 || got.Models[0].Slug != "relay/glm-4.6" || !got.Models[0].SupportedIn {
+		t.Fatalf("vendor entry: %+v", got.Models)
 	}
 }
 
@@ -71,8 +110,9 @@ func TestCodexCatalogImages(t *testing.T) {
 
 // A model magpie describes has Codex search its MCP tools rather than send
 // every one in each request (#258), with its prompt, context window, and
-// neither code mode nor Responses Lite. A window above the working window
-// is told as that, the whole one as its max, unless settings.FullContext.
+// neither code mode nor Responses Lite. Its whole window is told, and a
+// window above the working one is compacted at that (auto_compact_token_
+// limit), unless settings.FullContext.
 func TestCodexCatalogToolSearch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -87,7 +127,7 @@ func TestCodexCatalogToolSearch(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	e := got.Models[0]
-	if e["supports_search_tool"] != true || e["base_instructions"] != Prompt || e["context_window"] != float64(settings.WorkingWindow) || e["max_context_window"] != float64(996147) {
+	if e["supports_search_tool"] != true || e["base_instructions"] != Prompt || e["context_window"] != float64(996147) || e["auto_compact_token_limit"] != float64(settings.WorkingWindow) || e["max_context_window"] != nil {
 		t.Errorf("entry: %v", e)
 	}
 	if err := settings.Save(settings.Settings{FullContext: true}); err != nil {
@@ -99,13 +139,17 @@ func TestCodexCatalogToolSearch(t *testing.T) {
 	json.Unmarshal(Catalog([]catalog.Model{
 		{ID: "group/auto-gemini-3-8-flash", Name: "auto", Context: 996147},
 	}), &full)
-	if e := full.Models[0]; e["context_window"] != float64(996147) || e["max_context_window"] != nil {
+	if e := full.Models[0]; e["context_window"] != float64(996147) || e["auto_compact_token_limit"] != nil || e["max_context_window"] != nil {
 		t.Errorf("full context: %v", e)
 	}
-	for _, off := range []string{"tool_mode", "use_responses_lite", "multi_agent_version", "model_messages"} {
+	for _, off := range []string{"tool_mode", "use_responses_lite", "model_messages"} {
 		if v, ok := e[off]; ok {
 			t.Errorf("%s = %v", off, v)
 		}
+	}
+	// V2 for the Ultra it offers (TestUltraOnOtherVendorsModels)
+	if v := e["multi_agent_version"]; v != "v2" {
+		t.Errorf("multi_agent_version = %v", v)
 	}
 }
 
@@ -187,15 +231,16 @@ func TestCodexCatalogSaysTextOnly(t *testing.T) {
 		{ID: "probe/text", Name: "Text"},
 		{ID: "probe/sees", Name: "Sees", Images: true},
 		{ID: "group/words", Name: "Words"},
+		{ID: "auto/found", Name: "Found"}, // a group magpie found, as it is listed
 	}), &got)
-	if len(got.Models) != 3 {
+	if len(got.Models) != 4 {
 		t.Fatalf("%+v", got.Models)
 	}
-	text, sees, group := got.Models[0], got.Models[1], got.Models[2]
-	if !strings.Contains(text.Description, "text only") || !strings.Contains(text.Description, "Names & levels") || !catalog.MagpieAdded("", text.Slug, text.Description) {
+	text, sees, group, found := got.Models[0], got.Models[1], got.Models[2], got.Models[3]
+	if !strings.Contains(text.Description, "text only") || !strings.Contains(text.Description, "Model settings") || !catalog.MagpieAdded("", text.Slug, text.Description) {
 		t.Errorf("text-only model: %q", text.Description)
 	}
-	if sees.Description != "Sees via magpie" || group.Description != "Words via magpie" {
-		t.Errorf("a model that sees, and a group: %q, %q", sees.Description, group.Description)
+	if sees.Description != "Sees via magpie" || group.Description != "Words via magpie" || found.Description != "Found via magpie" {
+		t.Errorf("a model that sees, a group and a found one: %q, %q, %q", sees.Description, group.Description, found.Description)
 	}
 }

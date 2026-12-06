@@ -8,30 +8,44 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/term"
 
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/library"
 )
 
 // backupCmd writes every provider, setting, profile and agent model, and
-// the library, to one file sealed with a passphrase:
-// magpie backup [--no-keys] [--no-library] [file].
+// the library, and the usage history, to one file sealed with a passphrase:
+// magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp]
+// [--no-usage] [--sign-ins] [--agent-settings] [file].
 func backupCmd(args []string) error {
-	keys, lib, file := true, true, ""
+	keys, lib, use, signIns, agentFiles, file := true, true, true, false, false, ""
+	skills, mcp := true, true
 	for _, a := range args {
 		switch {
 		case a == "--no-keys":
 			keys = false
 		case a == "--no-library":
 			lib = false
+		case a == "--no-skills":
+			skills = false
+		case a == "--no-mcp":
+			mcp = false
+		case a == "--no-usage":
+			use = false
+		case a == "--sign-ins":
+			signIns = true
+		case a == "--agent-settings":
+			agentFiles = true
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [file])", a)
+			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file])", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie backup [--no-keys] [--no-library] [file]")
+			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file]")
 		}
 	}
 	if file == "" {
@@ -43,6 +57,20 @@ func backupCmd(args []string) error {
 	}
 	if !lib {
 		b.Library = nil
+	}
+	b.Library = b.Library.Leaving(backup.LibraryOff(&skills, &mcp)...)
+	if use {
+		if err := backup.WithUsage(&b); err != nil {
+			return fmt.Errorf("the usage history couldn't be read, so no backup was made (magpie backup --no-usage leaves it out): %w", err)
+		}
+	}
+	if signIns {
+		if err := backup.WithSignIns(&b); err != nil {
+			return fmt.Errorf("the sign-ins couldn't be read, so no backup was made: %w", err)
+		}
+	}
+	if agentFiles {
+		backup.WithAgentFiles(&b)
 	}
 	pass, err := passphrase("Passphrase for the backup: ", true)
 	if err != nil {
@@ -63,32 +91,85 @@ func backupCmd(args []string) error {
 	fmt.Printf("%s %s: %d providers %s, %d profiles, %d agent settings",
 		green.Render("saved"), file, len(b.Providers), what, len(b.Profiles), len(b.Agents))
 	if l := b.Library; l != nil {
-		fmt.Printf("; library: %d MCP servers, %d skills", len(l.MCP), len(l.Skills))
+		fmt.Print("; library: ")
+		var in []string
+		if !l.Leaves(library.PartMCP) {
+			in = append(in, fmt.Sprintf("%d MCP servers", len(l.MCP)))
+		}
+		if !l.Leaves(library.PartSkills) {
+			in = append(in, fmt.Sprintf("%d skills", len(l.Skills)))
+		}
+		if len(in) == 0 {
+			in = append(in, "no skills or MCP servers")
+		}
+		fmt.Print(strings.Join(in, ", "))
+		if l.Subagents != nil && len(*l.Subagents) > 0 {
+			fmt.Printf(", %d subagents", len(*l.Subagents))
+		}
+		if l.Commands != nil && len(*l.Commands) > 0 {
+			fmt.Printf(", %d slash commands", len(*l.Commands))
+		}
+		if l.Rules != nil && len(*l.Rules) > 0 {
+			fmt.Printf(", %d rules", len(*l.Rules))
+		}
+		if l.Hooks != nil && len(*l.Hooks) > 0 {
+			fmt.Printf(", %d hooks", len(*l.Hooks))
+		}
+	}
+	if u := b.Usage; u != nil {
+		fmt.Printf("; usage history: %d calls", u.Calls)
+	}
+	if s := b.SignIns; s != nil {
+		fmt.Printf("; %d sign-ins", len(s.Logins)+len(s.Plugins))
+	}
+	if fs := b.AgentFiles; fs != nil {
+		n := 0
+		for _, f := range *fs {
+			n += len(f.Keys)
+		}
+		fmt.Printf("; %d agents' own settings (%d keys)", len(*fs), n)
 	}
 	fmt.Println()
-	fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine. Keep the passphrase: without it the file can't be opened."))
+	if b.SignIns != nil {
+		fmt.Println(muted.Render("The subscriptions' and plugins' sign-ins are in it, sealed with the passphrase: anyone with the file and the passphrase can use those accounts. Keep the passphrase: without it the file can't be opened."))
+	} else {
+		fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine (or back up with --sign-ins). Keep the passphrase: without it the file can't be opened."))
+	}
 	return nil
 }
 
-// restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library] <file>.
+// restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library]
+// [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins]
+// [--no-agent-settings] <file>.
 func restoreCmd(args []string) error {
 	parts, file := backup.All, ""
+	skills, mcp := true, true
 	for _, a := range args {
 		switch {
 		case a == "--no-agents":
 			parts.Agents = false
 		case a == "--no-library":
 			parts.Library = false
+		case a == "--no-skills":
+			skills = false
+		case a == "--no-mcp":
+			mcp = false
+		case a == "--no-usage":
+			parts.Usage = false
+		case a == "--no-sign-ins":
+			parts.SignIns = false
+		case a == "--no-agent-settings":
+			parts.AgentFiles = false
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] <file>)", a)
+			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie restore [--no-agents] [--no-library] <file>")
+			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 		}
 	}
 	if file == "" {
-		return errors.New("usage: magpie restore [--no-agents] [--no-library] <file>")
+		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -102,6 +183,7 @@ func restoreCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	b.Library = b.Library.Leaving(backup.LibraryOff(&skills, &mcp)...)
 	r, err := backup.Restore(b, parts)
 	if err != nil {
 		return err
@@ -114,7 +196,27 @@ func restoreCmd(args []string) error {
 	if r.Library {
 		fmt.Print("; library")
 	}
+	if r.Usage != nil {
+		fmt.Printf("; usage history: %d calls added", *r.Usage)
+	}
+	if s := r.SignIns; s != nil {
+		fmt.Printf("; sign-ins: %d added, %d updated, %d kept as they are here", s.Added, s.Updated, s.Kept)
+		if s.Codex {
+			fmt.Print(" (Codex signed in)")
+		}
+	}
+	if a := r.AgentFiles; a != nil && len(a.Written) > 0 {
+		fmt.Printf("; agents' own settings: %s", strings.Join(a.Written, ", "))
+	}
 	fmt.Println()
+	if a := r.AgentFiles; a != nil {
+		if a.Backup != "" {
+			fmt.Println(muted.Render("The agents' settings files as they were are in " + a.Backup))
+		}
+		for _, p := range a.Problems {
+			fmt.Println(muted.Render(fmt.Sprintf("%s's settings: %s", p.Agent, p.Error)))
+		}
+	}
 	if len(r.NeedKey) > 0 {
 		fmt.Println(muted.Render("Needs a key (magpie provider key <id>): " + strings.Join(r.NeedKey, ", ")))
 	}
@@ -143,15 +245,33 @@ func passphrase(prompt string, confirm bool) (string, error) {
 }
 
 // stdin is read through one reader, so a second secret piped in is the
-// second line and not lost to the first one's buffer.
-var stdin = bufio.NewReader(os.Stdin)
+// second line and not lost to the first one's buffer. The reader is made
+// over os.Stdin as it is when first read, never at package init: package
+// variables are set before any init runs, and on Windows the desktop
+// build's init (console_windows.go) only then swaps in the terminal's
+// CONIN$. A reader made earlier keeps the invalid handle, and every
+// prompt fails with "read /dev/stdin: The handle is invalid".
+var (
+	stdinMu   sync.Mutex
+	stdinFile *os.File
+	stdinBuf  *bufio.Reader
+)
+
+func stdin() *bufio.Reader {
+	stdinMu.Lock()
+	defer stdinMu.Unlock()
+	if stdinBuf == nil || stdinFile != os.Stdin {
+		stdinFile, stdinBuf = os.Stdin, bufio.NewReader(os.Stdin)
+	}
+	return stdinBuf
+}
 
 // secret reads what (a passphrase, a password) as passphrase does; piped
 // in, it is the next line of stdin.
 func secret(what, prompt string, confirm bool) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
-		line, err := stdin.ReadString('\n')
+		line, err := stdin().ReadString('\n')
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
 			if err != nil {

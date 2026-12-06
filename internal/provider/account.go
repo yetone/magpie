@@ -25,7 +25,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -36,6 +35,8 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/claudecode"
+	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
@@ -61,15 +62,30 @@ type Account struct {
 	// logins_on.go): the access token to run the agent's binary with.
 	token func(ctx context.Context) (string, error)
 
-	// standIn is a saved Claude account served in the place of Claude
-	// Code's own while Claude Code is signed out (claude_dirs.go).
+	// standIn is a saved account served in the place of the agent's own
+	// while the agent is signed out: Claude's (claude_dirs.go), or a
+	// Codex one kept access token only (codex_access_only.go).
 	standIn bool
+
+	// off is an account the user turned off, made only for a test sent
+	// to it before it is turned on (testAccounts): routing never takes
+	// one (AlsoOn leaves them out).
+	off bool
+
+	// unnamed is Claude Code's own sign-in while it is known by no name:
+	// User is a name made from its plan ("Claude Max") until Claude Code
+	// puts the account's profile in its config, as its first run does.
+	unnamed bool
 
 	// codeAssist is where a Gemini CLI or Antigravity account's requests
 	// go (google.go).
 	codeAssist string
 
-	sign   func(ctx context.Context, req *http.Request, body []byte) error
+	sign func(ctx context.Context, req *http.Request, body []byte) error
+	// renew is set on a ChatGPT account: its sign-in refreshed in place of
+	// stale, the access token the backend just called expired while it
+	// had time left (codexTokenRenewing, renewSavedLogin).
+	renew  func(ctx context.Context, stale string) (tok, accountID string, err error)
 	body   func(body []byte) []byte // request tweaks the backend insists on
 	models func() []catalog.Model
 	fetch  func(ctx context.Context) ([]catalog.Model, error)
@@ -95,6 +111,11 @@ type Account struct {
 	// is one the account was refused (copilot_refused.go); and on a ZCode
 	// account on the Start Plan: whether it is one only the Coding Plan has.
 	unusable func(model string) bool
+	// listedOnly is set on a ChatGPT account: the backend serves none of
+	// the models its list leaves out ("The 'gpt-5.5' model is not
+	// supported when using Codex with a ChatGPT account", #4772), so a
+	// pick the fetched list doesn't have isn't offered.
+	listedOnly bool
 	// explain adds what the user can do about a refusal the account's
 	// backend answered, "" when there is nothing to add (factory.go).
 	explain func(status int, body []byte) string
@@ -118,10 +139,15 @@ type Account struct {
 // Claude models on Chat and Anthropic's. nil is not known, and every API
 // the provider speaks may be tried. One the user set for the model
 // (SetModelAPI) is the only one.
-func (p Provider) APIs(model string) []Protocol {
+func (p Provider) APIs(model string) []Protocol { return p.apisAmong(p.Speaks(), model) }
+
+// apisAmong is APIs with the protocols p speaks found already.
+func (p Provider) apisAmong(speaks []Protocol, model string) []Protocol {
 	// the one the user said it is asked on, whatever the list says
-	if proto, ok := p.ModelAPI(model); ok {
-		return []Protocol{proto}
+	if proto, ok := p.apiSet(model); ok {
+		if proto, ok := p.modelAPIAmong(len(speaks), proto); ok {
+			return []Protocol{proto}
+		}
 	}
 	return p.ListedAPIs(model)
 }
@@ -149,6 +175,18 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 			return apis
 		}
 	}
+	// Vertex AI serves Gemini on generateContent, its partner models
+	// (publisher/model) on chat completions alone, and Claude on
+	// Anthropic's Messages API alone
+	if p.IsVertex() {
+		if VertexPartner(model) {
+			return []Protocol{Chat}
+		}
+		if VertexClaude(model) {
+			return []Protocol{Anthropic}
+		}
+		return []Protocol{Gemini}
+	}
 	// Factory serves each model on the one API droid sends it on
 	if p.ID == "factory" && p.Account != nil {
 		return factoryAPIs(model)
@@ -171,7 +209,13 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 	// models.dev says which, in the list of the gateway its URL is at,
 	// whatever catalog the provider was saved with (#1215)
 	if p.IsOpenCode() {
-		for _, c := range p.openCodeCatalogs() {
+		cats := p.openCodeCatalogs()
+		if p.ZenFreeOnGo(model) {
+			// one of Zen's free models, asked at Zen's free tier
+			// (opencode_go_zen.go)
+			cats = []string{"opencode"}
+		}
+		for _, c := range cats {
 			if a := catalog.APIOf(c, model); a != "" {
 				return []Protocol{Protocol(a)}
 			}
@@ -183,10 +227,13 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 // Sign authenticates a request to the provider, refreshing what needs it.
 // Plain providers get their key; accounts get the agent's tokens.
 func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, body []byte) error {
-	if p.Account != nil && settings.AccountDiscoveryOff() {
+	if p.Account != nil && settings.AccountDiscoveryOff() && !p.publicAccount() {
 		return errAccountDiscoveryOff
 	}
 	ctx = p.Via(ctx) // a sign-in refreshed on the way goes through its proxy
+	// the agent's own headers the provider lists (PassHeaders), before an
+	// account's signing, which has the last word on its own
+	passed := p.passClientHeaders(ctx, req.Header)
 	if p.Account != nil && p.Account.sign != nil {
 		return p.Account.sign(ctx, req, body)
 	}
@@ -194,15 +241,21 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	// own header, below, still has the last word
 	OpenCodeSession(req.Header, req.URL.String())
 	if p.IsVertex() {
-		// a Google token, which goes nowhere but the project's own address
+		// a Google token, which goes nowhere but the project's own address (a key,
+		// nowhere but where the provider is asked)
 		if base := p.vertexBase(); base == "" || !strings.HasPrefix(req.URL.String(), base+"/") {
 			return fmt.Errorf("%s is asked only at Vertex AI, at its project's address", p.Name)
 		}
-		tok, err := p.vertexAccessToken(ctx)
-		if err != nil {
-			return err
+		if p.Key != "" {
+			// an API key (express mode), in the header Google's docs name
+			req.Header.Set("x-goog-api-key", p.Key)
+		} else {
+			tok, err := p.vertexAccessToken(ctx)
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Authorization", "Bearer "+tok)
 		}
-		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	for k, v := range AuthHeaders(p, proto) {
 		req.Header.Set(k, v)
@@ -214,12 +267,28 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	// other case (PutUserHeader), so it is sent once, theirs.
 	// A list the request has its own of (anthropic-beta) is added to, not
 	// replaced: the user's betas go after those the agent asked.
-	for k, v := range p.Headers {
+	// ${sessionId} and ${threadId} in a value are the conversation's
+	// (conversation.go).
+	for k, v := range p.SentHeaders(ctx) {
+		if slices.ContainsFunc(passed, func(n string) bool { return strings.EqualFold(n, k) }) {
+			continue // the agent sent its own, which stands over the user's fixed one
+		}
 		if ListHeader(k) {
 			MergeList(req.Header, k, v)
 			continue
 		}
 		catalog.PutUserHeader(req.Header, k, v)
+	}
+	// a remote magpie is always sent its key as x-api-key, which no header
+	// of the user's replaces: their Authorization (a proxy's) goes on
+	// without taking the key away (remoteKey)
+	if p.IsRemoteMagpie() && p.Key != "" {
+		remoteKey(req.Header, p.Key)
+	}
+	// Bedrock with an AWS access key: signed last, over what is sent
+	// (#7687)
+	if p.SignsWithAccessKey() {
+		return p.signAWS(req, body)
 	}
 	return nil
 }
@@ -269,6 +338,12 @@ func (p Provider) Retry(ctx context.Context, sent []byte, status int, body []byt
 // Explain is the error a refusal is passed on as: msg, with what the
 // user can do about it when the account knows.
 func (p Provider) Explain(msg string, status int, body []byte) string {
+	if hint := p.RefusalHint(status, body); hint != "" {
+		// a key at Anthropic's own API out of its organization's credit
+		// (anthropic_credit.go), or a ClinePass key Cline doesn't take
+		// (ClineKeyHint)
+		return msg + " — " + hint
+	}
 	if p.Account == nil || p.Account.explain == nil {
 		return msg
 	}
@@ -317,7 +392,14 @@ type Exclusion struct {
 // signed in here (a magpie serve under another HOME, say).
 func Excluded() []Exclusion {
 	var out []Exclusion
+	forgot := map[string]bool{}
+	for _, p := range storedFile().Providers {
+		forgot[p.ID] = p.Forgot
+	}
 	for _, a := range Hidden() {
+		if forgot[a.ID] {
+			continue
+		}
 		x := Exclusion{Agent: a.Account.Agent, Provider: a.ID, Why: "You removed it from magpie.", Quiet: a.Quiet, Tucked: a.Tucked}
 		if a.IsPlugin() {
 			x.Name = a.Name
@@ -349,6 +431,11 @@ var (
 	claudeCacheC   claudeCredentials
 	claudeCacheLoc claudeCredentialLocation
 	claudeCacheOK  bool
+	// claudeCacheReadAt is when the sign-in was last read, and claudeCacheStamp
+	// what its files were then (claudeSourceStamp); claudeCacheAt is when
+	// it was last read or found unchanged
+	claudeCacheReadAt time.Time
+	claudeCacheStamp  string
 
 	claudeAskMu sync.Mutex
 	claudeAskAt time.Time // a keychain read that may have shown a dialog
@@ -357,6 +444,56 @@ var (
 // claudeCacheTTL keeps All() from spawning `security` on every gateway
 // request while still noticing a fresh login quickly.
 const claudeCacheTTL = 10 * time.Second
+
+// claudeKeptFor is how long a read is kept while the files it came from
+// are unchanged (claudeSourceStamp, looked at every claudeCacheTTL): each
+// read spawns `security` once or twice, ~90M instructions apiece, which
+// every 10s was more CPU than an idle magpie's own. It is the backstop
+// for an item in a keychain the stamp doesn't see.
+const claudeKeptFor = 10 * time.Minute
+
+// claudeSourceStamp is the time and size of each file a Claude sign-in is
+// read from: the keychains in ~/Library/Keychains, which `security`
+// writes when an item changes (a read leaves them as they are), and
+// .credentials.json, with the item's service. It is "" when there is no
+// keychain file to go by, a file can't be looked at, or one was written
+// in the last two seconds, a time a file system may not tell apart from
+// the read's own: the sign-in is then read again.
+func claudeSourceStamp() string {
+	var b strings.Builder
+	b.WriteString(claudeHomeService())
+	add := func(path string) bool {
+		fi, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			b.WriteString("|-")
+			return true
+		}
+		if err != nil || time.Since(fi.ModTime()) < 2*time.Second {
+			return false
+		}
+		fmt.Fprintf(&b, "|%d:%d", fi.ModTime().UnixNano(), fi.Size())
+		return true
+	}
+	if claudeKeychain {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		names, _ := filepath.Glob(filepath.Join(home, "Library", "Keychains", "*.keychain*"))
+		if len(names) == 0 {
+			return ""
+		}
+		for _, n := range names {
+			if !add(n) {
+				return ""
+			}
+		}
+	}
+	if !add(claudeCredentialsPath()) {
+		return ""
+	}
+	return b.String()
+}
 
 // keychainDeniedTTL is how long a keychain read that may have shown the
 // user a dialog is not asked again, as copilotCLISecret doesn't re-ask a
@@ -372,6 +509,127 @@ type claudeAuth struct {
 	Scopes           []string `json:"scopes"`
 	SubscriptionType string   `json:"subscriptionType"`
 	RateLimitTier    string   `json:"rateLimitTier"`
+}
+
+// plan names the Claude subscription as Anthropic sells it now:
+// Max 20x is Claude Ultra, while Claude Code still says "max" for it
+// and tells the two apart only by the rate-limit tier.
+func (a claudeAuth) plan() string { return claudePlan(a.SubscriptionType, a.RateLimitTier) }
+
+func claudePlan(sub, tier string) string { return claudePlanShown(sub, tier, "") }
+
+// claudePlanShown is claudePlan with the name Claude itself shows the
+// plan by: /api/oauth/profile's organization.plan_display_name, which
+// Claude Code keeps as oauthAccount.planDisplayName and shows as
+// "Claude <name>" ("Ultra" for a Max 20x account, none for Max 5x). A
+// known tier decides; the name is read only when the tier doesn't say,
+// so a profile left from another account can't rename this one.
+//
+// The tier decides a Pro account too: Claude Code keeps the subscription
+// type it was signed in with (subscriptionType, "the stored login plan")
+// and may renew the tier from the profile, so an account upgraded from
+// Pro to Max can say "pro" beside a Max tier (CoderMaurice on X: the
+// editor read "Claude Pro" while the account drew Max's Fable window).
+// When it renews neither, the profile it read since may still say Ultra
+// (claudeUltraSince).
+// A Team or Enterprise seat is named as it is, whatever its seat's tier.
+func claudePlanShown(sub, tier, shown string) string {
+	if sub != "max" && sub != "pro" {
+		return sub
+	}
+	switch {
+	case strings.Contains(tier, "max_20x"):
+		return "ultra"
+	case strings.Contains(tier, "max_5x"):
+		return "max"
+	}
+	switch name := strings.ToLower(strings.TrimSpace(shown)); {
+	case name == "ultra" && (sub == "max" || tier == ""):
+		return "ultra"
+	case name == "max" && tier == "":
+		return "max"
+	}
+	return sub
+}
+
+// claudeShownPlan is the plan name in a Claude Code oauthAccount profile.
+func claudeShownPlan(acct map[string]any) string {
+	s, _ := acct["planDisplayName"].(string)
+	return s
+}
+
+// claudeUltraSince says a Pro or Max account (plan, as its credentials
+// name it) is Ultra now by the profile Claude Code read for it, acct.
+// Claude Code reads /api/oauth/profile again at most a day apart and
+// stamps it (profileFetchedAt), keeping plan_display_name as
+// planDisplayName, which it shows the plan by ("Claude Ultra"). The
+// credentials it keeps aren't renewed with it: a login it signed in
+// ("subscriptionTypeSource": "sign_in") keeps its subscription type, and
+// a refresh with the profile's fields kept reads no profile, so its
+// rate-limit tier stays the one signed in with (2.1.316's Xae and _L).
+// A Pro account upgraded to Ultra is "pro" beside "default_claude_ai" for
+// good while its allowance is Ultra's (GuanM on Discord: the page kept
+// showing Pro after an upgrade to Ultra). A profile Claude Code didn't
+// stamp renames no known tier (claudePlanShown); one beside another
+// account's sign-in is the caller's to rule out (claudeProfileHolds).
+func claudeUltraSince(plan string, acct map[string]any) bool {
+	if plan != "pro" && plan != "max" || !strings.EqualFold(strings.TrimSpace(claudeShownPlan(acct)), "ultra") {
+		return false
+	}
+	switch at := acct["profileFetchedAt"].(type) {
+	case json.Number:
+		n, err := at.Float64()
+		return err == nil && n > 0
+	case float64:
+		return at > 0
+	}
+	return false
+}
+
+// claudeProfileHolds says the profile acct is that of the account whose
+// sign-in c is, as far as magpie knows: no saved account but the
+// profile's own holds the sign-in. A Claude Code started on one account
+// can write its profile after magpie signed it in to another (netfishx
+// on X, claudeSignInOwner), and that profile names no plan of this one.
+func claudeProfileHolds(c claudeCredentials, acct map[string]any) bool {
+	email, _ := acct["emailAddress"].(string)
+	b, err := c.marshal()
+	if strings.TrimSpace(email) == "" || err != nil {
+		return false
+	}
+	l := savedLogin{Agent: "claude", User: strings.TrimSpace(email), Auth: b}
+	if l.Profile, err = json.Marshal(acct); err != nil {
+		return false
+	}
+	same, others := claudeHolders(sharedLogins(), l)
+	return same || len(others) == 0
+}
+
+// claudeProfileIs says the profile acct is the one of the account magpie
+// names user ("email" or "email · Org"): its email is the account's.
+func claudeProfileIs(acct map[string]any, user string) bool {
+	email, _ := acct["emailAddress"].(string)
+	mine, _, _ := strings.Cut(user, " · ")
+	return email != "" && strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(mine))
+}
+
+// claudeLivePlan is the plan of Claude Code's own sign-in c: the
+// credentials', or `claude auth status`'s when it said one, named by the
+// tier (claudePlanShown), or Ultra when the profile Claude Code read
+// since says so (claudeUltraSince); acct is Claude Code's profile, nil
+// when unread.
+func claudeLivePlan(c claudeCredentials, statusPlan string, acct map[string]any) string {
+	sub := c.OAuth.SubscriptionType
+	if statusPlan != "" {
+		sub = statusPlan
+	}
+	plan := claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	// the cheap checks first: the profile's owner is looked up in the
+	// saved accounts only for an account it may rename
+	if claudeUltraSince(plan, acct) && claudeProfileHolds(c, acct) {
+		return "ultra"
+	}
+	return plan
 }
 
 // claudeCredentials keeps the whole credential blob in raw, so refreshing a
@@ -533,6 +791,11 @@ func readClaudeKeychainItem(account string) claudeKeychainItem {
 	}
 }
 
+// ClaudeKeychainService is the keychain item this computer's Claude Code
+// keeps its sign-ins in, its MCP servers' (mcpOAuth) among them: the
+// Library reads those on a click (mcp_agent_signin.go).
+func ClaudeKeychainService() string { return claudeHomeService() }
+
 // claudeHomeService is the keychain item Claude Code keeps the sign-in
 // magpie reads as its own in: "Claude Code-credentials", or with
 // CLAUDE_CONFIG_DIR set, that directory's own (claudeDirService), as
@@ -560,7 +823,7 @@ func claudeKeychainAccount() string {
 	return name
 }
 
-var keychainAccountRe = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+var keychainAccountRe = lazyre.New(`^[a-zA-Z0-9._-]+$`)
 
 // keychainText undoes `security find-generic-password -w` printing a
 // password with a character it can't print — a newline — as hex.
@@ -593,14 +856,22 @@ func claudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
 	if time.Since(claudeCacheAt) < ttl {
 		return claudeCacheC, claudeCacheLoc, claudeCacheOK
 	}
+	// taken before the read: a write during it changes the stamp seen next
+	stamp := claudeSourceStamp()
+	if stamp != "" && stamp == claudeCacheStamp && time.Since(claudeCacheReadAt) < claudeKeptFor {
+		claudeCacheAt = time.Now()
+		return claudeCacheC, claudeCacheLoc, claudeCacheOK
+	}
 	c, loc, ok := readClaudeCredential()
-	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt = c, loc, ok, time.Now()
+	now := time.Now()
+	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt, claudeCacheReadAt, claudeCacheStamp = c, loc, ok, now, now, stamp
 	return c, loc, ok
 }
 
 func cacheClaudeCredential(c claudeCredentials, loc claudeCredentialLocation) {
 	claudeCacheMu.Lock()
 	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt = c, loc, true, time.Now()
+	claudeCacheStamp = "" // its own write: read again once the TTL is past
 	claudeCacheMu.Unlock()
 }
 
@@ -608,6 +879,7 @@ func cacheClaudeCredential(c claudeCredentials, loc claudeCredentialLocation) {
 func forgetClaudeCredential() {
 	claudeCacheMu.Lock()
 	claudeCacheAt = time.Time{}
+	claudeCacheStamp = ""
 	claudeCacheMu.Unlock()
 	claudeAskMu.Lock()
 	claudeAskAt = time.Time{}
@@ -665,6 +937,14 @@ func writeClaudeCredential(loc claudeCredentialLocation, c claudeCredentials) er
 // ~/.local/bin on Windows too, #839), else the one magpie downloaded
 // (claudecode.Find); a var so tests can fake it.
 var claudeExecutable = claudecode.Find
+
+// ClaudeExecutableForTest has the account-status read use find until the
+// returned restore is called.
+func ClaudeExecutableForTest(find func() string) (restore func()) {
+	old := claudeExecutable
+	claudeExecutable = find
+	return func() { claudeExecutable = old }
+}
 
 // claudeIdentity asks Claude Code itself which account is active. Its credential
 // blob intentionally contains tokens and plan metadata but no display identity;
@@ -765,14 +1045,11 @@ func claudeAccount() (Provider, bool) {
 	if signedOut {
 		return claudeStandInAccount()
 	}
-	plan := c.OAuth.SubscriptionType
-	if statusPlan != "" {
-		plan = statusPlan
-	}
 	// named as its saved login is (liveLogin): it is then the account Logins
 	// flags Active, not served a second time beside itself, and its
 	// allowances and limits are found under its name (#177)
 	user, acct := claudeSignedInUser(c.OAuth.SubscriptionType, statusPlan, user)
+	plan := claudeLivePlan(c, statusPlan, acct)
 	if b, err := c.marshal(); err == nil && user != "" {
 		// by its sign-in when its profile is another's (claudeSignInOwner)
 		l := savedLogin{Agent: "claude", User: user, Auth: b}
@@ -781,13 +1058,29 @@ func claudeAccount() (Provider, bool) {
 		}
 		user = claudeSignInOwner(readLogins(), l).User
 	}
-	if user == "" {
+	unnamed := user == ""
+	if unnamed {
 		user = "Claude account"
 		if plan != "" {
 			user = "Claude " + strings.ToUpper(plan[:1]) + plan[1:]
 		}
 	}
-	return claudeProvider(&Account{Agent: "claude", User: user, Plan: plan}), true
+	return claudeProvider(&Account{Agent: "claude", User: user, Plan: plan, unnamed: unnamed}), true
+}
+
+// Unnamed says the account is Claude Code's own sign-in known by no name
+// yet: its User is made from its plan, and it is named by its email once
+// Claude Code's first run has put its profile in Claude Code's config.
+func (a *Account) Unnamed() bool { return a != nil && a.unnamed }
+
+// ClaudeOwnName is the name Claude Code's own sign-in is served by now,
+// and false while it has none (Unnamed) or Claude Code is signed out.
+func ClaudeOwnName() (string, bool) {
+	p, ok := claudeAccount()
+	if !ok || p.Account == nil || !p.Account.AgentsOwn() || p.Account.standIn || p.Account.unnamed {
+		return "", false
+	}
+	return p.Account.User, true
 }
 
 // StandIn says the account is a saved one served in the place of the
@@ -800,12 +1093,16 @@ func claudeProvider(acct *Account) Provider {
 	// account runs Claude Code itself (the gateway's bridge, a test), so
 	// one that would go straight to the API with its sign-in is refused
 	acct.sign = func(context.Context, *http.Request, []byte) error { return errClaudeViaCLI }
-	acct.models = func() []catalog.Model { return catalog.Provider("anthropic") }
+	acct.models = claudeModels
 	acct.magpieList = true
-	// Claude's models are the ones magpie knows: listing them would ask
+	// Claude's models are the ones magpie knows and the ones Claude Code
+	// was told an account has (claude_models.go): listing them would ask
 	// Anthropic with the account's sign-in, which magpie never does
-	acct.fetch = func(context.Context) ([]catalog.Model, error) {
-		ms := catalog.Provider("anthropic")
+	acct.fetch = func(ctx context.Context) ([]catalog.Model, error) {
+		// models.dev's list, fetched again first when it is older than
+		// a few minutes: a model launched since the day's sync is listed
+		catalog.Asked(ctx)
+		ms := claudeModels()
 		return ms, catalog.SaveLive("claude", claudeBase, ms)
 	}
 	return Provider{ID: "claude", Name: "Claude Code", Icon: "claudecode-color", Anthropic: claudeBase,
@@ -831,7 +1128,7 @@ func refreshFailed(status int, agent, msg string) error {
 // Accounts lists the signed-in agents as providers.
 func Accounts() []Provider {
 	if settings.AccountDiscoveryOff() {
-		return nil
+		return pluginAccounts() // the public plugins' alone (publicPlugin)
 	}
 	rememberLogins(false)
 	home, _ := os.UserHomeDir()
@@ -951,7 +1248,13 @@ func CodexTokenURLForTest(u string) func() {
 // can point it elsewhere.
 var CodexBase = "https://chatgpt.com/backend-api/codex"
 
-var codexMu sync.Mutex
+// codexMu keeps two refreshes of a Codex sign-in from running at once,
+// in this magpie and across magpies: the refresh token rotates, and the
+// second would send the one the first spent (refresh_token_reused). Two
+// magpies run at once while a restart hands the gateway over (xuanwo on
+// X), and beside a magpie run from a terminal. The sign-in is read after
+// it is taken, so one refreshed meanwhile is used as it is.
+var codexMu = filelock.Mutex{Path: func() string { return loginsPath() + ".codex.lock" }}
 
 type codexAuth struct {
 	AuthMode string `json:"auth_mode"`
@@ -973,7 +1276,7 @@ func codexAccount(home string) (Provider, bool) {
 	b, _, err := readCodexLogin(dir, false)
 	var a codexAuth
 	if err != nil || json.Unmarshal(b, &a) != nil || a.Tokens.AccessToken == "" || a.AuthMode == "apikey" {
-		return Provider{}, false
+		return codexStandInAccount()
 	}
 	id := jwtClaims(a.Tokens.IDToken)
 	acct := &Account{Agent: "codex", Stream: true,
@@ -986,19 +1289,29 @@ func codexAccount(home string) (Provider, bool) {
 		acct.User = codexLiveName(acct.User, bytes.TrimSpace(b))
 	}
 	acct.sign = codexSign(func(ctx context.Context) (string, string, error) { return codexToken(ctx, dir) })
+	acct.renew = func(ctx context.Context, stale string) (string, string, error) {
+		return codexTokenRenewing(ctx, dir, stale)
+	}
+	return codexProvider(acct), true
+}
+
+// codexProvider is the Codex provider of acct: Codex's own sign-in, or
+// the saved account in its place (codexStandInAccount).
+func codexProvider(acct *Account) Provider {
 	acct.body = codexBody
 	acct.models = catalog.Codex
+	acct.listedOnly = true
 	acct.fetch = func(ctx context.Context) ([]catalog.Model, error) {
-		ms, err := codexModels(ctx, acct.sign)
+		ms, ver, err := codexModelsAsked(ctx, acct.sign)
 		if err != nil {
 			return nil, err
 		}
-		catalog.SaveLive(accountModels("codex", acct.User), CodexBase, ms)
+		catalog.SaveLiveAsked(accountModels("codex", acct.User), CodexBase, ver, ms)
 		codexFetchSaved(ctx)
 		ms = codexPoolModels(ms)
 		return ms, catalog.SaveLive("codex", CodexBase, ms)
 	}
-	return Provider{ID: "codex", Name: "Codex", Icon: "codex-color", Responses: CodexBase, Website: "https://chatgpt.com/codex", Account: acct}, true
+	return Provider{ID: "codex", Name: "ChatGPT", Icon: "codex-color", Responses: CodexBase, Website: "https://chatgpt.com/codex", Account: acct}
 }
 
 // codexToken returns a usable access token for the Codex home dir,
@@ -1007,17 +1320,56 @@ func codexAccount(home string) (Provider, bool) {
 // sign-in (auth.json or the keychain item, codexStore.write) for Codex to
 // find.
 func codexToken(ctx context.Context, dir string) (tok, accountID string, err error) {
+	return codexTokenRenewing(ctx, dir, "")
+}
+
+// codexTokenAsKept is the access token Codex keeps in dir, as it is: an
+// expired one is an error, not refreshed, for a sign-in magpie leaves to
+// Codex (leftAlone), which renews it itself.
+func codexTokenAsKept(dir string) (tok, accountID string, err error) {
+	b, _, err := readCodexLogin(dir, false)
+	if err != nil {
+		return "", "", err
+	}
+	var a codexAuth
+	if json.Unmarshal(b, &a) != nil || a.Tokens.AccessToken == "" {
+		return "", "", errors.New("Codex is signed out; run codex login")
+	}
+	if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); exp != 0 && !time.Now().Before(time.Unix(int64(exp), 0)) {
+		return "", "", errors.New("Codex's sign-in has expired; Codex renews it as it runs")
+	}
+	return a.Tokens.AccessToken, codexAccountID(a), nil
+}
+
+// CodexSignInAsKept is the access token and account id of the ChatGPT
+// sign-in Codex keeps, as it is (codexTokenAsKept): an expired one is an
+// error, left to Codex to renew.
+func CodexSignInAsKept() (tok, accountID string, err error) {
+	return codexTokenAsKept(codexHome())
+}
+
+// codexTokenRenewing is codexToken, and with stale, the access token the
+// backend just answered 401 "token expired" for while its exp was still
+// ahead (willz on Discord, #2973: a Team account's), refreshes the
+// sign-in all the same. Unless the store holds another token by now,
+// refreshed meanwhile by Codex or another request, which is returned
+// instead: its refresh token is the one spent already.
+func codexTokenRenewing(ctx context.Context, dir, stale string) (tok, accountID string, err error) {
 	codexMu.Lock()
 	defer codexMu.Unlock()
-	b, st, err := readCodexLogin(dir, false)
+	// a refresh asked for: the store's own, not a kept read
+	b, st, err := readCodexLogin(dir, stale != "")
 	var a codexAuth
 	if err == nil && json.Unmarshal(b, &a) == nil && a.Tokens.AccessToken != "" {
-		if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); exp == 0 || time.Until(time.Unix(int64(exp), 0)) > 5*time.Minute {
+		if stale != "" {
+			if a.Tokens.AccessToken != stale {
+				return a.Tokens.AccessToken, codexAccountID(a), nil
+			}
+		} else if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); exp == 0 || time.Until(time.Unix(int64(exp), 0)) > 5*time.Minute {
 			return a.Tokens.AccessToken, codexAccountID(a), nil
-		}
-		// about to be refreshed: the store's own, not a kept read, which
-		// Codex may have rotated since (its refresh token spent)
-		if st.keychain {
+		} else if st.keychain {
+			// about to be refreshed: the store's own, not a kept read,
+			// which Codex may have rotated since (its refresh token spent)
 			b, st, err = readCodexLogin(dir, true)
 			a = codexAuth{}
 			if err == nil && json.Unmarshal(b, &a) == nil && a.Tokens.AccessToken != "" {
@@ -1036,10 +1388,20 @@ func codexToken(ctx context.Context, dir string) (tok, accountID string, err err
 		return "", "", errors.New("Codex is signed out; run codex login")
 	}
 	accountID = codexAccountID(a)
-	tok, err = codexRefresh(ctx, raw)
+	reason := codexRefreshExpiry
+	if stale != "" {
+		reason = codexRefreshRecovery
+	}
+	tok, err = codexRefresh(ctx, raw, reason)
 	if err != nil {
+		// OpenAI refused this sign-in for good: Codex is signed out to
+		// magpie's wiring until it is signed in again (#4308)
+		if errors.As(err, new(codexRefreshGoneError)) {
+			noteCodexSignInGone(dir, a.Tokens.RefreshToken)
+		}
 		return "", "", err
 	}
+	forgetCodexSignInGone(dir)
 	// keep every other field as Codex wrote it. auth.json is the user's
 	// own sign-in, which Codex CLI and the Codex app read: written beside
 	// it, flushed and renamed in, never truncated in place, so a machine
@@ -1047,6 +1409,18 @@ func codexToken(ctx context.Context, dir string) (tok, accountID string, err err
 	// moment on Windows is waited out (#2239, #1505). A write that still
 	// fails loses the rotation, said in the log; the fresh access token in
 	// hand still serves this request.
+	//
+	// Only over the sign-in this refresh started from, though. The refresh
+	// is a network round trip, and the store may hold another sign-in by
+	// now: Codex signed in to another account (the Codex app's own
+	// sign-in, or a magpie outside codexMu), or signed out. Writing the
+	// refreshed one over it switched Codex back to the account it had
+	// been switched off (darwish4021 on Discord: "switched my account").
+	// The fresh access token still serves the request in hand.
+	if now, _, err := readCodexLogin(dir, true); err != nil || !sameRefreshToken(now, a.Tokens.RefreshToken) {
+		log.Printf("codex: the sign-in in %s changed while %s was being refreshed; the refresh is not written over it", dir, accountID)
+		return tok, accountID, nil
+	}
 	if out, err := json.MarshalIndent(raw, "", "  "); err == nil {
 		if werr := st.write(out); werr != nil {
 			where := st.file()
@@ -1067,9 +1441,46 @@ func codexAccountID(a codexAuth) string {
 	return claimString(jwtClaims(a.Tokens.IDToken), "https://api.openai.com/auth", "chatgpt_account_id")
 }
 
+// Why a ChatGPT sign-in is refreshed, in the words codex-rs sends with
+// its own refresh (refresh_reason, login/src/oauth/client.rs).
+const (
+	codexRefreshExpiry    = "proactive_expiry"      // its access token is about to run out
+	codexRefreshScheduled = "scheduled"             // not refreshed for keepAliveEvery
+	codexRefreshRecovery  = "unauthorized_recovery" // the backend called its token expired
+	codexRefreshForced    = "forced"                // asked for: an import, a check
+)
+
+type refreshReasonKey struct{}
+
+// refreshingFor has a forced refresh made under ctx say why it is made,
+// when it is more than "forced" (the keep-alive's "scheduled").
+func refreshingFor(ctx context.Context, reason string) context.Context {
+	return context.WithValue(ctx, refreshReasonKey{}, reason)
+}
+
+// forcedReason is why ctx forces a refresh: what refreshingFor said, else
+// "forced".
+func forcedReason(ctx context.Context) string {
+	if r, _ := ctx.Value(refreshReasonKey{}).(string); r != "" {
+		return r
+	}
+	return codexRefreshForced
+}
+
 // codexRefresh renews the tokens of an auth.json-shaped sign-in in place,
 // every other field left as it was, and returns the new access token.
-func codexRefresh(ctx context.Context, raw map[string]any) (string, error) {
+// It is asked as codex-rs asks it (request_chatgpt_token_refresh): a JSON
+// body of client_id, grant_type, refresh_token and refresh_reason, with
+// no scope (a refresh keeps the scopes granted), and Codex's originator
+// and User-Agent.
+// sameRefreshToken says the sign-in b still holds refresh, the refresh
+// token a refresh started from.
+func sameRefreshToken(b []byte, refresh string) bool {
+	var a codexAuth
+	return json.Unmarshal(b, &a) == nil && refresh != "" && a.Tokens.RefreshToken == refresh
+}
+
+func codexRefresh(ctx context.Context, raw map[string]any, reason string) (string, error) {
 	toks, _ := raw["tokens"].(map[string]any)
 	if toks == nil {
 		toks = map[string]any{}
@@ -1088,13 +1499,14 @@ func codexRefresh(ctx context.Context, raw map[string]any) (string, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"client_id": codexClientID, "grant_type": "refresh_token",
-		"refresh_token": refresh, "scope": "openid profile email"})
+		"refresh_token": refresh, "refresh_reason": reason})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, codexTokenURL, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	codexClientHeaders(req.Header, codexVersion())
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return "", errors.New("Codex token refresh: " + err.Error())
 	}
@@ -1106,7 +1518,12 @@ func codexRefresh(ctx context.Context, raw map[string]any) (string, error) {
 		RefreshToken string `json:"refresh_token"`
 	}
 	if res.StatusCode != 200 || json.Unmarshal(b, &fresh) != nil || fresh.AccessToken == "" {
-		return "", refreshFailed(res.StatusCode, "Codex", "Codex is signed out (token refresh failed); run codex login")
+		err := refreshFailed(res.StatusCode, "Codex", "Codex is signed out (token refresh failed); sign in to this account again")
+		if res.StatusCode != 200 && codexRefreshGone(res.StatusCode, b) {
+			// refused for good, by Codex's own rule (#4308)
+			err = codexRefreshGoneError{err}
+		}
+		return "", err
 	}
 	toks["access_token"] = fresh.AccessToken
 	if fresh.IDToken != "" {
@@ -1147,6 +1564,17 @@ var copilotAPIHeaders = func() map[string]string {
 	h["X-GitHub-Api-Version"] = "2026-01-09"
 	return h
 }()
+
+// copilotModelsVersion is the API version the editors' sign-in asks
+// /models at: the one Copilot Chat 0.68's @vscode/copilot-api (0.5.2)
+// sends on every Copilot API request it makes, Models among them, over
+// networking.ts's 2026-01-09. At 2026-01-09 Copilot lists a model with a
+// long-context tier at its default tier alone (claude-opus-5.5's
+// max_prompt_tokens 200000); from 2026-06-01 on at its whole window
+// (1000000) with billing.token_prices' default and long_context tiers
+// (gtliuu on X). Chat requests keep copilotAPIHeaders' version: Copilot
+// served a 240K prompt above the default tier at either.
+const copilotModelsVersion = "2026-08-01"
 
 type copilotSession struct {
 	Token     string `json:"token"`
@@ -1250,7 +1678,25 @@ var copilotRefusals = struct {
 	sync.Mutex
 	at     map[string]time.Time
 	status map[string]int
-}{at: map[string]time.Time{}, status: map[string]int{}}
+	said   map[string]error
+}{at: map[string]time.Time{}, status: map[string]int{}, said: map[string]error{}}
+
+// copilotRefusedQuiet is how long a token GitHub refused isn't traded
+// again: every try of a request, and an agent's own retries, traded it
+// anew, 15 times a request, each one refused the same.
+const copilotRefusedQuiet = 5 * time.Minute
+
+// copilotRefusedLately is the error GitHub's refusal of token gave, while
+// it is under copilotRefusedQuiet old.
+func copilotRefusedLately(token string) error {
+	copilotRefusals.Lock()
+	defer copilotRefusals.Unlock()
+	at, ok := copilotRefusals.at[token]
+	if err := copilotRefusals.said[token]; ok && err != nil && time.Since(at) < copilotRefusedQuiet {
+		return err
+	}
+	return nil
+}
 
 func copilotRefusedToken(token string) bool {
 	copilotRefusals.Lock()
@@ -1268,11 +1714,19 @@ func copilotStaleToken(token string) bool {
 	return copilotRefusals.status[token] == http.StatusUnauthorized
 }
 
-func copilotRefuse(token string, status int) {
+func copilotRefuse(token string, status int) { copilotRefuseSaying(token, status, nil) }
+
+// copilotRefuseSaying is copilotRefuse with the error the trade gave, given
+// again without asking for a while (copilotRefusedLately).
+func copilotRefuseSaying(token string, status int, said error) {
 	copilotRefusals.Lock()
 	defer copilotRefusals.Unlock()
 	copilotRefusals.at[token] = time.Now()
 	copilotRefusals.status[token] = status
+	if copilotRefusals.said == nil {
+		copilotRefusals.said = map[string]error{}
+	}
+	copilotRefusals.said[token] = said
 }
 
 // copilotStandIn is the Copilot CLI's sign-in of the same account as a,
@@ -1386,6 +1840,8 @@ func copilotProvider(app copilotApp, plan string) Provider {
 		if err != nil {
 			return nil, err
 		}
+		// with what the other accounts' plans add (copilot_pool.go)
+		ms = copilotPoolModels(ctx, acct.User, ms)
 		return ms, catalog.SaveLive("copilot", copilotBase, ms)
 	}
 	// each model is served on some of these: the newest GPT models on
@@ -1468,6 +1924,14 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	if s, ok := copilotSessions[github]; ok && time.Until(time.Unix(s.ExpiresAt, 0)) > 2*time.Minute {
 		return s, nil
 	}
+	// GitHub turned it away under its terms, or refused it a moment ago:
+	// not asked again till then (copilot_tos.go)
+	if err := copilotHeld(github); err != nil {
+		return copilotSession{}, err
+	}
+	if err := copilotRefusedLately(github); err != nil {
+		return copilotSession{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, copilotTokenURL(app.Host), nil)
 	if err != nil {
 		return copilotSession{}, err
@@ -1477,7 +1941,7 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	for k, v := range copilotHeaders {
 		req.Header.Set(k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return copilotSession{}, errors.New("Copilot sign-in: " + err.Error())
 	}
@@ -1485,15 +1949,21 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	var s copilotSession
 	if res.StatusCode != 200 || json.Unmarshal(b, &s) != nil || s.Token == "" {
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			copilotRefuse(github, res.StatusCode)
+		if copilotToSRefused(res.StatusCode, b) {
+			// the account's use, not its token: held, not signed out
+			return copilotSession{}, copilotToSHeld(github, res.Header, res.Status, b)
 		}
-		return copilotSession{}, errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+			copilotRefuseSaying(github, res.StatusCode, err)
+		}
+		return copilotSession{}, err
 	}
 	copilotSessions[github] = s
 	copilotRefusals.Lock()
 	delete(copilotRefusals.at, github)
 	delete(copilotRefusals.status, github)
+	delete(copilotRefusals.said, github)
 	copilotRefusals.Unlock()
 	return s, nil
 }
@@ -1513,7 +1983,7 @@ func copilotAPIs(endpoints []string) []string {
 }
 
 // internal is a Copilot model id nobody picks by hand.
-var copilotInternal = regexp.MustCompile(`^(copilot-search|exec-agent|trajectory)|-(secondary|tertiary|4th|free-auto)$`)
+var copilotInternal = lazyre.New(`^(copilot-search|exec-agent|trajectory)|-(secondary|tertiary|4th|free-auto)$`)
 
 // A model Copilot offers with terms of its own stays disabled until the
 // account accepts them, as VS Code does when one is first picked; magpie
@@ -1555,7 +2025,7 @@ func copilotAccept(ctx context.Context, app copilotApp, s copilotSession, model 
 	for k, v := range s.headers() {
 		req.Header.Set(k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return
 	}
@@ -1586,7 +2056,11 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 	for k, v := range s.headers() {
 		req.Header.Set(k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	if !s.direct {
+		// the CLI's own version lists the tiers already
+		req.Header.Set("X-GitHub-Api-Version", copilotModelsVersion)
+	}
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1603,13 +2077,19 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 			Fallback  bool     `json:"is_chat_fallback"`
 			Endpoints []string `json:"supported_endpoints"`
 			Billing   *struct {
-				Premium bool `json:"is_premium"`
+				Premium bool               `json:"is_premium"`
+				Prices  copilotTokenPrices `json:"token_prices"`
+				// the plans the model is for ("pro_plus", "business", …)
+				Plans []string `json:"restricted_to"`
 			} `json:"billing"`
 			Capabilities struct {
 				Type     string `json:"type"`
 				Supports struct {
 					Efforts []string `json:"reasoning_effort"`
 				} `json:"supports"`
+				Limits struct {
+					Prompt int `json:"max_prompt_tokens"`
+				} `json:"limits"`
 			} `json:"capabilities"`
 			Policy *struct {
 				State string `json:"state"`
@@ -1624,19 +2104,42 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 	var picks []string
 	rank := map[string]int{} // how early a pick stands in for Auto
 	waiting := map[string]bool{}
+	tier := copilotTierOf(app)
+	// notFor is a model Copilot's list says is for other plans than the
+	// account's: its policy reads "enabled" all the same, and Copilot
+	// answers 400 "The requested model is not supported." (plugins#1751:
+	// claude-opus-5.5, for pro_plus, business, enterprise and max). An
+	// account whose plan magpie hasn't read is left its whole list.
+	notFor := func(plans []string) bool {
+		return tier != "" && len(plans) > 0 && !slices.Contains(plans, tier)
+	}
 	copilotSeenMu.Lock()
 	for _, m := range v.Data {
 		if m.Capabilities.Type == "chat" {
-			copilotSeen[m.ID] = copilotAPIs(m.Endpoints)
+			copilotSee(m.ID, m.Endpoints)
 		}
 	}
 	copilotSeenMu.Unlock()
 	for _, m := range v.Data {
-		if m.Capabilities.Type != "chat" || copilotInternal.MatchString(m.ID) || m.Vendor == "Experimental" {
+		if copilotDrawsModel(m.Capabilities.Type, m.ID) && !copilotInternal.MatchString(m.ID) {
+			// an image model (GPT Image 2.5 Flare in Copilot CLI): drawn at
+			// the account's /images API, never offered to an agent's chat
+			if (m.Policy == nil || m.Policy.State == "enabled") && (m.Billing == nil || !notFor(m.Billing.Plans)) {
+				out = append(out, catalog.Model{ID: m.ID, Name: m.Name, Draws: true})
+			}
 			continue
 		}
-		// a model no picker offers is an old snapshot or Copilot's own
-		if !m.Picker && m.Category == "" {
+		if m.Capabilities.Type != "chat" || copilotInternal.MatchString(m.ID) {
+			continue
+		}
+		// a model no picker offers is an old snapshot or Copilot's own; an
+		// Experimental vendor's is Copilot's own too, unless the picker
+		// offers it (#4343: mai-code-2-flash, an Enterprise account's,
+		// served on /responses)
+		if !m.Picker && (m.Category == "" || m.Vendor == "Experimental") {
+			continue
+		}
+		if m.Billing != nil && notFor(m.Billing.Plans) {
 			continue
 		}
 		switch {
@@ -1666,7 +2169,15 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 		default:
 			continue // not the account's to enable: it answers 403
 		}
-		out = append(out, catalog.Model{ID: m.ID, Name: m.Name, Efforts: m.Capabilities.Supports.Efforts, APIs: copilotAPIs(m.Endpoints)})
+		mm := catalog.Model{ID: m.ID, Name: m.Name, Efforts: m.Capabilities.Supports.Efforts, APIs: copilotAPIs(m.Endpoints),
+			// the prompt this account's Copilot takes for the model (936K
+			// for gemini-4-carbon), not models.dev's window for the id
+			// (1048576): over it Copilot answers 400 (codealc on X)
+			Context: catalog.Window(m.Capabilities.Limits.Prompt)}
+		if m.Billing != nil {
+			m.Billing.Prices.apply(&mm)
+		}
+		out = append(out, mm)
 	}
 	// Auto, which Copilot's clients offer every account beside the models
 	// it lists, and the only choice a Student plan has: an account whose
@@ -1687,4 +2198,121 @@ func forgetClaudeStatus() {
 	claudeStatusGen++
 	claudeStatusBusy = false
 	claudeStatusMu.Unlock()
+}
+
+// copilotDrawsModel is whether a /models entry of capabilities.type typ is
+// an image model: Copilot types it for images, or it isn't a chat, embedding
+// or other known type and its id names images.
+func copilotDrawsModel(typ, id string) bool {
+	switch strings.ToLower(typ) {
+	case "image", "images", "image_generation", "image-generation":
+		return true
+	case "chat", "embeddings", "embedding", "completion", "completions":
+		return false
+	}
+	return catalog.DrawsID(id)
+}
+
+// copilotTier is one tier of a Copilot model's billing.token_prices, from
+// API version 2026-06-01 on: prices in AIUs a batch_size of tokens (one
+// AIU a hundredth of a dollar), up to the tier's prompt. 2026-06-01 names
+// the cache read and the prompt cache_price and context_max, 2026-08-01
+// cache_read_price and max_prompt_tokens.
+type copilotTier struct {
+	Input        float64 `json:"input_price"`
+	Output       float64 `json:"output_price"`
+	CacheRead    float64 `json:"cache_read_price"`
+	Cache        float64 `json:"cache_price"`
+	CacheWrite   float64 `json:"cache_write_price"`
+	CacheWrite1h float64 `json:"cache_write_1h_price"`
+	Prompt       int     `json:"max_prompt_tokens"`
+	ContextMax   int     `json:"context_max"`
+}
+
+func (t copilotTier) prompt() int {
+	if t.Prompt > 0 {
+		return t.Prompt
+	}
+	return t.ContextMax
+}
+
+func (t copilotTier) cacheRead() float64 {
+	if t.CacheRead > 0 {
+		return t.CacheRead
+	}
+	return t.Cache
+}
+
+// samePrice is Copilot Chat's test for a long tier that costs nothing
+// more (languageModelAccess.ts drops such a tier).
+func (t copilotTier) samePrice(o copilotTier) bool {
+	return t.Input == o.Input && t.Output == o.Output && t.cacheRead() == o.cacheRead() &&
+		t.CacheWrite == o.CacheWrite && t.CacheWrite1h == o.CacheWrite1h
+}
+
+type copilotTokenPrices struct {
+	Batch   float64      `json:"batch_size"`
+	Default *copilotTier `json:"default"`
+	Long    *copilotTier `json:"long_context"`
+}
+
+// apply sets m's window and price from its Copilot tiers, the way Copilot
+// Chat picks them: a long tier at the default's prices makes the whole
+// window the one agents are told (claude-opus-5.5's 1M); a long tier
+// that costs more keeps the default tier's prompt as the window and the
+// long one as the most it may be raised to (gpt-6-luna's 272K and 872K),
+// priced by a Tier above the default's prompt. With no tiers listed (an
+// older version's flat prices) m is left as it is.
+func (tp copilotTokenPrices) apply(m *catalog.Model) {
+	d := tp.Default
+	if d == nil {
+		return
+	}
+	long := tp.Long
+	// the whole window is the prompt the model's limits say Copilot
+	// takes, else the long tier's: grok-4.7's long tier says 500000 while
+	// Copilot takes 372000
+	full := m.Context
+	if full == 0 && long != nil {
+		full = catalog.Window(long.prompt())
+	}
+	if long != nil && long.samePrice(*d) {
+		m.Context = full
+		long = nil
+	}
+	if long != nil {
+		if w := catalog.Window(d.prompt()); w > 0 && w < full {
+			m.Context, m.MaxContext = w, full
+		}
+	}
+	if d.Input == 0 && d.Output == 0 {
+		// gpt-4.1's all-zero list, batch_size 0: no price, not a free one
+		return
+	}
+	batch := tp.Batch
+	if batch <= 0 {
+		batch = 1e6
+	}
+	usd := func(aiu float64) float64 { return aiu * (1e6 / batch) / 100 }
+	p := &catalog.Price{Input: usd(d.Input), Output: usd(d.Output), CacheRead: usd(d.cacheRead()),
+		CacheWrite: usd(d.CacheWrite), CacheWrite1h: usd(d.CacheWrite1h)}
+	if long != nil && m.MaxContext > 0 {
+		p.Tiers = []catalog.Tier{{Above: m.Context, Input: usd(long.Input), Output: usd(long.Output),
+			CacheRead: usd(long.cacheRead()), CacheWrite: usd(long.CacheWrite), CacheWrite1h: usd(long.CacheWrite1h)}}
+	}
+	m.Price = p
+}
+
+// copilotListPrice is what Copilot's own /models listed the model at for
+// this account (billing.token_prices), with its long-context tier.
+func (p Provider) copilotListPrice(model string) (catalog.Price, bool) {
+	if p.ID != "copilot" {
+		return catalog.Price{}, false
+	}
+	for _, m := range p.liveByID(model) {
+		if m.Price != nil {
+			return *m.Price, true
+		}
+	}
+	return catalog.Price{}, false
 }

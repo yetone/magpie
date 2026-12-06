@@ -43,7 +43,7 @@ func TestInstallNeedsAdmin(t *testing.T) {
 	apps := filepath.Join(root, "Applications")
 	bundle := filepath.Join(apps, "magpie.app")
 	app(t, bundle, "old")
-	staged := filepath.Join(root, "cache", "app", "magpie.app")
+	staged := filepath.Join(root, "cache", "update", stagedName)
 	app(t, staged, "new")
 	os.Chmod(apps, 0o555)
 	defer os.Chmod(apps, 0o755)
@@ -67,7 +67,8 @@ func TestSwapScript(t *testing.T) {
 		t.Skip("the swap runs as root under /bin/sh, on a Mac or Linux")
 	}
 	dir := filepath.Join(t.TempDir(), `it's "a" \ $(dir) `)
-	bundle, staged, old := filepath.Join(dir, "magpie.app"), filepath.Join(dir, "s", "magpie.app"), filepath.Join(dir, "s", "old.app")
+	bundle, staged := filepath.Join(dir, "magpie.app"), filepath.Join(dir, "s", stagedName)
+	old := retiredPath(bundle)
 	app(t, bundle, "old")
 	app(t, staged, "new")
 	if b, err := exec.Command("/bin/sh", "-c", swapScript(staged, bundle, old)).CombinedOutput(); err != nil {
@@ -76,17 +77,65 @@ func TestSwapScript(t *testing.T) {
 	if version(t, bundle) != "new" {
 		t.Error("the new app isn't in place")
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Error("the old app was left behind")
+	// the magpie running from it still starts programs (#4983)
+	if version(t, old) != "old" {
+		t.Error("the app magpie runs from was deleted")
 	}
 
 	// a failed second move puts the app back
 	os.RemoveAll(staged)
+	old = retiredPath(bundle)
 	if exec.Command("/bin/sh", "-c", swapScript(staged, bundle, old)).Run() == nil {
 		t.Error("the swap succeeded without a staged app")
 	}
 	if version(t, bundle) != "new" {
 		t.Error("the app wasn't put back")
+	}
+}
+
+// The script InstallBinaryAsAdmin runs as root copies the download, from
+// magpie's cache on what may be another volume, in beside the program
+// first and renames it over the program after: a mv across volumes is a
+// copy onto the program, and one ended part way (a shutdown) left a
+// half-written program at its path. Run here as the user, in a folder
+// they own.
+func TestAdminSwapScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the swap runs as root under /bin/sh, on a Mac or Linux")
+	}
+	dir := filepath.Join(t.TempDir(), `it's "a" \ $(dir) `)
+	exe, staged := filepath.Join(dir, "bin", "magpie"), filepath.Join(dir, "cache", "magpie.new")
+	os.MkdirAll(filepath.Dir(exe), 0o755)
+	os.MkdirAll(filepath.Dir(staged), 0o755)
+	os.WriteFile(exe, []byte("old"), 0o755)
+	os.WriteFile(staged, []byte("new"), 0o644)
+	script := adminSwapScript(staged, exe)
+	if !strings.Contains(script, "mv -f "+strings.TrimSuffix(shellQuote(filepath.Dir(exe)+string(filepath.Separator)), "'")) {
+		t.Errorf("the program is replaced from elsewhere than its own folder: %s", script)
+	}
+	if b, err := exec.Command("/bin/sh", "-c", script).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "new" {
+		t.Errorf("exe = %q", b)
+	}
+	if fi, err := os.Stat(exe); err != nil || fi.Mode().Perm()&0o111 == 0 {
+		t.Errorf("exe can't be run: %v %v", fi, err)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(exe)); len(left) != 1 {
+		t.Errorf("left beside the program: %v", left)
+	}
+
+	// a failed copy leaves the program as it was, and nothing beside it
+	os.Remove(staged)
+	if exec.Command("/bin/sh", "-c", adminSwapScript(staged, exe)).Run() == nil {
+		t.Error("the swap succeeded without a download")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "new" {
+		t.Errorf("exe = %q after a failed swap", b)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(exe)); len(left) != 1 {
+		t.Errorf("left beside the program: %v", left)
 	}
 }
 

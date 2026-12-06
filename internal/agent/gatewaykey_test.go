@@ -3,6 +3,8 @@ package agent
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -82,8 +84,8 @@ func TestGatewayKeyBeyondLoopback(t *testing.T) {
 }
 
 // T3 Code's magpie instance is Claude Code routed with the gateway's
-// address and the token Claude Code is sent with: beyond loopback that is
-// the LAN sharing key, as at.gwKey() routes Claude Code itself.
+// address and a key naming the instance (gateway.T3Key): beyond loopback
+// that is the LAN sharing key, as at.gwKey() routes Claude Code itself.
 // gateway.Token is turned away there, so T3's every call was answered 401
 // (#1647, ggbdpq).
 func TestT3CodeKeyBeyondLoopback(t *testing.T) {
@@ -120,14 +122,17 @@ func TestT3CodeKeyBeyondLoopback(t *testing.T) {
 	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != lan {
 		t.Errorf("T3 Code at %s: token %q, want the LAN sharing key", wsl, e["ANTHROPIC_AUTH_TOKEN"])
 	}
-	if e := env("http://127.0.0.1:3425"); e["ANTHROPIC_AUTH_TOKEN"] != gateway.Token {
-		t.Errorf("T3 Code on loopback: token %q, want %q", e["ANTHROPIC_AUTH_TOKEN"], gateway.Token)
+	// on this machine, the key naming T3's instance, which the gateway
+	// tells apart from Claude Code's own (gateway.T3Key)
+	t3 := gateway.TokenFor(gateway.T3Key)
+	if e := env("http://127.0.0.1:3425"); e["ANTHROPIC_AUTH_TOKEN"] != t3 {
+		t.Errorf("T3 Code on loopback: token %q, want %q", e["ANTHROPIC_AUTH_TOKEN"], t3)
 	}
 	if err := access.ConfigureLAN(false, false); err != nil {
 		t.Fatal(err)
 	}
-	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != gateway.Token {
-		t.Errorf("T3 Code at %s with nothing shared: token %q, want %q", wsl, e["ANTHROPIC_AUTH_TOKEN"], gateway.Token)
+	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != t3 {
+		t.Errorf("T3 Code at %s with nothing shared: token %q, want %q", wsl, e["ANTHROPIC_AUTH_TOKEN"], t3)
 	}
 }
 
@@ -217,18 +222,25 @@ func TestPinnedGatewayKeyForEveryWriter(t *testing.T) {
 			agy = m[1]
 		}
 		return map[string]string{
-			"agy":        agy,
-			"alma":       almaKey(),
-			"cindy":      cindy.Auth.APIKey,
-			"copilotjb":  jbKey,
-			"cursor":     cursorLocalEnv(gw)[cursorLocalVars[1]],
-			"hanako":     hanakoProvider().APIKey,
-			"openpencil": openPencilEntry(gw).APIKey,
-			"pencil":     pencilProviderJSON(gw)["apiKey"].(string),
-			"vscode":     vscodeStable.token(),
-			"vscodium":   vscodiumKind.token(),
-			"workbuddy":  buddyModel("codebuddy", "m", "m", 0, 0, false, nil)["apiKey"].(string),
-			"zcode":      zc,
+			"agy":          agy,
+			"aionui":       aionuiKey(AionUiLink(gw)),
+			"alma":         almaKey(),
+			"cherrystudio": cherryKey(CherryStudioLink(gw)),
+			"cindy":        cindy.Auth.APIKey,
+			"copilot-app":  strings.TrimPrefix(copilotAppWant(gw).Auth, "Bearer "),
+			"copilotjb":    jbKey,
+			"cursor":       cursorLocalEnv(gw)[cursorLocalVars[1]],
+			"hanako":       hanakoProvider().APIKey,
+			"liveagent":    liveAgentFor(gw).Key,
+			"newmax":       newMaxEntryFor(gw).APIKey,
+			"openclaw":     openClawProviderAt(gw)["apiKey"],
+			"openpencil":   openPencilEntry(gw).APIKey,
+			"pencil":       pencilProviderJSON(gw)["apiKey"].(string),
+			"pi-desktop":   piDesktopRowFor(gw).Key,
+			"vscode":       vscodeStable.token(),
+			"vscodium":     vscodiumKind.token(),
+			"workbuddy":    buddyModel("codebuddy", "m", "m", 0, 0, false, nil)["apiKey"].(string),
+			"zcode":        zc,
 		}
 	}
 	plain := keys()
@@ -246,6 +258,64 @@ func TestPinnedGatewayKeyForEveryWriter(t *testing.T) {
 		}
 		if plain[agent] == lan || !strings.HasPrefix(plain[agent], gateway.Token) {
 			t.Errorf("%s with nothing shared: key %q, want magpie's own", agent, plain[agent])
+		}
+	}
+}
+
+// cherryKey is the apiKey Cherry Studio's link hands it.
+func cherryKey(link string) string {
+	v, _ := url.ParseQuery(strings.TrimPrefix(link, CherryStudioScheme))
+	b, _ := base64.StdEncoding.DecodeString(v.Get("data"))
+	var p struct {
+		APIKey string `json:"apiKey"`
+	}
+	json.Unmarshal(b, &p)
+	return p.APIKey
+}
+
+// aionuiKey is the api_key AionUi's link hands it.
+func aionuiKey(link string) string {
+	v, _ := url.ParseQuery(strings.TrimPrefix(link, AionUiScheme))
+	return v.Get("api_key")
+}
+
+// A command run here (magpie mcp, magpie tool) sends the sharing key only
+// to this computer's own gateway: its pinned address or an address one of
+// its network cards has. MAGPIE_GATEWAY naming another computer gets the
+// loopback token, never the key that spends what this magpie shares.
+func TestClientKeyOnlyForThisComputer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "192.0.2.1:3425")
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { access.ConfigureLAN(false, false) })
+	lan := access.LANSecret()
+	if lan == "" {
+		t.Fatal("no sharing key made")
+	}
+	was := localIP
+	t.Cleanup(func() { localIP = was })
+	localIP = func(ip net.IP) bool { return ip.Equal(net.ParseIP("10.9.8.7")) }
+	for base, want := range map[string]string{
+		"http://127.0.0.1:3425":              gateway.Token,
+		"http://localhost:3425":              gateway.Token,
+		"http://192.0.2.1:3425":              lan, // MAGPIE_ADDR
+		"http://192.0.2.1:3425/":             lan,
+		"http://10.9.8.7:3425":               lan, // a network card's
+		"http://198.51.100.7:3425":           gateway.Token,
+		"http://10.9.8.70:3425":              gateway.Token,
+		"http://friend.example:3425":         gateway.Token,
+		"https://magpie.example.com":         gateway.Token,
+		"http://[2001:db8::1]:3425":          gateway.Token,
+		"http://192.0.2.1.nip.io:3425":       gateway.Token,
+		"http://user@198.51.100.7:3425/":     gateway.Token,
+		"http://10.9.8.7:3425@evil.example":  gateway.Token,
+		"http://127.0.0.1:3425@evil.example": gateway.Token,
+		"http://evil.example#@10.9.8.7":      gateway.Token,
+	} {
+		if got := ClientKeyAt(base); got != want {
+			t.Errorf("ClientKeyAt(%q) = %q, want %q", base, got, want)
 		}
 	}
 }

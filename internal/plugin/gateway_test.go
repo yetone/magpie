@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/filememo"
 )
 
 func gatewayFixture(t *testing.T, source string) string {
@@ -26,6 +28,38 @@ func gatewayFixture(t *testing.T, source string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// TestHasGatewayLooksOnceASecond: every request asks HasGateway, so it
+// reads the plugins at most once a second (#3725), and at once after magpie
+// wrote a file of its own.
+func TestHasGatewayLooksOnceASecond(t *testing.T) {
+	sandbox(t)
+	dir := gatewayFixture(t, `export function onRequest(body){return body}`)
+	if !HasGateway() {
+		t.Fatal("a plugin with hooks has no gateway")
+	}
+	pkg := filepath.Join(dir, "package.json")
+	if err := os.WriteFile(pkg, []byte(`{"name":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !HasGateway() {
+		t.Fatal("the plugins were read again within the second")
+	}
+	filememo.Forget()
+	if HasGateway() {
+		t.Fatal("magpie's own write wasn't looked at")
+	}
+	if err := os.WriteFile(pkg, []byte(`{"magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// a second later: the look is due
+	c := *hasGateway.Load()
+	c.until = time.Now().UnixNano()
+	hasGateway.Store(&c)
+	if !HasGateway() {
+		t.Fatal("another program's change wasn't seen a second later")
+	}
 }
 
 func TestGatewayHookWaitsForStartingHost(t *testing.T) {
@@ -187,6 +221,13 @@ func TestGatewayHookCannotChangeModelOrStream(t *testing.T) {
 func TestGatewayRunCapacityAndRelease(t *testing.T) {
 	sandbox(t)
 	gatewayFixture(t, `export function onRequest(body){return body}`)
+	// Capacity is what this test checks. Warm the host outside GatewayBegin's
+	// eleven-second first-request bound, which a busy machine can spend on setup.
+	warm, cancelWarm := context.WithTimeout(t.Context(), time.Minute)
+	defer cancelWarm()
+	if err := Warm(warm); err != nil {
+		t.Fatalf("warming the plugin host: %v", err)
+	}
 	runs := make([]*GatewayRun, 0, 128)
 	t.Cleanup(func() {
 		for _, run := range runs {
@@ -267,7 +308,7 @@ func TestGatewayHookMixedPiPackage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	installPinnedPi(t, ctx)
-	dir := t.TempDir()
+	dir := filepath.Join(Dir(), "mixed-pi-package") // where pi resolves to the pinned one (installPinnedPi)
 	if err := os.MkdirAll(filepath.Join(dir, "extensions"), 0o755); err != nil {
 		t.Fatal(err)
 	}

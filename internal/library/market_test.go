@@ -2,6 +2,7 @@ package library
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/yetone/magpie/internal/gateway"
 )
 
 func registryEntry(t *testing.T, s string) *registryServer {
@@ -116,6 +119,78 @@ func TestMetaDescription(t *testing.T) {
 	} {
 		if got := metaDescription([]byte(page)); got != want {
 			t.Errorf("%s: %q, want %q", page, got, want)
+		}
+	}
+}
+
+// @qingnianxiaozhe on X: of five Cloudflare servers added by hand only
+// Cloudflare Docs, the featured one, had an icon. The registry lists
+// Cloudflare's as one server with 15 remotes under mcp.cloudflare.com,
+// the domain its name proves, and every remote of a registry server, or
+// a host under that domain, takes its icon.
+func TestPublisherIcons(t *testing.T) {
+	icon := func(id string) string {
+		i := slices.IndexFunc(popularServers(), func(m MarketServer) bool { return m.ID == id })
+		if i < 0 || popularServers()[i].Icon == "" {
+			t.Fatalf("%s isn't in the crawl with an icon", id)
+		}
+		return popularServers()[i].Icon
+	}
+	l := &Library{}
+	remote := func(u string) *Server { return &Server{Name: "x", Transport: "http", URL: u} }
+	for u, want := range map[string]string{
+		"https://mcp.cloudflare.com/mcp":                    gh("cloudflare"),
+		"https://bindings.mcp.cloudflare.com/mcp":           gh("cloudflare"),
+		"https://builds.mcp.cloudflare.com/mcp":             gh("cloudflare"),
+		"https://observability.mcp.cloudflare.com/mcp":      gh("cloudflare"),
+		"https://observability.mcp.cloudflare.com/sse":      gh("cloudflare"),
+		"https://docs.mcp.cloudflare.com/mcp":               gh("cloudflare"),
+		"https://mcp.eu.postman.com/minimal":                icon("com.postman/postman-mcp-server"),
+		"https://mcp.cryptosieve.com/mcp":                   icon("io.github.atilaahmettaner/tradingview-mcp"), // a GitHub account's: its remotes only
+		"https://tcb-api.cloud.tencent.com/mcp/v1?env_id=a": icon("io.github.TencentCloudBase/cloudbase-mcp"),  // its query left out
+		"https://cloudflare.com/mcp":                        "",                                                // above the domain proved
+		"https://mcpcloudflare.com/mcp":                     "",
+		"https://evil.mcp.cloudflare.com.example.org/mcp":   "",
+		"https://other.cryptosieve.com/mcp":                 "",
+		"https://mcp.example.org/mcp":                       "",
+	} {
+		if got := serverIcon(l, remote(u)); got != want {
+			t.Errorf("%s: %q, want %q", u, got, want)
+		}
+	}
+	if got := serverIcon(l, &Server{Name: "x", Command: "npx", Args: []string{"mcp.cloudflare.com"}}); got != "" {
+		t.Errorf("a local server: %q", got)
+	}
+
+	// a search's servers too, and two publishers at one match are none
+	seenServers.Lock()
+	seenServers.m["dev.acme/one"] = MarketServer{ID: "dev.acme/one", Icon: "https://acme.dev/a.png", addrs: addrsOf("https://mcp.acme.dev/mcp")}
+	seenServers.m["dev.acme.eu/one"] = MarketServer{ID: "dev.acme.eu/one", Icon: "https://acme.dev/eu.png"}
+	seenServers.m["io.github.x/twin"] = MarketServer{ID: "io.github.x/twin", Icon: gh("x"), addrs: addrsOf("https://twin.example.net/mcp")}
+	seenServers.m["io.github.y/twin"] = MarketServer{ID: "io.github.y/twin", Icon: gh("y"), addrs: addrsOf("https://twin.example.net/mcp")}
+	seenServers.Unlock()
+	t.Cleanup(func() {
+		seenServers.Lock()
+		for _, id := range []string{"dev.acme/one", "dev.acme.eu/one", "io.github.x/twin", "io.github.y/twin"} {
+			delete(seenServers.m, id)
+		}
+		seenServers.Unlock()
+	})
+	for u, want := range map[string]string{
+		"https://tools.acme.dev/mcp":    "https://acme.dev/a.png",
+		"https://mcp.eu.acme.dev/mcp":   "https://acme.dev/eu.png", // the closer domain
+		"https://twin.example.net/mcp/": "",
+	} {
+		if got := serverIcon(l, remote(u)); got != want {
+			t.Errorf("%s: %q, want %q", u, got, want)
+		}
+		if got := serverIcon(l, remote(u)); got != "" && !offered(got) {
+			t.Errorf("%s: %s isn't offered", u, got)
+		}
+	}
+	for _, o := range registryOwners() {
+		if !offered(o.icon) {
+			t.Errorf("%v: %s isn't offered", o.addrs, o.icon)
 		}
 	}
 }
@@ -233,12 +308,35 @@ func TestFeaturedSkills(t *testing.T) {
 	t.Cleanup(func() { popular.Lock(); popular.list = nil; popular.Unlock() })
 
 	list, _ := MarketSkills("")
-	if len(list) != 2 || list[0].ID != "magpie-community/plugins/magpie-quota" || !list[0].Official || !list[0].Featured ||
-		list[0].Description == "" || list[0].Icon != gh("magpie-community") || !offered(list[0].Icon) || list[1].ID != "o/r/pdf" {
+	if len(list) != 5 || list[0].ID != "magpie-community/plugins/magpie-setup" || list[1].ID != "magpie-community/plugins/magpie-quota" || list[2].ID != "magpie-community/plugins/magpie-sessions" ||
+		list[3].ID != "magpie-community/plugins/magpie-api" || list[4].ID != "o/r/pdf" {
 		t.Fatalf("market: %+v", list)
 	}
-	if list, _ := MarketSkills("quota"); len(list) == 0 || list[0].SkillID != "magpie-quota" {
+	for _, m := range list[:4] {
+		if !m.Official || !m.Featured || m.Description == "" || m.Icon != gh("magpie-community") || !offered(m.Icon) {
+			t.Fatalf("magpie's own: %+v", m)
+		}
+	}
+	if list, _ := MarketSkills("quota"); len(list) == 0 || list[0].SkillID != "magpie-quota" || slices.ContainsFunc(list, func(m MarketSkill) bool { return m.SkillID == "magpie-setup" }) {
 		t.Fatalf("quota: %+v", list)
+	}
+	// yansheng1003 on X: an agent searches every agent's sessions
+	for _, q := range []string{"sessions", "conversation"} {
+		if list, _ := MarketSkills(q); len(list) == 0 || list[0].SkillID != "magpie-sessions" {
+			t.Fatalf("%s: %+v", q, list)
+		}
+	}
+	// Leyuu_5 on X: an agent sets magpie up; found by what a user searches
+	for _, q := range []string{"setup", "routing", "gateway key"} {
+		if list, _ := MarketSkills(q); len(list) == 0 || list[0].SkillID != "magpie-setup" {
+			t.Fatalf("%s: %+v", q, list)
+		}
+	}
+	// thedavidweng on X: an orchestrating agent reads magpie's own API
+	for _, q := range []string{"http api", "orchestrat", "magpie-api"} {
+		if list, _ := MarketSkills(q); len(list) == 0 || list[0].SkillID != "magpie-api" {
+			t.Fatalf("%s: %+v", q, list)
+		}
 	}
 	if list, _ := MarketSkills("pdf"); slices.ContainsFunc(list, func(m MarketSkill) bool { return m.Featured }) {
 		t.Fatalf("pdf: %+v", list)
@@ -358,5 +456,382 @@ func TestMarketSkillHadByName(t *testing.T) {
 		if got := l.haveSkill(c.source, c.id, c.name); got != c.want {
 			t.Errorf("haveSkill(%s, %s) = %q, want %q", c.source, c.id, got, c.want)
 		}
+	}
+}
+
+// Magpie Browser is magpie's own too, `magpie mcp browser`, given only to
+// the agents picked for it: it acts as the user wherever they're signed in.
+func TestMagpieBrowserIsOptIn(t *testing.T) {
+	sandbox(t)
+	ok(t)(InstallServer(browserServerName, nil, nil))
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(m MarketServer) bool { return m.ID == browserServerName })
+	if i < 0 || !list[i].OptIn || list[i].Have != browserServerName {
+		t.Fatalf("market: %+v", list)
+	}
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(browserServerName)
+	if s == nil || len(s.Agents) != 0 || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp browser" {
+		t.Fatalf("added as %+v", s)
+	}
+	if v, ok := valueOf((&mcpFile{Format: fmtCodex}).encode(s), "tool_timeout_sec"); !ok || v != 120 {
+		t.Fatalf("Codex's entry: tool_timeout_sec = %v %v", v, ok)
+	}
+}
+
+// Magpie Web Search is magpie's own too, `magpie mcp search` (lutra_fs on
+// Discord: Settings named the search MCP, the Library didn't have it),
+// given only to the agents picked for it: a search costs what the search
+// set in Settings charges.
+func TestMagpieWebSearchIsOptIn(t *testing.T) {
+	sandbox(t)
+	ok(t)(InstallServer(searchServerName, nil, nil))
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(m MarketServer) bool { return m.ID == searchServerName })
+	if i < 0 || !list[i].OptIn || list[i].Have != searchServerName || list[i].Title != "Magpie Web Search" {
+		t.Fatalf("market: %+v", list)
+	}
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(searchServerName)
+	if s == nil || len(s.Agents) != 0 || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp search" {
+		t.Fatalf("added as %+v", s)
+	}
+	if v, ok := valueOf((&mcpFile{Format: fmtCodex}).encode(s), "tool_timeout_sec"); !ok || v != 120 {
+		t.Fatalf("Codex's entry: tool_timeout_sec = %v %v", v, ok)
+	}
+	// written by hand with another magpie binary, it is the same server
+	other := Server{Name: "web", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "search"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+}
+
+// Magpie Image Recognition is in Discover beside Magpie Image and Magpie
+// Web Search, added for no agent until the user picks them, with time to
+// look (matrix0487 on Discord); any binary's `mcp vision` is the same
+// server.
+func TestMagpieImageRecognitionIsOptIn(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{selfServerName, searchServerName, visionServerName} {
+		if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == id && m.OptIn }) {
+			t.Fatalf("%s not in Discover: %+v", id, list)
+		}
+	}
+	ok(t)(InstallServer(visionServerName, nil, nil))
+	list, err = MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(m MarketServer) bool { return m.ID == visionServerName })
+	if i < 0 || list[i].Have != visionServerName || list[i].Title != "Magpie Image Recognition" {
+		t.Fatalf("market: %+v", list)
+	}
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(visionServerName)
+	if s == nil || len(s.Agents) != 0 || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp vision" {
+		t.Fatalf("added as %+v", s)
+	}
+	if v, ok := valueOf((&mcpFile{Format: fmtCodex}).encode(s), "tool_timeout_sec"); !ok || v != 120 {
+		t.Fatalf("Codex's entry: tool_timeout_sec = %v %v", v, ok)
+	}
+	other := Server{Name: "eyes", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "vision"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+	if search := (Server{Name: "web", Transport: "stdio", Command: s.Command, Args: []string{"mcp", "search"}}); serverKey(&search) == serverKey(s) {
+		t.Fatal("vision and search share a key")
+	}
+}
+
+// Magpie Memory is offered beside magpie's other servers and, being there
+// to be shared, is given to every agent that can take it when added; a
+// copy at another path is the same server.
+func TestMemoryServerInDiscover(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == memoryServerName && !m.OptIn }) {
+		t.Fatalf("%s not in Discover for everyone: %+v", memoryServerName, list)
+	}
+	ok(t)(InstallServer(memoryServerName, nil, nil))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(memoryServerName)
+	if s == nil || len(s.Agents) == 0 || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp memory" {
+		t.Fatalf("added as %+v", s)
+	}
+	other := Server{Name: "mem", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "memory"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+}
+
+// Magpie Sessions is offered beside magpie's other servers but, since an
+// agent given it reads the user's other conversations, only to the agents
+// picked for it; it acts as this computer's user, and a copy at another
+// path is the same server.
+func TestSessionsServerInDiscover(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == sessionsServerName && m.OptIn }) {
+		t.Fatalf("%s not in Discover as opt-in: %+v", sessionsServerName, list)
+	}
+	ok(t)(InstallServer(sessionsServerName, nil, []string{"claude"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(sessionsServerName)
+	if s == nil || strings.Join(s.Agents, ",") != "claude" || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp sessions" {
+		t.Fatalf("added as %+v", s)
+	}
+	if !hereOnly(s) {
+		t.Fatal("the sessions server is offered to other computers")
+	}
+	other := Server{Name: "said", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "sessions"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+	if mem := (Server{Name: "m", Transport: "stdio", Command: s.Command, Args: []string{"mcp", "memory"}}); serverKey(&mem) == serverKey(s) {
+		t.Fatal("memory and sessions share a key")
+	}
+}
+
+// Magpie Settings is offered beside magpie's other servers but, since an
+// agent given it changes what other agents run on, only to the agents
+// picked for it; it acts as this computer's user, so the hub gives it to
+// no other computer, and a copy at another path is the same server.
+func TestSettingsServerInDiscover(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == settingsServerName && m.OptIn }) {
+		t.Fatalf("%s not in Discover as opt-in: %+v", settingsServerName, list)
+	}
+	ok(t)(InstallServer(settingsServerName, nil, []string{"claude"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(settingsServerName)
+	if s == nil || strings.Join(s.Agents, ",") != "claude" || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp settings" {
+		t.Fatalf("added as %+v", s)
+	}
+	if !hereOnly(s) || !hubServerOf(s).HereOnly {
+		t.Fatal("the settings server is offered to other computers")
+	}
+	if (gateway.HubVisitor{Away: true, Key: "k1"}).Gives(hubServerOf(s)) {
+		t.Fatal("a keyed visitor from another computer is given the settings server")
+	}
+	other := Server{Name: "conf", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "settings"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+	if said := (Server{Name: "s", Transport: "stdio", Command: s.Command, Args: []string{"mcp", "sessions"}}); serverKey(&said) == serverKey(s) {
+		t.Fatal("sessions and settings share a key")
+	}
+}
+
+// EverMe and Nowledge Mem are offered as memory sources, each added in one
+// step with what its own docs give (OipsAnthony on X).
+func TestThirdPartyMemoryServers(t *testing.T) {
+	sandbox(t)
+	ok(t)(InstallServer("nowledge-mem", nil, []string{"claude"}))
+	if _, err := InstallServer("everme-memory", nil, []string{"claude"}); err == nil {
+		t.Fatal("EverMe added without its token")
+	}
+	ok(t)(InstallServer("everme-memory", map[string]string{"EVERME_AGENT_ID": "agt_1", "EVERME_AGENT_TOKEN": "evt_x"}, []string{"claude"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, e := l.server("nowledge-mem"), l.server("everme-memory")
+	if n == nil || n.Transport != "http" || n.URL != "http://127.0.0.1:14242/mcp" || len(n.Headers) != 0 {
+		t.Fatalf("nowledge %+v", n)
+	}
+	if e == nil || e.Command != "npx" || strings.Join(e.Args, " ") != "-y @everme/memory-mcp" ||
+		e.Env["EVERME_API_BASE"] != "https://api.everme.evermind.ai" || e.Env["EVERME_AGENT_TOKEN"] != "evt_x" || e.Env["EVERME_AGENT_ID"] != "agt_1" {
+		t.Fatalf("everme %+v", e)
+	}
+}
+
+func TestMarketSearchRanksAllSources(t *testing.T) {
+	sandbox(t)
+	servers := []string{`{"name":"io.github.morluto/rea","title":"REA","packages":[{"registryType":"npm","identifier":"rea-agents"}]}`}
+	for i := range 100 {
+		servers = append(servers, fmt.Sprintf(`{"name":"io.github.read/read-%d","title":"Read %d","description":"A read server.","packages":[{"registryType":"npm","identifier":"read-%d"}]}`, i, i, i))
+	}
+	fakeRegistry(t, servers...)
+
+	list, err := MarketServers("REA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) == 0 || list[0].ID != "io.github.morluto/rea" {
+		t.Fatalf("REA ranking: first=%+v, total=%d", list[:min(len(list), 3)], len(list))
+	}
+	if slices.IndexFunc(list, func(m MarketServer) bool {
+		return m.Featured && strings.Contains(strings.ToLower(m.Description), "real")
+	}) >= 0 {
+		t.Fatalf("description-only featured match was offered: %+v", list)
+	}
+}
+
+func TestMarketSearchMatchTiers(t *testing.T) {
+	for _, c := range []struct {
+		name, text, q string
+		want          bool
+	}{
+		{"description mid-word", "Reads files and searches", "rea", false},
+		{"description word", "Use a postgres database", "postgres", true},
+		{"multi-word description", "A browser automation server", "browser automation", true},
+		{"Chinese description", "用于文件系统访问", "文件系统", true},
+		{"long query mid-word", "Reads databases", "atabase", true},
+		{"short Chinese query mid-text", "用于文件访问", "文件", true},
+		{"package prefix", "@acme/postgres-mcp", "postgres", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := MarketServer{Description: c.text}
+			if c.name == "package prefix" {
+				m.server = Server{Command: "npx", Args: []string{"-y", m.Name}}
+				m.server.Args[1] = c.text
+			}
+			if _, got := marketScore(m, c.q); got != c.want {
+				t.Fatalf("marketScore(%q, %q) matched %v, want %v", c.text, c.q, got, c.want)
+			}
+		})
+	}
+}
+
+// A word search lists every server that has the word, however many, each
+// once at its best score (#7891): ranking the sources together dropped
+// everything past 100, and a server two sources gave kept its first score.
+func TestMarketBestKeepsEveryServerOnce(t *testing.T) {
+	var list []scored
+	for i := range 150 {
+		m := MarketServer{ID: fmt.Sprintf("s%d", i)}
+		m.server = Server{Command: "npx", Args: []string{"-y", fmt.Sprintf("pkg-%d", i)}}
+		list = append(list, scored{m: m, score: 1000})
+	}
+	again := list[149]
+	again.score = 8000
+	list = append(list, again)
+	out := best(list)
+	if len(out) != 150 {
+		t.Fatalf("%d servers, want 150", len(out))
+	}
+	if out[0].ID != "s149" || out[1].ID != "s0" {
+		t.Fatalf("order: %s, %s, …", out[0].ID, out[1].ID)
+	}
+}
+
+func TestReaKeepsItsOwnLogo(t *testing.T) {
+	const logo = "https://rea.tools/assets/favicon.svg"
+	i := slices.IndexFunc(popularServers(), func(m MarketServer) bool { return m.ID == "io.github.morluto/rea" })
+	if i < 0 || popularServers()[i].Icon != logo {
+		t.Fatalf("crawl icon: %v", i)
+	}
+	var r registryServer
+	if err := json.Unmarshal([]byte(`{"name":"io.github.morluto/rea","repository":{"url":"https://github.com/morluto/rea"},"packages":[{"registryType":"npm","identifier":"rea-agents","transport":{"type":"stdio"}}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := fromRegistry(&r)
+	if !ok || m.Icon != logo {
+		t.Fatalf("live icon: %q %v", m.Icon, ok)
+	}
+	s := popularServers()[i].server
+	l := &Library{Icons: map[string]string{serverKey(&s): gh("morluto")}}
+	if got := serverIcon(l, &s); got != logo {
+		t.Fatalf("added with the avatar: %q", got)
+	}
+	if !offered(logo) {
+		t.Fatal("not offered")
+	}
+}
+
+// RockyShowlle on X: Figma couldn't be connected. Discover found Figma's
+// remote server only as the registry's com.figma.mcp/mcp, added as "mcp"
+// and put behind the MCP router, which can't sign in to it (Figma admits
+// only the apps it lists, #1619). Searching figma now offers Figma, added
+// as figma and kept direct so each agent signs in itself, and Figma
+// Desktop, the server Figma's desktop app runs at 127.0.0.1:3845/mcp for
+// any app, which the router serves like any other.
+func TestFigmaInTheMarket(t *testing.T) {
+	hubSandbox(t)
+	fakeRegistry(t, `{"name": "com.figma.mcp/mcp", "title": "Figma MCP Server", "remotes": [{"type": "streamable-http", "url": "https://mcp.figma.com/mcp"}]}`)
+	list, err := MarketServers("figma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range list {
+		if m.server.URL == "https://mcp.figma.com/mcp" || m.server.URL == "http://127.0.0.1:3845/mcp" {
+			ids = append(ids, m.ID)
+		}
+	}
+	if !slices.Equal(ids, []string{"figma", "figma-desktop"}) || list[0].ID != "figma" || list[1].ID != "figma-desktop" {
+		t.Fatalf("figma finds %v first of %d", ids, len(list))
+	}
+	if !list[0].SignIn || list[1].SignIn {
+		t.Fatalf("sign-in: %v %v", list[0].SignIn, list[1].SignIn)
+	}
+
+	ok(t)(SetMCPHub(true))
+	ok(t)(InstallServer("figma", nil, []string{"claude"}))
+	ok(t)(InstallServer("figma-desktop", nil, []string{"claude"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := l.server("figma"); s == nil || s.URL != "https://mcp.figma.com/mcp" || s.Hub != HubDirect {
+		t.Fatalf("figma %+v", s)
+	}
+	if s := l.server("figma-desktop"); s == nil || s.URL != "http://127.0.0.1:3845/mcp" || s.Transport != "http" || s.Hub != "" || len(s.Headers) != 0 {
+		t.Fatalf("figma-desktop %+v", s)
+	}
+	got, err := targetByID("claude").MCP.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got["figma"]; s == nil || s.URL != "https://mcp.figma.com/mcp" {
+		t.Fatalf("Claude Code isn't given Figma's own address: %+v", got)
+	}
+	if got["figma-desktop"] != nil || got[HubEntry] == nil {
+		t.Fatalf("Figma Desktop isn't behind the router: %+v", got)
+	}
+	var routed []string
+	for _, s := range hubServers("claude") {
+		routed = append(routed, s.Name)
+	}
+	if !slices.Contains(routed, "figma-desktop") || slices.Contains(routed, "figma") {
+		t.Fatalf("the router serves %v", routed)
 	}
 }

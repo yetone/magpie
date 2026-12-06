@@ -7,18 +7,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/iconproxy"
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 // A provider's own picture lives in the icons folder beside providers.json,
@@ -29,7 +31,7 @@ const iconPrefix = "file:"
 // MaxIcon is the largest picture magpie keeps for a provider.
 const MaxIcon = 1 << 20
 
-var iconName = regexp.MustCompile(`^[0-9a-f]{16}\.(png|jpg|gif|webp|ico|svg)$`)
+var iconName = lazyre.New(`^[0-9a-f]{16}\.(png|jpg|gif|webp|ico|svg)$`)
 
 // IconDir is where pictures given to providers are kept.
 func IconDir() string { return filepath.Join(filepath.Dir(Path()), "icons") }
@@ -79,7 +81,11 @@ func FetchIcon(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fetchIcon(ctx, iconClient(), iconproxy.URL(u))
+	c := iconClient()
+	// the client is this fetch's alone: the connection it made, left idle
+	// in the transport's pool, is dropped by nobody else (#4824)
+	defer c.CloseIdleConnections()
+	return fetchIcon(ctx, c, iconproxy.URL(u))
 }
 
 // iconClient is the client FetchIcon uses; tests point it at a local proxy.
@@ -132,30 +138,23 @@ func publicHost(ctx context.Context, host string) error {
 	return err
 }
 
-// Loon synthesizes AAAA records by embedding its fake IPv4 in fd27:712::/96.
-// Prefer the matching A record already accepted by our IPv4 guard. Do not
-// dial the private IPv6 address or exempt the whole ULA prefix: an unpaired
-// record (or any other private answer) still fails the check.
-var loonIconPrefix = netip.MustParsePrefix("fd27:712::/96")
-
+// iconIPs is ips without the AAAA records Loon synthesizes for an A
+// answer beside them (netguard.LoonPaired), nor a fake-IP resolver's
+// fake AAAA beside its fake A (netguard.FakePaired); that A answer is
+// judged in their place. It is an error when any other is not public.
 func iconIPs(host string, ips []net.IPAddr) ([]net.IPAddr, error) {
+	all := make([]netip.Addr, len(ips))
+	for i, ip := range ips {
+		all[i], _ = netip.AddrFromSlice(ip.IP)
+	}
 	var allowed []net.IPAddr
-	for _, ip := range ips {
+	for i, ip := range ips {
 		if publicIP(ip.IP) {
 			allowed = append(allowed, ip)
 			continue
 		}
-		if addr, ok := netip.AddrFromSlice(ip.IP); ok && loonIconPrefix.Contains(addr) {
-			paired := false
-			for _, other := range ips {
-				if v4 := other.IP.To4(); v4 != nil && publicIP(v4) && v4.Equal(ip.IP[12:]) {
-					paired = true
-					break
-				}
-			}
-			if paired {
-				continue
-			}
+		if netguard.LoonPaired(all[i].Unmap(), all) || netguard.FakePaired(all[i], all) {
+			continue
 		}
 		return nil, errorf("the icon host %s resolves to %s, which is not public", host, ip.IP)
 	}
@@ -208,49 +207,17 @@ func publicDial(ctx context.Context, dial func(context.Context, string, string) 
 	return nil, lastErr
 }
 
-// publicIP is true for an address on the open internet: not loopback,
-// private, link-local, unspecified, multicast or otherwise reserved.
-//
-// 198.18.0.0/15, RFC 2544's benchmarking range, is let through: Clash's TUN
-// mode with fake-ip and Surge's enhanced mode answer every name with an
-// address there and carry the connection to the real host through the proxy
-// (#252). No machine on the user's network sits in that range, so a fetch
-// aimed at it reaches the internet host the name stands for, not this
-// computer or the LAN.
+// publicIP is true for an address an icon may be fetched from: one on the
+// open internet (netguard.Public, the gateway's rule), or a fake-IP
+// resolver's answer in 198.18.0.0/15 (netguard.FakeIP): Clash's TUN mode
+// with fake-ip and Surge's enhanced mode answer every name with an
+// address there and carry the connection to the real host through the
+// proxy (#252). No machine on the user's network sits in that range, so a
+// fetch aimed at it reaches the internet host the name stands for, not
+// this computer or the LAN.
 func publicIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
-		return false
-	}
-	if v4 := ip.To4(); v4 != nil {
-		// 100.64/10 carrier NAT, 192.0.0.0/24, 192.0.2/24 and friends:
-		// never a public web host.
-		switch {
-		case v4[0] == 100 && v4[1]&0xc0 == 64:
-			return false
-		case v4[0] == 192 && v4[1] == 0 && v4[2] == 0:
-			return false
-		case v4[0] == 192 && v4[1] == 0 && v4[2] == 2:
-			return false
-		case v4[0] == 198 && v4[1] == 51 && v4[2] == 100:
-			return false
-		case v4[0] == 203 && v4[1] == 0 && v4[2] == 113:
-			return false
-		}
-		return true
-	}
-	// IPv6: unique local (fc00::/7) and 6to4/teredo tunnels are not public
-	// web hosts either.
-	if len(ip) == net.IPv6len {
-		if ip[0]&0xfe == 0xfc {
-			return false
-		}
-		if ip[0] == 0x20 && ip[1] == 0x02 {
-			return false // 2002::/16 6to4
-		}
-	}
-	return true
+	a, ok := netip.AddrFromSlice(ip)
+	return ok && (netguard.Public(a) || netguard.FakeIP(a))
 }
 
 // fetchIcon is the download itself, split out so tests can point it at a
@@ -276,7 +243,32 @@ func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	if err != nil {
 		return "", errorf("could not read the icon: %v", err)
 	}
-	return StoreIcon(b)
+	icon, err := StoreIcon(b)
+	if err != nil && webPage(res.Header.Get("Content-Type"), b) {
+		u := res.Request.URL
+		return "", &pageError{origin: u.Scheme + "://" + u.Host + "/", err: err}
+	}
+	return icon, err
+}
+
+// pageError is fetchIcon's answer when the address served a web page, not a
+// picture: origin is where the page came from, for a caller that takes the
+// address as a website (iconFromURL). It reads as the picture's error.
+type pageError struct {
+	origin string
+	err    error
+}
+
+func (e *pageError) Error() string { return e.err.Error() }
+func (e *pageError) Unwrap() error { return e.err }
+
+// webPage is whether a body that isn't a picture is an HTML page, by its
+// Content-Type or, for a server that names none or a wrong one, its bytes.
+func webPage(ctype string, b []byte) bool {
+	if mt, _, err := mime.ParseMediaType(ctype); err == nil && (mt == "text/html" || mt == "application/xhtml+xml") {
+		return true
+	}
+	return strings.HasPrefix(http.DetectContentType(b), "text/html")
 }
 
 // StoreIconFile is StoreIcon for a picture on disk.
@@ -316,8 +308,9 @@ func iconExt(b []byte) string {
 }
 
 // pruneIcons removes pictures no provider points at any more, nor a plugin
-// gave its provider (PluginIcon). One picked in the editor is stored
-// before its provider is saved, so a fresh one stays.
+// gave its provider (PluginIcon), nor a partner listed now shows. One
+// picked in the editor is stored before its provider is saved, so a fresh
+// one stays.
 func pruneIcons(f file) {
 	used := map[string]bool{}
 	for _, p := range f.Providers {
@@ -326,6 +319,9 @@ func pruneIcons(f file) {
 		}
 	}
 	for _, name := range keptPluginIcons() {
+		used[name] = true
+	}
+	for _, name := range keptPartnerIcons() {
 		used[name] = true
 	}
 	ents, _ := os.ReadDir(IconDir())
@@ -337,4 +333,5 @@ func pruneIcons(f file) {
 			os.Remove(filepath.Join(IconDir(), e.Name()))
 		}
 	}
+	pruneSmallIcons()
 }

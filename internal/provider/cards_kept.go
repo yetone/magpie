@@ -34,7 +34,7 @@ func accountCard(agent string) cardFace {
 	case "claude":
 		return cardFace{"Claude Code", "claude-color"}
 	case "codex":
-		return cardFace{"Codex", "codex-color"}
+		return cardFace{"ChatGPT", "codex-color"}
 	case "copilot":
 		return cardFace{"Copilot", "githubcopilot"}
 	case QoderCNID:
@@ -119,11 +119,12 @@ func withAccountReadings(cards []SubscriptionQuota) []SubscriptionQuota {
 	}
 	read := map[string]SubscriptionQuota{}
 	c := &loginUsageCache
+	now := time.Now()
 	c.Lock()
 	for _, l := range ls {
 		k := l.Agent + "/" + strings.ToLower(l.User)
 		if e, ok := c.m[k]; ok {
-			read[k] = e.read
+			read[k] = e.asOf(now).read
 		}
 	}
 	c.Unlock()
@@ -164,7 +165,12 @@ func withAccountReadings(cards []SubscriptionQuota) []SubscriptionQuota {
 // are kept apart from the readings (claudeUsage), and telling them drops
 // the account's reading (StaleAllowance), so a magpie only requests reach
 // (`magpie serve` for a Remote magpie) had a card for nobody (#2206,
-// SuInk). A reading started after it stands, as it is newer.
+// SuInk). A reading started after it stands, as it is newer, unless it
+// failed: a card that stands in for a failed read (AsOf, Error) is the
+// snapshot from before, and what was heard since it was made, while it
+// stands (claudeHeardStands), is newer than that (mayne_wong on X: a
+// setup-token account, which /usage never reads, showed a two-day-old
+// snapshot after every refresh while Routing showed its last reply's).
 func withHeardClaude(q SubscriptionQuota, l Login) SubscriptionQuota {
 	if l.Agent != "claude" {
 		return q
@@ -172,12 +178,36 @@ func withHeardClaude(q SubscriptionQuota, l Login) SubscriptionQuota {
 	claudeUsage.Lock()
 	e, ok := claudeUsage.m[strings.ToLower(l.User)]
 	claudeUsage.Unlock()
-	if !ok || e.heardSeq <= q.readSeq || len(e.ws) == 0 {
+	if !ok || len(e.ws) == 0 {
+		return q
+	}
+	now := time.Now()
+	failed := q.Error != "" || q.AsOf != nil
+	switch {
+	case e.heardSeq > q.readSeq && e.heardSeq != 0:
+	case failed && claudeHeardStands(e, l.User, now) && (q.AsOf == nil || e.heard.After(*q.AsOf)) &&
+		!claudeDenied(q.Error) && !claudeDenied(q.ReadError):
+	default:
 		return q
 	}
 	at := e.heard
-	q.Windows, q.ReadAt, q.AsOf, q.Error, q.readSeq = e.windows(time.Now()), &at, nil, "", e.heardSeq
+	q.Windows, q.ReadAt, q.AsOf, q.Error, q.ReadError, q.ReadDeferred = e.windows(now), &at, nil, "", "", false
+	q.readSeq = max(q.readSeq, e.heardSeq)
 	return q
+}
+
+// withHeardClaudeCards is cards with each Claude account's card as
+// withHeardClaude has it: the Usage page's, kept from the read before
+// (SubscriptionUsage holds them a minute, or till asked), showed a
+// snapshot from before while Routing, which reads what was heard, showed
+// the account's last reply (mayne_wong on X).
+func withHeardClaudeCards(cards []SubscriptionQuota) []SubscriptionQuota {
+	for i, q := range cards {
+		if q.Provider == "claude" && q.From == "" && q.User != "" {
+			cards[i] = withHeardClaude(q, Login{Agent: "claude", User: q.User})
+		}
+	}
+	return cards
 }
 
 // lastReading is the reading kept on disk under key (keepLast), with its
@@ -198,6 +228,15 @@ type cardKey struct {
 	key  string
 }
 
+// id is the fingerprint the key's card carries (SubscriptionQuota.Key):
+// the key's, on a card that names it; "" for a provider's one card.
+func (ck cardKey) id() string {
+	if ck.user == "" {
+		return ""
+	}
+	return keyID(ck.key)
+}
+
 // cardKeys are the keys p's plan and balance cards are read with, in the
 // order requests try them: the key in use first, then each other one on.
 // One entry per key, even two of one name: each card is read and kept by
@@ -210,20 +249,14 @@ func cardKeys(p Provider) []cardKey {
 			others++
 		}
 	}
-	name := func(n, key string) string {
-		if n == "" {
-			return Mask(key)
-		}
-		return n
-	}
 	first := cardKey{key: p.Key}
 	if others > 0 {
-		first.user = name(p.KeyName, p.Key)
+		first.user = KeyShown(p.KeyName, p.Key)
 	}
 	out := []cardKey{first}
 	for _, k := range p.Keys {
 		if !k.Off && k.Key != "" && k.Key != p.Key {
-			out = append(out, cardKey{user: name(k.Name, k.Key), key: k.Key})
+			out = append(out, cardKey{user: KeyShown(k.Name, k.Key), key: k.Key})
 		}
 	}
 	return out
@@ -250,10 +283,13 @@ func keptKeyCards(ps []Provider) (plans, balances []SubscriptionQuota) {
 		for _, ck := range cardKeys(p) {
 			for _, kind := range []string{"plan", "balance"} {
 				q, ok := lastReading(p.ID + "/" + keyTag(kind, ck.key))
-				if !ok || !strings.EqualFold(q.User, ck.user) {
-					continue // kept under the name it had then
+				// kept by the key (keyTag), so a key renamed since is
+				// still its card, named as it is now; one kept as a
+				// provider's one card is not a card of several, nor back
+				if !ok || (q.User == "") != (ck.user == "") {
+					continue
 				}
-				q.Provider, q.Name, q.Icon = p.ID, p.Name, p.Icon
+				q.Provider, q.Name, q.Icon, q.Key, q.User = p.ID, p.Name, p.Icon, ck.id(), ck.user
 				if kind == "plan" {
 					plans = append(plans, q)
 				} else {
@@ -305,6 +341,7 @@ func withKeyReadings(cards []SubscriptionQuota, ps []Provider, kind string) []Su
 			default:
 				q = SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, User: ck.user}
 			}
+			q.Key = ck.id()
 			at := r.at
 			q.Windows, q.ReadAt, q.AsOf, q.Error, q.readSeq = slices.Clone(r.ws), &at, nil, "", r.seq
 			if q.Windows == nil {
@@ -348,4 +385,37 @@ type keyReading struct {
 	split   []BalancePart
 	at      time.Time
 	seq     uint64 // quotaReading's, begun as it was asked
+}
+
+// PeerCards are the cards another magpie is told to weigh
+// (/v1/magpie/quotas/cards): CachedCards without the accounts here the
+// user left off (cardsToldPeers).
+func PeerCards(now time.Time) []SubscriptionQuota { return cardsToldPeers(CachedCards(now)) }
+
+// cardsToldPeers is cards without the accounts here the user left off. Routing
+// here never picks such an account, and a peer's RemoteSeat picks the
+// card with the most left, so its card would draw traffic to it (#8353).
+// A login merged under one user counts as on when any of them is; a card
+// with no login here (a key's, or one a chained magpie told) stays. The
+// Usage page and the status line keep every card.
+func cardsToldPeers(cards []SubscriptionQuota) []SubscriptionQuota {
+	ls := cardLogins()
+	if len(ls) == 0 {
+		return cards
+	}
+	on := make(map[string]bool, len(ls))
+	for _, l := range ls {
+		k := loginProvider(l) + "/" + strings.ToLower(l.User)
+		on[k] = on[k] || l.On
+	}
+	out := make([]SubscriptionQuota, 0, len(cards))
+	for _, q := range cards {
+		if q.From == "" && q.User != "" {
+			if enabled, found := on[q.Provider+"/"+strings.ToLower(q.User)]; found && !enabled {
+				continue
+			}
+		}
+		out = append(out, q)
+	}
+	return out
 }

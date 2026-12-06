@@ -18,9 +18,15 @@ const assets = path.resolve(__dirname, "../assets");
 
 const partner = (id, name, extra = {}) => ({ id, name, icon: "generic", kind: "partner", sponsored: true, chat: `https://api.${id}.example.com/v1`, ...extra });
 const partners = [
-  partner("acme", "Acme AI", { notes: { en: "Fast relay", zh: "快速中转", ja: "高速な中継" } }),
+  partner("acme", "Acme AI", { notes: { en: "Fast relay", zh: "快速中转", ja: "高速な中継" },
+    // its pages are /go links, named by the host they send the browser to
+    website: "https://usemagpie.ai/go/acme/site", siteHost: "www.acme.example",
+    regions: [
+      { id: "cn", name: "China", chat: "https://api.acme.example.com/v1", website: "https://usemagpie.ai/go/acme/site/cn", siteHost: "cn.acme.example" },
+      { id: "global", name: "Global", chat: "https://global.acme.example.com/v1", website: "https://usemagpie.ai/go/acme/site/global", siteHost: "global.acme.example" },
+    ], splitAccounts: true }),
   partner("zhonly", "China Only", { langs: ["zh"], notes: { en: "Mainland relay", zh: "国内中转" } }),
-  partner("taken", "Taken", { added: true }),
+  partner("taken", "Taken", { added: true, notes: { en: "Already added, with a tagline far longer than its name" } }),
 ];
 const presets = [
   { id: "openai", name: "OpenAI", icon: "openai", kind: "vendor", chat: "https://api.openai.example.com/v1" },
@@ -49,11 +55,26 @@ function server(lang, list, counted) {
 }
 
 const L = {
-  en: { head: ["Partners", "magpie's sponsors"], subs: "Subscriptions", rows: ["Acme AI", "Taken"], note: "Fast relay" },
-  zh: { head: ["合作伙伴", "赞助 magpie 的服务"], subs: "订阅", rows: ["Acme AI", "China Only", "Taken"], note: "快速中转" },
-  ja: { head: ["パートナー", "magpie のスポンサー"], subs: null, rows: ["Acme AI", "Taken"], note: "高速な中継" },
-  de: { head: ["Partner", "Sponsoren von magpie"], subs: null, rows: ["Acme AI", "Taken"], note: "Fast relay" },
+  en: { head: ["Partners", "magpie's sponsors"], subs: "Subscriptions", rows: ["Acme AI", "Taken"], note: "Fast relay", region: "pick the region of your Acme AI account" },
+  zh: { head: ["合作伙伴", "赞助 magpie 的服务"], subs: "订阅", rows: ["Acme AI", "China Only", "Taken"], note: "快速中转", region: "按你的 Acme AI 账号所在区域选择" },
+  ja: { head: ["パートナー", "magpie のスポンサー"], subs: null, rows: ["Acme AI", "Taken"], note: "高速な中継", region: "Acme AI アカウントのリージョンを選んでください" },
+  de: { head: ["Partner", "Sponsoren von magpie"], subs: null, rows: ["Acme AI", "Taken"], note: "Fast relay", region: "die Region deines Acme AI-Kontos wählen" },
 };
+
+// a tile's dot sits right after its name, on the name's line: its left
+// edge within 10px of the name's last letter (a Range over the text, as the
+// name's box stretches to its tagline's width), its middle inside the
+// letters' line
+async function nextTo(tile, sel, what) {
+  const { gap, mid, h } = await tile.evaluate((t, sel) => {
+    const r = document.createRange();
+    r.selectNodeContents(t.querySelector(".n"));
+    const n = r.getBoundingClientRect(), d = t.querySelector(sel).getBoundingClientRect();
+    return { gap: d.left - n.right, mid: d.top + d.height / 2 - n.top, h: n.height };
+  }, sel);
+  assert(gap >= 0 && gap <= 10, `${what}: ${gap.toFixed(1)}px from the end of its name`);
+  assert(mid >= 0 && mid <= h, `${what}: its middle at ${mid.toFixed(1)}px, the name's letters ${h.toFixed(1)}px tall`);
+}
 
 async function openSheet(page) {
   await page.goto("http://magpie.test/?view=providers");
@@ -83,21 +104,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(kinds[0], w.head);
         if (w.subs) assert.equal(kinds[1][0], w.subs);
 
-        // its rows: listed in the page's language only, one quiet line each
-        // with no badge, the tagline in the title
-        const grid = sheet.locator(".kind").first().locator("xpath=following-sibling::div[1]");
+        // its rows: listed in the page's language only, with no badge, the
+        // tagline on a quiet second line under the name and in the title
+        // (yetone: 上 A 方案)
+        const grid = sheet.locator(".kind-row + .grid");
         const rows = grid.locator(".tile");
         assert.deepEqual(await rows.locator(".n").allTextContents(), w.rows);
         const look = await rows.evaluateAll((rs) => rs.map((r) => ({ badge: r.querySelectorAll(".badge").length, over: r.scrollWidth > r.clientWidth + 1, h: r.getBoundingClientRect().height })));
         for (const l of look) {
           assert.equal(l.badge, 0);
           assert.equal(l.over, false);
-          assert(l.h <= 40, "row " + l.h + "px tall");
+          assert(l.h <= 52, "row " + l.h + "px tall");
         }
         const acme = rows.filter({ hasText: "Acme AI" });
+        assert.equal(await acme.locator(".sub").textContent(), w.note);
+        const [nb, sb] = await Promise.all([acme.locator(".n").boundingBox(), acme.locator(".sub").boundingBox()]);
+        assert(sb.y >= nb.y + nb.height - 1, "tagline under the name");
         assert.match(await acme.getAttribute("title"), new RegExp("Acme AI · " + w.note));
         assert.match(await acme.getAttribute("title"), /api\.acme\.example\.com/);
         assert.equal(await rows.filter({ hasText: "Taken" }).locator(".have").count(), 1);
+        // its added dot follows its name, on the name's line, as a
+        // subscription's does, not its tagline (the owner, 11-28: 这个小绿点
+        // 是不是应该在Provider名字后面？)
+        await nextTo(rows.filter({ hasText: "Taken" }), ".have", "added dot");
+        // and a name too long for its line ends in an ellipsis, its dot
+        // still after it on that line
+        const taken = rows.filter({ hasText: "Taken" });
+        await taken.locator(".n").evaluate((n) => { n.textContent = "Taken " + "Longer ".repeat(12); });
+        assert(await taken.locator(".n").evaluate((n) => n.scrollWidth > n.clientWidth), "the long name is cut");
+        const [tb, db] = await Promise.all([taken.boundingBox(), taken.locator(".have").boundingBox()]);
+        const nb2 = await taken.locator(".n").boundingBox();
+        assert(db.x + db.width <= tb.x + tb.width && db.x >= nb2.x + nb2.width, "the long name's dot inside its tile, after the name");
+        assert(db.y + db.height / 2 >= nb2.y && db.y + db.height / 2 <= nb2.y + nb2.height, "the long name's dot on its line");
+        await taken.locator(".n").evaluate((n) => { n.textContent = "Taken"; });
         // a sponsored built-in preset keeps its badge where it is
         assert.equal(await sheet.locator(".tile", { hasText: "OpenRouter" }).locator(".badge").count(), 1);
 
@@ -111,6 +150,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await sheet.locator(".tile", { hasText: "Acme AI" }).click();
         await page.locator("#modal .editor .ehead .note").waitFor();
         assert.equal(await page.locator("#modal .editor .ehead .note").textContent(), w.note);
+        // and its site by the partner's own host, not usemagpie.ai's,
+        // following the region picked
+        const site = page.locator("#modal .editor .ehead .link.site");
+        assert.equal(await site.textContent(), "cn.acme.example ↗");
+        // China's and Global's accounts don't cross (provider.SplitAccounts):
+        // the picker says to pick by the account
+        assert.equal(await page.locator("#modal .editor .segs.regions").locator("xpath=following-sibling::div[contains(@class,'hint')]").textContent(), w.region);
+        await page.locator("#modal .editor .segs.regions .opt").nth(1).click();
+        assert.equal(await site.textContent(), "global.acme.example ↗");
+        assert.equal(await site.getAttribute("data-url"), "https://usemagpie.ai/go/acme/site/global");
         assert.deepEqual(errors, []);
         await page.context().close();
       });
@@ -157,11 +206,54 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const dot = await add.evaluate((b) => { const s = getComputedStyle(b, "::after"); const r = b.getBoundingClientRect(); return { w: s.width, h: s.height, bg: s.backgroundColor, over: b.scrollWidth > b.clientWidth + 1, right: r.right <= innerWidth }; });
         assert.deepEqual([dot.w, dot.h, dot.over, dot.right], ["6px", "6px", false, true]);
         assert.notEqual(dot.bg, "rgba(0, 0, 0, 0)");
+        // Providers in the sidebar has the same news, a still dot
+        const nav = page.locator('#nav button[data-view="providers"]');
+        assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), true);
+        assert.equal(await nav.getAttribute("title"), title);
 
         // the sheet shows them: no dot, then or after the page comes back
         await add.click();
         await page.locator("#addSheet .tile").first().waitFor();
         assert.equal(await add.evaluate((b) => b.classList.contains("has-new")), false);
+        assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), false);
+        assert.equal(await nav.getAttribute("title"), null);
+        // each new partner's tile has its own dot, inside the tile, and one
+        // listed only in another language isn't there to have one
+        const tileDots = () => page.locator("#addSheet .tile").evaluateAll((ts) => ts.filter((x) => x.querySelector(".new-dot")).map((x) => {
+          const d = x.querySelector(".new-dot"), s = getComputedStyle(d), r = d.getBoundingClientRect(), o = x.getBoundingClientRect();
+          return { name: x.dataset.pick, w: s.width, h: s.height, bg: s.backgroundColor, inside: r.left >= o.left && r.right <= o.right && r.top >= o.top && r.bottom <= o.bottom, label: d.getAttribute("aria-label") };
+        }));
+        const want = lang === "en" ? ["Acme AI"] : ["Acme AI", "China Only"];
+        let dots = await tileDots();
+        assert.deepEqual(dots.map((d) => d.name), want);
+        for (const name of want) await nextTo(page.locator("#addSheet .tile", { hasText: name }), ".new-dot", "new dot");
+        for (const d of dots) {
+          assert.deepEqual([d.w, d.h, d.inside, d.label], ["6px", "6px", true, lang === "en" ? "New" : "新"]);
+          assert.notEqual(d.bg, "rgba(0, 0, 0, 0)");
+        }
+        // a dot scales in and rings once, then rests
+        await page.waitForFunction(() => !document.querySelector("#addSheet .new-dot.in"), null, { timeout: 8000 });
+        // the dots outlast the sheet showing them, closing and opening again
+        await page.keyboard.press("Escape");
+        await page.locator("#addSheet").waitFor({ state: "hidden" });
+        await add.click();
+        await page.locator("#addSheet .tile").first().waitFor();
+        assert.deepEqual((await tileDots()).map((d) => d.name), want);
+        // a dot drawn again doesn't scale in again
+        assert.equal(await page.locator("#addSheet .new-dot.in").count(), 0);
+        // opened, Acme's dot is spent; the others keep theirs, in the sheet
+        // it folds back into and in the sheet opened again
+        await page.locator('#addSheet .tile[data-pick="Acme AI"]').click();
+        await page.locator("#modal .editor").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator("#modal .editor").waitFor({ state: "detached" });
+        await page.locator('#addSheet .tile[data-pick="Acme AI"]').waitFor();
+        assert.deepEqual((await tileDots()).map((d) => d.name), want.slice(1));
+        await page.keyboard.press("Escape");
+        await page.locator("#addSheet").waitFor({ state: "hidden" });
+        await add.click();
+        await page.locator("#addSheet .tile").first().waitFor();
+        assert.deepEqual((await tileDots()).map((d) => d.name), want.slice(1));
         await page.keyboard.press("Escape");
         await page.locator("#addSheet").waitFor({ state: "hidden" });
         assert.equal(await add.evaluate((b) => b.classList.contains("has-new")), false);
@@ -174,6 +266,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().close();
       });
     }
+    // the app opened on another page reads the list in the background and
+    // dots Providers in the sidebar from it: small, still, inside the row,
+    // in the accent; the page opened keeps it until the sheet shows them
+    // 1280 has the sidebar, 900 the header's tabs
+    for (const lang of ["en", "zh"]) for (const width of [1280, 900]) await t.test(`new partner dot in the nav ${lang} ${width}`, async () => {
+      const page = await (await browser.newContext({ viewport: { width, height: 800 } })).newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const counted = [];
+      await page.route("**/*", server(lang, partners.map((p) => ({ ...p, new: true })), counted));
+      await page.goto("http://magpie.test/?view=agents");
+      const nav = page.locator('#nav button[data-view="providers"]');
+      await nav.waitFor();
+      await page.waitForFunction(() => document.querySelector('#nav button[data-view="providers"]').classList.contains("has-dot"));
+      assert.equal(await nav.getAttribute("title"), lang === "en" ? "New in Partners: Acme AI" : "合作伙伴有新成员：Acme AI, China Only");
+      const dot = await nav.evaluate((b) => {
+        const s = getComputedStyle(b, "::after"), r = b.getBoundingClientRect();
+        return { side: document.body.classList.contains("side-nav"), w: s.width, h: s.height, bg: s.backgroundColor, anim: s.animationName, inside: parseFloat(s.right) + parseFloat(s.width) <= r.width };
+      });
+      const px = width === 1280 ? "6px" : "5px";
+      assert.deepEqual([dot.side, dot.w, dot.h, dot.anim, dot.inside], [width === 1280, px, px, "none", true]);
+      assert.notEqual(dot.bg, "rgba(0, 0, 0, 0)");
+      await nav.click();
+      const add = page.locator("#addProvider");
+      await add.waitFor();
+      assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), true);
+      await add.click();
+      await page.locator("#addSheet .tile").first().waitFor();
+      assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), false);
+      await page.keyboard.press("Escape");
+      await page.locator("#addSheet").waitFor({ state: "hidden" });
+      // read again, the list says they were shown
+      await page.reload();
+      await nav.waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), false);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
     await t.test("no partners, no heading", async () => {
       const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage();
       await page.route("**/*", server("en", []));

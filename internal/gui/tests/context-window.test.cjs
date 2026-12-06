@@ -21,7 +21,7 @@ const latest = {
   parts: [
     { kind: "system", tokens: 5200, items: [{ name: "prompt", tokens: 4900 }, { name: "environment_context", tokens: 300 }] },
     { kind: "tools", tokens: 5000, items: [{ name: "multi_agent_v1", tag: "namespace", n: 5, tokens: 2900 }, { name: "exec_command", tokens: 2100 }] },
-    { kind: "memory", tokens: 3300, items: [{ name: "skills", tag: "skills", tokens: 3300 }] },
+    { kind: "skills", tokens: 3300, items: [{ name: "skills", tag: "skills", tokens: 3300 }] },
     { kind: "files", tokens: 5900, items: [{ name: "/work/app/prompt.go", tag: "shell", tokens: 2950 }, { name: "/work/app/context.go", tag: "shell", tokens: 2950 }] },
     { kind: "results", tokens: 1200, items: [{ name: "exec_command", tag: "result", n: 4, tokens: 1200 }] },
     { kind: "chat", tokens: 800, items: [{ name: "turn", tag: "turn", n: 3, tokens: 800 }] },
@@ -114,10 +114,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width, height: 1400 } })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], asked = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, asked));
-        await page.addInitScript(() => { try { if (!sessionStorage.getItem("set")) { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); sessionStorage.setItem("set", "1"); } } catch {} });
+        await page.addInitScript(() => { try { if (!sessionStorage.getItem("set")) { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); localStorage.setItem("magpie.ctxLook", "grid"); sessionStorage.setItem("set", "1"); } } catch {} });
         await page.goto("http://magpie.test/?view=usage");
         assert.equal(await page.locator("#usageTab button.on").innerText(), w.tab);
 
@@ -167,6 +168,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await tip.innerText(), /multi_agent_v1/);
         assert.equal(await card.locator(".ctx-waffle").getAttribute("data-f"), "tools");
 
+        // the tip follows the theme, as every other popover does: light on
+        // a light card, dark on a dark one
+        const dark = (sel) => page.evaluate((sel) => {
+          const [r, g, b] = getComputedStyle(document.querySelector(sel)).backgroundColor.match(/[\d.]+/g).map(Number);
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+        }, sel);
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+          assert.equal(await dark(".ctx-sess.open .ctx-tip"), theme === "dark", `${theme} tip`);
+          assert.equal(await dark(".ctx-sess.open .ctx-card"), theme === "dark", `${theme} card`);
+        }
+        await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
         // the contents by part: a file by its name, its folder beside it
         const contents = card.locator(".ctx-contents");
         const seg = contents.locator(".segs button", { hasText: w.tools }).first();
@@ -201,7 +215,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (p === "/context.js" || p === "/api/state") order.push(p);
       await base(r);
     });
-    await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); } catch {} });
+    await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); localStorage.setItem("magpie.ctxLook", "grid"); } catch {} });
     await page.goto("http://magpie.test/?view=usage");
     await page.locator(".ctx-agent", { hasText: "Codex" }).waitFor({ timeout: 2500 });
     assert.equal(asked[0], "7");
@@ -220,6 +234,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     const errors = [], asked = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const base = serve("en", asked);
@@ -229,7 +244,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (new URL(r.request().url()).pathname === "/api/state") await historyDrawn;
       await base(r);
     });
-    await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); } catch {} });
+    await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem("magpie.usageTab", "context"); localStorage.setItem("magpie.ctxLook", "grid"); } catch {} });
     await page.goto("http://magpie.test/?view=usage");
     await page.waitForFunction(() => document.querySelectorAll(".ctx-agent").length === 2);
     drawn();

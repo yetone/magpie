@@ -17,8 +17,8 @@ import (
 // so Grok answered without searching, and the response's tools and usage
 // details). A subscription magpie signs in to itself (Codex's ChatGPT
 // backend, Qoder) is translated as before: its own code fits its requests,
-// and no report asks for more. Messages isn't gathered, as its stream has
-// no event that holds the whole reply.
+// and no report asks for more. Remote Messages replies are assembled by
+// gatherMessages from their blocks.
 func gathers(p provider.Provider, proto provider.Protocol, body []byte) bool {
 	return proto == provider.Responses && p.IsPlugin() && p.Account.Stream && !streamOf(body)
 }
@@ -29,6 +29,33 @@ type gathered struct {
 	h      http.Header
 	status int
 	buf    bytes.Buffer
+	// capped: the max_output_tokens the client asked, for a reply that
+	// stopped at it with no end said (endsAtProbeCap)
+	capped int
+	// compact: a /responses/compact asked of an account with Codex's
+	// compaction_trigger (responses_compact.go); the reply is the
+	// response.compaction, kept (its input's user messages) first
+	compact bool
+	kept    []json.RawMessage
+}
+
+// compacted writes resp to w as a /responses/compact's reply
+// (compactionReply), or a 502 when it sealed nothing.
+func (g *gathered) compacted(w http.ResponseWriter, p provider.Provider, resp json.RawMessage) (int, string) {
+	b, ok := compactionReply(resp, g.kept)
+	if !ok {
+		msg := p.Name + ": the compaction_trigger was answered without a compaction item"
+		return writeError(w, provider.Responses, 502, msg), msg
+	}
+	for _, k := range []string{"Request-Id", "X-Request-Id"} {
+		if v := g.h.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write(b)
+	return http.StatusOK, ""
 }
 
 func (g *gathered) Header() http.Header         { return g.h }
@@ -40,9 +67,14 @@ func (g *gathered) Write(b []byte) (int, error) { return g.buf.Write(b) }
 // stream's items, or else its text, when the event left it empty.
 // A reply that came whole goes as it came. A stream that failed, or ended
 // before saying its reply had, is a 502, as a translated one is
-// (TestNonStreamEndedShort), never an empty 200.
+// (TestNonStreamEndedShort), never an empty 200 — unless a short probe's
+// reply stopped at its own small limit (endsAtProbeCap): its response as
+// the stream began it, incomplete at max_output_tokens.
 func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, cut string, failed string) (int, string) {
 	if !sse {
+		if g.compact && g.status == http.StatusOK {
+			return g.compacted(w, p, g.buf.Bytes())
+		}
 		for k, vs := range g.h {
 			w.Header()[k] = vs
 		}
@@ -50,7 +82,8 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		w.Write(g.buf.Bytes())
 		return g.status, failed
 	}
-	var resp json.RawMessage
+	var resp, begun json.RawMessage // begun: the response as the stream began it
+	spent := false                  // a delta of the reply's came (endsAtProbeCap)
 	items := map[int]json.RawMessage{}
 	var text strings.Builder // the reply's text, for a stream with no items
 	streamErr := ""
@@ -68,7 +101,12 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		if e.Type == "" {
 			e.Type = event
 		}
+		if strings.HasSuffix(e.Type, ".delta") {
+			spent = true
+		}
 		switch e.Type {
+		case "response.created", "response.in_progress":
+			begun = e.Response
 		case "response.output_text.delta":
 			text.WriteString(e.Delta)
 		case "response.output_item.done":
@@ -82,11 +120,15 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		}
 		return nil
 	})
+	if (len(resp) == 0 || resp[0] != '{') && streamErr == "" && cut == "" && failed == "" &&
+		len(begun) > 0 && begun[0] == '{' && endsAtProbeCap(provider.Responses, g.capped, spent) {
+		resp = incompleteAtLength(begun)
+	}
 	if len(resp) == 0 || resp[0] != '{' {
 		msg := failed
 		switch {
 		case streamErr != "":
-			msg = p.Name + ": " + streamErr
+			msg = nameOnce(p, streamErr)
 		case cut != "":
 			msg = cut
 		case msg == "":
@@ -100,6 +142,9 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		items[0] = msg
 	}
 	resp = withStreamedOutput(resp, items)
+	if g.compact {
+		return g.compacted(w, p, resp)
+	}
 	for _, k := range []string{"Request-Id", "X-Request-Id"} {
 		if v := g.h.Get(k); v != "" {
 			w.Header().Set(k, v)
@@ -109,6 +154,22 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 	w.WriteHeader(http.StatusOK)
 	w.Write(resp)
 	return http.StatusOK, ""
+}
+
+// incompleteAtLength is a response as its stream began it, made the
+// response.incomplete a reply stopped at its max_output_tokens ends with.
+func incompleteAtLength(begun json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(begun, &m) != nil {
+		return nil
+	}
+	m["status"] = json.RawMessage(`"incomplete"`)
+	m["incomplete_details"] = json.RawMessage(`{"reason":"max_output_tokens"}`)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // withStreamedOutput is resp with the stream's items as its output when

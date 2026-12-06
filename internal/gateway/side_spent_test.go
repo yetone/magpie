@@ -122,10 +122,10 @@ func TestAutoVisionTierAmongThoseWithAllowance(t *testing.T) {
 	if err := catalog.SaveLive("keyed", "http://keyed.invalid/v1", []catalog.Model{{ID: "eye", Images: true, ImageInput: imageInputBool(true)}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := catalog.SaveLive("codex", provider.CodexBase, []catalog.Model{{ID: "gpt-6.1-sol", Images: true, ImageInput: imageInputBool(true)}}); err != nil {
+	if err := catalog.SaveLive("codex", provider.CodexBase, []catalog.Model{{ID: "gpt-6-luna", Images: true, ImageInput: imageInputBool(true)}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := AutoVision(); got != "codex/gpt-6.1-sol" {
+	if got := AutoVision(); got != "codex/gpt-6-luna" {
 		t.Fatalf("AutoVision = %q, want the Codex account's first", got)
 	}
 	used["me@example.com"] = 100

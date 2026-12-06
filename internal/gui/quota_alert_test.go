@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,22 @@ func TestAlertText(t *testing.T) {
 	if _, body := alertText("de", week, 0, false, now); body != "7 Tage: 80% verbraucht, Zurücksetzung morgen um 14:30" {
 		t.Errorf("de tomorrow: %q", body)
 	}
+	// a quota group the user named "Monthly" is said as named, in every
+	// language, while a vendor's Monthly window is translated
+	group := provider.QuotaAlert{Name: "Relay", Window: "Monthly", Group: true, Used: 80}
+	for lang, want := range map[string]string{"zh": "Monthly窗口已用 80%", "zh-TW": "Monthly時段已用 80%", "ja": "Monthly枠を 80% 使用", "de": "Monthly: 80% verbraucht", "en": "Monthly: 80% used"} {
+		if _, body := alertText(lang, group, 0, false, now); body != want {
+			t.Errorf("%s group: %q, want %q", lang, body, want)
+		}
+	}
+	group.Group = false
+	if _, body := alertText("zh", group, 0, false, now); body != "每月窗口已用 80%" {
+		t.Errorf("zh window: %q", body)
+	}
+	reminder := provider.QuotaAlert{Name: "Relay", Window: "Monthly", Group: true, Used: 20, ResetsAt: &tomorrow, Kind: "renews"}
+	if _, body := alertText("zh", reminder, 0, false, now); !strings.HasPrefix(body, "Monthly窗口还剩") {
+		t.Errorf("zh group reminder: %q", body)
+	}
 }
 
 // the reset reminder's lines (#720): what is left of a window, and resets
@@ -66,6 +83,7 @@ func TestReminderText(t *testing.T) {
 	at := time.Date(2026, 10, 2, 14, 30, 0, 0, time.Local)
 	r := provider.QuotaAlert{Name: "Codex", User: "a@b.c", Window: "7 days", Used: 45, ResetsAt: &at, Kind: "renews"}
 	c := provider.QuotaAlert{Name: "Codex", User: "a@b.c", ResetsAt: &at, Kind: "expires", Credits: 2}
+	l := provider.QuotaAlert{Name: "Kiro", User: "a@b.c", Window: "Kiro re:Invent bonus credits", ResetsAt: &at, Kind: "lapses", Amount: 9679.93, Unit: "credits"}
 	for _, x := range []struct {
 		lang string
 		a    provider.QuotaAlert
@@ -76,6 +94,11 @@ func TestReminderText(t *testing.T) {
 		{"ja", r, "7 日枠が 55% 残っています、明日 14:30 にリセット"},
 		{"de", r, "7 Tage: noch 55% übrig, Zurücksetzung morgen um 14:30"},
 		{"en", c, "2 resets unused, expiring tomorrow 14:30"},
+		{"en", l, "Kiro re:Invent bonus credits: 9679.93 credits left, expiring tomorrow 14:30 — use it before then"},
+		{"zh", l, "Kiro re:Invent bonus credits还剩 9679.93 积分，将于 明天 14:30 过期，记得用掉"},
+		{"zh-TW", l, "Kiro re:Invent bonus credits還剩 9679.93 點數，將於 明天 14:30 過期，記得用掉"},
+		{"ja", l, "Kiro re:Invent bonus creditsが 9679.93 クレジット 残っています、明日 14:30 に期限切れになります"},
+		{"de", l, "Kiro re:Invent bonus credits: noch 9679,93 Credits übrig, verfällt morgen um 14:30"},
 		{"zh", c, "2 张重置卡尚未使用，将于 明天 14:30 过期"},
 		{"zh-TW", r, "7 天時段還剩 55%，明天 14:30 重置，記得用掉"},
 		{"zh-TW", c, "2 張重置卡尚未使用，將於 明天 14:30 過期"},
@@ -83,7 +106,7 @@ func TestReminderText(t *testing.T) {
 		{"de", c, "2 ungenutzte Resets verfallen morgen um 14:30"},
 	} {
 		title, body := alertText(x.lang, x.a, 0, true, now)
-		if title != "Codex · a@b.c" || body != x.body {
+		if title != x.a.Name+" · a@b.c" || body != x.body {
 			t.Errorf("%s %s: %q %q, want %q", x.lang, x.a.Kind, title, body, x.body)
 		}
 	}

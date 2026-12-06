@@ -1,0 +1,246 @@
+// Settings › General's look (CHENGJIAHEGOXIS on X): an accent colour of
+// the reader's own and a picture behind the window's pages, beside the
+// Colorblind, Reduce motion and Loading bird rows. The stylesheet that
+// draws the look is the server's (appearance.go): boot.js puts it in
+// before the first paint, and lookPaint takes it again once it changed.
+// app.js imports this when Settings draws or the look changed, so it
+// weighs nothing on the core.
+
+// the presets: magpie's own first, then a few quiet ones
+const ACCENTS = () => [["", t("Default"), "#4f46e5"], ["#2563eb", t("Blue")], ["#0d9488", t("Teal")], ["#16a34a", t("Green")], ["#ea580c", t("Orange")], ["#db2777", t("Pink")], ["#52525b", t("Graphite")]];
+
+window.lookPaint = async function () {
+  try {
+    const r = await (await fetch("/api/appearance/css")).json();
+    let st = document.getElementById("lookCSS");
+    if (!st) document.head.append((st = Object.assign(document.createElement("style"), { id: "lookCSS" })));
+    st.textContent = r.css || "";
+    if (r.mark) markApp(r.mark);
+    // the accent is in the panel's tint and the title bar too
+    if (typeof tintPanel == "function") tintPanel(0);
+  } catch { /* the look stays as drawn */ }
+};
+
+// the tab's favicon, the home screen's icon and the standalone window's
+// colours in the accent (webappmark.go, eachg0 on X), as boot.js puts
+// them in: a new address, so the tab draws the new bird at once
+function markApp(m) {
+  const set = (s, a, v) => { const e = document.head.querySelector(s); if (e && v && e.getAttribute(a) !== v) e.setAttribute(a, v); };
+  set('link[rel="icon"]', "href", m.icon);
+  set('link[rel="apple-touch-icon"]', "href", m.touch);
+  set('meta[name="theme-color"][media*="light"]', "content", m.light);
+  set('meta[name="theme-color"][media*="dark"]', "content", m.dark);
+}
+
+window.drawLook = function (s, keep) {
+  // Increase contrast: left to the system, it shows what the system asks
+  // for, and either choice is the user's from then on (usrname1833)
+  $("#contrastSegs").title = t("Darker text, clearer edges and selection, as with the system's Increase Contrast");
+  $("#contrastSegs").replaceChildren(segsOO(s.contrast === "more" || (!s.contrast && matchMedia("(prefers-contrast: more)").matches), (v) => savePrefs({ ...keep, contrast: v ? "more" : "normal" })));
+  $("#colorblindSegs").title = t("Colorblind-safe chart colors, and each allowance window's line in a dash of its own");
+  $("#colorblindSegs").replaceChildren(segsOO(s.colorblind, (v) => savePrefs({ ...keep, colorblind: v })));
+  $("#reduceMotionSegs").title = t("Animations stand still, as with the system's Reduce Motion, so magpie keeps the computer less busy");
+  $("#reduceMotionSegs").replaceChildren(segsOO(s.reduceMotion, (v) => savePrefs({ ...keep, reduceMotion: v })));
+  $("#birdSegs").title = t("magpie's bird hops on what is still loading; Off keeps it away, and magpie stops looking for it");
+  $("#birdSegs").replaceChildren(segsOO(!s.noBird, (v) => savePrefs({ ...keep, noBird: !v })));
+  $("#savingsSegs")?.replaceChildren(segsOO(!s.noSavings, (v) => savePrefs({ ...keep, noSavings: !v }).then(() => window.routingSavedShown?.())));
+  drawAccent(s, keep);
+  drawWallpaper(s);
+};
+
+function drawAccent(s, keep) {
+  const box = $("#accentPick");
+  if (!box) return;
+  const now = (s.accent || "").toLowerCase();
+  const pick = (v) => savePrefs({ ...keep, accent: v });
+  const swatch = (v, name, color) => {
+    const b = el("button", "swatch" + (v === now ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(v === now));
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.dataset.accent = v;
+    b.style.setProperty("--sw", color || v);
+    b.onclick = () => v !== now && pick(v);
+    return b;
+  };
+  const presets = ACCENTS();
+  const list = presets.map(([v, name, color]) => swatch(v, name, color));
+  // a colour of the reader's own, from magpie's own picker (colorPop)
+  const mine = now && !presets.some(([v]) => v === now);
+  const own = el("button", "swatch own" + (mine ? " on" : ""));
+  own.type = "button";
+  own.title = t("Custom color");
+  own.setAttribute("aria-label", own.title);
+  own.setAttribute("role", "radio");
+  own.setAttribute("aria-checked", String(!!mine));
+  own.setAttribute("aria-haspopup", "dialog");
+  own.setAttribute("aria-expanded", "false");
+  if (mine) own.style.setProperty("--sw", now);
+  own.onclick = () => protoMenu?.anchor === own ? closeProtoMenu() : colorPop(own, mine ? now : "", (v) => v !== now && pick(v));
+  box.replaceChildren(...list, own);
+}
+
+// colorPop: a colour of the reader's own, in an app menu rather than the
+// system's colour panel (mirror960896 on X): hues in four tones over a row
+// of greys, and a hex field for any other. A click on one, or Enter in the
+// field, picks it. No transparency: the accent is text and fills, which
+// must read on every ground.
+const HUES = [0, 20, 38, 52, 90, 140, 170, 192, 212, 232, 262, 300, 330];
+const TONES = [[80, 74], [72, 58], [70, 44], [62, 32]];
+function hsl(h, sat, l) {
+  sat /= 100; l /= 100;
+  const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return "#" + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+function colorPop(anchor, now, pick) {
+  closeProtoMenu();
+  const box = el("div", "pop color-pop");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", t("Custom color"));
+  const cols = HUES.length;
+  const colors = [...TONES.flatMap(([sat, l]) => HUES.map((h) => hsl(h, sat, l))), ...HUES.map((_, i) => hsl(0, 0, 96 - i * 88 / (cols - 1)))];
+  const grid = el("div", "cp-grid");
+  grid.style.setProperty("--cols", cols);
+  const done = (v) => { closeProtoMenu(); anchor.focus(); pick(v); };
+  const dots = colors.map((c) => {
+    const b = el("button", "swatch" + (c === now ? " on" : ""));
+    b.type = "button";
+    b.style.setProperty("--sw", c);
+    b.title = c;
+    b.setAttribute("aria-label", c);
+    b.onclick = () => done(c);
+    return b;
+  });
+  grid.append(...dots);
+  const line = el("label", "cp-hex");
+  const seen = el("span", "swatch");
+  const hex = el("input");
+  hex.type = "text";
+  hex.spellcheck = false;
+  hex.maxLength = 7;
+  hex.value = now || "#";
+  hex.setAttribute("aria-label", t("Hex color"));
+  const valid = () => /^#[0-9a-f]{6}$/.test(hex.value.trim().toLowerCase().replace(/^([0-9a-f])/, "#$1"));
+  const read = () => hex.value.trim().toLowerCase().replace(/^([0-9a-f])/, "#$1");
+  const show = () => { seen.style.setProperty("--sw", valid() ? read() : "transparent"); line.classList.toggle("bad", hex.value.length > 1 && !valid()); };
+  hex.oninput = show;
+  hex.onkeydown = (e) => { if (e.key === "Enter" && valid()) { e.preventDefault(); done(read()); } };
+  show();
+  line.append(seen, hex);
+  box.append(grid, line);
+  document.body.append(box);
+  placeMenu(box, anchor, "right");
+  box.style.setProperty("--ox", Math.max(12, anchor.getBoundingClientRect().left + 9 - box.getBoundingClientRect().left) + "px");
+  anchor.classList.add("open");
+  anchor.setAttribute("aria-expanded", "true");
+  const keys = (e) => {
+    const i = dots.indexOf(document.activeElement);
+    const to = i < 0 ? -1 : { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols }[e.key];
+    if (to === undefined || to < 0) return;
+    e.preventDefault();
+    (dots[to] || hex).focus(NO_SCROLL);
+  };
+  holdMenu(box, anchor, keys, (e) => scrollCloses(box, e) && closeProtoMenu());
+  (dots.find((b) => b.classList.contains("on")) || dots[0]).focus(NO_SCROLL);
+}
+
+// wallShow: how much of the picture shows through the page (mirror960896
+// on X), a drawn slider as the agents' effort one. Dragged, the page shows
+// it at once; let go, it is saved (appearance.go draws it from then on).
+// Increase contrast keeps the cards whole, so it rests there.
+const SHOWS = [8, 12, 16, 20, 24, 28, 32];
+function wallShow(s) {
+  const more = s.contrast === "more" || (!s.contrast && matchMedia("(prefers-contrast: more)").matches);
+  const track = el("div", "eslide wall-show");
+  const name = t("How much of the picture shows through");
+  track.setAttribute("role", "slider");
+  track.setAttribute("aria-label", name);
+  track.setAttribute("aria-valuemin", String(SHOWS[0]));
+  track.setAttribute("aria-valuemax", String(SHOWS[SHOWS.length - 1]));
+  track.title = more ? t("Increase contrast keeps the picture faint") : name;
+  if (more) track.setAttribute("aria-disabled", "true");
+  else track.tabIndex = 0;
+  const rail = el("span", "rail");
+  rail.append(el("span", "fill"));
+  track.append(rail, el("span", "knob"));
+  const last = SHOWS.length - 1;
+  let saved = SHOWS.indexOf(s.wallpaperShow || 16), at = saved;
+  const body = document.body.style;
+  const show = (i) => {
+    at = i;
+    track.style.setProperty("--p", i / last);
+    track.setAttribute("aria-valuenow", String(SHOWS[i]));
+    track.setAttribute("aria-valuetext", SHOWS[i] + "%");
+  };
+  const see = (i) => { show(i); body.setProperty("--wall-veil", `color-mix(in srgb,var(--bg) ${100 - SHOWS[i]}%,transparent)`); };
+  let saving = Promise.resolve();
+  const commit = () => {
+    const i = at;
+    if (i === saved) return body.removeProperty("--wall-veil");
+    saved = i;
+    saving = saving.then(async () => {
+      prefs = await api("appearance/wallpaper", { show: SHOWS[i] });
+      if (state) state.settings = prefs;
+      await lookPaint();
+    }).catch(statusErr).then(() => at === saved && body.removeProperty("--wall-veil"));
+  };
+  const stopAt = (x) => {
+    const r = rail.getBoundingClientRect();
+    return Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * last);
+  };
+  if (!more) {
+    track.onpointerdown = (e) => { track.setPointerCapture(e.pointerId); track.classList.add("drag"); see(stopAt(e.clientX)); };
+    track.onpointermove = (e) => { if (track.classList.contains("drag")) see(stopAt(e.clientX)); };
+    track.onpointerup = track.onpointercancel = () => { if (!track.classList.contains("drag")) return; track.classList.remove("drag"); commit(); };
+    track.onkeydown = (e) => {
+      const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: last }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      see(Math.max(0, Math.min(last, to)));
+      commit();
+    };
+  }
+  show(saved < 0 ? (saved = 2) : saved);
+  return track;
+}
+
+function drawWallpaper(s) {
+  const box = $("#wallpaperPick");
+  if (!box) return;
+  const file = el("input");
+  file.type = "file";
+  file.accept = "image/png,image/jpeg,image/gif,image/webp";
+  file.hidden = true;
+  const send = async (body) => {
+    try {
+      prefs = await api("appearance/wallpaper", body);
+      if (state) state.settings = prefs;
+      applyPrefs(prefs);
+      renderSettings();
+    } catch (e) { statusErr(e); }
+  };
+  file.onchange = async () => {
+    const f = file.files[0];
+    if (!f) return;
+    if (f.size > 16 << 20) { statusErr(new Error(t("A background image is 16 MB at most"))); return; }
+    // as base64 in JSON: the app's web view drops a File sent as the body
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    send({ data: btoa(bin) });
+  };
+  const choose = el("button", "text", s.wallpaper ? t("Change") : t("Choose…"));
+  choose.type = "button";
+  choose.onclick = () => file.click();
+  if (!s.wallpaper) { box.replaceChildren(choose, file); return; }
+  const thumb = el("img", "wall-thumb");
+  thumb.alt = "";
+  thumb.src = "/api/appearance/wallpaper?v=" + s.wallpaper;
+  thumb.onerror = () => thumb.remove(); // a stamp whose file is gone (another computer's settings)
+  const remove = el("button", "text", t("Remove"));
+  remove.type = "button";
+  remove.onclick = () => send({ remove: true });
+  box.replaceChildren(wallShow(s), thumb, choose, remove, file);
+}

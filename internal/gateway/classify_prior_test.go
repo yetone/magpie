@@ -5,12 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// What the classifier must never be told of the turn before: the system
-// prompt, thinking, a tool call's arguments and a tool's result.
+// What the turn before's two texts (turnBefore) never carry: the system
+// prompt, thinking, a tool call's arguments and a tool's result. The last
+// two reach the classifier only as priorTools' cut pairs, never these
+// texts; the first two never reach it at all.
 var priorSecrets = []string{"SYSPROMPT_sk-live-9f8e7d", "THINK_sk-live-6c5b4a", "ARGS_sk-live-3a2b1c", "RESULT_sk-live-0z9y8x"}
 
 // One conversation in each API: the user asked, the assistant thought and
@@ -192,7 +195,7 @@ func TestChatClassifierIsToldWhatCameBefore(t *testing.T) {
 func TestClassifyKeepsAnAnswerPerTurnBefore(t *testing.T) {
 	resetClassified(t)
 	n := 0
-	ask := func(_ string, _ []string, prev before, _ bool, _ string) (verdict, error) {
+	ask := func(_ access.Identity, _ string, _ []string, prev before, _ bool, _ string) (verdict, error) {
 		n++
 		return verdict{Intent: prev.User}, nil
 	}
@@ -205,7 +208,7 @@ func TestClassifyKeepsAnAnswerPerTurnBefore(t *testing.T) {
 		{before{User: "design the sync protocol"}, false},
 		{before{User: "design the sync protocol", Reply: "Here is a plan."}, false},
 	} {
-		v, cached, err := classify(ask, t.Name(), []string{"rename a variable", "design the sync protocol"}, c.prev, false, "继续")
+		v, cached, err := classify(ask, access.Identity{}, t.Name(), []string{"rename a variable", "design the sync protocol"}, c.prev, false, "继续")
 		if err != nil || cached != c.cached || v.Intent != c.prev.User {
 			t.Fatalf("%+v: %+v cached %v %v", c.prev, v, cached, err)
 		}
@@ -265,5 +268,237 @@ func TestJevIsToldTheTurnMaskedWhenTheGroupGoesUnmasked(t *testing.T) {
 	}
 	if u, _ := st["previous_user_message"].(string); !strings.Contains(u, "why the parser crashes") {
 		t.Fatalf("state %v", st)
+	}
+}
+
+// The latest tool calls and what they gave back are told to Jev masked
+// too, when the group's members go unmasked: a command's output is the
+// agent's, as the message is.
+func TestJevIsToldTheToolResultsMaskedWhenTheGroupGoesUnmasked(t *testing.T) {
+	s, _, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	if err := settings.Save(settings.Settings{Redact: true, RedactPersonal: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a/small", "b/big"} {
+		p, _, ok := provider.Resolve(id)
+		if !ok {
+			t.Fatalf("no %s", id)
+		}
+		p.Unredacted = true
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := `{"model":"group/r","messages":[
+		{"role":"user","content":"make the parser tests pass"},
+		{"role":"assistant","content":null,"tool_calls":[{"id":"c0","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"go test ./...\"}"}}]},
+		{"role":"tool","tool_call_id":"c0","content":"--- FAIL: TestParse\nmail moon.shard@proton.me the log\nFAIL"},
+		{"role":"assistant","content":"The parser test fails."},
+		{"role":"user","content":"fix it"}]}`
+	postOK(t, s, "s1", body)
+	turns := j.turns()
+	st := turns[len(turns)-1]["state"].(map[string]any)
+	tools, _ := st["recent_tool_results"].(string)
+	if !strings.Contains(tools, "--- FAIL: TestParse") {
+		t.Fatalf("state %v", st)
+	}
+	if strings.Contains(tools, "@proton.me") {
+		t.Fatalf("recent_tool_results went to Jev unmasked: %q", tools)
+	}
+}
+
+// The task a conversation began with is told to the classifier once the
+// two latest messages no longer hold it, cut as the message is, smaller;
+// never when it is the message itself or the one before it.
+func TestOpeningTaskAnchorsALongSession(t *testing.T) {
+	task := strings.Repeat("a", 1500) + strings.Repeat("m", 4000) + strings.Repeat("z", 500)
+	got := openingTask(&Request{Messages: []Message{
+		{Role: "user", Parts: []Part{{Kind: Text, Text: "<system-reminder>\nnudge\n</system-reminder>"}}},
+		userMsg(task),
+		{Role: "assistant", Parts: []Part{{Kind: Text, Text: "done"}}},
+		userMsg("now the tests"),
+		{Role: "assistant", Parts: []Part{{Kind: Text, Text: "done"}}},
+		userMsg("继续"),
+	}})
+	if want := strings.Repeat("a", 1500) + "\n…\n" + strings.Repeat("z", 500); got != want {
+		t.Errorf("opening cut to %d runes: %.40q…", len([]rune(got)), got)
+	}
+	for name, ms := range map[string][]Message{
+		"first message":  {userMsg("add a cache")},
+		"the one before": {userMsg("add a cache"), {Role: "assistant", Parts: []Part{{Kind: Text, Text: "done"}}}, userMsg("继续")},
+		"no words":       {{Role: "user", Parts: []Part{{Kind: ToolResult, CallID: "c", Text: "x"}}}},
+	} {
+		if got := openingTask(&Request{Messages: ms}); got != "" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// each API's conversation: the task is the message before 继续, so
+	// it goes as previous_user_message only
+	for proto, body := range priorTurns {
+		req, err := parse(proto, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := openingTask(req); got != "" {
+			t.Errorf("%s: %q", proto, got)
+		}
+	}
+}
+
+// Jev and a classifier asked in words are told the opening task, and an
+// answer is kept per task: 继续 in one session is not 继续 in another.
+func TestClassifierIsToldTheOpeningTask(t *testing.T) {
+	prev := before{Task: "port the sync engine to Rust", User: "now the tests", Reply: "Tests added."}
+	var jev struct {
+		State     map[string]string `json:"state"`
+		Questions map[string]struct {
+			Instructions string `json:"instructions"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(jevBody("jev-latest", []string{"simple task", "complex task"}, nil, prev, true, "继续"), &jev); err != nil {
+		t.Fatal(err)
+	}
+	if jev.State["opening_task"] != prev.Task {
+		t.Errorf("state %v", jev.State)
+	}
+	for _, q := range []string{"intent", "level", "effort"} {
+		if !strings.Contains(jev.Questions[q].Instructions, "`opening_task`") {
+			t.Errorf("%s: %q", q, jev.Questions[q].Instructions)
+		}
+	}
+	for name, b := range map[string][]byte{
+		"intent": classifyBody("m", "", []string{"x", "y"}, prev, "继续"),
+		"effort": effortBody("m", "", prev, "继续"),
+	} {
+		var req struct {
+			Messages []struct{ Content string } `json:"messages"`
+		}
+		if err := json.Unmarshal(b, &req); err != nil || len(req.Messages) != 2 ||
+			!strings.Contains(req.Messages[1].Content, "<opening_task>\nport the sync engine to Rust\n</opening_task>") {
+			t.Errorf("%s: %v %s", name, err, b)
+		}
+	}
+	if b := classifyBody("m", "", []string{"x", "y"}, before{User: "now the tests"}, "继续"); strings.Contains(string(b), "opening_task") {
+		t.Errorf("no task: %s", b)
+	}
+	resetClassified(t)
+	n := 0
+	ask := func(_ access.Identity, _ string, _ []string, prev before, _ bool, _ string) (verdict, error) {
+		n++
+		return verdict{Intent: prev.Task}, nil
+	}
+	for _, task := range []string{"rename a variable", "design the sync protocol"} {
+		v, _, err := classify(ask, access.Identity{}, t.Name(), []string{"rename a variable", "design the sync protocol"}, before{Task: task, User: "now the tests"}, false, "继续")
+		if err != nil || v.Intent != task {
+			t.Fatalf("%s: %+v %v", task, v, err)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+// Through the gateway, with the group's members unmasked: Jev is told the
+// opening task from the request, masked.
+func TestJevIsToldTheOpeningTaskMasked(t *testing.T) {
+	s, _, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	if err := settings.Save(settings.Settings{Redact: true, RedactPersonal: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a/small", "b/big"} {
+		p, _, ok := provider.Resolve(id)
+		if !ok {
+			t.Fatalf("no %s", id)
+		}
+		p.Unredacted = true
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	postOK(t, s, "s1", chat("mail moon.shard@proton.me why the parser crashes", []string{"now the tests", "继续"}, 0, ""))
+	turns := j.turns()
+	st := turns[len(turns)-1]["state"].(map[string]any)
+	task, _ := st["opening_task"].(string)
+	if !strings.Contains(task, "why the parser crashes") || st["previous_user_message"] != "now the tests" {
+		t.Fatalf("state %v", st)
+	}
+	if strings.Contains(task, "@proton.me") {
+		t.Fatalf("opening_task went to Jev unmasked: %q", task)
+	}
+}
+
+// The classifier is told how many images the user's message comes with,
+// never the images: its words alone ("what's wrong here") read as easy.
+// None, nothing is said; the count is part of the question asked, so an
+// answer kept for the words without images isn't reused for them with.
+func TestClassifierIsToldTheMessagesImages(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		said string
+	}{{0, ""}, {1, "comes with an image, not shown"}, {3, "comes with 3 images, not shown"}} {
+		prev := before{Images: c.n}
+		for name, b := range map[string][]byte{
+			"intent": classifyBody("m", "", []string{"x", "y"}, prev, "what's wrong here"),
+			"effort": effortBody("m", "", prev, "what's wrong here"),
+		} {
+			got := strings.Contains(string(b), "comes with")
+			if c.said == "" && got || c.said != "" && !strings.Contains(string(b), c.said) {
+				t.Errorf("%d images, %s: %s", c.n, name, b)
+			}
+		}
+		var jev struct {
+			State     map[string]string `json:"state"`
+			Questions map[string]struct {
+				Instructions string `json:"instructions"`
+			} `json:"questions"`
+		}
+		if err := json.Unmarshal(jevBody("jev-latest", []string{"simple task", "complex task"}, nil, prev, true, "what's wrong here"), &jev); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[int]string{0: "", 1: "1", 3: "3"}[c.n]; jev.State["message_images"] != want {
+			t.Errorf("%d images: state %v", c.n, jev.State)
+		}
+		for _, q := range []string{"intent", "level", "effort"} {
+			if told := strings.Contains(jev.Questions[q].Instructions, "`message_images`"); told != (c.n > 0) {
+				t.Errorf("%d images, %s: %q", c.n, q, jev.Questions[q].Instructions)
+			}
+		}
+	}
+	resetClassified(t)
+	n := 0
+	ask := func(_ access.Identity, _ string, _ []string, prev before, _ bool, _ string) (verdict, error) {
+		n++
+		return verdict{Intent: map[bool]string{false: "x", true: "y"}[prev.Images > 0]}, nil
+	}
+	for _, imgs := range []int{0, 2} {
+		v, cached, err := classify(ask, access.Identity{}, t.Name(), []string{"x", "y"}, before{Images: imgs}, false, "what's wrong here")
+		if err != nil || cached || v.Intent != map[bool]string{false: "x", true: "y"}[imgs > 0] {
+			t.Fatalf("%d images: %+v cached %v %v", imgs, v, cached, err)
+		}
+	}
+}
+
+// Through the gateway: the images counted are the user's message's own,
+// not a tool's result's or an earlier message's, and their bytes never
+// reach Jev.
+func TestJevIsToldHowManyImagesTheMessageHas(t *testing.T) {
+	s, _, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	img := func(c string) string {
+		return `{"type":"image_url","image_url":{"url":"data:image/png;base64,` + c + `"}}`
+	}
+	body := `{"model":"group/r","messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"look at this"},` + img("QUFBQQ==") + `]},` +
+		`{"role":"assistant","content":"done"},` +
+		`{"role":"user","content":[{"type":"text","text":"what's wrong in these two"},` + img("QkJCQg==") + `,` + img("Q0NDQw==") + `]}]}`
+	postOK(t, s, "s1", body)
+	turns := j.turns()
+	st := turns[len(turns)-1]["state"].(map[string]any)
+	if st["message_images"] != "2" {
+		t.Fatalf("state %v", st)
+	}
+	for _, turn := range turns {
+		if b, _ := json.Marshal(turn); strings.Contains(string(b), "QkJCQg") || strings.Contains(string(b), "base64") {
+			t.Fatalf("an image went to Jev: %s", b)
+		}
 	}
 }

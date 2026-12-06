@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_GUI_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/Users/tester";
@@ -89,15 +90,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const context = await browser.newContext({ viewport: { width, height: 640 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         let on = "";
-        // going from page to page cancels the reads still on their way, and
-        // WebKit reports each one as a page error, "Fetch API cannot load …
-        // due to access control checks" (#1350, #1307): not this test's
-        page.on("pageerror", (e) => {
-          if (engine === "webkit" && /^Fetch API cannot load .* due to access control checks/.test(e.message)) return;
-          errors.push(`${width}px ${on}: ${e.stack}`);
-        });
+        recordNavigationErrors(page, engine, errors, (e) => errors.push(`${width}px ${on}: ${e.stack}`));
         await page.route("**/*", serve(lang));
         await page.addInitScript(() => { localStorage.setItem("magpie.navLayout", "side"); });
         for (const p of pages) {

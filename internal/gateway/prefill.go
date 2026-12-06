@@ -2,7 +2,8 @@ package gateway
 
 import (
 	"encoding/json"
-	"regexp"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A model that won't go on from a conversation ending with the
@@ -33,7 +34,7 @@ import (
 
 // prefillRefusal is an upstream's refusal of a conversation ending with
 // the assistant's message.
-var prefillRefusal = regexp.MustCompile(`(?i)does not support (?:assistant message )?prefill|requests ending with a model turn are not supported`)
+var prefillRefusal = lazyre.New(`(?i)does not support (?:assistant message )?prefill|requests ending with a model turn are not supported`)
 
 // prefillRefused is how unfit remembers a provider's model refusing a
 // conversation ending with the assistant's message.
@@ -116,6 +117,83 @@ func userLastBody(chat bool, body []byte) ([]byte, bool) {
 	}
 	t, _ := json.Marshal(turn)
 	m[field], _ = json.Marshal(append(items, t))
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body, false
+	}
+	return out, true
+}
+
+// geminiUserLastBody is a Gemini request relayed as the client sent it,
+// made to end with the user's turn when it ends with the model's and that
+// content makes no call: Vertex AI turns such contents away ("Requests
+// ending with a model turn are not supported"), and a translated request
+// never goes out so (modelLastAsk). Antigravity sends its tools' results
+// as "model" (#650), and after a background task the task's report as
+// text beside them (#8872): the results go in a user turn, what follows
+// them in another (Vertex AI takes a response beside text as two turns,
+// #1533), and what came before them stays the model's. A model turn with
+// no result is followed by continueText. False when the body is unchanged.
+func geminiUserLastBody(body []byte) ([]byte, bool) {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(body, &m) != nil {
+		return body, false
+	}
+	var contents []json.RawMessage
+	if json.Unmarshal(m["contents"], &contents) != nil || len(contents) == 0 {
+		return body, false
+	}
+	var last struct {
+		Role  string            `json:"role"`
+		Parts []json.RawMessage `json:"parts"`
+	}
+	if json.Unmarshal(contents[len(contents)-1], &last) != nil || last.Role != "model" {
+		return body, false
+	}
+	type content struct {
+		Role  string            `json:"role"`
+		Parts []json.RawMessage `json:"parts"`
+	}
+	var before, results, after []json.RawMessage
+	for _, raw := range last.Parts {
+		var p struct {
+			FunctionCall     json.RawMessage `json:"functionCall"`
+			FunctionResponse json.RawMessage `json:"functionResponse"`
+		}
+		json.Unmarshal(raw, &p)
+		switch {
+		case p.FunctionCall != nil:
+			return body, false // the model's call, answered next
+		case p.FunctionResponse != nil:
+			results = append(results, raw)
+		case len(results) == 0:
+			before = append(before, raw)
+		default:
+			after = append(after, raw)
+		}
+	}
+	var turns []content
+	if len(results) == 0 {
+		text, _ := json.Marshal(map[string]string{"text": continueText})
+		turns = []content{{"user", []json.RawMessage{text}}}
+	} else {
+		contents = contents[:len(contents)-1]
+		if len(before) > 0 {
+			turns = append(turns, content{"model", before})
+		}
+		turns = append(turns, content{"user", results})
+		if len(after) > 0 {
+			turns = append(turns, content{"user", after})
+		}
+	}
+	for _, c := range turns {
+		b, err := json.Marshal(c)
+		if err != nil {
+			return body, false
+		}
+		contents = append(contents[:len(contents):len(contents)], b)
+	}
+	m["contents"], _ = json.Marshal(contents)
 	out, err := json.Marshal(m)
 	if err != nil {
 		return body, false

@@ -83,11 +83,44 @@ func TestGatewayConversationAPI(t *testing.T) {
 	if _, ok := usage.GatewaySessionByID("opencode", "remote-only", nil); !ok {
 		t.Fatal("clear removed usage")
 	}
-	guard := webGuard("test-session", "secret", 0, mux)
+	guard := webGuard("test-session", "secret", "", nil, mux)
 	w = httptest.NewRecorder()
 	guard.ServeHTTP(w, httptest.NewRequest("GET", "/api/sessions/transcript?agent=opencode&id=remote-only", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("unguarded transcript: %d", w.Code)
+	}
+}
+
+// The recording card says how long and how much is kept as the user set
+// it (wangdepan on X): the listing carries both, 0 for the defaults.
+func TestGatewayKeepListed(t *testing.T) {
+	sandboxHome(t)
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	sessionManageRoutes(mux, folderOnly{})
+	kept := func() (days, mb int) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sessions/manage", nil))
+		var got struct {
+			Days *int `json:"keepDays"`
+			MB   *int `json:"keepMB"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Days == nil || got.MB == nil {
+			t.Fatalf("no keepDays and keepMB: %v %s", err, w.Body)
+		}
+		return *got.Days, *got.MB
+	}
+	if d, m := kept(); d != 0 || m != 0 {
+		t.Fatalf("defaults listed as %d days, %d MiB", d, m)
+	}
+	s := settings.Load()
+	s.GatewayKeepDays, s.GatewayKeepMB = -1, 4096
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if d, m := kept(); d != -1 || m != 4096 {
+		t.Fatalf("set to for ever and 4096 MiB, listed as %d days, %d MiB", d, m)
 	}
 }
 
@@ -101,7 +134,7 @@ func TestGatewaySessionHistoryAndCalendar(t *testing.T) {
 		usage.Append(usage.Record{Time: today.AddDate(0, 0, offset), Agent: "opencode", Session: "multi-day", Provider: "fake", Model: "m", Input: 10, Output: 2, Status: 200})
 	}
 	all := combinedSessionStats(0)
-	if all.From != today.AddDate(0, 0, -3).Format(time.DateOnly) || len(all.Sessions) != 1 || all.Sessions[0].Input != 30 {
+	if all.From != today.AddDate(0, 0, -3).Format(time.DateOnly) || len(all.AllSessions()) != 1 || all.AllSessions()[0].Input != 30 {
 		t.Fatalf("all-time gateway history missing: %+v", all)
 	}
 	view := all.Overview("", "", "", 8)
@@ -112,7 +145,7 @@ func TestGatewaySessionHistoryAndCalendar(t *testing.T) {
 		t.Fatalf("gateway daily output missing: %v", view.Output)
 	}
 	window := combinedSessionStats(2)
-	if len(window.Sessions) != 1 || window.Sessions[0].Input != 10 {
+	if ws := window.AllSessions(); len(ws) != 1 || ws[0].Input != 10 {
 		t.Fatalf("two-day window includes older requests: %+v", window)
 	}
 }
@@ -149,7 +182,7 @@ func TestGatewaySessionsNativeWinsBeforeLimits(t *testing.T) {
 		t.Fatalf("limit exposed a duplicate gateway projection: %s", w.Body)
 	}
 	st := combinedSessionStats(2)
-	if len(st.Sessions) != 1 || st.Sessions[0].ID != "new-native" || st.Sessions[0].Input != 10 {
-		t.Fatalf("date window exposed a duplicate gateway projection: %+v", st.Sessions)
+	if all := st.AllSessions(); len(all) != 1 || all[0].ID != "new-native" || all[0].Input != 10 {
+		t.Fatalf("date window exposed a duplicate gateway projection: %+v", all)
 	}
 }

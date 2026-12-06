@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // What a restart would cut short (#577): a reply streaming counts until
@@ -307,5 +308,191 @@ func TestConcurrencyListsEachRequest(t *testing.T) {
 			t.Fatalf("still listed when done: %s", raw)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// CodexBusy counts Codex's requests alone: a restart of the Codex app's
+// app-server waits for a Codex turn, never for another agent's.
+func TestCodexBusy(t *testing.T) {
+	fresh(t)
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hel"}}]}`+"\n\n")
+		w.(http.Flusher).Flush()
+		started <- struct{}{}
+		<-release
+		io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "up", Name: "Up", Key: "k", Chat: up.URL + "/v1", Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	gw := httptest.NewServer(s.Handler())
+	defer gw.Close()
+	var hold sync.WaitGroup
+	let := sync.OnceFunc(func() { close(release) })
+	defer hold.Wait()
+	defer let()
+	send := func(key string) {
+		hold.Add(1)
+		go func() {
+			defer hold.Done()
+			req, _ := http.NewRequest("POST", gw.URL+"/v1/chat/completions", strings.NewReader(`{"model":"up/m","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+key)
+			res, err := http.DefaultClient.Do(req)
+			if err == nil {
+				io.Copy(io.Discard, res.Body)
+				res.Body.Close()
+			}
+		}()
+	}
+	if n, last := s.CodexBusy(); n != 0 || !last.IsZero() {
+		t.Fatalf("before any request: %d %v", n, last)
+	}
+	send(Token + "-opencode")
+	<-started
+	if n, last := s.CodexBusy(); n != 0 || !last.IsZero() {
+		t.Fatalf("another agent's request: %d %v", n, last)
+	}
+	send(Token + "-codex")
+	<-started
+	if n, _ := s.CodexBusy(); n != 1 {
+		t.Fatalf("Codex's request in flight: %d, want 1 (%+v)", n, s.Active())
+	}
+	let()
+	hold.Wait()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Busy().Requests != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n, last := s.CodexBusy(); n != 0 || time.Since(last) > 5*time.Second {
+		t.Fatalf("after: %d %v", n, last)
+	}
+}
+
+// Keep awake holds sleep off for as long as other computers reach the
+// gateway, idle or not (eachg0 on X: a Mac sharing its gateway slept once
+// its agents had been idle past the grace, and a request from another
+// computer timed out until someone touched it). Not shared, an idle
+// gateway lets it sleep as before.
+func TestAwakeStateShared(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	t.Setenv("LAZYCAT_APP_DOMAIN", "")
+	s := New()
+	if st := s.awakeState(); st.Shared || st.Busy {
+		t.Fatalf("not shared: %+v", st)
+	}
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.awakeState(); !st.Shared || st.Busy {
+		t.Fatalf("shared on the local network: %+v", st)
+	}
+	if err := settings.Save(settings.Settings{LAN: false}); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.awakeState(); st.Shared {
+		t.Fatalf("sharing turned off: %+v", st)
+	}
+	t.Setenv("MAGPIE_ADDR", "0.0.0.0:3425")
+	if st := s.awakeState(); !st.Shared {
+		t.Fatalf("listening on the network: %+v", st)
+	}
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "https://magpie.example.com")
+	if st := s.awakeState(); !st.Shared {
+		t.Fatalf("at a public address: %+v", st)
+	}
+}
+
+// Keep awake holds sleep off while an agent runs a tool its last reply
+// asked for, though nothing is in flight and the last request ended past
+// awake.Grace (aooo_han on X: with Prevent sleep on, the Mac slept "after
+// a while", the agent's build still going). A reply that called no tool
+// ends the turn; a subagent's requests are its parent's tool, which they
+// neither end nor start. TestToolRunsEnd holds the rest.
+func TestAwakeStateWhileAToolRuns(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	t.Setenv("LAZYCAT_APP_DOMAIN", "")
+	var tool sync.Mutex
+	calls := false
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		tool.Lock()
+		c := calls
+		tool.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		if c {
+			io.WriteString(w, `data: {"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"make test\"}"}}]}}]}`+"\n\n")
+			io.WriteString(w, `data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		} else {
+			io.WriteString(w, `data: {"id":"c2","choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}]}`+"\n\n")
+			io.WriteString(w, `data: {"id":"c2","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n")
+		}
+		io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Chat: up.URL + "/v1", Models: []string{"m1"}, Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	send := func(path, body, session, sub string, call bool) {
+		t.Helper()
+		tool.Lock()
+		calls = call
+		tool.Unlock()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set(SessionHeader, session)
+		if sub != "" {
+			req.Header.Set("x-claude-code-agent-id", sub)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	// the last request ended past the grace: only a running tool holds
+	gone := func() { s.lastDone.Store(time.Now().Add(-2 * time.Hour).UnixNano()) }
+	chat := `{"model":"plan/m1","stream":true,"messages":[{"role":"user","content":"run the tests"}]}`
+	messages := `{"model":"plan/m1","stream":true,"max_tokens":100,"messages":[{"role":"user","content":"run the tests"}]}`
+	for _, c := range []struct{ name, path, body string }{
+		{"chat", "/v1/chat/completions", chat},
+		{"anthropic", "/v1/messages", messages},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			session := "s-" + c.name
+			send(c.path, c.body, session, "", true)
+			gone()
+			if st := s.awakeState(); !st.Busy {
+				t.Fatalf("the agent runs the tool its last reply asked for: %+v", st)
+			}
+			// the tool is a subagent, whose last reply ends its run, not
+			// its parent's turn
+			send(c.path, c.body, session, "agent-1", false)
+			gone()
+			if st := s.awakeState(); !st.Busy {
+				t.Fatalf("a subagent's last reply, its parent still waiting: %+v", st)
+			}
+			send(c.path, c.body, session, "", false)
+			gone()
+			if st := s.awakeState(); st.Busy {
+				t.Fatalf("a reply that called no tool ended the turn: %+v", st)
+			}
+			// a subagent's tool call, its parent's turn having ended
+			send(c.path, c.body, session, "agent-1", true)
+			gone()
+			if st := s.awakeState(); st.Busy {
+				t.Fatalf("a subagent's tool call is its parent's turn: %+v", st)
+			}
+		})
 	}
 }

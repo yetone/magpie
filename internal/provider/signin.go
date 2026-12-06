@@ -13,25 +13,25 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/signinpage"
 )
 
 // The vendors' sign-in pages; vars so tests can point them elsewhere.
@@ -120,6 +120,9 @@ type signInFlow struct {
 	// nonce and hostID are a ChatGPT API sign-in's: what its ID token must
 	// carry, and this machine's id it registers magpie for (chatgpt_api.go)
 	nonce, hostID string
+	// clientID and subject are the account a ChatGPT API sign-in signs in
+	// to again: the client id OpenAI issued it, and who it is
+	clientID, subject string
 	// claimed is a callback being traded for the account: the browser's own
 	// or a pasted address, whichever came first
 	claimed bool
@@ -343,12 +346,17 @@ func (s *signInFlow) begin() error {
 			return err
 		}
 	case "codex":
+		if s.site == CodexDeviceSite {
+			// a code entered on ChatGPT's device page: nothing comes back
+			// to this computer (codex_device_signin.go)
+			return startCodexDeviceSignIn(s)
+		}
 		// ChatGPT sends the browser back only to this one port. One that
 		// can't be had (Windows reserves it, or another program holds it)
 		// doesn't stop the sign-in: the page the browser ends on has the
 		// code in its address, and that address pasted finishes it (#1782)
 		if ln, err = listenCodexCallback(); err != nil {
-			blocked = callbackBlocked(err, runtime.GOOS)
+			blocked = callbackBlocked(err)
 		}
 		_, port, _ := net.SplitHostPort(codexCallbackAddr)
 		s.redirect = "http://localhost:" + port + "/auth/callback"
@@ -373,8 +381,15 @@ func (s *signInFlow) begin() error {
 		}
 		s.redirect = fmt.Sprintf("http://127.0.0.1:%d/auth/callback", ln.Addr().(*net.TCPAddr).Port)
 		s.nonce = randomToken(24)
+		// an account signed in to again goes with the client OpenAI
+		// issued it, not a new registration
+		var again siwcCreds
+		if s.user != "" {
+			again, _ = siwcLookup(s.user)
+		}
 		s.mu.Lock()
-		s.st.URL = siwcAuthorize(s.redirect, s.state, s.nonce, challenge, s.hostID)
+		s.clientID, s.subject = again.ClientID, again.Subject
+		s.st.URL = siwcAuthorize(s.redirect, s.state, s.nonce, challenge, s.hostID, again)
 		s.mu.Unlock()
 	case "copilot":
 		// GitHub's device code, as Copilot's editors sign in
@@ -416,13 +431,10 @@ func (s *signInFlow) begin() error {
 }
 
 // callbackBlocked names why a callback port couldn't be listened on, as
-// SignInState.CallbackBlocked says it. Windows refuses a port in a range it
-// has excluded for Hyper-V, WSL or Docker with WSAEACCES (10013), though no
-// program has it ("netsh interface ipv4 show excludedportrange
-// protocol=tcp" lists the ranges).
-func callbackBlocked(err error, goos string) string {
-	var errno syscall.Errno
-	if goos == "windows" && errors.As(err, &errno) && errno == 10013 {
+// SignInState.CallbackBlocked says it: a port Windows reserves for
+// Hyper-V, WSL or Docker (proc.PortReserved), or one another program has.
+func callbackBlocked(err error) string {
+	if proc.PortReserved(err) {
 		return "reserved"
 	}
 	return "busy"
@@ -643,6 +655,10 @@ func (s *signInFlow) finish(out SignInState) bool {
 		s.mu.Lock()
 	}
 	out.ID, out.Agent, out.URL, out.Code, out.Proxy = s.st.ID, s.st.Agent, s.st.URL, s.st.Code, s.st.Proxy
+	// a sign-in's failure is shown, logged and pasted into reports: a
+	// token a vendor's (or a plugin's) error quoted goes out of it here,
+	// where every sign-in ends (QuotedReply)
+	out.Error = redact.Scrub(out.Error)
 	s.st = out
 	stop, srv := s.stop, s.srv
 	s.mu.Unlock()
@@ -711,7 +727,7 @@ func (s *signInFlow) callback(w http.ResponseWriter, r *http.Request) {
 	l, err := s.exchange(ctx, q.Get("code"))
 	if err == nil {
 		var using bool
-		if err = keepLogin(ctx, func() (err error) { using, err = addLogin(l); return err }); err == nil {
+		if err = keepLogin(ctx, func() (err error) { using, err = addLoginNamed(&l); return err }); err == nil {
 			s.finish(SignInState{State: "done", User: l.User, Plan: l.Plan, Using: using})
 			signInPage(w, true, "You're signed in", fmt.Sprintf("%s is added to magpie. You can close this tab.", l.User))
 			return
@@ -753,16 +769,25 @@ func postToken(ctx context.Context, tokenURL, ctype string, body []byte, out any
 // postTokenAs is postToken asked with bearer, a token already had, when it
 // isn't "" (Google's IAM Credentials, which trades one for another).
 func postTokenAs(ctx context.Context, tokenURL, ctype, bearer string, body []byte, out any) error {
+	return postTokenWith(ctx, tokenURL, ctype, bearer, nil, body, out)
+}
+
+// postTokenWith is postTokenAs sent with the headers in h too (Codex's
+// own, codexClientHeaders).
+func postTokenWith(ctx context.Context, tokenURL, ctype, bearer string, h http.Header, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewReader(body))
 	if err != nil {
 		return err
+	}
+	for k, v := range h {
+		req.Header[k] = v
 	}
 	req.Header.Set("Content-Type", ctype)
 	req.Header.Set("Accept", "application/json")
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return err
 	}
@@ -819,7 +844,7 @@ func claudeLogin(c claudeCredentials, acct map[string]any) (savedLogin, error) {
 		return savedLogin{}, err
 	}
 	profile, _ := json.Marshal(acct)
-	return savedLogin{Agent: "claude", User: claudeUser(email, c.OAuth.SubscriptionType, acct), Plan: c.OAuth.SubscriptionType, Auth: auth, Profile: profile}, nil
+	return savedLogin{Agent: "claude", User: claudeUser(email, c.OAuth.SubscriptionType, acct), Plan: claudeLivePlan(c, "", acct), Auth: auth, Profile: profile}, nil
 }
 
 func codexExchange(ctx context.Context, code, verifier, redirect string) (savedLogin, error) {
@@ -830,7 +855,10 @@ func codexExchange(ctx context.Context, code, verifier, redirect string) (savedL
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 	}
-	if err := postToken(ctx, codexTokenURL, "application/x-www-form-urlencoded", []byte(form.Encode()), &tok); err != nil {
+	// sent as Codex sends it (codex-rs OAuthClient::exchange_code)
+	h := http.Header{}
+	codexClientHeaders(h, codexVersion())
+	if err := postTokenWith(ctx, codexTokenURL, "application/x-www-form-urlencoded", "", h, []byte(form.Encode()), &tok); err != nil {
 		return savedLogin{}, err
 	}
 	if tok.AccessToken == "" || tok.RefreshToken == "" || tok.IDToken == "" {
@@ -868,19 +896,72 @@ func codexLogin(idToken, accessToken, refreshToken, accountID string) (savedLogi
 // the old, so one refresh token stays in one place. Its kept usage
 // reading goes (StaleAllowance): it was read under the old sign-in, and
 // for a minute it would answer for the new one, a refusal and all.
-func addLogin(l savedLogin) (using bool, err error) {
+func addLogin(l savedLogin) (using bool, err error) { return addLoginNamed(&l) }
+
+// addLoginNamed is addLogin that gives in the name the account is kept
+// by: a second workspace of one email is "email · workspace" (codexName),
+// and what a sign-in does next by the account's name (the proxy picked
+// for it, @zzstar101 on X) is done to it, not to the first workspace.
+func addLoginNamed(in *savedLogin) (using bool, err error) { return addLoginAs(in, false) }
+
+// addImportedLogin is addLogin for a sign-in brought in from a file
+// (login_import.go). For an account magpie has already it is only the
+// account's new credential (xjdata on X: an outside tool signs in to it
+// again and hands magpie the new auth.json): the account stays on or off
+// and paused or not as the user left it, and the agent stays signed in to
+// the account it was. Its name, so its proxy and other settings, and its
+// id are kept as for any sign-in anew.
+func addImportedLogin(l savedLogin) (using bool, err error) { return addLoginAs(&l, true) }
+
+// addLoginAs is addLoginNamed; update keeps an account magpie has as it
+// was but for its credential (addImportedLogin).
+func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
+	l := *in
 	defer func() { // under the name it is kept by (codexName), once loginsMu is let go
 		if err == nil {
+			in.User = l.User
 			StaleAllowance(l.Agent, l.User)
 		}
 	}()
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
+	if l.Agent == "claude" {
+		// the sign-in Claude Code has is read, kept and maybe written
+		// over below: not while it refreshes it (#4532)
+		release, err := claudeRefreshLocks()
+		if err != nil {
+			return false, err
+		}
+		defer release()
+		forgetClaudeCredential()
+	}
 	l.Seen = time.Now().UTC().Truncate(time.Second)
 	live, signedIn := liveLogin(l.Agent)
 	ls := readLogins()
 	l.User = codexName(ls, l)
 	using = !signedIn || sameLogin(live, l)
+	var had *savedLogin
+	if i := slices.IndexFunc(ls, func(x savedLogin) bool { return sameLogin(x, l) }); update && i >= 0 {
+		had = &savedLogin{On: ls[i].On, Paused: ls[i].Paused, OffUntil: ls[i].OffUntil}
+	}
+	if had != nil {
+		// an account kept beside the agent's own stays so: the agent is
+		// signed in to it only when it was already
+		using = signedIn && sameLogin(live, l)
+	}
+	if l.Agent == "claude" && claudeSetupToken(l.Auth) != "" {
+		// Claude Code itself can't be signed in to a setup-token: the
+		// account is magpie's alone, its own sign-in left as it is
+		using = false
+	}
+	if l.AccessOnly {
+		// kept access token only: Codex would renew it, so it is magpie's
+		// alone, and never the one Codex holds here or in another folder
+		if signedIn && (sameLogin(live, l) || sameRefresh(live.Auth, l.Auth)) || codexHeldFolder(ls, l) != "" {
+			return false, errAccessOnlyHeld
+		}
+		using = false
+	}
 	if first := claudeStandIn(ls); !signedIn && l.Agent == "claude" && first != "" {
 		// logged out of Claude Code with accounts in magpie: it stays so,
 		// as the user left it (a claude.ai sign-in beside magpie's token
@@ -898,11 +979,33 @@ func addLogin(l savedLogin) (using bool, err error) {
 		live.Seen = l.Seen
 		ls = upsertLogin(ls, live)
 	}
+	// signed in again to an account Codex keeps in another of its folders
+	// (CODEX_HOME=…, charliepu on Discord): the new tokens go there, where
+	// Codex and magpie both read it, or the next look would read the old
+	// ones back over them
+	held := ""
+	if l.Agent == "codex" && !using && !l.AccessOnly {
+		held = codexHeldFolder(ls, l)
+		l.Home = held
+	}
 	// a second account is in use beside the first straight away, as a
 	// second key is: it takes over when the first runs out
 	l.On = !using
-	if err := writeLogins(upsertLogin(ls, l)); err != nil {
-		return false, err
+	if had != nil {
+		// as the user left it: one they turned off isn't turned on again
+		l.On = !using && had.On
+		l.Paused = had.Paused
+		l.OffUntil = had.OffUntil
+	}
+	// the credential is stored first: a keychain write that fails (the
+	// login keychain out of reach over ssh, #4563) leaves logins.json as
+	// it was, the account not kept, so signing in again or importing the
+	// same file another time isn't told it is already there
+	if held != "" {
+		if err := saveCodexLogin(held, l.Auth); err != nil {
+			return false, err
+		}
+		forgetCodexSignInGone(held)
 	}
 	if using {
 		switch l.Agent {
@@ -916,47 +1019,38 @@ func addLogin(l savedLogin) (using bool, err error) {
 			return false, err
 		}
 	}
+	if err := writeLogins(upsertLogin(ls, l)); err != nil {
+		return false, err
+	}
 	if l.Agent == "claude" {
 		// signed in afresh: what Claude Code kept for it beside the
 		// agent's own is an older sign-in, and gives way
 		forgetClaudeDir(l.User)
 	}
-	loginsSeenAt = time.Time{}
+	loginsSeenAt.Store(0)
 	forgetAccountCaches()
 	return using, nil
 }
 
-// signInPage is what the browser shows at the end: magpie's, in its own
-// quiet black and white, never the vendor's "return to the CLI".
-// magpieLogo is magpie's mark (build/icon/magpie-small.svg), signing the
-// page the browser lands on after a sign-in.
-//
-//go:embed magpie.svg
-var magpieLogo string
+// codexHeldFolder is the other Codex folder that holds l's account now,
+// as saved in ls (Home, codexHomeLogins): "" when none does.
+func codexHeldFolder(ls []savedLogin, l savedLogin) string {
+	for _, x := range ls {
+		if x.Agent != "codex" || x.Home == "" || !sameLogin(x, l) {
+			continue
+		}
+		if in, ok := codexLoginIn(x.Home); ok && sameLogin(in, l) {
+			return x.Home
+		}
+	}
+	return ""
+}
 
+// signInPage is what the browser shows at the end of an account's sign-in.
 func signInPage(w http.ResponseWriter, ok bool, title, msg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	status := http.StatusOK
 	if !ok {
-		w.WriteHeader(http.StatusBadRequest)
+		status = http.StatusBadRequest
 	}
-	mark := `<path d="M5 12.5l4.5 4.5L19 7.5"/>`
-	if !ok {
-		mark = `<path d="M7 7l10 10M17 7L7 17"/>`
-	}
-	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>magpie · %[1]s</title><style>
-:root{--bg:#fafafa;--fg:#111;--muted:#6b6b6b;--line:#e4e4e4;--card:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#0e0e0e;--fg:#f2f2f2;--muted:#9a9a9a;--line:#262626;--card:#161616}}
-*{box-sizing:border-box}html,body{height:100%%;margin:0}
-body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:grid;place-items:center;padding:16px}
-.card{width:100%%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px 28px;text-align:center;animation:in .4s cubic-bezier(.2,.8,.2,1)}
-.mark{width:44px;height:44px;margin:0 auto 18px;border-radius:50%%;display:grid;place-items:center;background:var(--fg);color:var(--bg)}
-.mark svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-h1{font-size:18px;font-weight:620;margin:0 0 6px;letter-spacing:-.01em}p{margin:0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
-.by{margin-top:24px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:12.5px;font-weight:560;color:var(--muted);letter-spacing:.01em}
-.by svg{width:20px;height:20px;fill:currentColor}
-@keyframes in{from{opacity:0;transform:translateY(6px) scale(.98)}}
-</style></head><body><div class="card"><div class="mark"><svg viewBox="0 0 24 24">%[3]s</svg></div>
-<h1>%[1]s</h1><p>%[2]s</p><div class="by">%[4]smagpie</div></div></body></html>`, html.EscapeString(title), html.EscapeString(msg), mark, magpieLogo)
+	signinpage.Write(w, status, ok, title, msg)
 }

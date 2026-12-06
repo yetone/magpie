@@ -7,7 +7,10 @@
 // window coming back to the front within 30s of that (#1588,
 // allowance-open-read.test.cjs) and the timed reload load it without; an
 // asked load isn't swallowed by an unasked one already on its way, it goes
-// after it. Chromium and WebKit; no backend, the API is faked here.
+// after it. Refresh's is every account's (&all=1, #5380): a saved Claude
+// account's /usage is run too; opening's isn't, and an opening's asked
+// load on its way doesn't swallow it. Chromium and WebKit; no backend, the
+// API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -50,6 +53,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await browser.newPage({ viewport: { width: 900, height: 700 }, reducedMotion: "reduce" });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const quota = { provider: "claude", name: "Claude", user: "a@example.com",
@@ -78,6 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const page = await browser.newPage({ viewport: { width: surface === "panel" ? 440 : 900, height: 760 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         const quota = { provider: "claude", name: "Claude", user: "a@example.com", asOf: new Date(Date.now() - 72e5).toISOString(),
@@ -119,6 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await browser.newPage({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const asOf = new Date(Date.now() - 18e5).toISOString();
@@ -134,7 +140,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await reading.innerText(), await page.locator(".pq-card.bal .pq-asof").innerText());
       assert.match(await reading.innerText(), lang === "en" ? /^As of / : /^截至 /);
       assert.doesNotMatch(await reading.innerText(), /couldn't be read just now|expired|unknown|暂时无法获取最新额度|已过期|未知/);
-      assert.match(await card.getAttribute("title"), lang === "en" ? /couldn't be read just now/ : /暂时无法获取最新额度/);
+      // why the reading is old is the account's tooltip, masked as an
+      // account, as a failed read can name it (#4677, #8182)
+      assert.match(await card.locator(".pq-user").getAttribute("title"), lang === "en" ? /couldn't be read just now/ : /暂时无法获取最新额度/);
       assert(await reading.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), "the short date fits the card");
       assert.deepEqual(errors, []);
     });
@@ -144,11 +152,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion: "reduce" })).newPage();
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const asks = [], hold = { on: false };
     await page.route("**/*", serve(asks, hold));
-    const asked = () => asks.filter((s) => s === "?asked=1").length;
+    const asked = () => asks.filter((s) => s.startsWith("?asked=1")).length;
+    const every = () => asks.filter((s) => s === "?asked=1&all=1").length;
     const settle = async (n) => { for (let i = 0; i < 100 && asks.length < n; i++) await page.waitForTimeout(20); await page.waitForTimeout(150); };
 
     // opening the page asks
@@ -156,6 +166,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#usageReload").waitFor();
     await settle(1);
     assert.equal(asked(), 1, `opening Usage asks once: ${JSON.stringify(asks)}`);
+    assert.equal(every(), 0, `opening Usage reads no saved account: ${JSON.stringify(asks)}`);
 
     // the window coming back to the front at once reads what is kept, asking nothing
     let n = asks.length;
@@ -172,6 +183,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#usageReload").click();
     await settle(asks.length + 1);
     assert.equal(asked(), 2, `Refresh asks: ${JSON.stringify(asks)}`);
+    assert.equal(every(), 1, `Refresh reads every account: ${JSON.stringify(asks)}`);
 
     // an unasked load on its way doesn't swallow Refresh: it goes after it
     hold.on = true;
@@ -182,7 +194,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     hold.on = false;
     hold.release();
     await settle(n + 2);
-    assert.deepEqual(asks.slice(n), ["", "?asked=1"], "Refresh went after the load on its way");
+    assert.deepEqual(asks.slice(n), ["", "?asked=1&all=1"], "Refresh went after the load on its way");
+    // nor does an opening's asked load on its way swallow it
+    hold.on = true;
+    hold.release = null;
+    n = asks.length;
+    await page.evaluate(() => { loadQuotas(true); });
+    for (let i = 0; i < 100 && !hold.release; i++) await page.waitForTimeout(20);
+    await page.locator("#usageReload").click();
+    hold.on = false;
+    hold.release();
+    await settle(n + 2);
+    assert.deepEqual(asks.slice(n), ["?asked=1", "?asked=1&all=1"], "Refresh went after the opening's ask on its way");
     assert.deepEqual(errors, []);
   });
 }

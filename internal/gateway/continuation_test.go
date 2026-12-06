@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // cutChat is a Chat upstream that severs the reply mid-stream on the calls
@@ -649,9 +652,9 @@ func TestStreamCutPrefillRefusedEndsAsBefore(t *testing.T) {
 	}
 }
 
-// The tries are each billed, so the reply's usage — the client's and the
-// ledger's — sums them: the cut try's prompt with the continuation's.
-func TestStreamCutUsageSumsTries(t *testing.T) {
+// The tries are each billed in the ledger, and the client is told the
+// last try's prompt: the continuation re-sent the cut try's.
+func TestStreamCutUsageTellsLastTry(t *testing.T) {
 	f := &cutAnthropic{
 		cuts:  map[int][]string{0: {anthStart("m", 7), anthText("hel")}},
 		whole: []string{anthStart("m", 11), anthText("lo"), anthStop(4)},
@@ -661,8 +664,13 @@ func TestStreamCutUsageSumsTries(t *testing.T) {
 	if u == nil {
 		t.Fatalf("no usage in the stream: %s", body)
 	}
-	if u["prompt_tokens"] != 18.0 || u["completion_tokens"] != 4.0 {
-		t.Fatalf("usage = %v, want the tries summed: prompt 7+11=18, completion 4", u)
+	// the client is told the continuation's prompt, which holds the cut
+	// try's; both are billed (sleepy_shibe, #5115)
+	if u["prompt_tokens"] != 11.0 || u["completion_tokens"] != 4.0 {
+		t.Fatalf("usage = %v, want the last try's prompt 11, completion 4", u)
+	}
+	if r := usage.Load(time.Time{}); len(r) != 1 || r[0].Input != 18 {
+		t.Fatalf("ledger %+v, want both tries billed: 7+11=18", r)
 	}
 }
 
@@ -741,4 +749,229 @@ func TestBuildChatResumePrefillMarks(t *testing.T) {
 	if m["prefix"] != nil || m["partial"] != nil || m["reasoning_content"] != nil {
 		t.Errorf("an upstream without a prefill mode got one marked: %v", m)
 	}
+}
+
+// doneHold is a Chat upstream that streams a short reply, says it over
+// (finish_reason, usage, [DONE]) and then holds the connection open —
+// a relay that serves a reply whole and dawdles over the hangup (#5936):
+// the client reads the reply, then waits on the translated reply's end,
+// which only the hangup said, and gives up first. held closes once the
+// reply is over and the connection held.
+type doneHold struct {
+	mu       sync.Mutex
+	n        int
+	held     chan struct{}
+	heldOnce sync.Once
+}
+
+func (f *doneHold) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	io.ReadAll(r.Body)
+	f.mu.Lock()
+	f.n++
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "text/event-stream")
+	fl := w.(http.Flusher)
+	write := func(ev string) {
+		io.WriteString(w, "data: "+ev+"\n\n")
+		fl.Flush()
+	}
+	write(chatText("glm-5.2", "hello"))
+	write(chatStop("glm-5.2"))
+	write("[DONE]")
+	if f.held != nil {
+		f.heldOnce.Do(func() { close(f.held) })
+	}
+	<-r.Context().Done() // the hangup never comes while the client waits
+}
+
+func doneHoldUp(t *testing.T, f *doneHold) *httptest.Server {
+	t.Helper()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
+	t.Cleanup(up.Close)
+	return up
+}
+
+func (f *doneHold) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.n
+}
+
+func TestDoneHoldServesSecondRequest(t *testing.T) {
+	f := &doneHold{held: make(chan struct{})}
+	for want := 1; want <= 2; want++ {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader("{}"))
+		ctx, cancel := context.WithCancel(req.Context())
+		cancel()
+		rec := httptest.NewRecorder()
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					t.Fatalf("request %d panicked: %v", want, v)
+				}
+			}()
+			f.serve(t, rec, req.WithContext(ctx))
+		}()
+		if got := f.calls(); got != want {
+			t.Errorf("after request %d, calls = %d", want, got)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, "data: [DONE]\n\n") {
+			t.Errorf("request %d did not finish its reply: %q", want, body)
+		}
+	}
+	select {
+	case <-f.held:
+	default:
+		t.Error("the held signal was not closed")
+	}
+}
+
+// A Chat upstream that has said its reply over ([DONE]) and holds the
+// connection open leaves the client waiting on the translated reply's
+// end, which the hangup alone said (#5936, a Codex turn stuck in
+// progress on a Chat-only provider): the reply ends whole as soon as
+// [DONE] is read, its usage with it, while the upstream still holds.
+func TestChatDoneEndsTranslatedReply(t *testing.T) {
+	fresh(t)
+	f := &doneHold{held: make(chan struct{})}
+	up := doneHoldUp(t, f)
+	p := provider.Provider{ID: "up", Name: "UP", Key: "k", Models: []string{"glm-5.2"}, Chat: up.URL + "/v1"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New().Handler())
+	t.Cleanup(srv.Close)
+	res, err := http.Post(srv.URL+"/v1/responses", "application/json",
+		strings.NewReader(`{"model":"up/glm-5.2","stream":true,"input":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+	select {
+	case <-f.held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the upstream never got to its hold")
+	}
+	done := make(chan string, 1)
+	var usage map[string]any
+	go func() {
+		var end string
+		var text strings.Builder
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var ev struct {
+				Type     string         `json:"type"`
+				Delta    string         `json:"delta"`
+				Response map[string]any `json:"response"`
+			}
+			if json.Unmarshal([]byte(data), &ev) != nil {
+				continue
+			}
+			if ev.Type == "response.output_text.delta" {
+				text.WriteString(ev.Delta)
+			}
+			if ev.Type == "response.completed" || ev.Type == "response.failed" || ev.Type == "response.incomplete" {
+				end = ev.Type
+				usage, _ = ev.Response["usage"].(map[string]any)
+				break
+			}
+		}
+		if end == "response.completed" && text.String() != "hello" {
+			end = "text " + text.String()
+		}
+		done <- end
+	}()
+	select {
+	case end := <-done:
+		if end != "response.completed" {
+			t.Fatalf("the reply ended %q, want response.completed", end)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no end of the reply while the upstream holds its connection")
+	}
+	if usage == nil || usage["input_tokens"] != float64(9) || usage["output_tokens"] != float64(4) {
+		t.Errorf("completed's usage = %v, want 9 in and 4 out", usage)
+	}
+}
+
+// holdAfter is an upstream that streams the given events whole and then
+// holds the connection (#5936's siblings: Anthropic's message_stop and a
+// Responses upstream's response.completed).
+func holdAfter(t *testing.T, events ...string) *httptest.Server {
+	t.Helper()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, e := range events {
+			io.WriteString(w, e+"\n\n")
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(up.Close)
+	return up
+}
+
+func endsWhileHeld(t *testing.T, p provider.Provider, path, body, want string) {
+	t.Helper()
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New().Handler())
+	t.Cleanup(srv.Close)
+	res, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	got := make(chan bool, 1)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			if strings.Contains(sc.Text(), want) {
+				got <- true
+				return
+			}
+		}
+		got <- false
+	}()
+	select {
+	case ok := <-got:
+		if !ok {
+			t.Fatalf("the reply closed without %q", want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no %q while the upstream holds its connection", want)
+	}
+}
+
+func TestAnthropicStopEndsTranslatedReply(t *testing.T) {
+	fresh(t)
+	up := holdAfter(t,
+		`data: {"type":"message_start","message":{"id":"m","model":"c","usage":{"input_tokens":3}}}`,
+		`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`,
+		`data: {"type":"content_block_stop","index":0}`,
+		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+		`data: {"type":"message_stop"}`)
+	endsWhileHeld(t, provider.Provider{ID: "up", Name: "UP", Key: "k", Models: []string{"c"}, Anthropic: up.URL + "/v1"},
+		"/v1/responses", `{"model":"up/c","stream":true,"input":[{"role":"user","content":"hi"}]}`, "response.completed")
+}
+
+func TestResponsesCompletedEndsTranslatedReply(t *testing.T) {
+	fresh(t)
+	up := holdAfter(t,
+		`data: {"type":"response.output_text.delta","delta":"hello"}`,
+		`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":2}}}`)
+	endsWhileHeld(t, provider.Provider{ID: "up", Name: "UP", Key: "k", Models: []string{"c"}, Responses: up.URL + "/v1"},
+		"/v1/chat/completions", `{"model":"up/c","stream":true,"messages":[{"role":"user","content":"hi"}]}`, "[DONE]")
 }

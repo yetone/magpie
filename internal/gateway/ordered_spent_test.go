@@ -28,7 +28,7 @@ func TestOrderedKeepsAnAccountAt98(t *testing.T) {
 		return candidate{p: provider.Provider{ID: "codex", Routing: routing, Account: &provider.Account{Agent: "codex", User: user}}, model: "gpt-5.6-sol", rest: "codex#" + routing + user}
 	}
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	if !acct(provider.Ordered, "low@x.com").full(now).IsZero() {
 		t.Fatal("in order, an account at 98% counts as full")

@@ -3,8 +3,10 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -13,13 +15,37 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-func TestDsh(t *testing.T) {
+// dshHome is a temp home a dsh test runs in, with magpie's own files kept
+// under it: the env vars point at it, and it is given up before the test
+// returns. Its removal is tried here until it is really gone, for a short
+// while: Save replaces providers.json by renaming a file over it, and on
+// Windows a scanner holding the file that was just renamed over keeps its
+// entry listed while it is pending deletion, so .config/magpie reads as
+// not empty for a moment — t.TempDir's own cleanup retries a sharing
+// violation but not a "not empty" one, and gave up on that once (test
+// passed, process failed; once on a Windows box, #2982). Past the short
+// wait the folder is left to t.TempDir's cleanup, which reports what it
+// sees.
+func dshTempHome(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("DSH_HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Cleanup(func() {
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if err := os.RemoveAll(home); err == nil || time.Now().After(end) {
+				return
+			}
+		}
+	})
+	return home
+}
+
+func TestDsh(t *testing.T) {
+	home := dshTempHome(t)
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,12 +116,7 @@ func TestDsh(t *testing.T) {
 // Since 0.1.5 each profile has its own patch list, the key is a credential
 // and new sessions start on agent-default-model.
 func TestDshProfiles(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("DSH_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	home := dshTempHome(t)
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,20 +195,16 @@ func TestDshSettingsEndpoint(t *testing.T) {
 }
 
 // Without them dsh takes every model for a text-only one with a million
-// tokens of context and 256K out.
+// tokens of context and 256K out. A reply limit under what dsh asks
+// unlisted is listed whole (dshRouteMaxTokens).
 func TestDshModelLimits(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("DSH_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	dshTempHome(t)
 	visionOff(t) // else v/see describes images to v/plain, which takes them then
 	if err := provider.Save(provider.Provider{ID: "v", Name: "V", Chat: "https://example.test/v1", Key: "k", Models: []string{"see", "plain"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := catalog.SaveLive("v", "https://example.test/v1", []catalog.Model{
-		{ID: "see", Name: "see", Images: true, ImageInput: imageInputBool(true), Context: 400000, Output: 128000},
+		{ID: "see", Name: "see", Images: true, ImageInput: imageInputBool(true), Context: 1000000, Output: 16384},
 		{ID: "plain", Name: "plain", ImageInput: imageInputBool(false)},
 	}); err != nil {
 		t.Fatal(err)
@@ -196,8 +213,8 @@ func TestDshModelLimits(t *testing.T) {
 	s := string(b)
 	want := `    - id: v/see
       name: see · V
-      contextWindow: 400000
-      maxTokens: 128000
+      contextWindow: 1000000
+      maxTokens: 16384
       input: [text, image]
     - id: v/plain
       name: plain · V
@@ -211,12 +228,7 @@ func TestDshModelLimits(t *testing.T) {
 // the web version lists magpie's models, the desktop one DeepSeek's alone)
 // is reported and, on the next sync, given the model the web's has.
 func TestDshProfileMadeLater(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("DSH_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	home := dshTempHome(t)
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -266,12 +278,7 @@ func TestDshProfileMadeLater(t *testing.T) {
 // is nothing to write into that entry, so the effort change is refused rather
 // than blanking the models magpie put there.
 func TestDshSetEffortLeavesALegacyEntryWithNoCatalogAlone(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("DSH_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	home := dshTempHome(t)
 	if n := len(magpieModels("dsh")); n != 0 {
 		t.Fatalf("a catalog to write from: %d models", n)
 	}
@@ -284,7 +291,7 @@ func TestDshSetEffortLeavesALegacyEntryWithNoCatalogAlone(t *testing.T) {
 	if err := os.WriteFile(path, []byte(own), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := dshSetEffort(dir, "high", gateway.URL()); err == nil {
+	if err := dshSetEffort(dir, "high", gateway.URL(), ""); err == nil {
 		t.Fatal("an empty catalog should refuse the write")
 	}
 	if b, _ := os.ReadFile(path); string(b) != own {
@@ -294,12 +301,7 @@ func TestDshSetEffortLeavesALegacyEntryWithNoCatalogAlone(t *testing.T) {
 
 // With a catalog the legacy entry is rewritten as before.
 func TestDshSetEffortWritesALegacyEntryWithTheCatalog(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("DSH_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	home := dshTempHome(t)
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +313,7 @@ func TestDshSetEffortWritesALegacyEntryWithTheCatalog(t *testing.T) {
 	if err := os.WriteFile(path, []byte("# mine\n- id: llm-deepseek # magpie\n  config:\n    models:\n      - id: \"deepseek/pro\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := dshSetEffort(dir, "high", gateway.URL()); err != nil {
+	if err := dshSetEffort(dir, "high", gateway.URL(), ""); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
@@ -321,4 +323,101 @@ func TestDshSetEffortWritesALegacyEntryWithTheCatalog(t *testing.T) {
 			t.Fatalf("missing %q in\n%s", want, s)
 		}
 	}
+}
+
+// MisakaNatsuxun on Discord (10-23): a custom OpenAI-compatible provider
+// serving deepseek-v4.1-flash-free, set to 1M for all of its models in the
+// editor's Advanced → Context window, still had dsh told 200K, the window
+// models.dev gives that id under opencode alone. The relay's list says no
+// window, so the user's 1M is what dsh is told, and maxTokens follows from
+// it (dshRouteMaxTokens). The models.dev bytes are opencode's own entry.
+func TestDshToldTheWindowSetForACustomProvider(t *testing.T) {
+	dshTempHome(t)
+	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog.CachePath(), []byte(`{"opencode":{"models":{
+	  "deepseek-v4.1-flash-free":{"id":"deepseek-v4.1-flash-free","name":"DeepSeek V4.1 Flash Free","reasoning":true,"tool_call":true,
+	    "modalities":{"input":["text"],"output":["text"]},"limit":{"context":200000,"output":32000}}}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	for _, c := range []struct {
+		cx            map[string]int
+		window, limit int
+	}{
+		{nil, 200000, 32000},
+		{map[string]int{"*": 1000000}, 1000000, 32000},
+		{map[string]int{"deepseek-v4.1-flash-free": 1000000}, 1000000, 32000},
+		// 32000 listed on 128000 would have dsh compact at under half of
+		// where it does without it (dshRouteMaxTokens)
+		{map[string]int{"*": 128000}, 128000, 0},
+	} {
+		if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.test/v1", Key: "k",
+			Models: []string{"deepseek-v4.1-flash-free"}, Contexts: c.cx}); err != nil {
+			t.Fatal(err)
+		}
+		r := dshRouteConfig(magpieModels("dsh"), "", gateway.URL())
+		if len(r.Models) != 1 || r.Models[0].ID != "relay/deepseek-v4.1-flash-free" {
+			t.Fatalf("%v: models %+v", c.cx, r.Models)
+		}
+		if m := r.Models[0]; m.ContextWindow != c.window || m.MaxTokens != c.limit {
+			t.Errorf("%v: dsh told contextWindow %d, maxTokens %d; want %d, %d", c.cx, m.ContextWindow, m.MaxTokens, c.window, c.limit)
+		}
+		lines := strings.Join(dshProviderLines("high", magpieModels("dsh"), gateway.URL()), "\n") + "\n"
+		if !strings.Contains(lines, "contextWindow: "+strconv.Itoa(c.window)+"\n") {
+			t.Errorf("%v: llm-deepseek entry, want contextWindow: %d:\n%s", c.cx, c.window, lines)
+		}
+	}
+}
+
+// dsh's own models are the ones dsh ships, named as dsh names them
+// (@deepseek-ai/dsh-llm-deepseek's DEFAULT_MODELS, 0.2.1 on):
+// deepseek-flash is DeepSeek-V4.1-Flash, and deepseek-v4-flash, gone from
+// dsh since 0.1.6, isn't offered (Kylin_Cloud on X). A profile that still
+// starts on it is read as it is and not rewritten.
+func TestDshOwnModelsAreDshs(t *testing.T) {
+	home := dshTempHome(t)
+	saveDeepseek(t)
+	dir := filepath.Join(home, ".dsh")
+	web := filepath.Join(dir, "profiles", "web", "cordis.patch.yml")
+	os.MkdirAll(filepath.Dir(web), 0o755)
+	os.WriteFile(web, []byte("# Your patch layer for this dsh profile.\n[]\n"), 0o644)
+	settings := filepath.Join(dir, "settings.yaml")
+	saved := "agent-default-model:\n  provider: deepseek-official\n  model: deepseek-v4-flash\n"
+	os.WriteFile(settings, []byte(saved), 0o644)
+
+	want := map[string]string{"deepseek-flash": "DeepSeek-V4.1-Flash", "deepseek-v4-pro": "DeepSeek-V4-Pro"}
+	own := func(name string, opts []Option) {
+		t.Helper()
+		got := map[string]string{}
+		for _, o := range opts {
+			if !strings.HasPrefix(o.Value, magpieID+"/") {
+				got[o.Value] = o.Label
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s: dsh's own models %v, want %v", name, got, want)
+		}
+		for v, l := range want {
+			if got[v] != l {
+				t.Fatalf("%s: %s is %q, want %q (all: %v)", name, v, got[v], l, got)
+			}
+		}
+	}
+
+	f := dsh(home).Field("model")
+	own("dsh", f.Options(nil))
+	if f.Get() != "deepseek-v4-flash" {
+		t.Fatalf("the saved start: %q", f.Get())
+	}
+	if b, _ := os.ReadFile(settings); string(b) != saved {
+		t.Fatalf("the saved start was rewritten:\n%s", b)
+	}
+
+	// a stopped distro's dsh lists the same
+	d := distro{Name: "Stopped", Root: t.TempDir(), Home: "/home/me", Gateway: "172.20.0.1"}
+	k := wslKindOf("dsh")
+	own("dsh in a stopped distro", asleep(wslAgent(k, d), k, d).Field("model").Options(nil))
 }

@@ -26,9 +26,9 @@ func rollbackFiles(t *testing.T) (string, string) {
 // shortWaits has moveIn and moveAside give up on a file held for good
 // at once.
 func shortWaits(t *testing.T) {
-	was := asideWaits
-	asideWaits = []time.Duration{time.Millisecond}
-	t.Cleanup(func() { asideWaits = was })
+	was, held := asideWaits, heldFor
+	asideWaits, heldFor = []time.Duration{time.Millisecond}, 0
+	t.Cleanup(func() { asideWaits, heldFor = was, held })
 }
 
 func holdForRollbackTest(t *testing.T, path string) func() {
@@ -112,8 +112,10 @@ func TestInstallBinaryReportsFailedRestore(t *testing.T) {
 	shortWaits(t)
 	exe, staged := rollbackFiles(t)
 	holdForRollbackTest(t, staged)
-	rename := renameFile
-	t.Cleanup(func() { renameFile = rename })
+	rename, link := renameFile, linkFile
+	t.Cleanup(func() { renameFile, linkFile = rename, link })
+	// a volume with no hard links: the exe is moved aside, and back
+	linkFile = func(string, string) error { return syscall.Errno(50) } // ERROR_NOT_SUPPORTED
 	var aside string
 	renameFile = func(from, to string) error {
 		err := os.Rename(from, to)

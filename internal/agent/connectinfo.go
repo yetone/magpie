@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -101,7 +100,63 @@ func (a *Agent) FailoverSaid() string {
 	if a.FailingOver == nil || !a.FailingOver() {
 		return ""
 	}
-	return "not connected · goes through magpie only to fail over to your other ChatGPT accounts; tick Only switch Codex's sign-in under Providers › Codex (magpie accounts switch-only codex on), or switch them off, to stop it"
+	return "not connected · goes through magpie only to fail over to your other ChatGPT accounts; tick Only switch Codex's sign-in under Providers › ChatGPT (magpie accounts switch-only codex on), or switch them off, to stop it"
+}
+
+// ThroughSaid is, for an agent not connected on its own row that is on
+// magpie through another app's settings (ThroughApp), what the CLI and
+// the TUI say of it: the Agents page's line, and that it goes off only
+// with that app. "" otherwise.
+func (a *Agent) ThroughSaid() string {
+	if a.ThroughApp == nil || a.Wired() {
+		return ""
+	}
+	if app := a.ThroughApp(); app != "" {
+		return "on magpie through the " + app + " app, whose gateway it reads; it has no setting to stay off it, so it goes off only with " + app
+	}
+	return ""
+}
+
+// MenuNotOn is, for a connected app that puts magpie's models in
+// another agent's menu (MenuIn), that agent when it is here, of all, and
+// not connected itself, as its own row judges it (Wired): the app hands
+// each model to it, and until it is on magpie each one answers as its own
+// sign-in would, Paseo's Claude Code with /login (BoYanZh on Discord).
+// One in a WSL distro is that distro's. nil otherwise.
+func MenuNotOn(a *Agent, all []*Agent) *Agent {
+	id := MenuOfHere(a)
+	if id == "" || !a.Wired() {
+		return nil
+	}
+	for _, b := range all {
+		if b.ID == id && b.Detected() && !b.Wired() {
+			return b
+		}
+	}
+	return nil
+}
+
+// MenuOfHere is the id of the agent whose menu a puts magpie's models in
+// (MenuOf), the one in a's own WSL distro; "" for none.
+func MenuOfHere(a *Agent) string {
+	if a.MenuIn == nil || a.MenuOf == "" {
+		return ""
+	}
+	if a.WSL != "" {
+		return a.MenuOf + "@wsl:" + a.WSL
+	}
+	return a.MenuOf
+}
+
+// MenuNotOnSaid is MenuNotOn in the words the CLI and the TUI say it
+// in, "" when there is nothing to say.
+func MenuNotOnSaid(a *Agent, all []*Agent) string {
+	b := MenuNotOn(a, all)
+	if b == nil {
+		return ""
+	}
+	name, _ := a.MenuIn()
+	return "connect " + b.Name + " to magpie first: until then the models in " + a.Name + "'s " + name + " menu answer /login"
 }
 
 // startsWith is, for an agent that reads magpie's models only as it
@@ -111,21 +166,23 @@ func (a *Agent) FailoverSaid() string {
 // writes the same files (Codex keeps each project's trust, a notice seen,
 // the model picked in its app in config.toml), and a copy started before
 // such a write has magpie's list all the same (#729).
+//
+// Of Codex's model lists only which models they hold counts, not every
+// byte of each entry: the Codex app's list (deskList) carries the ChatGPT
+// backend's entries as the backend sends them, asked for again each hour,
+// and every entry's details follow magpie's version and models.dev. A
+// copy running from before such a rewrite has the same models to pick
+// and works on, yet the row told the user to quit and reopen the Codex
+// app several times a day (Qyburn3 on X).
 func (a *Agent) startsWith() (pats []string, files []string, reads func() string) {
 	switch a.ID {
 	case "codex":
-		list := filepath.Join(filepath.Dir(a.Path), "magpie-models.json")
-		return []string{`(^|/)codex( |$)`}, []string{a.Path, list}, func() string {
+		list, desk := codexLists(a.Path)
+		return []string{`(^|/)codex( |$)`}, []string{a.Path, list, desk}, func() string {
 			var b strings.Builder
-			for _, k := range []string{"model_provider", "model_catalog_json", "openai_base_url"} {
-				v, _ := edit.GetTOMLTop(a.Path, k)
-				b.WriteString(k + "=" + v + "\n")
-			}
-			t, _ := edit.GetTOMLTable(a.Path, "model_providers."+magpieID)
-			j, _ := json.Marshal(t)
-			b.Write(j)
-			c, _ := os.ReadFile(list)
-			b.Write(c)
+			codexWiring(&b, a.Path)
+			b.WriteString(listedModels(list))
+			b.WriteString(listedModels(desk))
 			return b.String()
 		}
 	case "claude":
@@ -138,6 +195,102 @@ func (a *Agent) startsWith() (pats []string, files []string, reads func() string
 	return nil, nil, nil
 }
 
+// codexLists are the model lists magpie writes beside Codex's config at
+// path: its catalog as Codex's provider, and the Codex app's list beside
+// the sign-in (deskList).
+func codexLists(path string) (list, desk string) {
+	dir := filepath.Dir(path)
+	return filepath.Join(dir, "magpie-models.json"), filepath.Join(dir, "magpie-desktop-models.json")
+}
+
+// codexWiring writes where Codex's config sends it, as magpie writes it:
+// its provider, its catalog's name, its base URL and magpie's table.
+func codexWiring(b *strings.Builder, path string) {
+	for _, k := range []string{"model_provider", "model_catalog_json", "openai_base_url"} {
+		v, _ := edit.GetTOMLTop(path, k)
+		b.WriteString(k + "=" + v + "\n")
+	}
+	t, _ := edit.GetTOMLTable(path, "model_providers."+magpieID)
+	j, _ := json.Marshal(t)
+	b.Write(j)
+}
+
+// listedModels is which models the Codex model list at path holds, each
+// slug with its visibility and its speeds, in no order: what a copy
+// started on it can pick, and whether it offers Fast for it (wxkwxk666 on
+// X: Serves Fast ticked in magpie, and a codex on the daemon from before
+// had no /fast for the model). A list that doesn't parse is taken whole,
+// its every byte; none there is "".
+func listedModels(path string) string { return listedModelsAs(path, true) }
+
+// listedModelsAs is listedModels, with each model's speeds or, as magpie
+// read the lists before them (readsBefore), without.
+func listedModelsAs(path string, speeds bool) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var l struct {
+		Models []struct {
+			Slug       string `json:"slug"`
+			Visibility string `json:"visibility"`
+			Tiers      []struct {
+				ID string `json:"id"`
+			} `json:"service_tiers"`
+			Speeds []string `json:"additional_speed_tiers"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(raw, &l) != nil {
+		return "\n" + string(raw)
+	}
+	ms := make([]string, 0, len(l.Models))
+	for _, m := range l.Models {
+		s := m.Slug + " " + m.Visibility
+		if speeds {
+			var ids []string
+			for _, t := range m.Tiers {
+				ids = append(ids, t.ID)
+			}
+			ids = append(ids, m.Speeds...)
+			if len(ids) > 0 {
+				slices.Sort(ids)
+				s += " " + strings.Join(slices.Compact(ids), "+")
+			}
+		}
+		ms = append(ms, s)
+	}
+	slices.Sort(ms)
+	return "\n" + filepath.Base(path) + ":" + strings.Join(ms, ",")
+}
+
+// readsBefore is what older magpies read of the files startsWith names,
+// for a digest one stashed to be taken as the one of now when nothing
+// changed since: Codex's lists byte for byte, and later each model's slug
+// and visibility without its speeds. Without it every Codex started
+// before the update was told to reopen once more. nil for an agent whose
+// part read the same then.
+func (a *Agent) readsBefore() []func() string {
+	if a.ID != "codex" {
+		return nil
+	}
+	list, desk := codexLists(a.Path)
+	return []func() string{func() string {
+		var b strings.Builder
+		codexWiring(&b, a.Path)
+		c, _ := os.ReadFile(list)
+		b.Write(c)
+		d, _ := os.ReadFile(desk)
+		b.Write(d)
+		return b.String()
+	}, func() string {
+		var b strings.Builder
+		codexWiring(&b, a.Path)
+		b.WriteString(listedModelsAs(list, false))
+		b.WriteString(listedModelsAs(desk, false))
+		return b.String()
+	}}
+}
+
 // runningProc is a process found for an agent: how long it has run, and
 // its command line.
 type runningProc struct {
@@ -147,28 +300,14 @@ type runningProc struct {
 
 // running lists the processes a pgrep -f pattern matches. A var so tests
 // can say.
-var running = func(pat string) []runningProc {
-	out, _ := proc.Command("pgrep", "-f", pat).Output()
-	pids := strings.Fields(string(out))
-	if len(pids) == 0 {
-		return nil
-	}
-	out, _ = proc.Command("ps", "-o", "etime=,command=", "-p", strings.Join(pids, ",")).Output()
-	var ps []runningProc
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		et, cmd, _ := strings.Cut(strings.TrimSpace(l), " ")
-		if up, ok := elapsed(et); ok {
-			ps = append(ps, runningProc{up, strings.TrimSpace(cmd)})
-		}
-	}
-	return ps
-}
+var running = listRunning
 
 // changedAt is when magpie last changed what the agent reads at start. It
 // is kept in the stash with a digest of what that was, so neither the
 // agent's own writes to the same files nor magpie starting again move it;
-// a change first seen is put at the files' latest write. Zero when the
-// files aren't there.
+// a change first seen is put at the files' latest write, or at now when
+// no file was written since the last one. Zero when the files aren't
+// there.
 func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 	var mod time.Time
 	for _, f := range files {
@@ -182,10 +321,25 @@ func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 	sum := sha256.Sum256([]byte(reads()))
 	digest := hex.EncodeToString(sum[:8])
 	key := a.ID + ".started"
-	if was, at, ok := strings.Cut(stashLoad()[key], " "); ok && was == digest {
-		if n, err := strconv.ParseInt(at, 10, 64); err == nil {
-			return time.Unix(0, n)
+	was, at, ok := strings.Cut(stashShared()[key], " ")
+	n, err := strconv.ParseInt(at, 10, 64)
+	if ok && err == nil && was == digest {
+		return time.Unix(0, n)
+	}
+	// stashed by an older magpie, over the same files as they are now
+	if ok && err == nil {
+		for _, before := range a.readsBefore() {
+			old := sha256.Sum256([]byte(before()))
+			if was == hex.EncodeToString(old[:8]) {
+				stash(map[string]string{key: digest + " " + at})
+				return time.Unix(0, n)
+			}
 		}
+	}
+	// a change no file's time shows (Claude Desktop's models are the
+	// gateway's, not a file's) is put at when it is first seen
+	if ok && err == nil && !mod.After(time.Unix(0, n)) {
+		mod = time.Now()
 	}
 	stash(map[string]string{key: digest + " " + strconv.FormatInt(mod.UnixNano(), 10)})
 	return mod
@@ -207,9 +361,12 @@ type StaleCopy struct {
 	// subcommand the daemon spawns beside itself, no copy to reopen) or
 	// "cli"; "" for other agents; "embedded" is another app's own Codex,
 	// named by App
-	Kind  string    `json:"kind,omitempty"`
-	App   string    `json:"app,omitempty"`
-	Since time.Time `json:"since"`
+	Kind string `json:"kind,omitempty"`
+	App  string `json:"app,omitempty"`
+	// Bundle is the desktop app's own, for "app": what the row's Restart
+	// quits and opens again
+	Bundle string    `json:"bundle,omitempty"`
+	Since  time.Time `json:"since"`
 }
 
 // StaleCopies are the copies Stale counts. Reopening one kind doesn't end
@@ -241,7 +398,7 @@ func (a *Agent) StaleCopies() []StaleCopy {
 	var out []StaleCopy
 	apps := map[string]int{}
 	for _, pat := range pats {
-		for _, p := range running(pat) {
+		for _, p := range runningLately(pat) {
 			if strings.Contains(p.cmd, others) && !strings.Contains(p.cmd, dir+"/") {
 				continue
 			}
@@ -249,6 +406,10 @@ func (a *Agent) StaleCopies() []StaleCopy {
 			if !since.Before(changed.Add(-time.Second)) {
 				continue
 			}
+			// to the second: since is now less how long it has run, two
+			// clock reads apart, and a time that moved by microseconds
+			// each poll rewrote the last-known state each time
+			since = since.Truncate(time.Second)
 			c := StaleCopy{Since: since}
 			if a.ID == "codex" {
 				var app string
@@ -259,8 +420,11 @@ func (a *Agent) StaleCopies() []StaleCopy {
 					// is no Codex to quit (#1461)
 					continue
 				}
-				if c.Kind == "embedded" {
+				switch c.Kind {
+				case "embedded":
 					c.App = app
+				case "app":
+					c.Bundle = app
 				}
 				if app != "" {
 					if i, ok := apps[app]; ok {

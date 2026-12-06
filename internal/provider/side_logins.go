@@ -32,9 +32,24 @@ func (l savedLogin) own() bool {
 // itself is signed in to, "" for no one; usable says a saved one of
 // magpie's is still signed in.
 func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	ls := readLogins()
+	// read without the lock, which is taken only for a change to write:
+	// a list that changes nothing, nearly every one, made and locked
+	// logins.json.lock all the same (#1665: every page's read lists a
+	// dozen agents' accounts, each a lock). logins.json is only ever
+	// replaced whole (writePrivate), so the read is one write's file.
+	ls := sharedLogins() // only looked at: a change reads its own copy
+	if _, change := keepSideLogins(ls, agent, ownUser, true); change {
+		loginsMu.Lock()
+		ls, _ = keepSideLogins(readLogins(), agent, ownUser, false)
+		loginsMu.Unlock()
+	}
+	return listSideLogins(ls, agent, ownUser, usable)
+}
+
+// keepSideLogins brings the agent's own sign-in into ls, and writes ls
+// when that changed it; looking (look), it changes and writes nothing, and
+// says whether it would. Written, it is called under loginsMu.
+func keepSideLogins(ls []savedLogin, agent, ownUser string, look bool) ([]savedLogin, bool) {
 	// moved onto its plugin, the agent's own sign-in is the plugin's: its
 	// row, set aside, is kept for going back
 	if ownUser != "" && !movedAgent(agent) {
@@ -44,12 +59,18 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 				found = true
 				changed, renamed := false, false
 				if agent == "copilot" && copilotRenamed(ls[i].User, ownUser) {
+					if look {
+						return ls, true
+					}
 					// the same account, its host now in its name (#1220):
 					// kept as it was, hidden or not, its settings with it
 					ls[i].renameTo(ownUser)
 					renamed = renameDue()
 				}
 				if !strings.EqualFold(ls[i].User, ownUser) {
+					if look {
+						return ls, true
+					}
 					ls[i].User, ls[i].Seen = ownUser, time.Now().UTC().Truncate(time.Second)
 					if agent == "copilot" {
 						ls[i].Plan, ls[i].AccessSKU = "", ""
@@ -61,6 +82,9 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 				// else by another account
 				if ls[i].Hidden != "" {
 					if m := ownMark(agent); m != "" && m != ls[i].Hidden || m == "" && ls[i].Hidden == hiddenNoMark && changed {
+						if look {
+							return ls, true
+						}
 						ls[i].Hidden = ""
 						changed = true
 					}
@@ -73,6 +97,9 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 		// one of magpie's that is the same account stands for it: it took
 		// the agent's own over while that couldn't be read (addSideLogin)
 		if !found && !slices.ContainsFunc(ls, func(l savedLogin) bool { return l.Agent == agent && strings.EqualFold(l.User, ownUser) }) {
+			if look {
+				return ls, true
+			}
 			ls = append(ls, savedLogin{Agent: agent, User: ownUser, Seen: time.Now().UTC().Truncate(time.Second)})
 			_ = writeLogins(ls)
 		}
@@ -80,8 +107,16 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 	// a saved account renamed as it was read (nameAlike) is written under
 	// its new name, its settings moved to it, the first time it is listed
 	if agent == "copilot" && renameDue() && slices.ContainsFunc(ls, func(l savedLogin) bool { return l.was != "" }) {
+		if look {
+			return ls, true
+		}
 		_ = writeLogins(slices.Clone(ls)) // sorted there: listed here as added
 	}
+	return ls, false
+}
+
+// listSideLogins is sideLogins' list, of ls as kept.
+func listSideLogins(ls []savedLogin, agent, ownUser string, usable func(savedLogin) bool) []sideLogin {
 	var out []sideLogin
 	first := -1
 	for _, l := range ls {
@@ -105,7 +140,7 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 			first = len(out)
 		}
 		// a sign-in its vendor revoked shows on the account (signin_revoked.go)
-		out = append(out, sideLogin{Login{Agent: agent, User: l.User, Plan: l.Plan, Seen: l.Seen, On: l.On, Own: l.own(), Lapsed: revokedLapse(l)}, l})
+		out = append(out, sideLogin{Login{Agent: agent, User: l.User, Plan: l.Plan, Seen: l.Seen, On: l.On, Own: l.own(), Lapsed: revokedLapse(l), OffUntil: offUntilOf(l, l.On)}, l})
 	}
 	if len(out) == 0 {
 		return nil
@@ -113,7 +148,7 @@ func sideLogins(agent, ownUser string, usable func(savedLogin) bool) []sideLogin
 	if first < 0 {
 		first = 0
 	}
-	out[first].Active, out[first].On = true, true
+	out[first].Active, out[first].On, out[first].OffUntil = true, true, nil
 	return append([]sideLogin{out[first]}, append(out[:first:first], out[first+1:]...)...)
 }
 
@@ -125,21 +160,69 @@ func loginsOf(ls []sideLogin) []Login {
 	return out
 }
 
-// editSideLogin changes the saved account of user.
+// editSideLogin changes the saved account of user: one shown before one
+// hidden of the same name, the agent's own removed in magpie, which only
+// a slot (Home) tells apart (dev on Discord: Remove on a ZCode account took
+// the hidden one beside it).
 func editSideLogin(agent, user string, f func(ls []savedLogin, i int) ([]savedLogin, error)) error {
+	return editSavedLogin(agent, user, func(l savedLogin) bool {
+		return l.Agent == agent && strings.EqualFold(l.User, user)
+	}, f)
+}
+
+// editListedLogin changes the account of user in ls, the list the user
+// picked it from: the very one saved, where ls knows it, not the first of
+// its name.
+func editListedLogin(agent, user string, ls []sideLogin, f func(ls []savedLogin, i int) ([]savedLogin, error)) error {
+	return editSavedLogin(agent, user, listedMatch(agent, user, ls), f)
+}
+
+func editSavedLogin(agent, user string, match func(savedLogin) bool, f func(ls []savedLogin, i int) ([]savedLogin, error)) error {
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
-	for i := range ls {
-		if ls[i].Agent == agent && strings.EqualFold(ls[i].User, user) {
-			ls, err := f(ls, i)
-			if err != nil {
-				return err
-			}
-			return writeLogins(ls)
+	i := pickSaved(ls, match)
+	if i < 0 {
+		return fmt.Errorf("no %s account %q", agent, user)
+	}
+	ls, err := f(ls, i)
+	if err != nil {
+		return err
+	}
+	return writeLogins(ls)
+}
+
+// pickSaved is the saved account match takes, one shown before one
+// hidden; -1 for none.
+func pickSaved(ls []savedLogin, match func(savedLogin) bool) int {
+	i := -1
+	for j := range ls {
+		if match(ls[j]) && (i < 0 || ls[i].Hidden != "" && ls[j].Hidden == "") {
+			i = j
 		}
 	}
-	return fmt.Errorf("no %s account %q", agent, user)
+	return i
+}
+
+// listedMatch tells the saved account of user in ls: by its slot and
+// whether it is the agent's own where ls has what was saved of it (a
+// plugin's account by its key), else by its name.
+func listedMatch(agent, user string, ls []sideLogin) func(savedLogin) bool {
+	i := slices.IndexFunc(ls, func(l sideLogin) bool { return strings.EqualFold(l.User, user) })
+	if i < 0 || ls[i].saved.Agent == "" {
+		return func(l savedLogin) bool { return l.Agent == agent && strings.EqualFold(l.User, user) }
+	}
+	want := ls[i].saved
+	return func(l savedLogin) bool { return sameSaved(l, want) }
+}
+
+// sameSaved says two saved accounts are one: a plugin's by its key, an
+// agent's own or one of magpie's with no home of its own by its name.
+func sameSaved(a, b savedLogin) bool {
+	if a.Agent != b.Agent || a.Home != b.Home || a.own() != b.own() {
+		return false
+	}
+	return a.Home != "" || strings.EqualFold(a.User, b.User)
 }
 
 func activeOf(ls []sideLogin) string {
@@ -155,10 +238,15 @@ func activeOf(ls []sideLogin) string {
 // it is: magpie only changes which account its gateway uses first.
 func switchSideLogin(agent, user string, ls []sideLogin) error {
 	was := activeOf(ls)
-	return editSideLogin(agent, user, func(saved []savedLogin, i int) ([]savedLogin, error) {
+	isWas := listedMatch(agent, was, ls)
+	return editListedLogin(agent, user, ls, func(saved []savedLogin, i int) ([]savedLogin, error) {
+		w := -1
+		if was != "" {
+			w = pickSaved(saved, isWas)
+		}
 		for j := range saved {
 			if saved[j].Agent == agent {
-				if j != i && strings.EqualFold(saved[j].User, was) {
+				if j != i && j == w {
 					saved[j].On = true // the one it replaces is next in line
 				}
 				saved[j].First = j == i
@@ -168,11 +256,38 @@ func switchSideLogin(agent, user string, ls []sideLogin) error {
 	})
 }
 
+// setSideLoginOn ticks an account on or off. First is only the gateway's
+// order here, so the first ticked off hands first to the next ticked
+// account (Rime_Nan on X: it could be ticked off only after dragging it
+// down the list); with no other ticked, it stays, as one account is used.
 func setSideLoginOn(agent, user string, on bool, ls []sideLogin) error {
 	if !on && strings.EqualFold(activeOf(ls), user) {
-		return fmt.Errorf("magpie uses %s first; put another account first to stop using it", user)
+		next := ""
+		for _, l := range ls {
+			if !l.Active && l.On && l.Lapsed == "" {
+				next = l.User
+				break
+			}
+		}
+		if next == "" {
+			return fmt.Errorf("%s is the only account in use; tick another to stop using it", user)
+		}
+		isNext := listedMatch(agent, next, ls)
+		return editListedLogin(agent, user, ls, func(saved []savedLogin, i int) ([]savedLogin, error) {
+			n := pickSaved(saved, isNext)
+			if n < 0 {
+				return nil, fmt.Errorf("no %s account %q", agent, next)
+			}
+			for j := range saved {
+				if saved[j].Agent == agent {
+					saved[j].First = j == n
+				}
+			}
+			saved[i].On = false
+			return saved, nil
+		})
 	}
-	return editSideLogin(agent, user, func(saved []savedLogin, i int) ([]savedLogin, error) {
+	return editListedLogin(agent, user, ls, func(saved []savedLogin, i int) ([]savedLogin, error) {
 		saved[i].On = on
 		return saved, nil
 	})
@@ -203,10 +318,15 @@ func forgetSideLogin(agent, user string, ls []sideLogin, gone func(savedLogin)) 
 		mark = firstNonEmpty(ownMark(agent), hiddenNoMark)
 	}
 	var old savedLogin
-	err := editSideLogin(agent, user, func(saved []savedLogin, i int) ([]savedLogin, error) {
+	isNext := listedMatch(agent, next, ls)
+	err := editListedLogin(agent, user, ls, func(saved []savedLogin, i int) ([]savedLogin, error) {
+		n := -1
+		if next != "" {
+			n = pickSaved(saved, isNext)
+		}
 		for j := range saved {
 			if next != "" && j != i && saved[j].Agent == agent {
-				saved[j].First = strings.EqualFold(saved[j].User, next)
+				saved[j].First = j == n
 				saved[j].On = saved[j].On || saved[j].First
 			}
 		}
@@ -256,15 +376,25 @@ func ownMark(agent string) string {
 // new sign-in rather than letting it go — let go, it was listed nowhere
 // (#155). The account's kept usage reading goes (StaleAllowance): it
 // was read under the old sign-in.
-func addSideLogin(l savedLogin, ownUser string, dup func(savedLogin)) (err error) {
+func addSideLogin(l savedLogin, ownUser string, dup func(savedLogin)) error {
+	return addSideLoginNamed(&l, ownUser, dup)
+}
+
+// addSideLoginNamed is addSideLogin that gives back in in.User the name
+// the account is kept by: a ChatGPT API registration of an email another
+// one goes by already is kept beside it under a name of its own (siwcName).
+func addSideLoginNamed(in *savedLogin, ownUser string, dup func(savedLogin)) (err error) {
+	l := *in
 	defer func() { // after loginsMu is let go: Grok's is read by its accounts
 		if err == nil {
+			in.User = l.User
 			StaleAllowance(l.Agent, l.User)
 		}
 	}()
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
+	l.User = siwcName(ls, l)
 	l.Seen = time.Now().UTC().Truncate(time.Second)
 	for i := range ls {
 		if ls[i].Agent == l.Agent && strings.EqualFold(ls[i].User, l.User) {

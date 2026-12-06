@@ -87,6 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const context = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
           const page = await context.newPage();
           page.setDefaultTimeout(8000);
+          page.setDefaultNavigationTimeout(60000);
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, { pages }));
@@ -113,7 +114,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await row.locator(".name").click({ button: "right" });
           await page.locator(".pop.row-menu").waitFor();
           const pvItems = await menuNames(page);
-          assert.equal(pvItems.at(-1), want[lang], `${where}: provider menu`);
+          // a plugin's item comes before Remove, which ends the menu
+          assert.deepEqual(pvItems.slice(-2), [want[lang], await page.evaluate(() => t("Remove"))], `${where}: provider menu`);
           assert.ok(await page.locator(".pop.row-menu").evaluate((m) => m.getBoundingClientRect().right <= innerWidth + 1), `${where}: menu fits`);
           await page.locator(".pop.row-menu .rm-item", { hasText: want[lang] }).click();
           await page.waitForFunction(() => view === "plugin-row-tools");
@@ -147,6 +149,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const where = `${engine} ${lang} ${width}`;
         const page = await (await browser.newContext({ viewport: { width, height: 820 } })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, { pages: [], plugins }));

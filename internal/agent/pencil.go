@@ -36,6 +36,16 @@ func pencil(home string) *Agent {
 	path := filepath.Join(dir, "models.json")
 	key := "providers." + magpieID
 	wired := func() bool { _, ok := edit.GetJSON(path, key); return ok }
+	// magpie's provider with what the user set on it kept, an api of theirs
+	// too (#8316): the file is Pi's and so is the agent that reads it
+	// (pen.dev's CLI 0.3.19 depends on pi-coding-agent), so it is kept as
+	// in Pi's own models.json (piAPIsKept; not the whole piBlockKept, whose
+	// maxTokens and session-affinity rules are another change)
+	block := theirsKept(path, key, func() any {
+		v := pencilProviderJSON(gateway.URL())
+		piAPIsKept(path, v)
+		return v
+	}, "models")
 	return &Agent{
 		ID: "pencil", Name: "Pencil", Icon: "generic", Aliases: []string{"pen.dev", "pen-dev", "pendev"},
 		Dir: dir, Path: path,
@@ -49,8 +59,9 @@ func pencil(home string) *Agent {
 			}
 			return ""
 		},
+		ListOnly: true,
 		Sync: func() error {
-			return syncJSON(path, key, theirsKept(path, key, func() any { return pencilProviderJSON(gateway.URL()) }, "models"))
+			return syncJSON(path, key, block)
 		},
 		// its picker lists the models picked for it (#1508)
 		ListsModels: true,
@@ -66,7 +77,7 @@ func pencil(home string) *Agent {
 				if v == "" {
 					return edit.DelJSON(path, key)
 				}
-				return edit.SetJSON(path, edit.KV{Path: key, Value: theirsKept(path, key, func() any { return pencilProviderJSON(gateway.URL()) }, "models")()})
+				return edit.SetJSON(path, edit.KV{Path: key, Value: block()})
 			},
 			Options: func(map[string]string) []Option {
 				return []Option{{Value: magpieID, Label: "magpie", Icon: "magpie", Note: "every magpie model in Pencil's model picker"}}
@@ -98,13 +109,13 @@ func pencilApp(home string) bool {
 // spend being counted by magpie.
 func pencilProviderJSON(gw string) map[string]any {
 	ms := []map[string]any{}
-	for _, m := range magpieModels("pencil") {
+	for _, m := range sharedModels("pencil") {
 		e := piModelJSON(m, gw, false)
 		if _, ok := e["input"]; !ok {
 			e["input"] = []string{"text"}
 		}
 		if _, ok := e["contextWindow"]; !ok {
-			e["contextWindow"] = 128000
+			e["contextWindow"] = unknownWindow(128000)
 		}
 		if _, ok := e["maxTokens"]; !ok {
 			e["maxTokens"] = min(16384, e["contextWindow"].(int))

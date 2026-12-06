@@ -59,16 +59,16 @@ func TestWarmAtEachAccountsOwn(t *testing.T) {
 // with nothing else on, and never with nothing on at all.
 func TestWarmLookAtAnAccountsOwnTime(t *testing.T) {
 	last, now := at8(28, 8, 59), at8(28, 9, 0)
-	if !warmLook("", times(""), map[string]string{"a@x": "09:00"}, false, last, now) {
+	if !warmLook("", times(""), map[string]string{"a@x": "09:00"}, false, last, now, nil) {
 		t.Error("an account's own nine not looked at")
 	}
-	if warmLook("", times(""), map[string]string{"a@x": "10:00"}, false, last, now) {
+	if warmLook("", times(""), map[string]string{"a@x": "10:00"}, false, last, now, nil) {
 		t.Error("looked at before its time")
 	}
-	if warmLook("", times(""), map[string]string{"a@x": ""}, true, time.Time{}, now) {
+	if warmLook("", times(""), map[string]string{"a@x": ""}, true, time.Time{}, now, nil) {
 		t.Error("looked at with nothing on")
 	}
-	if !warmLook("", times("06:00"), nil, false, time.Time{}, now) || !warmLook("week", times(""), nil, false, now.Add(-codexWarmEvery), now) {
+	if !warmLook("", times("06:00"), nil, false, time.Time{}, now, nil) || !warmLook("week", times(""), nil, false, now.Add(-codexWarmEvery), now, nil) {
 		t.Error("the time for all, or the warm-up on reset, not looked at")
 	}
 }
@@ -78,10 +78,10 @@ func TestWarmLookAtAnAccountsOwnTime(t *testing.T) {
 // a time is refused.
 func TestSetCodexWarmAt(t *testing.T) {
 	azureHome(t)
-	if err := SetCodexWarmAt("A@Example.com ", "9:00"); err != nil {
+	if err := SetCodexWarmAt("A@Example.com ", "9:00", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetCodexWarmAt("b@example.com", "OFF"); err != nil {
+	if err := SetCodexWarmAt("b@example.com", "OFF", ""); err != nil {
 		t.Fatal(err)
 	}
 	if at, ok := CodexWarmAtOf("a@example.com"); !ok || at != "09:00" {
@@ -91,22 +91,22 @@ func TestSetCodexWarmAt(t *testing.T) {
 	if len(got) != 2 || got["a@example.com"] != "09:00" || got["b@example.com"] != "" {
 		t.Fatalf("own times %v", got)
 	}
-	if err := SetCodexWarmAt("a@example.com", "nine"); err == nil {
+	if err := SetCodexWarmAt("a@example.com", "nine", ""); err == nil {
 		t.Fatal("nine taken")
 	}
-	if err := SetCodexWarmAt("a@example.com", ""); err != nil {
+	if err := SetCodexWarmAt("a@example.com", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := CodexWarmAtOf("a@example.com"); ok {
 		t.Fatal("still its own")
 	}
-	if err := SetCodexWarmAt("b@example.com", ""); err != nil {
+	if err := SetCodexWarmAt("b@example.com", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if s := settings.Load(); s.CodexWarmAtOf != nil {
 		t.Fatalf("kept %v", s.CodexWarmAtOf)
 	}
-	if err := SetCodexWarmAt(" ", "06:00"); err == nil {
+	if err := SetCodexWarmAt(" ", "06:00", ""); err == nil {
 		t.Fatal("no account taken")
 	}
 }

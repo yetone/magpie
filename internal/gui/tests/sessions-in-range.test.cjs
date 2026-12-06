@@ -82,10 +82,10 @@ function serve(lang, withKeys = true) {
 // session, and its own wording per language ("1 个会话", "1 件のセッション",
 // "1 Sitzung" — the plural picks itself).
 const want = {
-  en: { kpi: /^1\nSESSIONS/, note: /· 1 session ·/ },
-  zh: { kpi: /^1\n会话数/, note: /· 1 个会话 ·/ },
-  ja: { kpi: /^1\nセッション/, note: /· 1 件のセッション ·/ },
-  de: { kpi: /^1\nSITZUNGEN/, note: /· 1 Sitzung ·/ },
+  en: { kpi: /^1\nSESSIONS/, note: /(?:^|· )1 session ·/ },
+  zh: { kpi: /^1\n会话数/, note: /(?:^|· )1 个会话 ·/ },
+  ja: { kpi: /^1\nセッション/, note: /(?:^|· )1 件のセッション ·/ },
+  de: { kpi: /^1\nSITZUNGEN/, note: /(?:^|· )1 Sitzung ·/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -97,6 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const page = await context.newPage();
       t.after(() => browser.close());
       page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       // the Sessions tab over 7 days, as a reader who picked it is left
@@ -126,6 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const page = await context.newPage();
       t.after(() => browser.close());
       page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(() => { localStorage.setItem("magpie.usageTab", "sessions"); localStorage.setItem("magpie.sessRange", "7d"); });

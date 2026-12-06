@@ -24,6 +24,21 @@ import (
 // again; within it an answer kept is given without a stat.
 const lookFresh = 2 * time.Second
 
+// lookSettle is how long after a folder changed its modification time is
+// trusted to show the next change. The clocks that stamp a folder are
+// coarse: Linux's ticks every few milliseconds and Windows's every 15.6ms, so
+// a tool installed in the same tick as the change before it leaves the
+// folder's time as it was, and a stamp taken between the two would keep the
+// first answer until something else changed the folder. A stamp naming a
+// folder changed within lookSettle is taken again at the next lookup, and
+// nothing looked up under it is kept (git treats its "racy" index entries
+// the same way).
+// shortcut: filesystems with timestamp ticks over 100ms need a longer window.
+const lookSettle = 100 * time.Millisecond
+
+// lookNow lets the same-tick regression hold the clock still.
+var lookNow = time.Now
+
 // lookFreshInTests is lookFresh in a test binary testenv isolated: none,
 // so a test that installs a tool finds it at once, unless a test says.
 var lookFreshInTests time.Duration
@@ -35,6 +50,8 @@ var looks struct {
 	stamp   string
 	checked time.Time
 	m       map[string]lookAnswer
+	held    int       // Steady calls running
+	heldAt  time.Time // when the latest of them began
 }
 
 type lookAnswer struct {
@@ -78,14 +95,20 @@ func Forget() {
 func looked(key string, ask func() lookAnswer) lookAnswer {
 	env := os.Getenv("PATH") + "\x00" + os.Getenv("PATHEXT")
 	looks.Lock()
-	if looks.env != env || looks.checked.IsZero() || time.Since(looks.checked) >= lookWindow() {
+	if looks.env != env || looks.checked.IsZero() || time.Since(looks.checked) >= lookWindow() && !steadied() {
 		looks.Unlock()
-		stamp := lookStamp() // a few stats, not under the lock
+		stamp, settled := lookStamp() // a few stats, not under the lock
 		looks.Lock()
-		if stamp != looks.stamp {
+		if !settled {
+			stamp = "" // keeps nothing; the zero checked takes it again next time
+		}
+		if stamp != looks.stamp || stamp == "" {
 			looks.m, looks.stamp = nil, stamp
 		}
 		looks.env, looks.checked = env, time.Now()
+		if !settled {
+			looks.checked = time.Time{}
+		}
 	}
 	if a, ok := looks.m[key]; ok {
 		looks.Unlock()
@@ -95,8 +118,9 @@ func looked(key string, ask func() lookAnswer) lookAnswer {
 	looks.Unlock()
 	a := ask()
 	looks.Lock()
-	// an answer asked across a Forget or a change of the folders isn't kept
-	if looks.gen == gen && looks.stamp == stamp {
+	// an answer asked across a Forget or a change of the folders, or under
+	// a stamp not settled, isn't kept
+	if looks.gen == gen && looks.stamp == stamp && stamp != "" {
 		if looks.m == nil {
 			looks.m = map[string]lookAnswer{}
 		}
@@ -104,6 +128,35 @@ func looked(key string, ask func() lookAnswer) lookAnswer {
 	}
 	looks.Unlock()
 	return a
+}
+
+// Steady runs f with the folders' stamp taken once for every look in it:
+// a stamp taken since f began answers them, past lookFresh too. A pass
+// over every known agent looks for each one's command twice, and in a test
+// binary (lookFreshInTests) each look stats every PATH folder and the user
+// tool folders again and reads ~/.npmrc and nvm's, fnm's and mise's
+// folders. internal/library's tests did that ~680k times, ~60M lines in
+// the test log go test reads twice after the run: 776s for 267s of tests
+// on mote, 2008s for 297s on macOS CI (#6903). Steady holds for every
+// goroutine, as lookFresh does in the app: while f runs, a command looked
+// for since its first look and installed after keeps its miss.
+func Steady(f func()) {
+	looks.Lock()
+	looks.held++
+	looks.heldAt = time.Now()
+	looks.Unlock()
+	defer func() {
+		looks.Lock()
+		looks.held--
+		looks.Unlock()
+	}()
+	f()
+}
+
+// steadied is whether a Steady running lets the stamp taken at
+// looks.checked answer; looks is locked.
+func steadied() bool {
+	return looks.held > 0 && !looks.checked.Before(looks.heldAt)
 }
 
 // lookWindow is lookFresh, or lookFreshInTests in a test binary.
@@ -115,26 +168,38 @@ func lookWindow() time.Duration {
 }
 
 // lookStamp names what the answers depend on: PATH, PATHEXT, and each
-// folder looked in with its modification time.
-func lookStamp() string {
+// folder looked in with its modification time. It isn't settled while a
+// folder changed within lookSettle. A time ahead of the clock is settled:
+// the next change sets it to now, which the stamp tells apart.
+func lookStamp() (string, bool) {
+	now, settled := lookNow(), true
 	var b strings.Builder
 	b.WriteString(os.Getenv("PATH"))
 	b.WriteByte(0)
 	b.WriteString(os.Getenv("PATHEXT"))
 	dirs := filepath.SplitList(os.Getenv("PATH"))
 	dirs = append(dirs, findDirs()...)
+	hung := hungDirs(dirs)
 	for _, d := range dirs {
 		if d == "" {
 			continue
 		}
 		b.WriteByte(0)
 		b.WriteString(d)
+		if hung[d] {
+			// not asked (reach.go); the stamp changes once it answers
+			b.WriteString("!")
+			continue
+		}
 		if st, err := os.Stat(d); err == nil {
 			b.WriteByte('@')
 			b.WriteString(strconv.FormatInt(st.ModTime().UnixNano(), 36))
+			if d := now.Sub(st.ModTime()); d >= 0 && d < lookSettle {
+				settled = false
+			}
 		}
 	}
-	return b.String()
+	return b.String(), settled
 }
 
 // findDirs are the folders FindTool looks in after PATH.

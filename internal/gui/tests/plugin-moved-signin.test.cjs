@@ -76,6 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const w = L[lang];
         const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], asked = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, asked));
@@ -102,9 +103,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(!(await cursor.getAttribute("title")).includes(w.signedIn), "Cursor reads as keeping one account");
 
         // ZCode: the site, then that site's way, no picker; tried again,
-        // the same way
+        // the same way. A plugin before 0.1.76 has no Z.ai China way, so
+        // its site isn't offered (it would sign in to Z.ai's)
         const box = sheet.locator(".signing");
         await sheet.locator('.tile[data-pick="ZCode"]').click();
+        await box.locator('button[data-site="bigmodel"]').waitFor();
+        assert.deepEqual(await box.locator("button[data-site]").evaluateAll((bs) => bs.map((b) => b.dataset.site)), ["zai", "bigmodel"]);
         await box.locator('button[data-site="bigmodel"]').click();
         const again = box.locator("button", { hasText: w.again });
         await again.waitFor();

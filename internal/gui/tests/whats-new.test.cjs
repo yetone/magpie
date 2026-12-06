@@ -7,7 +7,8 @@
 // window does, and opens its links in a tab. #464 links the issue and opens it in
 // the browser through the app, as markdown links do; a javascript: link is
 // text, and HTML in the notes is shown as text, never run. Settings' What's new
-// row, under Version, opens them again, the waiting update's first. The
+// row, under Version, opens them again; while an update waits, the releases
+// after this one up to it alone, the count line naming the same range. The
 // dialog shown by itself has "Don't show again today" (#525), posted to
 // whatsnew/today as it changes; Settings' has none. No click moves the
 // page, no left-border accent. The notes and the waiting update are asked
@@ -35,7 +36,10 @@ const NOTES_604 = [
 ].join("\n");
 const RELEASES = [
   { version: "0.1.604", notes: NOTES_604, url: "https://github.com/yetone/magpie-releases/releases/tag/v0.1.604" },
-  { version: "0.1.603", notes: "## Bug Fixes\n\n- Fixed reading Kimi keys. (#446)" },
+  // the Chinese notes' translation words a heading its own way, or keeps
+  // the English (Wei He on Discord); a heading magpie doesn't know reads as
+  // written
+  { version: "0.1.603", notes: "## 缺陷修复\n\n- Fixed reading Kimi keys. (#446)\n\n## Bug fixes:\n\n- Another.\n\n## Thanks\n\n- @someone" },
 ];
 
 function settingsPayload(lang) {
@@ -71,7 +75,12 @@ function serve(lang, ctl) {
       const all = url.searchParams.has("all");
       ctl.asked.push(all ? "all" : "start");
       const show = ctl.upgraded && !ctl.seen && !all;
-      return json({ show, current: "0.1.604", releases: show || (all && ctl.upgraded) ? RELEASES : all ? [RELEASES[0]] : [] });
+      const releases = show || (all && ctl.upgraded) ? RELEASES : all ? [RELEASES[0]] : [];
+      // Settings' ask with an update waiting: every release after this one
+      // up to it, marked pending (小八: 0.1.1399 to 0.1.1408 were missing),
+      // and none installed (AlanWang1027713: Since the last update ran past
+      // the Not installed yet range)
+      return json({ show, current: "0.1.604", releases: all && ctl.ahead ? ctl.ahead : releases, ...(show && ctl.total ? { total: ctl.total } : {}) });
     }
     if (url.pathname === "/api/whatsnew/seen") { ctl.seen++; return route.fulfill({ status: 204 }); }
     if (url.pathname === "/api/whatsnew/today") { (ctl.today ||= []).push(req.postDataJSON().on); return route.fulfill({ status: 204 }); }
@@ -83,9 +92,12 @@ function serve(lang, ctl) {
   };
 }
 
+// a merged section's heading and how many lines it has
+const heads = (box) => box.locator(".wn-h").evaluateAll((hs) => hs.map((h) => [h.firstChild.textContent, h.querySelector(".wn-n")?.textContent]));
+
 const words = {
-  en: { quiet: "Don't show again today", title: "What's new in v0.1.604", pendingTitle: "What's new in v0.1.605", close: "Close", again: "What's new", open: "Open", pending: "Not installed yet" },
-  zh: { quiet: "今天不再弹出", title: "v0.1.604 更新内容", pendingTitle: "v0.1.605 更新内容", close: "关闭", again: "更新内容", open: "打开", pending: "尚未安装" },
+  en: { spanMore: "156 releases · the newest 2 shown, v0.1.603 – v0.1.604", span: "2 releases · v0.1.603 – v0.1.604", heads: [["Improvements", "1"], ["Bug Fixes", "4"], ["Thanks", "1"]], span3: "3 releases · v0.1.605 – v0.1.607", headsPending: [["Features", "1"], ["Changes", "2"]], quiet: "Don't show again today", title: "What's new in v0.1.604", pendingTitle: "What's new in v0.1.607", close: "Close", again: "What's new", open: "Open", pending: "Not installed yet" },
+  zh: { spanMore: "156 个版本 · 显示最新 2 个，v0.1.603 – v0.1.604", span: "2 个版本 · v0.1.603 – v0.1.604", heads: [["改进", "1"], ["错误修复", "4"], ["Thanks", "1"]], span3: "3 个版本 · v0.1.605 – v0.1.607", headsPending: [["新功能", "1"], ["更新", "2"]], quiet: "今天不再弹出", title: "v0.1.604 更新内容", pendingTitle: "v0.1.607 更新内容", close: "关闭", again: "更新内容", open: "打开", pending: "尚未安装" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -98,8 +110,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const open = async (ctl, q = "") => {
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
+        // WebKit's notice when a layout outruns its observers, not a fault (#4726)
+        page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
         page.on("dialog", (d) => { errors.push("dialog: " + d.message()); d.dismiss(); });
         await page.route("**/*", serve(lang, ctl));
         await watchSettingsReads(page);
@@ -149,6 +163,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.close();
       }
 
+      // sujingshen on X: 156 releases behind, the app keeps the newest
+      // (MostNotes) and the line says how many there are in all
+      {
+        const ctl = fresh({ upgraded: true, total: 156 });
+        const { page, errors } = await open(ctl);
+        await dialog(page).waitFor();
+        assert.equal(await dialog(page).locator(".wn-span").textContent(), w.spanMore);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+
       // upgraded: the notes since, newest first, once
       const ctl = fresh({ upgraded: true });
       const { page, errors } = await open(ctl);
@@ -159,15 +184,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-whats-new.png`) });
       }
       assert.equal(await dialog(page).locator(".ehead b").textContent(), w.title);
-      assert.deepEqual(await dialog(page).locator(".wn-ver b").allTextContents(), ["v0.1.604", "v0.1.603"]);
+      // the releases merged (the owner): one heading per kind with how
+      // many, each line with the version it came in, newest first
+      assert.equal(await dialog(page).locator(".wn-span").textContent(), w.span);
+      assert.equal(await dialog(page).locator(".wn-ver").count(), 0, "a release each, not merged");
       const notes = dialog(page).locator(".wn-rel").first();
-      assert.deepEqual(await notes.locator(".wn-h").allTextContents(), ["Bug Fixes", "Improvements"]);
-      assert.equal(await notes.locator("li").count(), 3);
+      // every release's headings in the page's language, however its notes say them
+      assert.deepEqual(await heads(notes), w.heads);
+      assert.deepEqual(await notes.locator("li .wn-v").allTextContents(), ["v0.1.604", "v0.1.604", "v0.1.604", "v0.1.603", "v0.1.603", "v0.1.603"]);
+      assert.equal(await notes.locator("li").count(), 6);
       assert.equal(await notes.locator("li b").first().textContent(), "model picks");
       assert.equal(await notes.locator("li code").first().textContent(), "providers.json");
       // HTML is text
       assert.equal(await dialog(page).locator("img, li > b:has-text('raw')").count(), 0, "no HTML from the notes");
-      assert((await notes.locator("li").nth(1).textContent()).startsWith('<img src=x onerror="window.__pwned=1"> <b>raw</b> tags stay text.'));
+      assert((await notes.locator("li", { hasText: "tags stay text" }).textContent()).startsWith('<img src=x onerror="window.__pwned=1"> <b>raw</b> tags stay text.'));
       // links: issues, markdown http(s) links; javascript: is text
       const issue = notes.getByRole("link", { name: "#464" });
       assert.equal(await issue.getAttribute("href"), "https://github.com/yetone/magpie/issues/464");
@@ -210,8 +240,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(500);
       assert.equal(await dialog(page).count(), 0, "shown once");
 
-      // Settings → What's new → Open opens them again, the waiting update's first
-      ctl.update = { state: "ready", current: "0.1.604", latest: "0.1.605", notes: "## New Features\n\n- A new thing. (#470)", url: "https://github.com/yetone/magpie-releases/releases/tag/v0.1.605" };
+      // Settings → What's new → Open opens the releases up to the waiting update alone
+      ctl.update = { state: "ready", current: "0.1.604", latest: "0.1.607", notes: "## New Features\n\n- A new thing. (#470)", url: "https://github.com/yetone/magpie-releases/releases/tag/v0.1.607" };
+      ctl.ahead = [
+        { version: "0.1.607", notes: ctl.update.notes, url: ctl.update.url, pending: true },
+        { version: "0.1.606", notes: "- Six.", pending: true },
+        { version: "0.1.605", notes: "- Five.", pending: true },
+      ];
       await watchSettingsReads(page);
       await page.goto("http://magpie.test/?view=settings&tab=about");
       await settingsDrawn(page); // rows found are the ones that stay (#1659)
@@ -235,8 +270,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await dialog(page).waitFor();
       assert.equal(await view.evaluate((v) => v.scrollTop), at, "the click moved the page");
       assert.equal(await dialog(page).locator(".ehead b").textContent(), w.pendingTitle);
-      assert.deepEqual(await dialog(page).locator(".wn-ver b").allTextContents(), ["v0.1.605", "v0.1.604", "v0.1.603"]);
-      assert.equal(await dialog(page).locator(".wn-rel").first().locator(".badge").textContent(), w.pending);
+      assert.equal(await dialog(page).locator(".wn-span").textContent(), w.span3);
+      assert.deepEqual(await dialog(page).locator(".wn-ver").allTextContents(), ["v0.1.605 – v0.1.607" + w.pending], "every release up to the update is not installed yet");
+      assert(w.span3.endsWith(await dialog(page).locator(".wn-ver b").textContent()), "the count line names the Not installed yet range");
+      assert.equal(await dialog(page).locator(".wn-v").evaluateAll((vs) => vs.filter((v) => !["v0.1.605", "v0.1.606", "v0.1.607"].includes(v.textContent)).length), 0, "an installed release listed");
+      assert.deepEqual(await heads(dialog(page).locator(".wn-rel").first()), w.headsPending);
       assert.equal(ctl.asked.at(-1), "all");
       assert.equal(ctl.seen, 1, "asking again isn't a first showing");
       assert.equal(await dialog(page).getByRole("checkbox").count(), 0, "Settings' notes have no \"don't show again today\"");
@@ -246,7 +284,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Escape");
       await page.locator("#modal").waitFor({ state: "hidden" });
 
-      const missing = await page.evaluate(() => ["What's new", "What's new in {v}", "The release notes since the last update", "Not installed yet", "Couldn't load the release notes", "Don't show again today"].filter((k) => !I18N.zh[k]));
+      const missing = await page.evaluate(() => ["What's new", "What's new in {v}", "The release notes since the last update", "Not installed yet", "Couldn't load the release notes", "Don't show again today", ...Object.keys(NOTE_HEADINGS)].filter((k) => !I18N.zh[k]));
       assert.deepEqual(missing, [], "every string has its Chinese");
       assert.deepEqual(errors, []);
     });

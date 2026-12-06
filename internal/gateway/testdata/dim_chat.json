@@ -1,0 +1,45 @@
+{
+ "user_agent": "dim/0.1.0-alpha.30 DimAgent/0.1.0-alpha.30 ai-sdk-openai-compatible/3.0.62 ai-sdk-provider-utils/5.0.53",
+ "body": {
+  "model": "fake-model",
+  "max_tokens": 32000,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are DimAgent. You and the user work together in their workspace toward whatever they're trying to get done."
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/environment/clients\">No client connection is attached.</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/environment/context\">\n<cwd>/Users/me/proj</cwd>\n<home>/Users/me</home>\n<shell>/bin/zsh</shell>\n<shell_edition>zsh</shell_edition>\n<shell_guidance>Use POSIX shell syntax. Quote paths with single quotes and escape an embedded single quote as '\\''.</shell_guidance>\n<shell_output_encoding>utf8</shell_output_encoding>\n<platform>darwin</platform>\n<timezone>Asia/Shanghai</timezone>\n</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/environment/date\">2026-12-01</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/skills/list\">\n- plugin-authoring: Write a TypeScript Dim plugin that adds tools or settings, then install and reload it with the `plugin` tool. Use when asked to write, create, change or install a Dim plugin or a new agent tool.\n</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/settings/execution\">Execution sandbox: off. New processes run with the host's normal access.</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "<dim-state source=\"dim/environment/clients\">1 client connection attached:\n- cli \"dimcode\" (claimed)</dim-state>"
+   },
+   {
+    "role": "user",
+    "content": "Please fix the flaky login test"
+   }
+  ],
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ }
+}

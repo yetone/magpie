@@ -55,8 +55,9 @@ function serve(lang, posts, off = []) {
 }
 
 const ROUTINGS = [
-  ["", "Smart", "智能"], ["order", "In order", "按顺序"], ["rotate", "In turn", "轮流"],
-  ["usage", "Least used first", "用量少的优先"], ["pace", "Weekly pace", "重置前用完"],
+  ["", "Quota first", "额度优先"], ["order", "In order", "按顺序"], ["drain", "Until used up", "用完再换"],
+  ["pace-drain", "Before expiry, one by one", "到期前逐个用完"], ["rotate", "In turn", "轮流"], ["usage", "Least used first", "用量少的优先"],
+  ["pace", "Use before expiry", "到期前用完"], ["weight", "By weight", "按权重"], ["free", "Free first", "免费优先"], ["fast", "Speed first", "速度优先"],
 ];
 const STAYS = [["", "Auto", "自动"], ["session", "Session", "整个会话"], ["turn", "Within a turn", "一轮之内"], ["off", "Off", "关闭"]];
 
@@ -70,6 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width: 900, height: 720 }, reducedMotion: "reduce" })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], posts = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, posts));
@@ -77,6 +79,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const open = async () => {
           await page.locator(".row.provider", { hasText: p.name }).first().click();
           await page.locator(".editor .accts").first().waitFor();
+          // Routing and Stays are under Advanced, open already when one is set
+          const adv = page.locator(".editor details.advanced");
+          if (!(await adv.evaluate((d) => d.open))) await adv.locator(":scope > summary").click();
         };
         // the field under a label: the label's next sibling
         const fieldOf = (label) => page.locator(".editor label", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::div[1]");
@@ -119,7 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.getByRole("button", { name: L.cancel, exact: true }).click();
         await page.getByRole("alertdialog").locator("button").last().click();
         await open();
-        assert.match(await opt(L.routing, zh ? "智能" : "Smart").getAttribute("class"), /\bon\b/);
+        assert.match(await opt(L.routing, zh ? "额度优先" : "Quota first").getAttribute("class"), /\bon\b/);
         assert.match(await opt(L.stays, zh ? "自动" : "Auto").getAttribute("class"), /\bon\b/);
         assert.equal(await unsaved(L.routing).isVisible(), false);
         assert.equal(await unsaved(L.stays).isVisible(), false);
@@ -143,6 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const where = `${width}px ${p.name}`;
           const page = await (await browser.newContext({ viewport: { width, height: 720 }, reducedMotion: "reduce" })).newPage();
           page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", serve(lang, [], ["rotation"]));
@@ -151,13 +157,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator(".editor .accts").first().waitFor();
           const field = page.locator(".editor label", { hasText: new RegExp(`^${L.routing}$`) }).locator("xpath=following-sibling::div[1]");
           const shown = await field.locator(".segs").first().evaluate((box) => [...box.querySelectorAll(".opt")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.textContent));
-          assert.deepEqual(shown, [zh ? "智能" : "Smart"], `${where}: Smart alone`);
+          assert.deepEqual(shown, [zh ? "额度优先" : "Quota first"], `${where}: Smart alone`);
           assert.match(await field.locator(".segs .opt").first().getAttribute("class"), /\bon\b/, `${where}: Smart picked`);
           assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), `${where}: fits`);
           // on again, every routing is back
           await page.evaluate(() => applyFeatures([{ id: "rotation", on: true }]));
-          const back = await field.locator(".segs").first().evaluate((box) => [...box.querySelectorAll(".opt")].filter((b) => getComputedStyle(b).display !== "none").length);
-          assert.equal(back, p.account ? 5 : 6, `${where}: every routing back`);
+          const back = await field.locator(".segs").first().evaluate((box) => [...box.querySelectorAll(".opt")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.textContent));
+          // By weight is offered for accounts as for keys (rubbzha on X).
+          // Every routing the page lists, by name: a count fixed here went
+          // stale when Speed first was added (#7899)
+          const all = await page.evaluate((zh) => ROUTINGS.map(([, en]) => zh ? I18N.zh[en] || en : en), zh);
+          assert.deepEqual(back, all, `${where}: every routing back`);
           assert.deepEqual(errors, [], where);
           await page.context().close();
         }

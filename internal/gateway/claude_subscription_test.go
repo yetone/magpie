@@ -17,6 +17,56 @@ import (
 	"github.com/yetone/magpie/internal/testenv"
 )
 
+// A new conversation's first turn goes to the run's Claude Code as Claude
+// Code sends it itself: the user's words, not a transcript line. Labeled,
+// a lone "你好" went out as "Human: 你好" (kitty123152 on X, where Opus 5.5
+// fell back to Opus 5 on that turn alone). A conversation with a reply in
+// it is still told with who said what.
+func TestClaudeFirstTurnGoesAsSaid(t *testing.T) {
+	said := func(text string) []Part { return []Part{{Kind: Text, Text: text}} }
+	render := func(r *Request) string {
+		t.Helper()
+		blocks, err := renderClaudePrompt(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(blocks[len(blocks)-1]["text"].(string))
+	}
+	for _, system := range []string{"", "You are a helpful assistant."} {
+		if got := render(&Request{System: system, Messages: []Message{{Role: "user", Parts: said("你好")}}}); got != "你好" {
+			t.Errorf("system %q: the lone message went out as %q", system, got)
+		}
+	}
+	// Claude Code 2.1.325 and later: its context, the user's words, then its
+	// environment as a message of its own, which goes with the instructions
+	// (callerContext), not after the user's words
+	ccReq := &Request{Messages: []Message{
+		{Role: "user", Parts: said("<system-reminder>\nctx\n</system-reminder>\n你好")},
+		{Role: "system", Parts: said("# Environment\n - Primary working directory: /home/user/work/proj")},
+	}}
+	blocks, err := renderClaudePrompt(ccReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, b := range blocks {
+		all.WriteString(b["text"].(string))
+	}
+	whole := all.String()
+	turn := whole[strings.Index(whole, "</external_system_instructions>")+len("</external_system_instructions>"):]
+	if cc := strings.TrimSpace(turn); cc != "<system-reminder>\nctx\n</system-reminder>\n你好" || !strings.Contains(whole[:len(whole)-len(turn)], "# Environment\n - Primary working directory: /home/user/work/proj") {
+		t.Errorf("Claude Code's first turn went out as %q", whole)
+	}
+	again := render(&Request{Messages: []Message{
+		{Role: "user", Parts: said("你好")},
+		{Role: "assistant", Parts: said("你好！")},
+		{Role: "user", Parts: said("再见")},
+	}})
+	if !strings.Contains(again, "Human: 你好") || !strings.Contains(again, "Assistant: 你好！") || !strings.Contains(again, "Human: 再见") {
+		t.Errorf("a conversation with a reply lost who said what: %q", again)
+	}
+}
+
 func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	r := &Request{
 		System:   "You are an expert coding assistant operating inside pi\nsee docs/custom-provider.md and docs/packages.md",
@@ -28,7 +78,7 @@ func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	}
 	b, _ := json.Marshal(blocks)
 	s := string(b)
-	if !strings.Contains(s, "external_system_instructions") || !strings.Contains(s, "operating inside pi") || !strings.Contains(s, "Human: hello") {
+	if !strings.Contains(s, "external_system_instructions") || !strings.Contains(s, "operating inside pi") || !strings.Contains(s, `"text":"hello`) {
 		t.Fatalf("prompt lost content: %s", b)
 	}
 	// renderClaudePrompt is the user content passed to the genuine CLI. The
@@ -38,7 +88,12 @@ func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	if strings.Contains(args, "system-prompt") {
 		t.Fatal("Claude bridge must retain the genuine Claude Code preset")
 	}
-	for _, want := range []string{"--input-format stream-json", "--include-partial-messages", "--strict-mcp-config", "--effort medium"} {
+	// A headless run registers no OS URL handler: --setting-sources "" keeps
+	// the user's own disableDeepLinkRegistration from loading (#4928), so
+	// the setting is passed as flag settings, which --setting-sources does
+	// not control.
+	for _, want := range []string{"--input-format stream-json", "--include-partial-messages", "--strict-mcp-config", "--effort medium",
+		`--settings {"disableDeepLinkRegistration":"disable",`, `"showThinkingSummaries":true}`} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing CLI contract %q in %q", want, args)
 		}
@@ -318,7 +373,8 @@ func TestClaudeOwnWebSearchStaysInside(t *testing.T) {
 	if s := strings.Join(got, "|"); s != "start:m1|text:Let me look. |text:Go 1.27.1|stop:stop" {
 		t.Fatalf("events: %s", s)
 	}
-	if usage.Input != 40 || usage.Output != 12 {
+	// the prompt told is the answering message's, both billed
+	if usage.Input != 30 || usage.Output != 12 || usage.billed().Input != 40 {
 		t.Fatalf("usage: %+v", usage)
 	}
 }
@@ -327,19 +383,31 @@ func TestClaudeLimits(t *testing.T) {
 	got := claudeLimits(json.RawMessage(`{"status":"allowed","resetsAt":1800000000,"rateLimitType":"five_hour","utilization":0.42,
 		"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":1800000000},"seven_day":{"utilization":0.1,"resetsAt":1800500000}}}`))
 	slices.SortFunc(got, func(a, b provider.ClaudeLimit) int { return strings.Compare(a.Kind, b.Kind) })
-	want := []provider.ClaudeLimit{{Kind: "five_hour", Used: 0.42, ResetsAt: 1800000000}, {Kind: "seven_day", Used: 0.1, ResetsAt: 1800500000}}
+	// the status is the five hours', the window rateLimitType names; the week told none
+	want := []provider.ClaudeLimit{{Kind: "five_hour", Used: 0.42, ResetsAt: 1800000000, Status: "allowed"}, {Kind: "seven_day", Used: 0.1, ResetsAt: 1800500000}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("windows: %+v", got)
 	}
 	// without the windows: the one it is about, and one turned away is full
-	if got := claudeLimits(json.RawMessage(`{"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.9,"resetsAt":5}`)); !slices.Equal(got, []provider.ClaudeLimit{{Kind: "seven_day", Used: 0.9, ResetsAt: 5}}) {
+	if got := claudeLimits(json.RawMessage(`{"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.9,"resetsAt":5}`)); !slices.Equal(got, []provider.ClaudeLimit{{Kind: "seven_day", Used: 0.9, ResetsAt: 5, Status: "allowed_warning"}}) {
 		t.Fatalf("top level: %+v", got)
 	}
-	if got := claudeLimits(json.RawMessage(`{"status":"rejected","rateLimitType":"five_hour","resetsAt":7}`)); !slices.Equal(got, []provider.ClaudeLimit{{Kind: "five_hour", Used: 1, ResetsAt: 7}}) {
+	if got := claudeLimits(json.RawMessage(`{"status":"rejected","rateLimitType":"five_hour","resetsAt":7}`)); !slices.Equal(got, []provider.ClaudeLimit{{Kind: "five_hour", Used: 1, ResetsAt: 7, Status: "rejected"}}) {
 		t.Fatalf("rejected: %+v", got)
 	}
 	if got := claudeLimits(json.RawMessage(`{"status":"allowed"}`)); len(got) != 0 {
 		t.Fatalf("nothing said: %+v", got)
+	}
+	using := claudeUsingOverage(json.RawMessage(`{"isUsingOverage":true}`))
+	if using == nil || !*using {
+		t.Fatalf("using overage: %v", using)
+	}
+	using = claudeUsingOverage(json.RawMessage(`{"isUsingOverage":false}`))
+	if using == nil || *using {
+		t.Fatalf("overage ended: %v", using)
+	}
+	if using = claudeUsingOverage(json.RawMessage(`{"status":"allowed"}`)); using != nil {
+		t.Fatalf("overage not said: %v", using)
 	}
 }
 

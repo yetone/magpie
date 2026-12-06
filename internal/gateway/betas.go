@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -54,8 +52,8 @@ func askedBetas(in http.Header) []string {
 func betaKey(beta string) string { return "anthropic-beta\x00" + beta }
 
 // betas is the list asked (header values, each maybe comma-separated),
-// fitted to what p takes: renamed and left out as Bedrock wants, without
-// those p has refused, and without repeats.
+// fitted to what p takes: renamed as Bedrock and Vertex AI want, left out
+// as Bedrock does, without those p has refused, and without repeats.
 func (s *Server) betas(p provider.Provider, asked []string) []string {
 	var out []string
 	for _, v := range asked {
@@ -64,10 +62,12 @@ func (s *Server) betas(p provider.Provider, asked []string) []string {
 			if b == "" {
 				continue
 			}
-			if p.IsBedrock() {
+			if p.IsBedrock() || p.IsVertex() {
 				if to, ok := bedrockBetas[b]; ok {
 					b = to
 				}
+			}
+			if p.IsBedrock() {
 				if slices.Contains(bedrockRefuses, b) {
 					continue
 				}
@@ -105,10 +105,10 @@ func (s *Server) fitUserBetas(p provider.Provider, h http.Header) {
 // bodyBetas fits a body's anthropic_beta list, as Bedrock's InvokeModel
 // takes betas, the way betas fits the header's.
 func (s *Server) bodyBetas(p provider.Provider, body []byte) []byte {
-	if !bytes.Contains(body, []byte(`"anthropic_beta"`)) {
+	if !bodyHas(body, `"anthropic_beta"`) {
 		return body
 	}
-	list := gjson.GetBytes(body, "anthropic_beta")
+	list := topGet(body, "anthropic_beta")
 	if !list.IsArray() {
 		return body
 	}
@@ -141,20 +141,31 @@ func (s *Server) bodyBetas(p provider.Provider, body []byte) []byte {
 // unexpectedBetas is the error of a provider that turns away betas it
 // doesn't know: Unexpected value(s) `a`, `b` for the `anthropic-beta`
 // header (Bedrock's), and its word for the body's anthropic_beta.
-var unexpectedBetas = regexp.MustCompile("(?i)unexpected values?(?:\\(s\\))?\\s+((?:`[^`]+`[,\\s]*(?:and\\s+)?)+)for the\\s+`anthropic[-_]beta`")
+var unexpectedBetas = lazyre.New("(?i)unexpected values?(?:\\(s\\))?\\s+((?:`[^`]+`[,\\s]*(?:and\\s+)?)+)for the\\s+`anthropic[-_]beta`")
 
-var backquoted = regexp.MustCompile("`([^`]+)`")
+var backquoted = lazyre.New("`([^`]+)`")
+
+// unsupportedBetas is Copilot's word for the same: 400 "unsupported beta
+// header(s): tool-search-tool-2025-10-19", the name Claude Code asks tool
+// search by in Claude Desktop's Code tab once its toolSearchEnabled policy
+// is on. Copilot answers the same request without it, defer_loading tools
+// and all (and with advanced-tool-use-2025-11-20).
+var unsupportedBetas = lazyre.New(`(?i)unsupported beta headers?(?:\(s\))?:\s*([a-z0-9][a-z0-9._-]*(?:\s*,\s*[a-z0-9][a-z0-9._-]*)*)`)
 
 // refuseBetas reads the betas an error from p names as unknown, remembers
 // them so p isn't asked them again, and returns those it hadn't already.
 func (s *Server) refuseBetas(p provider.Provider, errBody []byte) []string {
-	m := unexpectedBetas.FindSubmatch(errBody)
-	if m == nil {
-		return nil
+	var named []string
+	if m := unexpectedBetas.FindSubmatch(errBody); m != nil {
+		for _, q := range backquoted.FindAllSubmatch(m[1], -1) {
+			named = append(named, string(q[1]))
+		}
+	} else if m := unsupportedBetas.FindSubmatch(errBody); m != nil {
+		named = strings.Split(string(m[1]), ",")
 	}
 	var fresh []string
-	for _, q := range backquoted.FindAllSubmatch(m[1], -1) {
-		b := strings.TrimSpace(string(q[1]))
+	for _, b := range named {
+		b = strings.TrimSpace(b)
 		if b != "" && s.fits(p.ID, betaKey(b), provider.Anthropic) {
 			s.markUnfit(p.ID, betaKey(b), provider.Anthropic)
 			fresh = append(fresh, b)

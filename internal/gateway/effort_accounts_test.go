@@ -210,4 +210,17 @@ func TestEffortRefusedWords(t *testing.T) {
 	if _, ok := effortRefused([]byte(`{"detail":"reasoning.effort 'high' is not available on your plan"}`), "high"); !ok {
 		t.Error("a refusal naming reasoning.effort not read")
 	}
+	// a relay's, in Chinese, its levels unquoted (@EmotionAurora on X);
+	// magpie may have sent max where it names the xhigh it read it as
+	for _, sent := range []string{"xhigh", "max"} {
+		if takes, ok := effortRefused([]byte(minicodeRefusal), sent); !ok || strings.Join(takes, ",") != "high,low,medium,minimal" {
+			t.Errorf("minicode's refusal of %s not read: %v %v", sent, takes, ok)
+		}
+	}
+	if _, ok := effortRefused([]byte(minicodeRefusal), "high"); ok {
+		t.Error("read as a refusal of a level it lists")
+	}
+	if takes, ok := effortRefused([]byte(`{"error":{"message":"invalid reasoning_effort \"max\": expected one of \"low\"|\"medium\"|\"high\""}}`), "max"); !ok || strings.Join(takes, ",") != "low,medium,high" {
+		t.Errorf("expected one of not read: %v %v", takes, ok)
+	}
 }

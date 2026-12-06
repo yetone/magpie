@@ -20,10 +20,10 @@ import (
 // "pattern" fields in tool schemas using gjson and splices the normalized string
 // literals in place from the end of the body backwards.
 func deepseekToolPatterns(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if p.Preset != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" {
+	if p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" {
 		return body
 	}
-	if !bytes.Contains(body, []byte(`\\0`)) {
+	if !bodyHas(body, `\\0`) {
 		return body
 	}
 	return toolPatterns(body, unicodeNullEscape)
@@ -33,7 +33,7 @@ func deepseekToolPatterns(p provider.Provider, to provider.Protocol, body []byte
 // schemas, each spliced in place so the rest of the body stays byte for
 // byte as it came.
 func toolPatterns(body []byte, fix func(string) string) []byte {
-	toolsRes := gjson.GetBytes(body, "tools")
+	toolsRes := topGet(body, "tools")
 	if !toolsRes.Exists() || toolsRes.Index <= 0 || !toolsRes.IsArray() {
 		return body
 	}
@@ -166,22 +166,45 @@ func unicodeNullEscape(pattern string) string {
 	return out.String()
 }
 
+// deepseekModel is whether id, the model as the body going upstream names
+// it, is one of DeepSeek's, under whatever prefix a relay or router gives
+// it (deepseek/deepseek-v4.1, openrouter's deepseek/…). DeepSeek's quirks
+// are DeepSeek's whoever serves them: a relay that upstream-validates
+// like DeepSeek carries a DeepSeek model's name (#5030, #4852).
+func deepseekModel(id string) bool {
+	if i := strings.LastIndexByte(id, '/'); i >= 0 {
+		id = id[i+1:]
+	}
+	return strings.HasPrefix(strings.ToLower(id), "deepseek")
+}
+
 // deepseekTokenField names a chat request's reply length max_tokens, the
 // field DeepSeek's chat API reads: it has no max_completion_tokens and
 // ignores one, so a client that asks OpenAI's way (DSH's pi-ai with a
 // custom provider) got DeepSeek's default, 8K without thinking (#2355).
-// Only the key is renamed, in place, so the rest of the body keeps its
-// bytes. A request that names max_tokens too goes as it is, since
-// DeepSeek reads that one. Another vendor's chat API is left alone:
-// OpenAI's and Azure's want max_completion_tokens.
+// It is DeepSeek's API whoever serves a DeepSeek model: on a relay's own
+// domain the model named in the body tells (#5030, NOMOAX), as Grok's
+// schema quirk is told by its model (grokModel). Only the key is renamed,
+// in place, so the rest of the body keeps its bytes. A request that names
+// max_tokens too goes as it is, since DeepSeek reads that one. Another
+// vendor's chat API is left alone: OpenAI's and Azure's want
+// max_completion_tokens. So are OpenCode Zen and Go, which serve DeepSeek's
+// models behind their own gateway: OpenCode 2.4.4 asks every model there
+// with max_completion_tokens (packages/ai/src/protocols/openai-chat.ts,
+// detectMaxTokensField names max_tokens for DeepSeek's own provider and
+// deepseek.com, not opencode.ai), and the body openCodeChatBody shapes as
+// OpenCode's goes with it, not renamed after.
 func deepseekTokenField(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if to != provider.Chat || p.Preset != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" {
+	if provider.OpenCodeURL(p.Base(to)) {
 		return body
 	}
-	if !bytes.Contains(body, []byte(`"max_completion_tokens"`)) || gjson.GetBytes(body, "max_tokens").Exists() {
+	if to != provider.Chat || p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" && !deepseekModel(topGet(body, "model").String()) {
 		return body
 	}
-	v := gjson.GetBytes(body, "max_completion_tokens")
+	if !bodyHas(body, `"max_completion_tokens"`) || topGet(body, "max_tokens").Exists() {
+		return body
+	}
+	v := topGet(body, "max_completion_tokens")
 	if !v.Exists() || v.Index <= 0 {
 		return body
 	}

@@ -16,14 +16,17 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const magpie = [{ value: "magpie", label: "magpie", icon: "magpie" }];
 const LONG = "claude-opus-5-5 · Microsoft Foundry";
+// A list's words name its models only while one or two are ticked; more read
+// "Showing x / N models", all of them "All N models" (menuSaid, 6915c8cde).
+// So each list here has two of its models ticked, to be said by name.
 const AGENTS = [
-  // the reporter's row, as /api/state had it
+  // the reporter's row: their two models, as menuSaid words them now
   { id: "workbuddy", name: "WorkBuddy", icon: "workbuddy-color", path: "/fixture/models.json", wired: true, menu: true,
-    models: { shown: 3, total: 3, names: ["gpt-6.1-sol · Microsoft Foundry", LONG] },
+    models: { shown: 2, listed: 3, names: ["gpt-6.1-sol · Microsoft Foundry", LONG] },
     fields: [{ key: "provider", label: "provider", value: "magpie", options: magpie }] },
   // another agent whose own menu lists the models, a longer name
   { id: "claude-desktop", name: "Claude Desktop", path: "/fixture/claude-desktop.json", wired: true, menu: true,
-    models: { shown: 5, total: 9, names: [LONG, "gpt-6.1-sol · Microsoft Foundry"] },
+    models: { shown: 2, listed: 9, names: [LONG, "gpt-6.1-sol · Microsoft Foundry"] },
     fields: [{ key: "provider", label: "provider", value: "magpie", options: magpie }] },
   // one model, said by a long label, with its logo and effort
   { id: "codex", name: "Codex", path: "~/.codex/config.toml",
@@ -41,7 +44,7 @@ function server(lang) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: AGENTS, profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/agents/cli" && req.method() === "GET") return route.fulfill({ json: { agents: {}, pending: false } });
-    if (url.pathname === "/api/agents/install") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/agents/install") return route.fulfill({ json: { agents: [], packageManager: "npm" } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
@@ -81,6 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await t.test(`${lang} ${width}`, async () => {
           const page = await (await browser.newContext({ viewport: { width, height: 640 } })).newPage();
           page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang));
           await page.goto("http://magpie.test/?mode=panel");

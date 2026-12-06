@@ -65,14 +65,49 @@ type Fake struct {
 	// registration response lets it: the token endpoint takes it as
 	// registered
 	Assign string
+	// PathAppendMetadata serves the authorization server metadata at
+	// <issuer>/.well-known/oauth-authorization-server instead of RFC 8414's
+	// path-inserted URL, while root /.well-known/ paths return an HTML page
+	PathAppendMetadata bool
+	// InvalidPathMetadata serves incomplete JSON at the first RFC 8414
+	// candidate, so discovery must keep trying the later candidates
+	InvalidPathMetadata bool
+	// SplitPathMetadata serves the authorization endpoint and token endpoint
+	// in different candidates, so discovery must not combine their fields
+	SplitPathMetadata bool
+	// MetadataPaths records metadata URLs in the order they were requested
+	MetadataPaths []string
+	// HoldGet, when set, is a server whose GET event stream sends its
+	// headers and then nothing until HoldGet closes, as one with no
+	// notification to send yet does (#7744)
+	HoldGet chan struct{}
+	// Tools are what tools/list lists, when set; the reply is otherwise
+	// the bare method's name
+	Tools []string
+	// OpenInitialize is a server that answers initialize and tools/list
+	// without a token and asks for one only on tools/call, as Google
+	// Workspace's and Colab's do (#7751): that 401 names metadata of the
+	// tool's own, /.well-known/oauth-protected-resource/<tool>, declaring
+	// another resource (the origin) and scope, and its body is a JSON-RPC
+	// result with isError, not an error. Signing in has to find the
+	// server's own metadata, at the path-aware URL.
+	OpenInitialize bool
 
-	refuse  bool // RefuseTokens
-	codes   map[string]codeGrant
-	secrets map[string]string // client id → secret, of those that have one
-	methods map[string]string // client id → its token_endpoint_auth_method
-	valid   map[string]bool   // access tokens
-	refresh map[string]bool
-	n       int
+	refuse bool // RefuseTokens
+	// renewalStatus is a token endpoint answering every renewal with it
+	// (a 5xx outage, #7915); FailRenewals
+	renewalStatus int
+	// throttle is a token endpoint turning every renewal away with 429
+	// (Throttle), with this Retry-After when it isn't ""
+	throttle     bool
+	retryAfter   string
+	refreshAsked int
+	codes        map[string]codeGrant
+	secrets      map[string]string // client id → secret, of those that have one
+	methods      map[string]string // client id → its token_endpoint_auth_method
+	valid        map[string]bool   // access tokens
+	refresh      map[string]bool
+	n            int
 }
 
 type codeGrant struct{ challenge, client, redirect, resource, scope string }
@@ -92,6 +127,11 @@ func New(t *testing.T) *Fake {
 	t.Cleanup(f.Server.Close)
 	f.URL = f.Server.URL + "/mcp"
 	issuer := f.Server.URL + "/oauth"
+	markMetadata := func(r *http.Request) {
+		f.mu.Lock()
+		f.MetadataPaths = append(f.MetadataPaths, r.URL.Path)
+		f.mu.Unlock()
+	}
 	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if f.NoMetadata {
 			http.NotFound(w, r)
@@ -103,7 +143,16 @@ func New(t *testing.T) *Fake {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"resource": f.URL, "authorization_servers": []string{issuer}, "scopes_supported": scopes})
 	})
-	mux.HandleFunc("/.well-known/oauth-authorization-server/oauth", func(w http.ResponseWriter, r *http.Request) {
+	// a tool's own metadata, which an OpenInitialize server's tools/call
+	// 401 names: another resource and a narrower scope than the server's
+	mux.HandleFunc("/.well-known/oauth-protected-resource/{tool}", func(w http.ResponseWriter, r *http.Request) {
+		if f.NoMetadata || !f.OpenInitialize {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"resource": f.Server.URL, "authorization_servers": []string{issuer}, "scopes_supported": []string{"read"}})
+	})
+	writeASMetadata := func(w http.ResponseWriter) {
 		m := map[string]any{
 			"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token",
 			"registration_endpoint": issuer + "/register", "code_challenge_methods_supported": []string{"S256"},
@@ -117,6 +166,53 @@ func New(t *testing.T) *Fake {
 			m["grant_types_supported"] = []string{"authorization_code", "refresh_token"}
 		}
 		json.NewEncoder(w).Encode(m)
+	}
+	mux.HandleFunc("/.well-known/oauth-authorization-server/oauth", func(w http.ResponseWriter, r *http.Request) {
+		markMetadata(r)
+		if f.SplitPathMetadata {
+			json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "authorization_endpoint": issuer + "/authorize"})
+			return
+		}
+		if f.InvalidPathMetadata {
+			json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "authorization_endpoint": issuer + "/authorize"})
+			return
+		}
+		if f.PathAppendMetadata {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<!doctype html><html><body>SPA</body></html>")
+			return
+		}
+		writeASMetadata(w)
+	})
+	mux.HandleFunc("/.well-known/openid-configuration/oauth", func(w http.ResponseWriter, r *http.Request) {
+		markMetadata(r)
+		if f.SplitPathMetadata {
+			json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "token_endpoint": issuer + "/token"})
+			return
+		}
+		if f.PathAppendMetadata {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<!doctype html><html><body>SPA</body></html>")
+			return
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/oauth/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		markMetadata(r)
+		if f.PathAppendMetadata {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<!doctype html><html><body>SPA</body></html>")
+			return
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/oauth/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
+		markMetadata(r)
+		if !f.PathAppendMetadata {
+			http.NotFound(w, r)
+			return
+		}
+		writeASMetadata(w)
 	})
 	register := func(w http.ResponseWriter, r *http.Request) {
 		var reg map[string]any
@@ -212,6 +308,21 @@ func New(t *testing.T) *Fake {
 			f.Exchanged++
 			offline = offline || slices.Contains(strings.Fields(g.scope), "offline_access")
 		case "refresh_token":
+			f.refreshAsked++
+			if f.renewalStatus != 0 {
+				w.WriteHeader(f.renewalStatus)
+				return
+			}
+			if f.throttle {
+				// Canva's answer (#7451, Asher-S-Wu)
+				if f.retryAfter != "" {
+					w.Header().Set("Retry-After", f.retryAfter)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				io.WriteString(w, `{"error":"too_many_requests","error_description":"Too many refresh_token requests"}`)
+				return
+			}
 			if !f.refresh[r.PostForm.Get("refresh_token")] {
 				fail("invalid_grant")
 				return
@@ -245,11 +356,32 @@ func New(t *testing.T) *Fake {
 }
 
 func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
+	var msg struct {
+		ID     any    `json:"id"`
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	body, _ := io.ReadAll(r.Body)
+	json.Unmarshal(body, &msg)
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	f.mu.Lock()
 	ok := f.valid[tok] && !f.refuse
+	open := f.OpenInitialize
 	f.mu.Unlock()
-	if !ok {
+	if !ok && open && r.Method == http.MethodPost && msg.Method == "tools/call" {
+		// as Google's: the tool's metadata, no scope, and a JSON-RPC
+		// result saying it failed
+		meta := f.Server.URL + "/.well-known/oauth-protected-resource/" + msg.Params.Name
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+meta+`"`)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		id, _ := json.Marshal(msg.ID)
+		fmt.Fprintf(w, `{"id":%s,"jsonrpc":"2.0","result":{"content":[{"text":"Request is missing required authentication credential.","type":"text"}],"isError":true}}`, id)
+		return
+	}
+	if !ok && !open {
 		meta := f.Server.URL + "/.well-known/oauth-protected-resource/mcp"
 		if f.OpenID {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+meta+`"`)
@@ -259,16 +391,11 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	var msg struct {
-		ID     any    `json:"id"`
-		Method string `json:"method"`
-	}
-	body, _ := io.ReadAll(r.Body)
-	json.Unmarshal(body, &msg)
 	f.mu.Lock()
 	f.Calls = append(f.Calls, r.Method+" "+msg.Method+" "+r.Header.Get("Mcp-Session-Id"))
 	f.Seen = r.Header.Clone()
 	f.SeenQuery = r.URL.RawQuery
+	hold := f.HoldGet
 	f.mu.Unlock()
 	switch r.Method {
 	case http.MethodDelete:
@@ -276,6 +403,15 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
+		if hold != nil {
+			w.WriteHeader(http.StatusOK)
+			fl.Flush()
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		for i := 1; i <= 2; i++ {
 			fmt.Fprintf(w, "id: %d\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/ping\",\"params\":{\"n\":%d}}\n\n", i, i)
 			fl.Flush()
@@ -295,6 +431,18 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		f.mu.Lock()
+		tools := f.Tools
+		f.mu.Unlock()
+		if msg.Method == "tools/list" && tools != nil {
+			var l []map[string]any
+			for _, n := range tools {
+				l = append(l, map[string]any{"name": n, "inputSchema": map[string]any{"type": "object"}})
+			}
+			b, _ := json.Marshal(map[string]any{"tools": l})
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, id, b)
+			return
+		}
 		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"method":%q}}`, id, msg.Method)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -321,6 +469,19 @@ func (f *Fake) SignIn(t *testing.T, name string) mcpauth.State {
 func SignIn(t *testing.T, name, u string) mcpauth.State {
 	t.Helper()
 	st, err := mcpauth.Start(t.Context(), name, u)
+	return finishSignIn(t, st, err)
+}
+
+// SignInAccount signs magpie in to the server at u as name as another
+// account, labelled, standing in for the browser.
+func SignInAccount(t *testing.T, name, u, label string) mcpauth.State {
+	t.Helper()
+	st, err := mcpauth.StartAccount(t.Context(), name, u, nil, label)
+	return finishSignIn(t, st, err)
+}
+
+func finishSignIn(t *testing.T, st mcpauth.State, err error) mcpauth.State {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,4 +527,36 @@ func (f *Fake) ForgetRefresh() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refresh = map[string]bool{}
+}
+
+// Throttle turns every renewal from now on away as Canva's token endpoint
+// does one it rate-limits (#7451): 429, too_many_requests, with
+// retryAfter as its Retry-After unless it is "". Unthrottle ends it.
+func (f *Fake) Throttle(retryAfter string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.throttle, f.retryAfter = true, retryAfter
+}
+
+// FailRenewals answers every renewal with status, a token endpoint's
+// outage; 0 renews them again.
+func (f *Fake) FailRenewals(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.renewalStatus = status
+}
+
+// Unthrottle renews tokens again.
+func (f *Fake) Unthrottle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.throttle = false
+}
+
+// RefreshAsked is how many renewals were asked for, those turned away
+// included.
+func (f *Fake) RefreshAsked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refreshAsked
 }

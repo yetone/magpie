@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -42,7 +43,7 @@ func TestCLIMissing(t *testing.T) {
 	if never.CLIMissing() || wsl.CLIMissing() {
 		t.Fatalf("missing: crush not here %v, wsl %v", never.CLIMissing(), wsl.CLIMissing())
 	}
-	got := installsOf([]*Agent{dsh, codex, never, wsl}, "darwin", true)
+	got := installsOf([]*Agent{dsh, codex, never, wsl}, "darwin", "")
 	ids := map[string]Install{}
 	for _, x := range got {
 		ids[x.ID] = x
@@ -70,7 +71,7 @@ func TestCLIMissing(t *testing.T) {
 	if dsh.CLIMissing() {
 		t.Fatal("dsh in ~/.local/bin taken for missing")
 	}
-	for _, x := range installsOf([]*Agent{dsh}, "darwin", true) {
+	for _, x := range installsOf([]*Agent{dsh}, "darwin", "") {
 		t.Fatalf("installed dsh offered: %+v", x)
 	}
 }
@@ -101,6 +102,30 @@ func writeT(t *testing.T, p, body string) {
 	}
 }
 
+// agentHostCacheDir is where VS Code's chat keeps a downloaded copy of an
+// agent's program on this machine: its user data folder's agent-host/
+// sdk-cache/<id>/<version>/<platform>.
+func agentHostCacheDir(home, id, version, platform string) string {
+	root := filepath.Join(home, ".config")
+	if runtime.GOOS == "darwin" {
+		root = filepath.Join(home, "Library", "Application Support")
+	}
+	if runtime.GOOS == "windows" {
+		root = filepath.Join(home, "AppData", "Roaming")
+	}
+	return filepath.Join(root, "Code", "agent-host", "sdk-cache", id, version, platform)
+}
+
+// agentHostCacheT leaves a whole copy of the agent's program in VS Code's
+// chat cache, as the chat's downloader does: the program inside the
+// vendor's package, and the .complete it writes once the copy is whole.
+func agentHostCacheT(t *testing.T, home, id, version, platform string) {
+	t.Helper()
+	d := agentHostCacheDir(home, id, version, platform)
+	mkdirT(t, filepath.Join(d, "node_modules", "@anthropic-ai", "claude-agent-sdk-linux-x64"))
+	writeT(t, filepath.Join(d, ".complete"), "")
+}
+
 // #2173 (SkyTodInfi): Hermes uninstalled, ~/.hermes/config.yaml left with
 // 37 bytes, no hermes anywhere: listed, as gone. Its own install.sh's
 // checkout, or hermes in ~/.local/bin, is Hermes installed.
@@ -117,12 +142,19 @@ func TestCLIMissingHermes(t *testing.T) {
 		t.Fatalf("hermes by its config.yaml alone: detected %v, missing %v", h.Detected(), h.CLIMissing())
 	}
 	// no install command magpie knows: not offered, though gone
-	for _, x := range installsOf([]*Agent{h}, runtime.GOOS, true) {
+	for _, x := range installsOf([]*Agent{h}, runtime.GOOS, "") {
 		t.Fatalf("hermes offered: %+v", x)
 	}
 	mkdirT(t, filepath.Join(dir, "hermes-agent"))
 	if h.CLIMissing() {
 		t.Fatal("hermes with its checkout taken for missing")
+	}
+	// connected in the profile `hermes profile use` made sticky: the
+	// checkout is in the root
+	bot := filepath.Join(dir, "profiles", "coder")
+	writeT(t, filepath.Join(bot, "config.yaml"), "model: {}\n")
+	if p := (&Agent{ID: "hermes", Name: "Hermes Agent", Bin: h.Bin, Dir: bot, Path: filepath.Join(bot, "config.yaml")}); p.CLIMissing() {
+		t.Fatal("hermes in a profile, with the root's checkout, taken for missing")
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "hermes-agent")); err != nil {
 		t.Fatal(err)
@@ -163,15 +195,37 @@ func TestCLIMissingSharedFolders(t *testing.T) {
 		{"claude", ".claude", func(t *testing.T, home, _ string) {
 			writeT(t, filepath.Join(home, ".claude", "local", exe("claude")), "")
 		}, false},
+		// VS Code's chat downloaded Claude Code's program into its own
+		// cache and runs that: no claude on PATH, none of the installer's
+		// folders, and its settings are read all the same
+		{"claude", ".claude", func(t *testing.T, home, _ string) {
+			agentHostCacheT(t, home, "claude", "0.3.281", hostSDKPlatformT(t))
+		}, false},
+		// a download that never finished leaves the folder but no .complete,
+		// which the chat itself reads as not installed
+		{"claude", ".claude", func(t *testing.T, home, _ string) {
+			mkdirT(t, filepath.Join(agentHostCacheDir(home, "claude", "0.3.281", hostSDKPlatformT(t))))
+		}, true},
 		{"claude", ".claude", func(t *testing.T, home, _ string) {
 			mkdirT(t, jetBrainsDirFor(home))
 		}, false},
+		// the Claude Code magpie downloaded, no other (Wing8Aqua on X)
+		{"claude", ".claude", func(t *testing.T, _, _ string) {
+			writeT(t, filepath.Join(claudecode.Root(), "2.1.400", exe("claude")), "")
+		}, false},
+		// a version folder without its binary is no download
+		{"claude", ".claude", func(t *testing.T, _, _ string) {
+			mkdirT(t, filepath.Join(claudecode.Root(), "2.1.400"))
+		}, true},
 		{"codex", ".codex", nil, true},
 		{"codex", ".codex", func(t *testing.T, home, _ string) {
 			mkdirT(t, filepath.Join(home, ".vscode-server", "extensions", "openai.chatgpt-26.5.1"))
 		}, false},
 		{"codex", ".codex", func(t *testing.T, home, _ string) {
 			mkdirT(t, filepath.Join(home, ".codex", "packages", "standalone"))
+		}, false},
+		{"codex", ".codex", func(t *testing.T, home, _ string) {
+			agentHostCacheT(t, home, "codex", "0.157.0", hostSDKPlatformT(t))
 		}, false},
 		{"codex", ".codex", func(t *testing.T, home, _ string) {
 			mkdirT(t, zedAgentsDirFor(home))
@@ -190,6 +244,8 @@ func TestCLIMissingSharedFolders(t *testing.T) {
 			goneCase{"claude", ".claude", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "Claude.app")) }, false},
 			goneCase{"opencode", ".opencode-config", nil, true},
 			goneCase{"opencode", ".opencode-config", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "OpenCode.app")) }, false},
+			// OpenCode (Rune), the Rust desktop app (Norethcy on X)
+			goneCase{"opencode", ".opencode-config", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "OpenCode (Rune).app")) }, false},
 		)
 	} else {
 		cases = append(cases, goneCase{"opencode", ".opencode-config", nil, false})
@@ -200,6 +256,10 @@ func TestCLIMissingSharedFolders(t *testing.T) {
 		t.Setenv("USERPROFILE", home)
 		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 		t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+		// testenv's own config root belongs to its home, not this case's:
+		// the agent host's cache is read under this one
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		t.Setenv("PATH", t.TempDir())
 		apps := noApps(t)
 		dir := filepath.Join(home, c.folder)
@@ -263,7 +323,7 @@ func TestCLIMissingSharedFoldersWindows(t *testing.T) {
 		if a.CLIMissing() {
 			t.Errorf("%s: its folder alone taken for gone on Windows", c.id)
 		}
-		for _, x := range installsOf([]*Agent{a}, "windows", true) {
+		for _, x := range installsOf([]*Agent{a}, "windows", "") {
 			if x.Missing {
 				t.Errorf("%s offered again as gone: %+v", c.id, x)
 			}
@@ -310,7 +370,7 @@ func TestCLIMissingDshWindows(t *testing.T) {
 	if dsh.CLIMissing() {
 		t.Fatal("dsh taken for uninstalled on Windows, its settings hidden")
 	}
-	for _, x := range installsOf([]*Agent{dsh}, "windows", true) {
+	for _, x := range installsOf([]*Agent{dsh}, "windows", "") {
 		if x.Missing {
 			t.Fatalf("dsh offered again as gone on Windows: %+v", x)
 		}

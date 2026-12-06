@@ -18,6 +18,8 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/agent"
 )
 
 // part is what one entry on the way to a path is: there or not, and
@@ -45,6 +47,16 @@ func readParts() (done func()) {
 	return func() { reading.Store(nil) }
 }
 
+// scanParts is readParts for a stretch of a change that writes nothing,
+// holding mu: syncSkills' look at every agent's skills folder. Inside a
+// read's memo it keeps that one.
+func scanParts() (done func()) {
+	if reading.Load() != nil {
+		return func() {}
+	}
+	return readParts()
+}
+
 // lookPart is what the entry at p is, as found once in this read.
 func lookPart(p string) part {
 	pm := reading.Load()
@@ -67,6 +79,9 @@ func lookPart(p string) part {
 	return e
 }
 
+// wslReadlink is agent.WSLReadlink; a var for tests.
+var wslReadlink = agent.WSLReadlink
+
 // lookAt is statPart; a test counts the looks
 var lookAt = statPart
 
@@ -83,6 +98,12 @@ func statPart(p string) (e part, sure bool) {
 	}
 	to, err := os.Readlink(p)
 	if err != nil || to == "" {
+		// a link a WSL distro has, which Windows can't read through
+		// \\wsl.localhost: the distro says where it leads
+		// (agent.WSLReadlink)
+		if w, ok := wslReadlink(p); ok {
+			return part{there: true, link: true, to: w}, true
+		}
 		// a link that can't be read is taken as an entry of its own, as
 		// before; but it isn't kept
 		return part{there: true}, false

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -40,6 +41,8 @@ func TestPlanQuotaSource(t *testing.T) {
 		{Provider{Chat: "https://api.commandcode.ai/provider/v1", Anthropic: "https://api.commandcode.ai/provider"}, "https://api.commandcode.ai/alpha/billing/credits", true, false},
 		{Provider{Chat: "https://api.minimaxi.com/v1", Anthropic: "https://api.minimaxi.com/anthropic"}, "https://api.minimaxi.com/v1/token_plan/remains", true, false},
 		{Provider{Anthropic: "https://api.minimax.io/anthropic"}, "https://api.minimax.io/v1/token_plan/remains", true, false},
+		// MiniMax China's host since mmx-cli 8746d48f
+		{Provider{Chat: "https://api.minimax.cn/v1", Anthropic: "https://api.minimax.cn/anthropic"}, "https://api.minimax.cn/v1/token_plan/remains", true, false},
 		{Provider{Chat: "https://api.deepseek.com"}, "", false, false},
 		{Provider{Chat: "https://ollama.com/v1", Anthropic: "https://ollama.com"}, "https://ollama.com/api/balance", true, false},
 		{Provider{Chat: "http://localhost:11434/v1"}, "", false, false}, // a local Ollama
@@ -100,7 +103,7 @@ func TestReadCommandCodePlan(t *testing.T) {
 		t.Errorf("no plan: %v %+v", err, ws)
 	}
 	// the keyed preset's balance card is the dollars alone
-	if got, err := readCommandCode([]byte(cmdCreditsReply)); err != nil || got != "$46.20" {
+	if got, err := readCommandCode([]byte(cmdCreditsReply)); err != nil || got != "$5.00" {
 		t.Errorf("balance: %q %v", got, err)
 	}
 }
@@ -112,19 +115,33 @@ func TestCommandCodeQuotaShowsWindows(t *testing.T) {
 	if err := json.Unmarshal([]byte(cmdCreditsReply), &c); err != nil {
 		t.Fatal(err)
 	}
-	q := cmdQuotaOf(SubscriptionQuota{}, c)
+	q := cmdQuotaOf(SubscriptionQuota{}, c, nil)
 	if q.Balance != "" || q.Plan != "GOAT" || len(q.Windows) != 3 {
 		t.Fatalf("%+v", q)
 	}
-	// the CLI's pool: $70 a month, $41.20 of it left, and $5 bought
+	// GOAT's month is 70 usage-value credits, not $70 (they are "$100 on
+	// DeepSeek V4.1 Flash", $70 on GLM-5.2): 41.20 of them left, and the
+	// $5 bought, dollars at model cost, said beside them, not in the pool
 	cr := q.Windows[2]
-	if cr.Name != "Credits" || cr.Display != "$28.80 / $75.00" || math.Abs(cr.Used-38.4) > 1e-9 || cr.Span != 0 {
+	if cr.Name != "Credits" || cr.Display != "28.80 / 70.00 credits + $5.00 extra" || math.Abs(cr.Used-100*28.8/70) > 1e-9 || cr.Span != 0 {
 		t.Errorf("credits: %+v", cr)
+	}
+	// Max's credits are dollars: the CLI's pool, the month and the bought
+	var maxPlan cmdCredits
+	_ = json.Unmarshal([]byte(strings.Replace(cmdCreditsReply, "individual-goat-monthly", "individual-max-monthly", 1)), &maxPlan)
+	if q := cmdQuotaOf(SubscriptionQuota{}, maxPlan, nil); q.Plan != "Max" || len(q.Windows) != 3 || q.Windows[2].Display != "$108.80 / $155.00" {
+		t.Errorf("max: %+v", q)
+	}
+	// Provider is pay as you go: its $15 carries no credits, so no month
+	var provider cmdCredits
+	_ = json.Unmarshal([]byte(strings.Replace(cmdCreditsReply, "individual-goat-monthly", "individual-provider", 1)), &provider)
+	if q := cmdQuotaOf(SubscriptionQuota{}, provider, nil); q.Plan != "Provider" || len(q.Windows) != 2 {
+		t.Errorf("provider: %+v", q)
 	}
 	// no plan and no windows: what is left is all there is to show
 	var none cmdCredits
 	_ = json.Unmarshal([]byte(`{"credits":{"purchasedCredits":"20","freeCredits":1}}`), &none)
-	if q := cmdQuotaOf(SubscriptionQuota{}, none); q.Balance != "$21.00" || len(q.Windows) != 0 {
+	if q := cmdQuotaOf(SubscriptionQuota{}, none, nil); q.Balance != "$21.00" || len(q.Windows) != 0 {
 		t.Errorf("no plan: %+v", q)
 	}
 }
@@ -143,11 +160,52 @@ func TestReadOpenCodeGo(t *testing.T) {
 	if ws[1].Name != "7 days" || ws[1].Used != 62 || ws[1].ResetsAt == nil || ws[1].ResetsAt.Day() != 28 {
 		t.Errorf("week: %+v", ws[1])
 	}
-	if ws[2].Name != "Month" || ws[2].Used != 100 {
+	if ws[2].Name != "Month" || ws[2].Used != 100 || ws[2].Span != 30*24*time.Hour {
 		t.Errorf("month: %+v", ws[2])
 	}
 	if _, _, err := readOpenCodeGo([]byte(`{"rollingUsage":{}}`)); err == nil {
 		t.Error("a reply of another shape reads as no windows, silently")
+	}
+}
+
+// YippeeXuXu's keys (#8594), read on 12-02: B at 0% of its five hours and
+// week and 90% of a month renewing in two days. The month is a budget,
+// not a rate cap: what it has left is lost at its reset, so the key is
+// spent by its pace, not held back as near a cap. Its share is still the
+// month's 90%, and the rolling five hours (8% on a key that has used
+// some, qq01-hub's case) are the cap.
+func TestOpenCodeGoMonthIsABudget(t *testing.T) {
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	read := func(reply string) Allowance {
+		t.Helper()
+		_, ws, err := readOpenCodeGo([]byte(reply))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return allowanceOf(ws, now)
+	}
+	b := read(`{"usage":{
+		"rolling":{"status":"ok","percent":0,"resetsAt":"2026-12-02T05:00:00.000Z"},
+		"weekly":{"status":"ok","percent":0,"resetsAt":"2026-12-09T00:00:00.000Z"},
+		"monthly":{"status":"ok","percent":90,"resetsAt":"2026-12-04T00:00:00.000Z"}}}`)
+	if c := b.CapUsed("deepseek-v4.1-flash", now); c != 0 {
+		t.Errorf("B's rate caps are %v%% used, want 0: the month read as one", c)
+	}
+	if u, _ := b.For("deepseek-v4.1-flash", now); u != 90 {
+		t.Errorf("B is %v%% used, want the month's 90", u)
+	}
+	if p, due := b.Pace("deepseek-v4.1-flash", now); math.Abs(p-10.0/48) > 1e-9 || !due.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("B's pace %v due %v, want 10%% over 48h, due with the month", p, due)
+	}
+	mixed := read(`{"usage":{
+		"rolling":{"status":"ok","percent":8,"resetsAt":"2026-12-02T04:00:00.000Z"},
+		"weekly":{"status":"ok","percent":21,"resetsAt":"2026-12-07T00:00:00.000Z"},
+		"monthly":{"status":"ok","percent":90,"resetsAt":"2026-12-04T00:00:00.000Z"}}}`)
+	if c := mixed.CapUsed("deepseek-v4.1-flash", now); c != 8 {
+		t.Errorf("rate caps %v%% used, want the five hours' 8", c)
+	}
+	if u, _ := mixed.For("deepseek-v4.1-flash", now); u != 90 {
+		t.Errorf("%v%% used, want the month's 90", u)
 	}
 }
 
@@ -320,6 +378,11 @@ func TestPlanQuotas(t *testing.T) {
 			w.Write([]byte(zhipuResetList))
 		case "open.bigmodel.cn/api/biz/customer-package-reset/list glm-b":
 			w.Write([]byte(`{"code":1000,"msg":"身份验证失败。","success":false}`))
+		case "open.bigmodel.cn/api/biz/boosterPack/usage/remaining glm-a":
+			// no booster packs (zhipu_booster_test.go has them)
+			w.Write([]byte(`{"code":200,"data":{"remainingPercent":null,"unusedPackCount":0},"success":true}`))
+		case "open.bigmodel.cn/api/biz/boosterPack/usage/remaining glm-b":
+			w.Write([]byte(`{"code":1000,"msg":"身份验证失败。","success":false}`))
 		case "api.minimaxi.com/v1/token_plan/remains Bearer sk-cp-k":
 			w.Write([]byte(`{"model_remains":[{"model_name":"general","current_interval_remaining_percent":75,"current_interval_status":1,
 				"current_weekly_remaining_percent":96,"current_weekly_status":1}],"base_resp":{"status_code":0,"status_msg":"success"}}`))
@@ -431,6 +494,153 @@ func TestReadKimiCode(t *testing.T) {
 	}
 }
 
+// A plan on Kimi's monthly allowance tells it in usages, as shares
+// (lidazi2016 on Discord: 5h and weekly shown, the month not). The first
+// body is a live reply of 2026-09-23 (narumiruna/pi-extensions#1390): no
+// weekly usage, the 5h window told both ways. The second has every
+// window kimi-code reads (managed-usage.ts); each is taken from usages,
+// limit_month_code not shown beside limit_month_total.
+func TestReadKimiCodeMonth(t *testing.T) {
+	_, ws, err := readKimiCode([]byte(`{
+  "limits": [
+    {
+      "window": { "duration": 300, "timeUnit": "TIME_UNIT_MINUTE" },
+      "detail": { "limit": "100", "used": "44", "remaining": "56", "resetTime": "2026-09-23T06:47:09.122865Z" }
+    }
+  ],
+  "usages": {
+    "limit_5h":          { "used_ratio": 0.4372, "reset_time": "2026-09-23T06:47:08Z" },
+    "limit_month_total": { "used_ratio": 0.7877, "reset_time": "2026-10-17T00:00:00Z" },
+    "limit_month_code":  { "used_ratio": 0.7877, "reset_time": "2026-10-17T00:00:00Z" }
+  },
+  "booster_wallet": {}
+}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws) != 2 || ws[0].Name != "5 hours" || math.Abs(ws[0].Used-43.72) > 1e-9 || ws[0].Span != 5*time.Hour || ws[0].ResetsAt == nil || ws[0].ResetsAt.Second() != 8 ||
+		ws[1].Name != "Month" || math.Abs(ws[1].Used-78.77) > 1e-9 || ws[1].Span != 30*24*time.Hour || ws[1].ResetsAt == nil || ws[1].ResetsAt.Day() != 17 {
+		t.Fatalf("%+v", ws)
+	}
+
+	_, ws, err = readKimiCode([]byte(`{"usage":{"limit":"100","used":"30","resetTime":"2026-10-31T05:24:18.44Z"},
+		"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","remaining":"88","resetTime":"2026-10-29T09:00:00Z"}}],
+		"usages":{"limit_month_code":{"used_ratio":0.1},"limit_month_total":{"used_ratio":"0.4","reset_time":"2026-11-18T00:00:00Z"},
+		  "limit_7d":{"used_ratio":0.3012,"reset_time":"2026-10-31T05:24:18Z"},"limit_5h":{"used_ratio":0.1234}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws) != 3 || ws[0].Name != "5 hours" || math.Abs(ws[0].Used-12.34) > 1e-9 || ws[0].ResetsAt != nil ||
+		ws[1].Name != "7 days" || math.Abs(ws[1].Used-30.12) > 1e-9 || ws[1].Span != 7*24*time.Hour ||
+		ws[2].Name != "Month" || math.Abs(ws[2].Used-40) > 1e-9 || ws[2].ResetsAt == nil || ws[2].ResetsAt.Day() != 18 {
+		t.Fatalf("%+v", ws)
+	}
+
+	// a share that isn't a number is no window; the counted ones stand
+	_, ws, err = readKimiCode([]byte(`{"usage":{"limit":"100","used":"12"},"usages":{"limit_month_total":{"used_ratio":null},"limit_7d":{"reset_time":"2026-10-31T05:24:18Z"}}}`))
+	if err != nil || len(ws) != 1 || ws[0].Name != "7 days" || ws[0].Used != 12 {
+		t.Fatalf("%+v %v", ws, err)
+	}
+}
+
+// The month however Kimi tells it (lidazi2016 on Discord, still no month
+// on v0.1.2023 with a Kimi Code China key): the membership of 2026-09
+// sends limit_5h and limit_month_code with no total (GCMP's
+// kimiUsage.ts), a share may come in camelCase with its reset in epoch
+// milliseconds (EchoBird's fixture), and a counted window may be a
+// month or a week long.
+func TestReadKimiCodeMonthEveryWay(t *testing.T) {
+	for _, c := range []struct{ name, body string }{
+		{"code share only", `{"usages":{"limit_5h":{"used_ratio":0.25,"reset_time":"2026-10-29T11:25:00Z"},
+			"limit_month_code":{"used_ratio":0.5,"reset_time":"2026-11-17T00:00:00Z"}}}`},
+		{"camelCase", `{"usages":{"limit5h":{"usedRatio":0.25,"resetTime":"2026-10-29T11:25:00Z"},
+			"limitMonthTotal":{"usedRatio":"0.5","resetTime":1794873600000}}}`},
+		{"counted", `{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"25","resetTime":"2026-10-29T11:25:00Z"}},
+			{"window":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"detail":{"limit":"100","remaining":"50","resetTime":1794873600}}]}`},
+	} {
+		_, ws, err := readKimiCode([]byte(c.body))
+		if err != nil || len(ws) != 2 || ws[0].Name != "5 hours" || ws[0].Used != 25 || ws[0].ResetsAt == nil ||
+			ws[1].Name != "Month" || ws[1].Used != 50 || ws[1].Span != 30*24*time.Hour ||
+			ws[1].ResetsAt == nil || ws[1].ResetsAt.UTC().Day() != 17 || ws[1].ResetsAt.UTC().Month() != time.November {
+			t.Errorf("%s: %+v %v", c.name, ws, err)
+		}
+	}
+	// a counted week is the week, beside the month the shares tell
+	_, ws, err := readKimiCode([]byte(`{"limits":[{"window":{"duration":1,"timeUnit":"TIME_UNIT_WEEK"},"detail":{"limit":10,"used":4}}],
+		"usages":{"limit_month_total":{"used_ratio":0.1},"limit_month_code":{"used_ratio":0.05}}}`))
+	if err != nil || len(ws) != 2 || ws[0].Name != "7 days" || ws[0].Used != 40 || ws[1].Name != "Month" || math.Abs(ws[1].Used-10) > 1e-9 {
+		t.Errorf("week and month: %+v %v", ws, err)
+	}
+}
+
+// Every way a Kimi Code key is added shows the month Kimi tells: the
+// China and global presets, a provider of its own at the Anthropic base
+// alone, and a key imported from OpenCode's auth.json. Each card is read
+// from /usages on its own host with its own key.
+func TestPlanQuotasKimiCodeMonthEveryRoute(t *testing.T) {
+	isolate(t)
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(h, ".local", "share"))
+	t.Setenv("PATH", h)
+	for _, v := range agentenv.Vars {
+		t.Setenv(v, "")
+	}
+	month := `{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"11","resetTime":"2026-10-29T11:25:00Z"}}],
+		"usages":{"limit_5h":{"used_ratio":0.11,"reset_time":"2026-10-29T11:25:00Z"},"limit_month_code":{"used_ratio":0.3,"reset_time":"2026-11-17T00:00:00Z"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("X-Host") + r.URL.Path + " " + r.Header.Get("Authorization") {
+		case "api.kimi.com/coding/v1/usages Bearer sk-kimi-cn",
+			"api.kimi.ai/coding/v1/usages Bearer sk-kimi-global",
+			"api.kimi.com/coding/v1/usages Bearer sk-kimi-own",
+			"api.kimi.com/coding/v1/usages Bearer sk-kimi-oc":
+			w.Write([]byte(month))
+		default:
+			t.Errorf("asked %s%s with %q", r.Header.Get("X-Host"), r.URL.Path, r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer srv.Close()
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = rewrite{srv}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+
+	auth := filepath.Join(h, "auth.json")
+	if err := os.WriteFile(auth, []byte(`{"kimi-code-plan-cn":{"type":"api","key":"sk-kimi-oc"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := readOpenCodeAuth(auth)
+	if err != nil || len(items) != 1 || items[0].Skip != "" {
+		t.Fatalf("OpenCode import: %+v %v", items, err)
+	}
+	oc := items[0].Provider
+	oc.ID = "kimi-oc"
+	for _, p := range []Provider{
+		FromPresetKey(t, "kimi-code-cn", "sk-kimi-cn"),
+		FromPresetKey(t, "kimi-code", "sk-kimi-global"),
+		{ID: "kimi-own", Name: "My Kimi", Anthropic: "https://api.kimi.com/coding/", Key: "sk-kimi-own"},
+		oc,
+	} {
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]SubscriptionQuota{}
+	for _, q := range PlanQuotas(context.Background()) {
+		got[q.Provider] = q
+	}
+	for _, id := range []string{"kimi-code-cn", "kimi-code", "kimi-own", "kimi-oc"} {
+		q := got[id]
+		if len(q.Windows) != 2 || q.Windows[0].Name != "5 hours" || q.Windows[1].Name != "Month" ||
+			math.Abs(q.Windows[1].Used-30) > 1e-9 || q.Windows[1].ResetsAt == nil {
+			t.Errorf("%s: %+v", id, q)
+		}
+	}
+}
+
 // An OpenCode Go key whose windows can't be read says why, with the way
 // out (sakulalalalalal on X: three Go keys, each "Allowance unavailable"
 // and nothing more). The bodies are OpenCode's own, as zen/go/v1/usage
@@ -475,5 +685,46 @@ func TestOpenCodeGoSaysWhyNoWindows(t *testing.T) {
 	}
 	if got := read("/other"); strings.Contains(got, "3") || strings.Contains(got, "go\"") {
 		t.Errorf("an unread reply's values are kept out of the error: %q", got)
+	}
+}
+
+// Kimi Code's booster wallet (加油包) is read beside the plan's windows
+// (#5721, the reporter's reply of 2026-11-08): its balance shows as Extra
+// usage, set aside from routing. With money left, Kimi goes on past the
+// plan's windows on it, so each of them is on credits; used up (no
+// amountLeft, which kimi-code reads as 0), they are not.
+func TestReadKimiCodeBooster(t *testing.T) {
+	body, err := os.ReadFile("testdata/kimi-booster-5721.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ws, err := readKimiCode(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws) != 3 || ws[0].Name != "5 hours" || ws[0].Used != 0 || ws[0].Credits ||
+		ws[1].Name != "Month" || math.Abs(ws[1].Used-98.85) > 1e-9 || ws[1].Credits ||
+		ws[2].Name != "Extra usage" || ws[2].Balance == nil || *ws[2].Balance != 0 || ws[2].Unit != "CNY" || !ws[2].Aside {
+		t.Fatalf("%+v", ws)
+	}
+
+	left := strings.Replace(string(body), `"amount": "17500000000",`, `"amount": "17500000000", "amountLeft": "5000000000",`, 1)
+	camel := strings.Replace(left, `"booster_wallet"`, `"boosterWallet"`, 1)
+	for name, b := range map[string]string{"snake_case": left, "camelCase": camel} {
+		_, ws, err = readKimiCode([]byte(b))
+		if err != nil || len(ws) != 3 || !ws[0].Credits || !ws[1].Credits ||
+			ws[2].Balance == nil || *ws[2].Balance != 50 || ws[2].Unit != "CNY" || ws[2].Credits {
+			t.Fatalf("%s: %+v %v", name, ws, err)
+		}
+	}
+
+	// a wallet that isn't a booster, or holds nothing, is no row
+	for _, b := range []string{
+		strings.Replace(left, `"type": "BOOSTER"`, `"type": "GIFT"`, 1),
+		strings.Replace(left, `"amount": "17500000000"`, `"amount": "0"`, 1),
+	} {
+		if _, ws, err = readKimiCode([]byte(b)); err != nil || len(ws) != 2 || ws[0].Credits || ws[1].Credits {
+			t.Fatalf("%+v %v", ws, err)
+		}
 	}
 }

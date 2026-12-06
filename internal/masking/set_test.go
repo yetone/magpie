@@ -1,0 +1,123 @@
+package masking
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yetone/magpie/internal/pii"
+	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/settings"
+)
+
+// What Copy writes on one magpie, imported on another, gives the other
+// the same masking fingerprint (eachg0 on X: the middle magpie masks
+// again unless it matches), and every setting outside masking stays the
+// importing magpie's own.
+func TestSetImportGivesTheSameFingerprint(t *testing.T) {
+	m := fake{installed: true}
+	was := chosen
+	chosen = func(settings.Settings) pii.Model { return m }
+	t.Cleanup(func() { chosen = was })
+
+	from := settings.Defaults()
+	from.Redact, from.RedactShape, from.RedactPersonal = true, true, true
+	from.RedactKinds = map[string]bool{"ip": true, "home": false}
+	from.RedactWords = []string{"Nightjar", "百度"}
+	from.RedactWordsAnyCase, from.RedactWordsWhole = true, true
+	from.RedactRules = []redact.Rule{{Kind: "OC_KEY", Prefix: "oc_sk_"}, {Kind: "TICKET", Regex: `TCK-\d{6}`}}
+	from.RedactActions = map[string]string{"EMAIL": redact.Warn, "API_KEY": redact.Block}
+	from.RedactAllow = []string{"ops@example.com"}
+	from.RedactModel, from.RedactModelName = true, m.ID()
+	from.RedactModelScore = map[string]float64{m.ID(): 0.8}
+	if err := settings.Save(from); err != nil {
+		t.Fatal(err)
+	}
+	from = settings.Load()
+	text := ExportText(from)
+	want := Fingerprint(from)
+	if want == "" {
+		t.Fatal("the settings exported mask nothing")
+	}
+
+	// the other magpie: its own words, and settings of its own beside them
+	to := settings.Defaults()
+	to.Redact, to.RedactWords, to.RedactWordsWhole = false, []string{"globex"}, false
+	to.Name, to.Port, to.RedactModelDir, to.RedactRouteTo = "sub-2", 3490, "/data/models", "mine/model"
+	to.RedactModelOff = true
+	if err := settings.Save(to); err != nil {
+		t.Fatal(err)
+	}
+	before := settings.Load()
+	if Fingerprint(before) == want {
+		t.Fatal("the two magpies masked alike before the import")
+	}
+	if err := Import([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	after := settings.Load()
+	if got := Fingerprint(after); got != want {
+		t.Fatalf("fingerprint after import %q, want the exporter's %q", got, want)
+	}
+	// nothing outside the set changed
+	keep := before
+	Export(after).Apply(&keep)
+	if !reflect.DeepEqual(keep, after) {
+		t.Errorf("the import changed settings outside masking:\n got %+v\nwant %+v", after, keep)
+	}
+	if after.Name != "sub-2" || after.Port != 3490 || after.RedactModelDir != "/data/models" || after.RedactRouteTo != "mine/model" {
+		t.Errorf("this computer's own settings changed: %q %d %q %q", after.Name, after.Port, after.RedactModelDir, after.RedactRouteTo)
+	}
+	// copied back, the text is the same
+	if ExportText(after) != text {
+		t.Errorf("exported again:\n%s\nwant\n%s", ExportText(after), text)
+	}
+}
+
+// Text that isn't a whole set, or a set with a value magpie refuses,
+// imports nothing: the settings are as they were.
+func TestSetImportAllOrNothing(t *testing.T) {
+	st := settings.Defaults()
+	st.Redact, st.RedactWords, st.Name = true, []string{"acme"}, "hq"
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	before := settings.Load()
+	good := Export(settings.Settings{Redact: true, RedactWords: []string{"globex"}})
+	text := ExportText(settings.Settings{Redact: true, RedactWords: []string{"globex"}})
+	cut := text[:len(text)/2]
+	bad := map[string]string{
+		"empty":         "",
+		"cut short":     cut,
+		"words alone":   "globex\ninitech",
+		"a key missing": strings.Replace(text, `"allow": [],`, "", 1),
+		"a key unknown": strings.Replace(text, `"kind":`, `"extra": 1, "kind":`, 1),
+		"another kind":  strings.Replace(text, SetKind, "magpie-backup", 1),
+		"bad type":      strings.Replace(text, `"redact": true`, `"redact": "yes"`, 1),
+		"model cut":     strings.Replace(text, `"scores": {}`, "", 1),
+		"bad regex":     strings.Replace(text, `"rules": []`, `"rules": [{"kind": "X", "regex": "("}]`, 1),
+		"bad action":    strings.Replace(text, `"actions": {}`, `"actions": {"EMAIL": "shout"}`, 1),
+		"bad score":     strings.Replace(text, `"scores": {}`, `"scores": {"m": 7}`, 1),
+		"trailing":      text + " {}",
+	}
+	if !good.Secrets {
+		t.Fatal("the good set masks nothing")
+	}
+	for name, b := range bad {
+		if b == text {
+			t.Fatalf("%s: the case is the good text (the fixture's key moved)", name)
+		}
+		if err := Import([]byte(b)); err == nil {
+			t.Errorf("%s: imported", name)
+		}
+		if got := settings.Load(); !reflect.DeepEqual(got, before) {
+			t.Errorf("%s: the settings changed", name)
+		}
+	}
+	if err := Import([]byte(text)); err != nil {
+		t.Fatalf("the whole text: %v", err)
+	}
+	if got := settings.Load(); !reflect.DeepEqual(got.RedactWords, []string{"globex"}) || got.Name != "hq" {
+		t.Errorf("after the good import: words %v, name %q", got.RedactWords, got.Name)
+	}
+}

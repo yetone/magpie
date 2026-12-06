@@ -5,11 +5,13 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,7 +28,7 @@ func TestWebCompresses(t *testing.T) {
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
-	srv := webHandler("3430", "0123456789abcdef-key", 0, Handler(webHost{}, nil))
+	srv := webHandler("3430", "0123456789abcdef-key", "", nil, webPageHandler(t, webHost{}, nil))
 	cookie := &http.Cookie{Name: "magpie_web_3430", Value: "0123456789abcdef-key"}
 	get := func(path, enc, etag string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)
@@ -112,7 +114,7 @@ func TestVersionedFilesKept(t *testing.T) {
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
-	srv := Handler(webHost{}, nil)
+	srv := webPageHandler(t, webHost{}, nil)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
@@ -138,5 +140,107 @@ func TestVersionedFilesKept(t *testing.T) {
 	}
 	if cc := get("/").Header().Get("Cache-Control"); cc != "no-cache" {
 		t.Errorf("the page: Cache-Control %q, want no-cache", cc)
+	}
+}
+
+// A load asks for the page and each of its files; their ETags and the
+// page's names for its files are made once, not by reading and hashing
+// every file again (app.js alone is over a megabyte) at each load
+// (#2278).
+func TestStaticFilesHashedOnce(t *testing.T) {
+	if !staticFixed {
+		t.Skip("a dev build reads the files from disk each time")
+	}
+	app, err := fs.ReadFile(staticFS(), "app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := revalidated(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	first, page := get("/app.js").Header().Get("ETag"), get("/").Body.String()
+	const loads = 20
+	spent := func(load func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		for range loads {
+			load()
+		}
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	// a read of app.js at each load is loads times its size
+	if n := spent(func() {
+		if tag := get("/app.js").Header().Get("ETag"); tag != first {
+			t.Fatalf("app.js's ETag changed: %s, then %s", first, tag)
+		}
+	}); n > uint64(len(app)) {
+		t.Errorf("%d loads of app.js allocated %d bytes, app.js is %d", loads, n, len(app))
+	}
+	// the page names app.js by its hash, read again at each load before;
+	// what is left is the page copied out, a few times its size a load
+	if n := spent(func() {
+		if got := get("/").Body.String(); got != page {
+			t.Fatal("the page changed between loads")
+		}
+	}); n > uint64(loads*len(page)*6) {
+		t.Errorf("%d loads of the page allocated %d bytes, the page is %d", loads, n, len(page))
+	}
+}
+
+// The API's JSON, which a page polls every few seconds, is compressed
+// without a writer of the usual level built for it: such a writer, about
+// 1 MB, waits in a pool that every garbage collection empties, so most
+// polls built one again. The answer still arrives gzipped and whole.
+func TestWebAPICompressesLight(t *testing.T) {
+	var body []byte
+	for i := 0; len(body) < 100<<10; i++ {
+		body = fmt.Appendf(body, `{"provider":"p%d","account":"a%d@example.com","used":%d,"limit":1000},`, i%7, i, i%997)
+	}
+	h := webCompressed(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	}))
+	poll := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept-Encoding", "gzip, deflate")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	rec := poll("/api/usage")
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("Content-Encoding %q, want gzip", rec.Header().Get("Content-Encoding"))
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(zr); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("unzipped: %d bytes of %d, %v", len(got), len(body), err)
+	}
+	// each poll after a collection, as in a page left open
+	const polls = 10
+	spent := func(path string) uint64 {
+		var before, after runtime.MemStats
+		var n uint64
+		for range polls {
+			runtime.GC()
+			runtime.GC() // a pool keeps what it held for one collection more
+			runtime.ReadMemStats(&before)
+			poll(path)
+			runtime.ReadMemStats(&after)
+			n += after.TotalAlloc - before.TotalAlloc
+		}
+		return n / polls
+	}
+	// the answer is held and copied a few times on the way (about 4x its
+	// size); a writer of the usual level adds over 1 MB to that
+	if n := spent("/api/usage"); n > 6*uint64(len(body)) {
+		t.Errorf("a poll after a collection allocated %d bytes for %d of JSON; a writer was built for it", n, len(body))
 	}
 }

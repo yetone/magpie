@@ -1,0 +1,181 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// A provider's budgets (#1410): how much a provider of API keys may spend a
+// day, a week and a month, every key and model of it together. A row in
+// the Providers list with a budget shows what it spent of the one nearest
+// spent, red once one is spent; a row with none shows nothing. The
+// editor's Advanced has a Budget row: a pill a budget, with what it spent
+// and what is left, or when one spent is back; Add opens the app's menu
+// (no native select) of the periods with none, and an amount typed in
+// place is posted to provider/budget, one that isn't an amount refused
+// with nothing posted; a pill's Remove posts none. Its hint says the
+// figures are a local estimate. Nothing scrolls sideways at a phone's
+// width. In every language.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
+const back = new Date(Date.now() + 3 * 864e5).toISOString();
+const provider = (id, name, budgets) => ({
+  id, name, icon: "generic", chat: `https://${id}.example.com/v1`, responses: "", anthropic: "", catalog: "",
+  models: [{ id: "chat", name: "Chat", on: true }], agents: [], fallback: [], headers: {},
+  key: { set: true, masked: "sk-…one" }, keyList: [{ id: "k1", name: "Main", masked: "sk-…one", on: true }],
+  balanceToken: { takes: false, set: false }, proxy: "", ...(budgets ? { budgets } : {}),
+});
+
+function serve(lang, posts) {
+  const ds = provider("ds", "DeepSeek", [
+    { usd: 5, period: "day", spent: 1.25, reset: back },
+    { usd: 20, period: "month", spent: 22, held: true, reset: back },
+  ]);
+  const providers = { providers: [ds, provider("plain", "Plain")], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
+  return async (route) => {
+    const url = new URL(route.request().url());
+    const json = (data) => route.fulfill({ json: data });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json(state);
+    if (url.pathname === "/api/providers") return json(providers);
+    if (url.pathname === "/api/lanes") return json({});
+    if (url.pathname === "/api/groups") return json({ groups: [] });
+    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname.startsWith("/api/provider/") && route.request().method() === "POST") {
+      const action = url.pathname.slice("/api/provider/".length), body = route.request().postDataJSON();
+      posts.push({ action, body });
+      if (action === "budget") {
+        const bs = (ds.budgets || []).filter((b) => b.period !== body.period);
+        if (body.spend) bs.push({ ...body.spend, period: body.period, spent: 0, reset: back });
+        ds.budgets = ["day", "week", "month"].flatMap((p) => bs.filter((b) => b.period === p));
+      }
+      return json(providers);
+    }
+    if (url.pathname.startsWith("/api/")) return json({});
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+    await route.fulfill({ body: await fs.readFile(file), contentType });
+  };
+}
+
+const words = {
+  en: { label: "Budget", day: "$1.25 of $5.00 today · $3.75 left", month: "$22.00 of $20.00 this month · back ", week: "$0.00 of $12.00 this week · $12.00 left", add: "Add", per: "Per week…", remove: "Remove", set: "DeepSeek stops at $12.00 a week", off: "DeepSeek has no daily budget", bad: "A budget is an amount in USD or in yuan (¥) above 0, up to 1,000,000", note: "local estimate" },
+  zh: { label: "预算", day: "今日 $1.25 / $5.00 · 剩余 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本周 $0.00 / $12.00 · 剩余 $12.00", add: "添加", per: "每周…", remove: "移除", set: "DeepSeek 每周花到 $12.00 即停用", off: "DeepSeek 已无每日预算", bad: "预算是大于 0、不超过 1,000,000 的美元或人民币（¥）金额", note: "估算" },
+  "zh-TW": { label: "預算", day: "今日 $1.25 / $5.00 · 剩餘 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本週 $0.00 / $12.00 · 剩餘 $12.00", add: "新增", per: "每週…", remove: "移除", set: "DeepSeek 每週花到 $12.00 即停用", off: "DeepSeek 已無每日預算", bad: "預算是大於 0、不超過 1,000,000 的美元或人民幣（¥）金額", note: "估算" },
+  ja: { label: "予算", day: "今日 $1.25 / $5.00 · 残り $3.75", month: "今月 $22.00 / $20.00 · ", week: "今週 $0.00 / $12.00 · 残り $12.00", add: "追加", per: "1週間あたり…", remove: "削除", set: "DeepSeek は1週間 $12.00 で止まります", off: "DeepSeek の1日の予算を外しました", bad: "予算は 0 より大きく 1,000,000 以下の USD または人民元（¥）の金額です", note: "見積もり" },
+  de: { label: "Budget", day: "Heute $1.25 von $5.00 · $3.75 übrig", month: "Diesen Monat $22.00 von $20.00 · zurück ", week: "Diese Woche $0.00 von $12.00 · $12.00 übrig", add: "Hinzufügen", per: "Pro Woche…", remove: "Entfernen", set: "DeepSeek stoppt bei $12.00 pro Woche", off: "DeepSeek hat kein Tagesbudget mehr", bad: "Ein Budget ist ein Betrag in USD oder Yuan (¥) über 0, bis 1.000.000", note: "Schätzung" },
+};
+// the status line says want: waited for, as the POST's answer and the
+// redraw after it come when they come, and a load-slow one read too soon
+// still showed the line before
+async function statusIs(page, want) {
+  await page.waitForFunction((w) => document.querySelector("#status")?.textContent === w, want, { timeout: 10000 }).catch(() => {});
+  assert.equal(await page.locator("#status").textContent(), want);
+}
+const langs = process.env.LANGS ? process.env.LANGS.split(",") : Object.keys(words);
+const widths = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [1100, 420];
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of langs) {
+    for (const width of widths) {
+      const w = words[lang];
+      test(`${engine} ${lang} ${width}px: a provider's budgets show on its row and are set in its editor's Advanced`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        let page;
+        t.after(async () => {
+          if (process.env.ARTIFACT_DIR && page) {
+            await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+            await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-budget.png`), fullPage: true });
+          }
+          await browser.close();
+        });
+        page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        const posts = [];
+        await page.route("**/*", serve(lang, posts));
+        await page.goto("http://magpie.test/?view=providers");
+        const row = (name) => page.locator(".row.provider", { hasText: name }).first();
+        // the row's badge: the budget nearest spent, red as one is
+        const badge = row("DeepSeek").locator(".badge.budget");
+        await badge.waitFor();
+        assert.equal(await badge.textContent(), "$22.00/$20.00");
+        assert.equal(await badge.evaluate((e) => e.classList.contains("held")), true);
+        assert((await badge.getAttribute("title")).includes(w.day), await badge.getAttribute("title"));
+        assert.equal(await row("Plain").locator(".badge.budget").count(), 0, "a row with no budget shows one");
+
+        await row("DeepSeek").click();
+        const adv = page.locator(".editor details.advanced");
+        await adv.waitFor({ state: "attached" });
+        if (!(await adv.evaluate((d) => d.open))) await adv.locator(":scope > summary").click();
+        const box = page.locator(".editor .budgets");
+        await box.locator(".budget-pill").first().waitFor();
+        await page.waitForTimeout(300);
+        const pills = box.locator(".budget-pill");
+        assert.equal(await pills.count(), 2);
+        assert.equal(await pills.nth(0).textContent(), w.day);
+        assert((await pills.nth(1).textContent()).startsWith(w.month), await pills.nth(1).textContent());
+        assert.equal(await pills.nth(1).evaluate((e) => e.classList.contains("held")), true);
+        assert.equal(await pills.nth(0).evaluate((e) => e.classList.contains("held")), false);
+        // its field: labelled, with the estimate said once
+        const fld = box.locator("xpath=..");
+        assert.equal(await fld.evaluate((e) => e.previousElementSibling.textContent), w.label);
+        assert.equal(await fld.locator(":scope > .hint").count(), 1);
+        assert((await fld.locator(":scope > .hint").textContent()).includes(w.note), await fld.locator(":scope > .hint").textContent());
+        assert.equal(await page.locator("select").count(), 0, "no native select");
+        assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), true, "the page scrolls sideways");
+        const over = await box.evaluate((b) => [...b.children].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+        assert.equal(over, 0, "a pill past the window's edge");
+
+        // Add: the app's menu of the periods with none, the week alone
+        const add = box.locator(".budget-add");
+        assert.equal(await add.textContent(), w.add);
+        const menu = page.locator(".proto-menu");
+        await add.hover();
+        await page.waitForTimeout(150);
+        await add.click();
+        await menu.waitFor();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.per]);
+        await menu.locator(".pm-item").first().click();
+        const input = page.locator(".editor input.budget-in");
+        await input.waitFor();
+        let n = posts.length;
+        await input.fill("lots");
+        await input.press("Enter");
+        await statusIs(page, w.bad);
+        assert.equal(posts.length, n, "a bad amount was posted");
+        // again, an amount: the Enter refused can open the menu again on
+        // the button drawn in the field's place; pick from it, else open it
+        await page.locator(".editor .budgets .budget-add").waitFor();
+        await page.waitForTimeout(300);
+        if (!(await menu.isVisible())) await page.locator(".editor .budgets .budget-add").click();
+        await menu.waitFor();
+        await menu.locator(".pm-item").first().click();
+        await input.waitFor();
+        await input.fill("12");
+        await input.press("Enter");
+        for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
+        assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "week", spend: { usd: 12 } } });
+        await statusIs(page, w.set);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 3);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").nth(1).textContent(), w.week);
+        assert.equal(await page.locator(".editor .budgets .budget-add").count(), 0, "Add with every period set");
+
+        // a pill's Remove posts none
+        n = posts.length;
+        await page.locator(".editor .budgets .budget-pill").first().click();
+        await menu.waitFor();
+        await menu.locator(".pm-item", { has: page.locator(".pm-name", { hasText: new RegExp(`^${w.remove}$`) }) }).click();
+        for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
+        assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "day", spend: null } });
+        await statusIs(page, w.off);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 2);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+}

@@ -3,11 +3,13 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // WindowSpec is what a plugin adds to magpie's window: its page
@@ -24,6 +26,9 @@ type WindowSpec struct {
 	// Reads are the reads it asked for that magpie has (PageReads), in
 	// the order asked.
 	Reads []string
+	// Hooks says its package runs request hooks (Gateway), outside the
+	// page's sandbox: they can read local files whatever its Reads are.
+	Hooks bool
 }
 
 // PageSpec is a plugin's own page in magpie's window.
@@ -38,6 +43,24 @@ type PageSpec struct {
 	// Replaces is the built-in page (one of Replaceable) whose place in
 	// the sidebar the page takes while its plugin is on, or "".
 	Replaces string
+	// Service is the local HTTP service the plugin's host part runs for
+	// the page (magpie.page.service), or nil: magpie web serves it under
+	// its own address to a browser on another computer, where the
+	// service's 127.0.0.1 is that computer's own.
+	Service *ServiceSpec
+	// KeepAlive keeps the page's frame while the reader is on another
+	// page, however long (magpie.page.keepAlive true; anything else is
+	// false, never a package that doesn't parse): a page that works when
+	// no one looks at it. Others are let go after a while hidden.
+	KeepAlive bool
+}
+
+// ServiceSpec is a page's local service: an HTTP server on 127.0.0.1 at
+// Port, or at the port in the plugin's option named Option when the user
+// set one (magpie.page.service {"port": 3477, "option": "port"}).
+type ServiceSpec struct {
+	Port   int
+	Option string // "" when no option moves it
 }
 
 // PanelSpec is a panel a plugin adds to one of magpie's own pages: a
@@ -67,14 +90,14 @@ var ActionMenus = []string{"provider", "agent"}
 
 // actionID is what an action's id is: short, of lower-case letters,
 // digits and dashes, so the page can switch on it
-var actionID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+var actionID = lazyre.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 // maxActions is how many actions one plugin adds, at most.
 const maxActions = 8
 
 // PageReads are the reads a plugin's page can be granted, each in
 // magpie.permissions. None of them carries a secret.
-var PageReads = []string{"usage:summary", "providers:list"}
+var PageReads = []string{"usage:summary", "usage:day", "providers:list"}
 
 // PanelSlots are the places in magpie's own pages a plugin's panel can
 // go: under the Agents page's list, at the end of the Usage page, on
@@ -115,36 +138,42 @@ const maxPanels = 8
 
 // Window is what a plugin at target adds to magpie's window, or nil when
 // it adds nothing: package.json's magpie.page {title, file, icon,
-// replaces}, magpie.panels [{slot, file, title}] and magpie.actions [{id,
+// replaces, service}, magpie.panels [{slot, file, title}] and magpie.actions [{id,
 // menu, title}]. A file outside the
 // plugin's folder, or not .html, is no page or panel; a panel in a slot
 // magpie doesn't have is left out, and so is a replaces of a page that
 // can't be replaced. only is whether it is nothing else: no OpenCode
 // plugin for the host to load (no main, no exports).
 func Window(target string) (w *WindowSpec, only bool) {
-	st, err := os.Stat(target)
+	st, err := statAt(target, target)
 	if err != nil || !st.IsDir() {
 		return nil, false
 	}
-	b, err := os.ReadFile(filepath.Join(target, "package.json"))
+	b, err := readAt(target, filepath.Join(target, "package.json"))
 	if err != nil {
 		return nil, false
 	}
 	type part struct {
-		Title    string          `json:"title"`
-		Titles   json.RawMessage `json:"titles"`
-		File     string          `json:"file"`
-		Icon     string          `json:"icon"`
-		Slot     string          `json:"slot"`
-		Replaces string          `json:"replaces"`
-		ID       string          `json:"id"`
-		Menu     string          `json:"menu"`
+		Title     string          `json:"title"`
+		Titles    json.RawMessage `json:"titles"`
+		File      string          `json:"file"`
+		Icon      string          `json:"icon"`
+		Slot      string          `json:"slot"`
+		Replaces  string          `json:"replaces"`
+		ID        string          `json:"id"`
+		Menu      string          `json:"menu"`
+		Service   json.RawMessage `json:"service"`
+		KeepAlive json.RawMessage `json:"keepAlive"`
 	}
 	var pkg struct {
 		Main    string          `json:"main"`
 		Exports json.RawMessage `json:"exports"`
 		Magpie  struct {
-			Page        *part    `json:"page"`
+			Page *part `json:"page"`
+			// Hooks is read here only so a manifest whose hooks aren't a
+			// path is unknown, never a page that runs nothing; whether it
+			// runs hooks is Gateway's to say (#4187).
+			Hooks       string   `json:"hooks"`
 			Panels      []part   `json:"panels"`
 			Actions     []part   `json:"actions"`
 			Permissions []string `json:"permissions"`
@@ -153,10 +182,10 @@ func Window(target string) (w *WindowSpec, only bool) {
 	if json.Unmarshal(b, &pkg) != nil {
 		return nil, false
 	}
-	w = &WindowSpec{}
+	w = &WindowSpec{Hooks: Gateway(target) != ""}
 	if pg := pkg.Magpie.Page; pg != nil {
 		if file, ok := htmlInside(target, pg.File); ok {
-			p := &PageSpec{Title: strings.TrimSpace(pg.Title), Titles: titles(pg.Titles), File: file, Dir: filepath.Dir(file)}
+			p := &PageSpec{Title: strings.TrimSpace(pg.Title), Titles: titles(pg.Titles), File: file, Dir: filepath.Dir(file), KeepAlive: string(pg.KeepAlive) == "true"}
 			// the icon is served with the page, so it sits in the page's folder
 			if icon, ok := inside(target, pg.Icon); ok {
 				if rel, err := filepath.Rel(p.Dir, icon); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -165,6 +194,12 @@ func Window(target string) (w *WindowSpec, only bool) {
 			}
 			if r := strings.TrimSpace(pg.Replaces); slices.Contains(Replaceable, r) {
 				p.Replaces = r
+			}
+			// a service is run by the plugin's host part: a plugin that is
+			// only a page has none, so its sandboxed page can't be handed
+			// a way to some other program's port on this computer
+			if pkg.Main != "" || len(pkg.Exports) > 0 {
+				p.Service = service(pg.Service)
 			}
 			w.Page = p
 		}
@@ -203,6 +238,93 @@ func Window(target string) (w *WindowSpec, only bool) {
 	return w, pkg.Main == "" && len(pkg.Exports) == 0
 }
 
+// pageKeyword is the keyword a page plugin's package.json gives itself.
+// Every page in the plugins repository says it, and a provider or
+// middleware with a page of settings beside it says it nowhere
+// (plugins#1226).
+const pageKeyword = "magpie-page"
+
+// SaysPage is whether the plugin at target is a page plugin, as Discover
+// reads a tagged repository (readTagged): it adds a page, and says
+// "magpie-page" in its keywords. A module of its own (main, exports) is
+// then the service its page talks to, not a provider, so its row on the
+// Plugins page is a page's (NG_shiyu on X: a page with a local service
+// was listed as a provider that signs in to nothing). The host still
+// loads that module; this only says what the plugin is.
+func SaysPage(target string) bool {
+	w, _ := Window(target)
+	if w == nil || w.Page == nil {
+		return false
+	}
+	b, err := readAt(target, filepath.Join(target, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		Keywords any `json:"keywords"`
+	}
+	return json.Unmarshal(b, &pkg) == nil && keyword(pkg.Keywords, pageKeyword)
+}
+
+// service is a page's magpie.page.service, or nil when it names none or
+// names it wrong: {"port": a TCP port, "option": the plugin's option that
+// moves it, optional}. One that is wrong leaves the page as it is.
+func service(raw json.RawMessage) *ServiceSpec {
+	var sv struct {
+		Port   any `json:"port"`
+		Option any `json:"option"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &sv) != nil {
+		return nil
+	}
+	port, ok := portOf(sv.Port)
+	if !ok {
+		return nil
+	}
+	out := &ServiceSpec{Port: port}
+	if o, _ := sv.Option.(string); len(strings.TrimSpace(o)) <= 64 {
+		out.Option = strings.TrimSpace(o)
+	}
+	return out
+}
+
+// portOf is v as a TCP port: a whole number from 1 to 65535, or a string
+// of one.
+func portOf(v any) (int, bool) {
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case string:
+		i, err := strconv.Atoi(strings.TrimSpace(x))
+		if err != nil {
+			return 0, false
+		}
+		n = float64(i)
+	default:
+		return 0, false
+	}
+	if n != float64(int(n)) || n < 1 || n > 65535 {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// ServicePort is the port spec's service listens on for the plugin with
+// options: the option's value when the user set one, else the port the
+// package names.
+func (s *ServiceSpec) ServicePort(options map[string]any) int {
+	if s == nil {
+		return 0
+	}
+	if s.Option != "" {
+		if p, ok := portOf(options[s.Option]); ok {
+			return p
+		}
+	}
+	return s.Port
+}
+
 // htmlInside is rel joined to dir, if that stays inside dir and is an
 // .html file.
 func htmlInside(dir, rel string) (string, bool) {
@@ -210,14 +332,18 @@ func htmlInside(dir, rel string) (string, bool) {
 	if !ok || !strings.HasSuffix(strings.ToLower(file), ".html") {
 		return "", false
 	}
-	if st, err := os.Stat(file); err != nil || st.IsDir() {
+	if st, err := statAt(dir, file); err != nil || st.IsDir() {
 		return "", false
 	}
 	return file, true
 }
 
 // inside is rel joined to dir, if that stays inside dir: no "..", no
-// absolute path, and no symbolic link out of it.
+// absolute path, and no link out of it. Both sides are resolved with
+// proc.RealPath, which follows a Windows junction as well as a symlink:
+// filepath.EvalSymlinks gives up on a path through a junction since Go
+// 1.23, and a config dir under Scoop's persist junction lost every page
+// (#4265).
 func inside(dir, rel string) (string, bool) {
 	rel = strings.TrimSpace(rel)
 	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") || strings.Contains(rel, `\`) {
@@ -228,11 +354,11 @@ func inside(dir, rel string) (string, bool) {
 		return "", false
 	}
 	full := filepath.Join(dir, clean)
-	realDir, err := filepath.EvalSymlinks(dir)
+	realDir, err := proc.RealPath(dir)
 	if err != nil {
 		return "", false
 	}
-	real, err := filepath.EvalSymlinks(full)
+	real, err := proc.RealPath(full)
 	if err != nil {
 		return "", false
 	}
@@ -249,7 +375,7 @@ func FileIn(dir, rel string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if st, err := os.Stat(f); err != nil || st.IsDir() {
+	if st, err := statAt(dir, f); err != nil || st.IsDir() {
 		return "", false
 	}
 	return f, true
@@ -257,21 +383,36 @@ func FileIn(dir, rel string) (string, bool) {
 
 // SetPageOptions sets the options of a plugin from its page or a panel.
 // One whose page and panels are all it has is never loaded by the host, so the host goes on as
-// it was; any other is SetOptions, which starts the host again for it.
+// it was; any other (a middleware, an agent, a gateway hook, a provider) is SetOptions, which
+// starts the host again for it.
 func SetPageOptions(spec string, opts map[string]any) error {
 	t := Target(spec)
+	if p, _ := PrivacyModels(t); p != nil {
+		return SetOptions(spec, opts)
+	}
 	if mw, _ := Middleware(t); mw != "" {
 		return SetOptions(spec, opts)
 	}
 	if ag, _ := Agent(t); ag != "" {
 		return SetOptions(spec, opts)
 	}
+	// a gateway hook is handed the options the host loaded it with
+	if Gateway(t) != "" {
+		return SetOptions(spec, opts)
+	}
 	if w, only := Window(t); w == nil || !only {
 		return SetOptions(spec, opts)
 	}
+	// under plugins.json's lock too, as SetOptions is: another magpie's
+	// change saved meanwhile stands (#4666)
+	listFileMu.Lock()
 	listMu.Lock()
 	defer listMu.Unlock()
-	l := Load()
+	defer listFileMu.Unlock()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
 	i := indexOf(l, spec)
 	if i < 0 {
 		return fmt.Errorf("no plugin %q", spec)

@@ -20,3 +20,8 @@ func trayClick(*application.SystemTray) (int, bool) { return 0, false }
 // colour of the desktop's (linuxTrayIcon).
 func traySchemeLight() bool      { return false }
 func watchTrayScheme(func(bool)) {}
+
+// setTrayBirds, keepTrayBirds: only a StatusNotifierItem takes the bird at
+// every size; the Mac's template and Windows' .ico carry their own.
+func setTrayBirds(*application.SystemTray, bool) bool { return false }
+func keepTrayBirds(*application.SystemTray)           {}

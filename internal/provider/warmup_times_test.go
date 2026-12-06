@@ -70,10 +70,10 @@ func TestWarmAtKeptDayFromBefore(t *testing.T) {
 // due on its reset waits for the next of them it would run past.
 func TestWarmLookAndHoldAtSeveralTimes(t *testing.T) {
 	ats := []string{"06:00", "15:05"}
-	if !warmLook("", ats, nil, false, at8(28, 15, 4), at8(28, 15, 5)) {
+	if !warmLook("", ats, nil, false, at8(28, 15, 4), at8(28, 15, 5), nil) {
 		t.Error("15:05 not looked at")
 	}
-	if warmLook("", ats, nil, false, at8(28, 15, 5), at8(28, 15, 6)) {
+	if warmLook("", ats, nil, false, at8(28, 15, 5), at8(28, 15, 6), nil) {
 		t.Error("looked at again a minute after")
 	}
 	if !heldForDay(ats, fiveHours, at8(28, 11, 0)) || heldForDay(ats, fiveHours, at8(28, 10, 0)) {

@@ -231,6 +231,66 @@ func TestSettingsImageTimeout(t *testing.T) {
 	}
 }
 
+// The resolution an image is drawn at (skingstyle48487 on X) is set by
+// the Settings page, "" for the model's own, kept by a save that doesn't
+// send it (the page's other saves don't), and refused when not a tier.
+func TestSettingsImageResolution(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	handler := Handler(nil, nil)
+	for _, x := range []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{"theme":"dark","imageResolution":"4K"}`, http.StatusOK, "4K"},
+		{`{"theme":"light"}`, http.StatusOK, "4K"},
+		{`{"theme":"light","imageResolution":"8K"}`, http.StatusBadRequest, "4K"},
+		{`{"theme":"light","imageResolution":""}`, http.StatusOK, ""},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(x.body)))
+		if rec.Code != x.code {
+			t.Fatalf("%s: %d %s", x.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load().ImageResolution; got != x.want {
+			t.Fatalf("%s: imageResolution %q", x.body, got)
+		}
+	}
+}
+
+// How long a routing group's classifier is given (#2934) is set by the
+// Settings page, 0 for the default 8 seconds, kept by a save from a page
+// that doesn't send it, and refused past 60 with the saved value kept.
+func TestSettingsClassifyTimeout(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	handler := Handler(nil, nil)
+	for _, x := range []struct {
+		body string
+		code int
+		want int
+	}{
+		{`{"theme":"dark","classifyTimeout":30}`, http.StatusOK, 30},
+		{`{"theme":"light"}`, http.StatusOK, 30},
+		{`{"theme":"light","classifyTimeout":61}`, http.StatusBadRequest, 30},
+		{`{"theme":"light","classifyTimeout":0}`, http.StatusOK, 0},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(x.body)))
+		if rec.Code != x.code {
+			t.Fatalf("%s: %d %s", x.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load().ClassifyTimeout; got != x.want {
+			t.Fatalf("%s: classifyTimeout %d", x.body, got)
+		}
+	}
+}
+
 func TestSettingsColorblindMode(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
@@ -269,5 +329,381 @@ func TestSettingsColorblindMode(t *testing.T) {
 		if boot := getBoot(); strings.Contains(boot, `"colorblind":true`) != tc.want {
 			t.Fatalf("%s: boot.js = %s, want colorblind=%v", tc.body, boot, tc.want)
 		}
+	}
+}
+
+// Masked words in any case is the Privacy page's: a page from before it
+// sends no redactWordsAnyCase, and its save leaves the user's choice as it
+// was; a page that sends it sets it (ZoeCats on Discord).
+func TestSettingsRedactWordsAnyCaseKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{`{"theme":"dark","redactWords":["Nightjar"],"redactWordsAnyCase":true}`, true},
+		{`{"theme":"light","redactWords":["Nightjar"]}`, true},
+		{`{"theme":"light","redactWords":["Nightjar"],"redactWordsAnyCase":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(c.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("saving %s: %d %s", c.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load(); got.RedactWordsAnyCase != c.want || !reflect.DeepEqual(got.RedactWords, []string{"Nightjar"}) {
+			t.Fatalf("after %s: any case %v, words %v; want %v", c.body, got.RedactWordsAnyCase, got.RedactWords, c.want)
+		}
+	}
+}
+
+// Whole words only is the Privacy page's too: a page from before it sends
+// no redactWordsWhole, and its save leaves the user's choice as it was; a
+// page that sends it sets it (acmilan_ on Discord).
+func TestSettingsRedactWordsWholeKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{`{"theme":"dark","redactWords":["ABC"],"redactWordsWhole":true}`, true},
+		{`{"theme":"light","redactWords":["ABC"],"redactWordsAnyCase":true}`, true},
+		{`{"theme":"light","redactWords":["ABC"],"redactWordsWhole":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(c.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("saving %s: %d %s", c.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load(); got.RedactWordsWhole != c.want || !reflect.DeepEqual(got.RedactWords, []string{"ABC"}) {
+			t.Fatalf("after %s: whole words %v, words %v; want %v", c.body, got.RedactWordsWhole, got.RedactWords, c.want)
+		}
+	}
+}
+
+// Reduce motion (#3813) is saved by the Settings page, handed to the page
+// in boot.js so it is still from the first paint, and kept by a save from
+// a page from before it, which doesn't send it.
+func TestSettingsReduceMotion(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+
+	getBoot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /boot.js: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if boot := getBoot(); strings.Contains(boot, `"reduceMotion"`) {
+		t.Fatalf("reduceMotion off by default, got boot.js: %s", boot)
+	}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"theme":"dark","reduceMotion":true}`, true},
+		{`{"theme":"light"}`, true},
+		{`{"theme":"dark","reduceMotion":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", tc.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load().ReduceMotion; got != tc.want {
+			t.Fatalf("%s: ReduceMotion = %v, want %v", tc.body, got, tc.want)
+		}
+		if boot := getBoot(); strings.Contains(boot, `"reduceMotion":true`) != tc.want {
+			t.Fatalf("%s: boot.js = %s, want reduceMotion=%v", tc.body, boot, tc.want)
+		}
+	}
+}
+
+// The loading bird's switch (Yayoi_no_yume on X) is on unless turned off:
+// boot.js says noBird only when it is, a save that leaves it out keeps it,
+// and false brings the bird back.
+func TestSettingsNoBird(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+
+	getBoot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /boot.js: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if boot := getBoot(); strings.Contains(boot, `"noBird"`) {
+		t.Fatalf("the bird is on by default, got boot.js: %s", boot)
+	}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"theme":"dark","noBird":true}`, true},
+		{`{"theme":"light"}`, true},
+		{`{"theme":"dark","noBird":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", tc.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load().NoBird; got != tc.want {
+			t.Fatalf("%s: NoBird = %v, want %v", tc.body, got, tc.want)
+		}
+		if boot := getBoot(); strings.Contains(boot, `"noBird":true`) != tc.want {
+			t.Fatalf("%s: boot.js = %s, want noBird=%v", tc.body, boot, tc.want)
+		}
+	}
+}
+
+// Routing savings off (chen, 12-04): saved through Settings or a small
+// card's × (/api/settings/savings), told to the routing plugin's saved.js
+// in boot.js so nothing of it is drawn or read, and kept by a save that
+// doesn't say it.
+func TestSettingsNoSavings(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+
+	getBoot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /boot.js: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if boot := getBoot(); strings.Contains(boot, `"noSavings"`) {
+		t.Fatalf("shown by default, got boot.js: %s", boot)
+	}
+	for _, tc := range []struct {
+		path, body string
+		want       bool
+	}{
+		{"/api/settings/savings", `{"on":false}`, true},
+		{"/api/settings", `{"theme":"light"}`, true},
+		{"/api/settings/savings", `{"on":true}`, false},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", tc.path, tc.body, rec.Code, rec.Body)
+		}
+		if settings.Load().NoSavingsCard {
+			t.Fatalf("%s %s: the small cards turned off too", tc.path, tc.body)
+		}
+		if got := settings.Load().NoSavings; got != tc.want {
+			t.Fatalf("%s %s: NoSavings = %v, want %v", tc.path, tc.body, got, tc.want)
+		}
+		if strings.Contains(rec.Body.String(), `"noSavings":true`) != tc.want {
+			t.Fatalf("%s %s: answered %s, want noSavings=%v", tc.path, tc.body, rec.Body, tc.want)
+		}
+		if boot := getBoot(); strings.Contains(boot, `"noSavings":true`) != tc.want {
+			t.Fatalf("%s %s: boot.js = %s, want noSavings=%v", tc.path, tc.body, boot, tc.want)
+		}
+	}
+}
+
+// A small card's × (chen, 12-05) hides the small cards alone
+// (NoSavingsCard), not Routing savings: the Routing groups page's panel
+// is kept. A save that doesn't say noSavings keeps the card's choice,
+// Routing savings turned Off keeps it, and On, from Settings or the
+// savings route, clears it. A settings.json from before, whose × set
+// noSavings, keeps both away.
+func TestSettingsNoSavingsCard(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+	post := func(path, body string, code int) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != code {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	boot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		return rec.Body.String()
+	}
+	post("/api/settings/savings", `{}`, http.StatusBadRequest)
+	for _, tc := range []struct {
+		path, body    string
+		noSav, noCard bool
+	}{
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings", `{"theme":"light"}`, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false},
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings/savings", `{"on":false}`, true, true},
+		{"/api/settings/savings", `{"on":true}`, false, false},
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings/savings", `{"card":true}`, false, false},
+	} {
+		body := post(tc.path, tc.body, http.StatusOK)
+		s := settings.Load()
+		if s.NoSavings != tc.noSav || s.NoSavingsCard != tc.noCard {
+			t.Fatalf("%s %s: NoSavings %v NoSavingsCard %v, want %v %v", tc.path, tc.body, s.NoSavings, s.NoSavingsCard, tc.noSav, tc.noCard)
+		}
+		if strings.Contains(body, `"noSavingsCard":true`) != tc.noCard {
+			t.Fatalf("%s %s: answered %s, want noSavingsCard=%v", tc.path, tc.body, body, tc.noCard)
+		}
+		if b := boot(); strings.Contains(b, `"noSavingsCard":true`) != tc.noCard || strings.Contains(b, `"noSavings":true`) != tc.noSav {
+			t.Fatalf("%s %s: boot.js = %s", tc.path, tc.body, b)
+		}
+	}
+	// what the × of a magpie before it saved: noSavings alone, read as
+	// both away
+	if err := settings.Save(settings.Settings{NoSavings: true}); err != nil {
+		t.Fatal(err)
+	}
+	if b := boot(); !strings.Contains(b, `"noSavings":true`) || strings.Contains(b, `"noSavingsCard"`) {
+		t.Fatalf("an older × kept Routing savings off: boot.js = %s", b)
+	}
+}
+
+// The Routing groups page's panel's Hide (chen, 12-06) hides that panel
+// alone (NoSavingsPanel): Routing savings and the small cards are kept,
+// and the card's × leaves the panel be. A save that doesn't say noSavings
+// keeps the panel's choice, Routing savings turned Off keeps it, and On,
+// from Settings or the savings route, clears it with the card's.
+func TestSettingsNoSavingsPanel(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+	post := func(path, body string, code int) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != code {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	boot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		return rec.Body.String()
+	}
+	if b := boot(); strings.Contains(b, "noSavingsPanel") {
+		t.Fatalf("shown by default, but boot.js = %s", b)
+	}
+	for _, tc := range []struct {
+		path, body             string
+		noSav, noCard, noPanel bool
+	}{
+		{"/api/settings/savings", `{"panel":false}`, false, false, true},
+		{"/api/settings", `{"theme":"light"}`, false, false, true},
+		{"/api/settings/savings", `{"card":false}`, false, true, true},
+		{"/api/settings/savings", `{"card":true}`, false, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false, false},
+		{"/api/settings/savings", `{"panel":false}`, false, false, true},
+		{"/api/settings/savings", `{"on":false}`, true, false, true},
+		{"/api/settings/savings", `{"on":true}`, false, false, false},
+		{"/api/settings/savings", `{"panel":false,"card":false}`, false, true, true},
+		{"/api/settings/savings", `{"panel":true}`, false, true, false},
+	} {
+		body := post(tc.path, tc.body, http.StatusOK)
+		s := settings.Load()
+		if s.NoSavings != tc.noSav || s.NoSavingsCard != tc.noCard || s.NoSavingsPanel != tc.noPanel {
+			t.Fatalf("%s %s: NoSavings %v NoSavingsCard %v NoSavingsPanel %v, want %v %v %v", tc.path, tc.body,
+				s.NoSavings, s.NoSavingsCard, s.NoSavingsPanel, tc.noSav, tc.noCard, tc.noPanel)
+		}
+		if strings.Contains(body, `"noSavingsPanel":true`) != tc.noPanel {
+			t.Fatalf("%s %s: answered %s, want noSavingsPanel=%v", tc.path, tc.body, body, tc.noPanel)
+		}
+		if b := boot(); strings.Contains(b, `"noSavingsPanel":true`) != tc.noPanel || strings.Contains(b, `"noSavings":true`) != tc.noSav {
+			t.Fatalf("%s %s: boot.js = %s", tc.path, tc.body, b)
+		}
+	}
+}
+
+// "Models that search by themselves" (Settings › Models › Web search) is
+// set on its own: the endpoint sets it, and a save of the whole page, which
+// doesn't name it, keeps it.
+func TestSettingsSearchAllSetOnItsOwn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	post := func(path, body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+	}
+	post("/api/settings/search-all", `{"on":true}`)
+	if !settings.Load().SearchAll {
+		t.Fatal("search-all didn't set it")
+	}
+	post("/api/settings", `{"theme":"dark"}`)
+	if !settings.Load().SearchAll {
+		t.Fatal("a save of the page dropped searchAll")
+	}
+	post("/api/settings/search-all", `{"on":false}`)
+	if settings.Load().SearchAll {
+		t.Fatal("search-all didn't turn it off")
+	}
+}
+
+// How many results a search is answered with (Settings › Models › Web
+// search, #5545) is set on its own: the endpoint sets it and says it
+// back, a save of the whole page keeps it, and one out of 1 to 20 is
+// refused with nothing written.
+func TestSettingsSearchCountSetOnItsOwn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return rec
+	}
+	rec := post("/api/settings/search-count", `{"n":12}`)
+	if rec.Code != http.StatusOK || settings.Load().SearchCount != 12 {
+		t.Fatalf("search-count didn't set it: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"searchCount":12`) {
+		t.Errorf("the state sent back doesn't say it: %s", rec.Body)
+	}
+	if rec := post("/api/settings", `{"theme":"dark"}`); rec.Code != http.StatusOK || settings.Load().SearchCount != 12 {
+		t.Fatalf("a save of the page dropped searchCount: %d %s", rec.Code, rec.Body)
+	}
+	for _, bad := range []string{`{"n":21}`, `{"n":-1}`} {
+		if rec := post("/api/settings/search-count", bad); rec.Code == http.StatusOK || settings.Load().SearchCount != 12 {
+			t.Errorf("%s: %d, count now %d", bad, rec.Code, settings.Load().SearchCount)
+		}
+	}
+	if rec := post("/api/settings/search-count", `{"n":0}`); rec.Code != http.StatusOK || settings.Load().SearchCount != 0 {
+		t.Fatalf("0 didn't put the default back: %d %s", rec.Code, rec.Body)
 	}
 }

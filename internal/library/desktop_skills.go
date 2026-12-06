@@ -39,9 +39,24 @@ const desktopManifest = "manifest.json"
 
 // desktopSkillRoots are the skills-plugin folders of every account Claude
 // Desktop has, in its own folder and Claude-3p's alike: each one with a
-// manifest.json or the plugin's plugin.json.
+// manifest.json or the plugin's plugin.json. Claude Magpie's folder, the
+// isolated Desktop's, is not one of them: that app is given skills of its
+// own (agent.DesktopTwinApp, xMopf7RF on X).
 func desktopSkillRoots(desktopDir string) []string {
-	dirs := append([]string{desktopDir}, desktopdir.Everywhere()...)
+	home, _ := os.UserHomeDir()
+	twin := desktopdir.Isolated(desktopdir.OS, home)
+	var dirs []string
+	for _, d := range append([]string{desktopDir}, desktopdir.Everywhere()...) {
+		if twin == "" || filepath.Clean(d) != filepath.Clean(twin) {
+			dirs = append(dirs, d)
+		}
+	}
+	return desktopSkillRootsIn(dirs)
+}
+
+// desktopSkillRootsIn are the skills-plugin folders of every account in
+// dirs, Desktop's userData folders.
+func desktopSkillRootsIn(dirs []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, d := range dirs {
@@ -65,6 +80,22 @@ func desktopSkillRoots(desktopDir string) []string {
 		}
 	}
 	return out
+}
+
+// desktopListsLocal is whether Claude Desktop lists the skills in the
+// skills-plugin at root in its Skills settings: only in its 3p mode, whose
+// whole userData is a folder ending "-3p" (Claude-3p, Claude-Magpie-3p:
+// GY in 2.7032's index.pre.js). Signed in to a claude.ai account, in the
+// Claude folder, its backend's usesLocalSkillStorage is false: the list is
+// the account's, fetched from claude.ai (list-skills), listLocalSkills
+// answers none, and saving a local skill is "Not supported in this build".
+// Its sync keeps magpie's copies there (syncManaged false) and the folder
+// still goes to Cowork and Code sessions as their skills plugin, but the
+// Skills settings never show them.
+func desktopListsLocal(root string) bool {
+	// root is <userData>/local-agent-mode-sessions/skills-plugin/<org>/<account>
+	data := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(root)))))
+	return strings.HasSuffix(filepath.Base(data), "-3p")
 }
 
 func isFile(p string) bool {
@@ -248,7 +279,7 @@ func (l *Library) syncDesktopSkills(t *Target, res *Result) {
 		put := map[string]bool{}
 		var drop []string
 		for _, name := range prior {
-			if s := l.skill(name); s != nil && slices.Contains(s.Agents, id) {
+			if s := l.skill(name); s.gives(id) {
 				continue
 			}
 			p := filepath.Join(dir, name)
@@ -271,7 +302,7 @@ func (l *Library) syncDesktopSkills(t *Target, res *Result) {
 			res.changed(id)
 		}
 		for _, s := range l.Skills {
-			if !slices.Contains(s.Agents, id) {
+			if !s.gives(id) {
 				continue
 			}
 			p := filepath.Join(dir, s.Name)

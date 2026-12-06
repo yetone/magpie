@@ -5,51 +5,100 @@
 .segs.sm-agents { background: var(--seg-track); }
 .sm-agents .opt:not(.on, :hover) { color: var(--ctl-fg); }
 .sm-agents .opt { display: inline-flex; align-items: center; gap: 5px; }
-.sm-agents .opt.on { background: var(--seg-thumb); box-shadow: var(--seg-edge); }
+.sm-agents .opt.on { background: var(--mark-fill, var(--seg-thumb)); box-shadow: var(--seg-edge); }
 .sm-agents .opt.on em { color: var(--muted); }
 .sm-agents .opt .ic { width: 13px; height: 13px; }
 .sm-agent-pick { min-width: 0; max-width: 220px; gap: 6px; color: var(--fg); }
 .sm-agent-pick .ic { width: 13px; height: 13px; flex: none; }
 .sm-agent-pick em, .sm-agents em, .sm-trash-btn em { font-style: normal; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .pop.proto-menu.sm-agent-menu { width: min(280px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; background: var(--card); }
+.sm-agent-menu .pm-item { align-items: center; }
 .sm-agent-menu .pm-words { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; }
 .sm-agent-menu .pm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-agent-menu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 .sm-filter { width: 200px; flex: 0 1 200px; min-width: 110px; }
 .sm-trash-btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .sm-trash-btn.on { background: var(--pill); color: var(--fg); }
+.sm-toset { flex: none; white-space: nowrap; }
 .sm-body { display: flex; flex-direction: column; gap: 8px; flex: none; }
 .sm-note { margin: 0 2px; }
 /* where a session said what was searched for, the words themselves marked */
 .row .sub.sm-hit { color: var(--fg-2); }
-.sm-hit mark { background: var(--accent-soft); color: var(--fg); border-radius: 3px; padding: 0 1px; font-weight: 500; }
+.sm-hit mark { background: var(--accent-soft); color: var(--fg); border-radius: 3px; padding: 0 1px; font-weight: calc(500 + var(--ui-shift, 0)); }
+/* a hit's words open the conversation at them */
+button.sub.sm-hit { display: block; width: 100%; height: auto; margin: 1px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; line-height: inherit; text-align: left; cursor: pointer; border-radius: 0; }
+@media (hover: hover) and (pointer: fine) { button.sub.sm-hit:hover { color: var(--fg); background: none; } }
+/* the same words in other agents' sessions, after the agent's own */
+.sm-else-head { min-height: 32px; gap: 8px; }
+.sm-else-head .name { flex: 1; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--faint); }
+.sm-else-head .note { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.sm-else > .row + .row { border-top: 1px solid var(--line-2); }
+button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.sm-else-row > svg, .sm-else-row > img { flex: none; width: 16px; height: 16px; }
+.sm-else-row .who { display: flex; flex-direction: column; min-width: 0; }
+.sm-else-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the message a search opened the conversation at, and its words */
+.sess-talk .sess-found { border-radius: 8px; box-shadow: 0 0 0 1px var(--accent-soft); }
+::highlight(sess-found) { background: var(--accent-soft); color: var(--fg); }
+.sess-from { margin-bottom: 8px; }
 .sm-bar { gap: 8px; padding: 0 11px; }
 .sm-bar .grow { flex: 1; }
-.sm-bar .sm-delete, .sm-bar .sm-empty { display: inline-flex; align-items: center; gap: 5px; }
+.sm-bar .sm-delete, .sm-bar .sm-empty, .sm-bar .sm-small { display: inline-flex; align-items: center; gap: 5px; }
 .sm-bar .sm-delete:disabled { opacity: .45; }
 .sm-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sm-check { flex: none; margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
-.sm-tree { display: flex; flex-direction: column; gap: 8px; }
+.sm-tree { display: flex; flex-direction: column; gap: 8px; container: sm-tree / inline-size; }
 .sm-group .skeleton.sk-line { width: 60%; height: 12px; }
-.row.sm-folder { min-height: 34px; gap: 8px; }
-.row.sm-folder .fold { color: var(--fg-2); font-weight: 500; flex: none; max-width: 45%; }
-.row.sm-folder .fold .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; font-family: var(--code-font, var(--code)); font-size: 10.5px; color: var(--faint); }
-:where(html[data-fonts]) .row.sm-folder .sm-path { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
-.row.sm-folder .grow { flex: 1; }
-.row.sm-folder .note { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.sm-select.on { background: var(--pill); color: var(--fg); }
+/* the folders are one list, parted by hairlines, never a card each; the
+   sessions of an open one go on in it, set in under its name */
+.sm-folders > .sm-group + .sm-group, .sm-folders > .sm-group + .sm-more-folders,
+.sm-others > .sm-group, .sm-others > .sm-more-folders { border-top: 1px solid var(--line-2); }
+.sm-group > .row.sm-folder + .sm-item { border-top: 1px solid var(--line-2); }
+.sm-tree .sm-more-folders { margin: 6px 11px; }
+.row.sm-folder, .row.sm-others-row { min-height: 44px; gap: 8px; }
+.row.sm-folder .fold, .row.sm-others-row .fold { flex: 1; min-width: 0; margin: 0 0 0 -4px; padding: 4px 6px 4px 4px; gap: 8px; text-align: left; color: var(--faint); }
+.row.sm-folder .fold:hover, .row.sm-others-row .fold:hover { background: none; }
+.row.sm-folder:hover, .row.sm-others-row:hover { background: color-mix(in srgb, var(--pill) 40%, transparent); }
+.sm-fwords { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.sm-fline { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
+.row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
+.sm-latest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.sm-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.sm-when .sm-ago { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.row.sm-folder .note, .row.sm-others-row .note { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* what can be done to a whole folder waits under ⋯ until the row is pointed at */
+.sm-folder-more { flex: none; opacity: 0; transition: opacity .12s; }
+.row.sm-folder:hover .sm-folder-more, .row.sm-folder:focus-within .sm-folder-more, .sm-folder-more.open { opacity: 1; }
+@media (hover: none) { .sm-folder-more { opacity: 1; } }
+.sm-group .row.sm-sess { padding-left: 29px; }
+body.window .sm-group .row.sm-sess { padding-left: 32px; }
+.sm-others { margin-top: 4px; }
 .row.sm-sess { min-height: 44px; }
 .sm-item .sess-detail { padding-left: 34px; }
 .row.sess .sm-del:hover { color: var(--red); background: var(--red-soft); }
 /* carrying a session on in another agent, and its conversation (#845) */
 .row.sm-sess .sess-carry { height: 24px; color: var(--fg); }
+/* a control's room on a row without it (the icons' are .copy, as wide), so every row's columns line up
+   (ysm119 on Discord); and Resume is as wide when it says Copied */
+.sm-slot { visibility: hidden; pointer-events: none; }
+.sm-slot-resume { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 7px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
+.row.sm-sess .sm-slot-carry { height: 24px; }
+.row.sm-sess [data-wide]::before, .row.sm-sess [data-wide]::after { content: attr(data-wide); display: block; height: 0; overflow: hidden; visibility: hidden; }
+.row.sm-sess [data-wide]::after { content: attr(data-wide2); }
+.row.sess .sm-del.off { opacity: .4; cursor: default; }
+.row.sess .sm-del.off:hover { color: var(--muted); background: none; }
 .pop.proto-menu.sess-carry-menu { width: min(300px, calc(100vw - 16px)); background: var(--card); }
 .sess-talk-btn, .sess-export { height: 22px; padding: 0 8px; font-size: 11.5px; }
+.sess-export { display: inline-flex; align-items: center; gap: 2px; padding-right: 5px; }
+.sess-export svg { flex: none; opacity: .7; }
 .sess-talk { max-height: min(560px, 70vh); overflow-y: auto; margin-top: 4px; padding: 8px 10px 4px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg); }
 .sm-restore { display: inline-flex; align-items: center; gap: 5px; }
 .sm-ask-list { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--fg); line-height: 1.6; }
 .sm-ask-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-ask-list li.more { color: var(--muted); }
+.sm-ask-small { grid-column: 1 / -1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted); }
 /* a field in a session dialog (#1991): its label above it, both across the
    dialog, never squeezed into the form's 72px label column */
 .editor label.sm-ask-field { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; padding-top: 0; }
@@ -66,12 +115,34 @@
      scrolled and its scrollbar took 10px */
   .row.sess.sm-sess { gap: 8px; }
 }
+/* the list's own width, not the window's: beside the sidebar a 780px
+   window left a row's title "7" of its name, its tokens, cost, Resume and
+   Continue in taking the rest (cybercaius on Discord) */
+@container sm-tree (max-width: 700px) {
+  .row.sm-sess .num { display: none; }
+  .row.sm-sess .cost { min-width: 0; }
+  .row.sess.sm-sess { gap: 8px; }
+}
+/* narrower still, the title has the first line to itself and what is done
+   with the session goes under it, on the right */
+@container sm-tree (max-width: 600px) {
+  .row.sess.sm-sess { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; padding-top: 7px; padding-bottom: 7px; }
+  .row.sm-sess > .who { flex-basis: 100%; }
+  .row.sm-sess:has(> .sm-check) > .who { flex-basis: calc(100% - 22px); }
+  /* the title has its own line: the cost keeps its width again, so each
+     row's second line wraps at the same place and lines up (ysm119) */
+  .row.sm-sess .cost { min-width: 58px; }
+}
 @media (max-width: 420px) {
-  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  /* the search field fills the head's last row here, so the head's own
+     margin is the whole space to the list */
+  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
   .sm-switch { grid-column: 1 / -1; }
   .sm-agent-pick { max-width: 100%; }
-  .sm-filter { width: 100%; min-width: 0; }
-  .sm-trash-btn { grid-column: 2; justify-self: end; }
+  .sm-filter { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; }
+  .sm-select { grid-column: 2; grid-row: 2; }
+  .sm-trash-btn { grid-column: 3; grid-row: 2; justify-self: end; }
+  .sm-toset { grid-column: 4; grid-row: 2; }
 }
 /* Codex sessions made with another provider, hidden from Codex's history (#887) */
 .row.sm-provider { gap: 10px; min-height: 40px; padding: 8px 11px; height: auto; }
@@ -84,13 +155,16 @@
 .sm-provider-list li .name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-provider-list li .note { flex: none; font-size: 11px; color: var(--faint); }
 .sm-provider-list { max-height: min(300px, 45vh); overflow-y: auto; }
+.sm-provider-pick { grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.sm-provider-pick .grow { flex: 1; }
+.sm-provider-pick .text { flex: none; font-size: 12px; }
 /* Recording gateway conversations (#1355): a setting card above the list,
    its switch, what it keeps and where, and a labelled delete */
 .list.row.sm-record { gap: 6px 12px; min-height: 48px; padding: 9px 11px 9px 13px; height: auto; flex-wrap: wrap; }
 .sm-record .lib-switch { cursor: pointer; padding: 0; border: 0; }
 .sm-record .lib-switch:disabled { opacity: .5; cursor: default; }
 .sm-record-words { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sm-record-name { font-size: 12.5px; font-weight: 500; color: var(--fg); }
+.sm-record-name { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .sm-record-sub { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .sm-record-clear { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
 .sm-record-clear:hover:not(:disabled) { color: var(--red); background: var(--red-soft); }
@@ -111,7 +185,108 @@
 .row.sm-sub-row { width: 100%; min-height: 38px; text-align: left; padding-left: calc(11px + var(--sub-in, 0) * var(--sub-step)); }
 body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--sub-in, 0) * var(--sub-step)); }
 .row.sm-sub-row .who { display: flex; flex-direction: column; }
-.sm-sub .sess-talk { margin: 0 10px 8px; }
 @media (max-width: 560px) {
   .sm-subs { --sub-step: 10px; padding-left: calc(12px + var(--sub-depth, 0) * var(--sub-step)); padding-right: 8px; }
 }
+
+/* the consent (RustCats on X): which agents' sessions may be read, asked
+   before any is, and the ask about agents found later (laterCard). Each
+   is a card like the gateway conversations one under it, as wide: its
+   agents a wrapping row of chips, the first ask's each with its own
+   switch, and its buttons beside them (the first ask's under them), or
+   under them when the window is narrow (an X user at 1860px: a narrow column in the middle of the
+   page) */
+.sm-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 12px 12px 14px; }
+.sm-consent-words { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sm-consent-title { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
+.sm-consent-words > .sm-consent-title + .sm-consent-sub { margin-top: -4px; }
+.sm-consent-sub, .sm-consent-none { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.sm-consent-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.sm-consent-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 999px; }
+.sm-consent-row > svg, .sm-consent-row > img { flex: none; width: 14px; height: 14px; }
+.sm-consent-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); }
+/* the first ask reads as a question: its words, its agents across the
+   whole card, and the buttons under them at its right, so in German or
+   Japanese the buttons don't push an agent onto a second line */
+.sm-consent:not(.sm-later) .sm-consent-words { flex-basis: 100%; }
+/* the first ask's chips are pressed to flip their switch */
+.sm-consent:not(.sm-later) .sm-consent-row { height: 30px; padding: 0 6px 0 9px; cursor: pointer; transition: background-color .15s ease; }
+.sm-consent:not(.sm-later) .sm-consent-name { margin-right: 2px; }
+@media (hover: hover) and (pointer: fine) { .sm-consent:not(.sm-later) .sm-consent-row:hover { background: var(--line-2); } }
+.sm-consent-row .lib-switch { flex: none; width: 28px; height: 16px; cursor: pointer; padding: 0; border: 0; }
+.sm-consent-row .lib-switch i { width: 12px; height: 12px; }
+.sm-consent-row .lib-switch.on i { transform: translateX(12px); }
+.sm-consent-row .lib-switch:disabled { opacity: .5; cursor: default; }
+.sm-consent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; margin: 0 0 0 auto; }
+/* a session's output speed (session_speed.go): its last two minutes and
+   tokens a second now, opening the round's numbers */
+.row.sm-sess .sm-speed { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color .15s ease; }
+.row.sm-sess .sm-speed[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) { .row.sm-sess .sm-speed:hover { background: var(--pill); } }
+.row.sm-sess .sm-speed.open { background: var(--pill); }
+.row.sm-sess .sm-speed:active { transform: scale(.97); }
+.sm-speed .sm-curve { display: block; flex: none; }
+.sm-speed-val { min-width: 72px; text-align: right; }
+.sm-speed-val.live { color: var(--fg); }
+.sm-speed-val b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); }
+.sm-speed-val small { font-size: 11px; color: var(--muted); }
+.sm-curve-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.sm-curve-fill { fill: var(--accent); fill-opacity: .08; }
+.sm-curve-gap { stroke: var(--faint); stroke-width: 1.5; stroke-dasharray: 3 3; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sm-curve-fill { fill-opacity: .1; } }
+:root[data-theme="dark"] .sm-curve-fill { fill-opacity: .1; }
+/* a narrow list keeps the number and leaves the curve to the popover */
+@container sm-tree (width < 620px) { .sm-speed .sm-curve { display: none; } .sm-speed-val { min-width: 0; } }
+.pop.sm-speed-pop { width: min(340px, calc(100vw - 16px)); max-height: none; padding: 14px 16px; gap: 10px; transform-origin: right top; font-variant-numeric: tabular-nums; }
+.pop.sm-speed-pop.up { transform-origin: right bottom; }
+.sm-sp-head { display: flex; align-items: baseline; gap: 6px; }
+.sm-sp-big { font-size: 28px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
+.sm-sp-unit { font-size: 12px; color: var(--muted); }
+.sm-sp-chart { position: relative; height: 72px; }
+.sm-sp-chart .sm-curve { width: 100%; }
+.sm-sp-gap { position: absolute; bottom: 8px; font-size: 10.5px; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.sm-sp-dot { position: absolute; right: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card); }
+.sm-sp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.sm-sp-stats > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sm-sp-k { font-size: 11px; color: var(--muted); }
+.sm-sp-v { font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
+
+/* a conversation in a sheet of its own: the turns, top and bottom in its head */
+.modal .editor.sess-sheet { height: min(760px, calc(100vh - 80px)); }
+.modal .editor.sess-sheet > .ehead { gap: 4px; }
+.modal .editor.sess-sheet > .ehead b { min-width: 0; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal .editor.sess-sheet > .ebody { display: block; outline: none; }
+.sess-sheet .sess-talk { max-height: none; overflow: visible; margin: 0; padding: 0; border: 0; background: none; }
+/* a turn (usrname1833 on Discord): what the user said and the agent's
+   answer read as the conversation; the steps between fold to one line,
+   and each step to its first lines */
+.sess-talk .sess-ask:not(:first-child) { margin-top: 16px; }
+.sess-talk .sess-ask .cx-t, .sess-talk .sess-final .cx-t { padding: 9px 12px; border-radius: 10px; font: var(--ui-style, normal) var(--ui-weight, 400) 13px/1.55 var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--fg); }
+.sess-talk .sess-ask .cx-t { border-color: transparent; background: var(--accent-soft); }
+.sess-steps { margin: 0 0 6px; }
+.sess-steps > summary { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px 0 8px; border-radius: 6px; list-style: none; font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.sess-steps > summary::-webkit-details-marker { display: none; }
+.sess-steps > summary svg { transform: rotate(-90deg); transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.sess-steps[open] > summary { margin-bottom: 4px; }
+.sess-steps[open] > summary svg { transform: none; }
+.sess-steps > .cx-part { margin-left: 10px; }
+.sess-steps .cx-t { font-size: 11px; color: var(--fg-2); }
+.sess-steps > .cx-part.brief { cursor: pointer; outline: none; }
+.sess-steps > .cx-part.brief:not(.full) .cx-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.sess-steps > .cx-part.brief.full .cx-t { cursor: text; }
+.sess-steps > .cx-part.brief:focus-visible .cx-t { box-shadow: 0 0 0 2px var(--accent-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .sess-steps > summary:hover { color: var(--fg-2); background: var(--pill); }
+  .sess-steps > .cx-part.brief:not(.full):hover .cx-t { background: var(--pill); }
+}
+@media (prefers-reduced-motion: reduce) { .sess-steps > summary svg { transition: none; } }
+.sess-turns { flex: none; min-width: 5ch; margin-right: 4px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sess-nav { flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; transition: background-color .12s ease, color .12s ease, transform .1s cubic-bezier(.23, 1, .32, 1); }
+.sess-nav:disabled { opacity: .35; cursor: default; }
+.sess-nav:focus-visible { outline: 2px solid var(--accent, var(--fg)); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .sess-nav:not(:disabled):hover { background: var(--pill); color: var(--fg); } }
+.sess-nav:not(:disabled):active { transform: scale(.97); }
+@media (max-width: 560px) { .sess-turns { display: none; } }
+
+/* the rest of a long session, read when asked */
+.sess-talk > .sess-rest { display: block; margin: 12px 0 4px; }

@@ -3,12 +3,13 @@ package gui
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // onAlerts is told when the Settings page turns a usage or balance alert
@@ -23,9 +24,19 @@ var onAlerts func()
 var notifyProblem func() string
 
 var (
-	hoursName = regexp.MustCompile(`^(\d+) hours?$`)
-	daysName  = regexp.MustCompile(`^(\d+) days?$`)
+	hoursName = lazyre.New(`^(\d+) hours?$`)
+	daysName  = lazyre.New(`^(\d+) days?$`)
 )
+
+// alertWin is a's window as named in a language by in: a quota group's
+// name as the user typed it, never taken for a word to translate (a group
+// named "Monthly" is not 每月; winName in app.js)
+func alertWin(a provider.QuotaAlert, in func(string) string) string {
+	if a.Group {
+		return a.Window
+	}
+	return in(a.Window)
+}
 
 // alertWindowZh is a window's name in Chinese, as the page's i18n.js has
 // the common ones; one it doesn't know stays as the vendor named it.
@@ -79,8 +90,9 @@ func alertClockZh(at, now time.Time) string {
 
 // zhClock is provider.ResetClock in Chinese with these weekday names.
 func zhClock(at, now time.Time, weekdays [7]string) string {
-	at, now = at.Local(), now.Local()
-	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.Local) }
+	loc := settings.Location()
+	at, now = at.In(loc), now.In(loc)
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, loc) }
 	switch days := int(math.Round(day(at).Sub(day(now)).Hours() / 24)); {
 	case days <= 0:
 		return at.Format("15:04")
@@ -113,8 +125,9 @@ func alertWindowJa(name string) string {
 
 // alertClockJa is provider.ResetClock in Japanese.
 func alertClockJa(at, now time.Time) string {
-	at, now = at.Local(), now.Local()
-	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.Local) }
+	loc := settings.Location()
+	at, now = at.In(loc), now.In(loc)
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, loc) }
 	switch days := int(math.Round(day(at).Sub(day(now)).Hours() / 24)); {
 	case days <= 0:
 		return at.Format("15:04")
@@ -154,8 +167,9 @@ func alertWindowDe(name string) string {
 
 // alertClockDe is provider.ResetClock in German.
 func alertClockDe(at, now time.Time) string {
-	at, now = at.Local(), now.Local()
-	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.Local) }
+	loc := settings.Location()
+	at, now = at.In(loc), now.In(loc)
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, loc) }
 	switch days := int(math.Round(day(at).Sub(day(now)).Hours() / 24)); {
 	case days <= 0:
 		return "um " + at.Format("15:04")
@@ -173,7 +187,7 @@ func alertClockDe(at, now time.Time) string {
 func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now time.Time) (title, body string) {
 	title = a.Name
 	if a.User != "" {
-		title += " · " + a.User
+		title += " · " + provider.AccountShownOf(a.Provider, a.User) // as its card names it (#4416)
 	}
 	if a.Kind != "" {
 		return title, reminderText(lang, a, now)
@@ -198,9 +212,9 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 	}
 	pct := strconv.FormatFloat(math.Round(n*10)/10, 'f', -1, 64) + "%"
 	if lang == "zh" {
-		body = fmt.Sprintf("%s窗口已用 %s", alertWindowZh(a.Window), pct)
+		body = fmt.Sprintf("%s窗口已用 %s", alertWin(a, alertWindowZh), pct)
 		if left {
-			body = fmt.Sprintf("%s窗口剩余 %s", alertWindowZh(a.Window), pct)
+			body = fmt.Sprintf("%s窗口剩余 %s", alertWin(a, alertWindowZh), pct)
 		}
 		if a.ResetsAt != nil {
 			body += "，" + alertClockZh(*a.ResetsAt, now) + " 重置"
@@ -208,9 +222,9 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 		return title, body
 	}
 	if lang == "zh-TW" {
-		body = fmt.Sprintf("%s時段已用 %s", alertWindowZhTW(a.Window), pct)
+		body = fmt.Sprintf("%s時段已用 %s", alertWin(a, alertWindowZhTW), pct)
 		if left {
-			body = fmt.Sprintf("%s時段剩餘 %s", alertWindowZhTW(a.Window), pct)
+			body = fmt.Sprintf("%s時段剩餘 %s", alertWin(a, alertWindowZhTW), pct)
 		}
 		if a.ResetsAt != nil {
 			body += "，" + alertClockZhTW(*a.ResetsAt, now) + " 重置"
@@ -218,9 +232,9 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 		return title, body
 	}
 	if lang == "ja" {
-		body = fmt.Sprintf("%s枠を %s 使用", alertWindowJa(a.Window), pct)
+		body = fmt.Sprintf("%s枠を %s 使用", alertWin(a, alertWindowJa), pct)
 		if left {
-			body = fmt.Sprintf("%s枠の残り %s", alertWindowJa(a.Window), pct)
+			body = fmt.Sprintf("%s枠の残り %s", alertWin(a, alertWindowJa), pct)
 		}
 		if a.ResetsAt != nil {
 			body += "、" + alertClockJa(*a.ResetsAt, now) + " にリセット"
@@ -229,9 +243,9 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 	}
 	if lang == "de" {
 		pct = strings.Replace(pct, ".", ",", 1) // German decimal comma
-		body = fmt.Sprintf("%s: %s verbraucht", alertWindowDe(a.Window), pct)
+		body = fmt.Sprintf("%s: %s verbraucht", alertWin(a, alertWindowDe), pct)
 		if left {
-			body = fmt.Sprintf("%s: %s übrig", alertWindowDe(a.Window), pct)
+			body = fmt.Sprintf("%s: %s übrig", alertWin(a, alertWindowDe), pct)
 		}
 		if a.ResetsAt != nil {
 			body += ", Zurücksetzung " + alertClockDe(*a.ResetsAt, now)
@@ -255,6 +269,29 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 		return ""
 	}
 	at := *a.ResetsAt
+	if a.Kind == "lapses" {
+		n := strconv.FormatFloat(math.Round(a.Amount*100)/100, 'f', -1, 64)
+		if u := a.Unit; u != "" {
+			if u == "credits" {
+				u = map[string]string{"zh": "积分", "zh-TW": "點數", "ja": "クレジット", "de": "Credits"}[lang]
+				if u == "" {
+					u = "credits"
+				}
+			}
+			n += " " + u
+		}
+		switch lang {
+		case "zh":
+			return fmt.Sprintf("%s还剩 %s，将于 %s 过期，记得用掉", alertWin(a, alertWindowZh), n, alertClockZh(at, now))
+		case "zh-TW":
+			return fmt.Sprintf("%s還剩 %s，將於 %s 過期，記得用掉", alertWin(a, alertWindowZhTW), n, alertClockZhTW(at, now))
+		case "ja":
+			return fmt.Sprintf("%sが %s 残っています、%s に期限切れになります", alertWin(a, alertWindowJa), n, alertClockJa(at, now))
+		case "de":
+			return fmt.Sprintf("%s: noch %s übrig, verfällt %s", alertWin(a, alertWindowDe), strings.Replace(n, ".", ",", 1), alertClockDe(at, now))
+		}
+		return fmt.Sprintf("%s: %s left, expiring %s — use it before then", a.Window, n, provider.ResetClock(at, now))
+	}
 	if a.Kind == "expires" {
 		switch lang {
 		case "zh":
@@ -274,13 +311,13 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 	pct := strconv.FormatFloat(math.Round(max(0, 100-a.Used)*10)/10, 'f', -1, 64) + "%"
 	switch lang {
 	case "zh":
-		return fmt.Sprintf("%s窗口还剩 %s，%s 重置，记得用掉", alertWindowZh(a.Window), pct, alertClockZh(at, now))
+		return fmt.Sprintf("%s窗口还剩 %s，%s 重置，记得用掉", alertWin(a, alertWindowZh), pct, alertClockZh(at, now))
 	case "zh-TW":
-		return fmt.Sprintf("%s時段還剩 %s，%s 重置，記得用掉", alertWindowZhTW(a.Window), pct, alertClockZhTW(at, now))
+		return fmt.Sprintf("%s時段還剩 %s，%s 重置，記得用掉", alertWin(a, alertWindowZhTW), pct, alertClockZhTW(at, now))
 	case "ja":
-		return fmt.Sprintf("%s枠が %s 残っています、%s にリセット", alertWindowJa(a.Window), pct, alertClockJa(at, now))
+		return fmt.Sprintf("%s枠が %s 残っています、%s にリセット", alertWin(a, alertWindowJa), pct, alertClockJa(at, now))
 	case "de":
-		return fmt.Sprintf("%s: noch %s übrig, Zurücksetzung %s", alertWindowDe(a.Window), strings.Replace(pct, ".", ",", 1), alertClockDe(at, now))
+		return fmt.Sprintf("%s: noch %s übrig, Zurücksetzung %s", alertWin(a, alertWindowDe), strings.Replace(pct, ".", ",", 1), alertClockDe(at, now))
 	}
 	return fmt.Sprintf("%s: %s left, renews %s — use it before then", a.Window, pct, provider.ResetClock(at, now))
 }

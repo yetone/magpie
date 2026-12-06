@@ -36,13 +36,13 @@ func stepcodeDir(at place) string {
 			name = custom
 		}
 	}
-	return filepath.Join(at.home, name)
+	return at.join(name)
 }
 
 func stepcodeProvider(at place) any {
 	ms := make([]map[string]any, 0)
-	for _, m := range magpieModels("stepcode") {
-		ms = append(ms, piModelJSON(m, at.gw(), true))
+	for _, m := range sharedModels("stepcode") {
+		ms = append(ms, piModelJSON(piAsked("stepcode", m), at.gw(), true))
 	}
 	return map[string]any{
 		"name":    "magpie",
@@ -71,7 +71,7 @@ func readStepcodeTOML(path string) (stepcodeTOML, error) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return out, nil
 	}
-	if err := toml.Unmarshal(b, &out); err != nil {
+	if err := edit.UnmarshalTOML(b, &out); err != nil {
 		return out, fmt.Errorf("%s: %w", path, err)
 	}
 	return out, nil
@@ -312,7 +312,15 @@ func stepcodeIn(at place) *Agent {
 	modelsPath := filepath.Join(dir, "models.json")
 	authPath := filepath.Join(dir, "auth.json")
 
-	block := theirsKept(modelsPath, "providers."+magpieID, func() any { return stepcodeProvider(at) }, "models")
+	// an api the user set for the provider or a model is theirs (#8316),
+	// kept as in Pi's own models.json (piAPIsKept; not the whole
+	// piBlockKept, whose maxTokens and session-affinity rules are another
+	// change)
+	block := theirsKept(modelsPath, "providers."+magpieID, func() any {
+		v := stepcodeProvider(at)
+		piAPIsKept(modelsPath, v)
+		return v
+	}, "models")
 	// the entries of enabledModels a sync took out (scope_gone.go)
 	gone := at.key("stepcode.scope.gone")
 
@@ -431,7 +439,7 @@ func stepcodeIn(at place) *Agent {
 	a := &Agent{
 		ID:      "stepcode",
 		Name:    "StepCode",
-		Icon:    "stepfun-color",
+		Icon:    "stepfun",
 		Bin:     "step",
 		Aliases: []string{"step"},
 		Dir:     dir,
@@ -626,7 +634,7 @@ func stepcodeIn(at place) *Agent {
 					return nil
 				},
 				Options: func(cur map[string]string) []Option {
-					return append(ownOptions(authPath, cur["model"]), viaMagpie("stepcode", magpieID+"/")...)
+					return withVia(ownOptions(authPath, cur["model"]), "stepcode", magpieID+"/")
 				},
 			},
 		},

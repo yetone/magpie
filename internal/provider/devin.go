@@ -15,22 +15,23 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	toml "github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -64,7 +65,21 @@ func DevinCredentialsPath() string {
 	return filepath.Join(base, "devin", "credentials.toml")
 }
 
-var devinStatus = &cliIdentity{name: "devin", exe: func() string { return DevinExecutable() }, ask: askDevinStatus}
+var devinStatus = &cliIdentity{name: "devin", exe: func() string { return DevinExecutable() }, ask: askDevinStatus, mark: devinSignInMark}
+
+// devinSignInMark is the key credentials.toml keeps, hashed, as the mark
+// cliIdentity asks again on a change of; "" when it can't be read.
+func devinSignInMark() string {
+	b, err := readAccountFile(DevinCredentialsPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "none"
+	}
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
 
 // devinIdentity is who Devin's CLI says is signed in; see cliIdentity.
 func devinIdentity() (user, plan string, ok bool) {
@@ -183,13 +198,30 @@ type DevinFamily struct {
 	Models  []catalog.Model
 }
 
+// devinRouter says id is Adaptive or Fusion (the family or its model, in
+// any case): they route between models inside Devin's own agent, and
+// Devin's chat API answers either with 502 "no API providers are
+// available". The plugin leaves them out of its list (parseFamilies).
+func devinRouter(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	return id == "adaptive" || id == "fusion"
+}
+
+// withoutDevinRouters is ids less Adaptive and Fusion.
+func withoutDevinRouters(ids []string) []string {
+	if !slices.ContainsFunc(ids, devinRouter) {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), devinRouter)
+}
+
 // devinModelsFlatten is the family list as a flat catalog: the family's
 // follow-newest id, then each of its variants. Adaptive and Fusion, which
 // route between models inside Devin's own agent, aren't served by the API.
 func devinModelsFlatten(families []DevinFamily) []catalog.Model {
 	var out []catalog.Model
 	for _, f := range families {
-		if id := strings.ToLower(f.UID); id == "adaptive" || id == "fusion" {
+		if devinRouter(f.UID) {
 			continue
 		}
 		// Devin's own numbers, which its list gives each variant and the family
@@ -308,7 +340,7 @@ func devinDeclaredImages() map[string]*bool {
 	return out
 }
 
-var devinEffort = regexp.MustCompile(`-(none|min|minimal|low|medium|high|xhigh|max|fast|priority)$`)
+var devinEffort = lazyre.New(`-(none|min|minimal|low|medium|high|xhigh|max|fast|priority)$`)
 
 // devinKnown is models.dev's window and reply cap for a model id, with the
 // effort suffix taken off: claude-opus-5-5-high-fast has claude-opus-5-5's.
@@ -370,8 +402,8 @@ var devinFamiliesCache struct {
 	// after devinFamiliesRetry, not on every call
 	failed time.Time
 	err    error
-	// asking is closed when the ask in flight ends; nil with none
-	asking chan struct{}
+	// asking is the ask in flight; nil with none
+	asking *inFlight
 }
 
 const (
@@ -418,8 +450,10 @@ func DevinFamilies(ctx context.Context) ([]DevinFamily, error) {
 	if ctx.Value(devinNoWaitKey{}) != nil {
 		return nil, errDevinAsking
 	}
+	ended, stop := done.ended()
+	defer stop()
 	select {
-	case <-done:
+	case <-ended:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -435,13 +469,13 @@ func DevinFamilies(ctx context.Context) ([]DevinFamily, error) {
 }
 
 // devinAskLocked starts reading the CLI's list, unless a read is under
-// way; the channel closes when it ends. devinFamiliesCache is held.
-func devinAskLocked() chan struct{} {
+// way, and gives that read. devinFamiliesCache is held.
+func devinAskLocked() *inFlight {
 	c := &devinFamiliesCache
 	if c.asking != nil {
 		return c.asking
 	}
-	done := make(chan struct{})
+	done := newInFlight()
 	c.asking = done
 	go func() {
 		families, err := askDevinFamilies(context.Background())
@@ -452,7 +486,7 @@ func devinAskLocked() chan struct{} {
 			c.families, c.at, c.failed, c.err = families, time.Now(), time.Time{}, nil
 		}
 		c.asking = nil
-		close(done)
+		done.end()
 		c.Unlock()
 	}()
 	return done
@@ -622,7 +656,7 @@ func DevinAuthAt(home string) (key, server string, err error) {
 		Key    string `toml:"windsurf_api_key"`
 		Server string `toml:"api_server_url"`
 	}
-	if err := toml.Unmarshal(b, &c); err != nil {
+	if err := edit.UnmarshalTOML(b, &c); err != nil {
 		return "", "", fmt.Errorf("%s: %w", path, err)
 	}
 	if c.Key == "" {
@@ -800,6 +834,35 @@ func devinTierOf(id string) (tier, level string) {
 		}
 	}
 	return "", devinLevel(id)
+}
+
+// DevinModelEffort splits a Devin variant id into the model it runs and the
+// effort it runs at, the way its own logs name a call (generation_model):
+// swe-2-high is ("swe-2", "high"), claude-opus-5-5-high-fast
+// ("claude-opus-5-5-fast", "high"), and an id that names no effort
+// (glm-5-2-1m, swe-1-6-fast) is itself with none. No family list is needed:
+// the effort and tier words are Devin's own (devinLevels, devinTiers).
+func DevinModelEffort(id string) (model, effort string) {
+	tier, level := devinTierOf(id)
+	if level == "" {
+		return id, ""
+	}
+	rest, sep := id, ""
+	if tier != "" {
+		rest, sep = id[:len(id)-len(tier)-1], id[len(id)-len(tier)-1:len(id)-len(tier)]
+	}
+	low := strings.ToLower(rest)
+	for _, l := range devinLevels {
+		if l.level != level {
+			continue
+		}
+		for _, s := range []string{"-", "_"} {
+			if strings.HasSuffix(low, s+l.word) {
+				return rest[:len(rest)-len(l.word)-1] + sep + id[len(id)-len(tier):], level
+			}
+		}
+	}
+	return id, level
 }
 
 // devinEffortOf is the effort a Devin id runs at, in a tier or not.

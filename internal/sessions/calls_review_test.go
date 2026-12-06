@@ -175,7 +175,8 @@ func TestRequestShardsAreBoundedAndIndependent(t *testing.T) {
 	if err := os.Remove(b); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(Calls(time.Time{})); n != 5851 {
+	// its calls are kept as it goes (kept_gone.go), and its shard goes
+	if n := len(Calls(time.Time{})); n != 6001 {
 		t.Fatal(n)
 	}
 	if _, err := os.Stat(callCachePath(b)); !os.IsNotExist(err) {

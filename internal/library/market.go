@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -14,15 +15,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/iconproxy"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // The market is where the page finds MCP servers and skills to add in one
@@ -61,8 +64,12 @@ type MarketServer struct {
 	SignIn   bool `json:"signIn,omitempty"`
 	Featured bool `json:"featured,omitempty"`
 	// OptIn is one no agent is given unless it is picked for it
-	OptIn  bool    `json:"optIn,omitempty"`
-	Inputs []Input `json:"inputs"`
+	OptIn bool `json:"optIn,omitempty"`
+	// Unready is why one of magpie's own can't answer yet (nothing it
+	// needs is set up, or Settings turned it off), from the GUI, which
+	// knows: its tools still answer, with the same words
+	Unready string  `json:"unready,omitempty"`
+	Inputs  []Input `json:"inputs"`
 	// Have is the library's server that is this one
 	Have string `json:"have,omitempty"`
 	// Match is one found at the address searched for: its repository, page,
@@ -92,6 +99,16 @@ func secretEnv(key, label, where string) Input {
 // package is published, its endpoint answers.
 var featured = []MarketServer{
 	selfServer(),
+	browserServer(),
+	searchServer(),
+	visionServer(),
+	memoryServer(),
+	sessionsServer(),
+	settingsServer(),
+	artifactsServer(),
+	evermeServer(),
+	nowledgeServer(),
+	hindsightServer(),
 	remoteServer("context7", "Context7", "Upstash", gh("upstash"), "https://mcp.context7.com/mcp",
 		"Up-to-date documentation and code examples for any library, straight into the prompt.", false,
 		Input{Key: "CONTEXT7_API_KEY", Where: "header", Label: "API key", Description: "Optional — raises the rate limit. From context7.com/dashboard", Secret: true, format: "{}"}),
@@ -106,6 +123,9 @@ var featured = []MarketServer{
 		"Ask questions about any public GitHub repository and read its generated wiki.", false),
 	remoteServer("exa", "Exa", "Exa", gh("exa-labs"), "https://mcp.exa.ai/mcp",
 		"Web search and code search built for agents, with clean page contents.", false),
+	remoteServer("anysearch", "AnySearch", "AnySearch", gh("anysearch-ai"), "https://api.anysearch.com/mcp",
+		"Real-time web search, vertical searches (finance, papers, code, security and more) and full pages as Markdown.", false,
+		Input{Key: "Authorization", Where: "header", Label: "API key", Description: "Optional — raises the rate limit. From anysearch.com/console/api-keys", Placeholder: "as_sk_…", Secret: true, format: "Bearer {}"}),
 	localServer("filesystem", "Filesystem", "Model Context Protocol", gh("modelcontextprotocol"), "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
 		"Read, write and search files, limited to the folders you allow.", "npx", []string{"-y", "@modelcontextprotocol/server-filesystem"},
 		Input{Key: "dir", Where: "arg", Label: "Folder", Description: "The folder it may read and write", Placeholder: "~/code", Required: true}),
@@ -127,6 +147,8 @@ var featured = []MarketServer{
 		"Search, read and write pages and databases in your Notion workspace.", true),
 	remoteServer("atlassian", "Atlassian", "Atlassian", gh("atlassian"), "https://mcp.atlassian.com/v1/mcp",
 		"Jira issues and Confluence pages from Atlassian Cloud.", true),
+	figmaServer(),
+	figmaDesktopServer(),
 	remoteServer("supabase", "Supabase", "Supabase", gh("supabase"), "https://mcp.supabase.com/mcp",
 		"Manage Supabase projects: tables, SQL, migrations, logs and edge functions.", true),
 	remoteServer("stripe", "Stripe", "Stripe", gh("stripe"), "https://mcp.stripe.com",
@@ -135,6 +157,8 @@ var featured = []MarketServer{
 		"Projects, deployments and logs on Vercel, and its documentation.", true),
 	remoteServer("neon", "Neon", "Neon", gh("neondatabase"), "https://mcp.neon.tech/mcp",
 		"Serverless Postgres on Neon: projects, branches and SQL.", true),
+	remoteServer("coderabbit", "CodeRabbit", "CodeRabbit", gh("coderabbitai"), "https://mcp.coderabbit.ai/",
+		"CodeRabbit's reviews, pull requests, coding tasks and Triage, as you. For an organization in the EU region, edit the address to https://mcp.eu.coderabbit.ai/.", true),
 	remoteServer("cloudflare-docs", "Cloudflare Docs", "Cloudflare", gh("cloudflare"), "https://docs.mcp.cloudflare.com/mcp",
 		"Search Cloudflare's documentation.", false),
 	remoteServer("microsoft-learn", "Microsoft Learn", "Microsoft", gh("microsoft"), "https://learn.microsoft.com/api/mcp",
@@ -162,14 +186,180 @@ const magpieCommand = "magpie"
 const selfServerName = "magpie-image"
 
 // selfServer is magpie's own image generation server: generate_image makes
-// an image with the model Settings → Images → Image generation names, saved
+// an image with the model Settings → Models → Images → Image generation names, saved
 // in the project. It costs what the model does, so it is given only to the
 // agents picked for it.
 func selfServer() MarketServer {
 	m := localServer(selfServerName, "Magpie Image", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
-		"Generate and edit images with the image model set in Magpie (Settings → Images), and make short videos with a video model set up in Magpie (Grok Imagine, Seedance), saved in the project.", magpieCommand, []string{"mcp", "image"})
+		"Generate and edit images with the image model set in Magpie (Settings › Models › Images), and make short videos with a video model set up in Magpie (Grok Imagine, Seedance), saved in the project.", magpieCommand, []string{"mcp", "image"})
 	m.OptIn = true
 	return m
+}
+
+// browserServerName is the name Magpie Browser's server is written under.
+const browserServerName = "magpie-browser"
+
+// browserServer is Magpie Browser: the agent uses the user's own browser,
+// its tabs signed in to the sites they use, through the extension magpie
+// sets up (gateway/browser.go). It acts as the user wherever they are
+// signed in, so it is given only to the agents picked for it.
+func browserServer() MarketServer {
+	m := localServer(browserServerName, "Magpie Browser", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Use your own browser: your tabs, signed in to the sites you use. Open pages, click, type, upload, read and take screenshots, through the Magpie Browser extension.", magpieCommand, []string{"mcp", "browser"})
+	m.OptIn = true
+	return m
+}
+
+// searchServerName is the name Magpie Web Search's server is written
+// under, the name the gateway's own search server goes by (ownMCP).
+const searchServerName = "magpie-web-search"
+
+// searchServer is Magpie Web Search: magpie's web search (Settings ›
+// Models › Web search) as a web_search and a web_fetch tool, through
+// `magpie mcp search`, which passes each call to the gateway's
+// SearchMCPPath. Settings named it, by its address only, and the Library
+// didn't have it (lutra_fs on Discord). A search costs what the searcher
+// or the search API it asks charges, and an agent mostly has a search of
+// its own, so it is given only to the agents picked for it.
+func searchServer() MarketServer {
+	m := localServer(searchServerName, "Magpie Web Search", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Search the web with the search set in Magpie (Settings › Models › Web search), and read a page by its URL.", magpieCommand, []string{"mcp", "search"})
+	m.OptIn = true
+	return m
+}
+
+// visionServerName is the name Magpie Image Recognition's server is
+// written under, the name the gateway's own image recognition server goes
+// by (ownMCP).
+const visionServerName = "magpie-vision"
+
+// visionServer is Magpie Image Recognition: magpie's image recognition
+// (Settings › Models › Images › Image recognition) as an analyze_image
+// tool, through `magpie mcp vision`, which passes each call to the
+// gateway's VisionMCPPath. Settings named it by its address only, and the
+// Library had image generation and search but not it (matrix0487 on
+// Discord, #4653). A look costs what the model that sees charges, and
+// most agents' models see for themselves, so it is given only to the
+// agents picked for it.
+func visionServer() MarketServer {
+	m := localServer(visionServerName, "Magpie Image Recognition", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Read an image (a file, a URL, a screenshot) with the image recognition model set in Magpie (Settings › Models › Images), for a model that can't see.", magpieCommand, []string{"mcp", "vision"})
+	m.OptIn = true
+	return m
+}
+
+// memoryServerName is the name Magpie Memory's server is written under,
+// the name the gateway's own memory server goes by (ownMCP).
+const memoryServerName = "magpie-memory"
+
+// memoryServer is Magpie Memory: what is known about the user, kept by
+// magpie for every agent, as memory_search, memory_save, memory_forget and
+// memory_context,
+// through `magpie mcp memory`, which passes each call to the gateway's
+// MemoryMCPPath with the folder the agent started it in. It is there to be
+// shared and costs nothing, so, unlike magpie's other servers, it is given
+// to every agent that can take it.
+func memoryServer() MarketServer {
+	return localServer(memoryServerName, "Magpie Memory", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Memory shared by every agent: your preferences, rules and what each project needs, kept in Magpie. Agents search it when they start a task and before asking again, and save what you ask them to remember.", magpieCommand, []string{"mcp", "memory"})
+}
+
+// sessionsServerName is the name Magpie Sessions' server is written
+// under, the name the gateway's own sessions server goes by (ownMCP).
+const sessionsServerName = "magpie-sessions"
+
+// sessionsServer is Magpie Sessions: what was said in every agent's
+// sessions on this computer, as search_sessions and read_session, through
+// `magpie mcp sessions`, which passes each call to the gateway's
+// SessionsMCPPath (cryingLiu on X). An agent given it reads the user's
+// other conversations, so it is given only to the agents picked for it.
+func sessionsServer() MarketServer {
+	m := localServer(sessionsServerName, "Magpie Sessions", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Search and read what was said in every agent's sessions on this computer: an earlier conversation, decision or fix, from Claude Code, Codex or any agent Magpie reads.", magpieCommand, []string{"mcp", "sessions"})
+	m.OptIn = true
+	return m
+}
+
+// settingsServerName is the name Magpie Settings' server is written
+// under, the name the gateway's own settings server goes by (ownMCP).
+const settingsServerName = "magpie-settings"
+
+// settingsServer is Magpie Settings: how magpie is set up (agents and
+// their models, providers with no key or token, routing groups,
+// settings), and its model and routing settings changed, through `magpie
+// mcp settings`, which passes each call to the gateway's SettingsMCPPath
+// (gandli on X). An agent given it changes what other agents run on, so
+// it is given only to the agents picked for it.
+func settingsServer() MarketServer {
+	m := localServer(settingsServerName, "Magpie Settings", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Read how Magpie is set up (agents and their models, providers, routing groups, settings) and change an agent's model or a model setting when you ask. No key or sign-in is read, and nothing is removed.", magpieCommand, []string{"mcp", "settings"})
+	m.OptIn = true
+	return m
+}
+
+// evermeServer is EverMe's memory (EverMind-AI/EverMe, @everme/memory-mcp,
+// the generic stdio server its README gives for any MCP host): mem_search,
+// mem_context, mem_save_fact and mem_save_turn against the EverMe backend.
+// The agent id and token are what `evercli auth login` and the EverMe
+// console issue (evt_...); the managed backend's address is the README's
+// own and EVERME_API_BASE can be edited for a self-hosted one (OipsAnthony
+// on X).
+func evermeServer() MarketServer {
+	m := localServer("everme-memory", "EverMe Memory", "EverMind", gh("EverMind-AI"), "https://github.com/EverMind-AI/EverMe",
+		"Cross-device, cross-agent memory from EverMe, as a second memory beside Magpie Memory: agents search it and save facts to it.", "npx", []string{"-y", "@everme/memory-mcp"},
+		Input{Key: "EVERME_AGENT_ID", Where: "env", Label: "Agent ID", Description: "agt_… , from EverMe (evercli auth login)", Placeholder: "agt_…", Required: true},
+		Input{Key: "EVERME_AGENT_TOKEN", Where: "env", Label: "Agent token", Description: "evt_… , never an emk_ account key", Placeholder: "evt_…", Secret: true, Required: true})
+	m.server.Env = map[string]string{"EVERME_API_BASE": "https://api.everme.evermind.ai"}
+	return m
+}
+
+// nowledgeServer is Nowledge Mem's own MCP endpoint, the Streamable HTTP
+// one Mem serves at 127.0.0.1:14242/mcp on the computer it runs on
+// (mem.nowledge.co/docs/integrations). A Mem reached through Access
+// Anywhere takes its API key in the Authorization header and its tunnel's
+// address, both edited after adding (OipsAnthony on X).
+func nowledgeServer() MarketServer {
+	return remoteServer("nowledge-mem", "Nowledge Mem", "Nowledge", gh("nowledge-co"), "http://127.0.0.1:14242/mcp",
+		"Nowledge Mem's graph memory, as a second memory beside Magpie Memory. Mem must be running on this computer; for a remote Mem, edit the address and add its API key.", false,
+		Input{Key: "Authorization", Where: "header", Label: "API key", Description: "Optional — only for a Mem reached over Access Anywhere", Placeholder: "nmem_…", Secret: true, format: "Bearer {}"})
+}
+
+// hindsightServer is Hindsight's own MCP endpoint (vectorize-io/hindsight,
+// hindsight-api's MCPMiddleware): Streamable HTTP at /mcp on its API port,
+// 8888 in its Docker image. On /mcp the bank comes from the X-Bank-Id
+// header, Hindsight's default bank when there is none; a key is asked for
+// only when its tenant extension is set, as Authorization: Bearer. Its
+// own LLM is any OpenAI-compatible endpoint (HINDSIGHT_API_LLM_BASE_URL),
+// so it can be magpie's gateway (zysicyj on X).
+func hindsightServer() MarketServer {
+	return remoteServer("hindsight", "Hindsight", "Vectorize", gh("vectorize-io"), "http://localhost:8888/mcp",
+		"Hindsight's memory banks, as a second memory beside Magpie Memory. Hindsight must be running (port 8888). Its own LLM can be Magpie's gateway: point HINDSIGHT_API_LLM_BASE_URL at it.", false,
+		Input{Key: "X-Bank-Id", Where: "header", Label: "Bank ID", Description: "Empty uses Hindsight's default bank", Placeholder: "default"},
+		Input{Key: "Authorization", Where: "header", Label: "API key", Description: "Only when Hindsight asks for one (HINDSIGHT_API_TENANT_API_KEY)", Secret: true, format: "Bearer {}"})
+}
+
+// figmaServer is Figma's remote MCP server. Its sign-in admits only the
+// clients Figma lists (dynamic client registration answers any other 403,
+// #1619), so magpie can't sign in to it and neither can the MCP router:
+// it is added direct (Server.Hub), and each agent given it signs in there
+// itself. The registry lists it as com.figma.mcp/mcp, which named it
+// "mcp" (shortName).
+func figmaServer() MarketServer {
+	m := remoteServer("figma", "Figma", "Figma", gh("figma"), "https://mcp.figma.com/mcp",
+		"Design context, variables and screenshots from Figma files. Figma admits only the apps it lists (Claude Code, Codex, Cursor…), so each agent signs in itself.", true)
+	m.server.Hub = HubDirect
+	return m
+}
+
+// figmaDesktopServer is the MCP server Figma's desktop app runs on this
+// computer (developers.figma.com/docs/figma-mcp-server/local-server-installation):
+// Streamable HTTP at 127.0.0.1:3845/mcp, no sign-in, any client. It
+// listens on loopback alone, so the router, which reaches it from this
+// computer, serves it to agents in WSL and on the LAN too (RockyShowlle
+// on X).
+func figmaDesktopServer() MarketServer {
+	return remoteServer("figma-desktop", "Figma Desktop", "Figma", gh("figma"), "http://127.0.0.1:3845/mcp",
+		"Figma's desktop app's own MCP server, open to any agent. Figma must be open, with Dev Mode's \"Enable desktop MCP server\" on.", false)
 }
 
 // selfCommand is the server's command and env for this magpie: its binary
@@ -195,6 +385,7 @@ var homepages = map[string]string{
 	"github":          "https://github.com/github/github-mcp-server",
 	"deepwiki":        "https://deepwiki.com",
 	"exa":             "https://docs.exa.ai/reference/exa-mcp",
+	"anysearch":       "https://github.com/anysearch-ai/anysearch-mcp-server",
 	"sentry":          "https://docs.sentry.io/product/sentry-mcp/",
 	"linear":          "https://linear.app/docs/mcp",
 	"notion":          "https://developers.notion.com/docs/mcp",
@@ -203,9 +394,14 @@ var homepages = map[string]string{
 	"stripe":          "https://docs.stripe.com/mcp",
 	"vercel":          "https://vercel.com/docs/mcp/vercel-mcp",
 	"neon":            "https://neon.com/docs/ai/neon-mcp-server",
+	"coderabbit":      "https://docs.coderabbit.ai/api/mcp",
 	"cloudflare-docs": "https://github.com/cloudflare/mcp-server-cloudflare",
 	"microsoft-learn": "https://github.com/MicrosoftDocs/mcp",
 	"huggingface":     "https://huggingface.co/settings/mcp",
+	"nowledge-mem":    "https://mem.nowledge.co/docs/integrations",
+	"hindsight":       "https://hindsight.vectorize.io/developer/mcp-server",
+	"figma":           "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+	"figma-desktop":   "https://developers.figma.com/docs/figma-mcp-server/local-server-installation/",
 }
 
 func init() {
@@ -224,6 +420,38 @@ func init() {
 // registryURL is the MCP Registry's; a variable for tests.
 var registryURL = "https://registry.modelcontextprotocol.io/v0/servers"
 
+//go:embed market_servers.json
+var serversSnapshot []byte
+
+// popularServers are the registry's servers whose repositories have the
+// most stars on GitHub, most first, offered after the featured ones before
+// anything is searched. The registry lists tens of thousands, by name, so
+// they come from a crawl of it shipped with magpie (market_servers.json).
+// One a featured server already is, or two that start the same thing, is
+// offered once.
+var popularServers = sync.OnceValue(func() []MarketServer { return readPopular(serversSnapshot) })
+
+func readPopular(b []byte) []MarketServer {
+	var snap []registryServer
+	if json.Unmarshal(b, &snap) != nil {
+		return nil
+	}
+	out := []MarketServer{}
+	seen := map[string]bool{}
+	for _, m := range featured {
+		seen[serverKey(&m.server)] = true
+	}
+	for i := range snap {
+		m, ok := fromRegistry(&snap[i])
+		if !ok || seen[serverKey(&m.server)] {
+			continue
+		}
+		seen[serverKey(&m.server)] = true
+		out = append(out, m)
+	}
+	return out
+}
+
 // seenServers are the registry's servers the page was last shown, for one to
 // be installed by its id.
 var seenServers = struct {
@@ -231,37 +459,62 @@ var seenServers = struct {
 	m map[string]MarketServer
 }{m: map[string]MarketServer{}}
 
-// MarketServers is what the market shows for a search: the featured servers
-// that match it, then the registry's. A search that is an address — a
+// MarketServers is what the market shows for a search: with no search, the
+// featured and every popular server in their curated order. A word search
+// ranks all matching sources together. A search that is an address — a
 // repository, a page, an endpoint, a package — finds the ones at it.
 func MarketServers(q string) ([]MarketServer, error) {
-	q = strings.ToLower(strings.TrimSpace(q))
+	raw := strings.TrimSpace(q)
+	q = strings.ToLower(raw)
 	addr := address(q)
 	var out []MarketServer
-	for _, m := range featured {
-		switch {
-		case addr != "":
-			if addrScore(addr, m.addrs) > 0 {
-				m.Match = true
-				out = append(out, m)
-			}
-		case q == "" || strings.Contains(strings.ToLower(m.Title+" "+m.ID+" "+m.Publisher+" "+m.Description+" "+packageOf(&m.server)), q):
-			out = append(out, m)
-		}
-	}
-	var err error
-	if q != "" {
-		var found []MarketServer
-		if addr != "" {
-			found, err = searchRegistryAt(addr)
-		} else {
-			found, err = searchRegistry(q)
-		}
-		for _, f := range found {
-			if !slices.ContainsFunc(out, func(m MarketServer) bool { return serverKey(&m.server) == serverKey(&f.server) }) {
+	seen := map[string]bool{}
+	add := func(list []MarketServer) {
+		for _, f := range list {
+			if k := serverKey(&f.server); !seen[k] {
+				seen[k] = true
 				out = append(out, f)
 			}
 		}
+	}
+	pick := func(list []MarketServer) []MarketServer {
+		var got []MarketServer
+		for _, m := range list {
+			switch {
+			case addr != "":
+				if addrScore(addr, m.addrs) > 0 {
+					m.Match = true
+					got = append(got, m)
+				}
+			case q == "":
+				got = append(got, m)
+			}
+		}
+		return got
+	}
+	var err error
+	switch {
+	case q == "":
+		add(featured)
+		add(popularServers())
+	case addr != "":
+		add(pick(featured))
+		add(pick(popularServers()))
+		var found []MarketServer
+		found, err = searchAt(raw, addr)
+		add(found)
+	default:
+		found, ferr := searchWords(q)
+		err = ferr
+		var ranked []scored
+		for _, list := range [][]MarketServer{featured, found, popularServers()} {
+			for _, m := range list {
+				if score, ok := marketScore(m, q); ok {
+					ranked = append(ranked, scored{m: m, score: score})
+				}
+			}
+		}
+		out = best(ranked)
 	}
 	if out == nil {
 		out = []MarketServer{}
@@ -274,21 +527,117 @@ func MarketServers(q string) ([]MarketServer, error) {
 	return out, err
 }
 
+// marketScore ranks a word search independently of where a server came from.
+// Names and packages are much stronger signals than a description mention.
+func marketScore(m MarketServer, q string) (int, bool) {
+	score := 0
+	for _, field := range []string{m.Name, m.Title, m.ID, packageOf(&m.server), m.Publisher} {
+		score = max(score, marketFieldScore(field, q))
+	}
+	if descriptionScore := marketDescriptionScore(m.Description, q); descriptionScore > score {
+		score = descriptionScore
+	}
+	if score == 0 {
+		return 0, false
+	}
+	if m.Featured {
+		score++
+	}
+	return score, true
+}
+
+func marketFieldScore(field, q string) int {
+	field = strings.ToLower(field)
+	switch {
+	case field == q:
+		return 10000
+	case strings.HasPrefix(field, q):
+		return 8000
+	case marketWordMatch(field, q):
+		return 7000
+	case strings.Contains(field, q):
+		return 6000
+	default:
+		return 0
+	}
+}
+
+func marketDescriptionScore(description, q string) int {
+	if marketWordMatch(description, q) {
+		return 1000
+	}
+	// inside a word: only a query long enough not to be part of many
+	// (rea is in read, real, area); in a script written without spaces
+	// (Chinese) a word has no edges to look for
+	if (len([]rune(q)) > 3 || !ascii(q)) && strings.Contains(strings.ToLower(description), q) {
+		return 500
+	}
+	return 0
+}
+
+func marketWordMatch(text, q string) bool {
+	text = strings.ToLower(text)
+	for start := 0; ; {
+		i := strings.Index(text[start:], q)
+		if i < 0 {
+			return false
+		}
+		i += start
+		before := i == 0 || !marketWordBefore(text, i)
+		after := i+len(q) == len(text) || !marketWordAt(text, i+len(q))
+		if before && after {
+			return true
+		}
+		start = i + len(q)
+	}
+}
+
+func marketWordBefore(text string, byteIndex int) bool {
+	if byteIndex <= 0 || byteIndex > len(text) {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(text[:byteIndex])
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
+}
+
+func marketWordAt(text string, byteIndex int) bool {
+	if byteIndex < 0 || byteIndex >= len(text) {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(text[byteIndex:])
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
+}
+
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 // serverKey is what a server is, whatever it's called: its URL, or the
 // command and the package it starts.
 func serverKey(s *Server) string {
 	if s.Remote() {
 		return strings.TrimSuffix(strings.ToLower(s.URL), "/")
 	}
-	if len(s.Args) == 2 && s.Args[0] == "mcp" && s.Args[1] == "image" {
-		return "magpie mcp image" // magpie's own, wherever its binary is
+	if len(s.Args) == 2 && s.Args[0] == "mcp" && (s.Args[1] == "image" || s.Args[1] == "browser" || s.Args[1] == "search" || s.Args[1] == "vision" || s.Args[1] == "memory" || s.Args[1] == "sessions" || s.Args[1] == "settings" || s.Args[1] == "artifacts") {
+		return "magpie mcp " + s.Args[1] // magpie's own, wherever its binary is
 	}
-	for _, a := range s.Args {
+	uv := progName(s.Command) == "uvx"
+	for i := 0; i < len(s.Args); i++ {
+		a := s.Args[i]
+		if uv && a != "--from" && uvOpts[a] { // uvx -p 3.13: the value is not the package
+			i++
+			continue
+		}
 		if a == "" || strings.HasPrefix(a, "-") || a == "run" {
 			continue
 		}
-		if i := strings.LastIndex(a, "@"); i > 0 { // @scope/pkg@latest → @scope/pkg
-			a = a[:i]
+		if j := strings.LastIndex(a, "@"); j > 0 { // @scope/pkg@latest → @scope/pkg
+			a = a[:j]
 		}
 		return s.Command + " " + a
 	}
@@ -321,21 +670,7 @@ type registryServer struct {
 		URL     string        `json:"url"`
 		Headers []registryVar `json:"headers"`
 	} `json:"remotes"`
-	Packages []struct {
-		RegistryType string                `json:"registryType"`
-		Identifier   string                `json:"identifier"`
-		Transport    struct{ Type string } `json:"transport"`
-		Env          []registryVar         `json:"environmentVariables"`
-		Arguments    []struct {
-			Type        string `json:"type"`
-			Name        string `json:"name"`
-			Value       string `json:"value"`
-			Default     string `json:"default"`
-			ValueHint   string `json:"valueHint"`
-			Description string `json:"description"`
-			IsRequired  bool   `json:"isRequired"`
-		} `json:"packageArguments"`
-	} `json:"packages"`
+	Packages []registryPackage `json:"packages"`
 }
 
 type registryVar struct {
@@ -346,7 +681,7 @@ type registryVar struct {
 	IsSecret    bool   `json:"isSecret"`
 }
 
-var placeholderRe = regexp.MustCompile(`\{[^{}]*\}`)
+var placeholderRe = lazyre.New(`\{[^{}]*\}`)
 
 // listed is an active server the registry lists, as the market
 // offers it.
@@ -367,7 +702,7 @@ func fetchRegistry(q string) ([]listed, error) {
 			} `json:"_meta"`
 		} `json:"servers"`
 	}
-	if err := getJSON(u, &body); err != nil {
+	if err := getJSONBy(registryClient, u, &body); err != nil {
 		return nil, &SearchError{Source: "the MCP Registry", Err: err}
 	}
 	var list []listed
@@ -451,10 +786,34 @@ func offer(list []scored) []MarketServer {
 		clear(seenServers.m)
 	}
 	for i, s := range list {
-		if i == 30 {
+		if i == 100 {
 			break
 		}
 		seenServers.m[s.m.ID] = s.m
+		out = append(out, s.m)
+	}
+	return out
+}
+
+// best is a word search's servers from every source, each once at its best
+// score, best first; among equals, in the order the sources gave them
+// (featured, the registry's by its rank, popular). None is dropped: a
+// search for a word lists everything that has it, as before (#7891).
+func best(list []scored) []MarketServer {
+	at := map[string]int{}
+	var unique []scored
+	for _, s := range list {
+		k := serverKey(&s.m.server)
+		if i, ok := at[k]; ok {
+			unique[i].score = max(unique[i].score, s.score)
+			continue
+		}
+		at[k] = len(unique)
+		unique = append(unique, s)
+	}
+	sort.SliceStable(unique, func(i, j int) bool { return unique[i].score > unique[j].score })
+	out := make([]MarketServer, 0, len(unique))
+	for _, s := range unique {
 		out = append(out, s.m)
 	}
 	return out
@@ -487,6 +846,13 @@ func rank(r *registryServer, m MarketServer, q string) int {
 		s -= 60
 	}
 	return s
+}
+
+// brandIcons are logos the registry doesn't carry, by repository, taken
+// from the project's own site, so its server isn't shown with its owner's
+// avatar.
+var brandIcons = map[string]string{
+	"https://github.com/morluto/rea": "https://rea.tools/assets/favicon.svg", // MIT, the site's own favicon
 }
 
 // fromRegistry is what a registry entry becomes in the library: its remote
@@ -527,6 +893,9 @@ func fromRegistry(r *registryServer) (MarketServer, bool) {
 			break
 		}
 	}
+	if m.Icon == "" {
+		m.Icon = brandIcons[strings.ToLower(strings.TrimSuffix(r.Repository.URL, "/"))]
+	}
 	if m.Icon == "" && owner != "" {
 		m.Icon = gh(owner)
 	}
@@ -559,55 +928,23 @@ func fromRegistry(r *registryServer) (MarketServer, bool) {
 		}
 	}
 	for _, want := range []string{"npm", "pypi", "oci"} {
-		for _, p := range r.Packages {
+		for i, p := range r.Packages {
 			if p.RegistryType != want || p.Identifier == "" || (p.Transport.Type != "" && p.Transport.Type != "stdio") {
 				continue
 			}
-			s.Transport, m.Transport = "stdio", "stdio"
-			switch want {
-			case "npm":
-				s.Command, s.Args = "npx", []string{"-y", p.Identifier}
-			case "pypi":
-				s.Command, s.Args = "uvx", []string{p.Identifier}
-			case "oci":
-				s.Command, s.Args = "docker", []string{"run", "-i", "--rm"}
+			cmd, args, inputs, ok := launchLine(&r.Packages[i])
+			if !ok { // not a line magpie can start; another package may be
+				continue
 			}
-			m.Runs = s.Command
+			s.Transport, m.Transport = "stdio", "stdio"
+			s.Command, s.Args, m.Runs = cmd, args, cmd
 			for _, e := range p.Env {
 				if !e.IsRequired && !e.IsSecret {
 					continue
 				}
 				m.Inputs = append(m.Inputs, Input{Key: e.Name, Where: "env", Label: e.Name, Description: e.Description, Secret: e.IsSecret, Required: e.IsRequired})
-				if want == "oci" {
-					s.Args = append(s.Args, "-e", e.Name)
-				}
 			}
-			if want == "oci" {
-				s.Args = append(s.Args, p.Identifier)
-			}
-			for i, a := range p.Arguments {
-				v := a.Value
-				if v == "" {
-					v = a.Default
-				}
-				if placeholderRe.MatchString(v) {
-					v = ""
-				}
-				switch {
-				case v != "" && a.Type == "named":
-					s.Args = append(s.Args, a.Name, v)
-				case v != "":
-					s.Args = append(s.Args, v)
-				case a.IsRequired && a.Type != "named":
-					label := a.ValueHint
-					if label == "" {
-						label = fmt.Sprintf("Argument %d", i+1)
-					}
-					m.Inputs = append(m.Inputs, Input{Key: fmt.Sprintf("arg%d", i), Where: "arg", Label: label, Description: a.Description, Required: true})
-				case a.IsRequired:
-					return MarketServer{}, false // a named argument magpie can't fill
-				}
-			}
+			m.Inputs = append(m.Inputs, inputs...)
 			return m, true
 		}
 	}
@@ -653,29 +990,41 @@ func marketServer(id string) (MarketServer, bool) {
 	if i := slices.IndexFunc(featured, func(m MarketServer) bool { return m.ID == id }); i >= 0 {
 		return featured[i], true
 	}
+	list := popularServers()
+	if i := slices.IndexFunc(list, func(m MarketServer) bool { return m.ID == id }); i >= 0 {
+		return list[i], true
+	}
 	seenServers.Lock()
 	defer seenServers.Unlock()
 	m, ok := seenServers.m[id]
 	return m, ok
 }
 
-// InstallServer adds a market server to the library, filled in with values
-// (by input key), and gives it to the agents named — to every agent that can
-// have it when none are.
-func InstallServer(id string, values map[string]string, agents []string) (*Result, error) {
+// filledServer is the market server id as adding it makes it: magpie's
+// own command put in, and filled in with values (by input key); strict
+// refuses one with a value it needs left out. The check reads this one
+// (ScanMarketServer), so it sees what would be added.
+func filledServer(id string, values map[string]string, strict bool) (MarketServer, Server, error) {
 	m, ok := marketServer(id)
 	if !ok {
-		return nil, fmt.Errorf("the market has no server %s; search for it again", id)
+		return m, Server{}, fmt.Errorf("the market has no server %s; search for it again", id)
 	}
 	s := m.server
 	s.Args = slices.Clone(s.Args)
 	s.Env, s.Headers = maps.Clone(s.Env), maps.Clone(s.Headers)
 	selfCommand(&s)
+	// Serena reads its project from the folder it is started in
+	// (--project-from-cwd) and is told its client (mcp_serena.go): each
+	// agent starts its own, as the router's one, started from home for
+	// every agent, would have neither
+	if serenaAt(&s) >= 0 {
+		s.Hub = HubDirect
+	}
 	for _, in := range m.Inputs {
 		v := strings.TrimSpace(values[in.Key])
 		if v == "" {
-			if in.Required {
-				return nil, fmt.Errorf("%s needs %s", m.Title, in.Label)
+			if in.Required && strict {
+				return m, Server{}, fmt.Errorf("%s needs %s", m.Title, in.Label)
 			}
 			continue
 		}
@@ -698,6 +1047,17 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 			s.Args = append(s.Args, expand(v))
 		}
 	}
+	return m, s, nil
+}
+
+// InstallServer adds a market server to the library, filled in with values
+// (by input key), and gives it to the agents named — to every agent that can
+// have it when none are.
+func InstallServer(id string, values map[string]string, agents []string) (*Result, error) {
+	m, s, err := filledServer(id, values, true)
+	if err != nil {
+		return nil, err
+	}
 	if agents == nil && m.OptIn {
 		agents = []string{}
 	}
@@ -712,7 +1072,7 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	return change(func(l *Library) error {
+	return changeMCP(func(l *Library) error {
 		if have := l.haveServer(&s); have != "" {
 			return fmt.Errorf("the library has it already, as %s", have)
 		}
@@ -733,9 +1093,13 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 }
 
 // serverIcon is a server's own icon, where the market knows it: the
-// featured server it is, the one it was added from, or the featured one it
-// is named after. None is made up for the rest.
+// featured server it is, the one it was added from, the featured one it
+// is named after, or the registry server it is part of (publisherIcon).
+// None is made up for the rest.
 func serverIcon(l *Library, s *Server) string {
+	if own := ownIcon(s); own != "" {
+		return own
+	}
 	k := serverKey(s)
 	for _, m := range featured {
 		if serverKey(&m.server) == k {
@@ -743,11 +1107,140 @@ func serverIcon(l *Library, s *Server) string {
 		}
 	}
 	if u := l.Icons[k]; u != "" {
+		if _, avatar := strings.CutPrefix(u, "https://github.com/"); avatar {
+			for _, m := range popularServers() { // added before its logo was known
+				if m.Icon != u && serverKey(&m.server) == k && !strings.HasPrefix(m.Icon, "https://github.com/") {
+					return m.Icon
+				}
+			}
+		}
 		return u
 	}
 	for _, m := range featured {
 		if strings.EqualFold(m.ID, s.Name) {
 			return m.Icon
+		}
+	}
+	return publisherIcon(s)
+}
+
+// registryOwner is a registry server's addresses (its remotes among
+// them), the domain its name proves its publisher holds, and its icon as
+// the market shows it.
+type registryOwner struct {
+	addrs        []string
+	domain, icon string
+}
+
+// registryOwners are the crawl's servers with an icon. One the market
+// shows as a featured or earlier server takes that one's icon, which is
+// the one offered: Cloudflare's lists 15 remotes and is the featured
+// Cloudflare Docs.
+var registryOwners = sync.OnceValue(func() []registryOwner {
+	var snap []registryServer
+	if json.Unmarshal(serversSnapshot, &snap) != nil {
+		return nil
+	}
+	shown, icons := map[string]string{}, map[string]bool{}
+	for _, m := range slices.Concat(featured, popularServers()) {
+		if _, ok := shown[serverKey(&m.server)]; !ok {
+			shown[serverKey(&m.server)] = m.Icon
+		}
+		icons[m.Icon] = true
+	}
+	var out []registryOwner
+	for i := range snap {
+		if m, ok := fromRegistry(&snap[i]); ok {
+			if ic, ok := shown[serverKey(&m.server)]; ok {
+				m.Icon = ic
+			}
+			// only one offered: the icon route refuses the rest
+			if m.Icon != "" && (icons[m.Icon] || avatar(m.Icon)) {
+				out = append(out, registryOwner{m.addrs, nameDomain(m.ID), m.Icon})
+			}
+		}
+	}
+	return out
+})
+
+// nameDomain is the domain a registry name's namespace stands for, which
+// the registry has its publisher prove (com.cloudflare.mcp/mcp:
+// mcp.cloudflare.com); "" for a GitHub account's (io.github.x/…).
+func nameDomain(id string) string {
+	ns, _, ok := strings.Cut(id, "/")
+	parts := strings.Split(ns, ".")
+	if !ok || strings.HasPrefix(ns, "io.github.") || len(parts) < 2 {
+		return ""
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, ".")
+}
+
+// publisherIcon is the icon of the registry server a remote one is part
+// of: one of its endpoints, else the closest domain a publisher proved
+// that its host is under. A registry server is added as one remote, and
+// the user adds its others by hand (@qingnianxiaozhe on X: Cloudflare's
+// bindings, builds and observability had none). Two publishers' icons
+// at the same match are none.
+func publisherIcon(s *Server) string {
+	a := normAddr(s.URL)
+	host := hostOf(a)
+	if !s.Remote() || host == "" {
+		return ""
+	}
+	owners := slices.Clip(registryOwners())
+	seenServers.Lock()
+	for _, m := range seenServers.m {
+		if m.Icon != "" {
+			owners = append(owners, registryOwner{m.addrs, nameDomain(m.ID), m.Icon})
+		}
+	}
+	seenServers.Unlock()
+	icon, best := "", 0
+	for _, o := range owners {
+		rank := 0
+		switch {
+		case slices.Contains(o.addrs, a):
+			rank = 1 << 16
+		case o.domain != "" && (host == o.domain || strings.HasSuffix(host, "."+o.domain)):
+			rank = len(o.domain)
+		}
+		switch {
+		case rank > best:
+			icon, best = o.icon, rank
+		case rank == best && rank > 0 && o.icon != icon:
+			icon = ""
+		}
+	}
+	return icon
+}
+
+// serverAbout is what a server is for, where the market says: the
+// featured or registry server it is, or the featured one it is named
+// after; "" for the rest.
+func serverAbout(s *Server) string {
+	k := serverKey(s)
+	for _, m := range featured {
+		if serverKey(&m.server) == k {
+			return m.Description
+		}
+	}
+	for _, m := range popularServers() {
+		if serverKey(&m.server) == k {
+			return m.Description
+		}
+	}
+	seenServers.Lock()
+	for _, m := range seenServers.m {
+		if serverKey(&m.server) == k {
+			seenServers.Unlock()
+			return m.Description
+		}
+	}
+	seenServers.Unlock()
+	for _, m := range featured {
+		if strings.EqualFold(m.ID, s.Name) {
+			return m.Description
 		}
 	}
 	return ""
@@ -784,11 +1277,27 @@ type MarketSkill struct {
 }
 
 // featuredSkills are magpie's own skills, first in the market: in
-// magpie-community/plugins, beside its plugins (ttmouse on X: an official
-// skill for an agent to read what magpie quota tells).
+// magpie-community/plugins, beside its plugins. magpie-setup has an agent
+// set magpie up as the user asks, through its commands (Leyuu_5 on X: so
+// many features that an AI could do the setting up); magpie-quota reads
+// what magpie quota tells (ttmouse on X); magpie-sessions searches and
+// reads every agent's sessions through magpie sessions search and show
+// (yansheng1003 on X); magpie-api teaches an agent the gateway's own HTTP
+// API, /v1/magpie/quotas, /v1/models and /v1/magpie/route, for one that
+// orchestrates work across models (thedavidweng on X; its copy in
+// internal/gateway/testdata is held to the handlers).
 var featuredSkills = []MarketSkill{{
+	Source: "magpie-community/plugins", SkillID: "magpie-setup", Name: "magpie-setup", Official: true, Featured: true,
+	Description: "Set magpie up as you ask, through its own commands: add keys and subscriptions, point agents at models, build routing groups with fallbacks and time-of-day rules, give devices gateway keys with budgets, and share MCP servers and instructions with every agent.",
+}, {
 	Source: "magpie-community/plugins", SkillID: "magpie-quota", Name: "magpie-quota", Official: true, Featured: true,
 	Description: "Check how much is left of the user's AI subscriptions, coding plans and API key balances through magpie: each usage window's percent used and when it resets, each key's balance, and wait until a subscription has allowance again.",
+}, {
+	Source: "magpie-community/plugins", SkillID: "magpie-sessions", Name: "magpie-sessions", Official: true, Featured: true,
+	Description: "Search what was said in every coding agent's sessions on this computer through magpie, Claude Code's, Codex's and the others', and read the session a hit is in: find an earlier conversation, decision or fix.",
+}, {
+	Source: "magpie-community/plugins", SkillID: "magpie-api", Name: "magpie-api", Official: true, Featured: true,
+	Description: "Read magpie's own HTTP API from an agent: what is left of every subscription, coding plan and key balance, the models available now, and which model a routing group picked for a session and what it fell back from. For an agent orchestrating work across models.",
 }}
 
 type skillsShEntry struct {
@@ -805,7 +1314,7 @@ var skillsShURL = "https://www.skills.sh"
 //go:embed market_skills.json
 var skillsSnapshot []byte
 
-var repoRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+var repoRe = lazyre.New(`^[\w.-]+/[\w.-]+$`)
 
 var popular = struct {
 	sync.Mutex
@@ -822,8 +1331,8 @@ func marketCache(name string) string {
 }
 
 // popularSkills are skills.sh's most installed, read off its front page,
-// which lists them for itself; kept for six hours, and on disk for when
-// it can't be reached, else what magpie shipped with.
+// then the ones trending there that aren't among them; kept for six hours,
+// and on disk for when it can't be reached, else what magpie shipped with.
 func popularSkills() []skillsShEntry {
 	popular.Lock()
 	defer popular.Unlock()
@@ -847,8 +1356,33 @@ func popularSkills() []skillsShEntry {
 	return list
 }
 
+// fetchPopular is skills.sh's front page's list, its 600 most installed,
+// then its trending page's that aren't on it. A trending skill's count is
+// of its recent installs, not all of them, so it isn't told.
 func fetchPopular() ([]skillsShEntry, error) {
-	b, err := get(skillsShURL+"/", "text/html", 8<<20)
+	list, err := skillsShList("/")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, e := range list {
+		seen[e.Source+"/"+e.SkillID] = true
+	}
+	if more, err := skillsShList("/trending"); err == nil {
+		for _, e := range more {
+			if !seen[e.Source+"/"+e.SkillID] {
+				seen[e.Source+"/"+e.SkillID] = true
+				e.Installs = 0
+				list = append(list, e)
+			}
+		}
+	}
+	return list, nil
+}
+
+// skillsShList is the list of skills a skills.sh page has in its data.
+func skillsShList(path string) ([]skillsShEntry, error) {
+	b, err := get(skillsShURL+path, "text/html", 8<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -870,7 +1404,7 @@ func searchSkillsSh(q string) ([]skillsShEntry, error) {
 	var body struct {
 		Skills []skillsShEntry `json:"skills"`
 	}
-	if err := getJSON(skillsShURL+"/api/search?"+url.Values{"q": {q}, "limit": {"40"}}.Encode(), &body); err != nil {
+	if err := getJSON(skillsShURL+"/api/search?"+url.Values{"q": {q}, "limit": {"200"}}.Encode(), &body); err != nil {
 		return nil, &SearchError{Source: "skills.sh", Err: err}
 	}
 	return slices.DeleteFunc(body.Skills, func(e skillsShEntry) bool { return !repoRe.MatchString(e.Source) || e.SkillID == "" }), nil
@@ -889,10 +1423,7 @@ func MarketSkills(q string) ([]MarketSkill, error) {
 		}
 	}
 	if q == "" {
-		// a few each from the repositories with the most, for the first page
-		// not to be one author's
-		per := map[string]int{}
-		list = slices.DeleteFunc(list, func(e skillsShEntry) bool { per[e.Source]++; return per[e.Source] > 4 })
+		list = byRepo(list)
 	}
 	if len(q) >= 2 {
 		var found []skillsShEntry
@@ -902,9 +1433,6 @@ func MarketSkills(q string) ([]MarketSkill, error) {
 				list = append(list, f)
 			}
 		}
-	}
-	if len(list) > 60 {
-		list = list[:60]
 	}
 	about := cachedAbout()
 	l, _ := loadLocked()
@@ -942,6 +1470,23 @@ func MarketSkills(q string) ([]MarketSkill, error) {
 	return out, err
 }
 
+// byRepo is the most installed of each repository first, then each one's
+// second, and so on, for the first page not to be one author's; all of
+// them are there for the reader to go on to.
+func byRepo(list []skillsShEntry) []skillsShEntry {
+	nth := map[string]int{}
+	rounds := [][]skillsShEntry{}
+	for _, e := range list {
+		n := nth[e.Source]
+		nth[e.Source]++
+		if n == len(rounds) {
+			rounds = append(rounds, nil)
+		}
+		rounds[n] = append(rounds[n], e)
+	}
+	return slices.Concat(rounds...)
+}
+
 func (l *Library) haveSkill(source, id, name string) string {
 	for _, s := range l.Skills {
 		if s.Source != nil && s.Source.Kind == "github" && strings.EqualFold(s.Source.Repo, source) &&
@@ -950,10 +1495,12 @@ func (l *Library) haveSkill(source, id, name string) string {
 		}
 	}
 	// one taken in from an agent's folder (npx skills puts them in
-	// ~/.agents/skills) has no source to match, and adding is turned away
-	// by name all the same (InstallMarketSkill): it's had by its name
+	// ~/.agents/skills) has no repository to match: it's had by its name,
+	// unless it is known to come from another repository. One by that name
+	// from another repository is another skill, added beside it
+	// (skill_beside.go)
 	for _, n := range []string{id, name} {
-		if s := l.skill(n); s != nil {
+		if s := l.skill(n); s != nil && (s.Source == nil || s.Source.Kind == "folder") && (s.From == "" || strings.EqualFold(s.From, source)) {
 			return s.Name
 		}
 	}
@@ -1035,19 +1582,18 @@ func SkillsAbout(ids []string) map[string]string {
 // and gives it to the agents named — to every agent that can have skills
 // when none are.
 func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
-	if !repoRe.MatchString(source) {
-		return nil, fmt.Errorf("%s isn't a GitHub repository", source)
-	}
-	p, err := cachedProbe(source)
+	return InstallMarketSkillCtx(context.Background(), source, id, agents)
+}
+
+// InstallMarketSkillCtx is InstallMarketSkill whose download ctx stops;
+// once the library's change begins it goes on.
+func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []string) (*Result, error) {
+	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(p.Candidates, func(c Candidate) bool { return c.Name == id })
-	if i < 0 {
-		i = slices.IndexFunc(p.Candidates, func(c Candidate) bool { return lastPart(c.Path) == id })
-	}
-	if i < 0 {
-		return nil, fmt.Errorf("%s has no skill %s any more", source, id)
+	if !dlInstalling(ctx) {
+		return nil, ErrCancelled
 	}
 	if agents == nil {
 		for _, t := range Targets() {
@@ -1060,6 +1606,29 @@ func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
 	// offered as new by a check, beside it
 	path := p.Candidates[i].Path
 	return installChange(func(l *Library, in *installed) error { return installFrom(l, p, []string{path}, agents, false, in) })
+}
+
+// marketSkillCandidate is the market skill id of the GitHub repository source,
+// as its probe found it: the probe is shared by the check and the install
+// for its 15 minutes, so what was checked is what is installed.
+func marketSkillCandidate(ctx context.Context, source, id string) (*Probe, int, error) {
+	if !repoRe.MatchString(source) {
+		return nil, 0, fmt.Errorf("%s isn't a GitHub repository", source)
+	}
+	// only this skill's folder, when the repository is too big to
+	// download whole (#2794)
+	p, err := cachedProbeFor(ctx, source, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	i := slices.IndexFunc(p.Candidates, func(c Candidate) bool { return c.Name == id })
+	if i < 0 {
+		i = slices.IndexFunc(p.Candidates, func(c Candidate) bool { return lastPart(c.Path) == id })
+	}
+	if i < 0 {
+		return nil, 0, fmt.Errorf("%s has no skill %s any more", source, id)
+	}
+	return p, i, nil
 }
 
 // ---- icons ------------------------------------------------------------------
@@ -1090,15 +1659,21 @@ func Icon(u string) ([]byte, string, error) {
 	return b, ct, nil
 }
 
+// avatar reports whether u is a GitHub owner's avatar.
+func avatar(u string) bool {
+	rest, ok := strings.CutPrefix(u, "https://github.com/")
+	return ok && strings.HasSuffix(rest, ".png?size=96") && !strings.Contains(strings.TrimSuffix(rest, ".png?size=96"), "/")
+}
+
 func offered(u string) bool {
 	if !strings.HasPrefix(u, "https://") {
 		return false
 	}
-	if slices.ContainsFunc(featured, func(m MarketServer) bool { return m.Icon == u }) {
+	if slices.ContainsFunc(featured, func(m MarketServer) bool { return m.Icon == u }) || slices.ContainsFunc(popularServers(), func(m MarketServer) bool { return m.Icon == u }) {
 		return true
 	}
-	if rest, ok := strings.CutPrefix(u, "https://github.com/"); ok && strings.HasSuffix(rest, ".png?size=96") && !strings.Contains(strings.TrimSuffix(rest, ".png?size=96"), "/") {
-		return true // an owner's avatar
+	if avatar(u) {
+		return true
 	}
 	if l, err := loadLocked(); err == nil && slices.Contains(slices.Collect(maps.Values(l.Icons)), u) {
 		return true // one a server was added with
@@ -1134,6 +1709,17 @@ func fetchImage(u string) ([]byte, string, error) {
 
 var client = &http.Client{Timeout: 20 * time.Second}
 
+// registryTimeout is the MCP Registry's own budget: its search answers in
+// 13-37 s often enough (9 of 33 tries past 13 s, 6 past 20 s, the slowest
+// 37.3 s - measured in #3043) that the market's 20 s client emptied the
+// search with "context deadline exceeded". Its asks go with a longer one;
+// skills.sh and the icons keep the short one.
+var registryTimeout = 60 * time.Second
+
+// registryClient is the client the registry is asked with, a variable for
+// tests.
+var registryClient = &http.Client{Timeout: registryTimeout}
+
 // SearchError is a source the market searches that didn't answer; what
 // the market has of its own is still listed beside it (#1589).
 type SearchError struct {
@@ -1148,7 +1734,7 @@ func (e *SearchError) Unwrap() error { return e.Err }
 // variable for tests.
 var retryPause = time.Second
 
-var metaDescRe = regexp.MustCompile(`<meta\s+name="description"\s+content="([^"]*)"`)
+var metaDescRe = lazyre.New(`<meta\s+name="description"\s+content="([^"]*)"`)
 
 // metaDescription is what a page's <meta name="description"> says.
 func metaDescription(page []byte) string {
@@ -1160,6 +1746,11 @@ func metaDescription(page []byte) string {
 }
 
 func get(u, accept string, limit int64) ([]byte, error) {
+	return getBy(client, u, accept, limit)
+}
+
+// getBy is get with the client: the registry's own budget (#3043).
+func getBy(c *http.Client, u, accept string, limit int64) ([]byte, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, err
@@ -1167,7 +1758,7 @@ func get(u, accept string, limit int64) ([]byte, error) {
 	// skills.sh answers a client it doesn't know with a page of its own
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 magpie")
 	req.Header.Set("Accept", accept)
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1176,7 +1767,7 @@ func get(u, accept string, limit int64) ([]byte, error) {
 	if resp.StatusCode == http.StatusServiceUnavailable {
 		resp.Body.Close()
 		time.Sleep(retryPause)
-		if resp, err = client.Do(req); err != nil {
+		if resp, err = c.Do(req); err != nil {
 			return nil, err
 		}
 	}
@@ -1196,6 +1787,15 @@ func get(u, accept string, limit int64) ([]byte, error) {
 
 func getJSON(u string, v any) error {
 	b, err := get(u, "application/json", 8<<20)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// getJSONBy is getJSON with the client (the registry's own budget, #3043).
+func getJSONBy(c *http.Client, u string, v any) error {
+	b, err := getBy(c, u, "application/json", 8<<20)
 	if err != nil {
 		return err
 	}

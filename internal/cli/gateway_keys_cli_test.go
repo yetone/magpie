@@ -208,6 +208,16 @@ func TestGatewayKeyLimitCLI(t *testing.T) {
 			t.Error("accepted", args)
 		}
 	}
+	// month ends in an h, and is the month, not a count of hours
+	if got, err = call("limit", id, "month", "--cost", "20"); err != nil || !strings.Contains(got, "this month") {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); keys[0].Limit == nil || keys[0].Limit.Period != "month" || keys[0].Limit.Cost != 20 {
+		t.Fatalf("limit kept as %+v", keys[0].Limit)
+	}
+	if got, err = call("limit", id, "add", "week", "--tokens", "1m"); err != nil || !strings.Contains(got, "Limit 2") {
+		t.Fatal(got, err)
+	}
 	if got, err := call("limit", id, "off"); err != nil || !strings.Contains(got, "no limit") {
 		t.Fatal(got, err)
 	}
@@ -249,6 +259,22 @@ func TestGatewayKeyModelsCLI(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, args := range [][]string{{"models"}, {"models", id, "gpt-5"}, {"models", "missing", "a/b"}, {"models", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	// none: a key for MCP servers only (ifitscolorful on X); "-" itself,
+	// or beside a model, is no model's name
+	if got, err := call("models", id, "none"); err != nil || got != "Phone: no model, MCP servers only\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); !slices.Equal(keys[0].Models, []string{access.NoModels}) {
+		t.Fatal("none kept", keys[0].Models)
+	}
+	if got, _ := call("list"); !strings.Contains(got, "none") {
+		t.Fatal(got)
+	}
+	for _, args := range [][]string{{"models", id, "-"}, {"models", id, "-", "openai/gpt-5"}, {"models", id, "--help"}} {
 		if _, err := call(args...); err == nil {
 			t.Error("accepted", args)
 		}
@@ -303,6 +329,23 @@ func TestGatewayKeyAccountsCLI(t *testing.T) {
 		if _, err := call(args...); err == nil {
 			t.Error("accepted", args)
 		}
+	}
+	// every account but one (LeiWang_2000 on X), kept by its fingerprint
+	if got, err := call("accounts", id, "relay/!Second"); err != nil || got != "Phone: every account but relay/Second\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); !slices.Equal(keys[0].Accounts, []string{"relay/!" + k2}) {
+		t.Fatal("kept", keys[0].Accounts)
+	}
+	if got, _ := call("list"); !strings.Contains(got, "every account but relay/Second") {
+		t.Fatal(got)
+	}
+	// kept out, it holds the key to no model
+	if got, err := call("models", id); err != nil || strings.Contains(got, "only its accounts") {
+		t.Fatal(got, err)
+	}
+	if _, err := call("accounts", id, "relay/First", "relay/!First"); err == nil {
+		t.Error("an account both used and kept out was accepted")
 	}
 	if got, err := call("accounts", id, "all"); err != nil || got != "Phone: every account\n" {
 		t.Fatal(got, err)
@@ -435,5 +478,397 @@ func TestGatewayKeyQuotasCLI(t *testing.T) {
 	}
 	if keys, _ = access.List(); keys[0].Quotas {
 		t.Fatal("not kept off")
+	}
+}
+
+// magpie gateway-key move puts a key at a place, counted from 1 as list
+// shows them, and list shows the keys in that order (alextjy on Discord).
+func TestGatewayKeyCLIMove(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	for _, name := range []string{"Laptop", "Phone", "CI"} {
+		if _, err := call("add", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, _ := access.List()
+	if _, err := call("move", keys[2].ID, "1"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := call("list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci, laptop, phone := strings.Index(list, "CI"), strings.Index(list, "Laptop"), strings.Index(list, "Phone")
+	if ci < 0 || !(ci < laptop && laptop < phone) {
+		t.Fatal("list after moving CI to 1:\n" + list)
+	}
+	for _, bad := range []string{"0", "4", "top"} {
+		if _, err := call("move", keys[0].ID, bad); err == nil {
+			t.Fatal("place", bad)
+		}
+	}
+	if _, err := call("move", "nope", "1"); err == nil {
+		t.Fatal("no such key")
+	}
+	if _, err := call("move", keys[0].ID); err == nil {
+		t.Fatal("no place")
+	}
+}
+
+// --model makes a limit count only some models (zola_xynb on X), beside
+// one of the whole key in the same window; the plain form changes the one
+// of those models, and the list says which models each counts.
+func TestGatewayKeyScopedLimitCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	limits := func() []*access.Limit {
+		keys, _ := access.List()
+		return keys[0].Limits()
+	}
+	if _, err := call("limit", id, "month", "--cost", "100"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := call("limit", id, "add", "month", "--cost", "20", "--model", "openai/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "openai/*") {
+		t.Fatalf("the list says %q", got)
+	}
+	if _, err := call("limit", id, "add", "month", "--cost", "5", "--models", "anthropic/claude-opus,zai/*", "--model", "kimi/k2"); err != nil {
+		t.Fatal(err)
+	}
+	ls := limits()
+	if len(ls) != 3 || ls[0].Scoped() || strings.Join(ls[1].Models, " ") != "openai/*" || strings.Join(ls[2].Models, " ") != "anthropic/claude-opus zai/* kimi/k2" {
+		t.Fatalf("kept as %+v %+v %+v", ls[0], ls[1], ls[2])
+	}
+	// the plain form changes the month of OpenAI, not the key's
+	if _, err := call("limit", id, "month", "--cost", "30", "--model", "openai/*"); err != nil {
+		t.Fatal(err)
+	}
+	if ls := limits(); ls[0].Cost != 100 || ls[1].Cost != 30 {
+		t.Fatalf("after changing OpenAI's month: %+v %+v", ls[0], ls[1])
+	}
+	for _, args := range [][]string{
+		{"limit", id, "add", "month", "--cost", "5", "--model", "openai/*"}, // the same window and models again
+		{"limit", id, "add", "day", "--cost", "5", "--model", "group/coding"},
+		{"limit", id, "add", "day", "--cost", "5", "--model"},
+		{"limit", id, "add", "day", "--cost", "5", "--model", "gpt-5"},
+	} {
+		if _, err := call(args...); err == nil {
+			t.Fatal("accepted", args)
+		}
+	}
+	if ls := limits(); len(ls) != 3 {
+		t.Fatalf("a refused command left %d limits", len(ls))
+	}
+}
+
+// magpie gateway-key mcp sets, shows and takes off the MCP servers and
+// tools a key may use (wakaka on Discord), and refuses a flag or a bad
+// entry as one.
+func TestGatewayKeyMCPCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Phone"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	if got, err := call("mcp", id); err != nil || got != "Phone: every MCP server\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("mcp", id, "github", "fs/read_file"); err != nil || got != "Phone: only github, fs/read_file\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); !slices.Equal(keys[0].MCP, []string{"github", "fs/read_file"}) {
+		t.Fatal("kept", keys[0].MCP)
+	}
+	for _, args := range [][]string{{"mcp"}, {"mcp", id, "fs/"}, {"mcp", id, "--help"}, {"mcp", id, "-"}, {"mcp", "missing", "fs"}, {"mcp", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); !slices.Equal(keys[0].MCP, []string{"github", "fs/read_file"}) {
+		t.Fatal("a refused change was kept", keys[0].MCP)
+	}
+	if got, err := call("mcp", id, "none"); err != nil || got != "Phone: no MCP server\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("mcp", id, "all"); err != nil || got != "Phone: every MCP server\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); keys[0].MCP != nil {
+		t.Fatal("all kept", keys[0].MCP)
+	}
+}
+
+// young02036 on Discord: a key's concurrency is set, shown and turned off
+// from the CLI; a value that isn't a whole number from 1 to the most is
+// refused and changes nothing, and --help names the command.
+func TestGatewayKeyConcurrencyCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	if got, err := call("concurrency", id); err != nil || got != "Team: no concurrency limit\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("concurrency", id, "3"); err != nil || got != "Team: at most 3 requests at once, the rest wait their turn\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("concurrency", id, "1"); err != nil || got != "Team: at most 1 request at once, the rest wait their turn\n" {
+		t.Fatal(got, err)
+	}
+	if _, err := call("concurrency", id, "3"); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"concurrency"}, {"concurrency", id, "0"}, {"concurrency", id, "-1"}, {"concurrency", id, "1001"},
+		{"concurrency", id, "2.5"}, {"concurrency", id, "two"}, {"concurrency", id, "--help"}, {"concurrency", id, "3", "4"},
+		{"concurrency", "missing", "3"}, {"concurrency", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); keys[0].MaxConcurrency != 3 {
+		t.Fatalf("a refused call changed it: %d", keys[0].MaxConcurrency)
+	}
+	if got, err := call("concurrency", id, "off"); err != nil || got != "Team: no concurrency limit\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); keys[0].MaxConcurrency != 0 {
+		t.Fatal("not turned off")
+	}
+	if help := helpFor([]string{"gateway-key", "concurrency", "--help"}); !strings.Contains(help, "gateway-key concurrency <id> [<n>|off]") {
+		t.Fatal(help)
+	}
+}
+
+// magpie gateway-key groups makes, changes and removes account groups,
+// and a key's accounts name one by its name (LeiWang_2000 on X).
+func TestGatewayKeyAccountGroupsCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1", Keys: []provider.KeyAccount{{Key: "sk-1", Name: "First"}, {Key: "sk-2", Name: "Second"}}}); err != nil {
+		t.Fatal(err)
+	}
+	k1, k2 := provider.KeyID("sk-1"), provider.KeyID("sk-2")
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if got, err := call("groups"); err != nil || !strings.Contains(got, "No account groups") {
+		t.Fatal(got, err)
+	}
+	if got, err := call("groups", "add", "Work", "relay/First"); err != nil || !strings.Contains(got, "Added the account group Work") {
+		t.Fatal(got, err)
+	}
+	gs, _ := access.AccountGroups()
+	if len(gs) != 1 || !slices.Equal(gs[0].Accounts, []string{"relay/" + k1}) {
+		t.Fatal(gs)
+	}
+	if got, _ := call("groups", "list"); !strings.Contains(got, gs[0].ID) || !strings.Contains(got, "relay/First") {
+		t.Fatal(got)
+	}
+	if _, err := call("add", "Phone"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	if got, err := call("accounts", id, "@Work"); err != nil || got != "Phone: only group Work\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); !slices.Equal(keys[0].Accounts, []string{"@" + gs[0].ID}) {
+		t.Fatal("kept", keys[0].Accounts)
+	}
+	if got, err := call("groups", "set", "work", "relay/Second"); err != nil || got != "Work: relay/Second\n" {
+		t.Fatal(got, err)
+	}
+	if got, _ := call("groups", "list"); !strings.Contains(got, "relay/Second") || strings.Contains(got, "relay/First") {
+		t.Fatal(got)
+	}
+	if gs, _ = access.AccountGroups(); !slices.Equal(gs[0].Accounts, []string{"relay/" + k2}) {
+		t.Fatal(gs)
+	}
+	if _, err := call("groups", "remove", "Work"); err == nil || !strings.Contains(err.Error(), "Phone") {
+		t.Fatal("removed a group a key uses:", err)
+	}
+	if got, err := call("accounts", id, "!@Work"); err != nil || got != "Phone: every account but group Work\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("groups", "rename", "Work", "Office"); err != nil || !strings.HasPrefix(got, "Office: ") {
+		t.Fatal(got, err)
+	}
+	for _, args := range [][]string{{"groups", "add"}, {"groups", "add", "Office"}, {"groups", "set", "nope"}, {"groups", "remove"}, {"groups", "bogus"}, {"accounts", id, "@Nope"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if _, err := call("accounts", id, "all"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := call("groups", "remove", "Office"); err != nil || got != "Removed the account group Office\n" {
+		t.Fatal(got, err)
+	}
+}
+
+// JackyFill on X: `gateway-key tier <id> [follow|standard|fast|ultrafast]`
+// shows or sets a key's service tier; a word it doesn't know is refused.
+func TestGatewayKeyTierCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	for _, c := range [][3]string{{"", "", "follows the request"}, {"fast", "", "fast"}, {"ultrafast", "", "ultrafast"}, {"standard", "", "standard"}, {"follow", "", "follows the request"}} {
+		args := []string{"tier", id}
+		if c[0] != "" {
+			args = append(args, c[0])
+		}
+		if got, err := call(args...); err != nil || got != "Team: service tier "+c[2]+"\n" {
+			t.Fatalf("%v: %q %v", args, got, err)
+		}
+	}
+	call("tier", id, "fast")
+	for _, args := range [][]string{{"tier"}, {"tier", id, "turbo"}, {"tier", id, "--help"}, {"tier", id, "fast", "x"}, {"tier", "missing", "fast"}, {"tier", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); keys[0].ServiceTier != "priority" {
+		t.Fatalf("a refused call changed it: %q", keys[0].ServiceTier)
+	}
+}
+
+// y0ngb1n on X: `gateway-key redact <id> [follow|on|off]` shows or sets
+// whether Settings › Privacy's masking applies to a key's requests.
+func TestGatewayKeyRedactCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	for _, c := range [][3]string{{"", "", "follows Settings › Privacy"}, {"off", "", "off"}, {"on", "", "on"}, {"follow", "", "follows Settings › Privacy"}} {
+		args := []string{"redact", id}
+		if c[0] != "" {
+			args = append(args, c[0])
+		}
+		if got, err := call(args...); err != nil || got != "Team: masking "+c[2]+"\n" {
+			t.Fatalf("%v: %q %v", args, got, err)
+		}
+	}
+	call("redact", id, "off")
+	for _, args := range [][]string{{"redact"}, {"redact", id, "maybe"}, {"redact", id, "--help"}, {"redact", id, "on", "x"}, {"redact", "missing", "on"}, {"redact", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); keys[0].Redact != "off" {
+		t.Fatalf("a refused call changed it: %q", keys[0].Redact)
+	}
+}
+
+// justforlxz on X: `gateway-key routing <id> [follow|smart|order|…]` shows
+// or sets how the routing groups a key asks for route its requests.
+func TestGatewayKeyRoutingCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
+		return out.String(), err
+	}
+	if _, err := call("add", "Team"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	id := keys[0].ID
+	for _, c := range [][2]string{{"", "follows each routing group's own"}, {"rotate", "rotate"}, {"smart", "smart"}, {"usage", "usage"}, {"follow", "follows each routing group's own"}} {
+		args := []string{"routing", id}
+		if c[0] != "" {
+			args = append(args, c[0])
+		}
+		if got, err := call(args...); err != nil || got != "Team: group routing "+c[1]+"\n" {
+			t.Fatalf("%v: %q %v", args, got, err)
+		}
+	}
+	call("routing", id, "rotate")
+	for _, args := range [][]string{{"routing"}, {"routing", id, "manual"}, {"routing", id, "--help"}, {"routing", id, "rotate", "x"}, {"routing", "missing", "rotate"}, {"routing", "missing"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if keys, _ = access.List(); keys[0].Routing != "rotate" {
+		t.Fatalf("a refused call changed it: %q", keys[0].Routing)
 	}
 }

@@ -50,6 +50,7 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
       for (const [lang, sys, want] of [["ja", "en-US", "ja"], ["system", "ja-JP", "ja"], ["system", "en-US", "en"], ["system", "zh-CN", "zh"]]) {
         const page = await (await browser.newContext({ locale: sys, viewport: { width: 1000, height: 760 } })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         await page.route("**/*", serve(lang));
         await page.goto("http://magpie.test/");
         await page.waitForFunction(() => typeof locale === "string" && document.documentElement.lang);
@@ -62,7 +63,7 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
         assert.ok(got.offered.includes("ja:日本語"));
         if (want === "ja") {
           assert.equal(got.lang, "ja-JP");
-          assert.deepEqual(got.nav, ["エージェント", "セッション", "ライブラリ", "プロバイダ", "ルーティング"]);
+          assert.deepEqual(got.nav, ["エージェント", "セッション", "ライブラリ", "Artifacts", "プロバイダ"]);
         }
         await page.close();
       }

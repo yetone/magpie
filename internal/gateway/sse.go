@@ -18,8 +18,13 @@ func readSSE(r io.Reader, fn func(event, data string) error) error {
 
 // readSSEAlive is readSSE that also calls alive, when not nil, after each
 // event and each comment: every sign that the stream is alive, a
-// keepalive (": keepalive") as much as an answer.
+// keepalive (": keepalive") as much as an answer. An error the upstream
+// wrote as a JSON line of its own is read as the data event it means
+// (bareErrors).
 func readSSEAlive(r io.Reader, fn func(event, data string) error, alive func()) error {
+	if _, ok := r.(*bareErrorReader); !ok {
+		r = bareErrors(r)
+	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 32<<20)
 	var event string
@@ -80,7 +85,9 @@ func (s *sseWriter) begin() {
 	h := s.w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
-	h.Set("Connection", "keep-alive")
+	if h.Get("Connection") == "" { // a handed-off gateway's close stays (closesWhenHandedOff)
+		h.Set("Connection", "keep-alive")
+	}
 	h.Set("X-Accel-Buffering", "no")
 	s.w.WriteHeader(http.StatusOK)
 	s.flush()
@@ -116,6 +123,14 @@ func (s *sseWriter) comment(text string) {
 // event writes one event; a JSON-marshallable value or a raw string.
 func (s *sseWriter) event(name string, v any) {
 	s.begin()
+	s.w.Write(sseBytes(name, v))
+	s.flush()
+	s.wrote = time.Now()
+}
+
+// sseBytes is one event's bytes as the stream carries them: v is a
+// JSON-marshallable value or a raw string.
+func sseBytes(name string, v any) []byte {
 	var b bytes.Buffer
 	if name != "" {
 		b.WriteString("event: ")
@@ -135,7 +150,5 @@ func (s *sseWriter) event(name string, v any) {
 		b.Write(j)
 	}
 	b.WriteString("\n\n")
-	s.w.Write(b.Bytes())
-	s.flush()
-	s.wrote = time.Now()
+	return b.Bytes()
 }

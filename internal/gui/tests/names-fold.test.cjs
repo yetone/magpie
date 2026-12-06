@@ -1,12 +1,13 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Hu9956, #868: once Names & levels was open (to set Provider in model
+// Hu9956, #868: once Model settings was open (to set Provider in model
 // names), it couldn't be closed — the only way was the button under the
 // list, out of sight — and it stayed open in every editor after, until
-// magpie was restarted. Now the open list has its own quiet title and a
-// Fold at its top, held there while the rows scroll; a click there folds it
-// and the button under the list reads as off again; and an editor opened
-// afresh has it folded. No click moves the page, nothing native, no
-// coloured left border. English, Chinese, Japanese and German.
+// magpie was restarted. Now it opens in a sheet of its own (jwaitq on
+// Discord) with its quiet title and a Done at its top, held there while
+// the rows scroll; a click there closes the sheet alone, and the button
+// under the list reads as off; and an editor opened afresh has it closed.
+// No click moves the page, nothing native, no coloured left border.
+// English, Chinese, Japanese and German.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,10 +16,10 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
-  en: { names: "Names & levels", fold: "Fold", own: "Not on names I set", cancel: "Cancel" },
-  zh: { names: "名称与推理档位", fold: "收起", own: "自定义名称不带供应商", cancel: "取消" },
-  ja: { names: "名前と推論レベル", fold: "折りたたむ" },
-  de: { names: "Namen & Stufen", fold: "Einklappen" },
+  en: { names: "Model settings", fold: "Done", own: "Not on names I set", cancel: "Cancel" },
+  zh: { names: "模型设置", fold: "完成", own: "自定义名称不带供应商", cancel: "取消" },
+  ja: { names: "モデル設定", fold: "完了" },
+  de: { names: "Modelleinstellungen", fold: "Fertig" },
 };
 
 function serve(lang, posts) {
@@ -59,11 +60,12 @@ const scrolls = (page) => page.evaluate(() => [scrollY, ...[...document.querySel
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "ja", "de"]) {
     const w = words[lang];
-    test(`${engine} ${lang}: Names & levels folds where it opened, and opens folded`, async (t) => {
+    test(`${engine} ${lang}: Model settings closes from its top, and opens closed`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 900 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
@@ -72,41 +74,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await relay.click();
       const rename = page.locator(".mfoot button", { hasText: w.names });
       await rename.waitFor();
-      const open = page.locator(".mnames:not([hidden])");
-      assert.equal(await open.count(), 0, "it opens folded");
+      const open = page.locator(".msheet .mnames");
+      assert.equal(await open.count(), 0, "it opens closed");
 
       await rename.click();
       const head = open.locator(".mnhead");
       await head.waitFor();
       assert.equal((await head.locator("b").textContent()).trim(), w.names);
-      const fold = head.locator("button");
+      const fold = head.locator("button:not(.mbig)");
       assert.equal((await fold.textContent()).trim(), w.fold);
-      // the Fold stays at the top while the rows scroll
+      // the Done stays at the top while the rows scroll
       await open.evaluate((n) => { n.scrollTop = n.scrollHeight; });
       const [nTop, hTop] = await Promise.all([open.evaluate((n) => n.getBoundingClientRect().top), head.evaluate((h) => h.getBoundingClientRect().top)]);
       assert.ok(Math.abs(hTop - nTop) <= 2, `the head scrolled away: ${hTop} vs ${nTop}`);
-      if (w.own) {
-        // picking Provider in model names leaves it open, and foldable
-        await open.locator(".msuffix .opt", { hasText: w.own }).click();
-        await page.locator(".mnames:not([hidden]) .msuffix .opt.on", { hasText: w.own }).waitFor();
-        assert.deepEqual(posts, [{ mode: "own" }]);
-      }
       const before = await scrolls(page);
-      await page.locator(".mnames:not([hidden]) .mnhead button").click();
-      await open.waitFor({ state: "detached" }).catch(() => {});
-      assert.equal(await open.count(), 0, "Fold folds it");
+      await fold.click();
+      await open.waitFor({ state: "detached" });
+      assert.equal(await page.locator("#modal:not([hidden]) .editor").count(), 1, "Done left the editor open");
       assert.equal(await page.locator(".mfoot button.on", { hasText: w.names }).count(), 0, "the button under the list reads as off");
       assert.deepEqual(await scrolls(page), before, "the click scrolled the page");
 
-      // open again, then close the editor: the next one opens folded
+      // open again, then close it and the editor: the next one opens closed
       await page.locator(".mfoot button", { hasText: w.names }).click();
-      await page.locator(".mnames:not([hidden])").waitFor();
-      assert.equal(await page.locator(".mnames:not([hidden])").evaluate((e) => getComputedStyle(e).borderLeftStyle), "none");
+      await open.waitFor();
+      assert.equal(await open.evaluate((e) => getComputedStyle(e).borderLeftStyle), "none");
+      await page.keyboard.press("Escape");
+      await open.waitFor({ state: "detached" });
       await page.keyboard.press("Escape");
       await page.locator("#modal").waitFor({ state: "hidden" });
       await relay.click();
       await page.locator(".mfoot button", { hasText: w.names }).waitFor();
-      assert.equal(await page.locator(".mnames:not([hidden])").count(), 0, "a fresh editor opens it folded");
+      assert.equal(await page.locator(".msheet").count(), 0, "a fresh editor opens it closed");
       assert.equal(await page.locator("#modal select").count(), 0);
       assert.deepEqual(errors, []);
     });

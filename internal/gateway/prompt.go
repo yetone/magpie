@@ -1,8 +1,8 @@
 package gateway
 
 // What a request's prompt is made of: the agent's system prompt, its tool
-// definitions, the instruction files it read in (CLAUDE.md, AGENTS.md,
-// skills), the files its tools read, its tools' other output, and the
+// definitions, the skills it lists, the instruction files it read in
+// (CLAUDE.md, AGENTS.md), the files its tools read, its tools' other output, and the
 // conversation, each as the tokens it takes of the model's context window.
 // Read from the body the agent sent, as it sent it: the parsed Request has
 // the system blocks run together, and Codex's additional_tools lifted out.
@@ -18,12 +18,12 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -31,13 +31,14 @@ import (
 const (
 	PartSystem  = "system"  // the agent's own prompt: system, developer and harness messages
 	PartTools   = "tools"   // tool definitions
-	PartMemory  = "memory"  // instruction files, skills, reminders
+	PartSkills  = "skills"  // the skills the agent lists for the model to load
+	PartMemory  = "memory"  // instruction files, reminders
 	PartFiles   = "files"   // files and images the tools read in
 	PartResults = "results" // the tools' other output
 	PartChat    = "chat"    // what the user and the model said, the model's calls
 )
 
-var partOrder = []string{PartSystem, PartTools, PartMemory, PartFiles, PartResults, PartChat}
+var partOrder = []string{PartSystem, PartTools, PartSkills, PartMemory, PartFiles, PartResults, PartChat}
 
 // Prompt is a request's prompt, part by part.
 type Prompt struct {
@@ -51,7 +52,26 @@ type Prompt struct {
 	Held  bool         `json:"held,omitempty"`
 	Turns int          `json:"turns,omitempty"` // the user's turns in it
 	Parts []PromptPart `json:"parts"`
+	// sent is what the body's bytes were made of (sentSizes), for the
+	// ledger row's Record.UpParts; never written to the routing history
+	sent sentSizes
+	// est is the estimate read from the body, before it was anchored or
+	// counted (anchored); in memory only, 0 for a prompt read back from
+	// the history
+	est int
 }
+
+// sentSizes is a body's bytes by what they were, as the builder read the
+// pieces it already had in hand: the agent's own prompt and its
+// instructions (system, skills, memory), the tools' definitions, the
+// images and documents sent inline, and all it read (the rest is the
+// conversation, and the JSON around it). Counting them is a length added
+// per piece, no second read of the body (#upload).
+type sentSizes struct{ system, tools, images, all int }
+
+// size is how many bytes a piece took in the body: its raw JSON, its
+// text, an image's source, a sealed piece's size.
+func (pc *PromptPiece) size() int { return len(pc.raw) + len(pc.img) + len(pc.Text) + pc.Size }
 
 // PromptPart is one kind of what a prompt holds.
 type PromptPart struct {
@@ -95,6 +115,12 @@ func rawTokens(b json.RawMessage) int { return (len(b) + 3) / 4 }
 // counts for a 1092×1092 one.
 const imageTokens = 1600
 
+// promptBuilder reads a body through decodeJSONView: what it keeps of
+// the body, a piece's raw JSON, lives only as long as the builder, which
+// the body outlives (promptOf's request; promptPieces' kept body, its
+// pieces read out before PromptText returns). Each item's content and
+// output copied out was 0.8 of the 14.9 MB a 680 KB Codex request
+// allocated (#3383).
 type promptBuilder struct {
 	parts map[string]map[string]*PromptItem
 	turn  int
@@ -104,11 +130,28 @@ type promptBuilder struct {
 	// (itemKey), for PromptText; off when only the sizes are read
 	keep   bool
 	pieces map[string][]PromptPiece
+	// sent: the pieces' bytes by what they were (sentSizes); again off
+	// while one tool result is shared among the files it read (result),
+	// so its bytes count once
+	sent  sentSizes
+	again bool
+	// from and model: the protocol the request speaks and the model it
+	// names, whose vendor's rule an inline image is counted by
+	// (imageTokensOf)
+	from  provider.Protocol
+	model string
+}
+
+// image is what an inline image of src takes, at detail when the request
+// named one.
+func (b *promptBuilder) image(detail string, src []byte) int {
+	return imageTokensOf(b.from, b.model, detail, src)
 }
 
 // PromptPiece is a stretch of an item's text as the request sent it: a
 // message, a tool's definition, a call and its input, what a tool
-// answered. An image or sealed reasoning is only named, with its size.
+// answered. Sealed reasoning is only named, with its size; an image is
+// its picture when the request carried it inline (Src).
 type PromptPiece struct {
 	// Role: system, user, assistant, thinking, call, result, tool, image,
 	// sealed; "" for text that is the item itself (an instruction file)
@@ -116,7 +159,11 @@ type PromptPiece struct {
 	Name string `json:"name,omitempty"` // the tool called or defined
 	Text string `json:"text,omitempty"`
 	Size int    `json:"size,omitempty"` // a sealed piece's bytes
-	raw  []byte // JSON (or a custom tool's text), Text once read out
+	// Src: an image's picture as a data: URL, when the request sent it
+	// inline as a PNG, JPEG, GIF or WebP; a linked image stays a name
+	Src string `json:"src,omitempty"`
+	raw []byte // JSON (or a custom tool's text), Text once read out
+	img []byte // an image's source as the request sent it, Src once read out
 }
 
 func txt(role, s string) PromptPiece { return PromptPiece{Role: role, Text: s} }
@@ -125,7 +172,9 @@ func rawPiece(role, name string, raw []byte) PromptPiece {
 	return PromptPiece{Role: role, Name: name, raw: raw}
 }
 
-var imagePiece = PromptPiece{Role: "image"}
+// imgPiece is an image, its source (an Anthropic source, an image_url,
+// Gemini's inlineData) kept to be read out as its picture.
+func imgPiece(src []byte) PromptPiece { return PromptPiece{Role: "image", img: src} }
 
 func sealedPiece(n int) PromptPiece { return PromptPiece{Role: "sealed", Size: n} }
 
@@ -158,6 +207,18 @@ func (b *promptBuilder) add(kind, name, tag string, tokens int, pc PromptPiece) 
 	}
 	it.N++
 	it.Tokens += tokens
+	if !b.again {
+		n := pc.size()
+		b.sent.all += n
+		switch {
+		case tag == "image":
+			b.sent.images += n
+		case kind == PartSystem || kind == PartSkills || kind == PartMemory:
+			b.sent.system += n
+		case kind == PartTools:
+			b.sent.tools += n
+		}
+	}
 	if b.keep {
 		b.pieces[kind+"\x00"+key] = append(b.pieces[kind+"\x00"+key], pc)
 	}
@@ -174,7 +235,7 @@ func (b *promptBuilder) chat(tokens int, pc PromptPiece) {
 func (b *promptBuilder) newTurn() { b.turn++ }
 
 func (b *promptBuilder) prompt() *Prompt {
-	p := &Prompt{Held: b.held, Turns: b.turn, Parts: []PromptPart{}}
+	p := &Prompt{Held: b.held, Turns: b.turn, Parts: []PromptPart{}, sent: b.sent}
 	for _, kind := range partOrder {
 		m := b.parts[kind]
 		if len(m) == 0 {
@@ -226,7 +287,42 @@ func (b *promptBuilder) prompt() *Prompt {
 		p.Tokens += part.Tokens
 		p.Parts = append(p.Parts, part)
 	}
+	p.est = p.Tokens
 	return p
+}
+
+// skillsApart reads a prompt kept when the skills were memory: they are
+// their own part, before it.
+func (p *Prompt) skillsApart() {
+	if p == nil {
+		return
+	}
+	for i, x := range p.Parts {
+		if x.Kind != PartMemory {
+			continue
+		}
+		skills := PromptPart{Kind: PartSkills}
+		kept := x.Items[:0:0]
+		for _, it := range x.Items {
+			if it.Tag == "skills" {
+				skills.Tokens += it.Tokens
+				skills.Items = append(skills.Items, it)
+			} else {
+				kept = append(kept, it)
+			}
+		}
+		if skills.Tokens == 0 {
+			return
+		}
+		x.Tokens -= skills.Tokens
+		x.Items = kept
+		parts := append(append(p.Parts[:i:i], skills), x)
+		if x.Tokens <= 0 {
+			parts = parts[:i+1]
+		}
+		p.Parts = append(parts, p.Parts[i+1:]...)
+		return
+	}
 }
 
 // promptOf reads what a request's prompt holds; nil when the body isn't
@@ -267,9 +363,17 @@ func (p *Prompt) calibrate(counted, window int) {
 	if counted <= 0 || p.Counted {
 		return
 	}
+	if p.scale(counted) {
+		p.Counted = true
+	}
+}
+
+// scale scales the parts to counted tokens, the largest taking what rounding
+// leaves so they add up; false when there is no estimate to scale.
+func (p *Prompt) scale(counted int) bool {
 	est := p.Tokens
 	if est <= 0 {
-		return
+		return false
 	}
 	scale := float64(counted) / float64(est)
 	sum := 0
@@ -291,19 +395,22 @@ func (p *Prompt) calibrate(counted, window int) {
 		}
 		p.Parts[big].Tokens += counted - sum
 	}
-	p.Tokens, p.Counted = counted, true
+	p.Tokens = counted
+	return true
 }
 
 // --- text: instruction files, reminders, harness messages ---
 
 var (
 	// Claude Code: "Contents of /path/CLAUDE.md (project instructions, …):"
-	contentsOf = regexp.MustCompile(`(?m)^Contents of (\S.*?) \(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\):[ \t]*$`)
+	contentsOf = lazyre.New(`(?m)^Contents of (\S.*?) \(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\):[ \t]*$`)
 	// OpenCode: "Instructions from: /path/AGENTS.md"
-	instructionsFrom = regexp.MustCompile(`(?m)^Instructions from: (\S.*?)[ \t]*$`)
+	instructionsFrom = lazyre.New(`(?m)^Instructions from: (\S.*?)[ \t]*$`)
 	// Codex: "# AGENTS.md instructions for /path"
-	agentsFor = regexp.MustCompile(`^# (\S+\.md) instructions for (\S.*?)[ \t]*\n`)
-	leadTag   = regexp.MustCompile(`^\s*<([a-zA-Z_][\w -]{0,40})>`)
+	agentsFor = lazyre.New(`^# (\S+\.md) instructions for (\S.*?)[ \t]*\n`)
+	// Pi: "## /path/AGENTS.md" under its "# Project Context" header
+	piFile  = lazyre.New(`(?m)^## (\S.*?[/\\](?:AGENTS|CLAUDE)\.(?:md|MD))[ \t]*$`)
+	leadTag = lazyre.New(`^\s*<([a-zA-Z_][\w -]{0,40})>`)
 )
 
 // memoryTag says whose an instruction file is from how the agent
@@ -320,7 +427,8 @@ func memoryTag(path, desc string) string {
 	case d != "":
 		return "project"
 	}
-	if strings.Contains(path, "/.claude/") || strings.Contains(path, "/.codex/") || strings.Contains(path, "/.config/") {
+	if strings.Contains(path, "/.claude/") || strings.Contains(path, "/.codex/") || strings.Contains(path, "/.config/") ||
+		strings.Contains(path, "/.pi/") {
 		return "user"
 	}
 	return "project"
@@ -333,6 +441,7 @@ func (b *promptBuilder) splitMemory(text string) string {
 		at, body    int
 		path, desc  string
 		openCodeish bool
+		pi          bool
 	}
 	var ss []section
 	for _, m := range contentsOf.FindAllStringSubmatchIndex(text, -1) {
@@ -340,6 +449,11 @@ func (b *promptBuilder) splitMemory(text string) string {
 	}
 	for _, m := range instructionsFrom.FindAllStringSubmatchIndex(text, -1) {
 		ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], openCodeish: true})
+	}
+	if strings.Contains(text, piContext) {
+		for _, m := range piFile.FindAllStringSubmatchIndex(text, -1) {
+			ss = append(ss, section{at: m[0], body: m[1], path: text[m[2]:m[3]], pi: true})
+		}
 	}
 	if len(ss) == 0 {
 		return text
@@ -358,9 +472,111 @@ func (b *promptBuilder) splitMemory(text string) string {
 			rest.WriteString(chunk[j:])
 			chunk = chunk[:j]
 		}
+		// Pi's skills and closing lines after its last file aren't the file's
+		if s.pi {
+			if j := piFileEnd(chunk); j < len(chunk) {
+				rest.WriteString("\n" + strings.TrimLeft(chunk[j:], "\n"))
+				chunk = chunk[:j]
+			}
+		}
 		b.add(PartMemory, s.path, memoryTag(s.path, s.desc), tokensOf(chunk), txt("", chunk))
 	}
 	return rest.String()
+}
+
+// piContext heads the instruction files Pi puts in its system prompt,
+// each under "## <path>", before its skills and its closing date and
+// working directory lines.
+const piContext = "# Project Context\n\nProject-specific instructions and guidelines:\n\n"
+
+// piFileEnd is where a Pi instruction file's text ends: at Pi's skills,
+// or its closing lines.
+func piFileEnd(chunk string) int {
+	end := len(chunk)
+	if j := strings.Index(chunk, skillsBlockLead); j >= 0 {
+		end = j
+	}
+	if m := skillsBlock.FindStringIndex(chunk); m != nil && m[0] < end {
+		end = m[0]
+	}
+	if j := strings.Index(chunk, "\nCurrent date: "); j >= 0 && j < end {
+		end = j
+	}
+	return end
+}
+
+// skillsList heads the skills Claude Code lists, in its own prompt or a
+// reminder; the list runs to the next blank line.
+const skillsList = "The following skills are available for use with the Skill tool:"
+
+// skillsBlock holds the skills of Pi and other agents on the Agent Skills
+// standard (agentskills.io): <skill> entries in an <available_skills>
+// block, after a paragraph on how to load them.
+const (
+	skillsBlockEnd = "</available_skills>"
+	// Pi's paragraph before the block
+	skillsBlockLead = "The following skills provide specialized instructions"
+)
+
+// skillsBlock opens the block, on a line of its own, so prose naming the
+// tag isn't taken for one.
+var skillsBlock = lazyre.New(`(?m)^[ \t]*<available_skills>[ \t]*$`)
+
+// splitSkills takes the lists of skills out of a text, as skills, and
+// returns what is left.
+func (b *promptBuilder) splitSkills(text, role string) string {
+	return b.splitSkillsBlock(b.splitSkillsList(text, role), role)
+}
+
+// splitSkillsBlock takes an <available_skills> block, and the paragraph
+// leading it, out of a text.
+func (b *promptBuilder) splitSkillsBlock(text, role string) string {
+	m := skillsBlock.FindStringIndex(text)
+	if m == nil {
+		return text
+	}
+	at := m[0]
+	n := strings.Index(text[at:], skillsBlockEnd)
+	if n < 0 {
+		return text
+	}
+	end := at + n + len(skillsBlockEnd)
+	// the paragraph before the block, when it is about the skills
+	before := strings.TrimRight(text[:at], "\n")
+	lead := 0
+	if p := strings.LastIndex(before, "\n\n"); p >= 0 {
+		lead = p + 2
+	}
+	if strings.HasPrefix(before[lead:], skillsBlockLead) {
+		at = lead
+	}
+	b.add(PartSkills, "skills", "skills", tokensOf(text[at:end]), txt(role, text[at:end]))
+	head := strings.TrimRight(text[:at], "\n")
+	tail := strings.TrimLeft(text[end:], "\n")
+	switch {
+	case head == "":
+		return b.splitSkillsBlock(tail, role)
+	case tail == "":
+		return head
+	}
+	return head + "\n\n" + b.splitSkillsBlock(tail, role)
+}
+
+// splitSkillsList takes Claude Code's list of skills out of a text.
+func (b *promptBuilder) splitSkillsList(text, role string) string {
+	at := strings.Index(text, skillsList)
+	if at < 0 {
+		return text
+	}
+	body := text[at+len(skillsList):]
+	items := strings.TrimLeft(body, "\n")
+	end := len(text)
+	if j := strings.Index(items, "\n\n"); j >= 0 {
+		end -= len(items) - j
+	}
+	list := text[at:end]
+	b.add(PartSkills, "skills", "skills", tokensOf(list), txt(role, list))
+	return text[:at] + strings.TrimLeft(text[end:], "\n")
 }
 
 // harnessName names a system or developer text by its leading tag, or
@@ -378,9 +594,12 @@ func harnessName(text, fallback string) string {
 // systemText adds the agent's own prompt, with the instruction files in
 // it taken out as memory.
 func (b *promptBuilder) systemText(text, name string) {
-	rest := b.splitMemory(text)
+	rest := b.splitSkills(b.splitMemory(text), "system")
 	if strings.HasPrefix(strings.TrimSpace(rest), "<skills_instructions>") {
-		b.add(PartMemory, "skills", "skills", tokensOf(rest), txt("system", rest))
+		b.add(PartSkills, "skills", "skills", tokensOf(rest), txt("system", rest))
+		return
+	}
+	if strings.TrimSpace(rest) == "" {
 		return
 	}
 	b.add(PartSystem, harnessName(rest, name), "", tokensOf(rest), txt("system", rest))
@@ -392,7 +611,7 @@ func (b *promptBuilder) userText(text string) (said bool) {
 	t := strings.TrimSpace(text)
 	switch {
 	case strings.HasPrefix(t, "<system-reminder>"):
-		rest := b.splitMemory(t)
+		rest := b.splitSkills(b.splitMemory(t), "user")
 		rest = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(rest), "<system-reminder>"), "</system-reminder>"))
 		if rest != "" {
 			b.add(PartMemory, "reminders", "reminder", tokensOf(rest), txt("user", rest))
@@ -419,8 +638,8 @@ var (
 	readTools = map[string]bool{"Read": true, "read": true, "read_file": true, "ReadFile": true, "view": true,
 		"View": true, "NotebookRead": true, "readFile": true, "open_file": true, "cat": true}
 	pathKeys  = []string{"file_path", "path", "filePath", "target_file", "notebook_path", "file", "filename", "uri"}
-	cmdOfExec = regexp.MustCompile(`\bcmd\s*:\s*"((?:[^"\\]|\\.)*)"`)
-	toolOfJS  = regexp.MustCompile(`\btools\.(\w+)\s*\(`)
+	cmdOfExec = lazyre.New(`\bcmd\s*:\s*"((?:[^"\\]|\\.)*)"`)
+	toolOfJS  = lazyre.New(`\btools\.(\w+)\s*\(`)
 	readCmds  = map[string]bool{"cat": true, "head": true, "tail": true, "nl": true, "bat": true, "less": true, "more": true}
 )
 
@@ -476,10 +695,10 @@ func filesOfCommand(cmd string) []string {
 func callOf(name string, input []byte) toolCall {
 	c := toolCall{name: name}
 	var args map[string]json.RawMessage
-	_ = decodeJSON(input, &args)
+	_ = decodeJSONView(input, &args)
 	str := func(k string) string {
 		var s string
-		if decodeJSON(args[k], &s) == nil {
+		if decodeJSONView(args[k], &s) == nil {
 			return s
 		}
 		return ""
@@ -498,7 +717,7 @@ func callOf(name string, input []byte) toolCall {
 	}
 	if cmd == "" {
 		var argv []string
-		if decodeJSON(args["command"], &argv) == nil {
+		if decodeJSONView(args["command"], &argv) == nil {
 			cmd = strings.Join(argv, " ")
 		}
 	}
@@ -538,8 +757,10 @@ func (b *promptBuilder) result(callID string, tokens int, pc PromptPiece) {
 			if !readTools[c.name] {
 				tag = "shell"
 			}
+			b.again = i > 0
 			b.add(PartFiles, f, tag, n, pc)
 		}
+		b.again = false
 		return
 	}
 	b.add(PartResults, c.name, "result", tokens, pc)
@@ -578,11 +799,11 @@ type rawBlock struct {
 // blocksOf reads content that is a string or a list of blocks.
 func blocksOf(c json.RawMessage) []rawBlock {
 	var s string
-	if decodeJSON(c, &s) == nil {
+	if decodeJSONView(c, &s) == nil {
 		return []rawBlock{{Type: "text", Text: s}}
 	}
 	var bs []rawBlock
-	_ = decodeJSON(c, &bs)
+	_ = decodeJSONView(c, &bs)
 	return bs
 }
 
@@ -594,10 +815,12 @@ func (b *promptBuilder) anthropic(body []byte) bool {
 			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 		Tools []json.RawMessage `json:"tools"`
+		Model string            `json:"model"`
 	}
-	if decodeJSON(body, &req) != nil {
+	if decodeJSONView(body, &req) != nil {
 		return false
 	}
+	b.from, b.model = provider.Anthropic, req.Model
 	for _, s := range blocksOf(req.System) {
 		if strings.HasPrefix(s.Text, "x-anthropic-billing-header") {
 			b.add(PartSystem, "billing", "", tokensOf(s.Text), txt("system", s.Text))
@@ -609,7 +832,7 @@ func (b *promptBuilder) anthropic(body []byte) bool {
 		var d struct {
 			Name string `json:"name"`
 		}
-		_ = decodeJSON(t, &d)
+		_ = decodeJSONView(t, &d)
 		b.tool(d.Name, rawTokens(t), t)
 	}
 	for _, m := range req.Messages {
@@ -641,35 +864,49 @@ func userSays(text string) bool { return userWords(text) != "" }
 var (
 	// reminders are what agents add to a user's message for the model
 	// alone: Claude Code's <system-reminder>, ZCode's with a source=.
-	reminders = regexp.MustCompile(`(?s)<system-reminder(?:\s[^>]*)?>.*?</system-reminder>`)
+	reminders = lazyre.New(`(?s)<system-reminder(?:\s[^>]*)?>.*?</system-reminder>`)
 	// myRequest heads what the user typed in the Codex app, after the
 	// context it puts first (# Context from my IDE setup:, <in-app-browser-context>…).
-	myRequest = regexp.MustCompile(`(?m)^## My request(?: for Codex)?:[ \t]*\n?`)
+	myRequest = lazyre.New(`(?m)^## My request(?: for Codex)?:[ \t]*\n?`)
 	// injected are how a text the agent put in as the user begins, beside
 	// agentsFor and the reminders: Codex's and the Codex app's context,
-	// Claude Code's and ZCode's notices, plugin metadata, agent lists and
-	// todo nudges.
+	// Reasonix's snapshot of the workspace, Claude Code's and ZCode's
+	// notices, plugin metadata, agent lists and todo nudges.
 	injected = []string{
 		"<system-reminder", "<environment_context>", "<user_instructions>", "<turn_aborted>",
 		"<user_shell_command>", "<subagent_notification>", "<in-app-browser-context",
+		"<external_codex_apps_open_page>", "<session-context",
 		"<task-notification>", "<subagent-notification>", "<plugin_reference>",
 		"Available agent types for the Agent tool:", "Available agent types and the tools they have access to:",
 		"New agent types are now available for the Agent tool:",
 		"The TodoWrite tool hasn't been used recently.", "The task tools haven't been used recently.",
 		"Conversation rewind applied.", "Workspace rewind applied.",
+		// the tool list changed: Claude Code's deferred tools and MCP
+		// servers' instructions, told after a result
+		"The following deferred tools are", "# MCP Server Instructions", "The following MCP servers",
 	}
 )
 
 // userWords is what the user said in a text of theirs: "" for a text the
-// agent put in (an instruction file, a reminder, a notice), else the text
-// without the reminders in it, and after the Codex app's context. Routing
+// agent put in (an instruction file, a reminder, a notice, Dim's runtime
+// state), else the text without the reminders in it, and after the Codex
+// app's context. Routing
 // (turnIn, userText, firstWords) and the prompt's turns go by it alike.
 func userWords(text string) string {
-	t := strings.TrimSpace(reminders.ReplaceAllString(text, ""))
-	if at := myRequest.FindAllStringIndex(t, -1); len(at) > 0 {
-		t = strings.TrimSpace(t[at[len(at)-1][1]:])
+	// each pattern is looked for only where its words are: run over every
+	// user text of a long conversation on each request, the line-anchored
+	// myRequest alone took a seventh of a Codex request's CPU (#3394)
+	t := text
+	if strings.Contains(t, "<system-reminder") {
+		t = reminders.ReplaceAllString(t, "")
 	}
-	if t == "" || agentsFor.MatchString(t) {
+	t = strings.TrimSpace(t)
+	if strings.Contains(t, "## My request") {
+		if at := myRequest.FindAllStringIndex(t, -1); len(at) > 0 {
+			t = strings.TrimSpace(t[at[len(at)-1][1]:])
+		}
+	}
+	if t == "" || dimRuntime(t) || agentsFor.MatchString(t) {
 		return ""
 	}
 	for _, lead := range injected {
@@ -678,6 +915,12 @@ func userWords(text string) string {
 		}
 	}
 	return t
+}
+
+// saysAnything is whether userSaid has anything, without joining the
+// words of a long turn only to see they are there
+func saysAnything(m Message) bool {
+	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Kind == Text && userSays(p.Text) })
 }
 
 // userSaid is what the user said in a message: the words of its texts.
@@ -714,7 +957,7 @@ func (b *promptBuilder) anthropicBlock(role string, x rawBlock) {
 		for _, c := range blocksOf(x.Content) {
 			switch c.Type {
 			case "image", "document":
-				b.add(PartFiles, c.Type, "image", imageTokens, imagePiece)
+				b.add(PartFiles, c.Type, "image", b.sourceTokens(c.Type, c.Source), imgPiece(c.Source))
 			default:
 				n += tokensOf(c.Text)
 				texts = append(texts, c.Text)
@@ -731,7 +974,7 @@ func (b *promptBuilder) anthropicBlock(role string, x rawBlock) {
 			b.add(PartFiles, "document", "image", rawTokens(x.Source), rawPiece("", "", x.Source))
 			return
 		}
-		b.add(PartFiles, x.Type, "image", imageTokens, imagePiece)
+		b.add(PartFiles, x.Type, "image", b.sourceTokens(x.Type, x.Source), imgPiece(x.Source))
 	default:
 		b.chat(tokensOf(x.Text), txt(role, x.Text))
 	}
@@ -745,26 +988,27 @@ func (b *promptBuilder) responses(body []byte) bool {
 		Input        json.RawMessage   `json:"input"`
 		Tools        []json.RawMessage `json:"tools"`
 		Previous     string            `json:"previous_response_id"`
+		Model        string            `json:"model"`
 	}
-	if decodeJSON(body, &req) != nil {
+	if decodeJSONView(body, &req) != nil {
 		return false
 	}
+	b.from, b.model = provider.Responses, req.Model
 	b.held = req.Previous != ""
 	var ins string
-	if decodeJSON(req.Instructions, &ins) == nil && ins != "" {
+	if decodeJSONView(req.Instructions, &ins) == nil && ins != "" {
 		b.systemText(ins, "prompt")
 	}
 	for _, t := range req.Tools {
 		b.responsesTool(t)
 	}
 	var s string
-	if decodeJSON(req.Input, &s) == nil {
+	if decodeJSONView(req.Input, &s) == nil {
 		b.newTurn()
 		b.userText(s)
 		return true
 	}
-	var items []json.RawMessage
-	_ = decodeJSON(req.Input, &items)
+	items, _ := inputList(req.Input)
 	for _, it := range items {
 		b.responsesItem(it)
 	}
@@ -780,7 +1024,7 @@ func (b *promptBuilder) responsesTool(t json.RawMessage) {
 			Name string `json:"name"`
 		} `json:"function"`
 	}
-	_ = decodeJSON(t, &d)
+	_ = decodeJSONView(t, &d)
 	name := d.Name
 	if name == "" && d.Function != nil {
 		name = d.Function.Name
@@ -829,7 +1073,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		Encrypted string          `json:"encrypted_content"`
 		Action    json.RawMessage `json:"action"`
 	}
-	if decodeJSON(raw, &it) != nil {
+	if decodeJSONView(raw, &it) != nil {
 		return
 	}
 	if it.Type == "" && it.Role != "" {
@@ -853,7 +1097,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 			}
 			for _, p := range parts {
 				if p.image {
-					b.add(PartFiles, "image", "image", imageTokens, imagePiece)
+					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
 					continue
 				}
 				b.userText(p.text)
@@ -870,9 +1114,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 			n += tokensOf(s.Text)
 			said = append(said, s.Text)
 		}
-		// the reasoning itself, sealed: about three quarters of its
-		// base64 is what was sealed
-		n += len(it.Encrypted) * 3 / 4 / 4
+		n += sealedTokens(len(it.Encrypted))
 		pc := txt("thinking", strings.Join(said, "\n\n"))
 		if len(it.Encrypted) > 0 {
 			pc.Size = len(it.Encrypted)
@@ -891,13 +1133,13 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 	case "function_call_output", "custom_tool_call_output", "local_shell_call_output", "tool_search_output":
 		n := 0
 		var s string
-		if decodeJSON(it.Output, &s) == nil {
+		if decodeJSONView(it.Output, &s) == nil {
 			n = tokensOf(s)
 		} else {
 			var texts []string
 			for _, p := range responsesContent(it.Output) {
 				if p.image {
-					b.add(PartFiles, "image", "image", imageTokens, imagePiece)
+					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
 					continue
 				}
 				n += tokensOf(p.text)
@@ -919,25 +1161,66 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 }
 
 type rPart struct {
-	text  string
-	image bool
+	text   string
+	image  bool
+	src    json.RawMessage // an image's image_url
+	detail string          // a Responses image's detail, beside its image_url
+	file   bool            // an input_file: a document, not a picture
+}
+
+// partImage is what a Responses or Chat image part takes; a file at the
+// estimate for a picture.
+func (b *promptBuilder) partImage(p rPart) int {
+	if p.file {
+		return imageTokens
+	}
+	return b.image(p.detail, p.src)
+}
+
+// sourceTokens is what an Anthropic image or document block takes: a
+// document at the estimate for a picture.
+func (b *promptBuilder) sourceTokens(typ string, src []byte) int {
+	if typ != "image" {
+		return imageTokens
+	}
+	return b.image("", src)
 }
 
 func responsesContent(c json.RawMessage) []rPart {
 	var s string
-	if decodeJSON(c, &s) == nil {
+	if decodeJSONView(c, &s) == nil {
 		return []rPart{{text: s}}
 	}
 	var ps []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		ImageURL json.RawMessage `json:"image_url"`
+		Detail   string          `json:"detail"`
 	}
-	_ = decodeJSON(c, &ps)
+	_ = decodeJSONView(c, &ps)
 	out := make([]rPart, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, rPart{text: p.Text, image: p.Type == "input_image" || p.Type == "input_file" || p.Type == "image_url"})
+		out = append(out, rPart{text: p.Text, image: p.Type == "input_image" || p.Type == "input_file" || p.Type == "image_url", src: p.ImageURL,
+			detail: p.Detail, file: p.Type == "input_file"})
 	}
 	return out
+}
+
+// sealedTokens is what a reasoning item sealed in encrypted_content stands
+// for, by the length of its base64: about 3.2 KB of it is there whatever
+// the reasoning was, then about 13 bytes a reasoning token. Measured on
+// 1259 Codex steps that sealed one item each, against the reasoning tokens
+// the step reported: 3176 + 13.4 a token on gpt-6-sol, 3278 + 12.5 on
+// gpt-6.2-sol. Read as its bytes over four, an item of 90 reasoning tokens
+// was taken for about 830, and a long agent turn, an item a step, for
+// nearly twice the prompt the vendor counted (tangcuyu on Discord: Alma on
+// auto/gpt-6.2-astra, 294K live against 164K counted).
+func sealedTokens(n int) int {
+	const envelope, perToken = 3200, 13
+	if n <= envelope {
+		return 0
+	}
+	return (n - envelope + perToken - 1) / perToken
 }
 
 // --- OpenAI Chat Completions ---
@@ -958,10 +1241,12 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 			} `json:"tool_calls"`
 		} `json:"messages"`
 		Tools []json.RawMessage `json:"tools"`
+		Model string            `json:"model"`
 	}
-	if decodeJSON(body, &req) != nil {
+	if decodeJSONView(body, &req) != nil {
 		return false
 	}
+	b.from, b.model = provider.Chat, req.Model
 	for _, t := range req.Tools {
 		b.responsesTool(t)
 	}
@@ -978,7 +1263,7 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 			}
 			for _, p := range parts {
 				if p.image {
-					b.add(PartFiles, "image", "image", imageTokens, imagePiece)
+					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
 					continue
 				}
 				b.userText(p.text)
@@ -988,7 +1273,7 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 			var texts []string
 			for _, p := range parts {
 				if p.image {
-					b.add(PartFiles, "image", "image", imageTokens, imagePiece)
+					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
 					continue
 				}
 				n += tokensOf(p.text)
@@ -1045,7 +1330,7 @@ func (b *promptBuilder) gemini(body []byte) bool {
 			Decls []json.RawMessage `json:"functionDeclarations"`
 		} `json:"tools"`
 	}
-	if decodeJSON(body, &req) != nil {
+	if decodeJSONView(body, &req) != nil {
 		return false
 	}
 	if req.System != nil {
@@ -1058,7 +1343,7 @@ func (b *promptBuilder) gemini(body []byte) bool {
 			var n struct {
 				Name string `json:"name"`
 			}
-			_ = decodeJSON(d, &n)
+			_ = decodeJSONView(d, &n)
 			b.tool(n.Name, rawTokens(d), d)
 		}
 	}
@@ -1086,7 +1371,7 @@ func (b *promptBuilder) gemini(body []byte) bool {
 				}
 				b.result(id, rawTokens(p.FunctionResponse.Response), rawPiece("result", "", p.FunctionResponse.Response))
 			case len(p.InlineData) > 0 || len(p.FileData) > 0:
-				b.add(PartFiles, "image", "image", imageTokens, imagePiece)
+				b.add(PartFiles, "image", "image", b.image("", p.InlineData), imgPiece(p.InlineData))
 			case c.Role == "model":
 				role := "assistant"
 				if p.Thought {
@@ -1107,14 +1392,66 @@ func (p *Prompt) calibrated(counted, window int) *Prompt {
 	if p == nil {
 		return nil
 	}
+	c := p.copied()
+	c.calibrate(counted, window)
+	return c
+}
+
+// copied is p with parts and items of its own.
+func (p *Prompt) copied() *Prompt {
 	c := *p
 	c.Parts = make([]PromptPart, len(p.Parts))
 	for i, part := range p.Parts {
 		part.Items = append([]PromptItem(nil), part.Items...)
 		c.Parts[i] = part
 	}
-	c.calibrate(counted, window)
 	return &c
+}
+
+// anchored is p, the prompt of r as read from its body, put on the prompt
+// the vendor counted for an earlier request of r's conversation: what was
+// counted for that one, and the estimate of what r adds to it. The two
+// estimates read the same history alike, so what the estimate gets wrong
+// about it (a sealed item, a tool's output, an image) is taken back with
+// the count, and only what is new is estimated (tangcuyu on Discord:
+// Alma's chat on auto/gpt-6.2-astra was 294K live, past its 272K window,
+// though the vendor had counted 164K for the request before).
+//
+// The earlier request is the one of the same agent, session (or, without
+// one, conversation) and model, answered and counted, whose estimate is
+// the largest not past r's: the step before it, not a title or memory
+// call that went between them in the same session. p as it is when there
+// is none, or when p names a previous response the vendor holds (Held).
+// Called under the trace's lock: routes is the trace's.
+func anchored(routes []*Route, r *Route, p *Prompt) *Prompt {
+	if p == nil || r == nil || p.Held || p.est <= 0 {
+		return p
+	}
+	if r.Session == "" && r.Conv == "" {
+		return p
+	}
+	var at *Prompt
+	for _, q := range routes {
+		if q == r || !q.Done || q.Agent != r.Agent || q.Model != r.Model || q.Session != r.Session {
+			continue
+		}
+		if r.Session == "" && q.Conv != r.Conv {
+			continue
+		}
+		qp := q.Prompt
+		if qp == nil || !qp.Counted || qp.Held || qp.est <= 0 || qp.est > p.est {
+			continue
+		}
+		if at == nil || qp.est >= at.est {
+			at = qp
+		}
+	}
+	if at == nil {
+		return p
+	}
+	c := p.copied()
+	c.scale(at.Tokens + p.est - at.est)
+	return c
 }
 
 // promptCounted is the prompt the vendor counted for the try that
@@ -1139,19 +1476,39 @@ func windowFor(id, model string) int {
 	return windowOf(*p, model)
 }
 
+// livePrompt is p as a route still answering shows it: in the window of
+// the model its try went to, read as the try went out (packinggoods on
+// Discord: a request in flight on a remote magpie's claude-opus-5-5 said
+// the model's window isn't known, its window set only once it was done).
+// p itself is left as it is, for the route's end to scale and give the
+// window of the model that answered.
+func livePrompt(p *Prompt, window int) *Prompt {
+	if p == nil || window <= 0 || p.Window == window {
+		return p
+	}
+	c := *p
+	c.Window = window
+	return &c
+}
+
 // inspectPrompt reads the request's prompt beside it, putting the estimate
-// in the trace as soon as it is read; wait returns it, for the route's
-// end to scale to what was counted. masked is the body as the vendor would
-// get it with masking on, kept a while for the card's text (PromptText).
-func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked []byte) (wait func() *Prompt) {
+// (anchored to its conversation's last count) in the trace as soon as it
+// is read; wait returns it, for the route's
+// end to scale to what was counted. masked is the body as the agent sent
+// it, masked with masking on, before a try's own changes for its
+// provider; kept a while for the card's text (PromptText). plain when it
+// went unmasked, so is masked only when the card asks.
+func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked []byte, plain bool) (wait func() *Prompt) {
 	ch := make(chan *Prompt, 1)
 	go func() {
 		p := promptOf(from, body)
 		if p != nil {
-			s.trace.keepBody(tr.ID, from, masked)
+			s.trace.keepBody(tr.ID, from, masked, plain)
 			s.trace.update(tr, func(t *Route) {
+				// under the trace's lock, as update calls it
+				p = anchored(s.trace.routes, t, p)
 				if t.Prompt == nil {
-					t.Prompt = p
+					t.Prompt = livePrompt(p, t.window)
 				}
 			})
 		}
@@ -1169,9 +1526,15 @@ func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked [
 
 // convOf is the conversation of a request that names no session: a digest
 // of its first user turn, the same from one request of it to the next.
-func convOf(h http.Header, body []byte) string {
+// Dim's is the first words its user typed (dimConv), read off plain, the
+// body as the agent wrote it: a value masked in body has a placeholder
+// of its own on each request, where the session's file has the words.
+func convOf(h http.Header, agent string, plain, body []byte) string {
 	if sessionOf(h) != "" {
 		return ""
+	}
+	if c := dimConv(agent, plain); c != "" {
+		return c
 	}
 	return conversationID(h, body)
 }

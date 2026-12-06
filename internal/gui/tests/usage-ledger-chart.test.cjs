@@ -115,8 +115,8 @@ function server(lang, theme, variant, asked, exported) {
 }
 
 const L = {
-  en: { strip: ["Tokens", "Requests", "Cost", "Cache hit rate", "Output speed"], metric: ["Tokens", "Cost", "Requests", "Speed"], split: ["Model", "Model · provider", "Provider", "Agent"], all: "All providers", none: "No known price for these requests" },
-  zh: { strip: ["Token", "请求", "费用", "缓存命中率", "输出速度"], metric: ["Token", "费用", "请求", "速度"], split: ["模型", "模型 · 供应商", "供应商", "Agent"], all: "全部供应商", none: "这些请求没有已知价格" },
+  en: { strip: ["Tokens", "Requests", "Cost", "Cache hit rate", "Output speed"], metric: ["Tokens", "Cost", "Requests", "Speed", "First token", "Traffic"], split: ["Model", "Model · provider", "Provider", "Agent"], all: "All providers", none: "No known price for these requests" },
+  zh: { strip: ["Token", "请求", "费用", "缓存命中率", "输出速度"], metric: ["Token", "费用", "请求", "速度", "首字耗时", "流量"], split: ["模型", "模型 · 供应商", "供应商", "Agent"], all: "全部供应商", none: "这些请求没有已知价格" },
 };
 // where each split is among #ledSplit's choices
 const SPLIT = { model: 0, modelAt: 1, provider: 2, agent: 3 };
@@ -134,6 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const context = ctx || (await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" }));
       const p = await context.newPage();
       p.setDefaultTimeout(5000);
+      p.setDefaultNavigationTimeout(60000);
       p.on("pageerror", (e) => errors.push(e.message));
       await p.route("**/*", server(lang, theme, variant, asked, exported));
       await p.goto("http://magpie.test/");
@@ -157,21 +158,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await p.locator("#ledKpi .k").allTextContents(), w.strip);
         assert.equal(await p.locator("#ledKpi .blk").nth(0).getAttribute("title"), Math.round(allTokens).toLocaleString(lang === "zh" ? "zh-CN" : "en"));
         const rate = TOTALS.cache_read / (TOTALS.input + TOTALS.cache_write + TOTALS.cache_read);
-        assert.equal(await p.locator("#ledKpi .blk").nth(3).locator(".v").textContent(), (100 * rate).toFixed(1) + "%");
+        assert.equal(await p.locator("#ledKpi .blk").nth(3).locator(".v").textContent(), (100 * rate).toFixed(2) + "%");
         assert.equal(parseFloat(await p.locator("#ledKpi .blk").nth(3).locator(".meter i").evaluate((i) => i.style.width)), parseFloat((100 * rate).toFixed(1)));
         assert.equal(await p.locator("#ledKpi .blk").nth(1).locator(".v").textContent(), String(TOTALS.calls));
 
         // the two switches, and the ranking by the most tokens: Claude, Relay, Codex
         assert.deepEqual(await p.locator("#ledMetric .opt").allTextContents(), w.metric);
         assert.deepEqual(await p.locator("#ledSplit .opt").allTextContents(), w.split);
-        assert.equal(await p.locator("#ledScope").textContent(), lang === "zh" ? "统计网关调用与会话日志调用；本地拒绝的请求不计入汇总。" : "Gateway and session-log calls; local rejections excluded from totals.");
+        assert.equal(await p.locator("#ledScope").textContent(), lang === "zh" ? "统计经过与不经过 magpie 的调用；本地拒绝的请求不计入汇总。" : "Calls through magpie or not; local rejections excluded from totals.");
         assert.equal(await p.locator("#ledMetric .opt.on").textContent(), w.metric[0]);
         assert.equal(await p.locator("#ledSplit .opt.on").textContent(), w.split[0]);
         assert.equal(await p.locator("#period .opt.on").textContent(), lang === "zh" ? "今天" : "Today");
         assert.deepEqual(await names(p), ["claude-sonnet-5", "gpt-6-sol", "gpt-6-luna"]);
         await p.locator("#ledSplit .opt").nth(SPLIT.provider).click(); // exercise provider ranking below
         assert.deepEqual(await names(p), ["Claude", "Relay", "Codex"]);
-        assert.deepEqual(await p.locator("#ledRank .rk-sw").evaluateAll((s) => s.map((x) => x.style.background)), ["var(--c1)", "var(--c2)", "var(--c3)"]);
+        // each in the palette's slot its id picks, not its place (#3361)
+        assert.deepEqual(await p.locator("#ledRank .rk-sw").evaluateAll((s) => s.map((x) => x.style.background)), ["var(--c6)", "var(--c4)", "var(--c7)"]);
+        // and kept when the ranking turns over, seven apart as before
+        const turned = await p.evaluate(() => {
+          const row = (id, n) => ({ id, name: id, calls: n, input: n * 100, output: 0, cache_read: 0, cache_write: 0, cost: 0 });
+          const ids = ["claude-sonnet-5", "gpt-6-sol", "gpt-6-luna", "deepseek-v4", "glm-5", "kimi-k3", "qwen-4"];
+          const col = (rows) => Object.fromEntries(ledCategories({ by: { model: rows } }, "model", "tokens").top.map((x) => [x.id, x.color]));
+          return [col(ids.map((id, i) => row(id, 9 - i))), col(ids.map((id, i) => row(id, i + 1))), col(ids.slice(0, 3).reverse().map((id, i) => row(id, i + 1)))];
+        });
+        assert.deepEqual(turned[1], turned[0], "the same colours after the ranking turned over");
+        assert.equal(new Set(Object.values(turned[0])).size, 7, "seven apart");
+        for (const [id, c] of Object.entries(turned[2])) assert.equal(c, turned[0][id], id + " keeps its colour with fewer shown");
         assert(/\d+%/.test(await p.locator("#ledRank .rk-b").first().textContent()), "a share");
         assert((await p.locator("#ledRank .rk").nth(1).locator(".rk-b .rk-bad").textContent()).includes("3"), "Relay's failures");
 
@@ -251,7 +263,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const global = new Set();
           for (const sel of rules) for (const part of sel.split(",")) { const m = part.trim().match(/^\.([\w-]+)$/); if (m) global.add(m[1]); }
           const used = new Set();
-          for (const e of document.querySelectorAll("#ledDash *, #ledWrap .led-detail *")) for (const c of e.classList) used.add(c);
+          for (const e of document.querySelectorAll("#ledDash *, #ledReqPane .led-detail *")) for (const c of e.classList) used.add(c);
           const ok = new Set(["segs", "opt", "grow", "text", "sess-pick", "skeleton", "thumb", "on", "ic"]); // the page's shared parts, used as meant
           // the new parts' own, prefixed names are theirs; a short bare one may be anyone's
           const own = /^(led|pu|cx|rk|usage)-/;
@@ -271,7 +283,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.locator("#ledProvider", { hasText: w.all }).waitFor();
         // the picker beside the agent's does the same
         await p.locator("#ledProvider").click();
-        await p.locator(".sess-menu button, .sess-menu [role=option], .sess-menu .opt").filter({ hasText: "Codex" }).first().click();
+        await p.locator(".pc-pop [role=option]").filter({ hasText: "Codex" }).first().click();
         await lastAsked(asked, (q) => q.get("provider") === "codex");
         assert.equal(await p.locator("#view-usage").evaluate((v) => v.scrollTop), before, "a click moved the page");
 
@@ -282,7 +294,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     for (const lang of ["en", "zh"]) await t.test(lang + ": a day filters details while keeping the whole chart", async () => {
       const { p, asked, exported, errors } = await open(lang, lang === "zh" ? "dark" : "light", { variant: "daily" });
-      await p.locator("#period .opt").nth(1).click();
+      await p.locator("#period .opt").nth(2).click();
       const days = p.locator("#ledChart .led-day");
       await days.nth(6).waitFor();
       const initial = await p.locator("#ledChart rect.col").evaluateAll((rs) => rs.map((r) => [r.dataset.day, r.dataset.k, r.getAttribute("height"), r.dataset.color]));

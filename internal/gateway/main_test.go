@@ -3,17 +3,21 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/budget"
+	"github.com/yetone/magpie/internal/claudecode"
+	"github.com/yetone/magpie/internal/coderun"
 	"github.com/yetone/magpie/internal/gwbudget"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/gwtool"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/middleware"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
 	"github.com/yetone/magpie/internal/testenv"
@@ -24,11 +28,23 @@ import (
 const standInsEnv = "MAGPIE_GATEWAY_TEST_STAND_INS"
 
 func TestMain(m *testing.M) {
+	if coderun.Helping() {
+		// a run_code script: the test binary is the helper (hubCodeRun)
+		os.Exit(coderun.Main())
+	}
 	serveRotation()
 	groupsServed = provider.ServeGroups()
 	serveMiddleware()
 	searchOn = gwtool.Serve(gwtool.WebSearch)
 	limitsOn = gwbudget.Limit(budget.Limiter{})
+	// the test binary is no magpie: it runs no claude-tui-helper
+	claudeTUIRuns = false
+	// the tests serve their Remote magpie from this process, which is
+	// then this magpie itself (remote_self_test.go turns it on again)
+	provider.LeaveOutSelf = false
+	// a test never reaches the network: a request from a LAN address
+	// (RemoteAddr 192.168.…) asks no DNS or computer for its name
+	clientNames.look = func(context.Context, netip.Addr) string { return "" }
 	code, err := isolatedTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -82,9 +98,17 @@ func isolatedTests(m *testing.M) (int, error) {
 	// The fakes of ChatGPT's backend read turns plain; codex_zstd_test's
 	// send them zstd, as the real one is sent.
 	provider.CodexZstdForTests(false)
+	// So do the fakes of OpenCode's gateway; opencode_gzip_test's get
+	// bodies gzipped, as OpenCode 2.4.3 and later send them.
+	provider.OpenCodeGzipForTests(false)
+	// and speak HTTP: codex_socket_test's fakes speak the WebSocket
+	codexSocketOff.Store(true)
 	// Finding an inert CLI also prevents discovery from falling back to
-	// one installed at an absolute system path. Tests can prepend their
-	// own fakes, as fakeClaude does, and still use ordinary shell tools.
+	// one installed at an absolute system path. A machine's own Claude
+	// Code is passed over too: FindTools would otherwise compare its
+	// version with a test's fake by running the fake, which turns that
+	// version probe into an extra bridge run (#8274). Its PATH folder
+	// stays, so the other tools beside it remain usable.
 	// A test binary this one starts again (the cold-start redaction tests)
 	// runs the stand-ins its parent made: on macOS a newly written program
 	// waits for the system's first-run check, and under a full suite's load
@@ -95,7 +119,7 @@ func isolatedTests(m *testing.M) (int, error) {
 		if err := os.Mkdir(bin, 0o755); err != nil {
 			return 1, err
 		}
-		if err := testenv.StandIns(bin, []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli"}); err != nil {
+		if err := testenv.StandIns(bin, []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli", "qwen"}); err != nil {
 			return 1, err
 		}
 		defer testenv.RemovePrograms()
@@ -106,6 +130,17 @@ func isolatedTests(m *testing.M) (int, error) {
 	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		return 1, err
 	}
+	findClaude := func() string {
+		if p, err := proc.LookPath("claude"); err == nil {
+			return p
+		}
+		p, _ := claudecode.Downloaded()
+		return p
+	}
+	claudeFind = findClaude
+	restoreClaude := provider.ClaudeExecutableForTest(findClaude)
+	defer restoreClaude()
+	proc.Forget()
 	// no route is written to disk behind a test's back; the history's own
 	// tests call saveRoute themselves
 	keepRoutes = false
@@ -116,7 +151,9 @@ func isolatedTests(m *testing.M) (int, error) {
 	// and no rest waits on a reading in the background: it would ask a
 	// test's fake upstream after the test ended (#2036, CodeAlex52)
 	awaitAllowance = func(context.Context, string, string) bool { return false }
-	return m.Run(), nil
+	// no route writes a request body in place while it is held
+	guardHeldBodies()
+	return heldWrittenAfter(m.Run()), nil
 }
 
 // The package's tests run as an isolated test binary: nothing the marker

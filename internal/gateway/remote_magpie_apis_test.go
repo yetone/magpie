@@ -158,6 +158,7 @@ func TestRemoteMagpieDecisionListPermissions(t *testing.T) {
 	req := httptest.NewRequest("GET", "/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer "+secrets[0])
 	req.Header.Set(provider.DecidersHeader, "1")
+	req.Header.Set("User-Agent", "magpie") // as a Remote magpie's list asks
 	rec := httptest.NewRecorder()
 	New().Handler().ServeHTTP(rec, req)
 	var list struct {

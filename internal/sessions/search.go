@@ -16,12 +16,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Hit is where a session said what was searched for: a few words either
@@ -58,20 +61,147 @@ func NeedleOf(q string) string {
 	return fold(strings.Join(strings.Fields(q), " "))
 }
 
-// hitIn finds needle (from NeedleOf) in a part's text, its spaces taken as
-// one, and cuts the snippet round it.
+// needleTerms are what a needle (NeedleOf) asks one part to hold, each
+// somewhere in it: its words, and words in quotes as one phrase, side by
+// side. Two words are both words anywhere in the part, not the two side
+// by side: cryingLiu on X found "alpha 和 beta" by alpha and by beta, and
+// by "alpha beta" not at all. A quote without its pair is a space.
+func needleTerms(needle string) []string {
+	var out []string
+	seen := map[string]bool{}
+	put := func(t string) {
+		if t = strings.TrimSpace(t); t != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	segs := strings.Split(needle, `"`)
+	paired := len(segs)%2 == 1
+	for i, seg := range segs {
+		if i%2 == 1 && (paired || i < len(segs)-1) {
+			put(seg)
+			continue
+		}
+		for _, w := range strings.Fields(seg) {
+			put(w)
+		}
+	}
+	return out
+}
+
+// hitSpan is the most runes a match spans to take in every term: further
+// apart, the first of them is the match.
+const hitSpan = 80
+
+// matchIn is where in text (its runes, each run of space one) every term
+// is, as one match: from the first term to the end of the last when they
+// are hitSpan runes or fewer apart, else the first alone; at and n count
+// runes. ok is false unless every term is there.
+func matchIn(text []rune, terms []string) (at, n int, ok bool) {
+	if len(terms) == 0 {
+		return 0, 0, false
+	}
+	low := fold(string(text))
+	lo, hi, first := -1, -1, 0
+	for i, t := range terms {
+		b := strings.Index(low, t)
+		if b < 0 {
+			return 0, 0, false
+		}
+		if lo < 0 || b < lo {
+			lo, first = b, i
+		}
+		hi = max(hi, b+len(t))
+	}
+	at = utf8.RuneCountInString(low[:lo])
+	end := utf8.RuneCountInString(low[:hi])
+	if end-at > hitSpan {
+		end = at + utf8.RuneCountInString(terms[first])
+	}
+	return at, end - at, true
+}
+
+// matchText is matchIn over text, else over text with its URL escapes
+// undone (urlUnescaped), its spaces again made one: lucgry on Discord
+// found nothing by api.example.com in %2Fapi.example.com. matched is the
+// text the match is in.
+func matchText(text []rune, terms []string) (matched []rune, at, n int, ok bool) {
+	if at, n, ok = matchIn(text, terms); ok {
+		return text, at, n, true
+	}
+	plain, escaped := urlUnescaped(string(text))
+	if !escaped {
+		return text, 0, 0, false
+	}
+	matched = []rune(strings.Join(strings.Fields(plain), " "))
+	if at, n, ok = matchIn(matched, terms); ok {
+		return matched, at, n, true
+	}
+	return text, 0, 0, false
+}
+
+// urlUnescaped is text with each run of URL escapes (%2F, %E4%BD%A0)
+// undone, and whether there was one; a run that doesn't make UTF-8 is
+// left as it is.
+func urlUnescaped(text string) (string, bool) {
+	if !strings.Contains(text, "%") {
+		return text, false
+	}
+	hex := func(c byte) (byte, bool) {
+		switch {
+		case '0' <= c && c <= '9':
+			return c - '0', true
+		case 'a' <= c && c <= 'f':
+			return c - 'a' + 10, true
+		case 'A' <= c && c <= 'F':
+			return c - 'A' + 10, true
+		}
+		return 0, false
+	}
+	var b strings.Builder
+	changed := false
+	for i := 0; i < len(text); {
+		// a run is undone together, as one character's bytes are
+		j, run := i, []byte(nil)
+		for j+2 < len(text) && text[j] == '%' {
+			h, ok1 := hex(text[j+1])
+			l, ok2 := hex(text[j+2])
+			if !ok1 || !ok2 {
+				break
+			}
+			run = append(run, h<<4|l)
+			j += 3
+		}
+		switch {
+		case len(run) > 0 && utf8.Valid(run):
+			b.Write(run)
+			changed = true
+			i = j
+		case len(run) > 0:
+			b.WriteString(text[i:j])
+			i = j
+		default:
+			b.WriteByte(text[i])
+			i++
+		}
+	}
+	if !changed {
+		return text, false
+	}
+	return b.String(), true
+}
+
+// hitIn finds needle (from NeedleOf) in a part's text, every term of it
+// (needleTerms) somewhere in the part, its spaces taken as one, and cuts
+// the snippet round the match (matchText).
 func hitIn(p Part, needle string) (Hit, bool) {
 	if needle == "" || p.Text == "" {
 		return Hit{}, false
 	}
-	text := []rune(strings.Join(strings.Fields(p.Text), " "))
-	low := fold(string(text))
-	i := strings.Index(low, needle)
-	if i < 0 {
+	text, at, n, ok := matchText([]rune(strings.Join(strings.Fields(p.Text), " ")), needleTerms(needle))
+	if !ok {
 		return Hit{}, false
 	}
-	at := utf8.RuneCountInString(low[:i])
-	n := utf8.RuneCountInString(needle)
 	from, to := max(0, at-hitBefore), min(len(text), at+n+hitAfter)
 	h := Hit{Role: p.Role, Kind: p.Kind, Before: string(text[from:at]), Match: string(text[at : at+n]), After: string(text[at+n : to])}
 	if from > 0 {
@@ -119,24 +249,51 @@ func (m *matcher) add(p Part) bool {
 	return !said(p)
 }
 
-// rawNeedle is what of the needle an agent's file must hold byte for byte,
-// when it can be told: its longest word, of words with nothing JSON
-// escapes. (A space in the query may be a line break or a run of them in
-// the file, but each word is there as typed.) Otherwise "", and the file is
-// read whole.
-func rawNeedle(needle string) string {
-	for _, r := range needle {
-		if r < 0x20 || r == '"' || r == '\\' || r == '<' || r == '>' || r == '&' || r == 0x2028 || r == 0x2029 || r == utf8.RuneError {
-			return ""
-		}
-		// a letter whose capital lowers to more or fewer bytes, or a
-		// writer that escapes what isn't ASCII, could hide it from bytes
-		if r >= utf8.RuneSelf && !unicode.Is(unicode.Han, r) && !unicode.In(r, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
-			return ""
+// rawWords are the needle's words an agent's file must hold byte for
+// byte, every one of them on the line a part is read from: its terms'
+// words (a space in a phrase may be a line break or a run of them in the
+// file, but each word is there as typed), of those with nothing JSON
+// escapes. A word that may be escaped is left out, not looked for. A
+// word is looked for in its pieces between what a URL escapes (/, :, ?,
+// =, …), so api.example.com/v1 is looked for as api.example.com and v1
+// in a file that holds %2Fapi.example.com%2Fv1 (matchText).
+func rawWords(needle string) []string {
+	var out []string
+	for _, t := range needleTerms(needle) {
+	words:
+		for _, w := range strings.Fields(t) {
+			for _, r := range w {
+				if r < 0x20 || r == '"' || r == '\\' || r == '<' || r == '>' || r == '&' || r == 0x2028 || r == 0x2029 || r == utf8.RuneError {
+					continue words
+				}
+				// a letter whose capital lowers to more or fewer bytes, or a
+				// writer that escapes what isn't ASCII, could hide it from bytes
+				if r >= utf8.RuneSelf && !unicode.Is(unicode.Han, r) && !unicode.In(r, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+					continue words
+				}
+			}
+			for _, piece := range strings.FieldsFunc(w, urlEscaped) {
+				if !slices.Contains(out, piece) {
+					out = append(out, piece)
+				}
+			}
 		}
 	}
+	return out
+}
+
+// urlEscaped says whether a URL may write r escaped: any ASCII but a
+// letter, a digit and - _ . ~ (encodeURIComponent writes ! * ' ( ) as
+// they are, other writers don't).
+func urlEscaped(r rune) bool {
+	return r < utf8.RuneSelf && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("-_.~", r))
+}
+
+// rawNeedle is the longest of rawWords, which a file must hold to hold
+// the needle at all; "" when none can be told, and the file is read whole.
+func rawNeedle(needle string) string {
 	long := ""
-	for _, w := range strings.Fields(needle) {
+	for _, w := range rawWords(needle) {
 		if len(w) > len(long) {
 			long = w
 		}
@@ -223,6 +380,9 @@ func equalFoldASCII(a, lower []byte) bool {
 // from its agent's own file; ErrNoTranscript for an agent whose
 // conversations aren't read.
 func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, error) {
+	if !Reads(s.Agent) {
+		return Hit{}, false, ErrNotRead
+	}
 	if !HasTranscript(s.Agent) || s.Path == "" {
 		return Hit{}, false, ErrNoTranscript
 	}
@@ -233,9 +393,9 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 	var keep func([]byte) bool
 	if raw != "" {
 		// only a line holding every word is decoded: in a long session
-		// most lines are tool output that doesn't, and a part is a line's
+		// most lines don't, and a part is a line's
 		var words [][]byte
-		for _, w := range strings.Fields(needle) {
+		for _, w := range rawWords(needle) {
 			words = append(words, []byte(w))
 		}
 		keep = func(b []byte) bool {
@@ -261,9 +421,11 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 // so that one without the needle's bytes can be passed over unread. An
 // OpenCode session's is its info (the messages are elsewhere) or a database,
 // and a Cursor chat's a database too, whose newest pages are in its -wal.
+// An Antigravity app conversation's is its database, the transcript beside
+// it, and a Devin session's may be its database's rows (db#id).
 func linesFile(s Session) bool {
 	switch s.Agent {
-	case "opencode":
+	case "opencode", "zcode", "antigravity", "devin":
 		return false
 	case "cursor":
 		return strings.HasSuffix(s.Path, ".jsonl")
@@ -301,18 +463,58 @@ const gatewayTitleLines = 8
 // GatewayTitle is what a gateway session was first asked, made one short
 // line, from the first turns magpie recorded of it; "" when it recorded
 // none or nothing the user wrote.
-func GatewayTitle(agent, id string) string {
-	if agent == "" || id == "" {
-		return ""
+func GatewayTitle(agent, id string) string { return GatewayTitler()(agent, id) }
+
+// GatewayTitler is GatewayTitle for a listing's many sessions: whether
+// magpie recorded anything at all is asked once, not once a session. A
+// Stat and the folder's name for each of ~5000 gateway sessions on each
+// poll were ~80 MB of 90 s of polls (#2278).
+func GatewayTitler() func(agent, id string) string {
+	root := gatewayDir()
+	if _, err := os.Stat(root); err != nil {
+		// nothing recorded at all, as for most
+		return func(string, string) string { return "" }
 	}
-	if _, err := os.Stat(gatewayDir()); err != nil {
-		return "" // nothing recorded at all, as for most
+	// which days each session was recorded on, read once a listing, when
+	// its first title is asked: kept for ever (wangdepan on X), there may be
+	// years of day folders, more than each session can look in
+	cutoff := gatewayCutoff(settings.Shared(), time.Now())
+	var once sync.Once
+	var where map[string][]string
+	return func(agent, id string) string {
+		if agent == "" || id == "" {
+			return ""
+		}
+		once.Do(func() { where = gatewayWhere(root, cutoff) })
+		return gatewayTitleIn(root, where[gatewayIdentity(agent, id)], agent, id)
+	}
+}
+
+// gatewayWhere is each recorded session's days after cutoff, by its
+// identity, oldest first.
+func gatewayWhere(root string, cutoff time.Time) map[string][]string {
+	where := map[string][]string{}
+	days, _ := gatewayDays(root, cutoff)
+	for i := len(days) - 1; i >= 0; i-- {
+		entries, _ := os.ReadDir(filepath.Join(root, days[i]))
+		for _, e := range entries {
+			if e.IsDir() {
+				where[e.Name()] = append(where[e.Name()], days[i])
+			}
+		}
+	}
+	return where
+}
+
+// gatewayTitleIn is the title of a session recorded on days (oldest first).
+func gatewayTitleIn(root string, days []string, agent, id string) string {
+	if len(days) == 0 {
+		return ""
 	}
 	gatewayMu.Lock()
 	defer gatewayMu.Unlock()
-	now := time.Now().UTC()
-	for d := 7; d >= 0; d-- {
-		dir := filepath.Join(gatewayDir(), now.AddDate(0, 0, -d).Format(time.DateOnly), gatewayIdentity(agent, id))
+	for _, day := range days {
+		dir := filepath.Join(root, day, gatewayIdentity(agent, id))
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -392,6 +594,10 @@ func firstAsked(parts []Part) string {
 			continue
 		}
 		s := strings.TrimSpace(p.Text)
+		if typed, _, ok := wbTyped(s); ok && strings.HasPrefix(s, "<") {
+			// WorkBuddy's context and the user's words in one block
+			s = typed
+		}
 		if s == "" || strings.HasPrefix(s, "<") || strings.HasPrefix(s, "# AGENTS.md") || s == "[image]" {
 			continue
 		}

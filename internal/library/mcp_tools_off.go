@@ -3,7 +3,6 @@ package library
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +10,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A server's tools can be turned off one by one (nf1qaz2w on Discord): the
@@ -50,6 +50,8 @@ func toolsOffOf(t *Target) toolsOffHow {
 		return toolsNone
 	}
 	id, _, _ := strings.Cut(t.Agent.ID, "@")
+	// another Hermes profile (hermes#coder) reads tools.exclude as the first
+	id, _, _ = strings.Cut(id, "#")
 	switch {
 	case id == "claude" && t.MCP.Format == fmtClaude && t.Settings != "":
 		return toolsClaudeDeny
@@ -57,6 +59,7 @@ func toolsOffOf(t *Target) toolsOffHow {
 		return toolsOpenCode
 	case id == "codex" && t.MCP.Format == fmtCodex,
 		id == "gemini" && t.MCP.Format == fmtGemini,
+		id == "qwen" && t.MCP.Format == fmtQwen,
 		id == "crush" && t.MCP.Format == fmtCrush,
 		id == "hermes" && t.MCP.Format == fmtHermes:
 		return toolsInEntry
@@ -69,7 +72,9 @@ func toolsOffOf(t *Target) toolsOffHow {
 //   - Codex: disabled_tools (codex-rs/config/src/mcp_types.rs, applied by
 //     ToolFilter in codex-rs/codex-mcp/src/tools.rs, openai/codex cc7ba336)
 //   - Gemini CLI: excludeTools (docs/tools/mcp-server.md; mcp-client.ts
-//     drops a tool whose name it lists, google-gemini/gemini-cli 9b6e0265)
+//     drops a tool whose name it lists, google-gemini/gemini-cli 9b6e0265);
+//     Qwen Code the same (MCPServerConfig.excludeTools, QwenLM/qwen-code
+//     0011d3aa)
 //   - Crush: disabled_tools (internal/config/config.go MCPConfig,
 //     filterTools in internal/agent/tools/mcp/tools.go, charmbracelet/crush
 //     df5b024a)
@@ -80,7 +85,7 @@ func (f *mcpFile) toolsKey() []string {
 	switch f.Format {
 	case fmtCodex, fmtCrush:
 		return []string{"disabled_tools"}
-	case fmtGemini:
+	case fmtGemini, fmtQwen:
 		return []string{"excludeTools"}
 	case fmtHermes:
 		return []string{"tools", "exclude"}
@@ -216,7 +221,7 @@ func entryToolsEdit(f *mcpFile, old map[string]any, prev, want []string) (*tools
 // mcpToolName is a name as Claude Code and OpenCode spell it in a tool's
 // id: each character but a letter, a digit, _ and - is an _ (Claude Code
 // 2.1.296's normalizeNameForMCP; OpenCode's tool/mcp.ts namespace()).
-var mcpNameBad = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+var mcpNameBad = lazyre.New(`[^a-zA-Z0-9_-]`)
 
 func mcpToolName(s string) string { return mcpNameBad.ReplaceAllString(s, "_") }
 
@@ -233,6 +238,9 @@ func toolRule(how toolsOffHow, server, tool string) string {
 // tools turned off of the servers the agent has (given): Claude Code's
 // permissions.deny, OpenCode's tools map.
 func (l *Library) syncToolRules(t *Target, how toolsOffHow, given []string, b *backups, res *Result) {
+	if res.unreached(t) {
+		return
+	}
 	id := t.Agent.ID
 	a := l.applied(id)
 	var want []string
@@ -245,6 +253,15 @@ func (l *Library) syncToolRules(t *Target, how toolsOffHow, given []string, b *b
 				want = append(want, r)
 			}
 		}
+	}
+	// Claude Code's own artifacts, beside magpie's (artifacts.go); the
+	// user's again once the server isn't ticked for it
+	artifacts := how == toolsClaudeDeny && l.artifactsGiven(id, given)
+	if artifacts {
+		want = append(want, claudeArtifactTool)
+	}
+	if how == toolsClaudeDeny && !l.artifactsTicked(id) {
+		a.ArtifactOwn = false
 	}
 	if len(want) == 0 && len(a.ToolRules) == 0 {
 		return
@@ -286,6 +303,15 @@ func (l *Library) syncToolRules(t *Target, how toolsOffHow, given []string, b *b
 		if !ok {
 			fail(fmt.Errorf("%s: permissions.deny isn't a list of rules, so magpie leaves it as it is", path))
 			return
+		}
+		// magpie's deny the user took out by hand is theirs from then on,
+		// never written back (seiry on #7646)
+		if artifacts && slices.Contains(a.ToolRules, claudeArtifactTool) && !slices.Contains(cur, claudeArtifactTool) {
+			a.ArtifactOwn = true
+		}
+		// the user's own rule for it (allowed, asked, taken out) is theirs
+		if artifacts && (a.ArtifactOwn || claudeRuled(doc, claudeArtifactTool)) {
+			want = slices.DeleteFunc(want, func(r string) bool { return r == claudeArtifactTool })
 		}
 		list, mine := offList(cur, a.ToolRules, want)
 		if slices.Equal(cur, list) {
@@ -382,7 +408,7 @@ func ServerTools(name string, off []string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return change(func(l *Library) error {
+	return changeMCP(func(l *Library) error {
 		s := l.server(name)
 		if s == nil {
 			return fmt.Errorf("no server called %s", name)
@@ -390,4 +416,18 @@ func ServerTools(name string, off []string) (*Result, error) {
 		s.DisabledTools = off
 		return nil
 	})
+}
+
+// claudeRuled is whether Claude Code's settings allow the tool, or ask
+// before it, by a rule of the user's.
+func claudeRuled(doc map[string]any, tool string) bool {
+	for _, k := range []string{"allow", "ask"} {
+		list, _ := entryTools(doc, []string{"permissions", k})
+		for _, r := range list {
+			if r == tool || r == tool+"(*)" {
+				return true
+			}
+		}
+	}
+	return false
 }

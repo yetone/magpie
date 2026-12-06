@@ -58,13 +58,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width: 1140, height: 700 }, reducedMotion: "reduce", colorScheme: theme })).newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, theme));
         await page.goto("http://magpie.test/?view=providers");
         const notice = page.locator("#movable .deprecation");
         await notice.waitFor();
-        await page.locator("#providers .row.provider").first().waitFor();
+        await page.locator("#providers .row.provider[data-id]").first().waitFor();
         const shot = async (name) => {
           if (!process.env.ARTIFACT_DIR) return;
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });

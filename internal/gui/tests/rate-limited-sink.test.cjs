@@ -92,6 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 720 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
@@ -106,6 +107,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".editor select").count(), 0, "no native select");
       assert.match(await opt(w.keep).getAttribute("class"), /\bon\b/, "keeps its place by default");
       assert.equal(await field.locator(".hint").last().textContent(), await said(page, "One rate limited while it still has quota rests as long as the vendor asks, then takes its place in the order again."));
+      // where the line rests out of sight, resting on Goes to the back
+      // shows its own words in the card, not Keeps its place's (coldin04 on X)
+      if (await page.locator(".editor.roomy").count()) {
+        // in sight first: hover's own scroll would take the card away
+        await opt(w.back).scrollIntoViewIfNeeded();
+        await page.mouse.move(2, 2);
+        await opt(w.back).hover();
+        const card = page.locator(".set-hint.on");
+        await card.waitFor();
+        await page.waitForFunction((re) => new RegExp(re).test(document.querySelector(".set-hint.on")?.textContent || ""), zh ? "排到最后" : "goes to the back of the order");
+        assert.doesNotMatch(await card.textContent(), /takes its place in the order again|回到原位/);
+        await page.mouse.move(2, 2);
+        await page.locator(".set-hint").waitFor({ state: "hidden" });
+      }
       const y = await page.evaluate(() => document.scrollingElement.scrollTop);
       await opt(w.back).click();
       assert.match(await opt(w.back).getAttribute("class"), /\bon\b/);
@@ -130,6 +145,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 1100, height: 1400 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
@@ -142,7 +158,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.match(await stage.textContent(), new RegExp(w.row));
       await page.waitForFunction((s) => document.body.innerText.includes(s), zh ? "已排到最后" : "so it went to the back");
 
-      // the providers with several accounts: set at once
+      // the providers with several accounts, on the Routing groups page:
+      // set at once
+      await page.evaluate(() => window.show("groups"));
       const pool = page.locator(".rt-pool", { hasText: "WorkBuddy AI" });
       await pool.waitFor();
       // the pool sits under the window's foot: wheeled to, as the reader

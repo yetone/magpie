@@ -61,10 +61,12 @@ func TestRoundTrip(t *testing.T) {
 	if Save(Settings{}) != nil || Load().TextSize != DefaultTextSize() {
 		t.Fatalf("default text size: %+v", Load())
 	}
-	if Save(Settings{TextSize: 125}) != nil || Load().TextSize != 125 {
-		t.Fatal("text size not kept")
+	for _, n := range []int{115, 120, 125} {
+		if Save(Settings{TextSize: n}) != nil || Load().TextSize != n {
+			t.Fatalf("text size %d not kept", n)
+		}
 	}
-	for _, bad := range []int{90, 120, 300, -1} {
+	for _, bad := range []int{90, 105, 130, 300, -1} {
 		if Save(Settings{TextSize: bad}) == nil {
 			t.Fatalf("text size %d accepted", bad)
 		}
@@ -182,6 +184,26 @@ func TestArrange(t *testing.T) {
 	s.Theme = "dark"
 	if Save(s) != nil || len(Load().AgentsHidden) != 1 {
 		t.Fatal("arrangement lost")
+	}
+}
+
+// A card shown inside another's on the Usage Overview (UsageBound) is kept
+// by its two providers' ids as given, trimmed; a pair missing either, or
+// naming one provider twice, says nothing and isn't kept, and none left
+// keeps no map at all, so the file reads as it did before there were any.
+func TestUsageBoundKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := Save(Settings{UsageBound: map[string]string{" relay-quota ": " relay", "self": "self", "": "x", "gone": " "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; !reflect.DeepEqual(got, map[string]string{"relay-quota": "relay"}) {
+		t.Fatalf("kept %v", got)
+	}
+	if err := Save(Settings{UsageBound: map[string]string{"self": " self "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; got != nil {
+		t.Fatalf("kept %#v, want none", got)
 	}
 }
 
@@ -534,5 +556,53 @@ func TestDefaultTextSize(t *testing.T) {
 	}
 	if orig() != want {
 		t.Fatalf("on %s the default is %d, want %d", runtime.GOOS, orig(), want)
+	}
+}
+
+// The models folder is this computer's: settings that come from another
+// computer's sync keep the one set here, and it is saved and cleared on its
+// own.
+func TestRedactModelDirKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := SetRedactModelDir("/models"); err != nil {
+		t.Fatal(err)
+	}
+	cur := Load()
+	if cur.RedactModelDir != "/models" {
+		t.Fatalf("not saved: %q", cur.RedactModelDir)
+	}
+	from := Settings{RedactModelDir: "D:\\their-disk"}
+	from.KeepOwn(cur)
+	if from.RedactModelDir != "/models" {
+		t.Fatalf("a sync took the folder: %q", from.RedactModelDir)
+	}
+	if err := SetRedactModelDir(""); err != nil || Load().RedactModelDir != "" {
+		t.Fatalf("cleared: %v %q", err, Load().RedactModelDir)
+	}
+}
+
+// Where Privacy Filter runs is this computer's too: a GPU's id from
+// another computer's sync names a card this one may not have.
+func TestRedactModelDeviceKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := SetRedactModelDevice("Vulkan1"); err != nil {
+		t.Fatal(err)
+	}
+	cur := Load()
+	if cur.RedactModelDevice != "Vulkan1" {
+		t.Fatalf("not saved: %q", cur.RedactModelDevice)
+	}
+	from := Settings{RedactModelDevice: "cpu"}
+	from.KeepOwn(cur)
+	if from.RedactModelDevice != "Vulkan1" {
+		t.Fatalf("a sync took the device: %q", from.RedactModelDevice)
+	}
+	none := Settings{}
+	none.KeepOwn(Settings{})
+	if none.RedactModelDevice != "" {
+		t.Fatalf("unset became %q", none.RedactModelDevice)
+	}
+	if err := SetRedactModelDevice(""); err != nil || Load().RedactModelDevice != "" {
+		t.Fatalf("cleared: %v %q", err, Load().RedactModelDevice)
 	}
 }

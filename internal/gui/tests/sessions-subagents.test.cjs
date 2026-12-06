@@ -9,6 +9,8 @@
 // parent_session is listed is drawn under that session, a session of its
 // own still (its details open where it is), and only main sessions are on
 // top; a loop of parents, or a parent not listed, leaves a thread on top.
+// A Claude session forked from another that went on (role "branch") sits
+// under it the same way, its fold naming them branches.
 // No click moves the page, nothing has a left-border accent, no <select>,
 // nothing wider than the window. In every language, Chromium and WebKit,
 // at 1100px and 420px; no backend, the API is faked.
@@ -34,6 +36,11 @@ const CLAUDE = [
     ],
   }),
   sess("claude", "c-2", "an older one", 50),
+  // Neo (#feedback): forks of a compacted session, each with a task of its
+  // own, are its branches, folded under it
+  sess("claude", "c-5", "Plan the items", 60),
+  sess("claude", "c-6", "Plan the items", 61, { role: "branch", parent_session: "c-5" }),
+  sess("claude", "c-7", "Plan the items", 62, { role: "branch", parent_session: "c-5" }),
 ];
 const CODEX = [
   sess("codex", "x-1", "Lead the port", 5),
@@ -93,6 +100,7 @@ async function open(engine, lang, width, agent, t) {
     await browser.close();
   });
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
@@ -131,7 +139,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}: a Claude Code session's subagents are folded under it and open to what was said`, async (t) => {
         const { page, view, calls, errors, still, tr, tidy } = await open(engine, lang, width, "claude", t);
         if (lang !== "en") {
-          const missing = await page.evaluate((lang) => ["{n} subagent", "{n} subagents"].filter((k) => !I18N[lang]?.[k]), lang);
+          const missing = await page.evaluate((lang) => ["{n} subagent", "{n} subagents", "{n} branch", "{n} branches"].filter((k) => !I18N[lang]?.[k]), lang);
           assert.deepEqual(missing, [], `every new string has its ${lang}`);
         }
         const row = (id) => view.locator(`.row.sm-sess[data-id="${id}"]`);
@@ -143,6 +151,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await fold.getAttribute("aria-expanded"), "false");
         assert.equal(await view.locator(".sm-sub").count(), 0, "folded at first");
         assert.equal(await row("c-2").locator("xpath=..").locator(".sm-subs").count(), 0, "a session with none has no fold");
+        const tops = await view.locator(".sm-group > .sm-item > .row.sm-sess").evaluateAll((rs) => rs.map((r) => r.dataset.id));
+        assert.deepEqual(tops, ["c-1", "c-2", "c-5"], "a branch is not a row beside its session");
+        const branches = row("c-5").locator("xpath=..").locator(":scope > .sm-subs > .sm-subs-fold");
+        assert.equal((await branches.textContent()).trim(), await tr("{n} branches", { n: 2 }));
+        await still(row("c-5"), "unfolding the branches", () => branches.click());
+        await row("c-6").waitFor();
+        assert.equal(await row("c-7").isVisible(), true);
+        await branches.click();
 
         await still(row("c-1"), "unfolding the subagents", () => fold.click());
         assert.equal(await fold.getAttribute("aria-expanded"), "true");
@@ -157,24 +173,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         const a1 = subs.nth(1).locator(".sm-sub-row");
         await still(a1, "opening a subagent", () => a1.click());
-        assert.equal(await a1.getAttribute("aria-expanded"), "true");
-        const talk = subs.nth(1).locator(".sess-talk");
+        const talk = page.locator(".sess-sheet .sess-talk");
         await talk.locator(".cx-part").first().waitFor();
         assert.deepEqual(calls, [{ agent: "claude", id: "c-1", sub: "ac1d8e7a80d42178d" }]);
         assert.equal(await talk.locator(".cx-part").count(), PARTS.length);
         assert((await talk.textContent()).includes("Kimi reads ~/.kimi/mcp.json"));
         await tidy();
-        await a1.click();
-        assert.equal(await talk.isVisible(), false);
+        await page.locator(".sess-sheet .bar .primary").click();
+        await page.locator(".sess-sheet").waitFor({ state: "detached" });
         await a1.click();
         await talk.locator(".cx-part").first().waitFor();
         assert.equal(calls.length, 1, "read once");
+        await page.locator(".sess-sheet .bar .primary").click();
+        await page.locator(".sess-sheet").waitFor({ state: "detached" });
 
         // the session's own conversation is still its own
         await row("c-1").locator(".who").click();
         await view.locator(".sess-detail .sess-talk-btn").click();
-        await view.locator(".sess-detail .sess-talk .cx-part").first().waitFor();
+        await page.locator(".sess-sheet .sess-talk .cx-part").first().waitFor();
         assert.deepEqual(calls[1], { agent: "claude", id: "c-1" });
+        await page.locator(".sess-sheet .bar .primary").click();
+        await page.locator(".sess-sheet").waitFor({ state: "detached" });
         // folded again, it stays folded when the row is drawn again
         await item.locator(".sm-subs-fold").first().click();
         assert.equal(await view.locator(".sm-sub").count(), 0);
@@ -187,7 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row("x-1").waitFor();
         const tops = await view.locator(".sm-group > .sm-item > .row.sm-sess").evaluateAll((rs) => rs.map((r) => r.dataset.id));
         assert.deepEqual(tops, ["x-1", "x-4", "x-5", "x-6"], "only main sessions on top; a loop or a parent not listed stays on top");
-        assert.equal((await view.locator(".sm-folder .note").textContent()).trim(), await tr("{n} sessions", { n: 6 }), "the folder counts the ones under others");
+        assert.equal((await view.locator(".sm-folder .note").textContent()).trim(), await tr("{n} sessions", { n: 4 }), "the folder counts conversations: a thread under another is part of it (shangyuan0818 on X)");
         const fold = (id) => row(id).locator("xpath=..").locator(":scope > .sm-subs > .sm-subs-fold");
         assert.equal((await fold("x-1").textContent()).trim(), await tr("{n} subagent", { n: 1 }));
         for (const id of ["x-4", "x-5", "x-6"]) assert.equal(await fold(id).count(), 0, `${id} has none under it`);

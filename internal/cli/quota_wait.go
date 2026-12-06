@@ -74,7 +74,8 @@ func resolveQuotaTarget(arg string, qs []provider.SubscriptionQuota, find func(s
 	if p, u, ok := strings.Cut(arg, "/"); ok {
 		if id, ok := byProvider(p); ok {
 			t := quotaTarget{provider: id, user: u, label: id + " · " + u}
-			if slices.ContainsFunc(qs, t.has) {
+			if i := slices.IndexFunc(qs, t.has); i >= 0 {
+				t.label = id + " · " + qs[i].Shown() // by the name the user gave it
 				return t, nil
 			}
 			return quotaTarget{}, fmt.Errorf("%s has no account %s · magpie quota %s lists its accounts", id, u, id)
@@ -83,7 +84,7 @@ func resolveQuotaTarget(arg string, qs []provider.SubscriptionQuota, find func(s
 	var hits []quotaTarget
 	for _, q := range qs {
 		if q.User != "" && strings.EqualFold(q.User, arg) && !slices.ContainsFunc(hits, func(t quotaTarget) bool { return t.provider == q.Provider }) {
-			hits = append(hits, quotaTarget{provider: q.Provider, user: q.User, label: q.Provider + " · " + q.User})
+			hits = append(hits, quotaTarget{provider: q.Provider, user: q.User, label: q.Provider + " · " + q.Shown()})
 		}
 	}
 	switch {
@@ -156,7 +157,7 @@ func (w quotaWait) run(ctx context.Context, t quotaTarget, timeout time.Duration
 			// the soonest any account is back; one that doesn't say when
 			// leaves it to the next look
 			if at := provider.BackAt(q, now); !at.IsZero() && (back.IsZero() || at.Before(back)) {
-				back, backWho = at, q.User
+				back, backWho = at, q.Shown()
 			}
 		}
 		var d time.Duration
@@ -326,7 +327,7 @@ func quotaWaitCmd(args []string) error {
 	if !quiet {
 		who := q.Provider
 		if q.User != "" {
-			who += " · " + q.User
+			who += " · " + q.Shown()
 		}
 		fmt.Println(green.Render("✓"), who, "has allowance again")
 	}

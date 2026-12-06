@@ -11,9 +11,10 @@ package agent
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"gopkg.in/yaml.v3"
 )
@@ -89,12 +91,12 @@ func ompYAMLList(v string) bool { return strings.HasPrefix(v, "[") || strings.Ha
 
 // ompProfileName is a profile name omp takes (pi-utils dirs.ts,
 // normalizeProfileName); it refuses any other.
-var ompProfileName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var ompProfileName = lazyre.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // ompReserved is a Windows device name omp refuses on every platform
 // (pi-utils dirs.ts, normalizeProfileName): CON, PRN, AUX, NUL, COM0–COM9,
 // LPT0–LPT9, and the same with a dot and anything after (con.work).
-var ompReserved = regexp.MustCompile(`(?i)^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?$`)
+var ompReserved = lazyre.New(`(?i)^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?$`)
 
 // ompProfileOK says whether name is one omp takes as a profile (pi-utils
 // dirs.ts): "default" is none, a trailing dot is refused, and so is a
@@ -126,17 +128,65 @@ func ompRoot(home string) string {
 // it names.
 func ompDir(home string) (dir string, shared bool) {
 	root := ompRoot(home)
-	p, set := os.LookupEnv("OMP_PROFILE")
-	if !set {
-		p = os.Getenv("PI_PROFILE")
-	}
-	if p = strings.TrimSpace(p); ompProfileOK(p) {
+	if p := ompProfileEnv(); p != "" {
 		return filepath.Join(root, "profiles", p, "agent"), false
 	}
 	if d := appdir.Getenv("PI_CODING_AGENT_DIR"); filepath.IsAbs(d) {
 		return filepath.Clean(d), true
 	}
 	return filepath.Join(root, "agent"), false
+}
+
+// ompProfileEnv is the profile omp's variables pick (OMP_PROFILE, else
+// PI_PROFILE), "" for none or one omp refuses.
+func ompProfileEnv() string {
+	p, set := appdir.LookupEnv("OMP_PROFILE")
+	if !set {
+		p = appdir.Getenv("PI_PROFILE")
+	}
+	if p = strings.TrimSpace(p); ompProfileOK(p) {
+		return p
+	}
+	return ""
+}
+
+// OmpPluginsDir is the folder the omp a installs its plugins in (its
+// package.json, node_modules, omp-plugins.lock.json and the marketplace's
+// installed_plugins.json), found as omp's pi-utils 19.4.5 finds it
+// (dirs.ts getPluginsDir, DirResolver): plugins in the config root, ~/.omp
+// or a profile's ~/.omp/profiles/<name>; on Linux and macOS, once
+// $XDG_DATA_HOME/omp (a profile's $XDG_DATA_HOME/omp/profiles/<name>) is
+// there and the agent folder is omp's own, plugins there instead.
+// PI_CODING_AGENT_DIR moves the agent folder, never the plugins. "" for
+// an omp in WSL, or one that isn't omp.
+func OmpPluginsDir(a *Agent, home string) string {
+	if a == nil || a.WSL != "" {
+		return ""
+	}
+	profile := ""
+	if name, ok := strings.CutPrefix(a.ID, "omp#"); ok {
+		profile = name
+	} else if a.ID == "omp" {
+		profile = ompProfileEnv()
+	} else {
+		return ""
+	}
+	cfg := ompRoot(home)
+	if profile != "" {
+		cfg = filepath.Join(cfg, "profiles", profile)
+	}
+	if filepath.Clean(a.Dir) == filepath.Join(cfg, "agent") && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
+		if x := appdir.Getenv("XDG_DATA_HOME"); x != "" {
+			app := filepath.Join(x, "omp")
+			if profile != "" {
+				app = filepath.Join(app, "profiles", profile)
+			}
+			if _, err := os.Stat(app); err == nil {
+				return filepath.Join(app, "plugins")
+			}
+		}
+	}
+	return filepath.Join(cfg, "plugins")
 }
 
 func omp(home string) *Agent {
@@ -193,14 +243,12 @@ func ompProfiles(home string) []*Agent {
 // known), and without one its models offer xhigh rather than a max an older
 // omp would refuse.
 func ompIn(at place) *Agent {
-	return ompAt(at, filepath.Join(at.home, ".omp", "agent"), func() ompProviderEntry { return ompProviderAt(at.gw(), at.version) })
+	return ompAt(at, at.join(".omp", "agent"), func() ompProviderEntry { return ompProviderAt(at.gw(), at.version) })
 }
 
 // ompAt is omp with its agent folder at dir, magpie's entry in its
 // models.yml being entry's.
 func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
-	// magpie's entry laid over the one in the models file at path (ompKept)
-	ompProvider := func(path string) any { return ompKept(path, entry()) }
 	// omp reads the .yml and falls back to the .yaml
 	pick := func(name string) string {
 		yml := filepath.Join(dir, name+".yml")
@@ -208,6 +256,13 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 			return filepath.Join(dir, name+".yaml")
 		}
 		return yml
+	}
+	// the protocol picked in its row (omp_protocol.go)
+	protocol := ompProtocolKey(at, dir)
+	// magpie's entry, on the protocol picked, laid over the one in the
+	// models file at path (ompKept), an api the user typed there kept
+	ompProvider := func(path string) any {
+		return ompKept(path, ompAPIKept(path, ompOn(entry(), ompProtocol(protocol))))
 	}
 	path := pick("config")
 	// the entries of enabledModels a sync took out (scope_gone.go)
@@ -342,7 +397,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 				return dropMagpie()
 			},
 			Options: func(cur map[string]string) []Option {
-				opts := append(ompOwnOptions(pick("models"), cur[key]), viaMagpie("omp", magpieID+"/")...)
+				opts := append(ompOwnOptions(pick("models"), cur[key]), viaMagpieShared("omp", magpieID+"/")...)
 				// a catalog model with a thinking level is offered as it
 				// reads, beside the model: that keeps the level, the model
 				// alone clears it
@@ -384,9 +439,10 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 		// (commit/model-selection.ts), tiny names sessions and classifies
 		// and takes smol's model, memory takes tiny's, else smol's
 		// (ROLE_CONFIGURED_FALLBACK). omp's other roles (KIND_ROLE_IDS)
-		// are for kinds of model other than the chat models magpie writes
-		// for omp: image making, web search, speech, dictation, and the
-		// judge its find tool turns on for a TypeSafe jev model
+		// are for kinds of model other than chat: image making, web
+		// search, speech, dictation, and the judge its find tool turns on
+		// for a TypeSafe jev model. Of those magpie writes image models
+		// for omp (ompImageModels), picked in omp's own Roles view
 		role("commit", "commit", "commit", true),
 		role("tiny", "tiny", "tiny", true),
 		role("memory", "memory", "memory", true),
@@ -403,6 +459,31 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 		if model, _, one := ompSplit(roleGet("default")()); one && model != "" {
 			return ompScopeWith(path, model)
 		}
+		return nil
+	}
+	// a model picked for the advisor is one the user wants reviewing: omp
+	// runs none while advisor.enabled is unset (its default is off), so the
+	// pick turns it on then (#6408, #5019), and the role reset takes back
+	// what the pick turned on. One the user set either way stays theirs
+	advisor := slices.IndexFunc(roles, func(f Field) bool { return f.Key == "advisor" })
+	setAdvisor := roles[advisor].Set
+	roles[advisor].Set = func(v string) error {
+		if err := setAdvisor(v); err != nil {
+			return err
+		}
+		if v == "" {
+			if unstash(ompAdvisorTurnedOn(path)) != "" && ompAdvisorOn(path) == "true" {
+				return edit.DelYAML(path, "advisor.enabled")
+			}
+			return nil
+		}
+		if ompAdvisorOn(path) != "" {
+			return nil
+		}
+		if err := edit.SetYAML(path, edit.KV{Path: "advisor.enabled", Value: true}); err != nil {
+			return err
+		}
+		stash(map[string]string{ompAdvisorTurnedOn(path): "1"})
 		return nil
 	}
 	// each role but the default one has a thinking level of its own, the
@@ -455,6 +536,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 		// a role's thinking level is omp's, after whichever model it is on;
 		// a list of models is the user's own
 		SplitSuffix: ompSplit,
+		ListOnly:    true,
 		Sync: func() error {
 			models := pick("models")
 			if err := syncYAML(models, "providers."+magpieID, func() any { return ompProvider(models) }); err != nil {
@@ -491,7 +573,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 			}
 			scopeGoneRename(gone, from, to)
 			for _, w := range was {
-				s := stashLoad()[w]
+				s := stashShared()[w]
 				ns := move(s)
 				if ompYAMLList(s) {
 					t, err := edit.EditYAMLTextStrings(edit.YAMLText(s), move)
@@ -532,7 +614,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 			}
 			return ""
 		},
-		Fields: append(fields, Field{
+		Fields: append(append(fields, Field{
 			// the thinking level sessions start with, as omp's settings save
 			// it; unset omp takes high. auto has omp pick a level each turn:
 			// not a level a model lists, so it is offered here and kept out of
@@ -547,7 +629,12 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 				return edit.SetYAML(path, edit.KV{Path: "defaultThinkingLevel", Value: v})
 			},
 			Options: func(map[string]string) []Option { return static(append([]string{"auto"}, ompEfforts...)...) },
-		}),
+		}), append(ompAdvisorFields(path), protocolField(at, protocol, pick("models"), func() (string, bool) {
+			models := pick("models")
+			v, _ := edit.GetYAML(models, "providers."+magpieID+".api")
+			_, has := edit.GetYAMLText(models, "providers."+magpieID)
+			return v, has
+		}, writeMagpie, func() bool { return false }))...),
 	}
 }
 
@@ -560,7 +647,30 @@ type ompModel struct {
 	Thinking  *ompThinking `yaml:"thinking,omitempty"`
 	Context   int          `yaml:"contextWindow,omitempty"`
 	MaxTokens int          `yaml:"maxTokens,omitempty"`
-	Input     []string     `yaml:"input,omitempty"`
+	// ImageCountBudget is how many images one request may carry. omp trims
+	// older images before sending past it (18.11.3); its gateway-side
+	// withinImageCap still applies as the final defense.
+	ImageCountBudget int      `yaml:"imageCountBudget,omitempty"`
+	Input            []string `yaml:"input,omitempty"`
+	// Kind is what the model is for when it isn't chat: "image" for one
+	// that draws, which omp's image role takes and no chat role does
+	// (ompImageModels)
+	Kind string `yaml:"kind,omitempty"`
+	// Cost is the model's price in USD per million tokens, the unit omp's
+	// calculateUsageCost divides by (omp 18.9.1, pi-catalog
+	// src/models.ts). omp's custom provider prices a call by it alone;
+	// without it omp takes a bundled model's its fuzzy id match finds, and
+	// a group/* id matches none, so its calls cost 0 (taotao7 on Discord).
+	Cost *ompCost `yaml:"cost,omitempty"`
+}
+
+// ompCost is a model's cost in omp's models.yml (omp 18.9.1,
+// models-config-schema-bundle.ts: input, output, cacheRead, cacheWrite).
+type ompCost struct {
+	Input      float64 `yaml:"input"`
+	Output     float64 `yaml:"output"`
+	CacheRead  float64 `yaml:"cacheRead"`
+	CacheWrite float64 `yaml:"cacheWrite"`
 }
 
 type ompThinking struct {
@@ -576,9 +686,8 @@ type ompProviderEntry struct {
 	// key the gateway is shared on the network with
 	Auth   string `yaml:"auth,omitempty"`
 	APIKey string `yaml:"apiKey,omitempty"`
-	// Headers name omp to the gateway: omp 16.x asks with Bun's User-Agent
-	// and only a later one with its own (omp/18.4.4), so its requests went
-	// to "Bun" in usage and past omp's own rules and stand-ins
+	// Headers name omp to the gateway where omp doesn't itself
+	// (ompUserAgent)
 	Headers map[string]string `yaml:"headers,omitempty"`
 	// Compat names the header omp sends its session in. omp names the
 	// conversation on Anthropic's Messages API (X-Claude-Code-Session-Id),
@@ -598,6 +707,44 @@ const ompSessionSince = "16.0.6"
 // effort (pi-ai 16.4.0); 16.3.5's schema stops at xhigh and turns the whole
 // file away over a max.
 const ompMaxSince = "16.4.0"
+
+// ompNamedSince is the first omp that names itself to every provider: its
+// requests carry User-Agent omp/<version> (pi-ai 18.1.6, transportFetch's
+// withInferenceUserAgent: "Inference requests now identify as omp by
+// default"). 18.1.5 and older, 16.x among them, ask with Bun's (Bun/1.4.2),
+// on Chat, Responses, Messages and Gemini alike; each run against a stand-in
+// gateway, 16.3.5, 18.1.5, 18.1.6 and 18.4.4.
+const ompNamedSince = "18.1.6"
+
+// ompUserAgent is the User-Agent magpie's provider names omp by, "" for
+// none. Before ompNamedSince omp asks with Bun's, so its requests went to
+// "Bun" in usage and past omp's own rules and stand-ins: magpie names it,
+// with its version. One that names itself is left to, as a header would
+// put its own version out of sight (Zyvaletta on X). One whose version
+// isn't known is named plain omp: a newer one loses its version to it, an
+// older one unnamed would be Bun's.
+func ompUserAgent(version string) string {
+	switch {
+	case version == "":
+		return "omp"
+	case Newer(ompNamedSince, version):
+		return "omp/" + version
+	}
+	return ""
+}
+
+// ompOwnUserAgent says whether a User-Agent in magpie's provider is one
+// magpie writes (ompUserAgent): plain omp, as every magpie before wrote,
+// or omp/<version> (a pre-release's too). Any other is the user's.
+func ompOwnUserAgent(v string) bool {
+	if v == "omp" {
+		return true
+	}
+	ver, ok := strings.CutPrefix(v, "omp/")
+	return ok && ompVersionRe.MatchString(ver)
+}
+
+var ompVersionRe = lazyre.New(`^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]*)?$`)
 
 // ompVersion is the version of the omp on PATH, "" when not known; a var so
 // tests can fake it.
@@ -622,22 +769,47 @@ func ompTakesMax(v string) bool {
 // baseUrl/responses; one on Anthropic's Messages API to the gateway's
 // /v1/messages (omp adds the /v1). That one thinks adaptively when it takes
 // nothing else, else on a budget: omp's anthropic-budget-effort would also
-// send output_config.effort, which Sonnet 4.5 and Haiku 4.5 refuse.
+// send output_config.effort, which Sonnet 4.5 and Haiku 4.5 refuse. One on
+// Gemini's API goes to the gateway's /v1beta on google-generative-ai
+// (#4277, ompGeminiMode).
 func ompProvider() ompProviderEntry { return ompProviderAt(gateway.URL(), ompVersion()) }
 
 // ompProviderAt is ompProvider for an omp of version (as ompVersion) that
 // reaches the gateway at gw.
 func ompProviderAt(gw, version string) ompProviderEntry {
 	takesMax := ompTakesMax(version)
+	takesImageCountBudget := version != "" && !Newer(ompImageCountBudgetSince, version)
 	ms := []ompModel{}
-	for _, m := range magpieModels("omp") {
+	for _, m := range sharedModels("omp") {
 		e := ompModel{ID: m.ID, Name: m.Name, Context: m.Context, MaxTokens: maxTokens(m)}
+		if takesImageCountBudget {
+			e.ImageCountBudget = m.ImageCountBudget
+		}
+		if p := m.Price; p != nil {
+			e.Cost = &ompCost{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite}
+		}
 		mode := "effort"
 		switch {
+		case slices.Contains(m.APIs, string(provider.Gemini)):
+			// #4277: a Gemini model on Gemini's own API at the gateway's
+			// /v1beta, as OmO's; omp posts to baseUrl/models/<id>:
+			// streamGenerateContent?alt=sse with x-goog-api-key, the key
+			// being "N/A" (kNoAuth) under auth: none, which loopback takes
+			// (pi-ai providers/google.ts, 16.0.0 to 18.14.0). First, as a
+			// Gemini model a relay also serves on Messages is listed there
+			// too (provider.AgentGemini)
+			e.API, e.BaseURL = "google-generative-ai", gw+"/v1beta"
+			mode = ompGeminiMode(m.ID)
 		case slices.Contains(m.APIs, string(provider.Responses)):
 			e.API = "openai-responses"
 		case slices.Contains(m.APIs, string(provider.Anthropic)):
 			e.API, e.BaseURL = "anthropic-messages", gw
+			// not gateway.AsksAdaptively, as dsh and Pi: omp's budget
+			// isn't clamped (xhigh and max are 32768, which the gateway
+			// and agy-cli read as xhigh), and its anthropic-adaptive
+			// turns reasoning off by leaving thinking out at the lowest
+			// effort, which a model that can stop thinking (a GLM)
+			// takes as thinking on (#6778)
 			mode = "budget"
 			if gateway.AdaptiveThinking(m.ID) {
 				mode = "anthropic-adaptive"
@@ -671,17 +843,82 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 		}
 		ms = append(ms, e)
 	}
-	e := ompProviderEntry{BaseURL: gw + "/v1", API: "openai-completions", Auth: "none",
-		Headers: map[string]string{"User-Agent": "omp"}, Models: ms}
+	images := ompImageModels(version, ms)
+	ms = append(ms, images...)
+	e := ompProviderEntry{BaseURL: gw + "/v1", API: "openai-completions", Auth: "none", Models: ms}
+	if ua := ompUserAgent(version); ua != "" {
+		e.Headers = map[string]string{"User-Agent": ua}
+	}
 	if version != "" && !Newer(ompSessionSince, version) {
 		e.Compat = map[string]string{"promptCacheSessionHeader": "x-session-affinity"}
 	}
 	// whqtian on Discord: a WSL omp under NAT asks Windows' address, where
 	// the gateway turns a request without a named key away
-	if key := keyAt(gw); key != gateway.Token {
-		e.Auth, e.APIKey = "", key
+	// on loopback too once an image model is listed: omp's generate_image
+	// skips a model of a keyless provider as "credentials unavailable"
+	// (image-gen.ts, isAuthenticated turns auth: none's kNoAuth away; omp
+	// 18.15.0 run against a stand-in gateway), where chat goes without one
+	// Explicit apiKey keeps custom Anthropic models out of omp's implicit
+	// OAuth request shaping (resolveCustomModelIsOAuth, #6943, Romanroad6)
+	if key := keyAt(gw); key != gateway.Token || len(images) > 0 {
+		e.Auth, e.APIKey = "apiKey", key
 	}
 	return e
+}
+
+// ompImageCountBudgetSince is the first omp whose custom model schema takes
+// imageCountBudget and trims a request before sending it.
+const ompImageCountBudgetSince = "18.11.3"
+
+// ompKindSince is the first omp whose models.yml takes a model's kind and
+// a runner API such as openai-images (pi-coding-agent 18.7.0,
+// models-config-schema-bundle.ts); 18.6.3's schema knows neither and turns
+// the whole file away over an api it doesn't list.
+const ompKindSince = "18.7.0"
+
+// ompImageModels are magpie's image models (Settings › Models › Images, as
+// generate_image offers them) as omp's image role takes them (treeman_26897
+// on Discord): kind image on openai-images, which omp's generate_image
+// posts to the provider's baseUrl + /images/generations, or /images/edits
+// with images to change (pi-ai images/openai-images.ts, omp 18.7.0 to
+// 18.15.0), the gateway's /v1/images. The role accepts a model of kind
+// image alone (model-roles.ts), and a chat model is of kind chat, so before
+// these the role listed none of magpie's. With one listed, the provider
+// takes the gateway's key in place of auth: none (ompProviderAt). None for
+// an omp before ompKindSince, or one whose version isn't known, as
+// ompTakesMax; nor one whose id a chat model in chat has already, which one
+// id can't be both.
+func ompImageModels(version string, chat []ompModel) []ompModel {
+	if version == "" || Newer(ompKindSince, version) {
+		return nil
+	}
+	var out []ompModel
+	for _, m := range gateway.ImageModelsFor("omp") {
+		if slices.ContainsFunc(chat, func(c ompModel) bool { return c.ID == m.ID }) {
+			continue
+		}
+		in := []string{"text"}
+		if m.Images {
+			in = append(in, "image")
+		}
+		out = append(out, ompModel{ID: m.ID, Name: m.Name, API: "openai-images", Kind: "image", Input: in})
+	}
+	return out
+}
+
+// ompGeminiMode is how omp asks a Gemini model on google-generative-ai
+// to think. Gemini 3 and later take thinkingConfig.thinkingLevel
+// (google-level: omp sends minimal to high as MINIMAL to HIGH, xhigh and max
+// as HIGH); Gemini 2.x and earlier take a thinkingBudget and refuse a level,
+// so they go on budget, which omp sends as -1, the model's own (pi-ai
+// stream.ts and pi-catalog's gemini.kdl, omp 18.14.0). "effort" there is a
+// budget too, the same -1.
+func ompGeminiMode(id string) string {
+	name := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
+	if strings.HasPrefix(name, "gemini-1") || strings.HasPrefix(name, "gemini-2") {
+		return "budget"
+	}
+	return "google-level"
 }
 
 // ompKept is magpie's entry e laid over the one in the models.yml at path.
@@ -692,8 +929,57 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 // ProviderConfigSchema). Each stays; the address, API, auth, key and model
 // list are magpie's, an auth or key it no longer writes gone with it, so a
 // loopback's auth: none never sits beside the key a WSL omp needs (#2030).
+//
+// A User-Agent header is magpie's while it is one magpie writes
+// (ompOwnUserAgent): the one it writes now takes its place, or none, so an
+// omp that names itself is no longer named plain omp by an older magpie's
+// header. Any other is the user's and stays, in place of magpie's.
 func ompKept(path string, e ompProviderEntry) any {
-	return yamlKept(path, "providers."+magpieID, e, "baseUrl", "api", "auth", "apiKey", "models")
+	kept := yamlKept(path, "providers."+magpieID, e, "baseUrl", "api", "auth", "apiKey", "models")
+	out, ok := kept.(map[string]any)
+	if !ok {
+		return kept
+	}
+	var have map[string]any
+	if raw, err := edit.Read(path); err == nil {
+		var doc struct {
+			Providers map[string]struct {
+				Headers map[string]any `yaml:"headers"`
+			} `yaml:"providers"`
+		}
+		if yaml.Unmarshal(raw, &doc) == nil {
+			have = doc.Providers[magpieID].Headers
+		}
+	}
+	theirs := map[string]any{}
+	for k, v := range have {
+		if s, _ := v.(string); strings.EqualFold(k, "User-Agent") && !ompOwnUserAgent(s) {
+			theirs[k] = v
+		}
+	}
+	headers, _ := out["headers"].(map[string]any)
+	for k := range headers {
+		if strings.EqualFold(k, "User-Agent") {
+			delete(headers, k)
+		}
+	}
+	if len(theirs) > 0 {
+		if headers == nil {
+			headers = map[string]any{}
+		}
+		maps.Copy(headers, theirs)
+	} else if ua := e.Headers["User-Agent"]; ua != "" {
+		if headers == nil {
+			headers = map[string]any{}
+		}
+		headers["User-Agent"] = ua
+	}
+	if len(headers) == 0 {
+		delete(out, "headers")
+	} else {
+		out["headers"] = headers
+	}
+	return out
 }
 
 // ompOwnOptions lists the models of the providers the user added to omp's
@@ -731,7 +1017,7 @@ func ompOwnOptions(modelsFile, cur string) []Option {
 		}
 		for _, m := range f.Providers[p].Models {
 			if m.ID != "" {
-				opts = append(opts, Option{Value: p + "/" + m.ID, Note: m.Name, Icon: modelIcon(p, m.ID), Group: name, GroupIcon: providerIcon(p)})
+				opts = append(opts, Option{Value: p + "/" + m.ID, Note: m.Name, Icon: modelIcon(p, m.ID), Group: name, GroupIcon: providerIcon(p), Direct: name})
 			}
 		}
 	}

@@ -7,8 +7,11 @@
 // tells them apart (modelTells); a name no other model has is drawn as it
 // was. Checked on the provider editor's chips and in a model picker, and
 // modelTells itself for ids with no prefix, one prefix shared, and ids
-// that differ deeper in. Chromium and WebKit, wide and narrow, in every
-// language.
+// that differ deeper in. A tell that is a whole id gives way before the
+// name in a crowded picker row. On a chip the model's raw id goes there in
+// place of the tell, when its name doesn't say it (#8645, imty42: "Hy4" is
+// hy4std), cut short when it is longer than the line. Chromium and WebKit,
+// wide and narrow, in every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,6 +25,12 @@ const models = [
   { id: "cline/deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", on: true, rate: 0.1 },
   { id: "kilo/deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", on: true, rate: 0.1 },
   { id: "buddy/glm-5.2", name: "GLM-5.2", on: true, rate: 0.1 },
+  // #8645's: a name that isn't its id, one that is but for case and
+  // spelling, and an id longer than a narrow editor
+  { id: "hy4std", name: "Hy4", on: true },
+  { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", on: true },
+  { id: "gpt-5.5", name: "GPT-5.5 (high)", on: true },
+  { id: "relay/" + "a-very-long-model-id-a-relay-lists-".repeat(3) + "end", name: "Long", on: true },
 ];
 const provider = {
   id: "our-free-model", name: "Our Free Model", icon: "generic", host: "", chat: "", responses: "", anthropic: "", catalog: "",
@@ -77,6 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang));
@@ -86,27 +96,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".row.provider", { hasText: "Our Free Model" }).click();
       await editor.locator(".mchips .mchip").first().waitFor();
 
-      // the three alike say their sources; the one of its own name says none
+      // each chip says the id it is asked for by when its name doesn't
+      // (#8645), which tells the alike apart too; a name that says its id
+      // but for case and spelling says nothing more
       const chips = editor.locator(".mchips .mchip");
       const drawn = await chips.evaluateAll((cs) => cs.map((c) => ({ name: c.querySelector("span").textContent, tell: c.querySelector(".mtell")?.textContent ?? null, title: c.title })));
       assert.deepEqual(drawn.map(({ name, tell }) => [name, tell]), [
-        ["DeepSeek-V4.1-Flash", "buddy"],
-        ["DeepSeek-V4.1-Flash", "cline"],
-        ["DeepSeek-V4.1-Flash", "kilo"],
-        ["GLM-5.2", null],
+        ["DeepSeek-V4.1-Flash", "buddy/deepseek-v4.1-flash"],
+        ["DeepSeek-V4.1-Flash", "cline/deepseek-v4.1-flash"],
+        ["DeepSeek-V4.1-Flash", "kilo/deepseek-v4.1-flash"],
+        ["GLM-5.2", "buddy/glm-5.2"],
+        ["Hy4", "hy4std"],
+        ["Claude Sonnet 4.5", null],
+        ["GPT-5.5 (high)", null],
+        ["Long", models.at(-1).id],
       ]);
       // the whole id is still the tooltip's
       assert.equal(drawn[0].title.split("\n")[0], "buddy/deepseek-v4.1-flash");
 
       // each tell inside its chip, and each chip inside the editor, narrow too
       const ed = await editor.boundingBox();
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < models.length; i++) {
         const c = await chips.nth(i).boundingBox();
         assert.ok(c.x >= ed.x - 0.5 && c.x + c.width <= ed.x + ed.width + 0.5, `chip ${i} ${JSON.stringify(c)} inside editor ${JSON.stringify(ed)}`);
         const tell = chips.nth(i).locator(".mtell");
         if (!await tell.count()) continue;
         const b = await tell.boundingBox();
-        assert.ok(b.x >= c.x && b.x + b.width <= c.x + c.width + 0.5, `tell ${JSON.stringify(b)} inside chip ${JSON.stringify(c)}`);
+        assert.ok(b.x >= c.x && b.x + b.width <= c.x + c.width + 0.5 && b.y >= c.y - 0.5 && b.y + b.height <= c.y + c.height + 0.5, `tell ${JSON.stringify(b)} inside chip ${JSON.stringify(c)}`);
       }
 
       // a model picker, its options as an agent's or Settings' come: the
@@ -134,10 +150,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       ]);
       await page.keyboard.press("Escape");
 
-      // the Routing page's card of a group of two alike says each one's source
+      // a tell that is a whole id gives way before the name does: the owner's "DeepSee…" beside a whole
+      // auto/deepseek-v4.1-flash-free. The name reads whole, the tell is
+      // the one cut, and its hover says all of it
+      const tail = "deepseek-v4.1-flash-free-and-a-tail-long-enough-to-crowd-the-row";
+      await page.evaluate((tail) => {
+        const b = document.querySelector("#tellAnchor");
+        const opt = (id) => ({ value: id, label: "DeepSeek V4.1 Flash", icon: "generic", group: "Routing groups", ref: id, free: true });
+        openPicker({ id: "alma", name: "Alma", fields: [] }, { key: "tellCrowd", label: "model", value: "", onPick: () => {}, options: [opt("auto/" + tail), opt(tail)] }, b, { stopPropagation() {} });
+      }, tail);
+      await page.locator("#list li:not(.group) .mtell").nth(1).waitFor();
+      const crowd = await page.locator("#list li:not(.group)").evaluateAll((ls) => ls.map((l) => {
+        const v = l.querySelector(".v"), m = l.querySelector(".mtell");
+        return { name: v.scrollWidth <= v.clientWidth + 0.5, tellCut: m.scrollWidth > m.clientWidth + 0.5, inRow: m.getBoundingClientRect().right <= l.getBoundingClientRect().right + 0.5, title: m.title };
+      }));
+      // the first is told by "auto", short and whole; the second by all of
+      // its id, which is what gets cut
+      assert.deepEqual(crowd, [
+        { name: true, tellCut: false, inRow: true, title: "auto" },
+        { name: true, tellCut: true, inRow: true, title: tail },
+      ]);
+      await page.keyboard.press("Escape");
+
+      // the groups page's card of a group of two alike says each one's source
       await page.evaluate(() => document.querySelector("#tellAnchor")?.remove());
-      await page.goto("http://magpie.test/?view=routing");
-      const mem = page.locator("#view-routing .mem", { hasText: "DeepSeek-V4.1-Flash" }).first();
+      await page.goto("http://magpie.test/?view=groups");
+      const mem = page.locator("#view-groups .mem", { hasText: "DeepSeek-V4.1-Flash" }).first();
       await mem.waitFor();
       const said = await mem.textContent();
       assert.ok(said.includes("DeepSeek-V4.1-Flash · buddy") && said.includes("DeepSeek-V4.1-Flash · cline"), said);

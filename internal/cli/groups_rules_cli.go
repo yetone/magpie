@@ -15,28 +15,30 @@ import (
 const ruleUsage = `usage:
   magpie group rule <group>               the group's rules
   magpie group rule add <group> use=<model> [use-effort=low|medium|high|xhigh|max] [tokens=<n>] [images] [effort=on|low|medium|high|xhigh|max] [agents=a,b…]
-                        [intent="<what the message asks for>"] [compact] [time=HH:MM-HH:MM] [days=mon-fri]
-                        [folders=<folder>,…] [except-folders=<folder>,…] [classifier=<model>] [at=<n>]
+                        [intent="<what the message asks for>"] [compact] [time=HH:MM-HH:MM] [days=mon-fri] [tz=<zone>]
+                        [folders=<folder>,…] [except-folders=<folder>,…] [when="<field> <op> <value>"]… [classifier=<model>] [at=<n>]
                                           a rule: a turn that matches it goes to <model>, one of the group's
                                           (or group/<id>, a group in it), first; a model in the group at an
                                           effort of its own is named with it (use=glm/glm-5.3-flash:high).
+                                          use=a,b names several, in order: b goes when a can't take the
+                                          request, before the models of the rules after it and the others.
                                           use-effort= is the reasoning <model> is asked for on the requests
                                           the rule sends it, whatever the agent asked: at the model's nearest
                                           level, or as the agent asked when its levels aren't known
-  magpie group rule add <group> pause=<model> [time=HH:MM-HH:MM] [days=mon-fri] [agents=a,b…]
-                        [folders=<folder>,…] [except-folders=<folder>,…] [at=<n>]
+  magpie group rule add <group> pause=<model> [time=HH:MM-HH:MM] [days=mon-fri] [tz=<zone>] [agents=a,b…]
+                        [folders=<folder>,…] [except-folders=<folder>,…] [when="agent is not <a,b…>"] [at=<n>]
                                           a pause: while it holds, <model> is left out of the group — sent
                                           nothing, not even when the others fail or a conversation was on it
   magpie group rule rm <group> <n>        remove rule n
   magpie group rule mv <group> <n> <to>   move rule n to place <to>
-  magpie group rule classifier <group> <model>
+  magpie group rule classifier <group> <model>[,<model>…]
                                           the model that tells which intent a message is, or
                                           group/<id>: another group, its models tried in turn
 
   Rules are looked at top first when you send a message (a new turn); the first that
   matches puts its model first, and the group's others stay behind it if it fails.
   A pause is looked at on every request and leaves its model out while it holds; its
-  conditions are time, days, agents, folders and except-folders only.
+  conditions are time, days, agents, folders, except-folders and when="agent …" only.
   The agent's tool results within the turn stay with the model the turn began on.
   Every condition given must hold:
   tokens   the request is at least this long (200000, 200k, 1m): estimated from its size, or
@@ -46,16 +48,19 @@ const ruleUsage = `usage:
   agents   it comes from one of these agents (claude, codex, opencode, … as magpie usage names them)
   intent   the user's message is of this kind, in your words ("writing or fixing tests", "a quick
            question"): as the turn begins, the group's classifier — any model magpie has, best a small
-           fast one without reasoning, or another group of them to fail over — is asked which of the intents that may match the message is,
-           once; if it fails or can't say, no intent matches. Its call shows in the usage as magpie's own
+           fast one without reasoning, or several (classifier=a,b) or another group of them to fail over — is asked which of the intents that may match the message is,
+           once; if all fail or it can't say, no intent matches. Its call shows in the usage as magpie's own
   compact  the agent is compacting the conversation (Claude Code's /compact or auto-compact, Codex's,
            OpenCode's, Pi's, Gemini CLI's, Qwen Code's, Kimi's): a cheaper, faster model can write the
            summary. The request is as long as the conversation, so a model known to take less is passed
            over; it is not the turn's model, and the requests after it go on as before
-  time     the turn begins within these hours, on this computer's clock (09:00-18:00; 22:00-08:00
-           runs past midnight) — a provider's peak-price hours sent to another, say
+  time     the turn begins within these hours (09:00-18:00; 22:00-08:00 runs past midnight) — a
+           provider's peak-price hours sent to another, say
   days     only on these days (mon-fri, sat,sun); with time, a window past midnight is of the day it
            begins on. Days alone hold all day
+  tz       the time zone time and days are in, an IANA name: tz=Asia/Shanghai, or
+           time=09:00-18:00@Asia/Shanghai. Without it, this computer's zone ($TZ, or the system's),
+           so magpie on a server in another zone keeps your hours
   folders  the agent works in one of these folders, or a folder inside one (~/work/acme, ~/oss;
            C:\work, which is /mnt/c/work in WSL): a project, or every project under a folder. The
            folder is the one the agent tells its model in the request (Claude Code, Codex, OpenCode,
@@ -66,6 +71,22 @@ const ruleUsage = `usage:
            tell its folder isn't known to be in one, so it holds for it: pause=<model>
            except-folders=~/big-task keeps <model> for the task in ~/big-task — every other request,
            a subagent's or a small model's too when it doesn't tell its folder, goes elsewhere
+  when     a condition as a field, a way to compare and a value, quoted; give several, each must hold:
+             tokens   >= > < <= a length            when="tokens < 20k"
+             effort   is, is not: off, on or a level; >= <= a level
+                                                    when="effort is not off"  when="effort <= medium"
+             agent    is, is not: agents, a,b       when="agent is not codex,opencode"
+             subagent the request is from a subagent the agent started: when=subagent, or
+                      when="not subagent". Claude Code and Codex say so; other agents' subagents
+                      can't be told from their lead, and count as not one
+             message  contains, does not contain, starts with, matches (a regular expression):
+                      the user's own words as the turn begins, upper or lower case alike
+                                                    when="message contains run the tests"
+             system   contains, does not contain, starts with, matches: any block of the system
+                      prompt as the agent sent it (a title or compaction call's own prompt)
+                                                    when="system matches ^You are a title"
+             last     the same, over any text of the last user message as sent
+                                                    when="last starts with Summarize"
 
   e.g. magpie group rule add opus-anywhere use=openrouter/google/gemini-3-pro tokens=200k
        magpie group rule add opus-anywhere use=a/vision-model images
@@ -73,10 +94,13 @@ const ruleUsage = `usage:
        magpie group rule add opus-anywhere use=deepseek/deepseek-v4-flash compact
        magpie group rule add cheap use=glm/glm-5.3 time=14:00-18:00 days=mon-fri
        magpie group rule add cheap pause=glm/glm-5.3 time=14:00-18:00 days=mon-fri
+       magpie group rule add cheap pause=glm/glm-5.3 time=09:00-18:00 days=mon-fri tz=Asia/Shanghai
        magpie group rule add opus-anywhere use=kimi/kimi-k2.6 folders=~/oss
        magpie group rule add auto-claude-opus-5-5 pause=claude/claude-opus-5-5 except-folders=~/big-task
        magpie group rule add opus-anywhere use=deepseek/deepseek-v4-flash intent="a quick question" classifier=groq/llama-3.1-8b-instant
-       magpie group rule add fast use=codex/gpt-5.6-sol use-effort=low intent="a quick question"`
+       magpie group rule add fast use=codex/gpt-5.6-sol use-effort=low intent="a quick question"
+       magpie group rule add fast use=deepseek/deepseek-v4-flash when="effort is off" when="not subagent"
+       magpie group rule add fast use=glm/glm-5.3 when="message starts with /review"`
 
 // parseTokens reads 200000, 200k, 1.5m.
 func parseTokens(v string) (int, error) { return provider.ParseTokens(v) }
@@ -87,6 +111,9 @@ func parseRule(g provider.Group, words []string) (provider.Rule, int, string, er
 	r, at, classifier, err := provider.ParseRule(g, words)
 	if err != nil && strings.HasPrefix(err.Error(), provider.UnknownRuleWord) {
 		err = fmt.Errorf("%w\n\n%s", err, ruleUsage)
+	}
+	if err == nil {
+		r.InZoneHere()
 	}
 	return r, at, classifier, err
 }
@@ -136,7 +163,7 @@ func ruleCmd(args []string) error {
 			return err
 		}
 		if classifier != "" {
-			g.Classifier = classifier
+			g.SetClassifiers(strings.Split(classifier, ","))
 		}
 		if at == 0 || at > len(g.Rules) {
 			g.Rules = append(g.Rules, r)
@@ -167,13 +194,14 @@ func ruleCmd(args []string) error {
 		r := g.Rules[i]
 		g.Rules = slices.Insert(slices.Delete(g.Rules, i, i+1), j, r)
 	case "classifier", "classify":
-		if len(rest) != 2 {
-			return fmt.Errorf("magpie group rule classifier <group> <model>")
+		if len(rest) < 2 {
+			return fmt.Errorf("magpie group rule classifier <group> <model>[,<model>…]")
 		}
 		if !slices.ContainsFunc(g.Rules, func(r provider.Rule) bool { return r.Intent != "" }) {
 			return fmt.Errorf("%s has no rule with an intent to classify for", g.ID)
 		}
-		g.Classifier = rest[1]
+		// several, in order: the next is asked when one can't answer
+		g.SetClassifiers(strings.Split(strings.Join(rest[1:], ","), ","))
 	default:
 		return fmt.Errorf("magpie group rule has no %q\n\n%s", verb, ruleUsage)
 	}
@@ -193,20 +221,34 @@ func ruleLine(r provider.Rule) string {
 	if r.Pause {
 		return strings.Join(r.Conditions(), " · ") + muted.Render(" → pause ") + r.Use
 	}
+	// the models it sends to, in order: the next when one can't take it
+	uses := strings.Join(r.Uses(), muted.Render(", "))
 	if r.UseEffort != "" {
-		return strings.Join(r.Conditions(), " · ") + muted.Render(" → ") + r.Use + muted.Render(" at ") + r.UseEffort
+		return strings.Join(r.Conditions(), " · ") + muted.Render(" → ") + uses + muted.Render(" at ") + r.UseEffort
 	}
-	return strings.Join(r.Conditions(), " · ") + muted.Render(" → ") + r.Use
+	return strings.Join(r.Conditions(), " · ") + muted.Render(" → ") + uses
 }
 
 // pruneRules drops the rules for models no longer in the group, saying so.
 func pruneRules(g *provider.Group) {
 	var keep []provider.Rule
 	for i, r := range g.Rules {
+		// a model gone from the group leaves the rule; the rule goes with
+		// the last it sends to
+		for _, u := range r.Uses() {
+			if slices.Contains(g.Members, u) {
+				continue
+			}
+			kept, ok := r.Without(u)
+			if !ok {
+				fmt.Println(amber.Render("!"), fmt.Sprintf("rule %d is removed with %s", i+1, u))
+				break
+			}
+			fmt.Println(amber.Render("!"), fmt.Sprintf("rule %d no longer sends to %s", i+1, u))
+			r = kept
+		}
 		if slices.Contains(g.Members, r.Use) {
 			keep = append(keep, r)
-		} else {
-			fmt.Println(amber.Render("!"), fmt.Sprintf("rule %d is removed with %s", i+1, r.Use))
 		}
 	}
 	g.Rules = keep

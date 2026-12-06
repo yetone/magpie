@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Docker · magpie ドキュメント</title>
+<title>Docker で magpie を動かす：サーバーや NAS の AI ゲートウェイ · magpie ドキュメント</title>
 <meta name="description" content="サーバーや NAS で magpie を Docker で動かす：ghcr.io/yetone/magpie イメージのポート、ボリューム、環境変数、ブラウザ UI、サブスクリプションへのサインイン、ゲートウェイキーでの共有、Compose の例。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
@@ -30,12 +30,63 @@
 <link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/docker">
 <link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/docker">
 <link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/docker">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/docker">
+<link rel="canonical" href="https://usemagpie.ai/docs/ja/docker">
 <link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Docker で magpie を動かす">
 <meta property="og:description" content="サーバーや NAS で magpie のゲートウェイを動かし、ブラウザから管理します。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/ja/docker">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "Docker で magpie を動かす",
+   "description": "サーバーや NAS で magpie を Docker で動かす：ghcr.io/yetone/magpie イメージのポート、ボリューム、環境変数、ブラウザ UI、サブスクリプションへのサインイン、ゲートウェイキーでの共有、Compose の例。",
+   "inLanguage": "ja",
+   "url": "https://usemagpie.ai/docs/ja/docker",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/ja/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "ドキュメント",
+     "item": "https://usemagpie.ai/docs/ja/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "Docker で magpie を動かす",
+     "item": "https://usemagpie.ai/docs/ja/docker"
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 
@@ -49,6 +100,16 @@
     <a class="toc-only" href="/docs/ja/remote">リモート magpie</a>
     <a class="toc-only" href="/docs/ja/docker">Docker</a>
     <a class="toc-only" href="/docs/ja/privacy">プライバシー</a>
+    <a class="toc-only" href="/docs/ja/masking">プライバシーマスキング</a>
+    <a class="toc-only" href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a class="toc-only" href="/docs/ja/library">ライブラリ</a>
+    <a class="toc-only" href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a class="toc-only" href="/docs/ja/local-models">ローカルモデル</a>
+    <a class="toc-only" href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
     <a href="/docs/ja/import">magpie に追加</a>
     <a href="/docs/integrate">アプリ連携</a>
     <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
@@ -74,11 +135,16 @@
     <a href="#run">起動する</a>
     <a href="#web">ブラウザ UI</a>
     <a href="#signin">サブスクリプションにサインイン</a>
+    <a href="#mcp">MCP サーバー</a>
+    <a href="#skills">他のコンピュータのスキル</a>
+    <a href="#browser">自分のブラウザ</a>
     <a href="#volume">保存されるもの</a>
     <a href="#env">環境変数</a>
     <a href="#share">ゲートウェイキーとほかのマシン</a>
+    <a href="#agent-config">エージェントの設定ファイル</a>
     <a href="#compose">NAS で Docker Compose</a>
     <a href="#ops">ヘルスチェック・ターミナル・更新</a>
+    <a href="#k8s">Kubernetes</a>
   </aside>
 
   <article>
@@ -88,12 +154,12 @@
 
     <div class="table-wrap"><table>
       <tr><td><b>イメージ</b></td><td><code>ghcr.io/yetone/magpie</code>（<code>linux/amd64</code> と <code>linux/arm64</code>）</td></tr>
-      <tr><td><b>タグ</b></td><td><code>latest</code>（最新リリース）、<code>0.1.1150</code>（特定のリリース）、<code>0.1</code>、<code>edge</code>（<code>main</code> の変更ごと）</td></tr>
-      <tr><td><b>ポート</b></td><td><code>3425</code> はエージェントが呼ぶゲートウェイ、<code>3430</code> はコンテナが <code>magpie web</code> を動かすときのブラウザ UI</td></tr>
+      <tr><td><b>タグ</b></td><td><code>latest</code>（最新リリース）、<code>daily</code>（デスクトップ版の Daily チャンネルと同じ：毎日 20:00 UTC に、その時点で CI に通った最新リリースへ移る。1 日 1 回だけ、緊急リリースはすぐ）、<code>stable</code>（デスクトップ版の Stable チャンネルと同じ：公開から 3 日たったリリースが週に 1 つ、緊急リリースはすぐ）、<code>0.1.1150</code>（特定のリリース）、<code>0.1</code>、<code>edge</code>（<code>main</code> の変更ごと）</td></tr>
+      <tr><td><b>ポート</b></td><td><code>3425</code> はエージェントが呼ぶゲートウェイ、<code>3430</code> はコンテナが <code>magpie web</code> を動かすときのブラウザ UI。ゲートウェイの <code>/v1</code> ルートにも応え、Artifact も開くので、リバースプロキシはこのポートだけで足ります</td></tr>
       <tr><td><b>ボリューム</b></td><td><code>/config</code>：プロバイダ、キー、サインイン、プラグイン、使用量</td></tr>
       <tr><td><b>ユーザー</b></td><td>nonroot（uid 65532）</td></tr>
     </table></div>
-    <p>イメージに入っているのはターミナル専用ビルドの magpie で、Debian 12 slim をベースに、コンテナ内でターミナルを使うための bash と、一部のサブスクリプションのサインインに必要な CLI（Cursor、Devin、Grok Build）をインストールするための curl を含みます。コマンドを指定しなければ <code>magpie serve</code>（ゲートウェイのみ）を実行します。コンテナ内には設定するエージェントがないので、ここでの magpie はゲートウェイです。それを使うエージェントはほかのマシンで動きます。</p>
+    <p>イメージに入っているのはターミナル専用ビルドの magpie で、Debian 13 slim をベースに、コンテナ内でターミナルを使うための bash と、一部のサブスクリプションのサインインに必要な CLI（Cursor、Devin、Grok Build）をインストールするための curl を含みます。コマンドを指定しなければ <code>magpie serve</code>（ゲートウェイのみ）を実行します。コンテナ内には設定するエージェントがないので、ここでの magpie はゲートウェイです。それを使うエージェントはほかのマシンで動きます。</p>
 
     <h2 id="run"><a class="anchor" href="#run">起動する</a></h2>
     <p>ブラウザ UI 付きで、再起動しても変わらないページ用のキーを渡し、両方のポートをホストのループバックだけに公開して起動します。</p>
@@ -114,6 +180,7 @@ docker logs magpie</pre>
       <pre>● magpie web on http://127.0.0.1:3430/?k=0f3c9a1e…
   on the network http://172.17.0.2:3430/?k=0f3c9a1e…
   these are the container's own addresses: other machines use the host's, and MAGPIE_PUBLIC_URL=http://&lt;host&gt;:&lt;port&gt; puts it here
+  other containers on this host http://172.17.0.1:3425
 ! anyone with the link can change magpie and see its keys, and the network carries it unencrypted
   the link carries MAGPIE_WEB_KEY · gateway http://127.0.0.1:3425 · Ctrl-C to stop</pre>
     </div>
@@ -121,8 +188,8 @@ docker logs magpie</pre>
     <p><code>web --addr 0.0.0.0:3430 --no-open</code> を付けなければコンテナはゲートウェイだけを動かし、設定はコンテナ内のターミナルから行います（<code>docker exec -it magpie magpie provider add …</code>）。名前付きボリュームの代わりにフォルダを <code>/config</code> にバインドマウントすることもできます。uid 65532 が書き込める必要があります：<code>sudo chown -R 65532:65532 /volume1/docker/magpie/config</code>。</p>
 
     <h2 id="web"><a class="anchor" href="#web">ブラウザ UI</a></h2>
-    <p>ログのリンクを開きます。リンクのキーは cookie に置き換わり、アドレスから消えます。キーなしで開いたページは拒否されます（401）。<code>MAGPIE_WEB_KEY</code>（英数字か <code>- . _ ~</code> で 16 文字以上。<code>openssl rand -hex 16</code> で作れます）を設定すると、再起動してもキーは変わらず、ブラウザは 400 日サインインしたままです。設定しなければ起動のたびに新しいキーができ、cookie はそのブラウザセッションの間だけ有効です。</p>
-    <p>ページは<b>ゲートウェイモード</b>で開きます：<span class="ui">プロバイダ</span>、<span class="ui">ゲートウェイ</span>、<span class="ui">ルーティング</span>、<span class="ui">使用量</span>、<span class="ui">プラグイン</span>、<span class="ui">設定</span>だけで、コンテナにはエージェントがないのでエージェント、セッション、ライブラリはありません。<span class="ui">設定</span> → <span class="ui">一般</span> → <span class="ui">ゲートウェイモード</span>でオフにできます。</p>
+    <p>ログのリンクを開きます。リンクのキーは cookie に置き換わり、アドレスから消えます。キーなしで開いたページは拒否されます（401）。<code>MAGPIE_WEB_KEY</code>（英数字か <code>- . _ ~</code> で 16 文字以上。<code>openssl rand -hex 16</code> で作れます）を設定すると、再起動してもキーは変わらず、ブラウザは 400 日サインインしたままです。設定しなければ起動のたびに新しいキーができます。ブラウザは閉じて開き直してもサインインしたままで、magpie がもう一度起動したら新しいリンクが要ります。</p>
+    <p>ページは<b>ゲートウェイモード</b>で開きます：<span class="ui">プロバイダ</span>、<span class="ui">ゲートウェイ</span>、<span class="ui">ルーティング</span>、<span class="ui">使用量</span>、<span class="ui">セッション</span>、<span class="ui">プラグイン</span>、<span class="ui">ライブラリ</span>、<span class="ui">設定</span>だけで、コンテナにはエージェントがないのでエージェントはありません。<span class="ui">ライブラリ</span>には MCP サーバーと MCP ルーターがあり、他のコンピュータのアプリはゲートウェイキーでルーターのアドレスに接続します。その横に<span class="ui">スキル</span>と<span class="ui">指示</span>があります：他のコンピュータの magpie がこれを<span class="ui">別のコンピューターの magpie</span> プロバイダとして追加し、<span class="ui">そのスキルとプロンプトを使う</span>をオンにすると、それらを受け取って自分のエージェントに渡します。スキルはエージェントのコンピュータ上のフォルダだからです。magpie のないコンピュータのエージェントは<a href="#skills">他のコンピュータのスキル</a>を見てください。<span class="ui">メモリ</span>には、エージェントが Magpie Memory で保存したものが並びます：他のコンピュータのエージェントは、使用を許可されたゲートウェイキー（<span class="ui">ゲートウェイ</span>ページでキーの <span class="ui">···</span> → <span class="ui">Magpie Memory</span>）で MCP ルーターを通じて使い、ここで検索、編集、保持、削除ができます。<span class="ui">セッション</span>には、このゲートウェイを通った他のコンピュータのエージェントのセッションだけが並び、このマシンのエージェントのセッションファイルは読みません。<span class="ui">設定</span> → <span class="ui">一般</span> → <span class="ui">ゲートウェイモード</span>でオフにできます。</p>
     <p>NAS や SSH で入るサーバーでは、3430 を公開せずにトンネル経由でページを開きます：<code>ssh -L 3430:127.0.0.1:3430 you@nas</code> を実行してから、自分のコンピューターでログのリンクを開きます。</p>
     <div class="callout"><b>リンクを持つ人は誰でも magpie を変更し、そのキーを見られます。</b>3430 はループバックか VPN 上に置いてください。ネットワーク越しなら HTTPS で：<code>MAGPIE_TLS_CERT</code> と <code>MAGPIE_TLS_KEY</code> で magpie に証明書を渡すか、Caddy のような TLS 付きのリバースプロキシの後ろに置きます。</div>
 
@@ -135,7 +202,7 @@ docker logs magpie</pre>
       <pre id="ex-signin">docker exec -it magpie magpie accounts add codex</pre>
     </div>
     <p>表示されたリンクを開いてサインインし、ブラウザが最後に表示したアドレスを貼り付けます。ブラウザ UI からはファイルからサインインを取り込むこともできます。</p>
-    <p>Claude サブスクリプションのサインインとリクエストは Claude Code を通りますが、イメージには入っていません。先に magpie に Anthropic 公式のビルドをダウンロードさせます。バージョン、ダウンロード元、保存先を示して確認してからダウンロードし、Anthropic のマニフェストにある SHA-256 で検証します。<code>/config/cache</code> に保存され、もう一度実行すると新しいバージョンになります。Claude Code がないときは <code>magpie accounts add claude</code> もダウンロードを提案します。</p>
+    <p>Claude サブスクリプションのサインインとリクエストは Claude Code を通りますが、イメージには入っていません。先に magpie に Anthropic 公式のビルドをダウンロードさせます。バージョン、ダウンロード元、保存先を示して確認してからダウンロードし、Anthropic のマニフェストにある SHA-256 で検証します。ボリューム上の <code>/config/cache</code> に保存されるので新しいイメージでも残り、magpie が Claude Code の最新リリースに自動で保ちます。起動の 1 分後と、その後 6 時間ごとに確認し、新しいバージョンがあれば同じように検証してダウンロードします。更新のたびに入れ直す必要はありません。バージョンを固定するには <code>-e DISABLE_AUTOUPDATER=1</code> を設定します。Claude Code がないときは <code>magpie accounts add claude</code> もダウンロードを提案します。</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-claude-code">コピー</button>
@@ -143,13 +210,34 @@ docker logs magpie</pre>
     </div>
     <p>Grok（SuperGrok）サブスクリプションは xAI の Grok Build CLI でサインインしますが、これもイメージにはありません。ブラウザ UI や <code>magpie plugin login grok</code> でサインインすると、magpie が xAI のインストーラーと同じ方法で先にインストールします。<code>x.ai/cli</code> の stable 版を <code>/config/home/.grok</code> に置きます。自分でボリュームに置いた Grok Build を使うときは、<code>GROK_BIN_DIR</code> にそのフォルダを指定します。</p>
 
+    <h2 id="mcp"><a class="anchor" href="#mcp">MCP サーバー</a></h2>
+    <p>ライブラリの MCP サーバーはコンテナの中で動き、イメージには起動に使うコマンドが入っています：<code>npx</code>、<code>node</code>、<code>npm</code>（Node 24）と、<code>uvx</code>、<code>uv</code>、<code>python</code>、<code>python3</code>。<code>uvx</code> や <code>python</code> で起動するサーバーは、初回に Python をボリュームへダウンロードするので数秒かかります。<code>docker</code> で起動するサーバーは動きません：コンテナには自前の Docker がありません。</p>
+    <p>イメージにはブラウザがありません。Chrome DevTools と Playwright の MCP サーバーは自分で Chrome を起動するため、コンテナではライブラリの行に <span class="ui">ここに Chrome がありません</span> と出ます。代わりに、あなた自身のブラウザで操作する <a href="#browser">Magpie Browser</a> を使うか、サーバーが届く Chrome を指定してください：Chrome DevTools は <code>--browserUrl http://host:9222</code>、Playwright は <code>--cdp-endpoint</code>。</p>
+    <p>ホストやほかのマシンのアプリは、コンテナの外から <a href="/docs/ja/mcp-router">MCP ルーター</a> に接続します。モデル、アカウント、利用額の制限があるゲートウェイのキーでは、ライブラリの URL のサーバーだけが渡され、コンテナがプログラムとして動かすサーバー（<code>npx</code>、<code>uvx</code> など）は渡されません。magpie 自身の画像、画像認識、Web 検索のサーバーは、magpie がキーの制限の中で提供するので、どのキーにも渡されます。それ以外も使うには制限のないキーを渡してください。どのサーバーをなぜ渡さなかったかは、ルーターがアプリに伝えます（<a href="/docs/ja/mcp-router#away">別のコンピュータから</a>）。</p>
+
+    <h2 id="skills"><a class="anchor" href="#skills">他のコンピュータのスキル</a></h2>
+    <p>magpie のないコンピュータのエージェントは、コンテナからライブラリのスキルを 2 つの方法で受け取れます。どちらも、モデル、アカウント、利用額、MCP サーバーの制限がないゲートウェイキーが必要です（MCP サーバー専用のキーでもかまいません）。制限のあるキーには、スキルは渡されないと伝えられます（下の取り込みは <code>curl: (22) … 403</code> で止まります。<code>401</code> で止まるときは、その magpie のキーではありません）。</p>
+    <p><b>MCP ルーター経由。</b><a href="/docs/ja/mcp-router">MCP ルーター</a>に接続したエージェントには、指示の中でスキルが伝えられ、<code>get_skill</code> ツールが渡されます。これでスキルの <code>SKILL.md</code> と各ファイルを読めます。そのコンピュータには何もインストールしません。<code>/mcp/magpie/hub/claude</code> では、Claude Code にチェックしたスキルと、どのエージェントにもチェックしていないスキルが渡されます。コンテナではすべてのスキルです。</p>
+    <p><b>そのコンピュータのフォルダとして。</b>自分のフォルダからしかスキルを読まないエージェントや、スクリプトをそのコンピュータで動かすスキルには、そのコンピュータでスキルを取り込みます：</p>
+    <div class="code">
+      <span class="lang">Shell</span>
+      <button class="copy" data-copy="ex-skills">コピー</button>
+      <pre id="ex-skills">export MAGPIE_KEY=sk-magpie-key-…
+curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/magpie/skills/pull.sh | sh</pre>
+    </div>
+    <p>すべてのスキルを <code>~/.agents/skills</code> に、Claude Code があれば <code>~/.claude/skills</code> にもコピーします（<code>MAGPIE_SKILLS_DIRS</code> に <code>:</code> 区切りでほかのフォルダを指定できます）。もう一度実行すると（手動でも cron でも）最新になります。同じ名前のあなた自身のフォルダは上書きされず、取り込んだ後に変更したスキルも上書きされません。ライブラリから消えたスキルは、変更していなければ削除されます。取り込んだフォルダには、取り込み元を記した <code>.magpie-pulled</code> ファイルがあります。<code>sh</code>、<code>curl</code>、<code>tar</code> が必要です。Windows では Git Bash か WSL で実行してください。</p>
+
+    <h2 id="browser"><a class="anchor" href="#browser">自分のブラウザ</a></h2>
+    <p>Magpie Browser は拡張機能を通して、エージェントにあなた自身のブラウザを操作させます。コンテナ内のフォルダは拡張機能として読み込めないので、ブラウザ UI で <span class="ui">ライブラリ</span> → <span class="ui">Magpie Browser</span> を開き、<span class="ui">拡張機能をダウンロード</span> をクリックします。zip はこのページ自身のアドレスを指し、<b>Magpie Browser</b> という名前の専用ゲートウェイキーが入っています。展開して <code>chrome://extensions</code> を開き、デベロッパー モードをオンにして、展開したフォルダを <span class="ui">パッケージ化されていない拡張機能を読み込む</span> で選びます。読み込み済みの拡張機能は、ポップアップでアドレス（<code>http://localhost:3430</code> か、ゲートウェイを公開したポート）とゲートウェイキーを受け付けます。</p>
+    <p>Magpie Browser キーは拡張機能の接続専用で、モデル、MCP サーバー、統計は使えません。ダウンロードフォルダに残った zip のコピーで利用枠が使われることはありません。ホストのブラウザは Docker のブリッジ経由でコンテナにつながり、コンテナと同じコンピュータからの接続ではないため、そのキーだけのものになり、コンテナ内のエージェントはまだ使えません（<a href="https://github.com/yetone/magpie/issues/5529">#5529</a>）。ホストのエージェントから使うには、そのエージェントにフルアクセスのゲートウェイキーを渡し、拡張機能のポップアップで同じキーを入れて接続し、そのキーで <code>/mcp/magpie/browser</code> を呼びます。別のキーで接続したブラウザはそのキーだけのもので、キーを無効化、削除、ローテーションすると接続は切れます。</p>
+
     <h2 id="volume"><a class="anchor" href="#volume">保存されるもの</a></h2>
     <p>magpie が書くものはすべて <code>/config</code> の下にあるので、再起動しても、同じボリュームで新しいコンテナを作っても、プロバイダ、キー、サインイン、プラグインは残ります。</p>
     <div class="table-wrap"><table>
       <tr><th>パス</th><th>中身</th></tr>
-      <tr><td><code>/config/magpie</code></td><td>magpie 自身のファイル：<code>settings.json</code>、プロバイダ、ゲートウェイキー、ルーティンググループ</td></tr>
+      <tr><td><code>/config/magpie</code></td><td>magpie 自身のファイル：<code>settings.json</code>、プロバイダ、ゲートウェイキー、ルーティンググループ、そしてプラグインが動く Bun（<code>runtimes/bun</code>、初めてプラグインを使うときにダウンロード）</td></tr>
       <tr><td><code>/config/home</code></td><td>コンテナの <code>HOME</code>：サインインは各エージェントが保存する場所（<code>~/.codex</code>、<code>~/.claude</code>…）に保存されます</td></tr>
-      <tr><td><code>/config/cache</code></td><td>モデルカタログ、プラグインが動く Bun（初めてプラグインを使うときにダウンロード）、<code>magpie claude-code install</code> がダウンロードした Claude Code</td></tr>
+      <tr><td><code>/config/cache</code></td><td>モデルカタログと、<code>magpie claude-code install</code> がダウンロードした Claude Code</td></tr>
       <tr><td><code>/config/data</code>、<code>/config/state</code></td><td>magpie が保存するその他のもの</td></tr>
     </table></div>
     <p>古いイメージで作ったボリュームもそのまま使えます。magpie は起動時に足りないフォルダを作ります。古いイメージで行ったサインイン（ボリュームの外に保存されていたもの）だけはやり直しが必要です。</p>
@@ -160,8 +248,10 @@ docker logs magpie</pre>
       <tr><td><code>MAGPIE_ADDR</code></td><td>ゲートウェイが待ち受けるアドレス。イメージでは <code>0.0.0.0:3425</code> に設定され、公開したポートから届きます。</td></tr>
       <tr><td><code>MAGPIE_PUBLIC_URL</code></td><td>ほかのマシンがゲートウェイに届くアドレス。例：<code>http://192.168.1.20:3425</code>（ホストや NAS のアドレスと公開ポート）、またはリバースプロキシのベース URL。コンテナ内の magpie には Docker 自身の <code>172.17.x</code> のアドレスしか見えません。これを設定すると、表示されるアドレスが使うべきものになります。</td></tr>
       <tr><td><code>MAGPIE_WEB_KEY</code></td><td>ブラウザ UI のキー。再起動しても変わりません（16 文字以上）</td></tr>
+      <tr><td><code>MAGPIE_NAME</code></td><td>この magpie の名前。ブラウザのタブのタイトルが <code>&lt;名前&gt; · magpie</code> になり、複数デプロイしたときに見分けられます。ページの <span class="ui">設定</span> → <span class="ui">ネットワークと共有</span> → <span class="ui">詳細設定</span> → <span class="ui">名前</span> で付けた名前が優先されます。</td></tr>
       <tr><td><code>MAGPIE_TLS_CERT</code>、<code>MAGPIE_TLS_KEY</code></td><td>コンテナにマウントした PEM の証明書（後ろにチェーン）と秘密鍵。ほかのマシンはゲートウェイとブラウザ UI に <code>https://</code> でだけ届き、平文の HTTP は 400 になります。ファイルが変わると読み直すので、更新に再起動はいりません。片方だけ、または読めないファイルでは magpie は起動しません。<code>MAGPIE_PUBLIC_URL</code> も <code>https://</code> にしてください。</td></tr>
       <tr><td><code>MAGPIE_ALLOW_IPS</code></td><td>ほかのマシンがゲートウェイとブラウザ UI に接続できるアドレス。IP または CIDR 範囲で書きます：<code>203.0.113.7,10.0.0.0/8,2001:db8::/32</code>。ほかのアドレスからは、ゲートウェイキーがあっても 403 になります。設定しなければすべてのアドレスから接続でき、それぞれキーが要ります。<a href="#allow">許可するアドレス</a>を参照。</td></tr>
+      <tr><td><code>MAGPIE_DRAIN</code></td><td>停止時に処理中のリクエスト（ストリームを含む）を待つ時間：秒数（<code>300</code>）または期間（<code>5m</code>）。未設定なら Kubernetes では 20 秒、それ以外では 7 秒（<code>docker stop</code> は 10 秒しか待ちません）、<code>0</code> で 2 秒。10 秒を超える場合は Docker にも同じだけ待たせます：<code>docker stop -t</code>、Compose の <code>stop_grace_period</code>。<a href="#k8s">Kubernetes</a> を参照。</td></tr>
       <tr><td><code>HOME</code>、<code>XDG_CONFIG_HOME</code>、<code>XDG_CACHE_HOME</code>、<code>XDG_DATA_HOME</code>、<code>XDG_STATE_HOME</code></td><td>イメージが上の <code>/config</code> 配下のフォルダに設定しています。変えないでください</td></tr>
     </table></div>
 
@@ -171,10 +261,29 @@ docker logs magpie</pre>
       <li><b>ポートを公開する</b><code>-p 3425:3425</code>（または NAS の LAN や VPN のアドレスに限定して <code>-p 192.168.1.20:3425:3425</code>）と <code>-e MAGPIE_PUBLIC_URL=http://192.168.1.20:3425</code> を付けてコンテナを作り直します。</li>
     </ol>
     <p>ほかのコンピューターでは、エージェントをゲートウェイに向け、そのキーのどれかを API キーにします：OpenAI クライアントなら <code>http://192.168.1.20:3425/v1</code>、Anthropic や Gemini なら <code>http://192.168.1.20:3425</code>。モデル ID は <code>provider/model</code> かルーティンググループの名前で、<code>GET /v1/models</code> が一覧を返します。そのコンピューターでも magpie を動かしているなら、コンテナを<a href="/docs/ja/remote">リモート magpie</a> として追加すれば、magpie がエージェントを設定します。</p>
-    <p>コンテナでは <span class="ui">設定</span> → <span class="ui">ローカルネットワークで共有</span> は不要です。オンにすると <span class="ui">Magpie</span> という名前のゲートウェイキーも作られますが、ゲートウェイはどちらでもコンテナの外からのリクエストにキーを求めます。</p>
+    <p id="containers"><b>同じホストのほかのコンテナ。</b>NAS 上のほかのコンテナは、Docker の bridge のゲートウェイと公開ポートを通して、ホスト上の magpie に到達します：Docker 既定の bridge では <code>http://172.17.0.1:3425</code> です。コンテナ自身の <code>172.17.x</code> アドレスはそのコンテナには使えず、ホストの LAN アドレスも、NAS のファイアウォールがコンテナからの接続を止めることがあるので、使えない場合があります。<code>host.docker.internal</code> は Docker Desktop では同じアドレスで、Linux では <code>extra_hosts: ["host.docker.internal:host-gateway"]</code> を付けたコンテナにだけあります。magpie と同じ compose ネットワークや自分で作ったネットワークのコンテナは、名前で到達できます：<code>http://magpie:3425</code>。どちらの場合もゲートウェイキーを送ります。ログとブラウザ UI は、このアドレスを <span class="ui">同じホストのほかのコンテナ</span> として、ページを開いたホストのアドレスの後に表示します。</p>
+    <p>コンテナでは <span class="ui">設定</span> → <span class="ui">ネットワークと共有</span> → <span class="ui">ローカルネットワークで共有</span> は不要です。オンにすると <span class="ui">Magpie</span> という名前のゲートウェイキーも作られますが、ゲートウェイはどちらでもコンテナの外からのリクエストにキーを求めます。</p>
     <p><b>以前のイメージからの更新。</b>コンテナの外から <code>magpie</code> や、有効なゲートウェイキーではないキーを送るエージェントは、401（“the API key sent is not an enabled magpie gateway key”）を受け取るようになります。上の手順でキーを作り、エージェントの設定に入れてください。すでにゲートウェイキーを送っているエージェントや、ゲートウェイキーで追加したリモート magpie はそのまま動きます。</p>
     <p id="allow"><b>許可するアドレス。</b>公開ホストでは <code>-e MAGPIE_ALLOW_IPS=203.0.113.7,10.0.0.0/8</code> にクライアントのアドレスを書きます。ほかのアドレスからのリクエストはキーを見る前に 403 で拒否されるので、漏れたキーもよそからは使えません。拒否のメッセージとコンテナのログには、リクエスト元のアドレスが出ます。magpie が見るのは接続そのもののアドレスで、<code>X-Forwarded-For</code> ヘッダーは信用しません。書き間違えた項目は、すべてを通すのではなく、何も通しません。Docker 既定の bridge ネットワークはクライアント自身のアドレスをコンテナに渡しますが、ホスト自身からのリクエストは bridge のゲートウェイ（<code>172.17.0.1</code>）から届き、Docker Desktop や rootless Docker ではすべてのクライアントがそれ自身のひとつのアドレスに見えます。それを追加するか、403 に書かれたアドレスを確かめてください。リバースプロキシやトンネルの後ろでは、すべてのリクエストがプロキシのアドレスから届くので、接続できる人はプロキシで制限してください。デスクトップ版では同じリストが <span class="ui">設定</span> → <span class="ui">ネットワークと共有</span> → <span class="ui">許可するアドレス</span> にあります。</p>
     <div class="callout"><b>インターネット越しなら VPN を</b>（Tailscale や WireGuard など）。3425 を開けるより安全です。コンテナの前に置くリバースプロキシやトンネルもネットワークです。そのクライアントにも、ほかのマシンと同じくゲートウェイキーが必要です。</div>
+
+    <p id="statusline"><b>Claude Code がコンテナの外にあるときのステータスライン。</b>ステータスラインのスイッチは別のマシンの <code>~/.claude/settings.json</code> に書けず、書かれるコマンドもコンテナ内のプログラムを指します。ゲートウェイが同じ行を返します。Claude Code が動くマシンで、<code>~/.claude/settings.json</code> の <code>statusLine</code> を <code>{"type": "command", "command": "curl -fsS -m 1 -H 'Authorization: Bearer sk-magpie-key-…' --data-binary @- http://&lt;host&gt;:3425/v1/magpie/statusline || true"}</code> に設定し、アドレスをコンテナに届くホストに替え、ゲートウェイキー（読み取り専用で可）を付けます。予算、モデル、アカウントで制限されたキーは、持ち主がそのキーの<span class="ui">残量</span>をオンにすると、使えるアカウントだけの行を受け取ります。<code>?format=json</code> を付けると同じ内容を JSON で返します（行、モデル、各アカウントの窓ごとの <code>used</code> と <code>resetsAt</code>）。自前で描くステータスラインに使えます。Claude Code は毎回これを実行し、stdin でセッションを渡すので、そのセッションが向かったモデルも付きます。ブラウザ UI の<span class="ui">設定</span> → <span class="ui">概要</span>にも同じコマンドが表示されます。</p>
+
+    <h2 id="agent-config"><a class="anchor" href="#agent-config">エージェントの設定ファイル</a></h2>
+    <p>コンテナには接続するエージェントがないので、magpie はエージェントが動くマシン向けにファイルを作ります。<code>magpie agent config</code> は、magpie が <code>codex</code>、<code>claude-code</code>、<code>opencode</code>、<code>dsh</code> に書くファイルを、そのマシンの HOME からのパスとともに表示します。向き先は指定したアドレス、モデルは指定したもの（指定がなければカタログ全体）です。コンテナには何も書きません。<code>--key-env</code> でそのマシンのゲートウェイキーが入った環境変数の名前を渡すと、Codex、Claude Code、OpenCode、dsh はそこからキーを読み、ファイルにキーは入りません。ほかのエージェントは未対応と返します。</p>
+    <div class="code">
+      <span class="lang">Shell</span>
+      <button class="copy" data-copy="ex-agent-config">コピー</button>
+      <pre id="ex-agent-config">docker exec magpie magpie agent config codex --gateway http://192.168.1.20:3425 --key-env MAGPIE_KEY --json</pre>
+    </div>
+    <p>ほかのマシンのスクリプトは、予算・モデル・アカウントの制限がないゲートウェイキーでゲートウェイに直接たずねられます。同じ値を JSON で <code>POST /v1/magpie/agent-config</code> に送ると <code>{"files":[{"path","content","mode"}]}</code> が返り、作れないエージェントは 422 です。Web ページとキーのないリクエストには答えません。</p>
+    <div class="code">
+      <span class="lang">Shell</span>
+      <button class="copy" data-copy="ex-agent-config-http">コピー</button>
+      <pre id="ex-agent-config-http">curl -s http://192.168.1.20:3425/v1/magpie/agent-config \
+  -H "Authorization: Bearer $MAGPIE_KEY" \
+  -d '{"agent":"opencode","gateway":"http://192.168.1.20:3425","key_env":"MAGPIE_KEY"}'</pre>
+    </div>
 
     <h2 id="compose"><a class="anchor" href="#compose">NAS で Docker Compose</a></h2>
     <div class="code">
@@ -201,9 +310,62 @@ docker logs magpie</pre>
     <ul>
       <li><b>ヘルスチェック。</b>イメージには <code>HEALTHCHECK</code> があります。ゲートウェイが応答している間 <code>magpie healthcheck</code> は 0 で終わり、<code>serve</code> でも <code>web</code> でも同じです。<code>docker ps</code> は healthy と表示し、Compose は <code>depends_on: condition: service_healthy</code> で待てます。</li>
       <li><b>ターミナル。</b><code>docker exec -it magpie bash</code> や NAS の管理画面のターミナルで、<code>magpie</code> が PATH にあるシェルが開きます：<code>magpie providers</code>、<code>magpie models</code>、<code>magpie usage</code>、<code>magpie quota</code> など、<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md">CLI</a> のすべてが使えます。</li>
-      <li><b>更新。</b>新しいイメージを取得し、同じボリュームでコンテナを作り直します：<code>docker pull ghcr.io/yetone/magpie:latest</code> のあと <code>docker rm -f magpie</code> と同じ <code>docker run</code>、または <code>docker compose pull &amp;&amp; docker compose up -d</code>。</li>
+      <li><b>更新。</b>新しいイメージを取得し、同じボリュームでコンテナを作り直します：<code>docker pull ghcr.io/yetone/magpie:latest</code> のあと <code>docker rm -f magpie</code> と同じ <code>docker run</code>、または <code>docker compose pull &amp;&amp; docker compose up -d</code>。magpie は 1 日に何度もリリースされます。Renovate や Watchtower で 1 日 1 回だけ更新するなら <code>daily</code> を（Renovate ではダイジェストを固定して）、週 1 回なら <code>stable</code> を使います。magpie が更新を見つけると、設定 › 情報にはそのバージョン自身のイメージが表示されます（<code>docker pull ghcr.io/yetone/magpie:0.1.1150</code>）。<code>latest</code> はアップデートチャンネルのものより新しいリリースのことがあるので、取得したタグでコンテナを起動してください。</li>
       <li><b>自分でビルドする。</b><a href="https://github.com/yetone/magpie">リポジトリ</a>のチェックアウトで <code>docker build -t magpie .</code> を実行すると同じイメージができます。</li>
     </ul>
+
+    <h2 id="k8s"><a class="anchor" href="#k8s">Kubernetes</a></h2>
+    <p>再起動しても処理中のリクエストは切れません。設定は不要です。<code>SIGTERM</code>（ローリングアップデート、<code>kubectl delete pod</code>、<code>docker stop</code>）を受けると、<code>magpie serve</code> と <code>magpie web</code> はすぐにレディネスチェックを失敗させ、Service が転送を止めるまで 5 秒間受け付けを続け、その後新しい接続の受け付けをやめて、処理中のリクエスト（ストリームを含む）が終わるのを最大 20 秒待ちます。</p>
+    <div class="code">
+      <span class="lang">deployment.yaml</span>
+      <button class="copy" data-copy="ex-k8s">コピー</button>
+      <pre id="ex-k8s">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: magpie
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1         <span class="c"># 新しい Pod を古い Pod の横で起動</span>
+      maxUnavailable: 0   <span class="c"># 新しい Pod の準備後に古い Pod が終了</span>
+  selector:
+    matchLabels: {app: magpie}
+  template:
+    metadata:
+      labels: {app: magpie}
+    spec:
+      terminationGracePeriodSeconds: 30   <span class="c"># MAGPIE_DRAIN（20 秒）＋保存用の 10 秒</span>
+      securityContext:
+        fsGroup: 65532
+      affinity:
+        podAffinity:   <span class="c"># 新しい Pod を古い Pod と同じノード（ReadWriteOnce ボリュームのある所）に</span>
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: magpie}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: magpie
+          image: ghcr.io/yetone/magpie:stable
+          ports:
+            - containerPort: 3425
+          readinessProbe:
+            exec:
+              command: [/magpie, healthcheck]
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: magpie-config   <span class="c"># ReadWriteOnce</span></pre>
+    </div>
+    <p><b>レディネス。</b>上のように <code>exec</code> で <code>magpie healthcheck</code> を実行します。コンテナ内から問い合わせるのでキーは不要です。<code>httpGet</code> プローブはコンテナの外から来るため、ゲートウェイキーが必要になります。</p>
+    <p><b>長いターン。</b>エージェントのターンは数分間ストリームすることがあります。<code>MAGPIE_DRAIN</code> と <code>terminationGracePeriodSeconds</code> を一緒に上げ、後者を前者より 10 秒長くします：<code>MAGPIE_DRAIN: "300"</code> と <code>terminationGracePeriodSeconds: 310</code>。</p>
+    <p><b>ローリングアップデート。</b>新しい Pod は古い Pod と同じ <code>/config</code> で並んで動き、準備ができると Service がリクエストを送り始めます。その後古い Pod は上のとおりドレインするので、リクエストは落ちません。サインインの更新と保存されるファイルは、Pod 間でロックされます。1 つの magpie だけが行う処理（保存済みサインインのバックグラウンド更新、チェックイン、プラグインの更新）は古い Pod が終了するまで続け、新しい Pod が 1 秒以内に引き継ぎます。ReadWriteOnce ボリュームは 1 つのノードにしかマウントできないため、上の <code>podAffinity</code> で新しい Pod を古い Pod のノードで起動します。ReadWriteMany ボリュームなら不要です。</p>
+    <p><b>v0.1.4526 より前のバージョンからの更新。</b>古い Pod はこの引き継ぎに加わらないため、更新の間は両方がサインインを更新します。この 1 回だけは <code>strategy: Recreate</code> で更新し、その後で上のローリングアップデートに切り替えてください。</p>
 
     <p style="margin-top:48px">質問や共有したいセットアップがあれば <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> へどうぞ。詳細は<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#docker">リファレンス</a>（英語）にあります。</p>
   </article>
@@ -219,10 +381,21 @@ docker logs magpie</pre>
     <a href="/docs/ja/remote">リモート magpie</a>
     <a href="/docs/ja/docker">Docker</a>
     <a href="/docs/ja/privacy">プライバシー</a>
+    <a href="/docs/ja/masking">プライバシーマスキング</a>
+    <a href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a href="/docs/ja/library">ライブラリ</a>
+    <a href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a href="/docs/ja/local-models">ローカルモデル</a>
+    <a href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
     <a href="/docs/ja/import">magpie に追加</a>
     <a href="/docs/integrate">アプリ連携</a>
     <a href="https://github.com/yetone/magpie">GitHub</a>
     <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/ja/contributors">コントリビューター</a>
     <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
   </div>
 </div></footer>

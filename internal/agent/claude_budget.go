@@ -26,17 +26,51 @@ type claudeBudget struct {
 	id     string // as Claude Code is handed it: its key under modelSettings
 	window int    // its window, 0 when unknown
 	long   bool   // Claude Code takes it for 1M by its id ("[1m]")
-	// Claude Code's main model: a long one's window is the one told too,
-	// so the main runs to its own should Claude Code stop taking it for
-	// 1M, and nothing written reads as holding it to a smaller tier's
-	main bool
 	// the auto-compact window magpie gives it: 0 for the top-level one
 	// (base), below 0 for none, its whole window
 	compact int
+	// Claude Code runs it as a Claude model it knows (a Desktop tier's
+	// pick, behavesAs: gateway.DesktopBehavesAs), and so at that model's
+	// window, not at the one it is told: it always gets its own entry
+	behaves bool
+	// named: one of Anthropic's Claude models (claudeModel, or a group of
+	// them), by whichever provider it comes. Claude Code takes no window
+	// told for a Claude name (claudeContextEnv), so it counts for no other
+	// model's; it is in the plan for its own entry alone, which keeps it
+	// off the working window magpie holds the rest to
+	named bool
 }
 
 // claudeLong is the window Claude Code takes a "[1m]" model for.
 const claudeLong = 1000000
+
+// claudeCompactMax is the largest auto-compact window Claude Code takes
+// from settings.json, top-level or under modelSettings: 2.1.316's
+// settings schema reads it as an int of 100000 to 1000000 (min(Xx),
+// max(uL), .catch(void 0)), and Claude Desktop's own copy of that schema
+// (2.7032, mhe in its app.asar) has the same bounds. A larger value reads
+// as none, so the model fell back to the top-level window: a 1048576
+// threshold typed for a 1M DeepSeek ran it at the 272K for every model
+// (ZeroX2017 on X). CLAUDE_CODE_AUTO_COMPACT_WINDOW past it is taken as
+// 1000000 (above_maximum), and tune refuses one past it already.
+const claudeCompactMax = 1000000
+
+// claudeCompactMin is the least window the same schema takes: one under
+// it reads as none, so a 64K model's entry fell back to the top-level
+// window, the largest model's (#7040). Claude Code itself takes a
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW below it as 100000 (below_minimum).
+const claudeCompactMin = 100000
+
+// claudeCompactCap is n as magpie writes it for Claude Code: within
+// claudeCompactMin and claudeCompactMax when positive; zero and below
+// stay as they are, for "unset". The user's own threshold in magpie stays
+// as they typed it; only what goes into Claude Code's settings is held.
+func claudeCompactCap(n int) int {
+	if n <= 0 {
+		return n
+	}
+	return min(max(n, claudeCompactMin), claudeCompactMax)
+}
 
 // budgetKey is a modelSettings key as Claude Code matches it.
 func budgetKey(id string) string { return strings.ToLower(strings.TrimSuffix(id, "[1m]")) }
@@ -64,9 +98,16 @@ func budgetPath(id string) string {
 func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top int, entries map[string]int) {
 	for _, m := range models {
 		switch {
+		case m.named:
 		case !m.long && m.window > top:
 			top = m.window
-		case m.long && m.main:
+		case m.long:
+			// a long one's window is the one told too, so it runs to its
+			// own should Claude Code stop taking it for 1M (the 1M beta
+			// turned away once, CLAUDE_CODE_DISABLE_1M_CONTEXT), and
+			// nothing written reads as holding it to a smaller model's: a
+			// 1M model Desktop lists by its 1M id alone beside a 272K GPT
+			// ran at 272K (dumplings on Discord, Full window on)
 			top = max(top, cmp.Or(m.window, claudeLong))
 		}
 	}
@@ -79,7 +120,13 @@ func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top 
 			top = min(top, m.window)
 		}
 	}
-	if top <= 0 {
+	// Claude models alone (desktopPlan beside another main) have their own
+	// windows to run to, with no window told for any of them
+	alone := len(models) > 0
+	for _, m := range models {
+		alone = alone && m.named
+	}
+	if top <= 0 && !alone {
 		return 0, nil
 	}
 	entries = map[string]int{}
@@ -90,12 +137,22 @@ func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top 
 			continue
 		}
 		assumed := top
-		if m.long {
+		switch {
+		case m.long:
 			assumed = claudeLong
+		case m.named && m.window > 0:
+			// Claude Code runs a Claude name at its own window, not top
+			assumed = m.window
 		}
 		want := assumed
-		if m.window > 0 && !m.long {
+		switch {
+		case m.window > 0 && !m.long && !m.named:
 			want = min(m.window, top)
+		case m.long && m.window > 0 && m.window < claudeLong:
+			// listed by its "[1m]" id though its window is smaller
+			// (gateway.DesktopListed1M: Claude Desktop's 200K would hold
+			// it otherwise), it compacts within its own window
+			want = m.window
 		}
 		switch {
 		case m.compact > 0:
@@ -107,7 +164,10 @@ func claudePlan(models []claudeBudget, base int, theirs map[string]string) (top 
 		if base > 0 {
 			had = min(base, assumed)
 		}
-		if want == had {
+		if want == had && !m.behaves {
+			continue
+		}
+		if want = claudeCompactCap(want); want == had && !m.behaves {
 			continue
 		}
 		id := strings.TrimSuffix(m.id, "[1m]")

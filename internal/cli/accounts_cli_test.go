@@ -143,6 +143,35 @@ func TestQuotaCell(t *testing.T) {
 	if got := quotaCell(quotaSpan{Name: "Limit", Unlimited: true}, now); got != "Limit unlimited" {
 		t.Fatalf("unlimited: %q", got)
 	}
+	// a plugin's row of text alone is its text, not 0% (its used 0)
+	if got := quotaCell(quotaSpan{Name: "积分余额", Display: "1,234 积分", Text: true}, now); got != "积分余额 1,234 积分" {
+		t.Fatalf("text: %q", got)
+	}
+	// and the status line's cell too
+	if got := provider.StatuslineCard(provider.Quota{Provider: "autoclaw-plugin", Windows: []provider.QuotaSpan{{Name: "积分余额", Display: "1,234 积分", Text: true}, {Name: "5 hours", Used: 40}}}, now); got != "autoclaw-plugin 积分余额 1,234 积分 5h 40%" {
+		t.Fatalf("status line: %q", got)
+	}
+	// a window counted in amounts says its count: a ChatGPT seat's spend
+	// limit in USD (#8431), and a vendor's own display as before
+	if got := quotaCell(quotaSpan{Name: "Spending limit", Used: 12.34, Amount: 12.34, Limit: 100, Unit: "USD"}, now); got != "Spending limit 12% (12.34 / 100 USD)" {
+		t.Fatalf("spend limit: %q", got)
+	}
+	if got := quotaCell(quotaSpan{Name: "Credits", Used: 10, Display: "50 / 500"}, now); got != "Credits 10% (50 / 500)" {
+		t.Fatalf("display: %q", got)
+	}
+	// a wallet's balance is its figure in its unit, not 0% (#3950)
+	bal := 6291.0
+	if got := quotaCell(quotaSpan{Name: "积分", Balance: &bal, Unit: "积分"}, now); got != "积分 6,291 积分 left" {
+		t.Fatalf("balance: %q", got)
+	}
+	if got := provider.StatuslineCard(provider.Quota{Provider: "magicrew-plugin", Windows: []provider.QuotaSpan{{Name: "Wallet", Balance: &bal, Unit: "积分"}}}, now); got != "magicrew-plugin Wallet 6,291 积分 left" {
+		t.Fatalf("status line balance: %q", got)
+	}
+	for b, want := range map[float64]string{0: "0 pts left", 1234567.5: "1,234,567.5 pts left", 12.345: "12.35 pts left"} {
+		if got := provider.BalanceText(b, "pts"); got != want {
+			t.Errorf("BalanceText(%v): %q, want %q", b, got, want)
+		}
+	}
 }
 
 // accountRows shows a pool's own windows in place of its models', as the
@@ -194,5 +223,69 @@ func TestAccountRowsTellCredits(t *testing.T) {
 	rows := accountRows([]provider.Login{{Agent: "codex", User: "Me@example.com", Active: true, On: true}}, now)
 	if len(rows) != 1 || rows[0].Balance != "1.2K credits" || len(rows[0].Windows) != 2 {
 		t.Fatalf("%+v", rows)
+	}
+}
+
+// A Codex account upgraded from Plus says Pro from its reading, as the GUI's
+// row does, while a reading that failed leaves the sign-in's plan
+// (CoderMaurice on X).
+func TestAccountRowsPlanFromReading(t *testing.T) {
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	provider.LoginUsageVia(func(context.Context, string) map[string]provider.SubscriptionQuota {
+		return map[string]provider.SubscriptionQuota{
+			"plus@example.com":   {Provider: "codex", User: "plus@example.com", Plan: "pro", Windows: []provider.QuotaWindow{{Name: "5 hours", Used: 10}}},
+			"unread@example.com": {Provider: "codex", User: "unread@example.com", Plan: "", Error: "Codex didn't answer"},
+		}
+	})
+	t.Cleanup(func() { provider.LoginUsageVia(nil) })
+	rows := accountRows([]provider.Login{
+		{Agent: "codex", User: "plus@example.com", Plan: "plus", Active: true, On: true},
+		{Agent: "codex", User: "unread@example.com", Plan: "plus", On: true},
+	}, now)
+	if len(rows) != 2 || rows[0].Plan != "pro" || rows[1].Plan != "plus" {
+		t.Fatalf("%+v", rows)
+	}
+}
+
+// A ChatGPT API account read through its Codex twin (samePlanReadings)
+// says the plan, resets and credits that reading names, as the Codex row
+// does (tmr11235 on X: 补一下套餐重置卡); one with no twin keeps its
+// sign-in's plan and why it has no usage.
+func TestAccountRowsChatGPTAPIPlanFromItsTwin(t *testing.T) {
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	provider.LoginUsageVia(func(_ context.Context, agent string) map[string]provider.SubscriptionQuota {
+		if agent != provider.ChatGPTAPIID {
+			return nil
+		}
+		return map[string]provider.SubscriptionQuota{
+			"dee@example.com":  {Provider: provider.ChatGPTAPIID, User: "dee@example.com", Plan: "pro", SamePlan: "Dee@Example.com", Balance: "12 credits", Resets: &provider.ResetCredits{Count: 2}, Windows: []provider.QuotaWindow{{Name: "5 hours", Used: 30}}},
+			"solo@example.com": {Provider: provider.ChatGPTAPIID, User: "solo@example.com", Plan: "", Error: "no usage told here"},
+		}
+	})
+	t.Cleanup(func() { provider.LoginUsageVia(nil) })
+	rows := accountRows([]provider.Login{
+		{Agent: provider.ChatGPTAPIID, User: "dee@example.com", Plan: "plus", Active: true, On: true},
+		{Agent: provider.ChatGPTAPIID, User: "solo@example.com", Plan: "plus", On: true},
+	}, now)
+	if len(rows) != 2 || rows[0].Plan != "pro" || rows[0].Resets == nil || rows[0].Resets.Count != 2 || rows[0].Balance != "12 credits" {
+		t.Fatalf("the twin's row: %+v", rows)
+	}
+	if rows[1].Plan != "plus" || rows[1].Resets != nil {
+		t.Fatalf("the lone row: %+v", rows[1])
+	}
+}
+
+// plugins#1923: a kept window that has reset since its reading says so,
+// never "0%", and the line says the allowance is unknown
+func TestQuotaCellNotReadSince(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	reset := now.Add(-30 * time.Minute)
+	got := quotaCell(quotaSpan{Name: "5 hours", NotReadSince: &reset}, now)
+	if !strings.HasPrefix(got, "5h ") || !strings.Contains(got, "reset Dec 4 11:30, not read since") || strings.Contains(got, "%") {
+		t.Fatalf("%q", got)
+	}
+	asOf := now.Add(-time.Hour)
+	if got := quotaReadingCell(&asOf, nil, []quotaSpan{{Name: "5 hours", NotReadSince: &reset}}); !strings.Contains(got, "current allowance unknown") {
+		t.Fatalf("reading cell: %q", got)
 	}
 }

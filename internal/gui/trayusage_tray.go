@@ -4,12 +4,15 @@ package gui
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -31,24 +34,45 @@ func (h *host) watchTrayUsage() {
 	// another account answering, or the agent switched to another: a card
 	// following the account in use reads it at once (#1516)
 	provider.OnServedMoved(onTrayUsage)
+	// the Claude accounts' way out moved into, or out of, a region
+	// Anthropic doesn't list: the tooltip says so at once
+	egress.OnChange(onTrayUsage)
+	// the taskbar turned dark or light: the figure in its colour
+	if runtime.GOOS == "windows" {
+		h.app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) { onTrayUsage() })
+	}
 	// Schedule native cell clicks on the application thread after startup.
 	onTrayCellClick = func(id string) {
 		h.whenReady(func() { application.InvokeAsync(func() { h.trayCellClick(id) }) })
 	}
 	go func() {
 		<-h.ready // the tray is made once the app runs
-		shown, drawn := "", false
+		shown, drawn, numbered := "", false, false
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			s := settings.Load()
-			cells, label, tip := trayUsageView(trayUsageCards(ctx, s.TrayUsages), time.Now(), s.QuotaLeft, s.TrayPace)
+			// in magpie's language, as the tray menu is (yi_time)
+			lang := trayLang(s.Lang, systemLang)
+			cells, label, tip := trayCardsView(lang, trayUsageCards(ctx, lang, s.TrayUsages), time.Now(), s.QuotaLeft, s.TrayPace, s.TrayWindows)
 			cancel()
 			if s.TrayNoLogos {
 				cells = trayPlain(cells)
+			} else if s.TrayAnthropicMark {
+				cells = trayAnthropic(cells)
 			}
 			if tip == "" {
 				currency, rate := trayCurrency()
-				tip = trayIdleTip(trayMoney(trayTotalSum(usage.Today), s.TrayNoCost), currency, rate)
+				tip = trayIdleTip(lang, trayMoney(trayTotalSum(usage.Today), s.TrayNoCost), currency, rate)
+			}
+			if w := trayEgressTip(lang, trayEgress()); w != "" {
+				tip = w + "\n" + tip
+			}
+			// Windows' tray shows no text: the first card's figure is its
+			// icon instead (traynumber.go), drawn for the taskbar's size and
+			// colour
+			fig, figKey := trayIconFigure(runtime.GOOS, s.TrayNoNumber, cells), ""
+			if fig != "" {
+				figKey = fmt.Sprint(fig, "@", trayIconSize(), trayTaskbarDark())
 			}
 			if runtime.GOOS != "darwin" {
 				cells = nil
@@ -57,7 +81,7 @@ func (h *host) watchTrayUsage() {
 				label = " " + label
 			}
 			// what is shown, to set it again only when it changes
-			now := label + "\x00" + tip
+			now := label + "\x00" + tip + "\x00" + figKey
 			for _, c := range cells {
 				now += "\x00" + c.Letter + strings.Join(c.Rows, "\x01")
 				if c.Plain {
@@ -76,6 +100,9 @@ func (h *host) watchTrayUsage() {
 						h.tray.SetTemplateIcon(trayIcon)
 					}
 					h.tray.SetLabel(label)
+				}
+				if runtime.GOOS == "windows" {
+					numbered = h.setTrayNumber(fig, numbered)
 				}
 				h.tray.SetTooltip(tip)
 				// Wails' is a no-op on Linux; until the tray is up, again next time
@@ -105,9 +132,30 @@ func (h *host) watchTrayUsage() {
 			select {
 			case <-wake:
 			case <-time.After(next):
+			case <-backendCtx.Done():
+				// handed the gateway to the new version, whose icon
+				// shows the usage now: this one's is hidden (#4938)
+				return
 			}
 		}
 	}()
+}
+
+// setTrayNumber makes Windows' tray icon fig (trayNumberIcon), or the
+// app's icon again when there is none and it was one (numbered); it says
+// whether the icon is a figure now. Wails sets one icon for a dark and a
+// light taskbar alike, so it is drawn again when the taskbar's changes.
+func (h *host) setTrayNumber(fig string, numbered bool) bool {
+	if fig != "" {
+		if icon := trayNumberIcon(fig, trayIconSize(), trayTaskbarDark()); icon != nil {
+			h.tray.SetIcon(icon)
+			return true
+		}
+	}
+	if numbered {
+		h.tray.SetIcon(winTrayIcon)
+	}
+	return false
 }
 
 // trayCellClick opens the allowance represented by the clicked image cell.
@@ -116,11 +164,14 @@ func (h *host) trayCellClick(id string) {
 	if id == "" {
 		return
 	}
-	if settings.Load().Tray == "window" {
+	if settings.Shared().Tray == "window" {
 		h.ShowMain(quotaView(id))
 		return
 	}
 	w, _ := h.panelWin()
+	if w == nil {
+		return
+	}
 	if !windowOpen(w) {
 		w.ExecJS(panelQuotaJS(id))
 	}

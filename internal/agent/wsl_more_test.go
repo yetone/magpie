@@ -26,11 +26,12 @@ var wslMore = []struct {
 	{"hermes", ".hermes/config.yaml", "/v1"},
 	{"morph", ".morph/config.yaml", "/v1"},
 	{"grok", ".grok/config.toml", "/v1"},
+	{"kigi", ".kigi/config.toml", "/v1"},
 	{"droid", ".factory/settings.json", "/v1"},
 	{"fx", ".fx/settings.json", "/v1"},
 	{"commandcode", ".commandcode/providers.json", "/v1"},
 	{"minimax-code", ".minimax/config.yaml", ""},
-	{"dsh", ".dsh/config.yaml", "/v1"},
+	{"dsh", ".dsh/profiles/web/cordis.patch.yml", "/v1"}, // liby233: no dsh reads config.yaml
 	{"muse", ".config/muse/settings.json", "/v1"},
 	{"qoder", ".qoder/settings.json", "/v1"},
 	{"qoder-cn", ".qoder-cn/settings.json", "/v1"},
@@ -39,9 +40,11 @@ var wslMore = []struct {
 	{"codebuddy", ".codebuddy/models.json", "/v1/chat/completions"},
 	{"cline", ".cline/data/settings/providers.json", "/v1"},
 	{"atomcode", ".atomcode/config.toml", "/v1"},
+	{"open-code-review", ".opencodereview/config.json", "/v1"},
 	{"snow", ".snow/profiles/magpie.json", "/v1"},
 	{"goose", ".config/goose/custom_providers/magpie.json", "/v1"},
 	{"mothx", ".mothx/settings.json", "/v1"},
+	{"penguin", ".penguin/data/default_project/.project_config.toml", "/v1"},
 	{"reasonix", ".reasonix/config.toml", "/v1"},
 }
 
@@ -68,26 +71,27 @@ func moveHostDirs(t *testing.T) string {
 	t.Helper()
 	moved := t.TempDir()
 	for _, v := range []string{"OPENCODE_CONFIG_DIR", "MIMOCODE_HOME", "DEVECO_CONFIG_DIR", "KIMI_CODE_HOME", "KIMI_SHARE_DIR", "PI_CODING_AGENT_DIR",
-		"HERMES_HOME", "GROK_HOME", "FACTORY_HOME_OVERRIDE", "MINIMAX_DATA_DIR", "QODER_CONFIG_DIR", "QODERCN_CONFIG_DIR", "DSH_HOME", "MISTER_MORPH_CONFIG",
-		"CODEBUDDY_CONFIG_DIR", "CLINE_DIR", "CLINE_DATA_DIR", "ATOMCODE_HOME", "REASONIX_HOME", "SNOW_CONFIG_DIR", "MOTHX_DIR", "APPDATA"} {
+		"HERMES_HOME", "GROK_HOME", "KIGI_SHARE_DIR", "FACTORY_HOME_OVERRIDE", "MINIMAX_DATA_DIR", "QODER_CONFIG_DIR", "QODERCN_CONFIG_DIR", "DSH_HOME", "MISTER_MORPH_CONFIG",
+		"CODEBUDDY_CONFIG_DIR", "CLINE_DIR", "CLINE_DATA_DIR", "ATOMCODE_HOME", "REASONIX_HOME", "SNOW_CONFIG_DIR", "MOTHX_DIR", "PENGUIN_HOME", "APPDATA"} {
 		t.Setenv(v, filepath.Join(moved, v))
 	}
 	return moved
 }
 
-// The probe asks after each of them by its folder and, but for grok and
-// fx, whose names other tools have too, its command; and finds each by
-// either.
+// The probe asks after each of them by its folder and, but for grok,
+// whose name other tools have too, its command; and finds each by either.
+// fx's command, which the JSON viewer's shares, is asked its version
+// (TestWSLFxByItsVersion).
 func TestWSLProbeFindsMoreAgents(t *testing.T) {
 	for _, c := range wslMore {
 		k := wslKindOf(c.id)
-		if k.dir != "" && !strings.Contains(wslProbeScript, `[ -d "$HOME/`+k.dir+`" ] && echo dir:`+k.dir+`; `) {
+		if k.dir != "" && !strings.Contains(wslProbeScript(), `[ -d "$HOME/`+k.dir+`" ] && echo dir:`+k.dir+`; `) {
 			t.Errorf("%s: probe lacks its folder %s", c.id, k.dir)
 		}
 		if k.dir != "" && !strings.HasPrefix(c.file, k.dir+"/") {
 			t.Errorf("%s: its file %s isn't under %s", c.id, c.file, k.dir)
 		}
-		if k.bin != "" && !strings.Contains(wslProbeScript, `command -v `+k.bin+` `) {
+		if k.bin != "" && !strings.Contains(wslProbeScript(), `wslcmd `+k.bin+`) && echo "bin:`+k.bin+` $p"`) {
 			t.Errorf("%s: probe lacks its command %s", c.id, k.bin)
 		}
 		if p, _, _ := wslFinds(k); k.dir != "" || k.version {
@@ -101,8 +105,8 @@ func TestWSLProbeFindsMoreAgents(t *testing.T) {
 			}
 		}
 	}
-	for _, bin := range []string{"fx", "grok", "goose"} {
-		if strings.Contains(wslProbeScript, `command -v `+bin+` `) {
+	for _, bin := range []string{"grok", "goose"} {
+		if strings.Contains(wslProbeScript(), `wslcmd `+bin+`)`) {
 			t.Errorf("probe takes any %s command for the agent", bin)
 		}
 	}
@@ -195,7 +199,12 @@ func TestWSLMoreAgentsPick(t *testing.T) {
 			if !mirrored && !strings.Contains(a.Notice(), "mirrored") {
 				t.Errorf("%s: %s", c.id, a.Notice())
 			}
-			if mirrored && !strings.HasPrefix(a.Notice(), k.name+" in WSL Ubuntu ") {
+			// mirrored, only an agent that reads its config at start-up has
+			// something to say (PenguinHarness reads it again on a change)
+			if mirrored && k.restart != "" && !strings.HasPrefix(a.Notice(), k.name+" in WSL Ubuntu ") {
+				t.Errorf("%s: %s", c.id, a.Notice())
+			}
+			if mirrored && k.restart == "" && a.Notice() != "" {
 				t.Errorf("%s: %s", c.id, a.Notice())
 			}
 			own := k.dir
@@ -366,7 +375,7 @@ func TestWSLDshProfiles(t *testing.T) {
 func TestWSLGemini(t *testing.T) {
 	home := syncHome(t)
 	k := wslKindOf("gemini")
-	if strings.Contains(wslProbeScript, `"$HOME/" ]`) {
+	if strings.Contains(wslProbeScript(), `"$HOME/" ]`) {
 		t.Fatal("the probe asks after $HOME itself")
 	}
 	if d := parseProbe("U", "home:/home/me\ndir:.gemini\n"); d != nil && k.found(*d) {

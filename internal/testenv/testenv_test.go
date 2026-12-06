@@ -1,6 +1,7 @@
 package testenv
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,10 +40,12 @@ func TestStandInsComeBeforeTheInstalled(t *testing.T) {
 }
 
 func TestIsolate(t *testing.T) {
-	for _, k := range append(folderVars, "CODEX_HOME", "PATH", Marker) {
+	for _, k := range append(folderVars, "XDG_CONFIG_DIRS", "CODEX_HOME", "PATH", Marker) {
 		t.Setenv(k, os.Getenv(k)) // restored after the test
 	}
 	os.Setenv("CODEX_HOME", filepath.Join(t.TempDir(), "codex"))
+	// the machine's system folders, where a package keeps its autostart entry
+	os.Setenv("XDG_CONFIG_DIRS", "/etc/xdg")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9") // the machine's own, which net/http would freeze into its first read
 	home, err := Isolate()
 	if err != nil {
@@ -59,12 +62,37 @@ func TestIsolate(t *testing.T) {
 			t.Errorf("%q (%v) is outside %q", p, err, home)
 		}
 	}
+	if p := os.Getenv("XDG_CONFIG_DIRS"); !within(p, home) {
+		t.Errorf("XDG_CONFIG_DIRS is %q, outside %q", p, home)
+	}
 	if _, ok := os.LookupEnv("CODEX_HOME"); ok {
 		t.Error("CODEX_HOME is still set")
 	}
 	remove(home)
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Errorf("the test home is still there: %v", err)
+	}
+}
+
+// wsl.exe, which magpie runs by that name to list and open the WSL
+// distros, is a failing stand-in under Isolate: the distros' homes lie
+// outside the test home, and a Windows test read the real one's Codex
+// sessions (#4177).
+func TestIsolateStandsInForWSL(t *testing.T) {
+	for _, k := range append(folderVars, "PATH", Marker) {
+		t.Setenv(k, os.Getenv(k)) // restored after the test
+	}
+	home, err := Isolate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { remove(home) })
+	got, err := exec.LookPath("wsl.exe")
+	if err != nil || !within(got, home) {
+		t.Fatalf("wsl.exe is %q (%v), not a stand-in in %s", got, err, home)
+	}
+	if out, err := exec.Command(got, "-l", "-q").Output(); err == nil || len(out) > 0 {
+		t.Fatalf("the stand-in listed distros: %q, %v", out, err)
 	}
 }
 
@@ -100,5 +128,26 @@ func TestRemoveTouchesOnlyItsOwn(t *testing.T) {
 	remove(".")
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("remove deleted a folder it didn't make: %v", err)
+	}
+}
+
+// The keychain stand-in answers as an empty keychain does, exit 44
+// (errSecItemNotFound): any other failure reads as a keychain that
+// couldn't be read, and a test's Claude accounts kept in files were
+// never read (#8158).
+func TestSecurityStandInIsAnEmptyKeychain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS' security; the stand-in is a shell script")
+	}
+	stand := t.TempDir()
+	if err := StandIns(stand, []string{"security", "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"security": 44, "codex": 1} {
+		err := exec.Command(filepath.Join(stand, name), "find-generic-password", "-s", "x", "-w").Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != want {
+			t.Errorf("%s: %v, want exit %d", name, err, want)
+		}
 	}
 }

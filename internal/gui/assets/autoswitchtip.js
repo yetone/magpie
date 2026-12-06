@@ -1,0 +1,104 @@
+// The hover hint beside Switch {agent}'s account automatically (the owner,
+// 11-11): how magpie switches the agent's account, and why that is the
+// agent's own use of the account. It says what is sent and by whom, and
+// promises nothing about bans: what an account may be used for is the
+// vendor's call. Its lines rest out of sight in the accounts list, and
+// settingshints.js shows them in its card. Only where the switch moves the
+// sign-in: under the gateway it moves Claude Code's requests instead.
+// app.js imports this when it draws the switch, so the core doesn't
+// carry it, nor the switch itself (autoSwitchBox).
+
+// autoSwitchTip puts the hint's lines in box and its mark after the
+// switch's name in head, for p's agent (Codex or Claude Code)
+window.autoSwitchTip = function (box, head, p) {
+  const m = p.signInMoves;
+  if (!m || !(m.mode === "moves" || m.mode === "kept" && !m.routed) || box.querySelector(":scope > .hint")) return;
+  const codex = p.account?.agent === "codex";
+  const lines = codex
+    ? [t("When the account runs low, magpie signs Codex in to your next account, as codex login does. Sessions already open keep their account until they are restarted."),
+      t("Requests still come from Codex itself. Use only accounts that are yours: sharing one is against OpenAI's terms.")]
+    : [t("When the account runs low, magpie signs Claude Code in to your next account, as /login does. Sessions already open keep their account until they are restarted."),
+      t("Requests still go from Claude Code straight to Anthropic, unchanged. Use only accounts that are yours: sharing one is against Anthropic's terms.")];
+  box.classList.add("hint-row");
+  box.append(...lines.map((s) => el("p", "hint", s)));
+  const mark = el("span", "as-tip");
+  mark.setAttribute("aria-hidden", "true"); // a screen reader reads the lines
+  mark.append(svg(INFO_I, 13, 1.6));
+  // a press on it is not one on the switch's label
+  mark.onclick = (e) => e.preventDefault();
+  head.querySelector(".as-name")?.after(mark);
+};
+
+// signInMovesLine is how magpie moves the agent's sign-in, said under the
+// switch while it is on (provider.SignInMovesOf)
+function signInMovesLine(p, agent) {
+  const m = p.signInMoves;
+  if (!m) return "";
+  if (m.mode === "gateway") return gatewayMovesLine(agent);
+  if (m.mode !== "moves") return "";
+  const on = m.share >= 100
+    ? t("When the account {agent} is signed in to is used up, magpie signs it in to the next ticked account with room.", { agent })
+    : t("When the account {agent} is signed in to reaches {share}%, magpie signs it in to the next ticked account with room.", { agent, share: m.share });
+  return on + (locale === "zh" || locale === "zh-TW" || locale === "ja" ? "" : " ") + (m.back ? t("It goes back to the first once that has room again.") : t("It stays on that one till it runs low too."));
+}
+
+// autoSwitchBox is Switch {agent}'s account automatically for a's accounts
+// ls on provider p, kept the account the agent stays signed in to while it
+// is off: the switch, the line on how the sign-in moves, or the account to
+// stay on. Under Only switch its sign-in, Codex's switch turns its
+// automatic switching on and off instead (#8542).
+window.autoSwitchBox = function (a, p, ls, kept) {
+  const autoOnly = a.agent === "codex" && p.switchOnly;
+  const box = el("div", "auto-switch"), on = autoOnly ? p.autoSwitch !== false : !!p.switchOnly || !p.keepLogin;
+  const head = el("label", "as-head");
+  const name = el("span", "as-name", t("Switch {agent}'s account automatically", { agent: a.agentName }));
+  const sw = libSwitch("use-credits", on, name.textContent);
+  if (p.switchOnly && !autoOnly) {
+    sw.disabled = true;
+    sw.title = t("Always on while magpie only switches {agent}'s sign-in", { agent: a.agentName });
+  }
+  head.append(name, sw);
+  box.append(head);
+  let keepAs = kept;
+  const post = (keepLogin) => {
+    const body = { id: p.id, keepLogin };
+    if (keepLogin && keepAs) body.keepLoginAs = keepAs;
+    accountAction("provider/keeplogin", body, !keepLogin ? t("magpie moves {agent} to an account with room again", { agent: a.agentName })
+      : keepAs ? t("{agent} stays signed in to {user}", { agent: a.agentName, user: shownText(p, keepAs) }) : t("{agent} stays signed in to the first account", { agent: a.agentName }));
+  };
+  sw.onclick = () => {
+    sw.disabled = true;
+    if (autoOnly) accountAction("provider/autoswitch", { id: p.id, autoSwitch: !on }, t("Saved"));
+    else post(on);
+  };
+  if (on) {
+    const say = signInMovesLine(p, a.agentName);
+    if (say) box.append(el("div", "sign-in-moves", say));
+  } else if (!autoOnly) {
+    const opts = [{ v: "", name: t("the first account"), note: "", literalName: true }];
+    for (const l of ls) if (!l.lapsed && !l.accessOnly) opts.push({ v: l.user, name: shownText(p, l.user), note: "", literalName: true });
+    const as = el("button", "sess-pick keep-as" + (keepAs ? " set" : ""));
+    as.type = "button";
+    as.title = t("The account {agent} stays signed in to", { agent: a.agentName });
+    as.dataset.value = keepAs;
+    menuOf(as);
+    as.append(el("span", "", keepAs ? shownText(p, keepAs) : t("the first account")), svg(CHEV, 11, 1.6));
+    as.onclick = (e) => {
+      e.stopPropagation();
+      if (as.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(as, opts, keepAs, (v) => {
+        if (v === keepAs) return;
+        keepAs = v;
+        as.dataset.value = v;
+        as.classList.toggle("set", !!v);
+        as.firstChild.textContent = v ? shownText(p, v) : t("the first account");
+        post(true);
+      }, "Account to stay signed in to", "sess-menu");
+    };
+    const keepRow = el("div", "as-keep");
+    keepRow.append(el("span", "", t("Keep {agent} signed in to", { agent: a.agentName })), as);
+    box.append(keepRow);
+  }
+  autoSwitchTip(box, head, p);
+  return box;
+};

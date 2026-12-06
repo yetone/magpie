@@ -1,15 +1,20 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/daemon"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/stats"
 )
 
@@ -60,11 +65,41 @@ func webCmd(args []string) error {
 		}
 		return nil
 	}
+	// the app serves this page on this port already (Settings › Network
+	// and sharing › Browser access): its own is the one to open
+	if a, k := gui.AppPage(); a != "" && samePort(a, addr) && answers(a) {
+		link := webLink(a, k)
+		fmt.Println(green.Render("●"), "the magpie app serves this page:", bold.Render(link))
+		fmt.Println(muted.Render("  Settings › Network and sharing › Browser access turns it off"))
+		if open {
+			openInBrowser(link)
+		}
+		return nil
+	}
+	// what this page's gateway starts (agents, MCP servers) gets the node a
+	// version manager put on PATH only in the shell's profile, as the app's
+	// does: a service or autostart has none of it (#3803)
+	proc.UserPath()
+	// a container's `magpie web` (the Docker docs' command) is its PID 1
+	// as `magpie serve` is, and is left the processes its children leave
+	// behind: a plugin's backend whose host ended stayed <defunct>, and
+	// the plugin took it for still running (swang20201 on X)
+	proc.KeepReaping(context.Background())
 	w, err := gui.StartWeb(addr, version)
 	if err != nil {
 		return err
 	}
-	if !w.ServesGateway() {
+	// a SIGTERM drains, as serve's (serve_drain.go)
+	defer stopGatewayOnSignalAs(func(sig os.Signal) {
+		drainOnSignal(gui.ServedGateway(), sig)
+		w.Close()
+	})()
+	if w.ServesGateway() {
+		// a Remote magpie's skills and prompts, as the app's KeepLinked
+		// reads them (frankittee); another magpie serving the gateway
+		// (the app, the service) reads them itself
+		go library.KeepBorrowing(context.Background(), 30*time.Second)
+	} else {
 		// another magpie has the gateway (the service, magpie serve, the
 		// app): this page shows its settings and accounts, read from the
 		// same files, and takes the gateway up when that one stops
@@ -85,9 +120,33 @@ func webCmd(args []string) error {
 	return w.Wait()
 }
 
+// samePort: a and b (host:port) name one port.
+func samePort(a, b string) bool {
+	_, pa, ea := net.SplitHostPort(a)
+	_, pb, eb := net.SplitHostPort(b)
+	return ea == nil && eb == nil && pa == pb
+}
+
+// answers: something listens on addr's port on this computer.
+func answers(addr string) bool {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
 // printWeb prints where a started page is, and what its link carries.
 func printWeb(w *gui.Web) {
 	fmt.Println(green.Render("●"), "magpie web on", bold.Render(w.Link))
+	if w.BoxLink != "" {
+		fmt.Println(muted.Render("  the LazyCat box's administrators, signed in to the box, open"), w.BoxLink, muted.Render("without the key"))
+	}
 	if l := tlsLine(); l != "" {
 		fmt.Println(l)
 	}
@@ -99,6 +158,9 @@ func printWeb(w *gui.Web) {
 		}
 		if gateway.ContainerAddrs() {
 			fmt.Println(muted.Render("  " + containerNote))
+		}
+		if l := containerLine(); l != "" {
+			fmt.Println(l)
 		}
 		fmt.Println(amber.Render("!"), lanWarning())
 	} else if l := proxyLink(key); l != "" {
@@ -139,27 +201,18 @@ func webLink(addr, key string) string {
 }
 
 // proxyLink is the page's link through a reverse proxy in front of a page
-// served on loopback (#1479), with the key: MAGPIE_WEB_URL, the page's own
-// address there (https://magpie.example.com), or else MAGPIE_PUBLIC_URL
-// with no port of its own, as NetworkLinks takes it (#372). One with a
-// port names a host whose ports are published, not a proxy. "" with
-// neither, or a MAGPIE_WEB_URL that isn't a plain http(s) address.
+// served on loopback (#1479), with the key: gui.PageAt, MAGPIE_WEB_URL
+// (the page's own address there), else MAGPIE_PUBLIC_URL when it names a
+// proxy. "" with neither, or a MAGPIE_WEB_URL that isn't a plain http(s)
+// address.
 func proxyLink(key string) string {
-	if v := strings.TrimSpace(os.Getenv("MAGPIE_WEB_URL")); v != "" {
-		if !strings.Contains(v, "://") {
-			v = "https://" + v
-		}
-		u, err := url.Parse(v)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-			return ""
-		}
-		return strings.TrimRight(u.String(), "/") + key
-	}
-	u, err := url.Parse(gateway.PublicURL())
-	if err != nil || u.Host == "" || u.Port() != "" {
+	if os.Getenv("MAGPIE_WEB_URL") != "" && gui.WebURL() == "" {
 		return ""
 	}
-	return strings.TrimRight(u.String(), "/") + key
+	if u := gui.PageAt(); u != "" {
+		return u + key
+	}
+	return ""
 }
 
 // serveCmd: magpie serve [--web[=host:port]] — the gateway, and with
@@ -185,14 +238,25 @@ func serveCmd(args []string) error {
 			return fmt.Errorf("magpie serve: unknown %q · magpie serve [--web[=host:port]] [--tls-cert <file> --tls-key <file>]", a)
 		}
 	}
+	proc.UserPath() // as magpie web's (#3803)
+	proc.KeepReaping(context.Background())
 	if web == "" {
 		return serve()
 	}
 	go stats.Run(version, "serve")
+	// the models a Remote magpie's agents are on, as the app follows them
+	go agent.KeepFollowingRemote(context.Background(), 30*time.Second)
+	// and a Remote magpie's skills and prompts (frankittee)
+	go library.KeepBorrowing(context.Background(), 30*time.Second)
 	w, err := gui.StartWeb(web, version)
 	if err != nil {
 		return err
 	}
+	// a SIGTERM drains, as serve's (serve_drain.go)
+	defer stopGatewayOnSignalAs(func(sig os.Signal) {
+		drainOnSignal(gui.ServedGateway(), sig)
+		w.Close()
+	})()
 	public := advertisedURL()
 	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
 	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")

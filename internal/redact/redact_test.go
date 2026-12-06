@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/claudeseal"
 )
 
 const (
@@ -207,6 +209,121 @@ func TestMaskJSONSignedGoesBackAsWritten(t *testing.T) {
 	}
 }
 
+// Claude's block magpie gave a Responses client to carry back
+// (claudeseal) goes back byte for byte: Claude's own text in it, with the
+// placeholders Claude was sent, is what its signature is checked against.
+func TestMaskJSONKeepsClaudeBlocks(t *testing.T) {
+	o := Options{Secrets: true, Personal: true}
+	const email = "jeremy.zhou@gmail.com"
+	pe, _ := Mask(email, o)
+	sealed := claudeseal.Seal([]byte(`{"type":"thinking","thinking":"Write to ` + pe + `, or call 13800138000.","signature":"Eqk1"}`))
+	body := `{"input":[{"role":"user","content":"I am ` + email + `"},{"type":"reasoning","summary":[{"type":"summary_text","text":"Write to ` + email + `"}],"encrypted_content":"` + sealed + `"}]}`
+	out, _ := MaskJSON([]byte(body), o)
+	if !strings.Contains(string(out), `"`+sealed+`"`) || strings.Contains(string(out), email) {
+		t.Errorf("Claude's block not as it was sent, or a value went out:\n%s", out)
+	}
+}
+
+// In a tool call's arguments a field named for a secret holds one,
+// whatever its value looks like (#2946): the rules judge a value by its
+// shape, so {"api_key": "…"} with a value no rule knows went out as it
+// was, and access_key_id's _id kept even an AKIA from the value's own
+// rule. A name that only ends in key is no secret: a sort key, a cache
+// key, a public key stay, and so does a data: value.
+func TestMaskJSONNamedSecrets(t *testing.T) {
+	o := Options{Secrets: true}
+	for _, c := range []struct {
+		key, value string
+		gone       bool
+	}{
+		{"api_key", "Qm27wVb9nLx4tRk8Ps3d", true},
+		{"client_secret", "randomvalue42x", true},
+		{"db_pass", "Hr7jTm2qwXz94", true},
+		{"access_key_id", "AKIAIOSFODNN7EXAMPLE", true},
+		{"Authorization", "Bearer zq83Mw2vNx7kRt5", true},
+		{"Cookie", "sid=Yn41Pc8wLd2mQs6", true},
+		{"apiKey", "plainrandomvalue1", true},
+		{"sort_key", "created_at_2024", false},
+		{"cache_key", "lru_items_01", false},
+		{"prompt_cache_key", "conv_12345678", false},
+		{"public_key", "04a1b2c3d4e5f6a7", false},
+		{"password", "${DB_PASSWORD}", false},
+		{"password", "short", false},
+	} {
+		for wire, body := range map[string]string{
+			"anthropic tool_use":      `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"deploy","input":{"` + c.key + `":"` + c.value + `"}}]}]}`,
+			"gemini functionCall":     `{"contents":[{"role":"model","parts":[{"functionCall":{"name":"deploy","args":{"cfg":{"` + c.key + `":"` + c.value + `"}}}}]}]}`,
+			"gemini functionResponse": `{"contents":[{"role":"user","parts":[{"functionResponse":{"name":"env","response":{"` + c.key + `":"` + c.value + `"}}}]}]}`,
+		} {
+			out, n := MaskJSON([]byte(body), o)
+			if !c.gone {
+				if n != 0 || string(out) != body {
+					t.Errorf("%s %s: %d masked: %s", wire, c.key, n, out)
+					continue
+				}
+			} else if strings.Contains(string(out), c.value) || !strings.Contains(string(out), "{{SECRET_") {
+				t.Errorf("%s %s: not masked as a secret: %s", wire, c.key, out)
+				continue
+			}
+			if back := RestoreJSON(out); string(back) != body {
+				t.Errorf("%s %s: restored %s", wire, c.key, back)
+			}
+		}
+	}
+}
+
+// A key the vendor's protocol names is the vendor's to read, whatever it
+// is called: masked by its name, Anthropic's MCP connector would get a
+// placeholder for its server's token, and a top-level field the vendor
+// reads would break the same way. Only a value's shape masks there. And
+// with secret masking off, no name masks anything (#2946).
+func TestMaskJSONSecretNamesOnlyInToolArgs(t *testing.T) {
+	for _, body := range []string{
+		`{"mcp_servers":[{"type":"url","url":"https://mcp.example.com/sse","name":"ex","authorization_token":"opaquevalue42abc"}],"messages":[{"role":"user","content":"hi"}]}`,
+		`{"api_key":"opaquevalue42abc","messages":[{"role":"user","content":"hi"}]}`,
+		`{"metadata":{"session_token":"opaquevalue42abc"}}`,
+	} {
+		if out, n := MaskJSON([]byte(body), Options{Secrets: true}); n != 0 || string(out) != body {
+			t.Errorf("a protocol key was masked by its name: %d %s", n, out)
+		}
+	}
+	body := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"deploy","input":{"api_key":"opaquevalue42abc"}}]}]}`
+	if out, n := MaskJSON([]byte(body), Options{Personal: true}); n != 0 || string(out) != body {
+		t.Errorf("secret masking off, a name masked: %d %s", n, out)
+	}
+}
+
+// Copilot's reasoning_opaque is the vendor's sealed reasoning: base64
+// that the local model took for a secret (a Pi turn to Copilot's
+// gemini-4-neon, 12-04), and masked it can't be opened again. It goes as
+// the vendor gave it, and so does the reasoning_text it seals, while the
+// message's own content beside it is masked.
+func TestMaskJSONKeepsReasoningOpaque(t *testing.T) {
+	const opaque = "2xGcK4jTxKWLKNWQskXZOWu+KS6Q2+WnC5W6L2MY3qiF/3kETfvHRPeMCVbSLnxDYXFiV4toguHOd3q8jwUq5Nwi8hsj9qjWIBHfxily9ej9VSGZsgl1jJNNUAG4ifK7enxJALmQqj8Qwx9VxplvvhJK8FJmC542m=="
+	f := &fakeModel{values: map[string]string{opaque: "secret"}}
+	o := Options{Secrets: true, Personal: true, Model: f.find}
+	body := `{"messages":[{"role":"assistant","content":"DB_PASSWORD=hunter2abc1","reasoning_text":"call 13800138000 now","reasoning_opaque":"` + opaque + `"}]}`
+	out, _ := MaskJSON([]byte(body), o)
+	if !strings.Contains(string(out), `"reasoning_opaque":"`+opaque+`"`) {
+		t.Errorf("reasoning_opaque changed: %s", out)
+	}
+	if !strings.Contains(string(out), `"reasoning_text":"call 13800138000 now"`) {
+		t.Errorf("the sealed reasoning_text changed: %s", out)
+	}
+	if strings.Contains(string(out), "hunter2abc1") {
+		t.Errorf("the message's content went out: %s", out)
+	}
+	// without an opaque beside it, reasoning_text is masked as any text
+	if out, _ := MaskJSON([]byte(`{"messages":[{"role":"assistant","reasoning_text":"call 13800138000 now"}]}`), o); strings.Contains(string(out), "13800138000") {
+		t.Errorf("unsealed reasoning_text left unmasked: %s", out)
+	}
+	// in a tool call's arguments the key is the tool's: masked as anything there
+	args := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"x","input":{"reasoning_opaque":"` + opaque + `"}}]}]}`
+	if out, _ := MaskJSON([]byte(args), o); strings.Contains(string(out), opaque) {
+		t.Errorf("a tool's reasoning_opaque argument went out: %s", out)
+	}
+}
+
 // An id goes as the vendor gave it, on both sides of what it matches.
 func TestMaskJSONKeepsIDs(t *testing.T) {
 	o := Options{Secrets: true, Personal: true}
@@ -230,7 +347,7 @@ func TestMaskJSONToolArgsMasked(t *testing.T) {
 	for _, c := range []struct{ name, body string }{
 		{"signature key", `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"send_email","input":{"signature":"Best, Bob","body":"DB_PASSWORD=hunter2abc1 call 13800138000"}}]}]}`},
 		{"id keys", `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"user_id":"DB_PASSWORD=hunter2abc1","phone_id":"13800138000"}}]}]}`},
-		{"gemini args", `{"contents":[{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{"thoughtSignature":"x","customer_id":"13800138000","note":"DB_PASSWORD=hunter2abc1"}}}]}]}`},
+		{"gemini args", `{"contents":[{"role":"model","parts":[{"functionCall":{"name":"lookup","args":{"thoughtSignature":"x","customer_phone":"13800138000","note":"DB_PASSWORD=hunter2abc1"}}}]}]}`},
 		{"text block", `{"messages":[{"role":"user","content":[{"type":"text","text":"DB_PASSWORD=hunter2abc1 call 13800138000","signature":"x"}]}]}`},
 	} {
 		out, _ := MaskJSON([]byte(c.body), o)

@@ -30,9 +30,10 @@ func TestProviderSaveLocalPresetAtItsURLs(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ id, name, chat, responses, anthropic, decide string }{
-		{"ollama", "Ollama", "http://127.0.0.1:1/v1", "", "http://127.0.0.1:1", ""},
+		{"ollama", "Ollama", "http://127.0.0.1:1/v1", "", "http://127.0.0.1:1", "http://127.0.0.1:1/v1"},
 		{"omlx", "oMLX", "http://127.0.0.1:2/v1", "http://127.0.0.1:2/v1", "http://127.0.0.1:2", "http://127.0.0.1:2/v1"},
 		{"lmstudio", "LM Studio", "http://127.0.0.1:3/v1", "", "", ""},
+		{"llamacpp", "llama.cpp", "http://127.0.0.1:4/v1", "", "http://127.0.0.1:4", "http://127.0.0.1:4/v1"},
 	} {
 		// at the default, as the editor sends it with no address: no URLs
 		post(`{"id":"` + c.id + `","name":"` + c.name + `","preset":"` + c.id + `","key":"","new":true}`)
@@ -48,7 +49,8 @@ func TestProviderSaveLocalPresetAtItsURLs(t *testing.T) {
 		if moved.Chat != c.chat || moved.Responses != c.responses || moved.Anthropic != c.anthropic {
 			t.Fatalf("%s at %q %q %q", c.id, moved.Chat, moved.Responses, moved.Anthropic)
 		}
-		// oMLX's decision API is the same server's, so it moves too (#1641)
+		// oMLX's, Ollama's and llama.cpp's decision API is the same
+		// server's, so it moves too (#1641; Nanka on Discord; #9009)
 		if moved.Decide != c.decide {
 			t.Fatalf("%s decides at %q, want %q", c.id, moved.Decide, c.decide)
 		}

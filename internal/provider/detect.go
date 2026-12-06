@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/probelog"
 )
 
 // Which APIs a vendor or relay serves behind the one URL the user typed is
@@ -57,7 +58,7 @@ func DetectBase(base string, proto Protocol) string {
 		if pu, err := url.Parse(u); err == nil && pu.Host != "" && strings.Trim(pu.Path, "/") == "v1" {
 			return u + "beta"
 		}
-		return GeminiBase(u)
+		return geminiVersioned(u)
 	}
 	if pu, err := url.Parse(u); err == nil && strings.Trim(pu.Path, "/") == "" {
 		return u + "/v1"
@@ -83,7 +84,7 @@ func (p Provider) Detect(ctx context.Context, base, model string, picked ...stri
 	if err != nil {
 		return nil, err
 	}
-	ctx = q.Via(ctx)
+	ctx = q.ownRequests(q.Via(ctx), probelog.KindDetect)
 	model = strings.TrimSpace(model)
 	var ids []string
 	if model == "" {
@@ -95,6 +96,9 @@ func (p Provider) Detect(ctx context.Context, base, model string, picked ...stri
 		if len(ids) == 0 {
 			ids = q.detectModels(ctx)
 		}
+		// cheapest first, so each endpoint asks the cheapest model made
+		// for it, not the first a relay lists (byProbeCost)
+		ids = q.idsByProbeCost(ids)
 	}
 	out := make([]Detection, len(detectProtocols))
 	var wg sync.WaitGroup
@@ -115,6 +119,13 @@ func (p Provider) Detect(ctx context.Context, base, model string, picked ...stri
 		}()
 	}
 	wg.Wait()
+	for i := range out {
+		if out[i].V1 != "" {
+			// answered under the /v1 the URL was typed without: the
+			// base the editor keeps for it is that one
+			out[i].Base = out[i].V1
+		}
+	}
 	return out, nil
 }
 
@@ -164,14 +175,32 @@ func (q Provider) detectOne(proto Protocol, m string, wait time.Duration) (Detec
 		d.Error = "no model to try: type one the vendor serves"
 		return d, nil
 	}
-	k, ok := q.keyFor(proto)
+	// the key a request for m goes to (keySeeing, #4992): a relay whose
+	// keys are each kept for some models is asked m with one that serves it
+	k, ok := q.keySeeing(proto, m)
 	if !ok {
 		d.Error = "no key is on for this endpoint"
+		if _, any := q.keyFor(proto); any {
+			d.Error = "no key that's on for this endpoint serves this model"
+		}
 		return d, nil
 	}
+	if proto != Chat {
+		// served by OpenAI's base alone, at /embeddings or /rerank
+		switch retrievalOf(m) {
+		case catalog.ServesEmbedding:
+			d.Error = "an embedding model: asked at OpenAI's URL, on /embeddings"
+			return d, nil
+		case catalog.ServesRerank:
+			d.Error = "a rerank model: asked at OpenAI's URL, on /rerank"
+			return d, nil
+		}
+	}
 	return d, func(ctx context.Context) Result {
-		u, body := tiny(k, proto, UpstreamName(q, m))
-		return probe(ctx, k, proto, u, k.tested(body), m, wait)
+		sent := UpstreamName(q, m)
+		u, body := tiny(ctx, k, proto, sent)
+		ctx, b := k.tested(ctx, sent, u, body)
+		return probe(ctx, k, proto, u, b, m, wait)
 	}
 }
 
@@ -179,10 +208,7 @@ func (q Provider) detectOne(proto Protocol, m string, wait time.Duration) (Detec
 // pasted whole is cut to its root) the smallest question for model, or
 // the one p is asked with when none is given, and says how it answered.
 func (p Provider) DetectDecide(ctx context.Context, model string) Detection {
-	p.Decide = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(p.Decide), "/"), "/systemone")
-	if p.Decide != "" && !strings.Contains(p.Decide, "://") {
-		p.Decide = "https://" + p.Decide
-	}
+	p.Decide = DecideBase(WithScheme(p.Decide, "https"))
 	if model = strings.TrimSpace(model); model == "" {
 		model = p.Jev()
 	}
@@ -196,10 +222,13 @@ func (p Provider) DetectDecide(ctx context.Context, model string) Detection {
 		return d
 	}
 	t0 := time.Now()
-	err := p.AskSystemOne(p.Via(ctx), model)
+	err := p.AskSystemOne(p.ownRequests(p.Via(ctx), probelog.KindDetect), model)
 	d.Millis = time.Since(t0).Milliseconds()
 	if err != nil {
 		d.Error = err.Error()
+		if de := (*DecideError)(nil); errors.As(err, &de) {
+			d.Status = de.Status
+		}
 		return d
 	}
 	d.OK, d.Status = true, 200
@@ -245,7 +274,7 @@ func (p Provider) DetectModels(ctx context.Context, base string, models []string
 	if len(ids) > DetectMax {
 		ids = ids[:DetectMax]
 	}
-	ctx = q.Via(ctx)
+	ctx = q.ownRequests(q.Via(ctx), probelog.KindDetect)
 	out := make([]ModelDetection, len(ids))
 	sem := make(chan struct{}, DetectWide)
 	var wg sync.WaitGroup
@@ -318,9 +347,38 @@ func (p Provider) detectModels(ctx context.Context) []string {
 	return ids
 }
 
+// idsByProbeCost is ids in byProbeCost's order, each read as p lists it
+// (for its vendor's free word), else by its id alone.
+func (p Provider) idsByProbeCost(ids []string) []string {
+	if len(ids) < 2 {
+		return ids
+	}
+	listed := map[string]catalog.Model{}
+	for _, m := range p.Available() {
+		if _, ok := listed[m.ID]; !ok {
+			listed[m.ID] = m
+		}
+	}
+	ms := make([]catalog.Model, len(ids))
+	for i, id := range ids {
+		if m, ok := listed[id]; ok {
+			ms[i] = m
+		} else {
+			ms[i] = catalog.Model{ID: id}
+		}
+	}
+	out := make([]string, len(ms))
+	for i, m := range p.byProbeCost(ms) {
+		out[i] = m.ID
+	}
+	return out
+}
+
 // detectModel is the model of ids to ask proto for: one made for it — a
 // Claude model on Anthropic's, an OpenAI one on Responses, a Gemini one on
-// Gemini's, any other on Chat — else the first that chats.
+// Gemini's, any other on Chat — else the first that chats, else, on Chat,
+// an embedding or rerank model. Detect gives ids cheapest first
+// (idsByProbeCost), so the first of each is the cheapest.
 func detectModel(ids []string, proto Protocol) string {
 	made := func(id string) bool {
 		switch proto {
@@ -333,9 +391,15 @@ func detectModel(ids []string, proto Protocol) string {
 		}
 		return !isClaude(id)
 	}
-	for _, want := range []func(string) bool{made, func(string) bool { return true }} {
+	chats := func(id string) bool { return !catalog.ImagesAPI(id) && retrievalOf(id) == "" }
+	for _, want := range []func(string) bool{
+		func(id string) bool { return made(id) && chats(id) }, chats,
+		// none chats: an embedding or rerank model, which OpenAI's base
+		// is asked for at /embeddings or /rerank (tiny)
+		func(id string) bool { return proto == Chat && retrievalOf(id) != "" },
+	} {
 		for _, id := range ids {
-			if want(id) && !catalog.ImagesAPI(id) {
+			if want(id) {
 				return id
 			}
 		}

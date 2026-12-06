@@ -1,7 +1,8 @@
 // Package middleware runs the gateway middleware plugins declare: a
-// module with onRequest, onProvider, onEvent and onResponse hooks that the
-// gateway calls on every request an agent sends it, each provider it tries
-// the request on, every event of the reply's stream and every whole reply.
+// module with onRequest, onAccount, onProvider, onEvent and onResponse
+// hooks that the gateway calls on every request an agent sends it, each
+// account and provider it tries the request on, every event of the reply's
+// stream and every whole reply.
 //
 // It runs in the gateway's own process, in moejs, a JavaScript engine
 // written in Go: a hook on one streamed event costs about a microsecond,
@@ -16,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,7 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Calcium-Ion/moejs"
+	"github.com/MoeForge/moejs"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/jsmod"
 	"github.com/yetone/magpie/internal/plugin"
 )
@@ -45,10 +46,12 @@ type mw struct {
 	mod        *moejs.Module
 	onReq      moejs.Hook
 	onProv     moejs.Hook
+	onAcct     moejs.Hook
 	onEv       moejs.Hook
 	onResp     moejs.Hook
 	hasReq     bool
 	hasProv    bool
+	hasAcct    bool
 	hasEv      bool
 	hasResp    bool
 	// events are the stream events onEvent is called for, by name; nil
@@ -74,8 +77,8 @@ type set struct {
 	stamp string
 	list  []*mw
 	errs  map[string]string // by spec: why it didn't load
-	// hooked: some module of list has onRequest, onProvider, onEvent or
-	// onResponse
+	// hooked: some module of list has onRequest, onAccount, onProvider,
+	// onEvent or onResponse
 	hooked      bool
 	droppedSaid atomic.Int64
 }
@@ -84,17 +87,22 @@ var (
 	loadMu    sync.Mutex
 	cur       atomic.Pointer[set]
 	nextCheck atomic.Int64
+	// checkedGen is filememo's generation when current last looked
+	checkedGen atomic.Uint64
 )
 
 // current is the middleware in force, loaded again when plugins.json or a
-// middleware's file changed, which is looked at once a second.
+// middleware's file changed, which is looked at once a second, and at
+// once after magpie wrote a file of its own.
 func current() *set {
 	s := cur.Load()
 	now := time.Now().UnixNano()
 	n := nextCheck.Load()
-	if s != nil && (now < n || !nextCheck.CompareAndSwap(n, now+int64(time.Second))) {
+	g := filememo.Gen()
+	if s != nil && g == checkedGen.Load() && (now < n || !nextCheck.CompareAndSwap(n, now+int64(time.Second))) {
 		return s
 	}
+	checkedGen.Store(g)
 	st := stamp()
 	if s != nil && s.stamp == st {
 		return s
@@ -140,7 +148,7 @@ func stamp() string {
 	b.WriteString(plugin.ListStamp())
 	for _, f := range middlewares() {
 		b.WriteString("|" + f.file)
-		if fi, err := os.Stat(f.file); err == nil {
+		if fi, err := plugin.StatAt(plugin.Target(f.e.Spec), f.file); err == nil {
 			fmt.Fprint(&b, ":", fi.ModTime().UnixNano(), ":", fi.Size())
 		}
 	}
@@ -157,7 +165,7 @@ func load(st string) *set {
 			continue
 		}
 		s.list = append(s.list, m)
-		s.hooked = s.hooked || m.hasReq || m.hasProv || m.hasEv || m.hasResp
+		s.hooked = s.hooked || m.hasReq || m.hasAcct || m.hasProv || m.hasEv || m.hasResp
 	}
 	return s
 }
@@ -170,7 +178,11 @@ func compile(e plugin.Entry, file string) (*mw, error) {
 	if t := plugin.Target(e.Spec); t != file {
 		root = t
 	}
-	mod, err := jsmod.Compile(root, file, "a middleware")
+	// through plugin.OnPath: a plugin of the user's own whose files
+	// can't be read now keeps the module last compiled from them
+	mod, err := plugin.OnPath(plugin.Target(e.Spec), "middleware:"+file, func() (*moejs.Module, error) {
+		return jsmod.Compile(root, file, "a middleware")
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -187,13 +199,14 @@ func compile(e plugin.Entry, file string) (*mw, error) {
 	}
 	m.onReq, m.hasReq = in.hook("onRequest")
 	m.onProv, m.hasProv = in.hook("onProvider")
+	m.onAcct, m.hasAcct = in.hook("onAccount")
 	m.onEv, m.hasEv = in.hook("onEvent")
 	m.onResp, m.hasResp = in.hook("onResponse")
 	if err := m.discover(in); err != nil {
 		return nil, err
 	}
-	if !m.hasReq && !m.hasProv && !m.hasEv && !m.hasResp && len(m.strats) == 0 && !m.hasUse {
-		return nil, errors.New("exports none of onRequest, onProvider, onEvent, onResponse, strategies and onUsage")
+	if !m.hasReq && !m.hasAcct && !m.hasProv && !m.hasEv && !m.hasResp && len(m.strats) == 0 && !m.hasUse {
+		return nil, errors.New("exports none of onRequest, onAccount, onProvider, onEvent, onResponse, strategies and onUsage")
 	}
 	if names, ok := in.strings("events"); ok {
 		m.events = map[string]bool{}
@@ -445,7 +458,7 @@ func States() map[string]State {
 		for _, h := range []struct {
 			ok   bool
 			name string
-		}{{m.hasReq, "onRequest"}, {m.hasProv, "onProvider"}, {m.hasEv, "onEvent"}, {m.hasResp, "onResponse"}} {
+		}{{m.hasReq, "onRequest"}, {m.hasAcct, "onAccount"}, {m.hasProv, "onProvider"}, {m.hasEv, "onEvent"}, {m.hasResp, "onResponse"}} {
 			if h.ok {
 				st.Hooks = append(st.Hooks, h.name)
 			}

@@ -22,14 +22,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 const (
@@ -39,9 +40,11 @@ const (
 	// the points a trend is drawn from, and fitted over
 	balanceShowSpan = 14 * 24 * time.Hour
 	balanceFitSpan  = 7 * 24 * time.Hour
-	// a fit needs this many points, this far apart first to last
+	// a fit needs this many points, this far apart first to last: a day,
+	// as a morning's spending carried around the clock runs out days
+	// early (skytechfyh, plugins#1845, a window's pace the same way)
 	balanceFitPoints = 3
-	balanceFitMin    = time.Hour
+	balanceFitMin    = 24 * time.Hour
 	// a runs-out further than this isn't said
 	balanceRunsOutMax = 365 * 24 * time.Hour
 )
@@ -55,7 +58,8 @@ type BalancePoint struct {
 // BalanceTrend is a balance's points over balanceShowSpan, oldest first,
 // and the line fitted through the latest of them: spent PerDay a day,
 // from FitFrom (the amount FitStart then) to now (FitNow), running out at
-// RunsOut. With no fit (too few points, or a top-up just now) only Points.
+// RunsOut, which is never set once the latest point is zero or below. With
+// no fit (too few points, or a top-up just now) only Points.
 type BalanceTrend struct {
 	Points   []BalancePoint `json:"points"`
 	FitFrom  *time.Time     `json:"fitFrom,omitempty"`
@@ -75,14 +79,32 @@ var balanceHistMu sync.Mutex
 
 func balanceHistPath() string { return filepath.Join(filepath.Dir(Path()), "balance-history.json") }
 
-func readBalanceHist() balanceHist {
-	h := balanceHist{}
-	if b, err := os.ReadFile(balanceHistPath()); err == nil {
+// balanceHistShared is the file as last parsed, while it is unchanged
+// (filememo): every usage read gives each balance its trend from it, and
+// the file runs to hundreds of KB. It is shared: never changed.
+func balanceHistShared() balanceHist {
+	h, err := filememo.Read("balance-history", balanceHistPath(), func(b []byte) (balanceHist, error) {
+		h := balanceHist{}
 		if json.Unmarshal(b, &h) != nil || h == nil {
-			return balanceHist{}
+			return balanceHist{}, nil
 		}
+		return h, nil
+	})
+	if err != nil || h == nil {
+		return balanceHist{}
 	}
 	return h
+}
+
+// readBalanceHist is the file for a caller to change and write: a copy of
+// balanceHistShared, each key's points its own.
+func readBalanceHist() balanceHist {
+	h := balanceHistShared()
+	out := make(balanceHist, len(h))
+	for k, pts := range h {
+		out[k] = slices.Clone(pts)
+	}
+	return out
 }
 
 func writeBalanceHist(h balanceHist) {
@@ -124,7 +146,8 @@ func addBalancePoint(pts []BalancePoint, n BalancePoint) []BalancePoint {
 // under, if it is one to keep: one under the card's key, or, told in
 // several currencies, one for each under the card's key and the currency.
 func balancePointsOf(q SubscriptionQuota, now time.Time) map[string]BalancePoint {
-	if q.Error != "" || q.AsOf != nil || q.Provider == "" || q.Balance == "" || len(q.BalanceParts) > 0 {
+	// an estimate counted down from a balance typed is no reading
+	if q.Error != "" || q.AsOf != nil || q.Estimate != nil || q.Provider == "" || q.Balance == "" || len(q.BalanceParts) > 0 {
 		return nil
 	}
 	at := now
@@ -154,7 +177,7 @@ type currencyAmount struct {
 	N    float64
 }
 
-var currencyPart = regexp.MustCompile(`^([^\d-]+?)(-?\d[\d,]*(?:\.\d+)?)$`)
+var currencyPart = lazyre.New(`^([^\d-]+?)(-?\d[\d,]*(?:\.\d+)?)$`)
 
 // balanceCurrencies is a balance's amounts when it is told in several
 // currencies, each a sign and a number, apart by " · " as readDeepSeek
@@ -187,7 +210,8 @@ func balanceCurrencies(s string) []currencyAmount {
 func currencyHistKey(key, sign string) string { return key + "|" + strings.TrimSpace(sign) }
 
 // noteBalanceHistory keeps the balance each card among qs tells, and gives
-// every card with a balance its trend.
+// every card with a balance its trend, on qs itself. A balance estimated
+// from one typed (Estimate) is neither kept nor given one.
 func noteBalanceHistory(qs []SubscriptionQuota, now time.Time) {
 	balanceHistMu.Lock()
 	defer balanceHistMu.Unlock()
@@ -236,11 +260,11 @@ func noteBalanceHistory(qs []SubscriptionQuota, now time.Time) {
 		writeBalanceHist(h)
 	}
 	for i, q := range qs {
-		if q.Balance == "" || len(q.BalanceParts) > 0 {
+		if q.Balance == "" || len(q.BalanceParts) > 0 || q.Estimate != nil {
 			continue
 		}
 		if h == nil {
-			h = readBalanceHist()
+			h = balanceHistShared() // read only from here on
 		}
 		key := quotaHistKey(q.Provider, q.User)
 		cs := balanceCurrencies(q.Balance)
@@ -289,7 +313,10 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 	xNow := now.Sub(t0).Hours() / 24
 	tr.FitFrom, tr.FitStart, tr.FitNow = &from, round4(icept), round4(icept+slope*xNow)
 	tr.PerDay = round4(-slope)
-	if slope < 0 {
+	// a balance read at zero or below is used up already: no day it runs
+	// out on is said, though the line fitted through the readings before
+	// still meets zero ahead (nb5p on Discord: ¥-0.03 "runs out in 2 days")
+	if slope < 0 && fit[len(fit)-1].Amount > 0 {
 		days := -icept / slope // where the line meets zero
 		out := t0.Add(time.Duration(days * 24 * float64(time.Hour)))
 		if out.Before(now) {
@@ -304,3 +331,38 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 }
 
 func round4(v float64) float64 { return math.Round(v*1e4) / 1e4 }
+
+// noteCardHistory keeps what an account's cards among qs tell over time:
+// each window's share (noteQuotaHistory) and, for a card that tells a
+// balance and no window, its balance, with the trend set on that card as
+// KeyBalances sets it on a key's. A plugin's account told by a balance
+// alone (Raccoon's credits when its bills don't add up to the balance)
+// had no curve on the Usage page, where every other card has one
+// (corddis_114 on Discord). A card with windows keeps its windows' curve
+// alone.
+//
+// agy's cards are noted as every other: magpie reads the account agy is
+// on by itself (agy_auto_read.go), and a reading the user asked for is a
+// reading too. Left out since 7bba71a7fa, when agy was read only when
+// asked, their cards had no curve, and a stale replica's window
+// (quota_stale.go) went to the card as read (tmr11235 on X).
+func noteCardHistory(qs []SubscriptionQuota, now time.Time) {
+	noteQuotaHistory(qs, now)
+	var idx []int
+	for i, q := range qs {
+		if q.Balance != "" && len(q.Windows) == 0 && len(q.BalanceParts) == 0 {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return
+	}
+	sub := make([]SubscriptionQuota, len(idx))
+	for j, i := range idx {
+		sub[j] = qs[i]
+	}
+	noteBalanceHistory(sub, now)
+	for j, i := range idx {
+		qs[i].BalanceTrend = sub[j].BalanceTrend
+	}
+}

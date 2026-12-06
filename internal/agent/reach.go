@@ -2,16 +2,22 @@ package agent
 
 import (
 	"cmp"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/wslrun"
 )
@@ -35,7 +41,9 @@ var reachAge = 20 * time.Second
 var reachProbe = realReachProbe
 
 func realReachProbe(base string) bool {
-	c := &http.Client{Timeout: 2 * time.Second}
+	// a certificate magpie made itself isn't one this computer trusts, and
+	// whether something answers is all that is asked here
+	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	res, err := c.Get(strings.TrimSuffix(base, "/") + "/v1/models")
 	if err != nil {
 		return false
@@ -44,27 +52,43 @@ func realReachProbe(base string) bool {
 	return true
 }
 
-// magpieProbe says whether base answers as a magpie gateway: GET base/ is
-// 200 with {"name":"magpie"} (the gateway's info), as it is through a
-// reverse proxy that forwards base to it. A var for tests.
+// magpieProbe says whether base answers as this magpie's gateway: GET
+// base/ is 200 with {"name":"magpie"} (the gateway's info), as it is
+// through a reverse proxy that forwards base to it, and proves it is this
+// magpie, not another one: a magpie on a server of the user's answers as
+// magpie too (Alex on Discord: the cloud magpie in Nowledge Mem read as
+// connected here). A var for tests.
 var magpieProbe = realMagpieProbe
 
 func realMagpieProbe(base string) bool {
 	c := &http.Client{Timeout: 3 * time.Second}
-	res, err := c.Get(strings.TrimSuffix(base, "/") + "/")
+	u, nonce := selfAsk(base)
+	res, err := c.Get(u)
 	if err != nil {
 		return false
 	}
-	return answersAsMagpie(res)
+	return answersAsMagpie(res, nonce)
 }
 
-// answersAsMagpie: res, closed here, is the gateway's info (GET /).
-func answersAsMagpie(res *http.Response) bool {
+// selfAsk is the URL of base's info asking whether it is this magpie
+// (gateway.SelfProof), and the nonce asked with.
+func selfAsk(base string) (u, nonce string) {
+	b := make([]byte, 16)
+	rand.Read(b)
+	nonce = hex.EncodeToString(b)
+	return strings.TrimSuffix(base, "/") + "/?" + gateway.SelfParam + "=" + nonce, nonce
+}
+
+// answersAsMagpie: res, closed here, is this magpie's gateway's info (GET
+// /?self=nonce): named magpie, with this magpie's proof for nonce. Another
+// magpie, or one from before the proof, names itself without it.
+func answersAsMagpie(res *http.Response, nonce string) bool {
 	defer res.Body.Close()
 	var info struct {
 		Name string `json:"name"`
+		Self string `json:"self"`
 	}
-	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&info) == nil && info.Name == "magpie"
+	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&info) == nil && info.Name == "magpie" && gateway.IsSelfProof(nonce, info.Self)
 }
 
 // magpieAt is whether base answers as magpie (magpieProbe), and whether
@@ -115,6 +139,9 @@ func loopbackWithPath(base string) bool {
 // magpie, as an address not yet tried isn't unreachable either: telling
 // drift first would offer Reconnect, which writes the proxy away.
 func reachesMagpie(v, want string) bool {
+	if chainsToGateway(v, want) {
+		return true
+	}
 	base, ok := proxyBase(v, want)
 	if !ok {
 		return false
@@ -124,15 +151,111 @@ func reachesMagpie(v, want string) bool {
 }
 
 // surelyMagpie is reachesMagpie once magpie has answered there: what a
-// write that keeps the address waits for, so a relay not yet tried never
-// gets magpie's model or key.
+// write that keeps the address waits for (magpieAsked), so a relay not yet
+// tried never gets magpie's model or key.
 func surelyMagpie(v, want string) bool {
+	if chainsToGateway(v, want) {
+		return true
+	}
 	base, ok := proxyBase(v, want)
 	if !ok {
 		return false
 	}
 	ok, known := magpieAt(base)
 	return ok && known
+}
+
+// chainsToGateway says v is a proxy on this machine's loopback that names
+// want, magpie's gateway, as its upstream at the end of its path:
+// billion-context's http://127.0.0.1:18787/bili/http://127.0.0.1:3425
+// (its Claude Code lane, which the Library's billion-context tab installs;
+// also /bili/anthropic/<upstream>, and bili start's 8787). Its requests
+// reach magpie whether or not the proxy answers GET / as magpie: a bili
+// lane runs only beside its agent, and magpieProbe asked it while it was
+// down, so the Agents page told drift and Reconnect wrote the gateway over
+// the user's billion-context (33sczf on X). No probe is needed, as the
+// upstream is the gateway itself.
+func chainsToGateway(v, want string) bool {
+	v = strings.TrimSuffix(strings.TrimSpace(v), "/")
+	if !loopbackWithPath(v) {
+		return false
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	rest := u.Path
+	i := strings.Index(rest, "/http://")
+	if j := strings.Index(rest, "/https://"); j >= 0 && (i < 0 || j < i) {
+		i = j
+	}
+	if i < 0 {
+		return false
+	}
+	up, err := url.Parse(rest[i+1:])
+	if err != nil {
+		return false
+	}
+	w, err := url.Parse(strings.TrimSuffix(want, "/"))
+	if err != nil {
+		return false
+	}
+	// want on another machine is the gateway as an agent in a NAT WSL
+	// distro reaches it (Windows' address there, 172.x): bili runs in the
+	// distro beside its agent (bili_wsl.go), on the distro's loopback,
+	// and forwards to that address itself. Only that very host is magpie.
+	if onAnotherMachine(want) || onAnotherMachine(rest[i+1:]) {
+		if !onAnotherMachine(want) || !strings.EqualFold(up.Hostname(), w.Hostname()) {
+			return false
+		}
+	}
+	return up.Scheme == w.Scheme && up.Port() == w.Port() && up.Port() != "" &&
+		strings.TrimSuffix(up.Path, "/") == strings.TrimSuffix(w.Path, "/") &&
+		up.User == nil && up.RawQuery == ""
+}
+
+// biliLaneRE is billion-context's lane in front of an address, as bili
+// writes it (isBiliClaudeBaseUrl in its dist): its proxy on this
+// machine's loopback, /bili/, a protocol bili names (anthropic/) or none,
+// then the http(s) address it forwards to.
+var biliLaneRE = lazyre.New(`^(https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}/bili/(?:[a-z][a-z0-9-]*/)?)(https?://\S+)$`)
+
+// biliLane splits v, an address behind billion-context's lane
+// (http://127.0.0.1:18787/bili/https://api.anthropic.com), into the lane
+// (http://127.0.0.1:18787/bili/) and the address bili forwards to. bili
+// reads its upstream from the path alone, so the gateway's address in
+// that place is bili forwarding to magpie. A lane in front of another
+// lane is split at the first, so writing the gateway after it leaves one.
+func biliLane(v string) (prefix, upstream string, ok bool) {
+	m := biliLaneRE.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// biliToMagpie is the lane (biliLane) in front of v when what bili
+// forwards to is on this machine: magpie's own provider in an agent's
+// config behind bili's lane, at the gateway's address before its port
+// moved (Rewire). "" for any other v.
+func biliToMagpie(v string) string {
+	p, up, ok := biliLane(v)
+	if !ok || onAnotherMachine(up) {
+		return ""
+	}
+	return p
+}
+
+// magpieAsked is magpieAt waited for, for a write: base, not asked yet, is
+// asked now (probedNow), so what the write
+// reads after is magpie's answer there. Unasked, surelyMagpie is no, and
+// the first write in a magpie just started, the CLI's, took a proxy to
+// magpie for the user's own endpoint (#1985). One answered before, at any
+// age, is what the write goes by, as the reads do.
+func magpieAsked(base string) {
+	if _, known := magpieAt(base); !known {
+		probedNow("magpie "+base, func() bool { return magpieProbe(base) })
+	}
 }
 
 var reach struct {
@@ -233,17 +356,36 @@ func (a *Agent) unreachable(on Field, now string) *Drift {
 		return nil
 	}
 	// both asked at once, so one round of probes settles it
-	ok, known := reachable(addr)
+	inside := a.reachFrom != nil && gateway.OnWSLNet(addr)
+	var ok, known bool
+	if inside {
+		ok, known = a.reachFrom(addr)
+	} else {
+		ok, known = reachable(addr)
+	}
 	up, upKnown := reachable(gateway.URL())
 	if ok || !known || !up || !upKnown {
 		return nil
 	}
 	d := &Drift{Kind: "unreachable", Field: on.Key, Now: now, Want: now, Addr: addr}
 	host := strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://")
+	if inside {
+		// magpie listens there itself (gateway/wsl.go): what keeps WSL out
+		// is Windows' firewall
+		d.Detail = a.Name + " is pointed at magpie at " + addr + ", where magpie listens for WSL, but nothing answers there from WSL " + a.WSL + ": Windows' firewall keeps WSL out. " +
+			"Allow magpie in when Windows asks, or, in PowerShell as administrator: " + wslFirewallCommand() + ". " +
+			"On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead."
+		if to, distro := wslMovedFrom(addr); to != "" {
+			// another of Windows' addresses answers from WSL (wslFindVia)
+			d.Move = to
+			d.Detail = a.Name + " is pointed at magpie at " + addr + ", where nothing answers from WSL " + distro + ", but magpie answers it at " + to + ": Use " + to + " points " + a.Name + " there."
+		}
+		return d
+	}
 	d.Detail = a.Name + " is pointed at magpie at " + addr + ", where nothing answers from this computer, though magpie answers at " + gateway.URL() + ". "
 	if a.WSL != "" || runtime.GOOS == "windows" {
 		d.Detail += "Under WSL's NAT networking, Windows as WSL sees it reaches magpie only while something listens on " + host +
-			": magpie itself with Settings › Share on local network on (it then listens on every address, and asks other computers for a gateway key), or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts). " +
+			": magpie itself with Settings › Network and sharing › Share on local network on (it then listens on every address, and asks other computers for a gateway key), or a forward of your own (netsh interface portproxy, which may need setting up again after Windows restarts). " +
 			"Once it answers here and WSL still can't connect, Windows' firewall may be keeping WSL out: allow the port " + gateway.Port() + " for the WSL network. " +
 			"On Windows 11, networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig lets WSL reach magpie at 127.0.0.1 instead."
 	} else {
@@ -254,6 +396,18 @@ func (a *Agent) unreachable(on Field, now string) *Drift {
 		d.Detail += " WSL " + distro + " reaches Windows at " + to + " now, not " + addr + " as before: Use " + to + " points " + a.Name + " there."
 	}
 	return d
+}
+
+// wslFirewallCommand lets magpie in from WSL's networks through Windows'
+// firewall, for an administrator's PowerShell. WSL's network is a Public
+// one, so a rule for Private networks only (what Windows' own prompt
+// offers ticked) doesn't do.
+func wslFirewallCommand() string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = "magpie.exe"
+	}
+	return "New-NetFirewallRule -DisplayName 'magpie (WSL)' -Direction Inbound -Action Allow -Profile Any -InterfaceAlias 'vEthernet (WSL*)' -Program '" + strings.ReplaceAll(exe, "'", "''") + "'"
 }
 
 // wslMovedFrom is the address a WSL distro reaches Windows at now, when
@@ -274,21 +428,22 @@ func wslMovedFrom(base string) (to, name string) {
 			continue
 		}
 		loopback := wslrun.HostLoopback(d.Net)
-		if !loopback && (d.Gateway == "" || d.Gateway == h) {
+		host := d.host()
+		if !loopback && (host == "" || host == h) {
 			continue
 		}
-		for _, w := range d.Was {
-			if w != h {
-				continue
-			}
-			if loopback {
-				return gateway.URL(), n
-			}
-			if port == "" {
-				port = gateway.Port()
-			}
-			return "http://" + net.JoinHostPort(d.Gateway, port), n
+		// the WSL network's address, passed over for a via (wslFindVia),
+		// is one it reached Windows at before too
+		if !slices.Contains(d.Was, h) && (loopback || h != d.Gateway) {
+			continue
 		}
+		if loopback {
+			return gateway.URL(), n
+		}
+		if port == "" {
+			port = gateway.Port()
+		}
+		return "http://" + net.JoinHostPort(host, port), n
 	}
 	return "", ""
 }

@@ -51,6 +51,16 @@ const vscodeDefault = `chat\.defaultModel`
 // can't change.
 const vscodeUA = "githubcopilotchat"
 
+// vscodeAgentHostUA is VS Code's Agents window: its agent host runs
+// `codex app-server` with clientInfo named vscode_agent_host (VS Code's
+// src/vs/platform/agentHost/node/codex/codexAgent.ts), and Codex makes
+// that its originator and the start of its User-Agent
+// ("vscode_agent_host/0.163.0 (Mac OS …; arm64) … (vscode_agent_host;
+// 0.1.0)"). Its calls were listed under that raw name beside VS Code's
+// (justruman on Discord). Insiders' and VSCodium's agent host send the
+// same name, so they are counted as VS Code too.
+const vscodeAgentHostUA = "vscode_agent_host"
+
 // The providers magpie's group can be written for: VS Code's Custom
 // Endpoint, and the OpenAI Compatible one of the Copilot Chat VSCodium
 // installs.
@@ -99,7 +109,7 @@ type vscodeKind struct {
 }
 
 var (
-	vscodeStable   = vscodeKind{id: "vscode", name: "VS Code", folder: "Code", bin: "code", aliases: []string{"vs-code", "copilot-chat", "vscode-chat"}, ua: []string{vscodeUA}}
+	vscodeStable   = vscodeKind{id: "vscode", name: "VS Code", folder: "Code", bin: "code", aliases: []string{"vs-code", "copilot-chat", "vscode-chat"}, ua: []string{vscodeUA, vscodeAgentHostUA}}
 	vscodeInsiders = vscodeKind{id: "vscode-insiders", name: "VS Code Insiders", folder: "Code - Insiders", bin: "code-insiders", aliases: []string{"vs-code-insiders", "code-insiders"}}
 	vscodiumKind   = vscodeKind{id: "vscodium", name: "VSCodium", folder: "VSCodium", bin: "codium", aliases: []string{"codium", "vscodium-chat"}, exts: ".vscode-oss"}
 )
@@ -122,7 +132,27 @@ func vscodeInsidersAgent(home, cfg string) *Agent { return vscodeOf(vscodeInside
 func vscodium(home, cfg string) *Agent { return vscodeOf(vscodiumKind, home, cfg) }
 
 func vscodeOf(k vscodeKind, home, cfg string) *Agent {
-	switch runtime.GOOS {
+	dir, exts := vscodeDirs(k, home, cfg)
+	if k.exts != "" {
+		k.extDir = exts
+	}
+	return vscodeKindAt(k, dir)
+}
+
+// vscodeOS is the system whose VS Code layout is read; a var so a test can
+// lay out a Mac's portable build on any machine.
+var vscodeOS = runtime.GOOS
+
+// vscodeDirs are the User folder of the VS Code k, where its settings.json
+// is (its extensions', Zoo Code's, too), and its extensions folder, both of
+// the same build. A portable build keeps both in its data folder
+// (vscodePortableData); an installed build's are the OS's place and the
+// home folder's.
+func vscodeDirs(k vscodeKind, home, cfg string) (user, exts string) {
+	if data := vscodePortableData(k); data != "" {
+		return filepath.Join(data, "user-data", "User"), filepath.Join(data, "extensions")
+	}
+	switch vscodeOS {
 	case "darwin":
 		cfg = filepath.Join(home, "Library", "Application Support")
 	case "windows":
@@ -131,10 +161,174 @@ func vscodeOf(k vscodeKind, home, cfg string) *Agent {
 			cfg = filepath.Join(home, "AppData", "Roaming")
 		}
 	}
-	if k.exts != "" {
-		k.extDir = filepath.Join(home, k.exts, "extensions")
+	return filepath.Join(cfg, k.folder, "User"), filepath.Join(home, k.extFolder(), "extensions")
+}
+
+// extFolder is the folder in home an installed build keeps its extensions
+// in: .vscode, .vscode-insiders, .vscode-oss.
+func (k vscodeKind) extFolder() string {
+	switch {
+	case k.exts != "":
+		return k.exts
+	case k.id == vscodeInsiders.id:
+		return ".vscode-insiders"
 	}
-	return vscodeKindAt(k, filepath.Join(cfg, k.folder, "User"))
+	return ".vscode"
+}
+
+// vscodeBundles are where a Mac keeps each build's app, by bundle id and
+// name.
+var vscodeBundles = map[string]desktopApp{
+	vscodeStable.id:   {id: "com.microsoft.VSCode", names: []string{"Visual Studio Code.app"}},
+	vscodeInsiders.id: {id: "com.microsoft.VSCodeInsiders", names: []string{"Visual Studio Code - Insiders.app"}},
+	vscodiumKind.id:   {id: "com.vscodium", names: []string{"VSCodium.app"}},
+}
+
+// vscodePortableData is the data folder of a portable VS Code k, "" for an
+// installed build. The build is the one k's launcher is, followed through
+// a Scoop shim and every symlink (macOS: /usr/local/bin/code into
+// /Applications/Code/Visual Studio Code.app, #4151; Windows: Scoop's
+// current junction, #3260). On a Mac whose launcher isn't a build's, the
+// app folders' and Spotlight's bundles are read, and taken only when every
+// one found is the same portable build: a launcher, or no doubt, decides
+// which of two installs the user runs.
+func vscodePortableData(k vscodeKind) string {
+	for bin := range binsFrom(binAt(k.bin), k.bin) {
+		if at := scoopShim(bin); at != "" {
+			bin = at
+		}
+		if resolved, err := filepath.EvalSymlinks(bin); err == nil {
+			bin = resolved
+		}
+		appRoot, appPath := vscodeAppRoot(k, bin)
+		if appRoot == "" {
+			break
+		}
+		// a fork's launcher called code (Cursor's, Qoder's) is not k's:
+		// k's own may be further down PATH
+		if data, ours := vscodePortableAt(k, appRoot, appPath); ours {
+			return data
+		}
+	}
+	app, ok := vscodeBundles[k.id]
+	if vscodeOS != "darwin" || !ok {
+		return ""
+	}
+	found := ""
+	for _, bundle := range macBundles(app) {
+		if !isDir(bundle) {
+			continue
+		}
+		data, _ := vscodePortableAt(k, filepath.Join(bundle, "Contents", "Resources", "app"), bundle)
+		if data == "" || (found != "" && data != found) {
+			return ""
+		}
+		found = data
+	}
+	return found
+}
+
+// vscodePortableFile reports whether path is in a portable VS Code's data
+// folder: VS Code's own files there, or Zoo Code's beside them.
+func vscodePortableFile(path string) bool {
+	for _, k := range []vscodeKind{vscodeStable, vscodeInsiders, vscodiumKind} {
+		if data := vscodePortableData(k); data != "" {
+			if r, err := filepath.Rel(data, path); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// vscodeAppRoot is the app folder (resources/app, where product.json is)
+// of the build whose launcher is bin, and the build's own folder (VS
+// Code's getApplicationPath): <app>.app/Contents/Resources/app/bin and the
+// .app on a Mac; elsewhere <install>/bin beside <install>/resources/app,
+// or <install>/<version>/resources/app for a build that updates into a
+// versioned folder (win32VersionedUpdate), and <install>. "" for a
+// launcher outside any build's bin folder.
+func vscodeAppRoot(k vscodeKind, bin string) (appRoot, appPath string) {
+	dir := filepath.Dir(bin)
+	if !strings.EqualFold(filepath.Base(dir), "bin") {
+		return "", ""
+	}
+	if vscodeOS != "darwin" {
+		install := filepath.Dir(dir)
+		appRoot = filepath.Join(install, "resources", "app")
+		if _, err := os.Stat(filepath.Join(appRoot, "product.json")); err != nil {
+			if m, _ := filepath.Glob(filepath.Join(install, "*", "resources", "app", "product.json")); len(m) > 0 {
+				appRoot = filepath.Dir(m[len(m)-1])
+			}
+		}
+		return appRoot, install
+	}
+	appRoot = filepath.Dir(dir)
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(appRoot)))
+	if filepath.Base(bin) != k.bin || !strings.HasSuffix(bundle, ".app") ||
+		appRoot != filepath.Join(bundle, "Contents", "Resources", "app") {
+		return "", ""
+	}
+	return appRoot, bundle
+}
+
+// vscodePortableAt is the data folder of the build at appRoot when it is
+// portable, as VS Code's own configurePortable (src/bootstrap-node.ts)
+// decides it: its product.json has no target (an installer's build has
+// one) and its portable data folder exists. That folder is data beside the
+// program on Windows and Linux; on a Mac it is beside the .app, named by
+// product.json's portable, else <applicationName>-portable-data. A Mac
+// build's product.json must be read, and name k, to name it; elsewhere one
+// that can't be read leaves the data folder alone to decide. ours is false
+// when product.json names another editor (a fork's launcher called code):
+// the build is not k at all.
+func vscodePortableAt(k vscodeKind, appRoot, appPath string) (data string, ours bool) {
+	var product struct {
+		ApplicationName string          `json:"applicationName"`
+		Portable        string          `json:"portable"`
+		Target          json.RawMessage `json:"target"`
+	}
+	b, err := os.ReadFile(filepath.Join(appRoot, "product.json"))
+	read := err == nil && json.Unmarshal(b, &product) == nil
+	if read && product.ApplicationName != "" && product.ApplicationName != k.bin {
+		return "", false
+	}
+	if read && product.Target != nil {
+		return "", true
+	}
+	if vscodeOS == "darwin" {
+		if !read || product.ApplicationName == "" {
+			return "", true
+		}
+		name := product.Portable
+		if name == "" {
+			name = product.ApplicationName + "-portable-data"
+		}
+		data = filepath.Join(filepath.Dir(appPath), name)
+	} else {
+		data = filepath.Join(appPath, "data")
+	}
+	if !isDir(data) {
+		return "", true
+	}
+	return data, true
+}
+
+// scoopShim is the launcher a Scoop shim stands for: the path = line of the
+// .shim beside it (code.cmd in scoop's shims folder is a small program that
+// runs it, which proc.Unwrap doesn't read). "" when bin is no shim.
+func scoopShim(bin string) string {
+	b, err := os.ReadFile(strings.TrimSuffix(bin, filepath.Ext(bin)) + ".shim")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 3 && f[0] == "path" && f[1] == "=" {
+			return strings.Trim(strings.Join(f[2:], " "), `"`)
+		}
+	}
+	return ""
 }
 
 func vscodeAt(dir string) *Agent { return vscodeKindAt(vscodeStable, dir) }
@@ -195,10 +389,13 @@ func vscodeKindAt(k vscodeKind, dir string) *Agent {
 					}
 				}
 			}
-			if cur, ok := edit.GetJSONItem(lm, vscodeGroupOf(vendor)); ok && sameJSON(cur, v) {
-				continue
+			var want any = v
+			if cur, ok := edit.GetJSONItem(lm, vscodeGroupOf(vendor)); ok {
+				if want = vscodeGroupKept(cur, v); sameJSON(cur, want) {
+					continue
+				}
 			}
-			if err := edit.SetJSONItem(lm, vscodeGroupOf(vendor), v); err != nil {
+			if err := edit.SetJSONItem(lm, vscodeGroupOf(vendor), want); err != nil {
 				return err
 			}
 		}
@@ -215,8 +412,10 @@ func vscodeKindAt(k vscodeKind, dir string) *Agent {
 			if isDir(dir) {
 				return true
 			}
-			bin, err := proc.Look(k.bin)
-			return err == nil && vscodeCodeBinary(bin)
+			// another editor's code launcher (Qoder's, Cursor's) first
+			// on PATH, VS Code's own further down
+			bin, _ := proc.Look(k.bin)
+			return binPast(bin, k.bin, func(b string) bool { return !vscodeCodeBinary(b, k.bin) }) != ""
 		},
 		Notice: func() string {
 			if joined() {
@@ -320,15 +519,22 @@ func vscodeKindAt(k vscodeKind, dir string) *Agent {
 				if v := cur["model"]; v != "" && v != "auto" && !usesMagpie(v) {
 					own = append(own, Option{Value: v, Icon: modelIcon("", v)})
 				}
-				return append(group(k.name, own), viaMagpie(k.id, magpieID+"/")...)
+				return withVia(group(k.name, own), k.id, magpieID+"/")
 			},
 		}},
 	}, path, models, stashPath())
 }
 
-// Cursor can install its own launcher as code. Only a known product identity
-// rules it out: wrappers without readable metadata keep the PATH fallback.
-func vscodeCodeBinary(bin string) bool {
+// Forks of VS Code ship a launcher named code beside their own, in the
+// same bin folder: Cursor's, Qoder IDE's (Contents/Resources/app/bin/code
+// beside qoder), and Windows' installers put that folder on PATH. Such a
+// code is the fork, not VS Code (ggbr on Discord: Qoder IDE listed as VS
+// Code too). So a launcher counts as the build whose command is app only
+// when its product.json names that build (applicationName code,
+// code-insiders or codium); one that names any other product is ruled
+// out. A wrapper without readable product metadata keeps the PATH
+// fallback.
+func vscodeCodeBinary(bin, app string) bool {
 	resolved, err := filepath.EvalSymlinks(bin)
 	if err != nil {
 		return true
@@ -351,11 +557,22 @@ func vscodeCodeBinary(bin string) bool {
 		if err != nil || json.Unmarshal(b, &product) != nil {
 			continue
 		}
-		if strings.EqualFold(product.ApplicationName, "cursor") || strings.EqualFold(product.NameShort, "Cursor") {
-			return false
+		if name := strings.TrimSpace(product.ApplicationName); name != "" {
+			return strings.EqualFold(name, app)
+		}
+		if short := strings.TrimSpace(product.NameShort); short != "" {
+			return vscodeNameShort(short)
 		}
 	}
 	return true
+}
+
+// vscodeNameShort reports whether a product.json's nameShort is one of VS
+// Code's own builds (Code, Code - Insiders, Code - OSS, Visual Studio Code,
+// VSCodium) rather than a fork's (Cursor, Qoder, Windsurf, Trae, Kiro…).
+func vscodeNameShort(short string) bool {
+	s := strings.ToLower(short)
+	return s == "code" || strings.HasPrefix(s, "code - ") || strings.HasPrefix(s, "visual studio code") || s == "vscodium"
 }
 
 // vscodeProfiles are the settings.json and chatLanguageModels.json of the
@@ -409,10 +626,10 @@ func vscodeURL() string { return gatewayV1() + "/chat/completions" }
 // Code k is shown it.
 func vscodeGroupJSON(k vscodeKind, vendor string) map[string]any {
 	list := []any{}
-	for _, m := range magpieModels(k.id) {
+	for _, m := range sharedModels(k.id) {
 		context := m.Context
 		if context == 0 {
-			context = 128000 // what VS Code takes a model of unknown window for
+			context = unknownWindow(128000) // what VS Code takes a model of unknown window for
 		}
 		// VS Code keeps the output budget out of the window it fills with
 		// the prompt, so a model whose output limit is near its window
@@ -445,6 +662,24 @@ func vscodeGroupJSON(k vscodeKind, vendor string) map[string]any {
 		return map[string]any{"name": magpieID, "vendor": vscodeOAI, "models": list}
 	}
 	return map[string]any{"name": magpieID, "vendor": vscodeEndpoint, "apiType": "chat-completions", "models": list}
+}
+
+// vscodeGroupKept is magpie's group v laid over the one in the file, cur,
+// with every key of cur magpie doesn't write kept: VS Code itself writes
+// the reasoning effort picked for a model in Chat's model picker into the
+// group, as settings["<model id>"].reasoningEffort (languageModels.ts
+// setModelConfiguration), and a whole rewrite on each Sync and pick sent
+// that model at its first level (chim3744 on Discord: max went out as
+// low). The settings of a model magpie no longer lists stay too, as the
+// user's. The model list is magpie's whole, so a model gone from the
+// catalog leaves it.
+func vscodeGroupKept(cur string, v map[string]any) any {
+	var have, want map[string]json.RawMessage
+	b, err := json.Marshal(v)
+	if err != nil || json.Unmarshal([]byte(cur), &have) != nil || have == nil || json.Unmarshal(b, &want) != nil || want == nil {
+		return v
+	}
+	return mergeTheirs(have, want, []string{"models"})
 }
 
 // vscodeChatID is Copilot Chat's extension id.

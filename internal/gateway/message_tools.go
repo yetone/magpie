@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 
 	"github.com/tidwall/gjson"
@@ -27,10 +26,16 @@ import (
 // tools. A request with no message tools, or one that doesn't parse, is
 // as it came.
 func liftMessageTools(body []byte) []byte {
-	if !bytes.Contains(body, []byte(`"tools"`)) {
+	if !bodyHas(body, `"tools"`) {
 		return body
 	}
-	if len(gjson.GetBytes(body, "messages.#.tools").Array()) == 0 {
+	// a message's tools are a "tools" key in the conversation: one with
+	// none is passed by a search of its bytes, not a walk of each message
+	conv := body
+	if _, v, long := topRaw(body, "messages"); long {
+		conv = v
+	}
+	if !bodyHas(conv, `"tools"`) || len(gjson.GetBytes(body, "messages.#.tools").Array()) == 0 {
 		return body
 	}
 	var v struct {

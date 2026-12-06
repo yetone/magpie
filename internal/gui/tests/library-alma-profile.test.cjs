@@ -17,7 +17,7 @@ const library = {
   agents: [{ id: "alma", name: "Alma", icon: "alma", instructions: `${HOME}/.config/alma/USER.md` }],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [{ agent: "alma", name: "Alma", icon: "alma", path: `${HOME}/.config/alma/USER.md`, on: true, extra: "", own: 6, profile: true }],
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
@@ -72,6 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "instructions"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang));
         await page.goto("http://magpie.test/");

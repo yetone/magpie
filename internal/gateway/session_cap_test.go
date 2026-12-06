@@ -1,0 +1,286 @@
+package gateway
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// sessionTime is the time sessionClock is held at; a test moves it on.
+type sessionTime struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *sessionTime) get() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+func (c *sessionTime) on(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// sessionClockHeld holds sessionClock at a time the test moves, and gives
+// it back after.
+func sessionClockHeld(t *testing.T) *sessionTime {
+	t.Helper()
+	c := &sessionTime{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)}
+	was := sessionClock
+	sessionClock = c.get
+	t.Cleanup(func() { sessionClock = was })
+	return c
+}
+
+// A sessionSet lets an owner hold its max of conversations: one more is
+// refused, one of them always goes on, and one idle sessionIdle lets the
+// next in. A request let go unanswered (kept false) forgets a
+// conversation it began; one let in on two owners is let in on both or
+// neither.
+func TestSessionSetHoldsConversations(t *testing.T) {
+	now := sessionClockHeld(t)
+	var s sessionSet
+	two := []sessionCap{{"k", 2}}
+	in := func(caps []sessionCap, id string) func(bool) {
+		t.Helper()
+		leave, full, _ := s.enter(caps, id)
+		if full != nil {
+			t.Fatalf("%s refused by %s", id, full.owner)
+		}
+		return leave
+	}
+	in(two, "a")(true)
+	in(two, "b")(true)
+	if _, full, at := s.enter(two, "c"); full == nil || full.owner != "k" || !at.Equal(now.get().Add(sessionIdle)) {
+		t.Fatalf("a third conversation: full %v, free at %v", full, at)
+	}
+	in(two, "a")(true) // one of them goes on
+	if got := s.count("k"); got != 2 {
+		t.Fatalf("count %d, want 2", got)
+	}
+
+	// a request of c unanswered leaves no trace of c
+	now.on(sessionIdle - time.Minute)
+	leaveB := in(two, "b") // b's request still out at the idle mark
+	now.on(2 * time.Minute)
+	if got := s.count("k"); got != 1 {
+		t.Fatalf("a idle %v: count %d, want 1 (b's request is out)", sessionIdle+time.Minute, got)
+	}
+	in(two, "c")(false)
+	if got := s.count("k"); got != 1 {
+		t.Fatalf("c never answered: count %d, want 1", got)
+	}
+	leaveB(true)
+
+	// all or none: d fits on k but not on the issuer i
+	in([]sessionCap{{"i", 1}}, "x")(true)
+	if _, full, _ := s.enter([]sessionCap{{"k", 2}, {"i", 1}}, "d"); full == nil || full.owner != "i" {
+		t.Fatalf("d past i's limit: full %v", full)
+	}
+	if got := s.count("k"); got != 1 {
+		t.Fatalf("d refused by i counted on k: %d", got)
+	}
+
+	// moved: once answered on k2, it isn't held against k as well
+	in([]sessionCap{{"k2", 5}}, "b")(true)
+	s.movedFrom("b", "k2")
+	if got := s.count("k"); got != 0 {
+		t.Fatalf("b moved to k2 still counted on k: %d", got)
+	}
+}
+
+// sessionReq is a chat request of the conversation session (empty: none
+// named, told by the body's opening) with key secret.
+func sessionReq(h http.Handler, secret, session, opening string, hdr ...string) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"model":"ses/m","messages":[{"role":"user","content":%q}]}`, opening)
+	if session != "" {
+		hdr = append(hdr, "x-session-id", session)
+	}
+	return keysCall(h, "POST", "/v1/chat/completions", fromThere, secret, body, hdr...)
+}
+
+// gakiclin1 on X: a gateway key held to 2 conversations at once serves
+// two, and its next is refused with a 429 naming the limit, not to be
+// retried, while the two go on; another key isn't held by it; once one
+// has been idle 30 minutes the next starts. A client that names no
+// session is counted by how its conversation opens, a Codex subagent as
+// the thread that spawned it, and count_tokens isn't counted at all.
+func TestKeySessionsHoldConversations(t *testing.T) {
+	fresh(t)
+	now := sessionClockHeld(t)
+	v := &atOnceVendor{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Team", "Other")
+	if _, err := access.Update("sessions-key", access.Change{Key: keys[0].ID, MaxSessions: 2}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	ok := func(what string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", what, w.Code, w.Body.String())
+		}
+	}
+	ok("s1", sessionReq(h, secrets[0], "s1", "hi"))
+	ok("no session named", sessionReq(h, secrets[0], "", "the opening"))
+	w := sessionReq(h, secrets[0], "s3", "hi")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `the gateway key \"Team\" has 2 conversations active`) ||
+		!strings.Contains(w.Body.String(), "Sessions at once") || !strings.Contains(w.Body.String(), "in about 30 minutes") {
+		t.Fatalf("a third conversation: %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Should-Retry") != "false" || w.Header().Get("Retry-After") != "" {
+		t.Fatalf("refusal headers %v: not to be retried, no Retry-After for a remote magpie to rest on", w.Header())
+	}
+	asked := len(v.asked)
+	ok("s1 goes on", sessionReq(h, secrets[0], "s1", "more"))
+	ok("the unnamed one's next turn", sessionReq(h, secrets[0], "", "the opening"))
+	ok("a Codex subagent of s1", sessionReq(h, secrets[0], "sub-1", "spawned", "x-codex-parent-thread-id", "s1"))
+	ok("another key", sessionReq(h, secrets[1], "s3", "hi"))
+	if got := len(v.asked); got != asked+4 {
+		t.Fatalf("vendor asked %d more times, want 4: the refused one reached it", got-asked)
+	}
+	if w := keysCall(h, "POST", "/v1/messages/count_tokens", fromThere, secrets[0], `{"model":"ses/m","messages":[{"role":"user","content":"x"}]}`, "x-session-id", "s9"); w.Code == http.StatusTooManyRequests {
+		t.Fatalf("count_tokens held to the conversations: %d %s", w.Code, w.Body.String())
+	}
+	now.on(29 * time.Minute)
+	if w := sessionReq(h, secrets[0], "s3", "hi"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("29 minutes on: %d", w.Code)
+	}
+	ok("s1 again", sessionReq(h, secrets[0], "s1", "again"))
+	now.on(2 * time.Minute) // the unnamed one idle 31 minutes, s1 2
+	ok("s3 once one is idle", sessionReq(h, secrets[0], "s3", "hi"))
+	if w := sessionReq(h, secrets[0], "", "the opening"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("the idle one back, past s1 and s3: %d", w.Code)
+	}
+}
+
+// A key issued under one with a limit is held to it too: their
+// conversations count together on the issuer, and the refusal names it.
+func TestKeySessionsHoldIssued(t *testing.T) {
+	fresh(t)
+	sessionClockHeld(t)
+	up := httptest.NewServer(&atOnceVendor{})
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Orchestrator")
+	for _, c := range []struct {
+		action string
+		in     access.Change
+	}{{"issuer-key", access.Change{Issues: true}}, {"sessions-key", access.Change{MaxSessions: 1}}} {
+		c.in.Key = keys[0].ID
+		if _, err := access.Update(c.action, c.in); err != nil {
+			t.Fatal(c.action, err)
+		}
+	}
+	h := lanGuard(New().Handler())
+	issued := issuedFrom(t, keysCall(h, "POST", KeysPath, fromThere, secrets[0], `{"ttl":"1h","name":"sandbox"}`))
+	if w := sessionReq(h, issued.Key, "s1", "hi"); w.Code != http.StatusOK {
+		t.Fatalf("the issued key's first: %d %s", w.Code, w.Body.String())
+	}
+	w := sessionReq(h, secrets[0], "s2", "hi")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "has 1 conversations active") {
+		t.Fatalf("the issuer's own past its limit: %d %s", w.Code, w.Body.String())
+	}
+	w = sessionReq(h, issued.Key, "s2", "hi")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `the gateway key it was issued under, \"Orchestrator\"`) {
+		t.Fatalf("the issued key's second: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// gakiclin1 on X: a provider whose accounts each serve one conversation
+// at once sends a new one to its next account, keeps each on the account
+// it began on, and refuses one only when every account serves its one,
+// with a 429 naming the limit; 30 minutes idle frees an account.
+func TestAccountSessionsMoveOn(t *testing.T) {
+	fresh(t)
+	now := sessionClockHeld(t)
+	v := &atOnceVendor{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Keys: []provider.KeyAccount{{Key: "k2"}}, Models: []string{"m"}, Chat: up.URL + "/v1",
+		Routing: provider.Ordered, MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	from := func(session, want string) {
+		t.Helper()
+		w := keysCall(h, "POST", "/v1/chat/completions", fromHere, "", `{"model":"ses/m","messages":[{"role":"user","content":"hi"}]}`, "x-session-id", session)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "from "+want) {
+			t.Fatalf("%s: %d %s, want from %s", session, w.Code, w.Body.String(), want)
+		}
+	}
+	from("s1", "k1")
+	from("s2", "k2")
+	from("s1", "k1")
+	from("s2", "k2")
+	asked := len(v.asked)
+	w := keysCall(h, "POST", "/v1/chat/completions", fromHere, "", `{"model":"ses/m","messages":[{"role":"user","content":"hi"}]}`, "x-session-id", "s3")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "serves 1 conversations already") || !strings.Contains(w.Body.String(), "Sessions at once") {
+		t.Fatalf("s3 with both accounts full: %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Should-Retry") != "false" {
+		t.Fatalf("s3's refusal headers %v", w.Header())
+	}
+	if len(v.asked) != asked {
+		t.Fatalf("s3 reached the vendor: %v", v.asked[asked:])
+	}
+	now.on(20 * time.Minute)
+	from("s2", "k2")
+	now.on(11 * time.Minute) // s1 idle 31 minutes, s2 11
+	from("s3", "k1")
+	from("s2", "k2")
+}
+
+// A key's limit holds on every route a conversation reaches a model by,
+// not only the chat routes: System One, a native call and a Realtime
+// session each open one, and past the limit each is refused before a
+// vendor is asked, as a chat request is.
+func TestKeySessionsHoldEveryRoute(t *testing.T) {
+	fresh(t)
+	sessionClockHeld(t)
+	v := &atOnceVendor{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Team")
+	if _, err := access.Update("sessions-key", access.Change{Key: keys[0].ID, MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	body := `{"model":"ses/m","messages":[{"role":"user","content":"hi"}]}`
+	native := keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n1")
+	if native.Code == http.StatusTooManyRequests {
+		t.Fatalf("the key's first conversation, a native call: %d %s", native.Code, native.Body.String())
+	}
+	held := func(what string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "has 1 conversations active") {
+			t.Fatalf("%s past the key's limit of 1: %d %s", what, w.Code, w.Body.String())
+		}
+	}
+	asked := len(v.asked)
+	held("a chat request after a native call", sessionReq(h, secrets[0], "c1", "hi"))
+	held("a native call", keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n2"))
+	held("a native call naming no session", keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], `{"model":"m","messages":[{"role":"user","content":"another"}]}`))
+	held("System One", keysCall(h, "POST", "/v1/systemone", fromThere, secrets[0], body, "x-session-id", "o1"))
+	held("a Realtime session", keysCall(h, "GET", "/v1/realtime?model=ses/m", fromThere, secrets[0], "", "Connection", "Upgrade", "Upgrade", "websocket", "Sec-WebSocket-Version", "13", "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="))
+	if got := len(v.asked); got != asked {
+		t.Fatalf("vendor asked %d more times past the key's limit, want 0", got-asked)
+	}
+	if w := keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n1"); w.Code == http.StatusTooManyRequests {
+		t.Fatalf("the native conversation's next turn: %d %s", w.Code, w.Body.String())
+	}
+}

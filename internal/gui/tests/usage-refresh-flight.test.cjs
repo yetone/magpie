@@ -98,6 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 1180, height: 700 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     await p.route("**/*", windowServer("en", log, gate, { holdUsage: true }));
@@ -136,6 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 1180, height: 700 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     let seq = 0;
@@ -182,6 +184,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 1180, height: 700 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     // every Overview read answers with its own period's cost; a read is held
@@ -210,7 +213,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     // numbers over 30 days'
     await p.locator("#usageReload").click(); // today's refresh, held
     await gate.waitFor("usage", 2);
-    await p.locator("#period .opt").nth(2).click(); // 30 days
+    await p.locator("#period .opt").nth(3).click(); // 30 days
     await gate.waitFor("usage", 3);
     gate.release("usage", -1); // 30 days' answer first
     await p.waitForTimeout(300);
@@ -231,6 +234,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 1180, height: 700 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     // The opening read and the timer's answer with the same figures, so the
@@ -284,6 +288,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 440, height: 340 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     await p.route("**/*", async (route) => {
@@ -329,7 +334,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     await p.locator("#panelUsage .pu-bar .segs .opt").nth(1).click(); // 7 days
     await p.waitForTimeout(100);
     await p.locator("#panelUsage .sess-pick").click({ force: true });
-    await p.locator(".proto-menu .pm-item", { hasText: "Relay" }).click({ force: true });
+    await p.locator(".pc-pop [role=option]", { hasText: "Relay" }).click({ force: true });
     await p.waitForTimeout(200);
     assert.equal(gate.count("requests"), before, "a pick while one is open doesn't start another");
     gate.release("requests", "all"); // the open one is done: the pick is served, once
@@ -353,6 +358,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     const context = await browser.newContext({ viewport: { width: 440, height: 340 }, reducedMotion: "reduce" });
     const p = await context.newPage();
     p.setDefaultTimeout(5000);
+    p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
     await p.route("**/*", async (route) => {

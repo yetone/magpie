@@ -13,9 +13,16 @@ package provider
 //     it replaces the body's own.
 //   - ${sessionId} in a string value, at any depth, is the conversation's
 //     id: the session the agent names (its session header), else one
-//     magpie derives from the conversation's first user message — the same
-//     for every turn of it. A fixed string would put every session on one
-//     cache key.
+//     magpie derives from how the conversation opens (the gateway's
+//     conversationID), the same for every turn of it. A fixed string would put every session on one
+//     cache key. ${threadId} is the thread's (conversation.go); Headers
+//     take both too.
+//   - ${subagentId} in a string value is the Claude Code subagent the
+//     request is of (x-claude-code-agent-id), "" on the conversation's
+//     own turns, which never send the header. "${sessionId}:${subagentId}"
+//     gives a relay one prompt_cache_key per subagent, where ${sessionId}
+//     alone carries every subagent's turns on one key (yetone/magpie#2937).
+//     Headers take it too.
 //   - The fields that carry the conversation, or that magpie must decide
 //     for routing and streaming to work (ExtraBodyReserved), can't be set:
 //     a save naming one is refused, and one written into the file by hand
@@ -36,7 +43,7 @@ package provider
 
 import (
 	"bytes"
-	"crypto/rand"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -139,9 +146,10 @@ func cleanExtraBody(e ExtraBody) ExtraBody {
 }
 
 // WithExtraBody is body with the provider's extra fields merged in, as the
-// package's comment says; session is the conversation's id for
-// ${sessionId}. A body that isn't a JSON object goes as it came.
-func (p Provider) WithExtraBody(body []byte, session string) []byte {
+// package's comment says; c is the conversation for ${sessionId} and
+// ${threadId}, its Subagent for ${subagentId}. A body that isn't a JSON
+// object goes as it came.
+func (p Provider) WithExtraBody(body []byte, c Conversation) []byte {
 	owned, takes := p.extraBodyTakes()
 	if len(p.ExtraBody) == 0 || !takes {
 		return body
@@ -167,7 +175,7 @@ func (p Provider) WithExtraBody(body []byte, session string) []byte {
 		if d.Decode(&v) != nil {
 			continue
 		}
-		m[n], changed = withSession(v, session), true
+		m[n], changed = withSession(v, c), true
 	}
 	if !changed {
 		return body
@@ -181,19 +189,41 @@ func (p Provider) WithExtraBody(body []byte, session string) []byte {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
 
-// withSession is v with ${sessionId} in its strings, at any depth, as
-// session.
-func withSession(v any, session string) any {
+// ExtraTier is the service_tier the provider's extra body asks for, and
+// whether it is forced ("!service_tier"); "" when it names none, or not as
+// a string. A group's member, or an agent's pick, sent fast on the
+// provider is sent at it when it is Ultrafast: fast is never sent slower
+// than the user asked of the provider (the gateway's member tries).
+func (p Provider) ExtraTier() (tier string, forced bool) {
+	if _, takes := p.extraBodyTakes(); !takes {
+		return "", false
+	}
+	for k, raw := range p.ExtraBody {
+		n, f := extraName(k)
+		if n != "service_tier" {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			return strings.TrimSpace(v), f
+		}
+	}
+	return "", false
+}
+
+// withSession is v with ${sessionId}, ${threadId} and ${subagentId} in its
+// strings, at any depth, as c's ids.
+func withSession(v any, c Conversation) any {
 	switch x := v.(type) {
 	case string:
-		return strings.ReplaceAll(x, SessionPlaceholder, session)
+		return c.expand(x)
 	case map[string]any:
 		for k, e := range x {
-			x[k] = withSession(e, session)
+			x[k] = withSession(e, c)
 		}
 	case []any:
 		for i, e := range x {
-			x[i] = withSession(e, session)
+			x[i] = withSession(e, c)
 		}
 	}
 	return v
@@ -201,7 +231,15 @@ func withSession(v any, session string) any {
 
 // tested is a test's or a detection's tiny request body for p as it goes
 // out: the extra fields, on a session of the test's own, then what the
-// backend adjusts.
-func (p Provider) tested(body string) []byte {
-	return p.Prepare(p.WithExtraBody([]byte(body), "magpie-test-"+strings.ToLower(rand.Text()[:12])))
+// backend adjusts; ctx carries the same session, for the headers Sign
+// puts on it. The conversation names no subagent, so ${subagentId} in an
+// extra body value goes out filled with "". A body for an embeddings or
+// rerank url (tinyRetrieval) goes as it is, as the gateway sends one.
+func (p Provider) tested(ctx context.Context, sent, url, body string) (context.Context, []byte) {
+	c := OwnConversation("magpie-test-")
+	ctx = WithSentName(WithConversation(ctx, c), p.ID, sent)
+	if strings.HasSuffix(url, "/embeddings") || strings.HasSuffix(url, "/rerank") {
+		return ctx, []byte(body)
+	}
+	return ctx, p.Prepare(p.VibeAttributed(ctx, url, p.WithExtraBody([]byte(body), c)))
 }

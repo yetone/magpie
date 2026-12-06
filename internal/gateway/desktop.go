@@ -1,19 +1,22 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/desktopdir"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -30,8 +33,8 @@ import (
 // Anthropic model") and on the model a session is started with, so
 // anthropic/deepseek/deepseek-flash is turned away for its "deepseek".
 var (
-	desktopDenied = regexp.MustCompile(`ark-code|astron|command-r|deepseek|doubao|gemini|gemma|glm|gpt|grok|hermes|hy3|kimi|lfm|\bling\b|llama|longcat|mimo|minimax|mistral|mixtral|moonshot|nemotron|openai|phi-|qianfan|qwen|tc-code|\bunic\b|yi-|stepfun|step-3|seed-|bytedance|hunyuan|granite|amazon\.nova|nova-|devstral|ministral|ernie|codex|arcee|trinity|abab|phi\d|\bk2\.|\bm2\.|jamba|arctic|solar|mercury|zamba|kat-coder|\bds-|dpsk`)
-	desktopTier   = regexp.MustCompile(`^(sonnet|opus|haiku|fable|mythos)(-[\d.]+)?$`)
+	desktopDenied = lazyre.New(`ark-code|astron|command-r|deepseek|doubao|gemini|gemma|glm|gpt|grok|hermes|hy3|kimi|lfm|\bling\b|llama|longcat|mimo|minimax|mistral|mixtral|moonshot|nemotron|openai|phi-|qianfan|qwen|tc-code|\bunic\b|yi-|stepfun|step-3|seed-|bytedance|hunyuan|granite|amazon\.nova|nova-|devstral|ministral|ernie|codex|arcee|trinity|abab|phi\d|\bk2\.|\bm2\.|jamba|arctic|solar|mercury|zamba|kat-coder|\bds-|dpsk`)
+	desktopTier   = lazyre.New(`^(sonnet|opus|haiku|fable|mythos)(-[\d.]+)?$`)
 	desktopWords  = []string{"claude", "sonnet", "opus", "haiku", "fable", "mythos", "anthropic"}
 )
 
@@ -66,7 +69,7 @@ func desktopAccepts(id string) bool {
 // request that names no build at all, as the Code tab's Claude Code
 // ("claude-cli/… (external, claude-desktop)", known by its key) whose
 // ids are mythos-magpie-<n> already.
-var desktopUAVersion = regexp.MustCompile(` Claude/(\d+)`)
+var desktopUAVersion = lazyre.New(` Claude/(\d+)`)
 
 func desktopKnowsMythos(ua string) bool {
 	m := desktopUAVersion.FindStringSubmatch(ua)
@@ -119,8 +122,8 @@ const (
 // desktopClaude is a model id that is Anthropic's own Claude model, as tIt
 // knows it: claude-<tier>-<version>, a date taken off.
 var (
-	desktopClaude = regexp.MustCompile(`^claude-(?:opus|sonnet|haiku|fable|mythos)-\d+(?:-\d+)?$`)
-	desktopDated  = regexp.MustCompile(`-\d{8}$`)
+	desktopClaude = lazyre.New(`^claude-(?:opus|sonnet|haiku|fable|mythos)-\d+(?:-\d+)?$`)
+	desktopDated  = lazyre.New(`-\d{8}$`)
 )
 
 func aliasNumber(id string) string {
@@ -183,7 +186,8 @@ func DesktopID(e provider.Entry) string { return claudeLooking(e) }
 // display_name, which carries the provider already. Only a Claude model
 // with reasoning levels, listed as magpie-<number>.anthropic.<model>
 // (claudeLooking), is named after Desktop's own catalog ("Opus 5.5"), so
-// two providers' rows read alike and the menu tells them apart by that id.
+// two providers' rows read alike and the menu tells them apart by that id
+// and by the provider in its description (desktopSaidBy).
 // Every other id is the model's own (no number) or an alias Desktop
 // doesn't know (mythos-magpie-<n>, anthropic/magpie-<n>), named by
 // display_name.
@@ -204,7 +208,8 @@ func DesktopNumber(e provider.Entry) string {
 // it keeps (claudeLooking), named as the agents' lists name models
 // (desktopNames: the Provider in model names setting, so its menu reads
 // like Codex's, #1746). Desktop shows the name, not the id, and its
-// description after it, so none is given but a 1M entry's (desktop1M); it
+// description after it, so none is given but a 1M entry's (desktop1M) and
+// the provider of a row Desktop names after its catalog (desktopSaidBy); it
 // folds rows of one name into one entry, so no two of one name read the
 // same (desktopNames). A model of 1M or more is listed by its "[1m]" id
 // under settings.DesktopLongest, described as Desktop's own 1M entry is
@@ -212,18 +217,18 @@ func DesktopNumber(e provider.Entry) string {
 // shown a reasoning-level model by its plain alias instead of the picker
 // one, which such a build would drop whole (#2426).
 func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any {
-	names := desktopNames(entries)
-	// the tier each model stands in for: the user's pick (a model picked
-	// for two is tagged with the first, desktopTierTurn sends the other),
-	// else a Claude model's own
-	picked := DesktopTiers()
-	tierOf := map[string]string{}
-	for _, t := range DesktopTierNames {
-		if id := picked[t]; id != "" && tierOf[id] == "" {
-			tierOf[id] = t
-		}
-	}
-	longest := settings.Load().DesktopLongest
+	names := desktopNames("claude-desktop", entries)
+	// the tier each model stands in for: the user's pick only (a model
+	// picked for two is tagged with the first, desktopTierTurn sends the
+	// other). A Claude model is never tagged with its own tier unasked:
+	// Desktop's Claude Code then sent every haiku call (its small, fast
+	// model) to whichever provider served a claude-haiku, Leee's while the
+	// chat was on AgentRouter's gpt-6.1-sol (cybercaius on Discord).
+	// Untagged, Claude Code asks for its own id of the tier, which
+	// desktopTurn keeps on the chat's provider (servedBeside).
+	tierOf := desktopTierOf(DesktopTiers())
+	longest := settings.Shared().DesktopLongest
+	labels := provider.LabelsFor("claude-desktop", entries)
 	data := make([]map[string]any, 0, len(entries))
 	for i, e := range entries {
 		m := modelObject(e)
@@ -233,14 +238,19 @@ func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any 
 			id = aliasFor(e.ID)
 		}
 		m["id"] = id
+		var said []string
 		if desktopListed1M(e, longest) {
 			m["id"] = m["id"].(string) + "[1m]"
-			m["description"] = desktop1MSaid
+			said = append(said, desktopWindowSaid(e))
+		}
+		if by := desktopSaidBy(e, labels[i]); by != "" {
+			said = append(said, by)
+		}
+		if len(said) > 0 {
+			m["description"] = strings.Join(said, " · ")
 		}
 		if t := tierOf[e.ID]; t != "" {
 			m["anthropic_family_tier"], m["is_family_default"] = t, true
-		} else if t := claudeTier(e.ID); t != "" && picked[t] == "" {
-			m["anthropic_family_tier"] = t
 		}
 		data = append(data, m)
 	}
@@ -267,18 +277,72 @@ func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any 
 const desktop1M = 1_000_000
 
 // desktopListed1M says e is listed to Claude Desktop by its "[1m]" id,
-// longest being settings.DesktopLongest.
-func desktopListed1M(e provider.Entry, longest bool) bool { return longest && e.Context >= desktop1M }
+// longest being settings.DesktopLongest: a model of 1M or more under
+// it, and one past 200K and under 1M that isn't Claude's always
+// (desktopMidWindow).
+func desktopListed1M(e provider.Entry, longest bool) bool {
+	return longest && e.Context >= desktop1M || desktopMidWindow(e)
+}
+
+// desktop200K is the window Claude Desktop 5.11492 starts its Code tab's
+// Claude Code with (CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000 in its
+// --settings file, Fcn in its app.asar), which comes before the one magpie
+// writes to ~/.claude/settings.json.
+const desktop200K = 200_000
+
+// desktopMidWindow says e's window is past Desktop's 200K and under 1M,
+// so by its plain id it ran at 200K whatever the user set (872K on a GPT,
+// RQuantum198888 on X), and Desktop offers no 1M entry for it. Claude
+// Code 2.1.326 takes a "[1m]" id for 1M over that 200K (peo in aV), so it
+// is listed by that id and compacts within its own window, the
+// modelSettings.<id>.autoCompactWindow magpie writes for it (claudePlan),
+// described by its real size (desktopWindowSaid). A Claude model has its
+// own window in Claude Code and keeps its id.
+func desktopMidWindow(e provider.Entry) bool {
+	return e.Context > desktop200K && e.Context < desktop1M && claudeModel(e) == ""
+}
+
+// desktopWindowSaid is the description of a row listed by its "[1m]" id:
+// Desktop's own for its 1M entry (desktop1MSaid), or the model's real
+// window, "872K context window", for one under 1M.
+func desktopWindowSaid(e provider.Entry) string {
+	if e.Context >= desktop1M {
+		return desktop1MSaid
+	}
+	return strconv.Itoa((e.Context+500)/1000) + "K context window"
+}
 
 // DesktopListed1M says Claude Desktop is shown e by its "[1m]" id, which
 // its Code tab hands Claude Code, so a session on it has the 1M window.
 func DesktopListed1M(e provider.Entry) bool {
-	return desktopListed1M(e, settings.Load().DesktopLongest)
+	return desktopListed1M(e, settings.Shared().DesktopLongest)
 }
 
 // desktop1MSaid is the description Claude Desktop gives the 1M entry it
 // adds (WLt in its app.asar, 2.7032).
 const desktop1MSaid = "1M context window"
+
+// desktopSaidBy is the provider Claude Desktop's menu says under e, where
+// the name it shows can't: "" but for a row Desktop names after its own
+// model catalog (DesktopNumber), whose label, by the Provider in model
+// names setting, has its provider after it.
+//
+// Desktop 4.4212 labels a picker row by its catalog's name before the
+// gateway's display_name (ngn in its app.asar: labelOverride, then the
+// catalog's name, then display_name; only an admin's inferenceModels list
+// has labelOverride), so every provider's claude-opus-5-5 read "Opus 5.5"
+// and the menu told them apart only by the tail of the id, "(…7922287072
+// .anthropic.claude-opus-5-5)" (4 v5 on Discord: 老林夕, 新林夕, 百德 and
+// chatflowsai's alike). The row's description is the gateway's before the
+// catalog's, which has none for these models, and Desktop shows it under
+// the name, so the provider goes there. The id stays as it was, for a
+// session or a pick saved on it.
+func desktopSaidBy(e provider.Entry, label string) string {
+	if DesktopNumber(e) == "" || e.Provider.Name == "" || !strings.HasSuffix(label, " · "+e.Provider.Name) {
+		return ""
+	}
+	return e.Provider.Name
+}
 
 // Claude Desktop's Code tab runs Claude Code with ANTHROPIC_DEFAULT_<TIER>_MODEL
 // set to "" for every tier, unless the gateway's /v1/models tags a model
@@ -287,8 +351,9 @@ const desktop1MSaid = "1M context window"
 // a subagent on "sonnet" or "haiku" asked for Claude Code's own
 // claude-sonnet-… and that, unserved, went to the chat's model: every
 // subagent ran on it, whatever its tier (WilianWeng on Discord). The user
-// picks a model per tier in magpie; a Claude model magpie serves stands in
-// for its own tier while its tier has none picked.
+// picks a model per tier in magpie; a tier with none picked runs on the
+// chat's model, or, when the chat is on a Claude model, on its provider's
+// model of that tier (servedBeside).
 var DesktopTierNames = []string{"opus", "sonnet", "haiku", "fable"}
 
 func desktopTiersPath() string { return filepath.Join(settings.Dir(), "claude-desktop.tiers.json") }
@@ -362,36 +427,92 @@ func claudeTier(id string) string {
 // Desktop's Claude Code asked for by Claude Code's own id, which magpie
 // doesn't serve: a subagent on a tier no model is tagged for, or on one a
 // model picked for two tiers isn't tagged with. "" when there is none.
+//
+// magpie's own id for a Claude model it listed Desktop that names no model
+// now (aliased: its provider removed, or its list without the model, and
+// the model no tier's pick) still says which Claude model the session is
+// on, and so its tier (aliasClaude). It went to the model the last turn of
+// any Desktop session ran on (movedGone): another provider's model for a
+// chat on Copilot's Opus, while another chat ran on that model (mdwsk88).
 func desktopTierTurn(asked string) string {
 	if !unserved(asked) || strings.Contains(asked, "/") {
 		return ""
 	}
 	t := claudeTier(asked)
 	if t == "" {
+		t = claudeTier(aliasClaude(asked))
+	}
+	if t == "" {
 		return ""
 	}
 	return DesktopTiers()[t]
 }
 
-// desktopNames are the names Claude Desktop is shown entries by, in order:
+// aliasClaude is the Claude model magpie's own id for one names
+// (claudeLooking: magpie-<n>.anthropic.claude-opus-5-5, with or without
+// Claude Code's "[1m]"), as Desktop's IC reads it; "" for any other id.
+func aliasClaude(id string) string {
+	if !magpieAliasAsked(id) || !strings.HasPrefix(id, "magpie-") {
+		return ""
+	}
+	_, m, _ := strings.Cut(strings.TrimSuffix(id, "[1m]"), desktopClaudeInfix)
+	return m
+}
+
+// desktopTierAsked says asked is the model the user picked for one of
+// Desktop's tiers. That pick is tagged is_family_default, so it is
+// Desktop's own small_fast and the titles it asks for carry the pick's id;
+// the pick is the user's choice of what small work runs on (#3264,
+// Anarcadia), not the first id with haiku in it Desktop picks when no tier
+// is picked — that one, and every other title, still follows the session's
+// model, whose first token otherwise misses the title's timeout.
+func desktopTierAsked(asked string) bool {
+	id := strings.TrimSuffix(asked, "[1m]")
+	for _, t := range DesktopTiers() {
+		if t != "" && t == id {
+			return true
+		}
+	}
+	return false
+}
+
+// desktopNames are the names Claude Desktop (or Claude Science, agent) is
+// shown entries by, in order:
 // as the agents' lists name them (provider.Labels, the Provider in model
 // names setting: on, every name with its provider's after it; own, a name
 // the user gave just as they wrote it; off, names plain — but two of one
 // name keep their provider's, so they stay apart), and where that still
-// leaves two alike (one provider's models named alike) the whole catalog id
-// after it, for Desktop's menu shows the name alone.
-func desktopNames(entries []provider.Entry) []string {
-	out := provider.Labels(entries)
-	same := map[string]int{}
-	for _, s := range out {
-		same[strings.ToLower(s)]++
+// leaves two alike (one provider's models named alike) the model's own id
+// after it, short as the name already says the provider, or the whole
+// catalog id where that is still not enough (two providers of one name),
+// for Desktop's menu shows the name alone.
+func desktopNames(agent string, entries []provider.Entry) []string {
+	out := provider.LabelsFor(agent, entries)
+	count := func(names []string) map[string]int {
+		same := map[string]int{}
+		for _, s := range names {
+			same[strings.ToLower(s)]++
+		}
+		return same
 	}
+	same := count(out)
+	short := slices.Clone(out)
 	for i, e := range entries {
 		if same[strings.ToLower(out[i])] > 1 {
-			out[i] += " (" + e.ID + ")"
+			model := e.ID
+			if e.Provider != nil {
+				model = strings.TrimPrefix(e.ID, e.Provider.ID+"/")
+			}
+			short[i] = out[i] + " (" + model + ")"
 		}
 	}
-	return out
+	still := count(short)
+	for i, e := range entries {
+		if short[i] != out[i] && still[strings.ToLower(short[i])] > 1 {
+			short[i] = out[i] + " (" + e.ID + ")"
+		}
+	}
+	return short
 }
 
 // aliased is the catalog id an alias Claude Desktop was given stands for:
@@ -400,29 +521,83 @@ func desktopNames(entries []provider.Entry) []string {
 // or without Claude Code's "[1m]"; or Claude Science's,
 // claude-magpie-<number>.
 func aliased(id string) (string, bool) {
-	id = strings.TrimSuffix(id, "[1m]")
-	var number string
-	if n, ok := strings.CutPrefix(id, desktopAlias); ok {
-		number = n
-	} else if n, ok := strings.CutPrefix(id, desktopEffortAlias); ok {
-		number = n
-	} else if n, ok := strings.CutPrefix(id, scienceAlias); ok {
-		// Claude Science's (science.go)
-		number = n
-	} else if rest, ok := strings.CutPrefix(id, "magpie-"); ok {
-		if i := strings.Index(rest, desktopClaudeInfix); i > 0 {
-			number = rest[:i]
-		}
-	}
+	number := aliasDigits(id)
 	if len(number) != 10 {
 		return "", false
 	}
-	for _, e := range provider.Catalog() {
+	// the catalog Desktop and Science are listed from
+	for _, e := range provider.CatalogOf("claude-desktop") {
 		if aliasNumber(e.ID) == number {
 			return e.ID, true
 		}
 	}
+	// a model listed once more for a tier after the first it is picked
+	// for (desktopTierAlias), by whichever tier, so a session saved on it
+	// is served after the picks change too
+	for _, e := range provider.CatalogOf("claude-desktop") {
+		for _, t := range DesktopTierNames {
+			if aliasNumber(desktopTierKey(e.ID, t)) == number {
+				return e.ID, true
+			}
+		}
+	}
+	// a model picked for one of Desktop's tiers that the catalog leaves
+	// out for now: its provider's list came back without it (Copilot's
+	// /models answered without its Claude models for an hour, mdwsk88),
+	// it was refused a while (copilotRefuses), or its picks wait for it.
+	// A session on it still names it, and it is still the user's pick: it
+	// is that model, sent to its provider as asked, not a model magpie
+	// doesn't serve, which went to the model another Desktop session ran
+	// on last (desktopMoveTo's movedGone). A group is listed while it is
+	// there, and one deleted goes nowhere (#6719), so a group's id is no
+	// pick here. A later tier's number is read by whichever tier, as the
+	// catalog's is above.
+	for _, id := range DesktopTiers() {
+		if id == "" || provider.IsGroupRef(id) {
+			continue
+		}
+		if aliasNumber(id) == number {
+			return id, true
+		}
+		for _, t := range DesktopTierNames {
+			if aliasNumber(desktopTierKey(id, t)) == number {
+				return id, true
+			}
+		}
+	}
 	return "", false
+}
+
+// magpieAliasAsked says asked is one of magpie's own alias ids for Claude
+// Desktop or Claude Science (aliased's forms, with or without Claude
+// Code's "[1m]"): anthropic/magpie-<number>, mythos-magpie-<number>,
+// magpie-<number>.anthropic.<Claude model> or claude-magpie-<number>, the
+// number one of magpie's own (aliasNumber's ten digits). Whether the
+// catalog still lists a model under it is not asked: a session saved on an
+// old alias is served all the same, and a reply to it must not name the
+// alias either (#4667).
+func magpieAliasAsked(id string) bool {
+	n := aliasDigits(id)
+	return len(n) == 10 && strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) < 0
+}
+
+// aliasDigits is the number in one of magpie's alias ids (aliased's forms,
+// with or without Claude Code's "[1m]"), "" when id has none of the forms.
+func aliasDigits(id string) string {
+	id = strings.TrimSuffix(id, "[1m]")
+	if n, ok := strings.CutPrefix(id, desktopAlias); ok {
+		return n
+	} else if n, ok := strings.CutPrefix(id, desktopEffortAlias); ok {
+		return n
+	} else if n, ok := strings.CutPrefix(id, scienceAlias); ok {
+		// Claude Science's (science.go)
+		return n
+	} else if rest, ok := strings.CutPrefix(id, "magpie-"); ok {
+		if i := strings.Index(rest, desktopClaudeInfix); i > 0 {
+			return rest[:i]
+		}
+	}
+	return ""
 }
 
 // isClaudeDesktop is a request from Claude Desktop's own gateway client: its
@@ -447,16 +622,34 @@ func isClaudeDesktop(r *http.Request) bool {
 // the user picked. A small tool-less request (a title's max_tokens is 200,
 // a turn's tens of thousands) for a model whose id reads as Claude's, and
 // any request for a model magpie doesn't serve, goes to that model instead,
-// so a chat the user started on a Claude model of their own stays on it. It is
-// kept on disk, so a title asked for before the first turn after a restart
-// goes there too; before any turn at all it goes to desktopDefault.
+// so a chat the user started on a Claude model of their own stays on it,
+// unless that model is one the user picked for a tier (desktopTierAsked):
+// then it goes as asked, for the pick is what the tier was picked to run
+// (#3264). It is kept on disk, so a title asked for before the first turn
+// after a restart goes there too; before any turn at all it goes to
+// desktopDefault.
 var desktopPicked struct {
 	sync.Mutex
 	model string
-	from  string // the file it was read from
+	from  string    // the file it was read from
+	at    time.Time // when that turn was sent (the file's time once read)
 }
 
 func desktopPickedPath() string { return filepath.Join(settings.Dir(), "claude-desktop.model") }
+
+// loadPicked reads desktopPicked from its file when it was read from
+// another (a new settings.Dir) or not yet. The caller holds its lock.
+func loadPicked() {
+	path := desktopPickedPath()
+	if desktopPicked.from == path {
+		return
+	}
+	b, _ := os.ReadFile(path)
+	desktopPicked.model, desktopPicked.from, desktopPicked.at = strings.TrimSpace(string(b)), path, time.Time{}
+	if fi, err := os.Stat(path); err == nil {
+		desktopPicked.at = fi.ModTime()
+	}
+}
 
 // desktopTurn is the model a Claude Desktop request for asked is served by.
 // byClaudeCode is a request Claude Code sent (its claude-cli/ User-Agent)
@@ -477,55 +670,157 @@ func desktopPickedPath() string { return filepath.Join(settings.Dir(), "claude-d
 // sent with max_tokens 64000); one for a model magpie doesn't serve still
 // goes there whoever sent it.
 func desktopTurn(asked string, body []byte, byClaudeCode, bySubagent bool) string {
+	m, _ := desktopMove(asked, body, byClaudeCode, bySubagent)
+	return m
+}
+
+// The reasons desktopMove gives for serving a Desktop request on another
+// model than it named, kept on its route (Route.Moved) so the Routing
+// page says why (Neo on Discord: a row asking for chatflowsai's opus,
+// answered by AgentRouter's GPT, read as magpie swapping the model).
+const (
+	movedTier       = "desktop-tier"        // Claude Code's own id of a tier: the model picked for it
+	movedSearch     = "desktop-search"      // Claude Code's WebSearch call: the model picked for haiku
+	movedCheck      = "desktop-check"       // Desktop's check that the gateway answers: its menu's model
+	movedCheckFirst = "desktop-check-first" // …or, with none chosen, the first model it lists
+	movedTitle      = "desktop-title"       // a short call without tools Desktop names a model for: the chat's
+	movedTitleFirst = "desktop-title-first" // …or, before any turn, the first model it lists
+	movedGone       = "desktop-gone"        // a model magpie doesn't serve: the chat's
+	movedGoneFirst  = "desktop-gone-first"  // …or, before any turn, the first model it lists
+	movedBeside     = "desktop-beside"      // Claude Code's own id of a Claude model: that tier on the chat's provider
+	movedAside      = "desktop-aside"       // Claude Code's own call: the chat's model
+)
+
+// desktopMove is desktopTurn and why the model it gives isn't asked, ""
+// when it is.
+func desktopMove(asked string, body []byte, byClaudeCode, bySubagent bool) (string, string) {
+	to, why := desktopMoveTo(asked, body, byClaudeCode, bySubagent)
+	if to == asked {
+		return to, ""
+	}
+	return to, why
+}
+
+func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (string, string) {
 	if asked == "" {
-		return asked
+		return asked, ""
+	}
+	if byClaudeCode && desktopSearchCall(body) {
+		if m := desktopSearchTier(); m != "" && m != asked {
+			return m, movedSearch
+		}
 	}
 	if m := desktopTierTurn(asked); m != "" {
-		return m
+		return m, movedTier
+	}
+	if desktopProbe(body) {
+		// Desktop's check that the gateway answers, as it starts and from
+		// Test connection: as asked when it asks for a model the user
+		// chose in Desktop's own menus, else on that choice
+		// (desktopChosen), else on its default model; never the model
+		// of whichever session last ran (desktopPicked) on its own,
+		// which may be days old and on another provider, nor on one
+		// magpie can't serve now (desktopServes)
+		if m := desktopChosen(asked); m != "" {
+			return m, movedCheck
+		}
+		if m := desktopDefault(asked); m != "" && desktopServes(m) {
+			return m, movedCheckFirst
+		}
+		return asked, ""
 	}
 	tools := hasTools(body)
 	desktopPicked.Lock()
 	defer desktopPicked.Unlock()
-	if path := desktopPickedPath(); desktopPicked.from != path {
-		b, _ := os.ReadFile(path)
-		desktopPicked.model, desktopPicked.from = strings.TrimSpace(string(b)), path
-	}
+	loadPicked()
 	picked := desktopPicked.model
 	if asked == picked {
-		return asked
+		if tools && !bySubagent {
+			// the session goes on on it: newer than a menu changed meanwhile
+			desktopPicked.at = time.Now()
+		}
+		return asked, ""
 	}
 	aside := small(body)
 	if byClaudeCode {
 		aside = desktopTitle(body)
 	}
-	title := !tools && aside && desktopAccepts(asked)
+	title := !tools && aside && desktopAccepts(asked) && !desktopTierAsked(asked)
 	gone := unserved(asked)
-	if gone && !title {
-		if m := servedBeside(asked, picked); m != "" {
-			return m
+	if picked != "" && (gone || title || ((!tools || bySubagent) && claudeOwnID(asked))) && !desktopServes(picked) {
+		// the session's model is gone since, a routing group deleted or a
+		// model its provider no longer lists (#6719): no model of a
+		// session to put this on, as before any turn, rather than a 404
+		// or the vendor's 400 for a call that would have been answered
+		picked = ""
+	}
+	// Claude Code's own id of a Claude model (claude-haiku-5-5), asked for
+	// a background call or a subagent, that some provider serves under
+	// that model while the chat is on another: it stays with the chat's
+	// provider, as an unserved one does. The user picked one model in
+	// Desktop and expects one provider billed, not a Leee haiku beside an
+	// AgentRouter chat (cybercaius on Discord). A tier the user picked a
+	// model for is tagged in /v1/models, so Claude Code asks for that
+	// model by its own id, which is a catalog id and stays as asked.
+	elsewhere := !gone && !title && picked != "" && (!tools || bySubagent) && claudeOwnID(asked)
+	if elsewhere {
+		// a tier the user picked takes Claude Code's own id of it, though
+		// a provider lists a model by that name (desktopTierTurn takes
+		// one no provider serves)
+		if m := DesktopTiers()[claudeTier(asked)]; m != "" {
+			return m, movedTier
 		}
+	}
+	if (gone || elsewhere) && !title {
+		if m := servedBeside(asked, picked, byClaudeCode); m != "" {
+			return m, movedBeside
+		}
+	}
+	if elsewhere {
+		return picked, movedAside
 	}
 	if gone || title {
+		why, first := movedTitle, movedTitleFirst
+		if gone {
+			why, first = movedGone, movedGoneFirst
+		}
 		if picked != "" {
-			return picked
+			return picked, why
 		}
 		if m := desktopDefault(asked); m != "" {
-			return m
+			return m, first
 		}
-		return asked
+		return asked, ""
 	}
 	if tools && !bySubagent {
-		desktopPicked.model = asked
+		desktopPicked.model, desktopPicked.at = asked, time.Now()
 		if os.MkdirAll(settings.Dir(), 0o755) == nil {
 			os.WriteFile(desktopPickedPath(), []byte(asked+"\n"), 0o600)
 		}
 	}
-	return asked
+	return asked, ""
+}
+
+// claudeOwnID: asked is a Claude model by Claude's own id
+// (claude-haiku-5-5, claude-sonnet-4-6[1m]), which no entry has as its
+// catalog id; one may still have it as its model.
+func claudeOwnID(asked string) bool {
+	bare := strings.TrimSuffix(asked, "[1m]")
+	if strings.Contains(bare, "/") || claudeTier(bare) == "" {
+		return false
+	}
+	for _, e := range provider.Catalog() {
+		if e.ID == bare {
+			return false
+		}
+	}
+	return true
 }
 
 // servedBeside is the catalog id the session's provider serves a Claude
-// model by that Claude Code asked for by Claude's own id, which no entry
-// has as its id or model: another magpie (a Remote magpie provider) lists
+// model by that Claude Code asked for by Claude's own id. The provider
+// may list it as that model (claude-sonnet-5), or, where no entry has it
+// as its id or model: another magpie (a Remote magpie provider) lists
 // it under its own provider's prefix, office/claude/claude-sonnet-5 with
 // the model claude/claude-sonnet-5. Its auto mode's classifier asks for
 // its sonnet by name while the session is on office/claude/claude-opus-5-5,
@@ -533,39 +828,91 @@ func desktopTurn(asked string, body []byte, byClaudeCode, bySubagent bool) strin
 // (#2187, SuInk). Only the provider picked is looked at, so another
 // provider's model of the same name doesn't take it; of that provider's,
 // the one beside the picked model (the same subscription there) comes
-// first. "" when the session's provider serves no such model.
-func servedBeside(asked, picked string) string {
+// first. With no such model, the provider's newest Claude model of the
+// same tier stands in (claude-haiku-5-5 for Claude Code's
+// claude-haiku-4-5-20251001), so its small calls stay small and on the
+// chat's provider. "" when the session's provider serves no model of the
+// tier.
+//
+// A call Claude Code makes on its own (byClaudeCode: a classifier, a
+// small task, a subagent on a tier) is given one of the provider's Claude
+// models only when the session is on one of them too. Only then has the
+// user picked that provider's Claude models: a chat on Leee's DeepSeek
+// had Claude Code's sonnet calls sent to Leee's claude-sonnet-5-5, which
+// Leee's key may not use (403, CyberCaius on Discord). Such a session's
+// calls go to its own model ("" here). Desktop's own client sends no such
+// call: a tool-less request of its own that isn't a title is the user's
+// chat turn.
+func servedBeside(asked, picked string, byClaudeCode bool) string {
 	bare := strings.TrimSuffix(asked, "[1m]")
-	if picked == "" || strings.Contains(bare, "/") || claudeTier(bare) == "" {
+	tier := claudeTier(bare)
+	if picked == "" || strings.Contains(bare, "/") || tier == "" {
 		return ""
 	}
 	cat := provider.Catalog()
 	var pid, dir string
+	chatClaude := false
+	picked = strings.TrimSuffix(picked, "[1m]")
 	for _, e := range cat {
-		if e.ID == strings.TrimSuffix(picked, "[1m]") && e.Group == "" {
-			pid = e.Provider.ID
+		if e.ID == picked && e.Group == "" {
+			pid, chatClaude = e.Provider.ID, claudeModel(e) != ""
 			if i := strings.LastIndex(e.Model, "/"); i >= 0 {
 				dir = e.Model[:i+1]
 			}
 			break
 		}
 	}
-	if pid == "" {
+	// a session on a model asked for by its bare name (one an entry has
+	// as its model, not its id)
+	for _, e := range cat {
+		if pid != "" {
+			break
+		}
+		if e.Model == picked && e.Group == "" {
+			pid, chatClaude = e.Provider.ID, claudeModel(e) != ""
+			if i := strings.LastIndex(e.Model, "/"); i >= 0 {
+				dir = e.Model[:i+1]
+			}
+			break
+		}
+	}
+	if pid == "" || byClaudeCode && !chatClaude {
 		return ""
 	}
 	found := ""
+	var tierID, tierModel string
+	tierBeside := false
 	for _, e := range cat {
-		if e.Group != "" || e.Provider.ID != pid || !strings.HasSuffix(e.Model, "/"+bare) {
+		if e.Group != "" || e.Provider.ID != pid {
 			continue
 		}
-		if dir != "" && e.Model == dir+bare {
-			return e.ID + strings.TrimPrefix(asked, bare)
+		if e.Model == bare || strings.HasSuffix(e.Model, "/"+bare) {
+			if e.Model == bare || dir != "" && e.Model == dir+bare {
+				return e.ID + strings.TrimPrefix(asked, bare)
+			}
+			if found == "" {
+				found = e.ID + strings.TrimPrefix(asked, bare)
+			}
+			continue
 		}
-		if found == "" {
-			found = e.ID + strings.TrimPrefix(asked, bare)
+		// the tier's stand-in: beside the picked model first, then the
+		// newest version
+		m := claudeModel(e)
+		if m == "" || claudeTier(m) != tier {
+			continue
+		}
+		beside := dir != "" && strings.HasPrefix(e.Model, dir)
+		if tierID == "" || beside && !tierBeside || beside == tierBeside && m > tierModel {
+			tierID, tierModel, tierBeside = e.ID, m, beside
 		}
 	}
-	return found
+	if found != "" {
+		return found
+	}
+	if tierID != "" {
+		return tierID + strings.TrimPrefix(asked, bare)
+	}
+	return ""
 }
 
 // desktopDefault is the model a request Desktop sends before any turn has
@@ -589,6 +936,195 @@ func desktopDefault(asked string) string {
 	return shown[0].ID
 }
 
+// desktopSelectorRoots are the Claude-3p folders Desktop keeps its model
+// menus' choices in (desktopChosen): every set desktopdir finds, and the
+// isolated Desktop's folder (#5671) when it is there (the newest choice
+// counts). A test sets its own.
+var desktopSelectorRoots = func() []string {
+	home, _ := os.UserHomeDir()
+	var out []string
+	if iso := desktopdir.Isolated(desktopdir.OS, home); iso != "" {
+		if fi, err := os.Stat(iso); err == nil && fi.IsDir() {
+			out = append(out, iso)
+		}
+	}
+	for _, d := range desktopdir.Sets(desktopdir.OS, home, appdir.Getenv) {
+		if d.ThreeP != "" {
+			out = append(out, d.ThreeP)
+		}
+	}
+	return out
+}
+
+// desktopSurfaces are Desktop's model menus (bC in its app.asar 2.7032),
+// in the order desktopChosen takes them: its Code tab first, the one
+// magpie's users run, then Cowork, which can be turned off, then Chat.
+var desktopSurfaces = []string{"code", "cowork", "chat"}
+
+// desktopChosen is the model the user chose in one of Claude Desktop's
+// model menus that magpie still serves, by magpie's id for it, "" for
+// none. Desktop keeps each menu's choice in its userData (Claude-3p in
+// its 3p mode), in
+// local-agent-mode-sessions/<account>/<org>/cowork_account_settings.json:
+//
+//	{"__model_selector_state":{"code":{"model":<id>},"cowork":{…},"chat":{…}}}
+//
+// (wLt and zLt in its app.asar 2.7032, written as a menu's choice
+// changes; the newest such file is read). Desktop's check names a model
+// by its name (desktopProbe), so a chat on DeepSeek in the Code tab had
+// its check go to the first model listed, another provider's
+// (cybercaius on Discord, v0.1.2033). The newer of the two the user did
+// last wins: a turn sent after the file was last written goes first
+// (desktopPicked, the model that turn was for, while magpie serves it),
+// else the menus' choices in desktopSurfaces' order. Before, the last
+// session's model came first whenever any menu still held it, so a Code
+// tab switched off DeepSeek, its Cowork or Chat menu left on it, had the
+// check go on to DeepSeek while the chat went to the new model
+// (cybercaius on Discord, v0.1.2212). Read only for the check, as
+// Desktop starts and from Test connection; a file not read or not parsed
+// is no choice (desktopDefault), and a turn alone is not one either,
+// since it can be days old.
+//
+// A check that asks for the first menu's choice itself goes as asked:
+// CyberCaius (Discord, 11-20) had MiniMax in the menu, Desktop checked
+// MiniMax, and magpie sent it to a GLM model on another provider that a
+// turn had run on since. Each choice, and the turn's model, has to be one
+// magpie really serves now (desktopServes): a routing group since deleted
+// (#6719) or a model its provider no longer lists (SivanCola on #6719,
+// opencode-go/deepseek-flash, which OpenCode Go turned away with a 400)
+// is no choice, where before any id of a group or of a provider that is
+// on was taken.
+func desktopChosen(asked string) string {
+	var path string
+	var newest time.Time
+	for _, root := range desktopSelectorRoots() {
+		found, _ := filepath.Glob(filepath.Join(root, "local-agent-mode-sessions", "*", "*", "cowork_account_settings.json"))
+		for _, f := range found {
+			if fi, err := os.Stat(f); err == nil && fi.Mode().IsRegular() && (path == "" || fi.ModTime().After(newest)) {
+				path, newest = f, fi.ModTime()
+			}
+		}
+	}
+	if path == "" {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var v struct {
+		State map[string]struct {
+			Model string `json:"model"`
+		} `json:"__model_selector_state"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return ""
+	}
+	var chosen []string
+	for _, s := range desktopSurfaces {
+		// Desktop's id for it (claudeLooking), as magpie serves it
+		m := unprefixed(strings.TrimSpace(v.State[s].Model))
+		if m != "" && desktopServes(m) && !slices.Contains(chosen, m) {
+			chosen = append(chosen, m)
+		}
+	}
+	if len(chosen) == 0 {
+		return ""
+	}
+	// the check asks for the menu's choice itself: answered there, though
+	// a turn ran on another model since. Only the first menu's: the
+	// others hold Desktop's default (the first listed) unless the user
+	// changed them, and that is the model the check is moved off
+	if strings.TrimSuffix(unprefixed(asked), "[1m]") == strings.TrimSuffix(chosen[0], "[1m]") {
+		return asked
+	}
+	desktopPicked.Lock()
+	loadPicked()
+	picked, at := desktopPicked.model, desktopPicked.at
+	desktopPicked.Unlock()
+	// a turn sent after the menus last changed is the model the user is
+	// on now: a session switched to another model, or a menu still on the
+	// one it left
+	if picked != "" && at.After(newest) {
+		if m := unprefixed(picked); desktopServes(m) {
+			return m
+		}
+	}
+	return chosen[0]
+}
+
+// desktopServes: magpie can send a request for m somewhere now. Stricter
+// than !unserved, which takes any "group/" id and any id under a provider
+// that is on: a group deleted or renamed since (#6719), or a model its
+// provider no longer lists (opencode-go/deepseek-flash, SivanCola on
+// #6719), is not served. A provider whose list magpie doesn't have is
+// taken at its word: not knowing its models is not knowing m is gone.
+func desktopServes(m string) bool {
+	if m == "" || unserved(m) {
+		return false
+	}
+	if _, off := idOff(m); off {
+		return false
+	}
+	if _, ok := provider.GroupFor(m); ok {
+		return true
+	}
+	p, model, ok := provider.Resolve(m)
+	if !ok {
+		return false
+	}
+	id := strings.TrimSuffix(m, "[1m]")
+	if provider.IsGroupRef(id) || catalogNames.get(struct{}{}, namesInCatalog)[id] {
+		return true
+	}
+	if len(p.Available()) == 0 && len(p.Exposed()) == 0 {
+		return true
+	}
+	return provider.ServesModel(p, model)
+}
+
+// desktopProbe: the request is Claude Desktop's check that a gateway
+// answers, which it runs as it starts and from its gateway settings' Test
+// connection (lWt in its app.asar, 2.7032):
+//
+//	{"model":<id>,"max_tokens":1,"messages":[{"role":"user","content":"."}]}
+//
+// on the shortest id of /v1/models with haiku in it, else sonnet, else
+// opus (YT): a model Desktop picks by its name, not one the user chose.
+// It is asked of the model chosen in Desktop's menus (desktopChosen),
+// else of Desktop's default model (desktopDefault, the
+// first listed: "the default model (the first listed model)", as its
+// settings say). Sent as a title is, to the model the last session ran
+// on, it went to a relay's GPT model the user had left days before and
+// was turned away there, shown as the haiku rejected (CyberCaius on
+// Discord, v0.1.1838).
+func desktopProbe(body []byte) bool {
+	var v struct {
+		MaxTokens int               `json:"max_tokens"`
+		System    json.RawMessage   `json:"system"`
+		Tools     json.RawMessage   `json:"tools"`
+		Messages  []json.RawMessage `json:"messages"`
+	}
+	if json.Unmarshal(body, &v) != nil || v.MaxTokens != 1 || len(v.System) > 0 || len(v.Tools) > 0 || len(v.Messages) != 1 {
+		return false
+	}
+	var m struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	return json.Unmarshal(v.Messages[0], &m) == nil && m.Role == "user" && m.Content == "."
+}
+
+// desktopProbeTokens is the reply Desktop's check is asked for upstream:
+// OpenAI's models refuse fewer than 16 output tokens, and a relay in front
+// of one (AnyRouter: "bad response status code 400") passes on no floor
+// to ask again at (tokenFloor). Desktop reads only whether it is answered.
+const desktopProbeTokens = 16
+
+// KindDesktopCheck is the kind a Claude Desktop check (desktopProbe) is
+// recorded with, so the Routing page and the ledger tell it from a turn.
+const KindDesktopCheck = "connection_check"
+
 // desktopTitlePrompt is how the system prompt Claude Desktop asks a
 // session's title and branch name with starts (dcr in its app.asar), sent
 // by its own client or, when that fails, as Claude Code's --system-prompt.
@@ -597,7 +1133,7 @@ const desktopTitlePrompt = "You write short session titles."
 // desktopTitle: the request's system prompt is Desktop's title prompt, as a
 // string (Desktop's client) or one of its text blocks (Claude Code's).
 func desktopTitle(body []byte) bool {
-	if !bytes.Contains(body, []byte(desktopTitlePrompt)) {
+	if !bodyHas(body, desktopTitlePrompt) {
 		return false
 	}
 	var v struct {
@@ -633,10 +1169,61 @@ func small(body []byte) bool {
 	return json.Unmarshal(body, &v) == nil && v.MaxTokens > 0 && v.MaxTokens <= 4096
 }
 
+// desktopSearchHelper is a Desktop search taken by its served haiku pick,
+// so it is not a subagent's tool turn.
+func desktopSearchHelper(agent string, body []byte) bool {
+	return agent == "claude-desktop" && desktopSearchCall(body) && desktopSearchTier() != ""
+}
+
+// desktopSearchTier is the served pick for Desktop's haiku tier, or ""
+// when WebSearch keeps its existing routing.
+func desktopSearchTier() string {
+	m := DesktopTiers()["haiku"]
+	if m == "" || unserved(m) {
+		return ""
+	}
+	return m
+}
+
+// desktopSearchCall is Claude Code's WebSearch subrequest: only the server
+// search tool, named web_search, with a tool_choice that lets it be called.
+// Claude Code's option names the tool, but the request it sends (2.1.317 to
+// 2.1.330) carries tool_choice auto, so auto, any and the tool by name are
+// all the search; none, or another tool by name, is not. The request always
+// has a tool_choice, which keeps the decode off every other body. Desktop's
+// gateway mode disables GrowthBook, so its small-model flag defaults off and
+// it asks on the session's model even when haiku is picked.
+func desktopSearchCall(body []byte) bool {
+	if !bodyHas(body, `"tool_choice"`) || !bodyHas(body, `web_search_`) {
+		return false
+	}
+	var v struct {
+		Tools []struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		} `json:"tools"`
+		ToolChoice struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		} `json:"tool_choice"`
+	}
+	if json.Unmarshal(body, &v) != nil || len(v.Tools) != 1 ||
+		!strings.HasPrefix(v.Tools[0].Type, "web_search_") || v.Tools[0].Name != "web_search" {
+		return false
+	}
+	switch v.ToolChoice.Type {
+	case "auto", "any":
+		return true
+	case "tool":
+		return v.ToolChoice.Name == "web_search"
+	}
+	return false
+}
+
 // hasTools: the request offers the model tools (Anthropic's, Chat's and
 // Responses' "tools" alike).
 func hasTools(body []byte) bool {
-	if !bytes.Contains(body, []byte(`"tools"`)) {
+	if !bodyHas(body, `"tools"`) {
 		return false
 	}
 	var v struct {

@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Calcium-Ion/moejs"
+	"github.com/MoeForge/moejs"
 
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/plugin"
 )
 
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
@@ -35,7 +36,21 @@ func (Chain) Begin(info gwmw.Info) gwmw.Run {
 }
 
 // On counts the middleware plugins.json has on, whether or not it loads.
-func On() int { return len(middlewares()) }
+// A plugin of the user's own whose files can't be read now counts: what
+// it has is unknown, never nothing.
+func On() int {
+	n := 0
+	for _, e := range plugin.Load().Plugins {
+		if e.Off {
+			continue
+		}
+		t := plugin.Target(e.Spec)
+		if file, _ := plugin.Middleware(t); file != "" || plugin.Held(t) != "" {
+			n++
+		}
+	}
+	return n
+}
 
 // Run is the middleware of one request. Each middleware's hooks run in
 // one runtime for the whole request, so they share ctx.state.
@@ -68,6 +83,20 @@ func (r *Run) End() {
 		if in != nil {
 			r.set.list[i].put(in)
 			r.insts[i] = nil
+		}
+	}
+}
+
+// letGo lets the runtimes drop the request's body as its hooks were
+// given it, and what they made of it: a runtime is the request's until its
+// reply has streamed, minutes on a long one, and kept a long context's
+// body alive all that time, ~10 MB a 7 MB body (#3383). ctx, and what
+// ctx.state holds, stay. Not after each onEvent: an event is small, and
+// its hooks run a thousand times a reply.
+func (r *Run) letGo() {
+	for _, in := range r.insts {
+		if in != nil {
+			in.rt.ReleaseCallData()
 		}
 	}
 }
@@ -130,6 +159,7 @@ func (r *Run) Request(body []byte) ([]byte, *Reject) {
 	if r == nil {
 		return body, nil
 	}
+	defer r.letGo()
 	for i, m := range r.set.list {
 		if !m.hasReq {
 			continue
@@ -159,6 +189,7 @@ func (r *Run) Tried(body []byte, to gwmw.To) []byte {
 	if r == nil {
 		return body
 	}
+	defer r.letGo()
 	b, _ := json.Marshal(to)
 	for i, m := range r.set.list {
 		if !m.hasProv {

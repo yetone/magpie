@@ -23,6 +23,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # A fixed epoch, never the commit's time: buildx passes it to both
+    # builds, and rewrite-timestamp below clamps every file and folder time
+    # in the image's own layers to it (debian's are left as they are). The
+    # folders a COPY --link makes take the build's clock otherwise, so a
+    # build with a cold cache gave node, npm and uv new layer digests and
+    # every user downloaded them again (chen on Discord). The image's
+    # created date reads 1970 with it, as distroless's does. Changing this
+    # value changes every one of those layers once.
+    env:
+      SOURCE_DATE_EPOCH: 0
     steps:
       - uses: actions/checkout@v5
 
@@ -54,6 +64,10 @@ jobs:
           # a NAS panel's terminal opens bash or sh, with magpie on PATH
           docker exec smoke /bin/bash -c 'magpie healthcheck && ls /config >/dev/null'
           docker exec smoke /bin/sh -c 'echo sh works'
+          # what the Library's MCP servers start with, as the nonroot user
+          # (Passings_z on X: "npx not found"); python's first run would
+          # download one, so it is only found here
+          docker exec smoke /bin/sh -c 'node -v && npm -v && npx -v && uvx --version && uv --version && command -v python3 python'
 
           CODE=$(curl -s -o /tmp/body.json -w '%{http_code}' \
             -H 'Authorization: Bearer magpie' -H 'Content-Type: application/json' \
@@ -74,12 +88,13 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           provenance: false
           push: ${{ github.event_name != 'pull_request' }}
           build-args: |
             VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
           outputs: |
-            type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true
+            type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,rewrite-timestamp=true
           cache-from: type=gha,scope=${{ matrix.platform }}
           cache-to: type=gha,scope=${{ matrix.platform }},mode=max
 
@@ -141,7 +156,7 @@ jobs:
           fi
           DIGEST_ARGS=()
           for d in *; do DIGEST_ARGS+=("$IMAGE@sha256:$d"); done
-          docker buildx imagetools create "${TAGS[@]}" "${DIGEST_ARGS[@]}"
+          docker buildx imagetools create --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${TAGS[@]}" "${DIGEST_ARGS[@]}"
           docker buildx imagetools inspect "$IMAGE:$REF_TAG"
           DIGEST=$(docker buildx imagetools inspect "$IMAGE:$REF_TAG" --format '{{json .}}' | jq -r '.manifest.digest')
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"

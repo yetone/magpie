@@ -87,24 +87,24 @@ func idOff(id string) (string, bool) {
 
 // refuseOff answers a request for a disabled model with its 403 in proto's
 // shape; false when the model isn't disabled.
-func refuseOff(w http.ResponseWriter, proto provider.Protocol, id string) bool {
+func refuseOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string) bool {
 	msg, off := idOff(id)
 	if off {
-		writeError(w, proto, http.StatusForbidden, msg)
+		writeError(w, proto, http.StatusForbidden, toldOff(r, id, msg))
 	}
 	return off
 }
 
 // countOff is refuseOff for count_tokens, id resolved as the count is: a
 // bare group's name, an auto group's stand-in.
-func countOff(w http.ResponseWriter, proto provider.Protocol, id string) bool {
+func countOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string) bool {
 	if gid, ok := provider.GroupFor(id); ok {
 		id = gid
 	}
 	if sid, ok := provider.AutoStandIn(id); ok {
 		id = sid
 	}
-	return refuseOff(w, proto, id)
+	return refuseOff(w, r, proto, id)
 }
 
 // codexNativeOff is the refusal for one of Codex's own models, asked at

@@ -13,25 +13,31 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/fx"
+	pr "github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	stats "github.com/yetone/magpie/internal/usage"
 )
 
-// costCurrency and costRate are cost's currency and, for cny, the
-// CNY-per-USD rate to show it at — loadCostCurrency sets them once at a
-// command's start, not again for every row it prints.
+// costSettings, costRate and costYuan are Settings' currency choice, the
+// CNY-per-USD rate to show a cost in yuan at, and, for the choice
+// "provider", the providers that sell in yuan — loadCostCurrency sets
+// them once at a command's start, not again for every row it prints.
 var (
-	costCurrency = "usd"
+	costSettings settings.Settings
 	costRate     float64
+	costYuan     map[string]bool
 )
 
-// loadCostCurrency reads Settings' currency choice and, only for cny, the
-// exchange rate (internal/fx, its own 12h cache — this asks the network
-// only when that's stale).
+// loadCostCurrency reads Settings' currency choice and, only when a cost
+// may be in yuan, the exchange rate (internal/fx, its own 12h cache —
+// this asks the network only when that's stale).
 func loadCostCurrency() {
-	costCurrency = settings.Load().Currency
-	costRate = 0
-	if costCurrency == "cny" {
+	costSettings = settings.Load()
+	costRate, costYuan = 0, nil
+	if costSettings.Currency == settings.CurrencyByProvider {
+		costYuan = pr.YuanPricedSet()
+	}
+	if costSettings.Currency != "usd" && costSettings.Currency != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		costRate = fx.Get(ctx).CNYPerUSD
 		cancel()
@@ -47,6 +53,33 @@ func loadCostCurrency() {
 // take --days.
 func usageCmd(args []string) error {
 	return usageTo(os.Stdout, args)
+}
+
+// lastWindow reads --last's value: a Go duration (24h, 90m) or a number of
+// days, which time.ParseDuration has no unit for — "1d", "1.5d" and
+// "1.5 days", the last of them the help text's own example (#8195).
+func lastWindow(v string) (time.Duration, error) {
+	raw := strings.TrimSpace(v)
+	s := strings.ToLower(raw)
+	n, inDays := s, false
+	for _, unit := range []string{"days", "day", "d"} {
+		if rest, ok := strings.CutSuffix(s, unit); ok {
+			n, inDays = strings.TrimSpace(rest), true
+			break
+		}
+	}
+	if !inDays {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return 0, fmt.Errorf("not a duration: %q (24h, 90m, 1d)", v)
+		}
+		return d, nil
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f > 100*365 {
+		return 0, fmt.Errorf("not a number of days: %q", v)
+	}
+	return time.Duration(f * 24 * float64(time.Hour)), nil
 }
 
 func usageTo(out io.Writer, args []string) error {
@@ -84,7 +117,10 @@ func usageTo(out io.Writer, args []string) error {
 			return false, nil
 		}
 		d, err := parse(v)
-		if err != nil || d <= 0 {
+		if err != nil {
+			return true, fmt.Errorf("%s: %v\n%s", flag, err, how)
+		}
+		if d <= 0 {
 			return true, fmt.Errorf("%s takes a %s greater than zero, not %q\n%s", flag, strings.TrimPrefix(flag, "--"), v, how)
 		}
 		last = d
@@ -100,7 +136,7 @@ func usageTo(out io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
-	if lastTaken, err := take("--last", time.ParseDuration); err != nil {
+	if lastTaken, err := take("--last", lastWindow); err != nil {
 		return err
 	} else if daysTaken && lastTaken {
 		return fmt.Errorf("take --days or --last, not both\n%s", how)
@@ -219,7 +255,7 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 			if s.Tokens() > 0 {
 				share = fmt.Sprintf("%3.0f%%", 100*float64(g.Tokens())/float64(s.Tokens()))
 			}
-			fmt.Fprintln(out, "  "+pad(name(g), w), muted.Render(share), pad(fmtTokens(g.Tokens()), 7), faint.Render(pad(plural(g.Calls, "call"), 10)), cost(g.Totals), faint.Render(speed(g.Totals)), muted.Render(stats.FormatCredits(g.Totals)))
+			fmt.Fprintln(out, "  "+pad(name(g), w), muted.Render(share), pad(fmtTokens(g.Tokens()), 7), faint.Render(pad(plural(g.Calls, "call"), 10)), costOf(g.Totals, g.Provider), faint.Render(speed(g.Totals)), muted.Render(stats.FormatCredits(g.Totals)))
 		}
 	}
 	provider := func(id string) string {
@@ -236,16 +272,14 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 	})
 	table("models", s.Models, func(g stats.Group) string {
 		if g.Provider == stats.UnknownProvider {
-			return provider(g.Provider) + "/" + g.Model
+			return provider(g.Provider) + "/" + g.PickedName()
 		}
 		return g.ID
 	})
 	if len(s.ProviderKeys) > 0 {
 		table("upstream provider keys", s.ProviderKeys, func(g stats.Group) string {
-			name := g.ProviderKeyName
-			if name == "" {
-				name = g.ProviderKeyID
-			}
+			// by the name the key has now, as an account is
+			name := pr.KeyShownOf(g.Provider, g.ProviderKeyID, g.ProviderKeyName)
 			if name == "" {
 				name = "key not recorded"
 			}
@@ -254,7 +288,8 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 	}
 	if len(s.Accounts) > 0 {
 		table("accounts", s.Accounts, func(g stats.Group) string {
-			who := g.Account
+			// by the name the user gave it now (plugins#310)
+			who := pr.AccountShownOf(g.Provider, g.Account)
 			if who == "" {
 				who = "account not recorded"
 			}
@@ -347,14 +382,23 @@ func credits(t stats.Totals) string {
 	return ""
 }
 
-// cost renders list-price cost, saying when some calls could not be
-// priced, in costCurrency at costRate (set once per command by
-// loadCostCurrency).
-func cost(t stats.Totals) string {
+// cost renders a list-price cost of several providers' calls, saying
+// when some could not be priced, in the currency Settings shows a total in
+// at costRate (set once per command by loadCostCurrency).
+func cost(t stats.Totals) string { return costOf(t, "") }
+
+// costOf is cost of one provider's calls, in the currency Settings shows
+// that provider's in (its own, with the choice "provider"); "" is a sum
+// of several.
+func costOf(t stats.Totals, providerID string) string {
 	if t.Cost == 0 && t.Unpriced > 0 {
 		return faint.Render("no price")
 	}
-	s := stats.FormatCost(t.Cost, costCurrency, costRate)
+	cncy := costSettings.TotalCostIn()
+	if providerID != "" && providerID != stats.UnknownProvider {
+		cncy = costSettings.CostIn(costYuan[providerID])
+	}
+	s := stats.FormatCost(t.Cost, cncy, costRate)
 	if t.Unpriced > 0 {
 		s += muted.Render("+")
 	}

@@ -2,9 +2,11 @@ package provider
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -110,6 +112,56 @@ func TestBalanceTrendRunsOut(t *testing.T) {
 	}
 }
 
+// TestBalanceTrendUsedUpSaysNoRunsOut (nb5p on Discord): a DeepSeek
+// balance read at ¥-0.03, spent about ¥0.43 a day, was said to run out
+// in about a day as the line fitted through the readings before still
+// met zero ahead. Used up already, it has no runs-out; its pace and fit
+// are still told, and a balance above zero keeps its runs-out.
+func TestBalanceTrendUsedUpSaysNoRunsOut(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	day := func(n float64) time.Time { return now.Add(time.Duration(-n * 24 * float64(time.Hour))) }
+	// readings every six hours for four days, ¥0.43 a day from ¥3, then
+	// a day later ¥-0.03
+	var pts []BalancePoint
+	for x := 0.0; x <= 4; x += 0.25 {
+		pts = append(pts, BalancePoint{day(5 - x), math.Round((3-0.43*x)*100) / 100})
+	}
+	for _, last := range []float64{-0.03, 0} {
+		used := append(slices.Clone(pts), BalancePoint{now, last})
+		tr := balanceTrend(used, now)
+		if tr == nil || tr.FitFrom == nil || tr.PerDay <= 0 {
+			t.Fatalf("¥%v: trend = %+v, want its fit and pace", last, tr)
+		}
+		if tr.RunsOut != nil {
+			t.Fatalf("¥%v left: runs out %v, want none (used up)", last, tr.RunsOut)
+		}
+	}
+	tr := balanceTrend(append(slices.Clone(pts), BalancePoint{now, 0.01}), now)
+	if tr == nil || tr.RunsOut == nil {
+		t.Fatalf("¥0.01 left: trend = %+v, want a runs-out", tr)
+	}
+}
+
+// TestBalanceTrendNotFromAMorning: a balance spent through a working
+// morning, $5 of $100 in five hours, isn't said to run out in four days, the
+// morning's pace carried through the night; its points are drawn, and a day
+// of readings, the night's rest in it, is fitted (as plugins#1845's window
+// pace, skytechfyh).
+func TestBalanceTrendNotFromAMorning(t *testing.T) {
+	now := time.Date(2026, 12, 2, 5, 45, 0, 0, time.UTC)
+	h := func(n float64) time.Time { return now.Add(time.Duration(-n * float64(time.Hour))) }
+	morning := []BalancePoint{{h(5), 100}, {h(3.5), 98.6}, {h(2), 97.1}, {h(0), 95}}
+	tr := balanceTrend(morning, now)
+	if tr == nil || len(tr.Points) != 4 || tr.RunsOut != nil || tr.FitFrom != nil {
+		t.Fatalf("a morning's trend = %+v, want its points and no runs-out", tr)
+	}
+	day := append([]BalancePoint{{h(29), 102}, {h(24), 100.5}, {h(17), 100}}, morning...)
+	tr = balanceTrend(day, now)
+	if tr == nil || tr.RunsOut == nil || tr.RunsOut.Sub(now) < 10*24*time.Hour {
+		t.Fatalf("a day's trend = %+v, want a runs-out more than ten days off", tr)
+	}
+}
+
 // TestBalanceHistoryTwoCurrencies (gakki on Discord): DeepSeek tells an
 // account's CNY and USD balances in an order that changes between reads.
 // The card says them in one order every time, the money left first, and
@@ -167,5 +219,51 @@ func TestBalanceHistoryTwoCurrencies(t *testing.T) {
 		if cs := balanceCurrencies(s); cs != nil {
 			t.Errorf("%q read as currencies %+v", s, cs)
 		}
+	}
+}
+
+// TestBalanceOnlyCardHasTrend: a plugin's account told by a balance alone
+// (Raccoon's "6122 credits" with no window) is drawn over time as a key's
+// balance is (corddis_114 on Discord): each read is a point, and the card
+// read again carries the trend. A card with windows and a balance keeps its
+// windows' curve alone, and a failed read adds no point.
+func TestBalanceOnlyCardHasTrend(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t0 := time.Date(2026, 11, 4, 8, 0, 0, 0, time.UTC)
+	read := func(m int, balance string) []SubscriptionQuota {
+		wallet := quotaOfPlugin(SubscriptionQuota{Provider: "raccoon", Name: "Raccoon", User: "138****0000"},
+			plugin.Usage{Plan: "Free", Balance: balance})
+		windowed := quotaOfPlugin(SubscriptionQuota{Provider: "fakeco", Name: "FakeCo", User: "a@fake"},
+			plugin.Usage{Balance: "$3", Windows: []plugin.UsageWindow{{Name: "5 hours", Used: fptr(25)}}})
+		qs := []SubscriptionQuota{wallet, windowed}
+		noteCardHistory(qs, t0.Add(time.Duration(m)*time.Minute))
+		return qs
+	}
+	if got := read(0, "6122 credits"); got[0].BalanceTrend != nil {
+		t.Fatalf("one reading's trend = %+v, want none", got[0].BalanceTrend)
+	}
+	read(30, "6000 credits")
+	got := read(60, "5900 credits")
+	tr := got[0].BalanceTrend
+	if tr == nil || len(tr.Points) != 3 || tr.Points[0].Amount != 6122 || tr.Points[2].Amount != 5900 {
+		t.Fatalf("wallet's trend = %+v, want its three readings", tr)
+	}
+	if got[1].BalanceTrend != nil {
+		t.Fatalf("windowed card's balance trend = %+v, want none", got[1].BalanceTrend)
+	}
+	h := readBalanceHist()
+	if pts := h[quotaHistKey("fakeco", "a@fake")]; len(pts) != 0 {
+		t.Fatalf("windowed card's balance kept: %+v", pts)
+	}
+	failed := quotaOfPlugin(SubscriptionQuota{Provider: "raccoon", Name: "Raccoon", User: "138****0000"},
+		plugin.Usage{Balance: "1 credits", Error: "401"})
+	noteCardHistory([]SubscriptionQuota{failed}, t0.Add(90*time.Minute))
+	if pts := readBalanceHist()[quotaHistKey("raccoon", "138****0000")]; len(pts) != 3 {
+		t.Fatalf("after a failed read, points = %+v, want the three", pts)
+	}
+	// the window's share is still kept as before
+	if lines := QuotaHistories(t0.Add(-time.Hour), "fakeco", ""); len(lines) != 1 {
+		t.Fatalf("windowed card's quota history = %+v", lines)
 	}
 }

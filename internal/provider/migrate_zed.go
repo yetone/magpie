@@ -13,7 +13,7 @@ import (
 func init() {
 	movers["zed"] = &mover{
 		pkg:    "@magpie-community/opencode-zed-auth",
-		min:    "0.1.10", // the organization with a plan is picked, and a 402 for the saved one moves the account (plugins#232); 0.1.9: a signed-in account whose model list was never read says why; 0.1.8: a free account's plan reads "No plan", as the built-in's; 0.1.6: a failure's status and its sign-in mark as the built-in's; a model token refused while listing marks the account
+		min:    "0.1.18", // 0.1.18: each request names its thread_id and prompt_id, as Zed's editor does, so a conversation is one thread to Zed's cloud (Yezike-yyy, plugins#731); the reasons for earlier mins are in this line's git history
 		agents: []string{"zed"},
 		out: func() ([]Moving, error) {
 			var out []Moving

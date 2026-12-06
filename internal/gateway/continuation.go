@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -40,18 +41,38 @@ const streamRetries = 2
 // again on the same account before it fails: once while its stream is
 // held, which the request then asks again, or of another account — or the
 // group of its next member — and as often as a cut reply once the client
-// has the stream, when nobody asks again after it.
+// has the stream, when nobody asks again after it. A held try whose
+// reasoning went through as it came (Gemini's on the last candidate,
+// LuckymanJC on Discord) is past the request's asking again, so it is
+// asked once more here in its place.
 func emptyRetries(w http.ResponseWriter, ctx context.Context) int {
-	if h, ok := w.(*holdWriter); ok && h.mayAskAgain() || inGroupTry(ctx) {
+	h, ok := w.(*holdWriter)
+	if ok && h.mayAskAgain() || inGroupTry(ctx) {
 		return 1
+	}
+	if ok && h.thoughtOnly() {
+		return streamRetries + 1
 	}
 	return streamRetries
 }
+
+// emptyAccounts is how many accounts of one model may answer a request
+// with a reply that said nothing before the rest of its accounts aren't
+// asked: the same conversation ends empty on whichever account it is sent
+// to, and each ask took minutes on a long one (vhjjkkhg on X: 8 to 9 tries
+// over 10+ minutes). The others of its group, and other providers, are.
+const emptyAccounts = 2
 
 // loopReasks is how many times a reply whose reasoning was stuck in a
 // loop (loopGuard) before it said anything is asked again in place, rather
 // than ended with the loop's error.
 const loopReasks = 1
+
+// cutReasks is how many times a try a plugin ended on its upstream's
+// stream dying mid-call (plugins#38) is asked again where it stood, before
+// the next member is (#2873): the parser reads the same, the cut doesn't
+// come again.
+const cutReasks = 1
 
 // errStreamCut ends a reply's read once its error event is in hand,
 // without waiting on a vendor that keeps the connection open after it.
@@ -64,6 +85,43 @@ var errStreamCut = errors.New("stream cut mid-reply")
 // and be whole, so Chat is not one.
 var errEndedShort = errors.New("the reply ended before it was complete")
 
+// errDoneSaid ends a reply's read at the [DONE] a Chat upstream says its
+// reply over with: the reply is whole by its protocol, its usage in the
+// chunks before it, and a vendor that holds the connection after it — a
+// relay slow to hang up (#5936) — kept the client waiting on the
+// translated reply's end, said only when the reading gave up, until the
+// client gave up first.
+var errDoneSaid = errors.New("the stream said its reply over")
+
+// endsAtProbeCap says whether a reply that stopped short of its end, its
+// connection closed cleanly, is taken as one that ended at its length:
+// the request capped it at a short probe's worth (cutVoidTokens) and the
+// reply spent some of it, thinking or saying something. A vendor that
+// ends a reply at max_tokens with no closing event looks the same as one
+// that cut it, and a reply asked for 16 tokens that thought them all is
+// what such an ending most likely is: Open Design's glm-5.3-flash always
+// thinks, spent a model test's 16 tokens on it and ended after
+// content_block_stop, with no message_delta or message_stop, so every
+// plain test of it through a remote magpie was a 502 waited out through
+// the patience (plugins#827). A larger reply that ends so is still a cut,
+// and so is a Gemini or Code Assist one of any size: Gemini ends every
+// reply with its finishReason, MAX_TOKENS included, so one without it was
+// cut (vertexCut, asked for 256, TestGeminiUpstreamEndedShort).
+func endsAtProbeCap(proto provider.Protocol, capped int, spent bool) bool {
+	return (proto == provider.Anthropic || proto == provider.Responses) &&
+		spent && capped > 0 && capped <= cutVoidTokens
+}
+
+// spends says whether an event spent some of a reply's tokens: text,
+// a call, reasoning, a search or an image.
+func spends(ev Event) bool {
+	switch ev.Kind {
+	case KThink, KSealed:
+		return true
+	}
+	return saysSomething(ev)
+}
+
 // geminiEnds says whether a Gemini chunk ends the reply, as replyEnds
 // does for events that name their type. Gemini's and Code Assist's chunks
 // name none and there is no [DONE]: the last one is the one whose
@@ -75,7 +133,7 @@ var errEndedShort = errors.New("the reply ended before it was complete")
 // a reply said nothing, and is the empty reply's to answer (#667), not a
 // cut one's.
 func geminiEnds(data []byte) bool {
-	if !bytes.Contains(data, []byte(`"finishReason"`)) && bytes.Contains(data, []byte(`"candidates"`)) {
+	if !bodyHas(data, `"finishReason"`) && bodyHas(data, `"candidates"`) {
 		return false
 	}
 	type chunk struct {
@@ -112,6 +170,13 @@ func geminiKin(actual provider.Protocol) bool {
 	return actual == provider.Gemini || actual == provider.CodeAssist
 }
 
+// commandCodeHost is Command Code's API, whose every whole reply carries
+// a finish_reason: 665 requests in a reporter's day, 624 ended with one,
+// and the 20 that didn't were turns its slow starts lost to a killed
+// worker, each a 200 with no stop its client read as "Stream ended
+// without finish_reason" (esp32gallery on #2471).
+const commandCodeHost = "api.commandcode.ai"
+
 // saysItsEnd tells whether every whole reply of p in proto, serving model,
 // says it ended, so a stream that stops short of that is a reply cut
 // short: Anthropic's message_stop, Responses' response.completed, a
@@ -124,29 +189,44 @@ func geminiKin(actual provider.Protocol) bool {
 // Discord). When the last chunk counted the reply's usage, which that API
 // sends only once its generation is done, only the finish_reason was lost
 // and it is filled in (chatTail); without it the cut is said as one.
-// Other Chat APIs may end a whole reply with neither a finish_reason nor
-// [DONE], so only a failed read is a cut there.
+// Command Code's is the same kind, its killed workers leaving the turn
+// with no closing chunk at all (esp32gallery on #2471). Other Chat APIs
+// may end a whole reply with neither a finish_reason nor [DONE], so only
+// a failed read is a cut there.
 func saysItsEnd(p provider.Provider, proto provider.Protocol, model string) bool {
 	switch {
 	case proto == provider.Anthropic, proto == provider.Responses, geminiKin(proto):
 		return true
 	case proto == provider.Chat:
-		return geminiCompat(p.Host(), model)
+		return geminiCompat(p.VendorHost(), model) || p.VendorHost() == commandCodeHost
 	}
 	return false
 }
 
 // chatTail follows a Chat stream's chunks for a Gemini OpenAI-compatible
 // reply that ended without its finish_reason (saysItsEnd): whether its
-// last chunk counted the usage and whether it made calls.
-type chatTail struct{ usage, calls bool }
+// last chunk counted the usage and whether it made calls. A reply asked
+// whole is read through it too, for whether it said anything (said), and
+// a stream for whether it carried anything at all (void).
+type chatTail struct{ usage, calls, text, thought bool }
 
 func (t *chatTail) see(data []byte) {
 	var v struct {
 		Choices []struct {
 			Delta struct {
-				ToolCalls []json.RawMessage `json:"tool_calls"`
+				Content          string            `json:"content"`
+				Refusal          string            `json:"refusal"`
+				ToolCalls        []json.RawMessage `json:"tool_calls"`
+				FunctionCall     json.RawMessage   `json:"function_call"`
+				ReasoningContent json.RawMessage   `json:"reasoning_content"`
+				Reasoning        json.RawMessage   `json:"reasoning"`
+				ReasoningText    json.RawMessage   `json:"reasoning_text"`
+				ReasoningDetails []json.RawMessage `json:"reasoning_details"`
 			} `json:"delta"`
+			Message struct {
+				Content   string            `json:"content"`
+				ToolCalls []json.RawMessage `json:"tool_calls"`
+			} `json:"message"`
 		} `json:"choices"`
 		Usage *cUsage `json:"usage"`
 	}
@@ -155,8 +235,34 @@ func (t *chatTail) see(data []byte) {
 	}
 	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)
 	for _, c := range v.Choices {
-		t.calls = t.calls || len(c.Delta.ToolCalls) > 0
+		d := c.Delta
+		t.calls = t.calls || len(d.ToolCalls) > 0 || rawSays(d.FunctionCall) || len(c.Message.ToolCalls) > 0
+		t.text = t.text || d.Content != "" || d.Refusal != "" || c.Message.Content != ""
+		t.thought = t.thought || rawSays(d.ReasoningContent) || rawSays(d.Reasoning) || rawSays(d.ReasoningText) || len(d.ReasoningDetails) > 0
 	}
+}
+
+// rawSays tells whether a JSON value carries something: not left out,
+// null or an empty string.
+func rawSays(raw json.RawMessage) bool {
+	s := string(bytes.TrimSpace(raw))
+	return s != "" && s != "null" && s != `""`
+}
+
+// void tells whether a stream carried nothing at all: no text, no call,
+// no reasoning. One that also never gave a finish_reason is no reply,
+// only its usage frame and [DONE] (Copilot's gemini-4-hydrogen,
+// @yuushabu_buyinn on X: dsh said "Stream ended without finish_reason"),
+// and fails as an empty reply (emptyReply), relayed as translated.
+func (t chatTail) void() bool {
+	return !t.text && !t.calls && !t.thought
+}
+
+// said tells whether the reply said anything an agent shows or acts on:
+// text or a call. Thinking is not said (#2972): a reply that spent its
+// whole budget on it said nothing.
+func (t chatTail) said() bool {
+	return t.text || t.calls
 }
 
 // finish is the finish_reason a reply that ended without one is given:
@@ -195,6 +301,19 @@ func inGroupTry(ctx context.Context) bool {
 	return v
 }
 
+// fallbackKey marks a try with another candidate after it: a model's next
+// account, provider or group member.
+type fallbackKey struct{}
+
+func withFallback(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fallbackKey{}, true)
+}
+
+func hasFallback(ctx context.Context) bool {
+	v, _ := ctx.Value(fallbackKey{}).(bool)
+	return v
+}
+
 // prefillHow is how the upstream a reply is translated to goes on from
 // the part of it the client has, sent back as the conversation's last
 // assistant message: an Anthropic Messages upstream natively, a Chat one
@@ -207,7 +326,7 @@ func prefillHow(p provider.Provider, to provider.Protocol, model string) string 
 	case provider.Anthropic:
 		return "anthropic"
 	case provider.Chat:
-		return chatPrefill(p.Host(), model)
+		return chatPrefill(p.VendorHost(), model)
 	}
 	return ""
 }
@@ -369,19 +488,35 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	}
 	var failed, failedCode string
 	var failedStatus int
+	// errNamed: the status the last try's error event named for itself,
+	// 0 when it named none or the try failed otherwise
+	var errNamed int
 	var cut, errSent bool
 	var empty bool // a reply in this protocol that says nothing fails (#667)
 	// counts: a reply in this protocol counts its tokens, and one that
 	// said nothing and counted none fails too (repliesCounted, #2086)
 	var counts bool
+	// voids: a reply in this protocol cut at its length that says nothing
+	// fails at once, asked again nowhere (cutVoid, #2972); one that said
+	// nothing and never gave a finish_reason fails as an empty reply
+	// (Copilot's gemini-4-carbon, now and then, answered 200 with only a
+	// usage frame, which went to Codex as a response.completed with
+	// nothing in it: codealc on X)
+	var voids bool
+	// named: the reply limit the client named, which a void's error
+	// names (a limit asked for in its place, voidRoom, isn't the agent's)
+	named := request.MaxTokens
 	empties := 0 // the times such a reply was asked again here
 	said, stop := false, ""
 	var kept []Event       // the reply's end, while nothing is said in it
 	var before, this Usage // what the tries before this one billed, and this try
+	tried := false         // a try began: the next one's prompt is the reply's (restart)
 	// spoke: the reply has said something, a text or a call; relooped: this
 	// try's reasoning was found stuck in a loop before it had, and it is
 	// let go to ask again (loopReasks)
 	var spoke, relooped bool
+	// spent: this try spent some of the reply's tokens (endsAtProbeCap)
+	var spent bool
 	var summaryUpstream bool
 	reasks := 0
 	if h, ok := w.(*holdWriter); ok {
@@ -389,7 +524,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			// only reasoning nobody acts on: a text or a call the agent
 			// has would be said twice, and a continuation's prefill would
 			// be asked to go on with the loop
-			if !t.reasoning || spoke || cont.resume || reasks >= loopReasks || r.Context().Err() != nil {
+			if !t.reasoning || spoke || cont.resume || reasks >= loopReasks || r.Context().Err() != nil || p.PassesErrors() {
 				return false
 			}
 			reasks++
@@ -403,30 +538,47 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			return // the rest of a try let go for its loop
 		}
 		spoke = spoke || saysSomething(ev)
+		spent = spent || spends(ev)
 		switch ev.Kind {
 		case KThink, KSealed:
-			if ev.Kind == KThink && !summaryUpstream {
-				break
-			}
 			if h, ok := w.(*holdWriter); ok {
 				h.mu.Lock()
-				h.first.hidden = true
+				// the client's thinking block or reasoning item is the
+				// translator's, opened at the upstream's first reasoning
+				// event, not as the model began to think: whether the
+				// stream showed the reasoning being written is told by
+				// what the upstream sent (unseenReasoning)
+				h.first.translated = true
+				h.first.sealed = h.first.sealed || ev.Kind == KSealed && !h.first.upThought
+				h.first.upThought = true
+				if ev.Kind == KSealed || summaryUpstream {
+					h.first.hidden = true
+					h.first.summarized = h.first.summarized || ev.Kind == KThink
+				}
 				h.mu.Unlock()
 			}
 		case KError:
 			if ev.Code == "" && cont.possible() && !inGroupTry(r.Context()) {
 				// held while the reply may yet go on; sent when it can't
 				failed, failedCode, failedStatus, cut = ev.Text, ev.Code, ev.Status, true
+				errNamed = ev.Status
 				return
 			}
 			failed, failedCode, failedStatus = ev.Text, ev.Code, ev.Status
+			if ev.Code == "" {
+				// a refusal's status is magpie's, told by its code
+				errNamed = ev.Status
+			}
 			errSent = true
 		case KStart:
-			// the tries are each billed, so their usages are summed into
-			// the reply's — the client's and the ledger's (a cut try's is
+			// the tries are each billed: the earlier ones' prompts as the
+			// reply's Deferred, their output with this one's (after); the
+			// client is told this try's prompt (a cut try's counts are
 			// only what it said before the cut)
 			this = ev.Usage
-			ev.Usage = ev.Usage.plus(before, false)
+			ev.Usage = ev.Usage.after(before, false)
+			ev.Usage.restart = tried
+			tried = true
 			u.add(ev.Usage)
 			u.add(Usage{Served: ev.Model}) // the model the vendor says answered
 		case KUsage:
@@ -436,7 +588,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		case KStop:
 			stop = ev.Stop
 		}
-		if (empty || counts) && !said {
+		if (empty || counts || voids) && !said {
 			switch {
 			case saysSomething(ev):
 				said = true
@@ -461,6 +613,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// continuation's prefill away
 		cutBy, cutCode, cutErr := failed, failedCode, serr
 		failed, failedCode, failedStatus, cut, serr = "", "", 0, false, nil
+		errNamed, spent = 0, false
 		var held func() // what a textCallSee of this try holds back
 		req := request
 		if cont.resume {
@@ -469,7 +622,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		res, actual, err := s.forwardTranslated(r.Context(), p, to, req, model, r.Header)
 		if err != nil {
 			if !cont.resume {
-				return writeError(w, from, 502, p.Name+": "+err.Error()), err.Error()
+				return writeError(w, from, 502, nameOnce(p, err.Error())), err.Error()
 			}
 			serr = err
 		}
@@ -477,11 +630,17 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			u.RequestID = requestID(res.Header)
 			summaryUpstream = actual == provider.Responses || actual == provider.Gemini || actual == provider.CodeAssist
 			empty, counts = emptyFails(actual), repliesCounted(actual)
+			voids = cutVoidAt(actual)
+		}
+		if err == nil && res.StatusCode >= 400 && !cont.resume && p.PassesErrors() {
+			// the user leaves its errors to the client (errors=pass)
+			defer res.Body.Close()
+			return passError(w, p, from, actual, res, u)
 		}
 		if err == nil && res.StatusCode >= 400 {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 			res.Body.Close()
-			failed, failedStatus = p.Explain(p.Name+": "+provider.APIError(b, res.Status), res.StatusCode, b), res.StatusCode
+			failed, failedStatus = explained(p, model, res, b), res.StatusCode
 			if cont.resume && refusesPrefill(res.StatusCode, b) {
 				// a model that takes no prefill (forwardTranslated
 				// remembers it): the reply ends with what cut it, as a
@@ -494,13 +653,13 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			}
 			turnedAway := res.StatusCode == http.StatusTooManyRequests && antigravityTurnedAway(p, request.System, string(b))
 			if turnedAway {
-				failed += " — " + antigravityTurnedAwayHint
+				failed += " — " + antigravityHint(request.System)
 			}
 			if !cont.resume {
 				if turnedAway {
-					markAntigravityTurnsAway(w)
+					markAntigravityTurnsAway(w, request.System)
 				}
-				if p.Preset == "openrouter" && openRouterSharedPool(b) {
+				if p.VendorPreset() == "openrouter" && openRouterSharedPool(b) {
 					markOpenRouterSharedPool(w)
 				}
 				keepRetry(w.Header(), res.Header, b)
@@ -508,7 +667,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				if turnedAway {
 					u.ErrType = turnedAwayErrType
 				}
-				return writeVendorError(w, from, res.StatusCode, failed, b), failed
+				return writeVendorErrorFrom(w, from, actual, p, res, failed, b), failed
 			}
 		}
 		if err == nil && res.StatusCode < 400 {
@@ -523,7 +682,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					return writeError(w, from, 502, failed), failed
 				}
 			} else {
-				dec := decoderFor(p, actual)
+				dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
 				attemptSee := see
 				if names := textCallNames(request.Tools); names != nil {
 					t := &textCallSee{names: names, see: see}
@@ -531,10 +690,25 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				}
 				ended := false // the upstream said its reply ended
 				var tail chatTail
+				var found searchTally // the searches it ran by itself
+				// the client is kept alive while the upstream says
+				// nothing at all, its first event yet to come too: the
+				// upstream's 200 is in, and a holdWriter holds what is
+				// written for another candidate to answer still
+				var wmu sync.Mutex
+				heard, stopKeep := keepThroughSilence(keepaliveEvery, &wmu, func() {
+					if failed == "" && !cut && !relooped && sw.quiet() >= keepaliveEvery/2 {
+						enc.keepalive()
+					}
+				})
 				serr = readSSEAlive(rd, func(_, data string) error {
+					wmu.Lock()
+					defer wmu.Unlock()
+					heard()
 					tail.see([]byte(data))
+					found.see(actual, []byte(data))
 					st := upstreamStop([]byte(data))
-					u.add(Usage{Upstream: upstreamOf([]byte(data)), Stop: st, Tier: upstreamTier([]byte(data))})
+					u.add(Usage{Upstream: upstreamOf([]byte(data)), Stop: st, Tier: upstreamTier([]byte(data)), searches: found.count()})
 					ended = ended || replyEnds(actual, data, st)
 					if err := dec(data, attemptSee); err != nil {
 						return err
@@ -542,13 +716,30 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					if cut || relooped {
 						return errStreamCut
 					}
+					if saidOver(actual, data) {
+						// the upstream's own end: what the reply has is
+						// whole, hold or not (#5936)
+						return errDoneSaid
+					}
 					return nil
-				}, alive)
+				}, func() {
+					wmu.Lock()
+					defer wmu.Unlock()
+					heard()
+					alive()
+				})
+				stopKeep()
 				res.Body.Close()
-				if errors.Is(serr, errStreamCut) {
+				if errors.Is(serr, errStreamCut) || errors.Is(serr, errDoneSaid) {
+					// a cut's error event is in hand; a [DONE] said
+					// the reply over: neither is the read's to fail on
 					serr = nil
 				}
+				// a Chat reply that carried nothing at all but counted
+				// its usage is an empty one (chatTail.void), told below,
+				// not a cut nor one whose finish_reason alone was lost
 				if serr == nil && failed == "" && !ended && !relooped &&
+					!(actual == provider.Chat && tail.void() && tail.usage) &&
 					saysItsEnd(p, actual, model) && r.Context().Err() == nil {
 					// an Anthropic stream that just stopped — no
 					// stop_reason, no message_stop — or a Responses one
@@ -564,6 +755,14 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 						// finish_reason after its generation was done
 						u.add(Usage{Stop: fin})
 						serr = dec(string(finishChunk(fin)), attemptSee)
+					} else if endsAtProbeCap(actual, req.MaxTokens, spent) {
+						// a short probe's reply that stopped at its own
+						// small limit with no end said (plugins#827):
+						// ended at its length, as the vendor should have
+						// said
+						u.add(Usage{Stop: "length"})
+						serr = nil
+						attemptSee(Event{Kind: KStop, Stop: "length"})
 					}
 				}
 			}
@@ -589,8 +788,8 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if held != nil {
 				held()
 			}
-			if (empty || counts && uncounted(this)) && !said && answersNothing(stop) {
-				if empties < emptyRetries(w, r.Context()) && r.Context().Err() == nil {
+			if (empty || counts && uncounted(this) || voids && stop == "") && !said && answersNothing(stop) {
+				if empties < emptyRetries(w, r.Context()) && r.Context().Err() == nil && !p.PassesErrors() {
 					// asked again here first, for the agent to have the
 					// answer rather than the error: Gemini on a long
 					// conversation now and then ends with only its
@@ -611,7 +810,29 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				// and an agent told it tries again rather than end its
 				// turn (#667); a reply that said nothing has nothing to
 				// go on from, so it isn't continued
-				failed = p.Name + ": " + emptyReply
+				failed = emptyReplyFailed(p.Name, this)
+				break
+			}
+			if voids && replyCheck(r.Context()) == nil && cutVoid(stop, !said, this.Output, request.MaxTokens) {
+				// a void cut at its length fails at once, asked again
+				// nowhere: its budget is spent, and a second ask at the
+				// same max_tokens would mostly spend it twice over before
+				// the error (#2972, its review)
+				if request.MaxTokens <= 0 && s.noteVoid(p, model, this.Output) && r.Context().Err() == nil {
+					// the request named no limit, and the API's own
+					// default cut it: asked again here, once, for the
+					// room the model has (voidRoom), the reasoning the
+					// client has staying and the next try's following it
+					if n := roomedOutput(s.voidRoomOf(p.ID, model), contextOf(p, model), estimate(request)); n > 0 {
+						roomed := *request
+						roomed.MaxTokens, request = n, &roomed
+						before, this = before.plus(this, false), Usage{}
+						kept, stop = nil, ""
+						enc.keepalive()
+						continue
+					}
+				}
+				failed = cutVoidFailed(p.Name, named)
 				break
 			}
 			for _, ev := range kept {
@@ -626,7 +847,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// an error the client already has ends the reply: nothing of it
 		// goes on after it (a group member's mid-reply error fails the
 		// try at once, for the group's next member, #733)
-		if errSent || !cont.again(failedStatus, failedCode, again, r.Context()) {
+		if errSent || p.PassesErrors() || !cont.again(failedStatus, failedCode, again, r.Context()) {
 			if held != nil {
 				// what was held goes as the text it is, as it used to;
 				// a reply that goes on reads it again instead
@@ -651,13 +872,44 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	}
 	if failed != "" && markAntigravityRefused(w, p, request.System, failed) {
 		// the same refusal as the 429's, said inside the reply
-		if !strings.HasSuffix(failed, antigravityTurnedAwayHint) {
-			failed += " — " + antigravityTurnedAwayHint
+		if hint := antigravityHint(request.System); !strings.HasSuffix(failed, hint) {
+			failed += " — " + hint
 		}
 		u.ErrType = turnedAwayErrType
+	} else if errNamed >= 400 && errNamed < 600 && (serr == nil || errSent) {
+		// the upstream's error event named its own status (Google's 400
+		// INVALID_ARGUMENT in a 200 stream): the failure is booked and
+		// rested as it, a request's fault as one, as a relayed stream's
+		// is (namedStatusHeader, #4855). Antigravity's turning a prompt
+		// away is its own, above. An error the agent was sent is the
+		// try's last word: the holdWriter that read it stops the
+		// upstream, and the read's "context canceled" after it is not
+		// how the try failed (plugins#1563: agy-cli's 403 for an account
+		// Google suspended was booked as a 502, so the account was asked
+		// again and again)
+		noteSaidStatus(w, errNamed)
 	}
 	if !errSent {
-		enc.event(Event{Kind: KError, Text: failed, Code: failedCode})
+		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed})
 	}
 	return 200, failed
+}
+
+// saidOver reports whether an upstream event is its protocol's own last
+// word on a reply that went well: Chat's [DONE], Anthropic's message_stop,
+// Responses' completed, incomplete or failed. A relay that holds the
+// connection after it must not hold the translated reply's end (#5936).
+func saidOver(proto provider.Protocol, data string) bool {
+	switch proto {
+	case provider.Chat:
+		return strings.TrimSpace(data) == "[DONE]"
+	case provider.Anthropic:
+		return eventType(data) == "message_stop"
+	case provider.Responses:
+		switch eventType(data) {
+		case "response.completed", "response.incomplete", "response.failed":
+			return true
+		}
+	}
+	return false
 }

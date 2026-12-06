@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -29,6 +31,61 @@ const (
 	defaultBodyTimeout = 60 * time.Second
 )
 
+// codexBodyMost bounds codexBodyLimit on any machine.
+const codexBodyMost = 2 << 30
+
+// codexBodyLimit is the decoded limit of a turn on Codex's own backend
+// path (CodexPath, the relay, its WebSocket): a sixteenth of what
+// magpie's processes may use (bodyRoomSize's memory), defaultBodyLimit at
+// least and codexBodyMost at most. Codex keeps every image it generated
+// in the conversation, a ~3 MB PNG as ~4 MB of base64 each, and over
+// HTTP sends the conversation whole every turn: a session that generated
+// and revised images for a while went past 512 MB and got magpie's 413,
+// while Codex signed in to OpenAI directly kept going (dallascao on
+// Discord). One of Codex's own models is sent on to its sign-in as it
+// came, at about four times the body's size in Go heap at its peak; a
+// turn for a magpie model is translated, at several times that, and keeps
+// defaultBodyLimit (codexBackend). The bound still holds a zstd bomb: no
+// body decodes past it.
+func codexBodyLimit() int64 {
+	codexLimit.Lock()
+	defer codexLimit.Unlock()
+	if codexLimit.goos != memGOOS || codexLimit.root != memRoot || codexLimit.n == 0 {
+		limit, _ := memLimit(memGOOS, memRoot)
+		if limit <= 0 && memOwn() {
+			limit = proc.MemTotal()
+		}
+		codexLimit.goos, codexLimit.root = memGOOS, memRoot
+		codexLimit.n = min(max(limit/16, defaultBodyLimit), codexBodyMost)
+	}
+	return codexLimit.n
+}
+
+// codexLimit is codexBodyLimit as last read, for the memory it was read
+// from (memGOOS and memRoot change only in tests).
+var codexLimit struct {
+	sync.Mutex
+	goos, root string
+	n          int64
+}
+
+// codexLimitOf is the decoded limit of a request on Codex's own path to
+// s: its requestLimits' when set (a test's), else codexBodyLimit.
+func (s *Server) codexLimitOf() int64 {
+	if s.requestLimits.body > 0 {
+		return s.requestLimits.body
+	}
+	return codexBodyLimit()
+}
+
+// bodyLimitOf is s's decoded limit for every other request.
+func (s *Server) bodyLimitOf() int64 {
+	if s.requestLimits.body > 0 {
+		return s.requestLimits.body
+	}
+	return defaultBodyLimit
+}
+
 type requestLimits struct {
 	body        int64
 	readTimeout time.Duration
@@ -43,11 +100,28 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 	if limit > 0 {
 		limits.body = limit
 	}
+	// wait for room before reading: a body waiting is not held (bodyRoom)
+	most := limits.body
+	if most <= 0 {
+		most = defaultBodyLimit
+	}
+	if n := r.ContentLength; n > 0 && n <= most {
+		if err := bodyRoom.take(r.Context(), n); err != nil {
+			w.Header().Set("Connection", "close") // its body is left unread
+			writeError(w, from, http.StatusServiceUnavailable, err.Error())
+			return nil, false
+		}
+	}
 	body, status, err := readBoundedRequestBody(w, r, limits)
 	if err != nil {
 		writeError(w, from, status, err.Error())
 		return nil, false
 	}
+	if err := bodyRoom.take(r.Context(), int64(len(body))); err != nil {
+		writeError(w, from, http.StatusServiceUnavailable, err.Error())
+		return nil, false
+	}
+	holdBody(r.Context(), body)
 	return body, true
 }
 
@@ -81,11 +155,25 @@ func decodedBody(r *http.Request) (io.ReadCloser, error) {
 	switch enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))); enc {
 	case "", "identity":
 	case "zstd":
-		d, err := zstd.NewReader(r.Body, zstd.WithDecoderMaxMemory(defaultBodyLimit))
+		d := bodyDecoders.Get().(*zstd.Decoder)
+		if err := d.Reset(r.Body); err != nil {
+			d.Reset(nil)
+			bodyDecoders.Put(d)
+			return nil, err
+		}
+		rd = &pooledZstd{d}
+	case "dcz":
+		// against a body another magpie sent before (remote_dict.go),
+		// only one keptBodyRequests found for this request
+		dict := dictOf(r.Context())
+		if dict == nil {
+			return nil, fmt.Errorf("%w: magpie can't read a %q body; send it as identity, gzip or zstd", errBodyEncoding, enc)
+		}
+		d, err := dczReader(r.Body, dict)
 		if err != nil {
 			return nil, err
 		}
-		rd = d.IOReadCloser()
+		rd = d
 	case "gzip", "x-gzip":
 		g, err := gzip.NewReader(r.Body)
 		if err != nil {
@@ -97,6 +185,40 @@ func decodedBody(r *http.Request) (io.ReadCloser, error) {
 	}
 	r.Header.Del("Content-Encoding")
 	return rd, nil
+}
+
+// bodyDecoders keeps zstd decoders between requests' bodies. One made for
+// each body (concurrent, the package's default) allocated its window and
+// block buffers again every time: 1.7 GB of 9.8 GB allocated in 10 minutes
+// of three Codex sessions' turns (procmem heap profile). One decodes in
+// step with its reader, as the body is read through to its end anyway, and
+// is let go with the pool's other idle ones by the garbage collector.
+var bodyDecoders = sync.Pool{New: func() any {
+	d, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(defaultBodyLimit))
+	if err != nil {
+		panic(err) // only for options it doesn't know
+	}
+	return d
+}}
+
+// pooledZstd is a body read through a pooled decoder, which goes back to
+// the pool at Close; a read after it can't reach the decoder.
+type pooledZstd struct{ d *zstd.Decoder }
+
+func (z *pooledZstd) Read(p []byte) (int, error) {
+	if z.d == nil {
+		return 0, net.ErrClosed
+	}
+	return z.d.Read(p)
+}
+
+func (z *pooledZstd) Close() error {
+	if z.d != nil {
+		z.d.Reset(nil)
+		bodyDecoders.Put(z.d)
+		z.d = nil
+	}
+	return nil
 }
 
 // Read one bounded body, decoded; callers choose their protocol's error
@@ -133,6 +255,11 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 		}
 		return reject(http.StatusBadRequest, err)
 	}
+	// the wire length is the body's length only when it is sent as it is
+	declared := r.ContentLength
+	if enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))); enc != "" && enc != "identity" {
+		declared = -1
+	}
 	original := r.Body
 	r.Body = &idleBody{original, controller, limits.readTimeout}
 	defer func() { r.Body = original }()
@@ -144,15 +271,82 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 		return readFailure(err)
 	}
 	defer rd.Close()
-	// Limit decoded bytes as well, without allocating from Content-Length.
-	body, err := io.ReadAll(io.LimitReader(rd, limits.body+1))
+	// Limit decoded bytes as well.
+	var body []byte
+	if b, ok := original.(socketPostBody); ok && declared >= 0 {
+		body = b.Next(b.Len())
+	} else {
+		body, err = readSized(io.LimitReader(rd, limits.body+1), declared)
+	}
 	if int64(len(body)) > limits.body {
 		return reject(http.StatusRequestEntityTooLarge, overLimit(limits.body))
 	}
 	if err != nil {
 		return readFailure(err)
 	}
-	return body, 0, nil
+	// text that isn't, as U+FFFD, before anything routes or forwards it
+	// (textBody, laincatx on X)
+	return textBody(r.Header, body), 0, nil
+}
+
+// sizedReadFirst is the most readSized sets aside before a byte has come:
+// a client that says more than it sends makes magpie hold no more than
+// this, or twice what it sent.
+const sizedReadFirst = 1 << 20
+
+// readSized reads r to its end into a slice the size the client declared,
+// when it declared one (declared > 0): io.ReadAll reads into chunks and
+// copies them into a slice of their sum, two copies of every body, and an
+// agent sends its whole conversation, ~1 MB, on every turn (yg6888 on X:
+// ~1 GB). Content-Length is not trusted for the allocation: room grows by
+// doubling, from sizedReadFirst, up to what was declared, and straight to
+// it once that is within a quarter, so an honest body of 1 MB or less is
+// read into one slice of its own size, and a larger one into a final slice
+// of its own size, with at most 2.6 times the body allocated in all (a
+// doubling that fell just short of it made that 3). A body shorter than it
+// said is held in at most two and a half times what it sent. A body longer
+// than it said reads on, as io.ReadAll would. The error is io.ReadAll's: nil at io.EOF.
+func readSized(r io.Reader, declared int64) ([]byte, error) {
+	if declared <= 0 {
+		return io.ReadAll(r)
+	}
+	b := make([]byte, 0, min(declared, sizedReadFirst))
+	for {
+		if len(b) == cap(b) {
+			if int64(len(b)) >= declared {
+				// all it said has come: look for its end before growing
+				var probe [512]byte
+				n, err := r.Read(probe[:])
+				if n > 0 {
+					b = append(b, probe[:n]...)
+				}
+				if err == io.EOF {
+					return b, nil
+				}
+				if err != nil {
+					return b, err
+				}
+				continue
+			}
+			next := min(int64(cap(b))*2, declared)
+			if declared-next < next/4 {
+				// within a quarter of what it said: a doubling that
+				// fell just short would copy the whole body again for
+				// its last few bytes (a 516 MB turn read into 512 MB,
+				// then all of it into 516 MB, #5281)
+				next = declared
+			}
+			b = append(make([]byte, 0, next), b...)
+		}
+		n, err := r.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err == io.EOF {
+			return b, nil
+		}
+		if err != nil {
+			return b, err
+		}
+	}
 }
 
 // overLimit says a body is over magpie's own limit, and that it is

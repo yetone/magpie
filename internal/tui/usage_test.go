@@ -77,6 +77,24 @@ func TestQuotaLines(t *testing.T) {
 // fmtCost shows a computed cost at Settings' currency choice — $ (its own,
 // unconverted) by default, ¥ at the cached exchange rate once cny is chosen
 // — never touching a vendor's own balance string (that's quotaLines above).
+// A balance its quota group already tells as left is said once, by the
+// group (FrankYa25198244 on X); one apart from the windows stays.
+func TestQuotaLinesBalanceOnce(t *testing.T) {
+	now := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
+	month := provider.QuotaWindow{Name: "Month", Group: true, Amount: 12.5, Limit: 100, Unit: "USD", Used: 12.5}
+	qs := []provider.SubscriptionQuota{
+		{Name: "Relay", Balance: "$87.50", Windows: []provider.QuotaWindow{month}},
+		{Name: "Wallet", Balance: "$20.00", Windows: []provider.QuotaWindow{month}},
+	}
+	got := strings.Join(quotaLines(qs, true, false, 200, now), "\n")
+	if strings.Contains(got, "$87.50 left") {
+		t.Errorf("the group's left told again as a balance:\n%s", got)
+	}
+	if !strings.Contains(got, "$20.00 left") {
+		t.Errorf("a balance apart from the group is gone:\n%s", got)
+	}
+}
+
 func TestFmtCostShowsChosenCurrency(t *testing.T) {
 	home(t)
 	// a currency read in the last second (an earlier run's ¥, -count) is
@@ -111,6 +129,36 @@ func TestFmtCostShowsChosenCurrency(t *testing.T) {
 	if got := fmtCost(usage.Totals{Cost: 0, Unpriced: 1}); got != "no price" {
 		t.Fatalf("unpriced: %q", got)
 	}
+
+	// By provider (onkashiko on X): DeepSeek's row in yuan, OpenAI's in
+	// dollars, a total in the currency picked for totals
+	for _, p := range []provider.Provider{
+		{ID: "deepseek", Name: "DeepSeek", Preset: "deepseek", Key: "k", Chat: "https://api.deepseek.com/v1"},
+		{ID: "openai", Name: "OpenAI", Preset: "openai", Key: "k", Chat: "https://api.openai.com/v1"},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := settings.Save(settings.Settings{Currency: settings.CurrencyByProvider, TotalCurrency: "usd"}); err != nil {
+		t.Fatal(err)
+	}
+	costAt = time.Time{}
+	for _, c := range []struct{ id, want string }{{"deepseek", "≈¥8.86"}, {"openai", "≈$1.23"}, {"", "≈$1.23"}, {usage.UnknownProvider, "≈$1.23"}} {
+		if got := fmtCostOf(usage.Totals{Cost: 1.23}, c.id); got != c.want {
+			t.Errorf("by provider, %q: %q, want %q", c.id, got, c.want)
+		}
+	}
+	if err := settings.Save(settings.Settings{Currency: settings.CurrencyByProvider, TotalCurrency: "cny"}); err != nil {
+		t.Fatal(err)
+	}
+	costAt = time.Time{}
+	if got := fmtCost(usage.Totals{Cost: 1.23}); got != "≈¥8.86" {
+		t.Errorf("by provider, the total in cny: %q", got)
+	}
+	if got := fmtCostOf(usage.Totals{Cost: 1.23}, "openai"); got != "≈$1.23" {
+		t.Errorf("by provider, openai with totals in cny: %q", got)
+	}
 }
 
 func TestUnlimitedQuotaCell(t *testing.T) {
@@ -118,6 +166,31 @@ func TestUnlimitedQuotaCell(t *testing.T) {
 		got := quotaCell(provider.QuotaWindow{Name: "Chat", Unlimited: true}, left, time.Now())
 		if !strings.Contains(got, "Unlimited") || strings.Contains(got, "%") || strings.Contains(got, "░") {
 			t.Fatalf("unlimited: %q", got)
+		}
+	}
+}
+
+// A plugin's row of text alone (AutoClaw's 积分余额) reads as its text: no
+// meter and no share after it, where its used 0 read "100% left".
+func TestTextQuotaCell(t *testing.T) {
+	for _, left := range []bool{false, true} {
+		got := quotaCell(provider.QuotaWindow{Name: "积分余额", Display: "1,234 积分", Text: true}, left, time.Now())
+		if !strings.Contains(got, "1,234 积分") || strings.Contains(got, "%") || strings.Contains(got, "░") {
+			t.Fatalf("text: %q", got)
+		}
+	}
+}
+
+// plugins#1923: a kept window that has reset since its reading reads as
+// not read since, with no meter and no share, where its used 0 read
+// "100% left"
+func TestNotReadSinceQuotaCell(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(-30 * time.Minute)
+	for _, left := range []bool{false, true} {
+		got := quotaCell(provider.QuotaWindow{Name: "5 hours", NotReadSince: &reset}, left, now)
+		if !strings.Contains(got, "not read since") || !strings.Contains(got, provider.ResetClock(reset, now)) || strings.Contains(got, "%") || strings.Contains(got, "░") {
+			t.Fatalf("not read since: %q", got)
 		}
 	}
 }

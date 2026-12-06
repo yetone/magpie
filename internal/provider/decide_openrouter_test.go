@@ -275,3 +275,51 @@ func TestOpenRouterDecidersOfferedAsPicked(t *testing.T) {
 		}
 	}
 }
+
+// A picker of a decision model offers what a routing group's offers, and
+// one that decides a model's Effort whatever the picks, as one a group
+// names (GoldenLoaf12h on X: Effort made a list of its own in the page,
+// and a Jev the routing groups offered was not on it).
+func TestPickerDecidersKeepEffortPicks(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	fakeOpenRouter(t)
+	ids := func(es []Entry) []string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	or := Provider{ID: "openrouter", Name: "OpenRouter", Preset: "openrouter", Key: "k",
+		Chat: "https://openrouter.ai/api/v1", Decide: "https://openrouter.ai/api/v1"}
+	if err := Save(or); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Find("openrouter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(PickerDeciders()), ids(OfferedDeciders(nil)); !slices.Equal(got, want) || len(got) != 3 {
+		t.Fatalf("none picked: %v, a group's picker %v", got, want)
+	}
+	or.Models = []string{"openai/gpt-5"}
+	if err := Save(or); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(PickerDeciders()); len(got) != 0 {
+		t.Fatalf("a chat model picked: %v", got)
+	}
+	if err := SetModelEffortBy("openrouter/openai/gpt-5", "openrouter/liquid/d1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(PickerDeciders()); !slices.Equal(got, []string{"openrouter/liquid/d1"}) {
+		t.Fatalf("one decides a model's Effort, offered: %v", got)
+	}
+}

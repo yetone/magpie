@@ -2,8 +2,10 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,7 +14,11 @@ import (
 )
 
 // fakeNPM answers as npm's registry and its downloads do, through the
-// handler given, for one test.
+// handler given, for one test. An ask the test left out (npmAsks) is
+// waited for before npm is given back: it read npmEach and where npm is
+// while they were written back, asked the real npm, and kept its answer
+// outside the test's folder (#8163). A test that holds its handler lets
+// it go in a cleanup registered after this.
 func fakeNPM(t *testing.T, h http.HandlerFunc) {
 	t.Helper()
 	srv := httptest.NewServer(h)
@@ -22,6 +28,7 @@ func fakeNPM(t *testing.T, h http.HandlerFunc) {
 	npmRegistry, npmDownloads = srv.URL, srv.URL
 	ReloadInfo()
 	t.Cleanup(func() {
+		npmAsks.Wait()
 		npmRegistry, npmDownloads, npmAtOnce, npmEach, npmAll = reg, dl, atOnce, each, all
 		ReloadInfo()
 	})
@@ -34,6 +41,48 @@ func npmAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/latest")
 	w.Write([]byte(`{"version":"1.2.3","description":"` + name + `","_npmUser":{"name":"me"}}`))
+}
+
+// An ask of npm that Info didn't wait for ends inside its test: by the
+// time fakeNPM has given npm back, its answer is kept in the test's own
+// folder. One under way when its test ended kept its answer in the cache
+// folder of whatever ran next (#8163).
+func TestFakeNPMWaitsForItsAsks(t *testing.T) {
+	const pkg = "opencode-x-auth"
+	var file string
+	// registered before fakeNPM and after the TempDir's removal: it runs
+	// once fakeNPM has given npm back, with the test's folder still there
+	t.TempDir()
+	t.Cleanup(func() {
+		var kept map[string]npmEntry
+		b, _ := os.ReadFile(file)
+		_ = json.Unmarshal(b, &kept)
+		if got := kept[pkg].Info.Version; got != "1.2.3" {
+			t.Errorf("an ask under way when its test ended: the test's own plugin-npm.json has %q of %s once npm is given back, want npm's 1.2.3", got, pkg)
+		}
+	})
+	asked := make(chan struct{})
+	once := sync.OnceFunc(func() { close(asked) })
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/latest") {
+			once()
+			time.Sleep(200 * time.Millisecond)
+		}
+		npmAnswer(w, r)
+	})
+	file = npmCacheFile()
+	npmMu.Lock()
+	npmCached()[pkg] = npmEntry{Info: NPM{Version: "1.0.0"}, At: time.Now().Add(-2 * time.Hour)}
+	npmMu.Unlock()
+	if got := Info(context.Background(), []string{pkg})[pkg].Version; got != "1.0.0" {
+		t.Fatalf("an hour on: %q, want what npm said last, at once", got)
+	}
+	// the test ends with npm asked and its answer still to come
+	select {
+	case <-asked:
+	case <-time.After(time.Minute):
+		t.Fatal("npm wasn't asked again of a package it answered for two hours ago")
+	}
 }
 
 // What npm said is kept on disk: a magpie started again shows it at once,
@@ -181,5 +230,86 @@ func TestNPMInfoGivesIcon(t *testing.T) {
 		if got[n].Version != "0.1.1" || got[n].Icon != want[n] {
 			t.Errorf("%s: %+v, want icon %q", n, got[n], want[n])
 		}
+	}
+}
+
+// The update check asks npm now, not what it said within the hour: a
+// community fix published a few minutes after the page last asked reaches
+// a magpie started since at its first look (ysm119 on Discord).
+func TestUpdateCheckAsksNPMNow(t *testing.T) {
+	var version atomic.Value
+	version.Store("1.2.3")
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/downloads/") {
+			w.Write([]byte(`{"downloads":1}`))
+			return
+		}
+		w.Write([]byte(`{"version":"` + version.Load().(string) + `"}`))
+	})
+	ctx := context.Background()
+	pkg := "@magpie-community/opencode-x-auth"
+	if got := Info(ctx, []string{pkg})[pkg].Version; got != "1.2.3" {
+		t.Fatalf("first ask: %q", got)
+	}
+	version.Store("1.2.4")
+	if got := Info(ctx, []string{pkg})[pkg].Version; got != "1.2.3" {
+		t.Fatalf("the page within its ten minutes: %q, want what npm said last", got)
+	}
+	if got := latestOf(ctx, []string{pkg})[pkg].Version; got != "1.2.4" {
+		t.Fatalf("the update check: %q, want npm's version now", got)
+	}
+}
+
+// The owner, 11-27 (「这个加载特别慢」): a package npm answered for over an
+// hour ago is what it said then, at once, while npm is asked again; its
+// newer answer is kept for the next ask. Waiting on npm for it held
+// Discover's week up to npmAll. The update check still waits for npm
+// (TestUpdateCheckAsksNPMNow).
+func TestNPMInfoOldAnswerAtOnce(t *testing.T) {
+	release := make(chan struct{})
+	var version atomic.Value
+	version.Store("1.2.3")
+	fakeNPM(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/downloads/") {
+			w.Write([]byte(`{"downloads":1}`))
+			return
+		}
+		if version.Load() != "1.2.3" {
+			<-release
+		}
+		w.Write([]byte(`{"version":"` + version.Load().(string) + `"}`))
+	})
+	let := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(let)
+	const pkg = "opencode-x-auth"
+	if got := Info(context.Background(), []string{pkg})[pkg].Version; got != "1.2.3" {
+		t.Fatalf("first ask: %q", got)
+	}
+	npmMu.Lock()
+	e := npmCached()[pkg]
+	e.At = time.Now().Add(-2 * time.Hour)
+	npmCache[pkg] = e
+	npmMu.Unlock()
+	// npm is held until let, and each ask may take an hour: Info coming
+	// back at all is it not waiting on npm
+	version.Store("1.2.4")
+	npmEach, npmAll = time.Hour, time.Hour
+	answered := make(chan map[string]NPM, 1)
+	go func() { answered <- Info(context.Background(), []string{pkg}) }()
+	select {
+	case got := <-answered:
+		if got[pkg].Version != "1.2.3" {
+			t.Fatalf("an hour on: %+v, want what npm said last", got[pkg])
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("Info waited on npm for a package it had an answer for")
+	}
+	let()
+	deadline := time.Now().Add(30 * time.Second)
+	for InfoCached([]string{pkg})[pkg].Version != "1.2.4" {
+		if time.Now().After(deadline) {
+			t.Fatal("npm's newer answer wasn't kept")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

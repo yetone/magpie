@@ -152,6 +152,7 @@ func TestCheckAlertsKeepsMarks(t *testing.T) {
 // window is what should be told of, once per pool and named with it — not
 // once for every model drawing on it, and not the 5-hour asides.
 func TestDueAlertsPoolWindows(t *testing.T) {
+	t.Cleanup(AntigravityBuiltinForTest()) // the retired built-in route
 	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	reset := now.Add(48 * time.Hour)
 	five, week := 5*time.Hour, 7*24*time.Hour
@@ -198,6 +199,70 @@ func TestDueAlertsPoolWindows(t *testing.T) {
 	}
 }
 
+// a pool's weekly window is an aside, but is still told of (#523 told the
+// alerts of it): it renews with much of it left just as any other week
+// does, so its renewal is reminded of too. The pools' 5-hour asides say
+// nothing, as any 5-hour window does (#720: too often to be news).
+func TestDueRemindersPoolWeekly(t *testing.T) {
+	t.Cleanup(AntigravityBuiltinForTest()) // the retired built-in route
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	soon := now.Add(20 * time.Hour)
+	five, week := 5*time.Hour, 7*24*time.Hour
+	qs := []SubscriptionQuota{{Provider: "antigravity", Name: "Antigravity", User: "u@x.com",
+		Windows: []QuotaWindow{
+			{Name: "7 days", Pool: "Gemini", Span: week, Aside: true, Used: 40, ResetsAt: &soon},
+			{Name: "5 hours", Pool: "Gemini", Span: five, Aside: true, Used: 10, ResetsAt: &soon},
+		}}}
+	marks := map[string]alertMark{}
+	got := dueReminders(qs, marks, 24*time.Hour, now)
+	if len(got) != 1 || got[0].Kind != "renews" || got[0].Window != "Gemini · 7 days" || got[0].Used != 40 || !got[0].ResetsAt.Equal(soon) {
+		t.Fatalf("got %+v", got)
+	}
+	// told once: the same run again says nothing
+	if again := dueReminders(qs, marks, 24*time.Hour, now.Add(time.Hour)); len(again) != 0 {
+		t.Fatalf("told twice: %+v", again)
+	}
+	// the week nearly spent: little would be lost, nothing said
+	spent := []SubscriptionQuota{qs[0]}
+	spent[0].Windows = []QuotaWindow{{Name: "7 days", Pool: "Gemini", Span: week, Aside: true, Used: 90, ResetsAt: &soon}}
+	if got := dueReminders(spent, map[string]alertMark{}, 24*time.Hour, now); len(got) != 0 {
+		t.Fatalf("nearly spent: %+v", got)
+	}
+}
+
+// credits that lapse on their own day (a Kiro promotion's bonus, aside
+// from the month) are reminded of within the hours set, once, with how
+// many are left; a bonus spent, one lapsing later, one with no lapse and
+// credits that lapse with a window's renewal or a weighed pool's batch say
+// nothing.
+func TestDueRemindersBonusLapses(t *testing.T) {
+	now := time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC)
+	soon, later := now.Add(15*time.Hour), now.Add(40*24*time.Hour)
+	qs := []SubscriptionQuota{{Provider: "kiro", Name: "Kiro", User: "a@b.c",
+		Windows: []QuotaWindow{
+			{Name: "Credits", Span: 30 * 24 * time.Hour, Used: 100, Credits: true, ResetsAt: &soon},
+			{Name: "Kiro re:Invent bonus credits", Aside: true, Used: 3.2, Amount: 320, Limit: 10000, Unit: "credits", RunsOutAt: &soon, RunsOut: 9680},
+			{Name: "Trial credits", Aside: true, Used: 0, Amount: 0, Limit: 500, Unit: "credits", RunsOutAt: &later, RunsOut: 500},
+			{Name: "Spent bonus", Aside: true, Used: 100, Amount: 500, Limit: 500, Unit: "credits", RunsOutAt: &soon},
+			{Name: "Open bonus", Aside: true, Used: 10, Amount: 50, Limit: 500, Unit: "credits"},
+			// a weighed pool's batch lapsing each day (Raccoon's daily pool),
+			// and a window whose credits lapse at its own reset (Loomy's
+			// daily credits, Trae's): told every day, so not at all
+			{Name: "Daily pool", Used: 40, Amount: 400, Limit: 1000, Unit: "credits", RunsOutAt: &soon, RunsOut: 600},
+			{Name: "Daily credits", Aside: true, Used: 40, Amount: 40, Limit: 100, Unit: "credits", ResetsAt: &soon, RunsOutAt: &soon, RunsOut: 60},
+			{Name: "Day's grant", Aside: true, Span: 24 * time.Hour, Used: 40, Amount: 40, Limit: 100, Unit: "credits", RunsOutAt: &soon, RunsOut: 60},
+		}}}
+	marks := map[string]alertMark{}
+	got := dueReminders(qs, marks, 24*time.Hour, now)
+	if len(got) != 1 || got[0].Kind != "lapses" || got[0].Window != "Kiro re:Invent bonus credits" || got[0].Amount != 9680 ||
+		got[0].Unit != "credits" || !got[0].ResetsAt.Equal(soon) {
+		t.Fatalf("got %+v", got)
+	}
+	if again := dueReminders(qs, marks, 24*time.Hour, now.Add(time.Hour)); len(again) != 0 {
+		t.Fatalf("told twice: %+v", again)
+	}
+}
+
 // the reset reminder (#720): a long window renewing within the hours set
 // with much of it left, once a run; a 5-hour one, a window nearly used up
 // and one renewing later say nothing; resets running out are told too
@@ -234,5 +299,25 @@ func TestDueReminders(t *testing.T) {
 	failed := []SubscriptionQuota{{Provider: "codex", User: "x", Error: "429", Windows: qs[0].Windows}}
 	if got := dueReminders(failed, map[string]alertMark{}, 24*time.Hour, now); len(got) != 0 {
 		t.Fatalf("failed reading: %+v", got)
+	}
+}
+
+// NearLimits (the Bark daily summary) lists every window at its share,
+// again each time it is asked, and leaves no marks behind for the alerts.
+func TestNearLimitsTellsEveryTime(t *testing.T) {
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	reset := now.Add(3 * time.Hour)
+	qs := []SubscriptionQuota{{Provider: "codex", Name: "Codex", Windows: []QuotaWindow{
+		{Name: "5 hours", Used: 85, ResetsAt: &reset},
+		{Name: "Weekly", Used: 10, ResetsAt: &reset},
+	}}}
+	for i := 0; i < 2; i++ {
+		got := NearLimits(qs, 80, 0, now)
+		if len(got) != 1 || got[0].Window != "5 hours" {
+			t.Fatalf("ask %d: %+v", i, got)
+		}
+	}
+	if got := NearLimits(qs, 0, 0, now); len(got) != 0 {
+		t.Fatalf("off: %+v", got)
 	}
 }

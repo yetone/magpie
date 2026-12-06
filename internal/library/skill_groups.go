@@ -111,3 +111,41 @@ func (l *Library) pruneSkillGroups() {
 	}
 	l.SkillGroups = slices.DeleteFunc(l.SkillGroups, func(g *SkillGroup) bool { return len(g.Skills) == 0 })
 }
+
+// putSkillGroups replaces l's groups with gs, another computer's as Put
+// brings them. A group with no name or a name taken already, and a skill
+// in an earlier group, are passed over, as GroupSkills never makes them;
+// then the skills not in the library here go.
+func (l *Library) putSkillGroups(gs []SkillGroup) {
+	l.SkillGroups = nil
+	in := map[string]bool{}
+	for _, g := range gs {
+		name := strings.TrimSpace(g.Name)
+		if name == "" || l.skillGroup(name) != nil {
+			continue
+		}
+		n := &SkillGroup{Name: name}
+		for _, s := range g.Skills {
+			if !in[s] {
+				in[s] = true
+				n.Skills = append(n.Skills, s)
+			}
+		}
+		l.SkillGroups = append(l.SkillGroups, n)
+	}
+	l.pruneSkillGroups()
+}
+
+// regroupFetched puts gs again once Put's plugins are fetched, for their
+// skills to be in the groups the other computer has them in. Groups are
+// only how the page shows the skills: nothing is written to an agent.
+func regroupFetched(gs []SkillGroup) error {
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := load()
+	if err != nil {
+		return err
+	}
+	l.putSkillGroups(gs)
+	return l.save()
+}

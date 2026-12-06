@@ -26,8 +26,17 @@ import (
 var savedTokenMu = filelock.Mutex{Path: func() string { return loginsPath() + ".renew.lock" }}
 
 // SetLoginOn puts a saved account in use beside the agent's own, or takes
-// it out. The account the agent is signed in to is always in use.
+// it out. The account the agent is signed in to is always in use. Either
+// way a time it was off until is gone: on is on, off is off until turned
+// on again (SetLoginOffFor).
 func SetLoginOn(agent, user string, on bool) error {
+	if err := setLoginOn(agent, user, on); err != nil {
+		return err
+	}
+	return setOffUntil(agent, user, "")
+}
+
+func setLoginOn(agent, user string, on bool) error {
 	if discoveryOff() {
 		return errAccountDiscoveryOff
 	}
@@ -50,6 +59,12 @@ func SetLoginOn(agent, user string, on bool) error {
 		// Claude Code signed out, the account served in its place is as its own
 		if u := claudeStandIn(ls); u != "" {
 			live, ok = savedLogin{Agent: agent, User: u}, true
+		}
+	} else if !ok && agent == "codex" {
+		// Codex signed out, so is the account kept access token only
+		// served in its place (codexStandIn)
+		if l, found := codexStandIn(ls); found {
+			live, ok = l, true
 		}
 	}
 	if ok && strings.EqualFold(live.User, user) {
@@ -101,14 +116,19 @@ func pausedOwn(ls []savedLogin, agent, user string) bool {
 
 // OwnPaused says the provider is the account a Claude Code or Codex agent
 // is signed in to, paused while another of its accounts is on (#263): the
-// gateway passes over it, the agent staying signed in to it.
+// gateway passes over it, the agent staying signed in to it. A request's
+// plan asks it of every account provider, each ask its own read of
+// logins.json under its lock: listed once a request, as Logins is (#5104),
+// and a write lists it anew.
 func (p Provider) OwnPaused() bool {
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || !slices.Contains(loginAgents, p.Account.Agent) {
 		return false
 	}
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	return pausedOwn(readLogins(), p.Account.Agent, p.Account.User)
+	return heldOf("ownPaused\x00"+p.Account.Agent+"\x00"+p.Account.User, func() bool {
+		loginsMu.Lock()
+		defer loginsMu.Unlock()
+		return pausedOwn(readLogins(), p.Account.Agent, p.Account.User)
+	})
 }
 
 // AlsoOn is a signed-in agent's other accounts that are on, each as a
@@ -119,39 +139,43 @@ func (p Provider) OwnPaused() bool {
 // afresh had none, and a second WorkBuddy AI account queued 62s with the
 // wait set to 1s (#1899).
 func (p Provider) AlsoOn() []Provider {
-	out := p.alsoOn()
+	out := p.alsoOn(false)
 	for i, q := range out {
 		out[i] = withPicks(q, p)
+		// a request the caps don't hold is held by none of them
+		out[i].CapsPassed = p.CapsPassed
 	}
 	return out
 }
 
 // alsoOn is AlsoOn as each sign-in makes its accounts, without the
-// provider's settings.
-func (p Provider) alsoOn() []Provider {
+// provider's settings; withOff, the accounts turned off too, each marked
+// off (Account.off), for a test to be sent to one before it is turned on
+// (testAccounts).
+func (p Provider) alsoOn(withOff bool) []Provider {
 	if p.IsPlugin() {
-		return pluginAlsoOn(*p.Account.plugin)
+		return pluginAlsoOn(*p.Account.plugin, withOff)
 	}
 	if p.Account != nil && p.Account.Agent == "copilot" {
-		return copilotAlsoOn()
+		return copilotAlsoOn(withOff)
 	}
 	if p.Account != nil && p.Account.Agent == ChatGPTAPIID {
-		return siwcAlsoOn()
+		return siwcAlsoOn(withOff)
 	}
 	if p.Account != nil && (p.Account.Agent == "gemini" || p.Account.Agent == "antigravity") {
-		return googleAlsoOn(p.Account.Agent)
+		return googleAlsoOn(p.Account.Agent, withOff)
 	}
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || (p.Account.Agent != "claude" && p.Account.Agent != "codex") {
 		return nil
 	}
 	var out []Provider
 	for _, l := range Logins(p.Account.Agent) {
-		if l.Active || l.first || !l.On {
+		if l.Active || l.first || !l.On && !withOff {
 			continue
 		}
 		agent, user := l.Agent, l.User
 		a := *p.Account
-		a.User, a.Plan, a.standIn = user, l.Plan, false
+		a.User, a.Plan, a.standIn, a.off = user, l.Plan, false, !l.On
 		a.token = func(ctx context.Context) (string, error) {
 			tok, _, err := savedLoginToken(ctx, agent, user)
 			return tok, err
@@ -163,12 +187,26 @@ func (p Provider) alsoOn() []Provider {
 		}
 		if agent == "codex" {
 			a.sign = codexSign(func(ctx context.Context) (string, string, error) { return savedLoginToken(ctx, agent, user) })
+			a.renew = func(ctx context.Context, stale string) (string, string, error) {
+				return renewSavedLoginFrom(ctx, agent, user, stale)
+			}
 		}
 		q := p
 		q.Account = &a
 		out = append(out, q)
 	}
 	return out
+}
+
+// offIf is q marked as an account the user turned off when off (alsoOn's
+// withOff).
+func offIf(q Provider, off bool) Provider {
+	if off && q.Account != nil {
+		a := *q.Account
+		a.off = true
+		q.Account = &a
+	}
+	return q
 }
 
 // Token is the access token of a saved account in use beside the agent's
@@ -203,6 +241,18 @@ func savedLoginToken(ctx context.Context, agent, user string) (tok, accountID st
 // refuses is kept on the account as lapsed, until one goes through or it is
 // signed in again.
 func renewSavedLogin(ctx context.Context, agent, user string, force bool) (tok, accountID string, err error) {
+	return renewSaved(ctx, agent, user, force, "")
+}
+
+// renewSavedLoginFrom refreshes the saved sign-in whose access token stale
+// the backend just called expired while it had time left (#2973), unless
+// it was renewed since: the token saved by now is returned then, its
+// refresh token being the one spent already.
+func renewSavedLoginFrom(ctx context.Context, agent, user, stale string) (tok, accountID string, err error) {
+	return renewSaved(ctx, agent, user, false, stale)
+}
+
+func renewSaved(ctx context.Context, agent, user string, force bool, stale string) (tok, accountID string, err error) {
 	ctx = ViaLogin(ctx, agent, user) // refreshed through the account's own proxy
 	savedTokenMu.Lock()
 	defer savedTokenMu.Unlock()
@@ -218,6 +268,60 @@ func renewSavedLogin(ctx context.Context, agent, user string, force bool) (tok, 
 	if l == nil {
 		return "", "", fmt.Errorf("no saved %s account %q", agent, user)
 	}
+	var live savedLogin
+	held := false
+	if agent == "codex" {
+		live, held = heldByCodex(*l)
+	}
+	if held {
+		// the account Codex is signed in to now (switched to since this
+		// was asked for, or the copy kept of it as it was): one sign-in in
+		// two places, whose refresh token a refresh here would spend under
+		// Codex. Codex's own auth.json then holds a dead one, and the app
+		// of an edu or business workspace, which reads its workspace's
+		// settings with it at start, stays paused on "无法加载组织设置"
+		// (万贤凯 on Discord). So it is renewed where Codex keeps it, as
+		// Codex's own (codexTokenRenewing), and the copy is left as it is:
+		// a switch away saves it afresh from Codex's.
+		//
+		// Unless Codex has it routed to another workspace of the login:
+		// the access token names the workspace it bills, whatever
+		// chatgpt-account-id says (codexOtherWorkspace), so the account's
+		// own token goes, never Codex's.
+		if codexOtherWorkspace(*l, live.Auth) {
+			return codexOwnAccessToken(*l, stale)
+		}
+		tok, accountID, err := codexTokenRenewing(ctx, codexHome(), stale)
+		if err == nil && codexTokenOfAnother(*l, tok) {
+			return codexOwnAccessToken(*l, stale) // switched meanwhile
+		}
+		return tok, codexOwnWorkspace(*l, accountID), err
+	}
+	if home := codexHeldIn(*l); home != "" {
+		if in, ok := codexLoginIn(home); ok && codexOtherWorkspace(*l, in.Auth) {
+			return codexOwnAccessToken(*l, stale)
+		}
+		// the same for an account Codex is signed in to in another of
+		// its folders (CODEX_HOME=~/.codex-work): Codex there refreshes
+		// it too, so magpie renews it in that folder, never in a copy
+		// whose refresh token would sign that Codex out
+		tok, accountID, err := codexTokenRenewing(ctx, home, stale)
+		if err != nil {
+			// said with no command to run (charliepu on Discord, Windows:
+			// "run CODEX_HOME=… codex login"): a refusal marks the account
+			// signed out on its row (codexSignInRead), whose Sign in again
+			// runs magpie's own sign-in and writes it back to home (addLogin)
+			err = fmt.Errorf("%s, signed in to Codex in %s: %w", user, home, err)
+			if errors.As(err, new(refreshRefused)) {
+				err = codexHeldRefusal{err}
+			}
+			return "", "", err
+		}
+		if codexTokenOfAnother(*l, tok) {
+			return codexOwnAccessToken(*l, stale)
+		}
+		return tok, codexOwnWorkspace(*l, accountID), nil
+	}
 	var auth []byte
 	switch agent {
 	case "codex":
@@ -230,10 +334,24 @@ func renewSavedLogin(ctx context.Context, agent, user string, force bool) (tok, 
 		if accountID == "" {
 			accountID = claimString(jwtClaims(a.Tokens.IDToken), "https://api.openai.com/auth", "chatgpt_account_id")
 		}
-		if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); !force && (exp == 0 || time.Until(time.Unix(int64(exp), 0)) > 5*time.Minute) {
+		if l.AccessOnly {
+			// never refreshed: that would sign out where it came from
+			return accessOnlyToken(user, l.Lapsed, a, accountID, force, stale)
+		}
+		if stale != "" {
+			if a.Tokens.AccessToken != stale {
+				return a.Tokens.AccessToken, accountID, nil
+			}
+		} else if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); !force && (exp == 0 || time.Until(time.Unix(int64(exp), 0)) > 5*time.Minute) {
 			return a.Tokens.AccessToken, accountID, nil
 		}
-		if tok, err = codexRefresh(ctx, raw); err != nil {
+		reason := codexRefreshExpiry
+		if stale != "" {
+			reason = codexRefreshRecovery
+		} else if force {
+			reason = forcedReason(ctx)
+		}
+		if tok, err = codexRefresh(ctx, raw, reason); err != nil {
 			return "", "", savedRefreshFailed(agent, user, err)
 		}
 		if auth, err = json.MarshalIndent(raw, "", "  "); err != nil {
@@ -254,6 +372,120 @@ func renewSavedLogin(ctx context.Context, agent, user string, force bool) (tok, 
 	}
 	return tok, accountID, writeLogins(ls)
 }
+
+// heldByCodex says the saved ChatGPT account l is the one Codex is signed
+// in to: the same login, or the same refresh token. Asked under
+// savedTokenMu, which a switch holds too, so it can't change before the
+// refresh it decides is done.
+func heldByCodex(l savedLogin) (live savedLogin, held bool) {
+	live, ok := liveLogin("codex")
+	if !ok {
+		return live, false
+	}
+	return live, sameLogin(live, l) || sameRefresh(live.Auth, l.Auth)
+}
+
+// codexOtherWorkspace says the sign-in Codex holds (held, an auth.json
+// sharing the saved account l's refresh token) is routed to another
+// workspace than l's own. The Codex app's workspace switch (codex-rs
+// login/src/auth/manager/workspace_switching.rs, switch_workspace)
+// exchanges the access token for one naming the workspace picked
+// (/accounts/switch-workspace-token) and keeps the refresh token, so the
+// workspaces of one login share that refresh token and each has its own
+// access token. ChatGPT bills a request to the workspace its access
+// token names: Codex's sent with l's chatgpt-account-id read and spent
+// the workspace Codex is on (LemonFish233 on X: the personal Plus card
+// showed the Team seat's plan and week, and a request pinned to Plus got
+// the Team seat's rate limits back). Unknown on either side is not
+// another.
+func codexOtherWorkspace(l savedLogin, held json.RawMessage) bool {
+	var a codexAuth
+	if json.Unmarshal(held, &a) != nil {
+		return false
+	}
+	ws := codexTokenWorkspace(a.Tokens.AccessToken)
+	if ws == "" {
+		_, ws = codexWho(held)
+	}
+	_, own := codexWho(l.Auth)
+	return own != "" && ws != "" && ws != own
+}
+
+// codexTokenOfAnother says the access token tok names another workspace
+// than the saved account l's own.
+func codexTokenOfAnother(l savedLogin, tok string) bool {
+	_, own := codexWho(l.Auth)
+	ws := codexTokenWorkspace(tok)
+	return own != "" && ws != "" && ws != own
+}
+
+// codexTokenWorkspace is the ChatGPT workspace an access token names, the
+// one a request sent with it is billed to; "" when it names none.
+func codexTokenWorkspace(tok string) string {
+	return claimString(jwtClaims(tok), "https://api.openai.com/auth", "chatgpt_account_id")
+}
+
+// codexOwnAccessToken is renewSaved for a saved ChatGPT account whose
+// refresh token Codex holds routed to another workspace
+// (codexOtherWorkspace): the access token kept for the account, while it
+// names its workspace and has time left. It is never refreshed here:
+// the refresh token is Codex's, and spent here it would sign Codex out.
+// One run out, or the one the backend just turned away (stale), lapses
+// the account with a sign-in to make again, its own (a sign-in in magpie
+// has a refresh token of its own), or Codex switched back to it, which
+// saves it afresh.
+func codexOwnAccessToken(l savedLogin, stale string) (tok, accountID string, err error) {
+	var a codexAuth
+	_ = json.Unmarshal(l.Auth, &a)
+	_, own := codexWho(l.Auth)
+	tok = a.Tokens.AccessToken
+	if ws := codexTokenWorkspace(tok); tok != "" && (ws == "" || ws == own) {
+		if stale != "" && tok != stale {
+			return tok, own, nil
+		}
+		// not five minutes early, as a renewal is: it can't be renewed
+		if stale == "" && !accessTokenRunOut(tok, time.Now().Add(time.Minute)) {
+			return tok, own, nil
+		}
+	}
+	msg := codexSharedLapse(l.User)
+	_ = editSideLogin("codex", l.User, func(ls []savedLogin, i int) ([]savedLogin, error) {
+		if sameAuth(ls[i].Auth, l.Auth) { // not saved afresh meanwhile
+			ls[i].Lapsed = msg
+		}
+		return ls, nil
+	})
+	return "", "", refreshRefused(msg)
+}
+
+// codexSharedLapse is why a saved ChatGPT account sharing Codex's sign-in
+// on another workspace can't be used once its access token is gone.
+func codexSharedLapse(user string) string {
+	return user + "'s sign-in has expired: it is one sign-in with Codex's, which is on another workspace now, so magpie can't renew it without signing Codex out. Sign in again, or switch Codex to it"
+}
+
+// codexOwnWorkspace is the workspace the saved ChatGPT account l is, for
+// a token read where Codex holds its sign-in (heldByCodex, codexHeldIn),
+// whose own workspace is held: one sign-in reaches every workspace of its
+// login, one refresh token for all, and the Codex app's workspace switch
+// rewrites only which one auth.json routes to. Taken as it was, the
+// account not in use read the one in use's plan, allowance and resets,
+// and spent them (JdAZzzzzz on X: a Team seat read as the personal
+// Prolite). held when l doesn't say.
+func codexOwnWorkspace(l savedLogin, held string) string {
+	if _, ws := codexWho(l.Auth); ws != "" {
+		return ws
+	}
+	return held
+}
+
+// codexHeldRefusal is a refresh OpenAI refused for an account Codex is
+// signed in to in another of its folders (codexHeldIn). savedRefreshFailed
+// doesn't mark it, magpie's copy not being the sign-in, so codexSignInRead
+// marks it signed out as it does Codex's own.
+type codexHeldRefusal struct{ error }
+
+func (e codexHeldRefusal) Unwrap() error { return e.error }
 
 // savedRefreshFailed words a saved account's failed refresh. One the vendor
 // refused is marked lapsed on the account: that sign-in is gone and has to be

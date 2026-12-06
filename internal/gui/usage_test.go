@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -331,6 +332,11 @@ func TestCSVStamp(t *testing.T) {
 	if got := csvStamp(p, "", now); strings.ContainsAny(got, `:/\\`) {
 		t.Errorf("rolling window: %s", got)
 	}
+	// nor has a range whose ends name their minutes
+	r, _ := usage.RangeOf("2026-09-29T09:30", "2026-09-30T18:00")
+	if got := csvStamp(r, "", now); got != "magpie-requests-2026-09-29T0930-to-2026-09-30T1800" {
+		t.Errorf("range of minutes: %s", got)
+	}
 }
 
 // midnightUsageClock sets usage.Clock to read a tenth of a second before
@@ -410,5 +416,140 @@ func TestUsageHeatmapRoute(t *testing.T) {
 	}
 	if d := h.Days[2]; d.Date != "2026-10-09" || d.Calls != 1 || d.Tokens != 14 {
 		t.Fatalf("today: %+v", d)
+	}
+}
+
+// An agy request's content comes from its conversation's transcript
+// (wodtroz on X: Usage → Requests showed agy's with no input, output or
+// conversation, and said magpie read Claude Code's, Claude Desktop's and
+// Codex's files only): a step read from the transcript, by its
+// conversation and time, and a request the gateway logged, which names no
+// conversation, by its counts and the time it ended, with the
+// conversation it was found in. An agent whose files don't say what was
+// said in one request is told which agents' do. The transcript is one
+// agy 1.3.5 and 1.4.7 wrote (internal/sessions/testdata/agy-sessions).
+func TestUsageRequestContentAgy(t *testing.T) {
+	home := sandboxHome(t)
+	const conv = "9c462bce-9709-47a1-9655-4ddd39f54270"
+	rel := filepath.Join("brain", conv, ".system_generated", "logs", "transcript_full.jsonl")
+	b, err := os.ReadFile(filepath.Join("..", "sessions", "testdata", "agy-sessions", rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(home, ".gemini", "antigravity-cli", rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	get := func(q url.Values) contentJSON {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/requests/content?"+q.Encode(), nil))
+		var c contentJSON
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return c
+	}
+	ts := func(t time.Time) string { return t.Format(time.RFC3339Nano) }
+	step := time.Date(2026, 10, 25, 9, 48, 56, 0, time.UTC) // its second turn's step
+	said := func(c contentJSON) string {
+		var in, out []string
+		for _, p := range c.Input {
+			in = append(in, p.Role+"/"+p.Kind+": "+p.Text)
+		}
+		for _, p := range c.Output {
+			out = append(out, p.Role+"/"+p.Kind+": "+p.Text)
+		}
+		return strings.Join(in, "|") + " => " + strings.Join(out, "|")
+	}
+	// a row of the transcript's own
+	c := get(url.Values{"agent": {"agy"}, "session": {conv}, "from": {ts(step.Add(-time.Millisecond))}, "to": {ts(step.Add(time.Millisecond))}, "at": {ts(step)}})
+	if !c.Found || said(c) != "user/text: again => assistant/text: Hello from the fake." || c.Session != "" {
+		t.Fatalf("agy's step: %+v", c)
+	}
+	// the gateway's record of its first turn, which names no session
+	first := time.Date(2026, 10, 25, 9, 46, 59, 0, time.UTC)
+	for _, agent := range []string{"agy", "antigravity"} {
+		end := first.Add(4 * time.Second)
+		c = get(url.Values{"agent": {agent}, "from": {ts(first.Add(-5 * time.Second))}, "to": {ts(end.Add(30 * time.Second))}, "at": {ts(end)}, "in": {"702"}, "out": {"9"}, "cache_read": {"300"}})
+		if !c.Found || said(c) != "user/text: say hi => assistant/text: Hello from the fake." || c.Session != conv {
+			t.Fatalf("%s's gateway request: %+v", agent, c)
+		}
+	}
+	// two steps of its counts began before this one ended: neither is told
+	end := step.Add(10 * time.Second)
+	if c = get(url.Values{"agent": {"agy"}, "from": {ts(end)}, "to": {ts(end)}, "at": {ts(end)}, "in": {"702"}, "out": {"9"}, "cache_read": {"300"}}); c.Found || c.Why != "session" || c.Session != "" {
+		t.Fatalf("two steps of its counts: %+v", c)
+	}
+	// another agent's, with a session: the agents that are read are named
+	for _, w := range []struct {
+		agent    string
+		sessions bool
+	}{{"kimi", true}, {"antigravity", true}, {"droid", false}} {
+		c = get(url.Values{"agent": {w.agent}, "session": {"s"}, "from": {ts(step)}, "to": {ts(step)}})
+		if c.Found || c.Why != "agent" || c.Sessions != w.sessions || !slices.Contains(c.Readers, "Antigravity CLI") || !slices.Contains(c.Readers, "Codex") {
+			t.Errorf("%s: %+v", w.agent, c)
+		}
+	}
+}
+
+// SeraphHsing on X: Cindy's Codex requests are Cindy's on the Requests
+// page, and what was said in one reads from Cindy's own Codex home, as a
+// plain Codex call's does. Its Pi's calls still say no agent file has it.
+func TestUsageRequestContentCindy(t *testing.T) {
+	sandboxHome(t)
+	cindy := sessions.CindyDirs()
+	const id = "019a5c2e-0000-7000-8000-00000000c1d1"
+	const own = "01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"
+	name := "rollout-2026-09-20T15-48-28-" + own + ".jsonl"
+	b, err := os.ReadFile(filepath.Join("..", "sessions", "testdata", "codex", "sessions", "2026", "09", "20", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex := filepath.Join(cindy[1], "codex-home", "sessions", "2026", "09", "20", strings.Replace(name, own, id, 1))
+	pi := filepath.Join(cindy[1], "pi-agent-home", "sessions", "2026-11-03T09-30-52-410Z_7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77.jsonl")
+	for p, body := range map[string]string{
+		codex: strings.ReplaceAll(string(b), own, id),
+		pi: strings.Join([]string{
+			`{"type":"session","version":3,"id":"7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77","timestamp":"2026-11-03T09:30:52.410Z","cwd":"/work/app"}`,
+			`{"type":"message","id":"c3d4e5f6","parentId":null,"timestamp":"2026-11-03T09:30:57.802Z","message":{"role":"user","content":[{"type":"text","text":"look at the parser"}],"timestamp":1793611857800}}`,
+			`{"type":"message","id":"d4e5f6a7","parentId":"c3d4e5f6","timestamp":"2026-11-03T09:31:03.122Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"api":"openai-completions","provider":"relay","model":"glm-5","usage":{"input":135,"output":37,"cacheRead":0,"cacheWrite":0,"totalTokens":172},"stopReason":"stop","timestamp":1793611863122}}`,
+		}, "\n") + "\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	get := func(session string, at time.Time) contentJSON {
+		t.Helper()
+		q := url.Values{"agent": {"cindy"}, "session": {session}, "from": {at.Add(-time.Second).Format(time.RFC3339Nano)}, "to": {at.Add(time.Second).Format(time.RFC3339Nano)}}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/requests/content?"+q.Encode(), nil))
+		var c contentJSON
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return c
+	}
+	c := get(id, time.Date(2026, 9, 20, 15, 48, 36, 0, time.UTC))
+	if !c.Found || !slices.ContainsFunc(c.Input, func(p sessions.Part) bool { return p.Text == "Add a README" }) {
+		t.Fatalf("Cindy's Codex call: %+v", c)
+	}
+	if c = get("7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77", time.Date(2026, 11, 3, 9, 31, 3, 0, time.UTC)); c.Found || c.Why != "agent" {
+		t.Fatalf("Cindy's Pi call: %+v", c)
 	}
 }

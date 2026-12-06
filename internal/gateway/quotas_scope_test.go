@@ -95,7 +95,9 @@ func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 		"AlphaAll":  {"alpha:one", "alpha:two"},
 		"AlphaSome": {"beta:"}, // none of alpha's: m2 spends its quota too
 		"AlphaTwo":  {"alpha:two"},
-		"BetaKey":   every,
+		// beta's key alone and no model: beta's models alone are the
+		// key's (Linka on Discord), so alpha's cards are not its
+		"BetaKey": {"beta:"},
 	}
 	for _, path := range []string{"/v1/magpie/quotas?kept=1", provider.RemoteCardsPath} {
 		for i, s := range secrets {
@@ -150,6 +152,36 @@ func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 				}
 			}
 		}
+	}
+	// the accounts list names the same accounts and keys, and nothing else
+	for i, s := range secrets[1:5] {
+		name := keys[i+1].Name
+		c, b := do("GET", AccountsPath, s)
+		if c != 200 {
+			t.Fatalf("%s accounts: %d %s", name, c, b)
+		}
+		var out struct{ Data []listedAccount }
+		if err := json.Unmarshal([]byte(b), &out); err != nil {
+			t.Fatal(err, b)
+		}
+		var got []string
+		for _, a := range out.Data {
+			switch a.Provider {
+			case "alpha":
+				got = append(got, "alpha:"+strings.ToLower(a.Label))
+			case "beta":
+				got = append(got, "beta:")
+			default:
+				got = append(got, a.Provider+":?")
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want[name]) {
+			t.Errorf("%s accounts: told %v, want %v", name, got, want[name])
+		}
+	}
+	if c, b := do("GET", AccountsPath, secrets[5]); c != http.StatusForbidden || !strings.Contains(b, provider.KeyHeldCode) {
+		t.Errorf("Budget accounts, quotas off: %d %s", c, b)
 	}
 	// a card the key isn't told isn't read again for it
 	for _, x := range []struct{ secret, card string }{
@@ -221,8 +253,9 @@ func seedKeptBalances(t *testing.T) {
 
 // #2216 from the other side: a magpie with that magpie as its provider,
 // through a key let see its quotas, shows the cards of what the key may
-// use beside the key's own; a key told none shows its own card alone, not
-// "nothing read on that magpie yet", which a refresh wouldn't change.
+// use beside the key's own; a key told none is answered as held, so it
+// shows its own card and the remote's saying why (yi_time), not "nothing
+// read on that magpie yet", which a refresh wouldn't change.
 func TestRemoteMagpieShowsHeldKeyItsQuotas(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -276,7 +309,8 @@ func TestRemoteMagpieShowsHeldKeyItsQuotas(t *testing.T) {
 	if got := shown(secrets[0]); !slices.Equal(got, []string{"office/alpha:two:", "office/~keys:"}) {
 		t.Errorf("a key held to alpha's Two: %v", got)
 	}
-	if got := shown(secrets[1]); !slices.Equal(got, []string{"office/~keys:"}) {
+	if got := shown(secrets[1]); len(got) != 2 || got[0] != "office/~keys:" ||
+		!strings.HasPrefix(got[1], "office::remote magpie tells this key none of its quotas") {
 		t.Errorf("a key told no card: %v", got)
 	}
 }

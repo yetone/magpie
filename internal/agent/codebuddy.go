@@ -13,9 +13,20 @@ package agent
 //
 // and pick up a change to it without a restart. Such a model needs no
 // CodeBuddy sign-in: the CLI asks url for it under Bearer apiKey. The model
-// a session starts on is settings.json's "model" (an id from that list, or
-// one of CodeBuddy's own), read when a session starts. Its requests say
+// a session starts on is settings.json's "model" (an id from that list,
+// bare or as /model saves it, custom-local:<id>; or one of CodeBuddy's
+// own), read when a session starts. Its requests say
 // "CLI/<ver> CodeBuddy/<ver>", so they are told apart by their key.
+//
+// The CodeBuddy IDE (CodeBuddy.app and CodeBuddy CN.app, 4.12.2; see
+// desktopApps) reads the same file: its genie extension's
+// CustomModelsProductProvider loads ~/.codebuddy/models.json's "models"
+// (an entry with no string id or url is skipped) and "availableModels",
+// watches the file and syncs its model list on a change, and lists each one
+// in its own model picker. It needs no CLI, so one row, CodeBuddy, stands
+// for both (bjzhangwn on X: only the CLI was supported, not the IDE). The
+// IDE reads <home>/.codebuddy whatever CODEBUDDY_CONFIG_DIR says, and not
+// settings.json's "model": its model is picked in the IDE.
 
 import (
 	"encoding/json"
@@ -35,26 +46,45 @@ func codebuddy(home string) *Agent { return codebuddyIn(here(home)) }
 func codebuddyIn(at place) *Agent {
 	dir := at.getenv("CODEBUDDY_CONFIG_DIR")
 	if dir == "" {
-		dir = filepath.Join(at.home, ".codebuddy")
+		dir = at.join(".codebuddy")
 	}
 	path := filepath.Join(dir, "models.json")
 	write := func(on bool) error { return buddyWriteAt(path, "codebuddy", on, at) }
 	settings := filepath.Join(dir, "settings.json")
 	model := func() string { v, _ := edit.GetJSON(settings, "model"); return v }
-	// ours is whether id is one of magpie's models in models.json
+	// ours is whether id is one of magpie's models in models.json, by its
+	// id there or as CodeBuddy's /model saves it (codebuddyLocal)
 	ours := func(id string) bool {
+		id = strings.TrimPrefix(id, codebuddyLocal)
 		d, _ := workbuddyRead(path)
 		return slices.ContainsFunc(d.models, func(raw json.RawMessage) bool { e, ok := workbuddyMine(raw); return ok && e.ID == id })
 	}
+	// joined: magpie's models are in models.json, so in CodeBuddy's /model
+	// (and the IDE's picker) whichever model settings.json starts on
+	joined := func() bool { return workbuddyWired(path) }
+	// the IDE alone is CodeBuddy here, its CLI not installed
+	ide := func() bool { return at.spell == nil && (&Agent{ID: "codebuddy"}).HasApp() }
 	return &Agent{
-		ID: "codebuddy", Name: "CodeBuddy Code", Icon: "codebuddy-color", Aliases: []string{"codebuddy-code", "cbc"},
+		ID: "codebuddy", Name: "CodeBuddy", Icon: "codebuddy-color", Aliases: []string{"codebuddy-code", "cbc"},
 		UA: []string{"codebuddy"}, Spelled: prefixed,
-		Bin: "codebuddy", Dir: dir, Path: path,
+		Bin: "codebuddy", Dir: dir, Path: path, sign: ide,
 		Sync: func() error {
 			if !workbuddyWired(path) {
 				return nil
 			}
 			return write(true)
+		},
+		// a model of CodeBuddy's own picked with /model leaves magpie's in
+		// its list beside it: still connected, as dsh and Kimi Code are
+		// (CyberCaius on Discord: the row said Not connected)
+		Joined: joined,
+		// connected so, Disconnect takes magpie's models out and leaves the
+		// model picked in CodeBuddy; one of magpie's goes by the model field
+		Unwire: func() error {
+			if m := model(); !joined() || m != "" && ours(m) {
+				return nil
+			}
+			return write(false)
 		},
 		Notice: func() string {
 			if Running(`(^|/)(codebuddy|cbc|codebuddy-code)( |$)`) {
@@ -67,7 +97,7 @@ func codebuddyIn(at place) *Agent {
 			Get: func() string {
 				m := model()
 				if m != "" && ours(m) {
-					return magpieID + "/" + m
+					return magpieID + "/" + strings.TrimPrefix(m, codebuddyLocal)
 				}
 				return m
 			},
@@ -78,25 +108,34 @@ func codebuddyIn(at place) *Agent {
 					}
 					return edit.SetJSON(settings, edit.KV{Path: "model", Value: ref})
 				}
-				// CodeBuddy's own: magpie's models come out of its list
+				// one of CodeBuddy's own: the model alone moves, magpie's stay
+				// in /model beside it (joined), as a pick there leaves them
+				if v != "" {
+					return edit.SetJSON(settings, edit.KV{Path: "model", Value: v})
+				}
+				// Default: CodeBuddy as installed, magpie's models out
 				if err := write(false); err != nil {
 					return err
 				}
-				if v == "" {
-					return edit.DelJSON(settings, "model")
-				}
-				return edit.SetJSON(settings, edit.KV{Path: "model", Value: v})
+				return edit.DelJSON(settings, "model")
 			},
 			Options: func(cur map[string]string) []Option {
 				var out []Option
 				if v := cur["model"]; v != "" && !usesMagpie(v) {
 					out = append(out, Option{Value: v, Icon: modelIcon("", v)})
 				}
-				return append(out, viaMagpie("codebuddy", magpieID+"/")...)
+				return withVia(out, "codebuddy", magpieID+"/")
 			},
 		}},
 	}
 }
+
+// codebuddyLocal is how CodeBuddy Code names a model of models.json in its
+// /model: 2.188.1 gives each entry the id "custom-local:<id>" (its
+// CustomModelIdPrefix product feature, on in every product.json it ships),
+// keeping <id> as an alias, and /model saves that id in settings.json's
+// "model". magpie writes the bare id, which CodeBuddy takes by the alias.
+const codebuddyLocal = "custom-local:"
 
 // what codebuddy says after a change (notice.go)
 var (

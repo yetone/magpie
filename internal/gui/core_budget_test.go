@@ -8,16 +8,39 @@ import (
 	"testing"
 )
 
-// What the window's core may weigh, in bytes of script: everything
-// index.html loads that isn't a plugin's (assets/plugins/<id>/) and isn't
-// the words (i18n.js). A page belongs in a plugin. Each page moved out
-// lowers these to what is left, with about 1.5% room for the core's own work,
-// so a page can't quietly grow back into the core; a change that needs more
-// raises them and says why in its commit.
+// What the window's core may weigh, in bytes of script without its
+// whole-line comments: everything index.html loads that isn't a plugin's
+// (assets/plugins/<id>/) and isn't the words (i18n.js). A page belongs in
+// a plugin. Each page moved out lowers these to what is left, so a page
+// can't quietly grow back into the core. A change that needs more moves
+// something out first (docs/code-standards.md); a raise says why in its
+// commit body, not here: `git log -L` of this file is each number's
+// history. Comments aren't counted, so they are never what pays for a
+// change (#5918).
 const (
-	appScriptBudget  = 1_269_000 // app.js: 1,198,239 after Usage left (P2); 1,218,098 with the 10-15 fixes to pages still in the core; 1,232,466 with the provider editor's Advanced fold and every dialog holding its place, the core's own (10-16); 1,250,533 with the quota refresh kept through redraws, the core's own since the tray panel draws it too, plus 1.5% (#2397)
-	coreScriptBudget = 1_469_000 // every core script: 1,358,034 after Usage left; 1,380,003 with them; 1,405,937 with the fold; 1,426,102 with 10-16's core work (the GitHub list loading, the move to plugins, Settings › Long conversations), plus 1.5% (#2612); 1,447,368 with loadBack, the window's one state read per return, which every page needs and so is the core's own (1,446,845 before it, 155 bytes under), plus 1.5%; OpenCode Zen's card saying OpenCode tells no key its balance adds ~390 bytes inside it
+	appScriptBudget  = 1_053_343 // app.js alone
+	coreScriptBudget = 1_248_206 // every core script, app.js included
 )
+
+// codeBytes is how many bytes of b are code: its blank lines, its lines
+// that are only a // comment, and its /* */ blocks that start a line,
+// aren't counted.
+func codeBytes(b []byte) int {
+	n, block := 0, false
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case block:
+			block = !strings.Contains(t, "*/")
+		case t == "", strings.HasPrefix(t, "//"):
+		case strings.HasPrefix(t, "/*") && (strings.HasSuffix(t, "*/") || !strings.Contains(t, "*/")):
+			block = !strings.HasSuffix(t, "*/")
+		default:
+			n += len(l)
+		}
+	}
+	return n
+}
 
 func TestCoreScriptBudget(t *testing.T) {
 	page, err := os.ReadFile("assets/index.html")
@@ -37,16 +60,17 @@ func TestCoreScriptBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == "app.js" && len(b) > appScriptBudget {
-			t.Errorf("app.js is %d bytes, over its budget of %d: put the page's code in its plugin, or raise the budget and say why", len(b), appScriptBudget)
+		code := codeBytes(b)
+		if name == "app.js" && code > appScriptBudget {
+			t.Errorf("app.js is %d bytes of code, over its budget of %d: put the page's code in its plugin, or raise the budget and say why (comments aren't counted, so cutting them doesn't help)", code, appScriptBudget)
 		}
-		total += len(b)
+		total += code
 		n++
 	}
 	if n < 5 {
 		t.Fatalf("found only %d core scripts in index.html", n)
 	}
 	if total > coreScriptBudget {
-		t.Errorf("the core's scripts are %d bytes, over their budget of %d: put the page's code in its plugin, or raise the budget and say why", total, coreScriptBudget)
+		t.Errorf("the core's scripts are %d bytes of code, over their budget of %d: put the page's code in its plugin, or raise the budget and say why (comments aren't counted, so cutting them doesn't help)", total, coreScriptBudget)
 	}
 }

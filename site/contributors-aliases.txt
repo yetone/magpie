@@ -1,0 +1,36 @@
+# X accounts on the contributors page (usemagpie.ai/docs/contributors)
+# whose owners say a GitHub login is theirs:
+# "x-handle github-login" a line. Lines after # are comments.
+#
+# A line joins nothing by itself. At each deploy the build reads that
+# login's public GitHub profile, and the X account's credits go under
+# the login only while the profile names that X account (its X link in
+# Social accounts, or the Twitter username). A login a commit already
+# credits has its profile read anyway, so its line is the claim's record.
+#
+# A line is added on the X account owner's word and reviewed like code;
+# the proof is the profile, never the line.
+#
+# "discord:<id> github-login name…" joins a Discord account the same way:
+# its id (Copy User ID), the login, and the names that account is credited
+# under. Its credits on Discord, or on no platform, under those names go
+# under the login only while the profile's Social accounts list
+# https://discord.com/users/<id>. It is added on that Discord account's
+# word, said from it in magpie's server, which shows its id; each name is
+# checked as contributors-same.txt's are.
+ZhouYimingsjtu dreamfarer-space  # said on X, 11-28
+elis_pina LoveEcho1145           # said on X, 11-28 (their issues #6582, #6584)
+zysicyj zysicyj                  # said on X, 11-29
+biubiubiuzone biubiubiu-max      # said in #general by Discord biubiubiuzone, 12-02 (1577525183227498496); joins once the profile names the X account
+discord:952071310140387338 YangHonghang Young young02036  # said in #general, 12-01 (1577257257840681021)
+discord:757316977567203358 ccyin chen  # said in #general, 12-02 (1577498670377476226)
+discord:1090460875606982737 biubiubiu-max biubiubiuzone  # said in #general, 12-02 (1577525183227498496)
+gandli gandli                    # said in #general by Discord gandli, 12-02 (1577583853969739796)
+discord:650161150121738250 gandli gandli  # said in #general, 12-02 (1577583853969739796)
+SadApple235141 VenusLuna        # said on X, 12-02 (2128110765848826096); VenusLuna's Twitter username is SadApple235141
+lzy1eo linziyanleo              # said in #feedback by Discord lzyleo., 12-04 (1578235925601984598); the profile names x.com/lzy1eo
+discord:1532611082781458442 CaiSre CyberCaius  # said in #help, 12-03 (1577861464763535421)
+equinox0253 binam05              # said in #help by Discord equinox0253, 12-03 (1577894578848006286)
+discord:1217059448208490526 binam05 equinox0253  # said in #help, 12-03 (1577894578848006286)
+discord:326954505881255948 linziyanleo lzyleo  # said in #feedback, 12-03 (1578024337875673221); joins once the profile lists the Discord account
+discord:907146909783851049 rocona lx_78654  # said in a DM to yetone, 12-04 (1578332078783733801); joins once the profile links discord.com/users/907146909783851049 (it links /users/lx_78654 today)

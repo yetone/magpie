@@ -289,6 +289,9 @@ func hermesSelect(cols map[string]bool, names []string, fallback string) string 
 }
 
 func hermesFiles() []file {
+	if !Reads("hermes") {
+		return nil
+	}
 	var out []file
 	for _, dir := range HermesDirs() {
 		path := filepath.Join(dir, "state.db")
@@ -319,23 +322,37 @@ func hermesFiles() []file {
 		if err != nil {
 			continue
 		}
+		// an id stored once as TEXT and once as BLOB is two rows under a
+		// TEXT primary key and one string here: it is one session, as
+		// late as the later of them (#2932)
+		at := map[string]int{}
 		for rows.Next() {
 			var sid string
 			var start, end, last, messageAt, usageAt float64
 			if rows.Scan(&sid, &start, &end, &last, &messageAt, &usageAt) != nil || sid == "" {
 				continue
 			}
+			mod := hermesTime(max(start, end, last, messageAt, usageAt))
+			if i, ok := at[sid]; ok {
+				if mod.After(out[i].mod.Time()) {
+					out[i].mod = modOf(mod)
+				}
+				continue
+			}
+			at[sid] = len(out)
 			id := storeID + "-" + sid
 			out = append(out, file{
 				agent:    "hermes",
 				key:      "hermes:" + id,
 				path:     path + "#" + url.QueryEscape(sid),
-				sid:      sid,
 				main:     true,
-				mod:      hermesTime(max(start, end, last, messageAt, usageAt)),
-				hermes:   store,
-				rev:      prints[sid], // "" when unknown: parsed again
+				mod:      modOf(mod),
 				readOnly: true,
+				more: &fileMore{
+					sid:    sid,
+					hermes: store,
+					rev:    prints[sid], // "" when unknown: parsed again
+				},
 			})
 		}
 		rows.Close()
@@ -471,9 +488,18 @@ type hermesMessage struct {
 	role, content, tools string
 	at                   float64
 	id                   int64
+	// toolName and displayKind are the row's; reasoning is read only for
+	// a transcript (eachMessageOf with words)
+	toolName, displayKind, reasoning string
 }
 
 func (h *hermesDB) eachMessage(q hermesQuery, sid string, fn func(hermesMessage)) error {
+	return h.eachMessageOf(q, sid, false, fn)
+}
+
+// eachMessageOf is eachMessage reading each assistant row's reasoning too
+// when words is set, for a transcript.
+func (h *hermesDB) eachMessageOf(q hermesQuery, sid string, words bool, fn func(hermesMessage)) error {
 	if !h.messages["session_id"] || !h.messages["role"] {
 		return nil
 	}
@@ -489,10 +515,23 @@ func (h *hermesDB) eachMessage(q hermesQuery, sid string, fn func(hermesMessage)
 		}
 		return "NULL"
 	}
+	reasoning := "NULL"
+	if words {
+		// Hermes keeps an assistant's reasoning in reasoning, or in
+		// reasoning_content where the provider named it so
+		switch {
+		case h.messages["reasoning"] && h.messages["reasoning_content"]:
+			reasoning = "COALESCE(NULLIF(reasoning, ''), reasoning_content)"
+		case h.messages["reasoning"]:
+			reasoning = "reasoning"
+		case h.messages["reasoning_content"]:
+			reasoning = "reasoning_content"
+		}
+	}
 	query := "SELECT " + strings.Join([]string{
 		column("role"), column("content"), column("tool_calls"),
 		column("tool_call_id"), column("tool_name"), column("display_kind"),
-	}, ", ") + ", " + hermesExpr(h.messages, "timestamp", "0") +
+	}, ", ") + ", " + reasoning + ", " + hermesExpr(h.messages, "timestamp", "0") +
 		", " + hermesExpr(h.messages, "active", "1") +
 		", " + hermesExpr(h.messages, "id", "rowid") +
 		" FROM messages WHERE session_id = ?"
@@ -523,12 +562,13 @@ func (h *hermesDB) eachMessage(q hermesQuery, sid string, fn func(hermesMessage)
 	for rows.Next() {
 		var key identity
 		var m hermesMessage
-		var displayKind sql.NullString
+		var displayKind, thought sql.NullString
 		var active int
-		if err := rows.Scan(&key.role, &key.content, &key.tools, &key.toolID, &key.toolName, &displayKind, &key.at, &active, &m.id); err != nil {
+		if err := rows.Scan(&key.role, &key.content, &key.tools, &key.toolID, &key.toolName, &displayKind, &thought, &key.at, &active, &m.id); err != nil {
 			return err
 		}
 		m.role, m.content, m.tools, m.at = key.role.String, key.content.String, key.tools.String, key.at
+		m.toolName, m.displayKind, m.reasoning = key.toolName.String, displayKind.String, thought.String
 		if m.role == "user" && key.content.Valid {
 			key.content.String = hermesDisplayContent(m.content, displayKind.String)
 		}
@@ -560,23 +600,23 @@ func (h *hermesDB) eachMessage(q hermesQuery, sid string, fn func(hermesMessage)
 // the WAL: usage and titles can change without a DB-file mtime change.
 func parseHermes(f file) *state {
 	s := &state{Size: f.size, Mod: f.mod.UnixNano()}
-	if f.hermes == nil {
+	if f.m().hermes == nil {
 		return s
 	}
 	// The connection enforces mode=ro; the transaction needs only a snapshot.
-	tx, err := f.hermes.db.BeginTx(context.Background(), nil)
+	tx, err := f.m().hermes.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return s
 	}
 	defer tx.Rollback()
-	u, err := f.hermes.metadata(tx, f.sid, s)
+	u, err := f.m().hermes.metadata(tx, f.m().sid, s)
 	if err != nil {
 		return &state{}
 	}
 	// Activity comes from message gaps, not the entire duration of the session.
 	last := s.Last
 	s.Last = s.Start
-	if err := f.hermes.eachMessage(tx, f.sid, func(m hermesMessage) {
+	if err := f.m().hermes.eachMessage(tx, f.m().sid, func(m hermesMessage) {
 		at := hermesTime(m.at)
 		s.saw(at, true)
 		d := s.day(dateOf(at))
@@ -598,7 +638,7 @@ func parseHermes(f file) *state {
 	if last.After(s.Last) {
 		s.Last = last
 	}
-	usage, err := f.hermes.usages(tx, f.sid, u)
+	usage, err := f.m().hermes.usages(tx, f.m().sid, u)
 	if err != nil {
 		return &state{}
 	}
@@ -607,12 +647,12 @@ func parseHermes(f file) *state {
 		if at.IsZero() {
 			at = s.Last
 		}
-		s.use(dateOf(at), u.model, u.Tokens)
+		s.useAt(at, u.model, u.Tokens)
 		if at.After(s.Last) {
 			s.Last = at
 		}
 	}
-	s.DBRevision = f.rev
+	s.own().DBRevision = f.m().rev
 	return s
 }
 

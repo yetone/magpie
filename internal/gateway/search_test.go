@@ -192,7 +192,7 @@ func TestWebSearchForAModelThatCannot(t *testing.T) {
 	if rec.Code != 200 || len(res.Choices) != 1 || res.Choices[0].Message.Content != "Let me check.\n\nGo 1.27.1 is out." || len(res.Choices[0].Message.ToolCalls) != 0 || res.Choices[0].FinishReason != "stop" {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if res.Usage.Prompt != 40 || res.Usage.Completion != 12 {
+	if res.Usage.Prompt != 10 || res.Usage.Completion != 12 { // the last round's prompt, both rounds' output
 		t.Fatalf("usage %+v", res.Usage)
 	}
 
@@ -295,8 +295,10 @@ func TestSearchZeroCacheSplitKeepsWrites(t *testing.T) {
 	}
 	client := newSniffer(provider.Anthropic, "text/event-stream")
 	client.write(w.Body.Bytes())
-	if client.u.CacheWrite != 50 {
-		t.Fatalf("zero delta after search round reduced client cache writes: got %d, want 50", client.u.CacheWrite)
+	// the client is told the last round's writes, the first round's
+	// billed with them
+	if client.u.CacheWrite != 20 {
+		t.Fatalf("zero delta after search round reduced client cache writes: got %d, want the last round's 20", client.u.CacheWrite)
 	}
 }
 
@@ -657,6 +659,98 @@ func TestPluginSaidToSearch(t *testing.T) {
 	}
 }
 
+// A plugin marks the models its upstream runs the web search tool for
+// (searchTool, #1836), as Command Code's plan runs it for some of its
+// models and not the rest (#1590): a marked model on Anthropic's or
+// Responses' API is sent the client's web_search as sent, and is one magpie
+// may search with; the provider's other models, and a marked one on chat
+// completions, keep magpie's search.
+func TestPluginModelSaidToSearch(t *testing.T) {
+	for _, said := range []bool{true, false} {
+		t.Run(map[bool]string{true: "said", false: "not said"}[said], func(t *testing.T) {
+			marks := "fake-1,fake-also"
+			if said {
+				marks += ",fake-claude"
+			}
+			t.Setenv("FAKE_SEARCH_TOOL", marks)
+			t.Setenv("FAKE_ALSO", "1")
+			var mu sync.Mutex
+			var tools []string
+			pid := besideFake(t, "fakeco", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				var q struct {
+					Tools []struct {
+						Type string `json:"type"`
+						Name string `json:"name"`
+					} `json:"tools"`
+				}
+				json.Unmarshal(b, &q)
+				mu.Lock()
+				for _, tl := range q.Tools {
+					tools = append(tools, tl.Type+":"+tl.Name)
+				}
+				mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, sse(`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"fake-claude","content":[],"usage":{"input_tokens":5}}}`,
+					`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+					`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Go 1.27.1 is out."}}`,
+					`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":0}`,
+					`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
+					`event: message_stop`+"\n"+`data: {"type":"message_stop"}`))
+			}))
+			p, err := provider.Find(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct {
+				proto provider.Protocol
+				model string
+				want  bool
+			}{
+				{provider.Anthropic, "fake-claude", said},
+				{provider.Anthropic, "fake-also", true},
+				{provider.Responses, "fake-also", true},
+				// marked, but chat completions has no such tool
+				{provider.Chat, "fake-also", false},
+				{provider.Chat, "fake-1", false},
+				// not marked
+				{provider.Responses, "fake-resp", false},
+			} {
+				if got := searchesModel(*p, c.proto, c.model); got != c.want {
+					t.Errorf("%s on %s searches by itself: %v, want %v", c.model, c.proto, got, c.want)
+				}
+			}
+			// the provider as a whole isn't said to
+			if searchesItself(*p, provider.Anthropic) || searchesItself(*p, provider.Responses) {
+				t.Error("the provider as a whole searches by itself")
+			}
+			native := map[string]bool{}
+			for _, m := range p.Available() {
+				native[m.ID] = m.WebSearch == searchNative
+			}
+			if native["fake-claude"] != said || !native["fake-also"] || native["fake-1"] || native["fake-resp"] {
+				t.Errorf("searching models listed: %v", native)
+			}
+			if !partSearcher(*p) || !searchableModel(*p, "fake-also") || searchableModel(*p, "fake-1") {
+				t.Errorf("a searcher %v, with fake-also %v, with fake-1 %v", partSearcher(*p), searchableModel(*p, "fake-also"), searchableModel(*p, "fake-1"))
+			}
+			body := `{"model":"` + pid + `/fake-claude","max_tokens":1000,"stream":false,
+				"messages":[{"role":"user","content":"Perform a web search for the query: latest go"}],
+				"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":8}]}`
+			rec := httptest.NewRecorder()
+			New().Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body)))
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Go 1.27.1 is out.") {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if sent := slices.Contains(tools, "web_search_20250305:web_search"); sent != said {
+				t.Fatalf("fake-claude said to search %v, the plugin was sent %v", said, tools)
+			}
+		})
+	}
+}
+
 // A request's body is looked at for web search without a copy of it, and
 // not parsed at all for a provider that searches by itself: Codex offers
 // web_search on every turn, and each relayed turn was parsed whole.
@@ -668,17 +762,17 @@ func TestSearchAskedLooksCheaply(t *testing.T) {
 	}
 	asks := []byte(`{"model":"gpt-5","input":"` + long + `","tools":[{"type":"web_search"}]}`)
 	codex := provider.Provider{ID: "codex", Responses: provider.CodexBase, Account: &provider.Account{Agent: "codex"}}
-	if searchedForIt(codex, provider.Responses, "gpt-5", asks) {
+	if searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks) {
 		t.Error("Codex searches by itself, and magpie searched for it")
 	}
-	if n := testing.AllocsPerRun(20, func() { searchedForIt(codex, provider.Responses, "gpt-5", asks) }); n > 20 {
+	if n := testing.AllocsPerRun(20, func() { searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks) }); n > 20 {
 		t.Errorf("a provider that searches by itself: %v allocations, the body parsed", n)
 	}
 	other := provider.Provider{ID: "x", Responses: "https://example.test/v1"}
-	if !searchedForIt(other, provider.Responses, "gpt-5", asks) {
+	if !searchedForIt(context.Background(), other, provider.Responses, "gpt-5", asks) {
 		t.Error("a provider that doesn't search: magpie didn't search for it")
 	}
-	if searchedForIt(other, provider.Responses, "gpt-5", plain) {
+	if searchedForIt(context.Background(), other, provider.Responses, "gpt-5", plain) {
 		t.Error("a body offering no search: magpie searched for it")
 	}
 }
@@ -692,13 +786,13 @@ func BenchmarkSearchedForIt(b *testing.B) {
 	b.Run("codex-asks", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			searchedForIt(codex, provider.Responses, "gpt-5", asks)
+			searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks)
 		}
 	})
 	b.Run("other-plain", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			searchedForIt(other, provider.Responses, "gpt-5", plain)
+			searchedForIt(context.Background(), other, provider.Responses, "gpt-5", plain)
 		}
 	})
 }

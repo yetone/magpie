@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -29,6 +28,10 @@ import (
 // row of 0x00 or of numbers) isn't counted at all. The cycle need not be exact,
 // as the reporter's wasn't ("Here." "Produce." one round, "Final." or
 // "Producing." the next).
+// An exact cycle is found separately when old, different writing still
+// fills the window or the block has more than loopDistinct sentences.
+// At least 128 full units repeat a block at least four times. Numeric and
+// code-only lines must match too; progress past unitKept bytes counts.
 type loopGuard struct {
 	pending []byte // what came of an event not yet whole
 	think   unitRun
@@ -64,6 +67,7 @@ type unitRun struct {
 	ring     [loopWindow]uint64
 	n        int // units seen
 	counts   map[uint64]*unitCount
+	cycle    unitCycle
 	// runOn is how many units in a row were cut at unitMost, with no break
 	// in them, as the same few words over and over (runOnWords)
 	runOn int
@@ -83,28 +87,7 @@ type loopTrip struct {
 	// runOn: the loop had no break in it, and units are its words and
 	// window how many characters it ran to
 	runOn bool
-}
-
-// message is what the agent and the logs are told.
-func (t loopTrip) message() string {
-	what := "text"
-	if t.reasoning {
-		what = "reasoning"
-	}
-	quoted := make([]string, 0, 6)
-	for i, u := range t.units {
-		if i == 6 {
-			quoted = append(quoted, "…")
-			break
-		}
-		quoted = append(quoted, fmt.Sprintf("%q", u))
-	}
-	if t.runOn {
-		return fmt.Sprintf("magpie ended this reply: the model's %s was stuck in a loop, its last %d characters the same over and over without a break (%s), and would have run on to its output limit. Ask again, or set Settings › Models › Replies › Stop looping replies off",
-			what, t.window, strings.Join(quoted, " "))
-	}
-	return fmt.Sprintf("magpie ended this reply: the model's %s was stuck in a loop, its last %d lines and sentences all among the same %d (%s), and would have run on to its output limit. Ask again, or set Settings › Models › Replies › Stop looping replies off",
-		what, t.window, len(t.units), strings.Join(quoted, " "))
+	cycle int // units in a longer exact cycle, 0 for the other checks
 }
 
 // feed reads b, the next of the reply as the agent is sent it.
@@ -145,7 +128,7 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 // eventWords is what one event of a reply says, in any protocol: its
 // reasoning and its text. Calls, starts, stops and usage say nothing here.
 func eventWords(ev []byte) (think, text string) {
-	if !bytes.Contains(ev, []byte(`delta`)) && !bytes.Contains(ev, []byte(`candidates`)) {
+	if !bodyHas(ev, `delta`) && !bodyHas(ev, `candidates`) {
 		return "", "" // most events that aren't content, without reading them
 	}
 	var data []byte
@@ -166,6 +149,7 @@ func eventWords(ev []byte) (think, text string) {
 				Content          json.RawMessage `json:"content"`
 				ReasoningContent json.RawMessage `json:"reasoning_content"`
 				Reasoning        json.RawMessage `json:"reasoning"`
+				ReasoningText    json.RawMessage `json:"reasoning_text"`
 			} `json:"delta"`
 		} `json:"choices"`
 		Candidates []struct {
@@ -213,7 +197,7 @@ func eventWords(ev []byte) (think, text string) {
 	}
 	var th, tx strings.Builder
 	for _, c := range v.Choices { // Chat Completions
-		th.WriteString(cmpStr(str(c.Delta.ReasoningContent), str(c.Delta.Reasoning)))
+		th.WriteString(cmpStr(cmpStr(str(c.Delta.ReasoningContent), str(c.Delta.Reasoning)), str(c.Delta.ReasoningText)))
 		tx.WriteString(str(c.Delta.Content))
 	}
 	for _, c := range v.Candidates { // Gemini
@@ -302,6 +286,7 @@ func (r *unitRun) end() (loopTrip, bool) {
 	r.cur.Reset()
 	r.stop, r.lettered = false, false
 	key, ok := unitKey(raw)
+	r.cycle.add(raw, ok)
 	if !ok {
 		return loopTrip{}, false
 	}
@@ -332,7 +317,13 @@ func (r *unitRun) end() (loopTrip, bool) {
 	}
 	c.n++
 	r.n++
-	if r.n < loopWindow || len(r.counts) > loopDistinct {
+	if len(r.counts) > loopDistinct {
+		if period, window := r.cycle.period(); period != 0 {
+			return loopTrip{window: window, cycle: period}, true
+		}
+		return loopTrip{}, false
+	}
+	if r.n < loopWindow {
 		return loopTrip{}, false
 	}
 	all := make([]*unitCount, 0, len(r.counts))
@@ -352,20 +343,74 @@ func (r *unitRun) end() (loopTrip, bool) {
 	return t, true
 }
 
+// unitCycle keeps full, case-sensitive units for an exact repeating
+// block. The low-diversity check's shortened, case-folded keys aren't
+// enough here: lines can share a prefix but change in their final cells.
+// Non-word units count too, so changing numbers or code-only lines break
+// the cycle rather than disappear from the comparison.
+type unitCycle struct {
+	ring  [loopWindow]uint64
+	words [loopWindow]bool
+	n     int
+}
+
+func (c *unitCycle) add(raw string, word bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return
+	}
+	h := fnv.New64a()
+	h.Write([]byte(s))
+	slot := c.n % loopWindow
+	c.ring[slot], c.words[slot] = h.Sum64(), word
+	c.n++
+}
+
+func (c *unitCycle) period() (int, int) {
+	for p := 1; p <= loopWindow/4; p++ {
+		window := max(loopWindow/2, 4*p)
+		if c.n < window {
+			continue
+		}
+		var i int
+		for i = 0; i < window-p; i++ {
+			if c.ring[(c.n-1-i)%loopWindow] != c.ring[(c.n-1-i-p)%loopWindow] {
+				break
+			}
+		}
+		if i == window-p {
+			words := 0
+			for j := 0; j < window; j++ {
+				if c.words[(c.n-1-j)%loopWindow] {
+					words++
+				}
+			}
+			if words >= window/2 {
+				return p, window // writing, not rules, hex or numeric rows
+			}
+		}
+	}
+	return 0, 0
+}
+
 // runOnUnits is how many units cut at unitMost in a row, each the same
 // few words over and over, are a loop: some 2,000 tokens of it.
 const runOnUnits = 2
 
 // runOnWords says whether s, written with no break, is the same few words
-// over and over ("mcp mcp mcp …", #1489, or "mcpmcpmcp…"), and which. A
-// long line of prose, code, JSON, base64 or a table row has many different
-// words (its names, numbers and cells) or none.
+// over and over ("mcp mcp mcp …", #1489, or "mcpmcpmcp…"), or one round
+// of a longer piece repeated exactly, and which. A long line of prose,
+// code, JSON, base64 or a table row has many different words (its names,
+// numbers and cells) or none, and doesn't repeat itself byte for byte.
 func runOnWords(s string) ([]string, bool) {
 	if !hasWord(s) {
 		return nil, false
 	}
-	// one piece repeated, a word or a few with no space between
-	for p := 1; p <= 64 && 4*p <= len(s); p++ {
+	// one piece repeated, at least four rounds of it: a word or a few with
+	// no space between, or a clause or a paragraph of any length up to a
+	// quarter of the unit (a round of more than runOnDistinct words, or of
+	// Chinese, too long for the count of its words below)
+	for p := 1; 4*p <= len(s); p++ {
 		i := p
 		for i < len(s) && s[i] == s[i-p] {
 			i++
@@ -374,6 +419,14 @@ func runOnWords(s string) ([]string, bool) {
 			start := 0
 			for start < p && !utf8.RuneStart(s[start]) {
 				start++
+			}
+			if p > 64 {
+				// a long round: the start of one, which the error quotes
+				round := []rune(strings.TrimSpace(s[start : start+p]))
+				if len(round) > 40 {
+					return []string{string(round[:40]) + "…"}, true
+				}
+				return []string{string(round)}, true
 			}
 			// a few rounds of it, which a word cut anywhere is whole in
 			end := min(start+3*p, len(s))

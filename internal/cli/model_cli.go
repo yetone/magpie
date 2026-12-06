@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -44,6 +46,14 @@ const modelUsage = `usage:
   magpie model output <provider/model>           the most a reply of it may hold, and what you said
   magpie model output <provider/model> <n>       say the most, as 128000 or 128k; '<provider>/*' is every model
   magpie model output <provider/model> --reset   take your limit off this model
+  magpie model spec <provider/model>             its context window, max output, vision and reasoning levels
+  magpie model spec <provider/model> [--context <n>] [--output <n>] [--vision on|off] [--reasoning <levels>]
+                                                 say any of them at once, e.g. --reasoning low-high; auto as a
+                                                 value goes back to the vendor's list (magpie model spec --help)
+  magpie model spec <provider/model> --reasoning-override <levels|auto>
+                                                 levels in place of the vendor's list; auto gives its list back
+  magpie model spec <provider/model> --reset     take every value you set off this model
+  magpie model specs                             the models you gave a spec
   magpie model wire <provider/model>             the name the vendor is asked for, and the one you gave
   magpie model wire <provider/model> <name>      ask for the model by this name, for a relay that serves it
   magpie model wire '<provider>/*' <name>        ask for every model of that provider by this name; a * in
@@ -53,7 +63,35 @@ const modelUsage = `usage:
                                                  id of its own for a provider that has since been deleted,
                                                  and says when there was no name of its own to take away
   magpie model wires                             the names your vendors are asked for models by
+  magpie model id <provider/model>               the id magpie lists the model by, and the provider's own
+  magpie model id <provider/model> <id>          list the model by this id at that provider, e.g.
+                                                 relay-a/deepseek-v4.1-flash-1017 deepseek-v4.1-flash: agents,
+                                                 /v1/models, routing groups, the groups magpie finds, gateway keys
+                                                 and Usage all use it, and relay-a is still asked for
+                                                 deepseek-v4.1-flash-1017. One id is one model of a provider: the
+                                                 latest model given an id has it, and a model of the provider's
+                                                 own with that id is not listed while another is. A provider of
+                                                 your own (a key) only
+  magpie model id <provider/model> --reset       list it by the provider's own id again
+  magpie model ids                               the models you list by an id of your own
+  magpie model api <provider/model>... <api>     ask the model(s) on one API of the provider's: chat,
+                                                 responses, anthropic, gemini, or auto (--reset) for the
+                                                 vendor's list and every URL it has (magpie model api --help)
+  magpie model tier <provider/model> [fast|ultrafast|usual]
+                                                 the speed it is sent at: Codex's Fast or Ultrafast, for every
+                                                 agent with no fast pick of its own (magpie model tier --help)
+  magpie model apis [<provider>]                 the models you set an API for, or each of a provider's
   magpie model names                             the models you named or narrowed
+  magpie model alias <model> <name>              count the model's usage under another model id in Usage,
+                                                 Sessions and the usage summaries, e.g. deepseek-v4.1-flash
+                                                 deepseek-flash: two ids of one model are one row. Each call is
+                                                 still priced by the id it was made under. Requests, routing and
+                                                 the agents' model lists never change. Ids match as the routing
+                                                 groups match them: a vendor/ prefix, case, "_" or a snapshot
+                                                 date make no difference
+  magpie model alias <model>                     the name the model's usage is counted under
+  magpie model alias <model> --reset             count its usage under its own id again
+  magpie model aliases                           the models whose usage you count under another id
   magpie model disable <model> [<model>...]      turn models off for every request through magpie: each an id
                                                  (provider/model or a bare model id) or a glob, * any run of
                                                  characters and ? one, as '*fable*'. A disabled model leaves
@@ -61,18 +99,45 @@ const modelUsage = `usage:
                                                  every route (403). Quote a glob: a shell reads a bare *
   magpie model enable <model> [<model>...]       take them off the disabled list, as written there
   magpie model disabled                          the disabled list, and the models each one turns off now
-  magpie model suffix [on|own|off]               whether the agents' lists name each model with its provider
+  magpie model suffix [on|own|off|id|first]      whether the agents' lists name each model with its provider
+  magpie model suffix <agent> [<mode>|every]     one agent's own, or every agent's again
                                                  (or "routing group") after it: on, as by default, "Sol · OpenAI";
                                                  own, a name you gave a model just as you wrote it, "Opus 5.5",
                                                  the others as on; off, "Sol" alone — but two a list would name
-                                                 the same keep it
-  magpie model compact [on|off|<size>]           whether Codex and Claude Code compact a long conversation at
-                                                 272K: on, as by default, for a model of a longer window (in
-                                                 Claude Code, a Claude model runs to its own); off, at the
-                                                 model's whole window, 1M for a [1m] one; a size such as 500k
-                                                 compacts there instead. The app's Settings → Long
-                                                 conversations is the same switch; a provider's own Compact
-                                                 at (its editor) comes before it
+                                                 the same keep it; id, each by the id it is asked for by,
+                                                 "openai/sol", a name you gave as you wrote it; first, the
+                                                 provider before the name, "OpenAI · Sol", so a picker sorting
+                                                 by name keeps each provider's together
+  magpie model compact [on|off|<size>]           whether Codex, Claude Code and Grok Build compact a long
+                                                 conversation at 272K: on, as by default, for a model of a
+                                                 longer window (in Claude Code, a Claude model runs to its
+                                                 own); off, at the model's whole window, 1M for a [1m] one; a
+                                                 size such as 500k compacts there instead. The app's Long
+                                                 conversations, in Codex's, Claude Code's and Grok Build's
+                                                 settings on the Agents page,
+                                                 is the same switch; a provider's own Compact at (its
+                                                 editor) comes before it
+  magpie model compact-pct <agent> [<percent>|default]
+                                                 where in its window one agent compacts, such as 65: Codex,
+                                                 Claude Code, Grok Build or Qwen Code (claude, codex, grok,
+                                                 qwen); the window is the one Long conversations gives it.
+                                                 default leaves the agent's own; a value you set in the
+                                                 agent's own config stays
+  magpie model context-cap [<size>|off|all|own]  the longest context window any model is told, such as 200k:
+                                                 agents' lists and /v1/models say no more for every model
+                                                 that has no window of its own (magpie model context); a
+                                                 shorter or unknown window stays as it is. off takes it away;
+                                                 all also holds a window you set for a model or its
+                                                 provider (the shorter is told), own leaves those alone
+  magpie model window <agent> [<model>=<size>…|off]
+                                                 the context window one agent is told for a model, apart from
+                                                 every other agent's (dsh compacts earlier than Codex at the
+                                                 same window): <model> is provider/model, group/<id>,
+                                                 provider/*, a bare model id or * (which only shortens);
+                                                 off takes them away. No pairs shows them
+  magpie model compact <agent> [every|off|<size>] codex, claude or grok's own Long conversations: every
+                                                 follows the one above; off runs to the whole window; a
+                                                 size compacts there
 
   Each is looked for in this order: this model, then <provider id>/*, then the provider's own
   list, then models.dev. --reset removes only the first, and says so when a <provider id>/* value
@@ -111,12 +176,36 @@ func modelCmd(args []string) error {
 		return modelSuffix(args[1:])
 	case "compact", "full-context":
 		return modelCompact(args[1:])
+	case "compact-pct", "compact-percent":
+		return modelCompactPct(args[1:])
+	case "window", "agent-context":
+		return modelAgentWindow(args[1:])
+	case "context-cap", "ctx-cap":
+		return modelContextCap(args[1:])
 	case "context", "ctx":
 		return modelContext(args[1:])
 	case "output", "max-output":
 		return modelOutput(args[1:])
 	case "wire", "upstream":
 		return modelWire(args[1:])
+	case "spec", "specs-of":
+		return modelSpec(args[1:])
+	case "specs":
+		return modelSpecs()
+	case "id":
+		return modelID(args[1:])
+	case "api", "protocol":
+		return modelAPICmd(args[1:])
+	case "tier", "speed", "fast":
+		return modelTierCmd(args[1:])
+	case "apis", "protocols":
+		return modelAPIs(args[1:])
+	case "ids":
+		return modelIDs()
+	case "alias":
+		return modelUsageAlias(args[1:])
+	case "aliases":
+		return modelUsageAliases()
 	case "disable":
 		return modelDisable(args[1:])
 	case "enable":
@@ -185,6 +274,11 @@ func modelName(args []string) error {
 		}
 		return nil
 	}
+	if !isReset(rest) {
+		if err := notFlags(rest, "a name"); err != nil {
+			return err
+		}
+	}
 	name := strings.Join(rest, " ")
 	if isReset(rest) {
 		name = ""
@@ -204,14 +298,32 @@ func modelEfforts(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("%s", modelUsage)
 	}
+	if key := provider.GoneSpecKey(args[0]); key != "" && isReset(args[1:]) {
+		// a provider that has gone keeps its levels under the key as
+		// typed: they are taken off there, not off a live provider that
+		// id is the display name of (#8803)
+		changed, err := provider.ChangeModelEfforts(key, nil)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Println(muted.Render(key+" has no reasoning levels of yours"), faint.Render("· nothing changed"))
+			return nil
+		}
+		fmt.Println(green.Render("✓"), key, muted.Render("has no reasoning levels of yours"))
+		return nil
+	}
 	p, model, err := modelRef(args[0])
 	if err != nil {
 		return err
 	}
 	id := p.ID + "/" + model
-	all := p.Efforts(model)
+	all := p.Known(model) // the model's own, the kept ones bold below
 	rest := args[1:]
-	given := len(p.Known(model)) == 0 // levels aren't known: those it has are the user's
+	given := len(all) == 0 // levels aren't known: those it has are the user's
+	if given {
+		all = p.Efforts(model)
+	}
 	if len(rest) == 1 && slices.Contains([]string{"off", "--off"}, rest[0]) {
 		// no reasoning field at all, for a vendor that turns one away
 		// though its list says the model reasons (yuexian7 on Discord)
@@ -247,6 +359,9 @@ func modelEfforts(args []string) error {
 		} else {
 			fmt.Println(muted.Render("· all offered"))
 		}
+		if p.KnownBorrowed(model) {
+			fmt.Println(faint.Render(borrowedLine(p, model)))
+		}
 		return nil
 	}
 	var levels []string
@@ -257,8 +372,27 @@ func modelEfforts(args []string) error {
 			}
 		}
 	}
-	if err := provider.SetModelEfforts(id, levels); err != nil {
+	changed, err := provider.ChangeModelEfforts(id, levels)
+	if err != nil {
 		return err
+	}
+	if !changed {
+		// nothing saved: say so, and why, rather than a tick (@czhhcz on
+		// X took "✓ offers every level it has" for a set that took)
+		switch kept, narrowed := p.ModelEfforts()[model]; {
+		case given && len(all) > 0:
+			fmt.Println(muted.Render(id+" already offers "+strings.Join(all, ", ")), faint.Render("· nothing changed"))
+		case given:
+			fmt.Println(muted.Render(id+" has no reasoning levels given"), faint.Render("· nothing changed"))
+		case narrowed:
+			fmt.Println(muted.Render(id+" already offers only "+strings.Join(kept, ", ")), faint.Render("· nothing changed"))
+		default:
+			fmt.Println(muted.Render(id+" already offers every level it has, "+strings.Join(all, ", ")), faint.Render("· nothing changed"))
+			if p.KnownBorrowed(model) {
+				fmt.Println(faint.Render(borrowedLine(p, model)))
+			}
+		}
+		return nil
 	}
 	if given {
 		if all = p.Efforts(model); len(all) > 0 {
@@ -274,6 +408,15 @@ func modelEfforts(args []string) error {
 		fmt.Println(green.Render("✓"), id, muted.Render("offers every level it has"), faint.Render(strings.Join(all, ", ")))
 	}
 	return nil
+}
+
+// borrowedLine says where a model's levels come from when its provider's
+// list names none for it (Provider.KnownBorrowed): a relay's /v1/models
+// with reasoning_levels: [] listed five for a Claude model, and the user
+// had no way to tell magpie sends them all the same (@czhhcz on X).
+func borrowedLine(p *provider.Provider, model string) string {
+	return "  · " + cmp.Or(p.Name, p.ID) + "'s list names no reasoning levels for " + model +
+		": these are the model's own from models.dev, which magpie fits requests to · off sends it no reasoning field"
 }
 
 // modelPrice shows what a provider's model is counted at, or sets what the
@@ -615,17 +758,27 @@ func modelPrices() error {
 }
 
 // modelSuffix says whether the agents' lists name models with their
-// providers' after them, all but the names the user gave (#92), or none
-// (#335), or sets it.
+// providers' after them, all but the names the user gave (#92), none
+// (#335), by their ids (#8645) or after their providers (Sinian__ on X),
+// or sets it.
 func modelSuffix(args []string) error {
+	if len(args) > 0 && !slices.Contains([]string{"on", "yes", "true", "own", "mine", "off", "no", "false", "id", "ids", "first"}, strings.ToLower(args[0])) {
+		if a, err := agent.Find(args[0]); err == nil {
+			return agentSuffix(a, args[1:])
+		}
+	}
 	if len(args) == 0 {
 		switch provider.SuffixMode() {
 		case provider.SuffixOff:
-			fmt.Println("off", muted.Render("· agents' lists name a model alone, \"Sol\" · magpie model suffix on|own"))
+			fmt.Println("off", muted.Render("· agents' lists name a model alone, \"Sol\" · magpie model suffix on|own|id|first"))
 		case provider.SuffixOwn:
-			fmt.Println("own", muted.Render("· a name you gave a model just as you wrote it, \"Opus 5.5\"; the others \"Sol · OpenAI\" · magpie model suffix on|off"))
+			fmt.Println("own", muted.Render("· a name you gave a model just as you wrote it, \"Opus 5.5\"; the others \"Sol · OpenAI\" · magpie model suffix on|off|id|first"))
+		case provider.SuffixID:
+			fmt.Println("id", muted.Render("· agents' lists name a model by its id, \"openai/sol\"; a name you gave as you wrote it · magpie model suffix on|own|off|first"))
+		case provider.SuffixFirst:
+			fmt.Println("first", muted.Render("· agents' lists name a model after its provider, \"OpenAI · Sol\" · magpie model suffix on|own|off|id"))
 		default:
-			fmt.Println("on", muted.Render("· agents' lists name a model with its provider, \"Sol · OpenAI\" · magpie model suffix own|off"))
+			fmt.Println("on", muted.Render("· agents' lists name a model with its provider, \"Sol · OpenAI\" · magpie model suffix own|off|id|first"))
 		}
 		return nil
 	}
@@ -636,8 +789,12 @@ func modelSuffix(args []string) error {
 		mode = provider.SuffixOwn
 	case "off", "no", "false":
 		mode = provider.SuffixOff
+	case "id", "ids":
+		mode = provider.SuffixID
+	case "first":
+		mode = provider.SuffixFirst
 	default:
-		return fmt.Errorf("magpie model suffix on|own|off, not %q", args[0])
+		return fmt.Errorf("magpie model suffix on|own|off|id|first, not %q", args[0])
 	}
 	if err := provider.SetSuffixMode(mode); err != nil {
 		return err
@@ -647,9 +804,49 @@ func modelSuffix(args []string) error {
 		fmt.Println(green.Render("✓"), "agents' lists name each model alone", muted.Render("· two that would read the same keep their provider's"))
 	case provider.SuffixOwn:
 		fmt.Println(green.Render("✓"), "agents' lists name a model you named just as you wrote it", muted.Render("· the others with their provider"))
+	case provider.SuffixID:
+		fmt.Println(green.Render("✓"), "agents' lists name each model by its id", muted.Render("· a model you named as you wrote it"))
+	case provider.SuffixFirst:
+		fmt.Println(green.Render("✓"), "agents' lists name each model after its provider", muted.Render("· \"OpenAI · Sol\"; the ids agents ask for stay the same"))
 	default:
 		fmt.Println(green.Render("✓"), "agents' lists name each model with its provider again")
 	}
+	return nil
+}
+
+// agentSuffix says or sets an agent's own Provider in model names
+// (settings.AgentSuffix): every follows the one for every agent.
+func agentSuffix(a *agent.Agent, args []string) error {
+	id := a.ListsFor()
+	if len(args) == 0 {
+		mode := provider.SuffixModeFor(id)
+		if provider.AgentSuffix(id) == "" {
+			fmt.Println("every", muted.Render(fmt.Sprintf("· %s follows every agent's (%s) · magpie model suffix %s on|own|off|id|first", id, mode, id)))
+		} else {
+			fmt.Println(mode, muted.Render(fmt.Sprintf("· %s's own · magpie model suffix %s every", id, id)))
+		}
+		return nil
+	}
+	mode := ""
+	switch strings.ToLower(args[0]) {
+	case "every", "all", "default":
+	case "on", "yes", "true":
+		mode = provider.SuffixOn
+	case "own", "mine":
+		mode = provider.SuffixOwn
+	case "off", "no", "false":
+		mode = provider.SuffixOff
+	case "id", "ids":
+		mode = provider.SuffixID
+	case "first":
+		mode = provider.SuffixFirst
+	default:
+		return fmt.Errorf("magpie model suffix %s on|own|off|id|first|every, not %q", id, args[0])
+	}
+	if err := provider.SetAgentSuffix(id, mode); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), id+":", provider.SuffixModeFor(id), muted.Render(map[bool]string{true: "· as every agent's", false: "· its own"}[mode == ""]))
 	return nil
 }
 
@@ -658,12 +855,16 @@ func modelSuffix(args []string) error {
 // sets it: off is the app's Full window, every model run to its whole
 // window; a size is compacting there (#876).
 func modelCompact(args []string) error {
+	if len(args) > 0 && slices.Contains(settings.CompactAgents, args[0]) {
+		return agentCompact(args[0], args[1:])
+	}
 	if len(args) == 0 {
 		if s := settings.Load(); s.FullContext {
-			fmt.Println("off", muted.Render("· Codex and Claude Code run a conversation to the model's whole window · magpie model compact on"))
+			fmt.Println("off", muted.Render("· Codex, Claude Code and Grok Build run a conversation to the model's whole window · magpie model compact on"))
 		} else {
-			fmt.Println("on", muted.Render(fmt.Sprintf("· Codex and Claude Code compact at %dK on a longer window; in Claude Code a Claude model runs to its own · magpie model compact off", s.Compact()/1000)))
+			fmt.Println("on", muted.Render(fmt.Sprintf("· Codex, Claude Code and Grok Build compact at %dK on a longer window; in Claude Code a Claude model runs to its own · magpie model compact off", s.Compact()/1000)))
 		}
+		ownCompacts()
 		return nil
 	}
 	var full bool
@@ -679,18 +880,215 @@ func modelCompact(args []string) error {
 		if err := provider.SetCompactAt(n); err != nil {
 			return err
 		}
-		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex and Claude Code compact at %dK on a longer window", settings.Load().Compact()/1000))
+		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK on a longer window", settings.Load().Compact()/1000))
+		ownCompacts()
 		return nil
 	}
 	if err := provider.SetFullContext(full); err != nil {
 		return err
 	}
 	if full {
-		fmt.Println(green.Render("✓"), "Codex and Claude Code run a conversation to the model's whole window", muted.Render("· every turn sends all of it"))
+		fmt.Println(green.Render("✓"), "Codex, Claude Code and Grok Build run a conversation to the model's whole window", muted.Render("· every turn sends all of it"))
 	} else {
-		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex and Claude Code compact at %dK again", settings.Load().Compact()/1000))
+		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK again", settings.Load().Compact()/1000))
+	}
+	ownCompacts()
+	return nil
+}
+
+// ownCompacts names each agent with a Long conversations of its own
+// (settings.AgentCompacts), which the one for every agent doesn't reach:
+// in Docker, Claude Code kept 272K of its own while every agent's was set
+// again and again (zjy040525 on X), and nothing here said so.
+func ownCompacts() {
+	s := settings.Load()
+	for _, agent := range settings.CompactAgents {
+		if _, own := s.AgentCompacts[agent]; own {
+			fmt.Println(" ", agent, "has its own:", compactWords(s.ForAgent(agent)), muted.Render("· magpie model compact "+agent+" every follows this one"))
+		}
+	}
+}
+
+// modelContextCap says or sets the longest context window any model is told
+// (settings.ContextCap).
+func modelContextCap(args []string) error {
+	if len(args) == 0 {
+		if n := settings.Shared().ContextCap; n > 0 {
+			fmt.Println(bold.Render(tokenCount(n)), muted.Render(map[bool]string{true: "· no model is told a longer window, one you set for it or its provider included · magpie model context-cap own", false: "· no model is told a longer window, unless you set one for it or its provider · magpie model context-cap all"}[settings.Shared().ContextCapAll]), muted.Render("· magpie model context-cap off"))
+		} else {
+			fmt.Println("off", muted.Render("· every model takes its own window · magpie model context-cap <size>"))
+		}
+		return nil
+	}
+	switch strings.ToLower(args[0]) {
+	case "all", "every":
+		if err := provider.SetContextCapAll(true); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), "the longest context also holds a window you set for a model or a provider (the shorter is told)")
+		return nil
+	case "own", "unset":
+		if err := provider.SetContextCapAll(false); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), "the longest context holds only models with no window of your own")
+		return nil
+	}
+	var n int
+	switch v := strings.ToLower(args[0]); v {
+	case "off", "no", "none", "0":
+	default:
+		var err error
+		if n, err = provider.ParseTokens(v); err != nil || n <= 0 {
+			return fmt.Errorf("magpie model context-cap <size such as 200k>|off, not %q", args[0])
+		}
+	}
+	if err := provider.SetContextCap(n); err != nil {
+		return err
+	}
+	if n == 0 {
+		fmt.Println(green.Render("✓"), "every model takes its own window again")
+	} else {
+		fmt.Println(green.Render("✓"), "no model is told a window longer than", tokenCount(n), muted.Render("· one you set for a model or a provider stays"))
 	}
 	return nil
+}
+
+// agentCompact says or sets an agent's own Long conversations
+// (settings.AgentCompacts): every follows the one above for every agent,
+// off runs to the whole window, a size compacts there.
+func agentCompact(agent string, args []string) error {
+	if len(args) == 0 {
+		s := settings.Load()
+		own, has := s.AgentCompacts[agent]
+		switch a := s.ForAgent(agent); {
+		case !has && agent == "grok" && s.GrokOwnCompact():
+			fmt.Println("every", muted.Render(fmt.Sprintf("· %s, as every agent's is magpie's default · magpie model compact %s <size>|off", grokOwnWords, agent)))
+		case !has:
+			fmt.Println("every", muted.Render(fmt.Sprintf("· %s follows every agent's (%s) · magpie model compact %s <size>|off", agent, compactWords(a), agent)))
+		case own.Full:
+			fmt.Println("off", muted.Render(fmt.Sprintf("· %s runs a conversation to the model's whole window · magpie model compact %s every", agent, agent)))
+		default:
+			fmt.Println(fmt.Sprintf("%dK", a.Compact()/1000), muted.Render(fmt.Sprintf("· %s's own · magpie model compact %s every", agent, agent)))
+		}
+		return nil
+	}
+	var c *settings.AgentCompact
+	switch strings.ToLower(args[0]) {
+	case "every", "all", "default":
+	case "off", "no", "false", "full":
+		c = &settings.AgentCompact{Full: true}
+	default:
+		n, err := provider.ParseTokens(args[0])
+		if err != nil || n <= 0 {
+			return fmt.Errorf("magpie model compact %s every|off|<size such as 500k>, not %q", agent, args[0])
+		}
+		c = &settings.AgentCompact{At: n}
+	}
+	if err := provider.SetAgentCompact(agent, c); err != nil {
+		return err
+	}
+	words := compactWords(settings.Load().ForAgent(agent))
+	if agent == "grok" && settings.Load().GrokOwnCompact() {
+		words = grokOwnWords
+	}
+	fmt.Println(green.Render("✓"), agent+":", words)
+	return nil
+}
+
+// modelCompactPct says or sets where in its window an agent compacts
+// (settings.AgentCompactPcts), a percent; default leaves the agent's own.
+func modelCompactPct(args []string) error {
+	usage := "magpie model compact-pct " + strings.Join(settings.CompactPctAgents, "|") + " [<1 to 99>|default]"
+	if len(args) == 0 || !slices.Contains(settings.CompactPctAgents, args[0]) {
+		return fmt.Errorf("%s", usage)
+	}
+	agent := args[0]
+	if len(args) == 1 {
+		if p := settings.Load().CompactPercent(agent); p > 0 {
+			fmt.Println(fmt.Sprintf("%d%%", p), muted.Render(fmt.Sprintf("· %s compacts at %d%% of its window · magpie model compact-pct %s default", agent, p, agent)))
+		} else {
+			fmt.Println("default", muted.Render(fmt.Sprintf("· %s compacts where it does itself · magpie model compact-pct %s <percent>", agent, agent)))
+		}
+		return nil
+	}
+	var p int
+	switch v := strings.TrimSuffix(strings.ToLower(args[1]), "%"); v {
+	case "default", "off", "none", "0":
+	default:
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 99 {
+			return fmt.Errorf("%s, not %q", usage, args[1])
+		}
+		p = n
+	}
+	if err := provider.SetAgentCompactPct(agent, p); err != nil {
+		return err
+	}
+	if p == 0 {
+		fmt.Println(green.Render("✓"), agent+": compacts where it does itself")
+	} else {
+		fmt.Println(green.Render("✓"), fmt.Sprintf("%s: compacts at %d%% of its window", agent, p))
+	}
+	return nil
+}
+
+// grokOwnWords says Grok Build compacts where it does itself
+// (settings.GrokOwnCompact).
+const grokOwnWords = "Grok Build compacts at its own threshold (85% of the model's window unless its config says otherwise)"
+
+// modelAgentWindow says or sets the windows one agent is told
+// (settings.AgentContexts): model=size pairs replace those it had, off
+// takes them away.
+func modelAgentWindow(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("magpie model window <agent> [<model>=<size>…|off]")
+	}
+	a, err := agent.Find(args[0])
+	if err != nil {
+		return err
+	}
+	id := a.ListsFor()
+	if len(args) == 1 {
+		cur := provider.AgentContexts(id)
+		if len(cur) == 0 {
+			fmt.Println(muted.Render(fmt.Sprintf("%s is told each model's own window · magpie model window %s <model>=<size>", a.ID, a.ID)))
+			return nil
+		}
+		for _, k := range slices.Sorted(maps.Keys(cur)) {
+			fmt.Println(k, tokenCount(cur[k]))
+		}
+		return nil
+	}
+	cs := map[string]int{}
+	if v := strings.ToLower(args[1]); len(args) == 2 && (v == "off" || v == "every" || v == "default") {
+		cs = nil
+	} else {
+		for _, w := range args[1:] {
+			k, v, ok := strings.Cut(w, "=")
+			n, perr := provider.ParseTokens(v)
+			if !ok || perr != nil || n <= 0 {
+				return fmt.Errorf("magpie model window %s <model>=<size such as 500k>|off, not %q", a.ID, w)
+			}
+			cs[k] = n
+		}
+	}
+	if err := provider.SetAgentContexts(id, cs); err != nil {
+		return err
+	}
+	if len(cs) == 0 {
+		fmt.Println(green.Render("✓"), a.ID, "is told each model's own window again")
+		return nil
+	}
+	fmt.Println(green.Render("✓"), a.ID, "is told", len(cs), "window(s) of its own", muted.Render("· takes effect when it next starts"))
+	return nil
+}
+
+func compactWords(s settings.Settings) string {
+	if s.FullContext {
+		return "the model's whole window"
+	}
+	return fmt.Sprintf("compacts at %dK on a longer window", s.Compact()/1000)
 }
 
 func modelNames() error {
@@ -771,6 +1169,86 @@ func modelWires() error {
 	}
 	for _, r := range rows {
 		fmt.Println("  " + pad(r[0], w) + "  " + r[1])
+	}
+	return nil
+}
+
+// modelUsageAlias shows or sets the name a model's usage is counted under
+// (provider.SetUsageAlias).
+func modelUsageAlias(args []string) error {
+	if len(args) == 0 || len(args) > 2 {
+		return fmt.Errorf("%s", modelUsage)
+	}
+	if slices.Contains([]string{"-h", "--help", "help"}, args[0]) {
+		fmt.Println(modelUsage)
+		return nil
+	}
+	from := args[0]
+	if len(args) == 1 {
+		f, to, counted, ok, err := provider.UsageAliasFor(from)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Println(bold.Render(from), muted.Render("· counted under its own id"))
+			return nil
+		}
+		line := muted.Render("· counted as ") + to
+		if counted != to {
+			line += muted.Render(" → " + counted)
+		}
+		fmt.Println(bold.Render(f), line)
+		return nil
+	}
+	if isReset(args[1:]) {
+		changed, err := provider.SetUsageAlias(from, "")
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Println(muted.Render(from + " was counted under its own id already"))
+			return nil
+		}
+		fmt.Println(bold.Render(from), muted.Render("· counted under its own id again"))
+		return nil
+	}
+	to := args[1]
+	if err := notFlag(to, "a model"); err != nil {
+		return err
+	}
+	changed, err := provider.SetUsageAlias(from, to)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		fmt.Println(muted.Render(from + " was counted as " + to + " already"))
+		return nil
+	}
+	fmt.Println(bold.Render(from), muted.Render("· counted as ")+to, muted.Render("in Usage and Sessions; requests still ask for "+from))
+	return nil
+}
+
+// modelUsageAliases lists the models whose usage is counted under another id.
+func modelUsageAliases() error {
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return err
+	}
+	m := s.UsageAliases
+	rows := make([][2]string, 0, len(m))
+	w := 0
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if n := strings.TrimSpace(m[k]); n != "" {
+			rows = append(rows, [2]string{k, n})
+			w = max(w, len(k))
+		}
+	}
+	if len(rows) == 0 {
+		fmt.Println(muted.Render("no model is counted under another id yet · magpie model alias <model> <name>"))
+		return nil
+	}
+	for _, r := range rows {
+		fmt.Println("  " + pad(r[0], w) + "  → " + r[1])
 	}
 	return nil
 }
@@ -877,7 +1355,7 @@ func modelOutput(args []string) error {
 		// the command the user is after
 		if !dropped {
 			wid, _, _ := strings.Cut(key, "/")
-			if settings.Load().ModelOutputs[wid+"/*"] > 0 {
+			if settings.Shared().ModelOutputs[wid+"/*"] > 0 {
 				return fmt.Errorf("%s has no reply limit of its own; what every model of this provider answers with is what you set for %s, which %s takes away",
 					key, wid+"/*", resetCommand("output", wid+"/*"))
 			}
@@ -1083,6 +1561,11 @@ func modelWire(args []string) error {
 				" · --reset on it leaves that one in force"))
 		}
 		return nil
+	}
+	if !isReset(rest) {
+		if err := notFlags(rest, "a name"); err != nil {
+			return err
+		}
 	}
 	name := strings.Join(rest, " ")
 	if isReset(rest) {

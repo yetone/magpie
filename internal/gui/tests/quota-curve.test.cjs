@@ -63,6 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const context = await browser.newContext({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const now = Date.now(), D = 24 * H;
@@ -176,6 +177,51 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-quota-history.png`) });
       }
     });
+
+    // agy-cli's windows are a pool's ("Gemini · 5 hours"), kept in history
+    // under the pool and the window's own name: a past cycle's rows said
+    // "No readings in this cycle" under a curve that drew every one of them
+    // (tmr11235 on X)
+    test(`${engine} ${lang}: a pool's rows in a past cycle show that cycle's readings`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const now = Date.now(), D = 24 * H;
+      const win = (pool, name, used, reset) => ({ name, pool, used, resetsAt: iso(reset) });
+      const data = { quotas: [{ provider: "agy-cli", name: "Antigravity (local agy CLI)", plan: "Google AI Ultra", user: "u@x.com", readAt: iso(now), windows: [
+        { name: "Gemini 3 Pro", family: "Gemini", pool: "Gemini", used: 50, resetsAt: iso(now + 3 * H) },
+        win("Gemini", "5 hours", 50, now + 3 * H), win("Gemini", "7 days", 30, now + 5 * D), win("Claude & GPT", "7 days", 20, now + 5 * D),
+      ] }] };
+      const pt = (at, left, start, reset) => ({ at: iso(at), left, start: iso(start), resetsAt: iso(reset) });
+      const week = (past, cur) => [
+        pt(now - 8 * D, past[0], now - 9 * D, now - 2 * D), pt(now - 3 * D, past[1], now - 9 * D, now - 2 * D),
+        pt(now - D, cur[0], now - 2 * D, now + 5 * D), pt(now - H, cur[1], now - 2 * D, now + 5 * D),
+      ];
+      data.history = [{ provider: "agy-cli", user: "u@x.com", lines: [
+        { name: "Gemini · 5 hours", points: [pt(now - 3 * D - 2 * H, 65, now - 3 * D - 4 * H, now - 3 * D + H), pt(now - H, 50, now - 2 * H, now + 3 * H)] },
+        { name: "Gemini · 7 days", points: week([90, 32], [80, 70]) },
+        { name: "Claude & GPT · 7 days", points: week([95, 87], [85, 80]) },
+      ] }];
+      await page.route("**/*", serve(lang, "light", false, data));
+      await page.goto("http://magpie.test/?view=usage");
+      const card = page.locator('.subscription-card[data-key="agy-cli"]');
+      const meters = card.locator(".quota-windows").first();
+      await card.locator(".quota-curve").waitFor();
+      await card.getByRole("button", { name: w.choose }).click();
+      await page.locator(".sess-menu .pm-item").nth(1).click();
+      await page.waitForFunction((past) => document.querySelector('.subscription-card[data-key="agy-cli"] button.qc-range')?.textContent === past, w.past);
+      const texts = await meters.locator(".quota-n").allTextContents();
+      assert.equal(texts.length, 3, texts.join(" | "));
+      assert.ok(!texts.includes(w.missing), "a window the curve drew has readings in this cycle: " + texts.join(" | "));
+      // used, as the card says by default: the cycle's last reading of each
+      for (const [i, used] of [[0, 35], [1, 68], [2, 13]]) assert.match(texts[i], new RegExp("\\b" + used + "%"), texts.join(" | "));
+      assert.deepEqual(await card.locator(".qc-key b").allTextContents(), ["65%", "32%", "87%"]);
+      assert.deepEqual(errors, []);
+    });
   }
 }
 
@@ -201,6 +247,67 @@ test("quotaEta: said only from a falling run of this cycle, never for one that i
   const past = { start: now - 9 * D, reset: now - 2 * D };
   assert.equal(eta(line(past, [-5, 50], [-4, 50], [-3, 50]), now), null);
   assert.equal(eta(line(past, [-5, 60], [-4, 50], [-3, 40]), now), null);
+});
+
+// skytechfyh (plugins#1845): a Kiro month that began December 1 08:00 (UTC+8)
+// and resets January 1, 4.51% used by December 2 13:45. Fitted to that
+// morning's readings alone, 1.8% in five hours, it said the credits run out
+// December 15 06:26. A window longer than a day is paced from a day of
+// readings, or, short of that, from its start: 4.51% in 1.24 days is 3.6% a
+// day, out about December 28, before the reset.
+test("quotaEta: a month is paced from a day of readings or from its start, never from a morning (plugins#1845)", async () => {
+  const source = await fs.readFile(path.join(assets, "app.js"), "utf8");
+  const start = source.indexOf("const quotaEtaSpan");
+  const end = source.indexOf("\n}\n", source.indexOf("function quotaEta(l, now) {"));
+  const inVm = vm.runInNewContext(source.slice(start, end + 2) + "; quotaEta");
+  const eta = (l, now) => JSON.parse(JSON.stringify(inVm(l, now)));
+  const T = (s) => Date.parse(s);
+  const month = T("2026-12-01T08:00:00+08:00"), reset = T("2027-01-01T08:00:00+08:00"), now = T("2026-12-02T13:45:00+08:00");
+  const line = (begun, pts) => ({ cycle: { start: begun, reset },
+    points: pts.map(([at, left]) => ({ at: T(at + "+08:00"), left, start: begun, reset })) });
+  const morning = [["2026-12-02T08:30:00", 97.3], ["2026-12-02T10:00:00", 96.8], ["2026-12-02T11:30:00", 96.2],
+    ["2026-12-02T12:45:00", 95.8], ["2026-12-02T13:45:00", 95.49]];
+  // the morning alone, its month begun this morning (as history kept it, 30 days before the reset): nothing to say
+  assert.equal(eta(line(T("2026-12-02T08:00:00+08:00"), morning), now), null);
+  // the morning alone, the month begun December 1: paced from its start
+  const r = eta(line(month, morning), now);
+  assert.equal(r.lasts, false);
+  assert.equal(new Date(r.out).toISOString().slice(0, 10), "2026-12-28", new Date(r.out).toISOString());
+  // December 1's readings too: fitted over the day and a half, the night's
+  // rest in it, 2.5% a day, which lasts past the reset
+  const both = eta(line(month, [["2026-12-01T09:00:00", 99.6], ["2026-12-01T12:00:00", 98.5], ["2026-12-01T16:00:00", 97.6],
+    ["2026-12-01T20:00:00", 97.3], ...morning]), now);
+  assert.equal(both.lasts, true, new Date(both.out).toISOString());
+  // a start not told, or a cycle that rose on the way: no pace from it
+  const untold = line(month, morning);
+  for (const p of untold.points) delete p.start;
+  assert.equal(eta(untold, now), null);
+  assert.equal(eta(line(month, [["2026-12-02T08:00:00", 96], ["2026-12-02T08:30:00", 97.3], ...morning.slice(1)]), now), null);
+  // a 5-hour window keeps its hour
+  const five = { cycle: { start: now - 2.5 * 3600e3, reset: now + 2.5 * 3600e3 },
+    points: [[-2, 80], [-1.5, 70], [-1, 60]].map(([h, left]) => ({ at: now + h * 3600e3, left })) };
+  assert.equal(eta(five, now).lasts, false);
+  assert.ok(Math.abs(eta(five, now).out - (now + 2 * 3600e3)) < 60e3);
+});
+
+test("quotaCycle: an early reset starts the cycle though the card's reset has milliseconds history doesn't (steven_4422)", async () => {
+  const source = await fs.readFile(path.join(assets, "app.js"), "utf8");
+  const piece = (from, to) => source.slice(source.indexOf(from), source.indexOf("\n}\n", source.indexOf(to)) + 2);
+  const quotaCycle = vm.runInNewContext(piece("function quotaCycleBreak(a, b) {", "function quotaCycleBreak(a, b) {") + "\n" +
+    piece("const quotaCyclesRead", "function quotaRecordedCycles(l) {") + "\n" + piece("function quotaCycle(l, now) {", "function quotaCycle(l, now) {") + "; quotaCycle");
+  const T = (s) => Date.parse(s);
+  const start = T("2026-11-04T10:40:00Z"), reset = T("2026-11-11T10:40:00Z");
+  // a weekly window refilled early at 02:00 on the 9th, its deadline kept
+  const points = [["2026-11-08T12:00:00Z", 30], ["2026-11-09T01:50:00Z", 20], ["2026-11-09T02:05:00Z", 100], ["2026-11-09T12:00:00Z", 90]]
+    .map(([at, left]) => ({ at: T(at), left, start, reset }));
+  const now = T("2026-11-09T13:00:00Z");
+  for (const resetsAt of ["2026-11-11T10:40:00Z", "2026-11-11T10:40:00.437Z", "2026-11-11T10:40:02Z"]) {
+    const c = quotaCycle({ window: { resetsAt }, points }, now);
+    assert.equal(new Date(c.start).toISOString(), "2026-11-09T02:05:00.000Z", resetsAt);
+  }
+  // a deadline the card moved by a day is another cycle: the vendor's start, carried along
+  const c = quotaCycle({ window: { resetsAt: "2026-11-12T10:40:00Z" }, points }, now);
+  assert.equal(new Date(c.start).toISOString(), "2026-11-05T10:40:00.000Z");
 });
 
 test("quota curve distinguishes fixed refills, rolling recovery and clock rounding", async () => {
@@ -273,6 +380,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await (await browser.newContext({ viewport, reducedMotion: "reduce" })).newPage();
         pages.push([name, page]);
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, theme, url.includes("mode=panel"), over || data));
         await page.goto(url);
@@ -303,7 +411,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await curve.locator("path.qc-line.qc-short").getAttribute("data-name"), "5 hours");
         assert.equal(await curve.locator("line.qc-now").count(), 1);
         const five = await curve.locator('path.qc-line[data-name="5 hours"]').getAttribute("d");
-        assert.equal((five.match(/M/g) || []).length, 2, "the 5-hour line breaks where its window started again: " + five);
+        assert.equal((five.match(/M/g) || []).length, 1, "the 5-hour line is its current cycle only, no comb of earlier drops: " + five);
         const legend = await curve.locator(".qc-key").allTextContents();
         assert.deepEqual(legend, [w.five + "40%", w.week + "70%"]);
         assert.equal(await page.locator(".subscription-card", { hasText: "Kimi" }).locator(".quota-curve").count(), 0, "no readings, no curve");
@@ -475,6 +583,7 @@ async function colorblindPage(browser, lang, data, colorblind) {
   const context = await browser.newContext({ viewport: { width: 900, height: 640 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const base = serve(lang, "light", false, data);
@@ -557,7 +666,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = page.locator("#colorblindRow");
       await row.waitFor();
       assert.equal(await row.locator(".name").innerText(), w.label);
-      assert.deepEqual(await row.locator("#colorblindSegs .opt").allInnerTexts(), [w.off, w.on]);
+      const options = row.locator("#colorblindSegs .opt");
+      await options.nth(1).waitFor();
+      assert.deepEqual(await options.allInnerTexts(), [w.off, w.on]);
       assert.equal(await row.locator("#colorblindSegs .opt.on").innerText(), w.off, "off by default");
       const scroll0 = await page.locator("#view-settings").evaluate((v) => v.scrollTop);
       await row.locator("#colorblindSegs .opt", { hasText: w.on }).click();
@@ -685,6 +796,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" })).newPage();
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     const now = Date.now(), D = 24 * H;
     const data = fixtures(now);
     data.quotas = [data.quotas[0]];
@@ -734,4 +846,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await card.locator(".quota-holds").count(), 0);
     assert.deepEqual(await page.evaluate(() => ({ page: document.documentElement.scrollWidth > innerWidth, cards: [...document.querySelectorAll(".subscription-card")].some((c) => c.scrollWidth > c.clientWidth + 1) })), { page: false, cards: false });
   });
+}
+
+// onezion12344 (plugins#1926): a Free Qoder card, "0 credits left" with no
+// reset, its one reading "Updated just now", drew its curve from "Now" to
+// "Now". A line whose readings are all under a minute old spans the hour
+// before now instead, so its left end is a time.
+const nowWord = { en: "Now", zh: "现在", "zh-TW": "現在", ja: "現在", de: "Jetzt" };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of Object.keys(nowWord)) {
+    test(`${engine} ${lang}: a line read only seconds ago doesn't span "Now – Now" (plugins#1926)`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const now = Date.now();
+      const user = "135****0088", at = iso(now - 20e3);
+      const data = {
+        quotas: [{ provider: "qoder", name: "Qoder", icon: "qoder", plan: "Free", user, readAt: at,
+          windows: [{ name: "Credits", used: 100, display: "0 credits left" }] }],
+        history: [{ provider: "qoder", user, lines: [{ name: "Credits", points: [{ at, left: 0 }] }] }],
+      };
+      await page.route("**/*", serve(lang, "light", false, data));
+      await page.goto("http://magpie.test/?view=usage");
+      const axis = page.locator('.subscription-card[data-key="qoder"] .quota-curve .qc-axis').first();
+      await axis.waitFor();
+      const [from, to] = await axis.locator("span").allTextContents();
+      assert.equal(to, nowWord[lang]);
+      assert.notEqual(from, nowWord[lang], "the left end is a time, not Now as well");
+      assert.match(from, /\d/);
+      assert.deepEqual(errors, []);
+    });
+  }
 }

@@ -11,30 +11,26 @@ const { chromium, webkit } = require("playwright");
 const assets = process.env.MAGPIE_ROUTING_ASSETS || path.resolve(__dirname, "../assets");
 const now = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
-const day = iso(now).slice(0, 10);
+const kept = now - 24 * 3600e3;
+const day = iso(kept).slice(0, 10);
 const windows = [
-  { name: "5 hours", used: 49, resetsAt: iso(now + 2 * 3600e3) },
-  { name: "7 days", used: 45, resetsAt: iso(now + 3 * 86400e3) },
+  { name: "5 hours", used: 49, resetsAt: iso(now + 130 * 60e3) },
+  { name: "7 days", used: 45, resetsAt: iso(now + 73 * 3600e3) },
 ];
-
-const words = {
-  en: ["5 hours 49% used · resets in 2h", "7 days 45% used · resets in 3d"],
-  zh: ["5 小时 已用 49% · 2 小时后重置", "7 天 已用 45% · 3 天后重置"],
-};
 
 function fixture(resting) {
   const key = { id: "kimi-code-cn", provider: "kimi-code-cn", name: "Kimi Code (China)", kind: "provider", model: "kimi-for-coding" };
   if (resting) key.rest = { why: "rate", until: iso(now + 3600e3) };
-  const route = {
+  return {
     id: 7, seq: 7, time: iso(now - 2000), agent: "codex", model: key.model, provider: key.provider,
     order: [key], tries: resting ? [] : [{ id: key.id, model: key.model, start: iso(now - 1500) }],
   };
-  return { key, route };
 }
 
 function serve(lang, resting, asks) {
-  const { route } = fixture(resting);
-  const card = { provider: "kimi-code-cn", name: "Kimi Code (China)", kind: "plan", windows };
+  const route = fixture(resting);
+  // /api/usage/quotas sends local cards without a kind.
+  const card = { provider: "kimi-code-cn", name: "Kimi Code (China)", windows };
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light", quotaLeft: false } };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -47,7 +43,7 @@ function serve(lang, resting, asks) {
       return json({ mine: true, now: iso(now), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
     }
     if (url.pathname === "/api/gateway/history") {
-      return json(url.searchParams.get("day") ? { cut: false, days: [{ day, requests: 1 }], routes: [{ ...route, done: true, status: 200 }] }
+      return json(url.searchParams.get("day") ? { cut: false, days: [{ day, requests: 1 }], routes: [{ ...route, time: iso(kept), done: true, status: 200 }] }
         : { cut: false, days: [{ day, requests: 1 }], routes: [] });
     }
     if (url.pathname === "/api/usage/quotas") { asks.push(url.search); return json([card]); }
@@ -62,7 +58,7 @@ function serve(lang, resting, asks) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of Object.keys(words)) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     for (const resting of [false, true]) {
       test(`${engine} ${lang}: a lone Kimi key shows plan windows while ${resting ? "resting" : "answering"}`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -78,8 +74,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               await page.route("**/*", serve(lang, resting, asks));
               await page.goto("http://magpie.test/?view=routing");
               const row = page.locator(".rt-act", { hasText: "kimi-for-coding" }).first();
-              await row.locator(".wins span").first().waitFor();
-              assert.deepEqual(await row.locator(".wins span").allTextContents(), words[lang]);
+              const short = row.locator(".wq > div", { hasText: "49%" });
+              const week = row.locator(".wq > div", { hasText: "45%" });
+              await short.waitFor();
+              await week.waitFor();
+              assert.equal(await row.locator(".st.rest").count(), resting ? 1 : 0);
+              assert.match(await short.locator(".r").textContent(), /2/);
+              assert.match(await week.locator(".r").textContent(), /3/);
+              assert.deepEqual(await row.locator(".wq .k").allTextContents(), ["5h", "7d"]);
+              assert.match(await short.locator(".v").textContent(), /49%/);
+              assert.match(await week.locator(".v").textContent(), /45%/);
               assert.equal(await row.evaluate((e) => Math.max(e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - innerWidth) <= 1), true);
               assert.equal(asks.length, 1, "Routing reuses the one shared Usage read");
               assert.ok(asks.every((s) => !s.includes("asked")), "never an asked read: " + asks.join(", "));
@@ -87,7 +91,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               if (width === 1100) {
                 await page.locator(".rt-days .rt-day").nth(1).click();
                 await page.locator(".rt-req").first().waitFor();
-                assert.equal(await page.locator(".rt-act .wins").count(), 0, "kept requests do not acquire today's windows");
+                await short.waitFor({ state: "detached" });
+                await row.waitFor();
+                assert.equal(await row.locator(".wq, .wins").count(), 0, "kept requests do not acquire today's windows");
                 assert.equal(asks.length, 1, "history does not read Usage again");
               }
               assert.deepEqual(errors, []);

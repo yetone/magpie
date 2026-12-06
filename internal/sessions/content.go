@@ -26,6 +26,11 @@ type Part struct {
 	// and Codex's turn_context.model, the one its turn was sent to. ""
 	// where the file names none; never one guessed from elsewhere.
 	Model string `json:"model,omitempty"`
+	// By is what wrote a user part when the agent's file says a program
+	// did, not a person, in the file's own word (speaker.go): "sdk-cli",
+	// "scheduled", "peer", "exec"... "" is a person, or a file that
+	// doesn't say (#9006)
+	By string `json:"by,omitempty"`
 }
 
 // Content is what a call was given and what it said, in the order of the file.
@@ -68,6 +73,17 @@ func (c *Content) add(input bool, p Part) bool {
 	return true
 }
 
+// keepAs is keep, or with whole the part trimmed and never cut: a read
+// that asks for each message as it was said (magpie sessions show
+// --full).
+func keepAs(p Part, whole bool) (Part, bool) {
+	if !whole {
+		return keep(p)
+	}
+	p.Text = strings.TrimSpace(p.Text)
+	return p, p.Text != ""
+}
+
 // keep is a part trimmed and cut to what one may be, unless it says nothing.
 func keep(p Part) (Part, bool) {
 	p.Text = strings.TrimSpace(p.Text)
@@ -83,14 +99,23 @@ func keep(p Part) (Part, bool) {
 
 // ContentOf reads what was said in a call from its file.
 func ContentOf(c Call) (Content, error) {
+	if !Reads(c.Agent) {
+		return Content{Input: []Part{}, Output: []Part{}}, ErrNotRead
+	}
 	out := Content{Input: []Part{}, Output: []Part{}}
-	if c.File == "" || c.Agent == "opencode" { // OpenCode's are rows, not lines of a file
+	if !CallHasContent(c) {
 		return out, errNoPlace
 	}
+	format := contentFormat(c)
 	var err error
-	if c.Agent == "codex" {
+	switch {
+	case format == "agy": // a step of its transcript, found by the call's Msg
+		err = agyContent(c, out.add)
+	case c.File == "":
+		err = errNoPlace
+	case format == "codex":
 		err = codexContent(c, out.add)
-	} else {
+	default:
 		err = claudeContent(c, out.add)
 	}
 	return out, err
@@ -150,9 +175,13 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 			return true
 		}
 		var l struct {
-			Type    string `json:"type"`
-			IsMeta  bool   `json:"isMeta"`
-			Message struct {
+			Type         string          `json:"type"`
+			IsMeta       bool            `json:"isMeta"`
+			Entrypoint   string          `json:"entrypoint"`
+			TurnOrigin   string          `json:"turnOrigin"`
+			PromptSource string          `json:"promptSource"`
+			Origin       json.RawMessage `json:"origin"`
+			Message      struct {
 				ID      string          `json:"id"`
 				Model   string          `json:"model"`
 				Content json.RawMessage `json:"content"`
@@ -164,7 +193,11 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		more := true
 		switch {
 		case l.Type == "user" && !l.IsMeta:
+			by := ccBy(l.Entrypoint, l.TurnOrigin, l.PromptSource, ccOriginKind(l.Origin))
 			for _, p := range claudeParts(l.Message.Content, "user") {
+				if p.Role == "user" {
+					p.By = by
+				}
 				more = add(true, p) && more
 			}
 		case l.Type == "assistant" && (c.Msg == "" || l.Message.ID == c.Msg):
@@ -285,10 +318,15 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 	}
 	// the model the turn was sent to, as its turn_context line names it
 	// (#2253): each of the turn's assistant parts is said with it
-	model, say := "", add
+	// and what wrote the user's turns, as its session_meta line says
+	// (cxBy)
+	model, by, say := "", "", add
 	add = func(input bool, p Part) bool {
-		if p.Role == "assistant" {
+		switch p.Role {
+		case "assistant":
 			p.Model = model
+		case "user":
+			p.By = by
 		}
 		return say(input, p)
 	}
@@ -297,7 +335,18 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			return false
 		}
 		if !bytes.Contains(b, cxItem) {
-			if bytes.Contains(b, cxTurn) {
+			if bytes.Contains(b, cxMeta) {
+				var l struct {
+					Type    string `json:"type"`
+					Payload struct {
+						Source     json.RawMessage `json:"source"`
+						Originator string          `json:"originator"`
+					} `json:"payload"`
+				}
+				if json.Unmarshal(b, &l) == nil && l.Type == "session_meta" {
+					by = cxBy(l.Payload.Source, l.Payload.Originator)
+				}
+			} else if bytes.Contains(b, cxTurn) {
 				var l struct {
 					Type    string `json:"type"`
 					Payload struct {
@@ -351,7 +400,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			case "assistant":
 				return add(false, textPart("assistant", words()))
 			}
-		case "reasoning":
+		case "reasoning", "magpie_reasoning": // magpie_reasoning: PortCodexRolloutsLeft
 			var s []string
 			for _, x := range p.Summary {
 				s = append(s, x.Text)

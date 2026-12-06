@@ -10,6 +10,7 @@ package provider
 // decision models are excluded from agents' lists and group members.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/probelog"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -45,16 +47,157 @@ func bailianDecides(base string) bool {
 	return strings.HasSuffix(h, ".maas.aliyuncs.com") || h == "maas.qianwenaiapi.com" || strings.HasSuffix(h, ".maas.qianwenaiapi.com")
 }
 
-// bailianApart reports whether p serves conversations and Bailian's
-// decision model both (Bailian's Token Plan, #1506): its chat models'
-// list never names the decision model, which is kept apart from it.
+// ArkDecision is the model Volcengine Ark answers System One with, in its
+// beta (axelburks on Discord): doubao-seed-2-1-lite-260915. Asked on
+// 11-01, Ark's other Seed models it serves the account
+// (doubao-seed-2-1-pro-260628, doubao-seed-2-0-lite-260428) and
+// deepseek-v4-1-flash were each refused 400 "does not support the
+// SystemOne API".
+const ArkDecision = "doubao-seed-2-1-lite-260915"
+
+// ArkSystemOneHeader is the header Ark's System One API is turned on by
+// while it is in beta: without it, POST …/systemone is a bare 404.
+const ArkSystemOneHeader = "ark-beta-systemone-api"
+
+// arkDecides reports whether base is Volcengine Ark's own API host,
+// ark.<region>.volces.com, whose pay-as-you-go /api/v1 and /api/v3 answer
+// System One at …/systemone. Its Coding and Agent Plans' paths
+// (/api/coding/v3, /api/plan/v3) answer it nothing (404), and neither
+// /models lists the decision model.
+func arkDecides(base string) bool {
+	h := HostOf(base)
+	return strings.HasPrefix(h, "ark.") && strings.HasSuffix(h, ".volces.com")
+}
+
+// arkSystemOne is the System One base of a key's provider asked at
+// Volcengine Ark's pay as you go (ark.<region>.volces.com/api/v3, as chat
+// completions or Responses): …/api/v1 on the same host, where
+// volcengine-decision asks it; "" for any other provider. The Coding and
+// Agent Plans' paths answer System One nothing, and a signed-in account,
+// a plugin, a remote magpie and Vertex say their own.
+func (p Provider) arkSystemOne() string {
+	if p.Account != nil || p.IsRemoteMagpie() || p.IsVertex() {
+		return ""
+	}
+	for _, raw := range []string{p.Chat, p.Responses} {
+		if !arkDecides(raw) {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err == nil && strings.TrimRight(u.Path, "/") == "/api/v3" {
+			return u.Scheme + "://" + u.Host + "/api/v1"
+		}
+	}
+	return ""
+}
+
+// GoogleDecision is Google's decision model, gemini-decision-1, which the
+// Gemini Developer API answers at its Decisions API (POST
+// /v1beta/decisions) on an AI Studio key: typed noul, choice and score
+// questions, as System One asks them, over an input (Google's docs,
+// aistudio.google.com/docs/decisions-api, 2026-11-11).
+const GoogleDecision = "gemini-decision-1"
+
+// googleDecides reports whether base is the Gemini Developer API's,
+// generativelanguage.googleapis.com, AI Studio keys' host: the one host
+// Google serves its Decisions API at ("Available on the Gemini Developer
+// API (v1beta) … only"; Vertex AI has none).
+func googleDecides(base string) bool {
+	return HostOf(base) == "generativelanguage.googleapis.com"
+}
+
+// googleDecisions is the decision base of a key's provider asked at the
+// Gemini Developer API (the google preset, AI Studio's OpenAI-compatible
+// …/v1beta/openai or its own …/v1beta): AIStudioGemini, whose
+// /decisions answers gemini-decision-1 on the same key (WangYeruo on X:
+// google/gemini-decision-1 was asked at OpenRouter, the google provider
+// having no decision API); "" for any other. A signed-in account, a
+// plugin, a remote magpie and Vertex say their own.
+func (p Provider) googleDecisions() string {
+	if p.Account != nil || p.IsRemoteMagpie() || p.IsVertex() {
+		return ""
+	}
+	if googleDecides(p.Chat) || googleDecides(p.Gemini) {
+		return AIStudioGemini
+	}
+	return ""
+}
+
+// OpenAIDecision is the model OpenAI's Decisions API answers (POST
+// /v1/decisions, "Only `gpt-6-luna` is supported", openai-openapi's
+// DecisionRequest): predicate, choice and score questions over an input,
+// as System One asks noul, choice and score ones. gpt-6-luna holds
+// conversations too, on chat completions and Responses.
+const OpenAIDecision = "gpt-6-luna"
+
+// openaiDecides reports whether base is OpenAI's own API host,
+// api.openai.com, where an API key is answered at /v1/decisions.
+func openaiDecides(base string) bool {
+	return HostOf(base) == "api.openai.com"
+}
+
+// OpenAIDecider is p as the decision provider a routing rule's
+// classifier set to model asks, when p is an OpenAI API key's provider
+// and model is gpt-6-luna: p with OpenAI's API as its decision base,
+// asked at /v1/decisions (ViaOpenAI) rather than through chat (zyh6036
+// on X). false for any other model or provider: a signed-in account
+// (ChatGPT's backend has no Decisions route), a plugin, a remote magpie,
+// Azure, a relay that lists gpt-6-luna, and a provider with another
+// decision API of its own keep how they were asked; one whose decision
+// base the user set to api.openai.com (#4316) is p as it is. p itself is
+// unchanged, so gpt-6-luna stays a conversation model everywhere else,
+// and in groups.
+func (p Provider) OpenAIDecider(model string) (Provider, bool) {
+	if model != OpenAIDecision || p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.IsAzure() || p.IsVertex() {
+		return Provider{}, false
+	}
+	if p.Decides() {
+		return p, p.DecideVia() == ViaOpenAI
+	}
+	base := strings.TrimRight(p.Base(Chat), "/")
+	if !openaiDecides(base) {
+		return Provider{}, false
+	}
+	p.Decide = base
+	return p, true
+}
+
+// vendorDecision is the decision model of the vendor whose System One
+// API base is, Bailian's, Ark's or Google's, which its model list never
+// names (Google's: its chat list is the chat models').
+func vendorDecision(base string) (catalog.Model, bool) {
+	switch {
+	case googleDecides(base):
+		return catalog.Model{ID: GoogleDecision, Name: "Gemini Decision 1"}, true
+	case bailianDecides(base):
+		return catalog.Model{ID: BailianDecision, Name: "Decision model (preview)"}, true
+	case arkDecides(base):
+		return catalog.Model{ID: ArkDecision, Name: "Doubao Seed 2.1 Lite"}, true
+	}
+	return catalog.Model{}, false
+}
+
+// DecideHeaders sets on h what p's decision API needs besides its key:
+// Ark's beta switch (ArkSystemOneHeader) on Ark's host.
+func (p Provider) DecideHeaders(h http.Header) {
+	if arkDecides(p.Decide) {
+		h.Set(ArkSystemOneHeader, "true")
+	}
+}
+
+// bailianApart reports whether p serves conversations and a vendor's own
+// decision model both (Bailian's Token Plan, #1506, or Ark's pay as you
+// go with its decision URL given): its chat models' list never names the
+// decision model, which is kept apart from it.
 func (p Provider) bailianApart() bool {
-	return !p.DecideOnly() && bailianDecides(p.Decide)
+	_, ok := vendorDecision(p.Decide)
+	return !p.DecideOnly() && ok
 }
 
 // ownDecideModels are a System One provider's models that its vendor's
 // list may not name: the ones picked for a decision-only provider (a
-// vendor's own decision model needn't be called jev-…), else Bailian's.
+// vendor's own decision model needn't be called jev-…), else Bailian's
+// or Ark's.
 func (p Provider) ownDecideModels() []catalog.Model {
 	var out []catalog.Model
 	if p.DecideOnly() {
@@ -64,10 +207,30 @@ func (p Provider) ownDecideModels() []catalog.Model {
 			}
 		}
 	}
-	if len(out) == 0 && bailianDecides(p.Decide) {
-		out = []catalog.Model{{ID: BailianDecision, Name: "Decision model (preview)"}}
+	if m, ok := vendorDecision(p.Decide); len(out) == 0 && ok {
+		out = []catalog.Model{m}
 	}
 	return out
+}
+
+// ChatsToo reports whether model, a decision model of p's, is one of its
+// conversation models as well: Ark's pay as you go answers
+// doubao-seed-2-1-lite-260915 (ArkDecision) on chat completions and
+// Responses, as it does on System One (solider1394 on X: that model,
+// asked by Immersive Translate and FluentRead, was "not found", though
+// another gateway served it on the same id), while Bailian's and Google's
+// decision models answer nothing else. One the user set to be asked on
+// System One is a decision model alone.
+func (p Provider) ChatsToo(model string) bool {
+	return model == ArkDecision && !p.DecideOnly() && arkDecides(p.Decide) &&
+		(arkDecides(p.Chat) || arkDecides(p.Responses)) && !p.IsPlugin() && !p.decideSet(model)
+}
+
+// OnlyDecides reports whether model is a decision model of p's that holds
+// no conversation (DecidesModel, less ChatsToo): one a conversation is
+// refused on and agents aren't offered.
+func (p Provider) OnlyDecides(model string) bool {
+	return p.DecidesModel(model) && !p.ChatsToo(model)
 }
 
 // Decides reports whether the provider is a decision API.
@@ -91,12 +254,31 @@ func (p Provider) DecidesModel(model string) bool {
 	if p.DecideOnly() {
 		return true
 	}
-	if p.bailianApart() {
-		return model == BailianDecision
+	// one the user set to be asked on System One (DecideAPI)
+	if p.decideSet(model) {
+		return true
 	}
-	if p.IsRemoteMagpie() || p.listsDecisions() {
+	if p.bailianApart() {
+		m, _ := vendorDecision(p.Decide)
+		return model == m.ID
+	}
+	// decideListed's answer, without its list copied for each model
+	// asked about: a provider's every model was asked, a copy of the whole
+	// list each time (0.4 GB of a real config's 4 GB over 20 polls)
+	if p.IsRemoteMagpie() {
+		return slices.ContainsFunc(catalog.LiveByID(p.ID, model), func(m catalog.Model) bool { return m.Decides })
+	}
+	if p.listsDecisions() {
 		// OpenRouter's Jev Router (typesafe/jev-router) is a chat model
-		return slices.ContainsFunc(p.decideListed(), func(m catalog.Model) bool { return m.ID == model })
+		if id := decisionsID(p.ID); catalog.LiveListed(id) {
+			return len(catalog.LiveByID(id, model)) > 0 || p.openRouterVariant(model)
+		}
+		return !p.serverMarksDecisions() && model == OpenRouterJev
+	}
+	// a provider that marks decision models in the same list as its chat
+	// models (OpenCode Go's "type": "decision")
+	if slices.ContainsFunc(catalog.LiveByID(p.ID, model), func(m catalog.Model) bool { return m.Decides }) {
+		return true
 	}
 	return jevID(model) || p.DecideVia() == ViaCloudflare && CloudflareClef(model)
 }
@@ -150,10 +332,37 @@ func openRouterDecisions(base string) string {
 }
 
 // listsDecisions reports whether p's decision models are a list of their
-// own, OpenRouter's, oMLX's (omlxDecides) or MLX-Serve's (mlxServeDecides),
+// own, OpenRouter's or a server's that marks them (serverMarksDecisions),
 // rather than Jev's ids among its chat models.
 func (p Provider) listsDecisions() bool {
-	return openRouterDecisions(p.Decide) != "" || p.omlxDecides() || p.mlxServeDecides()
+	return openRouterDecisions(p.Decide) != "" || p.serverMarksDecisions()
+}
+
+// serverMarksDecisions reports whether p's server says which of the models
+// it serves are decision models, oMLX's (omlxDecides), MLX-Serve's
+// (mlxServeDecides), Ollama's (ollamaDecides) or llama.cpp's
+// (llamaCppDecides): it has no Jev of its own, and lists none while it has
+// none.
+func (p Provider) serverMarksDecisions() bool {
+	return p.omlxDecides() || p.mlxServeDecides() || p.ollamaDecides() || p.llamaCppDecides()
+}
+
+// openRouterVariant reports whether model is one of the decision models
+// OpenRouter lists with a variant after it (inception/mercury-decide:free,
+// …:nitro): OpenRouter's list names the model once, and a variant goes to
+// the same decisions endpoint, never chat/completions (coeo91 on Discord:
+// inception/mercury-decide:free, picked by hand, was sent as a chat model
+// and refused 400 "is a decisions model"). Only OpenRouter's ids take a
+// variant so; an Ollama decision model's :tag is a name of its own.
+func (p Provider) openRouterVariant(model string) bool {
+	if openRouterDecisions(p.Decide) == "" {
+		return false
+	}
+	i := strings.LastIndexByte(model, ':')
+	if i <= 0 || i == len(model)-1 || strings.Contains(model[i:], "/") {
+		return false
+	}
+	return len(catalog.LiveByID(decisionsID(p.ID), model[:i])) > 0
 }
 
 // decisionsID is where a provider that serves conversations too keeps the
@@ -170,10 +379,17 @@ func (p Provider) DecisionModels() []catalog.Model {
 		}
 		return p.decideModels()
 	}
-	if !p.IsRemoteMagpie() && (p.DecideOnly() || !p.listsDecisions() && !p.bailianApart()) {
+	if !p.IsRemoteMagpie() && (p.DecideOnly() || !p.listsDecisions() && !p.bailianApart() && !p.liveMarksDecisions()) {
 		return nil
 	}
 	return p.decideModels()
+}
+
+// liveMarksDecisions reports whether p's fetched model list marks any of
+// its conversation provider's models as decision models.
+func (p Provider) liveMarksDecisions() bool {
+	live, _, ok := catalog.Live(p.ID)
+	return ok && slices.ContainsFunc(live, func(m catalog.Model) bool { return m.Decides })
 }
 
 // decideListDue reports whether p's list of decision models at OpenRouter
@@ -195,7 +411,7 @@ func (p Provider) decideListDue() bool {
 		return false
 	}
 	live, _, ok := catalog.Live(id)
-	if p.omlxDecides() || p.mlxServeDecides() {
+	if p.serverMarksDecisions() {
 		// a server with no decision model loaded lists none, for good
 		return !ok
 	}
@@ -234,12 +450,17 @@ var cloudflareDecideModels = []catalog.Model{
 // setup points, at the AI SDK's evaluation models (a boolean for a noul
 // and probabilities for a confidence); or Workers AI (System One's
 // questions and answers, in Cloudflare's envelope and at an account's
-// address).
+// address); or Google's Decisions API (System One's questions over an
+// input, at the Gemini API's /decisions, its key as x-goog-api-key); or
+// OpenAI's (System One's questions as predicate, choice and score ones in
+// a list, at /v1/decisions on OpenAI or Vercel, SystemOneAsDecisions).
 const (
 	ViaSystemOne  = "systemone"
 	ViaVercel     = "vercel"
 	ViaVercelEval = "vercel-eval"
 	ViaCloudflare = "cloudflare"
+	ViaGoogle     = "google"
+	ViaOpenAI     = "openai"
 )
 
 // DecideVia is the way p's decision API is asked, known by its host or by
@@ -250,7 +471,16 @@ func (p Provider) DecideVia() string {
 		return ViaSystemOne
 	}
 	base := strings.TrimRight(p.Decide, "/")
+	u, _ := url.Parse(base)
 	switch h := HostOf(base); {
+	case googleDecides(base):
+		return ViaGoogle
+	case openaiDecides(base):
+		return ViaOpenAI
+	// Vercel's OpenAI-compatible Decisions API, named as such: its bare
+	// /v1 stays the TypeSafe API it always was, a value a user may have set
+	case catalog.VercelGateway(base) && u != nil && u.Path == "/v1/decisions":
+		return ViaOpenAI
 	case strings.HasSuffix(base, "/v4/ai"):
 		return ViaVercelEval
 	case h == "ai-gateway.vercel.sh" || strings.HasSuffix(base, "/typesafe") || strings.Contains(base, "/typesafe/v1"):
@@ -281,8 +511,8 @@ func (p Provider) Jev() string {
 	}
 	// OpenRouter's Jev is ~typesafe/jev-latest, in its list of decision
 	// models; its Jev Router is a chat model
-	if p.omlxDecides() || p.mlxServeDecides() {
-		// oMLX and MLX-Serve have no Jev of their own: their first decision
+	if p.serverMarksDecisions() {
+		// oMLX, MLX-Serve, Ollama and llama.cpp have no Jev of their own: their first decision
 		// model, if any
 		if ms := p.decideListed(); len(ms) > 0 {
 			return ms[0].ID
@@ -324,7 +554,15 @@ func (p Provider) Jev() string {
 // list when fetched, else Jev's aliases (a gateway's one Jev), each with
 // its window and whether it takes images where its vendor's docs say.
 func (p Provider) decideModels() []catalog.Model {
-	return withDecideFacts(p.decideListed())
+	ms := p.decideListed()
+	// and the ones the user set to be asked on System One, first
+	if set := p.decideSetModels(); len(set) > 0 {
+		set = slices.DeleteFunc(set, func(m catalog.Model) bool {
+			return slices.ContainsFunc(ms, func(l catalog.Model) bool { return l.ID == m.ID })
+		})
+		ms = append(set, ms...)
+	}
+	return withDecideFacts(ms)
 }
 
 // A decision model's window and whether it reads images, as its vendor's
@@ -348,6 +586,15 @@ func decideFactOf(id string) (decideFact, bool) {
 		return decideFact{context: 65_536, images: true}, true
 	case last == BailianDecision:
 		return decideFact{context: 65_536}, true
+	case last == GoogleDecision:
+		// "up to 262,144 tokens" of text, images, video, audio and PDFs
+		// (its model page)
+		return decideFact{context: 262_144, images: true}, true
+	case last == ArkDecision:
+		// its window on System One is not documented; an image in the
+		// request was left unread on 11-01 (a red square asked "is it
+		// red?" came back 0.48, its input tokens as for no image)
+		return decideFact{}, true
 	}
 	return decideFact{}, false
 }
@@ -389,7 +636,7 @@ func (p Provider) decideListed() []catalog.Model {
 		if live, _, ok := catalog.Live(decisionsID(p.ID)); ok && len(live) > 0 {
 			return live
 		}
-		if p.omlxDecides() || p.mlxServeDecides() {
+		if p.serverMarksDecisions() {
 			return nil // none until its server says which
 		}
 		return []catalog.Model{{ID: OpenRouterJev, Name: "Jev"}}
@@ -451,8 +698,28 @@ func (p Provider) DecideURL(ctx context.Context) (string, error) {
 			}
 		}
 		return api + "/accounts/" + acct + "/ai/run", nil
+	case ViaGoogle:
+		return strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions") + "/decisions", nil
+	case ViaOpenAI:
+		// OpenAI's API is under /v1; a base given as the bare host is too
+		base := strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")
+		if u, err := url.Parse(base); err == nil && strings.Trim(u.Path, "/") == "" {
+			base = strings.TrimRight(base, "/") + "/v1"
+		}
+		return base + "/decisions", nil
 	}
 	return p.Decide + "/systemone", nil
+}
+
+// DecideProtocol is the protocol p's decision API is signed as: Google's
+// as its Gemini API (x-goog-api-key, where a key as a Bearer token is
+// turned away, "Expected OAuth 2 access token"), every other as chat
+// completions.
+func (p Provider) DecideProtocol() Protocol {
+	if p.DecideVia() == ViaGoogle {
+		return Gemini
+	}
+	return Chat
 }
 
 // DecideModelURL is where a question for model is posted: DecideURL, or,
@@ -514,7 +781,7 @@ func (p Provider) cloudflareAccount(ctx context.Context) (string, error) {
 	if err := p.Sign(ctx, req, Chat, nil); err != nil {
 		return "", err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%s: %v", p.Name, err)
 	}
@@ -550,18 +817,43 @@ func Deciders() []Entry {
 
 // OfferedDeciders are the Deciders a routing group's pickers and templates
 // offer: of a provider whose decision models are listed beside its chat
-// models (OpenRouter's, a Bailian plan's, a plugin's, a remote magpie's),
-// with picks saved, those among the picks alone, as its editor shows the
+// models (OpenRouter's, a plugin's, a remote magpie's), with picks saved,
+// those among the picks alone, as its editor shows the
 // rest unpicked (coeo91 on Discord: two OpenRouter models picked, and a
 // new group's picker listed OpenRouter's twenty-odd decision models after
 // them). With none picked every one is offered, as before. keep, when
 // given, says a decision model a group names already, offered whatever
-// the picks, so a group made of one before reads as it did.
+// the picks, so a group made of one before reads as it did. A vendor's
+// own one decision model beside its chat models (a Bailian plan's, Ark's
+// pay as you go) is offered whatever the picks.
 func OfferedDeciders(keep func(id string) bool) []Entry {
 	if keep == nil {
 		keep = func(string) bool { return false }
 	}
 	return deciders(keep)
+}
+
+// PickerDeciders are the OfferedDeciders a picker of a decision model
+// offers: a routing group's, and a model's Effort in its Model settings
+// (ModelEffortBy). One a group names already, as a member or a
+// classifier, or that decides a model's effort, is offered whatever the
+// picks, so what was picked before still reads as a decision model. It is
+// the one list both pickers take (GoldenLoaf12h on X: Effort made its own
+// in the page and missed a Jev the routing groups offered).
+func PickerDeciders() []Entry {
+	named := map[string]bool{}
+	for _, g := range sharedGroups() {
+		for _, m := range g.Members {
+			named[m] = true
+		}
+		for _, c := range g.Classifiers() {
+			named[c] = true
+		}
+	}
+	for _, by := range heldSettings().ModelEffortDeciders {
+		named[by] = true
+	}
+	return OfferedDeciders(func(id string) bool { return named[id] })
 }
 
 // deciders are Deciders, less the unpicked ones keep doesn't name when
@@ -577,7 +869,10 @@ func deciders(keep func(id string) bool) []Entry {
 		ms := p.Exposed()
 		if !p.DecideOnly() && (len(p.Models) == 0 || p.listsDecisions() || p.bailianApart() || p.IsRemoteMagpie() || p.IsPlugin()) {
 			ms = p.decideModels() // the conversation picker's limit does not hide Jev
-			if keep != nil && len(p.Models) > 0 {
+			// a vendor's own one decision model (Bailian's, Ark's) is no
+			// list to pick from: its chat models picked, it is offered
+			// still, as nothing in the picks says it isn't wanted
+			if keep != nil && len(p.Models) > 0 && !p.bailianApart() {
 				ms = slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool {
 					return !slices.Contains(p.Models, m.ID) && !keep(p.ID+"/"+m.ID)
 				})
@@ -586,9 +881,13 @@ func deciders(keep func(id string) bool) []Entry {
 		for _, m := range ms {
 			if p.isDecision(m) && !off(p.ID, m.ID) { // a disabled one isn't offered (#1867)
 				if p.IsRemoteMagpie() {
-					out = append(out, entryFor(p, m, s))
+					out = append(out, sharedEntry(&p, m, s))
 				} else {
-					out = append(out, Entry{ID: p.ID + "/" + m.ID, Model: m.ID, Name: m.Name, Provider: p})
+					// what it takes as an agent's list gives it (Pi's
+					// classifiers, #7521): Google's and a Clef's images too
+					images, imageInput := imagesIn(&p, m, s)
+					out = append(out, Entry{ID: p.ID + "/" + m.ID, Model: m.ID, Name: m.Name, Provider: &p,
+						Images: images, ImageInput: imageInput, Inputs: InputsOf(m)})
 				}
 			}
 		}
@@ -735,7 +1034,7 @@ func resolveDecideModel(p Provider, name string) (string, bool) {
 			return name, true
 		}
 	}
-	if name == p.Jev() {
+	if name == p.Jev() || p.openRouterVariant(name) {
 		return name, true
 	}
 	// a gateway lists one Jev, named its own way; jev-latest is that model
@@ -784,6 +1083,20 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// a provider that marks its decision models in the list of its chat
+	// models (OpenCode Go's "type": "decision") answers no list of its own
+	// at its decision base: Go's System One API gives an empty 404 to a GET
+	// of its /models, which the provider's test took for the key's fault
+	// (decide ✗ under a key that answers there). The models its list marks
+	// are the ones, the first asked the smallest question, as a plugin's is
+	if !p.DecideOnly() && !p.listsDecisions() && p.liveMarksDecisions() {
+		if ms := p.decideModels(); len(ms) > 0 {
+			if err := p.AskSystemOne(ctx, ms[0].ID); err != nil {
+				return nil, err
+			}
+			return ms, nil
+		}
+	}
 	switch p.DecideVia() {
 	case ViaVercel:
 		if err := p.checkKey(ctx, p.vercelTypeSafe()+"/v1/models"); err != nil {
@@ -818,18 +1131,23 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 		list = omlxDecisions(p.Decide)
 	} else if p.mlxServeDecides() {
 		list = mlxServeDecisions(p.Decide)
-	} else if bailianDecides(p.Decide) {
-		// Bailian lists its chat models only: its decision model is asked
+	} else if p.ollamaDecides() {
+		list = ollamaDecisions(p.Decide)
+	} else if p.llamaCppDecides() {
+		list = llamaCppDecisions(p.Decide)
+	} else if _, ok := vendorDecision(p.Decide); ok {
+		// Bailian and Ark list their chat models only: the decision model
+		// is asked
 		return p.decideAsked(ctx)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, list, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := p.Sign(ctx, req, Chat, nil); err != nil {
+	if err := p.Sign(ctx, req, p.DecideProtocol(), nil); err != nil {
 		return nil, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -842,7 +1160,7 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 		if own && res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusForbidden {
 			return p.decideAsked(ctx)
 		}
-		return nil, fmt.Errorf("%s: %s", p.Name, APIError(b, res.Status))
+		return nil, p.decideFailed(http.MethodGet, list, res.StatusCode, b)
 	}
 	if p.omlxDecides() {
 		// none is an answer too: the server has no decision model now
@@ -855,6 +1173,22 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	if p.mlxServeDecides() {
 		// none is an answer too: the server has no decision model now
 		ms, err := listedMLXServeDecide(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", p.Name, err)
+		}
+		return ms, catalog.SaveLive(decisionsID(p.ID), p.Decide, ms)
+	}
+	if p.ollamaDecides() {
+		// none is an answer too: no model of the server's is one
+		ms, err := listedOllamaDecide(p.Decide, b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", p.Name, err)
+		}
+		return ms, catalog.SaveLive(decisionsID(p.ID), p.Decide, ms)
+	}
+	if p.llamaCppDecides() {
+		// none is an answer too: no model loaded in the server is one
+		ms, err := listedLlamaCppDecide(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s", p.Name, err)
 		}
@@ -899,6 +1233,11 @@ func (p Provider) decideAsked(ctx context.Context) ([]catalog.Model, error) {
 // AskSystemOne sends model the smallest System One question at p's
 // decision API, and says why it wasn't answered.
 func (p Provider) AskSystemOne(ctx context.Context, model string) error {
+	// the model's own headers, and its own proxy (modelproxy.go)
+	ctx = WithModel(ctx, p.ID, model)
+	if ModelProxy(p.ID, model) != "" {
+		ctx = p.Via(ctx)
+	}
 	if pat, off := ModelDisabled(p.ID, model); off { // never asked (#1867)
 		return fmt.Errorf("model %s/%s is disabled in magpie (it matches %q)", p.ID, model, pat)
 	}
@@ -911,12 +1250,13 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 		"questions": map[string]any{"ok": map[string]any{"type": "noul", "instructions": "Is this a test?"}}})
 	via := p.DecideVia()
 	body = DecideAsk(via, model, body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(probelog.WithModel(ctx, model), http.MethodPost, u, strings.NewReader(string(body)))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := p.Sign(ctx, req, Chat, nil); err != nil {
+	p.DecideHeaders(req.Header)
+	if err := p.Sign(ctx, req, p.DecideProtocol(), nil); err != nil {
 		return err
 	}
 	// a plugin's goes through its fetch (Do), at plugin://<id>/v1/systemone
@@ -926,17 +1266,76 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", p.Name, APIError(b, res.Status))
+	status, b := DecideResult(via, res.StatusCode, b)
+	if status != http.StatusOK {
+		return p.decideFailed(http.MethodPost, u, status, b)
 	}
-	b = DecideAnswer(via, b)
 	var out struct {
 		Answers map[string]json.RawMessage `json:"answers"`
 	}
 	if json.Unmarshal(b, &out) != nil || len(out.Answers) == 0 {
-		return fmt.Errorf("%s: no System One answers at %s", p.Name, u)
+		return fmt.Errorf("%s: no System One answers at POST %s", p.Name, shownURL(u))
 	}
 	return nil
+}
+
+// DecideError is a decision API's answer that wasn't 200, as a test shows
+// it: Status is the vendor's, and the message names the request's method
+// and URL (bbdzdll15 on X asked whether a model's test was a GET, its 404
+// saying neither).
+type DecideError struct {
+	Status int
+	msg    string
+}
+
+func (e *DecideError) Error() string { return e.msg }
+
+// decideFailed is the DecideError for status and body b, from a request
+// of method at u. A 404 or 405 that isn't the API's own JSON (none, a
+// web page, a router's "404 page not found") is the URL's: it says where
+// the System One URL should point. One in the vendor's JSON (a model it
+// doesn't serve) is left to its words.
+func (p Provider) decideFailed(method, u string, status int, b []byte) error {
+	line := fmt.Sprintf("%d %s", status, http.StatusText(status))
+	said := APIError(b, line)
+	if strings.EqualFold(strings.TrimSpace(said), http.StatusText(status)) {
+		said = line // a body that is its status's words alone
+	} else if !strings.HasPrefix(said, line) {
+		said = line + ": " + said
+	}
+	msg := fmt.Sprintf("%s: %s %s answered %s", p.Name, method, shownURL(u), said)
+	if t := bytes.TrimSpace(b); (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) && !(len(t) > 0 && t[0] == '{' && json.Valid(t)) {
+		msg += " — " + decideRootHint(u)
+	}
+	return &DecideError{Status: status, msg: msg}
+}
+
+// decideRootHint says what a System One URL is, for a 404 at u: the API's
+// root, which POST …/systemone and GET …/models are asked under.
+func decideRootHint(u string) string {
+	h := "the System One URL is the API's root that POST …/systemone and GET …/models are asked under (most end in /v1), not the endpoint itself"
+	if HostOf(u) == "openrouter.ai" {
+		h += "; OpenRouter's is https://openrouter.ai/api/v1"
+	}
+	return h
+}
+
+// shownURL is u as an error shows it: no user, password or fragment, and
+// its query only where every name in it is one magpie asks a list with,
+// so a key typed into the URL is never shown.
+func shownURL(u string) string {
+	x, err := url.Parse(u)
+	if err != nil {
+		return HostOf(u)
+	}
+	x.User, x.Fragment, x.RawFragment = nil, "", ""
+	for k := range x.Query() {
+		if k != "output_modalities" && k != "per_page" {
+			x.RawQuery = ""
+			break
+		}
+	}
+	return x.String()
 }
 
 // listedDecide reads a decision provider's model list. TypeSafe's is
@@ -1001,7 +1400,7 @@ type listedFacts struct {
 func (f listedFacts) model(name string) catalog.Model {
 	m := catalog.Model{ID: name, Name: name, Context: cmp.Or(f.ContextLength, f.ContextWindow)}
 	if in := cmp.Or(len(f.Architecture.InputModalities), len(f.Modalities.Input)); in > 0 {
-		images := slices.Contains(f.Architecture.InputModalities, "image") || slices.Contains(f.Modalities.Input, "image")
+		images := slices.Contains(catalog.Kinds(f.Architecture.InputModalities), "image") || slices.Contains(catalog.Kinds(f.Modalities.Input), "image")
 		m.ImageInput, m.Images = &images, images
 	}
 	return m
@@ -1029,17 +1428,17 @@ func (p Provider) checkKey(ctx context.Context, u string) error {
 	if err != nil {
 		return err
 	}
-	if err := p.Sign(ctx, req, Chat, nil); err != nil {
+	if err := p.Sign(ctx, req, p.DecideProtocol(), nil); err != nil {
 		return err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return fmt.Errorf("%s: %v", p.Name, err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", p.Name, APIError(b, res.Status))
+		return p.decideFailed(http.MethodGet, u, res.StatusCode, b)
 	}
 	return nil
 }
@@ -1053,6 +1452,9 @@ func (p Provider) testDecide(ctx context.Context) []Result {
 	r.Millis = time.Since(t0).Milliseconds()
 	if err != nil {
 		r.Error = err.Error()
+		if de := (*DecideError)(nil); errors.As(err, &de) {
+			r.Status = de.Status
+		}
 		return []Result{r}
 	}
 	r.OK, r.Status = true, http.StatusOK

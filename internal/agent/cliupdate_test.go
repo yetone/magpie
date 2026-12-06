@@ -10,9 +10,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -62,6 +64,71 @@ func TestInstalledVersion(t *testing.T) {
 	}
 	if v := (&Agent{ID: "unknown-cli", Bin: "pi"}).InstalledVersion(); v != "" {
 		t.Errorf("a CLI magpie doesn't know: %q", v)
+	}
+}
+
+func TestClaudeManagedCLIVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell fixture CLIs")
+	}
+	home, cache, path := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("PATH", path)
+	a := &Agent{ID: "claude", Name: "Claude Code", Bin: "claude"}
+	for _, v := range []string{"2.1.99", "2.1.330"} {
+		p := filepath.Join(cache, "magpie", "claude-code", v, "claude")
+		testenv.Program(t, p, "#!/bin/sh\necho '"+v+" (Claude Code)'\n")
+	}
+	managed := filepath.Join(cache, "magpie", "claude-code", "2.1.330", "claude")
+	c, ok := a.CLI()
+	if !ok || c.Version != "2.1.330" || c.Path != managed || c.Update || c.Command != "" {
+		t.Fatalf("cache-only Claude CLI = %+v, %v; want cached version without an updater", c, ok)
+	}
+	if v := a.InstalledVersion(); v != c.Version {
+		t.Errorf("cached InstalledVersion() = %q; want %q", v, c.Version)
+	}
+	if _, err := a.UpdateCLI(); err == nil {
+		t.Error("managed cache must not be updated through the ordinary agent updater")
+	}
+	// The bridge leaves this folder once it runs the managed Claude.
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := CLIs(5 * time.Second); rows["claude"].Version != "2.1.330" {
+		t.Errorf("Agents version listing misses managed Claude: %+v", rows["claude"])
+	}
+	normal := filepath.Join(path, "claude")
+	testenv.Program(t, normal, "#!/bin/sh\necho '2.1.319 (Claude Code)'\n")
+	if c, ok := a.CLI(); !ok || c.Version != "2.1.319" || c.Path != normal {
+		t.Errorf("ordinary Claude CLI = %+v, %v; it must take precedence over the cache", c, ok)
+	}
+}
+
+func TestAgyCLIVersionWithoutUpdater(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture CLI")
+	}
+	home, path := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", path)
+	bin := filepath.Join(home, ".local", "bin", "agy")
+	testenv.Program(t, bin, "#!/bin/sh\necho 1.5.15\n")
+	a := &Agent{ID: "agy", Name: "Antigravity CLI", Bin: "agy"}
+	if c, ok := a.CLI(); !ok || c.Version != "1.5.15" || c.Path != bin || c.Update || c.Command != "" {
+		t.Errorf("agy CLI = %+v, %v; want local version without an updater", c, ok)
+	}
+	if v := a.InstalledVersion(); v != "1.5.15" {
+		t.Errorf("agy InstalledVersion() = %q; want 1.5.15", v)
+	}
+	if rows, _ := CLIs(5 * time.Second); rows["agy"].Version != "1.5.15" {
+		t.Errorf("Agents version listing misses agy: %+v", rows["agy"])
+	}
+	if cmds := installCommands("agy", runtime.GOOS, ""); len(cmds) != 0 {
+		t.Errorf("an agy version probe unexpectedly registers installers: %+v", cmds)
+	}
+	if _, err := a.UpdateCLI(); err == nil {
+		t.Error("agy must not be updated through the agent updater")
 	}
 }
 
@@ -188,7 +255,7 @@ func TestHowInstalled(t *testing.T) {
 		t.Errorf("pnpm without pnpm: %+v", u)
 	}
 	pnpm := file(t, filepath.Join(fake, "pnpm"), "#!/bin/sh\n")
-	if u := howInstalled(cliSpecs["claude"], shim); u == nil || !reflect.DeepEqual(u.cmd, []string{pnpm, "add", "-g", "@anthropic-ai/claude-code@latest"}) {
+	if u := howInstalled(cliSpecs["claude"], shim); u == nil || !reflect.DeepEqual(u.cmd, []string{pnpm, "add", "-g", "--allow-build=@anthropic-ai/claude-code", "@anthropic-ai/claude-code@latest"}) {
 		t.Errorf("pnpm: %+v", u)
 	}
 
@@ -204,6 +271,15 @@ func TestHowInstalled(t *testing.T) {
 	cc := link(t, "../Caskroom/claude-code/2.1.0/claude", filepath.Join(brewDir, "bin/claude"))
 	if u := howInstalled(cliSpecs["claude"], cc); u == nil || !u.cask || !reflect.DeepEqual(u.cmd, []string{brew, "upgrade", "--cask", "claude-code"}) {
 		t.Errorf("brew cask: %+v", u)
+	}
+	// the latest channel's cask, which Claude Code itself tells a brew user
+	// to move to (brew uninstall --cask claude-code && brew install --cask
+	// claude-code@latest); claude-code is the stable channel
+	os.Remove(cc)
+	file(t, filepath.Join(brewDir, "Caskroom/claude-code@latest/2.1.302/claude"), "")
+	ccLatest := link(t, "../Caskroom/claude-code@latest/2.1.302/claude", filepath.Join(brewDir, "bin/claude"))
+	if u := howInstalled(cliSpecs["claude"], ccLatest); u == nil || !u.cask || u.pkg != "claude-code@latest" || !reflect.DeepEqual(u.cmd, []string{brew, "upgrade", "--cask", "claude-code@latest"}) {
+		t.Errorf("brew cask claude-code@latest: %+v", u)
 	}
 	file(t, filepath.Join(brewDir, "Caskroom/atomcode/5.2.1/atomcode"), "")
 	atomcode := link(t, "../Caskroom/atomcode/5.2.1/atomcode", filepath.Join(brewDir, "bin/atomcode"))
@@ -323,8 +399,8 @@ func TestUpdateCLI(t *testing.T) {
 		w.Write([]byte(`{"name":"@google/gemini-cli","version":"0.61.0"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	bump := "0.61.0"
@@ -333,7 +409,7 @@ func TestUpdateCLI(t *testing.T) {
 		os.WriteFile(verFile, []byte(bump+"\n"), 0o644)
 		return []byte("added 1 package"), nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "gemini", Name: "Gemini CLI", Bin: "gemini"}
 	c, ok := a.CLI()
@@ -389,8 +465,8 @@ func TestUpdateCLIOpenCodeTakesVersion(t *testing.T) {
 		w.Write([]byte(`{"name":"opencode-ai","version":"1.19.3"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	runUpdate = func(_ context.Context, u *updater) ([]byte, error) {
@@ -398,7 +474,7 @@ func TestUpdateCLIOpenCodeTakesVersion(t *testing.T) {
 		os.WriteFile(verFile, []byte("1.19.3\n"), 0o644)
 		return nil, nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "opencode", Name: "OpenCode", Bin: "opencode"}
 	if c, ok := a.CLI(); !ok || c.Via != "self" || c.Version != "1.19.2" || c.Latest != "1.19.3" || !c.Update {
@@ -436,8 +512,8 @@ func TestUpdateCLIOpenCodeByNpmTakesNoVersion(t *testing.T) {
 		w.Write([]byte(`{"name":"opencode-ai","version":"1.19.3"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	runUpdate = func(_ context.Context, u *updater) ([]byte, error) {
@@ -445,7 +521,7 @@ func TestUpdateCLIOpenCodeByNpmTakesNoVersion(t *testing.T) {
 		os.WriteFile(verFile, []byte("1.19.3\n"), 0o644)
 		return nil, nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "opencode", Name: "OpenCode", Bin: "opencode"}
 	if c, ok := a.CLI(); !ok || c.Via != "npm" || c.Latest != "1.19.3" || !c.Update {
@@ -454,7 +530,7 @@ func TestUpdateCLIOpenCodeByNpmTakesNoVersion(t *testing.T) {
 	if _, err := a.UpdateCLI(); err != nil {
 		t.Fatal(err)
 	}
-	if len(ran) != 1 || !strings.HasSuffix(strings.Join(ran[0], " "), "install -g --prefix "+prefix+" opencode-ai@latest") {
+	if len(ran) != 1 || !strings.HasSuffix(strings.Join(ran[0], " "), "install -g --prefix "+prefix+" --allow-scripts=opencode-ai opencode-ai@latest") {
 		t.Errorf("ran %q", ran)
 	}
 }
@@ -493,6 +569,65 @@ func TestUpdateWithBunBridgesSOCKS(t *testing.T) {
 		if v != socks {
 			t.Fatalf("npm is given %s", v)
 		}
+	}
+}
+
+// An agent's CLI updated by npm or pnpm is told the npm registry in use
+// (plugin.NPMEnv), as magpie's plugin installs are: a
+// network that blocks registry.npmjs.org reaches npm only through the
+// registry set on the Plugins page (#8233). bun and Homebrew are not.
+func TestUpdateWithNpmTakesTheRegistryInUse(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	was := npmEnv
+	npmEnv = func(env []string) []string { return append(env, "npm_config_registry=https://npm.corp.example/") }
+	t.Cleanup(func() { npmEnv = was })
+	for via, want := range map[string]bool{"npm": true, "pnpm": true, "bun": false, "brew": false} {
+		got := slices.Contains(updateEnv(&updater{via: via, cmd: []string{via, "x"}}), "npm_config_registry=https://npm.corp.example/")
+		if got != want {
+			t.Errorf("%s told the registry: %v, want %v", via, got, want)
+		}
+	}
+}
+
+// useRegistry sets the npm registry in magpie to u for the test, as the
+// Plugins page does: an update's latest version is read from it.
+func useRegistry(t *testing.T, u string) {
+	t.Helper()
+	if _, err := plugin.SetRegistry(u); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { plugin.SetRegistry("") })
+}
+
+// An agent's newest CLI is read from the npm registry set in magpie, the
+// one its update installs from, and a registry that doesn't answer leaves
+// it unknown (moooyo, #8233: magpie asked registry.npmjs.org at startup on
+// a network that allows only the company's mirror, and warned of it).
+func TestNpmLatestAsksTheRegistryInUse(t *testing.T) {
+	var down syncatomic.Bool
+	var asked syncatomic.Int32
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		switch {
+		case down.Load():
+			http.Error(w, "down", http.StatusBadGateway)
+		case r.URL.Path == "/@google/gemini-cli/latest":
+			w.Write([]byte(`{"name":"@google/gemini-cli","version":"0.61.0"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(reg.Close)
+	useRegistry(t, reg.URL)
+	if v, err := npmLatest("@google/gemini-cli"); err != nil || v != "0.61.0" {
+		t.Fatalf("npmLatest: %q %v, want 0.61.0 from the registry set in magpie", v, err)
+	}
+	down.Store(true)
+	if v, err := npmLatest("@google/gemini-cli"); err == nil {
+		t.Fatalf("npmLatest with the registry down: %q, want it unknown", v)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("the registry set in magpie was asked %d times, want 2", n)
 	}
 }
 
@@ -538,7 +673,7 @@ func TestGrokInstalled(t *testing.T) {
 		if version != "" {
 			name = "grok-" + version + "-" + platform
 		}
-		os.Chtimes(file(t, filepath.Join(home, ".grok/downloads", name), "MZ"), when, when)
+		os.Chtimes(file(t, filepath.Join(home, ".grok/downloads", name), "not a program"), when, when)
 		bin = filepath.Join(home, ".grok/bin/grok")
 		os.Remove(bin)
 		link(t, "../downloads/"+name, bin)
@@ -692,7 +827,7 @@ func TestHowInstalledBunWindowsShim(t *testing.T) {
 	omp := file(t, filepath.Join(bunDir, "bin/omp.exe"), "MZ\x90\x00 node_modules")
 	file(t, filepath.Join(bunDir, "bin/omp.bunx"), bunxOf(t, `install\global\node_modules\@oh-my-pi\pi-coding-agent\dist\cli.js`,
 		[]byte{'b', 0, 'u', 0, 'n', 0, ' ', 0, 0x82, 0, 0, 0, 8, 0, 0, 0, 0x35, 0xab}))
-	if u := howInstalled(cliSpecs["opencode"], opencode); u == nil || u.via != "bun" || !reflect.DeepEqual(u.cmd, []string{bun, "add", "-g", "opencode-ai@latest"}) {
+	if u := howInstalled(cliSpecs["opencode"], opencode); u == nil || u.via != "bun" || !reflect.DeepEqual(u.cmd, []string{bun, "add", "-g", "--trust", "opencode-ai@latest"}) {
 		t.Errorf("opencode's bun shim: %+v", u)
 	}
 	if u := howInstalled(cliSpecs["omp"], omp); u == nil || u.via != "bun" || !reflect.DeepEqual(u.cmd, []string{bun, "add", "-g", "@oh-my-pi/pi-coding-agent@latest"}) {

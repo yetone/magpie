@@ -40,6 +40,18 @@ func TestClaudeStandIn(t *testing.T) {
 			t.Errorf("%s: %q, want %q", asked, got, want)
 		}
 	}
+	// a tier on a model magpie no longer serves asks for that model by
+	// its own id: the main model stands in, not the same id again (which
+	// the gateway takes for none, a 404)
+	write(`{"env":{"ANTHROPIC_BASE_URL":"` + gateway.URL() + `","ANTHROPIC_MODEL":"a/main","ANTHROPIC_DEFAULT_HAIKU_MODEL":"gone/claude-haiku-4-5:low","ANTHROPIC_DEFAULT_OPUS_MODEL":"gone/claude-opus-5[1m]","ANTHROPIC_SMALL_FAST_MODEL":"gone/claude-haiku-4-5"}}`)
+	for asked, want := range map[string]string{
+		"gone/claude-haiku-4-5": "a/main",
+		"gone/claude-opus-5":    "a/main",
+	} {
+		if got := claudeStandIn(path, asked); got != want {
+			t.Errorf("tier on a gone model, %s: %q, want %q", asked, got, want)
+		}
+	}
 	// Claude Code on Anthropic's own endpoint: nothing stands in
 	write(`{"env":{"ANTHROPIC_MODEL":"a/main"}}`)
 	if got := claudeStandIn(path, "claude-haiku-4-5"); got != "" {

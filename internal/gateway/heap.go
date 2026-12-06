@@ -57,7 +57,7 @@ var processStarted = time.Now()
 // HeapStatsHeader.
 func (s *Server) heapProfile(w http.ResponseWriter, r *http.Request) {
 	if why := heapRefused(r); why != "" {
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusForbidden, why)
 		return
 	}

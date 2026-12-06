@@ -30,6 +30,21 @@ static int nonActivating(void *win) {
 	return [w isKindOfClass:[NSPanel class]] && (w.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0;
 }
 
+// The quick panel's level, a menu bar extra's (NSStatusWindowLevel):
+// over normal and floating windows, the Dock and the menu bar, and under
+// pop-up menus and a screenshot tool's overlay above it. Wails'
+// PositionWindow puts the window it places at NSPopUpMenuWindowLevel,
+// where WeChat's screenshot couldn't cover the panel (zyh6036 on X).
+static void setPanelLevel(void *win) {
+	[(NSWindow *)win setLevel:NSStatusWindowLevel];
+}
+
+static long statusLevel(void) { return (long)NSStatusWindowLevel; }
+
+static long windowLevel(void *win) {
+	return (long)((NSWindow *)win).level;
+}
+
 // Can be made key: a borderless window can't unless its class says so,
 // as Wails' panel class does.
 static int canBeKey(void *win) {
@@ -91,6 +106,30 @@ static int windowUp(void *win) {
 	return w.isVisible || w.isMiniaturized || (NSApp.isHidden && [openWhenHidden containsObject:w]);
 }
 
+static void orderBack(void *win) {
+	[(NSWindow *)win orderBack:nil];
+}
+
+static double setAlpha(void *win, double a) {
+	NSWindow *w = (NSWindow *)win;
+	double was = w.alphaValue;
+	w.alphaValue = a;
+	return was;
+}
+
+static double alphaOf(void *win) {
+	return ((NSWindow *)win).alphaValue;
+}
+
+// above says whether a is in front of b among this app's windows.
+static int above(void *a, void *b) {
+	for (NSWindow *w in [NSApp orderedWindows]) {
+		if (w == (NSWindow *)a) return 1;
+		if (w == (NSWindow *)b) return 0;
+	}
+	return 0;
+}
+
 static void activateApp(void) {
 	[NSApp activateIgnoringOtherApps:YES];
 }
@@ -119,6 +158,28 @@ func movesToActiveSpace(w *application.WebviewWindow) bool {
 func joinsFullScreenSpaces(w *application.WebviewWindow) bool {
 	p := w.NativeWindow()
 	return p != nil && C.joinsFullScreenSpaces(p) != 0
+}
+
+// setPanelLevel puts the quick panel at a menu bar extra's level, after
+// Wails' PositionWindow put it at a pop-up menu's; on the main thread.
+func setPanelLevel(w *application.WebviewWindow) {
+	if p := w.NativeWindow(); p != nil {
+		C.setPanelLevel(p)
+	}
+}
+
+// panelLevel is w's window level, -1 with no window; on the main thread.
+func panelLevel(w *application.WebviewWindow) int {
+	if p := w.NativeWindow(); p != nil {
+		return int(C.windowLevel(p))
+	}
+	return -1
+}
+
+// panelLevelOK says whether w is at a menu bar extra's level; on the
+// main thread.
+func panelLevelOK(w *application.WebviewWindow) bool {
+	return panelLevel(w) == int(C.statusLevel())
 }
 
 // canBeKey says whether w can be made key, take the keyboard; on the
@@ -159,6 +220,35 @@ func windowOpen(w *application.WebviewWindow) bool {
 func windowUp(w *application.WebviewWindow) bool {
 	p := w.NativeWindow()
 	return p != nil && C.windowUp(p) != 0
+}
+
+// showBehind shows w behind every window at its level, other apps' too,
+// with show, which orders it front; on the main thread. It is see-through
+// until it is at the back, so it is never drawn over them.
+func showBehind(w *application.WebviewWindow, show func()) {
+	p := w.NativeWindow()
+	if p == nil {
+		show()
+		return
+	}
+	was := C.setAlpha(p, 0)
+	show()
+	C.orderBack(p)
+	C.setAlpha(p, was)
+}
+
+// windowAlpha is w's alpha, 0 to 1; on the main thread.
+func windowAlpha(w *application.WebviewWindow) float64 {
+	if p := w.NativeWindow(); p != nil {
+		return float64(C.alphaOf(p))
+	}
+	return 0
+}
+
+// inFrontOf says whether a is in front of b; on the main thread.
+func inFrontOf(a, b *application.WebviewWindow) bool {
+	pa, pb := a.NativeWindow(), b.NativeWindow()
+	return pa != nil && pb != nil && C.above(pa, pb) != 0
 }
 
 // watchHide keeps which windows were open as magpie was hidden, for

@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -258,5 +261,86 @@ func TestAgentModelsOnlyPicked(t *testing.T) {
 	}
 	if got := call("GET", ""); slices.Contains(off(got.Models), "fresh/x2") {
 		t.Fatalf("switched off, a new model hidden: %v", off(got.Models))
+	}
+}
+
+// Antigravity's app takes no more than 32 of a gateway's models
+// (gateway.AntigravityMenuMax), so its row's count carries that cap for
+// the row to say when more are picked (0xBCD18E on X); the Codex app's
+// carries its 100 (#1262), and an agent whose menu takes every model none.
+func TestAntigravityModelLineCarriesItsMenuCap(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1", "m2"}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"antigravity": gateway.AntigravityMenuMax, "codex": 100, agent.CursorLocalID: 0} {
+		a, err := agent.Find(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := agentModelCount(a, agentFields(a, a.Values())); c == nil || c.Menu != want || c.Shown < 2 {
+			t.Errorf("%s: %+v, want menu %d", id, c, want)
+		}
+	}
+}
+
+// Neo on Discord: Antigravity's picker had efforts for the first models
+// and none for later ones with the same efforts on, which read as a bug.
+// Each effort is an entry of the app's 32, so its row's count names the
+// models the gateway's catalog lists with no effort to pick, and the 32,
+// for the row to say why; an agent whose menu lists no efforts names none.
+func TestAntigravityModelLineNamesModelsWithoutEfforts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	var ids []string
+	var models []catalog.Model
+	for i := range 20 {
+		id := fmt.Sprintf("gemini-4-m%02d", i)
+		ids = append(ids, id)
+		models = append(models, catalog.Model{ID: id, Name: fmt.Sprintf("Gemini 4 M%02d", i), Efforts: []string{"low", "medium", "high"}})
+	}
+	if err := provider.Save(provider.Provider{ID: "casa", Name: "casa", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: ids}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("casa", "http://127.0.0.1:1/v1", models); err != nil {
+		t.Fatal(err)
+	}
+	// 20 models and 12 entries over: the first six have their levels
+	var want []string
+	for i := 6; i < 20; i++ {
+		want = append(want, fmt.Sprintf("Gemini 4 M%02d", i))
+	}
+	for id, named := range map[string]bool{"antigravity": true, "codex": false} {
+		a, err := agent.Find(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(agentModelCount(a, agentFields(a, a.Values())))
+		var got struct {
+			Unleveled []string `json:"unleveled"`
+			Entries   int      `json:"entries"`
+		}
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		// by the names the app shows them by, the provider after them or not
+		for i, n := range got.Unleveled {
+			got.Unleveled[i], _, _ = strings.Cut(n, " · ")
+		}
+		if named && (!slices.Equal(got.Unleveled, want) || got.Entries != gateway.AntigravityMenuMax) {
+			t.Errorf("%s: %s, want unleveled %v and entries %d", id, b, want, gateway.AntigravityMenuMax)
+		}
+		if !named && (got.Unleveled != nil || got.Entries != 0) {
+			t.Errorf("%s: %s, want none unleveled", id, b)
+		}
 	}
 }

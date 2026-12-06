@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,99 @@ func sessionsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "relocate-claude" {
 		return relocateClaudeTo(os.Stdout, args[2:])
 	}
+	if len(args) > 1 && args[1] == "read" {
+		return sessionReadsTo(os.Stdout, args[2:])
+	}
+	if len(args) > 1 && args[1] == "search" {
+		return sessionsSearchTo(os.Stdout, args[2:])
+	}
+	if len(args) > 1 && args[1] == "show" {
+		return sessionsShowTo(os.Stdout, args[2:])
+	}
+	if r := sessions.SettleReads(); !r.Asked {
+		fmt.Fprintln(os.Stderr, notAskedLine)
+	}
 	return sessionsTo(os.Stdout, args[1:], time.Now())
+}
+
+const sessionReadsUsage = "usage: magpie sessions read [on|off all|<agent>...]"
+
+// notAskedLine: a fresh install reads no agent's sessions until the user
+// allows it (RustCats on X), so an empty list says why.
+const notAskedLine = "magpie reads no agent's session history until you allow it: magpie sessions read on all (or on <agent>…), or the Sessions page"
+
+// sessionReadsTo: `magpie sessions read` — which agents' session history
+// magpie may read, as the Sessions page's consent and Settings › Privacy
+// set it; `read on|off all|<agent>…` changes it. "all" is every agent,
+// those found later too.
+func sessionReadsTo(w io.Writer, args []string) error {
+	if len(args) == 0 {
+		r := sessions.SettleReads()
+		switch {
+		case !r.Asked:
+			fmt.Fprintln(w, "Not asked yet: no agent's sessions are read.")
+		case r.All:
+			fmt.Fprintln(w, "Agents found later: read")
+		default:
+			fmt.Fprintln(w, "Agents found later: not read")
+		}
+		names := agentNames()
+		found := sessions.Found()
+		for a := range r.Agents {
+			if !slices.Contains(found, a) {
+				found = append(found, a)
+			}
+		}
+		slices.Sort(found)
+		for _, a := range found {
+			name := names[a]
+			if name == "" {
+				name = a
+			}
+			on := "off"
+			if r.Reads(a) {
+				on = "on"
+			}
+			fmt.Fprintf(w, "  %-3s  %s (%s)\n", on, name, a)
+		}
+		return nil
+	}
+	if len(args) < 2 || (args[0] != "on" && args[0] != "off") {
+		return fmt.Errorf("%s", sessionReadsUsage)
+	}
+	on := args[0] == "on"
+	var all *bool
+	agents := map[string]bool{}
+	known := agentNames()
+	for _, a := range args[1:] {
+		if a == "all" {
+			all = &on
+			// "off all" turns off the agents named before too
+			for _, f := range sessions.Found() {
+				agents[f] = on
+			}
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			return fmt.Errorf("%s", sessionReadsUsage)
+		}
+		if _, ok := known[a]; !ok && !slices.Contains(sessions.Found(), a) {
+			return fmt.Errorf("unknown agent %q (magpie sessions read lists them)\n%s", a, sessionReadsUsage)
+		}
+		agents[a] = on
+	}
+	var err error
+	if all != nil {
+		// every agent, those turned on or off before whose folder is
+		// gone now too (#8794)
+		err = sessions.SetEveryRead(*all, agents)
+	} else {
+		err = sessions.SetReads(nil, agents)
+	}
+	if err != nil {
+		return err
+	}
+	return sessionReadsTo(w, nil)
 }
 
 func relocateClaudeTo(w io.Writer, args []string) error {
@@ -232,6 +325,9 @@ func sessionList(w io.Writer, o sessionsOpts, all []sessions.Session, now time.T
 		}
 		out = append(out, s)
 	}
+	// a row is a conversation: a Codex subagent thread is in the row of
+	// the one over it (Whole), counted with it (shangyuan0818 on X)
+	out = sessions.Conversations(out)
 	more := max(0, len(out)-o.limit)
 	out = out[:min(len(out), o.limit)]
 	if o.json {
@@ -254,11 +350,13 @@ func sessionList(w io.Writer, o sessionsOpts, all []sessions.Session, now time.T
 	rows := make([]row, len(out))
 	var wn, ww, wf, wt int
 	for i, s := range out {
-		c := cost(stats.Totals{Cost: s.Cost, Unpriced: s.Unpriced})
-		if s.Cost == 0 && s.Unpriced == 0 && s.Spent() == 0 {
+		// the whole conversation, its subagents' own sessions with it
+		all := s.Conversation()
+		c := cost(stats.Totals{Cost: all.Cost, Unpriced: all.Unpriced})
+		if all.Cost == 0 && all.Unpriced == 0 && all.Spent() == 0 {
 			c = faint.Render("—")
 		}
-		rows[i] = row{agoAt(s.Last, now), nameOf(names, s.Agent), filepath.Base(s.Cwd), trunc(oneLine(s.Title), 48), fmtTokens(s.Spent()), c}
+		rows[i] = row{agoAt(s.Last, now), nameOf(names, s.Agent), filepath.Base(s.Cwd), trunc(oneLine(s.Title), 48), fmtTokens(all.Spent()), c}
 		wn, ww, wf, wt = max(wn, len(rows[i].when)), max(ww, len(rows[i].who)), max(wf, len(rows[i].where)), max(wt, len(rows[i].tokens))
 	}
 	for _, r := range rows {
@@ -339,7 +437,7 @@ func sessionStats(w io.Writer, o sessionsOpts, st sessions.Stats, now time.Time)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, faint.Render("  "+pad("date", 14)+pad("tokens", 9)+pad("cost", 10)+pad("cache read", 12)+pad("active", 9)))
 	for _, d := range days {
-		day, _ := time.ParseInLocation(time.DateOnly, d.Date, time.Local)
+		day, _ := time.ParseInLocation(time.DateOnly, d.Date, sessions.Local())
 		c := faint.Render(pad("—", 9))
 		if d.Cost > 0 {
 			c = pad(cost(stats.Totals{Cost: d.Cost}), 9)
@@ -420,7 +518,7 @@ func rollupCost(c float64, unpriced []string) string {
 // leaves out both).
 func hitRate(t sessions.Tokens) string {
 	if p := t.Input + t.CacheRead + t.CacheWrite; t.CacheRead > 0 && p > 0 {
-		return muted.Render(fmt.Sprintf(" (%d%% hit)", 100*t.CacheRead/p))
+		return muted.Render(" (" + stats.HitPct(float64(t.CacheRead)/float64(p)) + " hit)")
 	}
 	return ""
 }
@@ -451,7 +549,7 @@ func agoAt(t, now time.Time) string {
 	case d < 60*24*time.Hour:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
-	return t.In(time.Local).Format("2006-01-02")
+	return t.In(sessions.Local()).Format("2006-01-02")
 }
 
 func nameOf(names map[string]string, id string) string {

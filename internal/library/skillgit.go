@@ -17,12 +17,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"github.com/yetone/magpie/internal/gitaddr"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -36,11 +37,13 @@ var gitTimeout = 3 * time.Minute
 var (
 	// remoteHelper is git's <transport>::<address>, which hands the
 	// address to a helper program (ext:: runs a command)
-	remoteHelper = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*::`)
+	remoteHelper = lazyre.New(`^[A-Za-z][A-Za-z0-9+.-]*::`)
 	// scpLike is git's user@host:path for SSH
-	scpLike = regexp.MustCompile(`^(?:([\w.-]+)@)?([\w.-]+):(.+)$`)
-	gitRef  = regexp.MustCompile(`^[\w./+@-]+$`)
-	hexRef  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+	scpLike = lazyre.New(`^(?:([\w.-]+)@)?([\w.-]+):(.+)$`)
+	gitRef  = lazyre.New(`^[\w./+@-]+$`)
+	// a commit, whole or abbreviated: up to 64 hex digits for a SHA-256
+	// repository (#9159)
+	hexRef = lazyre.New(`^[0-9a-fA-F]{7,64}$`)
 )
 
 // gitSchemes are the URL schemes a git source may have. file:// is a
@@ -106,6 +109,11 @@ func gitSource(s string) (src Source, ok bool, err error) {
 			// carried to a backup
 			return Source{}, true, fmt.Errorf("leave the password or token out of the address: magpie runs your own git, which signs in with its credential helper or your SSH key")
 		}
+		// a token as the user name (https://ghp_…@host/…, #8178) has no
+		// password to refuse it by, and a user name alone can't be told
+		// from one: it is left out, and git signs in as it does for the
+		// address without it
+		repo = withoutUser(repo)
 		if strings.ToLower(u.Scheme) != "file" && (u.Host == "" || strings.HasPrefix(u.Host, "-")) {
 			return Source{}, true, fmt.Errorf("%s names no host", repo)
 		}
@@ -131,6 +139,26 @@ func gitSource(s string) (src Source, ok bool, err error) {
 		}
 	}
 	return src, true, nil
+}
+
+// withoutUser is addr without the user part of an http(s) address, the
+// rest as written: https://ghp_…@host/group/repo is https://host/group/repo,
+// and so is ghp_…@host/group/repo typed without https://, which
+// gitSource reads as https. What magpie keeps of an address it installs
+// from (library.json, the page, a sync or backup) never holds a token
+// given as the user name (#8178); git's credential helper signs in
+// without it. An SSH address keeps its user, as that is who it signs in
+// as, and anything else is given back as it is. The plugin host keeps
+// its specs the same way (gitaddr, #8194).
+func withoutUser(addr string) string { return gitaddr.WithoutUser(addr) }
+
+// userLeftOut is err from fetching what the user typed, saying so when
+// the address's user part (a token, perhaps) was left out of the fetch.
+func userLeftOut(input string, err error) error {
+	if err == nil || withoutUser(strings.TrimSpace(input)) == strings.TrimSpace(input) {
+		return err
+	}
+	return fmt.Errorf("%w (the user name or token in the address isn't used or kept: magpie keeps the address in its library, which is shown and backed up, so git signs in with its credential helper or an SSH key)", err)
 }
 
 // gitURL is a git source as the user can type it again: the repository,
@@ -237,12 +265,34 @@ func runGit(ctx context.Context, git string, env []string, dir string, src Sourc
 	return nil, gitError(src, stderr.String())
 }
 
+// errGitNoRoom is git's message that the disk it wrote on is full
+// (Linux's and macOS's, a quota's, Windows').
+var errGitNoRoom = errors.New("git ran out of space on the disk")
+
+// gitFormatError is git refusing to fetch a repository of another
+// object format than the folder fetched into was made with: server is
+// the repository's, sha1 or sha256.
+type gitFormatError struct{ server, said string }
+
+func (e *gitFormatError) Error() string {
+	return "git couldn't fetch a " + e.server + " repository into a folder of another object format (git said: " + e.said + ")"
+}
+
+// mismatchedFormat is git's message for it (LC_ALL=C: gitEnv).
+var mismatchedFormat = lazyre.New(`mismatched algorithms: client \w+; server (sha1|sha256)\b`)
+
 // gitError says what git's message means for the user.
 func gitError(src Source, msg string) error {
+	if m := mismatchedFormat.FindStringSubmatch(msg); m != nil {
+		return &gitFormatError{server: m[1], said: gitSaid(msg)}
+	}
 	low := strings.ToLower(msg)
 	said := gitSaid(msg)
 	host := gitHost(src.Repo)
 	switch {
+	case strings.Contains(low, "no space left on device") || strings.Contains(low, "disk quota exceeded") ||
+		strings.Contains(low, "not enough space on the disk"):
+		return fmt.Errorf("%w (git said: %s)", errGitNoRoom, said)
 	case strings.Contains(low, "xcrun: error") || strings.Contains(low, "invalid active developer path") || strings.Contains(low, "no developer tools were found"):
 		return errors.New("installing from a git repository runs git, and git isn't installed here: install Apple's command line tools (xcode-select --install) and try again")
 	case strings.Contains(low, "host key verification failed"):
@@ -304,38 +354,62 @@ func gitHost(repo string) string {
 // back without its .git: what GitHub's tarball would have. Links are
 // checked out as small files holding where they point, as a tarball's
 // are left out: never followed out of the folder.
-func fetchGit(src Source) (string, error) {
+func fetchGit(ctx context.Context, src Source) (string, error) {
 	git := gitPath()
 	if git == "" {
 		return "", errNoGit()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	// git tells nothing of how far it has come: the page's bar doesn't fill
+	dlStart(ctx, -1)
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	env := gitEnv(git)
-	tmp, err := os.MkdirTemp("", skillTemp)
+	tmp, err := newDownload()
 	if err != nil {
-		return "", err
+		return "", roomFor(src.Repo, err, 0)
 	}
 	fail := func(err error) (string, error) {
 		os.RemoveAll(tmp)
-		return "", err
-	}
-	if _, err := runGit(ctx, git, env, tmp, src, "init", "-q"); err != nil {
-		return fail(err)
+		if errors.Is(err, errGitNoRoom) {
+			return "", noRoom(src.Repo, 0) // measured with tmp gone
+		}
+		return "", roomFor(src.Repo, err, 0)
 	}
 	ref := src.Ref
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if _, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--depth", "1", "--no-tags", "--", src.Repo, ref); err != nil {
-		// a host that serves git over plain ("dumb") HTTP can't fetch one
-		// commit deep: the whole history then
-		if !strings.Contains(strings.ToLower(err.Error()), "shallow") {
-			return fail(err)
+	fetch := func(init ...string) error {
+		if _, err := runGit(ctx, git, env, tmp, src, append([]string{"init", "-q"}, init...)...); err != nil {
+			return err
 		}
-		if _, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--no-tags", "--", src.Repo, ref); err != nil {
-			return fail(err)
+		_, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--depth", "1", "--no-tags", "--", src.Repo, ref)
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "shallow") {
+			// a host that serves git over plain ("dumb") HTTP can't fetch
+			// one commit deep: the whole history then
+			_, err = runGit(ctx, git, env, tmp, src, "fetch", "-q", "--no-tags", "--", src.Repo, ref)
 		}
+		return err
+	}
+	// a SHA-256 repository (#9159) is fetched only into a folder made in
+	// its object format, and git init makes SHA-1's. A ref of 64 hex
+	// digits is one of its commits: a SHA-1 folder would ask for it as a
+	// branch, and git would say there's none. For a branch or tag git
+	// names the repository's format when it refuses, and the folder is
+	// made again in that one.
+	var format0 []string
+	if len(ref) == 64 && hexRef.MatchString(ref) {
+		format0 = []string{"--object-format=sha256"}
+	}
+	err = fetch(format0...)
+	var format *gitFormatError
+	if errors.As(err, &format) {
+		if err = os.RemoveAll(filepath.Join(tmp, ".git")); err == nil {
+			err = fetch("--object-format=" + format.server)
+		}
+	}
+	if err != nil {
+		return fail(err)
 	}
 	if _, err := runGit(ctx, git, env, tmp, src, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"); err != nil {
 		return fail(err)
@@ -435,6 +509,9 @@ func checkGitSkill(s *Skill, f *fetcher, asked map[string]string) (SkillCheck, s
 	}
 	from := filepath.Join(tmp, filepath.FromSlash(src.Path))
 	if _, ok := readMeta(from); !ok {
+		if goneFrom(tmp, src.Path) {
+			return goneCheck(&GoneError{Name: s.Name, Source: src.Repo}), "", ""
+		}
 		c.Error = fmt.Sprintf("%s has no SKILL.md at %s any more", src.Repo, src.Path)
 		return c, "", ""
 	}
@@ -442,7 +519,7 @@ func checkGitSkill(s *Skill, f *fetcher, asked map[string]string) (SkillCheck, s
 	if have == "" {
 		have = hashDir(skillDir(s.Name))
 	}
-	if theirs := hashDir(from); theirs == "" || theirs != have {
+	if theirs := s.fetchedHash(from); theirs == "" || theirs != have {
 		c.Status = "update"
 		return c, "", ""
 	}

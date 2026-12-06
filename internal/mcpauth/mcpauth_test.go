@@ -2,10 +2,14 @@ package mcpauth_test
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +107,91 @@ func TestSignInPage(t *testing.T) {
 	mcpauth.Cancel(st.ID)
 	if got, _ := mcpauth.Progress(st.ID); got.State != "canceled" {
 		t.Errorf("state %s after Cancel", got.State)
+	}
+}
+
+// The loopback OAuth callback answers the browser with magpie's HTML card,
+// not the server's return page or one line of text.
+func TestLoopbackCallbackCard(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	resp, err := http.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, headers %v:\n%s", resp.StatusCode, resp.Header, body)
+	}
+	for _, want := range []string{"<!doctype html>", `class="card"`, "<h1>Signed in to neon</h1>", `M5 12.5l4.5 4.5L19 7.5`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the callback card is missing %q:\n%s", want, body)
+		}
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "done" {
+		t.Fatalf("state %s after the callback", got.State)
+	}
+	if f.Exchanged != 1 {
+		t.Fatalf("exchanged %d times", f.Exchanged)
+	}
+	if r, ok := mcpauth.Get("neon"); !ok || r.Access == "" || r.Refresh == "" {
+		t.Fatalf("record after the callback = %+v", r)
+	}
+}
+
+// A callback with another sign-in's state is refused at the loopback port
+// with the card too, and leaves this sign-in waiting.
+func TestLoopbackCallbackWrongStateCard(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := back.Query()
+	q.Set("state", "not-this-signins-state")
+	back.RawQuery = q.Encode()
+	resp, err = http.Get(back.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, headers %v:\n%s", resp.StatusCode, resp.Header, body)
+	}
+	for _, want := range []string{"<!doctype html>", `class="card"`, "<h1>This link is out of date</h1>", `M7 7l10 10M17 7L7 17`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the refused callback card is missing %q:\n%s", want, body)
+		}
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "waiting" {
+		t.Fatalf("state %s after the wrong-state callback", got.State)
+	}
+	if f.Exchanged != 0 {
+		t.Fatalf("the wrong-state callback exchanged the code %d times", f.Exchanged)
+	}
+	if r, ok := mcpauth.Get("neon"); ok {
+		t.Fatalf("the wrong-state callback kept a sign-in: %+v", r)
 	}
 }
 
@@ -332,5 +421,231 @@ func TestSignInAsksForOfflineAccess(t *testing.T) {
 	defer mcpauth.Cancel(st.ID)
 	if u, _ := url.Parse(st.URL); u.Query().Get("scope") != "read write" {
 		t.Errorf("scope %q", u.Query().Get("scope"))
+	}
+}
+
+// A firewall's 403 page in front of a server is said to be one: it judged
+// the network, and the server never got to offer a sign-in. A 403 the
+// server gives in its own words is not (fremontdango on Discord: Cloudflare
+// at agents.stackoverflow.com, told as "says nothing of a sign-in").
+func TestFirewallTurnedAway(t *testing.T) {
+	home(t)
+	for _, c := range []struct {
+		name   string
+		header map[string]string
+		body   string
+		away   bool
+	}{
+		{"cloudflare page", map[string]string{"Content-Type": "text/html; charset=UTF-8", "Server": "cloudflare"}, "<title>Attention Required! | Cloudflare</title>", true},
+		{"cloudflare challenge", map[string]string{"Content-Type": "text/plain", "Cf-Mitigated": "challenge"}, "", true},
+		{"server's own 403", map[string]string{"Content-Type": "application/json"}, `{"error":"forbidden"}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range c.header {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(http.StatusForbidden)
+				io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+			_, err := mcpauth.Start(t.Context(), "sofa", srv.URL+"/mcp")
+			if err == nil {
+				t.Fatal("signed in past a 403")
+			}
+			if got := errors.Is(err, mcpauth.ErrTurnedAway); got != c.away {
+				t.Fatalf("turned away %v, want %v: %v", got, c.away, err)
+			}
+			if !c.away && !strings.Contains(err.Error(), "answered 403") {
+				t.Fatalf("error %v", err)
+			}
+		})
+	}
+}
+
+// An authorization server whose issuer carries a path and serves metadata
+// by appending /.well-known/oauth-authorization-server (while root
+// /.well-known/ paths return an SPA HTML page) is still discovered as a
+// fallback after RFC 8414's path-inserted URLs
+func TestSignInPathAppendedASMetadata(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	f.PathAppendMetadata = true
+	f.InvalidPathMetadata = true
+	f.SignIn(t, "path-append")
+	if f.Exchanged != 1 {
+		t.Fatalf("exchanged %d", f.Exchanged)
+	}
+	if r, ok := mcpauth.Get("path-append"); !ok || r.Access == "" || r.TokenURL != f.Server.URL+"/oauth/token" {
+		t.Fatalf("record = %+v", r)
+	}
+	want := []string{
+		"/.well-known/oauth-authorization-server/oauth",
+		"/.well-known/openid-configuration/oauth",
+		"/oauth/.well-known/openid-configuration",
+		"/oauth/.well-known/oauth-authorization-server",
+	}
+	if !slices.Equal(f.MetadataPaths, want) {
+		t.Fatalf("metadata paths = %v, want %v", f.MetadataPaths, want)
+	}
+}
+
+// Metadata from separate candidates must not be combined into one response
+func TestSignInPathAppendedASMetadataDoesNotCombineCandidates(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	f.PathAppendMetadata = true
+	f.SplitPathMetadata = true
+	f.SignIn(t, "path-append-split")
+	if r, ok := mcpauth.Get("path-append-split"); !ok || r.Access == "" || r.TokenURL != f.Server.URL+"/oauth/token" {
+		t.Fatalf("record = %+v", r)
+	}
+}
+
+// A sign-in can be finished by pasting the address the browser was sent
+// back to, for a magpie the browser can't reach (magpie on a server, in
+// Docker, the page open on another machine): the loopback callback never
+// arrives, so magpie takes the code from the pasted address instead
+// (@OoopsHh on X). Every sign-in offers this way.
+func TestPastedCallbackFinishesSignIn(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	if !st.PasteCallback {
+		t.Fatal("a sign-in doesn't offer the pasted-address way")
+	}
+	// the browser authorizes, but its redirect to the loopback callback
+	// never reaches this magpie: capture where it was sent instead of
+	// following it there
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back := resp.Header.Get("Location")
+	if back == "" {
+		t.Fatalf("the sign-in page didn't send the browser back (status %d)", resp.StatusCode)
+	}
+	// nothing has reached the callback: the sign-in is still waiting
+	if got, _ := mcpauth.Progress(st.ID); got.State != "waiting" {
+		t.Fatalf("state %s before the address was pasted", got.State)
+	}
+	if err := mcpauth.Submit(st.ID, back); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "done" {
+		t.Fatalf("state %s after the address was pasted", got.State)
+	}
+	if r, ok := mcpauth.Get("neon"); !ok || r.Access == "" || r.Refresh == "" {
+		t.Fatalf("record after paste = %+v", r)
+	}
+	if f.Exchanged != 1 {
+		t.Fatalf("exchanged %d times", f.Exchanged)
+	}
+}
+
+// A pasted address is taken only when it is this sign-in's own callback —
+// its port and path, on loopback, with its state — so a stray or crafted
+// address can't finish someone's sign-in.
+func TestPastedCallbackRejectsStrangers(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back := resp.Header.Get("Location")
+	u, err := url.Parse(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongState := *u
+	q := wrongState.Query()
+	q.Set("state", "not-this-signins-state")
+	wrongState.RawQuery = q.Encode()
+	for _, raw := range []string{
+		wrongState.String(), // another sign-in's state
+		strings.Replace(back, "127.0.0.1", "10.0.0.5", 1), // not loopback
+		"https://" + strings.TrimPrefix(back, "http://"),  // not http
+		"not a url",
+		"",
+	} {
+		if err := mcpauth.Submit(st.ID, raw); err == nil {
+			t.Errorf("took a stranger: %q", raw)
+		}
+	}
+	// the refusals left the sign-in untouched; its own address still finishes it
+	if got, _ := mcpauth.Progress(st.ID); got.State != "waiting" {
+		t.Fatalf("state %s after refused pastes", got.State)
+	}
+	if err := mcpauth.Submit(st.ID, back); err != nil {
+		t.Fatalf("own address refused after the strangers: %v", err)
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "done" {
+		t.Fatalf("state %s after the own address was pasted", got.State)
+	}
+}
+
+// #7751 (Perfecto23): Google Workspace's MCP servers and Colab's answer
+// initialize and tools/list without a token, and only tools/call with
+// 401. Signing in reads the server's RFC 9728 metadata at the path-aware
+// URL, not the tool's own one the 401 names (its resource is the origin
+// and its scope narrower), and a server answering 2xx with no metadata
+// still has nothing to sign in to.
+func TestSignInWhenOnlyToolCallsAsk(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	f.OpenInitialize = true
+	st, err := mcpauth.Start(t.Context(), "gcal", f.URL)
+	if err != nil {
+		t.Fatalf("initialize answered 200: %v", err)
+	}
+	u, _ := url.Parse(st.URL)
+	if q := u.Query(); q.Get("resource") != f.URL || q.Get("scope") != "read write" {
+		t.Fatalf("sign-in page %s: want the server's resource %s and scope", st.URL, f.URL)
+	}
+	resp, err := http.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if got, _ := mcpauth.Progress(st.ID); got.State != "done" {
+		t.Fatalf("sign-in %s: %s", got.State, got.Error)
+	}
+	r, ok := mcpauth.Get("gcal")
+	if !ok || r.Access == "" || r.Refresh == "" || r.Resource != f.URL || r.Scope != "read write" {
+		t.Fatalf("record = %+v (ok=%v)", r, ok)
+	}
+	// the token is one the server takes on tools/call
+	req, _ := http.NewRequest(http.MethodPost, f.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_calendars"}}`))
+	req.Header.Set("Authorization", "Bearer "+r.Access)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("tools/call with the token: %d", resp.StatusCode)
+	}
+
+	g := mcpauthtest.New(t)
+	g.OpenInitialize = true
+	g.NoMetadata = true
+	if _, err := mcpauth.Start(t.Context(), "open", g.URL); !errors.Is(err, mcpauth.ErrNoSignIn) {
+		t.Fatalf("200 and no metadata: %v, want ErrNoSignIn", err)
 	}
 }

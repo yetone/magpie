@@ -140,7 +140,7 @@ func store(ps map[string]Profile) error {
 	if err != nil {
 		return err
 	}
-	if err := lastgood.Keep(Path(), validProfiles, 0o600); err != nil {
+	if err := lastgood.KeepEdited(Path(), validProfiles, 0o600); err != nil { // an edit by hand is theirs
 		return err
 	}
 	return edit.WriteAtomic(Path(), append(b, '\n'))
@@ -152,6 +152,10 @@ func Fields() map[string]string {
 	p := map[string]string{}
 	for _, a := range agent.Detected() {
 		for k, v := range a.Values() {
+			// the user's own setting of the agent's isn't a profile's
+			if f := a.Field(k); f != nil && f.Own {
+				continue
+			}
 			p[a.ID+"."+k] = v
 		}
 	}
@@ -207,6 +211,35 @@ func Delete(name string) error {
 		return fmt.Errorf("no profile named %q", name)
 	}
 	delete(ps, name)
+	return store(ps)
+}
+
+// Rename moves what old held onto to, changing only its key in
+// profiles.json: nothing is snapshotted again, so a profile in use is still
+// in use under its new name (#2721). A name that differs only in case is a
+// rename too, and an unreadable profiles.json writes nothing, as Save and
+// Delete do.
+func Rename(old, to string) error {
+	old, to = strings.TrimSpace(old), strings.TrimSpace(to)
+	if to == "" {
+		return fmt.Errorf("profile name is empty")
+	}
+	ps, err := Load()
+	if err != nil {
+		return err
+	}
+	p, ok := ps[old]
+	if !ok {
+		return fmt.Errorf("no profile named %q", old)
+	}
+	if to == old {
+		return nil
+	}
+	if _, ok := ps[to]; ok {
+		return fmt.Errorf("a profile named %q already exists", to)
+	}
+	delete(ps, old)
+	ps[to] = p
 	return store(ps)
 }
 
@@ -286,7 +319,8 @@ func ApplyFields(p map[string]string) (int, error) {
 			continue
 		}
 		f := a.Field(field)
-		if f == nil {
+		// one saved before a field was the user's own isn't written over it
+		if f == nil || f.Own {
 			continue
 		}
 		v := wanted(a, f.Key, p[k])
@@ -337,7 +371,7 @@ func InUse(p Profile, agents []*agent.Agent, now map[string]map[string]string) b
 			continue
 		}
 		f := a.Field(k[i+1:])
-		if f == nil {
+		if f == nil || f.Own {
 			continue
 		}
 		cur, ok := now[a.ID][f.Key]

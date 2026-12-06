@@ -74,6 +74,8 @@ const wbGPTImageModels = `[{"id":"gpt-5.5","name":"GPT-5.5"},
 	{"id":"gpt-image-2.5-sunburst","name":"GPT-Image-2.5-Sunburst","tags":["text-to-image","image-to-image"]},
 	{"id":"seedance-2.5","name":"Seedance-2.5","tags":["text-to-video","image-to-video"]}]`
 
+const wbGPTKeptImage = "https://cdn.example/workbuddy-gpt.png"
+
 // wbSignedIn installs the fake plugin as WorkBuddy's (id), signed in, its
 // API at the studio, and gives magpie's provider for it: the retired
 // built-in's id is the plugin's.
@@ -179,6 +181,9 @@ func TestWorkBuddyAIDrawsGPTImage(t *testing.T) {
 		if refuse.Load() {
 			return `{"code":14018,"msg":"credits used up","data":null}`
 		}
+		if body["response_format"] == "url" {
+			return `{"code":0,"msg":"OK","data":{"created":1,"data":[{"url":"` + wbGPTKeptImage + `","revised_prompt":"a magpie, painted"}]}}`
+		}
 		return `{"code":0,"msg":"OK","data":{"created":1,"data":[{"b64_json":"` + base64.StdEncoding.EncodeToString(pngBytes) + `","revised_prompt":"a magpie, painted"}]}}`
 	}}
 	p := wbSignedIn(t, provider.WorkBuddyAIID, st)
@@ -198,6 +203,13 @@ func TestWorkBuddyAIDrawsGPTImage(t *testing.T) {
 	if body["response_format"] != "b64_json" || body["quality"] != "low" || body["model"] != "gpt-image-2.5-sunburst" {
 		t.Fatalf("sent %v", body)
 	}
+	code, _, raw = postImages(t, s, "/v1/images/generations", "application/json", `{"model":"workbuddy-ai/gpt-image-2.5-sunburst","prompt":"a magpie","response_format":"url"}`)
+	if code != 200 || !strings.Contains(raw, `"url":"`+wbGPTKeptImage+`"`) {
+		t.Fatalf("URL image: %d %s", code, raw)
+	}
+	if body, _ := st.got("/v1/images/generations"); body["response_format"] != "url" {
+		t.Fatalf("URL image sent %v", body)
+	}
 	png := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
 	code, _, raw = postImages(t, s, "/v1/images/edits", "application/json", `{"model":"workbuddy-ai/gpt-image-2.5-sunburst","prompt":"make it blue","image":["`+png+`"]}`)
 	if code != 200 {
@@ -205,6 +217,13 @@ func TestWorkBuddyAIDrawsGPTImage(t *testing.T) {
 	}
 	if body, _ = st.got("/v1/images/edits"); body["model"] != "gpt-image-2.5-sunburst" || body["response_format"] != "b64_json" {
 		t.Fatalf("edit sent %v", body)
+	}
+	code, _, raw = postImages(t, s, "/v1/images/edits", "application/json", `{"model":"workbuddy-ai/gpt-image-2.5-sunburst","prompt":"make it blue","response_format":"url","image":["`+png+`"]}`)
+	if code != 200 || !strings.Contains(raw, `"url":"`+wbGPTKeptImage+`"`) {
+		t.Fatalf("URL edit: %d %s", code, raw)
+	}
+	if body, _ = st.got("/v1/images/edits"); body["response_format"] != "url" {
+		t.Fatalf("URL edit sent %v", body)
 	}
 	refuse.Store(true)
 	code, _, raw = postImages(t, s, "/v1/images/generations", "application/json", `{"model":"workbuddy-ai/gpt-image-2.5-sunburst","prompt":"a magpie"}`)

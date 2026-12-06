@@ -65,6 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // motion on: what is checked is whether the dot pulses
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
         const live = { pending: [], queued: [], seq: 1 };
@@ -84,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // dot moves, and how many drawn wires flow and how many are lit
         const stage = () => page.evaluate(() => ({
           on: [...document.querySelectorAll(".rt-accts li.on")].map((li) => li.querySelector(".who")?.textContent + (li.classList.contains("now") ? ":now" : "")),
-          moving: [...document.querySelectorAll(".rt-accts li .dot")].filter((d) => getComputedStyle(d).animationName !== "none").length,
+          moving: [...document.querySelectorAll(".rt-accts li .dot")].filter((d) => getComputedStyle(d, "::after").animationName !== "none").length,
           flowing: document.querySelectorAll(".rt-wires path.live[d]").length,
           lit: document.querySelectorAll(".rt-wires path.lit[d]").length,
         }));
@@ -93,7 +94,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelector(".rt-accts li.on em")?.textContent.trim());
 
         // the reporter's: the last request is over, its account answered it
-        assert.equal((await row.locator("em").textContent()).trim(), await say("answered this request"));
+        // (on the line under its bar, chen on Discord)
+        assert.equal((await row.locator(":scope > .pick").textContent()).trim(), await say("answered this request"));
         assert.deepEqual(await stage(), { on: ["solo-1"], moving: 0, flowing: 0, lit: 1 });
 
         // a request comes and is with one of the folded keys: the fold flows
@@ -104,7 +106,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(s.moving, 1);
         assert.equal(s.flowing, 2, "the agent's wire and the fold's");
         assert.equal(s.lit, 0);
-        assert.match((await fold.locator("em").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+        // each flows as its copy in .rt-flows, a layer of its own, and is
+        // itself hidden: in the svg of every wire, WebView2 drew all of them
+        // again each frame one flowed (#3164)
+        // (a wire's d set anew is copied on the next frame)
+        const same = () => {
+          const ds = (q) => [...document.querySelectorAll(q)].map((p) => p.getAttribute("d")).sort().join();
+          return document.querySelectorAll(".rt-flows path[d]").length === 2 && ds(".rt-wires path.live[d]") === ds(".rt-flows path[d]");
+        };
+        await page.waitForFunction(same);
+        assert.deepEqual(await page.evaluate(() => {
+          const live = [...document.querySelectorAll(".rt-wires path.live[d]")], copies = [...document.querySelectorAll(".rt-flows path[d]")];
+          return {
+            hidden: live.filter((p) => getComputedStyle(p).visibility === "hidden" && getComputedStyle(p).animationName === "none").length,
+            animated: copies.filter((p) => getComputedStyle(p).animationName !== "none").length,
+            layer: getComputedStyle(document.querySelector(".rt-flows")).willChange,
+          };
+        }), { hidden: 2, animated: 0, layer: "transform" });
+        // the copies' dashes move, from a timer 15 times a second and not
+        // a CSS animation, which Chromium drew on the main thread every
+        // frame: with five requests in flight that was a quarter of a core
+        // in WebView2 (chenxiang, #5467). The dot held at the account fades
+        // from the same timer, not a CSS animation either.
+        const offsets = () => page.evaluate(() => [...document.querySelectorAll(".rt-flows path[d]")].map((p) => getComputedStyle(p).strokeDashoffset).join());
+        const was = await offsets();
+        await page.waitForFunction((was) => [...document.querySelectorAll(".rt-flows path[d]")].map((p) => getComputedStyle(p).strokeDashoffset).join() !== was, was);
+        const ticks = await page.evaluate(() => new Promise((res) => {
+          let n = 0;
+          const o = new MutationObserver(() => n++);
+          o.observe(document.querySelector(".rt-flows"), { attributes: true, attributeFilter: ["style"] });
+          setTimeout(() => { o.disconnect(); res(n); }, 1000);
+        }));
+        assert(ticks >= 1 && ticks <= 30, `the dashes moved ${ticks} times in a second, not every frame`);
+        // the dot let go at the account fades and comes back, by the timer:
+        // the opacity of the group the held dots are in, set once a tick
+        // (a property every dot inherited had their style worked out again)
+        await page.waitForFunction(() => document.querySelector(".rt-sky .pkt.held"), null, { timeout: 15000 });
+        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).animationName), "none");
+        const fade = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
+        const fadeWas = await fade();
+        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, fadeWas);
+        assert.match((await fold.locator(":scope > .pick").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
         // opened, the key with the request is the one that flows
         await fold.click();
@@ -120,6 +162,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(s.moving, 0);
         assert.equal(s.flowing, 0);
         assert.equal(s.lit, 2, "the fold's wire and the key's");
+        await page.waitForFunction(() => !document.querySelector(".rt-flows path"));
+        assert.equal(await page.locator(".rt-wires path.flown").count(), 0);
+        // and nothing flowing, the timer is gone: --rt-dash is let go and
+        // set no more
+        await page.waitForFunction(() => !document.querySelector(".rt-flows").style.getPropertyValue("--rt-dash"));
+        assert.equal(await page.evaluate(() => new Promise((res) => {
+          let n = 0;
+          const o = new MutationObserver(() => n++);
+          o.observe(document.querySelector(".rt-flows"), { attributes: true, attributeFilter: ["style"] });
+          setTimeout(() => { o.disconnect(); res(n); }, 400);
+        })), 0);
 
         // a reload shows it the same: lit and still
         await page.reload();

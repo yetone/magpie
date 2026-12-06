@@ -396,3 +396,52 @@ func TestClaudeDesktopOwnSkillsKept(t *testing.T) {
 		t.Errorf("Desktop's own pdf changed:\n%s", s)
 	}
 }
+
+// yxzlwz on X: signed in to claude.ai (the Claude folder, not Claude-3p),
+// Claude Desktop lists only the account's skills, never a local one
+// (usesLocalSkillStorage false in 2.7032), so the page says so in place of
+// "reload to see them". With an account in Claude-3p too, where Desktop
+// lists the library's skills on a gateway, it isn't said.
+func TestDesktopAccountSkillsUnlisted(t *testing.T) {
+	h := sandbox(t)
+	p, p3 := desktopFiles(t, h)
+	write(t, p, `{}`)
+	view := func() AgentView {
+		t.Helper()
+		v, err := Read(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range v.Agents {
+			if a.ID == "claude-desktop" {
+				return a
+			}
+		}
+		t.Fatalf("no claude-desktop row: %+v", v.Agents)
+		return AgentView{}
+	}
+	if a := view(); a.AccountSkills {
+		t.Errorf("no skills-plugin yet, still said to list only the account's: %+v", a)
+	}
+	desktopAccount(t, filepath.Dir(p), "org", "acct", `{"skills":[]}`)
+	if a := view(); a.Skills == "" || !a.AccountSkills {
+		t.Errorf("claude.ai account's skills-plugin alone: %+v", a)
+	}
+	desktopAccount(t, filepath.Dir(p3), "org", "acct", `{"skills":[]}`)
+	if a := view(); a.AccountSkills {
+		t.Errorf("with Claude-3p's skills-plugin too: %+v", a)
+	}
+}
+
+func TestDesktopListsLocal(t *testing.T) {
+	for root, want := range map[string]bool{
+		filepath.Join("a", "Claude-3p", "local-agent-mode-sessions", "skills-plugin", "o", "a"):        true,
+		filepath.Join("a", "Claude-Magpie-3p", "local-agent-mode-sessions", "skills-plugin", "o", "a"): true,
+		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a"):           false,
+		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a") + "/":     false,
+	} {
+		if got := desktopListsLocal(root); got != want {
+			t.Errorf("desktopListsLocal(%s) = %v, want %v", root, got, want)
+		}
+	}
+}

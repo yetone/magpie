@@ -7,6 +7,10 @@
 // they go as levels, lowest first, and the group's family stays; a group
 // with its own opens on them, and back to shared saves none. None picked
 // is refused. In English and Chinese.
+// Each level reads as a toggle of its own (connor_yang on Discord: the
+// row read as single-select): a picked one has its tick and the accent,
+// says aria-pressed, and one just clicked off looks like one never
+// picked, with no focus ring left on it; a chip keeps its width.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -46,7 +50,7 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
-    if (url.pathname.startsWith("/api/groups/")) {
+    if (r.request().method() !== "GET" && url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups());
     }
@@ -64,12 +68,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: a group names the reasoning levels agents are offered`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
-      const page = await (await browser.newContext({ viewport: { width: 1100, height: 1400 } })).newPage();
+      const page = await (await browser.newContext({ viewport: { width: 1100, height: 1400 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
-      await page.goto("http://magpie.test/?view=routing");
+      await page.goto("http://magpie.test/?view=groups");
       await page.locator(".rt-group").first().waitFor();
       const ed = page.locator(".rt-gedit");
       // the editor's Levels row: the field after its label
@@ -100,11 +105,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // window's foot as the editor grew, wheeled to as the reader would:
       // WebKit's own scroll left a sliver of it over the footer and clicked
       // the footer)
-      await page.mouse.move(550, 600);
-      for (let i = 0; i < 10 && (await row().boundingBox()).y > 1400 - 260; i++) {
-        await page.mouse.wheel(0, 300);
-        await page.waitForTimeout(150);
-      }
+      const wheelToRow = async () => {
+        await page.mouse.move(550, 600);
+        for (let i = 0; i < 10 && (await row().boundingBox()).y > 1400 - 260; i++) {
+          await page.mouse.wheel(0, 300);
+          await page.waitForTimeout(150);
+        }
+      };
+      await wheelToRow();
       await row().locator(".segs .opt", { hasText: w.named }).click();
       assert.equal(await row().locator(".hint").textContent(), w.namedHint);
       assert.deepEqual(await chips().allTextContents(), ["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -113,10 +121,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await row().evaluate((x) => x.scrollIntoView({ block: "center" })); // by the test, as the reader would
       await page.waitForTimeout(200);
       const before = await at();
+      const widths = () => chips().evaluateAll((cs) => cs.map((c) => c.getBoundingClientRect().width));
+      const wide = await widths();
       for (const v of ["xhigh", "medium", "none"]) await chips().filter({ hasText: new RegExp(`^${v}$`) }).click();
       await chips().filter({ hasText: /^none$/ }).click(); // off again
       assert.equal(await at(), before, "the clicks moved nothing");
       assert.deepEqual(await lit(), ["low", "medium", "high", "xhigh", "max"]);
+      assert.deepEqual(await widths(), wide, "a chip keeps its width picked or not");
+      // how each reads, the pointer away (hover is its own look): none,
+      // just clicked off, as minimal, never picked; every picked one
+      // ticked, in a colour no unpicked one has
+      await page.mouse.move(2, 2);
+      const looks = () => chips().evaluateAll((cs) => cs.map((c) => {
+        const s = getComputedStyle(c), b = getComputedStyle(c, "::before");
+        return { v: c.textContent, pressed: c.getAttribute("aria-pressed"), tick: b.content !== "none" && b.visibility === "visible",
+          look: [s.color, s.backgroundColor, s.borderTopColor, s.borderTopStyle, s.boxShadow].join(" | ") };
+      }));
+      const on = ["low", "medium", "high", "xhigh", "max"];
+      let seen;
+      const settled = async () => {
+        for (let i = 0; i < 40; i++) { // its colour eases in: waited for, not timed
+          seen = await looks();
+          const by = Object.fromEntries(seen.map((x) => [x.v, x]));
+          if (by.none.look === by.minimal.look && on.every((v) => by[v].look === by.low.look)) return true;
+          await page.waitForTimeout(50);
+        }
+        return false;
+      };
+      assert(await settled(), "none, clicked off, looks as minimal does, and the picked ones alike: " + JSON.stringify(seen));
+      for (const x of seen) {
+        const picked = on.includes(x.v);
+        assert.equal(x.pressed, String(picked), `${x.v} says it is ${picked ? "" : "not "}picked`);
+        assert.equal(x.tick, picked, `${x.v} ${picked ? "has" : "has no"} tick`);
+      }
+      assert.notEqual(seen.find((x) => x.v === "low").look, seen.find((x) => x.v === "minimal").look, "a picked level looks unlike an unpicked one");
       await save();
       await page.waitForFunction(() => !document.querySelector(".rt-gedit"));
       let sent = posts.find((p) => p.path === "/api/groups/save");
@@ -130,6 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await row().waitFor();
       assert.equal(await row().locator(".segs .opt.on").textContent(), w.named);
       assert.deepEqual(await lit(), ["medium", "xhigh"]);
+      await wheelToRow(); // as above: the row can open under the foot
       await chips().filter({ hasText: /^medium$/ }).click();
       await chips().filter({ hasText: /^xhigh$/ }).click();
       await save();

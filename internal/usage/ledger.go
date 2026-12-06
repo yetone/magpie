@@ -6,6 +6,7 @@ package usage
 
 import (
 	"encoding/csv"
+	"github.com/yetone/magpie/internal/dayzone"
 	"io"
 	"slices"
 	"sort"
@@ -46,14 +47,51 @@ type Row struct {
 
 // Failed is whether the call failed: the agent was answered an error status,
 // or, for a call read from a session file, which has no status, the file
-// says an error ended it.
-func (r Record) Failed() bool { return r.Status >= 400 || r.Error != "" }
+// says an error ended it. A call the agent canceled itself (Canceled) didn't
+// fail: the agent left before an answer, and was told no error.
+func (r Record) Failed() bool { return (r.Status >= 400 || r.Error != "") && !r.Canceled() }
+
+// AgentCanceled is what the usage log says of a request the agent canceled
+// before it was answered (the gateway's canceled), with the status
+// StatusCanceled.
+const AgentCanceled = "the agent canceled the request"
+
+// StatusCanceled is the status a request the agent canceled is logged
+// with: nginx's 499, the client closed the request.
+const StatusCanceled = 499
+
+// CanceledBy is whether a call that ended with status and error was
+// canceled by its agent: a person stopped the reply, or sent the next
+// message while it was coming and the agent asked again. Not magpie's own
+// limit running out on a request it asked of itself ("magpie stopped
+// waiting", #2318), which is logged 499 too and stays a failure.
+func CanceledBy(status int, err string) bool { return status == StatusCanceled && err == AgentCanceled }
+
+// CanceledErrType is the error type a call its agent canceled is logged
+// with (CanceledBy), as LoopErrType is a looping reply's: the record keeps
+// that it was the agent's cancel, whatever its message says.
+const CanceledErrType = "agent_canceled"
+
+// Canceled is whether the agent canceled the call before it was answered:
+// neither failed nor answered, counted apart (Totals.Canceled). A record
+// logged before CanceledErrType was is told by its status and message.
+func (r Record) Canceled() bool {
+	return r.Status == StatusCanceled && (r.ErrType == CanceledErrType || CanceledBy(r.Status, r.Error))
+}
+
+// Answered is whether the call ended with an answer: it neither failed nor
+// was canceled, so how long it took to its first token and its speed tell
+// something.
+func (r Record) Answered() bool { return !r.Failed() && !r.Canceled() }
 
 // Filter narrows the ledger: to a route, one agent (its id, as AgentOf gives it), to
 // one provider, to the failed calls, and to the rows whose models, provider, host or
 // session hold Query (any case).
 type Filter struct {
-	Day       string // YYYY-MM-DD in the chart's local time zone; "" is the whole period
+	Day string // YYYY-MM-DD in Zone; "" is the whole period
+	// Zone is the reader's time zone (Zone gives it), which the period's
+	// days, the chart's hours and Day are read in; nil is this computer's
+	Zone      *time.Location
 	CallerKey string
 	RouteID   int64
 	Model     string // exact model selected in the ranking
@@ -63,10 +101,12 @@ type Filter struct {
 	// Account narrows to the calls a subscription account answered, by its
 	// name as Record.Account gives it (#557)
 	Account string
-	// Failed keeps the rows of the requests the agent got an error for
-	// (Record.LostRequest), Retried those of the requests answered after a
-	// try that failed first (Record.RetriedRequest): what the Requests
-	// card's two counts are of
+	// Failed keeps the rows of every request a try failed on
+	// (Record.FailedTry): those the agent got an error for, the tries
+	// handed on, and the requests a later try answered, as Routing shows
+	// them failed (maohy915 on X). Retried keeps only the requests answered
+	// after a try that failed first (Record.RetriedRequest). The Requests
+	// card still counts each request once, by how it ended.
 	Failed  bool
 	Retried bool
 	Query   string
@@ -102,7 +142,7 @@ const (
 // under its totals that local rejections are not counted — so it is "" and
 // picking either cell leaves it out, as the cells' own counts already do.
 func SourceOf(r Row) string {
-	if r.IsRejected() {
+	if r.IsRejected() || r.IsProbe() { // magpie's own test is neither too
 		return ""
 	}
 	switch r.Source {
@@ -116,18 +156,21 @@ func SourceOf(r Row) string {
 
 // keepsRow is keeps with the one dimension a Record does not carry: which of
 // the two sources the row is of (Row.Source, not the record's).
-func (f Filter) keepsRow(r Row) bool {
-	if f.Through != "" && SourceOf(r) != f.Through {
+func (f Filter) keepsRow(r *Row) bool {
+	if clearedNow().hides(&r.Record) { // the user's clears (cleared.go)
 		return false
 	}
-	return f.keepsRecord(r.Record, r.SessionRole != "", r.Subagent, r.ParentAgent)
+	if f.Through != "" && SourceOf(*r) != f.Through {
+		return false
+	}
+	return f.keepsRecord(&r.Record, r.SessionRole != "", r.Subagent, r.ParentAgent)
 }
 
 // OtherComputers is the Filter.Computer of every other computer's calls.
 const OtherComputers = "others"
 
 // computer is whether r is of the computers Computer picks.
-func (f Filter) computer(r Record) bool {
+func (f Filter) computer(r *Record) bool {
 	switch f.Computer {
 	case "":
 		return true
@@ -140,13 +183,22 @@ func (f Filter) computer(r Record) bool {
 }
 
 func (f Filter) keeps(r Record) bool {
-	return f.keepsRecord(r, false, "", "")
+	return f.keepsRecord(&r, false, "", "")
 }
 
-func (f Filter) keepsRecord(r Record, codexIdentity bool, subagent, parentAgent string) bool {
+// sameGroupModel is whether a record's model is the found routing group
+// a filter names by its kept id (group/auto-…, FilterOf), written by an
+// agent's own session file as auto/<model>. Only such pairs read the
+// providers, not every record a filter passes over.
+func sameGroupModel(recorded, filtered string) bool {
+	return strings.HasPrefix(filtered, provider.GroupPrefix) && strings.HasPrefix(recorded, provider.AutoPrefix) &&
+		provider.CanonicalRef(recorded) == filtered
+}
+
+func (f Filter) keepsRecord(r *Record, codexIdentity bool, subagent, parentAgent string) bool {
 	if f.Day != "" {
 		var day [len(time.DateOnly)]byte
-		if string(r.Time.In(time.Local).AppendFormat(day[:0], time.DateOnly)) != f.Day {
+		if string(r.Time.In(f.loc()).AppendFormat(day[:0], time.DateOnly)) != f.Day {
 			return false
 		}
 	}
@@ -156,7 +208,7 @@ func (f Filter) keepsRecord(r Record, codexIdentity bool, subagent, parentAgent 
 	if f.RouteID != 0 && r.RouteID != f.RouteID {
 		return false
 	}
-	if f.Model != "" && r.Model != f.Model {
+	if f.Model != "" && r.Model != f.Model && !sameGroupModel(r.Model, f.Model) {
 		return false
 	}
 	if f.Agent != "" && ReportedAs(r.Agent) != f.Agent {
@@ -174,7 +226,7 @@ func (f Filter) keepsRecord(r Record, codexIdentity bool, subagent, parentAgent 
 	if !f.computer(r) {
 		return false
 	}
-	if f.Failed && !r.LostRequest() {
+	if f.Failed && !r.FailedTry() {
 		return false
 	}
 	if f.Retried && !r.RetriedRequest() {
@@ -193,8 +245,8 @@ func (f Filter) keepsRecord(r Record, codexIdentity bool, subagent, parentAgent 
 
 // Since is when the period began, as of now; zero for all.
 func (p Period) Since(now time.Time) time.Time {
-	if first, _, ok := p.days(now.Location()); ok {
-		return first
+	if since, _, ok := p.bounds(now.Location()); ok {
+		return since
 	}
 	// a rolling window ends now, so it began that long ago (#2075)
 	if d := p.Last(); d > 0 {
@@ -238,7 +290,7 @@ type Ledgered struct {
 // comes with the calls the agents' session files record that the gateway did
 // not see.
 func LedgerOf(p Period, f Filter) Ledgered {
-	return LedgerOfAt(p, f, Clock())
+	return LedgerOfAt(p, f, Clock().In(f.loc()))
 }
 
 // LedgerOfAt is LedgerOf with the period read at now, for an answer that
@@ -253,6 +305,7 @@ func LedgerOfAt(p Period, f Filter, now time.Time) Ledgered {
 
 // ledgerOfAt is LedgerOfAt over the session files' calls reader reads.
 func ledgerOfAt(p Period, f Filter, now time.Time, reader func(time.Time) []sessions.Call) Ledgered {
+	readCleared() // the user's clears, which keepsRow leaves out
 	since := p.Since(now)
 	gatewaySince := since
 	if !since.IsZero() {
@@ -275,12 +328,14 @@ func gatewayRecords(since time.Time) []Record {
 
 // Filtered narrows one snapshot without reloading either log or repricing rows.
 func (l Ledgered) Filtered(f Filter) Ledgered {
-	if f == (Filter{}) {
+	g := f
+	g.Zone = nil // the zone narrows nothing but through Day
+	if g == (Filter{}) {
 		return l
 	}
 	out := Ledgered{Rows: []Row{}, Agents: l.Agents, Providers: l.Providers}
 	for _, r := range l.Rows {
-		if f.keepsRow(r) {
+		if f.keepsRow(&r) {
 			out.Rows = append(out.Rows, r)
 			if !r.IsRejected() {
 				out.Sum.addRow(r)
@@ -346,7 +401,8 @@ const UnknownProvider = "session-unknown"
 func logRecord(c sessions.Call) Record {
 	r := Record{Time: c.Time, Agent: c.Agent, Provider: UnknownProvider, Model: c.Model, Served: c.Model, Requested: c.Requested,
 		Input: c.Input, Output: c.Output, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite, CacheWrite1h: c.CacheWrite1h, Reasoning: c.Reasoning, Effort: c.Effort,
-		Millis: c.Millis, TTFT: c.TTFT, Session: c.Session, RequestID: c.RequestID, Error: c.ErrorText, ErrType: c.Error, Subagent: sessions.SubagentOf(c.File), ParentAgent: sessions.SubagentParent(c.File)}
+		Millis: c.Millis, TTFT: c.TTFT, Session: c.Session, RequestID: c.RequestID, MessageID: c.Msg, Error: c.ErrorText, ErrType: c.Error, Subagent: sessions.SubagentOf(c.File), ParentAgent: sessions.SubagentParent(c.File),
+		Credits: c.Credits}
 	if c.Agent == "codex" {
 		r.ResponseID = c.ResponseID
 		r.Compaction = codexCompactionOf(c)
@@ -382,16 +438,16 @@ func gatewayMatchesDetails(recs []Record, logs []sessions.Call) (map[int]bool, m
 	}
 	duplicates, actors, compactions := duplicateCodexCalls(logs)
 	pairs := codexResponseMatches(recs, logs, duplicates)
-	deduplicate := map[rowRef]bool{}
+	deduplicate := refSet{}
 	for index := range duplicates {
-		deduplicate[rowRef{local, index}] = true
+		deduplicate.add(rowRef{local, index})
 	}
 	responsePairs := make(map[rowRef]rowRef, len(pairs))
 	for record, call := range pairs {
 		responsePairs[rowRef{gateway, record}] = rowRef{local, call}
 	}
 	matched := map[int]bool{}
-	for ref := range matchedBlocks([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, responsePairs, time.Time{}, false) {
+	for ref := range matchedBlocks([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, withMessagePairs([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, responsePairs), time.Time{}, false).all() {
 		matched[ref.Index] = true
 	}
 	for index := range duplicates {
@@ -408,6 +464,7 @@ func ledgerWith(since time.Time, f Filter, recs []Record, logs []sessions.Call) 
 // priced and judged here as this computer's are, and none from until on (a
 // picked range's end, #1492; zero for none).
 func ledgerWithShared(since, until time.Time, f Filter, recs []Record, logs []sessions.Call, others []SharedCall) (rows []Row, sum Totals, agents, providers []string) {
+	logs = ownCalls(logs)
 	matched, pairs, actors, compactions := gatewayMatchesDetails(recs, logs)
 	return ledgerMatched(since, until, f, recs, logs, others, matched, pairs, actors, compactions)
 }
@@ -415,11 +472,11 @@ func ledgerWithShared(since, until time.Time, f Filter, recs []Record, logs []se
 // ledgerMatched is ledgerWithShared with the session files' calls the
 // gateway saw already told (matched, by their index in logs).
 func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessions.Call, others []SharedCall, matched map[int]bool, pairs map[int]int, actors map[int]string, compactions map[int]*bool) (rows []Row, sum Totals, agents, providers []string) {
-	renamed := provider.Renamed()
+	renamed := provider.UsageRenames()
 	// the upstream names in force now, read once for the lot: a row is
 	// judged by the names standing today, which is what Ledger says, and
 	// the rows here are what a reader compares a bill against
-	wires := settings.Load().ModelWires
+	wires := settings.Load().Wires()
 	priceOf := Pricer()
 	codexIdentities := sessions.CodexIdentities()
 	rows = make([]Row, 0, len(recs)+len(logs))
@@ -436,8 +493,8 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 		if source == "" {
 			sent = provider.SentNameIn(wires, r.Provider, r.Model, r.Effort)
 		}
-		row := codexIdentityRow(Row{Record: r, Swapped: r.Served != "" && Swapped(sent, r.Served), Routed: GroupRouted(sent, r.Served), Source: source}, actor, codexIdentities)
-		if !f.keepsRow(row) {
+		row := codexIdentityRow(Row{Record: r, Swapped: r.Served != "" && Swapped(sent, r.Served) && !ListedAs(r.Provider, r.Model, r.Served), Routed: GroupRouted(sent, r.Served), Source: source}, actor, codexIdentities)
+		if !f.keepsRow(&row) {
 			return
 		}
 		if pr != nil && r.Input+r.Output > 0 {
@@ -454,9 +511,7 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 		if !since.IsZero() && r.Time.Before(since) || after(until, r.Time) {
 			continue
 		}
-		if id, ok := renamed[r.Provider]; ok {
-			r.Provider = id
-		}
+		r.renameBy(renamed)
 		actor := ""
 		if call, ok := pairs[i]; ok && call >= 0 && call < len(logs) {
 			actor = logs[call].ThreadID
@@ -491,9 +546,7 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 		if !since.IsZero() && r.Time.Before(since) || after(until, r.Time) {
 			continue
 		}
-		if id, ok := renamed[r.Provider]; ok {
-			r.Provider = id
-		}
+		r.renameBy(renamed)
 		add(r, priceOf(r), c.Source, "")
 	}
 	// the two logs, by when each call began
@@ -508,57 +561,275 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 // over for the call's own cost.
 var ownPrice catalog.Price
 
-// Pricer uses the same effective price as the model CLI and session totals:
+// pricerWithWindows returns the effective price and its windows using the
+// same lookup as the model CLI and session totals:
 // explicit provider/model or provider-wide prices (including zero), then the
 // provider catalog, then the maker catalog. Settings are read once per query.
 //
 // A model no price is known for is priced as the model the vendor's reply
 // said answered (Served), at the same provider, when that one has a price:
 // a relay that sells kimi-k3 as moonshot-kimi-k3 answers as kimi-k3, which
-// is listed (#1498). The model asked for keeps its own price whenever it
-// has one, a zero set by the user included, so a ledger that matched the
-// vendor's bill still does.
-func Pricer() func(Record) *catalog.Price {
-	prices := map[[3]string]*catalog.Price{}
+// is listed (#1498). So is a call the vendor genuinely answered with
+// another model than the one asked for — the swap the ledger marks, no
+// rename in either name (#5340): the vendor billed for the one that ran,
+// and the asked-for model's rate describes nothing that happened. A price
+// the user set for the model asked for keeps its say either way, a zero
+// included, so a ledger that matched the vendor's bill still does, and a
+// served model with no price leaves the asked-for one's standing. A record
+// inside one of its provider's rate windows (#2463) is priced at that
+// window's rate, its own time read against the windows, so calls either
+// side of a boundary price apart.
+//
+// A local session's call has no provider of ours to price at (its billing
+// provider is the unknown one) but its file names the route it went
+// through; that name prices the call when the catalog lists the very model
+// id under it, and never otherwise: a name models.dev doesn't know, or
+// one whose other models alone would stand for this call's, prices
+// nothing (#4278). A call Kimi Code made on its own sign-in
+// ("kimi-code/k3-256k") is priced as one to the user's Kimi Code
+// membership (provider.KimiCodeSessionPrice, #3331).
+func pricerWithWindows() func(Record) (*catalog.Price, []provider.RateWindow) {
+	// each price with the rate windows the same read of the prices saw
+	// for it: the windows are held once (BasePriceIn), each record's rate
+	// read at its own time (provider.RateAt), so a window that opens
+	// mid-page prices only the calls inside it (#2463). They are kept with
+	// the price, not with the record's provider: a Kimi Code session's
+	// call is priced at a membership's windows under the unknown provider
+	// another session's call has none under (VectorLu, #3331)
+	type priced struct {
+		price   *catalog.Price
+		windows []provider.RateWindow
+	}
+	prices := map[[9]string]priced{}
 	s := settings.Load()
-	return func(r Record) *catalog.Price {
+	wires := s.Wires()
+	endpointOf := provider.EndpointRater()
+	priceAndWindows := func(r Record) (*catalog.Price, []provider.RateWindow) {
 		if r.OwnCost != nil {
-			return &ownPrice // CostAt answers its own cost (#1874)
+			return &ownPrice, nil // CostAt answers its own cost (#1874)
 		}
 		served := strings.TrimSpace(r.Served)
 		if served == r.Model {
 			served = ""
 		}
-		k := [3]string{r.Provider, r.Model, served}
-		if pr, ok := prices[k]; ok {
-			return pr
+		id := r.priceID()
+		// a key that bills at its own rate (provider.KeyPriceRates) prices
+		// its calls apart from the provider's other keys
+		key := r.ProviderKeyID
+		tier := r.billedTier()
+		agy := r.Provider == UnknownProvider && agyLocal(r.Agent)
+		// and an API that bills at its own rate (@iXerol on X) its calls
+		// apart from the provider's other APIs'
+		ep := endpointOf(id, r.Endpoint)
+		k := [9]string{id, r.Model, served, r.SessionProvider, r.Effort, key, r.tierKey(tier, served), strconv.FormatBool(agy), ep}
+		if c, ok := prices[k]; ok {
+			return c.price, c.windows
 		}
-		var pr *catalog.Price
-		v, ok := provider.EffectivePriceIn(s, r.Provider, r.Model)
-		if !ok && served != "" {
-			v, ok = provider.EffectivePriceIn(s, r.Provider, served)
-		}
-		if ok {
-			pr = &v
-		} else {
+		a := priceAsk{ID: id, Model: r.Model, Served: served, SessionProvider: r.SessionProvider, Effort: r.Effort, Key: key, Endpoint: ep, Unknown: r.Provider == UnknownProvider, Agy: agy}
+		pr, ws := basePriceIn(s, wires, a)
+		noteAsk(a.ask(), priceAnswer(pr, ws))
+		if pr == nil {
 			catalog.Missing() // models.dev may list it by now
+		} else {
+			// Fast and Ultrafast bill at more than the standard price
+			// (Archivemylife on X: a Fast call read at the standard one)
+			pr = tierPriced(pr, tier, r.Time, served, r.Model)
 		}
-		prices[k] = pr
+		prices[k] = priced{pr, ws}
+		return pr, ws
+	}
+	return priceAndWindows
+}
+
+// Pricer returns the effective price for each record, with its rate window applied.
+func Pricer() func(Record) *catalog.Price {
+	price := pricerWithWindows()
+	return func(r Record) *catalog.Price {
+		pr, ws := price(r)
+		return atWindow(pr, ws, r.Time)
+	}
+}
+
+// tierPriced is pr at a call's service tier: the price its maker lists
+// for the tier when pr is that model's standard price, the model that ran
+// or the one asked for (catalog.TierPrice), else pr. The rows hold the
+// tier's price, so the question is noted: a catalog that prices the tier
+// otherwise names the request index anew. at is the call's time: a tier
+// whose rate changes on a date (catalog.TierTimes) is priced at the rate
+// of its day.
+func tierPriced(pr *catalog.Price, tier string, at time.Time, models ...string) *catalog.Price {
+	if pr == nil || tier == "" {
 		return pr
 	}
+	std := priceAnswer(pr, nil)
+	for _, model := range models {
+		if model == "" {
+			continue
+		}
+		tp, ok := catalog.TierPrice(*pr, model, tier, at)
+		answer := ""
+		if ok {
+			answer = priceAnswer(&tp, nil)
+		}
+		q := []string{"t", model, tier, std}
+		if _, era := catalog.TierTimes(model, tier, at); era >= 0 {
+			q = append(q, strconv.Itoa(era))
+		}
+		noteAsk(strings.Join(q, askSep), answer)
+		if ok {
+			return &tp
+		}
+	}
+	return pr
+}
+
+// tierKey is tier as a price cache keys it: with the rate of the call's
+// day where the tier's rate changes on a date (catalog.TierTimes), so
+// calls either side of the change price apart.
+func (r Record) tierKey(tier string, models ...string) string {
+	for _, m := range append(models, r.Model) {
+		if _, era := catalog.TierTimes(m, tier, r.Time); m != "" && era >= 0 {
+			return tier + "@" + strconv.Itoa(era)
+		}
+	}
+	return tier
+}
+
+// billedTier is the service tier a record's call is priced at: the one
+// its reply named, as OpenAI's API bills it (a priority request it ran at
+// "default" is billed at the default), else the one sent: the ChatGPT
+// backend's reply names none that tells (servedTierAt keeps it ""). ""
+// for the standard tier.
+func (r Record) billedTier() string {
+	tier := strings.ToLower(strings.TrimSpace(r.TierServed))
+	if tier == "" || tier == "auto" {
+		tier = strings.ToLower(strings.TrimSpace(r.TierSent))
+	}
+	switch tier {
+	case "", "default", "auto", "standard":
+		return ""
+	}
+	return tier
+}
+
+// priceAsk is what Pricer prices a record by, less its time: the base
+// price and rate windows answer it, and every record that asks the same
+// is priced the same.
+type priceAsk struct {
+	ID, Model, Served, SessionProvider, Effort, Key string
+	// Endpoint is the API the call went out on when its provider gave
+	// that API a price rate of its own (provider.EndpointRater), else ""
+	Endpoint string
+	Unknown  bool
+	// Agy is a call of the agy CLI's or the Antigravity app's own session
+	// log, which Antigravity counts Gemini 4 Carbon and Argon at their
+	// original price for (provider.AgyPriced)
+	Agy bool
+}
+
+// basePriceIn is a's price before its time's rate window, and the
+// provider's windows, as Pricer finds it: nil when none is known.
+func basePriceIn(s settings.Settings, wires map[string]string, a priceAsk) (*catalog.Price, []provider.RateWindow) {
+	var pr *catalog.Price
+	var v catalog.Price
+	var ws []provider.RateWindow
+	var ok bool
+	if a.Unknown {
+		// a call Kimi Code made on its own sign-in, its model as its
+		// session file names it ("kimi-code/k3-256k", #3331): a price the
+		// user set for that very name stands, else it is priced as a call
+		// to their Kimi Code membership
+		if _, kimi := provider.KimiCodeSessionModel(a.Model); kimi {
+			if v, ok, ws = provider.UserBasePriceIn(s, a.ID, a.Model); !ok {
+				v, ok, ws = provider.KimiCodeSessionPrice(s, a.Model)
+			}
+			if ok {
+				return &v, ws
+			}
+		}
+	}
+	// the swap the ledger marks: the reply named another model than
+	// asked, no rename of it (#5340)
+	if servedInstead(wires, a.ID, a.Model, a.Effort, a.Served) {
+		// a price the user set for the model asked for still says what
+		// that model costs them, a zero included
+		if v, ok, ws = provider.UserBasePriceIn(s, a.ID, a.Model); !ok {
+			// the model that ran is priced as itself, what the vendor
+			// billed; with none, the asked-for one's price stands
+			if v, ok, ws = provider.BaseCallPriceIn(s, a.ID, a.Key, provider.Protocol(a.Endpoint), a.Served); !ok {
+				v, ok, ws = provider.BaseCallPriceIn(s, a.ID, a.Key, provider.Protocol(a.Endpoint), a.Model)
+			}
+		}
+	} else {
+		v, ok, ws = provider.BaseCallPriceIn(s, a.ID, a.Key, provider.Protocol(a.Endpoint), a.Model)
+	}
+	if !ok && a.Served != "" {
+		v, ok, ws = provider.BaseCallPriceIn(s, a.ID, a.Key, provider.Protocol(a.Endpoint), a.Served)
+	}
+	if ok {
+		pr = &v
+	} else if a.Unknown && a.SessionProvider != "" {
+		// A session file's usage entry names the provider the call went
+		// through (omp's model_usage: provider openrouter, model
+		// typesafe/jev-1.14, #4278), which its billing provider, the
+		// unknown one, never says. The name is the file's word for the
+		// route, not an account of ours, so it prices only what the
+		// catalog itself lists under it: this very model id, at that
+		// provider, at a price. A provider models.dev doesn't know, a
+		// model it lists that provider without, and a listing with no
+		// price are none: the row stays unpriced, its CSV cost empty,
+		// rather than priced at another entry's guess.
+		if v, ok := catalog.PriceOf(a.SessionProvider, a.Model); ok {
+			pr = &v
+			// the failed lookup's windows are the billing provider's,
+			// not the session provider's: none holds for this price
+			ws = nil
+		}
+	}
+	if pr != nil && a.Agy {
+		v := provider.AgyPriced(a.Model, *pr)
+		pr = &v
+	}
+	return pr, ws
+}
+
+// servedInstead reports whether the vendor answered a call on model with
+// another model, served, and not the same one under a name of its own: the
+// swap the ledger marks (#5340). It is judged on the model the record is
+// priced by and on the name that went out (a provider's wires can send the
+// model under another id), and holds only when both read as another model,
+// so a row the ledger does not mark swapped is never priced as one.
+func servedInstead(wires map[string]string, providerID, model, effort, served string) bool {
+	if served == "" || !Swapped(model, served) || ListedAs(providerID, model, served) {
+		return false
+	}
+	sent := provider.SentNameIn(wires, providerID, model, effort)
+	return sent == model || Swapped(sent, served)
+}
+
+// atWindow prices one record: the base price at the rate of the window
+// the record's time falls in (#2463), the price itself when none holds
+// or no price is known.
+func atWindow(pr *catalog.Price, ws []provider.RateWindow, at time.Time) *catalog.Price {
+	if pr == nil {
+		return nil
+	}
+	if r := provider.RateAt(ws, at); r > 0 && r != 1 {
+		p := pr.Times(r)
+		return &p
+	}
+	return pr
 }
 
 // NewPricer totals requests' token-bearing attempts at one snapshot of the
 // effective prices used by the ledger. Reuse it for one page of routes;
 // make it again on the next read so a changed tariff re-prices history.
 func NewPricer() func([]Record) Totals {
-	priceOf, renamed := Pricer(), provider.Renamed()
+	priceOf, renamed := Pricer(), provider.UsageRenames()
 	return func(recs []Record) Totals {
 		var sum Totals
 		for _, r := range recs {
-			if id, ok := renamed[r.Provider]; ok {
-				r.Provider = id
-			}
+			r.renameBy(renamed)
 			sum.add(r, priceOf(r))
 		}
 		return sum
@@ -570,14 +841,15 @@ var CSVHeader = []string{"time", "agent", "requested_model", "provider", "host",
 	"effort", "input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens", "reasoning_tokens",
 	"cost_usd", "duration_ms", "ttft_ms", "status", "error", "session", "kind", "provider_key_id", "provider_key_name", "provider_account", "route_id",
 	"request_id", "endpoint", "error_message", "error_type", "source", "rejected", "session_provider", "session_account", "session_official_login", "caller_key_id", "caller_key_name", "response_id", "upstream",
-	"cache_write_5m_tokens", "cache_write_1h_tokens", "tries", "handed_on", "tier_asked", "tier_sent", "tier_served", "upstream_stop", "credits"}
+	"cache_write_5m_tokens", "cache_write_1h_tokens", "tries", "handed_on", "tier_asked", "tier_sent", "tier_served", "upstream_stop", "credits", "sent_model"}
 
 // WriteCSV writes rows as CSV, a header first (cache_write_tokens is every
 // cache write, as it always was, and the last two columns split it into
 // 5-minute and 1-hour writes): times in RFC 3339 with
 // their offset, the cost in USD at the effective price (empty when unknown), error
 // "true" for a call that failed: answered with a status of 400 or more, or
-// ended by an error a session file tells. tries is how many tries the
+// ended by an error a session file tells (not one its agent canceled, whose
+// status is 499: Record.Failed). tries is how many tries the
 // gateway made at the request the row ends, when more than one, and
 // handed_on "true" for the row of a try that failed and handed the request
 // on: the request's outcome is the row with the same route_id after it.
@@ -585,7 +857,8 @@ var CSVHeader = []string{"time", "agent", "requested_model", "provider", "host",
 // asked for, the one sent on the row's try and the one the reply said it
 // ran at, each empty when there was none (Record.TierAsked). credits is
 // what the reply said the call cost in its plan's credits, empty when it
-// said none (Record.Credits).
+// said none (Record.Credits). sent_model is the model id the request went
+// out to the vendor under, empty when it went as model (Record.Wire).
 func WriteCSV(w io.Writer, rows []Row) error {
 	cw := csv.NewWriter(w)
 	cw.Write(CSVHeader)
@@ -616,7 +889,7 @@ func WriteCSV(w io.Writer, rows []Row) error {
 			cost, strconv.FormatInt(r.Millis, 10), ttft, n(r.Status), strconv.FormatBool(r.Failed()), r.Session, r.Kind, r.ProviderKeyID, r.ProviderKeyName, r.Account(), routeID,
 			r.RequestID, r.Endpoint, r.Error, r.ErrType, r.Source, strconv.FormatBool(r.IsRejected()), r.SessionProvider, r.SessionAccount, strconv.FormatBool(r.SessionOfficialLogin), r.CallerKeyID, r.CallerKeyName, r.ResponseID, r.Upstream,
 			n(r.CacheWrite - min(r.CacheWrite1h, r.CacheWrite)), n(min(r.CacheWrite1h, r.CacheWrite)), tries, strconv.FormatBool(r.HandedOn),
-			r.TierAsked, r.TierSent, r.TierServed, r.Stop, credits})
+			r.TierAsked, r.TierSent, r.TierServed, r.Stop, credits, r.Wire})
 	}
 	cw.Flush()
 	return cw.Error()
@@ -629,7 +902,7 @@ func WriteCSV(w io.Writer, rows []Row) error {
 func timeline(p Period, now, first time.Time) (since time.Time, bucket string, pts []Point) {
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	bucket, pts = "day", []Point{}
-	var n int
+	var n, hours int
 	// a rolling window ends now: an hour each of two days or less, else a
 	// day each from when it began (#2075)
 	if d := p.Last(); d > 0 {
@@ -638,7 +911,7 @@ func timeline(p Period, now, first time.Time) (since time.Time, bucket string, p
 			bucket = "hour"
 			for h := 0; h <= int(d.Hours()); h++ {
 				t := since.Add(time.Duration(h) * time.Hour)
-				pts = append(pts, Point{Label: t.Format("15"), Time: t})
+				pts = append(pts, Point{Label: hourLabel(t), Time: t})
 			}
 		} else {
 			n = int(d.Hours())/24 + 1
@@ -649,11 +922,22 @@ func timeline(p Period, now, first time.Time) (since time.Time, bucket string, p
 		}
 		return since, bucket, pts
 	}
-	if first, last, ok := p.days(now.Location()); ok {
+	if first, until, ok := p.bounds(now.Location()); ok {
 		// a picked range: an hour each of a single day, else a day each,
-		// a week each (from a Monday) past 60 days as All has
+		// a week each (from a Monday) past 60 days as All has. One that
+		// names its minutes is an hour each from the hour it begins in,
+		// up to two days of them, else a day each from its first day.
+		last := until.Add(-time.Nanosecond)
 		since, n = first, calendarDays(first, last)+1
-		if n == 1 {
+		if p.timed() {
+			hour := time.Date(first.Year(), first.Month(), first.Day(), first.Hour(), 0, 0, 0, first.Location())
+			if h := int((until.Sub(hour) + time.Hour - 1) / time.Hour); h <= 48 {
+				since, bucket, hours = hour, "hour", h
+			} else {
+				since = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, first.Location())
+			}
+		}
+		if n == 1 && !p.timed() {
 			bucket = "hour"
 		} else if n > 60 {
 			bucket = "week"
@@ -687,9 +971,13 @@ func timeline(p Period, now, first time.Time) (since time.Time, bucket string, p
 	}
 	switch bucket {
 	case "hour":
-		for h := 0; since.Add(time.Duration(h) * time.Hour).Before(since.AddDate(0, 0, 1)); h++ {
+		end := since.AddDate(0, 0, 1)
+		if hours > 0 {
+			end = since.Add(time.Duration(hours) * time.Hour)
+		}
+		for h := 0; since.Add(time.Duration(h) * time.Hour).Before(end); h++ {
 			t := since.Add(time.Duration(h) * time.Hour)
-			pts = append(pts, Point{Label: t.Format("15"), Time: t})
+			pts = append(pts, Point{Label: hourLabel(t), Time: t})
 		}
 	case "day":
 		for i := 0; i < n; i++ {
@@ -723,19 +1011,21 @@ func bucketIndex(bucket string, since, t time.Time) int {
 
 // addRow adds a ledger row, at the cost it already has.
 func (t *Totals) addRow(r Row) {
-	if r.TTFT > 0 && !r.Failed() {
+	if r.TTFT > 0 && r.Answered() {
 		t.Timed++
 		t.TTFT += r.TTFT
 		if n, w := r.Decode(); w > 0 {
 			t.DecodeMs += w
 			t.DecodeOut += n
 			t.DecodeN++
+			t.Rates = t.Rates.withSpeed(n, w)
 		}
 	}
 	if n, ms := r.Floor(); ms > 0 {
 		t.FloorOut += n
 		t.FloorMs += ms
 		t.FloorN++
+		t.Rates = t.Rates.withFloor(n, ms)
 	}
 	t.count(r.Record)
 	t.Input += r.Input
@@ -743,13 +1033,48 @@ func (t *Totals) addRow(r Row) {
 	t.CacheRead += r.CacheRead
 	t.CacheWrite += r.CacheWrite
 	t.CacheWrite1h += r.CacheWrite1h
+	t.countCache(r.Record)
 	t.Reasoning += r.Reasoning
+	t.addBytes(&r.Record)
 	switch {
 	case r.Priced:
 		t.Cost += r.Cost
 	case r.Input+r.Output > 0:
 		t.Unpriced++
 	}
+}
+
+// plus adds what another sum counted: a row's own, made once by addRow,
+// added to each of the many groups it is in instead of each reading the
+// row again (#3493).
+func (t *Totals) plus(d *Totals) {
+	t.Calls += d.Calls
+	t.Errors += d.Errors
+	t.Retried += d.Retried
+	t.Canceled += d.Canceled
+	t.Loops += d.Loops
+	t.Input += d.Input
+	t.Output += d.Output
+	t.CacheRead += d.CacheRead
+	t.CacheWrite += d.CacheWrite
+	t.CacheWrite1h += d.CacheWrite1h
+	t.CacheUnknown += d.CacheUnknown
+	t.CacheUnknownCalls += d.CacheUnknownCalls
+	t.Reasoning += d.Reasoning
+	t.Cost += d.Cost
+	t.Unpriced += d.Unpriced
+	t.Credits += d.Credits
+	t.Credited += d.Credited
+	t.Timed += d.Timed
+	t.TTFT += d.TTFT
+	t.DecodeMs += d.DecodeMs
+	t.DecodeOut += d.DecodeOut
+	t.DecodeN += d.DecodeN
+	t.FloorOut += d.FloorOut
+	t.FloorMs += d.FloorMs
+	t.FloorN += d.FloorN
+	t.Rates = t.Rates.plus(d.Rates)
+	t.plusBytes(d)
 }
 
 // FloorAgents are the agents whose session files time a call from what
@@ -824,7 +1149,7 @@ func (r Row) Decode() (tokens int, w int64) {
 // of the time to tell anything (Fallmonkey on Discord: 11 tokens in 2.75 s
 // read ≥4 tok/s while an 815-token Claude Code reply told nothing).
 func (r Row) Floor() (tokens int, ms int64) {
-	if r.Source != "log" || !FloorAgents[r.Agent] || r.Failed() {
+	if r.Source != "log" || !FloorAgents[r.Agent] || !r.Answered() {
 		return 0, 0
 	}
 	if _, w := r.Decode(); w > 0 {
@@ -849,6 +1174,15 @@ func (r Row) Floor() (tokens int, ms int64) {
 // (inaction on Discord), and the gateway key that made them ("callerKey"),
 // so the clients a shared gateway serves can be compared (#2521).
 var Dimensions = []string{"provider", "agent", "model", "modelAt", "callerKey"}
+
+// modelAtDim is "modelAt"'s place in Dimensions.
+const modelAtDim = 3
+
+func init() {
+	if Dimensions[modelAtDim] != "modelAt" {
+		panic("usage: modelAtDim is not modelAt's place in Dimensions")
+	}
+}
 
 // NoCallerKey is the "callerKey" of a call that carried no gateway key: one
 // that wasn't counted against any, as this computer's own agents' are, or
@@ -878,7 +1212,7 @@ func (f Filter) Without(d string) Filter {
 func ModelAtKey(provider, model string) string { return provider + "/" + model }
 
 // key is the row's part of a dimension: its provider's id, its agent, its model.
-func (r Row) key(by string) string {
+func (r *Row) key(by string) string {
 	switch by {
 	case "provider":
 		return r.Provider
@@ -903,16 +1237,36 @@ func (r Row) key(by string) string {
 // keyer is Row.key for many rows, made once for each provider and model:
 // a "modelAt" is a string built of two, which a page of thousands of rows
 // would otherwise build again for each.
-type keyer map[[2]string]string
+type keyer struct {
+	public func(string) string
+	models map[string]string
+	at     map[[2]string]string
+}
 
-func (m keyer) key(r Row, by string) string {
-	if by != "modelAt" {
+func newKeyer() keyer {
+	return keyer{public: provider.PublicRefs(), models: map[string]string{}, at: map[[2]string]string{}}
+}
+
+func (m keyer) key(r *Row, by string) string {
+	if by != "modelAt" && by != "model" {
 		return r.key(by)
 	}
-	k, ok := m[[2]string{r.Provider, r.Model}]
+	model := r.Model
+	if m.public != nil {
+		var ok bool
+		model, ok = m.models[r.Model]
+		if !ok {
+			model = m.public(r.Model)
+			m.models[r.Model] = model
+		}
+	}
+	if by == "model" {
+		return model
+	}
+	k, ok := m.at[[2]string{r.Provider, r.Model}]
 	if !ok {
-		k = r.key(by)
-		m[[2]string{r.Provider, r.Model}] = k
+		k = ModelAtKey(r.Provider, model)
+		m.at[[2]string{r.Provider, r.Model}] = k
 	}
 	return k
 }
@@ -931,12 +1285,12 @@ type Share struct {
 func Breakdown(rows []Row, by string) []Share {
 	at := map[string]*Share{}
 	var out []*Share
-	keys := keyer{}
+	keys := newKeyer()
 	for _, r := range rows {
 		if r.IsRejected() {
 			continue
 		}
-		k := keys.key(r, by)
+		k := keys.key(&r, by)
 		s := at[k]
 		if s == nil {
 			s = &Share{ID: k}
@@ -971,6 +1325,16 @@ type Part struct {
 	TTFT      int64 `json:"ttft_ms,omitempty"`
 	DecodeMs  int64 `json:"decode_ms,omitempty"`
 	DecodeOut int   `json:"decode_out,omitempty"`
+	// TPS is the median of its replies' speeds, as Totals.Speed is: a
+	// point's mark on a chart of speed is the same figure as its row in
+	// the ranking. Set by settle from speeds, which the chart's many
+	// parts don't send whole.
+	TPS    float64   `json:"tps,omitempty"`
+	speeds speedHist `json:"-"`
+	// the bytes its requests sent up and read back (Totals.UpBytes), for
+	// a chart of the traffic over time
+	UpBytes   int64 `json:"up_bytes,omitempty"`
+	DownBytes int64 `json:"down_bytes,omitempty"`
 }
 
 // add counts a row in the part.
@@ -982,12 +1346,52 @@ func (p *Part) add(r Row) {
 	if r.Priced {
 		p.Cost += r.Cost
 	}
-	if r.TTFT > 0 && !r.Failed() {
+	p.UpBytes += int64(r.UpBytes)
+	p.DownBytes += int64(r.DownBytes)
+	if r.TTFT > 0 && r.Answered() {
 		p.Timed++
 		p.TTFT += r.TTFT
 		if n, w := r.Decode(); w > 0 {
 			p.DecodeMs += w
 			p.DecodeOut += n
+			p.speeds = p.speeds.plus(speedHist{{rateBin(n, w), 1}})
+		}
+	}
+}
+
+// plus counts in the part a row whose own sums are d (Totals.addRow): what
+// add counts, read from them.
+func (p *Part) plus(d *Totals) {
+	p.Calls += d.Calls
+	p.Tokens += d.AllTokens()
+	p.Cost += d.Cost
+	p.Timed += d.Timed
+	p.TTFT += d.TTFT
+	p.DecodeMs += d.DecodeMs
+	p.DecodeOut += d.DecodeOut
+	if d.Rates != nil {
+		p.speeds = p.speeds.plus(d.Rates.Speed)
+	}
+	p.UpBytes += d.UpBytes
+	p.DownBytes += d.DownBytes
+}
+
+// settle sets each part's TPS from the speeds it counted, and lets go of
+// them.
+func settle(pts []SeriesPoint) {
+	for i := range pts {
+		for _, by := range pts[i].By {
+			for k, p := range by {
+				if p.speeds == nil {
+					continue
+				}
+				p.TPS = p.speeds.median()
+				if p.speeds.total() == 1 { // its own, as Totals.Speed tells one
+					p.TPS = float64(p.DecodeOut) / (float64(p.DecodeMs) / 1000)
+				}
+				p.speeds = nil
+				by[k] = p
+			}
 		}
 	}
 }
@@ -1008,7 +1412,7 @@ const seriesKeep = 24
 // hour, day or week, for the chart over them. A row is of the point its
 // time falls in; the rows are in any order.
 func LedgerSeries(p Period, rows []Row) (bucket string, pts []SeriesPoint) {
-	return ledgerSeriesAt(p, rows, Clock())
+	return ledgerSeriesAt(p, rows, localNow())
 }
 
 // ledgerSeriesAt is LedgerSeries with the period read at now, the moment the
@@ -1032,7 +1436,7 @@ func ledgerSeriesAt(p Period, rows []Row, now time.Time) (bucket string, pts []S
 		}
 	}
 	kept := map[string]map[string]bool{}
-	keys := keyer{}
+	keys := newKeyer()
 	for _, d := range Dimensions {
 		kept[d] = map[string]bool{}
 		for i, s := range Breakdown(rows, d) {
@@ -1055,31 +1459,45 @@ func ledgerSeriesAt(p Period, rows []Row, now time.Time) (bucket string, pts []S
 		}
 		pts[i].addRow(r)
 		for _, d := range Dimensions {
-			if k := keys.key(r, d); kept[d][k] {
+			if k := keys.key(&r, d); kept[d][k] {
 				part := pts[i].By[d][k]
 				part.add(r)
 				pts[i].By[d][k] = part
 			}
 		}
 	}
+	settle(pts)
 	return bucket, pts
 }
 
 // Visit calls fn with each record from since on, as the ledger's index
 // reads usage.jsonl: only its blocks that reach since are decoded.
+// Each record is as it was recorded: a provider renamed since is named
+// by the id it had then, which provider.UsageRenames tells (NewCoster
+// does so itself).
 func Visit(since time.Time, fn func(Record)) { readLogSnapshot().visit(since, fn) }
+
+// VisitSessions is Visit for the records whose Session or NativeSession
+// is one of sessions, read without making a Record of any other.
+func VisitSessions(since time.Time, sessions []string, fn func(Record)) {
+	readLogSnapshot().visitSessions(since, sessions, fn)
+}
 
 // NewCoster prices one record at a time at the effective prices the
 // ledger uses, read once: its cost in USD, and false for a call with
 // tokens but no known price.
 func NewCoster() func(Record) (float64, bool) {
-	priceOf, renamed := Pricer(), provider.Renamed()
+	priceOf, renamed := Pricer(), provider.UsageRenames()
 	return func(r Record) (float64, bool) {
-		if id, ok := renamed[r.Provider]; ok {
-			r.Provider = id
-		}
+		r.renameBy(renamed)
 		var t Totals
 		t.add(r, priceOf(r))
 		return t.Cost, t.Unpriced == 0
 	}
+}
+
+// hourLabel is the hour of the real day a point stands for: in a zone whose
+// day starts later (dayzone), its clock is that many hours behind.
+func hourLabel(t time.Time) string {
+	return t.Add(dayzone.Offset(t.Location())).Format("15")
 }

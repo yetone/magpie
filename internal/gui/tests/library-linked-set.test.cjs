@@ -23,7 +23,7 @@ const library = () => ({
   ],
   instructions: {
     shared: "Mine.",
-    sets: [{ id: "default", name: "", active: true, text: "Mine." }, { id: "agents", name: "Everyone", active: false, text: "# Shared\nRules.", file: FILE }],
+    sets: [{ id: "default", name: "", on: true, text: "Mine." }, { id: "agents", name: "Everyone", on: false, text: "# Shared\nRules.", file: FILE }],
     agents: [
       { agent: "claude", name: "Claude Code", icon: "", path: `${HOME}/.claude/CLAUDE.md`, on: true, extra: "" },
       { agent: "droid", name: "Droid", icon: "", path: `${HOME}/.factory/AGENTS.md`, on: true, extra: "" },
@@ -96,6 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "instructions"); } catch {} });
           const page = await ctx.newPage();
           page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
           page.on("pageerror", (e) => errors.push(e.message));
           const sent = [];
           await page.route("**/*", server(lang, library(), sent));

@@ -119,6 +119,53 @@ func TestStrategiesServedWhileOn(t *testing.T) {
 	}
 }
 
+// A module turned off here (the Plugins page) is no longer served at once,
+// without waiting for the look for other processes' writes, which is
+// seconds apart (#3185).
+func TestStrategiesFollowOwnWrite(t *testing.T) {
+	e := file(t, `export const strategies = { a: (p, s) => s.map((_, i) => i) };`)
+	use(t, e)
+	serve(t)
+	if !routes.Served("x/a") {
+		t.Fatal("not served")
+	}
+	if err := plugin.SetOff(plugin.Name(e.Spec), true); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(2 * time.Second); routes.Served("x/a"); {
+		if time.Now().After(end) {
+			t.Fatal("still served 2s after it was turned off here")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// Routings lists a plugin's routing the moment it is on, without waiting
+// for the observer to hear the write: a picker drawn just after the
+// plugin was installed offered it only once the page was read again
+// (guhailin3 on X). plugins.json is written here as another process would,
+// which the observer only looks for every few seconds.
+func TestRoutingsServeTheSetInForce(t *testing.T) {
+	e := file(t, `export const strategies = { a: (p, s) => s.map((_, i) => i) };`)
+	use(t, e)
+	serve(t)
+	if r := Routings(); len(r) != 1 || r[0].ID != "x/a" {
+		t.Fatalf("routings %+v", r)
+	}
+	p := filepath.Join(t.TempDir(), "pace-drain.middleware.js")
+	if err := os.WriteFile(p, []byte(`export const strategies = { pd: (p, s) => s.map((_, i) => i) };`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	use(t, e, plugin.Entry{Spec: p})
+	r := Routings()
+	if len(r) != 2 || !slices.ContainsFunc(r, func(x Routing) bool { return x.ID == "pace-drain/pd" }) {
+		t.Fatalf("a plugin just turned on isn't listed: %+v", r)
+	}
+	if !routes.Served("pace-drain/pd") {
+		t.Fatal("listed but not served")
+	}
+}
+
 // Not served (plugins/middleware off), nothing is registered.
 func TestStrategiesStopWithServe(t *testing.T) {
 	use(t, file(t, `export const strategies = { a: (p, s) => s.map((_, i) => i) };`))
@@ -292,7 +339,7 @@ func TestPointsLoadErrors(t *testing.T) {
 	def := file(t, `export default { strategies: { d: { order: (p, s) => s.map((_, i) => i) } } };`)
 	use(t, none, badName, notFn, notObj, def)
 	st := States()
-	if !strings.Contains(st[none.Spec].Error, "onRequest, onProvider, onEvent, onResponse, strategies and onUsage") {
+	if !strings.Contains(st[none.Spec].Error, "onRequest, onAccount, onProvider, onEvent, onResponse, strategies and onUsage") {
 		t.Fatal(st[none.Spec].Error)
 	}
 	for _, e := range []plugin.Entry{badName, notFn, notObj} {

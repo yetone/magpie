@@ -45,19 +45,64 @@ test("a plugin's words are its own", () => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) {
-        if (!["node_modules", ".git", "site", "tests", "testdata", "docs"].includes(e.name)) walk(p);
-      } else if (/\.(go|js|html|css)$/.test(e.name) && e.name !== "i18n.js") texts.push([p, fs.readFileSync(p, "utf8")]);
+        // third_party is vendored code, which says nothing to the window
+        if (!["node_modules", ".git", "site", "tests", "testdata", "docs", "third_party"].includes(e.name)) walk(p);
+      } else if (/\.(go|js|html|css)$/.test(e.name) && e.name !== "i18n.js" && !e.name.endsWith("_test.go")) {
+        // a Go test says nothing to the window: claude_image_budget_test.go's
+        // "turn i, with an image" turned this red for a day (#6877)
+        let text = fs.readFileSync(p, "utf8");
+        // a comment line says nothing to the window: Go's "(View routing,
+        // the …" and "Use the library's sets …" cite a plugin's words
+        // (#5332, #5327, #5426, #5482)
+        if (/\.(go|js)$/.test(e.name)) text = text.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+        texts.push([p, text]);
+      }
     }
   };
   walk(repo);
+  // said as words, not inside longer ones: a comment's "fetchClaudeRuns
+  // asks" doesn't say Library's "Runs as" (#3897)
+  const letter = /[\p{L}\p{N}_]/u;
+  const says = (s, w) => {
+    for (let i = s.indexOf(w); i >= 0; i = s.indexOf(w, i + 1)) {
+      const glued = (letter.test(w[0]) && letter.test(s[i - 1] ?? "")) || (letter.test(w.at(-1)) && letter.test(s[i + w.length] ?? ""));
+      if (!glued) return true;
+    }
+    return false;
+  };
   const shared = [];
   for (const { file, dict } of strings().files.slice(1)) {
     const own = path.join(assets, path.dirname(file)) + path.sep;
     const rest = texts.filter(([p]) => !p.startsWith(own));
     for (const k of Object.keys(dict.zh)) {
-      const at = rest.find(([, s]) => s.includes(k) || s.includes(JSON.stringify(k).slice(1, -1)));
+      const at = rest.find(([, s]) => says(s, k) || says(s, JSON.stringify(k).slice(1, -1)));
       if (at) shared.push(`${file} ${JSON.stringify(k)}: ${path.relative(repo, at[0])} says it too`);
     }
   }
   assert.deepEqual(shared, []);
+});
+
+test("every word the window says has a key", () => {
+  // Usage's empty Sessions text kept "Codex's, OpenCode's" after i18n.js's
+  // key gained Hermes, so it showed in English in every language (Outvi V)
+  const fs = require("node:fs"), path = require("node:path");
+  const { zh } = strings().I18N;
+  const assets = path.resolve(__dirname, "../assets"), files = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".js") && e.name !== "i18n.js") files.push(p);
+    }
+  };
+  walk(assets);
+  const english = new Set(["magpie", "ID"]), missing = [];
+  for (const f of files) {
+    const src = fs.readFileSync(f, "utf8"), re = /\bt\(\s*"((?:[^"\\]|\\.)*)"\s*[,)]/g;
+    for (let m; (m = re.exec(src)); ) {
+      const k = JSON.parse(`"${m[1]}"`);
+      if (!(k in zh) && !english.has(k)) missing.push(`${path.relative(assets, f)}:${src.slice(0, m.index).split("\n").length} ${JSON.stringify(k)}`);
+    }
+  }
+  assert.deepEqual(missing, []);
 });

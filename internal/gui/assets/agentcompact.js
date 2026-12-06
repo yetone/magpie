@@ -1,0 +1,400 @@
+// An agent's Long conversations, one row in its sheet (molianyin4227 on
+// Discord: models differ, so one size for every agent fits none; the owner,
+// 11-12: two rows for one thing, every agent's above this agent's, read as
+// the same setting twice). It shows what this agent does, its own value
+// else every agent's, and a change is its own (settings.AgentCompacts);
+// every agent's row stays in Settings for when no agent holds it. app.js
+// imports this when an agent's sheet holds Long conversations, so it weighs
+// nothing on the core.
+const compactFill = function (list, a) {
+  const kind = kindOf(a);
+  const row = el("div", "row pref agent-compact");
+  row.dataset.agent = kind;
+  const who = el("div", "who"), box = el("div");
+  // Grok Build compacts at a percent of the window of its own, and with no
+  // size typed for it or for every agent, that is where it compacts
+  // (settings.ForAgent: @taktoshilite on X, a 1M model compacted at 27%)
+  const sub = kind === "grok"
+    ? t("Grok Build compacts at 85% of the window, or at the size picked; a smaller size is faster and cheaper. magpie's models only: a subscription's own models keep their own.")
+    : t("{agent} compacts at 272K or the size picked; the full window is slower and costlier. magpie's models only: a subscription's own models keep their own.", { agent: a.name });
+  who.append(el("div", "name", t("Long conversations")), el("div", "sub", sub));
+  row.append(who, box);
+  // what Codex's own config holds back, said under the row (renderAgentPrefs)
+  const held = el("div", "compact-helds");
+  let drawn;
+  const draw = () => {
+    if (kind === "codex") held.replaceChildren(...list.querySelectorAll("#fullContextSegs .compact-held"));
+    // the opened row is built before the settings are read; drawn again then,
+    // and only when its values changed, so the page under it holds still
+    const s = prefs || {}, own = (s.agentCompacts || {})[kind];
+    const key = JSON.stringify([own, s.compactAt, s.fullContext]);
+    if (key === drawn) return;
+    drawn = key;
+    const full = own ? !!own.full : !!s.fullContext || (kind === "grok" && !s.compactAt);
+    const at = own ? own.at || 0 : s.compactAt || 0;
+    const set = (body) => writingPrefs(api("settings/agent-compact", { agent: kind, own: true, ...body }))
+      .then((ns) => { prefs = ns; renderSettings(); if (row.isConnected) draw(); }).catch(settingsErr);
+    const size = contextsText({ "*": at || 272000 });
+    const sg = segs([["at", t("Compact at {n}", { n: size.toUpperCase() })], ["full", t("Full window")]], full ? "full" : "at",
+      (v) => set({ full: v === "full", at }));
+    const num = input(at ? size : "", "272k");
+    num.className = "words compact-num";
+    num.hidden = full;
+    num.title = t("Compact at");
+    num.setAttribute("aria-label", t("Compact at"));
+    num.onchange = () => {
+      const r = parseContexts(num.value);
+      if (r.error || Object.keys(r.map).some((k) => k !== "*")) return status(t("Compact at: {v} is not a number of tokens like 272k", { v: num.value.trim() }), "err");
+      set({ full: false, at: r.map["*"] || 0 });
+    };
+    const line = el("div", "compact-at");
+    line.append(sg, num);
+    box.replaceChildren(line, held);
+  };
+  draw();
+  list.querySelector(".agent-compact")?.remove();
+  list.querySelectorAll(".claude-cache, .claude-attribution").forEach((r) => r.remove());
+  // every agent's row gives its place to this one (app.css .own-compact)
+  list.classList.add("own-compact");
+  const above = list.querySelector("#fullContextRow");
+  above ? above.after(row) : list.append(row);
+  if (kind === "claude") {
+    const options = claudeOptions(list, a);
+    row.after(...claudeCacheRows(options), claudeAttributionRow(options));
+  }
+  // every agent's values, and Codex's hints, change when that row is drawn
+  const seen = new MutationObserver(() => row.isConnected ? draw() : seen.disconnect());
+  // Details can build this list before attaching it to the page.
+  const segsBox = list.querySelector("#fullContextSegs");
+  if (segsBox) seen.observe(segsBox, { childList: true });
+};
+
+function claudeOptions(list, a) {
+  const remote = a.id.startsWith("claude@wsl:");
+  const draws = [];
+  let current = null;
+  const refresh = (next) => {
+    current = next;
+    draws.forEach((draw) => draw());
+  };
+  const report = (err) => { if (list.isConnected) settingsErr(err); };
+  if (remote) api("settings/claude-options/" + encodeURIComponent(a.id)).then(refresh, report);
+  return {
+    get: () => remote ? current : prefs || {},
+    watch: (row, draw) => {
+      if (remote) draws.push(() => { if (row.isConnected) draw(); });
+      else {
+        const seen = new MutationObserver(() => row.isConnected ? draw() : seen.disconnect());
+        const box = list.querySelector("#fullContextSegs");
+        if (box) seen.observe(box, { childList: true });
+      }
+    },
+    set: (path, body, draw) => {
+      if (remote) api(path, { agent: a.id, ...body }).then(refresh, report);
+      else writingPrefs(api(path, body)).then((ns) => {
+        prefs = ns;
+        renderSettings();
+        draw();
+      }).catch(settingsErr);
+    },
+  };
+}
+
+// Claude Code's prompt cache, beside its compaction (Linka on Discord: the
+// Usage card offers no way to change one that is already the cheapest):
+// the main conversation's and the subagents', each 5 min, 1 hour or
+// Claude Code's own default, which takes the key out of its settings.json
+// (agent.ClaudeCacheSet). One a variable sets shows it, unchangeable here.
+function claudeCacheRows(options) {
+  const KNOBS = [["cache_ttl", "Prompt cache · main conversation"], ["subagent_cache_ttl", "Prompt cache · subagents"]];
+  const OPTS = [["", "Claude Code's default"], ["5m", "5 min"], ["1h", "1 hour"]];
+  return KNOBS.map(([knob, label]) => {
+    const row = el("div", "row pref claude-cache");
+    row.dataset.knob = knob;
+    const who = el("div", "who"), val = el("div", "val");
+    who.append(el("div", "name", t(label)));
+    row.append(who, val);
+    let drawn;
+    const draw = () => {
+      const own = options.get();
+      const c = (own?.claudeCache || []).find((x) => x.knob === knob) || {};
+      const key = JSON.stringify([!!own, c]);
+      if (key === drawn) return;
+      drawn = key;
+      const cur = c.value || "", known = OPTS.find(([v]) => v === cur);
+      const b = el("button", "sess-pick");
+      b.type = "button";
+      b.setAttribute("aria-label", t(label));
+      b.setAttribute("aria-haspopup", "menu");
+      b.setAttribute("aria-expanded", "false");
+      b.append(el("span", "", own ? (known ? t(known[1]) : cur) : "—"), svg(CHEV, 11, 1.6));
+      b.disabled = !own || !!c.locked;
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (b.classList.contains("open")) return closeProtoMenu();
+        openProtoMenu(b, OPTS.map(([v, name]) => ({ v, name, note: "" })), cur, (v) => {
+          if (v === cur) return;
+          options.set("settings/claude-cache", { knob, value: v }, () => { if (row.isConnected) draw(); });
+        }, label, "sess-menu", "right");
+      };
+      val.replaceChildren(b);
+      who.querySelector(".sub")?.remove();
+      if (c.locked) who.append(el("div", "sub", t("{name} is set and comes first", { name: c.locked })));
+    };
+    draw();
+    options.watch(row, draw);
+    return row;
+  });
+}
+
+// Claude Code's Co-Authored-By trailer on the commits it makes (9_bishi on
+// X): On is Claude Code's own default, Off writes attribution.commit = "" in
+// its settings.json (agent.ClaudeAttributionSet). The user's own trailer
+// text is shown as it is and not changed here.
+function claudeAttributionRow(options) {
+  const label = "Commit signature (Co-Authored-By)";
+  const row = el("div", "row pref claude-attribution");
+  const who = el("div", "who"), val = el("div", "val");
+  who.append(el("div", "name", t(label)));
+  row.append(who, val);
+  let drawn;
+  const draw = () => {
+    const own = options.get();
+    const cur = own ? own.claudeAttribution || "on" : "";
+    if (cur === drawn) return;
+    drawn = cur;
+    const b = el("button", "sess-pick");
+    b.type = "button";
+    b.setAttribute("aria-label", t(label));
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.append(el("span", "", cur ? t(cur === "off" ? "Off" : cur === "custom" ? "Your own text" : "On") : "—"), svg(CHEV, 11, 1.6));
+    b.disabled = !cur || cur === "custom";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, [["on", "On"], ["off", "Off"]].map(([v, name]) => ({ v, name, note: "" })), cur, (v) => {
+        if (v === cur) return;
+        options.set("settings/claude-attribution", { on: v === "on" }, () => { if (row.isConnected) draw(); });
+      }, label, "sess-menu", "right");
+    };
+    val.replaceChildren(b);
+  };
+  draw();
+  options.watch(row, draw);
+  return row;
+}
+
+// Where in its window the agent compacts, a percent (moooyo on Discord:
+// compact once 65% of the context is used), for the agents with a knob of
+// their own for it (settings.CompactPctAgents). The window is the one Long
+// conversations gives the agent; Default leaves the agent's own. Seldom
+// changed, so it sits under Advanced.
+const PCT_AGENTS = ["codex", "claude", "grok", "qwen"];
+const PCTS = [50, 60, 65, 70, 75, 80, 85, 90];
+function compactPctRow(a) {
+  const kind = kindOf(a);
+  if (!PCT_AGENTS.includes(kind)) return null;
+  const label = "Compact at";
+  const row = el("div", "row pref compact-pct");
+  row.dataset.agent = kind;
+  const who = el("div", "who"), val = el("div", "val");
+  who.append(el("div", "name", t(label)));
+  row.append(who, val);
+  const name = (p) => p ? t("{n}% of the window", { n: p }) : t("Default");
+  let drawn;
+  const draw = () => {
+    const cur = prefs ? (prefs.agentCompactPcts || {})[kind] || 0 : -1;
+    if (cur === drawn) return;
+    drawn = cur;
+    const b = el("button", "sess-pick");
+    b.type = "button";
+    b.setAttribute("aria-label", t(label));
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.append(el("span", "", cur < 0 ? "—" : name(cur)), svg(CHEV, 11, 1.6));
+    b.disabled = cur < 0;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      const ps = cur && !PCTS.includes(cur) ? [...PCTS, cur].sort((x, y) => x - y) : PCTS;
+      openProtoMenu(b, [0, ...ps].map((p) => ({ v: String(p), name: name(p), note: "" })), String(cur), (v) => {
+        if (Number(v) === cur) return;
+        writingPrefs(api("settings/agent-compact-pct", { agent: kind, pct: Number(v) })).then((ns) => {
+          prefs = ns;
+          renderSettings();
+          if (row.isConnected) draw();
+        }).catch(settingsErr);
+      }, label, "sess-menu", "right");
+    };
+    val.replaceChildren(b);
+  };
+  draw();
+  // drawn again with the settings, each time they are (renderAgentPrefs)
+  const box = document.getElementById("fullContextSegs");
+  let placed = false;
+  const seen = new MutationObserver(() => {
+    if (!row.isConnected && placed) return seen.disconnect();
+    placed ||= row.isConnected;
+    draw();
+  });
+  if (box) seen.observe(box, { childList: true });
+  return row;
+}
+
+// The user's own settings of the agent's (agent.Field.Own: Claude Code's
+// permission mode, EricChenChannel on X), seldom changed, so folded under
+// Advanced after the sheet's list; written in the agent's own config, never
+// taken back when magpie lets go of the agent. The compaction percent
+// (compactPctRow) comes first in the same fold.
+function ownFieldsFold(list, a) {
+  const own = (a.own || []).filter((f) => !f.setting || f.setting.advanced);
+  const pct = compactPctRow(a);
+  if (!own.length && !pct) return;
+  // built at once where the list is placed already (Details measures its
+  // height right after), else once the sheet has placed it
+  const build = () => {
+    if (!list.parentNode) return;
+    list.parentNode.querySelector(":scope > .own-fields")?.remove();
+    const [fold, inner] = advFold({ cls: "own-fields", inner: "list prefs" });
+    if (pct) inner.append(pct);
+    for (const f of own) {
+      if (f.setting) {
+        inner.append(settingRow(a, f));
+        continue;
+      }
+      const label = f.label[0].toUpperCase() + f.label.slice(1);
+      const row = el("div", "row pref own-field");
+      row.dataset.key = f.key;
+      const who = el("div", "who"), val = el("div", "val");
+      who.append(el("div", "name", t(label)));
+      row.append(who, val);
+      const draw = (cur) => {
+        const opts = [{ v: "", name: "Not set", note: "" }, ...f.options.map((o) => ({ v: o.value, name: o.label || o.value, note: o.note || "" }))];
+        const known = opts.find((o) => o.v === cur);
+        const b = el("button", "sess-pick");
+        b.type = "button";
+        b.setAttribute("aria-label", t(label));
+        b.setAttribute("aria-haspopup", "menu");
+        b.setAttribute("aria-expanded", "false");
+        b.append(el("span", "", known ? t(known.name) : cur), svg(CHEV, 11, 1.6));
+        b.onclick = (e) => {
+          e.stopPropagation();
+          if (b.classList.contains("open")) return closeProtoMenu();
+          openProtoMenu(b, opts, cur, (v) => {
+            if (v === cur) return;
+            api("set", { agent: a.id, field: f.key, value: v }).then((ns) => {
+              state = ns;
+              if (row.isConnected) draw(v);
+              status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok");
+            }, (err) => status(t(err.message), "err"));
+          }, label, "sess-menu", "right");
+        };
+        val.replaceChildren(b);
+      };
+      draw(f.value || "");
+      inner.append(row);
+    }
+    list.after(fold);
+  };
+  if (list.parentNode) build();
+  else queueMicrotask(build);
+}
+
+// A setting a plugin's agent declares (agent.settings: FremontDango's
+// claude-split, 11-30), drawn as magpie's own rows are: its label and the
+// plugin's hint, a toggle or a few choices as segments, more choices in
+// the app's menu, text in a field. Nothing in its file shows the default,
+// and nothing is written until the user picks.
+function settingRow(a, f) {
+  const s = f.setting, label = inLang(s.labels, s.label);
+  const row = el("div", "row pref ag-setting");
+  row.dataset.key = f.key;
+  const who = el("div", "who"), val = el("div", "val");
+  who.append(el("div", "name", label));
+  const hint = inLang(s.hints, s.hint);
+  if (hint) who.append(el("div", "sub", hint));
+  who.title = t("Written in {file}: {keys}", { file: s.file, keys: s.path });
+  row.append(who, val);
+  const write = (v, back) => api("set", { agent: a.id, field: f.key, value: v }).then((ns) => {
+    state = ns;
+    f.value = v;
+    status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok");
+  }, (err) => { status(t(err.message), "err"); back(); });
+  const draw = () => {
+    const cur = f.value || s.default;
+    const opts = s.type === "toggle" ? [["false", t("Off")], ["true", t("On")]]
+      : (s.options || []).map((o) => [o.value, inLang(o.labels, o.label || o.value)]);
+    if (s.type === "text") {
+      const box = input(f.value || "", s.default);
+      box.className = "words";
+      box.setAttribute("aria-label", label);
+      let was = f.value || "";
+      box.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") box.blur();
+        else if (e.key === "Escape") { box.value = was; box.blur(); }
+      };
+      box.onchange = () => {
+        const v = box.value.trim();
+        if (v === was) return;
+        const old = was;
+        was = v;
+        write(v, () => { was = old; box.value = old; });
+      };
+      return val.replaceChildren(box);
+    }
+    // a few short ones side by side, as magpie's own rows have them
+    if (opts.length <= 3 && opts.every(([, n]) => n.length <= 16)) {
+      const box = segs(opts, cur, (v) => { if (v !== (f.value || s.default)) write(v, draw); });
+      box.setAttribute("aria-label", label);
+      return val.replaceChildren(box);
+    }
+    const b = el("button", "sess-pick");
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    const known = opts.find(([v]) => v === cur);
+    b.append(el("span", "", known ? known[1] : cur), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, opts.map(([v, name]) => ({ v, name, literalName: true, note: "" })), cur, (v) => {
+        if (v === f.value) return;
+        write(v, draw).then(() => { if (row.isConnected) draw(); });
+      }, label, "sess-menu", "right");
+    };
+    val.replaceChildren(b);
+  };
+  draw();
+  return row;
+}
+
+// compactOwnLines says, under every agent's Long conversations (box), which
+// agents have one of their own and so don't follow it, each with a way to
+// follow it again. With no Agents page (a gateway in Docker) an agent's own
+// row is nowhere to be seen, and Claude Code kept 272K whatever every
+// agent's said (zjy040525 on X). Not .compact-held: Codex's own row takes
+// those (compactFill).
+window.compactOwnLines = function (box, s) {
+  box.querySelectorAll(".compact-own").forEach((l) => l.remove());
+  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build"]]) {
+    const own = (s.agentCompacts || {})[kind];
+    if (!own) continue;
+    const what = own.full ? t("Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });
+    const line = box.appendChild(el("div", "compact-own", t("{agent} has its own: {what}", { agent: name, what })));
+    line.dataset.agent = kind;
+    const go = line.appendChild(el("button", "text", t("Follow this one")));
+    go.type = "button";
+    go.onclick = () => prefWrite(api("settings/agent-compact", { agent: kind, own: false }));
+  }
+};
+
+// Its own context windows come in the same sheet, last (agentwindow.js).
+window.agentCompactFill = function (list, a, ids) {
+  if (ids.includes("fullContextRow")) compactFill(list, a);
+  for (const f of a.own || []) if (f.setting && !f.setting.advanced) list.append(settingRow(a, f));
+  ownFieldsFold(list, a);
+  if (a.fields.length) import("./agentwindow.js").then(() => agentWindowFill(list, a), () => {});
+};

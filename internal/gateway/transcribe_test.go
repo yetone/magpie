@@ -217,8 +217,11 @@ func TestTranscriptionRefusals(t *testing.T) {
 	if code, _, raw := postAudio(t, s, "/v1/audio/transcriptions", "application/json", []byte(`{"model":"ears/whisper-1"}`)); code != 400 || !strings.Contains(raw, "multipart/form-data") {
 		t.Fatalf("json: %d %s", code, raw)
 	}
+	// a form that names no model takes Settings › Models › Speech's; with
+	// it off there is none (speech_pick_test.go has the rest)
+	pickSpeech(t, "off", "")
 	nameless, nctype := audioFormBody(t, "language", "en")
-	if code, _, raw := postAudio(t, s, "/v1/audio/transcriptions", nctype, nameless); code != 400 || !strings.Contains(raw, "name the model") {
+	if code, _, raw := postAudio(t, s, "/v1/audio/transcriptions", nctype, nameless); code != 400 || !strings.Contains(raw, "speech to text is off") {
 		t.Fatalf("no model: %d %s", code, raw)
 	}
 	none, ntype := audioFormBody(t, "model", "nobody/whisper-1")

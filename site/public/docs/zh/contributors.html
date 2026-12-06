@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>贡献墙 · magpie 文档</title>
+<meta name="description" content="反馈、建议和代码进入了 magpie 的每一个人，以及由此带来的版本。">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa">
+<script>
+(() => {
+  let mode = "system";
+  try { mode = localStorage.getItem("theme") || "system"; } catch {}
+  const q = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const t = mode === "system" ? (q.matches ? "dark" : "light") : mode;
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b0b0c" : "#fafafa";
+    document.querySelectorAll("button.theme").forEach((b) => { b.dataset.mode = mode; b.title = "Theme: " + mode; });
+  };
+  q.addEventListener("change", () => mode === "system" && apply());
+  window.setTheme = (m) => { mode = m; try { m === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", m); } catch {} apply(); };
+  window.themeMode = () => mode;
+  apply();
+})();
+</script>
+<script>try{if(/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent)||localStorage.getItem("omarchy")||/[?&]omarchy=/.test(location.search))document.write('<script src="/omarchy.js"><\/script>')}catch(e){}</script>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon-256.png">
+<link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/contributors">
+<link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/contributors">
+<link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/contributors">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/contributors">
+<link rel="canonical" href="https://usemagpie.ai/docs/zh/contributors">
+<link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
+<meta property="og:title" content="贡献墙">
+<meta property="og:description" content="谁帮助了 magpie，按版本列出。">
+<meta property="og:image" content="https://usemagpie.ai/img/og.png">
+<meta property="og:url" content="https://usemagpie.ai/docs/zh/contributors">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="/zh/"><img class="bird" src="/img/magpie-small.svg" alt="">magpie <small>文档</small></a>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a class="toc-only" href="/docs/zh/remote">远程 magpie</a>
+    <a class="toc-only" href="/docs/zh/docker">Docker</a>
+    <a class="toc-only" href="/docs/zh/privacy">隐私</a>
+    <a class="toc-only" href="/docs/zh/masking">本地脱敏</a>
+    <a class="toc-only" href="/docs/zh/mcp-router">MCP 路由</a>
+    <a class="toc-only" href="/docs/zh/library">资源库</a>
+    <a class="toc-only" href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a class="toc-only" href="/docs/zh/local-models">本地模型</a>
+    <a class="toc-only" href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+  <div class="langs">
+    <button class="icon-btn lang" type="button" aria-label="语言" title="语言" aria-haspopup="true" aria-expanded="false" aria-controls="langs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.75 2.55 3.83 2.55 6.25S9.7 12.5 8 14.25M8 1.75C6.3 3.5 5.45 5.58 5.45 8S6.3 12.5 8 14.25"/></svg></button>
+    <div class="lang-menu" id="langs" hidden>
+      <a href="/docs/contributors" hreflang="en" lang="en">English</a>
+      <a href="/docs/zh/contributors" hreflang="zh" lang="zh">中文</a>
+      <a href="/docs/ja/contributors" hreflang="ja" lang="ja">日本語</a>
+    </div>
+  </div>
+  <a class="icon-btn" href="https://discord.gg/vGSnD3ZKQF" aria-label="magpie on Discord" title="Join us on Discord"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a>
+  <a class="icon-btn" href="https://github.com/yetone/magpie" aria-label="magpie on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+  <button class="icon-btn theme" type="button" aria-label="Theme" title="Theme: system"><svg class="i-system" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.25V14"/></svg><svg class="i-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="i-dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></svg></button>
+  <a class="btn small" href="/#get">下载</a>
+</div></nav>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <p>贡献墙</p>
+    <a href="#overview">概览</a>
+    <a href="#list">名单</a>
+    <a href="#how">名单怎么来的</a>
+    <a href="#claim">认领卡片</a>
+    <a href="#leave">不想被列出</a>
+  </aside>
+
+  <article>
+    <p class="eyebrow" id="overview">文档 · 贡献墙</p>
+    <h1>贡献墙</h1>
+    <p class="lede">magpie 是被告诉我们哪里坏了、还缺什么的人塑造出来的。下面每个人都在 magpie 或其<a href="https://github.com/magpie-community/plugins">社区插件</a>的历史里被记了名，后面是他们的反馈、建议或代码进入的版本，新的在前。谢谢你们。</p>
+    <p>这里每个人都有一张自己的卡片，<a href="/cards?lang=zh">翻翻整副卡组</a>。</p>
+
+    <div id="replay" class="replay" data-no-record hidden></div>
+
+    <h2 id="list"><a class="anchor" href="#list">名单</a></h2>
+    <div id="wall"><p>名单在每次部署网站时从 git 历史生成，现在暂时不在这里。<a href="https://github.com/yetone/magpie-releases/releases">GitHub</a> 上每个版本的更新说明末尾都列出了这次感谢的人。</p></div>
+
+    <h2 id="how"><a class="anchor" href="#how">名单怎么来的</a></h2>
+    <p>进入某个已发布的 magpie 版本或社区插件版本（显示为 <code>插件 版本</code>）的提交满足下面任意一条，就会列出这个名字：</p>
+    <ul>
+      <li>提交标题里记了这个人，比如 <code>(name on Discord)</code> 或 <code>(spotted by @login)</code>；</li>
+      <li>提交说明里写了是这个人反馈或提出的，比如 <code>Reported on X by @name</code>、<code>name on X: …</code>、<code>name (Discord #feedback): …</code>、<code>Thanks to name on Discord</code> 或 <code>Reported-by: name (Discord)</code>；</li>
+      <li>提交提到的 issue 或 pull request（<code>#1234</code>、<code>plugins#56</code>）是这个人在 GitHub 上开的；</li>
+      <li>提交是这个人写的，或者这个人是共同作者。</li>
+    </ul>
+    <p>只用这些历史里本来就公开的名字，按那里的写法；不显示任何邮箱。维护者、编码代理和机器人不列出。带 GitHub 链接的名字就是那个账号，为它<a href="#claim">认领</a>的 X 和 Discord 账号也列在这个名字下；名字下面的平台是反馈的来源。每次部署网站时名单会更新，每个版本的更新说明也按同样的方式感谢这次的人。</p>
+    <p>名字旁的数字是名下列出的改动数，名单按它从多到少排；一样多的，最近有版本的在前。它只数历史里记了名的改动：没带来改动的反馈、提交里没写下的致谢都不在里面。</p>
+
+    <h2 id="claim"><a class="anchor" href="#claim">认领卡片</a></h2>
+    <p>你在 Discord、X 和 GitHub 上的致谢可以合成一张卡片，列在你的 GitHub 名字下：</p>
+    <ol>
+      <li>在 GitHub 资料的 Social accounts 里加上 <code>https://x.com/你的用户名</code> 和 <code>https://discord.com/users/你的用户ID</code>（Discord 里打开 用户设置 › 高级 › 开发者模式，再右键自己的名字 › 复制用户 ID）。</li>
+      <li>用每个账号各告诉我们一次你的 GitHub 名字：Discord 账号在 magpie 的 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 里说，X 账号回复 <a href="https://x.com/magpie_router">@magpie_router</a>。</li>
+    </ol>
+    <p>下次部署起生效，只在你的 GitHub 资料还列着这些账号时算数。如果已经有提交以你的 GitHub 名字致谢，X 只要加上链接就够了。</p>
+
+    <h2 id="leave"><a class="anchor" href="#leave">不想被列出</a></h2>
+    <p>如果不想出现在这里或更新说明里，在 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 说一声、<a href="https://github.com/yetone/magpie/issues/new">开一个 issue</a>，或者发 pull request 把名字加进 <a href="https://github.com/yetone/magpie/blob/main/site/contributors-exclude.txt"><code>site/contributors-exclude.txt</code></a>。下次部署和下个版本起就不再列出。名字写错或漏了，也一样告诉我们。</p>
+  </article>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 magpie · MIT</span>
+  <div class="links">
+    <a href="/zh/">首页</a>
+    <a href="/docs/zh/start">快速上手</a>
+    <a href="/docs/zh/intent">意图路由</a>
+    <a href="/docs/zh/plugins">插件开发</a>
+    <a href="/docs/zh/remote">远程 magpie</a>
+    <a href="/docs/zh/docker">Docker</a>
+    <a href="/docs/zh/privacy">隐私</a>
+    <a href="/docs/zh/masking">本地脱敏</a>
+    <a href="/docs/zh/mcp-router">MCP 路由</a>
+    <a href="/docs/zh/library">资源库</a>
+    <a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a href="/docs/zh/local-models">本地模型</a>
+    <a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
+    <a href="/docs/zh/import">Add to magpie</a>
+    <a href="/docs/zh/integrate">接入应用</a>
+    <a href="https://github.com/yetone/magpie">GitHub</a>
+    <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/zh/contributors">贡献墙</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const next = { system: "light", light: "dark", dark: "system" };
+  document.querySelectorAll("button.theme").forEach((b) => {
+    b.dataset.mode = themeMode();
+    b.title = "Theme: " + themeMode();
+    b.addEventListener("click", () => setTheme(next[themeMode()]));
+  });
+
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "已复制"; setTimeout(() => (b.textContent = "复制"), 1400);
+    } catch {}
+  }));
+})();
+</script>
+<script src="/contributors-replay.js"></script>
+<script src="/docs.js"></script>
+<script src="/wall.js"></script>
+</body>
+</html>

@@ -30,12 +30,63 @@
 <link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/privacy">
 <link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/privacy">
 <link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/privacy">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/privacy">
+<link rel="canonical" href="https://usemagpie.ai/docs/zh/privacy">
 <link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
 <meta property="og:title" content="隐私">
 <meta property="og:description" content="magpie 自己发出的所有内容，以及怎么关掉。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/privacy">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "隐私",
+   "description": "magpie 自己会发出什么、发到哪里：每天一次的用户计数、更新检查和其他公开列表、usemagpie.ai 能看到什么、OTLP 导出，以及关闭它们的每个开关。",
+   "inLanguage": "zh-CN",
+   "url": "https://usemagpie.ai/docs/zh/privacy",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/zh/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "文档",
+     "item": "https://usemagpie.ai/docs/zh/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "隐私",
+     "item": "https://usemagpie.ai/docs/zh/privacy"
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 
@@ -49,6 +100,16 @@
     <a class="toc-only" href="/docs/zh/remote">远程 magpie</a>
     <a class="toc-only" href="/docs/zh/docker">Docker</a>
     <a class="toc-only" href="/docs/zh/privacy">隐私</a>
+    <a class="toc-only" href="/docs/zh/masking">本地脱敏</a>
+    <a class="toc-only" href="/docs/zh/mcp-router">MCP 路由</a>
+    <a class="toc-only" href="/docs/zh/library">资源库</a>
+    <a class="toc-only" href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a class="toc-only" href="/docs/zh/local-models">本地模型</a>
+    <a class="toc-only" href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
     <a href="/docs/zh/import">Add to magpie</a>
     <a href="/docs/zh/integrate">接入应用</a>
     <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
@@ -77,6 +138,7 @@
     <a href="#site">usemagpie.ai 能看到什么</a>
     <a href="#lists">magpie 拉取的公开列表</a>
     <a href="#otel">OTLP 导出</a>
+    <a href="#masking">发给供应商的内容脱敏</a>
     <a href="#why">为什么计数默认开启</a>
   </aside>
 
@@ -107,7 +169,10 @@
       <li><b>供应商</b>：开启的供应商。预设的 ID（<code>deepseek</code>）、订阅的（<code>codex</code>、<code>copilot</code>）、已知社区插件的（<code>plugin:kiro</code>）。你自己添加的供应商只记作 <code>custom</code>，其他插件只记作 <code>plugin</code>。</li>
       <li><b>模型</b>：接入的 agent 设定的模型，记为供应商 ID 加厂商模型 ID（<code>deepseek/deepseek-v4</code>）。密钥类供应商上 <a href="https://models.dev">models.dev</a> 没收录的模型 ID（本地模型、微调模型）只记作 <code>&lt;供应商&gt;/other</code>；你自己供应商上的模型记作 <code>custom</code>；路由组记作 <code>group</code>。</li>
     </ul>
-    <p>同时发送 <code>magpie partner</code> 事件：添加供应商页里排在最前的每个合作伙伴，按它的 ID，在已结束的某一天里被展示、行被打开、Key 页面被打开、从它添加供应商的次数（<code>what</code>：<code>shown</code>、<code>opened</code>、<code>keys</code>、<code>added</code>；每天每项最多 20 次，添加最多 5 次）。只有次数，从不包含你自己的供应商。</p>
+    <p>同时发送 <code>magpie partner</code> 事件：添加供应商页或插件页 Discover 里排在最前的每个合作伙伴，按它的 ID，在已结束的某一天里被展示、行被打开、Key 页面被打开、从它添加供应商或安装它的插件的次数（<code>what</code>：<code>shown</code>、<code>opened</code>、<code>keys</code>、<code>added</code>；每天每项最多 20 次，添加最多 5 次），以及它所在的位置（<code>slot</code>：<code>providers</code> 或 <code>plugins</code>）。只有次数，从不包含你自己的供应商。<code>magpie page</code> 事件记录那一天插件页被打开的次数（<code>page</code>：<code>plugins</code>；最多 20 次）。</p>
+    <p id="plugins">这部分开着时，magpie 当天还会告诉 <code>usemagpie.ai</code> 装了 Discover 里列出的哪些插件（且已开启），让 Discover 显示每个插件有多少人在用：<code>POST /api/plugins/report</code>，带同一个随机 ID 和插件的 npm 包名；打了 <code>magpie-plugin</code> 标签的仓库记作 <code>github:owner/repo</code>（最多 50 个）。来自本地文件夹、私有仓库或 Discover 没列出的包的插件，永远不会发送。同一次上报还会带上资源库里分给了 agent、且资源库市场随 magpie 自带列出的 MCP 服务器，只用市场 ID（<code>context7</code>、<code>io.github.owner/name</code>，最多 50 个），让市场把用的人最多的排在前面；你自己的服务器、只靠搜索找到的服务器永远不会发送，服务器的地址、命令和密钥也不会。在插件页点赞时发 <code>POST /api/plugins/like</code>，带 ID、插件名和点赞还是取消，只有本机装了的插件才能点赞；点过赞的插件记在 <code>plugin-likes.json</code>。网站只统计近 7 天上报过某个插件的 ID 数，30 天后删除上报记录；你的 IP 只以哈希形式保存一小时，用来限制请求频率。Discover 从 <code>GET /api/plugins/stats</code> 读取计数，这个请求不带 ID。代码见 <a href="https://github.com/yetone/magpie/blob/main/internal/stats/plugins.go">internal/stats/plugins.go</a> 和 <a href="https://github.com/yetone/magpie/blob/main/site/pluginstats.js">site/pluginstats.js</a>。</p>
+    <p id="groups">这部分开着时，如果你导入过别人在 <code>usemagpie.ai/groups</code> 分享的路由组，magpie 当天还会告诉网站你现在还留着其中哪些，让每个分享的路由组能显示有多少人在用：<code>POST /api/groups/report</code>，带同一个随机 ID 和分享的路由组的 ID（<code>usemagpie.ai/g/&lt;id&gt;</code>，最多 50 个）。你自己的路由组、从文字导入的路由组，以及路由组在你这里的名字和成员，都不会发送。从没导入过的电脑什么也不发。给分享的路由组点赞时发 <code>POST /api/groups/like</code>，带 ID、路由组和点赞还是取消。网站只统计近 7 天上报过某个路由组的 ID 数，30 天后删除上报记录。代码见 <a href="https://github.com/yetone/magpie/blob/main/internal/groupshare/groupshare.go">internal/groupshare/groupshare.go</a> 和 <a href="https://github.com/yetone/magpie/blob/main/site/groups.js">site/groups.js</a>。</p>
+    <p id="library">别人在 <code>usemagpie.ai/rules</code> 和 <code>usemagpie.ai/instructions</code> 分享的规则和指令也一样：如果你导入过，magpie 当天会告诉网站你现在还留着其中哪些：<code>POST /api/library/report</code>，带同一个随机 ID 和它们的分享 ID（<code>usemagpie.ai/r/&lt;id&gt;</code>、<code>usemagpie.ai/i/&lt;id&gt;</code>，最多 100 个）。你自己的规则和指令，以及它们在你这里的内容，都不会发送；从没导入过的电脑什么也不发。点赞时发 <code>POST /api/library/like</code>，带 ID、条目和点赞还是取消。网站只统计近 7 天上报过某个条目的 ID 数，30 天后删除上报记录。代码见 <a href="https://github.com/yetone/magpie/blob/main/internal/libshare/libshare.go">internal/libshare/libshare.go</a> 和 <a href="https://github.com/yetone/magpie/blob/main/site/libshares.js">site/libshares.js</a>。</p>
     <p>每个事件都带 <code>$process_person_profile: false</code>，PostHog 不为这个 ID 建用户档案。不发送名称、Base URL、账号、密钥、提示词、回复和用量。一整批大致如下：</p>
     <div class="code">
       <span class="lang">POST https://us.i.posthog.com/batch/</span>
@@ -130,7 +195,9 @@
     { &quot;event&quot;: &quot;magpie uses&quot;, &quot;properties&quot;: { &quot;kind&quot;: &quot;provider&quot;, &quot;id&quot;: &quot;custom&quot;, … } },
     { &quot;event&quot;: &quot;magpie uses&quot;, &quot;properties&quot;: { &quot;kind&quot;: &quot;model&quot;, &quot;id&quot;: &quot;deepseek/deepseek-v4&quot;, … } },
     { &quot;event&quot;: &quot;magpie partner&quot;, &quot;timestamp&quot;: &quot;2026-10-12T12:00:00Z&quot;,
-      &quot;properties&quot;: { &quot;id&quot;: &quot;&lt;partner id&gt;&quot;, &quot;what&quot;: &quot;shown&quot;, &quot;count&quot;: 3, &quot;day&quot;: &quot;2026-10-12&quot;, … } }
+      &quot;properties&quot;: { &quot;id&quot;: &quot;&lt;partner id&gt;&quot;, &quot;what&quot;: &quot;shown&quot;, &quot;count&quot;: 3, &quot;day&quot;: &quot;2026-10-12&quot;, &quot;slot&quot;: &quot;providers&quot;, … } },
+    { &quot;event&quot;: &quot;magpie page&quot;, &quot;timestamp&quot;: &quot;2026-10-12T12:00:00Z&quot;,
+      &quot;properties&quot;: { &quot;page&quot;: &quot;plugins&quot;, &quot;count&quot;: 2, &quot;day&quot;: &quot;2026-10-12&quot;, … } }
   ]
 }</pre>
     </div>
@@ -141,7 +208,7 @@
     <ul>
       <li>关掉 <span class="ui">设置</span> → <span class="ui">隐私</span> → <span class="ui">计入用户数</span>，或在 <code>settings.json</code> 里写 <code>"noStats": true</code>：整个每日计数。</li>
       <li>在 magpie 的环境变量里设 <code>DO_NOT_TRACK=1</code> 或 <code>MAGPIE_NO_STATS=1</code>（除空、<code>0</code>、<code>false</code> 之外的任何值）：整个每日计数，不管设置里怎么选。</li>
-      <li>关掉 <span class="ui">设置</span> → <span class="ui">隐私</span> → <span class="ui">分享我用的 agent、provider 和模型</span>，或 <code>"noUsageStats": true</code>：<code>magpie uses</code>、<code>magpie partner</code> 事件和 <code>magpie active</code> 里的数量；ID、版本和系统仍会发送。合作伙伴次数也不再记录。</li>
+      <li>关掉 <span class="ui">设置</span> → <span class="ui">隐私</span> → <span class="ui">分享我用的 agent、provider、模型和插件</span>，或 <code>"noUsageStats": true</code>：<code>magpie uses</code>、<code>magpie partner</code> 事件、<code>magpie active</code> 里的数量、<a href="#plugins">插件上报</a>和<a href="#groups">分享路由组的上报</a>；ID、版本和系统仍会发送。合作伙伴次数也不再记录。</li>
       <li>关掉 <span class="ui">设置</span> → <span class="ui">关于</span> → <span class="ui">自动更新</span>，或 <code>"noAutoUpdate": true</code>：magpie 自己向 <code>usemagpie.ai</code> 询问新版本（否则每 6 小时一次）。这不属于计数。</li>
     </ul>
     <p>设置里的改动在下一次每小时检查时生效，不用重启。<code>settings.json</code> 在 magpie 的文件夹里（见<a href="#files">下文</a>）：</p>
@@ -155,31 +222,59 @@
 }</pre>
     </div>
     <p><code>MAGPIE_STATS_HOST</code> 会把计数发到另一个主机（用于测试，设置后源码构建也会发送）。</p>
+    <p>magpie 启动的、或写进 agent 配置的 MCP 服务器，会被要求不发送它们自己的遥测：每个都设置 <code>DO_NOT_TRACK=1</code>，服务器另读自己的变量时也设置作者写明的那个（chrome-devtools-mcp、codegraph 等）。你在服务器上自己设的值会保留。关掉 <span class="ui">资源库</span> → <span class="ui">MCP</span> → <span class="ui">高级</span> → <span class="ui">关闭服务器遥测</span>，它们就照原样发送。</p>
 
     <h2 id="files"><a class="anchor" href="#files">本机上的文件</a></h2>
     <div class="table-wrap"><table>
       <tr><th>文件</th><th>用途</th></tr>
       <tr><td><code>install-id</code></td><td>随机 ID，第一次发送计数时生成</td></tr>
       <tr><td><code>stats-sent</code></td><td>上次发送的日期（UTC），保证每天只发一次</td></tr>
+      <tr><td><code>plugin-likes.json</code></td><td>你在 Discover 里点过赞的插件</td></tr>
+      <tr><td><code>shared-groups.json</code></td><td>你分享的路由组（各自的链接和修改它所用的 token）、你从链接导入的路由组和导入的版本，以及你点过赞的分享路由组</td></tr>
+      <tr><td><code>shared-library.json</code></td><td>你分享的规则和指令（各自的链接和修改它所用的 token）、你从市场导入的规则和指令及各自来自哪个分享，以及你点过赞的条目</td></tr>
       <tr><td><code>partner-counts.json</code>（缓存文件夹）</td><td>还没发送的合作伙伴次数，最多保留 14 天</td></tr>
     </table></div>
     <p><code>install-id</code> 和 <code>stats-sent</code> 在 magpie 的文件夹里：macOS 和 Linux 上是 <code>~/.config/magpie</code>，Windows 上是 <code>%USERPROFILE%\.config\magpie</code>，设置了 <code>$XDG_CONFIG_HOME</code> 时是 <code>$XDG_CONFIG_HOME/magpie</code>，便携版则在它的数据文件夹里。<code>partner-counts.json</code> 在 <code>~/.cache/magpie</code>（或 <code>$XDG_CACHE_HOME/magpie</code>，便携版数据文件夹里的 <code>cache</code>）。这些文件都可以删：删掉 <code>install-id</code> 后，下次发送会生成新的随机 ID，你会被算作新用户；关掉计数后，它们都不会再写入。</p>
+    <p>请求存档（<span class="ui">用量</span>页请求列表上方的<span class="ui">请求存档</span>开关）<b>默认关闭</b>。同步没有 S3 存储桶或 Azure Blob 容器时打开它，每次经过网关的调用的请求头和正文会存到 magpie 文件夹里的 <code>request-archive</code>，一次调用一个文件，只有你的用户能读，密钥按 S3 存档同样的方式遮掉。它最多占 1 GiB（settings.json 里的 <code>requestArchiveLocalMB</code>），超过后先删最早的调用。这个开关只属于这台电脑，同步不会在别的电脑上把它打开。有存储桶或容器时调用存到那里（那里同样最多 1 GiB，<code>requestArchiveMB</code>，超过时先删除最早的），这里不写任何东西。这个文件夹随时可以删。</p>
+    <p>应用会把它做了什么写进日志 <code>app.log</code>：macOS 上在 <code>~/Library/Logs/magpie</code>，Windows 上在 <code>%LOCALAPPDATA%\magpie\logs</code>，Linux 上在 <code>~/.local/state/magpie</code>（见 <a href="/docs/zh/start#log">magpie 的日志在哪里？</a>），只有你的用户能读。它记下 magpie 做了什么和遇到的错误，从不记密钥、提示词或回复，除非你发出去，否则只留在你的电脑上。它最多 5 MiB，另留一个更早的 <code>app.old.log</code>。随时可以删。</p>
 
     <h2 id="site"><a class="anchor" href="#site">usemagpie.ai 能看到什么</a></h2>
     <p>magpie 会向自己的网站请求几样东西，不受隐私设置影响，就像任何应用访问自己的更新服务器。这些请求都不带安装 ID 或账号。</p>
     <ul>
-      <li><code>/api/latest</code>：更新信息，每 6 小时一次（开了 <code>noAutoUpdate</code> 则不请求），带 <code>?lang=</code> 取对应语言的说明。<code>/api/notes</code> 在更新后给出“新功能”。</li>
-      <li><code>/api/partners</code>：添加供应商页的合作伙伴列表，每 6 小时一次。在有合作伙伴上架时，每十次拉取记一次 <code>magpie partners fetch</code> 事件，附 Cloudflare 给出的国家。</li>
-      <li><code>/go/&lt;合作伙伴&gt;/site</code> 和 <code>/go/&lt;合作伙伴&gt;/keys</code>：在浏览器里打开合作伙伴的官网和 Key 页面链接时，先记一次 <code>magpie partner go</code>（哪个合作伙伴、哪个链接、地区、国家），再跳转。</li>
+      <li><code>/api/latest</code>：更新信息，每 6 小时一次（开了 <code>noAutoUpdate</code> 则不请求），带 <code>?lang=</code> 取对应语言的说明；<span class="ui">设置</span> → <span class="ui">关于</span> → <span class="ui">更新渠道</span>选了稳定版或每日版时还带 <code>?channel=stable</code> 或 <code>?channel=daily</code>；新安装的 magpie 也会请求一次 <code>?channel=stable</code>，若自己就是稳定版，便留在稳定版。两者都不含你是谁。<code>/api/notes</code> 在更新后给出“新功能”。</li>
+      <li><code>/files/&lt;版本&gt;/&lt;文件&gt;</code>：更新和安装脚本下载的发布文件，由 Cloudflare R2 提供；站点上没有的文件会转到 github.com。不做任何统计。</li>
+      <li><code>/api/partners</code>：添加供应商页和插件页的合作伙伴列表，每 6 小时一次。在有合作伙伴上架时，每十次拉取记一次 <code>magpie partners fetch</code> 事件，附 Cloudflare 给出的国家。</li>
+      <li><code>/go/&lt;合作伙伴&gt;/site</code> 和 <code>/go/&lt;合作伙伴&gt;/keys</code>：在浏览器里打开合作伙伴的官网和 Key 页面链接时，先记一次 <code>magpie partner go</code>（哪个合作伙伴、哪个链接、地区、所在位置、国家），再跳转。</li>
+      <li><code>/api/plugins/stats</code>：Discover 里每个插件的在用人数和点赞数，以及资源库市场里每个 MCP 服务器的在用人数，最多每小时取一次，不带 ID；<a href="#plugins">插件上报</a>和点赞带 ID，只在开着分享时发送。</li>
+      <li><code>/api/shares</code>：只在你分享一个 Artifact 时（<span class="ui">使用</span> → <span class="ui">Artifacts</span> → <span class="ui">分享…</span>，或 <code>magpie artifacts share</code>），它的页面、文件、标题和描述发到这里；之后 Agent 发布的每个新版本也会发过来，直到你停止分享或删除它，这时它会被撤下。任何拿到链接 <code>usemagpie.ai/a/…</code> 的人都能打开。网站保存分享的版本、修改它所用 token 的哈希，以及一小时内你的地址的哈希，用来限制每个地址每小时最多分享和更新 30 次。magpie 保存的其他内容都不发送。访客在分享的页面上用邮箱登录时会收到一个六位验证码：邮箱地址交给 Cloudflare Email Service 发送验证码；网站保存这个邮箱地址的哈希（同一个邮箱找到同一个账号）、验证码的哈希（用掉或十分钟后失效即删除），以及一小时内邮箱和请求来源地址的哈希，用来限制发送次数。邮箱地址本身不保存，页面只看到访客的 ID 和名字。</li>
+      <li><code>/api/groups</code>：只在你分享一个路由组时（<span class="ui">路由</span> → 路由组的菜单 → <span class="ui">分享…</span>，或 <code>magpie group share</code>），这个路由组连同你填的标题、描述和署名发到这里：模型用 magpie 自己的 ID，你自己添加的供应商只记作 <code>custom</code>，加上路由方式和规则，不含任何密钥、账号、地址或文件夹。再次分享会在同一个链接放上新版本；<span class="ui">停止分享</span>会把它撤下。任何拿到链接 <code>usemagpie.ai/g/…</code> 的人都能打开，选了展示的还会出现在广场里。网站保存这个路由组、修改它所用 token 的哈希，以及一小时内你的地址的哈希，用来限制每个地址每小时最多分享和更新 20 次。打开广场或分享路由组的预览时从这里读取。只要你有从链接导入的路由组，路由页最多每小时一次请求 <code>/api/groups?ids=…</code>（只带分享路由组的 ID），用来提示作者分享了新版本。</li>
+      <li><code>/api/library</code>：只在你分享一条规则或一组指令时（<span class="ui">资源库</span> → <span class="ui">规则</span>或<span class="ui">指令</span> → <span class="ui">分享…</span>），它按原样连同你填的标题、描述和署名发到这里：规则的名字、路径和正文，或指令的名字和正文。含有隐私脱敏会遮住的密钥时，magpie 拒绝分享。再次分享会在同一个链接放上新版本；<span class="ui">停止分享</span>会把它撤下。任何拿到链接 <code>usemagpie.ai/r/…</code> 或 <code>usemagpie.ai/i/…</code> 的人都能打开，规则市场和指令市场也会列出它。网站保存这个条目、修改它所用 token 的哈希，以及一小时内你的地址的哈希，用来限制每个地址每小时最多分享和更新 20 次。打开市场或条目时从这里读取。</li>
       <li><code>/api/icon?url=…</code>：插件、导入链接和库里的图标经它获取，图标所在的服务器只看到 Cloudflare 的地址，看不到你的。它只转发图片，不计数也不记录。</li>
     </ul>
-    <p>网站自己的页面（这些文档、首页）带 Cloudflare Web Analytics，不用 Cookie 统计页面访问。应用不加载它。代码见 <a href="https://github.com/yetone/magpie/blob/main/site/worker.js">site/worker.js</a>。</p>
+    <p>网站自己的页面（这些文档、首页）带 Cloudflare Web Analytics 和 PostHog Web Analytics（<code>us.i.posthog.com</code>），都不用 Cookie。PostHog 在浏览器的本地存储里为本站记一个随机访客 id，再次访问算同一位访客。它收到每个页面的地址、来源页面、你在页面上点了什么（不含输入的内容）、页面及其请求的加载速度、页面遇到的报错、浏览器、系统和屏幕尺寸、IP 所在的国家和城市，以及这次访问的录屏（页面显示的内容、鼠标移动、点击、滚动和控制台消息），所有输入框都被遮住；浏览器开了 Do Not Track 或 Global Privacy Control 就什么都不发。PostHog 的请求经由本站的 <code>usemagpie.ai/r/</code> 转给 PostHog，连同你的 IP 一起转发，本站的 Cookie 不转发。打开 <code>/download</code> 下载链接或获取 <code>install.sh</code> 时，会另外向 PostHog 发一次计数：哪个文件、你所在的国家、是浏览器还是命令发起的；不带 id，也不带 IP。应用两者都不加载。代码见 <a href="https://github.com/yetone/magpie/blob/main/site/worker.js">site/worker.js</a>。</p>
 
     <h2 id="lists"><a class="anchor" href="#lists">magpie 拉取的公开列表</a></h2>
     <p>为了给模型定价和命名，magpie 会拉取 <a href="https://models.dev">models.dev</a> 的模型目录（<code>models.dev/api.json</code>）；为了用你的货币显示价格，会从 <code>open.er-api.com</code> 拉取美元汇率（缓存 12 小时）。插件及其更新来自 npm 仓库，库里的内容来自 GitHub。这些都是公开数据的普通下载，不发送任何关于你、你的供应商或用量的信息；和任何请求一样，这些主机能看到你的 IP（或代理的 IP）。magpie 还会用你自己的密钥或登录向各个供应商读取额度和模型列表；<span class="ui">设置</span> → <span class="ui">额度</span> → <span class="ui">额度刷新</span> → <span class="ui">仅手动</span> 可以只在你要求时才读。</p>
 
     <h2 id="otel"><a class="anchor" href="#otel">OTLP 导出</a></h2>
-    <p>magpie 可以把每个网关请求导出到你自己的 OpenTelemetry 收集器（比如 Langfuse）。它<b>默认关闭</b>，只发到你设置的地址，从不发给我们。开启后发送每个请求的 span：agent、供应商、模型、token 数、状态、耗时和估算费用。另有开关可以加上指标、本地 agent 对话，以及请求和回复正文（密钥已遮盖）。在 <span class="ui">设置</span> → <span class="ui">可观测性</span> 里开启，<code>magpie serve</code> 也可以用 <code>MAGPIE_OTEL_ENABLED</code>、<code>MAGPIE_OTEL_ENDPOINT</code>、<code>MAGPIE_OTEL_HEADERS</code>、<code>MAGPIE_OTEL_METRICS</code>、<code>MAGPIE_OTEL_SESSIONS</code>、<code>MAGPIE_OTEL_BODIES</code> 和 <code>MAGPIE_OTEL_BODIES_WHOLE</code>。只设地址不会开启导出。细节见<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export">参考文档</a>。</p>
+    <p>magpie 可以把每个网关请求导出到你自己的 OpenTelemetry 收集器（比如 Langfuse）。它<b>默认关闭</b>，只发到你设置的地址，从不发给我们。开启后发送每个请求的 span：agent、供应商、模型、请求所用网关密钥的名称（你起的名字，从不发送密钥本身）、token 数、状态、耗时和估算费用。另有开关可以加上指标、本地 agent 对话，以及请求和回复正文（密钥已遮盖）。在 <span class="ui">设置</span> → <span class="ui">可观测性</span> 里开启，<code>magpie serve</code> 也可以用 <code>MAGPIE_OTEL_ENABLED</code>、<code>MAGPIE_OTEL_ENDPOINT</code>、<code>MAGPIE_OTEL_HEADERS</code>、<code>MAGPIE_OTEL_METRICS</code>、<code>MAGPIE_OTEL_SESSIONS</code>、<code>MAGPIE_OTEL_BODIES</code> 和 <code>MAGPIE_OTEL_BODIES_WHOLE</code>。只设地址不会开启导出。用 Langfuse 的话，在那里选 <span class="ui">Langfuse</span>，填上地址和项目的两个密钥，magpie 会据此生成地址和认证头。每次导出的 resource 是 <code>service.name=magpie</code>，再加上你自己在 <code>OTEL_RESOURCE_ATTRIBUTES</code> 和 <code>OTEL_SERVICE_NAME</code> 里设置的值（比如服务器名），不会读取你机器上的任何信息。细节见<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export">参考文档</a>。</p>
+
+    <h2 id="masking"><a class="anchor" href="#masking">发给供应商的内容脱敏</a></h2>
+    <p>上面几节讲的是 magpie 自己发出的东西。你的 Agent 发出的内容会去往你选的供应商，<b>隐私脱敏</b>让其中的密钥留在这台电脑上。它<b>默认关闭</b>，在 <span class="ui">设置</span> → <span class="ui">隐私</span> 里打开。</p>
+    <p id="page-reader">Agent 用 magpie 的 <code>web_fetch</code> 工具读取的网页、聊天页读取的网页，都由 magpie 自己下载。如果你在 <span class="ui">设置</span> → <span class="ui">模型</span> → <span class="ui">联网搜索</span> → <span class="ui">网页读取方式</span> 里选了插件提供的搜索 API，就改由它读取，网页的 URL 会发给它的供应商。只有公网地址的 URL 会交出去；本机或局域网里的地址从不发出，仍由 magpie 自己读取。</p>
+    <figure class="figure">
+      <img class="for-light" src="/img/masking-zh-light.png" width="1912" height="1038" loading="lazy" alt="观测 › 脱敏：7 天里没让厂商看到的值，以及每个被脱敏的请求">
+      <img class="for-dark" src="/img/masking-zh-dark.png" width="1912" height="1038" loading="lazy" alt="观测 › 脱敏：7 天里没让厂商看到的值，以及每个被脱敏的请求">
+      <figcaption>观测 › 脱敏：每个请求没让厂商看到什么。</figcaption>
+    </figure>
+    <ul>
+      <li>请求离开这台电脑前，API key、私钥、token、邮箱，以及校验位对得上的银行卡号和证件号，会换成 <code>{{API_KEY_k3v9x2mq}}</code> 这样的占位符。打开 <span class="ui">用本地模型查找</span>，还会用一个在这台电脑上运行的模型找出规则找不到的人名、地址和密码（下载 1.6 GB，用 CPU 跑）。</li>
+      <li>回复里的每个占位符，包括流式文本和工具调用参数里的，都会换回原值，所以 Agent 和你的文件里始终是真值。</li>
+      <li>同一个值每次的占位符都一样，对话上下文和提示词缓存都不受影响。</li>
+      <li>原值只在内存里；磁盘上的记录只留每个值的类型、长度和开头几个字符。脱敏打开却运行不了时，请求返回 503，什么都不发。</li>
+      <li>模型看到的是占位符，不是值本身。任务需要原样使用的值（团队邮箱、测试用的 key）可以加进 <span class="ui">从不脱敏</span>。</li>
+    </ul>
+    <p>怎么打开、每个开关遮掉什么、例子以及怎么确认生效，见 <a href="/docs/zh/masking">本地脱敏</a>。</p>
 
     <h2 id="why"><a class="anchor" href="#why">为什么计数默认开启</a></h2>
     <p>magpie 支持几十个 agent 和供应商，维护的人不多。每日计数让我们知道大家实际在用哪些，好先保证它们能用。正式版默认开启，是因为只靠主动开启的人，数量太少，看不出这些。作为交换，它尽量少：一个随机 ID、内置 ID 和数字；一个开关或 <code>DO_NOT_TRACK=1</code> 就能关掉，源码构建从不发送，发送的全部内容都列在这一页。</p>
@@ -196,10 +291,21 @@
     <a href="/docs/zh/remote">远程 magpie</a>
     <a href="/docs/zh/docker">Docker</a>
     <a href="/docs/zh/privacy">隐私</a>
+    <a href="/docs/zh/masking">本地脱敏</a>
+    <a href="/docs/zh/mcp-router">MCP 路由</a>
+    <a href="/docs/zh/library">资源库</a>
+    <a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a href="/docs/zh/local-models">本地模型</a>
+    <a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
     <a href="/docs/zh/import">Add to magpie</a>
     <a href="/docs/zh/integrate">接入应用</a>
     <a href="https://github.com/yetone/magpie">GitHub</a>
     <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/zh/contributors">贡献墙</a>
     <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
   </div>
 </div></footer>

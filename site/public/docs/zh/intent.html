@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>意图路由 · magpie 文档</title>
+<title>意图路由：按任务把每一轮自动交给合适的模型 · magpie 文档</title>
 <meta name="description" content="magpie 如何按用户想做什么来路由每一轮：何时询问意图判断模型、它具体看到什么、回答怎么用、失败时怎么办，以及详细答疑。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
@@ -30,12 +30,63 @@
 <link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/intent">
 <link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/intent">
 <link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/intent">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/intent">
+<link rel="canonical" href="https://usemagpie.ai/docs/zh/intent">
 <link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
 <meta property="og:title" content="意图路由">
 <meta property="og:description" content="按用户想做什么，把每一轮交给合适的模型。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/intent">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "意图路由",
+   "description": "magpie 如何按用户想做什么来路由每一轮：何时询问意图判断模型、它具体看到什么、回答怎么用、失败时怎么办，以及详细答疑。",
+   "inLanguage": "zh-CN",
+   "url": "https://usemagpie.ai/docs/zh/intent",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/zh/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "文档",
+     "item": "https://usemagpie.ai/docs/zh/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "意图路由",
+     "item": "https://usemagpie.ai/docs/zh/intent"
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 
@@ -49,6 +100,16 @@
     <a class="toc-only" href="/docs/zh/remote">远程 magpie</a>
     <a class="toc-only" href="/docs/zh/docker">Docker</a>
     <a class="toc-only" href="/docs/zh/privacy">隐私</a>
+    <a class="toc-only" href="/docs/zh/masking">本地脱敏</a>
+    <a class="toc-only" href="/docs/zh/mcp-router">MCP 路由</a>
+    <a class="toc-only" href="/docs/zh/library">资源库</a>
+    <a class="toc-only" href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a class="toc-only" href="/docs/zh/local-models">本地模型</a>
+    <a class="toc-only" href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a class="toc-only" href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
     <a href="/docs/zh/import">Add to magpie</a>
     <a href="/docs/zh/integrate">接入应用</a>
     <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
@@ -106,6 +167,7 @@
       <li><b>选择意图判断模型</b>有规则带意图后，下方会出现<span class="ui">意图判断模型</span>；有 TypeSafe provider 时默认就是 Jev，否则建议选小而快、不带推理的模型。已经让 Jev 选推理强度的分组，判断模型下方也有同一个入口：<span class="ui">它也能挑模型</span>。有意图却没有判断模型时，分组无法保存。</li>
       <li><b>保存，然后发条消息</b>从下一轮起生效，不用重启。<span class="ui">路由</span>页会显示判断模型说了什么、这一轮去了哪里。</li>
     </ol>
+    <p id="timeout">超时是全局设置：在<span class="ui">设置 → 模型 → 回复 → 意图判断超时</span>中可选 8、15、30 或 60 秒。默认 15 秒，从下一次判断调用起生效，Jev 也适用，无需重启。慢的判断模型可能需要更长时间，但这一轮会先等它再路由。在 <code>~/.config/magpie/settings.json</code> 中，<code>"classifyTimeout"</code> 接受 1 到 60 的整数秒数；0 或未设置时使用 15 秒。范围内的自定义值会在设置里显示为单独的选项。</p>
     <p>命令行里也可以设置：</p>
     <div class="code">
       <span class="lang">终端</span>
@@ -127,7 +189,7 @@ magpie group rule rm coder 2</pre>
     <ol class="steps">
       <li><b>是不是新的一轮？</b>magpie 看请求里最后一条用户消息：带文字或图片、不带工具结果，说明是你刚刚发言，新的一轮开始；带工具结果，说明是 Agent 在继续进行中的一轮（见<a href="#turn">这一轮的后续请求</a>）。轮次按会话分别计数。子代理是单独的会话：它和主代理共用一个 session，但第一句话不同。</li>
       <li><b>哪些意图可能起作用？</b>magpie 从上往下看规则，先不管意图：一条规则的其他条件（tokens、图片、推理、Agent）对这个请求都成立，它就是候选，把它的意图收集起来。只有大小写不同的意图算同一个。遇到第一条<em>不带</em>意图的候选规则就停止，因为它会直接命中，排在它下面的规则都轮不到。一个意图也没收集到时，不会询问意图判断模型，也不会产生费用。</li>
-      <li><b>询问意图判断模型</b>把收集到的意图和你这条消息的文字发给它，完整提示词见<a href="#prompt">下文</a>。这个调用和 Agent 的请求一样，走 magpie 自己的网关，所以用的是该模型所属供应商的 Key 或账号，以及它们的故障转移。它有 8 秒时间作答。</li>
+      <li><b>询问意图判断模型</b>把收集到的意图和你这条消息的文字发给它，完整提示词见<a href="#prompt">下文</a>。这个调用和 Agent 的请求一样，走 magpie 自己的网关，所以用的是该模型所属供应商的 Key 或账号，以及它们的故障转移。它需要在<a href="#timeout">设定的超时时间</a>内作答（默认 15 秒）。</li>
       <li><b>读取回答</b>取回答里出现的第一个整数：<code>1</code> 到 <code>n</code> 表示对应的意图，<code>0</code> 表示都不是。其他情况（没有数字、数字超出范围）这一轮都不命中意图。同一条消息、同一组意图的回答会缓存 10 分钟。</li>
       <li><b>匹配规则</b>带着这个回答从上往下检查规则。带意图的规则，只有判断模型说的正是它的意图（不区分大小写），并且其他条件也都满足时才命中。第一条命中的规则生效；一条都不命中时，分组按平常的方式路由这一轮。</li>
       <li><b>给模型排序</b>命中规则指定的模型排第一，组里其他模型按平常的顺序排在后面做故障转移。即使上一轮是别的模型回答的，也是这样：新一轮开始时，规则优先于<span class="ui">会话保持</span>。如果规则指定的模型此刻没有可用的 Key 或账号（都在冷却、供应商已关闭），就按分组原本的顺序，路由记录里会写明原因。</li>
@@ -157,10 +219,10 @@ magpie group rule rm coder 2</pre>
     </figure>
 
     <h2 id="prompt"><a class="anchor" href="#prompt">意图判断模型看到什么</a></h2>
-    <p>下面就是完整的请求，此外不发送任何内容。系统消息是固定的；用户消息按第 2 步收集的顺序（也就是规则顺序）列出你的意图：</p>
+    <p>下面就是完整的请求，此外不发送任何内容。系统消息是 magpie 自带的，除非分组写了自己的提示词（见<a href="#own">下文</a>）；用户消息按第 2 步收集的顺序（也就是规则顺序）列出你的意图：</p>
     <div class="code">
       <span class="lang">System</span>
-      <pre class="wrapped">You route a user's message to a coding assistant by what it asks for. Given numbered kinds of request and the user's message, answer with the number of the kind the message is, or 0 if it is none of them. Answer with the number only.</pre>
+      <pre class="wrapped">You sort a user's message, sent to an AI assistant, into one of several kinds. Given numbered kinds and the user's message, answer with the number of the kind that fits the message best. The kinds may be topics, or levels such as how hard or how big a request is; when they are levels, every message has one, a greeting or a question about the assistant included. Answer 0 only when the message is plainly none of the kinds. Answer with the number only.</pre>
     </div>
     <div class="code">
       <span class="lang">User</span>
@@ -173,25 +235,35 @@ The user's message:
 Write unit tests for the parseTokens function and fix any that fail.
 &lt;/message&gt;
 
-The number of its kind (0 for none):</pre>
+The number of the kind that fits it best (0 only if none does):</pre>
     </div>
     <ul>
       <li><b>只发你最新的一条消息。</b>magpie 只发送最后一条用户消息里的文字部分：不含之前的轮次、系统提示词、工具定义或文件。</li>
-      <li><b>不发送图片。</b>只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。</li>
+      <li><b>图片只报张数，不发送。</b>消息带图时，只告诉判断模型有几张：只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。想让判断模型看图，把<span class="ui">高级 › 图像</span>设为<span class="ui">附一张小图</span>，或运行 <code>magpie group set &lt;group&gt; classify-image=yes</code>：能看图的判断模型还会看到消息的第一张图，长边缩到 384 px，以低细节 JPEG 发给它的服务商。不能看图的模型、以链接发送的图片和决策模型（Jev）仍只知道张数。默认关闭，别人分享给你的分组里也是关闭的。</li>
       <li><b>去掉 Agent 插入的提醒。</b>Claude Code 附加在消息里的 <code>&lt;system-reminder&gt;…&lt;/system-reminder&gt;</code> 会被去掉；Agent 放在同一条消息里的其他文字会保留。</li>
       <li><b>长消息会截短。</b>超过 4000 个字符时，保留前 3000 个和后 1000 个，中间用 <code>…</code> 连接。请求想做什么，一般在开头和结尾都能看出来。</li>
       <li><b>请求参数。</b>OpenAI 格式的 chat completion，不流式，<code>temperature 0</code>，<code>max_tokens 2048</code>，User-Agent 为 <code>magpie-router/1</code>。magpie 知道判断模型支持哪些推理档位时，会要最低的一档：支持 <code>none</code> 就用 <code>none</code>，否则用它最低的档位（比如 <code>low</code>）；不知道档位时不传，由厂商默认。magpie 会像处理其他请求一样把它转换成判断模型所属供应商的协议，所以 Anthropic、Gemini 等模型也能用。</li>
     </ul>
+
+    <h3 id="own">用自己的提示词</h3>
+    <p>如果 magpie 自带的系统消息让意图判断模型对你的意图判断失准，可以给分组写自己的提示词：在分组编辑器里展开<span class="ui">高级</span>，填写<span class="ui">意图判断提示词</span>（有规则设了意图时才显示），或运行 <code>magpie group set &lt;分组&gt; classify-prompt="…"</code>。它取代 magpie 自带的说明，magpie 只在后面补上如何作答：</p>
+    <div class="code">
+      <span class="lang">System</span>
+      <pre class="wrapped">&lt;你的提示词&gt;
+
+The user's message comes with numbered kinds. Answer with the number of the kind the message is by the instructions above, or 0 when it is none of them. Answer with the number only.</pre>
+    </div>
+    <p>意图仍按编号列出，用户消息以 <code>The number of its kind (0 for none):</code> 结尾。决策模型（Jev）也按你的提示词判断。最多 4,000 字；留空即恢复 magpie 自带的。改了提示词后会重新询问，不沿用旧提示词下的答案；分享分组时提示词随分组一起分享。</p>
 
     <h2 id="failures"><a class="anchor" href="#failures">判断不出来时</a></h2>
     <p>意图判断模型只是辅助，不是关卡。它出什么问题，这一轮都照常有回答，只是带意图的规则不命中。</p>
     <div class="table-wrap"><table class="loose">
       <tr><th>情况</th><th>magpie 的处理</th></tr>
       <tr><td>回答 <code>0</code></td><td>所有意图都不命中，由不带意图的规则和分组平常的顺序决定</td></tr>
-      <tr><td>8 秒内没有回答</td><td>算失败：意图都不命中，这一轮立即继续</td></tr>
-      <tr><td>报错（额度用完、5xx、Key 无效）</td><td>先在 8 秒内尝试它所属供应商自己的故障转移，仍然失败则意图都不命中</td></tr>
+      <tr><td>设定的超时时间内没有回答</td><td>算失败：意图都不命中，这一轮立即继续</td></tr>
+      <tr><td>报错（额度用完、5xx、Key 无效）</td><td>先在设定的超时时间内尝试它所属供应商自己的故障转移，仍然失败则意图都不命中</td></tr>
       <tr><td>回答不是 0 到 n 之间的数字</td><td>这一轮意图都不命中。判断模型确实回答了，所以不冷却，下一轮照常询问</td></tr>
-      <tr><td>报错或 8 秒超时</td><td>这个判断模型会冷却 30 秒：这段时间里的轮次不再等它，路由记录里会写 “not asked again for now”。之后第一次答对就解除</td></tr>
+      <tr><td>报错或超时</td><td>这个判断模型会冷却 30 秒：这段时间里的轮次不再等它，路由记录里会写 “not asked again for now”。之后第一次答对就解除</td></tr>
       <tr><td>消息里没有文字</td><td>不询问，意图都不命中</td></tr>
     </table></div>
     <p>每种情况都会连同原因写进这一轮的路由记录。所以带意图的规则可能让这一轮去了你没想到的模型，但不会让它失败。</p>
@@ -230,7 +302,7 @@ The number of its kind (0 for none):</pre>
 
     <h2 id="cost"><a class="anchor" href="#cost">延迟、费用、隐私</a></h2>
     <ul>
-      <li><b>延迟。</b>只有每一轮的第一个请求需要等判断模型，在快的供应商上通常是几百毫秒（截图里是 323 毫秒），最长 8 秒。这一轮后面的工具往返、没有意图需要判断的轮次、命中缓存的回答，都不增加延迟。</li>
+      <li><b>延迟。</b>只有每一轮的第一个请求需要等判断模型，在快的供应商上通常是几百毫秒（截图里是 323 毫秒），超时时间可设定，默认 15 秒。这一轮后面的工具往返、没有意图需要判断的轮次、命中缓存的回答，都不增加延迟。</li>
       <li><b>费用。</b>每轮一次很短的调用：输入大约是你的消息加上意图列表，输出一两个 token。上面的例子是输入 212、输出 1。用订阅里的模型做判断模型时，这些调用会占用该订阅的额度。</li>
       <li><b>隐私。</b>你这条消息的文字（最多约 4000 个字符）会发给判断模型所属的供应商。想让它不离开本机，可以用 Ollama 或 LM Studio 里的本地模型来判断。magpie 只在内存里保存消息的哈希值和判断结果，保留 10 分钟；消息原文不存储，也不写日志。</li>
     </ul>
@@ -243,13 +315,13 @@ The number of its kind (0 for none):</pre>
       <li><b>顺序依然重要。</b>只有第一条命中的规则生效，所以必须优先的规则（例如长上下文规则）要放在带意图的规则上面。它成立时，连判断模型都不用问。</li>
       <li><b>“都不是”也是有效回答。</b>不属于任何意图的轮次按分组平常的顺序走，所以把你的默认模型放在这个顺序的第一位。</li>
       <li><b>中文英文都行。</b>意图和消息可以用判断模型能理解的任何语言书写。固定的提示词是英文的，小模型处理中英混合没有问题。</li>
-      <li><b>怎么选判断模型。</b>选小而快、不带推理的模型：Groq 上的 Llama 3.1 8B、各家的 Flash-Lite / nano / mini 系列、Claude Haiku、DeepSeek 的非推理对话模型，或者本地模型。推理模型更慢；magpie 会要它最低的推理档位并留 2048 个 token，但慢的模型仍可能超过 8 秒。先观察几轮路由记录，判断不准时，先改意图的措辞，再考虑换模型。</li>
+      <li><b>怎么选判断模型。</b>选小而快、不带推理的模型：Groq 上的 Llama 3.1 8B、各家的 Flash-Lite / nano / mini 系列、Claude Haiku、DeepSeek 的非推理对话模型，或者本地模型。推理模型更慢；magpie 会要它最低的推理档位并留 2048 个 token，但慢的模型仍可能超过设定的超时时间。先观察几轮路由记录，判断不准时，先改意图的措辞，再考虑换模型。</li>
     </ul>
 
     <h2 id="limits"><a class="anchor" href="#limits">数值一览</a></h2>
     <div class="table-wrap"><table class="loose">
       <tr><th>项目</th><th>数值</th></tr>
-      <tr><td>判断超时</td><td>8 秒，包含其供应商的故障转移</td></tr>
+      <tr><td>判断超时</td><td>默认 15 秒，可设为 1 到 60 秒，包含其供应商的故障转移</td></tr>
       <tr><td>失败后冷却</td><td>30 秒，按判断模型计</td></tr>
       <tr><td>回答缓存</td><td>10 分钟，按判断模型 + 意图 + 消息；仅内存</td></tr>
       <tr><td>轮次决定保留</td><td>会话最后一个请求之后 24 小时；仅内存</td></tr>
@@ -274,7 +346,7 @@ The number of its kind (0 for none):</pre>
     <p>只有两种情况：当前模型失败、由组里另一个成员接手；或者会话超出当前模型的上下文，有规则把它发往上下文更大的模型。一轮之中不会重新判断意图。</p>
 
     <h3>判断模型挂了或者很慢怎么办？</h3>
-    <p>这一轮照常进行。最多等 8 秒后，意图都不命中，由分组的其他规则和顺序决定。接下来 30 秒内 magpie 不再询问这个判断模型，免得每一轮都要等满超时。路由记录里会写明原因。</p>
+    <p>这一轮照常进行。最多等到设定的超时时间（默认 15 秒）后，意图都不命中，由分组的其他规则和顺序决定。接下来 30 秒内 magpie 不再询问这个判断模型，免得每一轮都要等满超时。路由记录里会写明原因。</p>
 
     <h3>判断模型说的就是这条规则的意图，为什么没有发给规则指定的模型？</h3>
     <p>看路由记录。常见原因有：</p>
@@ -293,10 +365,10 @@ The number of its kind (0 for none):</pre>
     <p>不会。保存后从下一轮开始生效。如果决定当前这一轮的规则被删除了，或者改成发往别的模型，这一轮会留在原处直到结束，路由记录里写着规则等下一轮再判断。</p>
 
     <h3>判断模型可以是一个路由组吗？可以是组里的成员吗？</h3>
-    <p>不能是路由组：它必须是单个模型（<code>provider/model</code>），保存时 magpie 会校验。它可以是 magpie 里的任何模型，包括组里的成员、订阅里的模型或本地模型。</p>
+    <p>可以。填 <code>provider/model</code> 选一个模型，组里的成员也行；填 <code>group/&lt;id&gt;</code> 选另一个路由组，它须已存在、没有隐藏也没有停用，聊天组也可以拿纯决策组当分类器。组不能给自己分类。</p>
 
     <h3>可以用推理模型吗？</h3>
-    <p>可以，只要它能在 8 秒内回答。magpie 会要它最低的推理档位（有 <code>none</code> 用 <code>none</code>，否则用最低一档），并留 2048 个 token，思考不会挤掉答案。不过小而快的模型仍是更好的选择：更便宜，而且每一轮都要等它。</p>
+    <p>可以，只要它能在设定的超时时间内回答（默认 15 秒）。magpie 会要它最低的推理档位（有 <code>none</code> 用 <code>none</code>，否则用最低一档），并留 2048 个 token，思考不会挤掉答案。不过小而快的模型仍是更好的选择：更便宜，而且每一轮都要等它。</p>
 
     <h3>重试同一条消息，会再问一次吗？</h3>
     <p>10 分钟内不会：同一条消息、同一组意图、同一个判断模型，直接用缓存的回答，路由记录里写「同一条消息之前已判断过」。改了意图或者换了判断模型，就会重新询问。</p>
@@ -325,10 +397,21 @@ The number of its kind (0 for none):</pre>
     <a href="/docs/zh/remote">远程 magpie</a>
     <a href="/docs/zh/docker">Docker</a>
     <a href="/docs/zh/privacy">隐私</a>
+    <a href="/docs/zh/masking">本地脱敏</a>
+    <a href="/docs/zh/mcp-router">MCP 路由</a>
+    <a href="/docs/zh/library">资源库</a>
+    <a href="/docs/zh/claude-code-models">Claude Code 接入其他模型</a>
+    <a href="/docs/zh/codex-models">Codex 接入其他模型</a>
+    <a href="/docs/zh/gemini-cli-models">Gemini CLI 接入其他模型</a>
+    <a href="/docs/zh/subscriptions">订阅用于任意 Agent</a>
+    <a href="/docs/zh/local-models">本地模型</a>
+    <a href="/docs/zh/opencode-models">OpenCode 接入其他模型</a>
+    <a href="/docs/zh/alternatives">与 CC Switch、CCR 对比</a>
     <a href="/docs/zh/import">Add to magpie</a>
     <a href="/docs/zh/integrate">接入应用</a>
     <a href="https://github.com/yetone/magpie">GitHub</a>
     <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/zh/contributors">贡献墙</a>
     <a href="https://github.com/yetone/magpie-releases/releases">版本发布</a>
   </div>
 </div></footer>

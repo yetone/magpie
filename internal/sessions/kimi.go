@@ -59,6 +59,9 @@ import (
 // state.json is part of the main file, so a title changed there reads the
 // session again.
 func kimiFilesIn(sessions string) []file {
+	if !Reads("kimi") {
+		return nil
+	}
 	paths, _ := SessionGlob(filepath.Join(sessions, "*", "*", "agents", "*", "wire.jsonl"))
 	var out []file
 	for _, p := range paths {
@@ -232,8 +235,8 @@ func parseKimi(f file, old *state) *state {
 	}
 	var s *state
 	var off int64
-	if o := old; o != nil && o.Kimi != nil && o.Kimi.Created.Equal(c.Created) && o.Kimi.Forked == c.Forked && o.Kimi.Tail.holds(f.path) {
-		s, c, off = o.clone(), *o.Kimi, o.Kimi.Tail.Off
+	if o := old; o != nil && o.more().Kimi != nil && o.more().Kimi.Created.Equal(c.Created) && o.more().Kimi.Forked == c.Forked && o.more().Kimi.Tail.holds(f.path) {
+		s, c, off = o.clone(), *o.more().Kimi, o.more().Kimi.Tail.Off
 	} else {
 		s = fresh()
 	}
@@ -257,10 +260,10 @@ func parseKimi(f file, old *state) *state {
 	s.Size, s.Mod = f.size, f.mod.UnixNano()
 	if hasSt && f.main {
 		s.Cwd = cmp.Or(st.Cwd, st.WorkDir, kimiIndexedWorkDir(f.path))
-		s.Custom, s.Named = st.names()
-		s.Custom, s.Named = title(s.Custom), title(s.Named)
+		s.own().Custom, s.own().Named = st.names()
+		s.own().Custom, s.own().Named = title(s.more().Custom), title(s.more().Named)
 	}
-	s.Kimi = &c
+	s.own().Kimi = &c
 	return s
 }
 
@@ -298,7 +301,7 @@ func kimiCount(s *state, b []byte, since time.Time, main bool) {
 	case "usage.record":
 		if u := r.Usage; u != nil && u.InputOther >= 0 && u.Output >= 0 && u.InputCacheRead >= 0 && u.InputCacheCreation >= 0 {
 			model := cmp.Or(strings.TrimPrefix(r.Model, kimiGateway), "kimi")
-			s.use(dateOf(at), model, Tokens{Input: u.InputOther, Output: u.Output, CacheRead: u.InputCacheRead, CacheWrite: u.InputCacheCreation})
+			s.useAt(at, model, Tokens{Input: u.InputOther, Output: u.Output, CacheRead: u.InputCacheRead, CacheWrite: u.InputCacheCreation})
 		}
 	case "turn.prompt":
 		if !main || r.Origin.Kind != "user" {

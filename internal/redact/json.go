@@ -10,17 +10,19 @@ import (
 
 // kept are the keys whose strings are left alone: ids, names and kinds the
 // vendor needs as they are, and what is sealed or encoded (a thinking
-// block's signature, reasoning's encrypted content, an image's data).
+// block's signature, reasoning's encrypted content, Copilot's
+// reasoning_opaque, an image's data). A
+// tool is named by its name and, for an MCP tool, its server's: a
+// Responses function_call's namespace, an mcp_call's server_label,
+// Anthropic's mcp_tool_use server_name. Codex checks a namespace against
+// ^[a-zA-Z0-9_-]+$, so one with a word masked in it was a 400 on every turn
+// that replayed the call (#3143).
 var kept = map[string]bool{
 	"signature": true, "encrypted_content": true, "data": true, "thoughtSignature": true, "thought_signature": true,
-	"model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
-	"name": true, "previous_response_id": true, "prompt_cache_key": true, "media_type": true, "mime_type": true,
+	"reasoning_opaque": true, "model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
+	"name": true, "namespace": true, "server_label": true, "server_name": true, "previous_response_id": true, "prompt_cache_key": true, "media_type": true, "mime_type": true,
 	"mimeType": true, "url": true, "image_url": true, "file_id": true, "reasoning_effort": true, "effort": true,
 	"stop_reason": true, "finish_reason": true, "status": true, "object": true, "event": true,
-}
-
-func keep(key, s string) bool {
-	return kept[key] || strings.HasPrefix(s, "data:")
 }
 
 // keepIn is keep for a request's string at path, with its ids kept too.
@@ -64,14 +66,18 @@ var signatureKeys = []string{"signature", "thoughtSignature", "thought_signature
 // sealed with a signature: what is in them the vendor wrote and checks, so
 // it goes back exactly as the vendor wrote it. args are a tool call's
 // arguments (Anthropic's tool_use input, Gemini's functionCall args), whose
-// keys are the tool's own; nothing in them counts as sealed. defs are what
-// the agent defines for the vendor rather than says to the model
-// (definitions).
+// keys are the tool's own, as are those of Gemini's functionResponse
+// response, the structured result the tool gave; nothing in them counts
+// as sealed. defs are what the agent defines for the vendor rather than
+// says to the model (definitions).
 func scan(body []byte) (signed, args, defs []string) {
 	found := false
-	for _, k := range append(signatureKeys, "tool_use", "functionCall", "function_call") {
+	for _, k := range append(signatureKeys, "reasoning_opaque", "functionCall", "function_call", "functionResponse", "function_response", "arguments") {
 		found = found || bytes.Contains(body, []byte(`"`+k+`"`))
 	}
+	// a type that ends so (mcp_tool_use, custom_tool_call), without the
+	// quote before it
+	found = found || bytes.Contains(body, []byte(`tool_use"`)) || bytes.Contains(body, []byte(`_call"`))
 	for _, k := range defKeys {
 		found = found || bytes.Contains(body, []byte(`"`+k+`"`))
 	}
@@ -91,10 +97,18 @@ func scan(body []byte) (signed, args, defs []string) {
 				signed = append(signed, path)
 				return
 			}
+			if s, _ := x["reasoning_opaque"].(string); s != "" {
+				// Copilot's Chat Completions message: reasoning_opaque
+				// seals its reasoning_text (a Claude model's signature
+				// over it), so that text goes back as written, while the
+				// message's content and tool calls are the agent's
+				if _, ok := x["reasoning_text"]; ok {
+					signed = append(signed, join(path, "reasoning_text"))
+				}
+			}
 			t, _ := x["type"].(string)
 			for k, c := range x {
-				if k == "input" && (t == "tool_use" || t == "server_tool_use") ||
-					k == "args" && (key == "functionCall" || key == "function_call") {
+				if toolArgs(t, key, k) || k == "response" && (key == "functionResponse" || key == "function_response") {
 					args = append(args, join(path, k))
 					continue
 				}
@@ -110,16 +124,43 @@ func scan(body []byte) (signed, args, defs []string) {
 	return signed, args, defs
 }
 
+// toolArgs says the value under k, in an object of type t under key, is
+// what the model wrote for a tool to run, in any protocol: Anthropic's
+// input of every *_tool_use (tool_use, server_tool_use, mcp_tool_use),
+// a Responses *_call's arguments, input, action or operation
+// (function_call, mcp_call, custom_tool_call, tool_search_call,
+// local_shell_call, computer_call, apply_patch_call), a Chat Completions
+// or Ollama tool call's function.arguments, and Gemini's functionCall
+// args (and a legacy Chat function_call's arguments). Counted only for tool_use and server_tool_use, an mcp_tool_use's
+// input had the protocol's key names (url, data, *_id) kept as written,
+// a phone, a card and a key among them.
+func toolArgs(t, key, k string) bool {
+	switch {
+	case strings.HasSuffix(t, "tool_use"):
+		return k == "input"
+	case strings.HasSuffix(t, "_call"):
+		return k == "arguments" || k == "input" || k == "action" || k == "operation"
+	case key == "function" || key == "functionCall" || key == "function_call":
+		return k == "arguments" || k == "args"
+	}
+	return false
+}
+
 // defKeys are the request's own keys whose values the agent defines for the
 // vendor to read as structure, in every protocol an agent sends: the tools
 // (Anthropic, Chat Completions, Responses, Gemini) and the choice among
 // them, the output's schema (Chat's response_format, Responses' text,
 // Anthropic's output_format and output_config, Gemini's generationConfig),
-// Responses' reasoning and include.
+// Responses' reasoning and include, how the reply streams
+// (stream_options, whose reasoning_summary_delivery the vendor checks is
+// "sequential" or "sequential_cutoff", #3144), and the client's ids that
+// no model reads (client_metadata: Codex's installation, session, thread,
+// turn and window, as a JSON string in x-codex-turn-metadata, which the
+// vendor and magpie's own sessions match a turn by).
 var defKeys = []string{
 	"tools", "tool_choice", "functions", "function_call", "toolConfig", "tool_config",
 	"response_format", "text", "reasoning", "include", "output_format", "output_config",
-	"generationConfig", "generation_config",
+	"generationConfig", "generation_config", "stream_options", "client_metadata",
 }
 
 // defItems are the Responses input items that carry tools: Responses
@@ -204,7 +245,13 @@ func walk(b []byte, fn func(path, key, s string) string) (out []byte, ok bool) {
 		return b, true
 	}
 	w.out.Write(b[w.last:])
-	return w.out.Bytes(), true
+	out = w.out.Bytes()
+	if cap(out)-len(out) > len(out)/8 {
+		// placeholders longer than what they stand for grew it past the
+		// room made for it: held as it is, a doubled buffer (#3383)
+		out = bytes.Clone(out)
+	}
+	return out, true
 }
 
 type walker struct {
@@ -212,6 +259,7 @@ type walker struct {
 	out  bytes.Buffer
 	last int
 	fn   func(path, key, s string) string
+	bare func(path, key, raw string) // a number, true, false or null, when set
 }
 
 func (w *walker) ws(i int) int {
@@ -314,6 +362,12 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 			return i, false
 		}
 		if t := w.fn(path, key, s); t != s {
+			if w.out.Cap() == 0 {
+				// the masked body is about the body's size: grown by
+				// doubling, its buffer was up to twice that, held as the
+				// request's body while it streams (#3383)
+				w.out.Grow(len(w.in) + len(w.in)/16 + 64)
+			}
 			w.out.Write(w.in[w.last:i])
 			w.out.WriteByte('"')
 			w.out.WriteString(jsonEscape(t))
@@ -329,6 +383,9 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 		if j == i {
 			return i, false
 		}
+		if w.bare != nil {
+			w.bare(path, key, string(w.in[i:j]))
+		}
 		return j, true
 	}
 }
@@ -343,10 +400,30 @@ func jsonEscape(s string) string {
 	return string(out[1 : len(out)-2]) // the quotes and the newline
 }
 
+// namedSecret says a string under a field named for a secret holds one,
+// whatever the value looks like: the rules judge a value by its shape, the
+// name by what a field so called carries (#2946) — {"api_key": "…"} with a
+// value no rule knows, an AKIA under access_key_id, a bearer token under
+// "Authorization". A short value, one that stands for a variable (${PASS},
+// <token>, ****), and a moment (a token's expiry,
+// access_token_expires_at, dchaofei #5002) are left alone. It is asked
+// only of a tool call's arguments and a tool's structured result (args),
+// whose keys are the tool's: a key the vendor's protocol names
+// (Anthropic's mcp_servers[].authorization_token, a tool's own settings)
+// is the vendor's to read, and masked by its name, it would no longer
+// work.
+func namedSecret(key, s string) bool {
+	return key != "" && len(s) >= 8 && notAVariable(s) && !timestampValue(s) && SecretName(key)
+}
+
 // MaskJSON masks the strings of a request body, and says how many values
 // it masked. A body that isn't JSON is masked as text.
 //
-// What a vendor sealed with a signature (a thinking block, Gemini's
+// In a tool call's arguments and a tool's structured result (args), a
+// field named for a secret has its value masked by its name, with secret
+// masking on (#2946). Anywhere else a key is the protocol's, and a value
+// is judged by its shape alone. What
+// a vendor sealed with a signature (a thinking block, Gemini's
 // thoughts, Responses' encrypted reasoning) is checked by the vendor
 // against the text it wrote, so it goes back as written: the values
 // masked elsewhere in the request become their placeholders again, which
@@ -359,22 +436,70 @@ func jsonEscape(s string) string {
 // placeholder: either way the text no longer matched its signature, and
 // Anthropic answers 400 "Invalid `signature` in `thinking` block".
 func MaskJSON(body []byte, o Options) ([]byte, int) {
+	o.sent = true
 	signed, args, defs := scan(body)
+	masked := func(path, key, s string) bool {
+		return !keepIn(path, key, s, args, defs) && (signed == nil || !under(path, signed))
+	}
+	// What the agent defines (its tools' and schemas' descriptions) is
+	// masked by the rules alone, as with the model off: it is the agent's
+	// or a tool server's text, the same in every request, and no one's
+	// conversation. Read by the model it was most of a request's text,
+	// 52,577 of Claude Code 2.1.296's 67,532 bytes, and on a 4-core
+	// server the first request waited out the gateway's 2 minutes while
+	// the model read it (niuniu_8964 on X); on three real Claude Code
+	// requests the model masked nothing there the rules didn't.
+	defsO := o
+	defsO.Model = nil
+	if o.Model != nil {
+		// the model is asked once, for all of the request's texts
+		var texts []string
+		if _, ok := walk(body, func(path, key, s string) string {
+			if masked(path, key, s) && !under(path, defs) {
+				texts = append(texts, s)
+			}
+			return s
+		}); ok {
+			o = withModel(o, texts)
+		}
+	}
 	total := 0
 	var seen []string // value, placeholder, value, placeholder…
 	put := func(kind, v string) string {
-		p := placeholder(kind, v)
+		p := o.put()(kind, v)
 		seen = append(seen, v, p)
 		return p
 	}
+	// the definitions after the rest, so a value the model found in what
+	// is said is masked in them too, as known
 	out, ok := walk(body, func(path, key, s string) string {
-		if keepIn(path, key, s, args, defs) || signed != nil && under(path, signed) {
+		if strings.HasPrefix(s, "data:") || signed != nil && under(path, signed) {
 			return s
 		}
-		t, n := mask(s, o, put)
+		if o.Secrets && under(path, args) && namedSecret(key, s) {
+			p := put("SECRET", s)
+			total++
+			return p
+		}
+		if !masked(path, key, s) || under(path, defs) {
+			return s
+		}
+		so := o
+		so.args = under(path, args) || key == "arguments"
+		t, n := mask(s, so, put, asJSON(key, ""))
 		total += n
 		return t
 	})
+	if ok && len(defs) > 0 {
+		out, ok = walk(out, func(path, key, s string) string {
+			if !masked(path, key, s) || !under(path, defs) {
+				return s
+			}
+			t, n := mask(s, defsO, put, asJSON(key, ""))
+			total += n
+			return t
+		})
+	}
 	if !ok {
 		t, n := Mask(string(body), o)
 		return []byte(t), n
@@ -402,7 +527,8 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		// number or an address the vendor wrote of its own can be one
 		// masked in another conversation (13800138000 is in many), and
 		// masked, its text would no longer match its signature
-		t, n := apply(t, knownSpans(t, Options{Secrets: o.Secrets}), placeholder)
+		ko := Options{Secrets: o.Secrets, Route: o.Route}
+		t, n := apply(t, sentSpans(sentKnown, t, ko, func() []span { return knownSpans(t, ko) }), o.put(), o)
 		total += n
 		return t
 	})
@@ -436,20 +562,83 @@ func asJSON(key, eventType string) bool {
 	return key == "arguments" || key == "partial_json" || key == "delta" && strings.Contains(eventType, "arguments")
 }
 
-// RestoreJSON puts the values back in a response body.
-func RestoreJSON(body []byte) []byte {
-	if !bytes.Contains(body, []byte("{{")) {
-		return body
-	}
+// typeOf is the type a JSON object says it is, wherever its "type" is
+// among its keys. Read as the keys came, a Responses
+// function_call_arguments.delta whose "delta" came before its "type", as
+// a Go map writes them, had its value put back unescaped: a password
+// with a quote in it ended the arguments' string there, and the arguments
+// the agent put together were JSON no longer.
+func typeOf(data []byte) string {
 	typ := ""
-	out, ok := walk(body, func(path, key, s string) string {
+	walk(data, func(path, _, s string) string {
 		if path == "type" {
 			typ = s
 		}
-		return Restore(s, asJSON(key, typ))
+		return s
+	})
+	return typ
+}
+
+// RestoreJSON puts the values back in a response body.
+func RestoreJSON(body []byte) []byte { return restoreJSON(body, nil, nil) }
+
+// restoreJSON is RestoreJSON, counting in put and unresolved as restore
+// does.
+func restoreJSON(body []byte, put map[string]int, unresolved *int) []byte {
+	// an answer with no "{{" has no placeholder to count, so it is never
+	// walked for the count alone
+	if !heldIn(body) && !hasShapes(body) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
+		return body
+	}
+	typ := typeOf(body)
+	out, ok := walk(body, func(path, key, s string) string {
+		return restore(s, asJSON(key, typ), put, unresolved)
 	})
 	if !ok {
-		return []byte(Restore(string(body), false))
+		return []byte(restore(string(body), false, put, unresolved))
 	}
 	return out
+}
+
+// heldIn says b may have a placeholder of a value held, in any of the
+// ways Restore takes one back: a kind, _ and the 8 of its hash, in any
+// case, with its braces or without. Looked for "{{" alone, a whole reply
+// whose model wrote PERSON_kb32hzkg or {PERSON_kb32hzkg} kept it, while a
+// stream had it put back.
+func heldIn(b []byte) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	if len(values) == 0 {
+		return false
+	}
+	for i := 0; ; {
+		j := bytes.IndexByte(b[i:], '_')
+		if j < 0 {
+			return false
+		}
+		i += j + 1
+		z := i + 8
+		if z > len(b) || z < len(b) && isWordByte(b[z]) || !base32Lower(b[i:z]) {
+			continue
+		}
+		hash := strings.ToLower(string(b[i:z]))
+		for k := range kinds {
+			if n := len(k); i-1 >= n && strings.EqualFold(string(b[i-1-n:i-1]), k) {
+				if _, ok := values["{{"+strings.ToUpper(k)+"_"+hash+"}}"]; ok {
+					return true
+				}
+			}
+		}
+	}
+}
+
+// base32Lower says b is of the letters a placeholder's hash has, in
+// either case.
+func base32Lower(b []byte) bool {
+	for _, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '2' && c <= '7') {
+			return false
+		}
+	}
+	return true
 }

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -29,6 +31,8 @@ import (
 // describes them to it.
 func init() {
 	provider.Described = func() bool {
+		// whether one sees, not which account a request goes to
+		defer provider.Unwaited()()
 		_, ok := seer()
 		return ok
 	}
@@ -92,7 +96,16 @@ func describedFor(ctx context.Context) *CallFor {
 // list says it takes none (in), or says nothing and magpie counts it
 // text-only — as agents were told before Vision had them told every model
 // takes images (provider.Described): models.dev doesn't say it sees either.
-func blindTo(pid, model string, in *bool) bool {
+//
+// One that turned an image away since magpie started (sightRefused) is
+// blind whatever its list or models.dev says: models.dev's DeepSeek-V4.1-
+// Flash takes images, and a relay serving it with text only refused the
+// image with a 400 that sent the request on to the same model at another
+// provider, past the Image recognition model the user picked (xyenon).
+func (s *Server) blindTo(pid, model string, in *bool) bool {
+	if s.sightRefused(pid, model) {
+		return true
+	}
 	if in != nil {
 		return !*in
 	}
@@ -154,16 +167,16 @@ func missingSeerNote() string {
 // none of its members is marked as taking images.
 func textOnlyNote(p provider.Provider, model string, group string) string {
 	if group != "" {
-		return fmt.Sprintf("; no model in the group %s is marked as taking images: turn on Accepts images for one that does, in its provider's Names & levels in magpie", group)
+		return fmt.Sprintf("; no model in the group %s is marked as taking images: turn on Accepts images for one that does, in its provider's Model settings in magpie", group)
 	}
 	name := p.Name
 	if name == "" {
 		name = p.ID
 	}
 	if v, ok := provider.ImageOverride(p.ID, model); ok && !v {
-		return fmt.Sprintf("; Accepts images is turned off for it in magpie, in Providers → %s → Names & levels", name)
+		return fmt.Sprintf("; Accepts images is turned off for it in magpie, in Providers → %s → Model settings", name)
 	}
-	return fmt.Sprintf("; %s's model list marks it as not taking images: if it does, turn on Accepts images for it in magpie, in Providers → %s → Names & levels", name, name)
+	return fmt.Sprintf("; %s's model list marks it as not taking images: if it does, turn on Accepts images for it in magpie, in Providers → %s → Model settings", name, name)
 }
 
 // noSeerNote is what a request turned away for an image says of why no
@@ -193,9 +206,11 @@ func autoSeerNote(see string) string {
 
 // AutoVision is the model magpie picks to describe images when the
 // Settings name none: a small model that sees, of the models the user
-// enabled on the providers switched on (smallModel) — a
-// Claude account's, a Codex account's, the cheapest of an API key's,
-// another account's. One with allowance left goes before one whose every
+// enabled on the providers switched on (smallModel) — the provider it is
+// held to's (heldPick, auto_picks.go), a Claude account's, a Codex
+// account's, the cheapest of an API key's, another account's; a Claude or
+// Codex account whose only model that sees is a flagship ranks as another
+// account's (#8989). One with allowance left goes before one whose every
 // account or key is out of it (smallReady), whatever their order: the
 // one out is picked only when every model that sees is, so that agents
 // are still told images are described (provider.Described), and
@@ -208,8 +223,50 @@ func AutoVision() string {
 
 // autoVision is AutoVision's pick, and whether it has allowance left.
 func autoVision() (string, bool) {
-	tier := func(p provider.Provider) int {
+	held := heldPick(slotVision)
+	r := seersRankedHeld(nil, held)
+	if len(r) == 0 {
+		return "", false
+	}
+	settlePick(slotVision, held, slices.ContainsFunc(r, func(s rankedSeer) bool { return providerOfRef(s.model) == held }), providerOfRef(r[0].model))
+	return r[0].model, r[0].ready
+}
+
+// rankedSeer is a model seersRanked names, and whether it has allowance.
+type rankedSeer struct {
+	model string
+	ready bool
+}
+
+// seersRanked is each switched-on provider's small model that sees, in
+// the order AutoVision picks among them: allowance left first, then a
+// Claude account's, a Codex account's, an API key's, another account's,
+// then the cheaper, then the provider listed first. A Claude or Codex
+// account whose model is large (smallCand.large), the only one that sees
+// the user enabled on it, ranks as another account's (#8989). A model skip holds is
+// passed over for the provider's next one (the describers a failed
+// description already asked, describeWith).
+func seersRanked(skip func(string) bool) []rankedSeer {
+	return seersRankedHeld(skip, heldPick(slotVision))
+}
+
+// seersRankedHeld is seersRanked with held, the provider Image
+// recognition's Automatic pick is held to (heldPick), before every other
+// of its readiness: a Claude account added later doesn't take it over. A
+// Claude or Codex account held to with only a flagship that sees is not
+// held first (#8989).
+func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
+	tier := func(p provider.Provider, c smallCand) int {
+		// a Claude or Codex account whose only model that sees is a
+		// flagship (Opus, Sonnet, GPT-6.1 Sol): its plan is no reason to
+		// describe every image on it, nor is its hold (#8989). Ranked
+		// with other accounts, after every API key's model, by cost
+		plan := p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex")
 		switch {
+		case plan && c.large:
+			return 3
+		case held != "" && p.ID == held:
+			return -1
 		case p.Account != nil && p.Account.Agent == "claude":
 			return 0
 		case p.Account != nil && p.Account.Agent == "codex":
@@ -219,29 +276,47 @@ func autoVision() (string, bool) {
 		}
 		return 3
 	}
-	best, bestTier, bestCost, bestReady := "", 0, 0.0, false
+	type ranked struct {
+		rankedSeer
+		tier int
+		cost float64
+	}
+	var rs []ranked
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
-		t := tier(p)
-		if bestReady && t > bestTier {
+		cs := keptSmallCands(p, "sees", seesAt(p.ID))
+		if skip != nil {
+			cs = slices.DeleteFunc(slices.Clone(cs), func(c smallCand) bool { return skip(p.ID + "/" + c.id) })
+		}
+		c, ready := smallReadyOf(p, cs, provider.Chat)
+		if c.id == "" {
 			continue
 		}
-		m, cost, ready := smallModelWhere(p, sees)
-		if m == "" {
-			continue
-		}
-		switch {
-		case best == "", ready && !bestReady:
-		case ready != bestReady, t > bestTier:
-			continue
-		case t == bestTier && cost >= bestCost:
-			continue
-		}
-		best, bestTier, bestCost, bestReady = p.ID+"/"+m, t, cost, ready
+		rs = append(rs, ranked{rankedSeer{p.ID + "/" + c.id, ready}, tier(p, c), c.cost})
 	}
-	return best, bestReady
+	slices.SortStableFunc(rs, func(a, b ranked) int {
+		switch {
+		case a.ready != b.ready:
+			if a.ready {
+				return -1
+			}
+			return 1
+		case a.tier != b.tier:
+			return a.tier - b.tier
+		case a.cost < b.cost:
+			return -1
+		case a.cost > b.cost:
+			return 1
+		}
+		return 0
+	})
+	out := make([]rankedSeer, len(rs))
+	for i, r := range rs {
+		out[i] = r.rankedSeer
+	}
+	return out
 }
 
 // autoSpent is why AutoVision's model isn't asked to describe an image:
@@ -279,73 +354,380 @@ func sees(m catalog.Model) bool {
 	return m.Images && (m.ImageInput == nil || *m.ImageInput)
 }
 
+// seesAt is sees for provider pid's models, the user's answer first
+// (provider.SetModelImage, magpie model spec --vision): a model they
+// marked text-only is never picked to describe images, and one they
+// marked as seeing is. smallKept is stamped by settings.json too, so a
+// change is read on the next pick.
+func seesAt(pid string) func(catalog.Model) bool {
+	return func(m catalog.Model) bool {
+		if v, ok := provider.ImageOverride(pid, m.ID); ok {
+			return v
+		}
+		return sees(m)
+	}
+}
+
 // sight is a description, once it is done.
 type sight struct {
 	done chan struct{}
 	text string
+	by   string // the model that described it: model, or one in its place
 	err  error
+	// answered means the model call is over, even while a successful inline
+	// description is still being saved. Cancellation must not stop that save.
+	answered   bool
+	persistent bool // inline bytes, never a URL whose contents can change
+	// waiting is how many requests wait on it now, and stop ends the
+	// work of describing it: the last of them to go stops it (sightMu)
+	waiting int
+	stop    context.CancelFunc
+}
+
+// sightKey is what a description is kept under: the image's own bytes,
+// as an inline image's data URL carries them, or the address it is at,
+// and the level picked in Settings to describe images at. The same
+// picture is described once, whichever request, protocol or data URL's
+// type sends it, and whichever model describes it; a level picked since
+// reads it again.
+func sightKey(src string) string {
+	h := sha256.New()
+	h.Write([]byte(provider.HeldSettings().VisionEffort + "\x00"))
+	if b, ok := dataURLBytes(src); ok {
+		h.Write([]byte("bytes\x00"))
+		h.Write(b)
+	} else {
+		h.Write([]byte("src\x00"))
+		h.Write([]byte(src))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// dataURLBytes is the bytes of a base64 data URL, false for anything else.
+func dataURLBytes(src string) ([]byte, bool) {
+	rest, ok := strings.CutPrefix(src, "data:")
+	if !ok {
+		return nil, false
+	}
+	meta, data, ok := strings.Cut(rest, ",")
+	if !ok || !strings.HasSuffix(strings.ToLower(meta), ";base64") {
+		return nil, false
+	}
+	// strictly: text that only decodes loosely to the same bytes is
+	// another image's, as far as is known
+	for _, enc := range []*base64.Encoding{base64.StdEncoding.Strict(), base64.RawStdEncoding.Strict(), base64.URLEncoding.Strict(), base64.RawURLEncoding.Strict()} {
+		if b, err := enc.DecodeString(data); err == nil {
+			return b, true
+		}
+	}
+	return nil, false
+}
+
+// descriptionsOut counts the descriptions of every Server still being made,
+// for the tests to wait on: one goes on after the request that asked for
+// it ends, and records its own call when it stops (#6487). A count and a
+// channel rather than a WaitGroup: a wait that gave up is still out when
+// the next description begins.
+var descriptionsOut struct {
+	sync.Mutex
+	n    int
+	idle chan struct{} // closed once none is out; nil before the first
+}
+
+func describingBegan() {
+	descriptionsOut.Lock()
+	if descriptionsOut.n == 0 {
+		descriptionsOut.idle = make(chan struct{})
+	}
+	descriptionsOut.n++
+	descriptionsOut.Unlock()
+}
+
+func describingEnded() {
+	descriptionsOut.Lock()
+	descriptionsOut.n--
+	if descriptionsOut.n == 0 {
+		close(descriptionsOut.idle)
+	}
+	descriptionsOut.Unlock()
 }
 
 // describe is what model says of the image at src, asked once for each
 // image: a request that sends it again, or sends it while it is being
-// described, is given the same description.
-func (s *Server) describe(ctx context.Context, model, src string) (string, error) {
-	// a level picked since is asked again, not given what was said at the last
-	sum := sha256.Sum256([]byte(model + "\x00" + visionEffort(model) + "\x00" + src))
-	key := hex.EncodeToString(sum[:])
+// described, is given the same description. by is the model that
+// described it: model, or the next that sees when model couldn't
+// (describeWith).
+//
+// A description is kept under the image (sightKey), not the model that
+// was asked: Pkh on Discord had AutoVision's pick change between turns,
+// and every image of a long conversation was described again, one
+// request sending 63 descriptions at once. A new image is asked of
+// model first again, so a pick that failed once is tried on each new
+// image and not given up for good (kelvinjason11 on X).
+//
+// The description is the work of no one request: one that goes away
+// leaves it to the others waiting on it, and the last to go stops it
+// and leaves nothing behind, so the next asks again. Only a failure of
+// the describing itself is handed to those waiting; it isn't kept.
+func (s *Server) describe(ctx context.Context, model, src string) (text, by string, err error) {
+	return s.describeKeyed(ctx, model, src, sightKey(src))
+}
+
+func (s *Server) describeKeyed(ctx context.Context, model, src, key string) (text, by string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", model, err
+	}
 	s.sightMu.Lock()
-	if e, ok := s.sights[key]; ok {
+	e, ok := s.sights[key]
+	if ok {
 		// used again, so the last to go: a long conversation's first
 		// images, still sent every turn, outlast those of conversations
 		// that have ended
 		if i := slices.Index(s.sightOrder, key); i >= 0 {
 			s.sightOrder = append(append(s.sightOrder[:i:i], s.sightOrder[i+1:]...), key)
 		}
-		s.sightMu.Unlock()
-		select {
-		case <-e.done:
-			return e.text, e.err
-		case <-ctx.Done():
-			return "", ctx.Err()
+	} else {
+		work, stop := context.WithCancel(context.WithoutCancel(ctx))
+		_, persistent := dataURLBytes(src)
+		e = &sight{done: make(chan struct{}), stop: stop, persistent: persistent}
+		s.keepSightLocked(key, e)
+		if persistent {
+			s.beginSightSave()
 		}
+		describingBegan()
+		go func() {
+			defer describingEnded()
+			if persistent {
+				defer s.endSightSave()
+			}
+			s.see(work, e, model, src, key)
+		}()
 	}
+	e.waiting++
+	s.sightMu.Unlock()
+	select {
+	case <-e.done:
+		s.sightMu.Lock()
+		e.waiting--
+		s.sightMu.Unlock()
+		if e.by == "" {
+			return e.text, model, e.err
+		}
+		return e.text, e.by, e.err
+	case <-ctx.Done():
+		s.sightMu.Lock()
+		e.waiting--
+		answered := e.answered
+		if e.waiting == 0 && !answered {
+			select {
+			case <-e.done:
+			default:
+				// no one waits for work still in the model: it stops, and the
+				// next to send the image asks again
+				s.forgetSightLocked(key, e)
+				if e.stop != nil {
+					e.stop()
+				}
+			}
+		}
+		s.sightMu.Unlock()
+		if answered {
+			// The model has answered: let its successful description finish
+			// saving before the request returns, so an immediate restart or
+			// handover can't read an older cache.
+			<-e.done
+		}
+		return "", model, ctx.Err()
+	}
+}
+
+// see describes the image for e, on work, which ends when no one waits.
+func (s *Server) see(work context.Context, e *sight, model, src, key string) {
+	text, by, err := s.describeWith(work, model, src, visionSystem, "Describe this image.")
+	s.sightMu.Lock()
+	e.text, e.by, e.err = text, by, err
+	e.answered = true
+	if err != nil {
+		// a failure isn't kept: the next request asks again
+		s.forgetSightLocked(key, e)
+	}
+	s.sightMu.Unlock()
+
+	if err == nil && e.persistent {
+		// Persist before releasing the waiters: an immediate restart must
+		// find this description. A write failure only loses that saving.
+		s.saveSight(key, text, by)
+	}
+
+	s.sightMu.Lock()
+	if err == nil && s.sights[key] == nil {
+		// answered as the last to wait went (or while it was being saved):
+		// kept for the next, as before
+		s.keepSightLocked(key, e)
+	}
+	close(e.done)
+	s.sightMu.Unlock()
+	e.stop()
+}
+
+// keepSightLocked keeps e under key, the most recently used, and lets
+// the least recently used go past sightsKept; sightMu is held.
+func (s *Server) keepSightLocked(key string, e *sight) {
 	if s.sights == nil {
 		s.sights = map[string]*sight{}
 	}
-	e := &sight{done: make(chan struct{})}
 	s.sights[key] = e
 	s.sightOrder = append(s.sightOrder, key)
 	for len(s.sightOrder) > sightsKept {
 		delete(s.sights, s.sightOrder[0])
 		s.sightOrder = s.sightOrder[1:]
 	}
-	s.sightMu.Unlock()
-	e.text, e.err = s.askVision(ctx, model, src)
-	if e.err != nil {
-		// a failure isn't kept: the next request asks again
-		s.sightMu.Lock()
-		if s.sights[key] == e {
-			delete(s.sights, key)
-		}
-		s.sightMu.Unlock()
+}
+
+// forgetSightLocked takes e, kept under key, out of the cache; sightMu is
+// held.
+func (s *Server) forgetSightLocked(key string, e *sight) {
+	if s.sights[key] != e {
+		return
 	}
-	close(e.done)
-	return e.text, e.err
+	delete(s.sights, key)
+	if i := slices.Index(s.sightOrder, key); i >= 0 {
+		s.sightOrder = slices.Delete(s.sightOrder, i, i+1)
+	}
+}
+
+// notDescribed puts on the Routing page a request whose images weren't
+// described before it was routed: call says why. Its describers' rows
+// stood in for it while it waited (noteRoute), and without this it had
+// none of its own once it ended (Pkh on Discord: only "Image
+// description" rows, the request they were for gone). One magpie
+// answered for, held too long (giveUp), has its own already.
+func (s *Server) notDescribed(r *http.Request, call *Call, start time.Time) {
+	if f := inflightOf(r.Context()); f != nil {
+		f.mu.Lock()
+		answered := f.unrouted != nil && f.unrouted.ended
+		f.mu.Unlock()
+		if answered {
+			return
+		}
+	}
+	rt := s.trace.beginFor(r, Route{Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Kind: call.Kind, For: call.For, Model: call.Model, Provider: "magpie"})
+	ms := time.Since(start).Milliseconds()
+	s.trace.update(rt, func(t *Route) {
+		t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, ms
+	})
+	call.Route = rt.ID
+}
+
+// visionTries is how many models are asked about one image, the first
+// with those in its place.
+const visionTries = 3
+
+// describeWith asks model about the image at src (askVisionWith), and
+// when it fails, the next model that sees, as AutoVision ranks them, up
+// to visionTries in all and visionWaitMost all told. by is the model that
+// answered. kelvinjason11 on X: the one model picked to describe images
+// failing failed every turn with an image, though other models that see
+// were enabled.
+//
+// The model picked in Settings is always asked first; the others are
+// asked only once it fails, and the Routing view's row of the one that
+// answered names the one asked before it and why (CallFor.Instead). A
+// model out of its allowance isn't asked in another's place. A request
+// its agent canceled asks no other.
+func (s *Server) describeWith(ctx context.Context, model, src, system, text string) (said, by string, err error) {
+	deadline := time.Now().Add(visionWaitMost)
+	tried := []string{model}
+	var fails []visionTry
+	ask, askCtx := model, ctx
+	for {
+		said, err = s.askVisionWith(askCtx, ask, src, system, text, time.Until(deadline))
+		if err == nil {
+			return said, ask, nil
+		}
+		fails = append(fails, visionTry{ask, err})
+		if ctx.Err() != nil || len(tried) >= visionTries || !time.Now().Before(deadline) {
+			break
+		}
+		// those with allowance go first, so the first is out of it only
+		// when every one is
+		r := seersRanked(func(m string) bool {
+			if slices.Contains(tried, m) {
+				return true
+			}
+			pid, id, _ := strings.Cut(m, "/")
+			return s.sightRefused(pid, id)
+		})
+		if len(r) == 0 || !r[0].ready {
+			break
+		}
+		next := r[0].model
+		askCtx = describingInstead(ctx, ask, model, err)
+		tried = append(tried, next)
+		ask = next
+	}
+	return "", model, visionFailed(fails)
+}
+
+// visionTry is a model asked about an image, and why it didn't answer.
+type visionTry struct {
+	model string
+	err   error
+}
+
+// visionFailed is why no model asked about an image answered: the first
+// one's reason as it was, then each asked in its place, by name.
+type visionFailed []visionTry
+
+func (f visionFailed) Error() string {
+	var b strings.Builder
+	for i, t := range f {
+		if i == 0 {
+			b.WriteString(t.err.Error())
+			continue
+		}
+		fmt.Fprintf(&b, "; nor could %s, asked in its place: %v", t.model, t.err)
+	}
+	return b.String()
+}
+
+func (f visionFailed) Unwrap() []error {
+	out := make([]error, len(f))
+	for i, t := range f {
+		out[i] = t.err
+	}
+	return out
+}
+
+// describingInstead is ctx for a model asked about an image in failed's
+// place: the Routing view's row says which was asked before and why, and
+// whether that was the one picked in Settings (first, as Settings names it).
+func describingInstead(ctx context.Context, failed, first string, err error) context.Context {
+	f, _ := ctx.Value(describeForKey{}).(describeFor)
+	g := CallFor{}
+	if f.call != nil {
+		g = *f.call
+	}
+	g.Instead, g.Why = failed, err.Error()
+	g.Picked = failed == first && !autoDescribes()
+	f.call = &g
+	return context.WithValue(ctx, describeForKey{}, f)
 }
 
 // askVision asks model through the gateway itself, as a client would, what
 // the image at src shows.
 func (s *Server) askVision(ctx context.Context, model, src string) (string, error) {
-	return s.askVisionWith(ctx, model, src, visionSystem, "Describe this image.")
+	return s.askVisionWith(ctx, model, src, visionSystem, "Describe this image.", visionWaitMost)
 }
 
 // askVisionWith asks model about the image at src: system, and the user's
-// text beside the image.
-func (s *Server) askVisionWith(ctx context.Context, model, src, system, text string) (string, error) {
+// text beside the image. most is how long it may take, the waits for a
+// slot or a resting provider with it: what describeWith has left.
+func (s *Server) askVisionWith(ctx context.Context, model, src, system, text string, most time.Duration) (string, error) {
 	if err := autoSpent(model); err != nil {
 		return "", err
 	}
-	ctx, cancel := sideDeadline(context.WithValue(ctx, describingKey{}, true), "image description", visionTimeout, visionWaitMost)
+	ctx, cancel := sideDeadline(context.WithValue(ctx, describingKey{}, true), "image description", visionTimeout, most)
 	defer cancel()
 	req := map[string]any{
 		"model":  model,
@@ -367,7 +749,7 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 		}
 	}
 	body, _ := json.Marshal(req)
-	r, err := http.NewRequestWithContext(magpieChose(ctx), http.MethodPost, "http://magpie/v1/chat/completions", nil)
+	r, err := http.NewRequestWithContext(ownAsk(magpieChose(ctx)), http.MethodPost, "http://magpie/v1/chat/completions", nil)
 	if err != nil {
 		return "", err
 	}
@@ -379,12 +761,6 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 	}
 	w := httptest.NewRecorder()
 	s.serve(w, r, provider.Chat, body)
-	if t, ok := sideTimeout(ctx); ok {
-		return "", t
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -395,7 +771,21 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+	parsed := json.Unmarshal(w.Body.Bytes(), &out) == nil
+	if parsed && w.Code < 300 && out.Error == nil && len(out.Choices) > 0 {
+		if said := strings.TrimSpace(out.Choices[0].Message.Content); said != "" {
+			// a description that came whole is kept, though what asked
+			// for it ended as it came: it was paid for
+			return said, nil
+		}
+	}
+	if t, ok := sideTimeout(ctx); ok {
+		return "", t
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if !parsed {
 		return "", fmt.Errorf("%d, not an answer", w.Code)
 	}
 	if w.Code >= 300 || out.Error != nil {
@@ -405,10 +795,7 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 		}
 		return "", errors.New(msg)
 	}
-	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
-		return "", errors.New("no description")
-	}
-	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+	return "", errors.New("no description")
 }
 
 // seenBody is the body with each of its images described by model in its
@@ -416,18 +803,30 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 // the model would be asked about what it isn't given. One in an older turn
 // or a tool's result is left out, as textOnlyBody leaves it.
 func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []byte, model string) ([]byte, error) {
-	var srcs []string
+	// the images described before a route is begun: a wait magpie knows
+	// of (unrouted.go)
+	defer noteWait(ctx, "image description")()
+	// each picture once, however many times and however it is sent
+	keyOf := map[string]string{}
+	var keys, srcs []string
 	have := map[string]bool{}
 	walkImages(proto, body, func(im imageAt) (json.RawMessage, error) {
-		if im.Src != "" && !have[im.Src] {
-			have[im.Src] = true
-			srcs = append(srcs, im.Src)
+		if im.Src == "" {
+			return nil, nil
+		}
+		if _, ok := keyOf[im.Src]; !ok {
+			k := sightKey(im.Src)
+			keyOf[im.Src] = k
+			if !have[k] {
+				have[k] = true
+				keys, srcs = append(keys, k), append(srcs, im.Src)
+			}
 		}
 		return nil, nil
 	})
 	type result struct {
-		text string
-		err  error
+		text, by string
+		err      error
 	}
 	results := make([]result, len(srcs))
 	var wg sync.WaitGroup
@@ -436,16 +835,22 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			slots <- struct{}{}
+			// one waiting for a slot when the request ends asks no one
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				results[i] = result{by: model, err: ctx.Err()}
+				return
+			}
 			defer func() { <-slots }()
-			text, err := s.describe(ctx, model, src)
-			results[i] = result{text, err}
+			text, by, err := s.describeKeyed(ctx, model, src, keys[i])
+			results[i] = result{text, by, err}
 		}()
 	}
 	wg.Wait()
 	of := map[string]result{}
-	for i, src := range srcs {
-		of[src] = results[i]
+	for i, k := range keys {
+		of[k] = results[i]
 	}
 	return walkImages(proto, body, func(im imageAt) (json.RawMessage, error) {
 		if im.Src == "" {
@@ -454,7 +859,7 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 			}
 			return textBlock(proto, imageOmitted), nil
 		}
-		r := of[im.Src]
+		r := of[keyOf[im.Src]]
 		if r.err != nil {
 			if im.Current() {
 				return nil, r.err
@@ -462,22 +867,52 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 			return textBlock(proto, "[Image omitted: this model accepts text only, and the image couldn't be described.]"), nil
 		}
 		// on its own lines: a translation may join it to the text around it
-		return textBlock(proto, "\n[Image, as "+model+" describes it for this model, which can't see images:]\n"+r.text+"\n[End of the image's description]\n"), nil
+		return textBlock(proto, "\n[Image, as "+r.by+" describes it for this model, which can't see images:]\n"+r.text+"\n[End of the image's description]\n"), nil
 	})
 }
 
 // smallModelWhere is smallModel among the provider's models that keep
 // holds, what it costs, and whether it has allowance left (smallReady);
-// "" when there is none.
-func smallModelWhere(p provider.Provider, keep func(catalog.Model) bool) (string, float64, bool) {
-	id, ready := smallReady(p, keep, provider.Chat)
-	if id == "" {
+// "" when there is none. kind names keep (keptSmallCands).
+func smallModelWhere(p provider.Provider, kind string, keep func(catalog.Model) bool) (string, float64, bool) {
+	c, ready := smallReadyOf(p, keptSmallCands(p, kind, keep), provider.Chat)
+	if c.id == "" {
 		return "", 0, false
 	}
-	for _, m := range p.Exposed() {
-		if m.ID == id && m.Price != nil {
-			return id, m.Price.Input + m.Price.Output, ready
-		}
+	return c.id, c.cost, ready
+}
+
+// imageRefusedWords are how a vendor turns away an image its model can't
+// take: DeepSeek's 400 "Failed to deserialize the JSON body into the
+// target type: messages[0]: unknown variant `image_url`, expected `text`"
+// (and Responses' input_image, Messages' image, so spelt), OpenAI's
+// "image_url is only supported by certain models", OpenRouter's "No
+// endpoints found that support image input", vLLM's "is not a multimodal
+// model", SiliconFlow's 20041 "The model is not a VLM (Vision Language
+// Model)" (TeleAgent passes it on, Masiluna on Discord), and the plain
+// "does not support image input" / "image input is not supported" /
+// "不支持图片" of the rest.
+var imageRefusedWords = lazyre.New("(?i)unknown variant [`'\"\\\\]*(?:image_url|input_image|image)\\b|image_url is only supported by certain models|no endpoints found that support image|not a multi-?modal model|not an? (?:vlm|vision[- ]language model)\\b|(?:does not|doesn't|do not|don't|cannot|can't|unable to) (?:support|accept|process|handle|take|read) (?:the )?(?:image|images|vision|multi-?modal)|\\b(?:image|images|vision|multi-?modal|image_url|input_image)(?: (?:input|inputs|content|parts?))? (?:is |are )?(?:not supported|unsupported|not enabled|not allowed)|不支持(?:图片|图像|多模态|视觉|识图)")
+
+// imageRefused says a failure was the model turning the request's image
+// away: what a describer fixes by describing it, not what another
+// provider of the model should be sent instead (refuseSight).
+func imageRefused(status int, body []byte) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+	default:
+		return false
 	}
-	return id, 1e9, ready
+	return imageRefusedWords.Match(wordsOf(body))
+}
+
+// refuseSight records that pid's model turned an image away (Server.blind):
+// each later image to it is described (blindTo) or, with nothing to
+// describe it, sent only to a model that sees.
+func (s *Server) refuseSight(pid, model string) { s.blind.Store(pid+"/"+model, true) }
+
+// sightRefused is whether pid's model turned an image away (refuseSight).
+func (s *Server) sightRefused(pid, model string) bool {
+	_, ok := s.blind.Load(pid + "/" + model)
+	return ok
 }

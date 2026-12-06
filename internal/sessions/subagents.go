@@ -17,8 +17,9 @@ import (
 // Subagent is a conversation a session's agent started inside it, which its
 // agent keeps beside the session's own and counts in it (#2261): a Claude
 // Code (or Qoder) subagent's agent-<id>.jsonl, an OpenCode child session, a
-// Kimi Code agents/agent-<n>/wire.jsonl. Codex's subagents are sessions of
-// their own, which name theirs in ParentSession instead.
+// Kimi Code agents/agent-<n>/wire.jsonl, an agy conversation it started.
+// Codex's subagents are sessions of their own, which name theirs in
+// ParentSession instead.
 type Subagent struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
@@ -54,20 +55,31 @@ func subagentsOf(s Session, fs []file) []Subagent {
 			if sa.ID == "" || strings.HasPrefix(sa.ID, "acompact-") {
 				continue
 			}
-			m := ccMeta(f.path)
-			sa.Kind, sa.Parent = m.AgentType, m.ParentAgentID
-			sa.Title = cmp.Or(m.Description, ccTask(f.path))
-		case "opencode":
-			sa.ID = f.sid
-			if f.parent != s.ID {
-				sa.Parent = f.parent
+			var m ccSubMeta
+			if st.more().SubMeta != nil {
+				m = *st.more().SubMeta
+			} else {
+				m = ccMeta(f.path)
 			}
-			sa.Title, sa.Kind = ocSubagentTitle(st.Named)
-			sa.Title = cmp.Or(sa.Title, st.Title, st.First)
+			sa.Kind, sa.Parent = m.AgentType, m.ParentAgentID
+			// the file only when the meta names no task: cmp.Or read
+			// every Claude Code subagent's file for a title it threw away
+			if sa.Title = m.Description; sa.Title == "" {
+				if sa.Title = st.more().Task; sa.Title == "" {
+					sa.Title = ccTask(f.path)
+				}
+			}
+		case "opencode":
+			sa.ID = f.m().sid
+			if f.m().parent != s.ID {
+				sa.Parent = f.m().parent
+			}
+			sa.Title, sa.Kind = ocSubagentTitle(st.more().Named)
+			sa.Title = cmp.Or(sa.Title, st.Title, st.more().First)
 			// OpenCode 2 names the agent in the session's row, and its
 			// titles no longer do (#2290)
-			if v2, ok := f.oc.(ocV2DB); ok {
-				sa.Kind = cmp.Or(v2.agent(f.path, f.sid), sa.Kind)
+			if v2, ok := f.m().oc.(ocV2DB); ok {
+				sa.Kind = cmp.Or(v2.agent(f.path, f.m().sid), sa.Kind)
 			}
 		case "kimi":
 			sa.ID = filepath.Base(filepath.Dir(f.path))
@@ -85,7 +97,19 @@ func subagentsOf(s Session, fs []file) []Subagent {
 				sa.Parent = sp.ParentAgentID
 			}
 			sa.Kind = sp.SubagentName
-			sa.Title = cmp.Or(title(sp.Description), kimiWireOf(f.path).Prompt)
+			if sa.Title = title(sp.Description); sa.Title == "" {
+				sa.Title = kimiWireOf(f.path).Prompt
+			}
+		case "agy":
+			// a conversation agy started as a subagent (agyFold)
+			sa.ID = f.m().sid
+			if f.m().parent != s.ID {
+				sa.Parent = f.m().parent
+			}
+			if a := f.m().agy; a != nil {
+				sa.Kind = a.Kind
+			}
+			sa.Title = cmp.Or(st.more().Named, st.Title)
 		default:
 			continue
 		}
@@ -116,31 +140,50 @@ func ccMeta(p string) ccSubMeta {
 	if v, ok := ccMetas.Load(meta); ok {
 		return v.(ccSubMeta)
 	}
-	b, err := os.ReadFile(meta)
-	if err != nil {
+	m, ok := readCCMeta(p)
+	if !ok {
 		return ccSubMeta{}
+	}
+	ccMetas.Store(meta, m)
+	return m
+}
+
+// readCCMeta reads the meta file beside the subagent file p; false when
+// it isn't there or isn't JSON.
+func readCCMeta(p string) (ccSubMeta, bool) {
+	b, err := os.ReadFile(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
+	if err != nil {
+		return ccSubMeta{}, false
 	}
 	var m ccSubMeta
 	if json.Unmarshal(b, &m) != nil {
-		return ccSubMeta{}
+		return ccSubMeta{}, false
 	}
 	m.AgentType = m.AgentType[:min(len(m.AgentType), 128)]
 	m.ParentAgentID = m.ParentAgentID[:min(len(m.ParentAgentID), 128)]
 	m.Description = title(m.Description)
-	ccMetas.Store(meta, m)
-	return m
+	return m, true
 }
 
 var ccMetas sync.Map
 
 // ccTask is what a Claude Code subagent was asked: its file's first user
-// line, which Claude Code writes as it starts it. Kept once found.
+// line, which Claude Code writes as it starts it, among its first 16. What
+// was read, a task or none, is kept until the file's size or time changes,
+// and only its first lines are read again then: every Sessions list asks
+// for each subagent's task, and a file naming none was read on every ask.
 func ccTask(p string) string {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return ""
+	}
 	if v, ok := ccTasks.Load(p); ok {
-		return v.(string)
+		if t := v.(ccTaskRead); fi.Size() == t.size && fi.ModTime().Equal(t.mod) {
+			return t.task
+		}
 	}
 	task, n := "", 0
-	scanAt(p, 0, nil, func(b []byte, _, _ int64) bool {
+	_, err = scanAt(p, 0, nil, func(b []byte, _, _ int64) bool {
 		if n++; n > 16 {
 			return false
 		}
@@ -159,10 +202,24 @@ func ccTask(p string) string {
 		}
 		return task == ""
 	})
-	if task != "" {
-		ccTasks.Store(p, task)
+	if err != nil {
+		// not readable now: what was read before, if anything
+		if v, ok := ccTasks.Load(p); ok {
+			return v.(ccTaskRead).task
+		}
+		return ""
 	}
+	// the size and time from before the read: a line written while it was
+	// read changes them, and the file is read again on the next ask
+	ccTasks.Store(p, ccTaskRead{task: task, size: fi.Size(), mod: fi.ModTime()})
 	return task
+}
+
+// ccTaskRead is what ccTask read of a file, as of its size and time.
+type ccTaskRead struct {
+	task string
+	size int64
+	mod  time.Time
 }
 
 var ccTasks sync.Map
@@ -274,12 +331,38 @@ var ErrNoSubagent = errors.New("no such subagent in this session")
 
 // SubagentTranscript is the conversation of the session's subagent sub.
 func SubagentTranscript(s Session, sub string) (Transcript, error) {
-	for _, sa := range s.Subagents {
-		if sa.ID != sub {
-			continue
-		}
-		c := Session{Agent: s.Agent, ID: sa.ID, Path: sa.Path}
-		return TranscriptOf(c)
+	return SubagentTranscriptAfter(s, sub, 0)
+}
+
+// SubagentTranscriptAfter is SubagentTranscript from the part after the
+// first n (TranscriptAfter).
+func SubagentTranscriptAfter(s Session, sub string, n int) (Transcript, error) {
+	if !Reads(s.Agent) {
+		return Transcript{Parts: []Part{}}, ErrNotRead
 	}
-	return Transcript{Parts: []Part{}}, ErrNoSubagent
+	c, ok := subagentSession(s, sub)
+	if !ok {
+		return Transcript{Parts: []Part{}}, ErrNoSubagent
+	}
+	return TranscriptAfter(c, n)
+}
+
+// SubagentCounted is Counted for the session's subagent sub.
+func SubagentCounted(s Session, sub string, t Transcript) (Transcript, error) {
+	c, ok := subagentSession(s, sub)
+	if !ok {
+		return t, ErrNoSubagent
+	}
+	return Counted(c, t)
+}
+
+// subagentSession is the session's subagent sub, read as a session of its
+// own.
+func subagentSession(s Session, sub string) (Session, bool) {
+	for _, sa := range s.Subagents {
+		if sa.ID == sub {
+			return Session{Agent: s.Agent, ID: sa.ID, Path: sa.Path}, true
+		}
+	}
+	return Session{}, false
 }

@@ -4,7 +4,7 @@
 // 还有每个模型自定义协议): the custom provider editor's Detect APIs posts
 // provider/detect with the URL and the model typed, shows what each API
 // answered, and "Use these" sets the URLs of those that answered. A model
-// served on one API only is given it in Names & levels (or from the
+// served on one API only is given it in Model settings (or from the
 // detection), staged and sent with the Save as modelPrefs.api; Auto gives
 // it back. No click moves the page, and nothing has a left-border accent.
 // In English and Chinese, Chromium and WebKit.
@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ROOT = "https://relay.example.com";
@@ -62,6 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
@@ -70,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const L = {
         detect: zh ? "检测协议" : "Detect APIs", use: zh ? "使用检测结果" : "Use these", taken: zh ? "已填入 · 保存后生效" : "Taken · save to keep",
         only: zh ? "m-mixed 只用 Anthropic 协议" : "Ask m-mixed on Anthropic only", said: zh ? "保存后 m-mixed 将使用 Anthropic 协议" : "m-mixed is asked on Anthropic once saved",
-        names: zh ? "名称与推理档位" : "Names & levels", auto: zh ? "自动" : "Auto", unsaved: zh ? "未保存" : "unsaved", save: zh ? "保存" : "Save",
+        names: zh ? "模型设置" : "Model settings", auto: zh ? "自动" : "Auto", unsaved: zh ? "未保存" : "unsaved", save: zh ? "保存" : "Save",
         ms: zh ? "321 毫秒" : "321 ms",
       };
       await page.locator(".row.provider").click();
@@ -91,8 +93,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // one URL: no API to pick for a model yet
       await page.getByRole("button", { name: L.names, exact: true }).click();
+      await sheetIn(page);
       await row("m-mixed").waitFor();
       assert.equal(await page.locator(".mname .mapi").count(), 0, "with one URL there is nothing to pick");
+      await sheetDone(page);
+      const names = async () => { await page.getByRole("button", { name: L.names, exact: true }).click(); await sheetIn(page); };
 
       // Detect, with a model typed
       await ed.locator(".detect-model").fill("m-mixed");
@@ -117,6 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(values.includes(ROOT + "/v1"), "chat's URL is kept");
 
       // with two URLs, each model can be given one
+      await names();
       await row("m-plain").locator(".mapi").waitFor();
       const plain = row("m-plain").locator(".mapi");
       assert.deepEqual(await plain.locator(".opt").allTextContents(), [L.auto, "OpenAI", "Anthropic"]);
@@ -126,8 +132,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row("m-plain").getByText(L.unsaved, { exact: true }).isVisible(), false, "back to Auto stages nothing");
 
       // from the detection: m-mixed on Anthropic alone
+      await sheetDone(page);
       await still(ed.getByRole("button", { name: L.only, exact: true }), "Ask on one API");
       assert.equal(await page.locator("#status").textContent(), L.said);
+      await names();
       assert.equal(await row("m-mixed").locator(".mapi .opt.on").textContent(), "Anthropic");
       assert(await row("m-mixed").getByText(L.unsaved, { exact: true }).isVisible());
 
@@ -135,6 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(border, [], "no left-border accent");
 
       // the Save carries the URL and the API picked
+      await sheetDone(page);
       await page.getByRole("button", { name: L.save, exact: true }).click();
       for (let i = 0; i < 60 && posts.length < 2; i++) await page.waitForTimeout(50);
       const save = posts.find((p) => p.path === "/api/provider/save");
@@ -147,10 +156,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "Detect APIs", "Send the smallest request to each API (OpenAI chat completions, Responses, Anthropic messages, Gemini generateContent) at this URL, to see which answer",
         "model to try · empty picks one from the vendor's list", "Type the base URL first", "Asking each API…", "model {model}",
         "None answered: check the URL and the key, or type a model the vendor serves", "Use these", "Set the URLs of the APIs that answered; one not found there is cleared",
-        "Taken · save to keep", "Ask {model} on {api} only", "Staged in Names & levels and made with the Save; Auto there gives it back", "{model} is asked on {api} once saved",
+        "Taken · save to keep", "Ask {model} on {api} only", "Staged in Model settings and made with the Save; Auto there gives it back", "{model} is asked on {api} once saved",
         "no URL to ask", "no model to try: type one the vendor serves", "no key is on for this endpoint",
+        "an embedding model: asked at OpenAI's URL, on /embeddings", "a rerank model: asked at OpenAI's URL, on /rerank",
+        "No models to chat with: its embedding and rerank models are below.", "Call them on {path}", "Call them on {path}, e.g. as {model}",
         "The API {id} is asked on. Auto: as the vendor's list says, else each URL the provider has; pick one when the vendor serves it on that one only",
-        "Its own name, every reasoning level it has, whether it sees images, the API it is asked on, the model it is the same as, and its list price",
+        "Its own name, every reasoning level it has, whether it sees images, the API it is asked on, the model it is the same as, its own id, its list price, its listed window and reply limit, and no headers or system prompt of its own",
       ].filter((k) => !I18N.zh[k]));
       assert.deepEqual(missing, [], "every string has its Chinese");
       assert.deepEqual(errors, []);

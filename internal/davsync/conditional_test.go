@@ -128,6 +128,101 @@ func TestSyncUnchangedIsNotRead(t *testing.T) {
 	}
 }
 
+// A preview asks for the server's file as a sync does (ggbr on Discord,
+// 11-29: Preview was slow): unchanged since the last sync, it costs a
+// request and the copy kept stands in, and Sync now from it reads nothing
+// in full either. Changed on the server, the preview reads it, the check
+// Sync now makes reads it again, and the sync then takes that read rather
+// than a third.
+func TestPreviewReadsAsASync(t *testing.T) {
+	fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}, cond: true, putETag: true}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := context.Background()
+	cfg := Config{URL: srv.URL + "/dav/", User: "me", Password: "pw", Passphrase: "correct horse", Keys: true, Agents: true}
+	now := func(t *testing.T) {
+		t.Helper()
+		if err := Now(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previewed := func(t *testing.T) Plan {
+		t.Helper()
+		p, err := Preview(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	a, b := newComputer(t), newComputer(t)
+	a.use(t)
+	provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k1"})
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	now(t)
+
+	// nothing changed: a 304, nothing read
+	full, nm := fake.full, fake.notModified
+	if p := previewed(t); len(p.Parts) != 0 || p.Empty {
+		t.Fatalf("unchanged preview: %+v", p)
+	}
+	if fake.full != full || fake.notModified != nm+1 {
+		t.Fatalf("unchanged preview: %d full reads, %d 304s", fake.full-full, fake.notModified-nm)
+	}
+
+	// changed here: the copy kept is the server's, and the sync shown
+	// runs on it
+	provider.Save(provider.Provider{ID: "kimi", Name: "Kimi", Chat: "https://api.moonshot.cn/v1", Key: "k2"})
+	full, puts := fake.full, fake.puts
+	p := previewed(t)
+	var up bool
+	for _, pp := range p.Parts {
+		up = up || pp.Part == "providers" && pp.Do == "up"
+	}
+	if !up {
+		t.Fatalf("changed here, the preview: %+v", p)
+	}
+	if err := SyncPreviewed(ctx, p.Token); err != nil {
+		t.Fatal(err)
+	}
+	if fake.full != full || fake.puts != puts+1 {
+		t.Fatalf("changed here: %d full reads, %d writes", fake.full-full, fake.puts-puts)
+	}
+
+	// changed on the server: read by the preview and by the check, and
+	// the sync takes the check's read
+	b.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	now(t)
+	provider.Save(provider.Provider{ID: "three", Name: "Three", Chat: "https://z/v1", Key: "k3"})
+	now(t)
+	a.use(t)
+	full, nm = fake.full, fake.notModified
+	p = previewed(t)
+	if err := SyncPreviewed(ctx, p.Token); err != nil {
+		t.Fatal(err)
+	}
+	if fake.full != full+2 {
+		t.Fatalf("changed on the server: %d full reads, want 2", fake.full-full)
+	}
+	if fake.notModified != nm+1 {
+		t.Fatalf("changed on the server: %d 304s, want the sync's 1", fake.notModified-nm)
+	}
+	if got := ids(); !slices.Equal(got, []string{"deepseek=k1", "kimi=k2", "three=k3"}) {
+		t.Fatalf("a after the previewed sync: %v", got)
+	}
+	// and the next sync finds it unchanged
+	full = fake.full
+	now(t)
+	if fake.full != full {
+		t.Fatalf("after the previewed sync: %d full reads", fake.full-full)
+	}
+}
+
 // A server that doesn't do conditional reads sends the file every time, as
 // it always did, and the sync is the same: nothing written when nothing
 // changed.

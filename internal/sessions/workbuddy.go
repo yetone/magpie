@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // WorkBuddy (Tencent's desktop agent) keeps its sessions much as Claude
@@ -40,17 +42,67 @@ func WorkBuddyDir() string {
 // a session's own <id>.jsonl, and a subagent's under <id>/subagents/.
 func workbuddyFiles() []file { return buddyFiles("workbuddy", WorkBuddyDir()) }
 
+// WorkBuddyAIDir is WorkBuddy AI's folder, the international build's
+// (www.workbuddy.ai): ~/.workbuddy-ai, its cli/product.json's
+// dataFolderName, as internal/agent's workbuddy.go wires it.
+func WorkBuddyAIDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".workbuddy-ai")
+}
+
+// workbuddyAIFiles are WorkBuddy AI's sessions, kept as the China build
+// keeps its own, in its own folder: listed under its own agent, not
+// WorkBuddy's, so someone signed in to both apps finds each one's
+// (maxleebeta on Discord: the international build was missing from the
+// Sessions page's agents). None when its folder is WorkBuddy's (a link),
+// which workbuddyFiles reads already.
+func workbuddyAIFiles() []file {
+	if sameFolder(WorkBuddyAIDir(), WorkBuddyDir()) {
+		return nil
+	}
+	return buddyFiles("workbuddy-ai", WorkBuddyAIDir())
+}
+
 // codebuddyFiles are the same under CodeBuddy Code's projects/: the CLI keeps
-// them as its desktop sibling does, one agent's folder apart (#1779).
-func codebuddyFiles() []file { return buddyFiles("codebuddy", CodeBuddyDir()) }
+// them as its desktop sibling does, one agent's folder apart (#1779). None
+// when its folder is WorkBuddy's, which workbuddyFiles reads already.
+func codebuddyFiles() []file {
+	if codebuddyInWorkBuddy() {
+		return nil
+	}
+	return buddyFiles("codebuddy", CodeBuddyDir())
+}
+
+// codebuddyInWorkBuddy is whether CodeBuddy Code's folder is WorkBuddy's
+// ($CODEBUDDY_CONFIG_DIR set to ~/.workbuddy, or a link to it). Its sessions
+// are then read once, as WorkBuddy's: read as both, each was listed and
+// counted twice, and one refresh took each path twice (#2932).
+func codebuddyInWorkBuddy() bool { return sameFolder(CodeBuddyDir(), WorkBuddyDir()) }
+
+// sameFolder is whether a and b are one folder on disk, however each is
+// spelled (a link, a letter's case where the disk ignores it). A folder
+// that can't be read is no other.
+func sameFolder(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
 
 // isBuddy is whether agent keeps its sessions the way WorkBuddy does: its
-// own, or CodeBuddy Code's.
-func isBuddy(agent string) bool { return agent == "workbuddy" || agent == "codebuddy" }
+// own, WorkBuddy AI's, or CodeBuddy Code's.
+func isBuddy(agent string) bool {
+	return agent == "workbuddy" || agent == "workbuddy-ai" || agent == "codebuddy"
+}
 
 // buddyFiles are the sessions under projects/ in dir, as agent's: WorkBuddy's,
 // or CodeBuddy Code's, which keeps them the same way.
 func buddyFiles(agent, dir string) []file {
+	if !Reads(agent) {
+		return nil
+	}
 	var out []file
 	walkLinked(filepath.Join(dir, "projects"), func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
@@ -124,14 +176,14 @@ var (
 	wbTitle = []byte(`-title"`)
 	wbUser  = []byte(`"role":"user"`)
 	wbCwd   = []byte(`"cwd":"`)
-	wbScene = regexp.MustCompile(`^@[\w-]+:\S*$`)
+	wbScene = lazyre.New(`^@[\w-]+:\S*$`)
 )
 
 func workbuddyLine(s *state, b []byte, main bool) {
 	at := numTS(b)
 	s.saw(at, main)
 	want := bytes.Contains(b, wbUsage) ||
-		main && (bytes.Contains(b, wbTitle) || s.First == "" && bytes.Contains(b, wbUser)) ||
+		main && (bytes.Contains(b, wbTitle) || s.more().First == "" && bytes.Contains(b, wbUser)) ||
 		s.Cwd == "" && bytes.Contains(b, wbCwd)
 	if !want {
 		return
@@ -154,15 +206,15 @@ func workbuddyLine(s *state, b []byte, main bool) {
 	case "custom-title":
 		// named by the user: before the one WorkBuddy made
 		if main && l.CustomTitle != "" {
-			s.Custom = title(l.CustomTitle)
+			s.own().Custom = title(l.CustomTitle)
 		}
 	case "ai-title":
 		if main && l.AITitle != "" {
-			s.Named = title(l.AITitle)
+			s.own().Named = title(l.AITitle)
 		}
 	case "message":
-		if main && l.Role == "user" && s.First == "" {
-			s.First = wbPrompt(l.Content)
+		if main && l.Role == "user" && s.more().First == "" {
+			s.own().First = wbPrompt(l.Content)
 		}
 	}
 	u := p.Usage
@@ -177,18 +229,32 @@ func workbuddyLine(s *state, b []byte, main bool) {
 	id := p.MessageID
 	if id != "" && id == s.Msg {
 		// another line of the reply counted: its usage stands for the whole
-		s.unuse(s.MsgDay, s.MsgModel, s.MsgUse)
+		if was := s.more().MsgAt; !was.IsZero() {
+			s.unuseAt(was, s.MsgModel, s.MsgUse)
+		} else {
+			s.unuse(s.MsgDay, s.MsgModel, s.MsgUse)
+		}
 	}
-	date := dateOf(at)
-	s.Msg, s.MsgModel, s.MsgUse, s.MsgDay = id, model, t, date
-	s.use(date, model, t)
+	s.Msg, s.MsgModel, s.MsgUse, s.MsgDay = id, model, t, dateOf(at)
+	// kept for a model billed by the hour alone, whose share in peak hours
+	// it takes back
+	if provider.HourBilled(model) {
+		s.own().MsgAt = at
+	} else if s.StateMore != nil {
+		s.StateMore.MsgAt = time.Time{}
+	}
+	s.useAt(at, model, t)
 }
 
 // wbPrompt is the words typed in a user message: its input_text blocks,
-// less what WorkBuddy put in beside them (<system-reminder>…, @scene:…).
+// less what WorkBuddy put in beside them (<system-reminder>…, @scene:…),
+// or a block's <user_query> when WorkBuddy wrote both in one (wbTyped).
 func wbPrompt(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) == nil {
+		if typed, _, ok := wbTyped(text); ok {
+			return title(typed)
+		}
 		if strings.HasPrefix(strings.TrimSpace(text), "<") {
 			return ""
 		}
@@ -201,7 +267,15 @@ func wbPrompt(content json.RawMessage) string {
 	var parts []string
 	for _, b := range blocks {
 		t := strings.TrimSpace(b.Text)
-		if (b.Type == "input_text" || b.Type == "text") && t != "" && !strings.HasPrefix(t, "<") && !wbScene.MatchString(t) {
+		if b.Type != "input_text" && b.Type != "text" {
+			continue
+		}
+		if typed, _, ok := wbTyped(t); ok {
+			t = typed
+		} else if strings.HasPrefix(t, "<") || wbScene.MatchString(t) {
+			continue
+		}
+		if t != "" {
 			parts = append(parts, t)
 		}
 	}

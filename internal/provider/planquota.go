@@ -2,16 +2,20 @@ package provider
 
 // A plan bought with an API key — Zhipu's GLM Coding Plan (and Z.ai's),
 // Kimi Code, OpenCode Go, a Command Code plan, MiniMax's Coding (Token)
-// Plan, Ollama Cloud's included allowance, StepFun's Step Plan, Volcengine Ark's Coding and Agent Plans and
-// Tencent Cloud's Token Plan 企业版 — has windows of allowance like a
-// subscription's, which the vendor tells to the key (StepFun only to a
-// sign-in, stepfun_plan.go; Volcengine and Tencent Cloud only to the
+// Plan, Ollama Cloud's included allowance, a Le Chat plan's month of Mistral
+// Vibe, Synthetic's subscription plans, StepFun's Step Plan, Volcengine Ark's
+// Coding and Agent Plans, Tencent Cloud's Token Plan 企业版 and Xiaomi
+// MiMo's Token Plans — has windows of allowance like a subscription's,
+// which the vendor tells to the key (StepFun only to a sign-in,
+// stepfun_plan.go, as is the Qwen AI platform's Token Plan,
+// qianwen_plan.go; Volcengine and Tencent Cloud only to the
 // account's access key, volcengine_usage.go and tencent_usage.go): the
 // Usage page shows them beside the subscriptions'.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -57,17 +61,78 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 			// preset too, and is told the plan's 5-hour and weekly windows;
 			// a pay-as-you-go key has none, and no card
 			return planQuotaSource{"https://api.commandcode.ai/alpha/billing/credits", true, readCommandCodePlan, false}, true
-		case "api.minimaxi.com", "api.minimax.io":
+		case "api.minimaxi.com", "api.minimax.cn", "api.minimax.io":
 			// a Coding Plan key (sk-cp-…) is told its windows; a
-			// pay-as-you-go key isn't, and gets no card (#387)
+			// pay-as-you-go key isn't, and gets no card (#387).
+			// api.minimax.cn is MiniMax China's host since mmx-cli
+			// 8746d48f (2026-09-28), beside api.minimaxi.com, and
+			// answers the same query
 			return planQuotaSource{"https://" + hostOf(base) + "/v1/token_plan/remains", true, readMiniMaxPlan, false}, true
 		case "ollama.com":
 			// Ollama Cloud's included allowance (#1888); a key with none
 			// gets no card
 			return planQuotaSource{ollamaBalanceURL, true, readOllamaPlan, false}, true
+		case "token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com":
+			return planQuotaSource{"https://" + hostOf(base) + "/v1/platform/token_plan", true, readXiaomiTokenPlan, true}, true
+		case "api.mistral.ai":
+			// a Le Chat plan's Vibe key is told its month of Vibe
+			// (mistral_plan.go); a key with no Vibe budget gets no card
+			return planQuotaSource{mistralBudgetURL, true, readMistralPlan, false}, true
+		case "api.synthetic.new":
+			// Synthetic's subscription plans report their windows at /v2/quotas;
+			// a usage-based-only key has none and gets no card
+			return planQuotaSource{"https://api.synthetic.new/v2/quotas", true, readSyntheticPlan, false}, true
 		}
 	}
 	return planQuotaSource{}, false
+}
+
+// readXiaomiTokenPlan reads a MiMo Token Plan's current period:
+//
+//	{"plan_code":"pro","period":{"start_at":"2026-09-21 23:59:59",
+//	  "end_at":"2027-09-21 23:59:59"},"quota":{"total_credits":10000000,
+//	  "used_credits":1500000,"remaining_credits":8500000}}
+//
+// Its times are UTC. The remaining credits are the documented
+// max(0, total-used), so the card keeps the counted amounts and their share.
+func readXiaomiTokenPlan(b []byte) (string, []QuotaWindow, error) {
+	var r struct {
+		Plan   string `json:"plan_code"`
+		Period struct {
+			StartAt string `json:"start_at"`
+			EndAt   string `json:"end_at"`
+		} `json:"period"`
+		Quota struct {
+			Total any `json:"total_credits"`
+			Used  any `json:"used_credits"`
+		} `json:"quota"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", nil, err
+	}
+	total, tok := number(r.Quota.Total)
+	used, uok := number(r.Quota.Used)
+	if !tok || !uok || total <= 0 {
+		return "", nil, errors.New("no token plan quota in the reply")
+	}
+	used = max(0, used)
+	w := QuotaWindow{
+		Name:   "Credits",
+		Used:   min(100, used/total*100),
+		Amount: used,
+		Limit:  total,
+		Unit:   "credits",
+	}
+	const layout = "2006-01-02 15:04:05"
+	start, startErr := time.ParseInLocation(layout, strings.TrimSpace(r.Period.StartAt), time.UTC)
+	end, endErr := time.ParseInLocation(layout, strings.TrimSpace(r.Period.EndAt), time.UTC)
+	if endErr == nil {
+		w.ResetsAt = &end
+	}
+	if startErr == nil && endErr == nil && end.After(start) {
+		w.Span = end.Sub(start)
+	}
+	return r.Plan, []QuotaWindow{w}, nil
 }
 
 // readZhipuPlan reads
@@ -101,6 +166,13 @@ func readZhipuPlan(b []byte) (string, []QuotaWindow, error) {
 	if code, msg, ok := zhipuEnvelope(b); ok && ZhipuKeyRefused(code) {
 		// the key itself refused, which no plan can be read past
 		return "", nil, zhipuKeyRefusal{msg}
+	} else if ok && code != 1113 && zhipuCodeStatus(code) == http.StatusTooManyRequests {
+		// /api/monitor answers its rate limits 200 in the envelope too
+		// (1302 "并发数过高", 1303 "频率过高", …), in Chinese words a
+		// passing failure isn't recognised by: said as the 429 it is, so
+		// the card keeps what was last read (keepLast) instead of losing
+		// it to a read that told nothing about the plan
+		return "", nil, fmt.Errorf("429 rate limited (%d): %s", code, msg)
 	}
 	if r.Success != nil && !*r.Success || r.Data == nil {
 		if r.Msg != "" {
@@ -137,6 +209,74 @@ func readZhipuPlan(b []byte) (string, []QuotaWindow, error) {
 	return r.Data.Level, out, nil
 }
 
+// zhipuBoosterPath is where bigmodel.cn's usage page reads a GLM Coding
+// Plan's booster packs (加油包, its BoostPackCard: /biz/boosterPack/usage/
+// remaining under the console's /api). Z.ai's console sells none and asks
+// nothing like it, so only open.bigmodel.cn is asked.
+const zhipuBoosterPath = "/api/biz/boosterPack/usage/remaining"
+
+// zhipuBooster reads a GLM Coding Plan's booster packs, as the console's
+// BoostPackCard does:
+//
+//	{"code":200,"msg":"操作成功","data":{"remainingPercent":85.5,
+//	  "totalMagnitude":30000,"totalBalance":25650,"unusedPackCount":1,
+//	  "nearestExpireTime":…},"success":true}
+//
+// the card's "积分 used / total" being totalMagnitude less totalBalance
+// over totalMagnitude, and no remainingPercent meaning no packs ("0个
+// 可使用"). Zhipu spends the packs once the plan's five hours or week is
+// used up (docs.bigmodel.cn/cn/coding-plan/credits-pack: "套餐的 5 小时额度
+// 或周额度耗尽后，将自动使用加油包额度继续提供服务"), counted in the plan's
+// credits. ok is false when the key has no packs or they can't be read.
+func zhipuBooster(ctx context.Context, root, key string) (QuotaWindow, bool) {
+	var d struct {
+		Percent any `json:"remainingPercent"`
+		Total   any `json:"totalMagnitude"`
+		Left    any `json:"totalBalance"`
+	}
+	if zcodeGet(ctx, root+zhipuBoosterPath, key, &d) != nil {
+		return QuotaWindow{}, false
+	}
+	pct, ok := zcodeNum(d.Percent)
+	if !ok {
+		return QuotaWindow{}, false
+	}
+	left, ok := zcodeNum(d.Left)
+	if !ok {
+		total, has := zcodeNum(d.Total)
+		if !has {
+			return QuotaWindow{}, false
+		}
+		left = math.Round(total*pct) / 100
+	}
+	left = max(0, left)
+	return QuotaWindow{Name: "Booster pack", Balance: &left, Unit: "credits", Aside: true}, true
+}
+
+// withZhipuBooster is ws, a GLM Coding Plan key's windows at
+// open.bigmodel.cn, with its booster packs (zhipuBooster) as a row of
+// their own, set aside: while they hold credits Zhipu goes on past a used
+// up window on them, so each window that stops the key is on credits
+// (QuotaWindow.Credits) and routing doesn't hold the key till it renews
+// (larchsis on X: a pack bought after the plan ran out showed nowhere).
+func withZhipuBooster(ctx context.Context, quotaURL, key string, ws []QuotaWindow) []QuotaWindow {
+	if !strings.EqualFold(hostOf(quotaURL), "open.bigmodel.cn") {
+		return ws
+	}
+	b, ok := zhipuBooster(ctx, zcodeRoot(quotaURL), key)
+	if !ok {
+		return ws
+	}
+	if *b.Balance > 0 {
+		for i := range ws {
+			if !ws[i].Aside {
+				ws[i].Credits = true
+			}
+		}
+	}
+	return append(ws, b)
+}
+
 // readCommandCodePlan reads a Command Code key's /alpha/billing/credits
 // (see cmdCredits) for its plan's 5-hour and weekly windows. The key's
 // card is cmdKeyWindows, which adds the month's credits once it knows the
@@ -155,7 +295,11 @@ func readCommandCodePlan(b []byte) (string, []QuotaWindow, error) {
 //	          "weekly":{…},"monthly":{"status":"rate-limited","percent":100,…}}}
 //
 // A window at 0% gives now plus its length as resetsAt, a time nothing
-// happens at, so it is left out.
+// happens at, so it is left out. The month runs 30 days, as every
+// monthly window here does (cycleStart takes it back to the same day a
+// month before its reset): with no span it read as a rate cap to
+// Allowance.CapUsed, and a key at 90% of its month renewing in two days
+// was kept for last instead of spent first (#8594).
 func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 	type window struct {
 		Percent  *float64 `json:"percent"`
@@ -171,7 +315,7 @@ func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 	for _, x := range []struct {
 		key, name string
 		span      time.Duration
-	}{{"rolling", "5 hours", 5 * time.Hour}, {"weekly", "7 days", 7 * 24 * time.Hour}, {"monthly", "Month", 0}} {
+	}{{"rolling", "5 hours", 5 * time.Hour}, {"weekly", "7 days", 7 * 24 * time.Hour}, {"monthly", "Month", 30 * 24 * time.Hour}} {
 		w, ok := r.Usage[x.key]
 		if !ok || w.Percent == nil {
 			continue
@@ -184,6 +328,148 @@ func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 	}
 	if len(out) == 0 {
 		return "", nil, fmt.Errorf("OpenCode Go's reply has no rolling, weekly or monthly window: %s", shapeOf(b))
+	}
+	return "", out, nil
+}
+
+// OpenCodeGoAllowanceForTest is the allowance an OpenCode Go key's usage
+// reply gives routing, for the gateway's tests.
+func OpenCodeGoAllowanceForTest(reply []byte, now time.Time) Allowance {
+	_, ws, err := readOpenCodeGo(reply)
+	if err != nil {
+		return nil
+	}
+	return allowanceOf(ws, now)
+}
+
+// readSyntheticPlan reads Synthetic's GET /v2/quotas
+// (dev.synthetic.new/docs/synthetic/quotas and octofriend's utils/quota.ts):
+//
+//	{"planWeeklyLimit":{"nextRegenAt":"…","percentRemaining":82.5,"nextRegenPercent":12.5}}
+//	{"rollingFiveHourLimit":{"remaining":40,"max":135,"nextTickAt":"…","tickPercent":0.1},
+//	 "weeklyTokenLimit":{"nextRegenAt":"…","percentRemaining":75,…}}
+//	{"subscription":{"limit":135,"requests":0,"renewsAt":"2025-09-21T14:36:14.288Z"},
+//	 "search":{"hourly":{"limit":250,"requests":10,"renewsAt":"…"}}}
+//
+// Current plans report planWeeklyLimit alone (percentRemaining is in
+// percentage points, 0–100) and any retired subscription counter beside it
+// is ignored. Previous-generation plans report rollingFiveHourLimit and/or
+// weeklyTokenLimit. Legacy or documented responses fall back to
+// subscription. search.hourly, when present beside a plan window, is shown
+// aside so it does not gate model routing. A usage-based-only key has no
+// active limit and returns no windows (no card).
+func readSyntheticPlan(b []byte) (string, []QuotaWindow, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return "", nil, err
+	}
+	if raw == nil {
+		return "", nil, fmt.Errorf("no quota object in the reply")
+	}
+	if errRaw, ok := raw["error"]; ok && strings.TrimSpace(string(errRaw)) != "null" && strings.TrimSpace(string(errRaw)) != `""` {
+		return "", nil, fmt.Errorf("%s", vendorSaid(b, "error"))
+	}
+	type counter struct {
+		Limit    *float64 `json:"limit"`
+		Requests *float64 `json:"requests"`
+		RenewsAt string   `json:"renewsAt"`
+	}
+	var r struct {
+		PlanWeeklyLimit *struct {
+			PercentRemaining *float64 `json:"percentRemaining"`
+			NextRegenAt      string   `json:"nextRegenAt"`
+		} `json:"planWeeklyLimit"`
+		RollingFiveHourLimit *struct {
+			Remaining  *float64 `json:"remaining"`
+			Max        *float64 `json:"max"`
+			NextTickAt string   `json:"nextTickAt"`
+			Limited    bool     `json:"limited"`
+		} `json:"rollingFiveHourLimit"`
+		WeeklyTokenLimit *struct {
+			PercentRemaining *float64 `json:"percentRemaining"`
+			NextRegenAt      string   `json:"nextRegenAt"`
+		} `json:"weeklyTokenLimit"`
+		Subscription *counter `json:"subscription"`
+		Search       *struct {
+			Hourly *counter `json:"hourly"`
+		} `json:"search"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", nil, err
+	}
+	parseTime := func(s string) *time.Time {
+		if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s)); err == nil {
+			return &t
+		}
+		return nil
+	}
+	clampPct := func(v float64) float64 { return max(0, min(100, v)) }
+
+	var out []QuotaWindow
+	switch {
+	case r.PlanWeeklyLimit != nil && r.PlanWeeklyLimit.PercentRemaining != nil:
+		used := clampPct(100 - *r.PlanWeeklyLimit.PercentRemaining)
+		w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used}
+		if used > 0 {
+			w.ResetsAt = parseTime(r.PlanWeeklyLimit.NextRegenAt)
+		}
+		out = append(out, w)
+	case r.RollingFiveHourLimit != nil || r.WeeklyTokenLimit != nil:
+		if l := r.RollingFiveHourLimit; l != nil && l.Max != nil && *l.Max > 0 && (l.Remaining != nil || l.Limited) {
+			used := 100.0
+			if !l.Limited {
+				used = clampPct((*l.Max - *l.Remaining) / *l.Max * 100)
+			}
+			w := QuotaWindow{Name: "5 hours", Span: 5 * time.Hour, Used: used}
+			if used > 0 {
+				w.ResetsAt = parseTime(l.NextTickAt)
+			}
+			out = append(out, w)
+		}
+		if l := r.WeeklyTokenLimit; l != nil && l.PercentRemaining != nil {
+			used := clampPct(100 - *l.PercentRemaining)
+			w := QuotaWindow{Name: "7 days", Span: 7 * 24 * time.Hour, Used: used}
+			if used > 0 {
+				w.ResetsAt = parseTime(l.NextRegenAt)
+			}
+			out = append(out, w)
+		}
+	}
+	if len(out) == 0 && r.Subscription != nil && r.Subscription.Limit != nil && *r.Subscription.Limit > 0 {
+		req := 0.0
+		if r.Subscription.Requests != nil {
+			req = max(0, *r.Subscription.Requests)
+		}
+		lim := *r.Subscription.Limit
+		out = append(out, QuotaWindow{
+			Name:     "5 hours",
+			Span:     5 * time.Hour,
+			Used:     clampPct(req / lim * 100),
+			Amount:   req,
+			Limit:    lim,
+			Unit:     "requests",
+			ResetsAt: parseTime(r.Subscription.RenewsAt),
+		})
+	}
+	if len(out) > 0 && r.Search != nil && r.Search.Hourly != nil && r.Search.Hourly.Limit != nil && *r.Search.Hourly.Limit > 0 {
+		req := 0.0
+		if r.Search.Hourly.Requests != nil {
+			req = max(0, *r.Search.Hourly.Requests)
+		}
+		lim := *r.Search.Hourly.Limit
+		w := QuotaWindow{
+			Name:   "Search · 1 hour",
+			Span:   time.Hour,
+			Used:   clampPct(req / lim * 100),
+			Amount: req,
+			Limit:  lim,
+			Unit:   "searches",
+			Aside:  true,
+		}
+		if req > 0 {
+			w.ResetsAt = parseTime(r.Search.Hourly.RenewsAt)
+		}
+		out = append(out, w)
 	}
 	return "", out, nil
 }
@@ -402,11 +688,31 @@ func KimiCodeSearch(p Provider) string {
 //
 // usage is the week's allowance, each of limits a shorter window; the
 // numbers come as strings or numbers, used or what remains.
+//
+// A plan on Kimi's monthly allowance (lidazi2016 on Discord) is also, or
+// only, told as shares in usages, as kimi-code reads them
+// (packages/oauth/src/managed-usage.ts, usage-format.ts):
+//
+//	"usages":{"limit_5h":{"used_ratio":0.4372,"reset_time":"…"},
+//	  "limit_7d":{…},"limit_month_total":{…},"limit_month_code":{…}}
+//
+// limit_month_total is the month's allowance. limit_month_code is code's
+// share of it (kimi-code) or, on the membership of 2026-09, the coding
+// allowance itself with no total beside it (GCMP's kimiUsage.ts), so it
+// is the month only when limit_month_total isn't there. A window told
+// both ways is taken from usages, as kimi-code does. Each share is read
+// under its camelCase name too, a reset as text or epoch seconds or
+// milliseconds (EchoBird's fixture), and a limits[] window counted in
+// weeks or months by its length. A booster wallet (加油包) is its
+// balance, beside the windows (kimiBooster).
 func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 	type row map[string]any
 	var r struct {
-		Usage  row `json:"usage"`
-		Limits []struct {
+		Usage   row            `json:"usage"`
+		Usages  map[string]row `json:"usages"`
+		Booster row            `json:"booster_wallet"`
+		Camel   row            `json:"boosterWallet"`
+		Limits  []struct {
 			Window row `json:"window"`
 			Detail row `json:"detail"`
 		} `json:"limits"`
@@ -424,6 +730,25 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 		}
 		return 0, false
 	}
+	// a reset as RFC 3339 text or as epoch seconds or milliseconds, under
+	// either spelling of its name
+	resetOf := func(d row) *time.Time {
+		for _, k := range []string{"resetTime", "resetAt", "reset_at", "reset_time"} {
+			if s, _ := d[k].(string); s != "" {
+				if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+					return &t
+				}
+			}
+			if n, ok := num(d[k]); ok && n > 0 {
+				t := time.Unix(int64(n), 0)
+				if n > 1e11 {
+					t = time.UnixMilli(int64(n))
+				}
+				return &t
+			}
+		}
+		return nil
+	}
 	window := func(d row, name string, span time.Duration) (QuotaWindow, bool) {
 		limit, ok := num(d["limit"])
 		if !ok || limit <= 0 {
@@ -438,14 +763,7 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 			used = limit - left
 		}
 		w := QuotaWindow{Name: name, Span: span, Used: max(0, min(100, used/limit*100))}
-		for _, k := range []string{"resetTime", "resetAt", "reset_at", "reset_time"} {
-			if s, _ := d[k].(string); s != "" {
-				if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-					w.ResetsAt = &t
-					break
-				}
-			}
-		}
+		w.ResetsAt = resetOf(d)
 		return w, true
 	}
 	out := []QuotaWindow{}
@@ -464,9 +782,15 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 			span = time.Duration(n) * time.Hour
 		case strings.Contains(unit, "DAY"):
 			span = time.Duration(n) * 24 * time.Hour
+		case strings.Contains(unit, "WEEK"):
+			span = time.Duration(n) * 7 * 24 * time.Hour
+		case strings.Contains(unit, "MONTH"):
+			span = time.Duration(n) * 30 * 24 * time.Hour
 		}
 		name := "Allowance"
 		switch {
+		case span == 30*24*time.Hour:
+			name = "Month"
 		case span > 24*time.Hour && span%(24*time.Hour) == 0:
 			name = fmt.Sprintf("%d days", span/(24*time.Hour))
 		case span >= time.Hour && span%time.Hour == 0:
@@ -481,10 +805,97 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 	if w, ok := window(r.Usage, "7 days", 7*24*time.Hour); ok {
 		out = append(out, w)
 	}
+	shares := []QuotaWindow{}
+	for _, k := range []struct {
+		key, name string
+		span      time.Duration
+	}{{"limit_5h", "5 hours", 5 * time.Hour}, {"limit_7d", "7 days", 7 * 24 * time.Hour},
+		{"limit_month_total", "Month", 30 * 24 * time.Hour}, {"limit_month_code", "Month", 30 * 24 * time.Hour}} {
+		d := r.Usages[k.key]
+		if d == nil {
+			d = r.Usages[camel(k.key)]
+		}
+		ratio, ok := num(d["used_ratio"])
+		if !ok {
+			ratio, ok = num(d["usedRatio"])
+		}
+		if d == nil || !ok || math.IsNaN(ratio) || math.IsInf(ratio, 0) ||
+			slices.ContainsFunc(shares, func(s QuotaWindow) bool { return s.Span == k.span }) {
+			continue
+		}
+		shares = append(shares, QuotaWindow{Name: k.name, Span: k.span, Used: max(0, min(100, ratio*100)), ResetsAt: resetOf(d)})
+	}
+	if len(shares) > 0 {
+		out = slices.DeleteFunc(out, func(w QuotaWindow) bool {
+			return slices.ContainsFunc(shares, func(s QuotaWindow) bool { return s.Span == w.Span })
+		})
+		out = append(out, shares...)
+		// shortest first, as the counted windows come; one of no known
+		// length last
+		span := func(w QuotaWindow) time.Duration {
+			if w.Span == 0 {
+				return math.MaxInt64
+			}
+			return w.Span
+		}
+		slices.SortStableFunc(out, func(a, b QuotaWindow) int {
+			switch sa, sb := span(a), span(b); {
+			case sa < sb:
+				return -1
+			case sa > sb:
+				return 1
+			}
+			return 0
+		})
+	}
 	if len(out) == 0 {
 		return "", nil, fmt.Errorf("no usage in the reply")
 	}
+	wallet := r.Booster
+	if len(wallet) == 0 {
+		wallet = r.Camel
+	}
+	if left, unit, ok := kimiBooster(wallet, num); ok {
+		if left > 0 {
+			// Kimi goes on past the plan's windows on the booster (#5721):
+			// one used up doesn't stop the key while it holds money
+			for i := range out {
+				out[i].Credits = true
+			}
+		}
+		out = append(out, QuotaWindow{Name: "Extra usage", Balance: &left, Unit: unit, Aside: true})
+	}
 	return "", out, nil
+}
+
+// kimiBooster reads Kimi Code's booster wallet (加油包, "Extra usage"),
+// as kimi-code's parseBoosterWallet does (packages/oauth/src/
+// managed-usage.ts): a balance of type BOOSTER whose amount and
+// amountLeft are cents times 10^6, amountLeft missing meaning none is
+// left; the currency is the monthly limit's or used figure's, else USD.
+// left is in the currency's units (yuan); ok is false when there is no
+// booster.
+func kimiBooster(wallet map[string]any, num func(any) (float64, bool)) (left float64, unit string, ok bool) {
+	bal, _ := wallet["balance"].(map[string]any)
+	if bal == nil || bal["type"] != "BOOSTER" {
+		return 0, "", false
+	}
+	if amount, ok := num(bal["amount"]); !ok || amount <= 0 {
+		return 0, "", false
+	}
+	if l, ok := num(bal["amountLeft"]); ok && l > 0 {
+		left = math.Round(l/1e6) / 100
+	}
+	unit = "USD"
+	for _, k := range []string{"monthlyChargeLimit", "monthlyUsed"} {
+		if m, _ := wallet[k].(map[string]any); m != nil {
+			if c, _ := m["currency"].(string); c != "" {
+				unit = c
+				break
+			}
+		}
+	}
+	return left, unit, true
 }
 
 // planWindows asks the vendor for the plan key is on and its windows.
@@ -517,7 +928,7 @@ func planBody(ctx context.Context, src planQuotaSource, key string) ([]byte, err
 	// Go's usage is asked at its gateway, which routes nothing that names
 	// no session
 	OpenCodeSession(req.Header, src.url)
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -581,6 +992,9 @@ func vendorSaid(b []byte, status string) string {
 		Message string          `json:"message"`
 	}
 	if json.Unmarshal(b, &e) != nil {
+		if said, ok := Unsaid(b); ok {
+			return status + ": " + said
+		}
 		return status
 	}
 	msg := e.Message
@@ -609,12 +1023,20 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 		plan, ws, err = cmdKeyWindows(ctx, src, key)
 		return plan, ws, false, err
 	}
+	if src.url == mistralBudgetURL {
+		plan, ws, err = mistralKeyWindows(ctx, src, key)
+		return plan, ws, false, err
+	}
 	plan, ws, err = planWindows(ctx, src, key)
 	// a key refused is refused as a team's too
 	if zhipu := strings.HasSuffix(src.url, "/api/monitor/usage/quota/limit"); zhipu && (err != nil || len(ws) == 0) && !zhipuKeyRefusedErr(err) {
 		if tplan, tws, terr := zhipuKeyTeamWindows(ctx, src.url, key, p.ZhipuTeam); terr == nil && len(tws) > 0 {
 			return tplan, tws, true, nil
 		}
+	} else if zhipu && err == nil {
+		// a person's plan's booster packs; a team's plan has none
+		// (credits-pack: "团队套餐暂不支持购买加油包")
+		ws = withZhipuBooster(ctx, src.url, key, ws)
 	}
 	return plan, ws, false, err
 }
@@ -655,26 +1077,26 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 		if p.Hidden || p.Off || p.Account != nil || p.Key == "" {
 			continue
 		}
-		src, ok := planQuotaSourceOf(p)
-		if !ok {
-			continue
-		}
-		keys := []string{p.Key}
-		names := []string{p.KeyName}
+		keys := []KeyAccount{p.first()}
 		for _, k := range p.Keys {
 			if !k.Off && k.Key != "" && k.Key != p.Key {
-				keys, names = append(keys, k.Key), append(names, k.Name)
+				keys = append(keys, k)
 			}
 		}
-		for i, k := range keys {
+		for _, k := range keys {
+			// each key told at its own plan's source: a GLM Coding Plan
+			// key beside a pay-as-you-go one (KeyAccount.Plan)
+			q := p.atKeyPlan(k.Plan)
+			src, ok := planQuotaSourceOf(q)
+			if !ok {
+				continue
+			}
 			user := ""
 			if len(keys) > 1 {
-				if user = names[i]; user == "" {
-					user = Mask(k)
-				}
+				user = KeyShown(k.Name, k.Key)
 			}
 			if wantsCard(ctx, p.ID, user) {
-				jobs = append(jobs, job{p, src, k, user})
+				jobs = append(jobs, job{q, src, k.Key, user})
 			}
 		}
 	}
@@ -696,9 +1118,15 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 			case err == nil && len(ws) == 0:
 				return // a key with no plan
 			case err != nil && !j.src.sure:
-				// no plan, unless one was read before
+				// no plan, unless one was read before: a key whose windows
+				// were read is a plan's, and a read of it that fails is
+				// unknown, not "no plan" — its card stays, with what was
+				// last read when the failure passes, else with why
+				// (larchsis on X: the second of two GLM Coding Plan keys
+				// lost its card on each refresh)
 				q.Error = err.Error()
-				if q = keepReading(ctx, q, tag); q.AsOf != nil {
+				known := hadReading(q.Provider, tag)
+				if q = keepReading(ctx, q, tag); q.AsOf != nil || known {
 					got[i] = &q
 				}
 				return
@@ -719,7 +1147,9 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 					q.Resets = <-resets
 				}
 			}
-			q = keepReading(ctx, q, tag)
+			// read just now: the card says when (jiabubu: Kimi Code's
+			// said nothing while every other card did)
+			q = keepReading(ctx, readNow(q), tag)
 			got[i] = &q
 		}()
 	}
@@ -729,18 +1159,31 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 	go func() { volc <- volcPlanQuotas(ctx) }()
 	tencent := make(chan []SubscriptionQuota, 1)
 	go func() { tencent <- tencentPlanQuotas(ctx) }()
+	ali := make(chan []SubscriptionQuota, 1)
+	go func() { ali <- aliPlanQuotas(ctx) }()
+	qianwen := make(chan []SubscriptionQuota, 1)
+	go func() { qianwen <- qianwenPlanQuotas(ctx) }()
+	qianfan := make(chan []SubscriptionQuota, 1)
+	go func() { qianfan <- qianfanPlanQuotas(ctx) }()
 	wg.Wait()
 	out := []SubscriptionQuota{}
 	for i, q := range got {
 		if q != nil {
 			// Set this after keepReading, which can restore a card from disk.
 			q.glmPlan = strings.HasSuffix(jobs[i].src.url, "/api/monitor/usage/quota/limit")
+			if jobs[i].user != "" {
+				q.Key = keyID(jobs[i].key) // the key the card names (SubscriptionQuota.Key)
+			}
 			out = append(out, *q)
 		}
 	}
-	out = append(out, <-stepfun...)
-	out = append(out, <-volc...)
-	out = append(out, <-tencent...)
+	// StepFun's, Volcengine's, Tencent's, Alibaba's, the Qwen AI
+	// platform's and Baidu Qianfan's, read just now too
+	for _, qs := range [][]SubscriptionQuota{<-stepfun, <-volc, <-tencent, <-ali, <-qianwen, <-qianfan} {
+		for _, q := range qs {
+			out = append(out, readNow(q))
+		}
+	}
 	if ctx.Err() == nil {
 		noteQuotaHistory(out, time.Now())
 		c.Lock()
@@ -825,7 +1268,7 @@ func zhipuKeyTeamAt(ctx context.Context, root, quotaURL, key string, team *Zhipu
 			req.Header.Set(k, v)
 		}
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return "", nil, err
 	}
@@ -836,4 +1279,16 @@ func zhipuKeyTeamAt(ctx context.Context, root, quotaURL, key string, team *Zhipu
 	}
 	_, ws, err := readZhipuPlan(b)
 	return "GLM Coding Team", ws, err
+}
+
+// camel spells a snake_case name in camelCase: limit_month_total is
+// limitMonthTotal.
+func camel(s string) string {
+	parts := strings.Split(s, "_")
+	for i := 1; i < len(parts); i++ {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+		}
+	}
+	return strings.Join(parts, "")
 }

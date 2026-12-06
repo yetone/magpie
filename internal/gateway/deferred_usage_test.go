@@ -45,7 +45,7 @@ func TestDeferredUsageIsBilledNotPrompt(t *testing.T) {
 	if u.prompt() != 185670 {
 		t.Fatalf("the request's own prompt %d", u.prompt())
 	}
-	rs := routeUsage("cursor", "claude-opus-5-5", u)
+	rs := routeUsage("cursor", "claude-opus-5-5", "fixture-key", u, "", "")
 	if len(rs) != 2 {
 		t.Fatalf("tiers %+v", rs)
 	}
@@ -55,6 +55,9 @@ func TestDeferredUsageIsBilledNotPrompt(t *testing.T) {
 	}
 	var in, out int
 	for _, r := range rs {
+		if r.PricingRecord(time.Time{}).ProviderKeyID != "fixture-key" {
+			t.Errorf("deferred or current usage lost the billed key: %+v", r)
+		}
 		in += r.Input + r.CacheRead + r.CacheWrite
 		out += r.Output
 	}
@@ -88,7 +91,7 @@ func TestNoDeferredUsageAsBefore(t *testing.T) {
 	s := newSniffer(provider.Chat, "text/event-stream")
 	s.write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"prompt_tokens_details\":{\"cached_tokens\":60}}}\n\n"))
 	u := s.usage()
-	if u.Deferred != nil || u.billed() != u || len(routeUsage("p", "m", u)) != 1 {
+	if u.Deferred != nil || u.billed() != u || len(routeUsage("p", "m", "", u, "", "")) != 1 {
 		t.Fatalf("%+v", u)
 	}
 }

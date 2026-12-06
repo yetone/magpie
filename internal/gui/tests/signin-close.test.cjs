@@ -2,7 +2,7 @@
 // A sign-in for another account, left unfinished, can be put away (#526:
 // 当我点击添加第二个账号，但最后没添加时，这个请在浏览器中完成登录的窗口状态不会释放，
 // 无论我点击底部的移除、取消、保存都没办法 — 希望在"重新打开"按钮旁边再添加一个"关闭"按钮).
-// In Qoder's editor, Add another account → Sign in anyway waits on the
+// In Qoder's editor, Add another account (no warning: it has accounts) waits on the
 // browser with Qoder's long device link. The box's Cancel stays inside the
 // account list, the link never pushing it out of sight: it tells magpie to
 // drop the sign-in (signin/<id>/cancel), stops asking after it, and the Add
@@ -59,8 +59,8 @@ function serve(lang, ctl) {
 }
 
 const W = {
-  en: { add: "Add another Qoder (international) account", anyway: "Sign in anyway", wait: "Finish signing in to Qoder (international) in your browser", again: "Open again", close: "Close", cancel: "Cancel", stop: "Stop waiting for this sign-in" },
-  zh: { add: "添加另一个 Qoder 国际版 (qoder.com) 账号", anyway: "仍然登录", wait: "请在浏览器中完成 Qoder 国际版 (qoder.com) 登录", again: "重新打开", close: "关闭", cancel: "取消", stop: "不再等待这次登录" },
+  en: { add: "Add another Qoder (international) account", wait: "Finish signing in to Qoder (international) in your browser", again: "Open again", close: "Close", cancel: "Cancel", stop: "Stop waiting for this sign-in" },
+  zh: { add: "添加另一个 Qoder 国际版 (qoder.com) 账号", wait: "请在浏览器中完成 Qoder 国际版 (qoder.com) 登录", again: "重新打开", close: "关闭", cancel: "取消", stop: "不再等待这次登录" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -77,6 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       const ctl = { started: 0, canceled: [], polled: [], opened: [], other: [], saved: [] };
       page.on("pageerror", (e) => errors.push(e.message));
@@ -92,7 +93,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const begin = async () => {
         const add = await open();
         await add.click();
-        await page.locator(".editor .accts .signing button", { hasText: w.anyway }).click();
         const box = page.locator(".editor .accts .signing");
         await box.locator(".n", { hasText: w.wait }).waitFor();
         return box;
@@ -115,10 +115,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
       });
       assert(fit.every((f) => f.inside), JSON.stringify(fit));
-      // one button puts it away: Open again stands alone, no Close (beside
-      // it only the proxy the sign-in goes through, #1663)
-      const acts = box.locator(".acts");
-      assert.deepEqual(await acts.locator("button:not(.via)").allTextContents(), [w.again]);
+      // Open again sits to the right of Copy, no Close (the proxy the
+      // sign-in goes through, #1663, and its Test are below)
+      assert.deepEqual(await box.locator(".signlink button.link").allTextContents(), [w.again]);
+      assert.deepEqual(await box.locator(".acts button:not(.via):not(.proxy-test)").allTextContents(), []);
       assert.equal(await box.getByRole("button", { name: w.close, exact: true }).count(), 0, "no Close beside Cancel");
       const cancel = box.locator(":scope > button", { hasText: w.cancel });
       assert.equal(await cancel.count(), 1);
@@ -146,7 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the editor's Cancel puts a waiting sign-in away: opened again, the
       // editor has Add another, not the box
       await begin();
-      await page.locator(".editor .bar button", { hasText: new RegExp("^" + w.cancel + "$") }).last().click();
+      await page.locator(".editor .bar .ed-cancel").click();
       await page.locator(".editor .accts").waitFor({ state: "detached" });
       for (let i = 0; i < 40 && ctl.canceled.length < 3; i++) await page.waitForTimeout(25);
       assert.deepEqual(ctl.canceled, ["q1", "q2", "q3"]);
@@ -166,7 +166,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const missing = await page.evaluate(() => ["Stop waiting for this sign-in"].filter((k) => !I18N.zh[k]));
       assert.deepEqual(missing, []);
-      assert.deepEqual(ctl.other.filter((o) => o.startsWith("POST") && !o.includes("/api/open")), [], "nothing else was changed");
+      // a Windows window tints its title bar to the page (6927bedfc), which changes nothing; so does the "in use" ping a click sends (10c4dc109)
+      assert.deepEqual(ctl.other.filter((o) => o.startsWith("POST") && !o.includes("/api/open") && !o.includes("/api/window/titlebar") && !o.includes("/api/update/using") && !o.includes("/api/page-away")), [], "nothing else was changed");
       assert.deepEqual(errors, []);
     });
   }

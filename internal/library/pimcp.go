@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -16,6 +15,8 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // Pi 0.99 (2026-09-29) has MCP of its own, a built-in extension, builtin:mcp
@@ -74,9 +75,11 @@ func piNative(v string) bool {
 }
 
 // piGlobalRoots are the global node_modules folders where Pi before its
-// own npm folder installed packages (npm install -g), and still finds them.
+// own npm folder installed packages (npm install -g), and still finds them
+// (`npm root -g`, pinpm.go): each Node's here, a version manager's too,
+// then npm's default folders.
 var piGlobalRoots = func() []string {
-	var out []string
+	out := localNpmRoots()
 	h := home()
 	for _, k := range []string{"NPM_CONFIG_PREFIX", "npm_config_prefix"} {
 		if p := os.Getenv(k); p != "" {
@@ -91,10 +94,60 @@ var piGlobalRoots = func() []string {
 		if d := appdir.Getenv("APPDATA"); d != "" {
 			out = append(out, filepath.Join(d, "npm", "node_modules"))
 		}
-		return out
+		return compactRoots(out)
 	}
-	return append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"),
-		"/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules")
+	return compactRoots(append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"),
+		"/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules"))
+}
+
+// compactRoots is roots with each folder once, where it comes first.
+func compactRoots(roots []string) []string {
+	var out []string
+	for _, r := range roots {
+		if r != "" && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// wslPiRoots are piGlobalRoots for a Pi in a WSL distro whose home magpie
+// opens at h (\\wsl.localhost\<distro>\home\<user>): the global folders of
+// the Nodes its version managers keep there (nvm's, fnm's, mise's,
+// asdf's), then the distro's own npm folders, under its root, never this
+// machine's. npm's prefix there is the distro's ~/.npmrc's or its Node's;
+// the distro's variables aren't read.
+func wslPiRoots(h string) []string {
+	lh := linuxHome(h)
+	under := lh != "" && strings.HasSuffix(filepath.ToSlash(h), lh)
+	root := ""
+	if under {
+		root = h[:len(h)-len(lh)]
+	}
+	at := func(p string) string {
+		if !under {
+			return ""
+		}
+		return root + filepath.FromSlash(p)
+	}
+	env := func(k string) string {
+		if k == "HOME" {
+			return lh
+		}
+		return ""
+	}
+	out := npmRootsIn(proc.UnixNodeBins(h), h, false, env, at)
+	if r := npmGlobalRoot("", h, false, env, at); filepath.IsAbs(r) {
+		out = append(out, r)
+	}
+	out = append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"))
+	if !under {
+		return compactRoots(out)
+	}
+	for _, r := range []string{"/usr/local/lib/node_modules", "/usr/lib/node_modules"} {
+		out = append(out, root+filepath.FromSlash(r))
+	}
+	return compactRoots(out)
 }
 
 // piPackageName is the package a settings.json packages entry installs, and
@@ -125,7 +178,11 @@ func piPackageName(spec string) (name, pin string) {
 // #1097, sydney on Discord: a pi-mcp-adapter left there with `packages: []`
 // sent the servers to mcp-adapter.json, which Pi 1.0 never reads); those
 // folders only tell a loaded adapter's version.
-func piDetect(d string) piPlugins {
+func piDetect(d string) piPlugins { return piDetectIn(d, piGlobalRoots()) }
+
+// piDetectIn is piDetect with roots as npm's global folders: this
+// machine's, or a WSL distro's for the Pi there (wslPiRoots).
+func piDetectIn(d string, roots []string) piPlugins {
 	var p piPlugins
 	var settings struct {
 		Packages   []json.RawMessage
@@ -211,7 +268,7 @@ func piDetect(d string) piPlugins {
 	dirs = append(dirs, filepath.Join(d, "npm", "node_modules", "pi-mcp-adapter"))
 	git, _ := filepath.Glob(filepath.Join(d, "git", "*", "*", "pi-mcp-adapter"))
 	dirs = append(dirs, git...)
-	for _, r := range piGlobalRoots() {
+	for _, r := range roots {
 		dirs = append(dirs, filepath.Join(r, "pi-mcp-adapter"))
 	}
 	found := ""
@@ -230,8 +287,8 @@ func piDetect(d string) piPlugins {
 }
 
 // piMCP is the file Pi's MCP servers go in, and the extension Pi reads them
-// through ("" for its own), h being the home, d Pi's agent folder and
-// version the Pi on PATH's:
+// through ("" for its own), h being the home, d Pi's agent folder, version
+// the Pi on PATH's and roots npm's global folders where Pi is (piDetectIn):
 //   - Pi 0.99 or later, or a Pi whose version isn't known, with no MCP
 //     extension loaded and its own MCP on: mcp.json, as Pi has it. With
 //     nothing loaded only Pi's own MCP reads servers, and every Pi since
@@ -245,8 +302,8 @@ func piDetect(d string) piPlugins {
 //     ignored).
 //   - otherwise, as before 0.99 — pi-mcp-adapter, loaded, stands in for
 //     Pi's own MCP (piFiles).
-func piMCP(h, d, version string) (*mcpFile, string) {
-	p := piDetect(d)
+func piMCP(h, d, version string, roots []string) (*mcpFile, string) {
+	p := piDetectIn(d, roots)
 	native := piNative(version) || version == ""
 	if native && !p.adapter && !p.ext && !p.noBuiltin {
 		native, adapter := filepath.Join(d, "mcp.json"), filepath.Join(d, "mcp-adapter.json")
@@ -319,7 +376,7 @@ func piFiles(h, d string, p piPlugins, native bool) *mcpFile {
 }
 
 // piKey is a server name that can be written as one step of a key path.
-var piKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var piKey = lazyre.New(`^[A-Za-z0-9_-]+$`)
 
 // piMove moves what pi-mcp-adapter read from mcp.json into
 // mcp-adapter.json: the whole file when there is none yet, as the adapter's

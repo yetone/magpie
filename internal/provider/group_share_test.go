@@ -88,7 +88,8 @@ func TestSharedGroupRoundTrip(t *testing.T) {
 
 // A member whose provider the importer doesn't have is the same model
 // under one they have, else left out and named, with the rules that send
-// to it; a rule by intent goes when its classifier does.
+// to it; a classifier they don't have is named too, and magpie picks one
+// of theirs in its place, so a rule by intent stays.
 func TestSharedGroupMissingMembers(t *testing.T) {
 	shareHome(t, Provider{ID: "mine", Name: "Mine", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"x"}})
 	text, _ := json.Marshal(SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{
@@ -112,11 +113,11 @@ func TestSharedGroupMissingMembers(t *testing.T) {
 	if want := []string{"relay/x → mine/x"}; !slices.Equal(res.Instead, want) {
 		t.Errorf("instead %v, want %v", res.Instead, want)
 	}
-	if res.Rules != 4 {
-		t.Errorf("rules left out %d, want 4: the one to gone/y, the one by intent and the two by their folders", res.Rules)
+	if res.Rules != 3 || res.Classifier != "mine/x" {
+		t.Errorf("rules left out %d, want 3: the one to gone/y and the two by their folders; classifier picked %q, want mine/x", res.Rules, res.Classifier)
 	}
 	g := sharedAt(t, res.ID)
-	if !slices.Equal(g.Members, []string{"mine/x"}) || len(g.Off) != 0 || g.Classifier != "" || len(g.Rules) != 1 || g.Rules[0].Use != "mine/x" {
+	if !slices.Equal(g.Members, []string{"mine/x"}) || len(g.Off) != 0 || g.Classifier != "mine/x" || len(g.Rules) != 2 || g.Rules[0].Use != "mine/x" || g.Rules[1].Intent != "hard" {
 		t.Fatalf("imported %+v", g)
 	}
 

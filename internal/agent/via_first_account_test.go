@@ -69,4 +69,12 @@ func TestViaMagpieNamesTheAccountFirstInOrder(t *testing.T) {
 	if got := note(); got != "spare@example.com · via magpie" {
 		t.Fatalf("signed in to me, paused: %q", got)
 	}
+	// quentin_hsu on X: an account the user named is said by that name
+	if err := provider.SetAccountName("codex", "spare@example.com", "Spare seat"); err != nil {
+		t.Fatal(err)
+	}
+	provider.ForgetAccounts()
+	if got := note(); got != "Spare seat · via magpie" {
+		t.Fatalf("spare named Spare seat: %q", got)
+	}
 }

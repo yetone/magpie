@@ -5,7 +5,7 @@
 // account's user and the rest, the ones turned off too (their fold opens
 // while searching); nothing found says so; Escape clears it and puts the
 // fold back. A row's right-click has Move to Top, Move Up, Move Down and
-// Move to Bottom, Alt+Shift+↑/↓ go to the top or the bottom from the
+// Move to Bottom, then Use first and Never a fallback, Alt+Shift+↑/↓ go to the top or the bottom from the
 // keyboard. While searching, a row moves among the ones shown (Alt+↑/↓, a
 // drag) and the ones hidden keep their order. Nothing scrolls, and in a
 // narrow window nothing runs off to the side. Every language, Chromium and
@@ -14,6 +14,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const atPointer = async (page, target, menu) => {
+  const b = await target.boundingBox(), vw = page.viewportSize().width;
+  const px = b.x + b.width / 2, py = b.y + b.height / 2;
+  // the menu's own placement, not its bounding box, which an entrance transform scales
+  const m = await menu.evaluate((e) => ({ x: parseFloat(e.style.left), y: parseFloat(e.style.top), w: e.offsetWidth, h: e.offsetHeight }));
+  // opens at the pointer, or pushed in to the window's edge (mmmg_btc on X)
+  const x = Math.max(8, Math.min(px - 4, vw - m.w - 8));
+  assert(Math.abs(m.x - x) <= 2, `menu at x=${m.x}, expected ${x} for a pointer at ${px}`);
+  // below the pointer, or above it where there is no room below
+  assert((m.y >= py - 2 && m.y <= py + 14) || (m.y + m.h >= py - 14 && m.y + m.h <= py + 2), `menu at y=${m.y}-${m.y + m.h}, pointer at ${py}`);
+};
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -52,7 +63,8 @@ function fixture(lang) {
       providers.providers = order.map((id) => providers.providers.find((p) => p.id === id));
       return json(providers);
     }
-    if (request.method() !== "GET") posted.push(url.pathname);
+    // the window saying it is in use (update/using), or that it went from view (page-away), is not the page's doing
+    if (request.method() !== "GET" && url.pathname !== "/api/update/using" && url.pathname !== "/api/page-away") posted.push(url.pathname);
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -100,6 +112,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width: 420, height: 560 }, reducedMotion: "reduce" });
         const page = await ctx.newPage(), f = fixture(lang);
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", f.route);
         await page.goto("http://magpie.test/?view=providers");
@@ -175,9 +188,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.locator(".name").click({ button: "right" });
         const menu = page.locator(".pop.row-menu");
         await menu.waitFor();
+        await atPointer(page, row.locator(".name"), menu);
         const names = await menu.locator(".rm-name").allTextContents();
-        assert.deepEqual(names, [await tr("Move to top"), await tr("Move up"), await tr("Move down"), await tr("Move to bottom")]);
-        assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [false, false, true, true]);
+        assert.deepEqual(names, [await tr("Move to top"), await tr("Move up"), await tr("Move down"), await tr("Move to bottom"), await tr("Move to group"), await tr("Use first"), await tr("Never a fallback"), await tr("Only on this device"), await tr("Remove")]);
+        assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [false, false, true, true, false, false, false, false, false]);
         await menu.locator(".rm-item").first().click();
         await page.waitForFunction(() => document.querySelector("#providers > .row.provider").dataset.id === "zhipu");
         assert.deepEqual(f.posted.at(-1), ["zhipu", "openai", "relay-two", "relay-one", "anthropic", "relay-three", "deepseek", "moonshot", "relay-off"]);
@@ -186,8 +200,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the first one's: Move to Bottom
         await page.locator('#providers > .row.provider[data-id="zhipu"] .name').click({ button: "right" });
         await menu.waitFor();
-        assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [true, true, false, false]);
-        await menu.locator(".rm-item").last().click();
+        assert.deepEqual(await menu.locator(".rm-item").evaluateAll((bs) => bs.map((b) => b.disabled)), [true, true, false, false, false, false, false, false, false]);
+        await menu.locator(".rm-item").nth(3).click();
         await page.waitForFunction(() => [...document.querySelectorAll("#providers > .row.provider")].at(-1).dataset.id === "zhipu");
         assert.deepEqual(f.posted.at(-1), ["openai", "relay-two", "relay-one", "anthropic", "relay-three", "deepseek", "moonshot", "zhipu", "relay-off"]);
 

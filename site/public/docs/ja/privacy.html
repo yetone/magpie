@@ -30,12 +30,63 @@
 <link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/privacy">
 <link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/privacy">
 <link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/privacy">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/privacy">
+<link rel="canonical" href="https://usemagpie.ai/docs/ja/privacy">
 <link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
 <meta property="og:title" content="プライバシー">
 <meta property="og:description" content="magpie が自分から送るものすべてと、その止め方。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/ja/privacy">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "TechArticle",
+   "headline": "プライバシー",
+   "description": "magpie が自分から何をどこへ送るか：1 日 1 回のユーザー数のカウント、更新確認とその他の公開リスト、usemagpie.ai に見えるもの、OTLP エクスポート、そしてそれぞれを止めるスイッチ。",
+   "inLanguage": "ja",
+   "url": "https://usemagpie.ai/docs/ja/privacy",
+   "about": {
+    "@type": "SoftwareApplication",
+    "name": "magpie",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Windows, Linux"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "magpie",
+    "url": "https://usemagpie.ai/"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "magpie",
+     "item": "https://usemagpie.ai/ja/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "ドキュメント",
+     "item": "https://usemagpie.ai/docs/ja/start"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "プライバシー",
+     "item": "https://usemagpie.ai/docs/ja/privacy"
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 
@@ -49,6 +100,16 @@
     <a class="toc-only" href="/docs/ja/remote">リモート magpie</a>
     <a class="toc-only" href="/docs/ja/docker">Docker</a>
     <a class="toc-only" href="/docs/ja/privacy">プライバシー</a>
+    <a class="toc-only" href="/docs/ja/masking">プライバシーマスキング</a>
+    <a class="toc-only" href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a class="toc-only" href="/docs/ja/library">ライブラリ</a>
+    <a class="toc-only" href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a class="toc-only" href="/docs/ja/local-models">ローカルモデル</a>
+    <a class="toc-only" href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
     <a href="/docs/ja/import">magpie に追加</a>
     <a href="/docs/integrate">アプリ連携</a>
     <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
@@ -77,6 +138,7 @@
     <a href="#site">usemagpie.ai に見えるもの</a>
     <a href="#lists">magpie が取得する公開リスト</a>
     <a href="#otel">OTLP エクスポート</a>
+    <a href="#masking">プロバイダに送る内容のマスク</a>
     <a href="#why">カウントが既定でオンの理由</a>
   </aside>
 
@@ -107,7 +169,10 @@
       <li><b>プロバイダー</b>：オンのもの。プリセットの ID（<code>deepseek</code>）、サブスクリプションの ID（<code>codex</code>、<code>copilot</code>）、既知のコミュニティプラグインの ID（<code>plugin:kiro</code>）。自分で追加したプロバイダーは <code>custom</code>、それ以外のプラグインは <code>plugin</code> とだけ記録します。</li>
       <li><b>モデル</b>：つないだエージェントに設定されたモデルを、プロバイダー ID とベンダーのモデル ID で（<code>deepseek/deepseek-v4</code>）。キーのプロバイダーで <a href="https://models.dev">models.dev</a> に載っていないモデル ID（ローカルモデル、ファインチューン）は <code>&lt;プロバイダー&gt;/other</code>、自分のプロバイダーのモデルは <code>custom</code>、ルーティンググループは <code>group</code> です。</li>
     </ul>
-    <p>あわせて <code>magpie partner</code> イベントも送ります。プロバイダー追加シートの先頭に載る各パートナーについて、その ID で、終わった日にシートに表示された回数、行が開かれた回数、キーのページが開かれた回数、そこからプロバイダーが追加された回数です（<code>what</code>：<code>shown</code>、<code>opened</code>、<code>keys</code>、<code>added</code>。1 日にそれぞれ最大 20 回、追加は 5 回）。回数だけで、自分のプロバイダーは含みません。</p>
+    <p>あわせて <code>magpie partner</code> イベントも送ります。プロバイダー追加シートまたはプラグインページの Discover の先頭に載る各パートナーについて、その ID で、終わった日に表示された回数、行が開かれた回数、キーのページが開かれた回数、そこからプロバイダーが追加された回数またはそのプラグインがインストールされた回数（<code>what</code>：<code>shown</code>、<code>opened</code>、<code>keys</code>、<code>added</code>。1 日にそれぞれ最大 20 回、追加は 5 回）と、載っている場所（<code>slot</code>：<code>providers</code> または <code>plugins</code>）です。回数だけで、自分のプロバイダーは含みません。<code>magpie page</code> イベントは、その日にプラグインページが開かれた回数です（<code>page</code>：<code>plugins</code>。最大 20 回）。</p>
+    <p id="plugins">この部分がオンのとき、magpie は同じ日に、Discover に載っているどのプラグインを入れて（オンにして）いるかを <code>usemagpie.ai</code> に伝え、Discover が各プラグインの利用者数を示せるようにします：<code>POST /api/plugins/report</code> に同じランダムな ID とプラグインの npm パッケージ名、<code>magpie-plugin</code> タグのリポジトリは <code>github:owner/repo</code>（最大 50 個）。フォルダーから入れたもの、非公開リポジトリ、Discover に載っていないパッケージのプラグインは送りません。同じ報告で、ライブラリの MCP サーバーのうち、エージェントに渡していて、magpie に同梱のライブラリのマーケット一覧に載っているものを、マーケットの ID だけで送ります（<code>context7</code>、<code>io.github.owner/name</code>。最大 50 個）。マーケットで利用者の多いものを先に並べるためです。自分で作ったサーバーや検索でだけ見つかるサーバーは送らず、アドレス、コマンド、キーも送りません。プラグインのページでのいいねは <code>POST /api/plugins/like</code> で、ID、プラグイン、オンかオフかを送ります。いいねできるのはこのコンピューターに入っているプラグインだけで、いいねしたものは <code>plugin-likes.json</code> に残ります。サイトは直近 7 日に報告した ID の数を数え、報告は 30 日で消します。アドレスはハッシュだけを 1 時間、頻度の制限のために残します。Discover は ID を含まない <code>GET /api/plugins/stats</code> で数を読みます。コードは <a href="https://github.com/yetone/magpie/blob/main/internal/stats/plugins.go">internal/stats/plugins.go</a> と <a href="https://github.com/yetone/magpie/blob/main/site/pluginstats.js">site/pluginstats.js</a> です。</p>
+    <p id="groups">この部分がオンで、誰かが <code>usemagpie.ai/groups</code> で共有したルーティンググループをインポートしていれば、magpie は同じ日に、そのうちいまも残しているものをサイトに伝え、各グループの利用者数を示せるようにします：<code>POST /api/groups/report</code> に同じランダムな ID と共有グループの ID（<code>usemagpie.ai/g/&lt;id&gt;</code>。最大 50 個）。自分のグループ、テキストからインポートしたグループ、手元でのグループの名前やメンバーは送りません。一度もインポートしていないコンピューターは何も送りません。共有グループへのいいねは <code>POST /api/groups/like</code> で、ID、グループ、オンかオフかを送ります。サイトは直近 7 日に報告した ID の数を数え、報告は 30 日で消します。コードは <a href="https://github.com/yetone/magpie/blob/main/internal/groupshare/groupshare.go">internal/groupshare/groupshare.go</a> と <a href="https://github.com/yetone/magpie/blob/main/site/groups.js">site/groups.js</a> です。</p>
+    <p id="library"><code>usemagpie.ai/rules</code> と <code>usemagpie.ai/instructions</code> で誰かが共有したルールと指示も同じです。インポートしていれば、magpie は同じ日に、そのうちいまも残しているものをサイトに伝えます：<code>POST /api/library/report</code> に同じランダムな ID と共有 ID（<code>usemagpie.ai/r/&lt;id&gt;</code>、<code>usemagpie.ai/i/&lt;id&gt;</code>。最大 100 個）。自分のルールや指示、手元での内容は送りません。一度もインポートしていないコンピューターは何も送りません。いいねは <code>POST /api/library/like</code> で、ID、項目、オンかオフかを送ります。サイトは直近 7 日に報告した ID の数を数え、報告は 30 日で消します。コードは <a href="https://github.com/yetone/magpie/blob/main/internal/libshare/libshare.go">internal/libshare/libshare.go</a> と <a href="https://github.com/yetone/magpie/blob/main/site/libshares.js">site/libshares.js</a> です。</p>
     <p>どのイベントにも <code>$process_person_profile: false</code> が付き、PostHog はこの ID の人物プロファイルを作りません。名前、Base URL、アカウント、キー、プロンプト、返答、使用量は送りません。まとめ全体はこのような形です。</p>
     <div class="code">
       <span class="lang">POST https://us.i.posthog.com/batch/</span>
@@ -130,7 +195,9 @@
     { &quot;event&quot;: &quot;magpie uses&quot;, &quot;properties&quot;: { &quot;kind&quot;: &quot;provider&quot;, &quot;id&quot;: &quot;custom&quot;, … } },
     { &quot;event&quot;: &quot;magpie uses&quot;, &quot;properties&quot;: { &quot;kind&quot;: &quot;model&quot;, &quot;id&quot;: &quot;deepseek/deepseek-v4&quot;, … } },
     { &quot;event&quot;: &quot;magpie partner&quot;, &quot;timestamp&quot;: &quot;2026-10-12T12:00:00Z&quot;,
-      &quot;properties&quot;: { &quot;id&quot;: &quot;&lt;partner id&gt;&quot;, &quot;what&quot;: &quot;shown&quot;, &quot;count&quot;: 3, &quot;day&quot;: &quot;2026-10-12&quot;, … } }
+      &quot;properties&quot;: { &quot;id&quot;: &quot;&lt;partner id&gt;&quot;, &quot;what&quot;: &quot;shown&quot;, &quot;count&quot;: 3, &quot;day&quot;: &quot;2026-10-12&quot;, &quot;slot&quot;: &quot;providers&quot;, … } },
+    { &quot;event&quot;: &quot;magpie page&quot;, &quot;timestamp&quot;: &quot;2026-10-12T12:00:00Z&quot;,
+      &quot;properties&quot;: { &quot;page&quot;: &quot;plugins&quot;, &quot;count&quot;: 2, &quot;day&quot;: &quot;2026-10-12&quot;, … } }
   ]
 }</pre>
     </div>
@@ -141,7 +208,7 @@
     <ul>
       <li><span class="ui">設定</span> → <span class="ui">プライバシー</span> → <span class="ui">ユーザー数に含める</span> をオフ、または <code>settings.json</code> に <code>"noStats": true</code>：毎日のカウント全体。</li>
       <li>magpie の環境に <code>DO_NOT_TRACK=1</code> か <code>MAGPIE_NO_STATS=1</code>（空、<code>0</code>、<code>false</code> 以外の値）：設定にかかわらず、毎日のカウント全体。</li>
-      <li><span class="ui">設定</span> → <span class="ui">プライバシー</span> → <span class="ui">使っているエージェント、プロバイダー、モデルを共有</span> をオフ、または <code>"noUsageStats": true</code>：<code>magpie uses</code> と <code>magpie partner</code> イベント、<code>magpie active</code> の数。ID、バージョン、システムは送られます。パートナーの回数も記録しなくなります。</li>
+      <li><span class="ui">設定</span> → <span class="ui">プライバシー</span> → <span class="ui">使っているエージェント、プロバイダー、モデル、プラグインを共有</span> をオフ、または <code>"noUsageStats": true</code>：<code>magpie uses</code> と <code>magpie partner</code> イベント、<code>magpie active</code> の数、<a href="#plugins">プラグインの報告</a>、<a href="#groups">共有グループの報告</a>。ID、バージョン、システムは送られます。パートナーの回数も記録しなくなります。</li>
       <li><span class="ui">設定</span> → <span class="ui">情報</span> → <span class="ui">自動アップデート</span> をオフ、または <code>"noAutoUpdate": true</code>：magpie が自分から <code>usemagpie.ai</code> に新しいバージョンを尋ねること（そうでなければ 6 時間ごと）。カウントの一部ではありません。</li>
     </ul>
     <p>設定の変更は次の 1 時間ごとの確認で反映され、再起動はいりません。<code>settings.json</code> は magpie のフォルダーにあります（<a href="#files">下記</a>）。</p>
@@ -155,31 +222,59 @@
 }</pre>
     </div>
     <p><code>MAGPIE_STATS_HOST</code> はカウントを別のホストへ送ります（テスト用で、設定するとソースからのビルドも送ります）。</p>
+    <p>magpie が起動する MCP サーバーと、エージェントの設定に書き込む MCP サーバーには、それ自身のテレメトリーを送らないよう求めます。どれにも <code>DO_NOT_TRACK=1</code> を、別の変数を読むサーバーには作者が示すその変数も設定します（chrome-devtools-mcp、codegraph など）。サーバーに自分で設定した値はそのまま残ります。<span class="ui">ライブラリ</span> → <span class="ui">MCP</span> → <span class="ui">詳細設定</span> → <span class="ui">サーバーのテレメトリーをオフ</span> をオフにすると、元どおり送ります。</p>
 
     <h2 id="files"><a class="anchor" href="#files">コンピューター上のファイル</a></h2>
     <div class="table-wrap"><table>
       <tr><th>ファイル</th><th>内容</th></tr>
       <tr><td><code>install-id</code></td><td>ランダムな ID。初めてカウントを送るときに作られます</td></tr>
       <tr><td><code>stats-sent</code></td><td>最後に送った日（UTC）。1 日 1 回にするため</td></tr>
+      <tr><td><code>plugin-likes.json</code></td><td>Discover でいいねしたプラグイン</td></tr>
+      <tr><td><code>shared-groups.json</code></td><td>共有したルーティンググループ（それぞれのリンクと変更に使うトークン）、リンクからインポートしたグループとその版、いいねした共有グループ</td></tr>
+      <tr><td><code>shared-library.json</code></td><td>共有したルールと指示（それぞれのリンクと変更に使うトークン）、マーケットからインポートしたものとその共有元、いいねした項目</td></tr>
       <tr><td><code>partner-counts.json</code>（キャッシュフォルダー）</td><td>まだ送っていないパートナーの回数。最大 14 日分</td></tr>
     </table></div>
     <p><code>install-id</code> と <code>stats-sent</code> は magpie のフォルダーにあります。macOS と Linux では <code>~/.config/magpie</code>、Windows では <code>%USERPROFILE%\.config\magpie</code>、<code>$XDG_CONFIG_HOME</code> が設定されていれば <code>$XDG_CONFIG_HOME/magpie</code>、ポータブル版ではそのデータフォルダーです。<code>partner-counts.json</code> は <code>~/.cache/magpie</code>（<code>$XDG_CACHE_HOME/magpie</code>、ポータブル版ではデータフォルダーの <code>cache</code>）にあります。どれも削除できます。<code>install-id</code> を消すと次の送信で新しいランダムな ID が作られ、新しいユーザーとして数えられます。カウントをオフにすれば、どれも再び書かれません。</p>
+    <p>リクエストアーカイブ（<span class="ui">使用量</span>ページのリクエスト一覧の上にある<span class="ui">リクエストアーカイブ</span>スイッチ）は<b>既定でオフ</b>です。同期に S3 バケットも Azure Blob コンテナーもないときにオンにすると、ゲートウェイを通る各呼び出しのヘッダーと本文を、S3 アーカイブと同じようにシークレットを伏せて、magpie のフォルダーの <code>request-archive</code> に 1 呼び出し 1 ファイルで保存します。読めるのはあなたのユーザーだけです。上限は 1 GiB（settings.json の <code>requestArchiveLocalMB</code>）で、超えると古い呼び出しから削除します。このスイッチはこのコンピューターだけのもので、同期で別のコンピューターでオンになることはありません。バケットかコンテナーがあるときはそちらに送られ（そちらも 1 GiB まで、<code>requestArchiveMB</code>。超えると古い呼び出しから削除します）、ここには何も書かれません。フォルダーはいつでも削除できます。</p>
+    <p>アプリは自分のしたことをログ <code>app.log</code> に書きます。macOS では <code>~/Library/Logs/magpie</code>、Windows では <code>%LOCALAPPDATA%\magpie\logs</code>、Linux では <code>~/.local/state/magpie</code> です（<a href="/docs/ja/start#log">magpie のログはどこにありますか？</a>）。読めるのはあなたのユーザーだけです。magpie がしたことと出会ったエラーを記録し、キー、プロンプト、返答は記録しません。あなたが送らない限り、このコンピューターから出ません。上限は 5 MiB で、古いもの 1 つ（<code>app.old.log</code>）を残します。いつでも削除できます。</p>
 
     <h2 id="site"><a class="anchor" href="#site">usemagpie.ai に見えるもの</a></h2>
     <p>magpie はプライバシー設定にかかわらず、どのアプリも自分の更新サーバーに尋ねるのと同じように、自分のサイトにいくつか尋ねます。どのリクエストにもインストール ID やアカウントは付きません。</p>
     <ul>
-      <li><code>/api/latest</code>：更新情報。<code>noAutoUpdate</code> がオンでなければ 6 時間ごと。<code>?lang=</code> であなたの言語のノートを取ります。<code>/api/notes</code> は更新後の「新機能」です。</li>
-      <li><code>/api/partners</code>：プロバイダー追加シートのパートナー一覧。6 時間ごと。パートナーが載っている間、10 回に 1 回の取得を Cloudflare が示す国とともに <code>magpie partners fetch</code> として数えます。</li>
-      <li><code>/go/&lt;パートナー&gt;/site</code> と <code>/go/&lt;パートナー&gt;/keys</code>：パートナーの公式サイトとキーのページへのリンクをブラウザーで開くと、移動の前に <code>magpie partner go</code>（どのパートナーか、どのリンクか、地域、国）として数えます。</li>
+      <li><code>/api/latest</code>：更新情報。<code>noAutoUpdate</code> がオンでなければ 6 時間ごと。<code>?lang=</code> であなたの言語のノートを取ります。<span class="ui">設定</span> → <span class="ui">情報</span> → <span class="ui">アップデートチャネル</span>が安定版かデイリーなら <code>?channel=stable</code> か <code>?channel=daily</code> も付けます。新しくインストールした magpie も一度 <code>?channel=stable</code> を尋ね、自分が安定版なら安定版にとどまります。どちらもあなたが誰かは含みません。<code>/api/notes</code> は更新後の「新機能」です。</li>
+      <li><code>/files/&lt;バージョン&gt;/&lt;ファイル&gt;</code>：更新とインストーラがダウンロードするリリースファイルで、Cloudflare R2 から配信されます。サイトにないファイルは github.com へ転送されます。何も計測しません。</li>
+      <li><code>/api/partners</code>：プロバイダー追加シートとプラグインページのパートナー一覧。6 時間ごと。パートナーが載っている間、10 回に 1 回の取得を Cloudflare が示す国とともに <code>magpie partners fetch</code> として数えます。</li>
+      <li><code>/go/&lt;パートナー&gt;/site</code> と <code>/go/&lt;パートナー&gt;/keys</code>：パートナーの公式サイトとキーのページへのリンクをブラウザーで開くと、移動の前に <code>magpie partner go</code>（どのパートナーか、どのリンクか、地域、載っている場所、国）として数えます。</li>
+      <li><code>/api/plugins/stats</code>：Discover の各プラグインの利用者数といいねの数と、ライブラリのマーケットの各 MCP サーバーの利用者数。多くて 1 時間に 1 回で、ID は含みません。<a href="#plugins">プラグインの報告</a>といいねは ID を含み、共有がオンのときだけ送ります。</li>
+      <li><code>/api/shares</code>：Artifact を共有したとき（<span class="ui">利用</span> → <span class="ui">Artifacts</span> → <span class="ui">共有…</span>、または <code>magpie artifacts share</code>）だけ、そのページ、ファイル、タイトル、説明をここへ送ります。その後エージェントが公開する新しいバージョンも、共有を停止するか削除して取り下げるまで送ります。リンク <code>usemagpie.ai/a/…</code> を知っている人は誰でも開けます。サイトが保存するのは共有中のバージョン、それを変更するトークンのハッシュ、そして 1 時間だけ、アドレスごとの共有と更新を 1 時間 30 回までにするためのあなたのアドレスのハッシュです。magpie が保存しているほかのものは送りません。共有ページの訪問者がメールアドレスでサインインすると、6 桁のコードが届きます。アドレスはコードを送るために Cloudflare Email Service に渡されます。サイトが保存するのは、アドレスのハッシュ（同じアドレスで同じアカウントになるため）、使われるか 10 分で切れるまでのコードのハッシュ、そして 1 時間だけ、送る回数を制限するためのアドレスと送信元アドレスのハッシュです。メールアドレスそのものは保存せず、ページに見えるのは訪問者の ID と名前だけです。</li>
+      <li><code>/api/groups</code>：ルーティンググループを共有したとき（<span class="ui">ルーティング</span> → グループのメニュー → <span class="ui">共有…</span>、または <code>magpie group share</code>）だけ、グループと入力したタイトル、説明、名前がここに送られます。モデルは magpie 自身の ID で、自分で追加したプロバイダーは <code>custom</code> とだけ記録し、ルーティングとルールを含みます。キー、アカウント、アドレス、フォルダーは送りません。もう一度共有すると同じリンクに新しい版が載り、<span class="ui">共有を停止</span>で取り下げます。リンク <code>usemagpie.ai/g/…</code> を知っている人は誰でも開け、公開を選んだものはギャラリーにも載ります。サイトが保存するのは、グループ、変更に使うトークンのハッシュ、アドレスごとの共有と更新を 1 時間 20 回までにするための 1 時間分のアドレスのハッシュです。ギャラリーや共有グループのプレビューを開くとここから読みます。リンクからインポートしたグループがある間、ルーティングページは最大 1 時間に 1 回、共有グループの ID だけを付けて <code>/api/groups?ids=…</code> を尋ね、作者が新しい版を共有したことを知らせます。</li>
+      <li><code>/api/library</code>：ルールや指示を共有したとき（<span class="ui">ライブラリ</span> → <span class="ui">ルール</span>または<span class="ui">指示</span> → <span class="ui">共有…</span>）だけ、書かれたままの内容と入力したタイトル、説明、名前がここに送られます。ルールなら名前、パス、本文、指示なら名前と本文です。プライバシーマスキングが隠す秘密を含むものは共有を断ります。もう一度共有すると同じリンクに新しい版が載り、<span class="ui">共有を停止</span>で取り下げます。リンク <code>usemagpie.ai/r/…</code> や <code>usemagpie.ai/i/…</code> を知っている人は誰でも開け、ルールと指示のマーケットにも載ります。サイトが保存するのは、項目、変更に使うトークンのハッシュ、アドレスごとの共有と更新を 1 時間 20 回までにするための 1 時間分のアドレスのハッシュです。マーケットや項目を開くとここから読みます。</li>
       <li><code>/api/icon?url=…</code>：プラグイン、インポートリンク、ライブラリが示すアイコンはここを経由して取得するので、アイコンのあるホストに見えるのはあなたではなく Cloudflare のアドレスです。画像を中継するだけで、数えることも記録することもしません。</li>
     </ul>
-    <p>サイト自身のページ（このドキュメント、ホーム）には Cloudflare Web Analytics が入っており、Cookie を使わずにページビューを数えます。アプリはこれを読み込みません。コードは <a href="https://github.com/yetone/magpie/blob/main/site/worker.js">site/worker.js</a> です。</p>
+    <p>サイト自身のページ（このドキュメント、ホーム）には Cloudflare Web Analytics と PostHog Web Analytics（<code>us.i.posthog.com</code>）が入っており、どちらも Cookie は使いません。PostHog はこのサイト用のランダムな訪問者 ID をブラウザのローカルストレージに保存し、再訪問を同じ訪問者として数えます。受け取るのは各ページのアドレス、参照元のページ、ページ上でクリックしたもの（入力内容は含みません）、ページとそのリクエストの読み込み速度、ページで起きたエラー、ブラウザ・OS・画面サイズ、IP アドレスの国と都市、そして訪問の録画（ページの表示、マウスの動き、クリック、スクロール、コンソールのメッセージ）で、入力欄はすべて伏せられます。ブラウザが Do Not Track か Global Privacy Control を送っていれば何も送りません。PostHog へのリクエストはこのサイトの <code>usemagpie.ai/r/</code> を経由し、IP アドレスとともに PostHog へ渡されます。サイトの Cookie は渡しません。<code>/download</code> のリンクを開くか <code>install.sh</code> を取得すると、PostHog に別のカウントが 1 件送られます。どのファイルか、国、ブラウザかコマンドか、だけで、ID も IP アドレスも含みません。アプリはどちらも読み込みません。コードは <a href="https://github.com/yetone/magpie/blob/main/site/worker.js">site/worker.js</a> です。</p>
 
     <h2 id="lists"><a class="anchor" href="#lists">magpie が取得する公開リスト</a></h2>
     <p>モデルの価格と名前のために <a href="https://models.dev">models.dev</a> のカタログ（<code>models.dev/api.json</code>）を、あなたの通貨で価格を表示するために <code>open.er-api.com</code> から米ドルの為替レート（12 時間保持）を取得します。プラグインとその更新は npm レジストリから、ライブラリの項目は GitHub から取得します。どれも公開データの単なるダウンロードで、あなた、あなたのプロバイダー、使用量については何も送りません。ただし、どのリクエストとも同じく、これらのホストにはあなた（またはプロキシ）の IP アドレスが見えます。magpie は各プロバイダーにも、あなた自身のキーやサインインで残量とモデル一覧を尋ねます。<span class="ui">設定</span> → <span class="ui">利用枠</span> → <span class="ui">利用枠の読み込み</span> → <span class="ui">手動のみ</span> で、頼んだときに限れます。</p>
 
     <h2 id="otel"><a class="anchor" href="#otel">OTLP エクスポート</a></h2>
-    <p>magpie はゲートウェイの各リクエストを、あなたの OpenTelemetry コレクター（Langfuse など）へエクスポートできます。<b>既定ではオフ</b>で、送り先はあなたが設定したエンドポイントだけです。私たちには送りません。オンにすると、リクエストごとのスパン（エージェント、プロバイダー、モデル、トークン数、ステータス、時間、推定コスト）を送ります。別のスイッチで、メトリクス、ローカルのエージェント会話、リクエストと返答の本文（シークレットはマスク）を加えられます。<span class="ui">設定</span> → <span class="ui">オブザーバビリティ</span> でオンにするか、<code>magpie serve</code> では <code>MAGPIE_OTEL_ENABLED</code>、<code>MAGPIE_OTEL_ENDPOINT</code>、<code>MAGPIE_OTEL_HEADERS</code>、<code>MAGPIE_OTEL_METRICS</code>、<code>MAGPIE_OTEL_SESSIONS</code>、<code>MAGPIE_OTEL_BODIES</code>、<code>MAGPIE_OTEL_BODIES_WHOLE</code> を使います。エンドポイントだけではオンになりません。詳しくは<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export">リファレンス</a>を。</p>
+    <p>magpie はゲートウェイの各リクエストを、あなたの OpenTelemetry コレクター（Langfuse など）へエクスポートできます。<b>既定ではオフ</b>で、送り先はあなたが設定したエンドポイントだけです。私たちには送りません。オンにすると、リクエストごとのスパン（エージェント、プロバイダー、モデル、リクエストに使われたゲートウェイキーの名前（あなたが付けた名前で、キーそのものは送りません）、トークン数、ステータス、時間、推定コスト）を送ります。別のスイッチで、メトリクス、ローカルのエージェント会話、リクエストと返答の本文（シークレットはマスク）を加えられます。<span class="ui">設定</span> → <span class="ui">オブザーバビリティ</span> でオンにするか、<code>magpie serve</code> では <code>MAGPIE_OTEL_ENABLED</code>、<code>MAGPIE_OTEL_ENDPOINT</code>、<code>MAGPIE_OTEL_HEADERS</code>、<code>MAGPIE_OTEL_METRICS</code>、<code>MAGPIE_OTEL_SESSIONS</code>、<code>MAGPIE_OTEL_BODIES</code>、<code>MAGPIE_OTEL_BODIES_WHOLE</code> を使います。エンドポイントだけではオンになりません。Langfuse なら、そこで <span class="ui">Langfuse</span> を選び、ホストとプロジェクトの 2 つのキーを入力すると、magpie がエンドポイントと認証を作ります。各エクスポートの resource は <code>service.name=magpie</code> と、あなたが <code>OTEL_RESOURCE_ATTRIBUTES</code> と <code>OTEL_SERVICE_NAME</code> に自分で設定した値（サーバー名など）だけです。マシンの情報は調べません。詳しくは<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export">リファレンス</a>を。</p>
+
+    <h2 id="masking"><a class="anchor" href="#masking">プロバイダに送る内容のマスク</a></h2>
+    <p>ここまでの節は magpie が自分で送るものです。エージェントが送る内容は選んだプロバイダに届きますが、<b>プライバシーマスク</b>はその中の秘密をこのコンピュータに留めます。<b>既定ではオフ</b>で、<span class="ui">設定</span> → <span class="ui">プライバシー</span> でオンにします。</p>
+    <p id="page-reader">エージェントが magpie の <code>web_fetch</code> ツールで読むページや、チャットページが読むページは、magpie 自身がダウンロードします。<span class="ui">設定</span> → <span class="ui">モデル</span> → <span class="ui">ウェブ検索</span> → <span class="ui">ページの読み取りに使う</span> でプラグインの検索 API を選ぶと、その API が代わりに読むため、ページの URL はそのベンダーに送られます。渡すのは公開アドレスの URL だけで、このコンピュータやネットワーク内のアドレスは決して渡さず、これまでどおり magpie 自身が読みます。</p>
+    <figure class="figure">
+      <img class="for-light" src="/img/masking-ja-light.png" width="1912" height="1038" loading="lazy" alt="観測 › マスク：7 日間でベンダーに渡さなかった値と、マスクしたリクエストごとの記録">
+      <img class="for-dark" src="/img/masking-ja-dark.png" width="1912" height="1038" loading="lazy" alt="観測 › マスク：7 日間でベンダーに渡さなかった値と、マスクしたリクエストごとの記録">
+      <figcaption>観測 › マスク：リクエストごとに、ベンダーに渡さなかったもの。</figcaption>
+    </figure>
+    <ul>
+      <li>リクエストがこのコンピュータを出る前に、API キー、秘密鍵、トークン、メール、チェックサムの合うカード番号や ID 番号が <code>{{API_KEY_k3v9x2mq}}</code> のようなプレースホルダーになります。<span class="ui">ローカルモデルで検出</span> をオンにすると、このコンピュータで動くモデルが、ルールでは見つからない名前、住所、パスワードも見つけます（1.6 GB のダウンロード、CPU で動作）。</li>
+      <li>応答の中のプレースホルダーは、ストリームやツール呼び出しの引数も含めて元の値に戻るので、エージェントとファイルには本物の値が残ります。</li>
+      <li>同じ値はいつも同じプレースホルダーになるので、会話とプロンプトキャッシュはそのまま有効です。</li>
+      <li>値はメモリにだけ置かれ、ディスク上の記録は種類、長さ、先頭の数文字だけ。マスクがオンなのに動かないときは、リクエストは 503 になり、何も送られません。</li>
+      <li>モデルに見えるのはプレースホルダーで、値そのものではありません。そのまま使う必要のある値（チームのアドレス、テスト用のキー）は <span class="ui">マスクしない</span> に入れてください。</li>
+    </ul>
+    <p>オンにする方法、各スイッチがマスクするもの、例、効いているかの確かめ方は <a href="/docs/ja/masking">プライバシーマスキング</a> へ。</p>
 
     <h2 id="why"><a class="anchor" href="#why">カウントが既定でオンの理由</a></h2>
     <p>magpie は何十ものエージェントとプロバイダーに対応し、少人数で保守しています。毎日のカウントは、実際に使われているものを知り、それを優先して動くように保つための手段です。リリース版で既定オンなのは、自分でオンにする人の数だけでは少なすぎて、それがわからないからです。その代わり、送るものは小さく保っています。ランダムな ID、組み込みの ID、数だけです。スイッチ 1 つか <code>DO_NOT_TRACK=1</code> でオフにでき、ソースからのビルドは送らず、送るものはすべてこのページに挙げています。</p>
@@ -196,10 +291,21 @@
     <a href="/docs/ja/remote">リモート magpie</a>
     <a href="/docs/ja/docker">Docker</a>
     <a href="/docs/ja/privacy">プライバシー</a>
+    <a href="/docs/ja/masking">プライバシーマスキング</a>
+    <a href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a href="/docs/ja/library">ライブラリ</a>
+    <a href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a href="/docs/ja/local-models">ローカルモデル</a>
+    <a href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
     <a href="/docs/ja/import">magpie に追加</a>
     <a href="/docs/integrate">アプリ連携</a>
     <a href="https://github.com/yetone/magpie">GitHub</a>
     <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/ja/contributors">コントリビューター</a>
     <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
   </div>
 </div></footer>

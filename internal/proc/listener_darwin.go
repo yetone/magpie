@@ -18,7 +18,7 @@ func listeningOn(ctx context.Context, port int) ([]int, error) {
 	if _, err := os.Stat(lsof); err != nil {
 		lsof = "lsof"
 	}
-	out, err := CommandContext(ctx, lsof, "-nP", "-a", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t").Output()
+	out, err := Ask(ctx, lsof, "-nP", "-a", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t")
 	var ee *exec.ExitError
 	if err != nil && !(errors.As(err, &ee) && len(bytes.TrimSpace(out)) == 0) {
 		return nil, err
@@ -55,4 +55,14 @@ func executable(pid int) (string, error) {
 		return string(b[:i]), nil
 	}
 	return "", errors.New("no program path")
+}
+
+// processName is the program's name by ps, which names any user's process
+// where the path (kern.procargs2) is denied.
+func processName(pid int) string {
+	out, err := Ask(context.Background(), "ps", "-o", "comm=", "-p", strconv.Itoa(pid))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

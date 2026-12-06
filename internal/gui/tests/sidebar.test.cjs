@@ -11,15 +11,19 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 
-function serve(lang, reads) {
+// gateway: the providers' gateway, or a function giving it as it is now,
+// whose address the state names too (api.go state, #8856); states counts
+// the state's reads
+function serve(lang, reads, gateway = { url: "http://127.0.0.1:3425", running: true, window: true }, { web = false, states = [] } = {}) {
+  const gw = () => typeof gateway === "function" ? gateway() : gateway;
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:false};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:${web},sideGateway:{url:"http://127.0.0.1:3425",running:true,boot:true}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/providers") { reads.push(performance.now()); return json({ providers: [], presets: [], excluded: [], gateway: { url: "http://127.0.0.1:3425", running: true, window: true } }); }
+    if (url.pathname === "/api/state") { if (!url.searchParams.has("last")) states.push(performance.now()); return json({ ...state, gateway: gw().url }); }
+    if (url.pathname === "/api/providers") { reads.push(performance.now()); return json({ providers: [], presets: [], excluded: [], gateway: gw() }); }
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -48,6 +52,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const context = await browser.newContext({ viewport: { width: 1024, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, reads));
@@ -60,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".top #nav").count(), 0, "and not in the header");
       assert.deepEqual(await page.locator("#nav .nav-gl:visible").allTextContents(), w.groups);
       assert.deepEqual(await page.locator("#nav button[data-view]").evaluateAll((bs) => bs.map((b) => b.dataset.view)),
-        ["agents", "sessions", "library", "providers", "routing", "gateway", "usage", "plugins"]);
+        ["agents", "sessions", "library", "artifacts", "providers", "routing", "groups", "gateway", "usage", "masking", "plugins"]);
       assert.ok(await page.locator("#side .side-foot #prefs").isVisible(), "Settings at the sidebar's foot");
       assert.equal((await page.locator("#prefs .side-l").textContent()).trim(), w.settings);
       // no page's name or group cut, and nothing scrolls sideways
@@ -84,11 +89,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.mouse.move(box.x + box.width + 400, box.y);
         await page.mouse.up();
         assert.equal(tf, "none", `${sel} pressed is not squeezed`);
-        assert.notEqual(pressed, bg, `${sel} pressed darkens`);
+        // a page's row has the open page's shape come to it instead
+        // (sidebar-glide.test.cjs); Settings, at the foot, darkens
+        if (sel === "#prefs") assert.notEqual(pressed, bg, `${sel} pressed darkens`);
       }
 
-      // the gateway's address at the foot, read once the window has settled
-      await page.locator("#sideGw").waitFor();
+      // the gateway's address at the foot, drawn from boot.js ahead of the
+      // read, not held back until the providers have come in
+      assert.ok(await page.locator("#sideGw").isVisible(), "the gateway's line from boot.js");
       assert.match(await page.locator("#sideGw").textContent(), /127\.0\.0\.1:3425/);
       assert.ok(await page.locator("#sideGw span").evaluate((s) => s.scrollWidth <= s.clientWidth), "the address is read whole");
       assert.equal(reads.length, 1, "read once for the sidebar");
@@ -151,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await context.close();
     });
 
-    await t.test("narrow from the start: the gateway is not read for a sidebar", async () => {
+    await t.test("narrow from the start: the gateway is not read again for a sidebar", async () => {
       const reads = [];
       const context = await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion: "reduce" });
       const page = await context.newPage();
@@ -159,11 +167,69 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/");
       await page.waitForSelector("#nav button.on");
       await page.waitForTimeout(2000);
-      assert.equal(reads.length, 0, "no read with no sidebar to show it");
-      // and read when the window is made wide
+      // the providers list is read once after the start, for the
+      // Providers page to open on it (#1519), and nothing more with no
+      // sidebar to show its gateway
+      assert.equal(reads.length, 1, "read once, for the Providers page");
+      // made wide, the sidebar shows the gateway from that read
       await page.setViewportSize({ width: 1200, height: 700 });
       await page.locator("#sideGw").waitFor();
-      assert.equal(reads.length, 1);
+      await page.waitForTimeout(500);
+      assert.equal(reads.length, 1, "the sidebar reads nothing more");
+      await context.close();
+    });
+
+    await t.test("the line boot.js drew is read again: a gateway gone since says so", async () => {
+      // boot.js is written once this process holds the gateway, before its
+      // listen is known to have worked; the read after the start has the
+      // last word on the line it drew (#3429)
+      const reads = [];
+      const context = await browser.newContext({ viewport: { width: 1200, height: 700 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", serve("en", reads, { url: "http://127.0.0.1:3490", running: false }));
+      await page.goto("http://magpie.test/");
+      await page.waitForSelector("#nav button.on");
+      assert.match(await page.locator("#sideGw").textContent(), /127\.0\.0\.1:3425/, "boot.js's line first");
+      await page.waitForFunction(() => document.querySelector("#sideGw span")?.textContent === "Gateway stopped");
+      assert.ok(await page.locator("#sideGw").evaluate((b) => b.classList.contains("off")));
+      assert.match(await page.locator("#sideGw").getAttribute("title"), /3490/);
+      assert.equal(reads.length, 1, "the read the Providers page is made ready with, no other");
+      await context.close();
+    });
+
+    // a port moved outside the page (MAGPIE_ADDR, settings.json's) is read
+    // as the window comes back, in the app and in a browser's page; a
+    // window coming back with the gateway where it was asks providers
+    // nothing more (#8856)
+    for (const web of [false, true]) await t.test(`${web ? "web" : "window"}: the gateway's address follows a port moved outside the page`, async () => {
+      const reads = [], states = [];
+      let port = 3425;
+      const context = await browser.newContext({ viewport: { width: 1200, height: 700 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", serve("en", reads, () => ({ url: "http://127.0.0.1:" + port, running: true, window: true }), { web, states }));
+      await page.goto("http://magpie.test/");
+      await page.waitForSelector("#nav button.on");
+      await page.waitForFunction(() => document.querySelector("#sideGw span")?.textContent.includes("127.0.0.1:3425"));
+      const until = async (what, ok) => { for (const end = Date.now() + 5000; !ok(); await page.waitForTimeout(25)) if (Date.now() > end) assert.fail(what); };
+      await until("the boot line's providers read", () => reads.length === 1);
+      // back with nothing moved: the state is read again, providers are not
+      const before = states.length;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await until("the state read on focus", () => states.length > before);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100))));
+      assert.equal(reads.length, 1, "providers read again with the gateway where it was");
+
+      port = 34250;
+      // loadBack drops a return while the last one is still reading
+      await page.waitForFunction(() => !loadBack.flight);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForFunction(() => document.querySelector("#sideGw span")?.textContent.includes("127.0.0.1:34250"));
+      assert.doesNotMatch(await page.locator("#sideGw").getAttribute("title"), /:3425(?:\D|$)/);
+      assert.equal(reads.length, 2, "one providers read for the move");
       await context.close();
     });
 
@@ -173,10 +239,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", serve("en", []));
       await page.goto("http://magpie.test/");
       await page.waitForSelector("#nav button.on");
+      // the unroll is counted as its animations are made, ahead of the
+      // click (#2950): on a busy machine the whole play is over before
+      // the one sample after the click lands, and a finished animation
+      // is out of getAnimations(); an animation made is a fact that
+      // stays put, so the assert reads that, not the moment sampled
+      await page.evaluate(() => {
+        window.navAnims = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          window.navAnims.push(this);
+          return animate.call(this, frames, options);
+        };
+      });
       await page.locator("#prefs").click();
       const box = page.locator("#side .nav-sub").first();
       await box.waitFor();
-      assert.ok(await box.evaluate((b) => b.getAnimations().length > 0), "the list unrolls");
+      assert.ok(await box.evaluate((b) => window.navAnims.includes(b)), "the list unrolls");
       await page.locator('#nav button[data-view="agents"]').click();
       // folding: out of reach at once, gone once it has played
       assert.equal(await page.locator(".nav-sub:not(.leaving)").count(), 0);

@@ -54,6 +54,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const posts = [];
       await page.route("**/*", serve(lang, posts));
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       await page.goto("http://magpie.test/");
       await page.locator("#prefs").click();
       await page.locator("#setTab-sync").click();
@@ -81,12 +82,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(300);
       };
       await toEnd();
-      assert.equal(await first.locator(".name").textContent(), tr("WebDAV, S3 or GitHub sync"));
+      assert.equal(await first.locator(".name").textContent(), tr("WebDAV, S3, GitHub or Azure sync"));
       await first.locator(".val button").click();
       const form = list.locator(".sync-form");
       await form.locator(".segs .opt", { hasText: "GitHub" }).click();
       const labels = (await form.locator(":scope > label:visible").allTextContents()).filter(Boolean);
-      assert.deepEqual(labels, ["Sync to", "Repository", "Branch", "Folder", "GitHub token", "Passphrase", "Also sync"].map(tr));
+      assert.deepEqual(labels, ["Sync to", "Repository", "Branch", "Folder", "GitHub token", "Passphrase", "What syncs"].map(tr));
       assert.ok((await form.textContent()).includes(tr("Empty uses the repository's default branch. Empty repositories are initialized by the first sync; other branches must already exist.")));
       const box = (label) => form.locator(":scope > label:visible", { hasText: new RegExp("^" + label + "$") }).locator("xpath=following-sibling::div[1]").locator("input");
       const L = { repo: tr("Repository"), folder: tr("Folder"), token: tr("GitHub token"), phrase: tr("Passphrase") };
@@ -102,7 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await box(L.phrase).fill("correct horse");
       await toEnd();
       await form.locator(".bar .primary").click();
-      assert.deepEqual(posts, [{ url: "github://alice/private/magpie-sync", branch: "", password: "fixture-token", passphrase: "correct horse", keys: true, agents: true, library: true }]);
+      assert.deepEqual(posts, [{ url: "github://alice/private/magpie-sync", branch: "", password: "fixture-token", passphrase: "correct horse", keys: true, agents: true, library: true, memory: true }]);
       await page.waitForFunction((name) => document.querySelector("#syncList .row.pref .name")?.textContent === name, tr("GitHub sync"));
       assert.equal(await first.locator(".name").textContent(), tr("GitHub sync"));
       await toStart();

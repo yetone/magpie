@@ -16,12 +16,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -32,14 +32,21 @@ type QuotaAlert struct {
 	Name     string // the card's name, as the Usage page shows it
 	User     string // the account or key, when the provider has several
 	Window   string // the window's name
+	// Group: the window is a quota group, named by the user, so its name
+	// is said as they typed it, never taken for a word to translate
+	Group    bool
 	Used     float64
 	ResetsAt *time.Time
 	Balance  string // the balance as the vendor tells it
 	// Kind is "" for the alerts above; "renews" for a long window renewing
 	// within the reminder's hours with much of it left, "expires" for
-	// reset credits running out by then, Credits of them (#720)
+	// reset credits running out by then, Credits of them (#720); "lapses"
+	// for a window's credits lost on their own day (QuotaWindow.RunsOutAt,
+	// a Kiro bonus), Amount of them in Unit, by ResetsAt
 	Kind    string
 	Credits int
+	Amount  float64
+	Unit    string
 }
 
 // alertMark is what was said of one window or balance: when, and for a
@@ -58,6 +65,15 @@ const alertSameRun = 10 * time.Minute
 // alertKeep is how long the mark of a window or balance no longer read
 // (signed out, a key removed) is kept.
 const alertKeep = 40 * 24 * time.Hour
+
+// toldAside is whether a window aside from the account is still told of:
+// a pool's weekly one is (#523) — using it up doesn't stop the account,
+// but the week it would waste is worth knowing of — while the pools'
+// 5-hour ones and the rest aren't. A quota group set as statistics only
+// is told of too: the user named it to be watched.
+func toldAside(w QuotaWindow) bool {
+	return w.Pool != "" && w.Span == 7*24*time.Hour || w.Group
+}
 
 // dueAlerts is what the readings qs call for with a window alert at pct
 // percent used (0 off) and a balance alert at bal (0 off), and the marks
@@ -78,7 +94,7 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 		// the pools' own windows stand in for the models' drawing on them,
 		// so a pool is told of once, not once per model
 		for _, w := range PooledWindows(q.Windows) {
-			if w.Aside && !(w.Pool != "" && w.Span == 7*24*time.Hour) {
+			if w.Aside && !toldAside(w) {
 				continue // using it up doesn't stop the account
 			}
 			key := alertPrefix(q) + "w|" + w.Name + "|" + w.Model
@@ -88,7 +104,11 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 				t := now.Add(time.Duration(w.ResetSecs) * time.Second)
 				resets = &t
 			}
-			if pct <= 0 || w.Used < float64(pct) {
+			at := pct
+			if w.AlertAt > 0 {
+				at = w.AlertAt // a quota group's own (quota_groups.go)
+			}
+			if at <= 0 || w.Used < float64(at) {
 				delete(marks, key)
 				continue
 			}
@@ -96,7 +116,7 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 				continue
 			}
 			marks[key] = alertMark{At: now, Until: resets}
-			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Used: w.Used, ResetsAt: resets})
+			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: resets})
 		}
 		if q.Balance == "" {
 			continue
@@ -160,7 +180,7 @@ func dueReminders(qs []SubscriptionQuota, marks map[string]alertMark, lead time.
 			continue
 		}
 		for _, w := range PooledWindows(q.Windows) {
-			if w.Aside || w.Span < reminderSpan || w.Used >= reminderUnder {
+			if w.Aside && !toldAside(w) || w.Span < reminderSpan || w.Used >= reminderUnder {
 				continue
 			}
 			at := w.ResetsAt
@@ -171,7 +191,17 @@ func dueReminders(qs []SubscriptionQuota, marks map[string]alertMark, lead time.
 			if at == nil || !due(alertPrefix(q)+"r|"+w.Name+"|"+w.Model, *at) {
 				continue
 			}
-			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Used: w.Used, ResetsAt: at, Kind: "renews"})
+			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: at, Kind: "renews"})
+		}
+		// credits set aside that lapse on their own day, apart from any
+		// reset (a Kiro bonus), with some left: what is left then is lost
+		for _, w := range q.Windows {
+			if !lapsesAlone(w) || !due(alertPrefix(q)+"l|"+w.Name+"|"+w.Model, *w.RunsOutAt) {
+				continue
+			}
+			at := *w.RunsOutAt
+			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: &at,
+				Kind: "lapses", Amount: w.RunsOut, Unit: w.Unit})
 		}
 		if r := q.Resets; r != nil && r.Count > 0 && r.Until != nil && due(alertPrefix(q)+"c", *r.Until) {
 			at := *r.Until
@@ -179,6 +209,17 @@ func dueReminders(qs []SubscriptionQuota, marks map[string]alertMark, lead time.
 		}
 	}
 	return out
+}
+
+// lapsesAlone is whether w is credits of their own, shown beside the
+// windows that are weighed (aside), that lapse on a day of their own with
+// some left (RunsOutAt, RunsOut): a Kiro bonus, Cursor's free credit. A
+// window that renews (a reset, a span) is the renewal reminder's, and its
+// lapse is often each day's (Loomy's daily credits at midnight), as is a
+// weighed pool's soonest batch (Raccoon's daily pool): reminded of, they
+// would be told every day.
+func lapsesAlone(w QuotaWindow) bool {
+	return w.RunsOutAt != nil && w.RunsOut > 0 && w.Aside && !w.Text && w.ResetsAt == nil && w.ResetSecs <= 0 && w.Span <= 0
 }
 
 // alertPrefix begins the keys of one card's marks: its provider and account.
@@ -195,7 +236,7 @@ func sameRun(was, now *time.Time) bool {
 	return d < alertSameRun && d > -alertSameRun
 }
 
-var balanceNum = regexp.MustCompile(`-?\d[\d,]*(?:\.\d+)?`)
+var balanceNum = lazyre.New(`-?\d[\d,]*(?:\.\d+)?`)
 
 // BalanceNumber is the amount a balance as a vendor tells it holds: "$12.34",
 // "¥1,024.50", "CNY 8", "12.3k credits". A share ("45%"), or text with no
@@ -268,7 +309,7 @@ func WatchQuotas(ctx context.Context, wake <-chan struct{}, send func(QuotaAlert
 		case <-t.C:
 		case <-wake:
 		}
-		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 {
+		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || QuotaGroupAlerts() {
 			cx, cancel := context.WithTimeout(ctx, time.Minute)
 			qs := Quotas(cx)
 			cancel()
@@ -286,4 +327,13 @@ func WatchQuotas(ctx context.Context, wake <-chan struct{}, send func(QuotaAlert
 		}
 		t.Reset(quotaAlertEvery)
 	}
+}
+
+// NearLimits is what the readings qs show now at or past the alert's share
+// of a window (pct, 0 is none) or at or under its balance (bal, 0 is none),
+// said or not: the daily summary's (EV_John_Liu on X), where the alerts
+// themselves go once, by their marks. A reading that failed, or is one kept
+// from before, says nothing.
+func NearLimits(qs []SubscriptionQuota, pct int, bal float64, now time.Time) []QuotaAlert {
+	return dueAlerts(qs, map[string]alertMark{}, pct, bal, now)
 }

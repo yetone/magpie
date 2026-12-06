@@ -1,14 +1,18 @@
 package provider
 
 import (
+	"context"
+	"fmt"
 	"maps"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/catalog"
 )
 
 // A remote magpie is another computer's magpie gateway, shared on its
-// network (Settings → Share on local network), as a provider: the
+// network (Settings → Network and sharing → Share on local network), as a provider: the
 // computers' agents stay wired by their own magpie, while the providers,
 // routing groups and usage are the one magpie's they all share. Its
 // address serves every API magpie does, so the provider speaks them all
@@ -31,7 +35,10 @@ import (
 // setting put after it (ARNO on Discord).
 
 // Its video models come the same way (VideomakersHeader), marked "kind":
-// "video", and go on to its videos API (#545).
+// "video", and go on to its videos API (#545). One of either its own
+// Automatic never picks (a WorkBuddy plan's, which costs the plan's
+// credits) says "magpie_picked_only", and this magpie's doesn't pick it
+// either: it is drawn with when picked or named (hxy920830 on X).
 
 // Its list also tells what each model costs there (PricesHeader): the
 // price the other magpie counts its usage at — what its user set for the
@@ -71,9 +78,11 @@ func (p Provider) IsRemoteMagpie() bool { return p.Preset == RemoteMagpiePreset 
 
 // remoteMagpieEndpoints puts every API on the address given, however it
 // was typed: the bare host and port (plain http, which magpie serves),
-// …/v1, or the Anthropic root.
+// …/v1, or the Anthropic root. Its other addresses (Addresses) are
+// written the same way, each once, and none the same as the first.
 func (p *Provider) remoteMagpieEndpoints() {
 	if !p.IsRemoteMagpie() {
+		p.Addresses = nil
 		return
 	}
 	root := ""
@@ -86,35 +95,95 @@ func (p *Provider) remoteMagpieEndpoints() {
 	if root == "" {
 		return
 	}
-	if !strings.Contains(root, "://") {
-		root = "http://" + root
+	root = magpieRoot(root)
+	p.Chat, p.Responses, p.Anthropic = root+"/v1", root+"/v1", root
+	p.Decide = p.Chat
+	var also []string
+	for _, a := range p.Addresses {
+		if a = strings.TrimRight(strings.TrimSpace(a), "/"); a == "" {
+			continue
+		}
+		if a = magpieRoot(a); !strings.EqualFold(a, root) && !slices.ContainsFunc(also, func(b string) bool { return strings.EqualFold(a, b) }) {
+			also = append(also, a)
+		}
 	}
+	p.Addresses = also
+}
+
+// magpieRoot is the root of a magpie's address however it was typed: a
+// bare host and port is plain http, and an API's path is taken off.
+func magpieRoot(u string) string {
+	root := strings.TrimRight(WithScheme(strings.TrimRight(strings.TrimSpace(u), "/"), "http"), "/")
 	for _, suf := range []string{
 		"/v1/messages/count_tokens", "/v1/messages",
 		"/v1/chat/completions", "/v1/responses", "/v1/systemone",
-		"/v1/embeddings", "/v1/rerank",
-		"/v1/audio/transcriptions", "/v1/audio/translations",
+		"/v1/embeddings", "/v1/rerank", "/v1/decisions",
+		"/v1/audio/transcriptions", "/v1/audio/translations", "/v1/audio/speech",
 		"/v1/images/generations", "/v1/images/edits",
 		"/v1/videos", "/v1",
 	} {
 		if b, ok := strings.CutSuffix(root, suf); ok {
-			root = b
-			break
+			return b
 		}
 	}
-	p.Chat, p.Responses, p.Anthropic = root+"/v1", root+"/v1", root
-	p.Decide = p.Chat
+	return root
+}
+
+// maxAddresses is how many other addresses a Remote magpie takes.
+const maxAddresses = 8
+
+// checkAddresses holds a Remote magpie's other addresses to what can be
+// asked: each an http or https URL with a host.
+func (p Provider) checkAddresses() error {
+	if len(p.Addresses) == 0 {
+		return nil
+	}
+	if len(p.Addresses) > maxAddresses {
+		return fmt.Errorf("%s: at most %d other addresses", p.ID, maxAddresses)
+	}
+	for _, a := range p.Addresses {
+		u, err := url.Parse(a)
+		if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%s: %q is not an address (http://host:port)", p.ID, a)
+		}
+	}
+	return nil
+}
+
+// failoverRoots is the addresses requests on p's behalf may go to, its
+// own first, when it has others (netproxy.WithFailover); an unsaved
+// test's are taken as a save would write them.
+func (p Provider) failoverRoots() []string {
+	if len(p.Addresses) == 0 || !p.IsRemoteMagpie() || p.Anthropic == "" {
+		return nil
+	}
+	out := []string{p.Anthropic}
+	for _, a := range p.Addresses {
+		if strings.TrimSpace(a) != "" {
+			out = append(out, magpieRoot(a))
+		}
+	}
+	return out
 }
 
 // listHeaders are the headers p's model list is asked with: a remote
 // magpie is asked for its image, video and decision models too, and its prices.
+// Its key goes as x-api-key whatever the user's headers say (remoteKey).
+// A list is no turn of a conversation: ${sessionId} and ${threadId} in a
+// value are an id of the list's own (conversation.go).
 func (p Provider) listHeaders() map[string]string {
+	h := p.SentHeaders(context.Background())
 	if !p.IsRemoteMagpie() {
-		return p.Headers
+		return h
 	}
-	h := maps.Clone(p.Headers)
+	h = maps.Clone(h)
 	if h == nil {
 		h = map[string]string{}
+	}
+	for k := range h {
+		if strings.EqualFold(k, "x-api-key") {
+			delete(h, k)
+		}
 	}
 	h[DrawersHeader] = "1"
 	h[VideomakersHeader] = "1"
@@ -142,6 +211,13 @@ func (p Provider) listHeadersAt(u string) map[string]string {
 	}
 	id := openCodeSession("")
 	h["X-Opencode-Session"], h["X-Opencode-Session-Id"] = id, id
+	// as OpenCode 2 asks its gateway (#3491), unless the user set their own
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), func(k string) bool { return strings.EqualFold(k, "User-Agent") }) {
+		h["User-Agent"] = OpenCodeUserAgent()
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), func(k string) bool { return strings.EqualFold(k, "x-opencode-client") }) {
+		h["X-Opencode-Client"] = "cli"
+	}
 	return h
 }
 
@@ -164,4 +240,49 @@ func (p Provider) remotePrice(model string) (catalog.Price, bool) {
 func (p Provider) RemotePriced(model string) bool {
 	_, ok := p.remotePrice(model)
 	return ok
+}
+
+// RemoteVia is the magpies a remote magpie's model passes through to its
+// vendor, as its list said, that magpie last (catalog's magpie_via.go);
+// nil for another provider's, or a list from a magpie from before.
+func (p Provider) RemoteVia(model string) []string {
+	if !p.IsRemoteMagpie() {
+		return nil
+	}
+	for _, m := range p.liveByID(model) {
+		if len(m.Via) > 0 {
+			return m.Via
+		}
+	}
+	return nil
+}
+
+// RemoteGroupModel reports whether model is one of a remote magpie's
+// routing groups, as its list said (magpie_by), not a model it serves:
+// a group here that holds one takes on its way (the gateway's viaOf).
+func (p Provider) RemoteGroupModel(model string) bool {
+	if !p.IsRemoteMagpie() {
+		return false
+	}
+	for _, m := range p.liveByID(model) {
+		if m.RoutingGroup() {
+			return true
+		}
+	}
+	return false
+}
+
+// RemotePrefers is the API a remote magpie's list says it asks the model
+// on best (magpie_prefers, PreferredEndpoint there); "" for another
+// provider's model, or one from a magpie from before it said.
+func (p Provider) RemotePrefers(model string) Protocol {
+	if !p.IsRemoteMagpie() {
+		return ""
+	}
+	for _, m := range p.liveByID(model) {
+		if m.Prefers != "" {
+			return Protocol(m.Prefers)
+		}
+	}
+	return ""
 }

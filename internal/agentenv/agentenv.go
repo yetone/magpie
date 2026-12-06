@@ -29,31 +29,58 @@ package agentenv
 // of them, and sets back the ones its own fixtures need.
 var Vars = []string{
 	// Claude Code, Codex and Copilot CLI
-	"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME",
+	"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "COPILOT_PROVIDERS_CONFIG",
 	// Claude Code's temp folder, the images its sessions were given
 	"CLAUDE_CODE_TMPDIR",
+	// the Git Bash Claude Code runs hooks in on Windows, which magpie's split
+	// plugin hooks are written for
+	"CLAUDE_CODE_GIT_BASH_PATH",
 	// Zed, or a fork of it that keeps its settings (ZedG)
 	"MAGPIE_ZED_BIN", "MAGPIE_ZED_CONFIG_DIR", "MAGPIE_ZED_PROCESS_NAMES",
 	// Codex's state database, when it is kept apart from CODEX_HOME
 	"CODEX_SQLITE_HOME",
 	// Gemini CLI's session/config home
 	"GEMINI_CLI_HOME",
+	// Antigravity's gateway, which wins over its settings.json
+	"AGY_LLM_GATEWAY_URL",
 	// Cline: its folder, its data, its sessions and its MCP settings file
-	"CLINE_DIR", "CLINE_DATA_DIR", "CLINE_SESSION_DATA_DIR", "CLINE_MCP_SETTINGS_PATH",
+	"CLINE_DIR", "CLINE_DATA_DIR", "CLINE_SESSION_DATA_DIR", "CLINE_MCP_SETTINGS_PATH", "CLINE_GLOBAL_SETTINGS_PATH",
 	// Pi and its forks (OmO, Senpi), whose profile and config are apart
 	"PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "PI_CONFIG_DIR", "PI_PROFILE",
 	"OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR",
+	// Raft (slock), whose agents keep their Pi sessions in its folder
+	"SLOCK_HOME",
 	"PRIME_AGENT_CODING_AGENT_DIR",
-	// StepCode: config root resolution and folder overrides
-	"STEP_CODING_AGENT_DIR", "STEPCODE_CONFIG_DIR",
+	// mu's agent folder (agentDirFor in kyrn/bin/mu.mjs), KYRN_ its old name
+	"MU_AGENT_DIR", "KYRN_AGENT_DIR", "MU_CODING_AGENT_DIR", "KYRN_CODING_AGENT_DIR",
+	// the folder Feynman's .feynman goes in (getFeynmanHome in
+	// src/config/paths.ts)
+	"FEYNMAN_HOME",
+	// StepCode: config root resolution and folder overrides, and the folder
+	// it keeps its sessions in instead
+	"STEP_CODING_AGENT_DIR", "STEPCODE_CONFIG_DIR", "STEP_CODING_AGENT_SESSION_DIR",
 	// MothX's config folder ($MOTHX_DIR/settings.json)
 	"MOTHX_DIR",
+	// Kiro Crew's CLI search path adds $BUN_INSTALL/bin
+	"BUN_INSTALL",
+	// the package caches the MCP check reads a runner's server from
+	// (library/mcp_scan.go): npm's (npx), bun's and uv's
+	"NPM_CONFIG_CACHE", "BUN_INSTALL_CACHE_DIR", "UV_CACHE_DIR",
+	// Shelley's socket ($SHELLEY_SOCKET), which magpie tells it through
+	"SHELLEY_SOCKET",
+	// PenguinHarness's data root and the Project its CLI works in
+	// ($PENGUIN_HOME/$PENGUIN_PROJECT_ID/.project_config.toml)
+	"PENGUIN_HOME", "PENGUIN_PROJECT_ID",
+	// Devin CLI's sessions folder ($DEVIN_SESSIONS_DIR/cli)
+	"DEVIN_SESSIONS_DIR",
 	// omp
 	"OMP_PROFILE",
 	// Qoder's two builds, the global site's and China's
 	"QODER_CONFIG_DIR", "QODERCN_CONFIG_DIR",
 	// Grok: its home, and where its CLI is installed
 	"GROK_HOME", "GROK_BIN_DIR",
+	// Kigi's home (its config.toml), ~/.kigi without it
+	"KIGI_SHARE_DIR",
 	// Grok App's data folder (its agent-home/config.toml), else the OS's app-data one
 	"GROK_APP_HOME",
 	// Kimi Code and its shared folder
@@ -62,17 +89,52 @@ var Vars = []string{
 	"QWEN_HOME",
 	// Ante
 	"ANTE_HOME",
+	// NewMax's data folder (its newmax.db), ~/.newmax without it
+	"NEWMAX_USER_DATA_DIR",
+	// LiveAgent's data folder (K-brain's config.json), else the one
+	// ~/.liveagent/data-dir.json points to, else ~/.liveagent
+	"LIVEAGENT_HOME", "K_BRAIN_HOME",
+	// OpenMausBot's data folder (its config.json), ~/.openmausbot without it
+	"OMB_DATA_DIR",
+	// Avibe's home (its config/config.json and its control socket), ~/.avibe without it
+	"AVIBE_HOME",
+	// Kun's data folder (its runtime.json and model-connections.v2.json),
+	// ~/.kun/data without it
+	"KUN_DATA_DIR",
+	// Nowledge Mem's config folder (its remote_llm.json), and where its
+	// backend listens (the nmem CLI's), 127.0.0.1:14242 without it
+	"NMEM_APP_CONFIG_DIR",
+	"NMEM_API_URL",
 	// AstrBot's root, the folder holding its data/ (else ~/.astrbot, the desktop app's)
 	"ASTRBOT_ROOT",
+	// Dim alpha's folder (dima), ~/.dimcode-alpha without it
+	"DIMCODE_HOME",
+	// Mistral Vibe's folder (config.toml, skills, AGENTS.md), ~/.vibe without it
+	"VIBE_HOME",
+	// Bub's folder (config.yml, mcp.json), ~/.bub without it
+	"BUB_HOME",
 	// jcode's folder, ~/.jcode without it
 	"JCODE_HOME",
+	// OpenClaw: its config file, its state folder (openclaw.json in it), a
+	// named profile's folder (~/.openclaw-<profile>) and its own ~
+	"OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR", "OPENCLAW_PROFILE", "OPENCLAW_HOME",
 	// MiMo Code, MiniMax Code, OpenHanako, Hermes, dsh, WorkBuddy, CodeBuddy Code
-	"MIMOCODE_HOME", "MINIMAX_DATA_DIR", "HANA_HOME", "HERMES_HOME", "DSH_HOME",
+	"MIMOCODE_HOME", "MINIMAX_DATA_DIR", "MAVIS_DATA_DIR", "HANA_HOME", "PASEO_HOME", "HERMES_HOME", "DSH_HOME",
+	// dsh-web's search provider, which magpie leaves to the user when set
+	"DSH_WEB_SEARCH_PROVIDER",
 	"WORKBUDDY_CONFIG_DIR", "CODEBUDDY_CONFIG_DIR",
+	// DS Bot's data folder, and its Electron userData holding locations.json
+	"DS_BOT_HOME", "DS_BOT_SHELL_DATA",
 	// DevEco Code's extra config folder, read after ~/.config/deveco
 	"DEVECO_CONFIG_DIR",
 	// alma-server's data folder (Alma without a desktop, on Linux)
 	"ALMA_DATA_DIR",
+	// miniQ's data folder, its settings.json and daemon.json in it
+	"MINIQ_DATA_DIR",
+	// Paimon's config folder, its config.json in it
+	"PAIMON_CONFIG_HOME",
+	// Craft Agents' config folder, its config.json in it
+	"CRAFT_CONFIG_DIR",
 	// Reasonix Studio and its native CLI share this config home
 	"REASONIX_HOME",
 	// Reasonix's state folder, where it reads REASONIX.md
@@ -82,6 +144,9 @@ var Vars = []string{
 	"XDG_STATE_HOME",
 	// PI-Desktop's data folder, where Sessions reads its chat titles
 	"PI_DESKTOP_DATA_DIR",
+	// PI-Desktop's user-wide folder (~/.agents without it), its MCP
+	// servers and skills in it
+	"PI_DESKTOP_AGENTS_DIR",
 	// Mister Morph's config file
 	"MISTER_MORPH_CONFIG",
 	// T3 Code's base folder (its settings in userdata/)
@@ -90,10 +155,19 @@ var Vars = []string{
 	"ATOMCODE_HOME",
 	// Snow CLI's config folder, ~/.snow without it
 	"SNOW_CONFIG_DIR",
+	// QwenPaw's working folder (~/.qwenpaw, or a legacy ~/.copaw, without
+	// it) and its secret folder, <working folder>.secret without it
+	"QWENPAW_WORKING_DIR", "QWENPAW_SECRET_DIR",
+	// billion-context's config file, the Library's billion-context tab
+	// changes; $XDG_CONFIG_HOME/billion-context/billion-context.json without it
+	"BILI_CONFIG_FILE",
 	// Cursor's CLI: its config folder (its chats) and its data folder
 	"CURSOR_CONFIG_DIR", "CURSOR_DATA_DIR",
 	// OpenCode and OpenChamber
 	"OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCHAMBER_DATA_DIR",
+	// Kiro Crew's home, and the adapters it runs Codex, Claude Code and Pi
+	// through
+	"KIROCREW_HOME", "CODEX_ACP_BIN", "CLAUDE_AGENT_ACP_BIN", "PI_ACP_BIN",
 	// Droid's home, Windsurf's API server, ZCode's credential seed: what
 	// makes an account or an installation visible that the test didn't make
 	"FACTORY_HOME_OVERRIDE", "WINDSURF_API_SERVER_URL", "ZCODE_CREDENTIAL_SECRET",
@@ -103,6 +177,12 @@ var Vars = []string{
 	// mise's and asdf's folders, whose shims stand for an agent's CLI and
 	// whose installs hold the Node versions it is under
 	"MISE_DATA_DIR", "ASDF_DIR",
+	// cargo's folder, whose bin holds an rtk cargo installed: the Library
+	// finds rtk there and upgrades it with cargo (cargoBins)
+	"CARGO_HOME",
+	// claude-mem's data folder, its claude-mem.db in it, which the Memory
+	// page imports from (internal/claudemem); ~/.claude-mem without it
+	"CLAUDE_MEM_DATA_DIR",
 	// Google Cloud's credentials file and gcloud's folder, which Vertex AI's
 	// tokens are minted from (and Gemini CLI's own, on Vertex AI)
 	"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG",
@@ -116,9 +196,12 @@ var Vars = []string{
 var NotPaths = map[string]bool{
 	"PI_PROFILE": true, "OMP_PROFILE": true,
 	"WINDSURF_API_SERVER_URL": true, "ZCODE_CREDENTIAL_SECRET": true,
+	"AGY_LLM_GATEWAY_URL": true, "NMEM_API_URL": true,
 	"PI_CONFIG_DIR": true, "OPENCODE_DB": true,
 	"STEPCODE_CONFIG_DIR": true,
 	"MAGPIE_ZED_BIN":      true, "MAGPIE_ZED_PROCESS_NAMES": true,
+	"PENGUIN_PROJECT_ID": true,
+	"OPENCLAW_PROFILE":   true,
 }
 
 // ClaudeProviders are Claude Code's switches that send its requests to a

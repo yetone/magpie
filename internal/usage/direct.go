@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -15,7 +16,7 @@ import (
 // their own (Kumo31 on Discord: Codex used outside magpie was on the
 // window's Usage tab but not in magpie usage).
 func Direct(p Period) Summary {
-	now := Clock()
+	now := localNow()
 	return direct(p, now, directRows(p, now))
 }
 
@@ -27,7 +28,7 @@ func Direct(p Period) Summary {
 // few, and the summary of a long history is then kept rather than worked
 // out again.
 func Summaries(p Period) (Summary, Summary) {
-	now := Clock()
+	now := localNow()
 	return topSummary(p, now, summaryCacheSessions), direct(p, now, directRows(p, now))
 }
 
@@ -43,7 +44,7 @@ func directRows(p Period, now time.Time) []Row {
 	if reader == nil {
 		reader = sessions.Calls
 	}
-	logs, others := reader(since), sharedRecords(since)
+	logs, others := ownCalls(reader(since)), sharedRecords(since)
 	matched := map[int]bool{}
 	actors := map[int]string{}
 	_, _, compactions := duplicateCodexCalls(logs)
@@ -64,16 +65,16 @@ func directRows(p Period, now time.Time) []Row {
 			}
 		}
 		duplicates := foldCodexRows([]*rowChunk{local})
-		pairs := codexChunkResponsePairs(gateways, []*rowChunk{local}, duplicates)
-		for ref := range matchedBlocks(gateways, []*rowChunk{local}, duplicates, pairs, since, false) {
+		pairs, _ := codexChunkResponsePairs(gateways, []*rowChunk{local}, duplicates)
+		for ref := range matchedBlocks(gateways, []*rowChunk{local}, duplicates, withMessagePairs(gateways, []*rowChunk{local}, duplicates, pairs), since, false).all() {
 			matched[ref.Index] = true
 		}
-		for ref := range duplicates {
+		for ref := range duplicates.all() {
 			matched[ref.Index] = true
 		}
 		for i, call := range logs {
-			if i < len(local.codexActors) && local.codexActors[i] != call.ThreadID {
-				actors[i] = local.codexActors[i]
+			if i < local.codexActors.len() && local.codexActors.at(i) != call.ThreadID {
+				actors[i] = local.codexActors.at(i)
 			}
 		}
 	}
@@ -92,6 +93,7 @@ func direct(p Period, now time.Time, rows []Row) Summary {
 		}
 		m[k].addRow(r)
 	}
+	alias := provider.UsageAlias() // each row priced by its own id already
 	for _, r := range rows {
 		if r.Source != "log" || r.IsRejected() || r.Time.Before(s.Since) || after(until, r.Time) {
 			continue
@@ -99,7 +101,11 @@ func direct(p Period, now time.Time, rows []Row) Summary {
 		s.Totals.addRow(r)
 		id := ReportedAs(r.Agent)
 		put(agents, id, Group{ID: id}, r)
-		put(models, r.Provider+"/"+r.Model, Group{ID: r.Provider + "/" + r.Model, Provider: r.Provider, Model: r.Model}, r)
+		if a := agents[id]; r.Time.After(a.Last) {
+			a.Last = r.Time
+		}
+		key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
+		put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
 		if who := r.Account(); who != "" {
 			put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, r)
 		}

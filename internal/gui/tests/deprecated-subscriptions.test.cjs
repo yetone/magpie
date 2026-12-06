@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const pkg = (id) => `@magpie-community/opencode-${id}-auth`;
@@ -60,6 +61,14 @@ const L = {
     more: "插件中还有更多" },
 };
 
+// The notice after a load is the page's own boot, not an action on a
+// loaded page (#3484): goto returns at the load event, and only then are
+// /api/state and /api/providers read and the rows drawn. Under the whole
+// suite's load that boot ran past the 5s default meant for actions; it is
+// timed as the navigation it finishes (60s, #4470), while the waits inside
+// a loaded page keep the quick 5s.
+const boot = 60000;
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     test(`${engine} ${lang}: deprecated built-in subscriptions are badged and explained`, async (t) => {
@@ -68,15 +77,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      recordNavigationErrors(page, engine, errors);
       const calls = [];
       await page.route("**/*", serve(lang, calls));
       await page.goto("http://magpie.test/?view=providers");
 
       // the notice: the signed-in deprecated ones, and why
       const notice = page.locator("#movable .deprecation");
-      await notice.waitFor();
+      await notice.waitFor({ timeout: boot });
       const said = await notice.innerText();
       assert.ok(said.includes(w.head), `the notice doesn't name Cursor and Kiro: ${said}`);
       assert.ok(said.includes(w.why), "the notice doesn't say why");
@@ -115,11 +125,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // Not now hides the notice, and it stays hidden on the next load
       await page.goto("http://magpie.test/?view=providers");
-      await notice.waitFor();
+      await notice.waitFor({ timeout: boot });
       await notice.locator("button", { hasText: w.later }).click();
       await page.locator("#movable").waitFor({ state: "hidden" });
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator('.row.provider[data-id="cursor"] .badge.deprecated').waitFor();
+      await page.locator('.row.provider[data-id="cursor"] .badge.deprecated').waitFor({ timeout: boot });
       assert.equal(await page.locator("#movable").isHidden(), true, "the notice came back");
       assert.deepEqual(errors, []);
     });

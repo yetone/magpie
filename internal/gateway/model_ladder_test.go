@@ -31,7 +31,7 @@ func TestModelLadderClimbsPastSiblingAnswers(t *testing.T) {
 		}
 	})
 	body := []byte(`{"error":{"message":"the reply ended before it was complete","type":"api_error"}}`)
-	near := func(d, want time.Duration) bool { return d > want-5*time.Second && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, 5*time.Second) }
 	expire := func() {
 		restingUntil.Lock()
 		for _, id := range []string{sick.restKey(), sick.restID()} {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path"
@@ -25,23 +26,35 @@ const Topic = "magpie-plugin"
 
 // Tagged is a repository tagged with Topic.
 type Tagged struct {
-	Spec        string    `json:"spec"`  // what Install adds: its npm name when npm has it from this repository, else github:owner/repo
-	Repo        string    `json:"repo"`  // owner/repo
-	URL         string    `json:"url"`   // its page on GitHub
-	Owner       string    `json:"owner"` // its owner's login
-	OwnerAvatar string    `json:"ownerAvatar,omitempty"`
-	Description string    `json:"description,omitempty"`
-	Stars       int       `json:"stars"`
-	License     string    `json:"license,omitempty"` // SPDX id
-	Pushed      time.Time `json:"pushed"`
+	Spec        string `json:"spec"`  // what Install adds: its npm name when npm has it from this repository, else github:owner/repo
+	Repo        string `json:"repo"`  // owner/repo
+	URL         string `json:"url"`   // its page on GitHub
+	Owner       string `json:"owner"` // its owner's login
+	OwnerAvatar string `json:"ownerAvatar,omitempty"`
+	Description string `json:"description,omitempty"`
+	Stars       int    `json:"stars"`
+	// License is its SPDX id as GitHub reads its LICENSE file, else as
+	// its package.json says (PkgLicense): a LICENSE GitHub can't match to
+	// one (NOASSERTION: MIT's text with a line of credit added) or none at
+	// all left the card with no licence, while npm shows package.json's
+	// (plugins#468)
+	License    string    `json:"license,omitempty"`
+	PkgLicense string    `json:"pkgLicense,omitempty"`
+	Pushed     time.Time `json:"pushed"`
 	// from its package.json on the default branch: what bun will install
 	// it as, its version, and whether it is gateway middleware or an agent
 	Package string `json:"package,omitempty"`
 	Version string `json:"version,omitempty"`
-	Kind    string `json:"kind,omitempty"` // "middleware", "agent" or "page" when that is all it is
+	Kind    string `json:"kind,omitempty"` // "agent" when it adds an agent (a module of its own too or not); "middleware", "page" or "hooks" when that is all it is
 	// its package.json's magpie.icon, as an installed plugin gives its
 	// provider one: an https URL or a data:image URI, as it is written
 	Icon string `json:"icon,omitempty"`
+	// Name and Summary are what its own package.json says it is
+	// (magpie.name, magpie.summary): its card shows them as the package's
+	// own words, never as reviewed, and they never resolve a name (#3608).
+	// npm's copy says them when the card installs from npm.
+	Name    string            `json:"name,omitempty"`
+	Summary map[string]string `json:"summary,omitempty"`
 }
 
 // Where GitHub is asked, moved by tests.
@@ -54,17 +67,22 @@ var (
 // tagged a moment ago shows within minutes (lee04052822 on X tagged theirs
 // and, asked six hours apart, didn't see it). A search is one request of
 // the ten a minute; what each repository's package.json and npm said is
-// kept while its last push stays the same, so asking again costs no more.
+// kept while its last push stays the same (but see rawFresh), so asking
+// again costs no more.
 const taggedTTL = 10 * time.Minute
 
-// taggedWait is how long the page waits for GitHub; taggedEach bounds a
-// repository's reads (package.json, npm, its entry file), which go on past
+// taggedSearch bounds each page of GitHub's search: from mainland China
+// a page straight from api.github.com takes about 30s (MYCF711, #3923),
+// and with the search under taggedWait the list was empty there.
+// taggedWait is how long the page then waits for the repositories' reads;
+// taggedEach bounds a repository's reads (package.json, npm, its entry file), which go on past
 // that wait and are kept for the next ask; taggedAtOnce repositories are
 // read at once; and a list that left a repository out for want of an
 // answer is asked again after taggedRetry. Through a proxy far away each
 // read takes a few hundred milliseconds (larchsis on X: a list cut short
 // at the wait was kept ten minutes).
 var (
+	taggedSearch = 60 * time.Second
 	taggedWait   = 8 * time.Second
 	taggedEach   = 20 * time.Second
 	taggedAtOnce = 12
@@ -72,16 +90,30 @@ var (
 	// taggedPage is how many repositories one page of the search holds
 	// (GitHub's most is 100)
 	taggedPage = 100
+	// rawFresh is how long after a push raw.githubusercontent.com may
+	// still answer from before it: its answers, a 404 too, say they
+	// stand five minutes, so a file pushed a moment ago (the package.json,
+	// the file it names) can read as missing, or as it was (MengXiangxi
+	// on #3821, #4067). What a read that soon after the push made of a
+	// repository is shown, as any read's is, and it is read again at the
+	// next ask.
+	rawFresh = 10 * time.Minute
 )
 
 var (
 	taggedMu sync.Mutex
 	taggedL  []Tagged
 	taggedAt time.Time
+	// taggedWhy is why taggedL isn't GitHub's whole answer: the search
+	// failed (taggedL is what it said before), or repositories it named
+	// couldn't be read. nil when it is.
+	taggedWhy error
 	// owner/repo@pushed → what its package.json and npm made of it, nil
 	// when it was left out
 	readMu   sync.Mutex
 	readRepo = map[string]*Tagged{}
+	// readRepo's keys read less than rawFresh after the push
+	readSoon = map[string]bool{}
 )
 
 func taggedCache() string { return filepath.Join(filepath.Dir(marketCache()), "plugin-github.json") }
@@ -96,6 +128,24 @@ func taggedOnDisk() []Tagged {
 	return l
 }
 
+// ErrNoAnswer is GitHub not answering a read before the page stopped
+// waiting for it.
+var ErrNoAnswer = errors.New("no answer")
+
+// TaggedMissing is the error TaggedRepos gives when GitHub's search
+// answered but repositories it named couldn't be read: Missing of them
+// aren't in the list, for Why.
+type TaggedMissing struct {
+	Missing int
+	Why     error
+}
+
+func (e *TaggedMissing) Error() string {
+	return fmt.Sprintf("%d repositories tagged %s couldn't be read from GitHub: %v", e.Missing, Topic, e.Why)
+}
+
+func (e *TaggedMissing) Unwrap() error { return e.Why }
+
 // TaggedRepos are the repositories tagged with Topic, the most starred
 // first: GitHub asked at most every ten minutes (its search lets 10 a minute
 // through without a token), else what it said last, kept on disk. Archived
@@ -104,22 +154,29 @@ func taggedOnDisk() []Tagged {
 // couldn't install either. A repository whose package.json didn't come in
 // time is as the list had it last, and the list is asked again in
 // taggedRetry. MAGPIE_PLUGIN_MARKET=off keeps to none.
-func TaggedRepos(ctx context.Context) []Tagged {
+//
+// The error says the list isn't GitHub's whole answer, and why: the search
+// failed (the list is what GitHub said before, empty when it never
+// answered), or, a *TaggedMissing, repositories it named couldn't be read.
+// An empty list is never a failed read passed off as there being none
+// (till on Discord: GitHub unreachable from their desktop, and the
+// section just wasn't there).
+func TaggedRepos(ctx context.Context) ([]Tagged, error) {
 	taggedMu.Lock()
 	defer taggedMu.Unlock()
 	if taggedL != nil && time.Since(taggedAt) < taggedTTL {
-		return taggedL
+		return taggedL, taggedWhy
 	}
 	if os.Getenv("MAGPIE_PLUGIN_MARKET") == "off" {
-		return []Tagged{}
+		return []Tagged{}, nil
 	}
 	// a magpie started again within the ten minutes: what GitHub said then,
 	// without the wait of asking (a package.json read for each)
 	if taggedL == nil {
 		if fi, err := os.Stat(taggedCache()); err == nil && time.Since(fi.ModTime()) < taggedTTL {
 			if l := taggedOnDisk(); l != nil {
-				taggedL, taggedAt = l, fi.ModTime()
-				return l
+				taggedL, taggedAt, taggedWhy = l, fi.ModTime(), nil
+				return l, nil
 			}
 		}
 	}
@@ -127,10 +184,13 @@ func TaggedRepos(ctx context.Context) []Tagged {
 	if last == nil {
 		last = taggedOnDisk()
 	}
-	if l, whole, err := askTagged(ctx, last); err == nil {
-		taggedL, taggedAt = l, time.Now()
+	if l, whole, missing, err := askListOrGitHub(ctx, last); err == nil {
+		taggedL, taggedAt, taggedWhy = l, time.Now(), nil
 		if !whole {
 			taggedAt = time.Now().Add(-taggedTTL + taggedRetry)
+		}
+		if missing != nil {
+			taggedWhy = missing
 		}
 		if b, err := json.Marshal(l); err == nil {
 			_ = os.MkdirAll(filepath.Dir(taggedCache()), 0o755)
@@ -138,24 +198,57 @@ func TaggedRepos(ctx context.Context) []Tagged {
 			// a magpie started again meanwhile asks again too
 			_ = os.Chtimes(taggedCache(), taggedAt, taggedAt)
 		}
-		return l
+		return l, taggedWhy
+	} else {
+		// GitHub didn't answer: what it said last, asked again in a
+		// minute, and why it is that
+		l := last
+		if l == nil {
+			l = []Tagged{}
+		}
+		taggedL, taggedAt, taggedWhy = l, time.Now().Add(-taggedTTL+time.Minute), err
+		return l, err
 	}
-	// GitHub didn't answer: what it said last, asked again in a minute
-	l := last
-	if l == nil {
-		l = []Tagged{}
+}
+
+// TaggedAskAgain has the next TaggedRepos ask GitHub at once, when what
+// stands now isn't its whole answer: the Plugins page's Try again. A list
+// GitHub gave whole stands its ten minutes all the same.
+func TaggedAskAgain() {
+	taggedMu.Lock()
+	defer taggedMu.Unlock()
+	if taggedWhy != nil {
+		taggedAt = time.Time{}
 	}
-	taggedL, taggedAt = l, time.Now().Add(-taggedTTL+time.Minute)
-	return l
+}
+
+// TaggedStanding is the list TaggedRepos would give from what it has,
+// without asking: what it last had (in memory, else on disk), however
+// old, and why that isn't GitHub's whole answer. fresh is whether
+// TaggedRepos would give it as it is, within taggedTTL; nil when there
+// is none. An ask under way holds taggedMu, so what is on disk stands
+// then: the Plugins page draws what it had rather than wait for GitHub
+// (the owner, 11-27: Discover's week waited on the whole list).
+func TaggedStanding() (l []Tagged, fresh bool, err error) {
+	if os.Getenv("MAGPIE_PLUGIN_MARKET") == "off" {
+		return nil, false, nil
+	}
+	if !taggedMu.TryLock() {
+		return taggedOnDisk(), false, nil
+	}
+	defer taggedMu.Unlock()
+	if taggedL != nil {
+		return taggedL, time.Since(taggedAt) < taggedTTL, taggedWhy
+	}
+	return taggedOnDisk(), false, nil
 }
 
 // askTagged asks GitHub's search, and reads each repository it names
-// that wasn't read at its last push. whole is false when a repository was
-// left out for want of an answer in taggedWait: it is then as last had
-// it, if it had it.
-func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err error) {
-	c, cancel := context.WithTimeout(ctx, taggedWait)
-	defer cancel()
+// that wasn't read at its last push, or was read less than rawFresh after
+// it. whole is false when a repository was left out for want of an answer
+// in taggedWait: it is then as last had it, if it had it, and missing
+// counts those last didn't have.
+func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, missing *TaggedMissing, err error) {
 	type item struct {
 		FullName      string    `json:"full_name"`
 		HTMLURL       string    `json:"html_url"`
@@ -180,16 +273,18 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 	for page := 1; page*taggedPage <= 1000; page++ {
 		v := url.Values{"q": {"topic:" + Topic + " archived:false fork:false"}, "sort": {"stars"}, "order": {"desc"},
 			"per_page": {strconv.Itoa(taggedPage)}, "page": {strconv.Itoa(page)}}
-		b, err := fetchJSON(c, githubAPI+"/search/repositories?"+v.Encode(), 4<<20)
+		sc, cancel := context.WithTimeout(ctx, taggedSearch)
+		b, err := fetchJSON(sc, githubAPI+"/search/repositories?"+v.Encode(), 4<<20)
+		cancel()
 		if err != nil {
-			return nil, false, err
+			return nil, false, nil, err
 		}
 		var p struct {
 			Total int    `json:"total_count"`
 			Items []item `json:"items"`
 		}
 		if err := json.Unmarshal(b, &p); err != nil {
-			return nil, false, err
+			return nil, false, nil, err
 		}
 		for _, it := range p.Items {
 			// a repository starred between two pages can show on both
@@ -202,6 +297,8 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 			break
 		}
 	}
+	c, cancel := context.WithTimeout(ctx, taggedWait)
+	defer cancel()
 	before := map[string]Tagged{}
 	for _, t := range last {
 		before[strings.ToLower(t.Repo)] = t
@@ -209,10 +306,14 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 	// what the search says now, over what is kept of a repository
 	fresh := func(r, t Tagged) Tagged {
 		r.URL, r.Owner, r.OwnerAvatar, r.Description, r.Stars, r.License, r.Pushed = t.URL, t.Owner, t.OwnerAvatar, t.Description, t.Stars, t.License, t.Pushed
+		if r.License == "" {
+			r.License = r.PkgLicense
+		}
 		return r
 	}
-	var mu sync.Mutex // out, keep, done; late once the page stops waiting
+	var mu sync.Mutex // out, keep, done, why; late once the page stops waiting
 	late := false
+	var why error // a read GitHub or npm didn't answer, the last one
 	out := make([]Tagged, len(r.Items))
 	keep := make([]bool, len(r.Items))
 	done := make([]bool, len(r.Items))
@@ -240,13 +341,16 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 		seen[key] = true
 		readMu.Lock()
 		was, read := readRepo[key]
+		soon := readSoon[key]
 		readMu.Unlock()
 		if read {
 			if was != nil {
 				out[i], keep[i] = fresh(*was, t), true
 			}
 			done[i] = true
-			continue
+			if !soon {
+				continue
+			}
 		}
 		wg.Add(1)
 		go func(i int, t Tagged, branch string) {
@@ -255,7 +359,7 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 			defer func() { <-sem }()
 			pc, cancel := context.WithTimeout(bg, taggedEach)
 			defer cancel()
-			got, ok, read := readTagged(pc, t, branch)
+			got, ok, read, rerr := readTagged(pc, t, branch)
 			if read {
 				readMu.Lock()
 				if ok {
@@ -263,13 +367,18 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 				} else {
 					readRepo[key] = nil
 				}
+				readSoon[key] = time.Since(it.Pushed) < rawFresh
 				readMu.Unlock()
 			}
 			mu.Lock()
-			if !late {
+			// read again and not answered: as it was read before
+			if !late && (ok || read || !done[i]) {
 				out[i], keep[i] = got, ok
 				// a package.json GitHub didn't answer for: not known
 				done[i] = ok || read
+				if !done[i] && rerr != nil {
+					why = rerr
+				}
 			}
 			mu.Unlock()
 		}(i, t, it.DefaultBranch)
@@ -288,10 +397,12 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 	for k := range readRepo {
 		if !seen[k] {
 			delete(readRepo, k)
+			delete(readSoon, k)
 		}
 	}
 	readMu.Unlock()
 	l, whole = []Tagged{}, true
+	gone := 0
 	for i := range out {
 		switch {
 		case keep[i]:
@@ -300,60 +411,121 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, err 
 			whole = false
 			if was, ok := before[strings.ToLower(asked[i].Repo)]; ok {
 				l = append(l, fresh(was, asked[i]))
+			} else {
+				gone++
 			}
 		}
 	}
-	return l, whole, nil
+	if gone > 0 {
+		mu.Lock()
+		w := why
+		mu.Unlock()
+		if w == nil {
+			w = fmt.Errorf("%w in %s", ErrNoAnswer, taggedWait)
+		}
+		missing = &TaggedMissing{Missing: gone, Why: w}
+	}
+	return l, whole, missing, nil
+}
+
+// keyword is whether npm's keywords (a list of strings, anything else
+// none) hold k
+func keyword(kw any, k string) bool {
+	l, _ := kw.([]any)
+	for _, v := range l {
+		if s, ok := v.(string); ok && strings.EqualFold(strings.TrimSpace(s), k) {
+			return true
+		}
+	}
+	return false
 }
 
 // readTagged reads a tagged repository's package.json (on branch), and
 // npm's copy of the package it names: t as it is installed, whether it is
 // kept, and whether that is known (GitHub or npm not answering is not,
-// and it is read again next time).
-func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool) {
+// and it is read again next time), with the read that didn't answer.
+func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool, error) {
 	if branch == "" {
 		branch = "HEAD"
 	}
 	pb, err := fetchJSON(pc, githubRaw+"/"+t.Repo+"/"+url.PathEscape(branch)+"/package.json", 2<<20)
 	if err != nil {
-		return t, false, errors.Is(err, errNotFound)
+		if errors.Is(err, errNotFound) {
+			return t, false, true, nil
+		}
+		return t, false, false, err
 	}
 	var pj struct {
 		Name    string          `json:"name"`
 		Version string          `json:"version"`
 		Main    string          `json:"main"`
 		Exports json.RawMessage `json:"exports"`
-		Magpie  struct {
+		License any             `json:"license"`
+		// npm's keywords, any shape: a list that isn't one names none
+		Keywords any `json:"keywords"`
+		Magpie   struct {
 			Middleware string `json:"middleware"`
 			Agent      string `json:"agent"`
+			Hooks      string `json:"hooks"`
 			Icon       string `json:"icon"`
-			Page       struct {
+			Name       string `json:"name"`
+			// a map of language to sentence, anything else read as none
+			Summary json.RawMessage `json:"summary"`
+			Page    struct {
 				File string `json:"file"`
 			} `json:"page"`
 		} `json:"magpie"`
 	}
 	if json.Unmarshal(pb, &pj) != nil || !pkgName.MatchString(pj.Name) {
-		return t, false, true
+		return t, false, true, nil
 	}
 	t.Package, t.Version = pj.Name, pj.Version
+	// the licence it names, a string as npm takes it, for when GitHub
+	// couldn't tell one from its LICENSE file
+	if l, ok := pj.License.(string); ok {
+		t.PkgLicense = strings.TrimSpace(l)
+		if t.License == "" {
+			t.License = t.PkgLicense
+		}
+	}
 	// a picture, as host.js's iconOf takes one: magpie checks and
 	// keeps it before the page shows it (the GUI's /api/plugins/github)
 	t.Icon = ownIcon(pj.Magpie.Icon)
-	if pj.Main == "" && len(pj.Exports) == 0 {
-		switch {
-		case strings.TrimSpace(pj.Magpie.Middleware) != "":
-			t.Kind = "middleware"
-		case strings.TrimSpace(pj.Magpie.Agent) != "":
-			t.Kind = "agent"
-		case strings.TrimSpace(pj.Magpie.Page.File) != "":
-			t.Kind = "page"
-		}
+	// and what it says of itself, shown on its card as its own words
+	// rather than the community's (#3608)
+	t.Name, t.Summary = ownName(pj.Magpie.Name), ownSummary(pj.Magpie.Summary)
+	// runs is whether Bun loads a module of its own (main, exports)
+	runs := pj.Main != "" || len(pj.Exports) > 0
+	switch {
+	case !runs && strings.TrimSpace(pj.Magpie.Middleware) != "":
+		t.Kind = "middleware"
+	// a package that adds an agent is an agent plugin, its Bun module
+	// (main) only what keeps the agent working, not a provider
+	// (plugins#737)
+	case strings.TrimSpace(pj.Magpie.Agent) != "":
+		t.Kind = "agent"
+	// a page with a module of its own (the local service its page
+	// talks to, magpie.page.service) is a page when it says so in its
+	// keywords, as every page in the plugins repository does; a
+	// provider or middleware with a page of settings beside it says
+	// "magpie-page" nowhere and stays what it is (plugins#1226)
+	case strings.TrimSpace(pj.Magpie.Page.File) != "" && (!runs || keyword(pj.Keywords, pageKeyword)):
+		t.Kind = "page"
+	// gateway hooks alone (magpie.hooks) need no entry of their
+	// own, as the host loads them: the hooks file is the one to
+	// find (#3821)
+	case !runs && strings.TrimSpace(pj.Magpie.Hooks) != "":
+		t.Kind = "hooks"
 	}
 	// published to npm from this repository: npm's copy is the one
 	// built to be installed (a repository often leaves its dist out,
 	// built only to publish), so it is installed from npm
-	b, err := fetchJSON(pc, npmRegistry+"/"+npmPath(pj.Name)+"/latest", 1<<20)
+	b, err := fetchNPM(pc, pj.Name, "/"+npmPath(pj.Name)+"/latest", 1<<20)
 	known := err == nil || errors.Is(err, errNotFound)
+	var unknown error
+	if !known {
+		unknown = err
+	}
 	// npmNames is whether npm's copy names what it loads (main,
 	// exports); one that names nothing loads an index file
 	npmNames := false
@@ -361,6 +533,14 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 		var l npmLatest
 		if json.Unmarshal(b, &l) == nil && l.Version != "" && strings.EqualFold(githubRepo(repoURL(l.Repository)), t.Repo) {
 			t.Spec, t.Version = pj.Name, l.Version
+			// the copy installed says what it is: its words when it
+			// says any, else the repository's
+			if n := ownName(l.Magpie.Name); n != "" {
+				t.Name = n
+			}
+			if s := ownSummary(l.Magpie.Summary); s != nil {
+				t.Summary = s
+			}
 			npmNames = l.Main != "" || len(l.Exports) > 0
 		}
 	}
@@ -373,26 +553,35 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	// that is only a command (bin), an MCP server, has none and
 	// would never load (#1327)
 	if IsGit(t.Spec) || !npmNames {
-		entry := pj.Magpie.Middleware
-		if t.Kind == "agent" {
-			entry = pj.Magpie.Agent
-		} else if t.Kind == "page" {
-			entry = pj.Magpie.Page.File
-		} else if t.Kind != "middleware" {
-			entry = pkgEntry(pj.Exports, pj.Main)
-			if !IsGit(t.Spec) {
-				entry = pkgEntry(nil, "")
+		// a package with a module of its own loads that module, an
+		// agent plugin's too; else the one file it declares
+		entry := pkgEntry(pj.Exports, pj.Main)
+		if !IsGit(t.Spec) {
+			entry = pkgEntry(nil, "")
+		}
+		if !runs {
+			switch t.Kind {
+			case "middleware":
+				entry = pj.Magpie.Middleware
+			case "agent":
+				entry = pj.Magpie.Agent
+			case "page":
+				entry = pj.Magpie.Page.File
+			case "hooks":
+				entry = pj.Magpie.Hooks
 			}
 		}
 		if path.Ext(entry) != "" {
 			_, err := fetchJSON(pc, githubRaw+"/"+t.Repo+"/"+url.PathEscape(branch)+"/"+strings.TrimPrefix(path.Clean("/"+entry), "/"), 1)
 			if errors.Is(err, errNotFound) {
-				return t, false, known
+				return t, false, known, unknown
 			}
-			known = known && err == nil
+			if err != nil {
+				known, unknown = false, err
+			}
 		}
 	}
-	return t, true, known
+	return t, true, known, unknown
 }
 
 // pkgEntry is the file importing a package loads, as Bun resolves it: its
@@ -460,4 +649,14 @@ func githubRepo(spec string) string {
 		return ""
 	}
 	return p[0] + "/" + p[1]
+}
+
+// askListOrGitHub is the list the community repo's workflow built (see
+// catalog.go) when it can be had, else GitHub's own answer, as askTagged
+// gives it. GitHub's error is the one reported when neither answers.
+func askListOrGitHub(ctx context.Context, last []Tagged) ([]Tagged, bool, *TaggedMissing, error) {
+	if l, err := askCatalog(ctx); err == nil {
+		return l, true, nil, nil
+	}
+	return askTagged(ctx, last)
 }

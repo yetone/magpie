@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>コントリビューター · magpie ドキュメント</title>
+<meta name="description" content="報告やアイデア、コードが magpie に入った人たちと、そこから生まれたリリース。">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa">
+<script>
+(() => {
+  let mode = "system";
+  try { mode = localStorage.getItem("theme") || "system"; } catch {}
+  const q = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    const t = mode === "system" ? (q.matches ? "dark" : "light") : mode;
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#0b0b0c" : "#fafafa";
+    document.querySelectorAll("button.theme").forEach((b) => { b.dataset.mode = mode; b.title = "Theme: " + mode; });
+  };
+  q.addEventListener("change", () => mode === "system" && apply());
+  window.setTheme = (m) => { mode = m; try { m === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", m); } catch {} apply(); };
+  window.themeMode = () => mode;
+  apply();
+})();
+</script>
+<script>try{if(/Linux/.test(navigator.userAgent)&&!/Android/.test(navigator.userAgent)||localStorage.getItem("omarchy")||/[?&]omarchy=/.test(location.search))document.write('<script src="/omarchy.js"><\/script>')}catch(e){}</script>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon-256.png">
+<link rel="alternate" hreflang="en" href="https://usemagpie.ai/docs/contributors">
+<link rel="alternate" hreflang="zh" href="https://usemagpie.ai/docs/zh/contributors">
+<link rel="alternate" hreflang="ja" href="https://usemagpie.ai/docs/ja/contributors">
+<link rel="alternate" hreflang="x-default" href="https://usemagpie.ai/docs/contributors">
+<link rel="canonical" href="https://usemagpie.ai/docs/ja/contributors">
+<link rel="stylesheet" href="/docs.css">
+<meta property="og:site_name" content="magpie">
+<meta property="og:title" content="コントリビューター">
+<meta property="og:description" content="magpie を手伝ってくれた人たち、リリースごとに。">
+<meta property="og:image" content="https://usemagpie.ai/img/og.png">
+<meta property="og:url" content="https://usemagpie.ai/docs/ja/contributors">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="/ja/"><img class="bird" src="/img/magpie-small.svg" alt="">magpie <small>ドキュメント</small></a>
+  <div class="links">
+    <a href="/ja/">ホーム</a>
+    <a href="/docs/ja/start">はじめに</a>
+    <a href="/docs/ja/intent">インテントルーティング</a>
+    <a href="/docs/ja/plugins">プラグイン</a>
+    <a class="toc-only" href="/docs/ja/remote">リモート magpie</a>
+    <a class="toc-only" href="/docs/ja/docker">Docker</a>
+    <a class="toc-only" href="/docs/ja/privacy">プライバシー</a>
+    <a class="toc-only" href="/docs/ja/masking">プライバシーマスキング</a>
+    <a class="toc-only" href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a class="toc-only" href="/docs/ja/library">ライブラリ</a>
+    <a class="toc-only" href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a class="toc-only" href="/docs/ja/local-models">ローカルモデル</a>
+    <a class="toc-only" href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a class="toc-only" href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
+    <a href="/docs/ja/import">magpie に追加</a>
+    <a href="/docs/integrate">アプリ連携</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
+  </div>
+  <div class="langs">
+    <button class="icon-btn lang" type="button" aria-label="言語" title="言語" aria-haspopup="true" aria-expanded="false" aria-controls="langs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.75 2.55 3.83 2.55 6.25S9.7 12.5 8 14.25M8 1.75C6.3 3.5 5.45 5.58 5.45 8S6.3 12.5 8 14.25"/></svg></button>
+    <div class="lang-menu" id="langs" hidden>
+      <a href="/docs/contributors" hreflang="en" lang="en">English</a>
+      <a href="/docs/zh/contributors" hreflang="zh" lang="zh">中文</a>
+      <a href="/docs/ja/contributors" hreflang="ja" lang="ja">日本語</a>
+    </div>
+  </div>
+  <a class="icon-btn" href="https://discord.gg/vGSnD3ZKQF" aria-label="Discord の magpie" title="Discord に参加"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a>
+  <a class="icon-btn" href="https://github.com/yetone/magpie" aria-label="GitHub の magpie" title="GitHub のソースコード"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
+  <button class="icon-btn theme" type="button" aria-label="Theme" title="Theme: system"><svg class="i-system" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.25V14"/></svg><svg class="i-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg><svg class="i-dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></svg></button>
+  <a class="btn small" href="/#get">ダウンロード</a>
+</div></nav>
+
+<main class="wrap doc">
+  <aside class="toc">
+    <p>コントリビューター</p>
+    <a href="#overview">概要</a>
+    <a href="#list">一覧</a>
+    <a href="#how">名前の集め方</a>
+    <a href="#claim">カードをまとめる</a>
+    <a href="#leave">載せないでほしいとき</a>
+  </aside>
+
+  <article>
+    <p class="eyebrow" id="overview">ドキュメント · コントリビューター</p>
+    <h1>コントリビューター</h1>
+    <p class="lede">magpie は、何が壊れたか、何が足りないかを教えてくれる人たちによって形作られています。以下の全員が magpie または<a href="https://github.com/magpie-community/plugins">コミュニティプラグイン</a>の履歴に名前が記されており、その報告やアイデア、コードが入ったリリースを新しい順に並べています。ありがとうございます。</p>
+    <p>ここにいる全員に自分のカードがあります。<a href="/cards?lang=ja">カードの束をめくってみてください</a>。</p>
+
+    <div id="replay" class="replay" data-no-record hidden></div>
+
+    <h2 id="list"><a class="anchor" href="#list">一覧</a></h2>
+    <div id="wall"><p>一覧はサイトをデプロイするたびに git の履歴から作られますが、今はここにありません。<a href="https://github.com/yetone/magpie-releases/releases">GitHub</a> の各リリースノートの最後に、そのリリースで感謝する人が載っています。</p></div>
+
+    <h2 id="how"><a class="anchor" href="#how">名前の集め方</a></h2>
+    <p>magpie のリリース、またはコミュニティプラグインの公開されたバージョン（<code>プラグイン バージョン</code> と表示）に入ったコミットが次のどれかに当てはまると、その名前が載ります。</p>
+    <ul>
+      <li>コミットの件名にその人の名前がある（<code>(name on Discord)</code>、<code>(spotted by @login)</code> など）。</li>
+      <li>コミットの本文に、その人が報告した・頼んだと書かれている（<code>Reported on X by @name</code>、<code>name on X: …</code>、<code>name (Discord #feedback): …</code>、<code>Thanks to name on Discord</code>、<code>Reported-by: name (Discord)</code> など）。</li>
+      <li>コミットが挙げる issue や pull request（<code>#1234</code>、<code>plugins#56</code>）をその人が GitHub で開いた。</li>
+      <li>その人がコミットを書いた、または共同作者である。</li>
+    </ul>
+    <p>これらの履歴ですでに公開されている名前だけを、そこでの表記のまま使います。メールアドレスは表示しません。メンテナー、コーディングエージェント、ボットは載せません。GitHub へのリンクがある名前はそのアカウントで、そのために<a href="#claim">申し出</a>のあった X と Discord のアカウントもこの名前の下に載ります。名前の下のプラットフォームは報告が来た場所です。一覧はサイトをデプロイするたびに更新され、各リリースノートも同じ方法でそのリリースの人に感謝します。</p>
+    <p>名前の横の数字はその下に載っている変更の数で、一覧は多い順に並びます。同じ数なら最近のリリースが先です。数えるのは履歴に名前が記された変更だけで、変更につながらなかった報告や、コミットに書かれなかった謝辞は入りません。</p>
+
+    <h2 id="claim"><a class="anchor" href="#claim">カードをまとめる</a></h2>
+    <p>Discord、X、GitHub での謝辞は、GitHub の名前の下で 1 枚のカードにまとめられます。</p>
+    <ol>
+      <li>GitHub プロフィールの Social accounts に <code>https://x.com/あなたのハンドル</code> と <code>https://discord.com/users/あなたのユーザーID</code> を加えます（Discord で ユーザー設定 › 詳細設定 › 開発者モード をオンにし、自分の名前を右クリック › ユーザーIDをコピー）。</li>
+      <li>それぞれのアカウントから GitHub の名前を伝えてください。Discord のアカウントからは magpie の <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> で、X のアカウントからは <a href="https://x.com/magpie_router">@magpie_router</a> への返信で。</li>
+    </ol>
+    <p>次のデプロイから反映され、GitHub プロフィールにそのアカウントが載っている間だけ有効です。GitHub の名前がすでにコミットに載っていれば、X はリンクを加えるだけで十分です。</p>
+
+    <h2 id="leave"><a class="anchor" href="#leave">載せないでほしいとき</a></h2>
+    <p>ここやリリースノートに名前を載せたくない場合は、<a href="https://discord.gg/vGSnD3ZKQF">Discord</a> で伝えるか、<a href="https://github.com/yetone/magpie/issues/new">issue を開く</a>か、<a href="https://github.com/yetone/magpie/blob/main/site/contributors-exclude.txt"><code>site/contributors-exclude.txt</code></a> に名前を加える pull request を送ってください。次のデプロイと次のリリースから載らなくなります。名前の間違いや漏れも同じように教えてください。</p>
+  </article>
+</main>
+
+<footer><div class="wrap">
+  <span>© 2026 magpie · MIT</span>
+  <div class="links">
+    <a href="/ja/">ホーム</a>
+    <a href="/docs/ja/start">はじめに</a>
+    <a href="/docs/ja/intent">インテントルーティング</a>
+    <a href="/docs/ja/plugins">プラグイン</a>
+    <a href="/docs/ja/remote">リモート magpie</a>
+    <a href="/docs/ja/docker">Docker</a>
+    <a href="/docs/ja/privacy">プライバシー</a>
+    <a href="/docs/ja/masking">プライバシーマスキング</a>
+    <a href="/docs/ja/mcp-router">MCP ルーター</a>
+    <a href="/docs/ja/library">ライブラリ</a>
+    <a href="/docs/ja/claude-code-models">Claude Code で他のモデル</a>
+    <a href="/docs/ja/codex-models">Codex で他のモデル</a>
+    <a href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>
+    <a href="/docs/ja/subscriptions">サブスクを任意のエージェントで</a>
+    <a href="/docs/ja/local-models">ローカルモデル</a>
+    <a href="/docs/ja/opencode-models">OpenCode で他のモデル</a>
+    <a href="/docs/ja/alternatives">CC Switch・CCR との比較</a>
+    <a href="/docs/ja/import">magpie に追加</a>
+    <a href="/docs/integrate">アプリ連携</a>
+    <a href="https://github.com/yetone/magpie">GitHub</a>
+    <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>
+    <a href="/docs/ja/contributors">コントリビューター</a>
+    <a href="https://github.com/yetone/magpie-releases/releases">リリース</a>
+  </div>
+</div></footer>
+
+<script>
+(() => {
+  const next = { system: "light", light: "dark", dark: "system" };
+  document.querySelectorAll("button.theme").forEach((b) => {
+    b.dataset.mode = themeMode();
+    b.title = "Theme: " + themeMode();
+    b.addEventListener("click", () => setTheme(next[themeMode()]));
+  });
+
+  document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "コピーしました"; setTimeout(() => (b.textContent = "コピー"), 1400);
+    } catch {}
+  }));
+})();
+</script>
+<script src="/contributors-replay.js"></script>
+<script src="/docs.js"></script>
+<script src="/wall.js"></script>
+</body>
+</html>

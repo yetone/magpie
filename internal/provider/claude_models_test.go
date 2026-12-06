@@ -2,9 +2,12 @@ package provider
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,15 +160,125 @@ func TestClaudePicksOfEveryModelTakeOnesListedSince(t *testing.T) {
 	if got := claudeExposed(t); !slices.Equal(got, []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"}) {
 		t.Fatalf("listed since every model was picked: %v", got)
 	}
-	// a Save of the same picks keeps the list they were picked from
-	if err := SetModels("claude", []string{"claude-opus-5-5", "claude-sonnet-5-5", " claude-opus-5-5"}); err != nil {
+	// the editor's picks saved as they are, and a Save of the same picks,
+	// keep the list they were picked from
+	p, _ := find(All(), "claude")
+	if err := SetModels("claude", append(p.Picks(), " claude-opus-5-5")); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := find(All(), "claude")
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := find(All(), "claude"); !slices.Equal(p.PickedFrom, []string{"claude-opus-5-5"}) {
 		t.Fatalf("listed after a Save of the same picks: %v", p.PickedFrom)
+	}
+	// Haiku 5.5, listed since and shown ticked, unticked: it stays out
+	// (Alex on Discord, OpenCode Go's free models)
+	if err := SetModels("claude", []string{"claude-opus-5-5", "claude-sonnet-5-5"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeExposed(t); !slices.Equal(got, []string{"claude-opus-5-5", "claude-sonnet-5-5"}) {
+		t.Fatalf("Haiku 5.5 unticked: %v", got)
+	}
+}
+
+// mdFable52 is models.dev's anthropic row for Claude Fable 5.2, as it
+// served it on 2026-11-10, the day after the launch.
+const mdFable52 = `"claude-fable-5-2":{"id":"claude-fable-5-2","name":"Claude Fable 5.2","description":"Claude model for demanding reasoning and long-horizon agentic work","family":"claude-fable","attachment":true,"reasoning":true,"reasoning_options":[{"type":"effort","values":["low","medium","high","xhigh","max"]}],"tool_call":true,"structured_output":true,"temperature":false,"knowledge":"2026-06","release_date":"2026-11-09","last_updated":"2026-11-09","modalities":{"input":["text","image","pdf"],"output":["text"]},"open_weights":false,"limit":{"context":1000000,"output":128000},"experimental":{"modes":{"fast":{"cost":{"input":16,"output":80,"cache_read":0.4,"cache_write":20},"provider":{"body":{"speed":"fast"}}}}},"cost":{"input":8,"output":40,"cache_read":0.2,"cache_write":10},"canonical_model_id":"anthropic/claude-fable-5-2"}`
+
+// Claude Fable 5.2, once the catalog sync has models.dev's row, is on a
+// Claude account's list first (newest), at Anthropic's price, window and
+// efforts, and served beside picks that held every model listed before
+// it (thelegendof2414 on X: Fable 5.2 not in magpie's list).
+func TestClaudeAccountListsFable52(t *testing.T) {
+	home := claudeHome(t)
+	claudeSignIn(t, home, time.Now().Add(time.Hour))
+	t.Cleanup(catalog.Reset)
+	writeAnthropicCatalog(t, mdOpus55, mdHaiku55)
+	if err := store(file{Providers: []Provider{{ID: "claude", Models: claudeAllPicked}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeExposed(t); slices.Contains(got, "claude-fable-5-2") {
+		t.Fatalf("listed before models.dev had it: %v", got)
+	}
+
+	writeAnthropicCatalog(t, mdOpus55, mdHaiku55, mdFable52)
+	p, _ := find(All(), "claude")
+	av := p.Available()
+	if len(av) == 0 || av[0].ID != "claude-fable-5-2" {
+		t.Fatalf("Fable 5.2 not first: %v", modelIDs(av))
+	}
+	f := av[0]
+	if f.Name != "Claude Fable 5.2" || f.Context != 1_000_000 || f.Output != 128_000 || !f.Reasoning ||
+		!slices.Equal(f.Efforts, []string{"low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("Fable 5.2: %+v", f)
+	}
+	if f.Price == nil || f.Price.Input != 8 || f.Price.Output != 40 || f.Price.CacheRead != 0.2 || f.Price.CacheWrite != 10 {
+		t.Fatalf("Fable 5.2's price: %+v", f.Price)
+	}
+	if got := claudeExposed(t); !slices.Contains(got, "claude-fable-5-2") {
+		t.Fatalf("not served beside picks of every model listed before: %v", got)
+	}
+}
+
+// Fetch models again on a Claude subscription fetches models.dev's list
+// first when the catalog magpie keeps is older than a few minutes: a
+// model launched since the day's sync is on the list the user asked for
+// (hhdaxia on X: Fable 5.2 in Claude Code's /model, on models.dev, and
+// not in the vendor's list "just now" fetched). Outside a process that
+// keeps the catalog fresh (a CLI command, a test) nothing is fetched.
+func TestClaudeFetchAsksModelsDevForANewModel(t *testing.T) {
+	home := claudeHome(t)
+	claudeSignIn(t, home, time.Now().Add(time.Hour))
+	t.Cleanup(catalog.Reset)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte(`{"anthropic":{"id":"anthropic","name":"Anthropic","models":{` + mdOpus55 + "," + mdHaiku55 + "," + mdFable52 + `}}}`))
+	}))
+	defer srv.Close()
+
+	// the day's sync, two hours before Fable 5.2 reached models.dev
+	writeAnthropicCatalog(t, mdOpus55, mdHaiku55)
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(catalog.CachePath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	fetch := func() []string {
+		t.Helper()
+		p, ok := find(All(), "claude")
+		if !ok || p.Account == nil {
+			t.Fatalf("claude: %+v %v", p, ok)
+		}
+		ms, err := p.Fetch(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return modelIDs(ms)
+	}
+
+	t.Cleanup(catalog.KeepFreshForTest(srv.URL))
+	if got := fetch(); len(got) == 0 || got[0] != "claude-fable-5-2" {
+		t.Fatalf("Fable 5.2 not first after a fetch: %v (%d asks of models.dev)", got, hits.Load())
+	}
+	p, _ := find(All(), "claude")
+	if !slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.ID == "claude-fable-5-2" }) {
+		t.Fatalf("Fable 5.2 not served: %v", modelIDs(p.Available()))
+	}
+	// fetched again at once: models.dev is asked nothing more
+	fetch()
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("%d asks of models.dev, want 1", n)
+	}
+
+	// a process that doesn't keep the catalog fresh asks nothing
+	catalog.KeepFreshForTest(srv.URL)()
+	writeAnthropicCatalog(t, mdOpus55)
+	os.Chtimes(catalog.CachePath(), old, old)
+	if got := fetch(); slices.Contains(got, "claude-fable-5-2") {
+		t.Fatalf("models.dev asked outside KeepFresh: %v", got)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("%d asks of models.dev, want 1", n)
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -132,7 +134,8 @@ func TestCarryRefuses(t *testing.T) {
 		{Skills: []*CarriedSkill{{Name: "../x", Files: map[string][]byte{"SKILL.md": nil}}}},
 		{Extra: map[string]string{"../x": "y"}},
 		{Texts: map[string]string{"../../x": "y"}},
-		{Instructions: Instructions{Sets: []InstrSet{{ID: "../x"}}}},
+		// a set's id that is a path comes in under a file's name instead
+		// (TestSyncedSetIDsComeIn)
 	} {
 		if _, err := Put(b); err == nil {
 			t.Errorf("put %+v", b)
@@ -158,4 +161,111 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// storedGroups are the groups library.json keeps, as they are, not as the
+// page reads them (skillGroups drops a skill not here).
+func storedGroups(t *testing.T) []SkillGroup {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []SkillGroup{}
+	for _, g := range l.SkillGroups {
+		out = append(out, *g)
+	}
+	return out
+}
+
+// groupable puts skills of those names in the library, given to claude.
+func groupable(t *testing.T, h string, names ...string) {
+	t.Helper()
+	src := filepath.Join(h, "src/grouped")
+	for _, n := range names {
+		skill(t, filepath.Join(src, n), n, n)
+	}
+	ok(t)(InstallSkills(src, names, []string{"claude"}))
+}
+
+// The groups the user made of the skills on one computer are the other's
+// after a sync (#8410, Morganwan90), in the same order, and carried back
+// as they came; a skill the other computer doesn't end up with leaves
+// its group, and a group left with none goes.
+func TestCarrySkillGroups(t *testing.T) {
+	h := sandbox(t)
+	groupable(t, h, "pdf", "xlsx", "docx", "pptx")
+	ok(t)(GroupSkills("", "office", []string{"xlsx", "pdf"}))
+	ok(t)(GroupSkills("", "docs", []string{"docx"}))
+	b, err := Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SkillGroup{{Name: "office", Skills: []string{"xlsx", "pdf"}}, {Name: "docs", Skills: []string{"docx"}}}
+	if b.SkillGroups == nil || !reflect.DeepEqual(*b.SkillGroups, want) {
+		t.Fatalf("carried groups: %+v", b.SkillGroups)
+	}
+	again, _ := Collect()
+	carried := mustJSON(t, b)
+	if mustJSON(t, again) != carried {
+		t.Fatal("the same library carried two bundles")
+	}
+
+	h2 := sandbox(t)
+	groupable(t, h2, "mine")
+	ok(t)(GroupSkills("", "own", []string{"mine"}))
+	var in Bundle
+	json.Unmarshal([]byte(carried), &in)
+	ok(t)(Put(&in))
+	if got := storedGroups(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("groups after the sync: %+v", got)
+	}
+	back, _ := Collect()
+	if back.SkillGroups == nil || !reflect.DeepEqual(*back.SkillGroups, want) {
+		t.Errorf("carried back: %+v", back.SkillGroups)
+	}
+
+	// a skill the bundle has no longer, in a group of the bundle's
+	in.Skills = slices.DeleteFunc(in.Skills, func(s *CarriedSkill) bool { return s.Name == "pdf" || s.Name == "docx" })
+	ok(t)(Put(&in))
+	if got := storedGroups(t); !reflect.DeepEqual(got, []SkillGroup{{Name: "office", Skills: []string{"xlsx"}}}) {
+		t.Errorf("groups naming skills not here: %+v", got)
+	}
+}
+
+// A bundle from a magpie before groups were carried keeps this
+// computer's; an empty list, from one where the last group was taken
+// out, takes them out here too.
+func TestCarryOldBundleKeepsSkillGroups(t *testing.T) {
+	h := sandbox(t)
+	groupable(t, h, "pdf", "xlsx")
+	ok(t)(GroupSkills("", "office", []string{"pdf"}))
+	b, err := Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := *b
+	old.SkillGroups = nil
+	j := mustJSON(t, &old)
+	if strings.Contains(j, "skillGroups") {
+		t.Fatalf("an old bundle names groups: %s", j)
+	}
+	var in Bundle
+	json.Unmarshal([]byte(j), &in)
+	ok(t)(Put(&in))
+	if got := storedGroups(t); !reflect.DeepEqual(got, []SkillGroup{{Name: "office", Skills: []string{"pdf"}}}) {
+		t.Errorf("an old bundle changed the groups: %+v", got)
+	}
+
+	none := *b
+	none.SkillGroups = &[]SkillGroup{}
+	ok(t)(Put(&none))
+	if got := storedGroups(t); len(got) != 0 {
+		t.Errorf("an empty list left groups: %+v", got)
+	}
+	if again, _ := Collect(); again.SkillGroups == nil || len(*again.SkillGroups) != 0 {
+		t.Errorf("no groups carried as %+v, not an empty list", again.SkillGroups)
+	}
 }

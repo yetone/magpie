@@ -32,7 +32,14 @@ import (
 // A call made through magpie's own entry (provider "magpie", which
 // internal/agent's pi.go and omp.go write, "dial" before the rename) is the
 // gateway's to count: it logged the call itself, with the provider and
-// account that answered.
+// account that answered. Cindy's Pi names it otherwise: Cindy gives a
+// custom provider it imports the link's id and eight hex digits of a new
+// UUID (its import parser: `${id.slice(0,24)}-${randomUUID().slice(0,8)}`),
+// so magpie's link, id "magpie" (internal/agent's cindy.go), is
+// "magpie-beedee1a" there, and a call through it was counted twice: by the
+// gateway, and again here as Cindy's own (jealousy03888 on Discord, ZCode's
+// GLM-5.3 in Cindy listed once as a gateway request and once as a local
+// session).
 //
 // A fork (pi --fork, /fork) starts with a copy of its parent's entries, ids
 // and times kept: they are the parent's calls, left out of the fork as
@@ -41,12 +48,37 @@ import (
 
 // piCallFiles are Pi's and omp's session files, here and in WSL.
 func piCallFiles() []file {
-	out := append(piFiles(), ompFiles()...)
-	return append(out, wslFiles("pi", "omp")...)
+	out := append(piFiles(), raftFiles()...)
+	out = append(out, cindyFiles()...)
+	out = append(out, stepcodeFiles()...)
+	out = append(out, ompFiles()...)
+	return append(out, wslFiles("pi", "raft", "omp", "stepcode")...)
 }
 
-// piGateway is whether a provider is magpie's own entry.
-func piGateway(provider string) bool { return provider == "magpie" || provider == "dial" }
+// piGateway is whether a provider is magpie's own entry, in agent's files.
+func piGateway(agent, provider string) bool {
+	if provider == "magpie" || provider == "dial" {
+		return true
+	}
+	return agent == "cindy" && cindyGatewayProvider(provider)
+}
+
+// cindyGatewayProvider is whether a provider id is the one Cindy gives
+// magpie's import link: "magpie-" and eight lowercase hex digits. A
+// provider the user adds in Cindy by hand under the name Magpie is
+// "magpie", or "magpie-2" beside another (its slug), never this shape.
+func cindyGatewayProvider(id string) bool {
+	rest, ok := strings.CutPrefix(id, "magpie-")
+	if !ok || len(rest) != 8 {
+		return false
+	}
+	for _, r := range rest {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 type piCallLine struct {
 	Type      string   `json:"type"`
@@ -59,13 +91,14 @@ type piCallLine struct {
 	Model     string   `json:"model"`    // usage, model_usage; omp's model_change, as provider/model
 	Usage     *piUsage `json:"usage"`
 	Message   *struct {
-		Role       string   `json:"role"`
-		Provider   string   `json:"provider"`
-		Model      string   `json:"model"`
-		Usage      *piUsage `json:"usage"`
-		DurationMs float64  `json:"durationMs"` // Pi's
-		Duration   float64  `json:"duration"`   // omp's, in milliseconds
-		TTFT       float64  `json:"ttft"`       // omp's
+		Role       string        `json:"role"`
+		Provider   string        `json:"provider"`
+		Model      string        `json:"model"`
+		Usage      *piUsage      `json:"usage"`
+		DurationMs float64       `json:"durationMs"` // Pi's
+		Duration   float64       `json:"duration"`   // omp's, in milliseconds
+		TTFT       float64       `json:"ttft"`       // omp's
+		Details    *piSubResults `json:"details"`    // toolResult
 	} `json:"message"`
 }
 
@@ -80,12 +113,15 @@ type piCarry struct {
 	Cwd             string
 	Since           time.Time
 	Provider, Model string
+	// StepTimes: a Step Code file read since its calls take their time
+	// from step.usage_provenance (stepcodeTimed)
+	StepTimes bool
 }
 
 // piCallsBegin starts a session file read from its start.
 func piCallsBegin(st *callFile, f file) {
 	st.Session = strings.TrimPrefix(f.key, f.agent+":")
-	st.Pi = &piCarry{}
+	st.Pi = &piCarry{StepTimes: f.agent == "stepcode"}
 }
 
 // piCallsKept is whether st holds what reading on needs: a disk shard
@@ -95,6 +131,10 @@ func piCallsKept(st *callFile) bool { return st.Pi != nil }
 
 // readPiCallLine reads one line of a Pi or omp session file.
 func readPiCallLine(st *callFile, b []byte) {
+	if st.Agent == "stepcode" && len(b) <= maxLine && bytes.Contains(b, stepProvenance) {
+		stepcodeTimed(st, b)
+		return
+	}
 	if len(b) == 0 || len(b) > maxLine || !(bytes.Contains(b, piUsed) || bytes.Contains(b, piHeader) || bytes.Contains(b, piModel)) {
 		return
 	}
@@ -142,6 +182,10 @@ func piCall(st *callFile, agent string, l piCallLine, provider, model string) (C
 			return Call{}, false
 		}
 		u = m.Usage
+		// a pi-subagents result's: its subagents' own files hold the calls
+		if m.Role != "assistant" && piSubagentsRead(agent, st.Session, m.Details) {
+			return Call{}, false
+		}
 		if m.Role == "assistant" {
 			provider, model = m.Provider, m.Model
 			millis = int64(math.Round(max(m.DurationMs, m.Duration)))
@@ -154,7 +198,7 @@ func piCall(st *callFile, agent string, l piCallLine, provider, model string) (C
 	default:
 		return Call{}, false
 	}
-	if u == nil || model == "" || piGateway(provider) {
+	if u == nil || model == "" || piGateway(agent, provider) {
 		return Call{}, false
 	}
 	if u.Input < 0 || u.Output < 0 || u.CacheRead < 0 || u.CacheWrite < 0 {

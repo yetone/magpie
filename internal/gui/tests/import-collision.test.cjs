@@ -2,8 +2,10 @@
 // one named as a subscription (a relay called "claude", a proxy called
 // "workbuddy") is picked like a new one and is never offered to replace the
 // subscription; a name that collides can be changed right in the row, and
-// a renamed one is added under that name, never in another's place. All
-// APIs and keys are fixtures.
+// a renamed one is added under that name, never in another's place. The
+// rows come after the dialog opens, read from the apps: closed untouched,
+// it asks no Discard (as the provider editor's late fields, @iXerol on X);
+// a row ticked or renamed does. All APIs and keys are fixtures.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,6 +31,7 @@ async function fixture(t, engine, lang, width) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(7000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [], posts = [];
   page.on("pageerror", (e) => errors.push(e.stack || e.message));
   await page.route("**/*", async (route) => {
@@ -110,6 +113,21 @@ for (const engine of engines) {
         assert.deepEqual(picks["claude/cl2"], { source: "cc-switch", ref: "claude/cl2", mode: "add", name: "Findcg Claude" });
         assert.deepEqual(picks["pi/wb"], { source: "cc-switch", ref: "pi/wb", mode: "add" });
         assert.deepEqual(picks["opencode/mine"], { source: "cc-switch", ref: "opencode/mine", mode: "add", name: "Other Relay" });
+      });
+      test(`${engine} ${lang} ${width}px: closed untouched it asks no Discard; a change does`, async (t) => {
+        const { page, picker, posts } = await fixture(t, engine, lang, width);
+        const modal = page.locator("#modal"), ask = page.getByRole("alertdialog");
+        const leave = async (asked) => {
+          await page.keyboard.press("Escape");
+          await Promise.race([modal.waitFor({ state: "hidden" }), ask.waitFor()]);
+          assert.equal(await ask.count(), asked ? 1 : 0, asked ? "Discard asked" : "no Discard asked");
+        };
+        await leave(false);
+        await page.evaluate(() => openImportApps());
+        await picker.locator(".approw").first().waitFor();
+        await picker.locator(".approw", { hasText: "OpenCode" }).locator('input[type="checkbox"]').check();
+        await leave(true);
+        assert.equal(posts.length, 0);
       });
     }
   }

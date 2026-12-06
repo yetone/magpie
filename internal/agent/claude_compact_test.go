@@ -31,7 +31,7 @@ func TestClaudeCompactWindow(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -105,7 +105,7 @@ func TestClaudeCompactAt(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -122,9 +122,23 @@ func TestClaudeCompactAt(t *testing.T) {
 	must(provider.SetCompactAt(400000))
 	must(a.Field("model").Set("v/big"))
 	expect("every model at 400K", "400000")
+	// the Usage page's card reads that as Long conversations, one value
+	// with the agent's settings sheet (7eleven); a provider's own is not it
+	tuned := func() TuneSetting {
+		t.Helper()
+		s, err := TuneRead(home, "claude", TuneCompact, "claude-opus-5-5")
+		must(err)
+		return s
+	}
+	if s := tuned(); s.Value != "400000" || s.Source != TuneLong || s.Locked != "" {
+		t.Fatalf("tune reads magpie's 400K as %+v", s)
+	}
 	must(provider.SetModelCompacts("v", map[string]int{"*": 600000, "flash": 200000}))
 	must(a.Sync())
 	expect("the provider's", "600000")
+	if s := tuned(); s.Locked != claudeCompactEnv || s.Value != "600000" {
+		t.Fatalf("tune reads the provider's 600K as %+v", s)
+	}
 	must(a.Field("model").Set("v/flash[1m]"))
 	expect("the model's own", "200000")
 	must(a.Field("model").Set("v/claude-opus-5-5[1m]"))
@@ -137,6 +151,23 @@ func TestClaudeCompactAt(t *testing.T) {
 	expect("full window, the model's own", "200000")
 	must(a.Field("model").Set("v/big"))
 	expect("full window", "")
+	// Claude Code's own Long conversations (molianyin4227) over every
+	// agent's Full window; Codex's own is not Claude Code's
+	must(provider.SetAgentCompact("codex", &settings.AgentCompact{At: 700000}))
+	must(a.Sync())
+	expect("codex's own", "")
+	must(provider.SetAgentCompact("claude", &settings.AgentCompact{At: 300000}))
+	must(a.Sync())
+	expect("claude's own 300K", "300000")
+	if s := tuned(); s.Value != "300000" || s.Source != TuneLong {
+		t.Fatalf("tune reads claude's own 300K as %+v", s)
+	}
+	must(a.Field("model").Set("v/flash"))
+	expect("claude's own, the model's first", "200000")
+	must(a.Field("model").Set("v/big"))
+	must(provider.SetAgentCompact("claude", nil))
+	must(a.Sync())
+	expect("back to every agent's full window", "")
 }
 
 // An auto-compact window the user set in Claude Code (autoCompactWindow,
@@ -230,7 +261,7 @@ func TestClaudeGroupCompactWindow(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	expect := func(what, want string) {
 		t.Helper()
 		if got := compact(); got != want {
@@ -267,5 +298,52 @@ func TestClaudeGroupCompactWindow(t *testing.T) {
 	expect("the user's own", "500000")
 	if v, _ := edit.GetJSON(path, "autoCompactWindow"); v != "900000" {
 		t.Fatalf("autoCompactWindow changed: %q", v)
+	}
+}
+
+// A Claude model runs to its whole window whatever name its provider gives
+// it: Amazon Bedrock names Claude Opus us.anthropic.claude-…, which
+// magpie's [1m] Claude Opus there was not taken for, so Claude Code was
+// held to 272K on a 1M Claude model (划船不靠桨 on Discord), while a group
+// of the same model ran to 1M (provider.ClaudeGroup). Another vendor's 1M
+// model on the same provider is still compacted at the working window.
+func TestClaudeCompactWindowBedrockClaude(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	const opus, nova = "us.anthropic.claude-opus-5-5-v1", "us.amazon.nova-premier-v1"
+	if err := provider.Save(provider.Provider{ID: "br", Name: "Bedrock", Chat: "https://example.test/v1", Key: "k",
+		Models: []string{opus, nova}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("br", "https://example.test/v1", []catalog.Model{{ID: opus, Context: 1000000}, {ID: nova, Context: 1000000}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".claude", "settings.json")
+	writeFile(t, path, `{}`)
+	a := claude(home)
+	compact := func() string { return claudeHeld(path) }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(a.Field("model").Set("br/" + opus + "[1m]"))
+	if compact() != "" {
+		t.Fatalf("a 1M Claude model on Bedrock is compacted at %q", compact())
+	}
+	must(a.Sync())
+	if compact() != "" {
+		t.Fatalf("a 1M Claude model on Bedrock, synced: %q", compact())
+	}
+	if top, _ := edit.GetJSON(path, "autoCompactWindow"); top != "" {
+		t.Fatalf("a 1M Claude model on Bedrock got autoCompactWindow %q", top)
+	}
+	must(a.Field("model").Set("br/" + nova + "[1m]"))
+	if compact() != "272000" {
+		t.Fatalf("another vendor's 1M model on Bedrock: %q", compact())
 	}
 }

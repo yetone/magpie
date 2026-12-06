@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // historyNoon holds the history's clock at noon of a past day and returns
@@ -31,12 +32,12 @@ func historyNoon(t *testing.T) time.Time {
 func TestHistoryKeepsSessionAndTokenTiers(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	now := historyNoon(t)
-	records := routeUsage("relay", "m", Usage{Input: 20, Output: 5, CacheRead: 100, CacheWrite: 40})
+	records := routeUsage("relay", "m", "0123456789", Usage{Input: 20, Output: 5, CacheRead: 100, CacheWrite: 40}, "", "")
 	saveRoute(Route{ID: 1, Time: now, Session: "conversation", ParentSession: "parent-conversation", Kind: "thread_title", Usage: records, Done: true})
 	saveRoute(Route{ID: 2, Time: now, Tokens: 1000, Done: true}) // legacy route
 	pruneHistory(HistoryDir(), now.AddDate(0, 0, 1))
 	_, routes, _ := History(now.Format(dayForm))
-	if len(routes) != 2 || routes[0].Session != "conversation" || routes[0].ParentSession != "parent-conversation" || len(routes[0].Usage) != 1 || routes[0].Usage[0] != (RouteUsage{Provider: "relay", Model: "m", Input: 20, Output: 5, CacheRead: 100, CacheWrite: 40}) {
+	if len(routes) != 2 || routes[0].Session != "conversation" || routes[0].ParentSession != "parent-conversation" || len(routes[0].Usage) != 1 || routes[0].Usage[0] != (RouteUsage{Provider: "relay", ProviderKeyID: "0123456789", Model: "m", Input: 20, Output: 5, CacheRead: 100, CacheWrite: 40}) {
 		t.Fatalf("compressed history lost accounting: %+v", routes)
 	}
 	if routes[1].Session != "" || len(routes[1].Usage) != 0 {
@@ -84,6 +85,38 @@ func TestHistoryKeepsDaysAndDropsOld(t *testing.T) {
 	want := []string{now.AddDate(0, 0, -4).Format(dayForm), now.AddDate(0, 0, -3).Format(dayForm), yday.Format(dayForm), now.Format(dayForm)}
 	if strings.Join(left, ",") != strings.Join(want, ",") {
 		t.Fatalf("kept %v, want %v", left, want)
+	}
+}
+
+// Today's plain file, however big, takes no room from the days before it:
+// it is kept whatever its size, and is a fraction of it once gzipped. A busy
+// day counted plain dropped every day before it, and the Context tab
+// listed only today's sessions (linkaww on Discord).
+func TestHistoryTodayTakesNoRoomFromPastDays(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	now := historyNoon(t)
+	dir := HistoryDir()
+	saveRoute(Route{ID: 1, Time: now, Model: "a", Done: true})
+	var want []string
+	for i := 3; i >= 1; i-- {
+		day := now.AddDate(0, 0, -i).Format(dayForm)
+		if err := os.WriteFile(filepath.Join(dir, day+".jsonl.gz"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, day)
+	}
+	want = append(want, now.Format(dayForm))
+	// today's file past the whole budget (sparse: no bytes written)
+	if err := os.Truncate(filepath.Join(dir, now.Format(dayForm)+".jsonl"), historyBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	pruneHistory(dir, now)
+	var left []string
+	for _, d := range historyFiles(dir) {
+		left = append(left, d.day)
+	}
+	if !slices.Equal(left, want) {
+		t.Fatalf("kept %v, want %v: the days before today dropped for today's size", left, want)
 	}
 }
 
@@ -337,6 +370,15 @@ func TestHistoryDropsADayWhole(t *testing.T) {
 }
 
 func TestRouteUsageCompactAndLegacyJSON(t *testing.T) {
+	// An older full ledger record can already name the key it went out on.
+	full, err := json.Marshal(usage.Record{Provider: "relay", ProviderKeyID: "0123456789", Model: "m", Input: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keyed RouteUsage
+	if err := json.Unmarshal(full, &keyed); err != nil || keyed.PricingRecord(time.Time{}).ProviderKeyID != "0123456789" {
+		t.Fatalf("legacy key identity lost: %+v, %v", keyed, err)
+	}
 	// Ignore fields that full ledger records wrote into earlier route history.
 	var old Route
 	if err := json.Unmarshal([]byte(`{"usage":[{"t":"0001-01-01T00:00:00Z","agent":"","ms":0,"status":0,"provider":"relay","model":"m","in":20,"out":5,"cache_read":100,"cache_write":40,"reasoning":3}]}`), &old); err != nil {
@@ -477,4 +519,108 @@ func TestNoRouteWrittenInATestSandbox(t *testing.T) {
 		history.mu.Lock()
 		history.mu.Unlock()
 	})
+}
+
+// A look at the history reads a day's .jsonl only past what it tallied
+// before, and parses only the asked day's latest lines: a busy day's file
+// is 350 MB, and the Routing view looks every 15s (#3383). The routes
+// tallied are blanked in place behind its back, so a look that read them
+// again would count fewer.
+func TestHistoryReadsOnlyWhatWasAdded(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	day, dir := time.Now().Format(dayForm), HistoryDir()
+	path := filepath.Join(dir, day+".jsonl")
+	os.MkdirAll(dir, 0o700)
+	at := time.Now().Add(-time.Hour)
+	line := func(id int) string {
+		b, _ := json.Marshal(Route{ID: int64(id), Model: "m", Time: at.Add(time.Duration(id) * time.Millisecond)})
+		return string(b) + "\n"
+	}
+	var b strings.Builder
+	n := historyMax + historySlack + 50
+	for i := 1; i <= n; i++ {
+		b.WriteString(line(i))
+	}
+	os.WriteFile(path, []byte(b.String()), 0o600)
+	if days, rs, cut := History(day); len(days) != 1 || days[0].Requests != n || len(rs) != historyMax || !cut || rs[0].ID != int64(n-historyMax+1) {
+		t.Fatalf("days %+v, %d routes from %v, cut %v", days, len(rs), rs[0].ID, cut)
+	}
+	blank := bytes.Repeat([]byte(" "), len(line(1))-1)
+	f, _ := os.OpenFile(path, os.O_WRONLY, 0)
+	f.WriteAt(blank, 0)
+	// a route added, and one being written
+	f.WriteAt([]byte(line(n+1)+line(n + 2)[:20]), int64(b.Len()))
+	f.Close()
+	days, _, _ := History("")
+	if len(days) != 1 || days[0].Requests != n+2 {
+		t.Fatalf("days %+v, want %d requests", days, n+2)
+	}
+	f, _ = os.OpenFile(path, os.O_WRONLY, 0)
+	f.WriteAt([]byte(line(n+2)), int64(b.Len()+len(line(n+1))))
+	f.Close()
+	days, rs, _ := History(day)
+	if len(days) != 1 || days[0].Requests != n+2 || len(rs) != historyMax || rs[len(rs)-1].ID != int64(n+2) {
+		t.Fatalf("days %+v, %d routes, last %d", days, len(rs), rs[len(rs)-1].ID)
+	}
+	// written over shorter: counted again from its start
+	os.WriteFile(path, []byte(line(1)), 0o600)
+	if days, rs, cut := History(day); len(days) != 1 || days[0].Requests != 1 || len(rs) != 1 || cut {
+		t.Fatalf("written over: days %+v, %d routes, cut %v", days, len(rs), cut)
+	}
+}
+
+// BenchmarkHistoryLook is the Routing view's look with no day, every 15s,
+// at a busy day's file: 20k routes, one more since the last look.
+func BenchmarkHistoryLook(b *testing.B) {
+	b.Setenv("XDG_CONFIG_HOME", b.TempDir())
+	day, dir := time.Now().Format(dayForm), HistoryDir()
+	path := filepath.Join(dir, day+".jsonl")
+	os.MkdirAll(dir, 0o700)
+	r := Route{ID: 1, Model: "m", Time: time.Now(), Order: make([]Weighed, 40)}
+	for i := range r.Order {
+		r.Order[i] = Weighed{ID: "acct-" + strconv.Itoa(i), Provider: "codex", Name: "Codex", Icon: "/icons/codex.svg", Model: "gpt-5.5"}
+	}
+	one, _ := json.Marshal(r)
+	one = append(one, '\n')
+	os.WriteFile(path, bytes.Repeat(one, 20000), 0o600)
+	History("")
+	f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	defer f.Close()
+	b.ResetTimer()
+	for b.Loop() {
+		f.Write(one)
+		History("")
+	}
+}
+
+// A day that is over, asked for the first time, parses only its latest
+// routes too: every route of a busy day's .gz was parsed to keep the last
+// historyMax of them, and a small server opening the Usage page's Context
+// tab ran out of memory (Yayoi_no_yume on X).
+func TestHistoryParsesOnlyAGzDaysLatest(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := HistoryDir()
+	os.MkdirAll(dir, 0o700)
+	day := time.Now().AddDate(0, 0, -2)
+	at := day.Add(-time.Hour)
+	n := historyMax + historySlack + 3000
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	for i := 1; i <= n; i++ {
+		b, _ := json.Marshal(Route{ID: int64(i), Model: "m", Time: at.Add(time.Duration(i) * time.Millisecond)})
+		z.Write(append(b, '\n'))
+	}
+	z.Close()
+	os.WriteFile(filepath.Join(dir, day.Format(dayForm)+".jsonl.gz"), buf.Bytes(), 0o600)
+	history.mu.Lock()
+	history.counts = nil
+	historyParsed.Store(0)
+	history.mu.Unlock()
+	days, rs, cut := History(day.Format(dayForm))
+	if len(days) != 1 || days[0].Requests != n || len(rs) != historyMax || !cut || rs[len(rs)-1].ID != int64(n) || rs[0].ID != int64(n-historyMax+1) {
+		t.Fatalf("days %+v, %d routes, cut %v", days, len(rs), cut)
+	}
+	if n := historyParsed.Load(); n > historyMax+historySlack {
+		t.Fatalf("parsed %d routes for a day's latest %d", n, historyMax)
+	}
 }

@@ -2,11 +2,36 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/provider"
 )
+
+// quotaModel is the model a reply's usage.quota says the request was
+// counted against (Usage.Counted): WorkBuddy's, which may name another than
+// the reply's chunks do (deepseek-v4.1-flash-economy for deepseek-v4.1-flash,
+// suspen on Discord). Only the usage's own quota counts, never the content;
+// "" when it names none, or what it names is not a model's name.
+func quotaModel(raw json.RawMessage) string {
+	if len(raw) == 0 || raw[0] != '{' {
+		return ""
+	}
+	var q struct {
+		Model json.RawMessage `json:"model"`
+	}
+	var s string
+	if json.Unmarshal(raw, &q) != nil || json.Unmarshal(q.Model, &s) != nil {
+		return ""
+	}
+	if s = strings.TrimSpace(s); len(s) > 128 || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
+	}
+	return s
+}
 
 // upstreamOf is the provider an aggregator's reply (a JSON body, or one
 // event of its stream) says answered behind it, "" when it says none.
@@ -20,7 +45,7 @@ import (
 // choice's content is the model's, and providerAttempts inside routing
 // lists every provider tried, not the one that answered.
 func upstreamOf(b []byte) string {
-	if !bytes.Contains(b, []byte(`"provider"`)) && !bytes.Contains(b, []byte(`"finalProvider"`)) {
+	if !bodyHas(b, `"provider"`) && !bodyHas(b, `"finalProvider"`) {
 		return ""
 	}
 	type routed struct {
@@ -70,7 +95,7 @@ func upstreamOf(b []byte) string {
 // what the upstream said of it — a relay's "end_turn" after a few words,
 // or nothing at all (蓝猫 on Discord). "" when this one says none.
 func upstreamStop(b []byte) string {
-	if !bytes.Contains(b, []byte(`stop_reason"`)) && !bytes.Contains(b, []byte(`finish_reason"`)) && !bytes.Contains(b, []byte(`"response.`)) {
+	if !bodyHas(b, `stop_reason"`) && !bodyHas(b, `finish_reason"`) && !bodyHas(b, `"response.`) {
 		return ""
 	}
 	var v struct {
@@ -170,7 +195,12 @@ func carriedError(data string) (ev Event, ok bool) {
 	if t != "error" && t != "response.failed" && !carries(v.Error) && !carries(r.Error) {
 		return Event{}, false
 	}
-	return Event{Kind: KError, Text: streamErrorText(data, r.Error, v.Error), Code: refusedCode(data)}, true
+	code, status, said := filterRefused(data)
+	if status == 0 {
+		// the status the error names for itself (#4855)
+		status = cmp.Or(namedStatusOf(r.Error), namedStatusOf(v.Error))
+	}
+	return Event{Kind: KError, Text: streamErrorText(data, r.Error, v.Error), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())}, true
 }
 
 // streamErrorText is what an upstream's error event says: the message of
@@ -203,6 +233,44 @@ func streamErrorText(data string, errs ...json.RawMessage) string {
 		}
 	}
 	return provider.APIError([]byte(data), "the upstream reported an error")
+}
+
+// saidResets is when the limit an upstream's error event refused the
+// request for renews, as the event says it: resets_at (unix seconds) or
+// resets_in_seconds on its error, as ChatGPT's usage_limit_reached and
+// doubao-work's doubao_quota carry them. Zero when it says neither. Kept
+// as the event's Resets, the account rests till then (resetsOn), and the
+// error magpie writes in the client's own shape says it too (resetsSaid):
+// read from neither, doubao-work's monthly allowance, said in its stream
+// after reasoning, rested a quarter of an hour (aaron0x10 on X).
+func saidResets(data string, now time.Time) time.Time {
+	var v struct {
+		Error    json.RawMessage `json:"error"`
+		Response json.RawMessage `json:"response"`
+	}
+	if json.Unmarshal([]byte(data), &v) != nil {
+		return time.Time{}
+	}
+	var r struct {
+		Error json.RawMessage `json:"error"`
+	}
+	json.Unmarshal(v.Response, &r)
+	for _, raw := range []json.RawMessage{v.Error, r.Error} {
+		var e struct {
+			At int64 `json:"resets_at"`
+			In int64 `json:"resets_in_seconds"`
+		}
+		if !carries(raw) || json.Unmarshal(raw, &e) != nil {
+			continue
+		}
+		if t := time.Unix(e.At, 0); e.At > 0 && t.After(now) {
+			return t
+		}
+		if e.In > 0 {
+			return now.Add(time.Duration(e.In) * time.Second)
+		}
+	}
+	return time.Time{}
 }
 
 // carries says whether a JSON value is there and not null.

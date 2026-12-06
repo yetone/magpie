@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// A local server's preset (KindLocal: Ollama, LM Studio, oMLX,
-// MLX-Serve) has the default port on this machine. The server can listen on another port, or
-// run on another computer, so its address is the user's to give: only the
-// origin of each URL changes, each API keeping its own path (/v1 for chat,
-// the root for Anthropic).
+// A local server's preset (KindLocal: Ollama, LM Studio, oMLX, MLX-Serve,
+// llama.cpp, GPUStack) has the default port on this machine. The server can
+// listen on another port, or run on another computer, so its address is the
+// user's to give: only the origin of each URL changes, each API keeping its
+// own path (/v1 for chat, the root for Anthropic).
 
 // AtAddress is pr reached at addr: the scheme, host and port of each of its
 // URLs replaced by addr's, its decision API's (oMLX's System One, #1641)
@@ -72,10 +72,7 @@ func parseAddress(addr string) (*url.URL, error) {
 	if strings.ContainsAny(addr, " \t\r\n") {
 		return nil, bad
 	}
-	s := addr
-	if !strings.Contains(s, "://") {
-		s = "http://" + s
-	}
+	s := WithScheme(addr, "http")
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return nil, bad

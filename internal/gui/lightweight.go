@@ -6,8 +6,10 @@ import (
 	"cmp"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -35,12 +37,14 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 	minW, minH := windowMin(z, 0, 0)
 	width, height := openSize(settings.Load().Window, minW, minH)
 	state := application.WindowStateNormal
-	if runtime.GOOS == "linux" && settings.Load().WindowMaximised {
+	if runtime.GOOS == "linux" && settings.Shared().WindowMaximised {
 		state = application.WindowStateMaximised
 	}
 	// Windows' title bar in the page's colour from the first frame; the
 	// page keeps it so as its theme changes (TintTitleBar)
-	winOpts, winBg := windowChrome(cmp.Or(os.Getenv("MAGPIE_THEME"), settings.Load().Theme))
+	winOpts, winBg := windowChrome(cmp.Or(os.Getenv("MAGPIE_THEME"), settings.Shared().Theme))
+	// pinned above other windows, as the title bar's pin left it (ontop.go)
+	onTop := settings.Load().OnTop && canOnTop(runtime.GOOS, os.Getenv)
 	w := h.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "magpie",
@@ -52,11 +56,32 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 		Zoom:             z,
 		Hidden:           true,
 		StartState:       state,
+		AlwaysOnTop:      onTop,
+		Frameless:        mainFrameless(runtime.GOOS),
 		Mac:              mainMacWindow(),
 		Windows:          winOpts,
 		BackgroundColour: winBg,
 	})
 	h.zoomWhenLoaded(w)
+	lowWhileHidden(w)
+	h.mendWebView(w)
+	if mainFrameless(runtime.GOOS) {
+		// resized from Windows' own border too, not the page's edge alone
+		keepResizeFrame(w)
+		// the page's caption buttons follow the window's maximised state
+		// (captionJS); a resize that changes it says so, once
+		var maxed atomic.Bool
+		w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			m := w.IsMaximised()
+			maxed.Store(m)
+			w.ExecJS(captionJS(m))
+		})
+		w.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) {
+			if m := w.IsMaximised(); maxed.Swap(m) != m {
+				w.ExecJS(captionJS(m))
+			}
+		})
+	}
 	// A resize is kept once it settles (settle): the size, or that the
 	// window is maximised. Nothing is kept of a window not placed and shown
 	// yet (placeMain: a text size can resize it, unmaximised as yet), one
@@ -80,12 +105,26 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 			if s := settings.Load(); settle(&s, wd, ht, sw, sh, w.IsMaximised()) {
 				settings.Save(s)
 			}
+			h.keepAt(w) // a resize by the top or left edge moves it too
 		})
 	})
+	// A move is kept once it settles too (keepAt), so the window opens
+	// where it was left after a restart, an update's included.
+	var moved *time.Timer
+	w.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) {
+		if moved != nil {
+			moved.Stop()
+		}
+		moved = time.AfterFunc(500*time.Millisecond, func() { h.keepAt(w) })
+	})
 	// Closing the window keeps the tray alive; quitting is a menu action.
-	// One lightweight mode lets go is closed for good.
+	// Any window no longer held as h.main (let go by lightweight mode,
+	// remade after a WebView2 failure, or otherwise superseded) is closed
+	// for good rather than cancelling and hiding the current h.main.
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if h.gone.Load() == w {
+		if !mainClosingHides(h.gone.Load() == w, func() bool {
+			return application.InvokeSyncWithResult(func() bool { return h.main == w })
+		}) {
 			return
 		}
 		e.Cancel()
@@ -115,13 +154,15 @@ func (h *host) makePanel() *application.WebviewWindow {
 	po.Width, po.Height, po.Zoom = h.panelW(), cmp.Or(h.panelHeight, zoomed(panelStart, z)), z
 	w := h.app.Window.NewWithOptions(po)
 	h.zoomWhenLoaded(w)
+	lowWhileHidden(w)
+	h.mendWebView(w)
 	if h.tray != nil {
 		h.tray.AttachWindow(w).WindowOffset(6)
 	}
 	// the icon stays lit while the panel is open (the Mac's)
-	trayOwnClicks()
 	w.OnWindowEvent(events.Mac.WindowShow, func(*application.WindowEvent) { trayHighlight(true) })
 	w.OnWindowEvent(events.Mac.WindowHide, func(*application.WindowEvent) { trayHighlight(false) })
+	sayWailsHides(w)
 	// The system's close hides the panel, as Escape does: a title bar's X
 	// (KWin's, #1283), Alt+F4 or the window manager's close key. Closed, it
 	// was gone while the tray still opened it, and the icon did nothing
@@ -132,7 +173,7 @@ func (h *host) makePanel() *application.WebviewWindow {
 			return
 		}
 		e.Cancel()
-		w.Hide()
+		hideWebview(w)
 		if omarchy.Hyprland() {
 			go omarchy.StopClicks()
 		}
@@ -200,7 +241,10 @@ func (h *host) lighten() {
 	<-h.ready
 	var ticks [2]int // the main window's, the panel's
 	for range time.Tick(lightEvery) {
-		on := settings.Load().Lightweight
+		// a magpie that handed the gateway to the new version lets its
+		// hidden pages go as lightweight mode does: their polls kept it
+		// asking for usage beside the new one while it drained (#4938)
+		on := settings.Load().LightweightOn() || handedOver.Load()
 		var let []*application.WebviewWindow
 		h.winMu.Lock()
 		application.InvokeSync(func() {
@@ -233,13 +277,58 @@ func (h *host) lighten() {
 	}
 }
 
+// panelUsed is the file that says the tray panel has been opened on this
+// computer (panelAhead).
+func panelUsed() string { return filepath.Join(settings.Dir(), "panel-opened") }
+
+// usedPanel notes that the panel has been opened, once a run; on any thread.
+func (h *host) usedPanel() {
+	h.panelUsedOnce.Do(func() {
+		go func() {
+			if _, err := os.Stat(panelUsed()); os.IsNotExist(err) {
+				os.WriteFile(panelUsed(), nil, 0o600)
+			}
+		}()
+	})
+}
+
+// makePanelAhead makes the Mac's panel, hidden, after magpie is ready and
+// waits after, so the click that opens it finds its page drawn
+// (panelAhead). Nothing is made when a click made it first, or once this
+// magpie has handed the gateway over: it is about to end.
+func (h *host) makePanelAhead(after time.Duration) {
+	_, err := os.Stat(panelUsed())
+	s := settings.Load()
+	if !panelAhead(runtime.GOOS, err == nil, s.Tray, s.LightweightOn()) {
+		return
+	}
+	h.whenReady(func() {
+		time.Sleep(after)
+		if handedOver.Load() {
+			return
+		}
+		application.InvokeSync(func() {
+			if h.panel == nil && !h.makingPanel {
+				h.panelWin()
+			}
+		})
+	})
+}
+
 // panelWin is the panel, made again if lightweight mode let it go; on the
-// main thread. again says it was.
+// main thread. again says it was. Returns nil while another creation is
+// already in flight inside WebView2's nested message pump.
 func (h *host) panelWin() (w *application.WebviewWindow, again bool) {
 	if h.panel == nil {
-		h.panel = h.makePanel()
-		h.madeAgain(h.panel)
-		return h.panel, true
+		if h.makingPanel {
+			return nil, false
+		}
+		h.makingPanel = true
+		defer func() { h.makingPanel = false }()
+		w := h.makePanel()
+		h.panel = w
+		h.madeAgain(w)
+		return w, true
 	}
 	return h.panel, false
 }
@@ -256,24 +345,55 @@ func (h *host) lightShown(w *application.WebviewWindow) bool {
 // on the main thread.
 func (h *host) mainShown() bool { return h.main != nil && windowUp(h.main) }
 
+// mainAsLeft is the main window as a restart by itself finds it
+// (restartBySelf): open (shown on any Space, covered or not, and not
+// minimised) or minimised, read together on the main thread. One closed,
+// or hidden with magpie (Command-H), is neither.
+func (h *host) mainAsLeft() (open, minimised bool) {
+	application.InvokeSync(func() {
+		if h.main == nil {
+			return
+		}
+		open = windowOpen(h.main)
+		minimised = !open && windowUp(h.main) && h.main.IsMinimised()
+	})
+	return open, minimised
+}
+
+// mainFullscreen is whether the main window is full screen; a restart by
+// itself waits until it isn't (heldAt).
+func (h *host) mainFullscreen() bool {
+	return application.InvokeSyncWithResult(func() bool { return h.main != nil && h.main.IsFullscreen() })
+}
+
 // openMain shows the main window on url ("" where it is), making it again
 // if lightweight mode let it go; on the main thread.
 func (h *host) openMain(url string) {
 	h.closing.Store(false) // opened again while leaving full screen: it stays
-	if h.panel != nil {
-		h.panel.Hide()
-	}
-	h.dock(settings.Load(), true)
+	hideWebview(h.panel)
+	// the window a restart by itself brings back: up, not in front
+	quiet := quietShow.Swap(false)
+	// and minimised, on the taskbar, if it was (#3495)
+	minimised := quietMinimised.Swap(false) && quiet
+	h.dockFront(settings.Load(), true, !quiet)
 	if h.main == nil {
-		w := h.makeMain(cmp.Or(url, "/?"+h.query))
+		if !h.mainMake.begin(url, quiet, minimised) {
+			return
+		}
+		defer h.mainMake.cancel()
+		initialURL := cmp.Or(url, "/?"+h.query)
+		w := h.makeMain(initialURL)
+		nextURL, quiet, minimised := h.mainMake.finish()
 		h.main = w
 		h.madeAgain(w)
 		h.whenLoaded(w, func() {
 			if h.main == w {
-				h.placeMain(w)
-				showHere(w)
+				h.reveal(w, quiet, minimised)
 			}
 		})
+		if nextURL != "" && nextURL != initialURL {
+			w.SetURL(nextURL)
+		}
 		return
 	}
 	if url != "" {
@@ -282,8 +402,24 @@ func (h *host) openMain(url string) {
 	if h.loading[h.main] {
 		return // made again, it is shown once its page has come
 	}
-	h.placeMain(h.main)
-	showHere(h.main)
+	h.reveal(h.main, quiet, minimised)
+}
+
+// reveal places the main window and shows it; on the main thread. One a
+// restart by itself brings back minimised goes onto the taskbar as it was,
+// to restore at its place and size, maximised if it was, where the system
+// can do that without showing it first (showsMinimised); elsewhere it is
+// shown quietly, as any window a restart by itself brings back.
+func (h *host) reveal(w *application.WebviewWindow, quiet, minimised bool) {
+	if runtime.GOOS == "darwin" {
+		plainTitlebar(w) // the Mac's, not shown yet; not at start (app.go)
+	}
+	if minimised && showsMinimised {
+		showMinimised(w, h.placeAt(w))
+		return
+	}
+	h.placeMain(w)
+	showHere(w, !quiet)
 }
 
 // reopenMain answers a click on magpie's Dock icon (#1252). A window that is
@@ -296,9 +432,7 @@ func (h *host) reopenMain() {
 		return
 	}
 	h.closing.Store(false) // reopened while leaving full screen: it stays
-	if h.panel != nil {
-		h.panel.Hide()
-	}
+	hideWebview(h.panel)
 	activateApp()
 }
 
@@ -310,18 +444,25 @@ const spaceSettle = 500 * time.Millisecond
 // showHere shows w and makes it key on the Space the user is on, wherever it
 // was last; on the main thread. It moves only while being shown: left on,
 // activating magpie in any way (the Dock, Command-Tab) would pull the open
-// window off its own Space onto the user's (#1252).
-func showHere(w *application.WebviewWindow) {
+// window off its own Space onto the user's (#1252). Without focus, it is
+// shown and left behind the app the user is in (a restart by itself),
+// asking nothing of the user (showQuietly).
+func showHere(w *application.WebviewWindow, focus bool) {
 	setMovesToActiveSpace(w, true)
-	w.Show()
-	w.Focus()
+	if focus {
+		showWebview(w)
+		w.Focus()
+	} else {
+		showQuietly(w)
+	}
 	time.AfterFunc(spaceSettle, func() {
 		application.InvokeAsync(func() { setMovesToActiveSpace(w, false) })
 	})
 }
 
 // placeMain puts the main window, made and not shown yet, as it was last
-// left; on the main thread, before its first Show. On Windows, a size kept
+// left; on the main thread, before its first Show. It goes back where it
+// was put (putBack). On Windows, a size kept
 // on a larger screen is fitted to this one's work area and centred: Windows
 // doesn't, and the title bar would be out of reach. Then, if it was
 // maximised, it is maximised again; on Linux it was made so (StartState),
@@ -342,25 +483,86 @@ func showHere(w *application.WebviewWindow) {
 // to its own size, which the Mac fits to the screen again, so it couldn't
 // be restored at all.
 func (h *host) placeMain(w *application.WebviewWindow) {
-	if h.placed.Swap(w) == w || runtime.GOOS == "linux" {
-		return
+	if h.placeAt(w) {
+		w.EnableSizeConstraints()
+		w.Maximise()
+		w.EnableSizeConstraints()
 	}
-	if w.IsMaximised() {
-		return
+}
+
+// placeAt is placeMain short of maximising: it puts the window where and at
+// the size it was left, and says whether it is to be maximised.
+func (h *host) placeAt(w *application.WebviewWindow) (maximise bool) {
+	if h.placed.Swap(w) == w {
+		return false
+	}
+	// where it was left, on a screen there now (putBack)
+	put := h.putBack(w)
+	if runtime.GOOS == "linux" || w.IsMaximised() {
+		return false
 	}
 	wd, ht := w.Size()
 	sw, sh := h.mainRoom(w)
 	fw, fh, fitted := fitRoom(wd, ht, sw, sh)
 	if fitted && runtime.GOOS == "windows" {
 		w.SetSize(fw, fh)
-		w.Center()
+		if !put || !h.putBack(w) {
+			w.Center()
+		}
 		fitted = false
 	}
-	if settings.Load().WindowMaximised && !fitted {
-		w.EnableSizeConstraints()
-		w.Maximise()
-		w.EnableSizeConstraints()
+	return settings.Shared().WindowMaximised && !fitted
+}
+
+// putBack moves the main window, not shown yet, to where it was last left
+// (settings.WindowAt), whole on a screen there now (openAt), and says
+// whether it did; on the main thread. Nothing kept, or no screen there now
+// holding any of it, leaves it where the system put it, centred.
+func (h *host) putBack(w *application.WebviewWindow) bool {
+	s, err := settings.LoadChecked()
+	if err != nil || len(s.WindowAt) != 2 || !keepsPlace(runtime.GOOS, os.Getenv) {
+		return false // an unreadable file is no place known
 	}
+	wd, ht := w.Size()
+	x, y, ok := openAt(s.WindowAt, wd, ht, workAreas(h.app.Screen.GetAll()))
+	if ok {
+		w.SetPosition(x, y)
+	}
+	return ok
+}
+
+// keepAt keeps where the main window has been moved to (settleAt): only a
+// window placed and shown (placeMain), up, and not maximised, full screen
+// or minimised, which are the screen's place and not one the user gave it
+// (Windows puts a minimised window at -32000, -32000).
+func (h *host) keepAt(w *application.WebviewWindow) {
+	if h.placed.Load() != w || !keepsPlace(runtime.GOOS, os.Getenv) || w.IsFullscreen() || w.IsMinimised() || w.IsMaximised() || !w.IsVisible() {
+		return
+	}
+	if wd, _ := w.Size(); wd == 0 {
+		return // let go by lightweight mode
+	}
+	x, y := w.Position()
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return // unreadable: left as it is, not written over
+	}
+	if settleAt(&s, x, y) {
+		if err := settings.Save(s); err != nil {
+			log.Println("window: keeping its place:", err)
+		}
+	}
+}
+
+// workAreas is the screens' work areas as openAt takes them.
+func workAreas(screens []*application.Screen) []area {
+	var out []area
+	for _, sc := range screens {
+		if sc != nil && sc.WorkArea.Width > 0 && sc.WorkArea.Height > 0 {
+			out = append(out, area{sc.WorkArea.X, sc.WorkArea.Y, sc.WorkArea.Width, sc.WorkArea.Height})
+		}
+	}
+	return out
 }
 
 // mainRoom is the work area of the screen the main window is on, in the

@@ -97,7 +97,7 @@ func TestLoopGuardFindsTheReportersLoop(t *testing.T) {
 			if !trip.reasoning || len(trip.units) > loopDistinct || trip.units[0] != "Now." && trip.units[0] != "Writing." {
 				t.Fatalf("trip %+v", trip)
 			}
-			msg := trip.message()
+			msg := trip.message(langEN)
 			for _, w := range []string{`"Now."`, `"Writing."`, "reasoning", "loop", "Stop looping replies"} {
 				if !strings.Contains(msg, w) {
 					t.Errorf("message %q doesn't say %s", msg, w)
@@ -149,7 +149,7 @@ func TestLoopGuardFindsARunOnLoop(t *testing.T) {
 				t.Errorf("%s as %s: trip %+v %v", name, field, trip, ok)
 				continue
 			}
-			msg := trip.message()
+			msg := trip.message(langEN)
 			if !strings.Contains(msg, "mcp") || !strings.Contains(msg, "without a break") || !strings.Contains(msg, "Stop looping replies") {
 				t.Errorf("%s: message %q", name, msg)
 			}
@@ -162,6 +162,40 @@ func TestLoopGuardFindsARunOnLoop(t *testing.T) {
 	g := &loopGuard{}
 	if _, ok := feedAll(t, g, "content", strings.Repeat(strings.Repeat("mcp ", 1500)+"\n", 4)); !ok {
 		t.Error("a run-on loop in long lines was not found")
+	}
+}
+
+// A run-on loop whose round is longer than 64 bytes and has more than
+// runOnDistinct words, with no line or sentence's end in it, is found too
+// (asked by Archivemylife on X, of a Codex reply repeating for over half
+// an hour). A unit is cut every unitMost bytes, at a different place in the
+// round each time, so no two units read alike to the window's checks, and
+// a round this long has too many words, or too few for its length in
+// Chinese, to be read as a few words over and over.
+func TestLoopGuardFindsALongRunOnLoop(t *testing.T) {
+	for name, loop := range map[string]string{
+		"english": "and then I will check the config file again before I edit the loader so that ",
+		"chinese": "我需要再仔细检查一下这个配置文件的内容，然后再修改它，",
+		"long":    strings.Repeat("the next step reads the settings, writes the cache and asks the server for its list, ", 11),
+	} {
+		if len(loop) <= 64 {
+			t.Fatalf("%s: a round of %d bytes, which the short check finds", name, len(loop))
+		}
+		for _, field := range []string{"reasoning_content", "content"} {
+			g := &loopGuard{}
+			trip, ok := feedAll(t, g, field, reasoningBefore+" "+strings.Repeat(loop, 200000/len(loop)))
+			if !ok || !trip.runOn || trip.reasoning != (field == "reasoning_content") {
+				t.Errorf("%s (%d bytes a round) as %s: trip %+v %v", name, len(loop), field, trip, ok)
+				continue
+			}
+			if trip.window > 3*unitMost {
+				t.Errorf("%s: found only after %d characters", name, trip.window)
+			}
+			msg := trip.message(langEN)
+			if !strings.Contains(msg, "without a break") || len(msg) > 600 {
+				t.Errorf("%s: message %q", name, msg)
+			}
+		}
 	}
 }
 
@@ -240,6 +274,13 @@ func TestLoopGuardReadsEveryProtocol(t *testing.T) {
 // docs and their tables, a log, a numbered list, a CSV, a hex table,
 // base64 and a run of rules and braces.
 func TestLoopGuardLeavesOrdinaryRepliesAlone(t *testing.T) {
+	if raceOn {
+		// one goroutine feeding one loopGuard, so the race detector has
+		// nothing to find, and it made this corpus take 104s of the
+		// gateway's race run on an M5 Pro, 7s without (#5361); the plain
+		// Test step reads all of it
+		t.Skip("one goroutine: no race to find, and 14 times as slow under -race")
+	}
 	root := filepath.Join("..", "..")
 	var texts = map[string]string{}
 	for _, f := range []string{
@@ -292,7 +333,7 @@ func TestLoopGuardLeavesOrdinaryRepliesAlone(t *testing.T) {
 		for _, field := range []string{"reasoning_content", "content"} {
 			g := &loopGuard{}
 			if trip, ok := feedAll(t, g, field, text); ok {
-				t.Errorf("%s as %s: taken for a loop: %s", name, field, trip.message())
+				t.Errorf("%s as %s: taken for a loop: %s", name, field, trip.message(langEN))
 			}
 		}
 	}
@@ -315,6 +356,7 @@ type loopingVendor struct {
 	lines     int    // 0: loop until let go
 	loops     int    // how many of its requests loop, 0 for every one
 	said      string // a text it says before its reasoning loops
+	hold      bool   // after a looping reasoning, wait to be let go
 	asked     atomic.Int64
 	sent      atomic.Int64
 	letGo     chan bool // each request's, sized for every one it gets
@@ -349,6 +391,14 @@ func (v *loopingVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !send(chatEvent("reasoning_content", c)) {
 				v.letGo <- true
 				return
+			}
+		}
+		if v.hold {
+			select {
+			case <-r.Context().Done():
+				v.letGo <- true
+				return
+			case <-time.After(20 * time.Second):
 			}
 		}
 	} else {
@@ -389,7 +439,7 @@ var loopAsks = []struct {
 	asks             int
 }{
 	{"chat", "/v1/chat/completions", `{"model":"ds/deepseek-v4-max","stream":true,"messages":[{"role":"user","content":"add TOML"}]}`,
-		"data: [DONE]", `data: {"error":{"message":"magpie ended this reply`, 2},
+		"data: [DONE]", `data: {"error":{"message":"` + loopGuardSaid, 2},
 	{"anthropic", "/v1/messages", `{"model":"ds/deepseek-v4-max","max_tokens":32000,"stream":true,"messages":[{"role":"user","content":"add TOML"}]}`,
 		`"type":"message_stop"`, "event: error\ndata: {\"error\":{", 2},
 	{"responses", "/v1/responses", `{"model":"ds/deepseek-v4-max","stream":true,"input":"add TOML"}`,
@@ -552,7 +602,7 @@ func TestReasoningLoopIsAskedAgain(t *testing.T) {
 			v := &loopingVendor{loops: 1, letGo: make(chan bool, 4)}
 			gw := deepseekOn(t, v)
 			got := askStream(t, gw+x.path, x.body)
-			if !strings.Contains(got, x.done) || strings.Contains(got, "magpie ended this reply") || !strings.Contains(got, "parse() now takes .toml") {
+			if !strings.Contains(got, x.done) || strings.Contains(got, loopGuardSaid) || !strings.Contains(got, "parse() now takes .toml") {
 				t.Fatalf("the reply asked again didn't end whole:\n%s", got[max(len(got)-1500, 0):])
 			}
 			if !strings.Contains(got, "Producing") || !strings.Contains(got, "a case for .toml in parse()") {
@@ -622,7 +672,7 @@ func TestLongReplyThatDoesNotLoopGoesThrough(t *testing.T) {
 			v := &loopingVendor{reasoning: string(src), letGo: make(chan bool, 4)}
 			gw := deepseekOn(t, v)
 			got := askStream(t, gw+x.path, x.body)
-			if !strings.Contains(got, x.done) || strings.Contains(got, "magpie ended this reply") || !strings.Contains(got, "parse() now takes .toml") {
+			if !strings.Contains(got, x.done) || strings.Contains(got, loopGuardSaid) || !strings.Contains(got, "parse() now takes .toml") {
 				t.Fatalf("the reply didn't go through whole:\n%s", got[max(len(got)-1500, 0):])
 			}
 			if letGo := <-v.letGo; letGo {
@@ -641,7 +691,7 @@ func TestLoopGuardOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := askStream(t, gw+"/v1/chat/completions", loopAsks[0].body)
-	if !strings.Contains(got, "data: [DONE]") || strings.Contains(got, "magpie ended this reply") {
+	if !strings.Contains(got, "data: [DONE]") || strings.Contains(got, loopGuardSaid) {
 		t.Fatalf("the loop was cut with the guard off:\n%s", got[max(len(got)-800, 0):])
 	}
 	if letGo := <-v.letGo; letGo || v.sent.Load() != 3000 {

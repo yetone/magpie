@@ -27,6 +27,8 @@ func setupCalls(t testing.TB) callDirs {
 	}
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	// the calls of a file a test removes are kept in the config folder
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("CLAUDE_CONFIG_DIR", d.claude)
 	t.Setenv("CODEX_HOME", d.codex)
 
@@ -342,9 +344,9 @@ func TestCallsIncremental(t *testing.T) {
 		t.Fatalf("Codex's calls went with it: %+v", cs)
 	}
 
-	// a file gone takes its calls
+	// a file gone takes its cache, and its calls are kept (kept_gone.go)
 	os.Remove(rollout)
-	if cs := Calls(time.Time{}); len(cs) != 4 || len(callCache) != 1 {
+	if cs := Calls(time.Time{}); len(cs) != 6 || len(callCache) != 1 || len(keptCallsOf(time.Time{}, "codex")) != 2 {
 		t.Fatalf("after removing: %+v", cs)
 	}
 }
@@ -786,6 +788,20 @@ func TestCallsCoworkMSIX(t *testing.T) {
 	Reset()
 	cs := Calls(time.Time{})
 	if len(cs) != 2 || cs[0].Agent != "claude-desktop" || cs[0].Tokens != (Tokens{5, 6, 7, 8, 0}) || cs[1].Agent != "claude" {
+		t.Fatalf("calls: %+v", cs)
+	}
+}
+
+// Desktop's Code tab in its third-party inference mode, the one a gateway
+// is set in, writes "claude-desktop-3p" (cybercaius: its calls were
+// counted as Claude Code's).
+func TestCallsDesktop3pCodeTab(t *testing.T) {
+	d := setupCalls(t)
+	writeLines(t, filepath.Join(d.claude, "projects", "-p", "s3p.jsonl"),
+		swap(swap(claudeMsg("m1", "claude-haiku-5-5", 1, 2, 3, 4, 1), `"entrypoint":"cli"`, `"entrypoint":"claude-desktop-3p"`), `"sessionId":"sess1"`, `"sessionId":"s3p"`))
+	writeLines(t, filepath.Join(d.claude, "projects", "-p", "sess1.jsonl"), claudeMsg("m2", "claude-opus-5-5", 1, 2, 3, 4, 2))
+	cs := Calls(time.Time{})
+	if len(cs) != 2 || cs[0].Agent != "claude" || cs[1].Agent != "claude-desktop" || cs[1].Session != "s3p" {
 		t.Fatalf("calls: %+v", cs)
 	}
 }
