@@ -11451,6 +11451,8 @@ function routingPage(part) {
     let drawAccounts = () => {};
     // the Review row under Advanced, drawn again as members come and go
     let drawReview = () => {};
+    // the Context window's hint, drawn again with the members (drawCtx)
+    let drawCtx = () => {};
     // what each member answered its own tiny request (#4540), by its model
     // and account (the reasoning it is fixed at aside): null while asked,
     // then the result. Kept while this group's editor is open, so a
@@ -11542,6 +11544,7 @@ function routingPage(part) {
     const draw = () => {
       drawAccounts();
       drawReview();
+      drawCtx();
       list.replaceChildren();
       // a member that is a group of several providers draws a stack of
       // logos: then every member's logo gets the widest stack's room, so
@@ -11605,7 +11608,7 @@ function routingPage(part) {
         // A member whose list says nothing of images is marked unknown rather
         // than text-only: magpie counts it text-only for a describer
         // (gateway.blindTo), which is not the same as its list saying so.
-        if (chips) row.append(modelInfo({ ...chips, group: !!s, images: info?.images ?? chips.images, imagesUnknown: info?.imagesUnknown ?? chips.imagesUnknown }));
+        if (chips) row.append(modelInfo({ ...chips, group: !!s, follows: s && (s.context === -1 ? "smallest" : s.context > 0 ? "own" : ""), images: info?.images ?? chips.images, imagesUnknown: info?.imagesUnknown ?? chips.imagesUnknown }));
         // the reasoning the model is sent at in this group: the group's
         // (blank), or one of its own whatever the agent asks. A group in
         // it reasons as it says.
@@ -12116,10 +12119,17 @@ function routingPage(part) {
     ctxHint.id = "groupContextHint";
     ctxIn.setAttribute("aria-describedby", ctxHint.id);
     const ctxOf = (id) => groups.models.find((x) => x.id === id)?.context || infoOf(id)?.context || 0;
-    const ctxs = () => d.members.map(ctxOf).filter((n) => n > 0);
+    // the windows the gateway counts (provider.membersIn): a manual
+    // group's pick alone, else every member not switched off, and a group
+    // in it by every model it reaches (its windows). A switched-off 128K
+    // member was still the smallest said here while agents were told the
+    // 256K of the smallest one on (GokoShiki on Discord)
+    const reached = () => d.routing === "manual" ? [d.members.includes(d.pick) ? d.pick : d.members[0]].filter(Boolean) : d.members.filter((id) => !d.off.includes(id));
+    const winsOf = (id) => subOf(id) ? subOf(id).windows || [] : makesOf(id, g) ? [] : [ctxOf(id)];
+    const ctxs = () => reached().flatMap(winsOf).filter((n) => n > 0);
     const ctxMode = () => d.context === -1 ? "smallest" : d.context > 0 ? "custom" : "largest";
     let ctxErr = "";
-    const drawCtx = () => {
+    drawCtx = () => {
       const ns = ctxs(), mode = ctxMode();
       ctxIn.hidden = mode !== "custom";
       ctxIn.setAttribute("aria-invalid", String(!!ctxErr));
@@ -12131,7 +12141,7 @@ function routingPage(part) {
           // members whose windows differ (windy on Discord: a 1M group
           // with a 128K member) are named with the length that skips them,
           // by provider too, as one model's members differ by it alone
-          : small && small < big ? t("Agents are told {n} tokens, its largest model's; a conversation longer than {m} skips {who} for a member with room for it.", { n: big.toLocaleString(intlLang()), m: small.toLocaleString(intlLang()), who: d.members.filter((id) => ctxOf(id) === small).map((id) => memberLabel(g || {}, id)).join(", ") })
+          : small && small < big ? t("Agents are told {n} tokens, its largest model's; a conversation longer than {m} skips {who} for a member with room for it.", { n: big.toLocaleString(intlLang()), m: small.toLocaleString(intlLang()), who: reached().filter((id) => winsOf(id).includes(small)).map((id) => memberLabel(g || {}, id)).join(", ") })
           : (big ? t("Agents are told {n} tokens, its largest model's; a conversation too long for one member goes on to one with room for it.", { n: big.toLocaleString(intlLang()) }) : t("Agents are told its largest model's window; a conversation too long for one member goes on to one with room for it.")));
     };
     const CTX_OPTS = [["largest", "Largest model's"], ["smallest", "Smallest model's"], ["custom", "Custom"]];

@@ -1003,6 +1003,22 @@ type gwGroupJSON struct {
 	Context int      `json:"context,omitempty"`
 	Output  int      `json:"output,omitempty"`
 	Members []string `json:"members,omitempty"` // the models it sends to, provider/model, in its order
+	// Follows: whose window Context is, when not its largest model's:
+	// "smallest" for a group that follows its smallest member, "own" for
+	// one the user named a length for (provider.ContextSmallest), which
+	// the row's tooltip says
+	Follows string `json:"follows,omitempty"`
+}
+
+// groupFollows is gwGroupJSON.Follows for g.
+func groupFollows(g provider.Group) string {
+	switch {
+	case g.Context == provider.ContextSmallest:
+		return "smallest"
+	case g.Context > 0:
+		return "own"
+	}
+	return ""
 }
 
 // mediaInputs is which of video and audio a model's input kinds hold, in
@@ -2001,7 +2017,8 @@ func providersState() providersJSON {
 		// its lists are [] when empty, never null, which the page can't
 		// read as a list (#1585)
 		g := gwGroupJSON{ID: e.ID, Name: e.Name, Icons: append([]string{}, e.Icons...), Providers: []string{}, Efforts: e.Efforts, Images: e.Images, Inputs: mediaInputs(e.Inputs), Context: e.Context, Output: e.PublishedOutput()}
-		if _, ms, ok := findGroup(e.ID); ok {
+		if gr, ms, ok := findGroup(e.ID); ok {
+			g.Follows = groupFollows(gr)
 			for _, m := range ms {
 				if id := m.Provider.ID + "/" + m.Model; !slices.Contains(g.Members, id) {
 					g.Members = append(g.Members, id)

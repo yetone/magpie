@@ -140,6 +140,13 @@ type groupJSON struct {
 	Shared []string `json:"shared"`
 	// Picked: the member a manual group sends every request to
 	Picked string `json:"picked,omitempty"`
+	// Windows: the context windows of the models requests to it reach,
+	// smallest first, as the gateway counts them (provider.MemberWindows):
+	// none switched off in it, nor a model or provider turned off. Its
+	// editor reads them for a group that is a member of another, whose
+	// smallest is that of every model reached through it (GokoShiki on
+	// Discord)
+	Windows []int `json:"windows,omitempty"`
 	// Patterns: its patterns, each with how many models it matches now
 	// (#766), so one that matches nothing is said on its card
 	Patterns []provider.PatternHit `json:"patterns"`
@@ -579,6 +586,7 @@ func groupsState() groupsJSON {
 			}
 		}
 		if _, ms, ok := find(provider.GroupPrefix + g.ID); ok {
+			gj.Windows = provider.MemberWindows(ms)
 			for _, m := range ms {
 				for _, v := range m.Groups() {
 					if !slices.Contains(gj.Holds, v) {

@@ -74,6 +74,43 @@ func TestContextSetByUser(t *testing.T) {
 	}
 }
 
+// GokoShiki on Discord (v0.1.5793): a group told its smallest member's
+// window, its 128K member switched off and 256K the smallest one on, is
+// told 256K; switched back on, 128K. The Routing page's hint reads the
+// same members (MemberWindows in the GUI's groups).
+func TestGroupSmallestSkipsAMemberSwitchedOff(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	e := func(p, m string, ctx int) Entry {
+		return Entry{ID: p + "/" + m, Model: m, Name: m, Provider: &Provider{ID: p}, Context: ctx}
+	}
+	entries := []Entry{e("a", "small", 128000), e("b", "mid", 256000), e("c", "big", 1000000)}
+	of := func() int {
+		for _, g := range groupEntries(entries) {
+			if g.ID == GroupPrefix+"g" {
+				return g.Context
+			}
+		}
+		t.Fatal("no group g")
+		return 0
+	}
+	members := []string{"a/small", "b/mid", "c/big"}
+	if err := SaveGroup(Group{ID: "g", Name: "g", Members: members, Off: []string{"a/small"}, Context: ContextSmallest}); err != nil {
+		t.Fatal(err)
+	}
+	if got := of(); got != 256000 {
+		t.Errorf("the smallest on: %d, want 256000", got)
+	}
+	if err := SaveGroup(Group{ID: "g", Name: "g", Members: members, Context: ContextSmallest}); err != nil {
+		t.Fatal(err)
+	}
+	if got := of(); got != 128000 {
+		t.Errorf("switched back on: %d, want 128000", got)
+	}
+}
+
 // #712: a group of DeepSeek V4.1 Flash (1M) at WorkBuddy and OpenCode Go,
 // with OpenCode Zen's free DeepSeek V4 Flash (200k, models.dev) and a
 // model whose window nothing says among them, is told the largest window:

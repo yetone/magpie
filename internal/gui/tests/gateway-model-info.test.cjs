@@ -3,7 +3,7 @@
 // by id, name, provider and a group's models, and each row ends with what
 // agents are told of the model — its reasoning levels, whether it takes
 // images, video or audio, its context, its reply limit — the full detail in the chips' tooltip; a routing
-// group's levels are what its models all have, its images any one's and its context the largest, its tooltip naming them.
+// group's levels are what its models all have, its images any one's and its context the largest unless it follows its smallest, its tooltip naming them.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -11,7 +11,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { reach } = require("./reader.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const providers = {
   providers: [
     { id: "acme", name: "Acme", icon: "generic", agents: [], models: [
@@ -25,9 +25,12 @@ const providers = {
       { id: "kimi-k3", name: "Kimi K3", on: true, given: true, efforts: ["low", "high"], images: true, inputs: ["video", "audio"] },
     ] },
   ],
-  gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 6, calls: [], groups: [
+  gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 7, calls: [], groups: [
     { id: "group/smart", name: "Smart", icons: ["generic", "generic"], providers: ["Acme", "Zeta Cloud"],
       efforts: ["low", "medium", "high"], images: true, inputs: ["video"], context: 272000, output: 64000, members: ["acme/gpt-5.5-mini", "zeta/kimi-k3"] },
+    // one told its smallest model's window (GokoShiki on Discord: its
+    // tooltip said the largest's)
+    { id: "group/tight", name: "Tight", icons: ["generic"], providers: ["Zeta Cloud"], efforts: ["high"], context: 1000000, follows: "smallest", members: ["zeta/glm-5"] },
   ] },
 };
 const state = { agents: [], profiles: [], settings: { lang: "en", theme: "light" } };
@@ -78,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     await page.goto("http://magpie.test/?view=gateway");
     await page.locator("#gwModels .row.model").first().waitFor();
-    assert.deepEqual(await ids(page), ["group/smart", "acme/gpt-5.5", "acme/gpt-5.5-mini", "acme/text-only", "zeta/glm-5", "zeta/kimi-k3"]);
+    assert.deepEqual(await ids(page), ["group/smart", "group/tight", "acme/gpt-5.5", "acme/gpt-5.5-mini", "acme/text-only", "zeta/glm-5", "zeta/kimi-k3"]);
 
     // the info at each row's end, and its tooltip
     const info = async (id) => {
@@ -112,6 +115,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(i.chips, ["low–high", "", "", "272K"]);
     assert.deepEqual(i.media, ["mi-video"]);
     assert.equal(i.tip, "Reasoning: low, medium, high (the levels every model in it has)\nAccepts images (one of its models does)\nAccepts video (one of its models does)\nContext: 272,000 tokens (the largest of its models')\nOutput: up to 64,000 tokens\nModels: acme/gpt-5.5-mini, zeta/kimi-k3");
+    i = await info("group/tight");
+    assert(i.tip.includes("Context: 1,000,000 tokens (the smallest of its models')"), i.tip);
     // the chips sit at the row's end, before its copy button
     const [infoBox, copyBox, whoBox] = await Promise.all([".minfo", ".copy", ".who"].map((s) => rowOf(page, "acme/gpt-5.5").locator(s).boundingBox()));
     assert(infoBox.x > whoBox.x && infoBox.x + infoBox.width <= copyBox.x + 1, "info between the name and the copy button");
@@ -126,12 +131,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await find.fill("Kimi");
     assert.deepEqual(await ids(page), ["group/smart", "zeta/kimi-k3"], "a group is found by its models");
     await find.fill("zeta cloud");
-    assert.deepEqual(await ids(page), ["group/smart", "zeta/glm-5", "zeta/kimi-k3"]);
+    assert.deepEqual(await ids(page), ["group/smart", "group/tight", "zeta/glm-5", "zeta/kimi-k3"]);
     await find.fill("nothing-like-it");
     assert.equal(await page.locator("#gwModels .none").textContent(), "No models match “nothing-like-it”");
     await find.press("Escape");
     assert.equal(await find.inputValue(), "");
-    assert.equal((await ids(page)).length, 6);
+    assert.equal((await ids(page)).length, 7);
 
     // a click on the chips picks the model as a click on its row does, and
     // the row stays where it was
