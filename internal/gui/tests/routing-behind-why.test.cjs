@@ -77,10 +77,11 @@ function serve(lang, route) {
 // what the Design Plan row says: behind one renewing sooner (the
 // conversation kept there or not), behind the conversation kept on one
 // renewing later, and fresh behind one renewing sooner; then what Max's
-// own row says when its week renews in 12h
+// own row says under its bar, that it answered, and beside its name, that
+// its week renews in 12h
 const words = {
-  en: ["75% left · renews in 20 h · one renewing sooner goes first", "75% left · conversation kept on another · renews in 20 h", "100% left · one renewing sooner goes first", "answered this request · renews in 12 h"],
-  zh: ["剩余 75% · 20 小时后重置 · 先用更早重置的账号", "剩余 75% · 会话留在另一个账号 · 20 小时后重置", "剩余 100% · 先用更早重置的账号", "回答了这个请求 · 12 小时后重置"],
+  en: ["75% left · renews in 20 h · one renewing sooner goes first", "75% left · conversation kept on another · renews in 20 h", "100% left · one renewing sooner goes first", ["answered this request", "renews in 12 h"]],
+  zh: ["剩余 75% · 20 小时后重置 · 先用更早重置的账号", "剩余 75% · 会话留在另一个账号 · 20 小时后重置", "剩余 100% · 先用更早重置的账号", ["回答了这个请求", "12 小时后重置"]],
   "zh-TW": ["剩餘 75% · 20 小時後重置 · 先用更早重置的帳號", "剩餘 75% · 對話留在另一個帳號 · 20 小時後重置", "剩餘 100% · 先用更早重置的帳號"],
   ja: ["残り 75% · 20 時間 後に更新 · 先に更新されるアカウントを優先", "残り 75% · 会話は別のアカウントに固定 · 20 時間 後に更新", "残り 100% · 先に更新されるアカウントを優先"],
   de: ["75% übrig · Reset in 20 h · eines, das sich früher erneuert, geht vor", "75% übrig · Unterhaltung bleibt bei einem anderen · Reset in 20 h", "100% übrig · eines, das sich früher erneuert, geht vor"],
@@ -114,7 +115,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               await page.waitForFunction((w) => [...document.querySelectorAll(".rt-accts > li")].some((l) => l.textContent.includes(w)), words[lang][i], { timeout: 4000 }).catch(() => {});
               assert.equal((await od.textContent()).trim(), words[lang][i]);
               // the one that answered says so, and when its week renews (dzxx0496)
-              if (words[lang][3] && kind !== "later") assert.equal((await rowText(page, "max@example.com").textContent()).trim(), words[lang][3]);
+              if (words[lang][3] && kind !== "later") {
+                const max = page.locator(".rt-accts > li", { hasText: "max@example.com" }).first();
+                assert.equal((await max.locator(":scope > .pick").textContent()).trim(), words[lang][3][0]);
+                assert.ok((await max.locator(":scope > em").textContent()).trim().endsWith(words[lang][3][1]), await max.locator(":scope > em").textContent());
+              }
               const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
               assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
               assert.deepEqual(errors, []);

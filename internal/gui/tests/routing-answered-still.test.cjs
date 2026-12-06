@@ -94,7 +94,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelector(".rt-accts li.on em")?.textContent.trim());
 
         // the reporter's: the last request is over, its account answered it
-        assert.equal((await row.locator("em").textContent()).trim(), await say("answered this request"));
+        // (on the line under its bar, chen on Discord)
+        assert.equal((await row.locator(":scope > .pick").textContent()).trim(), await say("answered this request"));
         assert.deepEqual(await stage(), { on: ["solo-1"], moving: 0, flowing: 0, lit: 1 });
 
         // a request comes and is with one of the folded keys: the fold flows
@@ -145,7 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const fade = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
         const fadeWas = await fade();
         await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, fadeWas);
-        assert.match((await fold.locator("em").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+        assert.match((await fold.locator(":scope > .pick").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
         // opened, the key with the request is the one that flows
         await fold.click();

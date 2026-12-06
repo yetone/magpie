@@ -3188,13 +3188,16 @@ function routingPage(part) {
       const n = el("span", "n"), chev = el("span", "chev"), bar = el("div", "bar quota-track"), bi = el("i");
       chev.append(svg(CHEV, 12, 1.7));
       bar.append(bi);
-      li.append(el("i", "dot"), b, st, chev, bar, tg);
+      // the lines a row has under its bar: its windows, then what the one
+      // picked did for the request (render's together)
+      const wn = el("div", "wins"), pk = el("div", "pick");
+      li.append(el("i", "dot"), b, st, chev, bar, tg, wn, pk);
       li.classList.add("nobar");
       li.tabIndex = 0;
       li.setAttribute("role", "button");
       li.onclick = () => toggleFold(f);
       li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFold(f); } };
-      f = { li, b, st, tg, n, bi, wire: path(), key };
+      f = { li, b, st, tg, n, bi, wn, pick: pk, wire: path(), key };
       folds.set(key, f);
     }
     f.w = w;
@@ -3243,11 +3246,12 @@ function routingPage(part) {
       if (cut && !st.title) st.title = st.textContent;
     };
     st.onpointerleave = () => delete st.dataset.cut;
-    // every window the account has, as Usage reads them (the seat's windows line)
-    const wn = el("div", "wins");
-    li.append(el("i", "dot"), b, st, bar, tg, wn);
+    // every window the account has, as Usage reads them (the seat's windows
+    // line), then what it did for the request it was picked for (render)
+    const wn = el("div", "wins"), pk = el("div", "pick");
+    li.append(el("i", "dot"), b, st, bar, tg, wn, pk);
     li.title = w.id;
-    return { li, wire: path(), st, bi, tg, wn, w, provEl: prov, subEl: sub, nameEl: name, nameWas: name.textContent };
+    return { li, wire: path(), st, bi, tg, wn, pick: pk, w, provEl: prov, subEl: sub, nameEl: name, nameWas: name.textContent };
   }
   // keyLed: a key's row is headed by its provider's name, the key's
   // after it, muted: a key's name is often only its masked secret
@@ -3739,32 +3743,39 @@ function routingPage(part) {
       // the session it answers or answered, by its title, so which one
       // has the account shows (connor_yang on Discord): the request's
       // own, not each request's words
-      let s, b, named = "";
+      // p: what the row did for the request it was picked for, on a line
+      // of its own under its windows (chen on Discord: beside the row's
+      // figure it ran to two lines on a fold of accounts); the row's own
+      // status stays what it has left, as on a row not picked
+      let s, b, p = "", named = "", figure = null;
+      if (!w.unlisted && !resting && !w.window) {
+        // a row another request weighed, answering that one: the header
+        // tells of this request, so it says the answer is not this one's
+        if (trying.has(id)) {
+          // this request's progress beside the account answering it; not
+          // when the account answers another request, whose numbers they are
+          const live = r.id === cur.id ? liveParts(r).map(([value]) => value).join(" · ") : "";
+          // gone quiet, it says the numbers only: "answering…" would read as
+          // the vendor still writing
+          const hushed = live && r.contentAt && Date.now() - r.contentAt >= liveQuietMs;
+          p = hushed ? live
+            : (r.id !== cur.id && agents.size <= 1 ? t("answering another request…") : t("answering…")) + (said && " · " + said) + (live ? " · " + live : "");
+          named = titleOf(trying.get(id));
+        } else if (answered.has(id)) { p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
+      }
       if (w.unlisted) s = unlistedWord(w);
       else if (resting) s = restSay(rest);
       else if (w.window) s = t("request longer than its {n} window · passed over", { n: ctxShort(w.window) });
-      // a row another request weighed, answering that one: the header
-      // tells of this request, so it says the answer is not this one's
-      else if (trying.has(id)) {
-        // this request's progress beside the account answering it; not
-        // when the account answers another request, whose numbers they are
-        const live = r.id === cur.id ? liveParts(r).map(([value]) => value).join(" · ") : "";
-        // gone quiet, it says the numbers only: "answering…" would read as
-        // the vendor still writing
-        const hushed = live && r.contentAt && Date.now() - r.contentAt >= liveQuietMs;
-        s = hushed ? live
-          : (r.id !== cur.id && agents.size <= 1 ? t("answering another request…") : t("answering…")) + (said && " · " + said) + (live ? " · " + live : "");
-        named = titleOf(trying.get(id));
-      }
-      else if (answered.has(id)) { s = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
-      else if (gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });
-      else if (went.has(id)) s = wentSay(went.get(id));
-      else if (spreadPast(r, w)) s = w.known ? quota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer") : t("other sessions on it · a new one went to one with fewer");
+      // picked, it says its figure: what it tried before it answered is
+      // the log's, the intent is on its line (p)
+      else if (!p && gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });
+      else if (!p && went.has(id)) s = wentSay(went.get(id));
+      else if (!p && spreadPast(r, w)) s = w.known ? (figure = v, quota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer")) : t("other sessions on it · a new one went to one with fewer");
       else if (w.noURL) s = noURLWord(w);
       else if (w.reserve) s = t("in reserve · {n} at once", { n: w.reserve });
       else if (w.sunk && !lifted(sunkKey(w), at(w.sunk))) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
       // the row smart routing's intent put first says the intent instead
-      else if (said) s = said;
+      else if (!p && said) s = said;
       // a model its vendor serves at no cost is no share of the account's
       // allowance: the windows are what the rest of it costs, so "100%
       // used" and its bar said the seat that always can answer was spent
@@ -3776,6 +3787,7 @@ function routingPage(part) {
       // row says its own in red
       else if (w.known) {
         if ((w.creditsLast && !r.order[0]?.creditsLast) || (tiered(w) && group(w) !== "fine")) f = w;
+        figure = f;
         const soon = usedRenews(f);
         s = w.creditsLast && !r.order[0]?.creditsLast ? quota(f, "{n} used · on credits · after the others", "{n} left · on credits · after the others")
           : tiered(w) && group(w) === "spent" && w.credits ? quota(f, "{n} used · on credits", "{n} left · on credits")
@@ -3805,20 +3817,22 @@ function routingPage(part) {
         const soon = usedRenews(f), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
         if (renew && !s.includes(renew)) s += " · " + renew;
       }
-      // the title in a span of its own, one line cut short however the
-      // status wraps on a narrow stage (routing.css .ses)
-      const line = s + (named ? " · " : "");
-      if (row.st.textContent !== line + named) {
-        if (named) { const n = el("span", "ses", named); row.st.replaceChildren(line, n); } else row.st.textContent = s;
-      }
+      setText(row.st, s);
       // the intent and a session's title are the user's own words, of any
       // length: cut short on the row (routing.css), read whole over it
-      const full = said && s.includes(said) || named ? line + named : resting && !w.unlisted ? restTip(rest) : row.st.dataset.cut ? s : "";
+      const full = said && s.includes(said) ? s : resting && !w.unlisted ? restTip(rest) : row.st.dataset.cut ? s : "";
       if (row.st.title !== full) { if (full) row.st.title = full; else row.st.removeAttribute("title"); } // an empty title would hide the row's own
+      // what it did for the request, the session's title in a span of its
+      // own, the line cut short (routing.css .pick); empty, it is not shown
+      const line = p + (named ? " · " : "");
+      if (row.pick.textContent !== line + named) {
+        if (named) row.pick.replaceChildren(line, el("span", "ses", named)); else row.pick.textContent = p;
+      }
+      const pfull = said && p.includes(said) || named ? line + named : "";
+      if (row.pick.title !== pfull) { if (pfull) row.pick.title = pfull; else row.pick.removeAttribute("title"); }
       // an account's windows each, with when they reset, in its tooltip
-      // (#1835): the row says the fullest one while idle and what it is
-      // doing while it answers, and a second line on every seat would
-      // crowd the stage. Live only, as the list's are (winsOf).
+      // (#1835), as the windows line under the bar says them. Live only, as
+      // the list's are (winsOf).
       const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w)].filter(Boolean))].join("\n");
       if (row.li.title !== tip) row.li.title = tip;
       // every window the account has, each with what it has left (or used,
@@ -3827,7 +3841,12 @@ function routingPage(part) {
       // what they read the Usage page for). The one the row's status already
       // says is not told twice; a wallet's balance is its status; an account
       // not read says so there, not here. Live only, as winsOf.
-      const wp = day || w.balance != null ? [] : winParts(w, card).slice(s === winsOf(w, card)[0] ? 1 : 0).filter((p) => !gone.some((x) => x.name === p.x.name));
+      // The window its figure is of (figure: the plan's, or the one routing
+      // went by) is that one, by name or as the card's only window: chen
+      // on Discord, a month said on both lines of one card
+      const all = day || w.balance != null ? [] : winParts(w, card);
+      const told = figure && (figure.usedWindow || (all.length === 1 ? all[0].x.name : ""));
+      const wp = all.slice(s === winsOf(w, card)[0] ? 1 : 0).filter((pt) => !gone.some((x) => x.name === pt.x.name) && pt.x.name !== told);
       const sig = wp.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
       if (row.wn.dataset.sig !== sig) {
         row.wn.dataset.sig = sig;
@@ -3871,23 +3890,52 @@ function routingPage(part) {
       if (on) row.wire.style.setProperty("--agent", hueOf(by)); else row.wire.style.removeProperty("--agent");
       row.wire.classList.toggle("rest", !!resting || !!w.unlisted || !!w.window);
     }
-    // a fold tells of its keys together: the one answering or that
-    // answered, by name, then how many are there to route to and how many
-    // rest
+    // a fold tells of its keys together: what they have left (sum), then
+    // how many are there to route to and how many rest, and the one
+    // answering or that answered, by name, with what it did. A fold of
+    // accounts is a row as one account's is (chen on Discord): its figure
+    // as its status, its other windows and the counts on the line under
+    // its bar, and what the one picked did on a line under that, shown
+    // while folded (open, that one's own row says it). A group in the
+    // group heading them (no lines of its own) says it all in one.
     const together = (f, ms, sum) => {
       const has = (m, c) => m.li.classList.contains(c);
       const on = ms.find((m) => has(m, "now")) || ms.find((m) => has(m, "on")), resting = ms.filter((m) => has(m, "rest")).length;
       const held = ms.filter((m) => !has(m, "rest") && has(m, "left")).length; // at a cap, or used up (#2129)
-      const parts = [];
-      if (sum) parts.push(sum.text);
-      if (on) parts.push(`${f.w ? whoOnly(on.w) : who(on.w)}: ${on.st.textContent}`);
-      if (resting + held < ms.length) parts.push(t("{n} available", { n: ms.length - resting - held }));
-      if (resting) parts.push(t("{n} resting", { n: resting }));
-      if (held) parts.push(t("{n} held", { n: held }));
-      setText(f.st, parts.join(" · "));
-      // a title or an intent the row cut short is read whole over the fold too
-      const tip = tipLines(on?.st.title ? f.st.textContent : "", sum?.tip);
-      if (f.st.title !== tip) { if (tip) f.st.title = tip; else f.st.removeAttribute("title"); }
+      const counts = [];
+      // a fold's head says how many it has: "4 available" beside "4
+      // accounts" says it again, so it counts them only when some can't
+      // take requests
+      if (resting + held < ms.length && (!f.wn || resting + held)) counts.push(t("{n} available", { n: ms.length - resting - held }));
+      if (resting) counts.push(t("{n} resting", { n: resting }));
+      if (held) counts.push(t("{n} held", { n: held }));
+      const did = on ? on.pick?.textContent || (f.wn ? "" : on.st.textContent) : "";
+      const picked = on ? (did ? `${f.w ? whoOnly(on.w) : who(on.w)}: ${did}` : f.w ? whoOnly(on.w) : who(on.w)) : "";
+      if (f.wn) {
+        setText(f.st, sum ? sum.head : counts.join(" · "));
+        const ws = sum ? [...sum.wins, ...counts.map((c) => ({ k: "", v: "", r: c }))] : [];
+        const sig = ws.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
+        if (f.wn.dataset.sig !== sig) {
+          f.wn.dataset.sig = sig;
+          f.wn.replaceChildren(...ws.map((p) => {
+            const e = el("span", "", "");
+            if (p.k) e.append(el("span", "k", p.k), " ", el("b", "", p.v), ...(p.r ? [" ", el("span", "r", p.r)] : []));
+            else e.append(p.r);
+            if (p.tip) e.title = p.tip;
+            return e;
+          }));
+        }
+        setText(f.pick, f.open ? "" : picked);
+        // a title or an intent the row cut short is read whole over the fold too
+        const ptip = !f.open && on?.pick?.title ? f.pick.textContent : "";
+        if (f.pick.title !== ptip) { if (ptip) f.pick.title = ptip; else f.pick.removeAttribute("title"); }
+        const tip = sum?.tip || "";
+        if (f.st.title !== tip) { if (tip) f.st.title = tip; else f.st.removeAttribute("title"); }
+      } else {
+        setText(f.st, [picked, ...counts].filter(Boolean).join(" · "));
+        const tip = on?.pick?.title || on?.st.title ? f.st.textContent : "";
+        if (f.st.title !== tip) { if (tip) f.st.title = tip; else f.st.removeAttribute("title"); }
+      }
       lightRow(f.li, f.wire, !!on, ms.some((m) => has(m, "now")));
       tint(f.wire, on?.wire);
       return !!ms.length && resting + held === ms.length;
@@ -5833,9 +5881,19 @@ function routingPage(part) {
     // named with when it is back, as the groups page says them (chen)
     const others = more.length ? [] : (stops.length ? stops : shares).filter((w) => !same(w));
     const gone = others.filter(usedUp);
+    // the figure is the fold's status (head), the rest its windows line,
+    // laid out as an account's own (winParts): one used up with when it
+    // is back, the shortest first (chen on Discord: all of it beside the
+    // figure ran to two lines)
+    const head = line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : "");
+    const part = (w) => {
+      const at = Date.parse(w.firstReset || w.resetsAt || ""), up = usedUp(w), v = up ? t("used up") : quotaText(w);
+      const r = !(at > now()) ? "" : up ? t("back in {d}", { d: dur(at - now()) }) : resetInText(new Date(at));
+      return { k: shortWindow(w.name), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts })) };
+    };
+    const wins = [...gone, ...more, ...others.filter((w) => !gone.includes(w))].sort((x, y) => windowHours(x) - windowHours(y)).map(part);
     return {
-      text: [line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), ...gone.map(spentSay), ...more.map(line),
-        winsSay(others.filter((w) => !gone.includes(w)), quotaLeft)].filter(Boolean).join(" · "), bar,
+      head, wins, bar,
       tip: tipLines(...ws.map(line),
         t(top.how === "p" ? "The mean of {n} accounts on one plan" : top.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: top.accounts }),
         soon && t("The first of them starts again {when}", { when: resetClock(new Date(soon)) }),

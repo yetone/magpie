@@ -82,7 +82,8 @@ async function open(t, engine, lang, width = 1100) {
     await page.goto("http://magpie.test/?view=routing");
     await page.locator(".rt-accts li.rt-fold").first().waitFor();
     // each row's state is filled on the next frame
-    await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-fold em")?.textContent.trim());
+    // drawn once the route has been read: the row that answered it is lit
+    await page.waitForFunction(() => document.querySelector(".rt-accts li.on"));
   };
   await ready();
   // send sends the gateway's next trace update
@@ -116,10 +117,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await names(), ["fold:Agnes", "relay-1", "relay-2", "solo-1"]);
       assert.equal(await fold.locator(".n").textContent(), await say("{n} keys", { n: 53 }));
       assert.equal(await fold.locator("code.mdl").textContent(), M);
-      // what they say together: the key that answered, by name, 51 there to route to, 2 resting
+      // what they say together: 51 there to route to, 2 resting beside
+      // the name, and on a line of its own under them the key that
+      // answered, by name (chen on Discord: one template for every card)
       const answered = await say("answered this request");
-      assert.equal((await fold.locator("em").textContent()).trim(),
-        [`agnes-key-01: ${answered}`, await say("{n} available", { n: 51 }), await say("{n} resting", { n: 2 })].join(" · "));
+      assert.equal((await fold.locator(":scope > em").textContent()).trim(),
+        [await say("{n} available", { n: 51 }), await say("{n} resting", { n: 2 })].join(" · "));
+      assert.equal((await fold.locator(":scope > .pick").textContent()).trim(), `agnes-key-01: ${answered}`);
       assert.equal(await fold.evaluate((li) => li.classList.contains("on")), true);
       assert.equal(await fold.getAttribute("aria-expanded"), "false");
       assert.equal(await fold.getAttribute("title"), await say("Show each key"));
@@ -144,7 +148,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await keyRow("agnes-key-01").evaluate((li) => getComputedStyle(li).getPropertyValue("--depth").trim()), "1");
       assert.equal(await keyRow("agnes-key-01").evaluate((li) => li.classList.contains("on")), true);
       assert.equal(await keyRow("agnes-key-05").evaluate((li) => li.classList.contains("rest")), true);
-      assert.equal((await keyRow("agnes-key-01").locator("em").textContent()).trim(), answered);
+      assert.equal((await keyRow("agnes-key-01").locator(":scope > .pick").textContent()).trim(), answered);
+      // opened, the fold leaves it to the key's own row
+      assert.equal((await fold.locator(":scope > .pick").textContent()).trim(), "");
       // a wire each, from under the fold's heading
       assert.equal(await page.locator(".rt-wires path[d]").count(), 1 + 1 + 53 + 3);
       const [hx, kx] = await page.evaluate(() => {
@@ -169,32 +175,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: a request that comes flies to the fold, which says which key; opened, the key's row lights`, async (t) => {
       const { page, errors, send, say, fold, keyRow } = await open(t, engine, lang);
-      const em = () => fold.locator("em").textContent().then((s) => s.trim());
+      const em = () => fold.locator(":scope > em").textContent().then((s) => s.trim());
+      const pick = () => fold.locator(":scope > .pick").textContent().then((s) => s.trim());
       // agnes-key-07 is answering a new request
       const r2 = route(2, [{ id: agnes(7), model: M, start: ago(1), done: false }]);
       send(r2);
       const answering = await say("answering…");
-      await page.waitForFunction((want) => document.querySelector(".rt-fold em").textContent.startsWith(want), `agnes-key-07: ${answering}`);
+      await page.waitForFunction((want) => document.querySelector(".rt-fold > .pick").textContent.startsWith(want), `agnes-key-07: ${answering}`);
       assert.equal(await fold.evaluate((li) => li.classList.contains("on")), true);
       // it answers
       send({ ...r2, done: true, tries: [{ ...r2.tries[0], done: true, status: 200, ms: 800 }] });
       const answered = await say("answered this request");
-      await page.waitForFunction((want) => document.querySelector(".rt-fold em").textContent.startsWith(want), `agnes-key-07: ${answered}`);
+      await page.waitForFunction((want) => document.querySelector(".rt-fold > .pick").textContent.startsWith(want), `agnes-key-07: ${answered}`);
       // agnes-key-08 fails and rests, agnes-key-09 is asked next: the fold is tagged with the failure, and counts 3 resting
       const r3 = { ...route(3, [
         { id: agnes(8), model: M, start: ago(1), done: true, status: 429, fail: "rate", ms: 200, rest: rest(agnes(8)) },
         { id: agnes(9), model: M, start: ago(1), done: false },
       ]), order: order([5, 10]) };
       send(r3);
-      await page.waitForFunction((want) => document.querySelector(".rt-fold em").textContent.includes(want), await say("{n} resting", { n: 3 }));
-      assert.equal(await em(), [`agnes-key-09: ${answering}`, await say("{n} available", { n: 50 }), await say("{n} resting", { n: 3 })].join(" · "));
+      await page.waitForFunction((want) => document.querySelector(".rt-fold > em").textContent.includes(want), await say("{n} resting", { n: 3 }));
+      assert.equal(await em(), [await say("{n} available", { n: 50 }), await say("{n} resting", { n: 3 })].join(" · "));
+      assert.equal(await pick(), `agnes-key-09: ${answering}`);
       await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-fold .tag")?.textContent.startsWith("429 · "));
       assert.match(await fold.locator(".tag").textContent(), /^429 · /);
       // opened while it answers: agnes-key-09's own row is lit, its fold's too, the resting dashed
       await fold.click();
       await keyRow("agnes-key-09").waitFor();
       assert.equal(await keyRow("agnes-key-09").evaluate((li) => li.classList.contains("on")), true);
-      assert.equal((await keyRow("agnes-key-09").locator("em").textContent()).trim(), answering);
+      assert.equal((await keyRow("agnes-key-09").locator(":scope > .pick").textContent()).trim(), answering);
       assert.equal(await keyRow("agnes-key-08").evaluate((li) => li.classList.contains("rest")), true);
       assert.equal(await fold.evaluate((li) => li.classList.contains("on")), true);
       // and the next one comes to agnes-key-12, flown to its own row
@@ -202,7 +210,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const r4 = route(4, [{ id: agnes(12), model: M, start: ago(0), done: false }]);
       send(r4);
       await page.waitForFunction(() => [...document.querySelectorAll(".rt-accts li")].find((li) => li.querySelector(".who")?.textContent === "agnes-key-12")?.classList.contains("on"));
-      assert.ok((await em()).startsWith(`agnes-key-12: ${answering}`));
+      // open, the fold says no pick of its own: agnes-key-12's row does
+      assert.equal(await pick(), "");
+      assert.equal((await keyRow("agnes-key-12").locator(":scope > .pick").textContent()).trim(), answering);
       assert.equal(await keyRow("agnes-key-09").evaluate((li) => li.classList.contains("on")), false);
       assert.deepEqual(errors, []);
     });

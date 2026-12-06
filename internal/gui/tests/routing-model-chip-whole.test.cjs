@@ -8,7 +8,9 @@
 // prolite, a group of its models). The chip is whole on every row kind
 // (answering, gone on from, failed to the agent, resting, a plain
 // provider's row, a fold of keys), and what is cut short is the status,
-// read whole over it, or the name. Every language, 1600 and 1280 wide (the
+// read whole over it, or the name. What the row picked did, the intent
+// with it, is on its own line under the bar (chen on Discord), cut short
+// there and read whole over it. Every language, 1600 and 1280 wide (the
 // status beside the name, as the reporter had it) and 420 (under it);
 // the API is faked here.
 const assert = require("node:assert/strict");
@@ -82,13 +84,14 @@ function serve(lang, route) {
 // every row's head and status, as laid out: where the chip is against the
 // head that clips it, and whether the status is cut short
 const rowsOf = (page) => page.evaluate(() => [...document.querySelectorAll(".rt-accts li:not(.rt-gap):not(.rt-sub)")].map((li) => {
-  const b = li.querySelector(":scope > b"), chip = b?.querySelector("code.mdl"), em = li.querySelector(":scope > em");
+  const b = li.querySelector(":scope > b"), chip = b?.querySelector("code.mdl"), em = li.querySelector(":scope > em"), pk = li.querySelector(":scope > .pick");
   const r = (e) => e.getBoundingClientRect();
   return {
     fold: li.classList.contains("rt-fold"), chip: chip?.textContent || "",
     chipIn: chip ? r(chip).left >= r(b).left - 0.5 && r(chip).right <= r(b).right + 0.5 : false,
     chipW: chip ? r(chip).width : 0, chipText: chip ? chip.scrollWidth - chip.clientWidth : 0,
     em: em?.textContent || "", emW: em ? r(em).width : 0, emCut: em ? em.scrollWidth > em.clientWidth + 1 : false, tip: em?.title || "",
+    pick: pk?.textContent || "", pickCut: pk ? pk.scrollWidth > pk.clientWidth + 1 : false, pickTip: pk?.title || "",
   };
 }));
 
@@ -112,8 +115,8 @@ for (const engine of engines) for (const lang of langs) for (const width of [160
     await page.goto("http://magpie.test/?view=routing");
     const w = await words(page, lang);
     const want = `${w.answering} · ${w.picked}`;
-    if (how === "fold") await page.waitForFunction((want) => [...document.querySelectorAll(".rt-accts li.rt-fold > em")].some((e) => e.textContent.includes(want)), want);
-    else if (how === "live") await page.waitForFunction((want) => [...document.querySelectorAll(".rt-accts li > em")].some((e) => e.textContent === want), want);
+    if (how === "fold") await page.waitForFunction((want) => [...document.querySelectorAll(".rt-accts li.rt-fold > .pick")].some((e) => e.textContent.includes(want)), want);
+    else if (how === "live") await page.waitForFunction((want) => [...document.querySelectorAll(".rt-accts li > .pick")].some((e) => e.textContent === want), want);
     else await page.waitForFunction(() => document.querySelector(".rt-accts li.rest") && document.querySelectorAll(".rt-accts li > b code.mdl").length >= 5);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const rows = await rowsOf(page);
@@ -126,25 +129,30 @@ for (const engine of engines) for (const lang of langs) for (const width of [160
       assert(r.chip, `every row names its model: ${JSON.stringify(r)}`);
       assert(r.chipIn && r.chipText <= 0, `the model's chip is whole: ${JSON.stringify(r)}`);
       // a status beside the head keeps room enough to be read
-      if (beside) assert(r.emW >= 40, `the status keeps some room: ${JSON.stringify(r)}`);
+      if (beside && r.em) assert(r.emW >= 40, `the status keeps some room: ${JSON.stringify(r)}`);
+      // what was done for the request is said on the picked row only
+      assert(!r.pick || r.pick.includes(w.answering) || how === "failed", `only the row picked says what it did: ${JSON.stringify(r)}`);
     }
     if (how !== "failed") {
-      const lit = rows.find((r) => r.em.includes(want));
+      const lit = rows.find((r) => r.pick.includes(want));
       assert(lit, `the answering row says the intent: ${JSON.stringify(rows)}`);
+      assert(!lit.em.includes(w.answering), `said once, on the line under the bar: ${JSON.stringify(lit)}`);
       assert(lit.chip.startsWith(how === "fold" ? "gpt-6.1-terra-preview" : "gpt-6.1-terra"), JSON.stringify(lit));
-      // the status cut short beside the name is read whole over it
-      if (beside && how !== "fold") assert(lit.emCut && lit.tip.includes(intent), `the long status is the one cut, read whole on hover: ${JSON.stringify(lit)}`);
+      // the intent has its own line: whole where it fits, and where it
+      // is cut short it is read whole over it
+      assert(lit.pickCut ? lit.pickTip.includes(intent) : lit.pick.includes(intent), `the long intent is the one cut, read whole on hover: ${JSON.stringify(lit)}`);
     }
     // every status cut short says itself whole when pointed at
-    const cut = await page.evaluate(() => [...document.querySelectorAll(".rt-accts li:not(.rt-gap):not(.rt-sub) > em")]
-      .map((em, i) => [i, em.scrollWidth > em.clientWidth + 1]).filter(([, c]) => c).map(([i]) => i));
+    const said = ".rt-accts li:not(.rt-gap):not(.rt-sub) > :is(em, .pick)";
+    const cut = await page.evaluate((said) => [...document.querySelectorAll(said)]
+      .map((em, i) => [i, em.scrollWidth > em.clientWidth + 1]).filter(([, c]) => c).map(([i]) => i), said);
     for (const i of cut) {
-      const em = page.locator(".rt-accts li:not(.rt-gap):not(.rt-sub) > em").nth(i);
+      const em = page.locator(said).nth(i);
       await em.hover();
       const [text, tip, rest] = await em.evaluate((e) => [e.textContent, e.title, e.parentElement.classList.contains("rest") && !e.parentElement.classList.contains("on")]);
       assert(rest ? tip : tip === text, `a status cut short is read whole over it: ${JSON.stringify({ text, tip })}`);
     }
-    if (beside && how === "live" && lang === "en" && width === 1600) assert(cut.length >= 2, `this fixture cuts the intent's and the 429's status: ${cut}`);
+    if (beside && how === "live" && lang === "en" && width === 1600) assert(cut.length >= 1, `this fixture cuts the 429's status (the intent has a line of its own): ${cut}`);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert(wide <= 0, `no sideways scroll: ${wide}px`);
     if (process.env.ARTIFACT_DIR) {

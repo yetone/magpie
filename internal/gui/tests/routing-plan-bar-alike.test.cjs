@@ -10,7 +10,9 @@
 // key's month, as an account's (planSeat). Its words list every window in
 // one short run, shortest first ("5h 18% · 7d 62% · Month 68% left"), and
 // a shorter window used up is named with when it is back ("5h used up ·
-// back in 3 h 30 min"). Chen's numbers, his 5 hours used up and not, in
+// back in 3 h 30 min"). On the Routing page a card says its figure beside
+// its name and its other windows on the line under its bar, none twice
+// (chen on Discord, v0.1.5800). Chen's numbers, his 5 hours used up and not, in
 // each engine, in every language, at a window's width and at 420px, and
 // what is used as well as what is left. ARTIFACT_DIR=<dir> keeps a
 // screenshot of each.
@@ -111,6 +113,7 @@ const words = (page) => page.evaluate(() => {
   const n = (x) => countFormat.format(x);
   return {
     gone: shortWindow("5 hours") + " " + t("used up") + " · " + t("back in {d}", { d: t("{h} h {m} min", { h: 3, m: 30 }) }),
+    d330: t("{h} h {m} min", { h: 3, m: 30 }),
     k5: shortWindow("5 hours"), k7: shortWindow("7 days"), mo: shortWindow("Month"), wk: shortWindow("Weekly"),
     ccCredits: n(6.2) + " / " + n(30) + " " + t("credits"), wbCredits: n(10201.61) + " / " + n(13630) + " " + t("credits"),
     leftOf: t("{n} left", { n: "\u0000" }), usedOf: t("{n} used", { n: "\u0000" }),
@@ -153,8 +156,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const wantBar = quotaLeft ? mo : 100 - mo;
           assert.ok(!oc.nobar && Math.abs(oc.w - wantBar) <= 0.5, `${lang}: Opencode's bar is its month, ${wantBar}% (${oc.w}%)`);
           if (v === "usedUp") {
-            assert.ok(oc.st.includes(w.gone), `${lang}: "${oc.st}" names its 5 hours used up, ${w.gone}`);
-            assert.ok(!oc.wn.includes(w.k5 + " "), `${lang}: its 5 hours isn't listed again (${oc.wn})`);
+            // the 5 hours held it: it is named, with when it is back, beside
+            // the name or on the windows line, and only once
+            const named = (x) => x.includes(w.k5 + " ") && x.includes(w.d330);
+            assert.ok(named(oc.st) !== named(oc.wn), `${lang}: "${oc.st}" / "${oc.wn}" names its 5 hours used up once, back in ${w.d330}`);
+            assert.ok(!(oc.st.includes(w.k5 + " ") && oc.wn.includes(w.k5 + " ")), `${lang}: its 5 hours isn't listed again (${oc.st} / ${oc.wn})`);
           } else {
             assert.ok(!oc.st.includes(w.gone), `${lang}: "${oc.st}" has its 5 hours left`);
             assert.ok(oc.wn.includes(w.k5) && oc.wn.includes(w.k7), `${lang}: its windows are listed in the seat (${oc.wn})`);
@@ -162,11 +168,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // Command Code's fold: its credits, 20.7%, and its other windows in a short run
           const fold = page.locator(".rt-accts > li.rt-fold", { has: page.locator(".who", { hasText: new RegExp(`^${names[CC]}$`) }) });
           await fold.waitFor();
-          const ftext = await fold.evaluate((e) => e.querySelector("em").textContent);
+          const [ftext, fwins] = await fold.evaluate((e) => [e.querySelector(":scope > em").textContent, e.querySelector(":scope > .wins").textContent]);
           const share = (100 * 6.2) / 30;
           assert.ok(Math.abs((await filled(fold)) - (quotaLeft ? share : 100 - share)) <= 1.5, `${lang}: Command Code's bar is its credits`);
-          const ccRest = fillIn(quotaLeft ? w.leftOf : w.usedOf, `${w.k5} ${quotaLeft ? "73.3" : "26.7"}% · ${w.wk} ${quotaLeft ? "9.1" : "90.9"}%`);
-          assert.ok(ftext.includes(ccRest), `${lang}: Command Code's fold "${ftext}" lists ${ccRest}`);
+          // beside its name its credits, its other windows on the line under its bar
+          for (const [k, n] of [[w.k5, quotaLeft ? "73.3" : "26.7"], [w.wk, quotaLeft ? "9.1" : "90.9"]]) {
+            const said = k + " " + fillIn(quotaLeft ? w.leftOf : w.usedOf, n + "%");
+            assert.ok(fwins.includes(said), `${lang}: Command Code's fold's windows "${fwins}" list ${said}`);
+            assert.ok(!ftext.includes(k + " "), `${lang}: Command Code's fold "${ftext}" says ${k} again`);
+          }
           const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
           if (process.env.ARTIFACT_DIR) await page.locator("#view-routing").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `routing-${engine}-${lang}-${width}-${quotaLeft ? "left" : "used"}-${v}.png`) });

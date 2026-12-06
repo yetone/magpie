@@ -1,9 +1,12 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // YujunT46308 on X: the stage's seat showed a bar and one share, so they went
 // to Usage to see what was left. An account's seat now tells every window it
-// has under its status (name, what is used, when it starts again, as the
-// Usage page words them: the same winParts), and nothing for a seat with no
-// card of its own, whose figure is not guessed. In every language, at a
+// has (name, what is used, when it starts again, as the Usage page words
+// them: the same winParts): the longest, its bar's, beside its name as its
+// figure, and the others on the line under its bar, none said twice (chen
+// on Discord);
+// and nothing for a seat with no card of its own, whose figure is not
+// guessed. In every language, at a
 // window's width and at 420px, in both engines.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -80,15 +83,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.route("**/*", serve(lang, []));
             await page.goto("http://magpie.test/?view=routing");
             const seat = (who) => page.locator(".rt-accts li", { has: page.locator(".who", { hasText: who }) }).first();
-            await page.waitForFunction(() => [...document.querySelectorAll(".rt-accts li .wins span")].length >= 2);
+            await page.waitForFunction(() => [...document.querySelectorAll(".rt-accts li .wins span")].length >= 1);
             const wins = seat("work@example.com").locator(".wins > span");
-            assert.equal(await wins.count(), 2, "both windows, not only the first");
+            assert.equal(await wins.count(), 1, "the window beside the name is not said again under the bar");
             const got = await wins.evaluateAll((es) => es.map((e) => [e.querySelector(".k").textContent, e.querySelector("b").textContent, e.querySelector(".r")?.textContent]));
-            assert.deepEqual(got, words[lang]);
+            assert.deepEqual(got, words[lang].slice(0, 1));
+            // the longest, its bar's, beside its name: what is used
+            const figure = (await seat("work@example.com").locator(":scope > em").textContent()).trim();
+            assert.ok(figure.includes(words[lang][1][1]), `${lang}: ${figure}`);
+            assert.ok(!figure.includes(words[lang][0][1]), `${lang}: the 5h is said under the bar only: ${figure}`);
             // an account with no card of its own says nothing of windows it was not read for
             assert.equal(await seat("spare@example.com").locator(".wins > span").count(), 0);
             // every window in full on hover, with its reset
-            assert.match(await wins.nth(1).getAttribute("title"), /12/);
+            assert.match(await wins.nth(0).getAttribute("title"), /40/);
             // nothing runs off the seat at any width
             const over = await seat("work@example.com").evaluate((li) => li.scrollWidth > li.clientWidth + 1);
             assert.equal(over, false);

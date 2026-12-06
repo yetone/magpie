@@ -3,7 +3,8 @@
 // Discord: "回答了这个请求" beside the account, with the current session's
 // title, shows which session is using it). A row answering or that answered
 // the request shown says the title of that request's session after its
-// status, on one line cut short, the whole of it under the pointer. The
+// status, on its line under the bar (chen on Discord), cut short, the
+// whole of it under the pointer. The
 // title is the one the agent's own files give (Claude Code's by agent:id,
 // Codex's from its name index by thread id), read from
 // /api/gateway/session-titles once a session is new and with the list's
@@ -90,17 +91,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           };
           const say = (key) => page.evaluate(([lang, key]) => (lang !== "en" && I18N[lang]?.[key]) || key, [lang, key]);
           await page.goto("http://magpie.test/?view=routing");
-          const em = page.locator(".rt-accts li:not(.rt-fold) > em");
+          const em = page.locator(".rt-accts li:not(.rt-fold) > .pick");
 
           // in flight: answering…, then its session's title once asked for
           const answering = await say("answering…");
-          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > em")?.textContent === want, `${answering} · ${TITLE}`);
+          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > .pick")?.textContent === want, `${answering} · ${TITLE}`);
           assert.equal(await em.getAttribute("title"), `${answering} · ${TITLE}`, "the whole title under the pointer");
 
           // done: the trace's next update brings the request anew, and its title stays
           const answered = await say("answered this request");
           send(route(1, "s-1", true));
-          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > em")?.textContent === want, `${answered} · ${TITLE}`);
+          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > .pick")?.textContent === want, `${answered} · ${TITLE}`);
           assert.equal(await em.getAttribute("title"), `${answered} · ${TITLE}`);
           // one line, cut short at its column, the row and the page in their width
           // (the title's own span: a narrow stage lets the status wrap under the name)
@@ -128,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // a session its agent gave no title: the status alone
           const before = live.asked.length;
           send(route(2, "s-2", true));
-          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > em")?.textContent === want, answered);
+          await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > .pick")?.textContent === want, answered);
           await new Promise((r) => { const tick = () => live.asked.length > before ? r() : setTimeout(tick, 50); tick(); });
           await page.evaluate(() => new Promise((r) => setTimeout(r, 1500)));
           assert.equal(await em.textContent(), answered, "no title for a session with none");

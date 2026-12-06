@@ -2,7 +2,8 @@
 // When smart routing's decision model said which intent a turn is, and a
 // rule by that intent put the request's first where it is, that row says
 // the intent where an account's allowance goes (joey_xue on Discord); one
-// answering or that answered keeps saying so, the intent after it. A
+// answering or that answered says so on its line under the bar, the
+// intent after it, and its allowance beside its name (chen on Discord). A
 // route a rule put first by no intent, and every other row, still say
 // what they have left. In every language, and at a phone's width.
 const assert = require("node:assert/strict");
@@ -109,9 +110,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: the row that answered says so, then the intent`, async (t) => {
       const { page, errors } = await open(t, engine, lang, 1100, "answered");
       const want = `${w.answered} · ${w.picked}`;
-      await until(page, (p) => [...document.querySelectorAll(".rt-accts li em")].some((e) => e.textContent === p), want);
+      await until(page, (p) => [...document.querySelectorAll(".rt-accts li > .pick")].some((e) => e.textContent === p), want);
+      const picks = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".rt-accts li")]
+        .map((li) => [li.title.split("\n")[0], li.querySelector(":scope > .pick")?.textContent || ""])));
+      assert.equal(picks.b, want, JSON.stringify(picks));
+      assert.equal(picks.a, "", JSON.stringify(picks));
       const s = await said(page);
-      assert.equal(s.b, want, JSON.stringify(s));
+      assert(/\d/.test(s.b) && !s.b.includes(w.picked) && !s.b.includes(w.answered), `said once: ${JSON.stringify(s)}`);
       assert.deepEqual(errors, []);
     });
     test(`${engine} ${lang}: a rule by no intent leaves the row saying what it has left`, async (t) => {

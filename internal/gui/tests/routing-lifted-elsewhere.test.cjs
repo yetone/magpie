@@ -87,7 +87,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the three keys fold under their provider; the fold says one rests
         const fold = page.locator("li.rt-fold").first();
         await fold.waitFor();
-        const foldSaid = (await fold.locator("em").textContent()).trim();
+        // read once it has counted them (all three free, it would say
+        // nothing beside its count: chen on Discord)
+        await page.waitForFunction(() => document.querySelector("li.rt-fold > em")?.textContent.trim());
+        const foldSaid = (await fold.locator(":scope > em").textContent()).trim();
         await fold.click();
         const stage = (who) => page.locator("li", { has: page.locator(".who", { hasText: new RegExp(`^${who}$`) }) }).filter({ has: page.locator("code.mdl") });
         await stage("key a").first().waitFor({ state: "attached" });
@@ -108,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.notEqual((await page.locator(".rt-act .st").first().textContent()).trim(), actSaid, "Accounts and keys still counts key a resting");
         assert.notEqual((await stage("key c").locator("em").textContent()).trim(), sunkSaid, "key c still at the back after the lift");
         await fold.click(); // folded again, it counts none resting
-        assert.notEqual((await fold.locator("em").textContent()).trim(), foldSaid, "the fold still counts key a resting");
+        assert.notEqual((await fold.locator(":scope > em").textContent()).trim(), foldSaid, "the fold still counts key a resting");
         assert(!(await sideways(page)), "the page scrolls sideways");
         assert.deepEqual(errors, []);
       });

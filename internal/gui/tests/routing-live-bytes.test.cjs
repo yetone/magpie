@@ -83,8 +83,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(got[0], "2.0 KiB");
         assert.ok(got[1].includes(await say("{n} s", { n: 1 })) || got[1].includes(await say("{n} s", { n: 2 })), got[1]);
         const answering = await say("answering…");
-        await page.waitForFunction(() => /KiB/.test(document.querySelector(".rt-accts li.now em")?.textContent || ""));
-        let em = (await account.locator("em").textContent()).trim();
+        await page.waitForFunction(() => /KiB/.test(document.querySelector(".rt-accts li.now > .pick")?.textContent || ""));
+        let em = (await account.locator(":scope > .pick").textContent()).trim();
         assert.ok(em.startsWith(answering) && em.includes("2.0 KiB"), em);
 
         // more arrives, a rate is learned: the same cells change in place
@@ -107,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         send(route({ bytes: 3 * 1048576 + 600000, estTok: 1500, contentAt: Date.now() - 20000 }));
         await account.and(page.locator("li.quiet")).waitFor();
         assert.equal(await account.locator(".dot").evaluate((d) => getComputedStyle(d, "::after").animationName), "none");
-        em = (await account.locator("em").textContent()).trim();
+        em = (await account.locator(":scope > .pick").textContent()).trim();
         assert.ok(!em.includes(answering) && em.includes("3.6 MiB"), em);
         assert.ok((await cells())[2].includes(await say("{n} s", { n: 20 })) || (await cells())[2].includes(await say("{n} s", { n: 21 })), (await cells())[2]);
         // the page's second moves "ago" on without a trace answer
@@ -118,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         send(route({ bytes: 3 * 1048576 + 700000 }, true));
         await page.waitForFunction(() => !document.querySelector(".rt-metric.recv"));
         assert.equal(await page.locator(".rt-accts li.quiet").count(), 0);
-        em = (await account.locator("em").textContent()).trim();
+        em = (await account.locator(":scope > .pick").textContent()).trim();
         assert.ok(!/MiB/.test(em), em);
         assert.deepEqual(errors, []);
       });

@@ -79,19 +79,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const until = (f) => new Promise((r) => { const tick = () => f() ? r() : setTimeout(tick, 50); tick(); });
         const say = (key) => page.evaluate(([lang, key]) => (lang !== "en" && I18N[lang]?.[key]) || key, [lang, key]);
         await page.goto("http://magpie.test/?view=routing");
-        const em = page.locator(".rt-accts li:not(.rt-fold) > em");
         const answered = await say("answered this request");
 
         // drawn at once, its session not named yet; the page waits on with
         // the listing its routes were named by
-        await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > em")?.textContent === want, answered);
+        await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > .pick")?.textContent === want, answered);
         await until(() => waits().length >= 1);
         assert.match(waits()[0], /[?&]owners=0(&|$)/, `the page sends back the listing it has: ${waits()[0]}`);
         assert(!live.urls[0].includes("owners="), `the first trace has no listing to send back: ${live.urls[0]}`);
 
         // the listing is in: the same route again, now named, at the same seq
         send({ mine: true, now: new Date().toISOString(), seq: 1, owners: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [live.route("s-1")] });
-        await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > em")?.textContent === want, `${answered} · ${TITLE}`);
+        await page.waitForFunction((want) => document.querySelector(".rt-accts li:not(.rt-fold) > .pick")?.textContent === want, `${answered} · ${TITLE}`);
         await until(() => waits().length >= 2);
         assert.match(waits()[1], /[?&]owners=1(&|$)/, `the page sends back the listing that named it: ${waits()[1]}`);
         assert(waits()[1].includes("after=1"), `still after the same seq: ${waits()[1]}`);

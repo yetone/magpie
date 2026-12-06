@@ -82,7 +82,10 @@ async function open(t, engine, lang, width = 1100) {
   const ready = async () => {
     await page.goto("http://magpie.test/?view=routing");
     await page.locator(".rt-accts li.rt-sub").first().waitFor();
-    await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-fold em")?.textContent.trim());
+    // drawn once the route has been read: the row that answered it is lit
+    // (a fold of accounts all free to take requests says nothing beside
+    // its count, chen on Discord)
+    await page.waitForFunction(() => document.querySelector(".rt-accts li.on"));
   };
   await ready();
   const send = (...routes) => {

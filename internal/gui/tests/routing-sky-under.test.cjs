@@ -84,7 +84,7 @@ function serve(lang, live) {
 // over. The sky is over the cards (the owner, 11-09: "鸟要在卡片上面"), so
 // what sits at rest must sit beside the words, never on them.
 const covered = () => {
-  const words = [...document.querySelectorAll(".rt-stage .rt-node b, .rt-stage .rt-node small, .rt-stage .rt-node i, .rt-accts li:not(.rt-gap) > b, .rt-accts li:not(.rt-gap) > em, .rt-accts li.rt-sub > b")]
+  const words = [...document.querySelectorAll(".rt-stage .rt-node b, .rt-stage .rt-node small, .rt-stage .rt-node i, .rt-accts li:not(.rt-gap) > b, .rt-accts li:not(.rt-gap) > em, .rt-accts li:not(.rt-gap) > .pick, .rt-accts li.rt-sub > b")]
     .map((w) => [w, w.getBoundingClientRect()]).filter(([, r]) => r.width && r.height);
   const things = [...document.querySelectorAll(".rt-sky .rt-flier:not(.away) :is(.body, .tail, .wing, .belly), .rt-sky .pkt:not([visibility])")];
   const out = [];
@@ -152,11 +152,13 @@ const dots = () => {
 };
 
 // the row the intent picked: what it says, and whether its name kept room
+// (beside its name while it waits, on its line under the bar once it
+// answers: chen on Discord)
 const intentRow = (intent) => {
-  const em = [...document.querySelectorAll(".rt-accts li > em")].find((e) => e.textContent.includes(intent));
+  const em = [...document.querySelectorAll(".rt-accts li > :is(em, .pick)")].find((e) => e.textContent.includes(intent));
   if (!em) return null;
   const li = em.parentElement, b = li.querySelector(":scope > b"), e = em.getBoundingClientRect(), l = li.getBoundingClientRect();
-  return { emRight: e.right, liRight: l.right, cardRight: document.querySelector(".rt").getBoundingClientRect().right, name: b.getBoundingClientRect().width, title: em.title, text: em.textContent, cut: em.scrollWidth > em.clientWidth + 1, wraps: getComputedStyle(em).whiteSpace !== "nowrap" };
+  return { emRight: e.right, liRight: l.right, cardRight: document.querySelector(".rt").getBoundingClientRect().right, name: b.getBoundingClientRect().width, title: em.title, text: em.textContent, cut: em.scrollWidth > em.clientWidth + 1, wraps: getComputedStyle(em).whiteSpace !== "nowrap", pick: em.classList.contains("pick") };
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -212,7 +214,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(row, "the row the intent picked says the intent");
         assert(row.emRight <= row.liRight + .5, `the intent runs off its row: ${JSON.stringify(row)}`);
         assert(row.liRight <= row.cardRight + .5, `the row runs off the stage's card: ${JSON.stringify(row)}`);
-        if (width >= 1600) assert(!row.wraps, `a wide list says it on the name's line: ${JSON.stringify(row)}`);
+        if (width >= 1600) assert(!row.wraps, `a wide list says it on one line: ${JSON.stringify(row)}`);
         if (!row.wraps) {
           assert(row.name >= 60, `the row's name keeps room beside the intent: ${JSON.stringify(row)}`);
           assert(row.cut, `a long intent is cut short on one line: ${JSON.stringify(row)}`);
