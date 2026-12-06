@@ -592,8 +592,19 @@ row, shows the windows of the accounts signed in on that computer the same
 way (`remoteWinsOf` in `client.js`): the Usage page's cards with `from`
 whose provider id is the remote's, a slash and the card's. The computer
 that holds the account tells its usage; this one reads nothing new. A
-Claude model's row is told Claude's cards alone and a ChatGPT model's
-Codex's; with more than one card the account's user leads each window. A
+model is told the cards of the provider serving it there, by its id's path
+as routing weighs it (`remoteFamily`, as `provider.RemoteSeat`): a
+`codex/gpt-…` model Codex's, a `kimi/…` one Kimi's plan, a nested
+`relay/strata/m` relay/strata's if that card is there, else relay's; any
+card kind with windows. A model with no path goes by its name (Claude's
+or Codex's) or else is told every subscription card. With more than one
+card the account's user leads each window. On the stage, a remote member
+routing didn't weigh (not `known`: no card of it read yet, held, or not
+one `RemoteSeat` can weigh) says its first window or why its card can't be
+read, every window in the row's
+tooltip, where it said "one key" before (Yi_timeL on X: the ChatGPT
+members of a group said "one key" under Claude members with their week;
+`routing-remote-stage.test.cjs`). A
 remote whose read failed, or whose card of the row's family failed there
 (the remote read, its Claude's read didn't), shows "Allowance unavailable"
 with the reason on hover, never a figure and never nothing; a remote that

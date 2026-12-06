@@ -3747,7 +3747,7 @@ function routingPage(part) {
       // of its own under its windows (chen on Discord: beside the row's
       // figure it ran to two lines on a fold of accounts); the row's own
       // status stays what it has left, as on a row not picked
-      let s, b, p = "", named = "", figure = null;
+      let s, b, p = "", named = "", figure = null, far = [];
       if (!w.unlisted && !resting && !w.window) {
         // a row another request weighed, answering that one: the header
         // tells of this request, so it says the answer is not this one's
@@ -3799,6 +3799,10 @@ function routingPage(part) {
           : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
           : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
       } else if (w.kind === "account") s = (!day && (winsOf(w, card)[0] || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+      // another computer's magpie not weighed here: its card as the Usage
+      // page read it from there, or why it couldn't (Yi_timeL on X: its
+      // ChatGPT said "one key" under a Claude with its week)
+      else if (!day && (far = remoteWinsOf(w)).length) s = far[0].text;
       else if (w.routing === "usage") s = t("{n} tokens lately", { n: tokens(w.tokens || 0) });
       else if (w.aside) s = t("{api} only · after the others", { api: API[w.speaks] || w.speaks || t("any API") });
       else if (w.speaks) s = t("{api} only", { api: API[w.speaks] || w.speaks });
@@ -3833,7 +3837,7 @@ function routingPage(part) {
       // an account's windows each, with when they reset, in its tooltip
       // (#1835), as the windows line under the bar says them. Live only, as
       // the list's are (winsOf).
-      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w)].filter(Boolean))].join("\n");
+      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w), ...far.map((x) => x.title || x.text)].filter(Boolean))].join("\n");
       if (row.li.title !== tip) row.li.title = tip;
       // every window the account has, each with what it has left (or used,
       // as the Usage page's setting says) and when it starts again, in the
@@ -5924,20 +5928,39 @@ function routingPage(part) {
   // as the Usage page has read them from there: its cards are app.js's
   // quotas with `from`, their provider id the remote's, a slash, and the
   // card's. The computer that holds the account tells its usage, and the
-  // row says which account when the remote has more than one. A model of
-  // Claude's is told Claude's cards alone, ChatGPT's Codex's. A remote
-  // whose read failed says it is unknown, never 0 or nothing.
+  // row says which account when the remote has more than one. A model is
+  // told the cards of the provider serving it there, by its id's path as
+  // routing weighs it (RemoteSeat): "codex/gpt-6.2-sol" ChatGPT's,
+  // "relay/strata/m" relay/strata's, else relay's; any subscription,
+  // plan or key with windows, a Gemini's, a Kimi's or a GLM's as well as
+  // Claude's (Yi_timeL on X: a ChatGPT row said "one key"). A model with
+  // no path goes by its name. A remote whose read failed says it is
+  // unknown, never 0 or nothing.
   const REMOTE_FAMILY = [[/^claude/i, "claude"], [/^(gpt|codex|o\d)/i, "codex"]];
+  function remoteFamily(w, mine) {
+    const m = String(w.model || "");
+    let i = m.lastIndexOf("/");
+    if (i <= 0) {
+      const fam = REMOTE_FAMILY.find(([re]) => re.test(m))?.[1];
+      return fam ? w.provider + "/" + fam : "";
+    }
+    const own = w.provider + "/" + m.slice(0, i);
+    for (; i > 0; i = m.lastIndexOf("/", i - 1)) {
+      const id = w.provider + "/" + m.slice(0, i);
+      if (mine.some((q) => q.provider === id)) return id;
+    }
+    return own;
+  }
   function remoteWinsOf(w) {
     if (w.preset !== "remote-magpie" || w.kind === "account" || !Array.isArray(quotas)) return [];
-    const fam = REMOTE_FAMILY.find(([re]) => re.test(w.model || ""))?.[1];
-    const mine = quotas.filter((q) => q.from && q.kind === "subscription" && (q.provider === w.provider || q.provider.startsWith(w.provider + "/")));
-    const cards = mine.filter((q) => q.provider !== w.provider && !q.error && q.windows?.length && (!fam || q.provider === w.provider + "/" + fam));
+    const mine = quotas.filter((q) => q.from && (q.provider === w.provider || q.provider.startsWith(w.provider + "/")));
+    const fam = remoteFamily(w, mine), ofFam = (q) => q.provider !== w.provider && (fam ? q.provider === fam : q.kind === "subscription");
+    const cards = mine.filter((q) => ofFam(q) && !q.error && q.windows?.length);
     if (!cards.length) {
       // the remote's own card, saying why nothing was read from it, or
       // the account's card there saying its read failed (Usage shows it)
       const bad = mine.find((q) => q.provider === w.provider && q.error)
-        || mine.find((q) => q.provider !== w.provider && q.error && (!fam || q.provider === w.provider + "/" + fam));
+        || mine.find((q) => ofFam(q) && q.error);
       return bad ? [{ text: t("Allowance unavailable — hover for why"), title: bad.error }] : [];
     }
     const out = [];
