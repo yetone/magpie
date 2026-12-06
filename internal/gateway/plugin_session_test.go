@@ -13,16 +13,17 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// A plugin's fetch is told the session the agent named and the subagent a
-// request is of (SessionToPluginHeader, SubagentToPluginHeader): the
-// agent's own headers never reach a plugin, so Devin's cache keepalive
+// A plugin's fetch is told the session the agent named, the subagent a
+// request is of, and for nested subagents its immediate parent subagent
+// (SessionToPluginHeader, SubagentToPluginHeader, ParentSubagentToPluginHeader):
+// the agent's own headers never reach a plugin, so Devin's cache keepalive
 // keyed Claude Code Auto's permission check by its text alone, and a check
 // whose history grew kept its older pings running beside the new ones
 // (magpie-community/plugins#620, zelong77). The same holds for Codex's
-// spawned subagents (thread-id / turn metadata) and OpenCode's subagents
-// (x-opencode-parent-session-id / x-opencode-session-id). The headers
-// reach the plugin and never the vendor; a request that names no session
-// has neither.
+// spawned subagents (thread-id / turn metadata / parent_thread_id) and
+// OpenCode's subagents (x-opencode-parent-session-id / x-opencode-session-id).
+// The headers reach the plugin and never the vendor; a request that names no
+// session has none.
 func TestPluginToldTheSession(t *testing.T) {
 	var mu sync.Mutex
 	var got []http.Header
@@ -59,7 +60,7 @@ func TestPluginToldTheSession(t *testing.T) {
 	}))
 
 	srv := New().Handler()
-	check := func(t *testing.T, name, endpoint, body string, headers map[string]string, wantSession, wantSubagent string) {
+	check := func(t *testing.T, name, endpoint, body string, headers map[string]string, wantSession, wantSubagent, wantParent string) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
 			mu.Lock()
@@ -94,6 +95,7 @@ func TestPluginToldTheSession(t *testing.T) {
 				}{
 					{"X-Saw-Session", "session", wantSession},
 					{"X-Saw-Subagent", "subagent", wantSubagent},
+					{"X-Saw-Parent-Subagent", "parent-subagent", wantParent},
 				} {
 					vs := h.Values(pair.hdr)
 					if pair.want == "" {
@@ -108,39 +110,49 @@ func TestPluginToldTheSession(t *testing.T) {
 		})
 	}
 
+	tooLong := strings.Repeat("a", 129)
+
 	// to a model on Anthropic Messages, relayed, and to one on Chat,
 	// translated, unstreamed as Claude Code's permission check asks
 	for _, model := range []string{"fake-claude", "fake-1"} {
 		for _, tc := range []struct {
-			name              string
-			headers           map[string]string
-			session, subagent string // "" for not told
+			name                      string
+			headers                   map[string]string
+			session, subagent, parent string // "" for not told
 		}{
-			{"claude code's lead", map[string]string{"X-Claude-Code-Session-Id": "cc-s1"}, "cc-s1", ""},
-			{"claude code's subagent", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7"}, "cc-s1", "agent-7"},
-			{"claude code's subagent without session", map[string]string{"X-Claude-Code-Agent-Id": "agent-7"}, "", "agent-7"},
-			{"magpie's own session header first", map[string]string{"X-Magpie-Session": "mine", "X-Claude-Code-Session-Id": "cc-s1"}, "mine", ""},
-			{"opencode", map[string]string{"X-Opencode-Session": "ses_1"}, "ses_1", ""},
-			{"grok build", map[string]string{"X-Grok-Session-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", ""},
-			{"grok build before a session", map[string]string{"X-Grok-Session-Id": "", "X-Grok-Conv-Id": "", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "", ""},
-			{"grok build's summary after a turn", map[string]string{"X-Grok-Session-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Id": "turn-summary-13e02e3a-ea1e-46b8-9feb-0d3a5bea73a2", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "", ""},
-			{"no session named", nil, "", ""},
+			{"claude code's lead", map[string]string{"X-Claude-Code-Session-Id": "cc-s1"}, "cc-s1", "", ""},
+			{"claude code's subagent", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7"}, "cc-s1", "agent-7", ""},
+			{"claude code's subagent without session", map[string]string{"X-Claude-Code-Agent-Id": "agent-7"}, "", "agent-7", ""},
+			{"claude code's nested grandchild", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-9", "X-Claude-Code-Parent-Agent-Id": "agent-7"}, "cc-s1", "agent-9", "agent-7"},
+			{"claude code's nested grandchild without session", map[string]string{"X-Claude-Code-Agent-Id": "agent-9", "X-Claude-Code-Parent-Agent-Id": "agent-7"}, "", "agent-9", "agent-7"},
+			{"claude code's self-parent is omitted", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7", "X-Claude-Code-Parent-Agent-Id": "agent-7"}, "cc-s1", "agent-7", ""},
+			{"claude code's parent matching root session is omitted", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7", "X-Claude-Code-Parent-Agent-Id": "cc-s1"}, "cc-s1", "agent-7", ""},
+			{"claude code's overlong parent is ignored", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7", "X-Claude-Code-Parent-Agent-Id": tooLong}, "cc-s1", "agent-7", ""},
+			{"claude code's control-char parent is ignored", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7", "X-Claude-Code-Parent-Agent-Id": "bad\nid"}, "cc-s1", "agent-7", ""},
+			{"claude code's orphan parent on lead is omitted", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Parent-Agent-Id": "agent-7"}, "cc-s1", "", ""},
+			{"claude code's forged X-Magpie-Parent-Subagent on lead is dropped", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Magpie-Parent-Subagent": "forged"}, "cc-s1", "", ""},
+			{"claude code's forged X-Magpie-Parent-Subagent on direct child is dropped", map[string]string{"X-Claude-Code-Session-Id": "cc-s1", "X-Claude-Code-Agent-Id": "agent-7", "X-Magpie-Parent-Subagent": "forged"}, "cc-s1", "agent-7", ""},
+			{"magpie's own session header first", map[string]string{"X-Magpie-Session": "mine", "X-Claude-Code-Session-Id": "cc-s1"}, "mine", "", ""},
+			{"opencode", map[string]string{"X-Opencode-Session": "ses_1"}, "ses_1", "", ""},
+			{"grok build", map[string]string{"X-Grok-Session-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "", ""},
+			{"grok build before a session", map[string]string{"X-Grok-Session-Id": "", "X-Grok-Conv-Id": "", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "", "", ""},
+			{"grok build's summary after a turn", map[string]string{"X-Grok-Session-Id": "01f3b2c8-7d44-4e1a-9c60-5a12edf75ce8", "X-Grok-Conv-Id": "turn-summary-13e02e3a-ea1e-46b8-9feb-0d3a5bea73a2", "X-Grok-Conv-Group-Id": "b6170fa2-4ecd-4f0b-a318-c7d2a12fcef8"}, "", "", ""},
+			{"no session named", nil, "", "", ""},
 		} {
 			body := `{"model":"` + pid + `/` + model + `","max_tokens":64,"stream":false,"messages":[{"role":"user","content":"hi"}]}`
-			check(t, model+", "+tc.name, "/v1/messages", body, tc.headers, tc.session, tc.subagent)
+			check(t, model+", "+tc.name, "/v1/messages", body, tc.headers, tc.session, tc.subagent, tc.parent)
 		}
 	}
 
 	// Codex over Responses: relayed (fake-resp) and translated to Chat
 	// (fake-1, where client_metadata is gone from the outgoing body).
 	codexUA := "codex_exec/0.159.3 (Mac OS 26.7.0; arm64) dumb (codex_exec; 0.159.3)"
-	tooLong := strings.Repeat("a", 129)
 	for _, model := range []string{"fake-resp", "fake-1"} {
 		for _, tc := range []struct {
-			name              string
-			headers           map[string]string
-			clientMeta        string // optional JSON for body.client_metadata
-			session, subagent string
+			name                      string
+			headers                   map[string]string
+			clientMeta                string // optional JSON for body.client_metadata
+			session, subagent, parent string
 		}{
 			{
 				name: "codex lead",
@@ -170,6 +182,48 @@ func TestPluginToldTheSession(t *testing.T) {
 				clientMeta: `{"session_id":"codex-root","thread_id":"codex-child-1","x-codex-parent-thread-id":"codex-root","x-openai-subagent":"collab_spawn"}`,
 				session:    "codex-root",
 				subagent:   "codex-child-1",
+			},
+			{
+				name: "codex nested grandchild",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-grand-1",
+					"x-codex-parent-thread-id": "codex-child-1",
+					"x-openai-subagent":        "collab_spawn",
+					"x-codex-window-id":        "codex-grand-1:0",
+					"x-codex-turn-metadata":    `{"session_id":"codex-root","thread_id":"codex-grand-1","parent_thread_id":"codex-child-1","subagent_kind":"thread_spawn"}`,
+				},
+				clientMeta: `{"session_id":"codex-root","thread_id":"codex-grand-1","x-codex-parent-thread-id":"codex-child-1","x-openai-subagent":"collab_spawn","x-codex-turn-metadata":"{\"session_id\":\"codex-root\",\"thread_id\":\"codex-grand-1\",\"parent_thread_id\":\"codex-child-1\",\"subagent_kind\":\"thread_spawn\"}"}`,
+				session:    "codex-root",
+				subagent:   "codex-grand-1",
+				parent:     "codex-child-1",
+			},
+			{
+				name: "codex nested grandchild via flat client_metadata only",
+				headers: map[string]string{
+					"User-Agent":        "lobehub-desktop/0.169.0 (Mac OS 26.5.0; arm64) unknown (lobehub-desktop; 2.1.40)",
+					"originator":        "lobehub-desktop",
+					"session-id":        "codex-root",
+					"x-codex-window-id": "codex-grand-2:0",
+				},
+				clientMeta: `{"thread_id":"codex-grand-2","x-codex-parent-thread-id":"codex-child-1","x-openai-subagent":"thread_spawn"}`,
+				session:    "codex-root",
+				subagent:   "codex-grand-2",
+				parent:     "codex-child-1",
+			},
+			{
+				name: "codex nested grandchild via nested turn-metadata in client_metadata only",
+				headers: map[string]string{
+					"User-Agent":        codexUA,
+					"session-id":        "codex-root",
+					"x-codex-window-id": "codex-grand-3:0",
+				},
+				clientMeta: `{"x-codex-turn-metadata":"{\"session_id\":\"codex-root\",\"thread_id\":\"codex-grand-3\",\"parent_thread_id\":\"codex-child-1\",\"subagent_kind\":\"collab_spawn\"}"}`,
+				session:    "codex-root",
+				subagent:   "codex-grand-3",
+				parent:     "codex-child-1",
 			},
 			{
 				name: "codex body client_metadata only with custom originator",
@@ -204,6 +258,32 @@ func TestPluginToldTheSession(t *testing.T) {
 					"x-codex-parent-thread-id": "codex-root",
 					"x-openai-subagent":        "thread_title",
 					"x-codex-window-id":        "codex-title-1:0",
+				},
+				session: "codex-root",
+			},
+			{
+				name: "codex helper thread_title with parent header is not a subagent",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-title-2",
+					"x-codex-parent-thread-id": "codex-child-1",
+					"x-openai-subagent":        "thread_title",
+					"x-codex-window-id":        "codex-title-2:0",
+				},
+				session: "codex-root",
+			},
+			{
+				name: "codex helper memory_consolidation with parent header is not a subagent",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-mem-1",
+					"x-codex-parent-thread-id": "codex-child-1",
+					"x-openai-subagent":        "memory_consolidation",
+					"x-codex-window-id":        "codex-mem-1:0",
 				},
 				session: "codex-root",
 			},
@@ -244,6 +324,20 @@ func TestPluginToldTheSession(t *testing.T) {
 				session: "codex-root",
 			},
 			{
+				name: "codex self-parent is omitted",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-grand-1",
+					"x-codex-parent-thread-id": "codex-grand-1",
+					"x-openai-subagent":        "collab_spawn",
+					"x-codex-window-id":        "codex-grand-1:0",
+				},
+				session:  "codex-root",
+				subagent: "codex-grand-1",
+			},
+			{
 				name: "codex subagent with explicit X-Magpie-Session matching child thread keeps subagent",
 				headers: map[string]string{
 					"User-Agent":               codexUA,
@@ -257,6 +351,22 @@ func TestPluginToldTheSession(t *testing.T) {
 				},
 				session:  "codex-child-1",
 				subagent: "codex-child-1",
+			},
+			{
+				name: "codex grandchild with explicit X-Magpie-Session matching child thread keeps subagent and parent",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"X-Magpie-Session":         "codex-grand-1",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-grand-1",
+					"x-codex-parent-thread-id": "codex-child-1",
+					"x-openai-subagent":        "collab_spawn",
+					"x-codex-window-id":        "codex-grand-1:0",
+				},
+				session:  "codex-grand-1",
+				subagent: "codex-grand-1",
+				parent:   "codex-child-1",
 			},
 			{
 				name: "codex malformed metadata thread falls back to valid thread-id header",
@@ -273,6 +383,22 @@ func TestPluginToldTheSession(t *testing.T) {
 				subagent: "codex-child-4",
 			},
 			{
+				name: "codex malformed metadata parent falls back to valid header",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-grand-4",
+					"x-codex-parent-thread-id": "codex-child-1",
+					"x-openai-subagent":        "collab_spawn",
+					"x-codex-window-id":        "codex-grand-4:0",
+					"x-codex-turn-metadata":    `{"session_id":"codex-root","thread_id":"codex-grand-4","parent_thread_id":"bad\nid"}`,
+				},
+				session:  "codex-root",
+				subagent: "codex-grand-4",
+				parent:   "codex-child-1",
+			},
+			{
 				name: "codex overlong thread-id is ignored",
 				headers: map[string]string{
 					"User-Agent":        codexUA,
@@ -283,6 +409,20 @@ func TestPluginToldTheSession(t *testing.T) {
 					"x-codex-window-id": "codex-root:0",
 				},
 				session: "codex-root",
+			},
+			{
+				name: "codex overlong parent thread-id is ignored",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-grand-5",
+					"x-codex-parent-thread-id": tooLong,
+					"x-openai-subagent":        "collab_spawn",
+					"x-codex-window-id":        "codex-grand-5:0",
+				},
+				session:  "codex-root",
+				subagent: "codex-grand-5",
 			},
 			{
 				name: "codex forged X-Magpie-Subagent on lead is dropped",
@@ -296,13 +436,40 @@ func TestPluginToldTheSession(t *testing.T) {
 				},
 				session: "codex-root",
 			},
+			{
+				name: "codex forged X-Magpie-Parent-Subagent on lead is dropped",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-root",
+					"X-Magpie-Parent-Subagent": "forged",
+					"x-codex-window-id":        "codex-root:0",
+				},
+				session: "codex-root",
+			},
+			{
+				name: "codex forged X-Magpie-Parent-Subagent on direct child is dropped",
+				headers: map[string]string{
+					"User-Agent":               codexUA,
+					"originator":               "codex_exec",
+					"session-id":               "codex-root",
+					"thread-id":                "codex-child-1",
+					"x-codex-parent-thread-id": "codex-root",
+					"x-openai-subagent":        "collab_spawn",
+					"X-Magpie-Parent-Subagent": "forged",
+					"x-codex-window-id":        "codex-child-1:0",
+				},
+				session:  "codex-root",
+				subagent: "codex-child-1",
+			},
 		} {
 			body := `{"model":"` + pid + `/` + model + `","stream":true,"input":[{"role":"user","content":"hi"}]`
 			if tc.clientMeta != "" {
 				body += `,"client_metadata":` + tc.clientMeta
 			}
 			body += `}`
-			check(t, model+", "+tc.name, "/v1/responses", body, tc.headers, tc.session, tc.subagent)
+			check(t, model+", "+tc.name, "/v1/responses", body, tc.headers, tc.session, tc.subagent, tc.parent)
 		}
 	}
 
@@ -312,9 +479,9 @@ func TestPluginToldTheSession(t *testing.T) {
 	oc1UA := "opencode/1.19.6 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4"
 	for _, model := range []string{"fake-1", "fake-claude"} {
 		for _, tc := range []struct {
-			name              string
-			headers           map[string]string
-			session, subagent string
+			name                      string
+			headers                   map[string]string
+			session, subagent, parent string
 		}{
 			{
 				name: "opencode 2 lead",
@@ -351,6 +518,35 @@ func TestPluginToldTheSession(t *testing.T) {
 				},
 				session:  "ses_root",
 				subagent: "ses_child",
+			},
+			{
+				name: "opencode 2 nested grandchild with root affinity",
+				headers: map[string]string{
+					"User-Agent":                   oc2UA,
+					"x-opencode-session":           "ses_root",
+					"x-opencode-session-id":        "ses_grand",
+					"x-opencode-parent-session-id": "ses_child",
+					"x-parent-session-id":          "ses_child",
+					"x-session-affinity":           "ses_root",
+					"x-session-id":                 "ses_root",
+				},
+				session:  "ses_root",
+				subagent: "ses_grand",
+				parent:   "ses_child",
+			},
+			{
+				name: "opencode 2 nested grandchild with immediate-parent affinity",
+				headers: map[string]string{
+					"User-Agent":                   oc2UA,
+					"x-opencode-session":           "ses_child",
+					"x-opencode-session-id":        "ses_grand",
+					"x-opencode-parent-session-id": "ses_child",
+					"x-parent-session-id":          "ses_child",
+					"x-session-affinity":           "ses_child",
+					"x-session-id":                 "ses_child",
+				},
+				session:  "ses_child",
+				subagent: "ses_grand",
 			},
 			{
 				name: "opencode 1 lead",
@@ -429,13 +625,13 @@ func TestPluginToldTheSession(t *testing.T) {
 			},
 		} {
 			body := `{"model":"` + pid + `/` + model + `","stream":true,"messages":[{"role":"user","content":"hi"}]}`
-			check(t, model+", "+tc.name, "/v1/chat/completions", body, tc.headers, tc.session, tc.subagent)
+			check(t, model+", "+tc.name, "/v1/chat/completions", body, tc.headers, tc.session, tc.subagent, tc.parent)
 		}
 	}
 
 	// Codex's Responses WebSocket (responses_ws.go): the handshake carries
-	// session-id, thread-id and x-openai-subagent (codex-rs
-	// build_websocket_headers), and each turn is served as its POST is
+	// session-id, thread-id, x-codex-parent-thread-id and x-openai-subagent
+	// (codex-rs build_websocket_headers), and each turn is served as its POST is
 	t.Run("codex subagent over the responses websocket", func(t *testing.T) {
 		mu.Lock()
 		got = nil
@@ -444,7 +640,8 @@ func TestPluginToldTheSession(t *testing.T) {
 		c, resp, err := dialSock(t, ts, "/v1/responses", http.Header{
 			"User-Agent": {codexUA}, "Originator": {"codex_exec"},
 			"Session-Id": {"codex-root"}, "Thread-Id": {"codex-child-ws"},
-			"X-Openai-Subagent": {"collab_spawn"}, "X-Codex-Window-Id": {"codex-child-ws:0"},
+			"X-Codex-Parent-Thread-Id": {"codex-root"},
+			"X-Openai-Subagent":        {"collab_spawn"}, "X-Codex-Window-Id": {"codex-child-ws:0"},
 		})
 		if err != nil {
 			code := 0
@@ -453,7 +650,7 @@ func TestPluginToldTheSession(t *testing.T) {
 			}
 			t.Fatalf("%v (%d)", err, code)
 		}
-		out := c.turn(`{"type":"response.create","model":"` + pid + `/fake-resp","stream":true,"input":[{"role":"user","content":"hi"}],"client_metadata":{"session_id":"codex-root","thread_id":"codex-child-ws","x-openai-subagent":"collab_spawn"}}`)
+		out := c.turn(`{"type":"response.create","model":"` + pid + `/fake-resp","stream":true,"input":[{"role":"user","content":"hi"}],"client_metadata":{"session_id":"codex-root","thread_id":"codex-child-ws","x-codex-parent-thread-id":"codex-root","x-openai-subagent":"collab_spawn"}}`)
 		if last(out).Get("type").String() != "response.completed" {
 			t.Fatalf("%v", out)
 		}
@@ -471,17 +668,59 @@ func TestPluginToldTheSession(t *testing.T) {
 			if s, a := h.Values("X-Saw-Session"), h.Values("X-Saw-Subagent"); !slices.Equal(s, []string{"codex-root"}) || !slices.Equal(a, []string{"codex-child-ws"}) {
 				t.Errorf("the plugin was told session %q, subagent %q; want codex-root, codex-child-ws", s, a)
 			}
+			if p := h.Values("X-Saw-Parent-Subagent"); len(p) > 0 {
+				t.Errorf("the plugin was told parent-subagent %q for depth-1 subagent; want omitted", p)
+			}
 		}
 	})
 
-	// magpie's own ask made while a Codex subagent's turn is out (a web
+	t.Run("codex nested subagent over the responses websocket", func(t *testing.T) {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+		_, ts := sockServer(t)
+		c, resp, err := dialSock(t, ts, "/v1/responses", http.Header{
+			"User-Agent": {codexUA}, "Originator": {"codex_exec"},
+			"Session-Id": {"codex-root"}, "Thread-Id": {"codex-grand-ws"},
+			"X-Codex-Parent-Thread-Id": {"codex-child-ws"},
+			"X-Openai-Subagent":        {"collab_spawn"}, "X-Codex-Window-Id": {"codex-grand-ws:0"},
+		})
+		if err != nil {
+			code := 0
+			if resp != nil {
+				code = resp.StatusCode
+			}
+			t.Fatalf("%v (%d)", err, code)
+		}
+		out := c.turn(`{"type":"response.create","model":"` + pid + `/fake-resp","stream":true,"input":[{"role":"user","content":"hi"}],"client_metadata":{"session_id":"codex-root","thread_id":"codex-grand-ws","x-codex-parent-thread-id":"codex-child-ws","x-openai-subagent":"collab_spawn"}}`)
+		if last(out).Get("type").String() != "response.completed" {
+			t.Fatalf("%v", out)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) == 0 {
+			t.Fatal("the vendor got nothing")
+		}
+		for _, h := range got {
+			for k, vs := range h {
+				if strings.HasPrefix(strings.ToLower(k), "x-magpie-") {
+					t.Errorf("the vendor got %s: %q", k, vs)
+				}
+			}
+			if s, a, p := h.Values("X-Saw-Session"), h.Values("X-Saw-Subagent"), h.Values("X-Saw-Parent-Subagent"); !slices.Equal(s, []string{"codex-root"}) || !slices.Equal(a, []string{"codex-grand-ws"}) || !slices.Equal(p, []string{"codex-child-ws"}) {
+				t.Errorf("the plugin was told session %q, subagent %q, parent-subagent %q; want codex-root, codex-grand-ws, codex-child-ws", s, a, p)
+			}
+		}
+	})
+
+	// magpie's own ask made while a Codex nested subagent's turn is out (a web
 	// search, searchWith) enters serve again on that turn's context: serve
 	// tells the plugin the ask's own subagent, none, not the turn's
 	t.Run("a re-entry from a codex subagent's turn", func(t *testing.T) {
 		mu.Lock()
 		got = nil
 		mu.Unlock()
-		ctx := context.WithValue(withCodexPluginSubagent(context.Background(), "codex-child-1"), callerCtx{}, caller{agent: "codex"})
+		ctx := context.WithValue(withCodexPluginSubagent(context.Background(), "codex-grand-1", "codex-child-1"), callerCtx{}, caller{agent: "codex"})
 		r := httptest.NewRequestWithContext(ownAsk(magpieChose(ctx)), "POST", "http://magpie/v1/messages", nil)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("User-Agent", SearchAgent)
@@ -499,30 +738,44 @@ func TestPluginToldTheSession(t *testing.T) {
 			if v := h.Values("X-Saw-Subagent"); len(v) > 0 {
 				t.Errorf("the plugin was told subagent %q for magpie's own ask; want omitted", v)
 			}
+			if v := h.Values("X-Saw-Parent-Subagent"); len(v) > 0 {
+				t.Errorf("the plugin was told parent-subagent %q for magpie's own ask; want omitted", v)
+			}
 		}
 	})
 }
 
 func TestPluginSessionEdges(t *testing.T) {
 	// Re-entering serve (as searchWith does) overwrites the outer Codex
-	// subagent in ctx with "".
-	outer := withCodexPluginSubagent(context.Background(), "codex-child-1")
-	inner := withCodexPluginSubagent(outer, "")
+	// subagent and parent subagent in ctx with "".
+	outer := withCodexPluginSubagent(context.Background(), "codex-grand-1", "codex-child-1")
+	inner := withCodexPluginSubagent(outer, "", "")
 	in := http.Header{"User-Agent": []string{SearchAgent}}
-	if s, sub := pluginSessionOf(inner, in, nil); s != "" || sub != "" {
-		t.Errorf("inner search got (%q, %q); want (\"\", \"\")", s, sub)
+	if s, sub, parent := pluginSessionOf(inner, in, nil); s != "" || sub != "" || parent != "" {
+		t.Errorf("inner search got (%q, %q, %q); want (\"\", \"\", \"\")", s, sub, parent)
 	}
 
 	// Bypassing serve (as count_tokens does) still derives Codex subagent
-	// from incoming headers and callerCtx.
+	// and parent subagent from incoming headers and callerCtx.
 	ctx := context.WithValue(context.Background(), callerCtx{}, caller{agent: "codex"})
 	codexHdr := http.Header{
-		"Session-Id":        []string{"codex-root"},
-		"Thread-Id":         []string{"codex-child-9"},
-		"X-Openai-Subagent": []string{"collab_spawn"},
+		"Session-Id":               []string{"codex-root"},
+		"Thread-Id":                []string{"codex-child-9"},
+		"X-Codex-Parent-Thread-Id": []string{"codex-child-1"},
+		"X-Openai-Subagent":        []string{"collab_spawn"},
 	}
-	if s, sub := pluginSessionOf(ctx, codexHdr, nil); s != "codex-root" || sub != "codex-child-9" {
-		t.Errorf("count_tokens fallback got (%q, %q); want (\"codex-root\", \"codex-child-9\")", s, sub)
+	if s, sub, parent := pluginSessionOf(ctx, codexHdr, nil); s != "codex-root" || sub != "codex-child-9" || parent != "codex-child-1" {
+		t.Errorf("count_tokens fallback got (%q, %q, %q); want (\"codex-root\", \"codex-child-9\", \"codex-child-1\")", s, sub, parent)
+	}
+
+	// Codex grandchild without an identifiable root session keeps subagent and omits parent.
+	noRootHdr := http.Header{
+		"Thread-Id":                []string{"codex-child-9"},
+		"X-Codex-Parent-Thread-Id": []string{"codex-child-1"},
+		"X-Openai-Subagent":        []string{"collab_spawn"},
+	}
+	if s, sub, parent := pluginSessionOf(ctx, noRootHdr, nil); s != "" || sub != "codex-child-9" || parent != "" {
+		t.Errorf("codex without root got (%q, %q, %q); want (\"\", \"codex-child-9\", \"\")", s, sub, parent)
 	}
 
 	// validPluginID rejects C0 control characters, DEL, and >128 bytes.

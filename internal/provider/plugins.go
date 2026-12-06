@@ -62,25 +62,32 @@ const FallbackHeader = "X-Magpie-Fallback"
 // (plugins#827). Like every X-Magpie- header it goes no further.
 const WaitHeader = "X-Magpie-Wait"
 
-// SessionToPluginHeader and SubagentToPluginHeader tell a plugin's fetch
-// the session the agent named (sessionOf: Claude Code's
-// x-claude-code-session-id and the rest; for an OpenCode 1 subagent that
-// names no separate root session, its x-opencode-parent-session-id unless
-// the caller set X-Magpie-Session) and the subagent the request is of:
-// Claude Code's x-claude-code-agent-id, Codex's spawn thread id
-// (collab_spawn / thread_spawn / agent_job), or OpenCode's
-// x-opencode-session-id when x-opencode-parent-session-id is set. The
-// agent's own headers never
-// reach a plugin, so a plugin that keeps state per conversation (Devin's
-// cache keepalive) had only the request's text to go by, and Claude Code
-// Auto's permission check, whose history grows in its one merged user
-// message, looked like a new conversation each time
+// SessionToPluginHeader, SubagentToPluginHeader, and
+// ParentSubagentToPluginHeader tell a plugin's fetch the session the
+// agent named (sessionOf: Claude Code's x-claude-code-session-id and the
+// rest; for an OpenCode 1 subagent that names no separate root session,
+// its x-opencode-parent-session-id unless the caller set
+// X-Magpie-Session), the subagent the request is of (Claude Code's
+// x-claude-code-agent-id, Codex's spawn thread id for collab_spawn /
+// thread_spawn / agent_job, or OpenCode's x-opencode-session-id when
+// x-opencode-parent-session-id is set), and, for a nested subagent, the
+// subagent that spawned it (Claude Code's x-claude-code-parent-agent-id,
+// Codex's parent_thread_id / x-codex-parent-thread-id when distinct from
+// the root session, or OpenCode's x-opencode-parent-session-id when
+// distinct from the native session). The agent's own headers never reach a
+// plugin, so a plugin that keeps state per conversation (Devin's cache
+// keepalive) had only the request's text to go by, and Claude Code Auto's
+// permission check, whose history grows in its one merged user message,
+// looked like a new conversation each time
 // (magpie-community/plugins#620). Each is left off when the agent named
-// none. The plugin host takes them off whatever the plugin sends on, as it
-// does the ones above.
+// none, and ParentSubagentToPluginHeader is left off for the lead, direct
+// children of the lead, non-spawn helper calls, and whenever
+// SubagentToPluginHeader is left off. The plugin host takes them off
+// whatever the plugin sends on, as it does the ones above.
 const (
-	SessionToPluginHeader  = "X-Magpie-Session"
-	SubagentToPluginHeader = "X-Magpie-Subagent"
+	SessionToPluginHeader        = "X-Magpie-Session"
+	SubagentToPluginHeader       = "X-Magpie-Subagent"
+	ParentSubagentToPluginHeader = "X-Magpie-Parent-Subagent"
 )
 
 // CallerAgentHeader, CallerNameHeader and CallerViaHeader tell a plugin's

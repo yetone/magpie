@@ -12,55 +12,86 @@ import (
 
 type codexPluginSubagentCtx struct{}
 
-// withCodexPluginSubagent stores the Codex subagent thread id extracted
-// from the incoming request before translation strips client_metadata.
-// serve always overwrites it so internal re-entries (such as searchWith)
-// never inherit the outer request's subagent.
-func withCodexPluginSubagent(ctx context.Context, sub string) context.Context {
-	return context.WithValue(ctx, codexPluginSubagentCtx{}, sub)
+type codexPluginLineage struct {
+	sub    string
+	parent string
 }
 
-// tellPluginSession sets X-Magpie-Session and X-Magpie-Subagent on a
-// plugin's fetch request so plugins keeping per-conversation state can
-// tell subagents apart from their lead (plugins#620): Claude Code by
-// x-claude-code-agent-id, Codex by its spawn thread id, and OpenCode
-// by x-opencode-parent-session-id / x-opencode-session-id. Any
-// client-sent headers of those names are dropped first; an explicit
-// caller X-Magpie-Session still sets X-Magpie-Session. The plugin host
-// strips both headers before anything reaches a vendor (host.js).
+// withCodexPluginSubagent stores the Codex subagent thread id and its
+// immediate parent subagent id extracted from the incoming request before
+// translation strips client_metadata. serve always overwrites it so internal
+// re-entries (such as searchWith) never inherit the outer request's lineage.
+func withCodexPluginSubagent(ctx context.Context, sub, parent string) context.Context {
+	return context.WithValue(ctx, codexPluginSubagentCtx{}, codexPluginLineage{sub: sub, parent: parent})
+}
+
+// tellPluginSession sets X-Magpie-Session, X-Magpie-Subagent, and
+// X-Magpie-Parent-Subagent on a plugin's fetch request so plugins keeping
+// per-conversation state can tell subagents and nested subagent trees apart
+// from their lead (plugins#620): Claude Code by x-claude-code-agent-id and
+// x-claude-code-parent-agent-id, Codex by its spawn thread id and parent
+// thread id, and OpenCode by x-opencode-parent-session-id /
+// x-opencode-session-id. Any client-sent headers of those names are dropped
+// first; an explicit caller X-Magpie-Session still sets X-Magpie-Session.
+// The plugin host strips all three headers before anything reaches a vendor
+// (host.js).
 func tellPluginSession(ctx context.Context, h, in http.Header, body []byte) {
 	h.Del(provider.SessionToPluginHeader)
 	h.Del(provider.SubagentToPluginHeader)
-	session, sub := pluginSessionOf(ctx, in, body)
+	h.Del(provider.ParentSubagentToPluginHeader)
+	session, sub, parent := pluginSessionOf(ctx, in, body)
 	if session != "" {
 		h.Set(provider.SessionToPluginHeader, session)
 	}
 	if sub != "" {
 		h.Set(provider.SubagentToPluginHeader, sub)
+		if parent != "" {
+			h.Set(provider.ParentSubagentToPluginHeader, parent)
+		}
 	}
 }
 
-func pluginSessionOf(ctx context.Context, in http.Header, body []byte) (session, sub string) {
+func pluginSessionOf(ctx context.Context, in http.Header, body []byte) (session, sub, parent string) {
 	session = sessionOf(in)
 	if sub = subOf(in); sub != "" {
-		return session, sub
+		// Read x-claude-code-parent-agent-id directly rather than subagentOf's
+		// 128-byte truncated copy so validPluginID rejects overlong values.
+		parent = validPluginID(in.Get("x-claude-code-parent-agent-id"))
+		if parent == sub {
+			parent = ""
+		}
+		if parent != "" {
+			if root := rawNativeSession(in); root != "" && parent == root {
+				parent = ""
+			}
+		}
+		return session, sub, parent
 	}
-	if v, ok := ctx.Value(codexPluginSubagentCtx{}).(string); ok {
-		sub = v
+	if v, ok := ctx.Value(codexPluginSubagentCtx{}).(codexPluginLineage); ok {
+		sub, parent = v.sub, v.parent
 	} else {
 		c, _ := ctx.Value(callerCtx{}).(caller)
-		sub = codexPluginSubagent(c.agent, in, body)
+		sub, parent = codexPluginSubagent(c.agent, in, body)
 	}
 	if sub != "" {
-		return session, sub
+		return session, sub, parent
 	}
-	if parent, child, ok := openCodePluginSubagent(in); ok {
+	if ocParent, child, ok := openCodePluginSubagent(in); ok {
 		if strings.TrimSpace(in.Get(SessionHeader)) != "" || (session != "" && session != child) {
-			return session, child
+			parentSub := ""
+			// Only when the native session header names a distinct ancestor
+			// (e.g. OpenCode 2 pinning x-session-affinity / x-opencode-session
+			// to the root while x-opencode-parent-session-id names a child
+			// subagent) can we know ocParent is itself a subagent rather than
+			// the lead session.
+			if native := rawNativeSession(in); native != "" && native != child && ocParent != native {
+				parentSub = ocParent
+			}
+			return session, child, parentSub
 		}
-		return parent, child
+		return ocParent, child, ""
 	}
-	return session, ""
+	return session, "", ""
 }
 
 // openCodePluginSubagent returns (parent, child, true) when in carries
@@ -104,6 +135,7 @@ func firstValidPluginID(candidates ...string) string {
 type codexTurnIdentity struct {
 	Session      string `json:"session_id"`
 	Thread       string `json:"thread_id"`
+	Parent       string `json:"parent_thread_id"`
 	Source       string `json:"thread_source"`
 	SubagentKind string `json:"subagent_kind"`
 }
@@ -129,27 +161,28 @@ func rawNativeSession(in http.Header) string {
 	return ""
 }
 
-// codexPluginSubagent returns the thread id of a Codex spawned subagent
-// request (collab_spawn / thread_spawn / agent_job), or "" for the lead,
-// non-spawn helper calls (thread_title, guardian, review, memory), or
-// requests that carry no explicit thread id distinct from the root
-// session.
-func codexPluginSubagent(agent string, in http.Header, body []byte) string {
+// codexPluginSubagent returns the thread id and immediate parent subagent id
+// of a Codex spawned subagent request (collab_spawn / thread_spawn /
+// agent_job), or ("", "") for the lead, non-spawn helper calls (thread_title,
+// guardian, review, memory), or requests that carry no explicit thread id
+// distinct from the root session. parent is non-empty only when the root
+// session is known and parent is distinct from both root and self.
+func codexPluginSubagent(agent string, in http.Header, body []byte) (sub, parent string) {
 	if agent != "codex" && !fromCodex(in) && !codexTurnHeaders(in) {
-		return ""
+		return "", ""
 	}
 	hdrSubagent := strings.TrimSpace(in.Get("x-openai-subagent"))
 	if hdrSubagent != "" && usage.PurposeOf(hdrSubagent) != "kind:collab_spawn" {
-		return ""
+		return "", ""
 	}
 	if hdrSubagent == "" {
 		if k := callKind(in); k != "" && usage.PurposeOf(k) != "kind:collab_spawn" {
-			return ""
+			return "", ""
 		}
 	}
 
 	var bodyInner, bodyFlat codexTurnIdentity
-	var bodySubagent string
+	var bodySubagent, bodyFlatParentHeader string
 	if len(body) > 0 && (len(body) >= validMemoMin || bodyHas(body, "client_metadata")) {
 		var md map[string]json.RawMessage
 		if metadataOf(body, &md) && len(md) > 0 {
@@ -158,6 +191,8 @@ func codexPluginSubagent(agent string, in http.Header, body []byte) string {
 			}
 			_ = json.Unmarshal(md["session_id"], &bodyFlat.Session)
 			_ = json.Unmarshal(md["thread_id"], &bodyFlat.Thread)
+			_ = json.Unmarshal(md["parent_thread_id"], &bodyFlat.Parent)
+			_ = json.Unmarshal(md["x-codex-parent-thread-id"], &bodyFlatParentHeader)
 			_ = json.Unmarshal(md["thread_source"], &bodyFlat.Source)
 			_ = json.Unmarshal(md["subagent_kind"], &bodyFlat.SubagentKind)
 			_ = json.Unmarshal(md["x-openai-subagent"], &bodySubagent)
@@ -172,7 +207,7 @@ func codexPluginSubagent(agent string, in http.Header, body []byte) string {
 			switch strings.TrimSpace(src) {
 			case "", "user", "subagent":
 			default:
-				return ""
+				return "", ""
 			}
 		}
 	}
@@ -185,19 +220,32 @@ func codexPluginSubagent(agent string, in http.Header, body []byte) string {
 		kind = strings.TrimSpace(k)
 	}
 	if usage.PurposeOf(kind) != "kind:collab_spawn" {
-		return ""
+		return "", ""
 	}
 
 	thread := firstValidPluginID(bodyInner.Thread, bodyFlat.Thread, hdrMeta.Thread, in.Get("thread-id"))
 	if thread == "" {
-		return ""
+		return "", ""
 	}
 	root := rawNativeSession(in)
 	if root == "" {
 		root = firstValidPluginID(bodyInner.Session, bodyFlat.Session, hdrMeta.Session)
 	}
 	if root != "" && thread == root {
-		return ""
+		return "", ""
 	}
-	return thread
+	parent = firstValidPluginID(
+		bodyInner.Parent,
+		bodyFlat.Parent,
+		bodyFlatParentHeader,
+		hdrMeta.Parent,
+		in.Get("x-codex-parent-thread-id"),
+	)
+	// Emit parent only when we know the root session and parent is distinct
+	// from both root and self (i.e. a nested subagent, not a direct child of
+	// the lead or an unknown-root request).
+	if parent == "" || parent == thread || root == "" || parent == root {
+		parent = ""
+	}
+	return thread, parent
 }
