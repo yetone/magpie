@@ -1721,7 +1721,9 @@ func codexIn(at place) *Agent {
 		}
 		return viaBase() && s[at.key("codex.failover")] == "1"
 	}
-	modelOptions := func(withMagpie bool) []Option {
+	// modelOptions is what a model field of Codex's offers, keep the value
+	// that field is set to
+	modelOptions := func(withMagpie bool, keep string) []Option {
 		var own []Option
 		// each of Codex's own says which way it goes, as Claude Code's do:
 		// to its provider directly, or through magpie while routed by the
@@ -1758,6 +1760,15 @@ func codexIn(at place) *Agent {
 			own = say(group(p, codexNamed(catalog.Codex())))
 		} else {
 			own = codexInMagpie(say(group("OpenAI", codexNamed(ownCodex()))))
+			// through magpie, Codex lists the account's models the user
+			// left in its list on the Agents page (CodexNativeHidden), and
+			// its picker here offers those alone, but for the one the field
+			// is set to: it offered every one via magpie while Codex's
+			// /model and the Codex app showed three, and the user took the
+			// ones ticked here for Codex's (n1ght-ow, #9219)
+			if off := provider.CodexNativeHidden(); through && len(off) > 0 {
+				own = slices.DeleteFunc(own, func(o Option) bool { return off[o.Value] && o.Value != keep })
+			}
 			// with magpie Codex's provider (magpie API, or a magpie model
 			// picked with no ChatGPT sign-in beside it), Codex's own models
 			// are reached through magpie on a ChatGPT account there: picked
@@ -2507,7 +2518,7 @@ func codexIn(at place) *Agent {
 				Key: "model", Label: "model",
 				Get:     func() string { return get("model") },
 				Set:     set,
-				Options: func(map[string]string) []Option { return modelOptions(true) },
+				Options: func(map[string]string) []Option { return modelOptions(true, get("model")) },
 			},
 			{
 				Key: "effort", Label: "effort",
@@ -2558,7 +2569,10 @@ func codexIn(at place) *Agent {
 					}
 					return dropSubEffort()
 				},
-				Options: func(map[string]string) []Option { return modelOptions(routed()) },
+				Options: func(map[string]string) []Option {
+					v, _ := subagent()
+					return modelOptions(routed(), v)
+				},
 			},
 			{
 				// the model magpie puts every subagent on, whatever the
@@ -2680,7 +2694,10 @@ func codexIn(at place) *Agent {
 					}
 					return nil
 				},
-				Options: func(map[string]string) []Option { return modelOptions(routed()) },
+				Options: func(map[string]string) []Option {
+					v, _ := memories()
+					return modelOptions(routed(), v)
+				},
 			},
 			{
 				// how Codex takes magpie's models: beside its ChatGPT
