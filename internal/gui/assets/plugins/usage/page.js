@@ -1606,12 +1606,14 @@ async function setModelPrice(model) {
 // (oTcqqywFcEVlCqT on X: 31 of them, and only a right-click on a Models
 // bar, for the six bars shown, could). models is [{model, n}], most tokens
 // first: one opens its price, more a list of them to pick from, each to
-// Set price… The same model from two providers is one: its price is set
-// from any provider, by the id after its last "/", as the bars' is.
+// Set price… Each is priced at the id it is given, the one its page looks
+// the price up by: the Overview's a model's own, namespace and all
+// (qa-a/paperclip-qa, #9116), the Sessions page's the id after its last
+// "/". The same id twice, the same model from two providers, is one.
 function unpricedPick(b, models) {
   const byId = new Map();
   for (const m of models) {
-    const id = m.model.slice(m.model.lastIndexOf("/") + 1);
+    const id = m.model;
     if (id) byId.set(id, (byId.get(id) || 0) + (m.n || 0));
   }
   const list = [...byId].sort((x, y) => y[1] - x[1]);
@@ -5389,7 +5391,9 @@ function renderSessions() {
     if (!r.priced) unpriced.set(r.model, (unpriced.get(r.model) || 0) + usageTokens(r));
   }
   tot.unpriced = unpriced.size;
-  const unpricedList = [...unpriced].map(([model, n]) => ({ model, n }));
+  // priced from any provider by the id after its last "/", as a session's
+  // model is looked up (sessions' priceOf) and the bars' Set price… is
+  const unpricedList = [...unpriced].map(([model, n]) => ({ model: model.slice(model.lastIndexOf("/") + 1), n }));
   // active time isn't told apart by model
   const active = sessModel ? null : acts.filter((a) => byAgent(a) && byFolder(a)).reduce((n, a) => n + a.seconds, 0);
 
