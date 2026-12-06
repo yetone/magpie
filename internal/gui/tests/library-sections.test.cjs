@@ -32,7 +32,7 @@ const SCHEMA = {
   properties: { hide: { type: "string", title: "Hidden sections", description: "The Library's tabs left out of its page; agents are given what they hold as before", default: "" } },
   "x-order": ["hide"],
 };
-const TABS = ["instructions", "memory", "mcp", "skills", "hooks", "env", "subagents", "commands", "rules", "plugins", "rtk", "bili"];
+const TABS = ["instructions", "memory", "mcp", "skills", "hooks", "env", "subagents", "commands", "rules", "plugins", "rtk", "bili", "ctxmode"];
 
 const words = {
   en: { sections: "Sections", hidden2: "Sections · 2 hidden", hooks: "Hooks", env: "Environment variables", instructions: "Instructions", last: "One section always shows" },
@@ -132,12 +132,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the first tab
         await page.evaluate(() => document.querySelector('#nav button[data-view="library"]').click());
         // (the tabs are drawn at every width; from 1024 points the sidebar shows them instead)
-        await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-tabs .opt").length === 10);
+        await page.waitForFunction((n) => document.querySelectorAll("#view-library .lib-tabs .opt").length === n, TABS.length - 2);
         const ids = await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-tabs .opt")].map((b) => b.dataset.seg));
         assert.deepEqual(ids, TABS.filter((x) => x !== "hooks" && x !== "env"), where);
         assert.equal(await page.locator("#view-library .lib-tabs .opt.on").getAttribute("data-seg"), "instructions", where);
         if (width >= 1024) {
-          await page.waitForFunction(() => document.querySelectorAll(".nav-sub:not(.leaving) .nav-s").length === 10);
+          await page.waitForFunction((n) => document.querySelectorAll(".nav-sub:not(.leaving) .nav-s").length === n, TABS.length - 2);
           const side = await sideTabs(page);
           assert.ok(!side.some((n) => n.startsWith(w.hooks) || n.startsWith(w.env)), `${where}: the sidebar lists a hidden tab: ${side}`);
         }

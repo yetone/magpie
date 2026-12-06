@@ -433,6 +433,7 @@ var notYet = map[string]string{
 	"POST /api/masking/values":                   U,  // masking.go
 	"GET /api/library/bili":                      L,  // library.go
 	"GET /api/library/bili/settings":             L,  // library.go
+	"GET /api/library/ctxmode":                   L,  // library.go
 	"GET /api/library/icon":                      W,  // library.go
 	"GET /api/library/mcp-icon/{name}":           W,  // library.go
 	"GET /api/library/market/servers":            L,  // library.go
@@ -451,6 +452,7 @@ var notYet = map[string]string{
 	"POST /api/library/bili/install":             L,  // library.go
 	"POST /api/library/bili/settings":            L,  // library.go
 	"POST /api/library/bili/update":              L,  // library.go
+	"POST /api/library/ctxmode":                  L,  // library.go
 	"POST /api/library/market/about":             L,  // library.go
 	"POST /api/library/check/market":             L,  // library.go: a market skill's check before it is added
 	"GET /api/library/check/servers":             L,  // library.go: the MCP server check's findings; no command yet

@@ -17,7 +17,7 @@ const HOME = "/Users/aimer";
 const agent = (id, name, more) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json`, ...more });
 const SOME = ["hooks", "env", "subagents", "commands", "rules"];
 const EVERY = ["instructions", "memory", "mcp", "skills"];
-const OTHERS = ["plugins", "rtk", "bili"];
+const OTHERS = ["plugins", "rtk", "bili", "ctxmode"];
 
 // what /api/library says of these agents: Goose takes none of the five
 // (hooks, variables and rules each say why; subagents and slash commands

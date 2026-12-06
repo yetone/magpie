@@ -92,6 +92,8 @@ magpie.plugin("library", (ctx) => {
     warn: "M8 3 13.5 12.5h-11z M8 6.8v2.6 M8 11.1v.1",
     // two arrows closing on a line: billion-context folding a context
     fold: "M8 2v4 M6 4.2 8 6l2-1.8 M8 14v-4 M6 11.8 8 10l2 1.8 M3 8h10",
+    // a box letting one line out: context-mode keeping tool output aside
+    sandbox: "M3 3h10v6.5H3z M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7",
     web: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z M2.5 8h11 M8 2.5c1.6 1.7 2.3 3.5 2.3 5.5S9.6 11.8 8 13.5 M8 2.5C6.4 4.2 5.7 6 5.7 8s.7 3.8 2.3 5.5",
     skill: "M4 2.5h6.5L12 4v9.5H4z M6 6h4 M6 8.5h4 M6 11h2.5",
     // the sidebar's Skills star (navicons.js NAV_SUB_IC.library.skills,
@@ -993,9 +995,10 @@ magpie.plugin("library", (ctx) => {
       // opening the page (its nav clicked, while on it too) draws it again
       // only for a change, or for RTK's tab, which is asked again: a page
       // drawn over again replaced the row under the reader's pointer (#3099)
-      if (quiet === "open" && seen(lib) === was && tab !== "rtk" && tab !== "bili" && page.querySelector(":scope > .lib-body")) return;
+      if (quiet === "open" && seen(lib) === was && tab !== "rtk" && tab !== "bili" && tab !== "ctxmode" && page.querySelector(":scope > .lib-body")) return;
       rtk = null; // asked again when its tab is drawn: an agent may have been installed since
       bili = null;
+      cmode = null;
       piView = null;
       ompView = null;
       render();
@@ -1325,7 +1328,7 @@ magpie.plugin("library", (ctx) => {
       ch.append(bar("26px", 26, "lib-sk-icon"), bar("150px", 11));
       card.append(ch, rows(1, false).firstChild);
       box.append(card, head("60px"), rows(6, true));
-    } else if (which === "rtk" || which === "bili") {
+    } else if (which === "rtk" || which === "bili" || which === "ctxmode") {
       box.append(rows(1, false), head("60px"), rows(which === "rtk" ? 5 : 3, true));
     } else if (which === "memory") {
       box.append(rows(1, true), rows(6, false));
@@ -1348,6 +1351,7 @@ magpie.plugin("library", (ctx) => {
     if (id === "rtk" && rtk) loadRTK();
     // and which agents have billion-context's plugin: bili switched outside magpie
     if (id === "bili" && bili) loadBili();
+    if (id === "ctxmode" && cmode) loadCtx();
     // Pi's extensions too: one installed or changed outside magpie since
     if (id === "pi" && piView) loadPi();
     if (id === "omp" && ompView) loadOmp();
@@ -1413,6 +1417,7 @@ magpie.plugin("library", (ctx) => {
       ["plugins", t("Claude plugins") + n("plugins")],
       ["rtk", "RTK"],
       ["bili", "billion-context"],
+      ["ctxmode", "context-mode"],
       ...(hasPi() ? [["pi", t("Pi packages")]] : []),
       ...(hasOmp() ? [["omp", t("omp plugins")]] : []),
     ].filter(([id]) => !off.has(id) || id === askedTab);
@@ -1540,6 +1545,7 @@ magpie.plugin("library", (ctx) => {
     else if (tab === "mcp") renderServers(body);
     else if (tab === "rtk") renderRTK(body);
     else if (tab === "bili") renderBili(body);
+    else if (tab === "ctxmode") renderCtx(body);
     else if (tab === "memory") renderMemory(body);
     else if (tab === "pi") renderPi(body);
     else if (tab === "omp") renderOmp(body);
@@ -2557,6 +2563,84 @@ magpie.plugin("library", (ctx) => {
     rtkBusy.delete(a.id);
     render();
   }
+  // ---------- context-mode ----------
+
+  // context-mode runs an agent's commands and file reads in a sandbox and
+  // gives the model only the part it asks for. magpie switches it on and
+  // off for one agent at a time with that agent's own plugin or extension
+  // command, never context-mode's setup, whose remove puts back every
+  // agent's files at once (ctxmode.go).
+  let cmode = null;            // /api/library/ctxmode
+  const ctxBusy = new Set(); // agents being switched
+  let ctxLoading = false;
+  async function loadCtx() {
+    if (ctxLoading) return;
+    ctxLoading = true;
+    try {
+      cmode = await api("library/ctxmode");
+    } catch (e) {
+      status(e.message, "err");
+    }
+    ctxLoading = false;
+    if (tab === "ctxmode" && cmode) render();
+  }
+  function renderCtx(body) {
+    body.append(intro(t("context-mode runs an agent's commands and file reads in a sandbox and gives the model only the part it asks for, so tool output stays out of its context. Switch it on for an agent and magpie installs it with that agent's own plugin command.")));
+    if (!cmode) {
+      body.append(el("div", "row skeleton"));
+      loadCtx();
+      return;
+    }
+    const card = el("div", "list lib-card lib-ctx");
+    const ttl = el("div", "lib-cardhead");
+    ttl.append(glyph(GLYPH.sandbox), el("b", "", "context-mode"), el("span", "grow"));
+    if (cmode.node) ttl.append(el("span", "note mono", "Node.js " + cmode.node));
+    card.append(ttl);
+    if (!cmode.nodeOK) {
+      card.append(el("p", "lib-rtk-note lib-rtk-err lib-ctx-node", cmode.node
+        ? t("context-mode runs on Node.js {min} or later, and this computer has Node.js {version}. Update it, then Check again.", { min: cmode.nodeMin, version: cmode.node })
+        : t("context-mode runs on Node.js {min} or later, and this computer has no Node.js. Install it, then Check again.", { min: cmode.nodeMin })));
+    }
+    const acts = el("div", "lib-acts");
+    acts.append(button(t("Get context-mode"), "", () => browse(cmode.url)));
+    if (!cmode.nodeOK) acts.append(button(t("Check again"), "action", () => { cmode = null; render(); }));
+    card.append(acts);
+    body.append(card);
+    const rh = el("div", "row-head");
+    rh.append(el("span", "label", t("Agents")), el("span", "grow"), el("span", "note", t("restart an agent after switching it")));
+    body.append(rh);
+    const list = el("div", "list lib-list");
+    const rows = cmode.agents.filter((a) => !isHidden(a));
+    const [near, far] = splitChosen(rows, "ctxmode", (a) => a.on);
+    for (const a of near) {
+      const row = el("div", "row lib-row");
+      const who = el("div", "who");
+      who.append(el("div", "name", a.name));
+      row.append(icon(a.icon), who, el("span", "grow"));
+      if (a.err) row.append(tag(t("Can't read"), "warn", a.err));
+      const sw = toggle(a.on, t("{agent} keeps tool output aside with context-mode", { agent: a.name }), (v) => setCtx(a, v));
+      // switching on needs the Node.js context-mode runs on; off never does
+      if (ctxBusy.has(a.id) || a.err || (!a.on && !cmode.nodeOK)) sw.disabled = true;
+      row.append(sw);
+      list.append(row);
+    }
+    if (far.length) list.append(foldedRow(far, () => { opened.add("ctxmode"); render(); }, t("Not set up")));
+    if (!rows.length) list.append(el("div", "lib-none", t("None of your agents can take context-mode from magpie: Claude Code, Codex, Gemini CLI, Qwen Code, ZCode, OpenCode, Pi or omp.")));
+    body.append(list);
+  }
+  async function setCtx(a, on) {
+    ctxBusy.add(a.id);
+    render();
+    try {
+      cmode = await api("library/ctxmode", { agent: a.id, on });
+      status(on ? t("context-mode is on for {agent} — restart it to use it", { agent: a.name }) : t("context-mode is off for {agent} — restart it to see it", { agent: a.name }), "ok", 6000);
+    } catch (e) {
+      status(e.message, "err", 8000);
+    }
+    ctxBusy.delete(a.id);
+    render();
+  }
+
   // ---------- billion-context ----------
 
   // billion-context (its CLI bili) folds an agent's older turns into
