@@ -12,8 +12,9 @@
 // × saved keeps all three away until then. The page's panel has its own
 // Hide, a text button before its fold (chen, 12-06): it hides that panel
 // alone (noSavingsPanel), the small cards kept, the status line says
-// where it comes back, and On in Settings brings it back too. Every
-// language, Chromium and WebKit.
+// where it comes back, and On in Settings brings it back too. Only while
+// the panel is open: it goes and comes back as the periods and Share do
+// when the panel folds (chen, 12-06). Every language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -107,10 +108,10 @@ function serve(lang, web, st, log) {
 // the page's boot under the whole suite's load (#3478)
 const boot = 15000;
 
-async function open(t, engine, { lang = "en", width = 1280, web = false, st = {}, at = "/?view=groups", touch = false } = {}) {
+async function open(t, engine, { lang = "en", width = 1280, web = false, st = {}, at = "/?view=groups", touch = false, motion = "reduce" } = {}) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
-  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", ...(touch ? { hasTouch: true, isMobile: true } : {}) });
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: motion, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
@@ -221,10 +222,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const [pb, sb, hb, fb] = await Promise.all([".sv-pers", ".sv-share", ".sv-hide", ".sv-fold"].map((q) => hero.locator(".sv-top > " + q).boundingBox()));
       assert(pb.x + pb.width <= sb.x + 0.5 && sb.x + sb.width <= hb.x + 0.5 && hb.x + hb.width <= fb.x + 0.5, `side by side, none over another: ${JSON.stringify({ pb, sb, hb, fb })}`);
       assert(Math.abs(hb.y + hb.height / 2 - (fb.y + fb.height / 2)) <= 1.5, `on the chevron's line: ${JSON.stringify({ hb, fb })}`);
-      // folded, it stays before the chevron, and the chevron still folds
+      // folded, there is no Hide: the row is the sum and the chevron
       await hero.locator(".sv-fold").click();
       await page.waitForFunction(() => document.querySelector("#view-groups .sv-hero").classList.contains("folded"));
-      assert.deepEqual(await hero.locator(".sv-top").evaluate((r) => [...r.children].slice(-2).map((n) => n.className)), ["text sv-hide", "icon sv-fold"]);
+      assert.equal(await hero.locator(".sv-hide").count(), 0, "no Hide while folded");
+      assert.equal(await hero.locator(".sv-top").evaluate((r) => r.lastElementChild.className), "icon sv-fold");
       assert.equal(log.filter(([k]) => k === "savings").length, 0, "folding hides nothing");
       await hero.locator(".sv-fold").click();
       await page.waitForFunction(() => !document.querySelector("#view-groups .sv-hero").classList.contains("folded"));
@@ -271,6 +273,81 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+
+  // Hide only on the open panel, gone and back with the periods and Share
+  // as it folds and opens: the same fade, the same time, the same curve
+  // (chen, 12-06). Every call to animate() is recorded in the page, so a
+  // busy machine can't miss one.
+  const spy = () => {
+    window.__anims = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (kf, opt) {
+      const ghost = this.classList.contains("sv-ghost");
+      const seen = (q) => { const n = this.querySelector(q); return n ? getComputedStyle(n).visibility !== "hidden" : null; };
+      window.__anims.push({ n: this.matches(".sv-hide") ? "hide" : this.matches(".sv-share") ? "share" : ghost ? "ghost" : "", kf: JSON.stringify(kf), opt: JSON.stringify(opt), hide: ghost ? seen(".sv-hide") : null, share: ghost ? seen(".sv-share") : null });
+      return animate.call(this, kf, opt);
+    };
+  };
+  for (const [lang, width] of [1280, 390].flatMap((w) => Object.keys(words).map((l) => [l, w]))) {
+    test(`${engine} ${lang} ${width}px: the panel's Hide shows only while it is open, and goes and comes as Share does`, async (t) => {
+      const { page, errors, log } = await open(t, engine, { lang, width, web: width < 760, motion: "no-preference" });
+      const hero = page.locator("#view-groups .sv-hero");
+      await hero.locator(".sv-big").waitFor({ timeout: boot });
+      await hero.locator(".sv-top > .sv-share").waitFor();
+      await page.evaluate(spy);
+      const said = (n) => page.evaluate((n) => window.__anims.filter((a) => a.n === n), n);
+
+      // folding: Hide fades in the row that was, beside Share, as it goes
+      await hero.locator(".sv-fold").click();
+      await page.waitForFunction(() => document.querySelector("#view-groups .sv-hero").classList.contains("folded"));
+      const ghost = await said("ghost");
+      assert.equal(ghost.length, 1, "the open row fades once");
+      assert.deepEqual([ghost[0].hide, ghost[0].share], [true, true], "Hide fades with Share");
+      assert.deepEqual(JSON.parse(ghost[0].kf), [{ opacity: 1 }, { opacity: 0 }]);
+      assert.equal(JSON.parse(ghost[0].opt).easing, "cubic-bezier(.23, 1, .32, 1)");
+      assert.ok(JSON.parse(ghost[0].opt).duration < 300, ghost[0].opt);
+      await page.waitForFunction(() => !document.querySelector("#view-groups .sv-hero > .sv-ghost"));
+      assert.equal(await hero.locator(".sv-hide").count(), 0, "no Hide while folded");
+      assert.equal(await hero.locator(".sv-top").evaluate((r) => r.lastElementChild.className), "icon sv-fold");
+
+      // opening: Hide fades in as Share does
+      await page.evaluate(() => { window.__anims = []; });
+      await hero.locator(".sv-fold").click();
+      await hero.locator(".sv-top > .sv-hide").waitFor();
+      const [hide, share] = [await said("hide"), await said("share")];
+      assert.equal(hide.length, 1, "Hide fades in once");
+      assert.deepEqual(hide.map(({ kf, opt }) => [kf, opt]), share.map(({ kf, opt }) => [kf, opt]), "the same as Share");
+      const opt = JSON.parse(hide[0].opt);
+      assert.deepEqual(JSON.parse(hide[0].kf), [{ opacity: 0 }, { opacity: 1 }]);
+      assert.equal(opt.easing, "cubic-bezier(.23, 1, .32, 1)");
+      assert.ok(opt.duration + opt.delay < 300, `under 300ms: ${hide[0].opt}`);
+      assert.equal(await hero.locator(".sv-top").evaluate((r) => [...r.children].slice(-2).map((n) => n.className).join()), "text sv-hide,icon sv-fold");
+      assert.equal(log.filter(([k]) => k === "savings").length, 0, "folding hides nothing");
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // with motion reduced: Hide still fades in as Share does, and nothing
+  // moves
+  test(`${engine}: with motion reduced the panel's Hide only fades, as Share`, async (t) => {
+    const { page, errors } = await open(t, engine, { width: 390, web: true });
+    const hero = page.locator("#view-groups .sv-hero");
+    await hero.locator(".sv-big").waitFor({ timeout: boot });
+    await hero.locator(".sv-top > .sv-share").waitFor();
+    await page.evaluate(spy);
+    await hero.locator(".sv-fold").click();
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-hero").classList.contains("folded"));
+    assert.equal(await hero.locator(".sv-hide").count(), 0, "no Hide while folded");
+    await hero.locator(".sv-fold").click();
+    await hero.locator(".sv-top > .sv-hide").waitFor();
+    const all = await page.evaluate(() => window.__anims);
+    const of = (n) => all.filter((a) => a.n === n).map(({ kf, opt }) => [kf, opt]);
+    assert.equal(of("hide").length, 1);
+    assert.deepEqual(of("hide"), of("share"));
+    assert.deepEqual(JSON.parse(of("hide")[0][0]), [{ opacity: 0 }, { opacity: 1 }]);
+    assert.deepEqual(all.filter((a) => /transform|translate|scale/.test(a.kf)), [], "nothing moves");
+    assert.deepEqual(errors, []);
+  });
 
   // a phone's width: the row wraps, Hide still before the fold and whole
   test(`${engine}: at a phone's width Hide sits before the fold, inside the panel`, async (t) => {

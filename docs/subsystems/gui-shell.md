@@ -897,9 +897,11 @@ sidebar's folds to the sum and the percent on a press anywhere on it
 shows which way. Its × hides the small cards alone, the sidebar's and
 the tray panel's line, and keeps the Routing groups page's panel (chen,
 12-05; `noSavingsCard`, through `/api/settings/savings` `{"card":false}`).
-The page's card has a Hide of its own, a text button before its chevron,
-open or folded: it hides that card alone, the small cards kept, and the
-status line says where it comes back (chen, 12-06; `noSavingsPanel`,
+The page's card has a Hide of its own, a text button before its chevron
+while the card is open (folded, the row is the sum and the chevron; Hide
+fades in and out with the periods and Share, chen, 12-06): it hides that
+card alone, the small cards kept, and the status line says where it
+comes back (chen, 12-06; `noSavingsPanel`,
 through `{"panel":false}`, on the root from boot.js as
 `data-savings-panel`, so it is gone from the first paint).
 Settings › General's Routing savings (`noSavings`) hides all three when
