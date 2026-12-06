@@ -43,3 +43,39 @@ func TestFontChoicesPersistAndStayLocal(t *testing.T) {
 		t.Fatal("default fonts did not persist")
 	}
 }
+
+// oceanpku on X: a fallback font, drawn after the chosen faces, is kept
+// like them: on this computer alone, through sync, and "" is none.
+func TestFallbackFontPersistsAndStaysLocal(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	if err := Save(Settings{FallbackFont: "Symbols Nerd Font"}); err != nil {
+		t.Fatal(err)
+	}
+	got := Load()
+	if got.FallbackFont != "Symbols Nerd Font" {
+		t.Fatalf("fallback font lost: %q", got.FallbackFont)
+	}
+	other := Settings{Theme: "dark", FallbackFont: "Another Computer's"}
+	other.KeepOwn(got)
+	if other.FallbackFont != "Symbols Nerd Font" {
+		t.Fatalf("sync replaced this computer's fallback font: %q", other.FallbackFont)
+	}
+	other.KeepOwn(Settings{})
+	if other.FallbackFont != "" {
+		t.Fatal("sync imported a fallback font into a computer without one")
+	}
+	for _, bad := range []string{"Symbols\nNerd Font", "   ", string(make([]byte, 513))} {
+		if Save(Settings{FallbackFont: bad}) == nil {
+			t.Fatalf("saved an invalid fallback font %q", bad)
+		}
+	}
+	if Load().FallbackFont != "Symbols Nerd Font" {
+		t.Fatal("a rejected fallback font overwrote the saved one")
+	}
+	if err := Save(Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	if Load().FallbackFont != "" {
+		t.Fatal("no fallback font did not persist")
+	}
+}

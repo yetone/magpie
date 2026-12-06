@@ -9,6 +9,33 @@ window.sayNoNamesInSettings = function sayNoNamesInSettings() {
   if (said) who.append(el("div", "sub no-names", said));
 };
 
+// The fallback font (oceanpku on X): a family drawn after the chosen ones,
+// for the glyphs they lack, a Nerd Font's icons in a session's title,
+// while CJK keeps its own font (fonts.js). One family for both stacks,
+// picked from the same list as Interface font; none by default.
+window.drawFallbackFont = function drawFallbackFont(s) {
+  const row = $("#fallbackFontRow"), pick = row.querySelector(".pick");
+  // a browser tab's is its own (fonts.js), never the app's
+  const chosen = (web ? window.desktopFonts.own()?.fallbackFont : fontChoices(s).fallbackFont) || "";
+  pick.replaceChildren(el("span", "", chosen || t("None")), svg(CHEV, 11, 1.6));
+  pick.title = chosen || t("None");
+  pick.setAttribute("aria-label", t("Fallback font") + ": " + (chosen || t("None")));
+  pick.onclick = async (e) => {
+    e.stopPropagation();
+    if (pick.classList.contains("open")) return closeProtoMenu();
+    if (web) await window.webFonts?.ask();
+    const options = [{ v: "", name: t("None"), note: "", literalName: true },
+      ...(fontList || []).map((f) => ({ v: "family:" + f.name, name: f.name, note: "", literalName: true })),
+      { v: "refresh", name: t("Refresh fonts"), note: fontListError ? t("Couldn't read installed fonts") : "", literalName: true, always: true }];
+    openProtoMenu(pick, options, chosen ? "family:" + chosen : "", (v) => {
+      if (v === "refresh") { loadFonts(true); return; }
+      chooseFont("fallbackFont", v ? v.slice("family:".length) : "");
+    }, "Fallback font", "sess-menu font-menu", "right", false, "Search fonts…");
+    if (web) window.webFonts?.typing("fallbackFont");
+  };
+  return chosen;
+};
+
 window.drawGeneralMore = function drawGeneralMore(s, keep) {
   sayNoNamesInSettings();
   // Linux's app alone: whether WebKitGTK draws on the GPU, read at the
@@ -44,6 +71,8 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/plain-names", { mode: on ? "first" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
       .catch(settingsErr)));
-  $("#generalMore").hidden = !gpu && gatewayMode;
-  if ((ids || first) && !gatewayMode) $("#generalMore").open = true;
+  // the fallback font's row is in every mode, so the fold is too
+  const fallback = drawFallbackFont(s);
+  $("#generalMore").hidden = false;
+  if (((ids || first) && !gatewayMode) || fallback) $("#generalMore").open = true;
 };

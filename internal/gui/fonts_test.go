@@ -189,3 +189,67 @@ func TestFontSettingsAPIAndBoot(t *testing.T) {
 		t.Fatal("reset did not affect just the interface font")
 	}
 }
+
+// The fallback font (oceanpku on X) goes through the settings API and the
+// first paint as the faces do: a change tells the other webview, another
+// save keeps it, a browser tab neither sets nor receives it, and "" is none.
+func TestFallbackFontSettingsAPIAndBoot(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	notices := 0
+	onFonts = func() { notices++ }
+	t.Cleanup(func() { onFonts = nil })
+	h := Handler(nil, nil)
+	post := func(handler http.Handler, body any, status int) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		r := httptest.NewRecorder()
+		handler.ServeHTTP(r, httptest.NewRequest("POST", "/api/settings", strings.NewReader(string(b))))
+		if r.Code != status {
+			t.Fatalf("settings returned %d: %s", r.Code, r.Body)
+		}
+	}
+	boot := func(handler http.Handler) map[string]json.RawMessage {
+		t.Helper()
+		r := httptest.NewRecorder()
+		handler.ServeHTTP(r, httptest.NewRequest("GET", "/boot.js", nil))
+		body, _, _ := strings.Cut(strings.TrimPrefix(r.Body.String(), "window.bootPrefs = "), ";\n")
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if _, ok := boot(h)["fallbackFont"]; ok {
+		t.Fatal("first paint has a fallback font no one chose")
+	}
+	post(h, map[string]any{"fallbackFont": "Symbols Nerd Font"}, 200)
+	post(h, map[string]any{"theme": "dark"}, 200)
+	if notices != 1 {
+		t.Fatalf("font change notifications = %d, want 1", notices)
+	}
+	if got := settings.Load().FallbackFont; got != "Symbols Nerd Font" {
+		t.Fatalf("an unrelated save lost the fallback font: %q", got)
+	}
+	if got := string(boot(h)["fallbackFont"]); got != `"Symbols Nerd Font"` {
+		t.Fatalf("first paint fallback font = %s", got)
+	}
+	web := webPageHandler(t, webHost{}, nil)
+	post(web, map[string]any{"fallbackFont": "A Tab's Font"}, 200)
+	if got := settings.Load().FallbackFont; got != "Symbols Nerd Font" {
+		t.Fatalf("browser save replaced the app's fallback font: %q", got)
+	}
+	if _, ok := boot(web)["fallbackFont"]; ok {
+		t.Fatal("browser received the app's fallback font")
+	}
+	post(h, map[string]any{"fallbackFont": "bad\nname"}, 400)
+	if got := settings.Load().FallbackFont; got != "Symbols Nerd Font" {
+		t.Fatalf("an invalid fallback font replaced the saved one: %q", got)
+	}
+	post(h, map[string]any{"fallbackFont": ""}, 200)
+	if notices != 2 {
+		t.Fatalf("only successful font changes should notify: %d", notices)
+	}
+	if got := settings.Load().FallbackFont; got != "" {
+		t.Fatalf("none did not take the fallback font out: %q", got)
+	}
+}

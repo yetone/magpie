@@ -28,7 +28,7 @@ import (
 // written.
 var Keys = []string{
 	// Appearance
-	"theme", "contrast", "accent", "colorblind", "reduceMotion", "noBird", "noSavings", "lang", "uiFont", "codeFont",
+	"theme", "contrast", "accent", "colorblind", "reduceMotion", "noBird", "noSavings", "lang", "uiFont", "codeFont", "fallbackFont",
 	// the tray, the Dock and this computer
 	"tray", "dock", "dockWindow", "dockNever", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay",
 	"noWSLAgents", "sessionTerminal", "signInLinkOnly", "quitNoAsk", "restoreOnQuit", "name",
@@ -182,6 +182,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	}
 	if _, sent := fields["codeFont"]; !sent || web {
 		in.CodeFont = cur.CodeFont
+	}
+	if _, sent := fields["fallbackFont"]; !sent || web {
+		in.FallbackFont = cur.FallbackFont
 	}
 	// and pages from before it do not send how often a refusal is asked
 	// again, which null sets back to every one left

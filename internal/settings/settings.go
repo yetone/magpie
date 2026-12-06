@@ -1330,6 +1330,10 @@ type Settings struct {
 	// the platform's stack (or Omarchy's). Sync never replaces them.
 	UIFont   *fonts.Face `json:"uiFont,omitempty"`
 	CodeFont *fonts.Face `json:"codeFont,omitempty"`
+	// FallbackFont is an installed family drawn after both of them, for
+	// what they lack: a Nerd Font's icons in an agent's session title,
+	// while Chinese keeps its own font (oceanpku on X). "" adds none.
+	FallbackFont string `json:"fallbackFont,omitempty"`
 	// How the agents are listed, by agent id. AgentOrder comes first, as
 	// ordered; an agent it doesn't name (one installed since) follows in
 	// magpie's own order. A hidden agent is folded away at the bottom of the
@@ -2308,7 +2312,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.GatewayConversations = cur.GatewayConversations
 	s.GatewayKeepDays, s.GatewayKeepMB = cur.GatewayKeepDays, cur.GatewayKeepMB
 	s.SessionReads = cur.SessionReads
-	s.UIFont, s.CodeFont = cur.UIFont, cur.CodeFont
+	s.UIFont, s.CodeFont, s.FallbackFont = cur.UIFont, cur.CodeFont, cur.FallbackFont
 	s.Window, s.Proxy, s.Port, s.Dock, s.DockWindow, s.Lightweight = cur.Window, cur.Proxy, cur.Port, cur.Dock, cur.DockWindow, cur.Lightweight
 	s.GPURendering = cur.GPURendering
 	s.DockNever, s.DockSettled = cur.DockNever, cur.DockSettled
@@ -3213,6 +3217,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 		if err := fonts.Validate(choice); err != nil {
 			return err
 		}
+	}
+	if err := fonts.ValidateFamily(s.FallbackFont); err != nil {
+		return err
 	}
 	if !slices.Contains(Currencies, s.Currency) {
 		return fmt.Errorf("currency must be one of %v, not %q", Currencies, s.Currency)

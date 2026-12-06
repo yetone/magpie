@@ -20,6 +20,12 @@ window.desktopFonts = (() => {
   function apply(s) {
     const root = document.documentElement;
     let active = false;
+    // the fallback font (Settings › General › Advanced) draws what the
+    // chosen face lacks, a Nerd Font's icons, before the platform's stack
+    // gives the rest (CJK in its own font); with no face chosen, the
+    // platform's stack is the face and the fallback follows it
+    const extra = (web ? own() : s)?.fallbackFont;
+    const after = typeof extra === "string" && extra.trim() ? ", " + quoted(extra) : "";
     for (const [key, prefix, fallback] of [["uiFont", "ui", "font"], ["codeFont", "code", "code"]]) {
       const f = (web ? own() : s)?.[key];
       const valid = f && typeof f.family === "string" && f.family && ["normal", "italic", "oblique"].includes(f.style)
@@ -29,9 +35,9 @@ window.desktopFonts = (() => {
       // ExtraLight face keeps the page's emphasis instead of turning it
       // over (Yi_timeL on X: the sidebar Bold, its pages' labels 500)
       const values = valid && available(f) ? {
-        font: quoted(f.family) + ", var(--" + fallback + ")", weight: f.weight, style: f.style, stretch: f.stretch + "%", shift: f.weight - 400,
-      } : {};
-      if (values.font) active = true;
+        font: quoted(f.family) + after + ", var(--" + fallback + ")", weight: f.weight, style: f.style, stretch: f.stretch + "%", shift: f.weight - 400,
+      } : after ? { font: "var(--" + fallback + ")" + after } : {};
+      if (values.weight) active = true;
       for (const part of ["font", "weight", "style", "stretch", "shift"]) {
         const name = "--" + prefix + "-" + part;
         if (values[part] !== undefined) root.style.setProperty(name, values[part]);

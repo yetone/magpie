@@ -19565,7 +19565,7 @@ function fontChoices(s) {
 // The sender finishes its own queued writes; the other page updates now.
 window.receiveFonts = (s) => {
   if (web || prefsBusy) return;
-  const fonts = { uiFont: s.uiFont || null, codeFont: s.codeFont || null };
+  const fonts = { uiFont: s.uiFont || null, codeFont: s.codeFont || null, fallbackFont: s.fallbackFont || "" };
   if (prefs) Object.assign(prefs, fonts);
   if (state?.settings) Object.assign(state.settings, fonts);
   window.desktopFonts.apply(fonts);
@@ -19654,6 +19654,7 @@ function renderFonts(s) {
         "Font style", "sess-menu font-menu", "right");
     };
   }
+  window.drawFallbackFont?.(current); // General › Advanced, generalmore.js
 }
 
 // applyPrefs paints and speaks as the saved settings say, costs at the
@@ -22454,7 +22455,7 @@ function dockChoice(s) {
 function prefsKeep(s) {
   return { theme: s.theme, accent: s.accent || "", colorblind: !!s.colorblind, reduceMotion: !!s.reduceMotion, noBird: !!s.noBird, lang: s.lang, tray: s.tray, dock: !!s.dock, dockWindow: !!s.dockWindow, dockNever: !!s.dockNever, lightweight: s.lightweight, keepAwake: !!s.keepAwake, keepAwakeDisplay: !!s.keepAwakeDisplay, noWSLAgents: !!s.noWSLAgents, quitNoAsk: !!s.quitNoAsk, restoreOnQuit: !!s.restoreOnQuit, proxy: s.proxy || "", pluginProxy: s.pluginProxy || "", updateProxy: s.updateProxy || "", updateSource: s.updateSource || "",
     sessionTerminal: s.sessionTerminal || "",
-    uiFont: s.uiFont || null, codeFont: s.codeFont || null,
+    uiFont: s.uiFont || null, codeFont: s.codeFont || null, fallbackFont: s.fallbackFont || "",
     otel: s.otel || {},
     trayUsages: s.trayUsages || [],
     redact: !!s.redact, redactPersonal: !!s.redactPersonal, redactKinds: s.redactKinds || {}, redactWords: s.redactWords || [], redactWordsAnyCase: !!s.redactWordsAnyCase, redactWordsWhole: !!s.redactWordsWhole, redactShape: !!s.redactShape, codexWarmup: s.codexWarmup || "",

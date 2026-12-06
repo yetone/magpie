@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 const assets = process.env.MAGPIE_FONT_ASSETS || path.resolve(__dirname, "../assets");
 const face = (family, name = "Regular", weight = 400, style = "normal", stretch = 100) => ({ family, name, weight, style, stretch });
 const harmony = [face("HarmonyOS Sans SC"), face("HarmonyOS Sans SC", "Medium", 500), face("HarmonyOS Sans SC", "Bold", 700)];
@@ -95,6 +95,18 @@ async function style(page, row, name) {
 async function reset(page, row) {
   await page.locator(`#${row} .font-family`).click();
   await page.locator(".font-menu .pm-item").first().click();
+}
+// WebKit leaves a plain family name unquoted, Chromium quotes it
+const unquoted = family => family.replace(/^"HarmonyOS Sans SC"/, "HarmonyOS Sans SC");
+// General › Advanced is below the fold: reached by the wheel, as a user does
+async function fallbackPick(page) {
+  const pick = page.locator("#fallbackFontRow .pick");
+  if (!await page.locator("#generalMore").evaluate(d => d.open)) {
+    await reach(page, page.locator("#generalMore summary"));
+    await page.locator("#generalMore summary").click();
+  }
+  await reach(page, pick);
+  await pick.click();
 }
 const settled = page => page.waitForFunction(() => prefsBusy === 0 && Object.keys(fontDrafts).length === 0);
 const css = (page, selector) => page.locator(selector).evaluate(e => {
@@ -536,6 +548,82 @@ for (const [engine, runtime] of engines) {
       await settled(page);
       assert.match((await css(page, "body")).family, /HarmonyOS/);
       assert.equal((await css(page, "#codeFontRow .font-preview")).style, "italic");
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+
+  // oceanpku on X: a Nerd Font's icons in a session's title drew as
+  // boxes, and a Nerd Font for everything made CJK look odd. A fallback
+  // font, in General's Advanced fold, is drawn after the chosen face and
+  // before the platform's stack, which keeps the generic families last.
+  for (const lang of ["en", "zh"]) test(`${engine} ${lang}: a fallback font follows the chosen face and keeps the stack's end`, async () => {
+    const browser = await runtime.launch();
+    try {
+      const word = { en: { name: "Fallback font", none: "None" }, zh: { name: "备用字体", none: "无" } }[lang];
+      const { page, api, errors } = await open(browser, lang);
+      const more = page.locator("#generalMore"), row = page.locator("#fallbackFontRow"), pick = row.locator(".pick");
+      await more.waitFor();
+      assert.equal(await more.evaluate(d => d.open), false, "unset, the fold stays closed");
+      const body = (await css(page, "body")).family, code = (await css(page, "#codeFontRow .font-preview")).family;
+      assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--ui-font")), "", "unset, nothing changes");
+      await fallbackPick(page);
+      assert.equal(await row.locator(".name").innerText(), word.name);
+      assert.equal(await pick.innerText(), word.none);
+      assert.equal(await page.locator("select").count(), 0);
+      await page.locator(".font-menu .sc-q").fill("Test Family 7");
+      await page.locator(".font-menu .pm-item").filter({ has: page.locator(".pm-name", { hasText: "Test Family 7" }) }).first().click();
+      await settled(page);
+      assert.equal(api.cur.fallbackFont, "Test Family 7");
+      assert.equal(await pick.innerText(), "Test Family 7");
+      // no face chosen: the platform's stack is the face, the fallback after it
+      assert.equal((await css(page, "body")).family, body + ', "Test Family 7"');
+      assert.equal((await css(page, "#codeFontRow .font-preview")).family, code + ', "Test Family 7"');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.fonts), undefined, "the face's traits stay the page's");
+      // a face chosen: chosen, fallback, then the platform's stack to its generic end
+      await reach(page, page.locator("#uiFontRow .font-family"));
+      await family(page, "uiFontRow", "HarmonyOS Sans SC");
+      await settled(page);
+      assert.equal(api.cur.fallbackFont, "Test Family 7", "another font's save keeps it");
+      assert.equal(unquoted((await css(page, "body")).family), 'HarmonyOS Sans SC, "Test Family 7", ' + body);
+      assert.match((await css(page, "body")).family, /sans-serif$/);
+      await reach(page, page.locator("#themeSegs .opt").nth(2));
+      await page.locator("#themeSegs .opt").nth(2).click();
+      await settled(page);
+      assert.equal(api.cur.fallbackFont, "Test Family 7", "another setting's save keeps it");
+      await page.reload();
+      await page.locator("#generalMore #fallbackFontRow .pick").waitFor();
+      await page.waitForFunction(() => document.getElementById("generalMore").open);
+      assert.equal(await page.locator("#fallbackFontRow .pick").innerText(), "Test Family 7", "kept, and its fold open");
+      assert.equal(unquoted((await css(page, "body")).family), 'HarmonyOS Sans SC, "Test Family 7", ' + body);
+      // None takes it out again
+      await fallbackPick(page);
+      await page.locator(".font-menu .pm-item").first().click();
+      await settled(page);
+      assert.equal(api.cur.fallbackFont, "");
+      assert.equal(unquoted((await css(page, "body")).family), "HarmonyOS Sans SC, " + body);
+      assert.equal((await css(page, "#codeFontRow .font-preview")).family, code);
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
+
+  test(`${engine}: a browser tab's fallback font is its own`, async () => {
+    const browser = await runtime.launch();
+    try {
+      const { page, api, errors } = await open(browser, "en", { web: true, settings: { fallbackFont: "Not This Tab's" } });
+      const body = (await css(page, "body")).family;
+      assert.doesNotMatch(body, /Not This Tab/, "the app's own choice stays the app's");
+      api.fonts = ["Georgia", "Courier New", "DejaVu Serif", "Liberation Serif"].map(n => ({ name: n, styles: [face(n)] }));
+      await page.evaluate(() => loadFonts(true));
+      await page.waitForFunction(() => !fontFlight && fontList.length > 0);
+      assert.equal((await page.locator("#fallbackFontRow .pick").textContent()).trim(), "None", "the app's choice isn't this tab's");
+      await fallbackPick(page);
+      const name = await page.locator(".font-menu .pm-item .pm-name").nth(1).innerText();
+      await page.locator(".font-menu .pm-item").nth(1).click();
+      assert.equal((await css(page, "body")).family.replaceAll('"', ""), (body + ", " + name).replaceAll('"', ""));
+      assert.equal(api.posts.filter(p => p.fallbackFont && p.fallbackFont !== "Not This Tab's").length, 0, "the browser's choice isn't sent as the app's");
+      await page.reload();
+      await page.locator("#fallbackFontRow .pick").waitFor({ state: "attached" });
+      assert.equal(await page.locator("#fallbackFontRow .pick").innerText(), name, "kept across a reload");
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
   });

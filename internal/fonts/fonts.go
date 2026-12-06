@@ -33,7 +33,7 @@ func Validate(f *Face) error {
 		return nil
 	}
 	for _, s := range []string{f.Family, f.Name} {
-		if strings.TrimSpace(s) == "" || len(s) > 512 || strings.ContainsFunc(s, unicode.IsControl) {
+		if !validName(s) {
 			return fmt.Errorf("font family and style must be nonempty names without control characters")
 		}
 	}
@@ -49,6 +49,19 @@ func Validate(f *Face) error {
 		return fmt.Errorf("font stretch must be a finite nonnegative percentage")
 	}
 	return nil
+}
+
+// ValidateFamily checks a family chosen by name alone, the fallback font
+// drawn after the chosen ones: "" is none, which keeps the stacks as they are.
+func ValidateFamily(name string) error {
+	if name != "" && !validName(name) {
+		return fmt.Errorf("a fallback font must be a family name without control characters")
+	}
+	return nil
+}
+
+func validName(s string) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= 512 && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // List reads a fresh system collection, including fonts installed for just

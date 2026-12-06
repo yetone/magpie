@@ -61,6 +61,9 @@ window.webFonts = (() => {
       const f = out.get(c.family) || { name: c.family, styles: regular(c.family) };
       out.set(c.family, f.styles.some((s) => same(s, c)) ? f : { ...f, styles: [...f.styles, c] });
     }
+    // the fallback font is a family alone
+    const back = own.fallbackFont;
+    if (typeof back === "string" && back && !out.has(back) && drawn(back)) out.set(back, { name: back, styles: regular(back) });
     return [...out.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   }
   // called in the press that opens the menu: queryLocalFonts needs it
@@ -123,7 +126,7 @@ window.webFonts = (() => {
       const styles = regular(family);
       extra.push({ name: family, styles });
       catalogue();
-      chooseFont(key, styles[0]);
+      chooseFont(key, key === "fallbackFont" ? family : styles[0]);
     };
   }
   return { list, ask, typing, drawn };

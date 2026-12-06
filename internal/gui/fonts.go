@@ -19,7 +19,7 @@ func sameFont(a, b *fonts.Face) bool {
 }
 
 func fontSettingsJS(s settings.Settings) string {
-	b, _ := json.Marshal(map[string]any{"uiFont": s.UIFont, "codeFont": s.CodeFont})
+	b, _ := json.Marshal(map[string]any{"uiFont": s.UIFont, "codeFont": s.CodeFont, "fallbackFont": s.FallbackFont})
 	return "window.receiveFonts?.(" + string(b) + ");"
 }
 
