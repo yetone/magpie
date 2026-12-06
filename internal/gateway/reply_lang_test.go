@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -106,5 +108,32 @@ func TestToolLoopNoticeInTheConversationsLanguage(t *testing.T) {
 	}
 	if len(asks) != len(toolLoopNotices) {
 		t.Fatalf("%d notices, %d tested", len(toolLoopNotices), len(asks))
+	}
+}
+
+// The sample is the first langSample runes of the user's newest words,
+// cut where they lie: a pasted text was turned into runes whole to keep
+// 4000 of them, four times its size on every streamed try (precis1onz on
+// X: a 512 MiB container went over).
+func TestLangWordsSamplesWithoutCopyingTheText(t *testing.T) {
+	zh := strings.Repeat("这是", 3000) // 6000 runes
+	body := `{"messages":[{"role":"user","content":"older ask"},{"role":"user","content":"` + zh + `"}]}`
+	got := langWords(provider.Chat, []byte(body))
+	if want := strings.Repeat("这是", 2000) + "\n"; got != want {
+		t.Fatalf("sample is %d runes, want the text's first %d and a newline", utf8.RuneCountInString(got), langSample)
+	}
+	short := `{"messages":[{"role":"user","content":"older ask"},{"role":"user","content":"新的问题"}]}`
+	if got := langWords(provider.Chat, []byte(short)); got != "新的问题\nolder ask\n" {
+		t.Fatalf("two short asks sampled as %q", got)
+	}
+
+	big := []byte(`{"messages":[{"role":"user","content":"` + strings.Repeat("why does parse panic? ", 200_000) + `"}]}`)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	langWords(provider.Chat, big)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > uint64(2*len(big)) {
+		t.Fatalf("sampling a %d MB text allocated %d MB", len(big)>>20, used>>20)
 	}
 }

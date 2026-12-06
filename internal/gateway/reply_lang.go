@@ -56,10 +56,19 @@ func langWords(from provider.Protocol, body []byte) string {
 		if s == "" || n >= langSample {
 			return
 		}
-		if r := []rune(s); n+len(r) > langSample {
-			s = string(r[:langSample-n])
+		// its first runes, counted where they lie: s as []rune was four
+		// times a pasted text's size to keep 4000 of them, on each
+		// streamed try (a 26 MB text took ~100 MB, precis1onz on X)
+		k, cut := 0, len(s)
+		for i := range s {
+			if k == langSample-n {
+				cut = i
+				break
+			}
+			k++
 		}
-		n += len([]rune(s))
+		n += k
+		s = s[:cut]
 		b.WriteString(s)
 		b.WriteByte('\n')
 	}
