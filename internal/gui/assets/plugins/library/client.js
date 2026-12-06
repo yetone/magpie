@@ -1631,6 +1631,7 @@ magpie.plugin("library", (ctx) => {
   let memMore = false;   // the Advanced fold under the card, opened by the user
   let mcpMore = null;    // the MCP tab's Advanced fold, as the user left it
   let routerMore = false; // the skill router's Advanced fold, opened by the user
+  let skillMore = null;  // the Skills tab's Advanced fold, as the user left it
   // Select (RealZeroP27 on X): a box on each memory shown, and a bar that
   // keeps, archives, restores or deletes the ones picked at once
   let memPicking = false;
@@ -8566,7 +8567,7 @@ magpie.plugin("library", (ctx) => {
       drawSkills(box, all);
       body.append(box);
       // under the list, so the skills stay where they were above it
-      if (all.length) body.append(skillHowBar(), skillWhereBar(), ...skillAutoPart());
+      if (all.length) body.append(skillMorePart());
       if (picking && !pickBrought) body.append(pickBar(all));
     }
     if (lib.newSkills?.length) renderNewSkills(body);
@@ -9170,7 +9171,10 @@ magpie.plugin("library", (ctx) => {
     const stale = g.skills.filter((s) => s.check?.status === "update" && !s.edited && !isGone(s));
     const gone = g.skills.filter((s) => isGone(skillNamed(s.name) || s));
     if (gone.length) tags.append(cleanUpButton(gone.map((s) => skillNamed(s.name) || s)));
-    if (stale.length) {
+    // every update in this group alone: the bar's Update {n} above is the
+    // same button, so the heading doesn't say it twice (jtbbtnt54249 on X)
+    const barSame = stale.length === lib.skills.filter((s) => s.check?.status === "update" && !s.edited && !isGone(s)).length;
+    if (stale.length && !barSame) {
       const u = button(t("Update {n}", { n: stale.length }), "action lib-updall", async (e, b) => {
         b.classList.add("busy");
         b.textContent = t("Updating…");
@@ -10603,6 +10607,19 @@ magpie.plugin("library", (ctx) => {
   // folder, which an update reaches at once, or folders of their own, made
   // again when the library's skill changes. By agent gives one agent its
   // own way; Claude Desktop and an agent in WSL only ever take copies.
+  // What is set once and seldom changed, folded under Advanced right below
+  // the list, as the MCP tab's is (jtbbtnt54249 on X: "太多管理按钮了我都看
+  // 不懂"): how the agents get their skills, where they are put, and
+  // whether they update by themselves. Open while one isn't its default;
+  // once shown, as the user left it, so switching one back doesn't fold it
+  // away from under the pointer.
+  function skillMorePart() {
+    const changed = !!(lib.copySkills || lib.sharedSkills || lib.autoUpdateSkills || skillAgents().some((a) => a.howOwn));
+    const [more] = advFold({ cls: "lib-skillmore", open: skillMore ?? changed, keep: (o) => { skillMore = o; }, inner: false });
+    more.append(skillHowBar(), skillWhereBar(), ...skillAutoPart());
+    return more;
+  }
+
   function skillHowBar() {
     const bar = el("div", "lib-skillhow");
     bar.id = "lib-skillhow";

@@ -85,6 +85,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
         const row = v.locator(".lib-skillauto .lib-row");
+        // under Advanced, folded while it is off (jtbbtnt54249 on X): the
+        // page reads simple, and the switch is one click away
+        const more = v.locator(".lib-skillmore");
+        await more.waitFor({ state: "attached" });
+        assert.equal(await more.evaluate((d) => d.open), false, "Advanced folded while every setting is its default");
+        assert.equal(await row.isVisible(), false, "the switch shown with Advanced folded");
+        await more.locator("> summary").click();
         await row.waitFor();
         assert.equal((await row.locator(".name").textContent()).trim(), w.name);
         const sw = row.locator('[role="switch"]');
@@ -112,6 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('button[data-view="library"]').click();
         await v.locator(".lib-skill").first().waitFor();
         const local = v.locator(".lib-skillauto .lib-row");
+        await v.locator(".lib-skillmore > summary").click();
         await local.waitFor();
         assert.equal(await local.locator('[role="switch"]').getAttribute("aria-checked"), "false");
         const beforeLocal = posts.length;

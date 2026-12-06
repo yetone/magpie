@@ -17,6 +17,13 @@ const path = require("node:path");
 const { reach } = require("./reader.cjs");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+// what the bar is under: Advanced below the list, folded while every
+// setting in it is its default (jtbbtnt54249 on X)
+const openMore = async (page) => {
+  const more = page.locator("#view-library .lib-skillmore");
+  if (!(await more.evaluate((d) => d.open))) await more.locator("> summary").click();
+  await page.locator("#lib-skillhow").waitFor();
+};
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/ada";
@@ -139,6 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/");
       await page.locator('button[data-view="library"]').click();
       await page.locator("#view-library .lib-body:not(.lib-skel) .lib-row").first().waitFor();
+      await openMore(page);
       return page;
     };
 
@@ -263,6 +271,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         await page.locator("#view-library .lib-body:not(.lib-skel) .lib-row").first().waitFor();
+        await openMore(page);
         await press(page, page.locator("#lib-skillhow .lib-howagent"));
         const sheet = page.locator("#modal .lib-howsheet");
         await sheet.waitFor();

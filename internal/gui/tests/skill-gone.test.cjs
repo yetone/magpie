@@ -129,7 +129,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await v.locator(".row-head button.lib-cleanup").count(), single ? 1 : 0, "where Clean up is");
         // Update N leaves the gone ones out
         const updN = v.locator("button.lib-updall:not(.lib-cleanup)", { hasText: w.updN });
-        assert(await updN.count() >= 1, "Update 1");
+        // once, in the bar: a group heading's Update for every update there
+        // is says it twice (jtbbtnt54249 on X)
+        assert.equal(await updN.count(), 1, "Update 1");
+        assert.equal(await v.locator(".lib-skillshead button.lib-updall:not(.lib-cleanup)", { hasText: w.updN }).count(), 1, "Update 1 in the bar");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
         if (shots) await page.screenshot({ path: path.join(shots, `skill-gone-${engine}-${lang}-${width}-${single ? 1 : 2}.png`) });
 
