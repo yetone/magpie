@@ -1147,6 +1147,16 @@ test of the path the change reaches, not the change's own words.**
   tests that reach the function you changed instead (`grep -ln` its
   callers' names in the package's tests), or run the one package
   whole; a slow package is still cheaper than a red release.
+- Later on 12-06, twice more, both through guard tests outside the
+  packages run. c0d2299e13 ran `go test` of desktopiso, agent and cli,
+  and its new pgrep/pkill call failed internal/proc's
+  TestProcessToolsGoThroughAsk on every CI job until abfa11bda8.
+  313cb0281d made the Routing groups toolbar sticky in --card and said
+  "No Go files changed", so it ran only GUI files. internal/gui's
+  TestWallOverlaysStayOpaque reads every stylesheet, and it was red on
+  ubuntu and macOS until 75e3fe1132 (#9211).
+- A CSS, JS or fixture change still runs `go test ./internal/gui`: its
+  Go tests read the assets. A new process call runs internal/proc.
 - Seen 1× (2026-12-06).
 
 **A fix that adds an exception to a rule tests the rule still holds
