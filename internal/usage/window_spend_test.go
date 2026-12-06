@@ -390,3 +390,111 @@ func TestWithWindowHoldsReckonsCreditsWithNoSpan(t *testing.T) {
 		t.Errorf("no reset: %q", why)
 	}
 }
+
+// poolHistory writes rows of an account's window with no reset to the
+// quota history, an hour apart from start: what was left of whole
+// credits, and logs magpie's calls costing cost each in the stretch
+// before each row (none for 0), at 25 a million out.
+func poolHistory(t *testing.T, prov, user, name string, start time.Time, rows [][3]float64) {
+	t.Helper()
+	var pts []provider.QuotaPoint
+	for i, r := range rows {
+		pts = append(pts, provider.QuotaPoint{At: start.Add(time.Duration(i) * time.Hour), Left: 100 * r[0] / r[1], Limit: r[1]})
+	}
+	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{prov + "|" + user: {name: pts}})
+	if err := provider.MergeQuotaHistory(b, start.Add(time.Duration(len(rows))*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	Append(Record{Time: start.Add(-48 * time.Hour), Provider: prov, ProviderAccount: user, Model: "claude-opus-4-7", Output: 10, Status: 200})
+	for i, r := range rows {
+		if i > 0 && r[2] > 0 {
+			Append(Record{Time: start.Add(time.Duration(i)*time.Hour - 30*time.Minute), Provider: prov, ProviderAccount: user, Model: "claude-opus-4-7", Output: int(math.Round(r[2] / 25 * 1e6)), Status: 200})
+		}
+	}
+}
+
+// chen on Discord (v0.1.5847): Raccoon's Daily pool, 3,435 of 4,200
+// credits, no reset, said "too few readings" on every account. Its 300
+// credits a day (7% of the pool) read as the window starting again, so
+// only the readings since that morning's grant were reckoned from. A
+// grant now carries the readings across, each told in credits: 200 a
+// call at 2 dollars, over a grant that kept the whole and one that grew
+// it from 3,900, is 4,200 credits for 42 dollars. The calls in the
+// stretch of a grant go with it.
+func TestWithWindowHoldsReckonsAPoolAcrossItsGrants(t *testing.T) {
+	holdsHome(t)
+	now := holdClock(t, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	start := now.Add(-10 * time.Hour)
+	const user = "r@example.com"
+	poolHistory(t, "raccoon", user, "Daily pool", start, [][3]float64{
+		{3700, 3900, 0}, {3500, 3900, 2}, {3300, 3900, 2},
+		{3900, 4200, 2}, // a grant of 300 and the whole grown by it: +600 less 200 spent beside
+		{3700, 4200, 2}, {3500, 4200, 2},
+		{3800, 4200, 0}, // 300 more, a week's grant lapsed spent
+		{3600, 4200, 2}, {3400, 4200, 2},
+	})
+	readAt := start.Add(8 * time.Hour)
+	cards := []provider.SubscriptionQuota{{Provider: "raccoon", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
+		{Name: "Daily pool", Used: 100 * 800.0 / 4200, Amount: 800, Limit: 4200, Unit: "credits"},
+	}}}
+	w := WithWindowHolds(cards, now)[0].Windows[0]
+	if w.Spend == nil || w.SpendWhy != "" {
+		t.Fatalf("no spend: %q %+v", w.SpendWhy, w)
+	}
+	if math.Abs(w.Spend.Cost-42) > 1e-6 || w.Spend.Calls != 6 || w.Spend.Outside != 0 || w.Spend.Readings != 9 {
+		t.Errorf("%+v, want 42 dollars from 6 calls and 9 readings", w.Spend)
+	}
+	if w.HoldsWhy != provider.HoldsNoClock {
+		t.Errorf("holds why %q", w.HoldsWhy)
+	}
+}
+
+// chen on Discord (v0.1.5847): Meoo's 积分用量, 0 of 22,795 credits on
+// each of four accounts, said only "used up". A daily login's 2,000
+// credits started it again each day, so a day's readings were too few.
+// Carried across the grant, the readings that ran it out tell its whole:
+// 8,000 credits for 8 dollars, 22,795 for 22.795, measured to the end.
+func TestWithWindowHoldsReckonsAUsedUpPool(t *testing.T) {
+	holdsHome(t)
+	now := holdClock(t, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	start := now.Add(-8 * time.Hour)
+	const user = "m@example.com"
+	poolHistory(t, "meoo", user, "积分用量", start, [][3]float64{
+		{6000, 22795, 0}, {4000, 22795, 2}, {2000, 22795, 2}, {0, 22795, 2},
+		{2000, 22795, 0}, // the day's login
+		{1000, 22795, 1}, {0, 22795, 1},
+	})
+	readAt := start.Add(6 * time.Hour)
+	cards := []provider.SubscriptionQuota{{Provider: "meoo", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
+		{Name: "积分用量", Used: 100, Amount: 22795, Limit: 22795, Unit: "积分"},
+	}}}
+	w := WithWindowHolds(cards, now)[0].Windows[0]
+	if w.Spend == nil || w.SpendWhy != "" {
+		t.Fatalf("no spend: %q %+v", w.SpendWhy, w)
+	}
+	if math.Abs(w.Spend.Cost-22.795) > 1e-6 || w.Spend.Sure != "measured" {
+		t.Errorf("%+v, want 22.795 dollars, measured", w.Spend)
+	}
+}
+
+// A window with no reset that tells no whole is started again by a rise,
+// as before: its percents of before and after aren't known to be of one
+// whole.
+func TestCycleReadingsCutsAPoolWithNoWhole(t *testing.T) {
+	start := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	pts := []provider.QuotaPoint{{At: start, Left: 80}, {At: start.Add(time.Hour), Left: 60}, {At: start.Add(2 * time.Hour), Left: 90}, {At: start.Add(3 * time.Hour), Left: 85}}
+	got := cycleReadings(pts, provider.QuotaWindow{Name: "Credits", Used: 15}, start.Add(3*time.Hour))
+	if len(got) != 2 || got[0].Left != 90 {
+		t.Errorf("%+v, want the readings since the rise", got)
+	}
+	// telling their wholes, the rise is a grant and the readings carry,
+	// each a percent of the last whole
+	for i := range pts {
+		pts[i].Limit = 1000
+	}
+	pts[0].Limit, pts[1].Limit = 500, 500
+	got = cycleReadings(pts, provider.QuotaWindow{Name: "Credits", Used: 15, Limit: 1000}, start.Add(3*time.Hour))
+	if len(got) != 4 || got[0].Left != 40 || got[1].Left != 30 || got[3].Left != 85 {
+		t.Errorf("%+v, want all four, 40 and 30 of the last whole", got)
+	}
+}

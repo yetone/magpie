@@ -88,6 +88,12 @@ func appendQuotaPoint(b []byte, p QuotaPoint) ([]byte, bool) {
 			return b, false
 		}
 	}
+	if p.Limit != 0 {
+		b = append(b, `,"limit":`...)
+		if b, ok = appendJSONFloat(b, p.Limit); !ok {
+			return b, false
+		}
+	}
 	return append(b, '}'), true
 }
 

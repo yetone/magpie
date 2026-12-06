@@ -246,3 +246,39 @@ func TestQuotaHistoryKeepsAntigravityPools(t *testing.T) {
 		t.Errorf("Extra = %+v", extra)
 	}
 }
+
+// chen on Discord (v0.1.5847): Raccoon's Daily pool, 3,435 of 4,200
+// credits left with no reset, is given 300 a day and each 300 lapses
+// after a week, so its whole moves with the grants. A reading of such a
+// window keeps its whole (Limit), and two readings that left the same
+// percent of different wholes aren't one flat run; a window with a reset
+// keeps no whole.
+func TestQuotaHistoryKeepsAPoolsWhole(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t0 := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
+	reset := t0.Add(5 * 24 * time.Hour)
+	card := func(left, limit float64) []SubscriptionQuota {
+		return []SubscriptionQuota{{Provider: "raccoon", User: "r@x.com", Windows: []QuotaWindow{
+			{Name: "Daily pool", Used: 100 * (limit - left) / limit, Amount: limit - left, Limit: limit, Unit: "credits"},
+			{Name: "Month", Used: 50, Amount: 5, Limit: 10, Unit: "credits", ResetsAt: &reset},
+		}}}
+	}
+	noteQuotaHistory(card(3600, 4200), t0)
+	noteQuotaHistory(card(3600, 4200), t0.Add(time.Hour))
+	// the same 85.71% of a larger whole: 300 more credits, not a flat run
+	noteQuotaHistory(card(3900, 4550), t0.Add(2*time.Hour))
+	hs := QuotaHistories(t0.Add(-time.Hour), "raccoon", "")
+	pool := lineOf(t, hs, "r@x.com", "Daily pool")
+	if len(pool) != 3 {
+		t.Fatalf("pool = %+v, want 3 points", pool)
+	}
+	for i, want := range []float64{4200, 4200, 4550} {
+		if pool[i].Limit != want {
+			t.Errorf("point %d whole = %v, want %v", i, pool[i].Limit, want)
+		}
+	}
+	if month := lineOf(t, hs, "r@x.com", "Month"); month[0].Limit != 0 {
+		t.Errorf("a window with a reset kept its whole: %+v", month[0])
+	}
+}

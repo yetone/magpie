@@ -775,7 +775,10 @@ left, used, and their trend at a glance):
   by its Credits, 2.7M left, while every card's Weekly was used up,
   and OpenCode by its Month while its 7 days had less). One of those
   used up and telling no figure leaves the account out, its reason
-  that window used up and when it is back (`spentSay`). A window of a
+  that window used up and when it is back (`spentSay`), then why its
+  whole isn't told (`notCounted`): Meoo's four accounts each said only
+  "积分用量 used up", which read as the reason (chen on Discord,
+  v0.1.5847). Where its whole is told, it counts at none left. A window of a
   few hours counts only where an account has no longer one that tells
   a figure: it is back within hours, and its bar says when it is used
   up. The tooltip says how the window was chosen. A window is told one
@@ -809,7 +812,16 @@ left, used, and their trend at a glance):
     million of the group's tokens cost there at those prices (`costs`,
     below), else what the account's own calls cost a million. The
     readings are the window's kept history (`provider.QuotaHistories`,
-    45 days) since it last started. A stretch where the share fell with
+    45 days) since it last started. A window with no reset that tells
+    its whole (`limit`) is topped up by grants, not started again:
+    Raccoon's Daily pool, given 300 of its 4,200 credits a day, and a
+    Meoo account's daily login, read as starting again each day, so a
+    day's readings were too few (chen on Discord, v0.1.5847). History
+    keeps such a window's whole with each reading (`QuotaPoint.Limit`),
+    a rise between two that tell one carries on (`topUp`), each
+    reading is what it left of the last whole (`inAmounts`), and a
+    grant's stretch and its calls are left out of the fit. Readings
+    kept before 2026-12-07 tell no whole and still start it again. A stretch where the share fell with
     no call of magpie's is use outside magpie, left out; a call while
     the share stood still goes with the next fall. The whole is the
     spend over the fall used, checked against a fit through the origin:

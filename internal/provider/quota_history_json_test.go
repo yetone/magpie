@@ -49,6 +49,9 @@ func TestQuotaHistWrittenAsJSONMarshal(t *testing.T) {
 					s := at()
 					p.Start = &s
 				}
+				if r.Intn(3) == 0 { // a pool's whole, of a window with no reset
+					p.Limit = lefts[r.Intn(len(lefts))]
+				}
 				pts = append(pts, p)
 			}
 			ws[fmt.Sprintf("window \u2028%d<%d>", j, i)] = pts
@@ -77,7 +80,7 @@ func TestQuotaHistWrittenAsJSONMarshal(t *testing.T) {
 	// same bytes, or the same refusal
 	far := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 	odd := time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("s", 30))
-	for _, bad := range []QuotaPoint{{At: far}, {At: odd}, {At: time.Now(), Left: math.NaN()}, {At: time.Now(), ResetsAt: &far}} {
+	for _, bad := range []QuotaPoint{{At: far}, {At: odd}, {At: time.Now(), Left: math.NaN()}, {At: time.Now(), ResetsAt: &far}, {At: time.Now(), Limit: math.Inf(1)}} {
 		b := quotaHist{"a|b": {"w": {bad}}}
 		want, werr := json.Marshal(b)
 		got, err := marshalQuotaHist(b)

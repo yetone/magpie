@@ -607,8 +607,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const how = await say(rule, vars);
             assert.ok(tip.includes(how), `${lang}: the hover says "${how}":\n${tip}`);
           }
-          const spent = await page.evaluate(() => shortWindow("Weekly") + " " + t("used up"));
-          assert.ok(tip.includes("卡A: " + spent), `${lang}: 卡A out, its Weekly used up:\n${tip}`);
+          // and why its Weekly has no figure, beside its being used up
+          const [spent, why] = await page.evaluate(() => [shortWindow("Weekly") + " " + t("used up"), t("magpie sent nothing through it in this window")]);
+          const lineA = tip.split("\n").find((l) => l.includes("卡A: ")) || "";
+          assert.ok(lineA.includes("卡A: " + spent) && lineA.endsWith(" · " + why), `${lang}: 卡A out, its Weekly used up, and why:\n${tip}`);
           assert.ok(!tip.includes(await n(4116801)) && !tip.includes(await n(6861335)), `${lang}: not OpenCode's Month:\n${tip}`);
           assert.ok(!tip.includes(await n(2705708)), `${lang}: not Command Code's Credits:\n${tip}`);
           await fits("minimax-m4-cc");
@@ -637,6 +639,67 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(after.includes(how), `${lang}: the hover says "${how}":\n${after}`);
           }
           await fits("minimax-m4-cc");
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}
+
+// chen on Discord (v0.1.5847): Meoo's four accounts, each "积分用量"
+// window used up (0 / 22,795 credits, no reset; a daily login grants
+// more), said only "积分用量 used up", which read as why none was
+// reckoned. An account whose window is used up and has a whole reckoned
+// is counted with none left; one with no whole says why beside its
+// being used up.
+const MEOO = "meoo";
+const meooCard = (user, w) => ({ provider: MEOO, name: "Meoo", user, readAt: iso(now),
+  windows: [{ name: "积分用量", used: 100, display: "22,795 / 22,795 积分", amount: 22795, limit: 22795, unit: "积分", ...w }] });
+const meoo = {
+  quotas: [meooCard("m1@example.com", { spendWhy: "few" }), meooCard("m2@example.com", { spendWhy: "still" }), meooCard("m3@example.com", {}),
+    meooCard("m4@example.com", { spend: { cost: 4.5, perM: 1.5, used: 100, readings: 40, calls: 300, r2: 0.99, sure: "measured", since: iso(now - 6 * 864e5) } })],
+  models: [{ id: `${MEOO}/qwen3-coder`, name: "Qwen3 Coder", providerName: "Meoo", icon: "generic" }],
+  groups: [{ id: "meoo", name: "meoo", members: [`${MEOO}/qwen3-coder`], ready: true, memberInfo: [{ id: `${MEOO}/qwen3-coder`, ready: true, provider: MEOO, name: "Meoo" }] }],
+  tokens: { days: tokens.days, groups: {}, rates: {}, costs: { meoo: { [MEOO]: { perM: 1.5, models: ["qwen3-coder"], byUse: true, calls: 300, fit: true } } } },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a used-up window counts at none left when its whole is reckoned, and says why when it isn't`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, true, meoo));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = page.locator('#view-groups .rt-group[data-id="meoo"] .rt-gtok');
+          await line.waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          const n = (x) => page.evaluate((x) => fmtN(x), x);
+          // m4: $4.50 whole at $1.50 a million, 3M, none left
+          const want = await say("≈ {n} / {whole} left", { n: await n(0), whole: await n(3e6) });
+          await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="meoo"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: "${await line.locator(".say").textContent().catch(() => "")}" wants "${want}"`));
+          const text = await line.locator(".say").textContent();
+          assert.ok(text.includes(await say("{n}/{total} accounts", { n: 1, total: 4 })), `${lang}: "${text}" says 1 of 4 accounts`);
+          const tip = await line.getAttribute("title");
+          const spent = await page.evaluate(() => shortWindow("积分用量") + " " + t("used up") + " · ");
+          for (const [user, why] of [["m1@example.com", "too few readings of its share used to reckon from"], ["m2@example.com", "its share used has moved too little to reckon from"], ["m3@example.com", "not reckoned yet"]]) {
+            const said = user + ": " + spent + (await say(why));
+            assert.ok(tip.includes(said), `${lang}: the hover says "${said}":\n${tip}`);
+          }
+          const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+            return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+          assert.ok(fit.inside && !fit.cut, `${lang} at ${width}: the line fits`);
+          if (process.env.ARTIFACT_DIR) await page.locator('#view-groups .rt-group[data-id="meoo"]').screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-meoo-${engine}-${lang}-${width}.png`) });
           assert.deepEqual(errors, []);
         } finally {
           await ctx.close();

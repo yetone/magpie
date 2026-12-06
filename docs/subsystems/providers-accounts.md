@@ -888,7 +888,13 @@ pool's window, or the Cursor plugin's Weekly and Grok Bot, #4612); a
 text-only one tells no share and is not, and neither is a plugin's aside
 window that leaves `used` out with no count to reckon one from: its `Used`
 is 0 for want of a share, not a reading, and drew a flat 100%-left line
-(`noShare`, #4825). `newCycle` preserves a boundary
+(`noShare`, #4825). A window with no reset that tells its whole
+(`limit`) keeps it with each reading (`QuotaPoint.Limit`): a pool of
+credits topped up by grants (Raccoon's Daily pool, a Meoo account's daily
+login) changes its whole as it goes, so readings that left the same share
+of different wholes are not folded as a flat run, and the spend fit
+carries across a grant in credits (`topUp`, `inAmounts` in
+[`window_spend.go`](../../internal/usage/window_spend.go)). `newCycle` preserves a boundary
 when the previous deadline passes,
 appears/disappears, moves backward by more than five minutes or forward by
 more than the elapsed sampling time plus five minutes. A refill of more
