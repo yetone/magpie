@@ -33,13 +33,16 @@ package desktopiso
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -352,16 +355,39 @@ var quitCopy = func(twin string) error {
 		return nil
 	}
 	pat := "^" + regexp.QuoteMeta(filepath.Join(twin, "Contents", "MacOS")) + "/"
-	if proc.Command("/usr/bin/pgrep", "-f", pat).Run() != nil {
-		return nil
+	if on, err := copyRunning(pat); err != nil || !on {
+		return err
 	}
-	proc.Command("/usr/bin/pkill", "-TERM", "-f", pat).Run()
+	askTool("/usr/bin/pkill", "-TERM", "-f", pat)
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
-		if proc.Command("/usr/bin/pgrep", "-f", pat).Run() != nil {
-			return nil
+		if on, err := copyRunning(pat); err != nil || !on {
+			return err
 		}
 	}
 	return errors.New("Claude Magpie is still running")
+}
+
+// copyRunning says a process whose command line matches pat runs: pgrep
+// through proc.Ask, so one stuck in the kernel holds no caller. Its exit
+// 1 is none; any other failure is not known, and nothing is removed from
+// under a Desktop that may still run.
+func copyRunning(pat string) (bool, error) {
+	_, err := askTool("/usr/bin/pgrep", "-f", pat)
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &ee) && ee.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("can't tell whether Claude Magpie runs: %w", err)
+}
+
+// askTool runs a process tool with five seconds to answer.
+func askTool(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return proc.Ask(ctx, name, args...)
 }
 
 // Icon is the app's icon, as an .icns: Claude.app's own (its

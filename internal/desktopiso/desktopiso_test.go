@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -354,5 +356,25 @@ func TestAppRunsDesktopFromItsOwnCopy(t *testing.T) {
 	}
 	if _, err := os.Stat(p); !os.IsNotExist(err) {
 		t.Fatal("app still there")
+	}
+}
+
+// copyRunning asks pgrep through proc.Ask: a pattern nothing matches is
+// none running, and a process of this test's is found.
+func TestCopyRunningAsksPgrep(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/pgrep"); err != nil {
+		t.Skip("no /usr/bin/pgrep here")
+	}
+	if on, err := copyRunning("^/nowhere-magpie-" + strconv.Itoa(os.Getpid()) + "/Contents/MacOS/"); on || err != nil {
+		t.Errorf("nothing running: %v %v", on, err)
+	}
+	secs := "59." + strconv.Itoa(os.Getpid())
+	cmd := exec.Command("/bin/sleep", secs)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if on, err := copyRunning("^/bin/sleep " + regexp.QuoteMeta(secs) + "$"); !on || err != nil {
+		t.Errorf("a running sleep %s: %v %v", secs, on, err)
 	}
 }
