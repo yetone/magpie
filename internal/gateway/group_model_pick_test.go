@@ -73,9 +73,11 @@ func TestNestedGroupSkipsModelRemovedFromProviderPicks(t *testing.T) {
 	}
 }
 
-// A request naming the unchecked model itself still reaches it: a
-// "provider/model" id goes to a provider that is on whether or not its
-// list has the model (resolveIn), and #3911 changed only groups.
+// A request naming the unchecked model itself still reaches it when the
+// provider's list doesn't have it (here a has no list, so x unchecked has
+// no box in its editor): a "provider/model" id goes to a provider that is
+// on whether or not its list has the model (resolveIn). One its list has
+// is refused (provider.Unticked, TestUntickedModelNotServed).
 func TestUncheckedModelNamedDirectlyStillServed(t *testing.T) {
 	a, b := unpickAX(t, provider.Group{ID: "mine", Name: "Mine", Members: []string{"a/x", "b/x"}, Routing: provider.Ordered})
 	code, body := postAs(t, New(), "", `{"model":"a/x","messages":[{"role":"user","content":"hi"}]}`)

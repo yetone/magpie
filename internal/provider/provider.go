@@ -803,7 +803,7 @@ type Provider struct {
 	// no Models picked, of the vendor's list only the newest model of each
 	// family is served (catalog.BestInFamily), so Opus 5.6, once listed,
 	// takes Opus 5.5's place by itself. A request that names another of its
-	// models is still served, as one that names a model left unpicked is. A
+	// models is still served: no box was left unticked (Unticked). A
 	// pick or Select none clears it (normalize); a file without it reads as
 	// the vendor's list, as before.
 	BestInFamily bool `json:"bestInFamily,omitempty"`

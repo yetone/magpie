@@ -2718,8 +2718,9 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	// a routing group held to some accounts counts on one of them, or
 	// the local estimate says the count, as for a key's (countOn)
 	r = heldByGroupAt(r, id)
-	// nor on one the user disabled (#1867)
-	if countOff(w, r, provider.Anthropic, id) {
+	// nor on one the user disabled (#1867), or left unticked unless the
+	// user set it for the request (serve's moved)
+	if countOff(w, r, provider.Anthropic, id, stood) {
 		return
 	}
 	// nor on a decision model or a group of them, which hold no
@@ -3083,7 +3084,7 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 		if countHeld(w, r, provider.Gemini, model, model) {
 			return
 		}
-		if countOff(w, r, provider.Gemini, model) { // nor a disabled one (#1867)
+		if countOff(w, r, provider.Gemini, model, false) { // nor a disabled or unticked one (#1867)
 			return
 		}
 		s.geminiCount(w, model, body)
@@ -3503,6 +3504,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// left goes on without the rest (provider.membersIn)
 	if msg, off := idOff(asked); off {
 		call.Status, call.Error = 403, "model disabled"
+		writeError(w, from, 403, toldOff(r, asked, msg))
+		turnedAway()
+		return
+	}
+	// nor one the user left unticked in its provider's model list: its
+	// picks are what it serves, asked by name too (JackyFill on X). A
+	// model the user set for the request (a Claude Code tier, a Codex
+	// side call's, DSH's compaction: moved; a subagent's) is theirs,
+	// ticked or not.
+	if msg, off := untickedOff(asked); off && moved == nil && !subagent.Moved() {
+		call.Status, call.Error = 403, "model unticked"
 		writeError(w, from, 403, toldOff(r, asked, msg))
 		turnedAway()
 		return

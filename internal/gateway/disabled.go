@@ -46,6 +46,31 @@ func modelOff(p provider.Provider, model, id string) (string, bool) {
 	return "", false
 }
 
+// untickedError is what a request for a model the user left unticked in
+// its provider's model list is told.
+func untickedError(id string, p provider.Provider, model string) string {
+	return fmt.Sprintf("model %s is not one of the models ticked for %s in magpie, so magpie doesn't send it there; tick %s in that provider's models to use it, or ask for one that is ticked", id, p.Name, model)
+}
+
+// untickedOff is the refusal for a model id as asked that names a model
+// the user left unticked in its provider's list (provider.Unticked): a
+// provider's picks are what it serves, to a request that names another
+// model too, not only what its lists offer. A model asked by name was
+// sent to the provider all the same (JackyFill on X: a Claude account
+// with four models ticked served a fifth Claude Code asked for).
+//
+// Asked where a request is served as it names its model (serve,
+// count_tokens, refuseOff), never of a model the user set for the request
+// (a Claude Code tier, a subagent's, a compaction's): that one is theirs,
+// ticked or not, so idOff, which those moves ask, leaves it alone.
+func untickedOff(id string) (string, bool) {
+	p, model, ok := provider.Unticked(id)
+	if !ok {
+		return "", false
+	}
+	return untickedError(strings.TrimSpace(id), p, model), true
+}
+
 // idOff is the refusal for a model id as asked, resolved or not: a group's
 // when every model it would have is disabled, else the model's.
 func idOff(id string) (string, bool) {
@@ -85,10 +110,14 @@ func idOff(id string) (string, bool) {
 	return "", false
 }
 
-// refuseOff answers a request for a disabled model with its 403 in proto's
-// shape; false when the model isn't disabled.
+// refuseOff answers a request for a disabled model, or one left unticked
+// in its provider's list (untickedOff), with its 403 in proto's shape;
+// false when the model is neither.
 func refuseOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string) bool {
 	msg, off := idOff(id)
+	if !off {
+		msg, off = untickedOff(id)
+	}
 	if off {
 		writeError(w, proto, http.StatusForbidden, toldOff(r, id, msg))
 	}
@@ -96,15 +125,24 @@ func refuseOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, 
 }
 
 // countOff is refuseOff for count_tokens, id resolved as the count is: a
-// bare group's name, an auto group's stand-in.
-func countOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string) bool {
+// bare group's name, an auto group's stand-in. A model the user set for
+// the request (mapped: a Claude Code tier's) is counted unticked too, as
+// serve sends it.
+func countOff(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string, mapped bool) bool {
 	if gid, ok := provider.GroupFor(id); ok {
 		id = gid
 	}
 	if sid, ok := provider.AutoStandIn(id); ok {
 		id = sid
 	}
-	return refuseOff(w, r, proto, id)
+	if !mapped {
+		return refuseOff(w, r, proto, id)
+	}
+	msg, off := idOff(id)
+	if off {
+		writeError(w, proto, http.StatusForbidden, toldOff(r, id, msg))
+	}
+	return off
 }
 
 // codexNativeOff is the refusal for one of Codex's own models, asked at
