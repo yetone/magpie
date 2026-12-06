@@ -227,6 +227,14 @@ magpie library sync     # write it into the agents again</pre>
       <tr><td>Copilot CLI</td><td><code>~/.copilot/skills</code></td></tr>
       <tr><td>Goose</td><td><code>~/.agents/skills</code></td></tr>
     </table></div>
+    <h3 id="magpie-skills">magpie’s own skills</h3>
+    <p>The market lists magpie’s own skills first, marked <span class="ui">Official</span>. To let an agent manage magpie for you, open <span class="ui">Library › Skills › Discover</span>, click <span class="ui">Add</span> on <b>magpie-setup</b> and pick the agents. Then ask in your own words: “add my DeepSeek key”, “put GLM before Kimi in my routing group”, “install the Qoder plugin”. The agent runs <code>magpie</code> commands, asks before it removes anything or changes what your other agents use, and leaves sign-ins to you in the browser. Nothing is added to an agent until you add it.</p>
+    <ul>
+      <li><b>magpie-setup</b>: providers and keys, subscriptions, agents’ models, routing groups and rules, plugins, gateway keys and budgets, model settings, and the library.</li>
+      <li><b>magpie-quota</b>: what is left of each subscription, and waiting for a reset.</li>
+      <li><b>magpie-sessions</b>: search and read every agent’s sessions.</li>
+      <li><b>magpie-api</b>: the gateway’s own HTTP API, for an agent that spreads work across models.</li>
+    </ul>
     <h3>Links or copies</h3>
     <p><span class="ui">Give skills as</span> sets how a skill reaches an agent, for every agent or, under <span class="ui">By agent</span>, for one:</p>
     <ul>

@@ -227,6 +227,14 @@ magpie library sync     # エージェントに書き直す</pre>
       <tr><td>Copilot CLI</td><td><code>~/.copilot/skills</code></td></tr>
       <tr><td>Goose</td><td><code>~/.agents/skills</code></td></tr>
     </table></div>
+    <h3 id="magpie-skills">magpie 自身のスキル</h3>
+    <p>マーケットは magpie 自身のスキルを先頭に、<span class="ui">公式</span>の印つきで並べます。エージェントに magpie を管理させるには、<span class="ui">ライブラリ › スキル › 発見</span>を開き、<b>magpie-setup</b> の<span class="ui">追加</span>をクリックしてエージェントを選びます。あとは自分の言葉で頼むだけです：「DeepSeek のキーを追加して」「ルーティンググループで GLM を Kimi より前に」「Qoder プラグインを入れて」。エージェントは <code>magpie</code> コマンドを実行し、何かを削除する前や、ほかのエージェントが使う設定を変える前に確認します。サインインはブラウザであなたが行います。追加しない限り、どのエージェントにも入りません。</p>
+    <ul>
+      <li><b>magpie-setup</b>：プロバイダーとキー、サブスクリプション、エージェントのモデル、ルーティンググループとルール、プラグイン、予算付きゲートウェイキー、モデル設定、ライブラリ。</li>
+      <li><b>magpie-quota</b>：各サブスクリプションの残りと、リセットを待つこと。</li>
+      <li><b>magpie-sessions</b>：すべてのエージェントのセッションを検索して読む。</li>
+      <li><b>magpie-api</b>：ゲートウェイ自身の HTTP API。複数のモデルに作業を分けるエージェント向け。</li>
+    </ul>
     <h3>リンクかコピーか</h3>
     <p><span class="ui">スキルの渡し方</span> で、スキルをエージェントにどう渡すかを、すべてのエージェントに、または <span class="ui">エージェント別</span> で 1 つずつ決めます。</p>
     <ul>
