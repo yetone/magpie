@@ -16268,6 +16268,10 @@ function renderQuotas(lazy) {
   // the tray panel never shows the Usage page: its cards and curves are
   // not drawn there unseen (#3192)
   if (mode === "panel") return;
+  // a card held in a drag keeps its list, which the drag measured: drawn
+  // once it is let go (usageHandle's idle). Emptied under it, the drag
+  // ended where it was, as quotas read again every few seconds (Emin)
+  if (usageArranging) { usageRenderPending = true; return; }
   const subscriptions = $("#subscriptionUsage");
   const restoreFlash = keepQuotaFlash(subscriptions);
   const restoreRefresh = keepQuotaRefresh(subscriptions);
@@ -16312,7 +16316,6 @@ function renderQuotas(lazy) {
     restoreRefresh();
     return;
   }
-  if (usageArranging) { usageRenderPending = true; restoreRefresh(); return; }
   // less the ones hidden from it (overviewCards, the Usage page's)
   const shown = overviewCards(cards);
   subscriptions.hidden = !shown.length;
