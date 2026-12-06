@@ -697,12 +697,13 @@ func checkStdio(ctx context.Context, s *Server) ServerHealth {
 // (proc.FindTool: the folders a user's tools are installed in, fnm's Nodes
 // among them, #2685), and that folder goes on the child's PATH, as it is
 // on a terminal's: npx's package runs the node beside it by name. A path
-// is taken as it is.
+// is taken as it is. Claude Desktop's claude.exe on PATH isn't Claude
+// Code's claude (proc.ClaudeDesktop): Claude Code is looked for past it.
 func stdioProgram(name string) (prog, found string) {
 	if name == "" || strings.ContainsAny(name, `/\`) {
 		return name, ""
 	}
-	if _, err := exec.LookPath(name); err == nil {
+	if p, err := exec.LookPath(name); err == nil && !proc.ClaudeDesktop(p) {
 		return name, ""
 	}
 	if p := proc.FindTool(name); p != "" {

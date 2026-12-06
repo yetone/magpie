@@ -62,3 +62,32 @@ func TestWithPath(t *testing.T) {
 		t.Fatalf("no PATH: withPath = %q", got)
 	}
 }
+
+// An MCP server whose command is claude (claude mcp serve) is started as
+// Claude Code, not as Claude Desktop's claude.exe in a folder before it
+// on PATH, which is another app of the same name (czr on Discord).
+func TestStdioProgramPassesOverClaudeDesktop(t *testing.T) {
+	file := "claude"
+	if runtime.GOOS == "windows" {
+		file = "claude.exe"
+	}
+	root := t.TempDir()
+	app := filepath.Join(root, "AnthropicClaude", "app-18.35363.2")
+	code := filepath.Join(root, "code", "bin")
+	testenv.Program(t, filepath.Join(app, file), "#!/bin/sh\necho desktop\n")
+	if err := os.MkdirAll(filepath.Join(app, "resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "resources", "app.asar"), []byte("asar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Program(t, filepath.Join(code, file), "#!/bin/sh\necho code\n")
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv("PATH", app+string(os.PathListSeparator)+code)
+	proc.Forget()
+	t.Cleanup(proc.Forget)
+	if prog, _ := stdioProgram("claude"); !strings.EqualFold(prog, filepath.Join(code, file)) {
+		t.Fatalf("stdioProgram(claude) = %q, want Claude Code's %q", prog, filepath.Join(code, file))
+	}
+}

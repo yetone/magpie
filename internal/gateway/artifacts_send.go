@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/sessions"
 )
@@ -39,10 +41,12 @@ var sendAgentNames = map[string]string{"claude": "Claude Code", "codex": "Codex"
 // sendFor is the longest a run may take.
 const sendFor = 20 * time.Minute
 
-// sendLook says where an agent's command is; a var so tests can fake it.
+// sendLook says where an agent's command is, as an absolute path; a var
+// so tests can fake it. Claude Desktop's claude.exe isn't Claude Code's
+// (proc.ClaudeDesktop), and proc's lookups pass over it.
 var sendLook = func(agent string) string {
 	p, err := proc.LookPath(agent)
-	if err != nil {
+	if err != nil || !filepath.IsAbs(p) {
 		return ""
 	}
 	return p
@@ -53,7 +57,14 @@ var sendLook = func(agent string) string {
 var sendSessions = func() []sessions.Session { return sessions.List(0) }
 
 // sendRun starts an agent's command; a var so tests can fake the agent.
+// name is the path sendLook found, never a bare name: Windows looks for a
+// bare one in dir first, and dir is the folder the publisher's agent was
+// started in, which for Claude Desktop is its own install folder, with
+// its claude.exe (czr on Discord).
 var sendRun = func(ctx context.Context, dir string, stdin string, name string, args ...string) ([]byte, []byte, error) {
+	if !filepath.IsAbs(name) {
+		return nil, nil, fmt.Errorf("%s isn't a path to a program", name)
+	}
 	cmd := proc.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
@@ -375,8 +386,12 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 			dir = v.Cwd
 		}
 	}
-	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() {
-		// no folder of its own: one for the artifact's runs
+	if fi, err := os.Stat(dir); dir == "" || err != nil || !fi.IsDir() || desktopFolder(dir) {
+		// no folder of its own: one for the artifact's runs. Claude
+		// Desktop starts its MCP servers in its install folder, which is
+		// no project's, and has its claude.exe: a bare claude asked for
+		// there by cmd.exe or a child of the run is the app's
+		// (czr on Discord).
 		dir = filepath.Join(artifact.Dir(), ".runs", a.ID)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
@@ -447,6 +462,18 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 	return "", fmt.Errorf("%s can't take a comment", agent)
 }
 
+// desktopFolder reports whether dir is Claude Desktop's own folder, with
+// the app's claude.exe in it.
+func desktopFolder(dir string) bool {
+	for _, n := range []string{"claude.exe", "claude"} {
+		p := filepath.Join(dir, n)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && proc.ClaudeDesktop(p) {
+			return true
+		}
+	}
+	return false
+}
+
 // lastJSONLine is the last line of out that is a JSON object.
 func lastJSONLine(out []byte) []byte {
 	lines := bytes.Split(bytes.TrimSpace(out), []byte("\n"))
@@ -483,24 +510,62 @@ func opencodeText(out []byte) string {
 	return strings.TrimSpace(strings.Join(said, "\n"))
 }
 
-// runError is why a run gave no answer: its error and the end of what
-// it wrote.
+// runError is why a run gave no answer, as the comment shows it: the
+// last line the agent wrote that says something, its error when it
+// couldn't be started, else that it quit before answering (quitEarly,
+// which the viewer has in every language). What it wrote is in magpie's
+// log, whole: an Electron app started in its place writes only Chromium's
+// log as it quits ("Unable to create cache", czr on Discord), which is no
+// reason for the card.
 func runError(err error, errb, out []byte) error {
-	tail := bytes.TrimSpace(errb)
-	if len(tail) == 0 {
-		tail = bytes.TrimSpace(out)
+	if len(bytes.TrimSpace(errb)) > 0 || len(bytes.TrimSpace(out)) > 0 {
+		log.Printf("artifact send: the agent gave no answer (%v); stderr: %s; stdout: %s", err, logTail(errb), logTail(out))
 	}
-	if len(tail) > 400 {
-		tail = tail[len(tail)-400:]
+	line := saidLine(errb)
+	if line == "" {
+		line = saidLine(out)
 	}
 	var ee *exec.ExitError
 	switch {
-	case errors.As(err, &ee) && len(tail) > 0:
-		return fmt.Errorf("%s", tail)
-	case err != nil:
+	case line != "":
+		return errors.New(line)
+	case err != nil && !errors.As(err, &ee):
 		return err
-	case len(tail) > 0:
-		return fmt.Errorf("%s", tail)
 	}
-	return errors.New("the agent said nothing")
+	return errors.New(quitEarly)
+}
+
+// quitEarly is runError's reason for a run that wrote nothing readable.
+// shell.js has it in every language.
+const quitEarly = "It quit before answering."
+
+// chromiumLog is a line of Chromium's own log, which an Electron app
+// writes as it starts and quits: [1207/011500.123:ERROR:disk_cache.cc(293)]
+// or [1234:5678:1207/011500.123:ERROR:…].
+var chromiumLog = lazyre.New(`^\[(\d+:)*\d{4}/\d{6}\.\d+:[A-Z0-9_]+:[^\]]*\]`)
+
+// saidLine is the last line of b that says something, at most 200
+// bytes: not blank, not Chromium's log.
+func saidLine(b []byte) string {
+	lines := strings.Split(strings.ToValidUTF8(string(b), ""), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.Join(strings.Fields(lines[i]), " ")
+		if l == "" || chromiumLog.MatchString(l) {
+			continue
+		}
+		if len(l) > 200 {
+			l = strings.ToValidUTF8(l[:200], "") + "…"
+		}
+		return l
+	}
+	return ""
+}
+
+// logTail is the end of b, at most 64 KiB, for the log.
+func logTail(b []byte) []byte {
+	b = bytes.TrimSpace(b)
+	if len(b) > 64<<10 {
+		b = b[len(b)-64<<10:]
+	}
+	return b
 }

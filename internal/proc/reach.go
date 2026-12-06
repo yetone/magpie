@@ -162,13 +162,14 @@ func allAnswered(dirs []string) bool {
 // lookIn is exec.LookPath over dirs alone, in their order: the command's
 // name in each folder asked as a path, as exec.LookPath does along PATH.
 // The current folder is left out, as exec.LookPath refuses a command
-// found there (exec.ErrDot).
+// found there (exec.ErrDot). Another app's program of the name
+// (notTool) is passed over.
 func lookIn(name string, dirs []string) (string, error) {
 	for _, d := range dirs {
 		if d == "" || d == "." {
 			continue
 		}
-		if p, err := execLookPath(filepath.Join(d, name)); err == nil {
+		if p, err := execLookPath(filepath.Join(d, name)); err == nil && !notTool(name, p) {
 			return p, nil
 		}
 	}

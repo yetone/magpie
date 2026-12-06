@@ -166,6 +166,11 @@ async function fakeMagpie(t, lang) {
       th.run = { agent: "claude", state: "done", at: now() };
       tell();
     },
+    // a run that gave no answer, as artifacts_send's runError words it
+    fail(id, error) {
+      find(id).run = { agent: "claude", state: "failed", error, at: now() };
+      tell();
+    },
   };
 }
 
@@ -564,6 +569,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const d = await page.locator(".drawer").boundingBox();
     assert.ok(d.width <= 360, "the list fits");
   });
+
+  // A run that quit before answering says so in the viewer's language;
+  // a reason the agent wrote itself is shown as it is. Before, the card
+  // showed the end of whatever the run wrote: Claude Desktop's Chromium
+  // log, when its claude.exe was started (czr on Discord).
+  const QUIT = { en: ["Send to Claude Code", "Claude Code couldn't finish: It quit before answering."], zh: ["发给 Claude Code", "Claude Code 没能完成：它还没回答就退出了。"], "zh-TW": ["傳給 Claude Code", "Claude Code 沒能完成：它還沒回答就結束了。"], ja: ["Claude Code に送る", "Claude Code は完了できませんでした：回答する前に終了しました。"], de: ["An Claude Code senden", "Claude Code wurde nicht fertig: Beendet, bevor eine Antwort kam."] };
+  for (const [lang, [sendTo, said]] of Object.entries(QUIT)) {
+    test(`a run that quit says so in ${lang} (${engine})`, async (t) => {
+      const { site, page, frame } = await open(t, engine, { lang });
+      await frame.evaluate(() => window.cm.openComposer({ element: document.querySelector("#s2 p") }));
+      await pop(page).locator("textarea").fill("Make it blue");
+      await pop(page).getByRole("button", { name: sendTo }).click();
+      await page.waitForFunction(() => document.querySelector(".pin.working"));
+      await page.keyboard.press("Escape");
+      site.fail(site.threads[0].id, "It quit before answering.");
+      await page.waitForFunction(() => !document.querySelector(".pin.working"));
+      await page.locator(".pin").click();
+      await pop(page).locator(".run").waitFor();
+      assert.equal((await pop(page).locator(".run .grow").textContent()).trim(), said);
+      if (lang !== "en") return;
+      site.fail(site.threads[0].id, "Invalid API key · Please run /login");
+      await page.waitForFunction(() => /Invalid API key/.test(document.querySelector(".pop.in .run") && document.querySelector(".pop.in .run").textContent));
+      assert.equal((await pop(page).locator(".run .grow").textContent()).trim(), "Claude Code couldn't finish: Invalid API key · Please run /login");
+    });
+  }
 
   const WORDS = { zh: ["添加评论", "还没有评论"], "zh-TW": ["新增留言", "還沒有留言"], ja: ["コメントを追加", "コメントはまだありません"], de: ["Kommentare hinzufügen", "Noch keine Kommentare"] };
   for (const [lang, [add, none]] of Object.entries(WORDS)) {

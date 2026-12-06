@@ -87,7 +87,7 @@ func toolIn(name, goos string, dirs []string) string {
 		}
 		for _, n := range names {
 			p := filepath.Join(d, n)
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && !notTool(name, p) {
 				return p
 			}
 		}
@@ -159,7 +159,7 @@ func FindTools(name string) []string {
 		var found []string
 		seen := map[string]bool{}
 		add := func(p string) {
-			if p == "" {
+			if p == "" || notTool(name, p) {
 				return
 			}
 			key := p
