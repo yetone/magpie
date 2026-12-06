@@ -298,15 +298,34 @@ func downloadBun(ctx context.Context, version, exe string) error {
 			return fmt.Errorf("%s.zip isn't in the release's checksums", target)
 		}
 	}
-	z, err := getURL(ctx, base+target+".zip", 200<<20)
+	// the zip goes to a file beside where Bun goes, not into memory: read
+	// whole (tens of MB, gathered by doubling reads), it raised a server's
+	// resident memory by ~65 MB at each Bun update and left the Go heap
+	// holding 167 MB of address space where it had held 52, in a 512 MiB
+	// container (precis1onz on X)
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		return err
+	}
+	zf, err := os.CreateTemp(filepath.Dir(exe), ".bun-*.zip")
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(z)
-	if hex.EncodeToString(sum[:]) != want {
+	defer func() {
+		zf.Close()
+		os.Remove(zf.Name())
+	}()
+	n, err := getURLTo(ctx, base+target+".zip", 200<<20, zf)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.NewSectionReader(zf, 0, n)); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want {
 		return errors.New("the download's checksum doesn't match the release's")
 	}
-	zr, err := zip.NewReader(bytes.NewReader(z), int64(len(z)))
+	zr, err := zip.NewReader(zf, n)
 	if err != nil {
 		return err
 	}
@@ -319,9 +338,6 @@ func downloadBun(ctx context.Context, version, exe string) error {
 			return err
 		}
 		defer rc.Close()
-		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-			return err
-		}
 		tmp := exe + ".part"
 		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 		if err != nil {
@@ -354,11 +370,33 @@ func getURLOfficial(ctx context.Context, url string, limit int64) ([]byte, error
 func getURLFrom(ctx context.Context, url string, limit int64, mirror bool) ([]byte, error) {
 	ctx = netproxy.Downloads(ctx)
 	var b []byte
-	err := netproxy.AgainOverHTTP1(ctx, func(ctx context.Context) (err error) {
-		b, err = getURLOnce(ctx, url, limit, mirror)
-		return err
+	err := netproxy.AgainOverHTTP1(ctx, func(ctx context.Context) error {
+		var buf bytes.Buffer
+		if _, err := getURLOnce(ctx, url, limit, mirror, &buf); err != nil {
+			return err
+		}
+		b = buf.Bytes()
+		return nil
 	})
 	return b, err
+}
+
+// getURLTo is getURL into f, written from its start on each try, and
+// the bytes written.
+func getURLTo(ctx context.Context, url string, limit int64, f *os.File) (int64, error) {
+	ctx = netproxy.Downloads(ctx)
+	var n int64
+	err := netproxy.AgainOverHTTP1(ctx, func(ctx context.Context) (err error) {
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err = f.Truncate(0); err != nil {
+			return err
+		}
+		n, err = getURLOnce(ctx, url, limit, true, f)
+		return err
+	})
+	return n, err
 }
 
 // downloadStall is how long a download from Bun's release waits for its
@@ -366,13 +404,15 @@ func getURLFrom(ctx context.Context, url string, limit int64, mirror bool) ([]by
 // finishes (#5572). A var for tests.
 var downloadStall = 60 * time.Second
 
-func getURLOnce(ctx context.Context, url string, limit int64, mirror bool) (b []byte, err error) {
+// getURLOnce writes url's body to to, limit bytes at most, and says how
+// many it wrote.
+func getURLOnce(ctx context.Context, url string, limit int64, mirror bool, to io.Writer) (n int64, err error) {
 	ctx, w := stall.Start(ctx, downloadStall)
 	defer w.Stop()
 	defer func() { err = w.Err(err) }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	// Bun's newest release is asked of GitHub's API: with the user's
 	// GitHub token, as every request magpie makes to it is (#1942)
@@ -383,20 +423,20 @@ func getURLOnce(ctx context.Context, url string, limit int64, mirror bool) (b []
 		return source.DoOfficial(http.DefaultClient, r)
 	})
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, res.Status)
+		return 0, fmt.Errorf("%s: %s", url, res.Status)
 	}
-	b, err = io.ReadAll(io.LimitReader(w.Reader(res.Body), limit+1))
+	n, err = io.Copy(to, io.LimitReader(w.Reader(res.Body), limit+1))
 	if err != nil {
-		return nil, err
+		return n, err
 	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("%s: too large", url)
+	if n > limit {
+		return n, fmt.Errorf("%s: too large", url)
 	}
-	return b, nil
+	return n, nil
 }
 
 // bunCommand runs bun with args in dir, the environment's proxy settings

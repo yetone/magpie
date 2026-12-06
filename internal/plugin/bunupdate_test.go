@@ -352,6 +352,83 @@ func TestDownloadBunDefaultSkipsOfficialSums(t *testing.T) {
 	}
 }
 
+// Bun's zip is written to a file beside where Bun goes and read from
+// there, not held in memory (a server's resident memory rose ~65 MB at a
+// Bun update, precis1onz on X), and the file is gone afterwards, whether
+// the download's checksum matched or not.
+func TestDownloadBunGoesThroughAFileLeftBehindNever(t *testing.T) {
+	target, err := bunTarget()
+	if err != nil {
+		t.Skip(err)
+	}
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	h := &zip.FileHeader{Name: target + "/" + bunExe(), Method: zip.Deflate}
+	h.SetMode(0o755)
+	w, _ := zw.CreateHeader(h)
+	w.Write(bytes.Repeat([]byte("bun "), 1<<18))
+	zw.Close()
+	sum := sha256.Sum256(zb.Bytes())
+	var dir string
+	var during []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		half := zb.Len() / 2
+		w.Write(zb.Bytes()[:half])
+		w.(http.Flusher).Flush()
+		es, _ := os.ReadDir(dir)
+		for _, e := range es {
+			during = append(during, e.Name())
+		}
+		w.Write(zb.Bytes()[half:])
+	}))
+	defer srv.Close()
+	oldRelease := bunRelease
+	bunRelease = srv.URL
+	defer func() { bunRelease = oldRelease }()
+	oldSum, hadSum := bunSums[target+".zip"]
+	defer func() {
+		if hadSum {
+			bunSums[target+".zip"] = oldSum
+		} else {
+			delete(bunSums, target+".zip")
+		}
+	}()
+
+	for _, c := range []struct {
+		sum  string
+		fail bool
+	}{{hex.EncodeToString(sum[:]), false}, {strings.Repeat("0", 64), true}} {
+		bunSums[target+".zip"] = c.sum
+		dir = filepath.Join(t.TempDir(), "1.2.3")
+		during = nil
+		exe := filepath.Join(dir, bunExe())
+		err := downloadBun(context.Background(), BunVersion, exe)
+		if (err != nil) != c.fail {
+			t.Fatalf("sum %s: err = %v", c.sum[:8], err)
+		}
+		if len(during) != 1 || !strings.HasPrefix(during[0], ".bun-") || !strings.HasSuffix(during[0], ".zip") {
+			t.Fatalf("while downloading the folder held %q, want one .bun-*.zip", during)
+		}
+		es, _ := os.ReadDir(dir)
+		var left []string
+		for _, e := range es {
+			left = append(left, e.Name())
+		}
+		want := []string{bunExe()}
+		if c.fail {
+			want = nil
+		}
+		if fmt.Sprint(left) != fmt.Sprint(want) {
+			t.Fatalf("sum %s: the folder holds %q, want %q", c.sum[:8], left, want)
+		}
+		if !c.fail {
+			if b, _ := os.ReadFile(exe); len(b) != 1<<20 {
+				t.Fatalf("bun is %d bytes, want %d", len(b), 1<<20)
+			}
+		}
+	}
+}
+
 // Bun's download has no bound on the whole (#5572); a server that goes
 // silent part way is ended by the stall, said as one.
 func TestBunDownloadThatGoesSilentIsAStall(t *testing.T) {
