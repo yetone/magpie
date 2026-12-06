@@ -140,11 +140,11 @@ async function wheelTo(page, l) {
 }
 
 const words = {
-  en: { tools: "Tools", files: "Files", close: "Close", sys: "System prompt", all: "All of", reply: "Reply", archive: "request archive" },
-  zh: { tools: "工具", files: "文件", close: "关闭", sys: "系统提示词", all: "全部", reply: "回复", archive: "请求存档" },
-  "zh-TW": { tools: "工具", files: "檔案", close: "關閉", sys: "系統提示詞", all: "全部", reply: "回覆", archive: "請求存檔" },
-  ja: { tools: "ツール", files: "ファイル", close: "閉じる", sys: "システムプロンプト", all: "すべて", reply: "返信", archive: "リクエストアーカイブ" },
-  de: { tools: "Tools", files: "Dateien", close: "Schließen", sys: "Systemprompt", all: "Alle", reply: "Antwort", archive: "Anfragearchiv" },
+  en: { tools: "Tools", files: "Files", close: "Close", sys: "System prompt", all: "All of", reply: "Reply", archive: "request archive", unsent: "the agent sent it.*changes magpie or a plugin makes for the provider aren't shown" },
+  zh: { tools: "工具", files: "文件", close: "关闭", sys: "系统提示词", all: "全部", reply: "回复", archive: "请求存档", unsent: "agent 发给 magpie.*不含 magpie 或插件为供应商所做的改动" },
+  "zh-TW": { tools: "工具", files: "檔案", close: "關閉", sys: "系統提示詞", all: "全部", reply: "回覆", archive: "請求存檔", unsent: "agent 傳給 magpie.*不含 magpie 或外掛為供應商所做的變更" },
+  ja: { tools: "ツール", files: "ファイル", close: "閉じる", sys: "システムプロンプト", all: "すべて", reply: "返信", archive: "リクエストアーカイブ", unsent: "エージェントが magpie に送った.*magpie やプラグインがプロバイダ向けに加えた変更は含みません" },
+  de: { tools: "Tools", files: "Dateien", close: "Schließen", sys: "Systemprompt", all: "Alle", reply: "Antwort", archive: "Anfragearchiv", unsent: "wie der Agent sie an magpie sendete.*Änderungen, die magpie oder eine Erweiterung für den Anbieter vornimmt, sind nicht zu sehen" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -183,6 +183,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await leg.click();
         await view.locator(".ctx-vi-head").first().waitFor();
         assert.equal(await top(), y, "a click doesn't move the page");
+        // the text is the request as the agent sent it: what magpie or a
+        // plugin changes for the provider (a model's system prompt) isn't in it
+        const note = await view.locator(".ctx-view-note").innerText();
+        assert.match(note, new RegExp(w.unsent));
+        assert.match(note, /10/);
+        assert.doesNotMatch(note, new RegExp(w.archive));
         assert.match(await view.locator(".ehead b").innerText(), new RegExp(w.tools));
         assert.deepEqual((await view.locator(".ctx-vi-head .ctx-name").allInnerTexts()).map((s) => s.trim()), ["multi_agent_v1", "exec_command"]);
         assert.equal(await view.locator(".ctx-text").count(), 0, "the text is read when an item is opened");
@@ -256,6 +262,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.evaluate((r) => window.openCtxText(r, "tools"), old);
         await view.locator(".ctx-vi-head", { hasText: "exec_command" }).waitFor();
         assert.match(await view.locator(".ctx-view-note").innerText(), new RegExp(w.archive));
+        assert.match(await view.locator(".ctx-view-note").innerText(), new RegExp(w.unsent));
         await replyBtn().click();
         await view.locator(".ctx-text", { hasText: "Ported" }).waitFor();
         assert.equal(await view.locator(".ctx-view-note").count(), 2, "the reply says it is read from the archive, and cut short");

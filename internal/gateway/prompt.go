@@ -1494,9 +1494,10 @@ func livePrompt(p *Prompt, window int) *Prompt {
 // inspectPrompt reads the request's prompt beside it, putting the estimate
 // (anchored to its conversation's last count) in the trace as soon as it
 // is read; wait returns it, for the route's
-// end to scale to what was counted. masked is the body as the vendor would
-// get it with masking on, kept a while for the card's text (PromptText);
-// plain when it went unmasked, so is masked only when the card asks.
+// end to scale to what was counted. masked is the body as the agent sent
+// it, masked with masking on, before a try's own changes for its
+// provider; kept a while for the card's text (PromptText). plain when it
+// went unmasked, so is masked only when the card asks.
 func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked []byte, plain bool) (wait func() *Prompt) {
 	ch := make(chan *Prompt, 1)
 	go func() {
