@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -275,5 +276,74 @@ func TestWSLOmpProfilesStopped(t *testing.T) {
 	}
 	if !strings.Contains(a.Notice(), "isn't running") {
 		t.Fatalf("notice %q", a.Notice())
+	}
+}
+
+// Each omp keeps its plugins in its own folder, found as omp 19.4.5
+// finds it (pi-utils dirs.ts getPluginsDir): ~/.omp/plugins, a profile's
+// ~/.omp/profiles/<name>/plugins, the default row's OMP_PROFILE's; on
+// Linux and macOS $XDG_DATA_HOME/omp's once that is there. PI_CONFIG_DIR
+// renames the root; PI_CODING_AGENT_DIR moves the agent folder only.
+func TestOmpPluginsDir(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	ompProfileAt(t, home, "work", "b/model-b")
+	of := func(id string) string {
+		t.Helper()
+		a, err := Find(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return OmpPluginsDir(a, home)
+	}
+	if got, want := of("omp"), filepath.Join(home, ".omp", "plugins"); got != want {
+		t.Errorf("omp: %q, want %q", got, want)
+	}
+	if got, want := of("omp#work"), filepath.Join(home, ".omp", "profiles", "work", "plugins"); got != want {
+		t.Errorf("omp#work: %q, want %q", got, want)
+	}
+	if got := OmpPluginsDir(&Agent{ID: "omp@wsl:Ubuntu", WSL: "Ubuntu"}, home); got != "" {
+		t.Errorf("WSL omp: %q", got)
+	}
+	if got := OmpPluginsDir(&Agent{ID: "pi", Dir: filepath.Join(home, ".pi", "agent")}, home); got != "" {
+		t.Errorf("pi: %q", got)
+	}
+
+	xdg := filepath.Join(t.TempDir(), "data")
+	t.Setenv("XDG_DATA_HOME", xdg)
+	if got, want := of("omp"), filepath.Join(home, ".omp", "plugins"); got != want {
+		t.Errorf("no $XDG_DATA_HOME/omp: %q, want %q", got, want)
+	}
+	if err := os.MkdirAll(filepath.Join(xdg, "omp", "profiles", "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantDef, wantWork := filepath.Join(xdg, "omp", "plugins"), filepath.Join(xdg, "omp", "profiles", "work", "plugins")
+	if runtime.GOOS == "windows" {
+		wantDef, wantWork = filepath.Join(home, ".omp", "plugins"), filepath.Join(home, ".omp", "profiles", "work", "plugins")
+	}
+	if got := of("omp"); got != wantDef {
+		t.Errorf("XDG omp: %q, want %q", got, wantDef)
+	}
+	if got := of("omp#work"); got != wantWork {
+		t.Errorf("XDG omp#work: %q, want %q", got, wantWork)
+	}
+
+	// an agent folder of its own keeps the plugins in the config root
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(t.TempDir(), "agent"))
+	if got, want := of("omp"), filepath.Join(home, ".omp", "plugins"); got != want {
+		t.Errorf("PI_CODING_AGENT_DIR: %q, want %q", got, want)
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+
+	t.Setenv("OMP_PROFILE", "work")
+	if got, want := of("omp"), filepath.Join(home, ".omp", "profiles", "work", "plugins"); got != want {
+		t.Errorf("OMP_PROFILE=work: %q, want %q", got, want)
+	}
+	t.Setenv("OMP_PROFILE", "")
+	os.Unsetenv("OMP_PROFILE")
+	t.Setenv("PI_CONFIG_DIR", ".omp-work")
+	if got, want := of("omp"), filepath.Join(home, ".omp-work", "plugins"); got != want {
+		t.Errorf("PI_CONFIG_DIR: %q, want %q", got, want)
 	}
 }

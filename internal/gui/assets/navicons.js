@@ -5,7 +5,7 @@
 // The sections a page's list is cut into, by tab id: a section none of whose
 // tabs shows has no name (app.js navSubs), as does a list of one section.
 window.NAV_SUB_GROUPS = {
-  library: { instructions: "Every agent", memory: "Every agent", mcp: "Every agent", skills: "Every agent", hooks: "Every agent", env: "Every agent", subagents: "Every agent", commands: "Every agent", rules: "Every agent", plugins: "One agent", pi: "One agent", rtk: "magpie", bili: "magpie" },
+  library: { instructions: "Every agent", memory: "Every agent", mcp: "Every agent", skills: "Every agent", hooks: "Every agent", env: "Every agent", subagents: "Every agent", commands: "Every agent", rules: "Every agent", plugins: "One agent", pi: "One agent", omp: "One agent", rtk: "magpie", bili: "magpie" },
 };
 // a tab's mark in its row: a glyph, or an agent's logo drawn as one, a
 // mask in the row's ink (a colour logo too: the owner, 11-23, a coloured
@@ -107,6 +107,7 @@ window.NAV_SUB_IC = {
     rtk: "M2.5 3.5h11v9h-11z M5 6.5l1.5 1.5L5 9.5 M8.5 9.5h2.5",
     bili: "M8 2v4 M6 4.2 8 6l2-1.8 M8 14v-4 M6 11.8 8 10l2 1.8 M3 8h10",
     pi: { icon: "pi" },
+    omp: { icon: "omp" },
   },
   usage: {
     usage: "M3.5 12.25V8.25 M6.5 12.25V3.75 M9.5 12.25v-3 M12.5 12.25V6.25",

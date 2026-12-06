@@ -997,6 +997,7 @@ magpie.plugin("library", (ctx) => {
       rtk = null; // asked again when its tab is drawn: an agent may have been installed since
       bili = null;
       piView = null;
+      ompView = null;
       render();
     } catch (e) {
       status(e.message, "err");
@@ -1328,7 +1329,7 @@ magpie.plugin("library", (ctx) => {
       box.append(rows(1, false), head("60px"), rows(which === "rtk" ? 5 : 3, true));
     } else if (which === "memory") {
       box.append(rows(1, true), rows(6, false));
-    } else if (which === "pi") {
+    } else if (which === "pi" || which === "omp") {
       box.append(head("60px"), rows(4, true));
     } else {
       box.append(rows(5, true));
@@ -1349,6 +1350,7 @@ magpie.plugin("library", (ctx) => {
     if (id === "bili" && bili) loadBili();
     // Pi's extensions too: one installed or changed outside magpie since
     if (id === "pi" && piView) loadPi();
+    if (id === "omp" && ompView) loadOmp();
     // and the plugins and packages the agents installed themselves
     if (NATIVE_TABS.includes(id) && nativeView) loadNative();
     // memory too: agents save to it while the page is open
@@ -1412,6 +1414,7 @@ magpie.plugin("library", (ctx) => {
       ["rtk", "RTK"],
       ["bili", "billion-context"],
       ...(hasPi() ? [["pi", t("Pi packages")]] : []),
+      ...(hasOmp() ? [["omp", t("omp plugins")]] : []),
     ].filter(([id]) => !off.has(id) || id === askedTab);
   }
   const hiddenTabs = () => new Set(String(ctx.config.hide || "").split(",").map((x) => x.trim()).filter(Boolean));
@@ -1519,6 +1522,7 @@ magpie.plugin("library", (ctx) => {
     if (agentless() && (!tabPicked || !AGENTLESS_TABS.includes(tab))) tab = "mcp";
     // Pi's tab only while a Pi is here; the pick is kept for when one is
     else if (tab === "pi" && !hasPi()) tab = "instructions";
+    else if (tab === "omp" && !hasOmp()) tab = "instructions";
     shownTab();
     const head = libHead({ mcp: lib.servers.length, skills: lib.skills.length, hooks: (lib.hooks || []).length, env: (lib.env || []).length, subagents: (lib.subagents || []).length, commands: (lib.commands || []).length, rules: (lib.rules || []).length, plugins: (lib.plugins || []).length });
     next.append(head);
@@ -1538,6 +1542,7 @@ magpie.plugin("library", (ctx) => {
     else if (tab === "bili") renderBili(body);
     else if (tab === "memory") renderMemory(body);
     else if (tab === "pi") renderPi(body);
+    else if (tab === "omp") renderOmp(body);
     else if (tab === "hooks") renderHooks(body);
     else if (tab === "env") renderEnv(body);
     else if (tab === "subagents") renderSubagents(body);
@@ -2875,6 +2880,158 @@ magpie.plugin("library", (ctx) => {
     }
     biliUpdating = false;
     render();
+  }
+
+  // ---------- omp plugins ----------
+
+  // Each omp here (the default one and each profile) with the plugins it
+  // loads (library/ompplugins.go): switched on or off as `omp plugin
+  // enable|disable` does it, installed and uninstalled by omp's own
+  // command. KwenSiu on X.
+  const hasOmp = () => !!lib && !gatewayPage() && lib.agents.some((a) => /^omp(#|$)/.test(a.id) && !a.gone && !a.unseen && !isHidden(a));
+  let ompView = null;        // /api/library/omp
+  const ompBusy = new Set(); // "<omp> <plugin>" being switched or removed, "<omp>" installing
+  let ompLoading = false;
+  let ompSource = "";        // what the install field holds across a render
+  async function loadOmp() {
+    if (ompLoading) return;
+    ompLoading = true;
+    try {
+      ompView = await api("library/omp");
+    } catch (e) {
+      status(e.message, "err");
+    }
+    ompLoading = false;
+    if (tab === "omp" && ompView) render();
+  }
+  const ompLive = () => (ompView?.omps || []).filter((p) => !p.err && p.cli && !isHidden({ id: p.id }));
+  function renderOmp(body) {
+    body.append(intro(t("The plugins each omp loads. omp picks up a change when it next starts.")));
+    if (!ompView) {
+      body.append(el("div", "row skeleton"));
+      loadOmp();
+      return;
+    }
+    for (const p of (ompView.omps || []).filter((p) => !isHidden({ id: p.id }))) {
+      const rh = el("div", "row-head lib-omp-head");
+      rh.dataset.omp = p.id;
+      rh.append(el("span", "label", p.name), el("span", "grow"));
+      if (p.dir) rh.append(pathLink(p.dir));
+      body.append(rh);
+      const list = el("div", "list lib-list lib-omp");
+      list.dataset.omp = p.id;
+      if (p.err) {
+        list.append(el("div", "lib-none lib-omp-err", t("magpie couldn't read {file}, so it lists nothing and changes nothing there: {why}", { file: tilde(p.dir), why: p.err })));
+      } else {
+        for (const x of p.plugins || []) list.append(ompRow(p, x));
+        if (!(p.plugins || []).length) list.append(el("div", "lib-none", t("No plugins yet.")));
+      }
+      body.append(list);
+    }
+    if (ompLive().length) body.append(ompInstall());
+  }
+  function ompRow(p, x) {
+    const key = p.id + " " + x.id;
+    const row = el("div", "row lib-row lib-omp-row");
+    row.dataset.id = x.id;
+    const who = el("div", "who");
+    const n = el("div", "name mono", x.id);
+    if (x.version) n.append(tag("v" + x.version));
+    if (x.marketplace) n.append(tag(t("Marketplace")));
+    if (x.linked) n.append(tag(t("Linked")));
+    who.append(n);
+    if (x.about) who.append(el("div", "sub", x.about));
+    row.append(who);
+    const sw = toggle(x.on, t("{agent} loads {name}", { agent: p.name, name: x.id }), (v) => setOmp(p, x, v));
+    sw.disabled = ompBusy.has(key);
+    row.append(sw);
+    if (p.cli) {
+      const rm = button("", "lib-icon danger lib-rm lib-omp-rm", () => confirmRemoveOmp(p, x));
+      rm.append(svg(GLYPH.trash, 13, 1.4));
+      rm.title = t("Remove");
+      rm.disabled = ompBusy.has(key);
+      row.append(rm);
+    }
+    return row;
+  }
+  async function setOmp(p, x, on) {
+    const key = p.id + " " + x.id;
+    ompBusy.add(key);
+    render();
+    try {
+      ompView = await api("library/omp", { omp: p.id, id: x.id, on });
+      status(on ? t("{name} is on for {agent}: omp loads it when it next starts", { name: x.id, agent: p.name }) : t("{name} is off for {agent}: omp drops it when it next starts", { name: x.id, agent: p.name }), "ok", 6000);
+    } catch (e) {
+      status(e.message, "err", 8000);
+    }
+    ompBusy.delete(key);
+    render();
+  }
+  // one field: an npm package, a git URL or name@marketplace, installed
+  // by `omp plugin install`, into the omp picked when there are several
+  function ompInstall() {
+    const find = el("div", "mk-find lib-omp-add");
+    const inp = el("input");
+    inp.dataset.lib = "omp-install";
+    inp.placeholder = t("Install a plugin: npm, git or name@marketplace");
+    inp.spellcheck = false;
+    inp.autocomplete = "off";
+    inp.value = ompSource;
+    const live = ompLive();
+    inp.disabled = live.some((p) => ompBusy.has(p.id));
+    inp.oninput = () => { ompSource = inp.value; };
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key !== "Enter" || !inp.value.trim()) return;
+      e.preventDefault();
+      const source = inp.value.trim();
+      if (live.length === 1) return installOmp(live[0], source);
+      openProtoMenu(find, live.map((p) => ({ v: p.id, name: p.name, literalName: true, note: "" })), "", (id) => installOmp(live.find((p) => p.id === id), source), "Install into", "", "right");
+    };
+    find.append(glyph(GLYPH.down, "lib-mini"), inp);
+    return find;
+  }
+  async function installOmp(p, source) {
+    if (!p) return;
+    ompBusy.add(p.id);
+    render();
+    status(t("Installing {name} into {agent}…", { name: source, agent: p.name }), "", 300000);
+    try {
+      ompView = await api("library/omp/install", { omp: p.id, source });
+      ompSource = "";
+      status(t("{name} is installed in {agent}: omp loads it when it next starts", { name: source, agent: p.name }), "ok", 8000);
+    } catch (e) {
+      status(e.message, "err", 10000);
+    }
+    ompBusy.delete(p.id);
+    if (tab === "omp") render();
+  }
+  function confirmRemoveOmp(p, x) {
+    const ed = el("div", "editor lib-editor lib-rmone");
+    const head = el("div", "ehead");
+    head.append(glyph(GLYPH.trash), el("b", "", t("Remove {name} from {agent}?", { name: x.id, agent: p.name })));
+    ed.append(head);
+    ed.append(el("p", "lib-confirm", t("omp plugin uninstall takes it out of {agent}'s plugins.", { agent: p.name })));
+    const bar = el("div", "bar");
+    const go = button(t("Remove"), "primary danger-fill", async () => {
+      go.disabled = true;
+      const key = p.id + " " + x.id;
+      ompBusy.add(key);
+      try {
+        ompView = await api("library/omp/remove", { omp: p.id, id: x.id });
+        status(t("{name} removed from {agent}", { name: x.id, agent: p.name }), "ok", 6000);
+        closeLibModal(true);
+      } catch (e) {
+        status(e.message, "err", 10000);
+        go.disabled = false;
+      }
+      ompBusy.delete(key);
+      if (tab === "omp") render();
+    });
+    bar.append(el("span", "grow"), button(t("Cancel"), "", closeLibModal), go);
+    ed.append(bar);
+    modal = { save: () => go.click() };
+    openLib(ed);
   }
 
   // ---------- Pi extensions ----------

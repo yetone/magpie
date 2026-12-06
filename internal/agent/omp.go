@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -127,17 +128,65 @@ func ompRoot(home string) string {
 // it names.
 func ompDir(home string) (dir string, shared bool) {
 	root := ompRoot(home)
-	p, set := appdir.LookupEnv("OMP_PROFILE")
-	if !set {
-		p = appdir.Getenv("PI_PROFILE")
-	}
-	if p = strings.TrimSpace(p); ompProfileOK(p) {
+	if p := ompProfileEnv(); p != "" {
 		return filepath.Join(root, "profiles", p, "agent"), false
 	}
 	if d := appdir.Getenv("PI_CODING_AGENT_DIR"); filepath.IsAbs(d) {
 		return filepath.Clean(d), true
 	}
 	return filepath.Join(root, "agent"), false
+}
+
+// ompProfileEnv is the profile omp's variables pick (OMP_PROFILE, else
+// PI_PROFILE), "" for none or one omp refuses.
+func ompProfileEnv() string {
+	p, set := appdir.LookupEnv("OMP_PROFILE")
+	if !set {
+		p = appdir.Getenv("PI_PROFILE")
+	}
+	if p = strings.TrimSpace(p); ompProfileOK(p) {
+		return p
+	}
+	return ""
+}
+
+// OmpPluginsDir is the folder the omp a installs its plugins in (its
+// package.json, node_modules, omp-plugins.lock.json and the marketplace's
+// installed_plugins.json), found as omp's pi-utils 19.4.5 finds it
+// (dirs.ts getPluginsDir, DirResolver): plugins in the config root, ~/.omp
+// or a profile's ~/.omp/profiles/<name>; on Linux and macOS, once
+// $XDG_DATA_HOME/omp (a profile's $XDG_DATA_HOME/omp/profiles/<name>) is
+// there and the agent folder is omp's own, plugins there instead.
+// PI_CODING_AGENT_DIR moves the agent folder, never the plugins. "" for
+// an omp in WSL, or one that isn't omp.
+func OmpPluginsDir(a *Agent, home string) string {
+	if a == nil || a.WSL != "" {
+		return ""
+	}
+	profile := ""
+	if name, ok := strings.CutPrefix(a.ID, "omp#"); ok {
+		profile = name
+	} else if a.ID == "omp" {
+		profile = ompProfileEnv()
+	} else {
+		return ""
+	}
+	cfg := ompRoot(home)
+	if profile != "" {
+		cfg = filepath.Join(cfg, "profiles", profile)
+	}
+	if filepath.Clean(a.Dir) == filepath.Join(cfg, "agent") && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
+		if x := appdir.Getenv("XDG_DATA_HOME"); x != "" {
+			app := filepath.Join(x, "omp")
+			if profile != "" {
+				app = filepath.Join(app, "profiles", profile)
+			}
+			if _, err := os.Stat(app); err == nil {
+				return filepath.Join(app, "plugins")
+			}
+		}
+	}
+	return filepath.Join(cfg, "plugins")
 }
 
 func omp(home string) *Agent {

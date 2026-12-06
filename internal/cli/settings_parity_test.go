@@ -441,6 +441,7 @@ var notYet = map[string]string{
 	"GET /api/library/market/claude":             L,  // library.go
 	"GET /api/library/plugin-tags":               L,  // library.go: the newer release tags a pinned plugin is offered; plugins have no update command yet
 	"GET /api/library/mcp-signin/{id}":           L,  // library.go
+	"GET /api/library/omp":                       L,  // library.go
 	"GET /api/library/pi":                        L,  // library.go
 	"GET /api/library/rtk":                       L,  // library.go
 	"GET /api/library/share/state":               L,  // library_share.go: what is shared from here; the market has no command yet
@@ -463,6 +464,9 @@ var notYet = map[string]string{
 	"POST /api/library/mcp-signout":              L,  // library.go
 	"POST /api/library/mcp/check":                L,  // library.go
 	"POST /api/library/mcp/config":               L,  // library.go
+	"POST /api/library/omp":                      L,  // library.go
+	"POST /api/library/omp/install":              L,  // library.go
+	"POST /api/library/omp/remove":               L,  // library.go
 	"POST /api/library/pi":                       L,  // library.go
 	"POST /api/library/pi/copy":                  L,  // library.go
 	"POST /api/library/pi/install":               L,  // library.go
