@@ -125,3 +125,51 @@ func TestKeepsEffort(t *testing.T) {
 		}
 	}
 }
+
+// What a group's rules kept of a conversation outlives a restart of
+// magpie, an update's included: a turn after it the decision model takes
+// to be easier still keeps the higher reasoning the conversation is
+// cached under (#617), as it would have without the restart. Kept in
+// memory only, the restart lost it, the turn went at the lower pick and
+// the vendor read none of the conversation back (unscientific-9 on
+// Discord: after updating magpie, the Effort column of the conversation
+// resumed went from max to none and ~640 tokens were read from the cache,
+// 387K before).
+func TestAutoEffortKeepsTheCacheAcrossARestart(t *testing.T) {
+	now := time.Date(2026, 10, 3, 17, 27, 0, 0, time.Local)
+	ruleClock = func() time.Time { return now }
+	t.Cleanup(func() { ruleClock = time.Now })
+	s, a, _, j := jevved(t, provider.EffortAuto)
+	if err := provider.SetModelEfforts("a/small", []string{"low", "medium", "high", "xhigh"}); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	turn := func(score float64, words string, wantPick, wantWanted, wantSent string) {
+		t.Helper()
+		j.score = score
+		said = append(said, words)
+		_, r := postOK(t, s, "pi", chat(said[0], said[1:], 0, `,"reasoning_effort":"medium"`))
+		sent := sentBody(t, a)["reasoning_effort"]
+		if r.Rule == nil || r.Rule.Pick != wantPick || r.Rule.Wanted != wantWanted || sent != wantSent {
+			t.Fatalf("%q: pick %+v, sent %v; want pick %q wanted %q sent %q", words, r.Rule, sent, wantPick, wantWanted, wantSent)
+		}
+	}
+	turn(3, "now it deadlocks under load, find out why", "xhigh", "", "xhigh")
+	now = now.Add(30 * time.Second)
+
+	// the restart: the gateway ends (flushSticks, as it does), and what
+	// magpie had in memory is gone
+	flushSticks()
+	turnRules.Lock()
+	turnRules.m = map[string]turnRule{}
+	turnRules.Unlock()
+	forgetRulesRead()
+	classified.Lock()
+	classified.m, classified.failed = map[string]classifiedAs{}, map[string]classifyFailure{}
+	classified.Unlock()
+	s = New()
+
+	turn(2, "rename the helper", "xhigh", "high", "xhigh") // down: still kept for the cache
+	now = now.Add(cacheCold + time.Minute)
+	turn(1, "and the test name", "medium", "", "medium") // the cache went cold: the pick is taken
+}

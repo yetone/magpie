@@ -263,7 +263,11 @@ func noteSticks() {
 
 // flushSticks writes what noteSticks has waiting: the gateway calls it as
 // it ends, so the magpie it hands over to, or the next start, reads it.
-func flushSticks() { flushSticksAt(sticksPath()) }
+// What a group's rules kept of each conversation goes with it.
+func flushSticks() {
+	flushSticksAt(sticksPath())
+	flushRulesAt(rulesPath())
+}
 
 // FlushSticks is flushSticks, for magpie ending on a signal before the
 // gateway's own end.

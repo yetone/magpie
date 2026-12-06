@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -62,6 +63,7 @@ func finishSignalGateway(s os.Signal) {
 	proc.EndProbes()
 	provider.FlushServed() // a gateway's last answers, noted and not yet written
 	gateway.FlushSticks()  // and who answered which conversation
+	redact.FlushSent()     // and how each text it sent was masked
 	// and the session index, or the next start reads every
 	// file a scan read since the last save again
 	savedWithin(sessionsSaved, saveOnSignal)
