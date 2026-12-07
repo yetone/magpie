@@ -27,6 +27,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const now = Date.now();
@@ -125,7 +126,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, quotaLeft));
           await page.goto("http://magpie.test/?view=groups");
           const line = page.locator('#view-groups .rt-group[data-id="g"] .rt-gtok');
@@ -191,7 +192,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, chen));
           await page.goto("http://magpie.test/?view=groups");
           const line = (id) => page.locator(`#view-groups .rt-group[data-id="${id}"] .rt-gtok`);
@@ -308,7 +309,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, pct));
           await page.goto("http://magpie.test/?view=groups");
           const line = page.locator('#view-groups .rt-group[data-id="pct"] .rt-gtok');
@@ -391,7 +392,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, extraFx));
           await page.goto("http://magpie.test/?view=groups");
           const line = page.locator('#view-groups .rt-group[data-id="m4"] .rt-gtok');
@@ -457,7 +458,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, averageFx));
           await page.goto("http://magpie.test/?view=groups");
           const line = (id) => page.locator(`#view-groups .rt-group[data-id="${id}"] .rt-gtok`);
@@ -567,7 +568,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           const open = async (fx) => {
             await page.unrouteAll();
             await page.route("**/*", serve(lang, true, fx));
@@ -677,7 +678,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, meoo));
           await page.goto("http://magpie.test/?view=groups");
           const line = page.locator('#view-groups .rt-group[data-id="meoo"] .rt-gtok');
@@ -753,7 +754,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serve(lang, true, whyFx));
           await page.goto("http://magpie.test/?view=groups");
           const line = page.locator('#view-groups .rt-group[data-id="why"] .rt-gtok');
