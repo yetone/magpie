@@ -119,6 +119,7 @@ func withoutMemberAccounts(g *Group) {
 		}
 	}
 	g.Members, g.Fast, g.Ultra, g.Off, g.Placed = cleanList(g.Members), cleanList(g.Fast), cleanList(g.Ultra), cleanList(g.Off), cleanList(g.Placed)
+	g.Standard = cleanList(g.Standard)
 }
 
 // wasMembers are the members the stored group id has, those its patterns

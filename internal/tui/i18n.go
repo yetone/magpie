@@ -355,6 +355,8 @@ var zh = map[string]string{
 	"%d pattern%s":    "%d 个模式%s",
 	"context %s":      "上下文 %s",
 	"levels %s":       "推理档位 %s",
+	"speed %s":        "速度 %s",
+	"standard speed":  "标准速度",
 	"found by magpie: a change makes it yours":           "由 magpie 发现：修改后归你所有",
 	"models · the first that can take a request gets it": "模型 · 由第一个能接受请求的模型处理",
 	"fast":       "快速",

@@ -155,6 +155,9 @@ func mapModelRefs(f *file, to func(string) string) {
 		for k, m := range g.Ultra {
 			g.Ultra[k] = to(m)
 		}
+		for k, m := range g.Standard {
+			g.Standard[k] = to(m)
+		}
 		for k, m := range g.Placed {
 			g.Placed[k] = to(m)
 		}

@@ -57,6 +57,9 @@ const groupUsage = `usage:
                                           fast=<m1>[,m2…] (the models sent in their vendor's fast mode; empty for none),
                                           ultra=<m1>[,m2…] (those of them sent in the faster Ultrafast mode of a ChatGPT
                                           account that offers it, priority otherwise; each is made fast too; empty for none),
+                                          speed=fast|ultrafast|standard (the group's own: every model with a fast mode
+                                          and none of its own above is sent at it; standard, the default, leaves it to the agent),
+                                          standard=<m1>[,m2…] (the models left at the agent's own speed whatever speed= says),
                                           weight=<m1>=<n>[,m2=<n>…] (each model's share under routing=weight,
                                           1 to 1000; a model not named keeps its own, 1 by default; empty for all 1),
                                           listed=no (its models leave the lists agents see, offered through the
@@ -652,6 +655,21 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				}
 				g.SetMemberTier(id, "ultrafast")
 			}
+		case "speed":
+			// the group's own: each member with a fast mode and no speed
+			// of its own sent at it (connor_yang on Discord)
+			g.Speed, err = provider.CleanSpeed(v)
+		case "standard":
+			// the members sent as the agent asks whatever speed= says
+			g.Standard = nil
+			for _, m := range splitIDs(v, inGroup(g.Members)) {
+				m, _ = provider.MemberFast(m)
+				id, perr := pickMember(g.Members, m)
+				if perr != nil {
+					return perr
+				}
+				g.SetMemberTier(id, provider.SpeedStandard)
+			}
 		case "weight", "weights":
 			// each member's share when the group routes by weight (#1910):
 			// those named, the rest kept; empty for every one 1 again
@@ -692,7 +710,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				g.Review, err = pickMember(g.Members, v)
 			}
 		default:
-			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, fast, weight, listed; magpie group help)", k)
+			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, fast, ultra, speed, standard, weight, listed; magpie group help)", k)
 		}
 		if err != nil {
 			return err
@@ -1394,6 +1412,9 @@ func showGroup(g provider.Group) error {
 		kv("routing", routingName(g.Routing))
 	}
 	kv("stays", staysName(g.Affinity))
+	if g.Speed != "" {
+		kv("speed", strings.Replace(g.Speed, provider.SpeedFast, "fast", 1)+muted.Render("  each model with a fast mode and no speed of its own; speed=standard leaves it to the agent"))
+	}
 	if g.Review != "" {
 		kv("review", g.Review+muted.Render("  checks the others' final answers; review=none turns it off"))
 	}
@@ -1415,6 +1436,8 @@ func showGroup(g provider.Group) error {
 				l += " · ultrafast"
 			} else if g.IsFast(id) {
 				l += " · fast"
+			} else if g.Speed != "" && slices.Contains(g.Standard, id) {
+				l += " · standard"
 			}
 			if g.Routing == provider.Weighted {
 				l += fmt.Sprintf(" · weight %d", g.MemberWeight(id))

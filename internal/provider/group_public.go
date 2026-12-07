@@ -33,6 +33,7 @@ func PublicGroup(id string) (SharedGroup, error) {
 	}
 	g.MapClassifiers(ref)
 	g.Members, g.Fast, g.Ultra, g.Off, g.Placed = cleanList(g.Members), cleanList(g.Fast), cleanList(g.Ultra), cleanList(g.Off), cleanList(g.Placed)
+	g.Standard = cleanList(g.Standard)
 	return s, nil
 }
 

@@ -711,6 +711,10 @@ func (m model) viewGroup() string {
 	if len(g.Levels) > 0 {
 		head = append(head, trf("levels %s", strings.Join(g.Levels, "/")))
 	}
+	if g.Speed != "" {
+		// the group's own, which its members with a fast mode follow
+		head = append(head, trf("speed %s", tr(map[string]string{provider.SpeedFast: "fast", provider.SpeedUltra: "Ultrafast"}[g.Speed])))
+	}
 	if g.Family != "" {
 		head = append(head, trf("family %s", g.Family))
 	}
@@ -737,6 +741,8 @@ func (m model) viewGroup() string {
 			name += sMuted.Render(" · " + tr("Ultrafast"))
 		} else if g.IsFast(id) {
 			name += sMuted.Render(" · " + tr("fast"))
+		} else if g.Speed != "" && slices.Contains(g.Standard, id) {
+			name += sMuted.Render(" · " + tr("standard speed"))
 		}
 		if slices.Contains(g.Matched, id) {
 			name += sMuted.Render(" · " + tr("by pattern"))
