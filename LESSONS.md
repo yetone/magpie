@@ -1066,6 +1066,18 @@ that counts the page's requests, before it lands.**
   (`posts.push`, `'write'`, `startsWith("/api/settings/")`) and run them
   all. A route the page calls on every draw also costs a request per
   draw; ask it only while what it fills can show (#6781).
+
+**A new row in a list the page draws runs every GUI file that names
+the row it goes beside.**
+- e5017451cb (12-07) put context-mode in the Library sidebar after
+  billion-context, and ran library-groups, library-sections,
+  library-ctxmode and six more in both engines. library-loading lists
+  the strip and stopped at billion-context; icon-text-align measures
+  every glyph beside words, and the new mark sat 0.25px low. Both were
+  red in both engines for about five hours, until 7f4147a6e1.
+- `grep -ln billion-context internal/gui/tests` finds library-loading.
+  A new glyph beside words also runs icon-text-align.
+- Seen 1× (2026-12-07).
 - When a cause is suspected for many reds, measure its share (the same
   files with and without it) before saying so on the issue. The
   page-away beacon was first named on #6709 as the likely cause; with
@@ -1421,6 +1433,15 @@ cause:
     holds the red until it names its writer. A test that gives a fake
     HOME to code that syncs or writes in the background takes its
     folder from `testenv.TempDir`, not `t.TempDir`.
+  - 12-07, its first catch, at ffc2714e45 on ubuntu CI
+    (TestPluggedStartupMagpiePickNoneHad): `.config/magpie/plugin-icons.json
+    written 154µs before`, with `provider.pluginOwnIcon`'s goroutine in
+    an http2 round trip. The Yi Agent fixture, copied from the real
+    plugin, gives an https icon, and loading it fetched that icon
+    through usemagpie.ai's icon proxy in the background: a test reaching
+    the network, and writing after it ended. Taken on #9318. A fixture
+    copied from a real plugin carries its real URLs; a test package that
+    loads plugins stubs the fetches loading them starts.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
