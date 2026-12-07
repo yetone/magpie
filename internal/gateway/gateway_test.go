@@ -80,8 +80,8 @@ func setup(t *testing.T, proto provider.Protocol, f *fake) *httptest.Server {
 	t.Helper()
 	noRests()
 	t.Cleanup(noRests)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", leftDir(t))
+	t.Setenv("XDG_CACHE_HOME", leftDir(t))
 	up := httptest.NewServer(f)
 	t.Cleanup(up.Close)
 	p := provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"m1"}}
