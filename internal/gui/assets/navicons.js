@@ -108,7 +108,7 @@ window.NAV_SUB_IC = {
     bili: "M8 2v4 M6 4.2 8 6l2-1.8 M8 14v-4 M6 11.8 8 10l2 1.8 M3 8h10",
     // a box letting one line out: context-mode keeping tool output aside,
     // the mark its card has (the library's client.js GLYPH.sandbox)
-    ctxmode: "M3 3h10v6.5H3z M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7",
+    ctxmode: "M3 2.5h10v7H3z M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7",
     pi: { icon: "pi" },
     omp: { icon: "omp" },
   },

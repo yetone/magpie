@@ -93,7 +93,7 @@ magpie.plugin("library", (ctx) => {
     // two arrows closing on a line: billion-context folding a context
     fold: "M8 2v4 M6 4.2 8 6l2-1.8 M8 14v-4 M6 11.8 8 10l2 1.8 M3 8h10",
     // a box letting one line out: context-mode keeping tool output aside
-    sandbox: "M3 3h10v6.5H3z M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7",
+    sandbox: "M3 2.5h10v7H3z M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7",
     web: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z M2.5 8h11 M8 2.5c1.6 1.7 2.3 3.5 2.3 5.5S9.6 11.8 8 13.5 M8 2.5C6.4 4.2 5.7 6 5.7 8s.7 3.8 2.3 5.5",
     skill: "M4 2.5h6.5L12 4v9.5H4z M6 6h4 M6 8.5h4 M6 11h2.5",
     // the sidebar's Skills star (navicons.js NAV_SUB_IC.library.skills,
