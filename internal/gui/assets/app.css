@@ -3881,7 +3881,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .proto-menu .pm-item:disabled { background: none; }
 .proto-menu .pm-item:disabled .pm-name { color: var(--muted); }
 /* what a menu of ticks does with them, under them (openProtoMenu's go) */
-.proto-menu .pm-item.pm-go { margin-top: 4px; box-shadow: 0 -1px 0 var(--line-2); border-radius: 0 0 7px 7px; }
+/* it stays at the menu's foot while the ticks scroll over it, so a long
+   list of agents never hides it (try2relax_top on X): opaque, as they
+   pass under it, and the focus stepped down the list stops above it */
+.proto-menu .pm-item.pm-go { position: sticky; bottom: -4px; z-index: 1; margin-top: 4px; box-shadow: 0 -1px 0 var(--line-2); border-radius: 0 0 7px 7px; background: linear-gradient(var(--pop-bg), var(--pop-bg)), var(--card); }
+.proto-menu .pm-item.pm-go:hover, .proto-menu .pm-item.pm-go:focus { background: var(--pill); }
+.pop.proto-menu:has(> .pm-go) { scroll-padding-bottom: 40px; }
 .proto-menu .pm-go .pm-name { color: var(--mark); font-weight: calc(600 + var(--ui-shift, 0)); }
 .proto-menu .pm-tick { width: 14px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg); }
 /* a menu of actions, where nothing is or can be ticked, keeps no room for

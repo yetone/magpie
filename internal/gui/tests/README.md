@@ -1,5 +1,17 @@
 # Dropdown browser regression
 
+`library-bring-in-pinned.test.cjs` checks that Bring in stays at the foot
+of the agents menu, in sight, however many agents it lists (try2relax_top on
+X: with many agents the Library's Bring in was below the menu's fold). With
+16 agents and 40 found servers, the MCP row's Bring in, the Select bar's
+and a skill's open a menu that scrolls; Bring in is seen (by
+`elementFromPoint`) with the ticks scrolled to the top, middle and end, the
+last agent sits above it, and the focus stepped down with the arrow keys
+never goes under it. Both paths still bring the server in. In all five
+languages at 1100px and 420px on Chromium and WebKit; `MAGPIE_ASSETS`
+selects older assets to see it fail, `BROWSER`, `LANGS`, `WIDTHS` and
+`THEME` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each.
+
 `usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
 tabs (iXerol on X: why are This month and Last month only presets under
 Custom?). The pin at the end of the Custom menu's spans, or a right-click
