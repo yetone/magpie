@@ -160,7 +160,8 @@ The accounts and the test are the app's sign-in alert's
 account in use of a subscription switched on whose row says Sign in again
 (any mark on a Claude, Copilot or plugin account; a built-in's revoked or
 refused sign-in, ChatGPT's `token_revoked` and refused refresh among them),
-told once until it is usable again. The magpie serving the gateway looks a
+told once until it has read usable for 30 minutes (`signInSettles`). The
+magpie serving the gateway looks a
 minute after it starts and every two minutes after
 (`keepHooksToldOfSignIns`, `tellHooksOfSignIns` in
 `internal/gateway/signin_hooks.go`), reading magpie's own files only. What

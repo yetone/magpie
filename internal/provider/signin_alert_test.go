@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/filelock"
 )
 
 // signInAlertsOf is what a look at the accounts calls for now, the marks
@@ -23,8 +25,8 @@ func setSideClaude(t *testing.T, side savedLogin) {
 
 // A Claude account in use whose sign-in Claude Code couldn't use is told
 // of once, with the provider a click opens, and again only after it was
-// usable in between (steven_4422 on Discord: nothing said so outside the
-// account's row).
+// usable in between, for signInSettles (steven_4422 on Discord: nothing
+// said so outside the account's row).
 func TestSignInAlertClaudeSignedOut(t *testing.T) {
 	_, side := claudeAuthFixture(t, claudeAuthLapse)
 	path := filepath.Join(t.TempDir(), "signin-alerts.json")
@@ -41,9 +43,12 @@ func TestSignInAlertClaudeSignedOut(t *testing.T) {
 	if got := signInAlertsOf(t, path, now.Add(10*time.Minute)); len(got) != 0 {
 		t.Fatalf("a usable account told of: %+v", got)
 	}
+	if got := signInAlertsOf(t, path, now.Add(10*time.Minute+signInSettles)); len(got) != 0 {
+		t.Fatalf("a usable account told of: %+v", got)
+	}
 	side.Lapsed = claudeAuthLapse
 	setSideClaude(t, side)
-	if got := signInAlertsOf(t, path, now.Add(15*time.Minute)); len(got) != 1 || got[0].Kind != "lapsed" {
+	if got := signInAlertsOf(t, path, now.Add(15*time.Minute+signInSettles)); len(got) != 1 || got[0].Kind != "lapsed" {
 		t.Fatalf("signed out again, not told: %+v", got)
 	}
 }
@@ -159,6 +164,100 @@ func TestDueSignIns(t *testing.T) {
 	}
 	if dueSignIns(nil, marks, now.Add(alertKeep+3*time.Hour)); len(marks) != 0 {
 		t.Fatalf("a mark kept past alertKeep: %v", marks)
+	}
+}
+
+// One sign-out of one account is told of once (shannnnnks on X: a Codex
+// account's signed-out push came twice). The account read twice in one
+// look, gone and usable, is gone; read usable for a look or two between
+// gone ones (the one Codex uses reads only a revoked sign-in as gone, a
+// refresh clears the mark a while) it is the same sign-out. Two seats of
+// one email go by two labels and are each told of.
+func TestDueSignInsOncePerSignOut(t *testing.T) {
+	now := time.Now()
+	gone := signInState{Provider: "codex", Name: "ChatGPT", User: "a@x · Team", Gone: true}
+	fine := gone
+	fine.Gone = false
+	other := signInState{Provider: "codex", Name: "ChatGPT", User: "a@x · 1a2b3c4d", Gone: true}
+	marks := map[string]alertMark{}
+	told := 0
+	looks := [][]signInState{
+		{gone, fine, other},
+		{fine, gone, other},
+		{fine, other},
+		{gone, other},
+		{fine, other},
+		{fine, other},
+		{gone, other},
+	}
+	var got []SignInAlert
+	for i, ss := range looks {
+		for _, a := range dueSignIns(ss, marks, now.Add(time.Duration(i)*2*time.Minute)) {
+			got = append(got, a)
+			if a.User == gone.User {
+				told++
+			}
+		}
+	}
+	if told != 1 || len(got) != 2 {
+		t.Fatalf("one sign-out told of %d times: %+v", told, got)
+	}
+	// usable for signInSettles, it works again: the next sign-out is new
+	late := now.Add(time.Hour)
+	dueSignIns([]signInState{fine}, marks, late)
+	if got := dueSignIns([]signInState{gone}, marks, late.Add(signInSettles-time.Minute)); len(got) != 0 {
+		t.Fatalf("told again before it settled: %+v", got)
+	}
+	dueSignIns([]signInState{fine}, marks, late.Add(signInSettles))
+	if got := dueSignIns([]signInState{fine}, marks, late.Add(2*signInSettles)); len(got) != 0 {
+		t.Fatalf("a usable account told of: %+v", got)
+	}
+	if got := dueSignIns([]signInState{gone}, marks, late.Add(2*signInSettles+time.Minute)); len(got) != 1 || got[0].User != gone.User || got[0].Kind != "lapsed" {
+		t.Fatalf("signed out again after working, not told: %+v", got)
+	}
+}
+
+// An account read twice in a look, once with its sign-in's end and once
+// without, is told of its end once, not on every look.
+func TestDueSignInsEndingReadTwice(t *testing.T) {
+	now := time.Now()
+	end := now.Add(48 * time.Hour)
+	with := signInState{Provider: "claude", Name: "Claude", User: "a@x", EndsAt: &end}
+	without := with
+	without.EndsAt = nil
+	marks := map[string]alertMark{}
+	n := 0
+	for i := range 3 {
+		n += len(dueSignIns([]signInState{with, without}, marks, now.Add(time.Duration(i)*2*time.Minute)))
+	}
+	if n != 1 {
+		t.Fatalf("an ending sign-in told of %d times", n)
+	}
+}
+
+// Two magpies looking at once tell of one sign-out once: the marks are
+// read and written under a lock across processes, which a second
+// magpie's look waits on.
+func TestCheckSignInsLockedAcrossMagpies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "signin-alerts.json")
+	unlock, held := filelock.Lock(path+".lock", time.Second)
+	if !held {
+		t.Skip("no file locks here")
+	}
+	ss := []signInState{{Provider: "codex", Name: "ChatGPT", User: "a@x", Gone: true}}
+	done := make(chan []SignInAlert)
+	go func() { done <- checkSignIns(path, ss, time.Now()) }()
+	select {
+	case got := <-done:
+		unlock()
+		t.Fatalf("looked while another magpie held the marks: %+v", got)
+	case <-time.After(300 * time.Millisecond):
+	}
+	// the other magpie told of it meanwhile
+	writeFile(t, path, map[string]alertMark{"codex|a@x|gone": {At: time.Now()}})
+	unlock()
+	if got := <-done; len(got) != 0 {
+		t.Fatalf("told again after another magpie did: %+v", got)
 	}
 }
 
