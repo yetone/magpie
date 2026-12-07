@@ -94,4 +94,10 @@ func TestRelayQuotaInOtherWordsRestsTheKey(t *testing.T) {
 	if r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"You have exhausted your capacity on this model. Your quota will reset after 1h18m40s.","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
 		t.Fatalf("Code Assist's refusal through a relay rested %+v, want the model", r)
 	}
+	// and the agy-tui plugin's own framing of the same notice
+	// (plugins#2093), as a relay serving an agy-tui account passes it on
+	fresh(t)
+	if r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+agyTUIThirdParty+`","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
+		t.Fatalf("agy-tui's refusal through a relay rested %+v, want the model", r)
+	}
 }

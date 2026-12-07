@@ -122,6 +122,9 @@ func TestAntigravitySuspendedIsGooglesAlone(t *testing.T) {
 	// another plugin, whose same words are its own
 	agPlugin := candidate{p: provider.PluginForTest("antigravity", "antigravity")}
 	agy := candidate{p: provider.PluginForTest("agy-cli", "agy-cli")}
+	tui := candidate{p: provider.PluginForTest("agy-tui", "agy-tui")}
+	// agy-tui's refusal, byte for byte (its refused(ACCOUNT_DISABLED_REFUSED))
+	tuiSaid := `{"type":"error","error":{"type":"permission_error","message":"agy-tui: Google has disabled this account's access to Antigravity for violating the Terms of Service (HTTP 403: \"This service has been disabled in this account for violation of Terms of Service\"). Submit an appeal with Google before using this account again."}}`
 	other := candidate{p: provider.PluginForTest("kiro", "kiro")}
 	said := "Antigravity: This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product."
 	for _, c := range []struct {
@@ -138,6 +141,7 @@ func TestAntigravitySuspendedIsGooglesAlone(t *testing.T) {
 		{key, 403, antigravitySuspended, failOther},
 		{agPlugin, 403, antigravitySuspended, failRestricted},
 		{agy, 403, said, failRestricted},
+		{tui, 403, tuiSaid, failRestricted},
 		{agPlugin, 403, `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`, failOther},
 		{agPlugin, 400, antigravitySuspended, failOther},
 		{other, 403, antigravitySuspended, failOther},
