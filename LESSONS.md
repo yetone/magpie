@@ -687,8 +687,14 @@ fail on before it lands.**
   322s and nothing else; three runs after it with the log kept were
   ok, so a red in that package has no name. A verification script
   writes each run to its own log file before it greps anything.
-- Seen 4× (2026-10-17, 2026-10-28, 2026-11-18, 2026-12-02); moved to
-  the code standards.
+- 12-07: the review again. Checking 830df8b205's diagnostic on mote, a
+  focused internal/gateway run went through `| tail -3`, said FAIL at
+  72s and nothing else. Six runs after it with whole logs were ok, so
+  the commit body says one red is unnamed. The rule was known and the
+  pipe was typed anyway: a run that verifies a change writes its log
+  with `>|` to a file first, every time, not only for the full suite.
+- Seen 5× (2026-10-17, 2026-10-28, 2026-11-18, 2026-12-02,
+  2026-12-07); moved to the code standards.
 
 **A red only CI's OS shows is probed on CI's runners, with the
 suspect switched on and off, not rerun.** Start from what changed in
@@ -1395,6 +1401,12 @@ cause:
     unnamed. A cleanup red of this kind is fixed by naming the writer:
     have the test's folder dump what is left and every goroutine's
     stack when it can't be removed, then fix the writer.
+  - 12-07: a sixth test, TestStandaloneChatOrdering, on ubuntu CI at
+    08a0c64c4a, a day after #9282 named the next step and was let go.
+    830df8b205 takes it: setup's folders come from `leftDir`, which on a
+    failed removal lists what is left with its age and the stacks in
+    magpie code. The next red of this class is read for the writer, not
+    filed as a seventh issue.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
