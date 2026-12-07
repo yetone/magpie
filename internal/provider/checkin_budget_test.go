@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -203,4 +204,53 @@ func (f checkinRunnerFunc) clock() time.Time {
 
 func (f checkinRunnerFunc) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin {
 	return f.checkinFunc(ctx, soon)
+}
+
+// A plugin that answers a fetch with no reply as a failed check-in, not a
+// throw, is offline all the same: WorkBuddy's plugin handed Bun's
+// "getaddrinfo ENOTFOUND copilot.tencent.com" back on a wake-up, and the
+// claim waited the full wbCheckinRetry where a thrown one waits a minute
+// (plugins#2134). A failure the vendor answered still waits the half hour.
+func TestPluginCheckinFailedAnswerWithNoReplyIsOffline(t *testing.T) {
+	pluginCheckinBudgetFixture(t, "wake-a", "vendor-b")
+	old := pluginAccountCheckin
+	// account is the sign-in's own key, not its name: the first asked
+	// gets no reply, the other the vendor's refusal
+	asked, role := map[string]int{}, map[string]string{}
+	pluginAccountCheckin = func(_ context.Context, _, account string) (plugin.Checkin, error) {
+		if role[account] == "" {
+			role[account] = map[bool]string{true: "wake-a", false: "vendor-b"}[len(role) == 0]
+		}
+		asked[role[account]]++
+		if role[account] == "wake-a" {
+			return plugin.Checkin{Outcome: CheckinFailed, Message: "getaddrinfo ENOTFOUND copilot.tencent.com"}, nil
+		}
+		return plugin.Checkin{Outcome: CheckinFailed, Message: "活动太火爆，请稍后再试"}, nil
+	}
+	t.Cleanup(func() { pluginAccountCheckin = old })
+	now := time.Date(2026, 12, 6, 10, 15, 31, 0, beijing)
+	c := pluginCheckiner{now: func() time.Time { return now }}
+	rs := c.checkinNow(context.Background(), false)
+	if len(rs) != 2 {
+		t.Fatalf("answers: %+v", rs)
+	}
+	for _, r := range rs {
+		wantOffline := strings.Contains(r.Msg, "ENOTFOUND")
+		if r.Outcome != CheckinFailed || r.Offline != wantOffline {
+			t.Fatalf("%q: outcome %s, offline %v, want offline %v", r.Msg, r.Outcome, r.Offline, wantOffline)
+		}
+	}
+	// a minute on, the one that got no reply is asked again; the vendor's
+	// refusal is not
+	now = now.Add(wbCheckinSoon)
+	c.checkinNow(context.Background(), false)
+	if asked["wake-a"] != 2 || asked["vendor-b"] != 1 {
+		t.Fatalf("a minute on, asked %v; want wake-a twice, vendor-b once", asked)
+	}
+	// and again two minutes after that, its second offline try
+	now = now.Add(2 * wbCheckinSoon)
+	c.checkinNow(context.Background(), false)
+	if asked["wake-a"] != 3 || asked["vendor-b"] != 1 {
+		t.Fatalf("three minutes on, asked %v; want wake-a three times, vendor-b once", asked)
+	}
 }
