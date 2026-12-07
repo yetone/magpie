@@ -123,6 +123,8 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 	outside := []string{
 		"body.side-nav #nav > .nav-top-hl:not([hidden])",
 		"body.window .foot .status:not(:empty):not(.lift)",
+		// a menu is put on body by openProtoMenu, not in a page
+		".proto-menu .pm-item.pm-go",
 	}
 	files, _ := filepath.Glob("assets/*.css")
 	more, _ := filepath.Glob("assets/plugins/*/*.css")
