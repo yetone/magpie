@@ -191,11 +191,25 @@ apart from this computer's (huige545 on X). On Usage, `remoteGroups` in
 puts a remote's cards of several providers on one card named for that
 computer, each provider a box there as a bound one is (`drawBound`),
 named without the computer (`fromName`: "Codex", not "Codex · Office").
+Its heading spans the card, and its boxes stand side by side, as many
+columns as fit at 260px and no more than it has providers, one column on
+a narrow card (`.subscription-remote` in app.css; Emin on Discord: on a
+wide window one card stood its four providers in one tall column).
+Each box's logo moves it among that remote's providers only, by drag or
+Alt+arrows, as a card's does (`remoteUsageHandle`, `dragCards` with
+`remoteUsageLayout`, a grid row as tall as its tallest box), its grip
+4px inside the box's border. `moveRemoteUsage` saves the cards on the
+page, then the remote's providers, then what the order named that isn't
+shown, so the remote's card keeps its place; a failed save puts the
+order back. `byUsageOrder` puts a remote's card at the earlier of its
+own place and its computer's card's, and on that card in the
+providers' own order: either order holds when the other is changed, a
+card left alone (one provider) or arranged in the tray moves as it
+did, and the tray's Usage tab follows the providers' order.
 The card has no figures, spend row or "Show on its own" of its own, and
-sits where its first card was; dragged, it is saved by the remote's id,
-which `byUsageOrder` ranks the remote's cards by. A remote with one
-provider's cards keeps that card ("Codex · Office"), and a remote that
-couldn't be read keeps its own card saying why. A card the user merged
+sits where its first card was; dragged, it is saved by the remote's id.
+A remote with one provider's cards keeps that card ("Codex · Office"),
+and a remote that couldn't be read keeps its own card saying why. A card the user merged
 into another, or merged others into, stays as they put it. In the tray
 panel's Allowances tab, `panelPageCut` orders this computer's cards
 first, then unread remotes' own cards, then each read remote's, and
@@ -203,7 +217,12 @@ first, then unread remotes' own cards, then each read remote's, and
 section under the computer's name and a hairline; a balance run never
 joins two computers. The arranging lists the rows in the same order.
 `usage-remote-group.test.cjs` covers both, in both engines and all five
-languages, at 1000/420px and 440/360px, with the gaps to the cards beside.
+languages, at 1600/1000/420px and 440/360px, with the gaps to the cards beside.
+A remote's card alone is resized between 1600, 1000, 420 and 360px,
+open and folded, for its columns, heading, gaps and grips; its
+providers are dragged across columns and rows through a quota read,
+moved by keyboard, cancelled with Escape, saved through a reload, put
+back on a failed save, and arranged beside the card's own move.
 A remote whose routing group the user ticked, on a magpie there too old
 to tell the group's providers, has a `<remote>/~groups` card in its
 group: `fromName` names it *Routing groups*, and its reason is

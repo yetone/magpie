@@ -1271,6 +1271,13 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .subscription-bound > .subscription-account .ic { width: 14px; height: 14px; }
 .subscription-bound > .subscription-account b { color: var(--fg); font-weight: calc(600 + var(--ui-shift, 0)); }
 .subscription-bound + .quota-spend { margin-top: 9px; }
+/* a remote's card (remoteGroups): its heading across, its providers'
+   boxes side by side where they fit at 260px, one column when narrow.
+   The columns are capped at its providers' count, as the heading spanning
+   them keeps auto-fit's empty tracks open */
+.subscription-remote { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(260px, calc((100% + 7px) / var(--remote-providers) - 7px))), 1fr)); gap: 9px 7px; align-content: start; align-items: start; }
+.subscription-remote > .subscription-head { grid-column: 1 / -1; margin-bottom: 0; }
+.subscription-remote > .subscription-bound { margin-top: 0; }
 .subscription-account .user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* an account the user named (#1515): the name, then the account and the
    key plan it stands in for, muted, giving their room up first */
@@ -5725,17 +5732,22 @@ body.panel .modal { padding: 16px 12px; }
    its list's: at -8px, with the card's 12px padding, it stood on the border
    (real-jacket, #1581) */
 .subscription-head .us-handle { position: relative; width: 24px; height: 24px; margin: -4px -3px; }
-.subscription-head .us-handle::before { content: ""; position: absolute; left: -5px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
-.subscription-card:is(:hover, .dragging) .us-handle::before { opacity: 1; }
+/* a remote's provider's (remoteUsageHandle): its box's 9px padding, so
+   the grip stands 4px inside the box's border too */
+.subscription-bound > .subscription-account .us-handle { position: relative; width: 20px; height: 20px; margin: -3px; }
+.us-handle::before { content: ""; position: absolute; left: -5px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
+.subscription-bound .us-handle::before { left: -2px; }
+.subscription-card:is(:hover, .dragging) > .subscription-head .us-handle::before, .subscription-bound:is(:hover, .dragging) .us-handle::before { opacity: 1; }
 /* apart: Safari before 15.4 drops a whole selector list with :focus-visible in it */
 .us-handle:focus-visible::before { opacity: 1; }
-.subscription-usage.sorting { user-select: none; -webkit-user-select: none; }
+.subscription-usage.sorting, .subscription-remote.sorting { user-select: none; -webkit-user-select: none; }
 .subscription-usage.sorting > .subscription-card { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-.subscription-usage.sorting .us-handle { cursor: var(--grabbing); }
-.subscription-usage > .subscription-card.dragging { position: relative; z-index: 2; box-shadow: 0 8px 22px rgba(20, 22, 30, .14), 0 0 0 1px var(--line); transition: none; }
+.subscription-remote.sorting > .subscription-bound { transition: transform .22s cubic-bezier(.23, 1, .32, 1); }
+:is(.subscription-usage, .subscription-remote).sorting .us-handle { cursor: var(--grabbing); }
+.subscription-usage > .subscription-card.dragging, .subscription-remote > .subscription-bound.dragging { position: relative; z-index: 2; box-shadow: 0 8px 22px rgba(20, 22, 30, .14), 0 0 0 1px var(--line); transition: none; }
 /* where a dragged card lands (dragCards): a dashed slot its size, gliding
    to the next place as the others make room */
-.subscription-usage.sorting, .pq-alist.sorting { position: relative; }
+.subscription-usage.sorting, .subscription-remote.sorting, .pq-alist.sorting { position: relative; }
 .drag-slot {
   position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none;
   border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 10px;
@@ -5743,7 +5755,7 @@ body.panel .modal { padding: 16px 12px; }
   transition: transform .22s cubic-bezier(.23, 1, .32, 1); animation: fade-in .15s cubic-bezier(.23, 1, .32, 1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .accts.sorting > [data-account-id], #agents.sorting > .row, .subscription-usage.sorting > .subscription-card, .pq-alist.sorting > .pq-arow, .drag-slot { transition: none; }
+  .accts.sorting > [data-account-id], #agents.sorting > .row, .subscription-usage.sorting > .subscription-card, .subscription-remote.sorting > .subscription-bound, .pq-alist.sorting > .pq-arow, .drag-slot { transition: none; }
 }
 /* the show while the session files are indexed: the words on the left, a
    field of dots that light up as the files land on the right, a hairline
