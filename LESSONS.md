@@ -1178,7 +1178,12 @@ test of the path the change reaches, not the change's own words.**
   ubuntu and macOS until 75e3fe1132.
 - A CSS, JS or fixture change still runs `go test ./internal/gui`: its
   Go tests read the assets. A new process call runs internal/proc.
-- Seen 1× (2026-12-06).
+- 12-07: the same test the next day. 3c91ae8a74 made Bring in sticky at
+  a menu's foot in --card, ran its new GUI file in both engines and
+  five languages, and broke TestWallOverlaysStayOpaque on ubuntu and
+  macOS 2/3 at ede028ae3c (fixed in 4c8d27218a). A page of GUI runs is
+  not `go test ./internal/gui`, which took 206s on mote.
+- Seen 2× (2026-12-06, 2026-12-07).
 
 **A fix that adds an exception to a rule tests the rule still holds
 where the exception doesn't apply, and updates the doc that states it.**
