@@ -158,8 +158,9 @@ type QuotaWindow struct {
 	// HoldsWhy is, where Holds is nil on a window of an account's own card
 	// that runs out and starts again, why its whole isn't told (#2045):
 	// HoldsLow, HoldsNoClock, HoldsNoSpan, HoldsBeforeLog,
-	// HoldsNoneRouted or HoldsCredits. Empty where no whole is ever told (a pool, a family,
-	// money aside, another magpie's card).
+	// HoldsNoneRouted, HoldsCredits or HoldsBalance (which the Usage page
+	// doesn't list). Empty where no whole is ever told (a pool, a family,
+	// a wallet, another magpie's card).
 	HoldsWhy string `json:"holdsWhy,omitempty"`
 	// Spend is the window's whole in money, from magpie's spend against
 	// the share's fall (usage.WithWindowHolds), where Holds isn't told and

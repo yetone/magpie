@@ -97,7 +97,7 @@ type spendPlan struct {
 // only key), a reset clock or the log reaching back to its start, and
 // none of what makes a window's whole never told (holdsBounds).
 func spendCandidate(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.Time, first time.Time) bool {
-	if q.Error != "" || q.From != "" || q.Balance != "" {
+	if q.Error != "" || q.From != "" || paidApart(q) {
 		return false
 	}
 	// a window counted in tokens is counted, not reckoned; one counted
@@ -141,6 +141,14 @@ func planSpends(qs []provider.SubscriptionQuota, now, first time.Time, hist func
 		at := readAtOf(q, now)
 		for j, w := range q.Windows {
 			if !spendCandidate(q, w, at, first) {
+				// a balance of its own beside its windows is why one that
+				// would be tried isn't, said as the holds say it: a key's
+				// card (ClinePass) tells no holds to say it for it
+				if bare := q; paidApart(q) {
+					if bare.Balance = ""; spendCandidate(bare, w, at, first) {
+						p.slots = append(p.slots, &spendWin{q: i, w: j, why: provider.SpendBalance})
+					}
+				}
 				continue
 			}
 			s := &spendWin{q: i, w: j, acct: q.Provider + "\x00" + strings.ToLower(q.User)}

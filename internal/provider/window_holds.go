@@ -76,12 +76,13 @@ type WindowSpend struct {
 
 // Why a window's spend isn't told (QuotaWindow.SpendWhy).
 const (
-	SpendShort    = "short"    // a window of a few hours: its share comes back as it goes
-	SpendFew      = "few"      // too few readings since it started again
-	SpendStill    = "still"    // the share moved too little
-	SpendOutside  = "outside"  // too much of the fall was use outside magpie
-	SpendUnsteady = "unsteady" // the fall doesn't follow magpie's spend
-	SpendUnpriced = "unpriced" // a call of magpie's through it has no API price
+	SpendShort    = "short"      // a window of a few hours: its share comes back as it goes
+	SpendFew      = "few"        // too few readings since it started again
+	SpendStill    = "still"      // the share moved too little
+	SpendOutside  = "outside"    // too much of the fall was use outside magpie
+	SpendUnsteady = "unsteady"   // the fall doesn't follow magpie's spend
+	SpendUnpriced = "unpriced"   // a call of magpie's through it has no API price
+	SpendBalance  = HoldsBalance // its card tells a balance its calls may have been paid from
 )
 
 // HoldsFloor is the least share used a window's whole is reckoned from:
@@ -97,6 +98,9 @@ const (
 	HoldsBeforeLog  = "log"     // began before magpie's log does
 	HoldsNoneRouted = "none"    // magpie routed nothing it counts in it
 	HoldsCredits    = "credits" // a call in it may have been paid from credits
+	// HoldsBalance: the card tells a balance of its own beside its
+	// windows (Codex's credits), which its calls may have been paid from
+	HoldsBalance = "balance"
 )
 
 // Bounds is when w, read at readAt, began and ends: its reset, and that

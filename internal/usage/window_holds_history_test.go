@@ -57,10 +57,10 @@ func TestHistoricalWindowHoldsUsesEachWindowsOwnReading(t *testing.T) {
 		t.Fatalf("missing old readings: %+v", got)
 	}
 	// A card that tells a balance may have paid from it, so a past cycle
-	// is no more reckoned than the live one.
+	// is no more reckoned than the live one, and says why.
 	paid := []provider.SubscriptionQuota{{Provider: "codex", User: user, Balance: "12 credits", Windows: cards[0].Windows}}
 	for _, s := range HistoricalWindowHolds(paid, hist, from, to) {
-		if w := s.Windows[0]; w.Holds != nil || w.HoldsWhy != "" {
+		if w := s.Windows[0]; w.Holds != nil || w.HoldsWhy != provider.HoldsBalance {
 			t.Errorf("%s with a balance: %+v (%q)", w.Name, w.Holds, w.HoldsWhy)
 		}
 	}

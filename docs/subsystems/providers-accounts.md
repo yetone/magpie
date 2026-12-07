@@ -929,8 +929,13 @@ with no recorded start is not a reset. `HistoricalWindowHolds`
 reckons a past cycle's windows the same way, each at its own last reading in
 the range, with that reading's percentage and bounds, the cached card's model
 scope, and only calls and readings before that reading. A card that is gated
-live (a balance, a remote, an error) is gated for past cycles too, and a
-window no longer on the cached card is left out. Past prices aren't kept, so
+live (a balance of its own, a remote, an error) is gated for past cycles too,
+and says why as the live card does; a window no longer on the cached card is
+left out. A card's balance gates it only when it is a purse beside its
+windows (`paidApart`, `HoldsBalance`: Codex's credits, a ClinePass key's
+balance), not when it is one window's own left told again in that window's
+unit (Meoo's "0 积分" beside its 积分用量, chen on Discord, v0.1.5874,
+`TestWithWindowHoldsTriesAWindowItsBalanceRetells`). Past prices aren't kept, so
 the cost is at today's API list prices. A call whose own id has no API price
 is costed as the model the reply named (Served), as the ledger is (#1498).
 Where a call was over a long-context tier's size, the whole is also told at

@@ -43,8 +43,9 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 					w.Used, w.ResetsAt, w.ResetSecs, w.Holds, w.HoldsWhy, w.StartsAt = 100-last.Left, last.ResetsAt, 0, nil, "", nil
 					// Use the recorded bounds, including windows whose span changed.
 					w.Span = last.ResetsAt.Sub(*last.Start)
-					// Balance stays: a card that tells one is never reckoned,
-					// now or for a past cycle.
+					// Balance stays: a card whose balance is a purse of its
+					// own (paidApart) is never reckoned, now or for a past
+					// cycle. The window keeps today's figures beside it.
 					snapshots = append(snapshots, provider.SubscriptionQuota{Provider: q.Provider, User: q.User, Balance: q.Balance, ReadAt: &last.At, Windows: []provider.QuotaWindow{w}})
 				}
 			}
@@ -52,8 +53,8 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 	}
 	snapshots = withRecordedWindowStarts(snapshots, hist, to)
 	since, ok := holdsSince(snapshots, to)
-	if !ok {
-		return snapshots
+	if !ok { // none can be reckoned: each one only says why, as a live card does
+		return windowHolds(snapshots, to, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {})
 	}
 	// No later reading or call can change what this historical range held.
 	past := make([]provider.QuotaHistory, 0, len(hist))
