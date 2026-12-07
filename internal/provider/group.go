@@ -1356,6 +1356,24 @@ func GroupHasNative(id string, api Protocol) bool {
 	})
 }
 
+// GroupDropsOutputCap says whether a member found now drops the reply
+// limit the client named (Provider.DropsOutputCap), kept as
+// GroupHasNative's answer is.
+func GroupDropsOutputCap(id string) bool {
+	return keptOf("group uncapped "+id, func() bool {
+		_, ms, ok := GroupFinder()(id)
+		if !ok {
+			return false
+		}
+		for _, m := range ms {
+			if m.Provider.DropsOutputCap() {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // GroupHasPlugin says whether a ready member is served by the plugin's
 // provider, whatever magpie names it. Like GroupHasNative, the answer is
 // kept while the files stay the same, so agent drift polls find no members

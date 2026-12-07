@@ -85,10 +85,14 @@ type Account struct {
 	// renew is set on a ChatGPT account: its sign-in refreshed in place of
 	// stale, the access token the backend just called expired while it
 	// had time left (codexTokenRenewing, renewSavedLogin).
-	renew  func(ctx context.Context, stale string) (tok, accountID string, err error)
-	body   func(body []byte) []byte // request tweaks the backend insists on
-	models func() []catalog.Model
-	fetch  func(ctx context.Context) ([]catalog.Model, error)
+	renew func(ctx context.Context, stale string) (tok, accountID string, err error)
+	body  func(body []byte) []byte // request tweaks the backend insists on
+	// uncapped: body drops the reply limit the client named, as the
+	// ChatGPT backend refuses max_output_tokens (codexBody, siwcBody), so
+	// a reply asked for one token runs whole (DropsOutputCap)
+	uncapped bool
+	models   func() []catalog.Model
+	fetch    func(ctx context.Context) ([]catalog.Model, error)
 	// magpieList is set on an account whose fetch asks no vendor and
 	// keeps a copy of models, magpie's own list (Claude's, from the
 	// models.dev catalog; Factory's, compiled in): the list served is
@@ -1298,7 +1302,7 @@ func codexAccount(home string) (Provider, bool) {
 // codexProvider is the Codex provider of acct: Codex's own sign-in, or
 // the saved account in its place (codexStandInAccount).
 func codexProvider(acct *Account) Provider {
-	acct.body = codexBody
+	acct.body, acct.uncapped = codexBody, true
 	acct.models = catalog.Codex
 	acct.listedOnly = true
 	acct.fetch = func(ctx context.Context) ([]catalog.Model, error) {

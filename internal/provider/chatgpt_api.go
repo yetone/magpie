@@ -888,7 +888,7 @@ func siwcProvider(l Login) Provider {
 		}
 		return nil
 	}
-	a.body = siwcBody
+	a.body, a.uncapped = siwcBody, true
 	// the GPT models' efforts and windows, for those its list leaves out
 	a.models = catalog.Codex
 	a.fetch = func(ctx context.Context) ([]catalog.Model, error) {

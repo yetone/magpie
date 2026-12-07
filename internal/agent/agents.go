@@ -1132,8 +1132,9 @@ func piModelOn(m catalog.Model, gw string, native bool, on string) map[string]an
 	// agy-cli keeps a live ACP/MCP turn: Pi's stateless warm replay can
 	// abandon it while its tools are running (#7164, iamhucong). The plugin's
 	// identity survives a renamed provider, and any such group member can
-	// receive the replay, whatever API Pi asks on.
-	if piStatefulRoute(m.ID) {
+	// receive the replay, whatever API Pi asks on. Nor is one warmed that a
+	// ChatGPT sign-in serves (piUncappedRoute).
+	if piStatefulRoute(m.ID) || piUncappedRoute(m.ID) {
 		return e
 	}
 	if c := piPromptCache(api, m.ID); c != nil {
@@ -1162,6 +1163,23 @@ func piStatefulRoute(id string) bool {
 	}
 	p, _, ok := provider.Resolve(id)
 	return ok && p.PluginProvider() == agyCLI
+}
+
+// piUncappedRoute is a model, or a group with a member, of a ChatGPT
+// sign-in (provider.DropsOutputCap). Pi's warm replay repeats the last
+// request asked for one token, 270 s into a request that runs long and
+// every 270 s after it while the cache is worth keeping (pi-ai's
+// cache-warming.js). That backend refuses max_output_tokens and the
+// gateway sends the request without it (codexBody), so each replay ran a
+// whole turn again on the subscription, thinking and all, beside the one
+// still streaming: a second reply in the session at 12:19:24 to the one
+// asked at 12:14:54 (我只会玩单机 on Discord, pi on codex/gpt-6.2-astra).
+func piUncappedRoute(id string) bool {
+	if provider.IsGroupRef(id) {
+		return provider.GroupDropsOutputCap(id)
+	}
+	p, _, ok := provider.Resolve(id)
+	return ok && p.DropsOutputCap()
 }
 
 // piPromptCache is how long, in seconds, the vendor keeps a model's prompt
