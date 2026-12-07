@@ -144,11 +144,18 @@ func restoreLeft(match func(id string, st pluggedStash) bool) (put, off []string
 			continue
 		}
 		f := pluggedFile{path, format}
-		held, e := f.holds(st.Value)
+		// a mark that is the model is read by wired, which takes another
+		// of magpie's models picked in the agent since as magpie's still
+		want := st.Value
+		if _, ok := st.modelMark(); ok {
+			want = ""
+		}
+		held, e := f.holds(want)
 		if e != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", path, e))
 			continue
 		}
+		held = held || f.launched(st)
 		if !held || !f.wired(id, st) {
 			forget(k)
 			off = append(off, path)
@@ -178,4 +185,27 @@ func (f pluggedFile) holds(key string) (bool, error) {
 		return false, err
 	}
 	return key == "" || bytes.Contains(b, []byte(key)), nil
+}
+
+// launched says the file of an agent magpie starts (its key goes in the
+// environment, so the stash has no mark and Value is the model magpie
+// wrote) has another of magpie's models where magpie wrote its own: one
+// picked in the agent since, whose picker lists them all, as the agent's
+// get reads it. The key magpie wrote the model at is one it had stashed
+// and wrote no string of connect's at (Wrote).
+func (f pluggedFile) launched(st pluggedStash) bool {
+	prefix, ok := strings.CutSuffix(st.Value, st.Ref)
+	if st.Mark != "" || st.Ref == "" || !ok {
+		return false
+	}
+	for _, k := range sortedKeys(st.Had) {
+		if _, w := st.Wrote[k]; w {
+			continue
+		}
+		v, _ := f.get(k)
+		if r, has := strings.CutPrefix(v, prefix); has && r != "" && (r == st.Ref || isMagpie(r)) {
+			return true
+		}
+	}
+	return false
 }

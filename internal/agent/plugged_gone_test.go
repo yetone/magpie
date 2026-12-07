@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agentplug"
@@ -238,4 +239,51 @@ func TestRestoreGoneKeepsAnUnreadableFile(t *testing.T) {
 		t.Fatalf("readable again: %+v, %v, %v", g, ok, err)
 	}
 	fileAsMine(t, path, kiloMine)
+}
+
+// startedGoneSrc is an agent magpie starts, as agent-agy is: the key goes
+// in the environment, so nothing written to its file is the key, and the
+// model is the one sign the file is on magpie.
+const startedGoneSrc = `
+export const agent = { id: "started", name: "Started", bin: "started", config: "~/.started/settings.json", format: "json", model: "model", prefix: "magpie/",
+  launch: { env: { STARTED_KEY: "{key}", STARTED_URL: "{url}" }, model: "--model" } };
+export function connect() { return { modelProvider: "gemini" }; }
+`
+
+// The plugin of an agent magpie starts gone from disk, RestoreGone puts
+// back what the user had after another of magpie's models was picked in
+// the agent: the file no longer has the model magpie wrote, and is on
+// magpie all the same (plugins#2091's sibling).
+func TestRestoreGoneStartedAfterMagpiePick(t *testing.T) {
+	home := pluggedHome(t, startedGoneSrc)
+	path := filepath.Join(home, ".started", "settings.json")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	const mine = `{"model": "my-own", "theme": "dark"}`
+	os.WriteFile(path, []byte(mine), 0o644)
+	a, err := Find("started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setUpInMagpie(a.ID)
+	if err := a.Field("model").Set("magpie/deepseek/pro"); err != nil {
+		t.Fatal(err)
+	}
+	var st pluggedStash
+	json.Unmarshal([]byte(stashLoad()["plugin:started:"+path]), &st)
+	if st.Mark != "" || st.Value != "magpie/deepseek/pro" {
+		t.Fatalf("not the started shape: %+v", st)
+	}
+	b, _ := os.ReadFile(path)
+	os.WriteFile(path, []byte(strings.Replace(string(b), "magpie/deepseek/pro", "magpie/deepseek/flash", 1)), 0o644)
+	if a.Field("model").Get() != "magpie/deepseek/flash" || !a.Wired() {
+		t.Fatalf("picked in the agent: get %q, wired %v", a.Field("model").Get(), a.Wired())
+	}
+	os.RemoveAll(a.Plugin)
+	os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), []byte(`{"plugins":[]}`), 0o644)
+	agentplug.Reload()
+	g, ok, err := RestoreGone("started")
+	if err != nil || !ok || len(g.Put) != 1 {
+		t.Fatalf("restored %+v, %v, %v", g, ok, err)
+	}
+	fileAsMine(t, path, mine)
 }

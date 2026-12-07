@@ -450,7 +450,10 @@ func dimUnwire(dir, file string) error {
 	}
 	defer c.close()
 	if was := rec.Selection; rec.Picked != "" && was != nil && (was.Provider != magpieID || was.Model != rec.Picked) {
-		if cur, err := c.selection(); err == nil && cur != nil && cur.Provider == magpieID && cur.Model == rec.Picked {
+		// another of magpie's models picked in Dim since is magpie's too
+		// while the provider is magpie's to turn off (Wrote): left on it,
+		// Dim would be on a provider that is off (plugins#2091's sibling)
+		if cur, err := c.selection(); err == nil && cur != nil && cur.Provider == magpieID && (cur.Model == rec.Picked || rec.Wrote) {
 			c.pick(was.Provider, was.Model, cur) // a model since gone stays unpicked
 		}
 	}

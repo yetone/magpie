@@ -287,7 +287,33 @@ func (f pluggedFile) wired(id string, st pluggedStash) bool {
 		return true
 	}
 	v, _ := f.get(st.Mark)
-	return v == st.Value || ourKey(v) || v == gateway.TokenFor(id)
+	return v == st.Value || ourKey(v) || v == gateway.TokenFor(id) || st.picked(v)
+}
+
+// modelMark is the prefix magpie writes before a model where st's mark
+// is the model itself, as a startup file with no keys of its own has it
+// (Yi Agent's default_model): Value is the model as written, the prefix
+// then Ref. false for a mark that is the gateway's key or a startup key.
+func (st pluggedStash) modelMark() (string, bool) {
+	if st.Mark == "" || st.Ref == "" {
+		return "", false
+	}
+	return strings.CutSuffix(st.Value, st.Ref)
+}
+
+// picked says v, at a mark that is the model, is another of magpie's
+// models picked in the agent since (Yi Agent's own picker lists them):
+// the file is magpie's wiring still, so what the user had before magpie
+// stays stashed for Disconnect to put back. Without it a Sync after such
+// a pick took the file as the user's and stashed magpie's model as what
+// they had (plugins#2091).
+func (st pluggedStash) picked(v string) bool {
+	prefix, ok := st.modelMark()
+	if !ok {
+		return false
+	}
+	r, has := strings.CutPrefix(v, prefix)
+	return has && r != "" && (r == st.Ref || isMagpie(r))
 }
 
 // restore puts back what the user had under every key magpie wrote, as st
@@ -448,7 +474,9 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 	// startOn: the startup file starts on magpie's provider still, as
 	// startup's first key of a string says (PiG's defaultProvider), else
 	// on the model magpie wrote. A model picked in the agent since among
-	// magpie's (PiG's /model, saved) is still magpie's.
+	// magpie's (PiG's /model, saved; Yi Agent's picker, with no keys) is
+	// still magpie's (pluggedStash.picked), so a Sync after it keeps what
+	// the user had stashed rather than starting over.
 	startOn := func() (pluggedStash, bool) {
 		st, ok := startSaved()
 		return st, ok && sf.wired(id, st)

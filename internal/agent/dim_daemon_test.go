@@ -405,6 +405,32 @@ func TestDimSyncMovesToProvider(t *testing.T) {
 	}
 }
 
+// Another of magpie's models picked in Dim's own picker is magpie's too:
+// Disconnect puts back the model Dim had before magpie, rather than leave
+// Dim on a provider it turns off (plugins#2091's sibling).
+func TestDimMagpiePickInDimPutBack(t *testing.T) {
+	dimSandbox(t)
+	f := newFakeDim()
+	f.listed = []dimModel{{ID: "deepseek/pro"}, {ID: "deepseek/flash"}}
+	f.use(t)
+	a, _ := Find("dim")
+	if err := a.Apply("model", "magpie/deepseek/pro"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.sel = &dimSelection{Provider: "magpie", Model: "deepseek/flash", Version: f.sel.Version + 1}
+	f.mu.Unlock()
+	if err := a.Apply("model", ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.sel.Provider != "deepseek" || f.sel.Model != "deepseek-chat" {
+		t.Fatalf("Dim's model not put back: %+v", f.sel)
+	}
+	if m := f.magpie(); m.enabled {
+		t.Fatalf("Dim's Magpie provider left on: %+v", m)
+	}
+}
+
 // Dim gone (no daemon, no dima) doesn't keep Disconnect from finishing.
 func TestDimDisconnectWithDimGone(t *testing.T) {
 	dimSandbox(t)
