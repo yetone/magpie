@@ -635,6 +635,29 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 		}
 		writeJSON(rw, v)
 	})
+	// whether a page's local service keeps the desktop window out of its
+	// frame (pageframed.go): asked once the page said hello
+	mux.HandleFunc("POST /api/plugin-pages/framed", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Spec string `json:"spec"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 64<<10)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		out := map[string]string{}
+		if window := windowOrigin(r); window != nil && !web {
+			for _, p := range pluginPages() {
+				if p.Spec == in.Spec {
+					if v := framedRefusal(r.Context(), &p, window); v != "" {
+						out["refused"] = v
+					}
+					break
+				}
+			}
+		}
+		writeJSON(rw, out)
+	})
 	// a page's or a panel's own options, as plugins.json keeps them: no
 	// other plugin's
 	mux.HandleFunc("POST /api/plugin-pages/options", func(rw http.ResponseWriter, r *http.Request) {

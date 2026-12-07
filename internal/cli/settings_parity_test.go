@@ -522,6 +522,7 @@ var notYet = map[string]string{
 	"POST /api/nav/fold":                         W,  // pluginpage.go: a sidebar group folded under its heading
 	"POST /api/plugin-pages/options":             W,  // pluginpage.go
 	"POST /api/plugin-pages/read":                W,  // pluginpage.go
+	"POST /api/plugin-pages/framed":              W,  // pageframed.go: whether a page's service keeps the desktop window out of its frame
 	"GET /api/plugins/agents":                    P,  // plugins.go
 	"GET /api/plugins/changes":                   P,  // plugins.go: each version's notes (plugins#1736)
 	"GET /api/plugins/git":                       P,  // plugins.go
