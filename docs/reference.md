@@ -4367,6 +4367,9 @@ subscription's sign-in installed (Cursor's, Devin's), when it finds no
 agents on its machine, and with `magpie web --gateway`. *Settings › General › Gateway mode* picks Automatic,
 On or Off for this machine (it wins over both); Off brings every page back.
 The app's own window is never in gateway mode.
+`magpie tui` decides it the same way (`magpie tui --gateway` for the flag)
+and then has no Agents page; in gateway mode, or with no agent to set on
+its machine, it opens on Providers.
 
 For a bind-mounted configuration directory, the directory must be writable by
 the non-root container user (uid 65532):
@@ -4578,7 +4581,7 @@ gateway translates.
 ```sh
 magpie                          # open the app: a window plus the menu bar icon
 magpie tray                     # menu bar icon only (use this in your login items)
-magpie tui                      # the same thing, in the terminal; serves the gateway while open when no other magpie does
+magpie tui                      # the same thing, in the terminal; serves the gateway while open when no other magpie does; --gateway
 magpie web                      # the app's window in a browser (WSL, a server over SSH); --lan, --addr, --no-open, --gateway, --tls-cert/--tls-key
                                 # (a new key each run; MAGPIE_WEB_KEY keeps one, for a page run as a service)
                                 # (in a LazyCat app, MAGPIE_WEB_SIGN_IN=lazycat lets the box's administrators in without it)

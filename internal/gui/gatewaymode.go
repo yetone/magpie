@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/gatewaymode"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
@@ -41,40 +40,21 @@ var WebGateway atomic.Bool
 // which has no Windows, tells the page its gateway mode by it.
 var webPage atomic.Bool
 
-// gatewayMode says whether the page is in gateway mode, and why: "on" or
-// "off" (Settings' choice), "flag" (magpie web --gateway), "container",
-// "no-agents", or "" (the app's windows, or magpie web on a machine with
-// agents).
+// gatewayMode says whether the page is in gateway mode, and why
+// (gatewaymode.Decide, which the TUI asks too): "" for the app's windows,
+// which show everything.
 func gatewayMode(web bool) (bool, string) {
 	if !web {
 		return false, ""
 	}
-	switch m := settings.Shared().GatewayMode; m {
-	case "on", "off":
-		return m == "on", m
-	}
-	if WebGateway.Load() {
-		return true, "flag"
-	}
-	if containerKept() {
-		return true, "container"
-	}
-	if !agentsHere() {
-		return true, "no-agents"
-	}
-	return false, ""
+	return gatewaymode.Decide(WebGateway.Load(), containerKept, agentsHere)
 }
 
-// agentsHere says whether an agent is found on this computer, stopping at
-// the first: each agent's check can read app bundles and ask Spotlight.
-// WSL's agents are those last listed: a hung wsl.exe doesn't hold the
-// Sessions page (sessions.Dirs asks this). A test's own.
-var agentsHere = func() bool { return slices.ContainsFunc(agent.AllKnown(), (*agent.Agent).Detected) }
-
-// containerKept is inContainer asked once: a process doesn't move into or
-// out of a container, and ownSessionsOff asks on every read of a session.
-// A test's own.
-var containerKept = sync.OnceValue(func() bool { return inContainer() })
+// agentsHere and containerKept are gatewaymode's; a test's own.
+var (
+	agentsHere    = gatewaymode.AgentsHere
+	containerKept = gatewaymode.InContainer
+)
 
 // gatewayModeRoutes: POST /api/settings/gateway-mode {"mode": "on" | "off"
 // | ""} sets Settings' choice, "" leaving it to magpie again.
@@ -116,13 +96,7 @@ func gatewayModeRoutes(mux *http.ServeMux) {
 func ownSessionsOff() bool {
 	on := false
 	if webPage.Load() {
-		switch settings.Shared().GatewayMode {
-		case "on":
-			on = true
-		case "off":
-		default:
-			on = WebGateway.Load() || containerKept() || !agentsHereKept()
-		}
+		on, _ = gatewaymode.Decide(WebGateway.Load(), containerKept, agentsHereKept)
 	}
 	ownTurned(on)
 	return on
