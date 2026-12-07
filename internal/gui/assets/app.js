@@ -19003,7 +19003,7 @@ function ledMoney(v, prov) {
 }
 
 const LED_METRICS = [["tokens", "Tokens"], ["cost", "Cost"], ["calls", "Requests"]];
-const LED_SHOWN = 7; // told apart in a chart; the rest are "Other"
+const LED_SHOWN = 7; // told apart in a chart; the rest are its grey "Other"
 const allTokens = (x) => x.input + x.output + x.cache_read + x.cache_write;
 // a total's hit rate without cache_unknown; null for none (#3464)
 const cachePrompt = (x) => (x.input || 0) + (x.cache_read || 0) + (x.cache_write || 0) - (x.cache_unknown || 0);
@@ -19125,7 +19125,7 @@ function ledCategories(l, split, metric, chart) {
     while (used[s]) s = (s + 1) % LED_SHOWN;
     used[s] = x.color = `var(--c${s + 1})`;
   }
-  return { top, rest: list.slice(LED_SHOWN), list };
+  return { top, list };
 }
 // a speed's (or a first token's) point's timed ones past the colours, faint
 const ledOthers = (by, top, list, m) => Object.keys(by).filter((k) => ledValue(m, by[k]) > 0 && !top.some((c) => c.id === k))
@@ -19320,25 +19320,21 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
 // the ranking: who the requests were of, by the metric, the most first —
 // each with its share, its other figures, and a click that lists only its
 // requests (a provider or an agent), or those of its model. picked is the
-// one the filter has picked, if any; the ones past the chart's colours are
-// folded into one Other row, which opens to show each of them (connor_yang
-// on Discord), and stays open through a redraw of the same split.
+// one the filter has picked, if any. Every one has a row of its own, those
+// past the chart's colours too, in the faint swatch of the chart's grey
+// Other they are counted in (connor_yang on Discord: no Other row to open).
 function drawLedRank(box, l, split, metric, picked, choose, compact) {
   // a redraw (a pick, a refresh) leaves the ranking scrolled where it was
   const kept = box.scrollTop;
   box.replaceChildren();
-  const { top, rest, list } = ledCategories(l, split, metric);
-  // Other open on this split stays open; another split's is forgotten
-  const wasOpen = box.otherOpen === split;
-  box.otherOpen = "";
-  if (l.chartBy || ledMean(metric)) {
-    const colors = ledCategories(l.chartBy ? { by: l.chartBy } : l, split, metric, true).top;
-    for (const x of top) x.color = colors.find((c) => c.id === x.id)?.color || "var(--faint)";
-  }
+  const { top, list } = ledCategories(l, split, metric);
+  // each one's swatch is the chart's: a chart of another count (chartBy, a
+  // speed's most timed) has its own colours, and past them it is grey
+  const colors = l.chartBy || ledMean(metric) ? ledCategories(l.chartBy ? { by: l.chartBy } : l, split, metric, true).top : top;
   if (!list.length) return;
   const sum = list.reduce((a, x) => a + ledValue(metric, x), 0) || 1;
   const leader = Math.max(1, ledRankValue(metric, top[0]));
-  const one = (x, color, click = () => choose(x)) => {
+  const one = (x, color) => {
     const b = el("button", "rk" + (picked && picked === x.id ? " on" : ""));
     b.type = "button";
     const v = ledRankValue(metric, x), gs = ledGroupSpeed(x);
@@ -19382,35 +19378,12 @@ function drawLedRank(box, l, split, metric, picked, choose, compact) {
     // of those, the replies magpie ended stuck in a loop (#1858)
     if (x.loops) l2.append(" · ", Object.assign(el("span", "rk-bad rk-loop"), { textContent: t("{n} looped", { n: ledNum(x.loops) }), title: t("Replies magpie ended because the model kept repeating itself") }));
     b.append(l1, bar, l2);
-    b.onclick = click;
+    b.onclick = () => choose(x);
     b.onpointerenter = () => box.chart?.emphasize?.(x.id);
     b.onpointerleave = () => box.chart?.emphasize?.(null);
     return b;
   };
-  for (const x of top) box.append(one(x, x.color));
-  if (rest.length) {
-    const tot = rest.reduce((acc, x) => {
-      for (const k of ["calls", "errors", "loops", "input", "output", "cache_read", "cache_write", "cache_unknown", "cache_unknown_calls", "cost", "credits", "credited", "timed", "ttft_ms", "decode_ms", "decode_out", "decode_n", "floor_out", "floor_ms", "floor_n", "up_bytes", "down_bytes"]) acc[k] = (acc[k] || 0) + (x[k] || 0);
-      // "Other"'s speed is the median of all their replies, not of their medians
-      if (x.rates) acc.rates = ledRatesPlus(acc.rates, x.rates);
-      return acc;
-    }, { id: "\0other", name: t("Other ({n})", { n: rest.length }) });
-    let kids = [];
-    const o = one(tot, "var(--faint)", () => fold(!kids.length)), nm = o.querySelector(".rk-nm");
-    const fold = (on) => {
-      box.otherOpen = on ? split : "";
-      o.setAttribute("aria-expanded", on);
-      kids.forEach((k) => k.remove());
-      kids = on ? rest.map((x) => one(x, "var(--faint)")) : [];
-      o.after(...kids);
-      ledRankEdges(box);
-    };
-    o.classList.add("rk-other");
-    nm.append(el("span", "chev", svg(CHEV_R, 10, 1.7)));
-    o.title = nm.title = rest.slice(0, 10).map((x) => t(x.name || x.id)).concat(rest.length > 10 ? "…" : []).join("\n");
-    box.append(o);
-    fold(wasOpen);
-  }
+  for (const x of list) box.append(one(x, colors.find((c) => c.id === x.id)?.color || "var(--faint)"));
   box.scrollTop = kept;
   box.onscroll = () => ledRankEdges(box);
   ledRankEdges(box);

@@ -6,9 +6,9 @@
 // minutes before their first token, by a rate limit or a closed lid, filled
 // the summed time). The server sends each group's replies counted in 2%
 // bins (usage.Rates, `rates.s` and `rates.f`); the page takes their middle
-// as usage's median does, and Other's row is the median of all its groups'
-// replies, not a sum of theirs. The sums here say 31 and 10, what the old
-// page showed. Every language; no backend, the API is faked.
+// as usage's median does, and each one past the chart's colours, in a row
+// of its own, its own replies' middle. The sums here say 31 and 10, what
+// the old page showed. Every language; no backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -31,7 +31,8 @@ const GROUPS = [
   // 20 stalled mid-stream, 520,000 over 52 s summed: 10
   G("gpt-6.1-sol", 8e6, { calls: 520, timed: 520, ttft_ms: 520000, decode_out: 520000, decode_ms: 52000000, decode_n: 520, rates: { s: { [FAST]: 500, [STALLED]: 20 } } }),
   ...["a", "b", "c", "d", "e"].map((x, i) => G("filler-" + x, 7e6 - i * 1e5)),
-  // Other: three replies at ~300 and two at ~40; their sums, 50 each
+  // past the chart's colours: three replies at ~300 and two at ~40; their
+  // sums, 50 each
   G("small-1", 1000, { timed: 3, ttft_ms: 3000, decode_out: 1500, decode_ms: 30000, decode_n: 3, rates: { s: { [QUICK]: 3 } } }),
   G("small-2", 900, { timed: 2, ttft_ms: 2000, decode_out: 1000, decode_ms: 20000, decode_n: 2, rates: { s: { [SLOW]: 2 } } }),
 ];
@@ -121,11 +122,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(sol.startsWith(w.tok(100)), "stalled replies don't pull 500 down to 10: " + sol);
           assert((await rk("gpt-6.1-sol").locator(".rk-speed").getAttribute("title")).startsWith(w.median));
 
-          // Other: small-1's three at ~300 and small-2's two at ~40, the
-          // middle of all five; not the sums' 50
-          const other = p.locator("#ledRank .rk").last();
-          const said = (await other.locator(".rk-speed").textContent()).trim();
-          assert(said.startsWith(w.tok(Math.round(mid(QUICK)))), "Other's speed is the middle of its replies: " + said);
+          // past the chart's colours, each its own: small-1's three at ~300,
+          // small-2's two at ~40; not the sums' 50
+          for (const [id, b] of [["small-1", QUICK], ["small-2", SLOW]]) {
+            const said = (await rk(id).locator(".rk-speed").textContent()).trim();
+            assert(said.startsWith(w.tok(Math.round(mid(b)))), id + "'s speed is the middle of its replies: " + said);
+          }
 
           // the period's card: the floors' middle, the measured one's under it
           const kpi = p.locator("#ledKpi .blk").nth(4);

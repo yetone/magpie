@@ -1884,9 +1884,6 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-rank .rk { display: block; width: 100%; padding: 6px 8px 7px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .led-rank .rk:hover { background: var(--pill); }
 .led-rank .rk.on { background: var(--accent-soft); }
-.led-rank .rk-nm > .chev { display: inline-flex; flex: none; align-self: center; margin-left: 2px; color: var(--muted); transition: transform .15s cubic-bezier(.23, 1, .32, 1); }
-.led-rank .rk-other[aria-expanded="true"] .chev { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .led-rank .rk-nm > .chev { transition: none; } }
 /* a name keeps its model whole beside the figure, " · provider" cut first;
    a model too long for both keeps the line, and the figure goes under it
    (tmr11235 on X: the model was cut to "claud…"). The provider's part is

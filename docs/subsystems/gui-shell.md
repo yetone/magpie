@@ -300,8 +300,12 @@ JSON; a group of one reply tells that reply's own figure. Rates are shared
 between copies of a sum and never changed in place: adding makes new ones.
 A chart's parts don't send them; `settle` puts each part's median in
 `Part.TPS` (`tps`). The page's `ledSpeed` and `ledFloor` in `app.js` take
-the same median (`ledHistMedian`), and Other's row adds the histograms up
-(`ledRatesPlus`). The sums (`DecodeOut` over `DecodeMs`) stay for a
+the same median (`ledHistMedian`), and the Usage tab's folded Other row adds
+the histograms up (`ledRatesPlus`). The Requests ranking has no Other row:
+every provider, model or agent is a row of its own, and those past the
+chart's 7 colours (`LED_SHOWN`) keep the chart's grey Other as their swatch
+(`drawLedRank`, connor_yang on Discord; `usage-rank-flat.test.cjs`). The
+sums (`DecodeOut` over `DecodeMs`) stay for a
 magpie before rates. `TestGroupSpeedIsTheMedianOfItsReplies` has the
 reporter's shape. The Routing page's session "Avg. speed" stays summed
 tokens over summed time, as its tooltip says, beside the same over each

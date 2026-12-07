@@ -498,7 +498,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await view(), before, "the page stayed where it was");
       // a pick redraws the ranking where it was scrolled to (clicked where it
       // is, as a reader does, not scrolled to first as a test's click would)
-      const rows = p.locator("#ledRank .rk:not(.rk-other)");
+      const rows = p.locator("#ledRank .rk");
       let hit = -1, at;
       for (let i = (await rows.count()) - 1; i >= 0 && hit < 0; i--) {
         at = await rows.nth(i).boundingBox();

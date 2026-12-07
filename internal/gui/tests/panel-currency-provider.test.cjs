@@ -4,7 +4,7 @@
 // The ranking's rows and their tooltips are one provider's costs, in what it
 // sells in: DeepSeek's and SiliconFlow's in yuan, OpenAI's in dollars; a
 // model in that provider's (deepseek-v4 at DeepSeek and SiliconFlow, both
-// yuan), a model served in both currencies, the "Other" row, the chart's axis
+// yuan), a model served in both currencies, the chart's axis
 // and the total in the "Totals in" currency, never added up as one. With one
 // provider picked the whole page is its calls: the total and the axis in its
 // currency. Every language, a 440px and a 320px panel, a 1100px and a 420px
