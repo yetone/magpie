@@ -96,7 +96,7 @@ func TestUserPathNvmDefault(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, nvm := nvmHome(t, c.versions, c.aliases)
 			var got []string
-			for _, d := range userDirs(false) {
+			for _, d := range userDirs(false, false) {
 				if strings.HasPrefix(d, nvm) {
 					got = append(got, d)
 				}
@@ -143,8 +143,8 @@ func TestUserPathNvmDir(t *testing.T) {
 	}
 	t.Setenv("NVM_DIR", moved)
 	want := filepath.Join(moved, "versions", "node", "v9.11.2", "bin")
-	if !slices.Contains(userDirs(false), want) {
-		t.Fatalf("%q not in %q", want, userDirs(false))
+	if !slices.Contains(userDirs(false, false), want) {
+		t.Fatalf("%q not in %q", want, userDirs(false, false))
 	}
 }
 

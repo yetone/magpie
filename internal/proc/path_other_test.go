@@ -48,6 +48,44 @@ func TestUserPath(t *testing.T) {
 	}
 }
 
+// A CLI whose installer makes ~/.local/bin after magpie started is found
+// there, ahead of an older one in Homebrew's folder, as a terminal finds
+// it, without a restart (AnderLu29 on X: agy updated, magpie still ran
+// and showed the old one until it was restarted).
+func TestUserPathFolderMadeLater(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv(sandboxVar, root)
+	brew := SystemDirs("/usr/local/bin")[0]
+	testenv.Program(t, filepath.Join(brew, "agy"), "#!/bin/sh\necho 1.5.21\n")
+	sh := filepath.Join(root, "sh")
+	testenv.Program(t, sh, "#!/bin/sh\neval \"$2\"\n")
+	t.Setenv("SHELL", sh)
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	UserPath()
+	if p, err := LookPath("agy"); err != nil || p != filepath.Join(brew, "agy") {
+		t.Fatalf("agy before the install = %q, %v", p, err)
+	}
+	local := filepath.Join(home, ".local", "bin")
+	testenv.Program(t, filepath.Join(local, "agy"), "#!/bin/sh\necho 1.5.24\n")
+	// LookPath's answer is kept while PATH's folders are unchanged, and
+	// asked again once a new one has settled (lookSettle)
+	end := time.Now().Add(5 * time.Second)
+	p, _ := LookPath("agy")
+	for p != filepath.Join(local, "agy") && time.Now().Before(end) {
+		time.Sleep(50 * time.Millisecond)
+		p, _ = LookPath("agy")
+	}
+	if p != filepath.Join(local, "agy") {
+		t.Fatalf("agy installed in a new ~/.local/bin = %q; want %q (PATH %q)", p, filepath.Join(local, "agy"), os.Getenv("PATH"))
+	}
+	if v := Version(p); v != "1.5.24" {
+		t.Errorf("Version(%q) = %q, want 1.5.24", p, v)
+	}
+}
+
 // A desktop app started from the Finder doesn't have the variables a shell
 // profile exports either; the agents' folders among them come from the login
 // shell by the time UserPath returns (atie on Discord: PI_CODING_AGENT_DIR in

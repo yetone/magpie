@@ -4,6 +4,8 @@ package proc
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,8 +39,17 @@ import (
 // as magpie starts (the library is synced into the agents at once), so the
 // answer is waited for, but no more than shellWait: a slow profile mustn't
 // hold the window up, and what it says later is still taken.
+//
+// The home folders those tools install into (~/.local/bin, ~/.bun/bin, …)
+// go on PATH even when they aren't there yet, in their place before
+// Homebrew's: a CLI installed after magpie started, whose installer made
+// the folder (agy's, Claude Code's), is then found where a terminal finds
+// it. Added only once the folder was there, it came after Homebrew's, or
+// not at all, until magpie was restarted: an older agy in /usr/local/bin
+// kept being run and its version shown after the user installed the new
+// one in ~/.local/bin (AnderLu29 on X).
 func UserPath() {
-	addPath(userDirs(false))
+	addPath(userDirs(false, true))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -172,16 +183,20 @@ func LoginEnvSaid(k string) string {
 // Homebrew — for finding one PATH doesn't reach. A manager's Node versions
 // come in the order a terminal would reach them: its default first, then
 // the highest version (v22 before v9).
-func UserBinDirs() []string { return userDirs(true) }
+func UserBinDirs() []string { return userDirs(true, false) }
 
-func userDirs(everyNode bool) []string {
+// userDirs are those folders; with unmade the home's own ones too while
+// they don't exist yet (UserPath).
+func userDirs(everyNode, unmade bool) []string {
 	home, _ := os.UserHomeDir()
 	var known []string
 	if d := bunBin(); d != "" {
 		known = append(known, d)
 	}
+	own := map[string]bool{}
 	for _, d := range []string{".local/bin", ".npm-global/bin", ".npm/bin", ".bun/bin", ".volta/bin", ".asdf/shims", ".local/share/mise/shims", ".cargo/bin", ".deno/bin", "Library/pnpm"} {
 		known = append(known, filepath.Join(home, d))
+		own[filepath.Join(home, d)] = unmade && filepath.IsAbs(home)
 	}
 	// nvm's Node a terminal gets: its default, or with none usable the
 	// highest installed; none when the default is the system's Node
@@ -210,7 +225,8 @@ func userDirs(everyNode bool) []string {
 	known = append(known, SystemDirs("/opt/homebrew/bin", "/usr/local/bin")...)
 	var have []string
 	for _, d := range known {
-		if st, err := os.Stat(d); d != "" && err == nil && st.IsDir() {
+		st, err := os.Stat(d)
+		if d != "" && (err == nil && st.IsDir() || own[d] && errors.Is(err, fs.ErrNotExist)) {
 			have = append(have, d)
 		}
 	}
