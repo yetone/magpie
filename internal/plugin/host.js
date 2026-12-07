@@ -1317,6 +1317,11 @@ function changeAuth(change) {
       if (out !== false && (known || Object.keys(all).length > 0)) {
         await writeAuth(all)
         noteAuth(all, true)
+        // read again at the next readAuth; one refused then (a file a
+        // scanner holds on Windows) gives what was written here, never
+        // the sign-ins from before it: a renewed token read back as the
+        // spent one is spent again
+        authSeen = { mtimeMs: -1, size: -1, ino: -1, raw: null, all }
       }
       return out
     } finally {
