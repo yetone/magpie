@@ -924,6 +924,24 @@ too.**
 
 ## Concurrency and tests
 
+**Randomness added to a timing decision is a variable a test can set, and
+the tests run each order it can pick.**
+- 1e01bcfa52 (12-07) spread each overload rest ±20% at random, so two
+  rested members could come back in either order. Its record ran the
+  related tests -count=3. TestGroupWaitsOutEveryMemberOverloaded was red
+  about 18% of the time, so three greens in a row came about half the
+  time. CI went red at cd85c27616 (#9367).
+- The less common order was a real gap: b came back first and was asked
+  again. a was then the last one left with its rest not over, and the
+  agent got 529 while a was back a moment later, inside the group's 60s
+  patience. 83254cd945 asks such a member in a round of its own, and
+  `overloadJitter` lets TestGroupAsksAMemberBackAfterTheRound run both
+  orders. The b-first case is red 10 of 10 on the old code.
+- When a change adds rand to a path, list the orders or values it can
+  produce, and test each one with the randomness set by the test.
+  -count=N on a random path only shows that a common outcome passed.
+- Seen 1× (2026-12-07).
+
 **A check and what it counts are one step, and a reading counts what it
 had when it was taken, not when it is looked at.**
 - #6958: TestCapHoldsUnderParallelSessions went red on ubuntu CI at 93%
