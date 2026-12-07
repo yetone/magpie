@@ -55,7 +55,7 @@ var claudeDesktopApp = desktopApp{id: "com.anthropic.claudefordesktop", names: [
 // restartApps are the agents whose desktop app the Agents row restarts.
 // macOS: Claude.app, WorkBuddy.app and WorkBuddy AI.app (both run an
 // executable named Electron), OpenMausBot.app, PI-Desktop.app,
-// Tinycast.app and GitHub Copilot.app. Windows:
+// Tinycast.app, GitHub Copilot.app and Wox.app. Windows:
 // Claude Desktop is claude.exe, from Squirrel's %LOCALAPPDATA%\AnthropicClaude
 // (a claude.exe stub beside app-<version>\claude.exe) or its MSIX
 // (desktopdir's Claude_… and AnthropicPBC.Claude_…), never Claude
@@ -87,6 +87,10 @@ var restartApps = map[string]restartable{
 	// Tinycast reads its AI connections at start, and again only when its
 	// own Settings window changes one (tinycast.go); it is macOS only
 	"tinycast": {mac: tinycastApp},
+	// Wox reads its AI providers once and keeps them (wox.go); its
+	// Windows build is a portable exe with no folder of its own, so it
+	// has no Restart there, nor on Linux
+	"wox": {mac: woxMac},
 	// GitHub Copilot's open window may hold the models it listed
 	// (copilot_app.go); on Windows it is github.exe in a folder GitHub
 	// Copilot, the per-user installer's under %LOCALAPPDATA%\Programs or
@@ -381,6 +385,7 @@ func (a *Agent) AppBehind() *AppRun {
 // Tinycast: magpie's connection in its defaults domain (tinycastPart).
 // GitHub Copilot: magpie's row and its models in data.db, which magpie
 // writes through its WAL (copilotAppPart).
+// Wox: magpie's provider in wox.db's AIProviders (woxPart).
 // ZCode has none: it reads provider_config.json again while it runs
 // (zcode.go).
 func (a *Agent) appReads() (files []string, reads func() string) {
@@ -435,6 +440,8 @@ func (a *Agent) appReads() (files []string, reads func() string) {
 		return []string{a.Path}, func() string { return tinycastPart(a.Path) }
 	case "copilot-app":
 		return []string{a.Path, a.Path + "-wal"}, func() string { return copilotAppPart(a.Path) }
+	case "wox":
+		return []string{a.Path}, func() string { return woxPart(a.Path) }
 	}
 	return nil, nil
 }
