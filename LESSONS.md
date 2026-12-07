@@ -954,6 +954,12 @@ starts that work.**
 - When a test hook guards background work, grep for every caller of the
   function that starts the work, outside the package too. Export the wait,
   and call it from each package's shared test setup.
+- The same day, a diagnostic: 830df8b205 (#9282) made a test folder that
+  can't be removed list what is left and who writes it, but only setup's
+  folders used it. The next red, at b71be2eb56, came from
+  claudeMadeFirst's plain t.TempDir and said nothing (ce541c9ddc). A
+  helper that catches a class goes into every shared setup the class
+  reaches: here fresh, with about 1800 callers.
 - Seen 1× (2026-12-07).
 
 **A check and what it counts are one step, and a reading counts what it
