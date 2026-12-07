@@ -7597,7 +7597,7 @@ func (r *subscriptionRun) endedBefore(what string) error {
 	} else if r.exit != nil {
 		why += " (" + r.exit.Error() + ")"
 	}
-	said := strings.TrimSpace(r.stderr.String())
+	said := strings.TrimSpace(unscreened(r.stderr.String()))
 	if at := cliSchemaWords.FindStringIndex(said); at != nil {
 		// its words from the flag on, which a long list of Ajv's
 		// errors after them would push out of the tail
@@ -7664,6 +7664,28 @@ var cliSchemaWords = lazyre.New(`--json-schema (is not a valid JSON Schema|is no
 type cliSchemaRefused struct{ msg string }
 
 func (e *cliSchemaRefused) Error() string { return e.msg }
+
+// unscreened is a run's stderr without the interactive helper's rows of
+// Claude Code's screen ("claude-tui: screen| "), which go to the log
+// (lockedWriter) but never into a failure's tail: the screen holds the
+// prompt and the transcript, the user's own words, and a 502's tail was a
+// diff the user had pasted (alien_jambob on X).
+func unscreened(said string) string {
+	if !strings.Contains(said, tuiScreenRow) {
+		return said
+	}
+	var b strings.Builder
+	for line := range strings.Lines(said) {
+		if !strings.HasPrefix(line, tuiScreenRow) {
+			b.WriteString(line)
+		}
+	}
+	return b.String()
+}
+
+// tuiScreenRow begins each row of Claude Code's screen the interactive
+// helper writes on its stderr as it ends (claudetui's say).
+const tuiScreenRow = "claude-tui: screen| "
 
 // clipTail is s's last n bytes at most, cut at a rune, "…" before them
 // where some went.

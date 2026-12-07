@@ -35,6 +35,10 @@ func TestMain(m *testing.M) {
 		if pad := os.Getenv("FAKE_IMAGE_PAD"); pad != "" {
 			imagePad, _ = strconv.Atoi(pad)
 		}
+		// FAKE_SENT_WAIT: sentWait, Enter's spacing in send
+		if d, err := time.ParseDuration(os.Getenv("FAKE_SENT_WAIT")); err == nil {
+			sentWait = d
+		}
 		// FAKE_TYPED: typedHead and typedTail, in bytes
 		if h, t, ok := strings.Cut(os.Getenv("FAKE_TYPED"), ","); ok {
 			typedHead, _ = strconv.Atoi(h)
@@ -444,7 +448,8 @@ func fakeClaude(args []string) {
 	var mu sync.Mutex
 	var typed, drawn, paste strings.Builder
 	pasting, taking, pasted := false, false, 0
-	pastes := 0 // the message's pastes so far
+	pastes := 0    // the message's pastes so far
+	swallowed := 0 // Enters swallowed (FAKE_SWALLOW)
 	take := func(text, draw string) {
 		typed.WriteString(text)
 		drawn.WriteString(draw)
@@ -552,6 +557,19 @@ func fakeClaude(args []string) {
 		if taking {
 			mu.Unlock()
 			continue
+		}
+		// FAKE_SWALLOW: that many Enters ("all": every one) are taken
+		// as part of a paste still being taken in, as a slow machine's
+		// Claude Code takes them (#6126); "exit": it ends on the first
+		if sw := os.Getenv("FAKE_SWALLOW"); sw != "" {
+			if sw == "exit" {
+				os.Exit(3)
+			}
+			if n, err := strconv.Atoi(sw); sw == "all" || err == nil && swallowed < n {
+				swallowed++
+				mu.Unlock()
+				continue
+			}
 		}
 		line := typed.String()
 		asTyped := line // what the transcript records, as Claude Code does (fakeUserRow)
@@ -937,6 +955,46 @@ func TestShimCutMessageIsUnpastable(t *testing.T) {
 		if r := short[2]; r["type"] != "result" || r["is_error"] != false {
 			t.Fatalf("%.20q ended %v, want answered", msg, short)
 		}
+	}
+}
+
+// A message whose Enters Claude Code takes as part of a paste it still
+// takes in is sent all the same: send presses Enter for longer than four
+// tries (sentTries). The window was 4 x 3s whatever the paste weighed, and
+// a 256KB whole-conversation paste, or a 7-line one on a slow ARM64 box,
+// ended in a 502 (#6126).
+func TestShimSendsWhileAPasteIsTakenIn(t *testing.T) {
+	msg := "S-HEAD " + strings.Repeat("filler words ", 400) + " S-TAIL"
+	out := runShim(t, []string{"FAKE_SWALLOW=6", "FAKE_SENT_WAIT=100ms"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
+	if r := out[2]; r["type"] != "result" || r["is_error"] != false || !strings.Contains(fmt.Sprint(out[1]["message"]), "S-TAIL") {
+		t.Fatalf("a message sent on its seventh Enter ended %v, want answered", out)
+	}
+}
+
+// A message Claude Code never sends, or ends on, ends the turn in an
+// error that begins Unpastable, which the bridge asks again as claude -p:
+// it was an exit with no result, a 502 whose error ended in the prompt's
+// own words, a diff the user had pasted (alien_jambob on X). The error
+// says what happened and none of the message.
+func TestShimUntakenMessageIsUnpastable(t *testing.T) {
+	msg := "diff --git a/internal/maintenance/backup/section_test.go\n" + strings.Repeat("+	t.Run(PRIVATE-WORDS)\n", 60)
+	for _, c := range []struct{ name, swallow, why string }{
+		{"never sent", "all", "Claude Code did not take the message: 2 KB pasted, Enter pressed 15 times"},
+		{"ended on Enter", "exit", "Claude Code ended (exit status 3) while a 2 KB message was pasted into its prompt"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := runShim(t, []string{"FAKE_SWALLOW=" + c.swallow, "FAKE_SENT_WAIT=100ms"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 2)
+			r := out[1]
+			said := fmt.Sprint(r["result"])
+			if r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(said, Unpastable+c.why) {
+				t.Fatalf("the turn ended %v, want an error beginning %q", out, Unpastable+c.why)
+			}
+			for _, w := range []string{"PRIVATE", "section_test", "diff --git", "Pasted text"} {
+				if strings.Contains(said, w) {
+					t.Errorf("the error tells the message's words (%q): %s", w, said)
+				}
+			}
+		})
 	}
 }
 

@@ -734,6 +734,28 @@ before the next piece or its Enter, and goes on when it still isn't
 shown. Until 11-01 words over 400KB were
 refused with a 502 (`big`), a bound no paste had been tried at.
 
+`send` then presses Enter `sentWait` (3s) apart until a row of the
+message reaches the transcript. An Enter that lands while Claude Code
+still takes the paste in is part of it, so the number of Enters grows
+with the message: 15 (45s) and one more for every 24KB, a second for
+every 8KB (`sentTries`, #6126). Four Enters, 12s whatever the size,
+ran out on a 256KB whole-conversation paste a Windows Claude Code took
+in 26-30s, and on a 7-line one on a slow ARM64 box; the reporter
+measured this window let 256KB and 1MB pastes through. A short turn
+still ends on its first row. A message that still isn't sent, or whose
+Claude Code ends while it is pasted or sent, is `messageUntaken`: the
+turn ends as `Unpastable`, and the bridge asks it again as `-p`, as a
+cut message. Before, the helper exited 1 and the turn was a 502 whose
+error was the screen's last words, the prompt holding the user's own
+message (alien_jambob on X: a diff's lines in the Routing page's
+error). These errors say the size, the Enters, the time and Claude
+Code's exit, and the rows under the prompt box (`status`), never the
+prompt; the helper's screen rows (`claude-tui: screen|`) still go to
+the log, scrubbed, and are left out of a run's stderr tail in its error
+(`unscreened`, `endedBefore`). `TestShimSendsWhileAPasteIsTakenIn`,
+`TestShimUntakenMessageIsUnpastable` (a fake Claude Code that swallows
+Enters, or ends on one) and `TestClaudeTUIEndedSaysNoScreen` hold it.
+
 An image known only by its URL is downloaded first
 (`fetchURLImages`, in `serveClaudeSubscription`): the helper pastes
 files, where `-p`'s Claude Code had Anthropic fetch the URL. It goes

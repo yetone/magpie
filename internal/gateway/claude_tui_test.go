@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -105,6 +106,28 @@ func TestClaudeTUIScreenLoggedSafe(t *testing.T) {
 	for _, gone := range []string{"fremont", strings.Repeat("Q7x", 20)} {
 		if strings.Contains(got, gone) {
 			t.Errorf("the log has %q:\n%s", gone, got)
+		}
+	}
+}
+
+// A run of the interactive mode that ends before it answered says why
+// with its stderr's tail, never Claude Code's screen: the helper writes
+// the screen row by row before its last line, and its prompt held the
+// user's message, so a 502 on the Routing page ended in a diff the user
+// had pasted (alien_jambob on X). The rows still go to the log.
+func TestClaudeTUIEndedSaysNoScreen(t *testing.T) {
+	r := &subscriptionRun{exit: errors.New("exit status 1")}
+	r.stderr.WriteString("claude-tui: Claude Code ended (exit status 1) while a 92 KB message was pasted into its prompt\n" +
+		"claude-tui: screen| ❯ [Pasted text #1 +2412 lines] diff --git a/internal/maintenance/backup/section_test.go\n" +
+		"claude-tui: screen| ⏸ manual mode on · ? for shortcuts\n" +
+		"magpie: Claude Code ended (exit status 1) while a 92 KB message was pasted into its prompt\n")
+	got := r.endedBefore("answered").Error()
+	if !strings.HasSuffix(got, "magpie: Claude Code ended (exit status 1) while a 92 KB message was pasted into its prompt") {
+		t.Errorf("the error lacks the helper's last line: %s", got)
+	}
+	for _, gone := range []string{"screen|", "section_test", "Pasted text"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("the error has %q: %s", gone, got)
 		}
 	}
 }

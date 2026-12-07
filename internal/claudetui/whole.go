@@ -401,7 +401,9 @@ func (s *shim) checkWhole(sent string, images int) error {
 		case <-by:
 		case <-s.Exited():
 			if !errors.Is(err, errUnexplained) {
-				err = fmt.Errorf("%w; Claude Code ended (%v): %s", err, s.Exit(), s.LastScreen())
+				// not its screen: the transcript there holds the
+				// message's words (messageUntaken)
+				err = fmt.Errorf("%w; Claude Code ended (%v)", err, s.Exit())
 			}
 		}
 		if errors.Is(err, errUnexplained) {
