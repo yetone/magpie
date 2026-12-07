@@ -295,20 +295,9 @@ func TestAccountsAreProviders(t *testing.T) {
 // InUseLogin left its Allowances read past firstWait (#3174).
 func endReadsOut(t testing.TB, when string) {
 	t.Helper()
-	deadline := time.After(time.Minute) // a read gives up after 30s
-	for {
-		readsOut.Lock()
-		n, idle := readsOut.n, readsOut.idle
-		readsOut.Unlock()
-		if n == 0 {
-			return
-		}
-		select {
-		case <-idle:
-		case <-deadline:
-			t.Errorf("%d allowance or usage reads still ran a minute %s", n, when)
-			return
-		}
+	// a read gives up after 30s
+	if n := ReadsOutEnded(time.Minute); n > 0 {
+		t.Errorf("%d allowance or usage reads still ran a minute %s", n, when)
 	}
 }
 

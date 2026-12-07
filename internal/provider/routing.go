@@ -426,6 +426,27 @@ var readsOut struct {
 	idle chan struct{} // closed when n drops to 0
 }
 
+// ReadsOutEnded waits up to within for the reads left out (readsOut) to
+// end, and answers how many still run. For tests: a read a test of
+// another package started (the gateway's, through KeyAllowance) runs on
+// into the next test's home and its swapped globals otherwise (#9373).
+func ReadsOutEnded(within time.Duration) int {
+	deadline := time.After(within)
+	for {
+		readsOut.Lock()
+		n, idle := readsOut.n, readsOut.idle
+		readsOut.Unlock()
+		if n == 0 {
+			return 0
+		}
+		select {
+		case <-idle:
+		case <-deadline:
+			return n
+		}
+	}
+}
+
 // goRead runs f as a read left out (readsOut).
 func goRead(f func()) {
 	readsOut.Lock()
