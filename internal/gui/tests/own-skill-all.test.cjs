@@ -2,12 +2,14 @@
 // zysicyj on X (Windows): the Library's warning listed ten agents, each
 // with some forty skills of its own by the library's names, and each had
 // to be settled with a click of its own. With more than one agent listed,
-// the warning's heading has one quiet "All agents" menu: "Use the
-// library's" posts skills/use-library-all, "Keep each agent's own" posts
-// skills/keep-own-all, each with every agent's names, in one write. One
-// agent alone, or a write that failed, gets no such menu. All five
-// languages, Chromium and WebKit, at 980px and 360px. No backend: the API
-// is faked here.
+// the warning's heading has two buttons, as each agent's line has: "Use
+// the library's for all" posts skills/use-library-all, "Keep each agent's
+// own" posts skills/keep-own-all, each with every agent's names, in one
+// write. They were a menu called "All agents", which aromxLee on X read as
+// a filter and asked for exactly this. One agent alone, or a write that
+// failed, gets neither. All five languages, Chromium and WebKit, at 980px
+// and 360px. No backend: the API is faked here. ARTIFACT_DIR keeps
+// zh and de screenshots of the card.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -59,11 +61,11 @@ function server(lang, posts, problems) {
 }
 
 const words = {
-  en: { all: "All agents", head: "For every agent listed", use: "Use the library's", keep: "Keep each agent's own", used: "Every agent listed has the library's skills now; their own are kept with the backups", kept: "Every agent listed keeps its own skills" },
-  zh: { all: "全部 Agent", head: "对列出的每个 Agent", use: "用资源库的", keep: "保留各 Agent 自己的", used: "列出的每个 Agent 现在都用资源库的技能；它们自己的已存入备份", kept: "列出的每个 Agent 都保留了自己的技能" },
-  "zh-TW": { all: "全部 Agent", head: "對列出的每個 Agent", use: "用資源庫的", keep: "保留各 Agent 自己的", used: "列出的每個 Agent 現在都用資源庫的技能；它們自己的已存入備份", kept: "列出的每個 Agent 都保留了自己的技能" },
-  ja: { all: "すべてのエージェント", head: "一覧のすべてのエージェントに", use: "ライブラリのものを使う", keep: "各エージェントのものを残す", used: "一覧のすべてのエージェントがライブラリのスキルを使うようになりました。独自のものはバックアップに保存されています", kept: "一覧のすべてのエージェントが独自のスキルを残しました" },
-  de: { all: "Alle Agenten", head: "Für jeden aufgeführten Agent", use: "Den der Bibliothek verwenden", keep: "Die eigenen jedes Agents behalten", used: "Jeder aufgeführte Agent hat jetzt die Skills der Bibliothek; seine eigenen liegen bei den Sicherungen", kept: "Jeder aufgeführte Agent behält seine eigenen Skills" },
+  en: { head: "For every agent listed", use: "Use the library's for all", keep: "Keep each agent's own", used: "Every agent listed has the library's skills now; their own are kept with the backups", kept: "Every agent listed keeps its own skills" },
+  zh: { head: "对列出的每个 Agent", use: "全部用资源库的", keep: "保留各 Agent 自己的", used: "列出的每个 Agent 现在都用资源库的技能；它们自己的已存入备份", kept: "列出的每个 Agent 都保留了自己的技能" },
+  "zh-TW": { head: "對列出的每個 Agent", use: "全部用資源庫的", keep: "保留各 Agent 自己的", used: "列出的每個 Agent 現在都用資源庫的技能；它們自己的已存入備份", kept: "列出的每個 Agent 都保留了自己的技能" },
+  ja: { head: "一覧のすべてのエージェントに", use: "すべてライブラリのものを使う", keep: "各エージェントのものを残す", used: "一覧のすべてのエージェントがライブラリのスキルを使うようになりました。独自のものはバックアップに保存されています", kept: "一覧のすべてのエージェントが独自のスキルを残しました" },
+  de: { head: "Für jeden aufgeführten Agent", use: "Für alle den der Bibliothek verwenden", keep: "Die eigenen jedes Agents behalten", used: "Jeder aufgeführte Agent hat jetzt die Skills der Bibliothek; seine eigenen liegen bei den Sicherungen", kept: "Jeder aufgeführte Agent behält seine eigenen Skills" },
 };
 const allOwn = { claude: names, codex: names, gemini: names, "claude-desktop": names };
 
@@ -90,7 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return page;
     };
 
-    for (const lang of Object.keys(words)) {
+    for (const lang of (process.env.LANGS ? process.env.LANGS.split(",") : Object.keys(words))) {
       const w = words[lang];
       for (const width of [980, 360]) {
         for (const [which, route, done, left] of [["use", "/api/library/skills/use-library-all", "used", 1], ["keep", "/api/library/skills/keep-own-all", "kept", 0]]) {
@@ -101,25 +103,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await card.locator("li").first().waitFor();
             assert.equal(await card.locator("li").count(), 4, "a row an agent");
             const head = card.locator(".lib-problems-head");
-            // one control on the heading, the menu, and no Try again
-            assert.deepEqual(await head.locator("button").allTextContents(), [w.all]);
-            const all = head.locator(".lib-problems-all");
-            assert.equal(await all.getAttribute("aria-haspopup"), "menu");
-            // the heading's words and the control fit the card
+            // two buttons on the heading, the actions themselves, with no
+            // menu and no Try again
+            const buttons = head.locator("button");
+            assert.deepEqual(await buttons.allTextContents(), [w.use, w.keep]);
+            for (const b of await buttons.all()) {
+              assert.equal(await b.getAttribute("aria-haspopup"), null, "a button, not a menu");
+              assert.equal(await b.getAttribute("title"), w.head);
+            }
+            if (process.env.ARTIFACT_DIR && which === "use" && (lang === "zh" || lang === "de")) await card.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `own-skill-all-${engine}-${lang}-${width}.png`) });
+            // the heading's words and the buttons fit the card, each
+            // button as tall as an agent's own, its words on one line
             const fits = await head.evaluate((h) => {
               const c = h.closest(".lib-problems").getBoundingClientRect();
-              return [...h.children].every((e) => { const r = e.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5; });
+              const tall = h.closest(".lib-problems").querySelector(".lib-problems-fix button").getBoundingClientRect().height;
+              return [...h.querySelectorAll(":scope > *, button")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5; })
+                && [...h.querySelectorAll("button")].every((b) => b.scrollWidth <= b.clientWidth + 1 && Math.abs(b.getBoundingClientRect().height - tall) < 1);
             });
             assert(fits, "the heading spills out of the card");
-            await all.click();
-            const menu = page.locator(".proto-menu");
-            await menu.waitFor();
-            assert.equal(await menu.locator(".pm-head").textContent(), w.head);
-            assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.use, w.keep]);
-            await menu.getByRole("menuitemradio", { name: w[which] }).click();
+            await head.getByRole("button", { name: w[which], exact: true }).click();
             await page.locator("#status").filter({ hasText: w[done] }).waitFor();
             assert.deepEqual(posts, [[route, { own: allOwn }]]);
-            // Claude Desktop's own stand after "use", alone, with no menu
+            // Claude Desktop's own stand after "use", alone, with no buttons
             assert.equal(await card.locator("li").count(), left);
             if (left) assert.equal(await head.locator("button").count(), 0);
             await page.close();
@@ -147,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.close();
       });
 
-      await t.test(lang + ": one agent alone gets no menu", async () => {
+      await t.test(lang + ": one agent alone gets no buttons", async () => {
         const page = await open(lang, [], ownOf("codex", "Codex"));
         const card = page.locator("#view-library > .lib-problems");
         await card.locator("li").first().waitFor();
@@ -155,7 +160,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.close();
       });
 
-      await t.test(lang + ": beside a write that failed, Try again and no menu", async () => {
+      await t.test(lang + ": beside a write that failed, Try again and no buttons for all", async () => {
         const page = await open(lang, [], [...own, { agent: "codex", what: "mcp:fs", error: "permission denied" }]);
         const card = page.locator("#view-library > .lib-problems");
         await card.locator("li").first().waitFor();
