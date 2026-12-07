@@ -84,6 +84,11 @@ type CtxModeView struct {
 	Restart []string `json:"restart,omitempty"`
 	// Backup is where the files a switch could change were kept first
 	Backup string `json:"backup,omitempty"`
+	// Stats are what context-mode kept out, from its own record
+	// (ctxmode_stats.go); StatsErr says why they can't be read, when they
+	// are unknown
+	Stats    *CtxModeStats `json:"stats,omitempty"`
+	StatsErr string        `json:"statsErr,omitempty"`
 }
 
 // CtxModeAgent is one agent: whether it has context-mode on.
@@ -226,6 +231,11 @@ func ReadCtxMode() *CtxModeView {
 		}
 		x.On = on
 		view.Agents = append(view.Agents, x)
+	}
+	if st, err := ReadCtxModeStats(); err != nil {
+		view.StatsErr = err.Error()
+	} else {
+		view.Stats = st
 	}
 	return view
 }
