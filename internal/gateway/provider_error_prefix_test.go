@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -243,6 +244,109 @@ func TestStreamErrorWithItsOwnNameSaysItOnce(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// plugins#2122 (AlanOpsLab, v0.1.5791): through a routing group the call
+// was logged "OpenCode Go: OpenCode Go: Free usage limit reached. …", 906
+// group lines against 4 direct. The refusal asked of the vendor named the
+// provider once; the doubled name was the held answer's — the refusal
+// given again without asking (quotaHeld, timedHeld) — which put the
+// provider's name before words that already began with it. A group's
+// member is held far more often than a model asked by name, as every
+// request to the group lands on it. Each route, by name and through a
+// group, out of its allowance (quotaHeld) and rate limited for the time
+// the vendor named (timedHeld), names the provider once in the call's
+// record, held or not.
+func TestHeldErrorWithItsOwnNameSaysItOnce(t *testing.T) {
+	cases := []struct {
+		name   string
+		header map[string]string
+		words  string // after "<Name>: "
+		typ    string
+		held   string // what the held answer says it is
+	}{
+		// the reporter's words, as OpenCode's free tier says them
+		{"allowance", nil, "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go", "FreeUsageLimitError", "out of its allowance: not asked again"},
+		{"timed", map[string]string{"Retry-After": "300"}, "Rate limit exceeded, please slow down", "rate_limit_error", "rate limited: not asked again"},
+	}
+	for _, tc := range cases {
+		for _, kind := range []string{"own", "plugin"} {
+			for _, route := range []string{"direct", "group"} {
+				t.Run(tc.name+"/"+kind+"/"+route, func(t *testing.T) {
+					var nameVal atomic.Value
+					nameVal.Store("")
+					var asked atomic.Int32
+					up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						io.Copy(io.Discard, r.Body)
+						asked.Add(1)
+						for k, v := range tc.header {
+							w.Header().Set(k, v)
+						}
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusTooManyRequests)
+						io.WriteString(w, `{"type":"error","error":{"type":"`+tc.typ+`","message":"`+nameVal.Load().(string)+`: `+tc.words+`"}}`)
+					})
+					var model string
+					if kind == "plugin" {
+						model = besideFake(t, "fake", up) + "/fake-1"
+					} else {
+						fresh(t)
+						s := httptest.NewServer(up)
+						t.Cleanup(s.Close)
+						if err := provider.Save(provider.Provider{ID: "ogo", Name: "OpenCode Go", Key: "k", Chat: s.URL + "/v1", Models: []string{"m"}}); err != nil {
+							t.Fatal(err)
+						}
+						model = "ogo/m"
+					}
+					p, err := provider.Find(strings.Split(model, "/")[0])
+					if err != nil {
+						t.Fatal(err)
+					}
+					nameVal.Store(p.Name)
+					if route == "group" {
+						if err := provider.SaveGroup(provider.Group{ID: "auto-free", Name: "auto-free", Members: []string{model}}); err != nil {
+							t.Fatal(err)
+						}
+						model = "group/auto-free"
+					}
+					srv := New()
+					for range 3 {
+						rec := httptest.NewRecorder()
+						req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
+						req.Header.Set("Content-Type", "application/json")
+						srv.Handler().ServeHTTP(rec, req)
+						if rec.Code != http.StatusTooManyRequests {
+							t.Fatalf("answered %d %s", rec.Code, rec.Body)
+						}
+						if n := strings.Count(rec.Body.String(), p.Name+": "+p.Name); n != 0 {
+							t.Fatalf("the agent is told the name twice: %s", rec.Body)
+						}
+					}
+					heldSeen := false
+					for _, c := range srv.Recent() {
+						if c.Error == "" {
+							continue
+						}
+						if strings.Contains(c.Error, tc.held) {
+							heldSeen = true
+						}
+						if n := strings.Count(c.Error, p.Name+":"); n != 1 {
+							t.Fatalf("the call's record names %s %d times: %q", p.Name, n, c.Error)
+						}
+						if line, ok := failedCallLine(c, time.Now()); ok && strings.Count(line, p.Name+":") != 1 {
+							t.Fatalf("the log names %s twice: %s", p.Name, line)
+						}
+					}
+					// a plugin's provider is signed in, an account: one out of its
+					// allowance for a time magpie guessed is asked again (quotaHeld
+					// holds keys), so only its fresh refusals are here to count
+					if !heldSeen && !(kind == "plugin" && tc.name == "allowance") {
+						t.Fatalf("no answer was held (%d asked): %+v", asked.Load(), srv.Recent())
+					}
+				})
+			}
 		}
 	}
 }

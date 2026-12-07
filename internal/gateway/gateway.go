@@ -5355,7 +5355,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// of them is back as Retry-After, for an agent that waits as
 			// told to ask then rather than at once
 			msg := fmt.Sprintf("%s (out of its allowance: not asked again before %s)", rested.said, heldClock(back, time.Now()))
-			held, heldBack, call.Status, call.Error = true, back, rested.Status, c.p.Name+": "+msg
+			held, heldBack, call.Status, call.Error = true, back, rested.Status, nameOnce(c.p, msg)
 			// the answer names who held it, as one asked would: a magpie
 			// using this one rests that model of it alone (remoteModelRest)
 			noteMember(hw, r, c.p, c.model)
@@ -5378,7 +5378,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				what = "out of its allowance"
 			}
 			msg := fmt.Sprintf("%s (%s: not asked again before %s)", said, what, heldClock(back, time.Now()))
-			held, heldBack, call.Status, call.Error = true, back, rested.Status, c.p.Name+": "+msg
+			held, heldBack, call.Status, call.Error = true, back, rested.Status, nameOnce(c.p, msg)
 			if wait := time.Until(back); wait > 0 {
 				hw.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 			}
