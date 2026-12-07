@@ -108,9 +108,16 @@ func RestoreDocs(id string, docs []SharedDoc) error {
 	if _, err := tx.Exec(`DELETE FROM docs`); err != nil {
 		return unavailable(err)
 	}
-	for _, r := range ready {
-		if _, err := tx.Exec(`INSERT INTO docs(path, coll, body, version, updated) VALUES(?, ?, ?, ?, ?)`, r.path, r.coll, string(r.body), r.version, r.updated); err != nil {
+	if len(ready) > 0 {
+		ins, err := tx.Prepare(`INSERT INTO docs(path, coll, body, version, updated) VALUES(?, ?, ?, ?, ?)`)
+		if err != nil {
 			return unavailable(err)
+		}
+		defer ins.Close()
+		for _, r := range ready {
+			if _, err := ins.Exec(r.path, r.coll, string(r.body), r.version, r.updated); err != nil {
+				return unavailable(err)
+			}
 		}
 	}
 	if _, err := tx.Exec(`UPDATE totals SET docs = ?, bytes = ?`, len(ready), size); err != nil {

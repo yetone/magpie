@@ -419,8 +419,22 @@ func own(file string) string {
 		lines := strings.Split(file, "\n")
 		lines = slices.DeleteFunc(lines, func(s string) bool { return strings.TrimSpace(s) == blockEnd })
 		file = strings.Join(lines, "\n")
-		for strings.Contains(file, "\n\n\n") {
-			file = strings.ReplaceAll(file, "\n\n\n", "\n\n")
+		if strings.Contains(file, "\n\n\n") {
+			var b strings.Builder
+			b.Grow(len(file))
+			run := 0
+			for i := range len(file) {
+				if file[i] == '\n' {
+					run++
+					if run <= 2 {
+						b.WriteByte('\n')
+					}
+				} else {
+					run = 0
+					b.WriteByte(file[i])
+				}
+			}
+			file = b.String()
 		}
 	}
 	return strings.TrimSpace(file)

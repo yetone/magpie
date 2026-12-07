@@ -160,7 +160,7 @@ func ccResultHead(c []byte) bool {
 	c = bytes.TrimLeft(c, " \t\r\n")
 	h := c[:min(len(c), 1024)]
 	if bytes.HasPrefix(h, ccTop) {
-		switch typeAfter(h, ccTop) {
+		switch string(typeAfterBytes(h, ccTop)) {
 		case "user", "assistant":
 		case "ai-title", "custom-title", "summary":
 			return false
@@ -173,5 +173,5 @@ func ccResultHead(c []byte) bool {
 		return false
 	}
 	msg := h[m+len(ccMessage):]
-	return bytes.HasPrefix(msg, ccRole) && typeAfter(msg, ccRole) == "user" && ccToolResult(msg)
+	return bytes.HasPrefix(msg, ccRole) && string(typeAfterBytes(msg, ccRole)) == "user" && ccToolResult(msg)
 }

@@ -378,28 +378,71 @@ func (c *rowChunk) shape(t [rowTexts]uint32) uint32 {
 func rowText(r *Row) [38]*string {
 	return [38]*string{&r.Agent, &r.Provider, &r.Host, &r.SessionProvider, &r.SessionAccount, &r.Model, &r.Requested, &r.Served, &r.Effort, &r.Error, &r.ErrType, &r.RequestID, &r.Endpoint, &r.Session, &r.NativeSession, &r.Kind, &r.Source, &r.Via, &r.ProviderKeyID, &r.ProviderKeyName, &r.CallerKeyID, &r.CallerKeyName, &r.Archive, &r.Operation, &r.ProviderAccount, &r.ResponseID, &r.Upstream, &r.Subagent, &r.ParentAgent, &r.Stop, &r.TierAsked, &r.TierSent, &r.TierServed, &r.Client, &r.CallerIssuerID, &r.ClientIP, &r.Wire, &r.ClientFwd}
 }
+func (c *rowChunk) intern(s string) uint32 {
+	if s == "" {
+		return 0
+	}
+	return c.internSlow(s)
+}
+
+func (c *rowChunk) internSlow(s string) uint32 {
+	if id, ok := c.dict[s]; ok {
+		return id
+	}
+	id := uint32(len(c.Strings))
+	c.dict[s] = id
+	c.Strings = append(c.Strings, s)
+	c.Bytes += int64(len(s) + 48)
+	return id
+}
+
 func (c *rowChunk) add(r Row, msg string, order int64, failed bool) {
 	if c.dict == nil {
 		c.dict = map[string]uint32{"": 0}
 		c.Strings = []string{""}
 	}
-	intern := func(s string) uint32 {
-		if id, ok := c.dict[s]; ok {
-			return id
-		}
-		id := uint32(len(c.Strings))
-		c.dict[s] = id
-		c.Strings = append(c.Strings, s)
-		c.Bytes += int64(len(s) + 48)
-		return id
-	}
 	p := packedRow{Tokens: [6]int32{tokensOf(int64(r.Input)), tokensOf(int64(r.Output)), tokensOf(int64(r.CacheRead)), tokensOf(int64(r.CacheWrite)), tokensOf(int64(r.Reasoning)), tokensOf(int64(r.CacheWrite1h))}, Millis: msOf(r.Millis), TTFT: msOf(r.TTFT), FirstText: msOf(r.FirstText), FirstReasoning: msOf(r.FirstReasoning), Sent: msOf(r.Sent), Flow: msOf(r.Flow), Own: msOf(r.Own), Masking: int32(min(r.Masking, math.MaxInt32)), Retried: msOf(r.Retried), Queued: msOf(r.Queued), Order: order, RouteID: r.RouteID, Cost: r.Cost, Status: smallOf(r.Status), Tries: tinyOf(r.Tries), ImageFiles: smallOf(r.ImageFiles), UpBytes: bytesOf(r.UpBytes), DownBytes: bytesOf(r.DownBytes), FilesSaved: bytesOf(r.ImageFilesSaved)}
 	p.setTime(r.Time)
 	var t [rowTexts]uint32
-	for i, s := range rowText(&r) {
-		t[i] = intern(*s)
-	}
-	t[rowMsg] = intern(msg)
+	t[0] = c.intern(r.Agent)
+	t[1] = c.intern(r.Provider)
+	t[2] = c.intern(r.Host)
+	t[3] = c.intern(r.SessionProvider)
+	t[4] = c.intern(r.SessionAccount)
+	t[5] = c.intern(r.Model)
+	t[6] = c.intern(r.Requested)
+	t[7] = c.intern(r.Served)
+	t[8] = c.intern(r.Effort)
+	t[9] = c.intern(r.Error)
+	t[10] = c.intern(r.ErrType)
+	t[11] = c.intern(r.RequestID)
+	t[12] = c.intern(r.Endpoint)
+	t[13] = c.intern(r.Session)
+	t[14] = c.intern(r.NativeSession)
+	t[15] = c.intern(r.Kind)
+	t[16] = c.intern(r.Source)
+	t[17] = c.intern(r.Via)
+	t[18] = c.intern(r.ProviderKeyID)
+	t[19] = c.intern(r.ProviderKeyName)
+	t[20] = c.intern(r.CallerKeyID)
+	t[21] = c.intern(r.CallerKeyName)
+	t[22] = c.intern(r.Archive)
+	t[23] = c.intern(r.Operation)
+	t[24] = c.intern(r.ProviderAccount)
+	t[25] = c.intern(r.ResponseID)
+	t[26] = c.intern(r.Upstream)
+	t[27] = c.intern(r.Subagent)
+	t[28] = c.intern(r.ParentAgent)
+	t[29] = c.intern(r.Stop)
+	t[30] = c.intern(r.TierAsked)
+	t[31] = c.intern(r.TierSent)
+	t[32] = c.intern(r.TierServed)
+	t[33] = c.intern(r.Client)
+	t[34] = c.intern(r.CallerIssuerID)
+	t[35] = c.intern(r.ClientIP)
+	t[36] = c.intern(r.Wire)
+	t[37] = c.intern(r.ClientFwd)
+	t[rowMsg] = c.intern(msg)
 	c.setTexts(&p, t)
 	if r.Priced {
 		p.Flags |= 1
@@ -504,8 +547,120 @@ func (c *rowChunk) row(i int) Row {
 		}
 	}
 	t := c.texts(p)
-	for i, s := range rowText(&r) {
-		*s = c.Strings[t[i]]
+	ss := c.Strings
+	if id := t[0]; id != 0 {
+		r.Agent = ss[id]
+	}
+	if id := t[1]; id != 0 {
+		r.Provider = ss[id]
+	}
+	if id := t[2]; id != 0 {
+		r.Host = ss[id]
+	}
+	if id := t[3]; id != 0 {
+		r.SessionProvider = ss[id]
+	}
+	if id := t[4]; id != 0 {
+		r.SessionAccount = ss[id]
+	}
+	if id := t[5]; id != 0 {
+		r.Model = ss[id]
+	}
+	if id := t[6]; id != 0 {
+		r.Requested = ss[id]
+	}
+	if id := t[7]; id != 0 {
+		r.Served = ss[id]
+	}
+	if id := t[8]; id != 0 {
+		r.Effort = ss[id]
+	}
+	if id := t[9]; id != 0 {
+		r.Error = ss[id]
+	}
+	if id := t[10]; id != 0 {
+		r.ErrType = ss[id]
+	}
+	if id := t[11]; id != 0 {
+		r.RequestID = ss[id]
+	}
+	if id := t[12]; id != 0 {
+		r.Endpoint = ss[id]
+	}
+	if id := t[13]; id != 0 {
+		r.Session = ss[id]
+	}
+	if id := t[14]; id != 0 {
+		r.NativeSession = ss[id]
+	}
+	if id := t[15]; id != 0 {
+		r.Kind = ss[id]
+	}
+	if id := t[16]; id != 0 {
+		r.Source = ss[id]
+	}
+	if id := t[17]; id != 0 {
+		r.Via = ss[id]
+	}
+	if id := t[18]; id != 0 {
+		r.ProviderKeyID = ss[id]
+	}
+	if id := t[19]; id != 0 {
+		r.ProviderKeyName = ss[id]
+	}
+	if id := t[20]; id != 0 {
+		r.CallerKeyID = ss[id]
+	}
+	if id := t[21]; id != 0 {
+		r.CallerKeyName = ss[id]
+	}
+	if id := t[22]; id != 0 {
+		r.Archive = ss[id]
+	}
+	if id := t[23]; id != 0 {
+		r.Operation = ss[id]
+	}
+	if id := t[24]; id != 0 {
+		r.ProviderAccount = ss[id]
+	}
+	if id := t[25]; id != 0 {
+		r.ResponseID = ss[id]
+	}
+	if id := t[26]; id != 0 {
+		r.Upstream = ss[id]
+	}
+	if id := t[27]; id != 0 {
+		r.Subagent = ss[id]
+	}
+	if id := t[28]; id != 0 {
+		r.ParentAgent = ss[id]
+	}
+	if id := t[29]; id != 0 {
+		r.Stop = ss[id]
+	}
+	if id := t[30]; id != 0 {
+		r.TierAsked = ss[id]
+	}
+	if id := t[31]; id != 0 {
+		r.TierSent = ss[id]
+	}
+	if id := t[32]; id != 0 {
+		r.TierServed = ss[id]
+	}
+	if id := t[33]; id != 0 {
+		r.Client = ss[id]
+	}
+	if id := t[34]; id != 0 {
+		r.CallerIssuerID = ss[id]
+	}
+	if id := t[35]; id != 0 {
+		r.ClientIP = ss[id]
+	}
+	if id := t[36]; id != 0 {
+		r.Wire = ss[id]
+	}
+	if id := t[37]; id != 0 {
+		r.ClientFwd = ss[id]
 	}
 	if r.Swapped && p.Flags&swapKnown == 0 && (SameSpelled(r.Model, r.Served) || ServingName(r.Model, r.Served) || RelayRenamed(r.Model, r.Served) || VendorAlias(r.Model, r.Served)) {
 		r.Swapped = false // kept before a name spelled otherwise, a vendor's serving name, a relay's rename or the vendor's own alias was the same

@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 )
@@ -159,15 +161,126 @@ func scanStr(in []byte, i int) (end int, escaped, ok bool) {
 	return 0, false, false
 }
 
+func hex4(b []byte) rune {
+	if len(b) < 6 || b[0] != '\\' || b[1] != 'u' {
+		return -1
+	}
+	var r rune
+	for _, c := range b[2:6] {
+		r <<= 4
+		switch {
+		case '0' <= c && c <= '9':
+			r |= rune(c - '0')
+		case 'a' <= c && c <= 'f':
+			r |= rune(c - 'a' + 10)
+		case 'A' <= c && c <= 'F':
+			r |= rune(c - 'A' + 10)
+		default:
+			return -1
+		}
+	}
+	return r
+}
+
+// unquoteJSONString decodes a JSON string token raw (including surrounding quotes)
+// with the same validity, surrogate-pair, and invalid-UTF-8 replacement behavior
+// as encoding/json.Unmarshal into a string, without checkValid or extra copies.
+func unquoteJSONString(raw []byte) (string, bool) {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return "", false
+	}
+	s := raw[1 : len(raw)-1]
+	buf := make([]byte, 0, len(s))
+	for r := 0; r < len(s); {
+		start := r
+		for r < len(s) {
+			c := s[r]
+			if c == '\\' || c == '"' || c < ' ' || c >= utf8.RuneSelf {
+				break
+			}
+			r++
+		}
+		if r > start {
+			buf = append(buf, s[start:r]...)
+			if r >= len(s) {
+				break
+			}
+		}
+		switch c := s[r]; {
+		case c == '\\':
+			r++
+			if r >= len(s) {
+				return "", false
+			}
+			switch s[r] {
+			case '"', '\\', '/':
+				buf = append(buf, s[r])
+				r++
+			case 'b':
+				buf = append(buf, '\b')
+				r++
+			case 'f':
+				buf = append(buf, '\f')
+				r++
+			case 'n':
+				buf = append(buf, '\n')
+				r++
+			case 'r':
+				buf = append(buf, '\r')
+				r++
+			case 't':
+				buf = append(buf, '\t')
+				r++
+			case 'u':
+				rr := hex4(s[r-1:])
+				if rr < 0 {
+					return "", false
+				}
+				r += 5
+				if utf16.IsSurrogate(rr) {
+					if dec := utf16.DecodeRune(rr, hex4(s[r:])); dec != unicode.ReplacementChar {
+						r += 6
+						buf = utf8.AppendRune(buf, dec)
+						break
+					}
+					rr = unicode.ReplacementChar
+				}
+				buf = utf8.AppendRune(buf, rr)
+			default:
+				return "", false
+			}
+		case c == '"', c < ' ':
+			return "", false
+		default:
+			rr, size := utf8.DecodeRune(s[r:])
+			if rr == utf8.RuneError && size == 1 {
+				buf = utf8.AppendRune(buf, unicode.ReplacementChar)
+			} else {
+				buf = append(buf, s[r:r+size]...)
+			}
+			r += size
+		}
+	}
+	if len(buf) == 0 {
+		return "", true
+	}
+	return unsafe.String(unsafe.SliceData(buf), len(buf)), true
+}
+
+func validJSONStrBody(s []byte) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' {
+			return false
+		}
+	}
+	return validStringEscapes(s)
+}
+
 func decodeTokenStr(raw []byte, esc bool) (string, bool) {
 	if !esc {
 		return unsafe.String(unsafe.SliceData(raw[1:len(raw)-1]), len(raw)-2), true
 	}
-	var out string
-	if json.Unmarshal(raw, &out) != nil {
-		return "", false
-	}
-	return out, true
+	return unquoteJSONString(raw)
 }
 
 const maxScanDepth = 10000
@@ -976,21 +1089,22 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 		if !ok {
 			return i, false
 		}
-		if !esc && ((w.onlyMask != 0 && flags&w.onlyMask == 0) ||
+		skip := (w.onlyMask != 0 && flags&w.onlyMask == 0) ||
 			(w.excludeMask&flagSigned != 0 && flags&flagSigned != 0) ||
 			(w.excludeMask&flagDefs != 0 && flags&flagDefs != 0 && flags&flagArgs == 0) ||
 			skipKeyEarly(flags, key) ||
-			bytes.HasPrefix(w.in[i+1:end-1], []byte("data:"))) {
+			bytes.HasPrefix(w.in[i+1:end-1], []byte("data:"))
+		if skip {
+			if esc && !validJSONStrBody(w.in[i+1:end-1]) {
+				return i, false
+			}
 			return end, true
 		}
-		s := ""
+		var s string
 		if !esc {
 			s = string(w.in[i+1 : end-1])
-		} else if json.Unmarshal(w.in[i:end], &s) != nil {
+		} else if s, ok = unquoteJSONString(w.in[i:end]); !ok {
 			return i, false
-		}
-		if w.onlyMask != 0 && flags&w.onlyMask == 0 {
-			return end, true
 		}
 		if t := w.fn(flags, key, s); t != s {
 			if w.out.Cap() == 0 {
@@ -1037,11 +1151,11 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 			if !ok {
 				return i, false
 			}
-			k := string(w.in[i+1 : end-1])
-			if esc {
-				if json.Unmarshal(w.in[i:end], &k) != nil {
-					return i, false
-				}
+			var k string
+			if !esc {
+				k = string(w.in[i+1 : end-1])
+			} else if k, ok = unquoteJSONString(w.in[i:end]); !ok {
+				return i, false
 			}
 			i = w.ws(end)
 			if i >= len(w.in) || w.in[i] != ':' {
@@ -1086,8 +1200,10 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 		if !ok {
 			return i, false
 		}
-		s := string(w.in[i+1 : end-1])
-		if esc && json.Unmarshal(w.in[i:end], &s) != nil {
+		var s string
+		if !esc {
+			s = string(w.in[i+1 : end-1])
+		} else if s, ok = unquoteJSONString(w.in[i:end]); !ok {
 			return i, false
 		}
 		if t := w.fn(path, key, s); t != s {

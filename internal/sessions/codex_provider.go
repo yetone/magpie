@@ -1432,10 +1432,16 @@ func retagRows(db *sql.DB, ids []string, from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	stmt, err := tx.Prepare(`UPDATE threads SET model_provider = ? WHERE id = ? AND model_provider = ? AND history_mode = 'paginated'`)
+	if err != nil {
+		tx.Rollback()
+		return nil, err
+	}
 	var done []string
 	for _, id := range ids {
-		res, err := tx.Exec(`UPDATE threads SET model_provider = ? WHERE id = ? AND model_provider = ? AND history_mode = 'paginated'`, to, id, from)
+		res, err := stmt.Exec(to, id, from)
 		if err != nil {
+			stmt.Close()
 			tx.Rollback()
 			return nil, err
 		}
@@ -1443,6 +1449,7 @@ func retagRows(db *sql.DB, ids []string, from, to string) ([]string, error) {
 			done = append(done, id)
 		}
 	}
+	stmt.Close()
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -1551,18 +1558,25 @@ func RetagLoadedCodexThreadsBut(home, from, to string, keep func(id string) bool
 			if err != nil {
 				fail(err)
 			} else {
-				for _, id := range ids {
-					res, err := tx.Exec(`UPDATE threads SET model_provider = ? WHERE id = ? AND model_provider = ?`, to, id, from)
-					if err != nil {
+				stmt, perr := tx.Prepare(`UPDATE threads SET model_provider = ? WHERE id = ? AND model_provider = ?`)
+				if perr != nil {
+					fail(perr)
+					_ = tx.Rollback()
+				} else {
+					for _, id := range ids {
+						res, err := stmt.Exec(to, id, from)
+						if err != nil {
+							fail(err)
+							break
+						}
+						if c, _ := res.RowsAffected(); c > 0 {
+							moved = append(moved, id)
+						}
+					}
+					stmt.Close()
+					if err := tx.Commit(); err != nil {
 						fail(err)
-						break
 					}
-					if c, _ := res.RowsAffected(); c > 0 {
-						moved = append(moved, id)
-					}
-				}
-				if err := tx.Commit(); err != nil {
-					fail(err)
 				}
 			}
 		}

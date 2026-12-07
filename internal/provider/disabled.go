@@ -78,19 +78,93 @@ func DisabledUnknown() bool {
 	return unknown
 }
 
+func asciiFoldByte(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func isASCIIPlain(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func globMatchASCIIFold(pat, s string) bool {
+	if strings.IndexAny(pat, "*?") < 0 {
+		if len(pat) != len(s) {
+			return false
+		}
+		for i := range len(pat) {
+			if asciiFoldByte(pat[i]) != asciiFoldByte(s[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	star, mark := -1, 0
+	pi, si := 0, 0
+	for si < len(s) {
+		switch {
+		case pi < len(pat) && pat[pi] == '*':
+			star, mark = pi, si
+			pi++
+		case pi < len(pat) && (pat[pi] == '?' || asciiFoldByte(pat[pi]) == asciiFoldByte(s[si])):
+			pi++
+			si++
+		case star >= 0:
+			mark++
+			pi, si = star+1, mark
+		default:
+			return false
+		}
+	}
+	for pi < len(pat) && pat[pi] == '*' {
+		pi++
+	}
+	return pi == len(pat)
+}
+
 // matchDisabled is the pattern of list that disables a model, if any.
 // names are what the model answers to.
 func matchDisabled(list []string, names ...string) (string, bool) {
+	if len(list) == 0 || len(names) == 0 {
+		return "", false
+	}
+	var lowNames []string
 	for _, pat := range list {
-		lp := strings.ToLower(strings.TrimSpace(pat))
-		if lp == "" {
+		trimmed := strings.TrimSpace(pat)
+		if trimmed == "" {
 			continue
 		}
-		for _, n := range names {
+		patASCII := isASCIIPlain(trimmed)
+		lp := ""
+		for i, n := range names {
 			if n == "" {
 				continue
 			}
-			if globMatch(lp, strings.ToLower(n)) {
+			if patASCII && isASCIIPlain(n) {
+				if globMatchASCIIFold(trimmed, n) {
+					return pat, true
+				}
+				continue
+			}
+			if lp == "" {
+				lp = strings.ToLower(trimmed)
+			}
+			if lowNames == nil {
+				lowNames = make([]string, len(names))
+			}
+			ln := lowNames[i]
+			if ln == "" {
+				ln = strings.ToLower(n)
+				lowNames[i] = ln
+			}
+			if globMatch(lp, ln) {
 				return pat, true
 			}
 		}

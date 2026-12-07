@@ -45,7 +45,7 @@ const DrawAgent = "magpie-image/1"
 // X: a slow image endpoint needs more than the 5 minutes it was fixed at),
 // read as each request comes, in drawUnits.
 func drawTimeout() time.Duration {
-	return settings.Load().ImageWait() / time.Minute * drawUnit
+	return settings.Shared().ImageWait() / time.Minute * drawUnit
 }
 
 // drawUnit is a minute of drawTimeout: a test makes it shorter, rather than

@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"bytes"
-	"encoding/json"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -108,8 +106,12 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 			}
 		}
 		if !g.spoke {
-			content, said, reasoning, _ := timingKind(ev)
-			g.spoke = said || content && !reasoning
+			if text != "" {
+				g.spoke = true
+			} else {
+				content, said, reasoning, _ := timingKind(ev)
+				g.spoke = said || content && !reasoning
+			}
 		}
 		if text != "" {
 			if t, ok := g.text.add(text); ok {
@@ -125,91 +127,197 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 	return loopTrip{}, false
 }
 
+func sseStr(raw []byte) string {
+	if s, ok := unquoteJSON(raw); ok {
+		return s
+	}
+	return ""
+}
+
 // eventWords is what one event of a reply says, in any protocol: its
 // reasoning and its text. Calls, starts, stops and usage say nothing here.
 func eventWords(ev []byte) (think, text string) {
 	if !bodyHas(ev, `delta`) && !bodyHas(ev, `candidates`) {
 		return "", "" // most events that aren't content, without reading them
 	}
-	var data []byte
-	for _, ln := range bytes.Split(ev, []byte("\n")) {
-		ln = bytes.TrimRight(ln, "\r")
-		if bytes.HasPrefix(ln, []byte("data:")) {
-			data = append(data, bytes.TrimSpace(ln[5:])...)
-		}
-	}
-	if len(data) == 0 || data[0] != '{' {
+	_, data := eventPartsBytes(ev)
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
 		return "", ""
 	}
-	var v struct {
-		Type    string          `json:"type"`
-		Delta   json.RawMessage `json:"delta"`
-		Choices []struct {
-			Delta struct {
-				Content          json.RawMessage `json:"content"`
-				ReasoningContent json.RawMessage `json:"reasoning_content"`
-				Reasoning        json.RawMessage `json:"reasoning"`
-				ReasoningText    json.RawMessage `json:"reasoning_text"`
-			} `json:"delta"`
-		} `json:"choices"`
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text    string `json:"text"`
-					Thought bool   `json:"thought"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if json.Unmarshal(data, &v) != nil {
-		return "", ""
-	}
-	str := func(raw json.RawMessage) string {
-		var s string
-		if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &s) == nil {
-			return s
+	var typRaw, deltaRaw, choicesRaw, candRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
+		switch {
+		case keyIs(k, "type"):
+			typRaw = v
+		case keyIs(k, "delta"):
+			deltaRaw = v
+		case keyIs(k, "choices"):
+			choicesRaw = v
+		case keyIs(k, "candidates"):
+			candRaw = v
 		}
-		return ""
+		return true
+	})
+	var typ string
+	if len(typRaw) > 0 && typRaw[0] == '"' {
+		typ = sseStr(typRaw)
 	}
-	switch v.Type {
+	switch typ {
 	case "content_block_delta": // Anthropic
-		var d struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
-		}
-		if json.Unmarshal(v.Delta, &d) == nil {
-			switch d.Type {
+		if d := trimJSON(deltaRaw); len(d) >= 2 && d[0] == '{' {
+			var dt, tx, th []byte
+			eachMember(d, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "type"):
+					dt = v
+				case keyIs(k, "text"):
+					tx = v
+				case keyIs(k, "thinking"):
+					th = v
+				}
+				return true
+			})
+			switch sseStr(dt) {
 			case "text_delta":
-				return "", d.Text
+				return "", sseStr(tx)
 			case "thinking_delta":
-				return d.Thinking, ""
+				return sseStr(th), ""
 			}
 		}
 		return "", ""
 	case "response.output_text.delta": // Responses
-		return "", str(v.Delta)
+		return "", sseStr(deltaRaw)
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-		return str(v.Delta), ""
+		return sseStr(deltaRaw), ""
 	case "":
 	default:
 		return "", ""
 	}
-	var th, tx strings.Builder
-	for _, c := range v.Choices { // Chat Completions
-		th.WriteString(cmpStr(cmpStr(str(c.Delta.ReasoningContent), str(c.Delta.Reasoning)), str(c.Delta.ReasoningText)))
-		tx.WriteString(str(c.Delta.Content))
-	}
-	for _, c := range v.Candidates { // Gemini
-		for _, p := range c.Content.Parts {
-			if p.Thought {
-				th.WriteString(p.Text)
-			} else {
-				tx.WriteString(p.Text)
-			}
+	var thFirst, txFirst string
+	var thBuf, txBuf strings.Builder
+	addTh := func(s string) {
+		if s == "" {
+			return
+		}
+		if thBuf.Len() > 0 {
+			thBuf.WriteString(s)
+		} else if thFirst == "" {
+			thFirst = s
+		} else {
+			thBuf.Grow(len(thFirst) + len(s))
+			thBuf.WriteString(thFirst)
+			thBuf.WriteString(s)
 		}
 	}
-	return th.String(), tx.String()
+	addTx := func(s string) {
+		if s == "" {
+			return
+		}
+		if txBuf.Len() > 0 {
+			txBuf.WriteString(s)
+		} else if txFirst == "" {
+			txFirst = s
+		} else {
+			txBuf.Grow(len(txFirst) + len(s))
+			txBuf.WriteString(txFirst)
+			txBuf.WriteString(s)
+		}
+	}
+	if cs := trimJSON(choicesRaw); len(cs) >= 2 && cs[0] == '[' { // Chat Completions
+		eachElement(cs, func(el []byte) bool {
+			if len(el) < 2 || el[0] != '{' {
+				return true
+			}
+			var dRaw []byte
+			eachMember(el, func(k, v []byte) bool {
+				if keyIs(k, "delta") {
+					dRaw = v
+				}
+				return true
+			})
+			if len(dRaw) < 2 || dRaw[0] != '{' {
+				return true
+			}
+			var content, rc, r, rt []byte
+			eachMember(dRaw, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "content"):
+					content = v
+				case keyIs(k, "reasoning_content"):
+					rc = v
+				case keyIs(k, "reasoning"):
+					r = v
+				case keyIs(k, "reasoning_text"):
+					rt = v
+				}
+				return true
+			})
+			addTh(cmpStr(cmpStr(sseStr(rc), sseStr(r)), sseStr(rt)))
+			addTx(sseStr(content))
+			return true
+		})
+	}
+	if cs := trimJSON(candRaw); len(cs) >= 2 && cs[0] == '[' { // Gemini
+		eachElement(cs, func(el []byte) bool {
+			if len(el) < 2 || el[0] != '{' {
+				return true
+			}
+			var contentRaw []byte
+			eachMember(el, func(k, v []byte) bool {
+				if keyIs(k, "content") {
+					contentRaw = v
+				}
+				return true
+			})
+			if len(contentRaw) < 2 || contentRaw[0] != '{' {
+				return true
+			}
+			var partsRaw []byte
+			eachMember(contentRaw, func(k, v []byte) bool {
+				if keyIs(k, "parts") {
+					partsRaw = v
+				}
+				return true
+			})
+			if len(partsRaw) < 2 || partsRaw[0] != '[' {
+				return true
+			}
+			eachElement(partsRaw, func(p []byte) bool {
+				if len(p) < 2 || p[0] != '{' {
+					return true
+				}
+				var txtRaw, thoughtRaw []byte
+				eachMember(p, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "text"):
+						txtRaw = v
+					case keyIs(k, "thought"):
+						thoughtRaw = v
+					}
+					return true
+				})
+				if len(thoughtRaw) == 4 && string(thoughtRaw) == "true" {
+					addTh(sseStr(txtRaw))
+				} else {
+					addTx(sseStr(txtRaw))
+				}
+				return true
+			})
+			return true
+		})
+	}
+	if thBuf.Len() > 0 {
+		think = thBuf.String()
+	} else {
+		think = thFirst
+	}
+	if txBuf.Len() > 0 {
+		text = txBuf.String()
+	} else {
+		text = txFirst
+	}
+	return think, text
 }
 
 // cmpStr is the first of a and b that isn't empty: a Chat delta carries

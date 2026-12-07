@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -253,6 +252,7 @@ func parseMeta(b []byte) meta {
 }
 
 var unsafe = lazyre.New(`[^A-Za-z0-9_-]+`)
+var githubSlugRe = lazyre.New(`^[\w.-]+/[\w.-]+$`)
 
 // nameFor is the name a skill in the folder named folder goes by: what its
 // SKILL.md says, made fit for a file name. A name in another script doesn't
@@ -1221,7 +1221,7 @@ func githubSource(s string) (Source, bool) {
 			return Source{}, false
 		}
 		parts = strings.Split(strings.Trim(u.Path, "/"), "/")
-	} else if regexp.MustCompile(`^[\w.-]+/[\w.-]+$`).MatchString(s) {
+	} else if githubSlugRe.MatchString(s) {
 		parts = strings.Split(s, "/")
 	} else {
 		return Source{}, false

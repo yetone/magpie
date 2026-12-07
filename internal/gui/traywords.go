@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/yetone/magpie/internal/lazyre"
+	"unicode/utf8"
+	"unsafe"
 )
 
 // pageWords are the page's own translations (assets/i18n.js's I18N) in
@@ -22,7 +22,8 @@ func pageWords(lang string) map[string]string {
 	if err != nil {
 		return nil
 	}
-	if m := parsePageWordsIn(string(b), lang)[lang]; m != nil {
+	src := unsafe.String(unsafe.SliceData(b), len(b))
+	if m := parsePageWordsIn(src, lang)[lang]; m != nil {
 		return m
 	}
 	return map[string]string{}
@@ -47,10 +48,108 @@ const (
 	wordsAskedMax = 512 // a vendor's names are few; past this, asked again
 )
 
-var (
-	pageLangHead = lazyre.New(`^  "?([\w-]+)"?: \{`)
-	pagePair     = lazyre.New(`"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
-)
+// parseLangHead matches `^  "?([\w-]+)"?: \{` without a regexp.
+func parseLangHead(line string) (string, bool) {
+	if len(line) < 6 || line[0] != ' ' || line[1] != ' ' {
+		return "", false
+	}
+	i := 2
+	if line[i] == '"' {
+		i++
+	}
+	start := i
+	for i < len(line) {
+		c := line[i]
+		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '_' || c == '-' {
+			i++
+		} else {
+			break
+		}
+	}
+	if i == start {
+		return "", false
+	}
+	id := line[start:i]
+	if i < len(line) && line[i] == '"' {
+		i++
+	}
+	if i+3 <= len(line) && line[i] == ':' && line[i+1] == ' ' && line[i+2] == '{' {
+		return id, true
+	}
+	return "", false
+}
+
+// scanJSString scans a double-quoted string starting at s[i] == '"', returning
+// the index past the closing '"', the decoded string, and whether it is valid
+// JSON string syntax (plain strings with no escapes avoid json.Unmarshal).
+func scanJSString(s string, i int, validUTF8 bool) (end int, val string, ok bool) {
+	start := i
+	i++
+	hasEsc := false
+	hasCtrl := false
+	nonASCII := false
+	for i < len(s) {
+		c := s[i]
+		if c == '"' {
+			raw := s[start+1 : i]
+			if !hasEsc && !hasCtrl && (validUTF8 || !nonASCII || utf8.ValidString(raw)) {
+				return i + 1, raw, true
+			}
+			var u string
+			if json.Unmarshal([]byte(s[start:i+1]), &u) != nil {
+				return i + 1, "", false
+			}
+			return i + 1, u, true
+		}
+		if c == '\\' {
+			hasEsc = true
+			i += 2
+			continue
+		}
+		if c < 0x20 {
+			hasCtrl = true
+		} else if c >= 0x80 {
+			nonASCII = true
+		}
+		i++
+	}
+	return len(s), "", false
+}
+
+func scanPagePairs(line string, dst map[string]string, validUTF8 bool) {
+	for i := 0; i < len(line); {
+		q := strings.IndexByte(line[i:], '"')
+		if q < 0 {
+			return
+		}
+		i += q
+		afterK, k, kok := scanJSString(line, i, validUTF8)
+		if afterK >= len(line) {
+			return
+		}
+		j := afterK
+		for j < len(line) && (line[j] == ' ' || line[j] == '\t' || line[j] == '\r') {
+			j++
+		}
+		if j >= len(line) || line[j] != ':' {
+			i = afterK
+			continue
+		}
+		j++
+		for j < len(line) && (line[j] == ' ' || line[j] == '\t' || line[j] == '\r') {
+			j++
+		}
+		if j >= len(line) || line[j] != '"' {
+			i = j
+			continue
+		}
+		afterV, v, vok := scanJSString(line, j, validUTF8)
+		if kok && vok {
+			dst[k] = v
+		}
+		i = afterV
+	}
+}
 
 // parsePageWords reads I18N's language blocks from i18n.js's source: each
 // `  zh: {` or `  "zh-TW": {` line starts one, and its entries are
@@ -68,26 +167,58 @@ func parsePageWordsIn(src, lang string) map[string]map[string]string {
 		src = src[:i]
 	}
 	out := map[string]map[string]string{}
+	hint := 0
+	if len(src) > 64<<10 {
+		hint = 4096
+	}
+	if lang != "" {
+		// Jump straight to the requested language block when present.
+		rest := src
+		pos := -1
+		for _, pat := range []string{"  " + lang + ": {", `  "` + lang + `": {`} {
+			if strings.HasPrefix(rest, pat) {
+				pos = 0
+				break
+			}
+			if k := strings.Index(rest, "\n"+pat); k >= 0 && (pos < 0 || k+1 < pos) {
+				pos = k + 1
+			}
+		}
+		if pos < 0 {
+			return out
+		}
+		src = rest[pos:]
+	}
+	validUTF8 := false
 	var cur map[string]string
-	for _, line := range strings.Split(src, "\n") {
-		if m := pageLangHead.FindStringSubmatch(line); m != nil {
+	for len(src) > 0 {
+		var line string
+		if nl := strings.IndexByte(src, '\n'); nl >= 0 {
+			line, src = src[:nl], src[nl+1:]
+		} else {
+			line, src = src, ""
+		}
+		if id, ok := parseLangHead(line); ok {
+			if lang != "" && cur != nil {
+				break
+			}
 			cur = nil
-			if lang == "" || m[1] == lang {
-				cur = map[string]string{}
-				out[m[1]] = cur
+			if lang == "" || id == lang {
+				cur = make(map[string]string, hint)
+				out[id] = cur
+				end := strings.Index(src, "\n  },")
+				if end >= 0 {
+					validUTF8 = utf8.ValidString(src[:end])
+				} else {
+					validUTF8 = utf8.ValidString(src)
+				}
 			}
 			continue
 		}
-		if cur == nil || !strings.HasPrefix(line, "    \"") {
+		if cur == nil || len(line) < 5 || line[0] != ' ' || line[1] != ' ' || line[2] != ' ' || line[3] != ' ' || line[4] != '"' {
 			continue
 		}
-		for _, m := range pagePair.FindAllStringSubmatch(line, -1) {
-			var k, v string
-			if json.Unmarshal([]byte(`"`+m[1]+`"`), &k) != nil || json.Unmarshal([]byte(`"`+m[2]+`"`), &v) != nil {
-				continue
-			}
-			cur[k] = v
-		}
+		scanPagePairs(line, cur, validUTF8)
 	}
 	return out
 }
@@ -117,7 +248,7 @@ func askWord(lang, s string, now time.Time) string {
 		wordsTable, wordsTableAt = pageWords(lang), now
 		wordsParsed++
 	}
-	v := wordsTable[s]
+	v := strings.Clone(wordsTable[s])
 	if wordsAsked == nil || len(wordsAsked) >= wordsAskedMax {
 		wordsAsked = map[string]string{}
 	}

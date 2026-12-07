@@ -134,17 +134,25 @@ func codexHead(s *state, b []byte, main bool) bool {
 	}
 	s.saw(at, main)
 	h := b[:min(len(b), 1024)]
-	top := typeAfter(h, cxType)
-	if s.Codex != nil && top == "response_item" {
-		payload := typeAfter(h, cxPayload)
-		if payload == "message" && bytes.Contains(h, cxUserRole) {
+	top := typeAfterBytes(h, cxType)
+	var payload []byte
+	payloadRead := false
+	getPayload := func() []byte {
+		if !payloadRead {
+			payload = typeAfterBytes(h, cxPayload)
+			payloadRead = true
+		}
+		return payload
+	}
+	if s.Codex != nil && string(top) == "response_item" {
+		if string(getPayload()) == "message" && bytes.Contains(h, cxUserRole) {
 			s.Codex.Pending = 0
 		}
 	}
-	if s.Codex != nil && top == "event_msg" && typeAfter(h, cxPayload) == "user_message" {
+	if s.Codex != nil && string(top) == "event_msg" && string(getPayload()) == "user_message" {
 		s.Codex.Pending = 0
 	}
-	switch top {
+	switch string(top) {
 	case "":
 		return true
 	case "session_meta":
@@ -155,32 +163,42 @@ func codexHead(s *state, b []byte, main bool) bool {
 	default:
 		return false
 	}
-	payload := typeAfter(h, cxPayload)
+	p := getPayload()
 	switch {
-	case payload == "":
+	case len(p) == 0:
 		return true
-	case top == "event_msg":
-		return payload == "token_count" || payload == "task_started" || payload == "thread_settings_applied" || payload == "user_message" && s.Title == "" ||
-			(payload == "sub_agent_activity" || bytes.Contains(h, cxSubAgentActivity)) && bytes.Contains(h, cxStartedKind)
-	case cxCalls[payload]:
+	case string(top) == "event_msg":
+		switch string(p) {
+		case "token_count", "task_started", "thread_settings_applied":
+			return true
+		case "user_message":
+			return s.Title == ""
+		case "sub_agent_activity":
+			return bytes.Contains(h, cxStartedKind)
+		}
+		return bytes.Contains(h, cxSubAgentActivity) && bytes.Contains(h, cxStartedKind)
+	case cxCalls[string(p)]:
 		// a tool call, named in its head
-		name := typeAfter(h, cxName)
-		if payload != "function_call" && payload != "custom_tool_call" || name == "" {
-			name = payload
+		nameB := typeAfterBytes(h, cxName)
+		var name string
+		if (string(p) != "function_call" && string(p) != "custom_tool_call") || len(nameB) == 0 {
+			name = string(p)
+		} else {
+			name = string(nameB)
 		}
 		skills := cxSkillReads(b, name)
 		s.tool(at, name, "")
 		for _, k := range skills {
 			s.tool(at, "", k)
 		}
-		return top == "response_item" && payload == "function_call" && name == "spawn_agent"
-	case payload == "message" && typeAfter(h, cxRole) == "assistant":
+		return string(top) == "response_item" && string(p) == "function_call" && name == "spawn_agent"
+	case string(p) == "message" && string(typeAfterBytes(h, cxRole)) == "assistant":
 		if main {
 			s.day(dateOf(at)).Replies++
 		}
 		return false
 	default:
-		return payload == "message" && (main || s.Title == "") && (!bytes.Contains(h, cxRole) || bytes.Contains(h, cxUserRole))
+		return string(p) == "message" && (main || s.Title == "") && (!bytes.Contains(h, cxRole) || bytes.Contains(h, cxUserRole))
 	}
 }
 
@@ -658,17 +676,21 @@ func codexRoot(identity CodexIdentity, identities map[string]CodexIdentity) stri
 }
 
 // typeAfter is the word in quotes after the first key in b, or "".
-func typeAfter(b, key []byte) string {
+func typeAfterBytes(b, key []byte) []byte {
 	i := bytes.Index(b, key)
 	if i < 0 {
-		return ""
+		return nil
 	}
 	rest := b[i+len(key):]
 	j := bytes.IndexByte(rest, '"')
 	if j < 0 {
-		return ""
+		return nil
 	}
-	return string(rest[:j])
+	return rest[:j]
+}
+
+func typeAfter(b, key []byte) string {
+	return string(typeAfterBytes(b, key))
 }
 
 // Read compaction identity/usage without decoding its potentially multi-MB
@@ -688,7 +710,7 @@ func codexBody(s *state, b []byte, main bool) {
 	if at.IsZero() {
 		at = tsAt(b, false)
 	}
-	if typeAfter(b[:min(len(b), 1024)], cxType) == "compacted" {
+	if string(typeAfterBytes(b[:min(len(b), 1024)], cxType)) == "compacted" {
 		codexApply(s, codexState(s).compacted(at, s.Model, cxCompactionIn(b)))
 		return
 	}
@@ -815,7 +837,7 @@ func codexBody(s *state, b []byte, main bool) {
 // escaped. A message laid out otherwise is left to be read whole.
 func cxFastPrompt(s *state, at time.Time, b []byte, main bool) bool {
 	h := b[:min(len(b), 1024)]
-	if typeAfter(h, cxType) != "response_item" || typeAfter(h, cxPayload) != "message" || typeAfter(h, cxRole) != "user" {
+	if string(typeAfterBytes(h, cxType)) != "response_item" || string(typeAfterBytes(h, cxPayload)) != "message" || string(typeAfterBytes(h, cxRole)) != "user" {
 		return false
 	}
 	found, typed := false, false
@@ -894,7 +916,7 @@ func cxUsageIn(b, key []byte) (*cxUsage, bool) {
 // cxFastCount counts a token_count line from its usage objects alone; false
 // when the line is laid out otherwise and wants decoding.
 func cxFastCount(s *state, at time.Time, b []byte) bool {
-	if h := b[:min(len(b), 1024)]; typeAfter(h, cxType) != "event_msg" || typeAfter(h, cxPayload) != "token_count" {
+	if h := b[:min(len(b), 1024)]; string(typeAfterBytes(h, cxType)) != "event_msg" || string(typeAfterBytes(h, cxPayload)) != "token_count" {
 		return false
 	}
 	if bytes.Contains(b[:min(len(b), 1024)], cxInfo) {

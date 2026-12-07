@@ -393,14 +393,47 @@ func (s *logSnapshot) visitSessions(since time.Time, sessions []string, fn func(
 	}
 	rows := lentRows() // a matched row's strings are cloned
 	defer rows.release()
+	var sessSet map[string]struct{}
+	if len(sessions) > 4 {
+		sessSet = make(map[string]struct{}, len(sessions))
+		for _, sid := range sessions {
+			sessSet[sid] = struct{}{}
+		}
+	}
+	hasSession := func(sid string) bool {
+		if sessSet != nil {
+			_, ok := sessSet[sid]
+			return ok
+		}
+		return slices.Contains(sessions, sid)
+	}
 	var ids []uint32
+	var idSet map[uint32]struct{}
 	var shapes []bool
 	for _, packed := range s.blocks {
 		if !since.IsZero() && packed.Latest.Before(since) {
 			continue
 		}
-		if known, ok := blockSessions.of(packed); ok && !slices.ContainsFunc(sessions, func(s string) bool { _, in := known[s]; return in }) {
-			continue
+		if known, ok := blockSessions.of(packed); ok {
+			hit := false
+			if len(known) < len(sessions) {
+				for sid := range known {
+					if hasSession(sid) {
+						hit = true
+						break
+					}
+				}
+			} else {
+				for _, sid := range sessions {
+					if _, in := known[sid]; in {
+						hit = true
+						break
+					}
+				}
+			}
+			if !hit {
+				continue
+			}
 		}
 		if sessionsDecoding != nil {
 			sessionsDecoding()
@@ -412,16 +445,34 @@ func (s *logSnapshot) visitSessions(since time.Time, sessions []string, fn func(
 		named := c.codexIdentities != nil
 		ids = ids[:0]
 		for id, str := range c.Strings {
-			if id != 0 && slices.Contains(sessions, str) {
+			if id != 0 && hasSession(str) {
 				ids = append(ids, uint32(id))
 			}
 		}
 		if len(ids) == 0 && !named {
 			continue
 		}
+		if len(ids) > 4 {
+			if idSet == nil {
+				idSet = make(map[uint32]struct{}, len(ids))
+			} else {
+				clear(idSet)
+			}
+			for _, id := range ids {
+				idSet[id] = struct{}{}
+			}
+		}
 		shapes = slices.Grow(shapes[:0], len(c.Shapes))[:len(c.Shapes)]
-		for k, t := range c.Shapes {
-			shapes[k] = named || slices.Contains(ids, t[rowSession]) || slices.Contains(ids, t[rowNativeSession])
+		if len(ids) > 4 {
+			for k, t := range c.Shapes {
+				_, h1 := idSet[t[rowSession]]
+				_, h2 := idSet[t[rowNativeSession]]
+				shapes[k] = named || h1 || h2
+			}
+		} else {
+			for k, t := range c.Shapes {
+				shapes[k] = named || slices.Contains(ids, t[rowSession]) || slices.Contains(ids, t[rowNativeSession])
+			}
 		}
 		for i := range c.Rows {
 			p := &c.Rows[i]
@@ -429,7 +480,7 @@ func (s *logSnapshot) visitSessions(since time.Time, sessions []string, fn func(
 				continue
 			}
 			r := c.row(i)
-			if named && !slices.Contains(sessions, r.Session) && !slices.Contains(sessions, r.NativeSession) {
+			if named && !hasSession(r.Session) && !hasSession(r.NativeSession) {
 				continue
 			}
 			for _, str := range rowText(&r) {

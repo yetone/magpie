@@ -99,7 +99,7 @@ func ImageTier(arg, size string) (string, error) {
 	if size = strings.TrimSpace(size); size != "" && !strings.EqualFold(size, "auto") && !strings.Contains(size, ":") {
 		return "", nil
 	}
-	return tierOf(settings.Load().ImageResolution), nil
+	return tierOf(settings.Shared().ImageResolution), nil
 }
 
 // tierEdge is the long side, in pixels, a tier names.

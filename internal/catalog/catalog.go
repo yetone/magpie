@@ -2704,8 +2704,41 @@ func FilmsID(id string) bool {
 // the user marks them Video, unless the list says their kind
 // (xaiFilms for xAI's own). A word, not a substring: cogvideox stays.
 func namesVideo(id string) bool {
-	words := strings.FieldsFunc(strings.ToLower(id), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
-	return slices.ContainsFunc(words, func(w string) bool { return w == "video" || w == "t2v" || w == "i2v" })
+	n := len(id)
+	for i := range n {
+		if id[i] >= 0x80 {
+			words := strings.FieldsFunc(strings.ToLower(id), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
+			return slices.ContainsFunc(words, func(w string) bool { return w == "video" || w == "t2v" || w == "i2v" })
+		}
+	}
+	for i := 0; i < n; {
+		for i < n {
+			c := id[i]
+			if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') {
+				break
+			}
+			i++
+		}
+		start := i
+		for i < n {
+			c := id[i]
+			if !(('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9')) {
+				break
+			}
+			i++
+		}
+		switch i - start {
+		case 3:
+			if strings.EqualFold(id[start:i], "t2v") || strings.EqualFold(id[start:i], "i2v") {
+				return true
+			}
+		case 5:
+			if strings.EqualFold(id[start:i], "video") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // PointsToImagesAPI is whether a vendor's refusal of a chat request names

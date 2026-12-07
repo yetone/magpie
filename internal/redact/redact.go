@@ -1702,6 +1702,9 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 			}
 			continue
 		}
+		if b.Cap() == 0 {
+			b.Grow(len(s) + 64)
+		}
 		b.WriteString(s[last:f.start])
 		h.Placeholder = put(f.kind, v)
 		if f.bare {

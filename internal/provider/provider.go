@@ -28,7 +28,6 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lastgood"
-	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
@@ -1527,11 +1526,76 @@ func readElsewhere() string {
 	return fmt.Sprintf("\n  this magpie reads its files from %s, as XDG_CONFIG_HOME says; the app opened from the Dock or Start menu keeps them in %s. Run it with XDG_CONFIG_HOME unset (env -u XDG_CONFIG_HOME magpie …) to use those", appdir.Config(), def)
 }
 
-var idRe = lazyre.New(`[^a-z0-9]+`)
-
 // Slug derives an id from a name: "My Relay" → "my-relay".
 func Slug(name string) string {
-	return strings.Trim(idRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	// Fast check: already a canonical lowercase [a-z0-9-] slug with no
+	// leading, trailing, or consecutive '-'.
+	n := len(name)
+	if n == 0 {
+		return ""
+	}
+	nonASCII := false
+	clean := name[0] != '-' && name[n-1] != '-'
+	prevDash := false
+	for i := range n {
+		c := name[i]
+		if c >= 0x80 {
+			nonASCII = true
+			clean = false
+			break
+		}
+		if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') {
+			prevDash = false
+		} else if c == '-' && !prevDash {
+			prevDash = true
+		} else {
+			clean = false
+		}
+	}
+	if clean {
+		return name
+	}
+	var stack [64]byte
+	var b []byte
+	if !nonASCII {
+		if n <= len(stack) {
+			b = stack[:0]
+		} else {
+			b = make([]byte, 0, n)
+		}
+		pending := false
+		for i := range n {
+			c := name[i]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') {
+				if pending {
+					b = append(b, '-')
+					pending = false
+				}
+				b = append(b, c)
+			} else if len(b) > 0 {
+				pending = true
+			}
+		}
+		return string(b)
+	}
+	low := strings.ToLower(name)
+	b = make([]byte, 0, len(low))
+	pending := false
+	for _, r := range low {
+		if ('a' <= r && r <= 'z') || ('0' <= r && r <= '9') {
+			if pending {
+				b = append(b, '-')
+				pending = false
+			}
+			b = append(b, byte(r))
+		} else if len(b) > 0 {
+			pending = true
+		}
+	}
+	return string(b)
 }
 
 // Save adds or replaces a provider.
@@ -2042,7 +2106,7 @@ func freeName(name string) string {
 var accountIDs = []string{"antigravity", "claude", "codex", CommandCodePlanID, "copilot", "cursor", "devin", "factory", "gemini", "grok", "kiro", MiMoID, ChatGPTAPIID, "qoder", QoderCNID, "workbuddy", WorkBuddyAIID, "zcode", "zed"}
 
 func stored(id string) bool {
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		if p.ID == id {
 			return true
 		}
@@ -2051,7 +2115,7 @@ func stored(id string) bool {
 }
 
 func hiddenAccount(id string) bool {
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		if p.ID == id {
 			return p.Hidden
 		}
@@ -2060,7 +2124,7 @@ func hiddenAccount(id string) bool {
 }
 
 func quietAccount(id string) bool {
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		if p.ID == id {
 			return p.Quiet
 		}
@@ -2069,7 +2133,7 @@ func quietAccount(id string) bool {
 }
 
 func tuckedAccount(id string) bool {
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		if p.ID == id {
 			return p.Tucked
 		}

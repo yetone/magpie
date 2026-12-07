@@ -97,31 +97,48 @@ func (r *TraceReader) pollOpenCodeDB(path string, bodies bool, budget *int64) ([
 			pending = pending || more || !ok
 		}
 		// Part-only updates may refer to messages evicted from the body window.
-		// Hydrate their small headers after closing the streaming rows cursor.
+		// Hydrate their small headers in batches after closing the streaming cursor.
+		var missing []string
 		for mid, m := range state.messages {
-			if m.Role != "" {
+			if m.Role == "" {
+				missing = append(missing, mid)
+			}
+		}
+		const hydrateChunk = 200
+		for start := 0; start < len(missing); start += hydrateChunk {
+			chunk := missing[start:min(start+hydrateChunk, len(missing))]
+			args := make([]any, 1, 1+len(chunk))
+			args[0] = f.m().sid
+			for _, mid := range chunk {
+				args = append(args, mid)
+			}
+			q := `SELECT id, CASE WHEN length(data)>8388608 THEN json_remove(data,'$.text','$.content') ELSE data END FROM message WHERE session_id=? AND id IN (?` +
+				strings.Repeat(",?", len(chunk)-1) + `)`
+			rows, err := db.Query(q, args...)
+			if err != nil {
 				continue
 			}
-			var raw []byte
-			if db.QueryRow(`SELECT CASE WHEN length(data)>8388608 THEN json_remove(data,'$.text','$.content') ELSE data END FROM message WHERE id=? AND session_id=?`, mid, f.m().sid).Scan(&raw) == nil {
+			for rows.Next() {
+				var mid string
+				var raw []byte
+				if rows.Scan(&mid, &raw) != nil {
+					continue
+				}
 				*budget -= int64(len(raw))
 				var doc ocTraceMessage
 				if json.Unmarshal(raw, &doc) == nil {
 					doc.ID = mid
-					doc.Content = m.Content
+					doc.Content = state.messages[mid].Content
 					normalizeOCMessage(&doc, bodies)
 					state.put(doc)
 					changed[mid] = true
 				}
 			}
+			rows.Close()
 		}
-		for mid := range changed {
-			if state.messages[mid].Role == "user" {
-				for id, m := range state.messages {
-					if m.Role == "assistant" && m.ParentID == mid {
-						changed[id] = true
-					}
-				}
+		for id, m := range state.messages {
+			if m.Role == "assistant" && changed[m.ParentID] && state.messages[m.ParentID].Role == "user" {
+				changed[id] = true
 			}
 		}
 		for mid := range changed {

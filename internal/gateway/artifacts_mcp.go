@@ -1124,7 +1124,7 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 		Version: shown,
 		Pinned:  n > 0,
 		Origin:  requestOrigin(r),
-		Lang:    settings.Load().Lang,
+		Lang:    settings.Shared().Lang,
 		App:     ArtifactPagePath + art.ID + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
 	})
 	h := w.Header()
@@ -1164,7 +1164,7 @@ func (s *Server) artifactApp(w http.ResponseWriter, r *http.Request, id, name st
 		h.Set("Content-Type", "application/manifest+json")
 		h.Set("Cache-Control", "no-cache")
 	case name == artifact.AppWorker:
-		body = artifact.AppWorkerJS(settings.Load().Lang)
+		body = artifact.AppWorkerJS(settings.Shared().Lang)
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		h.Set("Cache-Control", "no-cache")
 		// its scope is the page's folder, above _api where it is

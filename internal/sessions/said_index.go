@@ -442,17 +442,29 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 			return err
 		}
 	}
-	for _, c := range chunks {
-		r, err := tx.Exec(`INSERT INTO chunks(key) VALUES(?)`, key)
+	if len(chunks) > 0 {
+		insChunk, err := tx.Prepare(`INSERT INTO chunks(key) VALUES(?)`)
 		if err != nil {
 			return err
 		}
-		id, err := r.LastInsertId()
+		defer insChunk.Close()
+		insSaid, err := tx.Prepare(`INSERT INTO said(rowid, t) VALUES(?, ?)`)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO said(rowid, t) VALUES(?, ?)`, id, c); err != nil {
-			return err
+		defer insSaid.Close()
+		for _, c := range chunks {
+			r, err := insChunk.Exec(key)
+			if err != nil {
+				return err
+			}
+			id, err := r.LastInsertId()
+			if err != nil {
+				return err
+			}
+			if _, err := insSaid.Exec(id, c); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.Exec(`INSERT INTO files(key, path, sig, upto) VALUES(?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET path = excluded.path, sig = excluded.sig, upto = excluded.upto`, key, ss.s.Path, ss.sig, upto); err != nil {

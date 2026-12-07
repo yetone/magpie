@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -132,12 +133,44 @@ func walkImages(proto provider.Protocol, body []byte, swap func(imageAt) (json.R
 // it is a JSON object whose turnsKey is a list anyImageBlock says yes to,
 // read in place. A key given twice is looked at each time.
 func anyImageTurn(proto provider.Protocol, body []byte, turnsKey, contentKey string) bool {
+	if bytes.Index(body, []byte(`\u`)) < 0 {
+		switch proto {
+		case provider.Anthropic:
+			if !bytes.Contains(body, []byte(`"image"`)) {
+				return false
+			}
+		case provider.Chat:
+			if !bytes.Contains(body, []byte(`"image_url"`)) {
+				return false
+			}
+		case provider.Responses:
+			if !bytes.Contains(body, []byte(`"input_image"`)) {
+				return false
+			}
+		case provider.Gemini:
+			if !bytes.Contains(body, []byte(`"inlineData"`)) && !bytes.Contains(body, []byte(`"fileData"`)) {
+				return false
+			}
+		}
+	}
 	if !jsonValid(body) {
 		return false
 	}
 	raw := trimJSON(body)
 	if raw[0] != '{' {
 		return false
+	}
+	if len(body) >= validMemoMin {
+		if valid, members := longBody(body); valid && members != nil {
+			for _, m := range members {
+				if val := raw[m.v0:m.v1]; len(val) > 0 && val[0] == '[' && jsonStringIs(raw[m.k0:m.k1], turnsKey) {
+					if anyImageBlock(proto, val, contentKey) {
+						return true
+					}
+				}
+			}
+			return false
+		}
 	}
 	found := false
 	eachMember(raw, func(key, val []byte) bool {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -183,7 +184,7 @@ func pasteWrappers(s string) []pasteSpan {
 const pasteAngles = "<˂ᐸᚲ‹≮≺⊀⋖〈❬❮❰⟨⦑⦓⧼⩹⪦〈︿﹤＜𝈶≪⋘⪡⫷⟪︽"
 const closeAngles = ">˃ᐳ›≯≻⊁⋗〉❭❯❱⟩⧽〉﹀﹥＞𝈷"
 
-var pasteName = func() *regexp.Regexp {
+var pasteName = sync.OnceValue(func() *regexp.Regexp {
 	var pattern strings.Builder
 	pattern.WriteString("^[^a-zA-Z0-9_" + pasteAngles + closeAngles + "-]*")
 	for i, c := range "pasted_content" {
@@ -198,7 +199,7 @@ var pasteName = func() *regexp.Regexp {
 	}
 	pattern.WriteString(`(?:[^a-zA-Z0-9_-]|$)`)
 	return regexp.MustCompile(pattern.String())
-}()
+})
 
 // sameWordsBut is whether a, the words sent, and b, a row's, have the same
 // words, with any of taken, each once, left out of a where b doesn't hold
@@ -220,7 +221,7 @@ func sameWordsBut(a, b string, taken []string, wrappers []pasteSpan) (bool, int)
 		}
 		r, t := x.next(), y.next()
 		if t == '<' && strings.HasPrefix(y.s[y.i:], `\`) && strings.ContainsRune(pasteAngles, r) &&
-			!strings.HasPrefix(x.s[x.i:], `\`) && pasteName.MatchString(x.s[x.i:]) {
+			!strings.HasPrefix(x.s[x.i:], `\`) && pasteName().MatchString(x.s[x.i:]) {
 			y.i++
 			continue
 		}

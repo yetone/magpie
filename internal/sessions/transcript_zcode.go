@@ -12,6 +12,7 @@ package sessions
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 )
 
 // zcodeMaxPart is the largest part's row decoded: a tool output or an
@@ -67,37 +68,56 @@ func zcodeTranscriptRows(zc zcDB, sid string, add func(bool, Part) bool) error {
 	rows.Close()
 
 	parts := zcodeOrderBy(zc.db, "part")
-	for _, m := range messages {
-		rows, err := zc.db.Query(`SELECT data FROM part WHERE message_id = ? ORDER BY `+parts, m.id)
+	const chunkSz = 128
+	for start := 0; start < len(messages); start += chunkSz {
+		chunk := messages[start:min(start+chunkSz, len(messages))]
+		args := make([]any, 1, 1+len(chunk))
+		args[0] = zcodeMaxPart
+		seen := make(map[string]struct{}, len(chunk))
+		for _, m := range chunk {
+			if _, dup := seen[m.id]; !dup {
+				seen[m.id] = struct{}{}
+				args = append(args, m.id)
+			}
+		}
+		q := `SELECT message_id, CASE WHEN octet_length(data) > ? THEN NULL ELSE data END FROM part WHERE message_id IN (?` +
+			strings.Repeat(",?", len(args)-2) + `) ORDER BY ` + parts
+		rows, err := zc.db.Query(q, args...)
 		if err != nil {
 			return err
 		}
+		byMsg := make(map[string][][]byte, len(seen))
 		for rows.Next() {
+			var mid string
 			var raw []byte
-			if err := rows.Scan(&raw); err != nil {
+			if err := rows.Scan(&mid, &raw); err != nil {
 				// skipped as a message row is: the rest still reads
 				continue
 			}
-			if len(raw) > zcodeMaxPart {
+			if len(raw) == 0 || len(raw) > zcodeMaxPart {
 				continue
 			}
-			if !openCodeTranscriptPart(m.role, m.model, raw, func(input bool, part Part) bool {
-				// a user row the agent filled itself, not the user: its
-				// words are context, which search skips and memdistill
-				// leaves out, and the sheet still shows them folded
-				if part.Role == "user" && part.Kind == "text" && !m.said {
-					part.Kind = "context"
-				}
-				return add(input, part)
-			}) {
-				rows.Close()
-				return nil
-			}
+			byMsg[mid] = append(byMsg[mid], append([]byte(nil), raw...))
 		}
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
 			return err
+		}
+		for _, m := range chunk {
+			for _, raw := range byMsg[m.id] {
+				if !openCodeTranscriptPart(m.role, m.model, raw, func(input bool, part Part) bool {
+					// a user row the agent filled itself, not the user: its
+					// words are context, which search skips and memdistill
+					// leaves out, and the sheet still shows them folded
+					if part.Role == "user" && part.Kind == "text" && !m.said {
+						part.Kind = "context"
+					}
+					return add(input, part)
+				}) {
+					return nil
+				}
+			}
 		}
 	}
 	return nil

@@ -3,6 +3,7 @@ package provider
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -130,7 +131,18 @@ func whyUnserved(entries []Entry, find entryOf, off func(pid, model string) bool
 			continue
 		}
 		model, _ := memberEffortIn(entries, id)
-		p, m, ok := resolveIn(entries, model)
+		var p Provider
+		var m string
+		var ok bool
+		if pid, mod, hasSlash := strings.Cut(model, "/"); hasSlash {
+			if j := find(pid, mod); j >= 0 && entries[j].ID == model {
+				e := &entries[j]
+				p, m, ok = *e.Provider, e.Model, true
+			}
+		}
+		if !ok {
+			p, m, ok = resolveIn(entries, model)
+		}
 		if !ok {
 			continue
 		}

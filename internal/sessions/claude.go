@@ -74,7 +74,7 @@ func claudeLine(s *state, b []byte, main bool) {
 	h := b[:min(len(b), 1024)]
 	if bytes.HasPrefix(h, ccTop) {
 		// a line of Claude Code's own: a title, a summary, a mode…
-		switch typeAfter(h, ccTop) {
+		switch string(typeAfterBytes(h, ccTop)) {
 		case "user", "assistant":
 			// a message laid out type first
 		case "ai-title", "custom-title", "summary":
@@ -108,7 +108,7 @@ func claudeLine(s *state, b []byte, main bool) {
 	// prompt with its role; a message written another way is read whole
 	msg := h[m+len(ccMessage):]
 	switch {
-	case bytes.HasPrefix(msg, ccModel) && typeAfter(msg, ccRole) == "assistant":
+	case bytes.HasPrefix(msg, ccModel) && string(typeAfterBytes(msg, ccRole)) == "assistant":
 		wantLink := main && !bytes.Contains(h, ccSidechain)
 		if o, ok := scanClaudeOuter(b, s.Cwd == "", s.ID == "", wantLink, !s.more().ForkHead); ok {
 			at := o.ts
@@ -138,7 +138,7 @@ func claudeLine(s *state, b []byte, main bool) {
 				ccReply(s, at, msg, b, main)
 			}
 		}
-	case bytes.HasPrefix(msg, ccRole) && typeAfter(msg, ccRole) == "user":
+	case bytes.HasPrefix(msg, ccRole) && string(typeAfterBytes(msg, ccRole)) == "user":
 		if s.more().ForkHead {
 			s.own().ForkHead = false
 		}

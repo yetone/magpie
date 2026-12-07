@@ -861,7 +861,7 @@ func (g Group) own() Group {
 // more than one provider serves is a group of them (autoGroups), and one
 // provider alone too while AutoGroupsOfOneOn. It is on until the user
 // turns it off.
-func AutoGroupsOn() bool { return !load().NoAutoGroups }
+func AutoGroupsOn() bool { return !storedFile().NoAutoGroups }
 
 // SetAutoGroups turns the groups magpie finds on its own on or off, all of
 // them at once (蓝猫 on Discord: they could only be removed one by one).
@@ -922,7 +922,7 @@ func foundHeld(all []Group, gone func(Group) bool) error {
 // AutoGroupsOfOneOn reports whether magpie finds a group for a model only
 // one provider serves too (SetAutoGroupsOfOne). It is off until the user
 // turns it on.
-func AutoGroupsOfOneOn() bool { return load().AutoGroupsOfOne }
+func AutoGroupsOfOneOn() bool { return storedFile().AutoGroupsOfOne }
 
 // SetAutoGroupsOfOne makes a model only one provider serves a group magpie
 // finds too, or no longer (realLemonawa on X). On, auto/<model> is there
@@ -976,7 +976,7 @@ func GroupSlug(name string) string {
 // AutoGroupID of the model the user said it is the same as (settings'
 // ModelSameAs), else of its own id.
 func AutoGroupOf(pid, model string) string {
-	return "auto-" + Slug(mergeKey(pid, model, settings.Load().ModelSameAs))
+	return "auto-" + Slug(mergeKey(pid, model, settings.Shared().ModelSameAs))
 }
 
 // MergeName is the name the groups magpie finds merge p's model by, when
@@ -1163,7 +1163,7 @@ func GoneAutoGroup(ref string) bool {
 	if _, ok := groupOf(groupsIn(providerEntries()), gid); ok {
 		return false
 	}
-	if slices.ContainsFunc(load().Groups, func(g Group) bool { return g.ID == gid }) {
+	if slices.ContainsFunc(storedFile().Groups, func(g Group) bool { return g.ID == gid }) {
 		return false
 	}
 	_, ok = AutoStandIn(GroupPrefix + gid)
@@ -1201,7 +1201,7 @@ func unskipped(entries []Entry, skip []string) []Entry {
 
 // AutoGroupSkip are the providers the user keeps out of the groups magpie
 // finds (SetAutoGroupSkip).
-func AutoGroupSkip() []string { return slices.Clone(load().AutoGroupSkip) }
+func AutoGroupSkip() []string { return slices.Clone(storedFile().AutoGroupSkip) }
 
 // SetAutoGroupSkip keeps the providers ids names out of the groups magpie
 // finds, and every other back in: none of their models is in a found
@@ -1732,9 +1732,21 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
-			p, m, ok := resolveAlso(entries, model, also)
+			var p Provider
+			var m, entryID string
+			var ok bool
+			if pid, mod, hasSlash := strings.Cut(model, "/"); hasSlash {
+				if j := find(pid, mod); j >= 0 && entries[j].ID == model {
+					e := &entries[j]
+					p, m, entryID, ok = *e.Provider, e.Model, e.ID, true
+				}
+			}
+			if !ok {
+				p, m, ok = resolveAlso(entries, model, also)
+			}
 			if ok && unpicked(find, p, m) {
 				m = listedSpelling(entries, p.ID, m)
+				entryID = ""
 			}
 			if !ok || unpicked(find, p, m) && (also == nil || !also(p, m)) {
 				continue // none serves it, or the user unchecked it (#3911)
@@ -1748,8 +1760,22 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if acct != "" {
 				acct = p.ID + "/" + acct
 			}
-			key := WithMemberAccount(WithMemberEffort(p.ID+"/"+m, effort), acct)
-			here := append(slices.Clone(path), id)
+			if entryID == "" {
+				entryID = p.ID + "/" + m
+			}
+			key := entryID
+			if effort != "" {
+				key = WithMemberEffort(key, effort)
+			}
+			if acct != "" {
+				key = WithMemberAccount(key, acct)
+			}
+			var here []string
+			if len(path) == 0 {
+				here = []string{id}
+			} else {
+				here = append(slices.Clone(path), id)
+			}
 			fixed, levels := MemberLevels(effort)
 			fast, ultrafast := g.MemberSpeed(id, p, m, ultraOf)
 			mem := Member{ID: here[0], Path: here, Via: via, Redact: redact, Provider: p, Model: m, Effort: fixed, Levels: levels, Fast: fast, Ultra: ultrafast, Account: acct, At: at}
@@ -2953,7 +2979,7 @@ func DisabledGroup(id string) (Group, bool) {
 // true}) that keeps it removed when two providers serve its model again.
 func RemovedGroups() []string {
 	var out []string
-	for _, g := range load().Groups {
+	for _, g := range storedFile().Groups {
 		if g.Hidden {
 			out = append(out, g.ID)
 		}

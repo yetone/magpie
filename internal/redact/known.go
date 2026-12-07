@@ -1,13 +1,16 @@
 package redact
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
-	"fmt"
+	"hash"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // A value masked once is masked again wherever it is in a request, as it
@@ -336,6 +339,52 @@ var sentMemo struct {
 // sentSpans is find()'s spans (modelSpans or knownSpans, as what says) for
 // text going to a vendor: the same as the first time s was masked on
 // o.Route under what o covers.
+type pooledHMAC struct {
+	h   hash.Hash
+	key []byte
+}
+
+var sentHMACPool sync.Pool
+
+func appendSentHeader(b []byte, what byte, o Options) []byte {
+	b = strconv.AppendInt(b, int64(what), 10)
+	b = append(b, 0)
+	b = strconv.AppendQuote(b, o.Route)
+	b = append(b, 0)
+	b = strconv.AppendBool(b, o.Secrets)
+	b = append(b, 0)
+	b = strconv.AppendBool(b, o.Personal)
+	b = append(b, 0)
+	if what == sentModel {
+		b = strconv.AppendBool(b, o.Model != nil)
+		b = append(b, 0)
+		b = strconv.AppendBool(b, o.NamesByModel)
+		b = append(b, 0)
+		b = strconv.AppendFloat(b, o.MinScore, 'g', -1, 64)
+		b = append(b, 0)
+		b = strconv.AppendQuote(b, o.ModelGeneration)
+		b = append(b, 0)
+	}
+	if len(o.Kinds) > 0 {
+		kinds := make([]string, 0, len(o.Kinds))
+		for k, on := range o.Kinds {
+			if on {
+				kinds = append(kinds, k+"=true")
+			} else {
+				kinds = append(kinds, k+"=false")
+			}
+		}
+		slices.Sort(kinds)
+		for i, kv := range kinds {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, kv...)
+		}
+	}
+	return append(b, 0)
+}
+
 func sentSpans(what byte, s string, o Options, find func() []span) []span {
 	if !o.Secrets && !o.Personal || what == sentKnown && len(s) < minKnown {
 		if what == sentKnown {
@@ -349,20 +398,21 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 		// finds now, wherever it goes
 		return find()
 	}
-	h := hmac.New(sha256.New, key())
-	fmt.Fprintf(h, "%d\x00%q\x00%t\x00%t\x00", what, o.Route, o.Secrets, o.Personal)
-	if what == sentModel {
-		fmt.Fprintf(h, "%t\x00%t\x00%g\x00%q\x00", o.Model != nil, o.NamesByModel, o.MinScore, o.ModelGeneration)
+	curKey := key()
+	ph, _ := sentHMACPool.Get().(*pooledHMAC)
+	if ph == nil || !bytes.Equal(ph.key, curKey) {
+		ph = &pooledHMAC{h: hmac.New(sha256.New, curKey), key: bytes.Clone(curKey)}
+	} else {
+		ph.h.Reset()
 	}
-	kinds := make([]string, 0, len(o.Kinds))
-	for k, on := range o.Kinds {
-		kinds = append(kinds, fmt.Sprintf("%s=%t", k, on))
+	var hdr [256]byte
+	ph.h.Write(appendSentHeader(hdr[:0], what, o))
+	if len(s) > 0 {
+		ph.h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
 	}
-	slices.Sort(kinds)
-	fmt.Fprintf(h, "%s\x00", strings.Join(kinds, ","))
-	h.Write([]byte(s))
 	var k [32]byte
-	h.Sum(k[:0])
+	ph.h.Sum(k[:0])
+	sentHMACPool.Put(ph)
 	sentMemo.Lock()
 	loadSent()
 	sp, ok := sentMemo.cur[k]

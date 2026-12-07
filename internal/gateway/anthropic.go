@@ -160,168 +160,179 @@ func readAnthropic(body []byte, clientMarks, facts bool) (*Request, error) {
 // document base64 payloads or tool_result contents. Returns ok=false on any
 // unusual casing or type mismatch so the caller falls back to decodeJSON.
 func anthropicFactBlocks(arr []byte) ([]Part, bool) {
-	out := make([]Part, 0, 2)
-	ok := true
-	eachElement(arr, func(el []byte) bool {
+	return anthropicFactBlocksInto(nil, arr)
+}
+
+func anthropicFactBlocksInto(out []Part, arr []byte) ([]Part, bool) {
+	base := len(out)
+	for ei := skipJSONSpace(arr, 1); ei < len(arr) && arr[ei] != ']'; {
+		es := ei
+		ei = skipJSONValue(arr, ei)
+		el := arr[es:ei]
 		if len(el) == 0 || bytes.Equal(el, []byte("null")) {
-			return true
+			goto nextElem
 		}
 		if el[0] != '{' {
-			ok = false
-			return false
+			return out[:base], false
 		}
-		var typ, textRaw, sourceRaw []byte
-		eachMember(el, func(k, v []byte) bool {
-			if len(v) == 0 {
-				ok = false
-				return false
-			}
-			switch {
-			case keyIs(k, "type"):
-				if v[0] != '"' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-				if s, sok := stringBytes(v); sok {
-					typ = s
-				}
-			case keyIs(k, "text"):
-				if v[0] != '"' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-				textRaw = v
-			case keyIs(k, "source"):
-				if v[0] != '{' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-				sourceRaw = v
-			case keyIs(k, "id"), keyIs(k, "name"), keyIs(k, "tool_use_id"),
-				keyIs(k, "thinking"), keyIs(k, "signature"):
-				if v[0] != '"' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-			case keyIs(k, "is_error"):
-				if v[0] != 't' && v[0] != 'f' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-			case keyIs(k, "cache_control"):
-				if v[0] != '{' && v[0] != 'n' {
-					ok = false
-					return false
-				}
-			case keyIs(k, "input"), keyIs(k, "content"):
-			case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"),
-				isFoldOnlyKey(k, "source"), isFoldOnlyKey(k, "id"),
-				isFoldOnlyKey(k, "name"), isFoldOnlyKey(k, "tool_use_id"),
-				isFoldOnlyKey(k, "thinking"), isFoldOnlyKey(k, "signature"),
-				isFoldOnlyKey(k, "is_error"), isFoldOnlyKey(k, "cache_control"):
-				ok = false
-				return false
-			}
-			return true
-		})
-		if !ok {
-			return false
-		}
-		var srcType, srcData, srcURL []byte
-		if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
-			eachMember(sourceRaw, func(k, v []byte) bool {
+		{
+			var typ, textRaw, sourceRaw []byte
+			for ki := skipJSONSpace(el, 1); ki < len(el) && el[ki] != '}'; {
+				ks := ki
+				ki = skipJSONString(el, ki)
+				k := el[ks:ki]
+				ki = skipJSONSpace(el, ki)
+				ki = skipJSONSpace(el, ki+1) // ':'
+				vs := ki
+				ki = skipJSONValue(el, ki)
+				v := el[vs:ki]
 				if len(v) == 0 {
-					ok = false
-					return false
+					return out[:base], false
 				}
 				switch {
 				case keyIs(k, "type"):
 					if v[0] != '"' && v[0] != 'n' {
-						ok = false
-						return false
+						return out[:base], false
 					}
 					if s, sok := stringBytes(v); sok {
-						srcType = s
+						typ = s
 					}
-				case keyIs(k, "media_type"):
+				case keyIs(k, "text"):
 					if v[0] != '"' && v[0] != 'n' {
-						ok = false
-						return false
+						return out[:base], false
 					}
-				case keyIs(k, "data"):
+					textRaw = v
+				case keyIs(k, "source"):
+					if v[0] != '{' && v[0] != 'n' {
+						return out[:base], false
+					}
+					sourceRaw = v
+				case keyIs(k, "id"), keyIs(k, "name"), keyIs(k, "tool_use_id"),
+					keyIs(k, "thinking"), keyIs(k, "signature"):
 					if v[0] != '"' && v[0] != 'n' {
-						ok = false
-						return false
+						return out[:base], false
 					}
-					srcData = v
-				case keyIs(k, "url"):
-					if v[0] != '"' && v[0] != 'n' {
-						ok = false
-						return false
+				case keyIs(k, "is_error"):
+					if v[0] != 't' && v[0] != 'f' && v[0] != 'n' {
+						return out[:base], false
 					}
-					srcURL = v
-				case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "media_type"),
-					isFoldOnlyKey(k, "data"), isFoldOnlyKey(k, "url"):
-					ok = false
-					return false
+				case keyIs(k, "cache_control"):
+					if v[0] != '{' && v[0] != 'n' {
+						return out[:base], false
+					}
+				case keyIs(k, "input"), keyIs(k, "content"):
+				case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"),
+					isFoldOnlyKey(k, "source"), isFoldOnlyKey(k, "id"),
+					isFoldOnlyKey(k, "name"), isFoldOnlyKey(k, "tool_use_id"),
+					isFoldOnlyKey(k, "thinking"), isFoldOnlyKey(k, "signature"),
+					isFoldOnlyKey(k, "is_error"), isFoldOnlyKey(k, "cache_control"):
+					return out[:base], false
 				}
-				return true
-			})
-			if !ok {
-				return false
-			}
-		}
-		switch string(typ) {
-		case "text":
-			var t string
-			if len(textRaw) > 0 && textRaw[0] == '"' {
-				var sok bool
-				if t, sok = factStringView(textRaw); !sok {
-					ok = false
-					return false
+				ki = skipJSONSpace(el, ki)
+				if ki >= len(el) || el[ki] != ',' {
+					break
 				}
+				ki = skipJSONSpace(el, ki+1)
 			}
-			out = append(out, Part{Kind: Text, Text: t, block: true})
-		case "image":
+			var srcType, srcData, srcURL []byte
 			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
-				out = append(out, Part{Kind: Image, block: true})
-			}
-		case "video":
-			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
-				src := srcData
-				if !jsonStringNonEmpty(src) {
-					src = srcURL
-				}
-				if jsonDataNonEmpty(src) {
-					out = append(out, Part{Kind: File, block: true})
-				}
-			}
-		case "document":
-			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
-				switch {
-				case string(srcType) == "text":
-					var t string
-					if len(srcData) > 0 && srcData[0] == '"' {
-						var sok bool
-						if t, sok = factStringView(srcData); !sok {
-							ok = false
-							return false
+				for si := skipJSONSpace(sourceRaw, 1); si < len(sourceRaw) && sourceRaw[si] != '}'; {
+					ss := si
+					si = skipJSONString(sourceRaw, si)
+					k := sourceRaw[ss:si]
+					si = skipJSONSpace(sourceRaw, si)
+					si = skipJSONSpace(sourceRaw, si+1) // ':'
+					vs := si
+					si = skipJSONValue(sourceRaw, si)
+					v := sourceRaw[vs:si]
+					if len(v) == 0 {
+						return out[:base], false
+					}
+					switch {
+					case keyIs(k, "type"):
+						if v[0] != '"' && v[0] != 'n' {
+							return out[:base], false
 						}
+						if s, sok := stringBytes(v); sok {
+							srcType = s
+						}
+					case keyIs(k, "media_type"):
+						if v[0] != '"' && v[0] != 'n' {
+							return out[:base], false
+						}
+					case keyIs(k, "data"):
+						if v[0] != '"' && v[0] != 'n' {
+							return out[:base], false
+						}
+						srcData = v
+					case keyIs(k, "url"):
+						if v[0] != '"' && v[0] != 'n' {
+							return out[:base], false
+						}
+						srcURL = v
+					case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "media_type"),
+						isFoldOnlyKey(k, "data"), isFoldOnlyKey(k, "url"):
+						return out[:base], false
 					}
-					out = append(out, Part{Kind: Text, Text: t, block: true})
-				case string(srcType) == "base64" && jsonStringNonEmpty(srcData):
-					out = append(out, Part{Kind: File, block: true})
-				case jsonStringNonEmpty(srcURL):
-					out = append(out, Part{Kind: File, block: true})
+					si = skipJSONSpace(sourceRaw, si)
+					if si >= len(sourceRaw) || sourceRaw[si] != ',' {
+						break
+					}
+					si = skipJSONSpace(sourceRaw, si+1)
 				}
 			}
-		case "tool_result":
-			out = append(out, Part{Kind: ToolResult})
+			switch string(typ) {
+			case "text":
+				var t string
+				if len(textRaw) > 0 && textRaw[0] == '"' {
+					var sok bool
+					if t, sok = factStringView(textRaw); !sok {
+						return out[:base], false
+					}
+				}
+				out = append(out, Part{Kind: Text, Text: t, block: true})
+			case "image":
+				if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+					out = append(out, Part{Kind: Image, block: true})
+				}
+			case "video":
+				if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+					src := srcData
+					if !jsonStringNonEmpty(src) {
+						src = srcURL
+					}
+					if jsonDataNonEmpty(src) {
+						out = append(out, Part{Kind: File, block: true})
+					}
+				}
+			case "document":
+				if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+					switch {
+					case string(srcType) == "text":
+						var t string
+						if len(srcData) > 0 && srcData[0] == '"' {
+							var sok bool
+							if t, sok = factStringView(srcData); !sok {
+								return out[:base], false
+							}
+						}
+						out = append(out, Part{Kind: Text, Text: t, block: true})
+					case string(srcType) == "base64" && jsonStringNonEmpty(srcData):
+						out = append(out, Part{Kind: File, block: true})
+					case jsonStringNonEmpty(srcURL):
+						out = append(out, Part{Kind: File, block: true})
+					}
+				}
+			case "tool_result":
+				out = append(out, Part{Kind: ToolResult})
+			}
 		}
-		return true
-	})
-	if !ok {
-		return nil, false
+	nextElem:
+		ei = skipJSONSpace(arr, ei)
+		if ei >= len(arr) || arr[ei] != ',' {
+			break
+		}
+		ei = skipJSONSpace(arr, ei+1)
 	}
 	return out, true
 }
@@ -361,6 +372,10 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 		r.Format = &Format{Type: "json_schema", Name: formatName, Schema: oc.Format.Schema}
 	}
 	r.Messages = make([]Message, 0, len(a.Messages))
+	var partArena []Part
+	if facts && len(a.Messages) > 0 {
+		partArena = make([]Part, 0, len(a.Messages))
+	}
 	for mi, m := range a.Messages {
 		msg := Message{Role: m.Role}
 		if facts && m.Role == "assistant" {
@@ -372,15 +387,21 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 		if facts && len(trimmed) > 0 && trimmed[0] == '"' {
 			if sv, ok := factStringView(trimmed); ok {
 				if sv != "" {
-					msg.Parts = append(msg.Parts, Part{Kind: Text, Text: sv})
+					start := len(partArena)
+					partArena = append(partArena, Part{Kind: Text, Text: sv})
+					msg.Parts = partArena[start:len(partArena):len(partArena)]
 				}
 				r.Messages = append(r.Messages, msg)
 				continue
 			}
 		}
 		if facts && !clientMarks && !advised && len(trimmed) > 0 && trimmed[0] == '[' {
-			if parts, ok := anthropicFactBlocks(trimmed); ok {
-				msg.Parts = append(msg.Parts, parts...)
+			start := len(partArena)
+			if next, ok := anthropicFactBlocksInto(partArena, trimmed); ok {
+				partArena = next
+				if len(partArena) > start {
+					msg.Parts = partArena[start:len(partArena):len(partArena)]
+				}
 				r.Messages = append(r.Messages, msg)
 				continue
 			}

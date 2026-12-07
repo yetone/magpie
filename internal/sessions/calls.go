@@ -497,16 +497,16 @@ func (st *callFile) cloneState() *callFile {
 // begun to answer. Its head is enough.
 func cxAnswerItem(b []byte) bool {
 	h := b[:min(len(b), 1024)]
-	if typeAfter(h, cxType) != "response_item" {
+	if string(typeAfterBytes(h, cxType)) != "response_item" {
 		return false
 	}
-	switch typeAfter(h, cxPayload) {
+	switch string(typeAfterBytes(h, cxPayload)) {
 	// magpie_reasoning: a reasoning item of magpie's, written so as Codex let
 	// magpie go (PortCodexRolloutsLeft)
 	case "reasoning", "magpie_reasoning", "function_call", "custom_tool_call", "web_search_call", "local_shell_call", "tool_search_call", "image_generation_call":
 		return true
 	case "message":
-		return typeAfter(h, cxRole) == "assistant"
+		return string(typeAfterBytes(h, cxRole)) == "assistant"
 	}
 	return false
 }
@@ -521,7 +521,7 @@ func callHead(st *callFile, b []byte) bool {
 		codexCallLine(st, b)
 		return false
 	}
-	compacted := typeAfter(b[:min(len(b), 1024)], cxType) == "compacted"
+	compacted := string(typeAfterBytes(b[:min(len(b), 1024)], cxType)) == "compacted"
 	m := cxMarksOf(b)
 	if !compacted && m&cxInput != 0 {
 		codexCallLine(st, b)
@@ -823,7 +823,193 @@ func ccReplyHead(b []byte) bool {
 // content is found without gjson.GetBytes's copy of it: a first start's
 // read of a 21 GB history made 82 MB of those lines and 27 MB of copies
 // of their content, which nothing kept (#2278).
+func scanClaudeCall(b []byte, l *ccCall) bool {
+	i := skipCCSpace(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	i = skipCCSpace(b, i+1)
+	if i < len(b) && b[i] == '}' {
+		return skipCCSpace(b, i+1) == len(b)
+	}
+	seenMsg := false
+	for {
+		key, next, ok := scanPlainJSONKey(b, i)
+		if !ok {
+			return false
+		}
+		i = skipCCSpace(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = skipCCSpace(b, i+1)
+		switch string(key) {
+		case "uuid":
+			i, ok = parseStrictJSONString(b, i, false, &l.UUID)
+		case "type":
+			i, ok = parseStrictJSONString(b, i, false, &l.Type)
+		case "timestamp":
+			i, ok = parseStrictJSONString(b, i, false, &l.Time)
+		case "sessionId":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.SessionID))
+		case "requestId":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.RequestID))
+		case "cwd":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.Cwd))
+		case "entrypoint":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.Entrypoint))
+		case "error":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.Error))
+		case "effort":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.Effort))
+		case "perTurnEffort":
+			i, ok = parseStrictJSONString(b, i, true, (*string)(&l.PerTurn))
+		case "isApiErrorMessage":
+			switch {
+			case i+4 <= len(b) && string(b[i:i+4]) == "true":
+				l.APIError = true
+				i += 4
+			case i+5 <= len(b) && string(b[i:i+5]) == "false":
+				l.APIError = false
+				i += 5
+			case i+4 <= len(b) && string(b[i:i+4]) == "null":
+				i += 4
+			default:
+				return false
+			}
+		case "message":
+			if seenMsg || i >= len(b) {
+				return false
+			}
+			seenMsg = true
+			if b[i] == 'n' {
+				if i+4 > len(b) || string(b[i:i+4]) != "null" {
+					return false
+				}
+				i += 4
+				break
+			}
+			if b[i] != '{' {
+				return false
+			}
+			i = skipCCSpace(b, i+1)
+			if i < len(b) && b[i] == '}' {
+				i++
+				break
+			}
+			seenUsage := false
+			for {
+				mk, mn, mok := scanPlainJSONKey(b, i)
+				if !mok {
+					return false
+				}
+				i = skipCCSpace(b, mn)
+				if i >= len(b) || b[i] != ':' {
+					return false
+				}
+				i = skipCCSpace(b, i+1)
+				switch string(mk) {
+				case "id":
+					i, mok = parseStrictJSONString(b, i, false, &l.Message.ID)
+				case "model":
+					i, mok = parseStrictJSONString(b, i, false, &l.Message.Model)
+				case "content":
+					i, mok = skipCCValue(b, i)
+				case "usage":
+					if seenUsage || i >= len(b) {
+						return false
+					}
+					seenUsage = true
+					if b[i] == 'n' {
+						if i+4 > len(b) || string(b[i:i+4]) != "null" {
+							return false
+						}
+						i += 4
+						l.Message.Usage = nil
+						break
+					}
+					if b[i] != '{' {
+						return false
+					}
+					uEnd, uok := skipCCValue(b, i)
+					if !uok {
+						return false
+					}
+					uf, cr, pok := ccUsageParse(b[i:uEnd], true)
+					if !pok {
+						return false
+					}
+					l.Message.Usage = &struct {
+						Input      int              `json:"input_tokens"`
+						Output     int              `json:"output_tokens"`
+						CacheRead  int              `json:"cache_read_input_tokens"`
+						CacheWrite int              `json:"cache_creation_input_tokens"`
+						Creation   *ccCacheCreation `json:"cache_creation"`
+						Credits    ccNum            `json:"credits"`
+					}{
+						Input:      uf.Input,
+						Output:     uf.Output,
+						CacheRead:  uf.CacheRead,
+						CacheWrite: uf.CacheWrite,
+						Creation:   uf.Creation,
+						Credits:    cr,
+					}
+					i = uEnd
+				default:
+					if eqFoldASCIIStr(mk, "id") || eqFoldASCIIStr(mk, "model") || eqFoldASCIIStr(mk, "usage") || eqFoldASCIIStr(mk, "content") {
+						return false
+					}
+					i, mok = skipStrictJSONVal(b, i, 2)
+				}
+				if !mok {
+					return false
+				}
+				i = skipCCSpace(b, i)
+				if i >= len(b) {
+					return false
+				}
+				if b[i] == ',' {
+					i = skipCCSpace(b, i+1)
+					continue
+				}
+				if b[i] == '}' {
+					i++
+					break
+				}
+				return false
+			}
+		default:
+			if eqFoldASCIIStr(key, "uuid") || eqFoldASCIIStr(key, "type") || eqFoldASCIIStr(key, "timestamp") ||
+				eqFoldASCIIStr(key, "sessionId") || eqFoldASCIIStr(key, "requestId") || eqFoldASCIIStr(key, "cwd") ||
+				eqFoldASCIIStr(key, "entrypoint") || eqFoldASCIIStr(key, "isApiErrorMessage") || eqFoldASCIIStr(key, "error") ||
+				eqFoldASCIIStr(key, "effort") || eqFoldASCIIStr(key, "perTurnEffort") || eqFoldASCIIStr(key, "message") {
+				return false
+			}
+			i, ok = skipStrictJSONVal(b, i, 1)
+		}
+		if !ok {
+			return false
+		}
+		i = skipCCSpace(b, i)
+		if i >= len(b) {
+			return false
+		}
+		if b[i] == ',' {
+			i = skipCCSpace(b, i+1)
+			continue
+		}
+		if b[i] == '}' {
+			return skipCCSpace(b, i+1) == len(b)
+		}
+		return false
+	}
+}
+
 func ccDecode(b []byte, l *ccCall) error {
+	if scanClaudeCall(b, l) {
+		return nil
+	}
+	*l = ccCall{}
 	_, err := ccDecodeLess(b, l)
 	return err
 }
@@ -1114,7 +1300,7 @@ func codexCallLine(st *callFile, b []byte) {
 		return
 	}
 	// what the model is given: the prompt, a tool's output
-	compacted := typeAfter(b[:min(len(b), 1024)], cxType) == "compacted"
+	compacted := string(typeAfterBytes(b[:min(len(b), 1024)], cxType)) == "compacted"
 	if compacted {
 		st.codexChanged(r.Usage.compacted(tsAt(b, false), r.Model, cxCompactionIn(b)))
 		return

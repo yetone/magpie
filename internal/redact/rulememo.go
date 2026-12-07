@@ -2,11 +2,12 @@ package redact
 
 import (
 	"crypto/sha256"
-	"fmt"
+	"hash"
 	"slices"
-	"strings"
+	"strconv"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // memoRules remembers what the rules found in a long text. An agent sends
@@ -31,27 +32,55 @@ var ruleMemo struct {
 // run over (a test reads it).
 var ruleRuns atomic.Uint64
 
+var ruleHashPool = sync.Pool{New: func() any { return sha256.New() }}
+
 func memoRules(s string, o Options, find func() []span) []span {
 	if len(s) < ruleMemoMin {
 		return find()
 	}
-	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%t\x00%t\x00", dateClock().Format("2006-01-02"), o.Secrets, o.Personal)
-	kinds := make([]string, 0, len(o.Kinds))
-	for k, on := range o.Kinds {
-		kinds = append(kinds, fmt.Sprintf("%q=%t", k, on))
-	}
-	slices.Sort(kinds)
-	fmt.Fprintf(h, "%s\x00", strings.Join(kinds, ","))
-	if o.Secrets {
-		for _, r := range o.Rules {
-			fmt.Fprintf(h, "%q:%q:%q;", r.Kind, r.Prefix, r.Regex)
+	h := ruleHashPool.Get().(hash.Hash)
+	h.Reset()
+	var hdr [256]byte
+	b := dateClock().AppendFormat(hdr[:0], "2006-01-02")
+	b = append(b, 0)
+	b = strconv.AppendBool(b, o.Secrets)
+	b = append(b, 0)
+	b = strconv.AppendBool(b, o.Personal)
+	b = append(b, 0)
+	if len(o.Kinds) > 0 {
+		kinds := make([]string, 0, len(o.Kinds))
+		for k, on := range o.Kinds {
+			var kb [64]byte
+			e := strconv.AppendQuote(kb[:0], k)
+			e = append(e, '=')
+			e = strconv.AppendBool(e, on)
+			kinds = append(kinds, string(e))
+		}
+		slices.Sort(kinds)
+		for i, kv := range kinds {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, kv...)
 		}
 	}
-	h.Write([]byte{0})
-	h.Write([]byte(s))
+	b = append(b, 0)
+	if o.Secrets {
+		for _, r := range o.Rules {
+			b = strconv.AppendQuote(b, r.Kind)
+			b = append(b, ':')
+			b = strconv.AppendQuote(b, r.Prefix)
+			b = append(b, ':')
+			b = strconv.AppendQuote(b, r.Regex)
+			b = append(b, ';')
+		}
+	}
+	b = append(b, 0)
+	h.Write(b)
+	h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
 	var k [32]byte
 	h.Sum(k[:0])
+	ruleHashPool.Put(h)
 	ruleMemo.Lock()
 	sp, ok := ruleMemo.cur[k]
 	if !ok {

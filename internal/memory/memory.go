@@ -194,6 +194,8 @@ type file struct {
 	// counts are what this change does, counted once it is written
 	// (stats.go)
 	counts *Day
+	// wordIdx caches tokenized postings and norm(Text) for a cached snapshot.
+	wordIdx *wordIndex
 }
 
 // maxDismissed is how many dismissed texts are kept.
@@ -633,17 +635,36 @@ func Remove(ids ...string) error {
 // touch notes that a search returned the memories with ids, at most once
 // a minute each so a busy agent doesn't rewrite the file on every search.
 func touch(ids []string) {
+	touchAt(ids, now())
+}
+
+func touchAt(ids []string, t time.Time) {
 	if len(ids) == 0 {
 		return
 	}
-	t := now()
-	f, err := view()
+	var idSet map[string]struct{}
+	if len(ids) > 4 {
+		idSet = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			idSet[id] = struct{}{}
+		}
+	}
+	hasID := func(id string) bool {
+		if idSet != nil {
+			_, ok := idSet[id]
+			return ok
+		}
+		return slices.Contains(ids, id)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	snap, err := readShared()
 	if err != nil {
 		return
 	}
 	stale := false
-	for _, m := range f.Memories {
-		if slices.Contains(ids, m.ID) && t.Sub(m.Used) > time.Minute {
+	for _, m := range snap.Memories {
+		if hasID(m.ID) && t.Sub(m.Used) > time.Minute {
 			stale = true
 			break
 		}
@@ -651,16 +672,18 @@ func touch(ids []string) {
 	if !stale {
 		return
 	}
-	change(func(f *file) error {
-		for _, m := range f.Memories {
-			if slices.Contains(ids, m.ID) && t.Sub(m.Used) > time.Minute {
-				reinforce(m, t)
-				m.Used = t
-				m.Uses++
-			}
+	f := cloneFileDeep(snap)
+	for _, m := range f.Memories {
+		if hasID(m.ID) && t.Sub(m.Used) > time.Minute {
+			reinforce(m, t)
+			m.Used = t
+			m.Uses++
 		}
-		return nil
-	})
+	}
+	// touch only updates Used/Uses/Reinforced, leaving Text/Why/Tags/Kind and
+	// slice order intact, so the cached inverted index remains valid.
+	f.wordIdx = snap.wordIdx
+	_ = writeMetaOnly(f)
 }
 
 // tagDriven tags m Automated when a program wrote every source of it

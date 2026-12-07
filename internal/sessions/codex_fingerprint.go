@@ -1,16 +1,26 @@
 package sessions
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"hash"
 	"os"
 	"path/filepath"
 	"sync"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/appdir"
 )
+
+type pooledCodexHMAC struct {
+	h   hash.Hash
+	key []byte
+}
+
+var codexHMACPool sync.Pool
 
 var codexFingerprintKey struct {
 	sync.Mutex
@@ -30,9 +40,26 @@ func codexFingerprint(kind, text string) string {
 	if len(key) == 0 {
 		return "" // unavailable private key: never fall back to an unkeyed hash
 	}
-	h := hmac.New(sha256.New, key)
-	h.Write([]byte(kind + "\x00" + text))
-	return "hmac-sha256:" + hex.EncodeToString(h.Sum(nil))
+	ph, _ := codexHMACPool.Get().(*pooledCodexHMAC)
+	if ph == nil || !bytes.Equal(ph.key, key) {
+		ph = &pooledCodexHMAC{h: hmac.New(sha256.New, key), key: bytes.Clone(key)}
+	} else {
+		ph.h.Reset()
+	}
+	if len(kind) > 0 {
+		ph.h.Write(unsafe.Slice(unsafe.StringData(kind), len(kind)))
+	}
+	var sep [1]byte
+	ph.h.Write(sep[:])
+	ph.h.Write(unsafe.Slice(unsafe.StringData(text), len(text)))
+	var sum [sha256.Size]byte
+	ph.h.Sum(sum[:0])
+	codexHMACPool.Put(ph)
+	const prefix = "hmac-sha256:"
+	var out [len(prefix) + sha256.Size*2]byte
+	copy(out[:], prefix)
+	hex.Encode(out[len(prefix):], sum[:])
+	return string(out[:])
 }
 
 func codexTitleKey() []byte {

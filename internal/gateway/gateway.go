@@ -1166,7 +1166,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	// and, when settings say to, keeps the computer awake while agents work
 	bg.Go("awake.Keep", func() {
 		awake.Keep(ctx, func() awake.Level {
-			switch set := settings.Load(); {
+			switch set := settings.Shared(); {
 			case !set.KeepAwake:
 				return awake.Off
 			case set.KeepAwakeDisplay:
@@ -1941,7 +1941,7 @@ func newModelRows(r *http.Request, shown []provider.Entry) modelRows {
 	told := local(r) || sharedWith(r)
 	rs := modelRows{tiers: codexTiers(shown), prices: told && r.Header.Get(provider.PricesHeader) != ""}
 	if told {
-		rs.priceOf = provider.EntryPricer(settings.Load(), provider.GroupFinder())
+		rs.priceOf = provider.EntryPricer(settings.Shared(), provider.GroupFinder())
 	}
 	return rs
 }
@@ -1975,7 +1975,7 @@ func pricedModelObject(r *http.Request, e provider.Entry) map[string]any {
 	toolsTold(m, e)
 	ratesTold(m, e)
 	if local(r) || sharedWith(r) {
-		if pr, ok := provider.EntryPriceIn(settings.Load(), provider.GroupFinder(), e); ok {
+		if pr, ok := provider.EntryPriceIn(settings.Shared(), provider.GroupFinder(), e); ok {
 			m["pricing"] = catalog.OpenRouterPricing(pr)
 		}
 	}
@@ -3844,7 +3844,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// image: the model picked is given the description, not left to fail
 	// over to the same model at another provider that sees (xyenon)
 	unknownSight := false
-	if !isGroup && (imageInput == nil || *imageInput) && hasImage(from, body) && s.blindTo(p.ID, model, imageInput) {
+	if !isGroup && (imageInput == nil || *imageInput) && s.blindTo(p.ID, model, imageInput) && hasImage(from, body) {
 		if _, ok := seeing(); ok {
 			no := false
 			imageInput, unknownSight = &no, imageInput == nil && !s.sightRefused(p.ID, model)
@@ -4243,7 +4243,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// groupUnknown is whether the member the images are first described
 	// for is counted text-only for knowing nothing of it (CallFor.Unknown)
 	groupUnknown := false
-	if isGroup && hasImage(from, body) {
+	if isGroup && provider.HeldSettings().Vision != "off" && hasImage(from, body) {
 		if see, ok := seeing(); ok {
 			seenGroup = sync.OnceValues(func() ([]byte, error) {
 				return s.seenBody(withDescribeFor(r.Context(), call.Agent, call.Model, sessionOf(r.Header), groupUnknown), from, body, see)

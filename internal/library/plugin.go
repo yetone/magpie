@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -570,11 +569,16 @@ func isDirLink(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
+var (
+	subagentSlugRe = lazyre.New(`[^a-z0-9]+`)
+	quoteRootRe    = lazyre.New(`(["']?)(\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT)([^\s"']*)`)
+)
+
 // subagentName is the name a subagent goes by in every agent: lowercase
 // letters, digits and -.
 func subagentName(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
-	s = strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(s, "-"), "-")
+	s = strings.Trim(subagentSlugRe.ReplaceAllString(s, "-"), "-")
 	if len(s) > 50 {
 		s = strings.Trim(s[:50], "-")
 	}
@@ -924,8 +928,7 @@ func quoteRoot(cmd, root string) string {
 	if !strings.ContainsAny(root, " \t") {
 		return cmd
 	}
-	re := regexp.MustCompile(`(["']?)(\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT)([^\s"']*)`)
-	return re.ReplaceAllStringFunc(cmd, func(s string) string {
+	return quoteRootRe.ReplaceAllStringFunc(cmd, func(s string) string {
 		if s[0] == '"' || s[0] == '\'' {
 			return s
 		}

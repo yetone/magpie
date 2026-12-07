@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -280,5 +282,139 @@ func TestLeanImagesAndFactsEquivalence(t *testing.T) {
 	badAnth := []byte(`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":123}]}]}`)
 	if _, err := parseIn(provider.Anthropic, badAnth, true); err == nil {
 		t.Fatal("expected error on numeric Anthropic text block in facts mode")
+	}
+}
+
+func TestTokensAndLenJSONStringMatchesUnquote(t *testing.T) {
+	cases := [][]byte{
+		[]byte(`""`),
+		[]byte(`"short"`),
+		[]byte(`"0123456789abcdef0123456789abcdef"`),
+		[]byte(`"line1\nline2\t\"quoted\"\\slash\/end\b\f\r"`),
+		[]byte(`"ascii prefix 0123456789 中文 emoji 🚀 and \u0041 \u4e2d \uD83D\uDE80"`),
+		[]byte(`"lone surrogate \uD800 then pair \uD800\uDC00"`),
+		[]byte("\"invalid utf8 \xff\xfe\\n tail\""),
+		[]byte(`"\u123"`),
+		[]byte("\"raw\nctrl\""),
+	}
+	for _, raw := range cases {
+		wantStr, wantOK := unquoteJSON(raw)
+		tk, bl, ok := tokensAndLenJSONString(raw)
+		if ok != wantOK {
+			t.Errorf("tokensAndLenJSONString(%q): ok=%v, want %v", raw, ok, wantOK)
+			continue
+		}
+		if ok {
+			if wantTK := tokensOf(wantStr); tk != wantTK || bl != len(wantStr) {
+				t.Errorf("tokensAndLenJSONString(%q) = (%d,%d), want (%d,%d)", raw, tk, bl, wantTK, len(wantStr))
+			}
+		}
+	}
+	big := []byte(`"` + strings.Repeat("func foo() { return 42 }\\n", 200) + `"`)
+	if allocs := testing.AllocsPerRun(50, func() {
+		if _, _, ok := tokensAndLenJSONString(big); !ok {
+			t.Fatal("failed")
+		}
+	}); allocs != 0 {
+		t.Errorf("tokensAndLenJSONString allocated %.1f times, want 0", allocs)
+	}
+}
+
+func TestGetInMatchesGJSON(t *testing.T) {
+	pad := strings.Repeat("x", validMemoMin+512)
+	body := []byte("  {\"model\":\"claude-sonnet-4-5\",\"pad\":\"" + pad + "\",\"thinking\":{\"display\":\"omitted\"},\"dup\":1,\"dup\":2,\"arr\":[{\"k\":\"v\"},{\"k\":\"w\"}]}")
+	if done := holdBodyScoped(body, nil); done != nil {
+		defer done()
+	}
+	for _, path := range []string{"model", "model.", "thinking", "thinking.display", "thinking.@this", "dup", "arr.0.k", "arr.#.k", "missing", "missing|@keys"} {
+		got := getIn(body, path)
+		want := gjson.GetBytes(body, path)
+		if got.Type != want.Type || got.Raw != want.Raw || got.Index != want.Index || !slices.Equal(got.Indexes, want.Indexes) {
+			t.Errorf("getIn(%q) = {Type:%v Raw:%q Index:%d Indexes:%v}, want {Type:%v Raw:%q Index:%d Indexes:%v}",
+				path, got.Type, got.Raw, got.Index, got.Indexes, want.Type, want.Raw, want.Index, want.Indexes)
+		}
+	}
+	// Escaped top-level key falls back to gjson cleanly.
+	esc := []byte("{\"m\\u006fdel\":\"esc-ok\",\"pad\":\"" + pad + "\"}")
+	if done := holdBodyScoped(esc, nil); done != nil {
+		defer done()
+	}
+	if got, want := getIn(esc, "model"), gjson.GetBytes(esc, "model"); got.Type != want.Type || got.Raw != want.Raw || got.Index != want.Index {
+		t.Errorf("getIn(escaped, model) = %+v, want %+v", got, want)
+	}
+}
+
+func TestAnthropicPromptFastMatchesKeep(t *testing.T) {
+	body := []byte(`{
+		"model":"claude-sonnet-4-5",
+		"system":[{"type":"text","text":"be concise"}],
+		"messages":[
+			{"role":"user","content":"hello world"},
+			{"role":"assistant","content":[
+				{"type":"thinking","thinking":"plan step 1\nstep 2 中文"},
+				{"type":"redacted_thinking","data":"abcdef0123456789"},
+				{"type":"text","text":"calling tool\nnow 🚀"},
+				{"type":"tool_use","id":"tu_1","name":"Read","input":{"file_path":"/tmp/a.go"}}
+			]},
+			{"role":"user","content":[
+				{"type":"tool_result","tool_use_id":"tu_1","content":"line1\nline2\nline3"},
+				{"type":"tool_result","tool_use_id":"tu_2","content":[{"type":"text","text":"part a"},{"type":"text","text":"part b\n中文"}]}
+			]},
+			{"role":"assistant","content":"plain reply\nwith escape"}
+		]
+	}`)
+	if done := holdBodyScoped(body, nil); done != nil {
+		defer done()
+	}
+	fast, kept := newPromptBuilder(), newPromptBuilder()
+	kept.keep = true
+	kept.pieces = map[string][]PromptPiece{}
+	if !fast.anthropic(body) || !kept.anthropic(body) {
+		t.Fatal("anthropic prompt parse failed")
+	}
+	pf, pk := fast.prompt(), kept.prompt()
+	if !reflect.DeepEqual(pf, pk) {
+		t.Fatalf("fast prompt != kept prompt:\nfast: %+v\nkept: %+v", pf, pk)
+	}
+}
+
+func BenchmarkSSEEventWordsAndTiming(b *testing.B) {
+	events := []struct {
+		name string
+		raw  []byte
+	}{
+		{"anthropic_text", []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world, streaming token!\"}}")},
+		{"anthropic_think", []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me analyze the problem step by step.\"}}")},
+		{"responses_text", []byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"Streaming response chunk\"}")},
+		{"chat_text", []byte("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello from OpenAI chat\"}}]}")},
+		{"chat_think", []byte("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Thinking about edge cases\"}}]}")},
+		{"gemini_text", []byte("data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Gemini reply token\"}]}}]}")},
+	}
+	for _, tc := range events {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				th, tx := eventWords(tc.raw)
+				c, t, r, h, s := timingParts(tc.raw)
+				if (th == "" && tx == "") || (!c && !t && !r && !h && s == 0) {
+					b.Fatal("unexpected empty event")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkRefusesHistoryToolsMiss(b *testing.B) {
+	names := make([]string, 50)
+	for i := range names {
+		names[i] = "mcp__server__tool_action_" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+	}
+	errBody := []byte(`{"type":"error","error":{"type":"invalid_request_error","message":"messages.4.content.0: max_tokens exceeds model context window limit"}}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if refusesHistoryTools(errBody, names, false) {
+			b.Fatal("unexpected match")
+		}
 	}
 }

@@ -3,6 +3,7 @@ package redact
 import (
 	_ "embed"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -69,18 +70,18 @@ var zhWords = runes2(
 //go:embed zhdict.txt
 var zhDictText string
 
-var zhDict = func() map[string]bool {
-	m := map[string]bool{}
-	for _, l := range strings.Split(zhDictText, "\n") {
+var zhDict = sync.OnceValue(func() map[string]bool {
+	m := make(map[string]bool, 1600)
+	for l := range strings.SplitSeq(zhDictText, "\n") {
 		if strings.HasPrefix(l, "#") {
 			continue
 		}
-		for _, w := range strings.Fields(l) {
+		for w := range strings.FieldsSeq(l) {
 			m[w] = true
 		}
 	}
 	return m
-}()
+})
 
 // zhColours are the colour characters: a word of them alone (黄绿, 红蓝)
 // or one that ends in 色 (黄绿色, 金黄色, 红色) is a colour, no name.
@@ -115,9 +116,9 @@ func zhWordShaped(v string) bool {
 	two := string(rs[:2])
 	switch len(rs) {
 	case 2:
-		return zhWords[two] || zhDict[two]
+		return zhWords[two] || zhDict()[two]
 	case 3:
-		return (zhWords[two] || zhDict[two]) && strings.ContainsRune(zhNounEnds, rs[2])
+		return (zhWords[two] || zhDict()[two]) && strings.ContainsRune(zhNounEnds, rs[2])
 	}
 	return false
 }

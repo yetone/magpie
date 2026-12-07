@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +14,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -146,16 +149,7 @@ func runQuery(dir string, q query, list func() ([]string, error)) (string, error
 		}
 		return s, nil
 	case "text", "regex":
-		pat := q.Pattern
-		if q.Kind == "text" {
-			pat = regexp.QuoteMeta(pat)
-		}
-		if q.IgnoreCase {
-			pat = "(?i)" + pat
-		}
-		// ^ and $ are a line's: a file is first matched whole, so it is
-		// skipped only when no line of it can match
-		re, err := regexp.Compile("(?m)" + pat)
+		m, err := buildLineMatcher(q)
 		if err != nil {
 			return "", fmt.Errorf("regex: %w", err)
 		}
@@ -163,7 +157,7 @@ func runQuery(dir string, q query, list func() ([]string, error)) (string, error
 		if err != nil {
 			return "", err
 		}
-		return grep(dir, scoped(files, q), re, most, min(max(q.Context, 0), 5)), nil
+		return grep(dir, scoped(files, q), m, most, min(max(q.Context, 0), 5)), nil
 	}
 	return "", fmt.Errorf("kind %q: text, regex, glob or git", q.Kind)
 }
@@ -198,32 +192,147 @@ type hit struct {
 	n     int      // matches in the file
 }
 
+type lineMatcher struct {
+	re         *regexp.Regexp
+	lit        []byte // exact literal (when re == nil && !ignoreCase)
+	litLower   []byte // lowercase ASCII literal (when re == nil && ignoreCase)
+	ignoreCase bool
+	needsLF    bool // normalize \r\n -> \n before regex matching
+}
+
+func isASCIIString(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func buildLineMatcher(q query) (lineMatcher, error) {
+	if q.Kind == "text" && q.Pattern != "" && strings.IndexAny(q.Pattern, "\r\n") < 0 {
+		if !q.IgnoreCase {
+			return lineMatcher{lit: []byte(q.Pattern)}, nil
+		}
+		if isASCIIString(q.Pattern) {
+			low := make([]byte, len(q.Pattern))
+			for i := range len(q.Pattern) {
+				c := q.Pattern[i]
+				if 'A' <= c && c <= 'Z' {
+					c += 'a' - 'A'
+				}
+				low[i] = c
+			}
+			return lineMatcher{litLower: low, ignoreCase: true}, nil
+		}
+	}
+	pat := q.Pattern
+	if q.Kind == "text" {
+		pat = regexp.QuoteMeta(pat)
+	}
+	if q.IgnoreCase {
+		pat = "(?i)" + pat
+	}
+	// ^ and $ are a line's: a file is first matched whole, so it is
+	// skipped only when no line of it can match
+	re, err := regexp.Compile("(?m)" + pat)
+	if err != nil {
+		return lineMatcher{}, err
+	}
+	return lineMatcher{re: re, needsLF: true}, nil
+}
+
+func containsFoldASCII(b, lower []byte) bool {
+	n := len(lower)
+	if n == 0 {
+		return true
+	}
+	first := lower[0]
+	upper := first
+	if 'a' <= first && first <= 'z' {
+		upper = first - 'a' + 'A'
+	}
+	for len(b) >= n {
+		lim := b[:len(b)-n+1]
+		i := bytes.IndexByte(lim, first)
+		if upper != first {
+			ulim := lim
+			if i >= 0 {
+				ulim = lim[:i]
+			}
+			if k := bytes.IndexByte(ulim, upper); k >= 0 {
+				i = k
+			}
+		}
+		if i < 0 {
+			return false
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			c := b[i+j]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lower[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+		b = b[i+1:]
+	}
+	return false
+}
+
+func (m lineMatcher) matchBytes(b []byte) bool {
+	if m.re != nil {
+		return m.re.Match(b)
+	}
+	if m.ignoreCase {
+		return containsFoldASCII(b, m.litLower)
+	}
+	return bytes.Contains(b, m.lit)
+}
+
+func (m lineMatcher) matchLine(l string) bool {
+	if m.re != nil {
+		return m.re.MatchString(l)
+	}
+	if m.ignoreCase {
+		return containsFoldASCII([]byte(l), m.litLower)
+	}
+	return strings.Contains(l, string(m.lit))
+}
+
 // grep searches files side by side, keeping them in their listed order.
-func grep(dir string, files []string, re *regexp.Regexp, most, ctx int) string {
+func grep(dir string, files []string, m lineMatcher, most, ctx int) string {
 	hits := make([]*hit, len(files))
-	var next int
-	var mu sync.Mutex
-	var found int
+	var next atomic.Int64
+	var found atomic.Int64
+	limit := int64(most * 4)
+	nFiles := int64(len(files))
+	workers := min(runtime.NumCPU(), len(files))
 	var wg sync.WaitGroup
-	for range runtime.NumCPU() {
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			var buf []byte
 			for {
-				mu.Lock()
-				if next >= len(files) || found >= most*4 {
-					mu.Unlock()
+				if found.Load() >= limit {
 					return
 				}
-				i := next
-				next++
-				mu.Unlock()
-				h := grepFile(dir, files[i], re, ctx)
+				i := next.Add(1) - 1
+				if i >= nFiles {
+					return
+				}
+				var h *hit
+				h, buf = grepFile(dir, files[i], m, ctx, buf)
 				if h != nil {
-					mu.Lock()
 					hits[i] = h
-					found += h.n
-					mu.Unlock()
+					found.Add(int64(h.n))
 				}
 			}
 		}()
@@ -253,7 +362,7 @@ func grep(dir string, files []string, re *regexp.Regexp, most, ctx int) string {
 	}
 	if total > shownN {
 		fmt.Fprintf(&b, "… %d matches in %d files", total, inFiles)
-		if next < len(files) {
+		if next.Load() < nFiles {
 			b.WriteString(" (search stopped early)")
 		}
 		b.WriteByte('\n')
@@ -261,26 +370,58 @@ func grep(dir string, files []string, re *regexp.Regexp, most, ctx int) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func grepFile(dir, rel string, re *regexp.Regexp, ctx int) *hit {
+func grepFile(dir, rel string, m lineMatcher, ctx int, buf []byte) (*hit, []byte) {
 	p := filepath.Join(dir, filepath.FromSlash(rel))
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxSearchFile {
-		return nil
+		return nil, buf
 	}
-	b, err := os.ReadFile(p)
-	if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
-		return nil
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, buf
 	}
-	// a CRLF line's $ is before its \r
-	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
-	if !re.Match(b) {
-		return nil
+	defer f.Close()
+	sz := int(fi.Size())
+	if cap(buf) < sz+1 {
+		buf = make([]byte, 0, max(sz+1, 32<<10))
+	}
+	b := buf[:0]
+	for {
+		if len(b) == cap(b) {
+			if len(b) > maxSearchFile {
+				return nil, buf
+			}
+			nb := make([]byte, len(b), min(cap(b)*2, maxSearchFile+1))
+			copy(nb, b)
+			b, buf = nb, nb
+		}
+		n, rerr := f.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if len(b) > maxSearchFile {
+			return nil, buf
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, buf
+		}
+	}
+	if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+		return nil, buf
+	}
+	// a CRLF line's $ is before its \r; skip allocating when no \r or literal match
+	if m.needsLF && bytes.IndexByte(b, '\r') >= 0 {
+		b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	}
+	if !m.matchBytes(b) {
+		return nil, buf
 	}
 	lines := strings.Split(string(b), "\n")
 	h := &hit{file: rel}
 	last := -1
 	for i, l := range lines {
-		if !re.MatchString(l) {
+		if !m.matchLine(l) {
 			continue
 		}
 		h.n++
@@ -297,7 +438,7 @@ func grepFile(dir, rel string, re *regexp.Regexp, ctx int) *hit {
 		last = i
 		if ctx > 0 {
 			for j := i + 1; j <= min(i+ctx, len(lines)-1); j++ {
-				if re.MatchString(lines[j]) {
+				if m.matchLine(lines[j]) {
 					break
 				}
 				h.lines = append(h.lines, fmt.Sprintf("  %s:%d- %s", rel, j+1, cutLine(lines[j])))
@@ -305,7 +446,7 @@ func grepFile(dir, rel string, re *regexp.Regexp, ctx int) *hit {
 			}
 		}
 	}
-	return h
+	return h, buf
 }
 
 func cutLine(l string) string {

@@ -4344,7 +4344,7 @@ func (h *holdWriter) handBack() bool {
 // times as Settings' RefusalRetries says, every one left when it is unset
 // (#248).
 func refusalAsksAgain(n int) bool {
-	retries := settings.Load().RefusalRetries
+	retries := settings.Shared().RefusalRetries
 	return retries == nil || *retries < 0 || n <= *retries
 }
 

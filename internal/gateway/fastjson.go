@@ -1845,7 +1845,50 @@ func appendHTMLEscaped(dst, s []byte) []byte {
 // for one look at its items (#4004). A string kept from the result keeps
 // all of body: clone one that outlives the request, and never change body
 // while one is held.
+func plainGJSONSeg(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		switch s[i] {
+		case '.', '#', '|', '@', '*', '?', '\\', '[', '{', ',', '!', '~', ':', '(', ')':
+			return false
+		}
+	}
+	return true
+}
+
 func getIn(body []byte, path string) gjson.Result {
+	if len(body) >= validMemoMin && path != "" {
+		top, rest, hasDot := strings.Cut(path, ".")
+		if plainGJSONSeg(top) && (!hasDot || rest != "") && strings.IndexAny(rest, "|@#") < 0 {
+			if valid, members := longBody(body); valid && members != nil {
+				lead := skipJSONSpace(body, 0)
+				raw := trimJSON(body)
+				for _, m := range members {
+					k := raw[m.k0:m.k1]
+					if bytes.IndexByte(k, '\\') >= 0 {
+						return gjson.Get(unsafe.String(unsafe.SliceData(body), len(body)), path)
+					}
+					if len(k) == len(top)+2 && string(k[1:len(k)-1]) == top {
+						val := raw[m.v0:m.v1]
+						valStr := unsafe.String(unsafe.SliceData(val), len(val))
+						if !hasDot {
+							res := gjson.Parse(valStr)
+							res.Index = lead + m.v0
+							return res
+						}
+						res := gjson.Get(valStr, rest)
+						if res.Index > 0 {
+							res.Index += lead + m.v0
+						}
+						return res
+					}
+				}
+				return gjson.Result{}
+			}
+		}
+	}
 	return gjson.Get(unsafe.String(unsafe.SliceData(body), len(body)), path)
 }
 

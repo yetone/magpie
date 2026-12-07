@@ -335,7 +335,8 @@ func mayHold(ctx context.Context, path, needle string) bool {
 
 // containsFold says whether b holds needle, A–Z in b taken as a–z; needle
 // is lowered already, and what in it isn't ASCII is caseless (rawNeedle).
-// It copies nothing: candidates are found by the first byte in either case.
+// It copies nothing: candidates are found by the first byte in either case,
+// bounding the second search to before the first hit to stay O(N).
 func containsFold(b, needle []byte) bool {
 	if len(needle) == 0 {
 		return true
@@ -346,9 +347,14 @@ func containsFold(b, needle []byte) bool {
 		upper = first - 'a' + 'A'
 	}
 	for len(b) >= len(needle) {
-		i := bytes.IndexByte(b[:len(b)-len(needle)+1], first)
+		lim := b[:len(b)-len(needle)+1]
+		i := bytes.IndexByte(lim, first)
 		if upper != first {
-			if k := bytes.IndexByte(b[:len(b)-len(needle)+1], upper); k >= 0 && (i < 0 || k < i) {
+			ulim := lim
+			if i >= 0 {
+				ulim = lim[:i]
+			}
+			if k := bytes.IndexByte(ulim, upper); k >= 0 {
 				i = k
 			}
 		}
@@ -439,6 +445,20 @@ func SearchGateway(ctx context.Context, agent, id, needle string) (Hit, bool, er
 	if err := ctx.Err(); err != nil {
 		return Hit{}, false, err
 	}
+	if raw := rawNeedle(needle); raw != "" && agent != "" && id != "" {
+		if paths, err := gatewaySessionPaths(agent, id); err == nil {
+			any := false
+			for _, p := range paths {
+				if mayHold(ctx, p, raw) {
+					any = true
+					break
+				}
+			}
+			if !any {
+				return Hit{}, false, ctx.Err()
+			}
+		}
+	}
 	t, err := GatewayTranscript(agent, id)
 	if err != nil {
 		return Hit{}, false, err
@@ -452,11 +472,44 @@ func SearchGateway(ctx context.Context, agent, id, needle string) (Hit, bool, er
 	return m.hit, m.found, nil
 }
 
+func gatewaySessionPaths(agent, id string) ([]string, error) {
+	cutoff := gatewayCutoff(settings.Shared(), time.Now())
+	root := gatewayDir()
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	days, err := gatewayDays(root, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	ident := gatewayIdentity(agent, id)
+	var paths []string
+	for _, day := range days {
+		dir := filepath.Join(root, day, ident)
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".json") || e.Name() == "turns.jsonl") {
+				paths = append(paths, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return paths, nil
+}
+
 // ---- a gateway session's title ----------------------------------------------
 
 // gatewayTitles keeps a recorded session's title by the file it was read
 // from: its first line is written once and never again.
 var gatewayTitles sync.Map // path -> string
+
+// gatewayIdentityTitles keeps a resolved non-empty title by root, oldest
+// active day, and identity so repeated listings skip gatewayMu and ReadDir.
+var gatewayIdentityTitles sync.Map // "root\x00firstDay\x00ident" -> string
 
 const gatewayTitleLines = 8
 
@@ -511,10 +564,15 @@ func gatewayTitleIn(root string, days []string, agent, id string) string {
 	if len(days) == 0 {
 		return ""
 	}
+	ident := gatewayIdentity(agent, id)
+	idKey := root + "\x00" + days[0] + "\x00" + ident
+	if t, ok := gatewayIdentityTitles.Load(idKey); ok {
+		return t.(string)
+	}
 	gatewayMu.Lock()
 	defer gatewayMu.Unlock()
 	for _, day := range days {
-		dir := filepath.Join(root, day, gatewayIdentity(agent, id))
+		dir := filepath.Join(root, day, ident)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -535,8 +593,9 @@ func gatewayTitleIn(root string, days []string, agent, id string) string {
 		for _, name := range names {
 			path := filepath.Join(dir, name)
 			if t, ok := gatewayTitles.Load(path); ok {
-				if t != "" {
-					return t.(string)
+				if ts := t.(string); ts != "" {
+					gatewayIdentityTitles.Store(idKey, ts)
+					return ts
 				}
 				continue
 			}
@@ -545,6 +604,7 @@ func gatewayTitleIn(root string, days []string, agent, id string) string {
 				gatewayTitles.Store(path, t)
 			}
 			if t != "" {
+				gatewayIdentityTitles.Store(idKey, t)
 				return t
 			}
 		}

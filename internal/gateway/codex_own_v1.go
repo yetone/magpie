@@ -125,7 +125,7 @@ func codexOwnModel(model string) bool {
 // codexSideSet: a side call of this kind has a setting naming where it
 // goes (a model, or "off"). A thread's summary has none.
 func codexSideSet(kind string) bool {
-	st := settings.Load()
+	st := settings.Shared()
 	switch {
 	case isTitleKind(kind):
 		return st.CodexTitles != ""

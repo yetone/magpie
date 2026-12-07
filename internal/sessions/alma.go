@@ -103,9 +103,10 @@ func almaFiles() []file {
 		return nil
 	}
 	usage := "0, ''"
+	usageJoin := ""
 	if st.usage["thread_id"] {
-		usage = "(SELECT COUNT(*) FROM usage_records u WHERE u.thread_id = t.id), " +
-			"COALESCE((SELECT MAX(timestamp) FROM usage_records u WHERE u.thread_id = t.id), '')"
+		usage = "COALESCE(u.n, 0), COALESCE(u.last, '')"
+		usageJoin = " LEFT JOIN (SELECT thread_id, COUNT(*) n, MAX(timestamp) last FROM usage_records GROUP BY thread_id) u ON u.thread_id = t.id"
 	}
 	// incognito chats are left out, and so are the chats Alma's scheduled
 	// tasks run in — thousands of them, which would bury every other
@@ -130,7 +131,7 @@ func almaFiles() []file {
 	q := "SELECT t.id, " + almaExpr(st.threads, "t", "updated_at", "''") +
 		", COALESCE(m.n, 0), COALESCE(m.last, ''), COALESCE(m.bytes, 0), " + usage +
 		" FROM chat_threads t LEFT JOIN (SELECT thread_id, COUNT(*) n, MAX(" + almaColumn(st.messages, "created_at", "timestamp") +
-		") last, SUM(octet_length(message)) bytes FROM chat_messages GROUP BY thread_id) m ON m.thread_id = t.id" + where
+		") last, SUM(octet_length(message)) bytes FROM chat_messages GROUP BY thread_id) m ON m.thread_id = t.id" + usageJoin + where
 	rows, err := db.Query(q)
 	if err != nil {
 		return nil

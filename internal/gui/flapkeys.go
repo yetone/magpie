@@ -2,9 +2,10 @@ package gui
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // The Dock tile's flap is the header logo's (assets/app.css, .logo.wag), as
@@ -69,21 +70,32 @@ type flapPath struct {
 	pts []float64
 }
 
+var (
+	flapBirdRe = lazyre.New(`<path id="bird"[^>]* d="([^"]+)"`)
+	flapClipRe = [3]*lazyre.RE{
+		lazyre.New(`<clipPath id="bird-body"><path[^>]* d="([^"]+)"`),
+		lazyre.New(`<clipPath id="bird-tail"><path[^>]* d="([^"]+)"`),
+		lazyre.New(`<clipPath id="bird-wing"><path[^>]* d="([^"]+)"`),
+	}
+	flapTokRe   = lazyre.New(`[MLHVCZ]|-?(?:\d+\.?\d*|\.\d+)`)
+	flapValidRe = lazyre.New(`[MLHVCZ]|-?(?:\d+\.?\d*|\.\d+)|[\s,]`)
+)
+
 // logoPaths reads the header logo's bird and its three clip paths (body,
 // tail, wing) out of index.html, so the Dock cuts the bird where the logo
 // does. ok is false when one is missing or has a command it doesn't read.
 func logoPaths(page string) (bird flapPath, clips [3]flapPath, ok bool) {
-	d := func(re string) (flapPath, bool) {
-		m := regexp.MustCompile(re).FindStringSubmatch(page)
+	d := func(re *lazyre.RE) (flapPath, bool) {
+		m := re.FindStringSubmatch(page)
 		if m == nil {
 			return flapPath{}, false
 		}
 		return parseFlapPath(m[1])
 	}
 	var good [4]bool
-	bird, good[0] = d(`<path id="bird"[^>]* d="([^"]+)"`)
-	for i, id := range []string{"bird-body", "bird-tail", "bird-wing"} {
-		clips[i], good[i+1] = d(`<clipPath id="` + id + `"><path[^>]* d="([^"]+)"`)
+	bird, good[0] = d(flapBirdRe)
+	for i, re := range flapClipRe {
+		clips[i], good[i+1] = d(re)
 	}
 	return bird, clips, good[0] && good[1] && good[2] && good[3]
 }
@@ -91,8 +103,8 @@ func logoPaths(page string) (bird flapPath, clips [3]flapPath, ok bool) {
 // parseFlapPath reads absolute M, L, H, V, C and Z, H and V written as L.
 func parseFlapPath(s string) (flapPath, bool) {
 	var p flapPath
-	toks := regexp.MustCompile(`[MLHVCZ]|-?(?:\d+\.?\d*|\.\d+)`).FindAllString(s, -1)
-	if strings.TrimSpace(regexp.MustCompile(`[MLHVCZ]|-?(?:\d+\.?\d*|\.\d+)|[\s,]`).ReplaceAllString(s, "")) != "" {
+	toks := flapTokRe.FindAllString(s, -1)
+	if strings.TrimSpace(flapValidRe.ReplaceAllString(s, "")) != "" {
 		return p, false
 	}
 	var cmd byte

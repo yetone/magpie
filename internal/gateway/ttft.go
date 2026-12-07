@@ -191,19 +191,68 @@ func summaryPart(ev []byte) bool {
 	return bodyHas(ev, "reasoning_summary") || bodyHas(ev, `"candidates"`) && bodyHas(ev, `"thought"`)
 }
 
+// sseStrLen returns the decoded UTF-8 byte length of a JSON string token
+// without allocating when the string contains no backslash escapes.
+func sseStrLen(raw []byte) int {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return 0
+	}
+	inner := raw[1 : len(raw)-1]
+	if len(inner) == 0 {
+		return 0
+	}
+	if bytes.IndexByte(inner, '\\') < 0 {
+		return len(inner)
+	}
+	if s, ok := unquoteJSON(raw); ok {
+		return len(s)
+	}
+	return 0
+}
+
+// sseStrEq reports whether raw is a JSON string equal to want without
+// allocating for unescaped strings.
+func sseStrEq(raw []byte, want string) bool {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return false
+	}
+	inner := raw[1 : len(raw)-1]
+	if bytes.IndexByte(inner, '\\') < 0 {
+		return string(inner) == want
+	}
+	s, ok := unquoteJSON(raw)
+	return ok && s == want
+}
+
 // reasoningItem: a Responses reasoning item's start or end, which streams
 // nothing of the thinking it holds when its summary is off.
 func reasoningItem(ev []byte) bool {
 	if !bodyHas(ev, "output_item.") {
 		return false
 	}
-	_, data := eventParts(ev)
-	var v struct {
-		Item *struct {
-			Type string `json:"type"`
-		} `json:"item"`
+	_, data := eventPartsBytes(ev)
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+		return false
 	}
-	return json.Unmarshal(data, &v) == nil && v.Item != nil && v.Item.Type == "reasoning"
+	var itemRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
+		if keyIs(k, "item") {
+			itemRaw = v
+		}
+		return true
+	})
+	if len(itemRaw) < 2 || itemRaw[0] != '{' {
+		return false
+	}
+	var typRaw []byte
+	eachMember(itemRaw, func(k, v []byte) bool {
+		if keyIs(k, "type") {
+			typRaw = v
+		}
+		return true
+	})
+	return sseStrEq(typRaw, "reasoning")
 }
 
 // thinkingBlock: an Anthropic thinking block's start, which comes as the
@@ -212,13 +261,29 @@ func thinkingBlock(ev []byte) bool {
 	if !bodyHas(ev, "content_block_start") {
 		return false
 	}
-	_, data := eventParts(ev)
-	var v struct {
-		ContentBlock *struct {
-			Type string `json:"type"`
-		} `json:"content_block"`
+	_, data := eventPartsBytes(ev)
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+		return false
 	}
-	return json.Unmarshal(data, &v) == nil && v.ContentBlock != nil && (v.ContentBlock.Type == "thinking" || v.ContentBlock.Type == "redacted_thinking")
+	var cbRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
+		if keyIs(k, "content_block") {
+			cbRaw = v
+		}
+		return true
+	})
+	if len(cbRaw) < 2 || cbRaw[0] != '{' {
+		return false
+	}
+	var typRaw []byte
+	eachMember(cbRaw, func(k, v []byte) bool {
+		if keyIs(k, "type") {
+			typRaw = v
+		}
+		return true
+	})
+	return sseStrEq(typRaw, "thinking") || sseStrEq(typRaw, "redacted_thinking")
 }
 
 // thought notes a sign of reasoning at d, the first one kept; marked
@@ -312,117 +377,236 @@ func timingKind(ev []byte) (content, text, reasoning, hidden bool) {
 // timingParts is timingKind, and how many bytes of reasoning text the
 // event carries (said): a delta's text, as the wire wrote it.
 func timingParts(ev []byte) (content, text, reasoning, hidden bool, said int) {
-	name, data := eventParts(ev)
+	name, data := eventPartsBytes(ev)
 	// only deltas, a tool call's start and Gemini's parts carry any: the
 	// rest go by unread
 	if len(data) == 0 || !(bodyHas(data, "delta") || bodyHas(data, `"parts"`) ||
 		bodyHas(data, "content_block_start") || bodyHas(data, "output_item.added") || bodyHas(data, "encrypted_content")) {
 		return false, false, false, hidden, 0
 	}
-	var v struct {
-		Type         string          `json:"type"`
-		Delta        json.RawMessage `json:"delta"` // Anthropic's an object, Responses' a string
-		ContentBlock *struct {
-			Type string `json:"type"`
-		} `json:"content_block"`
-		Item *struct {
-			Type             string `json:"type"`
-			EncryptedContent string `json:"encrypted_content"`
-		} `json:"item"`
-		Choices []struct {
-			Delta struct {
-				Content          json.RawMessage `json:"content"`
-				Refusal          json.RawMessage `json:"refusal"`
-				ReasoningContent json.RawMessage `json:"reasoning_content"`
-				Reasoning        json.RawMessage `json:"reasoning"`
-				ReasoningText    json.RawMessage `json:"reasoning_text"`
-				ToolCalls        json.RawMessage `json:"tool_calls"`
-				FunctionCall     json.RawMessage `json:"function_call"`
-			} `json:"delta"`
-		} `json:"choices"`
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text         string          `json:"text"`
-					Thought      bool            `json:"thought"`
-					FunctionCall json.RawMessage `json:"functionCall"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if json.Unmarshal(data, &v) != nil {
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
 		return false, false, false, hidden, 0
 	}
-	typ := v.Type
-	if typ == "" {
-		typ = name
-	}
-	if v.Item != nil && v.Item.EncryptedContent != "" {
-		hidden = true
-	}
-	if v.ContentBlock != nil && v.ContentBlock.Type == "redacted_thinking" {
-		hidden = true
-	}
-	switch typ {
-	case "content_block_delta": // Anthropic
-		var d struct {
-			Type        string `json:"type"`
-			Text        string `json:"text"`
-			Thinking    string `json:"thinking"`
-			PartialJSON string `json:"partial_json"`
-		}
-		json.Unmarshal(v.Delta, &d)
+	var typRaw, deltaRaw, cbRaw, itemRaw, choicesRaw, candRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
 		switch {
-		case d.Text != "":
-			return true, true, reasoning, hidden, 0
-		case d.Thinking != "":
-			return true, false, true, false, len(d.Thinking)
-		case d.PartialJSON != "":
-			return true, false, reasoning, hidden, 0
+		case keyIs(k, "type"):
+			typRaw = v
+		case keyIs(k, "delta"):
+			deltaRaw = v
+		case keyIs(k, "content_block"):
+			cbRaw = v
+		case keyIs(k, "item"):
+			itemRaw = v
+		case keyIs(k, "choices"):
+			choicesRaw = v
+		case keyIs(k, "candidates"):
+			candRaw = v
+		}
+		return true
+	})
+	var itemTypeRaw, itemEncRaw []byte
+	if len(itemRaw) >= 2 && itemRaw[0] == '{' {
+		eachMember(itemRaw, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				itemTypeRaw = v
+			case keyIs(k, "encrypted_content"):
+				itemEncRaw = v
+			}
+			return true
+		})
+		if sseStrLen(itemEncRaw) > 0 {
+			hidden = true
+		}
+	}
+	var cbTypeRaw []byte
+	if len(cbRaw) >= 2 && cbRaw[0] == '{' {
+		eachMember(cbRaw, func(k, v []byte) bool {
+			if keyIs(k, "type") {
+				cbTypeRaw = v
+			}
+			return true
+		})
+		if sseStrEq(cbTypeRaw, "redacted_thinking") {
+			hidden = true
+		}
+	}
+	var typBytes []byte
+	if len(typRaw) >= 2 && typRaw[0] == '"' {
+		inner := typRaw[1 : len(typRaw)-1]
+		if bytes.IndexByte(inner, '\\') < 0 {
+			typBytes = inner
+		} else if s, ok := unquoteJSON(typRaw); ok {
+			typBytes = []byte(s)
+		}
+	}
+	if len(typBytes) == 0 {
+		typBytes = name
+	}
+	switch string(typBytes) {
+	case "content_block_delta": // Anthropic
+		if len(deltaRaw) >= 2 && deltaRaw[0] == '{' {
+			var txtRaw, thinkRaw, partialRaw []byte
+			eachMember(deltaRaw, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "text"):
+					txtRaw = v
+				case keyIs(k, "thinking"):
+					thinkRaw = v
+				case keyIs(k, "partial_json"):
+					partialRaw = v
+				}
+				return true
+			})
+			switch {
+			case sseStrLen(txtRaw) > 0:
+				return true, true, reasoning, hidden, 0
+			case len(thinkRaw) > 2:
+				if tl := sseStrLen(thinkRaw); tl > 0 {
+					return true, false, true, false, tl
+				}
+			}
+			if sseStrLen(partialRaw) > 0 {
+				return true, false, reasoning, hidden, 0
+			}
 		}
 		return false, false, false, hidden, 0
 	case "content_block_start":
-		if b := v.ContentBlock; b != nil && (b.Type == "tool_use" || b.Type == "server_tool_use") {
+		if sseStrEq(cbTypeRaw, "tool_use") || sseStrEq(cbTypeRaw, "server_tool_use") {
 			return true, false, reasoning, hidden, 0
 		}
 		return false, false, false, hidden, 0
 	case "response.output_text.delta", "response.refusal.delta": // Responses
-		return filled(v.Delta), filled(v.Delta), false, false, 0
+		ok := filled(deltaRaw)
+		return ok, ok, false, false, 0
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
 		"response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
-		if typ == "response.reasoning_text.delta" || typ == "response.reasoning_summary_text.delta" {
-			return filled(v.Delta), false, filled(v.Delta), false, reasoningBytes(v.Delta)
+		ok := filled(deltaRaw)
+		if string(typBytes) == "response.reasoning_text.delta" || string(typBytes) == "response.reasoning_summary_text.delta" {
+			return ok, false, ok, false, reasoningBytes(deltaRaw)
 		}
-		return filled(v.Delta), false, false, false, 0
+		return ok, false, false, false, 0
 	case "response.output_item.added":
-		if it := v.Item; it != nil && (it.Type == "function_call" || it.Type == "custom_tool_call") {
+		if sseStrEq(itemTypeRaw, "function_call") || sseStrEq(itemTypeRaw, "custom_tool_call") {
 			return true, false, reasoning, hidden, 0
 		}
 		return false, false, false, hidden, 0
 	}
-	for _, c := range v.Choices { // Chat
-		d := c.Delta
-		reasoning = reasoning || filled(d.ReasoningContent) || filled(d.Reasoning) || filled(d.ReasoningText)
-		said += reasoningBytes(d.ReasoningContent) + reasoningBytes(d.Reasoning) + reasoningBytes(d.ReasoningText)
-		if filled(d.Content) || filled(d.Refusal) {
+	if len(choicesRaw) >= 2 && choicesRaw[0] == '[' { // Chat
+		early := false
+		eachElement(choicesRaw, func(el []byte) bool {
+			if len(el) < 2 || el[0] != '{' {
+				return true
+			}
+			var dRaw []byte
+			eachMember(el, func(k, v []byte) bool {
+				if keyIs(k, "delta") {
+					dRaw = v
+				}
+				return true
+			})
+			if len(dRaw) < 2 || dRaw[0] != '{' {
+				return true
+			}
+			var cRaw, refRaw, rcRaw, rRaw, rtRaw, tcRaw, fcRaw []byte
+			eachMember(dRaw, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "content"):
+					cRaw = v
+				case keyIs(k, "refusal"):
+					refRaw = v
+				case keyIs(k, "reasoning_content"):
+					rcRaw = v
+				case keyIs(k, "reasoning"):
+					rRaw = v
+				case keyIs(k, "reasoning_text"):
+					rtRaw = v
+				case keyIs(k, "tool_calls"):
+					tcRaw = v
+				case keyIs(k, "function_call"):
+					fcRaw = v
+				}
+				return true
+			})
+			hasR := filled(rcRaw) || filled(rRaw) || filled(rtRaw)
+			reasoning = reasoning || hasR
+			said += reasoningBytes(rcRaw) + reasoningBytes(rRaw) + reasoningBytes(rtRaw)
+			if filled(cRaw) || filled(refRaw) {
+				early = true
+				return false
+			}
+			if hasR || filled(tcRaw) || filled(fcRaw) {
+				content = true
+			}
+			return true
+		})
+		if early {
 			return true, true, reasoning, hidden, said
 		}
-		if filled(d.ReasoningContent) || filled(d.Reasoning) || filled(d.ReasoningText) || filled(d.ToolCalls) || filled(d.FunctionCall) {
-			content = true
-		}
 	}
-	for _, c := range v.Candidates { // Gemini
-		for _, p := range c.Content.Parts {
-			switch {
-			case p.Text != "" && !p.Thought:
-				return true, true, reasoning, hidden, said
-			case p.Text != "", filled(p.FunctionCall):
-				content = true
-				reasoning = reasoning || p.Thought && p.Text != ""
-				if p.Thought {
-					said += len(p.Text)
-				}
+	if len(candRaw) >= 2 && candRaw[0] == '[' { // Gemini
+		early := false
+		eachElement(candRaw, func(el []byte) bool {
+			if len(el) < 2 || el[0] != '{' {
+				return true
 			}
+			var contentRaw []byte
+			eachMember(el, func(k, v []byte) bool {
+				if keyIs(k, "content") {
+					contentRaw = v
+				}
+				return true
+			})
+			if len(contentRaw) < 2 || contentRaw[0] != '{' {
+				return true
+			}
+			var partsRaw []byte
+			eachMember(contentRaw, func(k, v []byte) bool {
+				if keyIs(k, "parts") {
+					partsRaw = v
+				}
+				return true
+			})
+			if len(partsRaw) < 2 || partsRaw[0] != '[' {
+				return true
+			}
+			eachElement(partsRaw, func(p []byte) bool {
+				if len(p) < 2 || p[0] != '{' {
+					return true
+				}
+				var txtRaw, thoughtRaw, fcRaw []byte
+				eachMember(p, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "text"):
+						txtRaw = v
+					case keyIs(k, "thought"):
+						thoughtRaw = v
+					case keyIs(k, "functionCall"):
+						fcRaw = v
+					}
+					return true
+				})
+				thought := len(thoughtRaw) == 4 && string(thoughtRaw) == "true"
+				tl := sseStrLen(txtRaw)
+				switch {
+				case tl > 0 && !thought:
+					early = true
+					return false
+				case tl > 0, filled(fcRaw):
+					content = true
+					reasoning = reasoning || thought && tl > 0
+					if thought {
+						said += tl
+					}
+				}
+				return true
+			})
+			return !early
+		})
+		if early {
+			return true, true, reasoning, hidden, said
 		}
 	}
 	return content, false, reasoning, hidden, said
@@ -437,18 +621,51 @@ func reasoningBytes(raw json.RawMessage) int {
 	return max(len(bytes.TrimSpace(raw))-2, 0)
 }
 
-// eventParts are a server-sent event's name and its data lines joined.
-func eventParts(ev []byte) (name string, data []byte) {
-	for _, ln := range bytes.Split(ev, []byte("\n")) {
-		ln = bytes.TrimRight(ln, "\r")
+// eventPartsBytes returns an SSE event's name and joined data bytes without
+// allocating on the common single-data-line case.
+func eventPartsBytes(ev []byte) (name, data []byte) {
+	copied := false
+	for len(ev) > 0 {
+		var ln []byte
+		if nl := bytes.IndexByte(ev, '\n'); nl >= 0 {
+			ln, ev = ev[:nl], ev[nl+1:]
+		} else {
+			ln, ev = ev, nil
+		}
+		for len(ln) > 0 && ln[len(ln)-1] == '\r' {
+			ln = ln[:len(ln)-1]
+		}
 		switch {
-		case bytes.HasPrefix(ln, []byte("event:")):
-			name = string(bytes.TrimSpace(ln[6:]))
-		case bytes.HasPrefix(ln, []byte("data:")):
-			data = append(data, bytes.TrimSpace(ln[5:])...)
+		case len(ln) >= 6 && string(ln[:6]) == "event:":
+			name = bytes.TrimSpace(ln[6:])
+		case len(ln) >= 5 && string(ln[:5]) == "data:":
+			part := bytes.TrimSpace(ln[5:])
+			if len(part) == 0 {
+				continue
+			}
+			if len(data) == 0 {
+				data = part
+			} else {
+				if !copied {
+					buf := make([]byte, len(data), len(data)+len(part))
+					copy(buf, data)
+					data = buf
+					copied = true
+				}
+				data = append(data, part...)
+			}
 		}
 	}
 	return name, data
+}
+
+// eventParts are a server-sent event's name and its data lines joined.
+func eventParts(ev []byte) (name string, data []byte) {
+	nb, db := eventPartsBytes(ev)
+	if len(nb) > 0 {
+		name = string(nb)
+	}
+	return name, db
 }
 
 // filled is a JSON value with something in it.

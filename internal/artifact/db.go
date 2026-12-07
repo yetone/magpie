@@ -224,6 +224,7 @@ func handle(id string, create bool) (*sql.DB, error) {
 		lease_until INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE INDEX IF NOT EXISTS docs_coll ON docs(coll);
+	CREATE INDEX IF NOT EXISTS docs_coll_path ON docs(coll, path);
 	CREATE TABLE IF NOT EXISTS totals (k INTEGER PRIMARY KEY CHECK (k = 0), docs INTEGER NOT NULL, bytes INTEGER NOT NULL);
 	INSERT OR IGNORE INTO totals VALUES (0, 0, 0);`); err != nil {
 		h.Close()
@@ -242,6 +243,7 @@ func closeDB(id string) {
 		h.Close()
 		delete(handles, id)
 	}
+	delete(docFieldIdx, id)
 }
 
 // CloseDBs lets go of every open data.db. Windows can't remove a folder
@@ -253,6 +255,7 @@ func CloseDBs() {
 		h.Close()
 		delete(handles, id)
 	}
+	clear(docFieldIdx)
 }
 
 func unavailable(err error) error {
@@ -317,7 +320,32 @@ func (db *DB) Run(q Query) ([]*Doc, error) {
 	if h == nil {
 		return []*Doc{}, nil
 	}
-	rows, err := h.Query(`SELECT path, body, version, updated FROM docs WHERE coll = ? ORDER BY path`, q.Collection)
+	whereSQL, whereArgs, eqField := buildWhereSQL(q.Where)
+	if eqField != "" {
+		maybeIndexField(db.id, h, eqField, false)
+	}
+
+	// Fast indexed ORDER BY + LIMIT path when OrderBy is a plain JSON field:
+	// scans present values via SQLite (forward for ASC, backward for DESC),
+	// stops once Limit matches are collected past any tie bucket, and only
+	// reads missing-field rows if fewer than Limit matched.
+	if q.OrderBy != "" && q.Limit > 0 {
+		if jp, ok := jsonFieldLiteral(q.OrderBy); ok {
+			maybeIndexField(db.id, h, q.OrderBy, true)
+			out, ok, err := db.runOrderedLimit(h, segs, q, jp, whereSQL, whereArgs)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return out, nil
+			}
+		}
+	}
+
+	args := make([]any, 0, 1+len(whereArgs))
+	args = append(args, q.Collection)
+	args = append(args, whereArgs...)
+	rows, err := h.Query(`SELECT path, body, version, updated FROM docs WHERE coll = ?`+whereSQL+` ORDER BY path`, args...)
 	if err != nil {
 		return nil, unavailable(err)
 	}
@@ -338,29 +366,395 @@ func (db *DB) Run(q Query) ([]*Doc, error) {
 		}
 		if matches(d.Data, q.Where) {
 			out = append(out, d)
+			if q.OrderBy == "" && q.Limit > 0 && len(out) >= q.Limit {
+				break
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, unavailable(err)
 	}
 	if q.OrderBy != "" {
-		sort.SliceStable(out, func(i, j int) bool {
-			a, aok := out[i].Data[q.OrderBy]
-			b, bok := out[j].Data[q.OrderBy]
-			switch {
-			case !aok || !bok:
-				// a document missing the field sorts last, either way
-				return aok && !bok
-			case q.Desc:
-				return compare(b, a) < 0
-			}
-			return compare(a, b) < 0
-		})
+		sortDocs(out, q.OrderBy, q.Desc)
 	}
 	if q.Limit > 0 && len(out) > q.Limit {
 		out = out[:q.Limit]
 	}
 	return out, nil
+}
+
+func sortDocs(out []*Doc, field string, desc bool) {
+	sort.SliceStable(out, func(i, j int) bool {
+		a, aok := out[i].Data[field]
+		b, bok := out[j].Data[field]
+		switch {
+		case !aok || !bok:
+			// a document missing the field sorts last, either way
+			return aok && !bok
+		case desc:
+			return compare(b, a) < 0
+		}
+		return compare(a, b) < 0
+	})
+}
+
+const (
+	autoIndexMinDocs = 256
+	autoIndexMaxPer  = 12
+)
+
+var docFieldIdx = map[string]map[string]bool{}
+
+// jsonFieldLiteral returns a SQLite single-quoted JSON1 path literal '$."f"'
+// for printable ASCII field names without quotes or backslashes.
+func jsonFieldLiteral(field string) (string, bool) {
+	if field == "" || len(field) > 128 {
+		return "", false
+	}
+	for i := range len(field) {
+		c := field[i]
+		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '\'' {
+			return "", false
+		}
+	}
+	return `'$."` + field + `"'`, true
+}
+
+func orderKindExpr(jp string) string {
+	return `CASE json_type(body, ` + jp + `) WHEN 'null' THEN 0 WHEN 'false' THEN 1 WHEN 'true' THEN 1 WHEN 'integer' THEN 2 WHEN 'real' THEN 2 WHEN 'text' THEN 3 WHEN 'array' THEN 4 ELSE 5 END`
+}
+
+func orderValExpr(jp string) string {
+	return `CASE json_type(body, ` + jp + `) WHEN 'false' THEN 0 WHEN 'true' THEN 1 WHEN 'integer' THEN CAST(json_extract(body, ` + jp + `) AS REAL) WHEN 'real' THEN CAST(json_extract(body, ` + jp + `) AS REAL) WHEN 'text' THEN json_extract(body, ` + jp + `) END`
+}
+
+func maybeIndexField(id string, h *sql.DB, field string, ordered bool) {
+	jp, ok := jsonFieldLiteral(field)
+	if !ok {
+		return
+	}
+	tag := "eq:" + field
+	if ordered {
+		tag = "ord:" + field
+	}
+	handlesMu.Lock()
+	seen := docFieldIdx[id]
+	if seen[tag] || len(seen) >= autoIndexMaxPer {
+		handlesMu.Unlock()
+		return
+	}
+	handlesMu.Unlock()
+
+	var totalDocs int64
+	if err := h.QueryRow(`SELECT docs FROM totals WHERE k = 0`).Scan(&totalDocs); err != nil || totalDocs < autoIndexMinDocs {
+		return
+	}
+	sum := sha256.Sum256([]byte(tag))
+	name := "docs_jf_" + hex.EncodeToString(sum[:8])
+	var ddl string
+	if ordered {
+		ddl = `CREATE INDEX IF NOT EXISTS ` + name + ` ON docs(coll, ` + orderKindExpr(jp) + `, ` + orderValExpr(jp) + `) WHERE json_type(body, ` + jp + `) IS NOT NULL`
+	} else {
+		ddl = `CREATE INDEX IF NOT EXISTS ` + name + ` ON docs(coll, json_type(body, ` + jp + `), json_extract(body, ` + jp + `), path)`
+	}
+	_, _ = h.Exec(ddl)
+	handlesMu.Lock()
+	if docFieldIdx[id] == nil {
+		docFieldIdx[id] = map[string]bool{}
+	}
+	docFieldIdx[id][tag] = true
+	handlesMu.Unlock()
+}
+
+func finiteNum(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	}
+	return 0, false
+}
+
+// buildWhereSQL builds a conservative SQLite superset prefilter for where.
+// Every surviving row is still checked with Go's exact matches().
+func buildWhereSQL(where []Filter) (string, []any, string) {
+	if len(where) == 0 {
+		return "", nil, ""
+	}
+	var b strings.Builder
+	var args []any
+	var eqField string
+	for _, f := range where {
+		jp, ok := jsonFieldLiteral(f.Field)
+		if !ok {
+			continue
+		}
+		jtype := `json_type(body, ` + jp + `)`
+		jext := `json_extract(body, ` + jp + `)`
+		switch f.Op {
+		case "==":
+			switch v := f.Value.(type) {
+			case nil:
+				b.WriteString(` AND ` + jtype + ` = 'null'`)
+				if eqField == "" {
+					eqField = f.Field
+				}
+			case bool:
+				if v {
+					b.WriteString(` AND ` + jtype + ` = 'true'`)
+				} else {
+					b.WriteString(` AND ` + jtype + ` = 'false'`)
+				}
+				if eqField == "" {
+					eqField = f.Field
+				}
+			case string:
+				b.WriteString(` AND ` + jtype + ` = 'text' AND ` + jext + ` = ?`)
+				args = append(args, v)
+				if eqField == "" {
+					eqField = f.Field
+				}
+			case []any:
+				b.WriteString(` AND ` + jtype + ` = 'array'`)
+			case map[string]any:
+				b.WriteString(` AND ` + jtype + ` = 'object'`)
+			default:
+				if n, ok := finiteNum(f.Value); ok {
+					b.WriteString(` AND ` + jtype + ` IN ('integer','real') AND CAST(` + jext + ` AS REAL) = ?`)
+					args = append(args, n)
+				}
+			}
+		case "!=":
+			b.WriteString(` AND ` + jtype + ` IS NOT NULL`)
+			switch v := f.Value.(type) {
+			case nil:
+				b.WriteString(` AND ` + jtype + ` != 'null'`)
+			case bool:
+				if v {
+					b.WriteString(` AND ` + jtype + ` != 'true'`)
+				} else {
+					b.WriteString(` AND ` + jtype + ` != 'false'`)
+				}
+			case string:
+				b.WriteString(` AND (` + jtype + ` != 'text' OR ` + jext + ` != ?)`)
+				args = append(args, v)
+			default:
+				if n, ok := finiteNum(f.Value); ok {
+					b.WriteString(` AND (` + jtype + ` NOT IN ('integer','real') OR CAST(` + jext + ` AS REAL) != ?)`)
+					args = append(args, n)
+				}
+			}
+		case "<", "<=", ">", ">=":
+			switch v := f.Value.(type) {
+			case nil:
+				if f.Op == "<" || f.Op == ">" {
+					b.WriteString(` AND 0`)
+				} else {
+					b.WriteString(` AND ` + jtype + ` = 'null'`)
+				}
+			case bool:
+				b.WriteString(` AND ` + jtype + ` IN ('false','true')`)
+			case string:
+				b.WriteString(` AND ` + jtype + ` = 'text' AND ` + jext + ` ` + f.Op + ` ?`)
+				args = append(args, v)
+				if eqField == "" {
+					eqField = f.Field
+				}
+			default:
+				if n, ok := finiteNum(f.Value); ok {
+					b.WriteString(` AND ` + jtype + ` IN ('integer','real') AND CAST(` + jext + ` AS REAL) ` + f.Op + ` ?`)
+					args = append(args, n)
+				}
+			}
+		case "in":
+			arr := f.Value.([]any)
+			if len(arr) == 0 {
+				b.WriteString(` AND 0`)
+				continue
+			}
+			allStr := true
+			for _, x := range arr {
+				if _, ok := x.(string); !ok {
+					allStr = false
+					break
+				}
+			}
+			if allStr {
+				b.WriteString(` AND ` + jtype + ` = 'text' AND ` + jext + ` IN (?` + strings.Repeat(",?", len(arr)-1) + `)`)
+				for _, x := range arr {
+					args = append(args, x.(string))
+				}
+				if eqField == "" {
+					eqField = f.Field
+				}
+			} else {
+				b.WriteString(` AND ` + jtype + ` IS NOT NULL`)
+			}
+		case "not-in":
+			b.WriteString(` AND ` + jtype + ` IS NOT NULL`)
+			arr := f.Value.([]any)
+			if len(arr) > 0 {
+				allStr := true
+				for _, x := range arr {
+					if _, ok := x.(string); !ok {
+						allStr = false
+						break
+					}
+				}
+				if allStr {
+					b.WriteString(` AND (` + jtype + ` != 'text' OR ` + jext + ` NOT IN (?` + strings.Repeat(",?", len(arr)-1) + `))`)
+					for _, x := range arr {
+						args = append(args, x.(string))
+					}
+				}
+			}
+		case "array-contains":
+			b.WriteString(` AND ` + jtype + ` = 'array'`)
+			switch v := f.Value.(type) {
+			case nil:
+				b.WriteString(` AND EXISTS (SELECT 1 FROM json_each(body, ` + jp + `) WHERE type = 'null')`)
+			case bool:
+				if v {
+					b.WriteString(` AND EXISTS (SELECT 1 FROM json_each(body, ` + jp + `) WHERE type = 'true')`)
+				} else {
+					b.WriteString(` AND EXISTS (SELECT 1 FROM json_each(body, ` + jp + `) WHERE type = 'false')`)
+				}
+			case string:
+				b.WriteString(` AND EXISTS (SELECT 1 FROM json_each(body, ` + jp + `) WHERE type = 'text' AND value = ?)`)
+				args = append(args, v)
+			default:
+				if n, ok := finiteNum(f.Value); ok {
+					b.WriteString(` AND EXISTS (SELECT 1 FROM json_each(body, ` + jp + `) WHERE type IN ('integer','real') AND CAST(value AS REAL) = ?)`)
+					args = append(args, n)
+				}
+			}
+		}
+	}
+	return b.String(), args, eqField
+}
+
+func sameOrderKey(ka int, va any, kb int, vb any) bool {
+	if ka != kb {
+		return false
+	}
+	switch ka {
+	case 0, 4, 5:
+		return true // same bucket; arrays/objects sorted by Go compare
+	case 1, 2:
+		return num(va) == num(vb)
+	case 3:
+		sa, _ := va.(string)
+		sb, _ := vb.(string)
+		return sa == sb
+	}
+	return false
+}
+
+func (db *DB) runOrderedLimit(h *sql.DB, segs []string, q Query, jp, whereSQL string, whereArgs []any) ([]*Doc, bool, error) {
+	dir := "ASC"
+	if q.Desc {
+		dir = "DESC"
+	}
+	kExpr := orderKindExpr(jp)
+	vExpr := orderValExpr(jp)
+	args := make([]any, 0, 1+len(whereArgs))
+	args = append(args, q.Collection)
+	args = append(args, whereArgs...)
+	sqlStr := `SELECT path, body, version, updated, ` + kExpr + `, ` + vExpr +
+		` FROM docs WHERE coll = ? AND json_type(body, ` + jp + `) IS NOT NULL` + whereSQL +
+		` ORDER BY ` + kExpr + ` ` + dir + `, ` + vExpr + ` ` + dir
+	rows, err := h.Query(sqlStr, args...)
+	if err != nil {
+		return nil, false, nil
+	}
+	defer rows.Close()
+	out := make([]*Doc, 0, q.Limit)
+	var cutKind int
+	var cutVal any
+	haveCut := false
+	for rows.Next() {
+		var p, body string
+		var version, updated int64
+		var rk int
+		var rv any
+		if err := rows.Scan(&p, &body, &version, &updated, &rk, &rv); err != nil {
+			return nil, false, unavailable(err)
+		}
+		// Keep reading the tie bucket at the Limit boundary so path ASC
+		// tie-breaking and array/object ordering match sort.SliceStable.
+		if haveCut && !sameOrderKey(rk, rv, cutKind, cutVal) {
+			break
+		}
+		if !db.rules.can(db.who, append(segs[:len(segs):len(segs)], p[strings.LastIndex(p, "/")+1:]), false) {
+			continue
+		}
+		d, err := readDoc(p, body, version, updated)
+		if err != nil {
+			continue
+		}
+		if matches(d.Data, q.Where) {
+			out = append(out, d)
+			if !haveCut && len(out) >= q.Limit {
+				cutKind, cutVal, haveCut = rk, rv, true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, unavailable(err)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].Data[q.OrderBy], out[j].Data[q.OrderBy]
+		var c int
+		if q.Desc {
+			c = compare(b, a)
+		} else {
+			c = compare(a, b)
+		}
+		if c != 0 {
+			return c < 0
+		}
+		return out[i].Path < out[j].Path
+	})
+	if len(out) >= q.Limit {
+		return out[:q.Limit], true, nil
+	}
+	// Fewer than Limit documents had the ordered field: append documents
+	// missing the field in path ASC order.
+	mRows, err := h.Query(`SELECT path, body, version, updated FROM docs WHERE coll = ? AND json_type(body, `+jp+`) IS NULL`+whereSQL+` ORDER BY path`, args...)
+	if err != nil {
+		return nil, false, unavailable(err)
+	}
+	defer mRows.Close()
+	for mRows.Next() {
+		var p, body string
+		var version, updated int64
+		if err := mRows.Scan(&p, &body, &version, &updated); err != nil {
+			return nil, false, unavailable(err)
+		}
+		if !db.rules.can(db.who, append(segs[:len(segs):len(segs)], p[strings.LastIndex(p, "/")+1:]), false) {
+			continue
+		}
+		d, err := readDoc(p, body, version, updated)
+		if err != nil {
+			continue
+		}
+		if matches(d.Data, q.Where) {
+			out = append(out, d)
+			if len(out) >= q.Limit {
+				break
+			}
+		}
+	}
+	if err := mRows.Err(); err != nil {
+		return nil, false, unavailable(err)
+	}
+	return out, true, nil
 }
 
 var filterOps = []string{"==", "!=", "<", "<=", ">", ">=", "in", "not-in", "array-contains"}
@@ -712,13 +1106,50 @@ func (db *DB) Batch(ops []Op) error {
 		return unavailable(err)
 	}
 	now := time.Now().UnixMilli()
+	var (
+		selMeta *sql.Stmt
+		selBody *sql.Stmt
+		delStmt *sql.Stmt
+		upStmt  *sql.Stmt
+	)
+	defer func() {
+		if selMeta != nil {
+			selMeta.Close()
+		}
+		if selBody != nil {
+			selBody.Close()
+		}
+		if delStmt != nil {
+			delStmt.Close()
+		}
+		if upStmt != nil {
+			upStmt.Close()
+		}
+	}()
 	var paths []string
 	for _, p := range ready {
 		o := p.op
 		coll := o.Path[:strings.LastIndex(o.Path, "/")]
 		var oldBody string
+		var oldLen int64
 		var version int64
-		err := tx.QueryRow(`SELECT body, version FROM docs WHERE path = ?`, o.Path).Scan(&oldBody, &version)
+		var err error
+		if o.Op == "update" {
+			if selBody == nil {
+				if selBody, err = tx.Prepare(`SELECT body, version FROM docs WHERE path = ?`); err != nil {
+					return unavailable(err)
+				}
+			}
+			err = selBody.QueryRow(o.Path).Scan(&oldBody, &version)
+			oldLen = int64(len(oldBody))
+		} else {
+			if selMeta == nil {
+				if selMeta, err = tx.Prepare(`SELECT octet_length(body), version FROM docs WHERE path = ?`); err != nil {
+					return unavailable(err)
+				}
+			}
+			err = selMeta.QueryRow(o.Path).Scan(&oldLen, &version)
+		}
 		exists := err == nil
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return unavailable(err)
@@ -728,10 +1159,15 @@ func (db *DB) Batch(ops []Op) error {
 			if !exists {
 				continue
 			}
-			if _, err := tx.Exec(`DELETE FROM docs WHERE path = ?`, o.Path); err != nil {
+			if delStmt == nil {
+				if delStmt, err = tx.Prepare(`DELETE FROM docs WHERE path = ?`); err != nil {
+					return unavailable(err)
+				}
+			}
+			if _, err := delStmt.Exec(o.Path); err != nil {
 				return unavailable(err)
 			}
-			docs, size = docs-1, size-int64(len(oldBody))
+			docs, size = docs-1, size-oldLen
 			paths = append(paths, o.Path)
 			continue
 		case "update":
@@ -749,17 +1185,21 @@ func (db *DB) Batch(ops []Op) error {
 		if !exists && docs >= maxDocs {
 			return quota("the artifact's database holds %d documents, the most it may", maxDocs)
 		}
-		grown := size - int64(len(oldBody)) + int64(len(p.body))
-		if grown > maxDataBytes && len(p.body) > len(oldBody) {
+		grown := size - oldLen + int64(len(p.body))
+		if grown > maxDataBytes && int64(len(p.body)) > oldLen {
 			return quota("the artifact's database would hold over %d MiB, the most it may", maxDataBytes>>20)
 		}
 		if !exists {
 			docs++
 		}
 		size = grown
-		if _, err := tx.Exec(`INSERT INTO docs(path, coll, body, version, updated) VALUES(?, ?, ?, ?, ?)
-			ON CONFLICT(path) DO UPDATE SET body = excluded.body, version = excluded.version, updated = excluded.updated`,
-			o.Path, coll, string(p.body), version+1, now); err != nil {
+		if upStmt == nil {
+			if upStmt, err = tx.Prepare(`INSERT INTO docs(path, coll, body, version, updated) VALUES(?, ?, ?, ?, ?)
+				ON CONFLICT(path) DO UPDATE SET body = excluded.body, version = excluded.version, updated = excluded.updated`); err != nil {
+				return unavailable(err)
+			}
+		}
+		if _, err := upStmt.Exec(o.Path, coll, string(p.body), version+1, now); err != nil {
 			return unavailable(err)
 		}
 		paths = append(paths, o.Path)
