@@ -208,9 +208,9 @@ type Provider struct {
 	// through the plugin's fetch (#1514).
 	Decide bool `json:"decide,omitempty"`
 	// Searches says the provider's upstream answers a web search tool
-	// offered on its Anthropic or Responses API by itself, as a custom
-	// provider's Searches does (#825): its config hook set searches on it
-	// (#2027), for a plugin in front of Claude's or Codex's API.
+	// offered on its API (Anthropic's, Responses', or a chat-only plugin's
+	// chat completions) by itself, as a custom provider's Searches does
+	// (#825): its config hook set searches on it (#2027).
 	Searches bool `json:"searches,omitempty"`
 	// DeferredTools says the provider's upstream takes Claude Code's
 	// deferred tools on its Anthropic API as Anthropic's does: a tool

@@ -1688,8 +1688,10 @@ async function loadPlugins(list) {
     // magpie searches with a plugin that acts only when asked
     // (provider.AskedOnly) for another model only when Settings names it,
     // and tells no other magpie it searches, whatever the plugin says of
-    // its search: agy-cli says its searches only then (tmr11235 on X)
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true },
+    // its search: agy-cli says its searches only then (tmr11235 on X).
+    // chatSearches says this magpie honours searches: true on a plugin
+    // whose only API is chat completions, passing a client's web search on
+    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi
@@ -2470,8 +2472,9 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     // for this provider, asked at its base /systemone through its fetch
     decide: cfg?.decide === true,
     // magpie's own field: the provider's upstream answers a web search
-    // tool offered on its Anthropic or Responses API by itself, so a
-    // client's web_search goes to it as sent (#2027)
+    // tool offered on its API (Anthropic's, Responses', or a chat-only
+    // plugin's chat completions) by itself, so a client's web_search goes
+    // to it as sent (#2027)
     searches: cfg?.searches === true,
     // magpie's own field: the provider's upstream takes Claude Code's
     // deferred tools (defer_loading, tool_reference) on its Anthropic API

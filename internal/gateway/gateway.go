@@ -10646,8 +10646,8 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// opaque state in long call_ids, which must go back unchanged.
 			body = plainItemIDs(boundCallIDs(body))
 		}
-		if to == provider.Chat && req.WebSearch && p.IsRemoteMagpie() {
-			// the other magpie searches for it (search_remote.go)
+		if to == provider.Chat && req.WebSearch && (p.IsRemoteMagpie() || chatPluginSearches(p)) {
+			// the other magpie, or a chat plugin whose upstream searches, searches for it
 			body = withFields(body, map[string]any{"web_search_options": map[string]any{}})
 		}
 		if to == provider.Responses && !s.fits(p.ID, idlessReasoningRefused(model), to) {

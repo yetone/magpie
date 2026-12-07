@@ -96,12 +96,16 @@ func webSearchOf(e provider.Entry, magpie bool) string {
 				}
 				continue
 			}
+			if proto == provider.Chat && chatPluginSearches(p) {
+				// never another magpie's searcher for other models
+				continue
+			}
 			if searchesItself(p, proto) || modelSearches(p, proto, e.Model) {
 				return searchNative
 			}
 		}
 	}
-	if magpie || searchesOwn(p) {
+	if magpie || searchesOwn(p) || chatPluginSearches(p) {
 		return searchMagpie
 	}
 	return ""

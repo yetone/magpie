@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gwtool"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -131,9 +133,10 @@ func magpieSearches(ctx context.Context, p provider.Provider) bool {
 func searchesItself(p provider.Provider, proto provider.Protocol) bool {
 	// a relay said to search (#359), and a plugin whose config hook says
 	// its upstream does (#2027), on an API it has an address for: one with
-	// only a Chat address would be sent no search tool at all. Another
-	// sign-in's Searches is never read.
-	saidTo := saidToSearch(p) && (proto == provider.Anthropic || proto == provider.Responses) && p.Base(proto) != ""
+	// only a Chat address is a plugin's (chatPluginSearches), never a
+	// custom provider's. Another sign-in's Searches is never read.
+	saidTo := saidToSearch(p) && (proto == provider.Anthropic || proto == provider.Responses) && p.Base(proto) != "" ||
+		proto == provider.Chat && chatPluginSearches(p)
 	if p.Account != nil {
 		// Grok by its id: moved to its plugin, its account is the plugin's;
 		// its plugin beside the built-in (grok-plugin) by the plugin's id.
@@ -159,6 +162,15 @@ func searchesItself(p provider.Provider, proto provider.Protocol) bool {
 // config hook's.
 func saidToSearch(p provider.Provider) bool {
 	return p.Searches || provider.PresetSearches(p)
+}
+
+// chatPluginSearches is whether p is a plugin provider whose only API is
+// chat completions and whose config hook says its upstream runs a client's
+// web search by itself (Cursor's, feature-detected via magpie.chatSearches).
+func chatPluginSearches(p provider.Provider) bool {
+	return p.IsPlugin() && p.Searches && p.Base(provider.Chat) != "" &&
+		p.Base(provider.Anthropic) == "" && p.Base(provider.Responses) == "" &&
+		p.Base(provider.Gemini) == "" && p.Base(provider.CodeAssist) == ""
 }
 
 // googleAccount is a Google sign-in, Gemini CLI's or Antigravity's, which
@@ -342,13 +354,33 @@ func searchAsked(proto provider.Protocol, body []byte) bool {
 	return err == nil && req.WebSearch
 }
 
+// chatWebSearchAsked is whether a Chat body asks for web search in Chat's
+// own fields (web_search_options, or a web_search* tool), which a Chat
+// plugin reads as sent; Google's tool shapes go translated instead, into
+// web_search_options.
+func chatWebSearchAsked(body []byte) bool {
+	if !bodyHas(body, "web_search") {
+		return false
+	}
+	if opt := gjson.GetBytes(body, "web_search_options"); opt.Exists() && opt.Type != gjson.Null {
+		return true
+	}
+	for _, t := range gjson.GetBytes(body, "tools").Array() {
+		if strings.HasPrefix(t.Get("type").String(), "web_search") {
+			return true
+		}
+	}
+	return false
+}
+
 // searchedForIt is whether a relayed request's web search is done by magpie
 // for the provider, which can't be relayed: a body offering it to a model
 // that doesn't search by itself. What is known of the provider is asked
 // first: Codex offers web_search on every turn, and each relayed turn was
 // parsed whole to learn it, for a provider that searches by itself.
 func searchedForIt(ctx context.Context, p provider.Provider, from provider.Protocol, model string, body []byte) bool {
-	return (from == provider.Chat && !p.IsRemoteMagpie() || !searchesModel(p, from, model) || magpieSearches(ctx, p)) && searchAsked(from, body)
+	chatTranslated := from == provider.Chat && !p.IsRemoteMagpie() && !(chatPluginSearches(p) && chatWebSearchAsked(body))
+	return (chatTranslated || !searchesModel(p, from, model) || magpieSearches(ctx, p)) && searchAsked(from, body)
 }
 
 // searcher is the model magpie searches with: the one Settings names, while
@@ -632,7 +664,7 @@ type SearcherChoice struct {
 func RelaysSaidToSearch() []provider.Provider {
 	var out []provider.Provider
 	for _, p := range provider.All() {
-		if saidToSearch(p) && p.On() && searchRank(p) < 0 {
+		if saidToSearch(p) && p.On() && searchRank(p) < 0 && !chatPluginSearches(p) {
 			out = append(out, p)
 		}
 	}

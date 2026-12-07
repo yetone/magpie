@@ -86,6 +86,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
         "fake-gemini": { name: "Fake Gemini", tag: "  <b>Thinks</b>  ", provider: { npm: "@ai-sdk/google" }, reasoning: true, modalities: { input: ["text"], output: ["text"] }, limit: { context: 3000, output: 300 } },
       },
     }
+    // $FAKE_CHAT_ONLY: only chat completions, as Cursor's plugin declares it
+    if (process.env.FAKE_CHAT_ONLY) {
+      cfg.provider[ID].models = { "fake-1": { name: "Fake One", limit: { context: 1000, output: 100 } } }
+    }
     // $FAKE_SPLIT: a provider declared as WorkBuddy's plugin declares it,
     // its chat at <root>/v2 and its Claude model on Messages at <root>/v1,
     // the loader giving no base (each model's own URL says where it goes)
@@ -214,6 +218,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // provider that acts only when asked to search by itself
     // (magpie.askedOnlySearches), as agy-cli says it (tmr11235 on X)
     if (process.env.FAKE_SEARCHES_ASKED && magpie?.askedOnlySearches === true) cfg.provider[ID].searches = true
+    // $FAKE_CHAT_SEARCHES: a chat-only plugin that sets searches only when
+    // magpie says it honours searches on chat-only plugins (magpie.chatSearches)
+    if (process.env.FAKE_CHAT_SEARCHES && magpie?.chatSearches === true) cfg.provider[ID].searches = true
     // $FAKE_SEARCH_TOOL: the models (by id, comma-separated) whose upstream
     // runs the web search tool, the rest not, as Command Code's plan marks
     // its searching models (#1836)
