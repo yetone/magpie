@@ -97,6 +97,61 @@ func TestProxiedLoopbackNeedsTheKey(t *testing.T) {
 	}
 }
 
+// TestProxiedRefusalNamesTheHeader: a request on loopback with a
+// forwarding header, magpie not shared, is refused whatever the header
+// says, a loopback or Trae CN's address on its side included (#3439,
+// #5073: Trae CN's custom models are called from Trae's servers and
+// replayed here by its client, X-Forwarded-For fc00::1), with or without
+// a key; the refusal names each forwarding header that came and its value,
+// and no other header.
+func TestProxiedRefusalNamesTheHeader(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_TRUST_PROXY", "")
+	reached := false
+	h := lanGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
+	long := strings.Repeat("203.0.113.9, ", 10)
+	cases := []struct {
+		name string
+		hdr  []string
+		want []string
+	}{
+		{"Trae CN", []string{"X-Forwarded-For", "fc00::1"}, []string{"X-Forwarded-For: fc00::1"}},
+		{"loopback XFF", []string{"X-Forwarded-For", "127.0.0.1"}, []string{"X-Forwarded-For: 127.0.0.1"}},
+		{"loopback v6 XFF and X-Real-IP", []string{"X-Forwarded-For", "::1", "X-Real-IP", "::1"}, []string{"X-Forwarded-For: ::1", "X-Real-IP: ::1"}},
+		{"cloudflared", []string{"Cf-Connecting-IP", "203.0.113.9", "X-Forwarded-For", "203.0.113.9", "Cf-Ray", "8c1f-SJC"}, []string{"X-Forwarded-For: 203.0.113.9", "Cf-Connecting-IP: 203.0.113.9"}},
+		{"RFC 7239", []string{"Forwarded", "for=198.51.100.4;proto=https"}, []string{"Forwarded: for=198.51.100.4;proto=https"}},
+		{"Akamai", []string{"True-Client-IP", "198.51.100.4"}, []string{"True-Client-IP: 198.51.100.4"}},
+		{"Tailscale serve", []string{"Tailscale-User-Login", "someone@example.com", "X-Forwarded-For", "fd7a:115c:a1e0::1"}, []string{"Tailscale-User-Login: someone@example.com", "X-Forwarded-For: fd7a:115c:a1e0::1"}},
+		{"a long chain", []string{"X-Forwarded-For", long}, []string{"X-Forwarded-For: " + long[:64] + "…"}},
+	}
+	for _, c := range cases {
+		for _, auth := range [][]string{nil, {"Authorization", "Bearer magpie"}, {"x-api-key", "sk-magpie-wrong"}} {
+			reached = false
+			r := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+			r.RemoteAddr = "127.0.0.1:51234"
+			hdr := append(append([]string{}, auth...), c.hdr...)
+			for i := 0; i+1 < len(hdr); i += 2 {
+				r.Header.Set(hdr[i], hdr[i+1])
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			body := w.Body.String()
+			if w.Code != http.StatusForbidden || reached {
+				t.Fatalf("%s %v: %d reached=%v %q", c.name, auth, w.Code, reached, body)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(body, want) {
+					t.Fatalf("%s: the refusal doesn't name %q: %q", c.name, want, body)
+				}
+			}
+			if strings.Contains(body, "Cf-Ray") || strings.Contains(body, "sk-magpie-wrong") || strings.Contains(body, long) {
+				t.Fatalf("%s: the refusal names more than the forwarding headers: %q", c.name, body)
+			}
+		}
+	}
+}
+
 // The gateway's own routes that answer this computer only — quotas, the
 // MCP sign-ins, the Omarchy theme — don't take a tunnel's request for one.
 func TestProxiedLoopbackRoutes(t *testing.T) {
