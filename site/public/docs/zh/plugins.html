@@ -518,7 +518,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>client.auth.set({ path: { id: "acme" }, body })</code> 保存到这个账号。</li>
         </ul>
         所以每个账号的状态要按拿到的 auth 来保存，不要放进以供应商为键的模块变量。</li>
-      <li><b>刷新。</b>提供 <code>auth.refresh</code>，magpie 就会替你续期（见<a href="#renew">续期登录</a>）。否则 token 过期时，在 <code>fetch</code> 里刷新，再用 <code>client.auth.set</code> 保存完整对象。你给的内容会替换原有内容，不做合并。</li>
+      <li><b>刷新。</b>提供 <code>auth.refresh</code>，magpie 就会替你续期（见<a href="#renew">续期登录</a>）。否则 token 过期时，在 <code>fetch</code> 里刷新，再用 <code>client.auth.set</code> 保存完整对象。你给的内容会替换原有内容，不做合并。如果厂商的 refresh token 只能用一次，这次续期要放在 <code>client.auth.lock</code> 里做（见<a href="#input">插件能拿到什么</a>）：magpie 可能同时跑着两个插件进程，两边都拿同一个 token 去续期，账号就会被登出。</li>
     </ul>
     <h3 id="renew">续期登录</h3>
     <p>从 magpie 0.1.684 起，插件可以用 <code>auth.refresh</code> 把 token 续期交给 magpie。这是 magpie 自己的钩子（OpenCode 会忽略它）：</p>
@@ -768,6 +768,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>字段</th><th>在 magpie 里</th></tr>
       <tr><td><code>client.auth.set</code> / <code>.remove</code></td><td>保存或删除当前作用域账号的登录信息。</td></tr>
+      <tr><td><code>client.auth.lock({ path: { id } }, fn)</code></td><td>拿着这个账号的续期锁运行 <code>fn(stored)</code>，并返回它的结果。magpie 自己的续期和其他 magpie 进程也用这把锁。<code>stored</code> 是现在保存着的登录信息：如果它的 refresh token 不是你正要用的那个，说明别的进程已经续过了，直接用它。在 <code>fn</code> 里保存。旧版 magpie 会直接回 <code>{ data: undefined }</code>，不运行 <code>fn</code>，所以要记下它有没有运行。</td></tr>
       <tr><td><code>client.app.log</code></td><td>写入 magpie 的日志，格式为 <code>plugin [level]: [service] message</code>。</td></tr>
       <tr><td><code>client.tui.showToast</code></td><td>写入 magpie 的日志。</td></tr>
       <tr><td><code>client.config.get</code></td><td>所有插件的 <code>config</code> 钩子运行之后的配置。</td></tr>

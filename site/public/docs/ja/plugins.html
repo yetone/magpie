@@ -518,7 +518,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>client.auth.set({ path: { id: "acme" }, body })</code> はそのアカウントに保存します。</li>
         </ul>
         ですから、アカウントごとの状態は渡された auth に紐づけて保持し、プロバイダをキーにしたモジュール変数には置かないでください。</li>
-      <li><b>リフレッシュ。</b><code>auth.refresh</code> を提供すれば、magpie がトークンを更新します（<a href="#renew">サインインの更新</a>を参照）。そうでなければ、トークンが切れたときに <code>fetch</code> の中でリフレッシュし、<code>client.auth.set</code> でオブジェクト全体を保存してください。渡したものが保存内容を置き換え、マージはされません。</li>
+      <li><b>リフレッシュ。</b><code>auth.refresh</code> を提供すれば、magpie がトークンを更新します（<a href="#renew">サインインの更新</a>を参照）。そうでなければ、トークンが切れたときに <code>fetch</code> の中でリフレッシュし、<code>client.auth.set</code> でオブジェクト全体を保存してください。渡したものが保存内容を置き換え、マージはされません。リフレッシュトークンが一度しか使えないベンダーでは、この更新を <code>client.auth.lock</code> の中で行ってください（<a href="#input">プラグインに渡されるもの</a>を参照）。magpie はプラグインのホストを同時に二つ動かすことがあり、両方が同じトークンを使うとアカウントはサインアウトされます。</li>
     </ul>
     <h3 id="renew">サインインの更新</h3>
     <p>magpie 0.1.684 以降、プラグインは magpie 独自のフック <code>auth.refresh</code> でトークンの更新を magpie に任せられます（OpenCode はこれを無視します）：</p>
@@ -768,6 +768,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>フィールド</th><th>magpie では</th></tr>
       <tr><td><code>client.auth.set</code> / <code>.remove</code></td><td>スコープ内のアカウントのサインインを保存または削除します。</td></tr>
+      <tr><td><code>client.auth.lock({ path: { id } }, fn)</code></td><td>アカウントの更新ロックを持ったまま <code>fn(stored)</code> を実行し、その結果を返します。magpie 自身の更新とほかの magpie プロセスも同じロックを使います。<code>stored</code> は今保存されているサインインです。そのリフレッシュトークンがこれから使うものと違えば、ほかのプロセスがすでに更新したので、それを使ってください。保存は <code>fn</code> の中で行います。古い magpie は <code>fn</code> を実行せずに <code>{ data: undefined }</code> を返すので、実行されたかを確かめてください。</td></tr>
       <tr><td><code>client.app.log</code></td><td>magpie のログに <code>plugin [level]: [service] message</code> として書き込みます。</td></tr>
       <tr><td><code>client.tui.showToast</code></td><td>magpie のログに書き込まれます。</td></tr>
       <tr><td><code>client.config.get</code></td><td>すべてのプラグインの <code>config</code> フックを経た後の設定。</td></tr>

@@ -518,7 +518,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>client.auth.set({ path: { id: "acme" }, body })</code> saves to that account.</li>
         </ul>
         So keep per-account state by the auth you were given, not in a module variable keyed by the provider.</li>
-      <li><b>Refreshing.</b> Give <code>auth.refresh</code> and magpie renews the token for you (see <a href="#renew">Renewing a sign-in</a>). Otherwise, when a token runs out, refresh it in <code>fetch</code> and save the whole object with <code>client.auth.set</code>. What you give replaces what was kept; nothing is merged.</li>
+      <li><b>Refreshing.</b> Give <code>auth.refresh</code> and magpie renews the token for you (see <a href="#renew">Renewing a sign-in</a>). Otherwise, when a token runs out, refresh it in <code>fetch</code> and save the whole object with <code>client.auth.set</code>. What you give replaces what was kept; nothing is merged. A vendor that spends a refresh token once needs that renewal made inside <code>client.auth.lock</code> (see <a href="#input">What a plugin is given</a>): magpie can run two hosts of your plugin at once, and both spending one token signs the account out.</li>
     </ul>
     <h3 id="renew">Renewing a sign-in</h3>
     <p>From magpie 0.1.684, a plugin can leave renewing its tokens to magpie with <code>auth.refresh</code>, magpie’s own hook (OpenCode ignores it):</p>
@@ -768,6 +768,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>Field</th><th>In magpie</th></tr>
       <tr><td><code>client.auth.set</code> / <code>.remove</code></td><td>Saves or forgets the sign-in of the account in scope.</td></tr>
+      <tr><td><code>client.auth.lock({ path: { id } }, fn)</code></td><td>Runs <code>fn(stored)</code> holding the account’s renewal lock, which magpie’s own renewal and every other magpie process take too, and returns what it returns. <code>stored</code> is the sign-in as saved now: when its refresh token isn’t the one you were about to spend, another process renewed it already, so use it instead. Save inside <code>fn</code>. An older magpie answers <code>{ data: undefined }</code> without running <code>fn</code>, so note whether it ran.</td></tr>
       <tr><td><code>client.app.log</code></td><td>Writes to magpie’s log as <code>plugin [level]: [service] message</code>.</td></tr>
       <tr><td><code>client.tui.showToast</code></td><td>Written to magpie’s log.</td></tr>
       <tr><td><code>client.config.get</code></td><td>The config after every plugin’s <code>config</code> hook.</td></tr>

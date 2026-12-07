@@ -12008,6 +12008,7 @@ magpie hands a plugin what OpenCode’s `PluginInput` has, as far as it has mean
 | Field | In magpie |
 | --- | --- |
 | `client.auth.set` / `.remove` | Saves or forgets the sign-in of the account in scope. |
+| `client.auth.lock({ path: { id } }, fn)` | Runs `fn(stored)` holding the account’s renewal lock, which magpie’s own renewal and every other magpie process take too, and returns what it returns. `stored` is the sign-in as saved now: when its refresh token isn’t the one you were about to spend, another process renewed it already, so use it instead. Save inside `fn`. An older magpie answers `{ data: undefined }` without running `fn`, so note whether it ran. |
 | `client.app.log` | Writes to magpie’s log as `plugin [level]: [service] message`. |
 | `client.tui.showToast` | Written to magpie’s log. |
 | `client.config.get` | The config after every plugin’s `config` hook. |
