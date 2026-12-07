@@ -1407,6 +1407,15 @@ cause:
     failed removal lists what is left with its age and the stacks in
     magpie code. The next red of this class is read for the writer, not
     filed as a seventh issue.
+  - 12-07, an hour later: the same red outside internal/gateway, in a
+    test added that day. 14f92b070f's
+    TestPluggedStartupMagpiePickKeepsWhatUserHad/sync went red on macOS
+    CI at e4ccb3367d, and its own run record had internal/agent pass
+    once. The helper sat in one package's _test.go, so the new test
+    couldn't use it. d92e411644 moved it to `testenv.TempDir`; #9318
+    holds the red until it names its writer. A test that gives a fake
+    HOME to code that syncs or writes in the background takes its
+    folder from `testenv.TempDir`, not `t.TempDir`.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
