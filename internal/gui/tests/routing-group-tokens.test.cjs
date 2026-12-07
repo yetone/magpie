@@ -708,3 +708,87 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// chen on Discord (v0.1.5874): four Meoo accounts said "not reckoned
+// yet" for good. Each card tells a balance, "0 积分", which is its
+// 积分用量 window's own left told again, and magpie left every card with
+// a balance out of its reckoning without a word. Now it reckons them and
+// they say what stands in the way, and an account that still can't be
+// reckoned says why, whatever the reason: a balance of its own beside
+// its windows (Codex's credits), another magpie's account, a model
+// family's window, a window whose using up doesn't stop the account, a
+// key that names no account beside another. "not reckoned yet" is left
+// for a card magpie hasn't reckoned at all.
+const chenMeoo = { provider: MEOO, name: "Meoo", plan: "个人版", user: "m1@example.com",
+  windows: [{ name: "积分用量", used: 100, display: "5,533 / 5,533 积分", amount: 5533, limit: 5533, unit: "积分", trayKind: "name:积分用量", holdsWhy: "clock", spendWhy: "few" },
+    { name: "每日登录", used: 0, display: "500 积分/日", text: true, aside: true }],
+  balance: "0 积分", readAt: "2026-12-07T14:00:09.701499223+08:00", lastServedAt: "2026-12-01T11:49:42.885127085Z" };
+const whyFx = {
+  quotas: [acct, chenMeoo,
+    { provider: AC, name: names[AC], user: "b@example.com", plan: "Plus", readAt: iso(now), balance: "12 credits",
+      windows: [{ name: "Weekly", used: 30, resetsAt: iso(now + 3 * 864e5), holdsWhy: "balance", spendWhy: "balance" }] },
+    { provider: "office/zai", name: "Z.ai · Office", user: "r@example.com", from: "Office", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Weekly", used: 30, resetsAt: iso(now + 3 * 864e5) }] },
+    { provider: "agy", name: "Antigravity", user: "g@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Gemini 3.1 Pro", family: "Gemini", used: 30, resetsAt: iso(now + 3 * 864e5) }, { name: "Gemini 3 Flash", family: "Gemini", used: 20, resetsAt: iso(now + 3 * 864e5) }] },
+    { provider: "cp", name: "Completions", user: "cp@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Monthly", used: 30, resetsAt: iso(now + 20 * 864e5), aside: true }] },
+    { provider: "kk", name: "Key one", user: "", plan: "Pro", readAt: iso(now), windows: [{ name: "Monthly", used: 30, resetsAt: iso(now + 20 * 864e5) }] },
+    { provider: "kk", name: "Key two", user: "", plan: "Pro", readAt: iso(now), windows: [{ name: "Monthly", used: 30, resetsAt: iso(now + 20 * 864e5) }] }],
+  models: [AC, MEOO, "office", "agy", "cp", "kk"].map((p) => ({ id: `${p}/glm-5`, name: "GLM-5", providerName: p, icon: "generic" })),
+  groups: [{ id: "why", name: "Why", members: [AC, MEOO, "office", "agy", "cp", "kk"].map((p) => `${p}/glm-5`), ready: true,
+    memberInfo: [AC, MEOO, "office", "agy", "cp", "kk"].map((p) => ({ id: `${p}/glm-5`, ready: true, provider: p, name: p, ...(p === "office" ? { cards: "office/zai" } : {}) })) }],
+  tokens: { days: tokens.days, groups: {}, rates: {}, costs: {} },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: every account the Tokens row leaves out says why, a card with a balance too`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, true, whyFx));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = page.locator('#view-groups .rt-group[data-id="why"] .rt-gtok');
+          await line.waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          await page.waitForFunction(() => document.querySelector('#view-groups .rt-group[data-id="why"] .rt-gtok')?.title.includes("cp@example.com"), null, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: no reasons yet:\n${await line.getAttribute("title")}`));
+          const tip = await line.getAttribute("title");
+          const spent = await page.evaluate(() => shortWindow("积分用量") + " " + t("used up") + " · ");
+          for (const [who, why] of [
+            ["m1@example.com: " + spent, "too few readings of its share used to reckon from"],
+            ["b@example.com: ", "its calls may have been paid from its balance"],
+            ["r@example.com: ", "its calls go through another magpie, whose log this one doesn't have"],
+            ["g@example.com: ", "its window counts only some models' calls"],
+            ["cp@example.com: ", "using its window up doesn't stop the account"],
+            ["Key one: ", "it names no account, so which of its provider's calls are its own isn't known"],
+            ["Key two: ", "it names no account, so which of its provider's calls are its own isn't known"],
+          ]) {
+            const said = who + await say(why);
+            assert.ok(tip.includes(said), `${lang}: the hover says "${said}":\n${tip}`);
+          }
+          // the account lines, under each provider's: none says "not reckoned yet"
+          const nr = await say("not reckoned yet"), vague = tip.split("\n").filter((l) => /^\s+\S/.test(l) && l.trim().endsWith(nr));
+          assert.deepEqual(vague, [], `${lang}: no account left at "not reckoned yet":\n${tip}`);
+          const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+            return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+          assert.ok(fit.inside && !fit.cut, `${lang} at ${width}: the line fits`);
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
+          if (process.env.ARTIFACT_DIR) await page.locator('#view-groups .rt-group[data-id="why"]').screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-why-${engine}-${lang}-${width}.png`) });
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}

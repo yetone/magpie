@@ -892,13 +892,24 @@ left, used, and their trend at a glance):
   An account that can't be told (unread, no share, not read since its
   window started again, or any `holdsWhy`: under 5% used, no clock, a
   clock but no length,
-  before magpie's log, nothing routed, maybe paid from credits; for a
+  before magpie's log, nothing routed, maybe paid from credits, maybe
+  paid from a balance of its own; for a
   share-used plan its `spendWhy`: a short window, too few readings, too
   little moved, too much outside magpie, a loose fit, a call with no
-  price) is left
+  price; else what the page sees itself: another magpie's account, a
+  model family's window, a pool whose models aren't known, a window
+  whose using up doesn't stop the account, a key naming no account
+  beside another of its provider) is left
   out of the sum, never silently: the row says `n/N accounts` when one
   is left out, and the tooltip names each with its reason
-  (`notCounted`). Pay-as-you-go members hold no figure. The bar is what
+  (`notCounted`). "not reckoned yet" is only for a card magpie hasn't
+  reckoned at all. A card's balance (`balance`) keeps its windows from
+  being reckoned only when it is a purse of its own beside them
+  (`paidApart` in `internal/usage/window_holds.go`: Codex's credits, a
+  ClinePass key's balance), said as `holdsWhy` `balance`. One that is a
+  window's own left told again, in that window's unit (Meoo's "0 积分"
+  beside its 积分用量, chen on Discord, v0.1.5874), is not, and the
+  window is reckoned or says why as any other. Pay-as-you-go members hold no figure. The bar is what
   is left of the sum.
 
   Windows of different lengths (a plan's credits beside a weekly

@@ -8432,6 +8432,7 @@ function routingPage(part) {
       unsteady: t("its share used doesn't follow magpie's spend closely enough"),
       unpriced: t("some of magpie's calls through it have no known price"),
       none: t("magpie sent nothing through it in this window"),
+      balance: t("its calls may have been paid from its balance"),
     }[w.spendWhy];
     if (spendWhy) return spendWhy;
     return {
@@ -8441,7 +8442,15 @@ function routingPage(part) {
       log: t("its window began before magpie's log"),
       none: t("magpie sent nothing through it in this window"),
       credits: t("its calls may have been paid from credits"),
-    }[w.holdsWhy] || t("not reckoned yet");
+      balance: t("its calls may have been paid from its balance"),
+    }[w.holdsWhy] || (q.from ? t("its calls go through another magpie, whose log this one doesn't have")
+      : w.family ? t("its window counts only some models' calls")
+      : w.pool ? t("the models sharing its window aren't known")
+      : w.aside ? t("using its window up doesn't stop the account")
+      // planSpends: a card naming no account is told only as its
+      // provider's one card, whose every call is its own
+      : !q.user && quotas.filter((x) => !x.from && x.provider === q.provider).length > 1 ? t("it names no account, so which of its provider's calls are its own isn't known")
+      : t("not reckoned yet"));
   }
   // tokenWindows: a card's windows in the order its tokens are tried:
   // the one its bar is (barWindow), then the others, longest first
