@@ -51,6 +51,9 @@ func openLevelZero(dir string, nt *net) (m *levelzero.Model, hasNPU bool, err er
 	if err != nil {
 		return nil, true, err
 	}
+	if npuCrashedBefore(dir, info) {
+		return nil, true, fmt.Errorf("the NPU driver (version %d) crashed magpie before, so the model reads on the CPU until the driver is updated", info.DriverVersion)
+	}
 	path := filepath.Join(dir, "npu", npuHash(info, nt)+".blob")
 	if _, statErr := os.Stat(path); statErr == nil {
 		if m, err := levelzero.Open(path, maxPos, hidden, nt.labels); err == nil {
@@ -65,6 +68,44 @@ func openLevelZero(dir string, nt *net) (m *levelzero.Model, hasNPU bool, err er
 		return nil, true, err
 	}
 	return m, true, nil
+}
+
+// npuCrashed, in dir/npu, names the NPU device and driver version that
+// took magpie down: a fault in a driver ends the whole process, and one
+// that did so once may again, so that driver isn't used until another
+// version is installed (compileNPU, for the new one, removes the file).
+const npuCrashed = "crashed"
+
+// NPUCrashed notes that this computer's NPU driver crashed magpie (a run's
+// trace went through levelzero), so the model in dir reads on the CPU
+// from its next load until the driver changes.
+func NPUCrashed(dir string) error {
+	info, ok, err := levelzero.Probe()
+	if !ok || err != nil {
+		return err
+	}
+	root := filepath.Join(dir, "npu")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(root, npuCrashed), []byte(npuDriverKey(info)), 0o644)
+}
+
+func npuDriverKey(info levelzero.Info) string {
+	return fmt.Sprintf("%#x %d\n", info.DeviceID, info.DriverVersion)
+}
+
+// npuCrashedBefore says this driver is the one NPUCrashed named; a file
+// that can't be read is taken as named too, which costs only speed.
+func npuCrashedBefore(dir string, info levelzero.Info) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "npu", npuCrashed))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false
+	case err != nil:
+		return true
+	}
+	return string(b) == npuDriverKey(info)
 }
 
 func compileNPU(path string, info levelzero.Info, nt *net) error {

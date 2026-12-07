@@ -124,11 +124,25 @@ func Load(dir string) (*Model, error) {
 		m.npu, m.hasNPU, m.NPUErr = openNPU(dir, nt)
 		if m.npu != nil {
 			if err := m.npuAgrees(); err != nil {
+				m.npu.Close()
 				m.npu, m.NPUErr = nil, err
 			}
 		}
 	}
 	return m, nil
+}
+
+// Close lets go of the CoreML program or the NPU graph the model reads
+// on, at once and once, after a window being read on it: one read after
+// is read on the CPU. Whoever loaded the model closes it when it lets the
+// model go; nothing closes it on the garbage collector's say (#9335).
+func (m *Model) Close() {
+	if m.ml != nil {
+		m.ml.Close()
+	}
+	if m.npu != nil {
+		m.npu.Close()
+	}
 }
 
 // logits are the network's scores for ids, from CoreML when it is there
@@ -137,21 +151,25 @@ func Load(dir string) (*Model, error) {
 func (m *Model) logits(ids []int, procs int) []float32 {
 	if m.ml != nil && len(ids) >= coremlMin {
 		lg, err := coremlRead(m.ml, m.net, ids)
-		if err == nil {
+		switch {
+		case err == nil:
 			m.mlFail.Store(nil)
 			return lg
+		case !errors.Is(err, coreml.ErrClosed): // closed is let go, not failed
+			e := err.Error()
+			m.mlFail.Store(&e)
 		}
-		e := err.Error()
-		m.mlFail.Store(&e)
 	}
 	if m.npu != nil && len(ids) >= npuMin {
 		lg, err := npuRead(m.npu, m.net, ids)
-		if err == nil {
+		switch {
+		case err == nil:
 			m.npuFail.Store(nil)
 			return lg
+		case !errors.Is(err, levelzero.ErrClosed):
+			e := err.Error()
+			m.npuFail.Store(&e)
 		}
-		e := err.Error()
-		m.npuFail.Store(&e)
 	}
 	if procs == 0 { // CoreML's reader: a core of cores, and all that are free
 		procs = take(Cores())

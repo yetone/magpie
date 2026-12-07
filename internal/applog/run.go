@@ -149,7 +149,13 @@ func unendedRuns(dir, logPath string, self int) {
 		if tail == nil {
 			tail = logTail(logPath, tailRead)
 		}
-		log.Print(unendedLine(m, crashIn(tail, pid), systemRecord(m)))
+		crash := crashIn(tail, pid)
+		if crash != "" {
+			crashedMu.Lock()
+			crashed = append(crashed, crashTrace(tail, pid))
+			crashedMu.Unlock()
+		}
+		log.Print(unendedLine(m, crash, systemRecord(m)))
 		_ = os.Remove(name)
 	}
 }
@@ -233,6 +239,56 @@ func crashIn(b []byte, pid int) string {
 		}
 	}
 	return ""
+}
+
+// crashed are the traces of the runs found crashed at this start.
+var (
+	crashedMu sync.Mutex
+	crashed   []string
+)
+
+// CrashedIn says a run this start found ended without quitting crashed
+// with frag in its trace, as a function's or a file's path: a native
+// fault in a driver (#9335, Level Zero's on Windows) ends the whole
+// process, and what called it can stop using that driver.
+func CrashedIn(frag string) bool {
+	crashedMu.Lock()
+	defer crashedMu.Unlock()
+	for _, t := range crashed {
+		if strings.Contains(t, frag) {
+			return true
+		}
+	}
+	return false
+}
+
+// crashTraceMax is how much of a crash's trace crashTrace keeps: the
+// goroutine that crashed is written first.
+const crashTraceMax = 64 << 10
+
+// crashTrace is the trace of pid's crash in the log's tail b, from its
+// first line (crashIn's) up to the next start's line, at most
+// crashTraceMax bytes.
+func crashTrace(b []byte, pid int) string {
+	i := bytes.LastIndex(b, []byte(fmt.Sprintf(", pid %d, ", pid)))
+	if i < 0 {
+		return ""
+	}
+	after := b[i:]
+	at := 0
+	if loc := crashFirst.FindIndex(after); loc != nil {
+		at = loc[0]
+	} else if loc := traceFirst.FindIndex(after); loc != nil {
+		at = loc[0]
+	}
+	t := after[at:]
+	if j := bytes.Index(t, []byte(" started (")); j >= 0 {
+		t = t[:j]
+	}
+	if len(t) > crashTraceMax {
+		t = t[:crashTraceMax]
+	}
+	return string(t)
 }
 
 // unendedLine is what the log says of the run m, which ended without

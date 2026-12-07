@@ -258,3 +258,71 @@ func TestEventsOf(t *testing.T) {
 		t.Errorf("cut short: %q", got)
 	}
 }
+
+// A run found crashed is asked about by what its trace went through
+// (#9335: a fault in Level Zero's driver, from its GC cleanup), and only
+// its own trace: not the run before it, nor the one after.
+func TestCrashedIn(t *testing.T) {
+	dir := t.TempDir()
+	logPath := dir + "/magpie.log"
+	trace := strings.Join([]string{
+		"2026/12/03 10:00:00 magpie 0.1.1 started (app, pid 7, windows/amd64); this log: x",
+		"panic: an earlier run's, in pii/guard/coreml",
+		"2026/12/03 10:01:00 magpie 0.1.5866 started (app, pid 8, windows/amd64); this log: x",
+		"Exception 0xc0000005 0x0 0xffffffffffffffff 0x7ffb0776031e",
+		"PC=0x7ffb0776031e",
+		"signal arrived during external code execution",
+		"",
+		"runtime.cgocall(0x7ff6d9b3c2a0, 0xc000a3f1c8)",
+		"syscall.SyscallN(0x7ffb07712345, {0xc000a3f2a8, 0x1, 0x1})",
+		"github.com/yetone/magpie/internal/pii/guard/levelzero.zeCall(0x7ffb07712345, {0xc000a3f2a8, 0x1, 0x1})",
+		"\tD:/a/magpie/magpie/internal/pii/guard/levelzero/levelzero_windows.go:35 +0x52",
+		"github.com/yetone/magpie/internal/pii/guard/levelzero.handles.close({0x1, 0x2, 0x40000006, 0x4})",
+		"\tD:/a/magpie/magpie/internal/pii/guard/levelzero/levelzero_ze.go:563 +0x8d",
+		"runtime.callCleanup",
+		"2026/12/03 12:00:00 magpie 0.1.5867 started (app, pid 9, windows/amd64); this log: x",
+		"2026/12/03 12:00:01 gateway: a line naming internal/redact",
+		"",
+	}, "\n")
+	if err := os.WriteFile(logPath, []byte(trace), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []int{7, 8} {
+		if err := os.WriteFile(markPath(dir, pid), []byte(`{"pid":`+itoa(pid)+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was, wasCrashed := procState, crashed
+	t.Cleanup(func() { procState, crashed = was, wasCrashed })
+	procState = func(pid int) int {
+		if pid == 7 {
+			return procRuns // another magpie beside this one
+		}
+		return procGone
+	}
+	crashed = nil
+	unendedRuns(dir, logPath, 9)
+	if !CrashedIn("pii/guard/levelzero") {
+		t.Errorf("the levelzero crash isn't found: %q", crashed)
+	}
+	for _, other := range []string{"pii/guard/coreml", "internal/redact"} {
+		if CrashedIn(other) {
+			t.Errorf("CrashedIn(%q): another run's line counted", other)
+		}
+	}
+
+	// a run that ended without a crash is no crash in anything
+	crashed = nil
+	quiet := "2026/12/03 10:01:00 magpie 0.1.5866 started (app, pid 8, windows/amd64); this log: x\n" +
+		"2026/12/03 10:01:01 pii: guard at internal/pii/guard/levelzero loaded\n"
+	if err := os.WriteFile(logPath, []byte(quiet), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(markPath(dir, 8), []byte(`{"pid":8}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unendedRuns(dir, logPath, 9)
+	if CrashedIn("pii/guard/levelzero") {
+		t.Errorf("a run with no crash counted: %q", crashed)
+	}
+}

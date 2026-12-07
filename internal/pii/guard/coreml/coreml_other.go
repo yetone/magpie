@@ -22,4 +22,9 @@ func Plan(path string) ([3]float64, error) { return [3]float64{}, errNone }
 
 func Open(path string) (*Model, error) { return nil, errNone }
 
+// ErrClosed is Run's error on a Model that was closed.
+var ErrClosed = errors.New("the CoreML model was closed")
+
+func (*Model) Close() {}
+
 func (*Model) Run(x, mask []float32, s, h, k int) ([]float32, error) { return nil, errNone }

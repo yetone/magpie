@@ -543,8 +543,7 @@ func Compile(ir []byte) ([]byte, error) {
 	return out, nil
 }
 
-// handles holds the native Level Zero resources owned by a Model, kept in a
-// value with no reference back to Model so runtime.AddCleanup can release it.
+// handles holds the native Level Zero resources owned by a Model.
 type handles struct {
 	hCtx   uintptr
 	hGraph uintptr
@@ -555,15 +554,31 @@ type handles struct {
 	oPtr   *float32
 }
 
+// close destroys what h holds, each object before the one it refers to:
+// the command list (which has the graph's execution appended, and through
+// it the graph's arguments) before the queue and the graph, the graph
+// before the memory its arguments point at, all of them before their
+// context. OpenVINO's NPU plugin does the same: a compiled model's graph
+// outlives every infer request's command lists. Before #9335 the graph went
+// first, from a GC cleanup, and Intel's Windows driver read freed memory in
+// zeCommandListDestroy hours after the model was let go (0xc0000005 at
+// address -1). Nothing is destroyed while the queue may still run: one
+// that doesn't finish within syncTimeoutNS is left to the process's end,
+// which is better than freeing what the NPU writes to.
 func (h handles) close() {
-	if h.hGraph != 0 {
-		zeCall(drv.ddi.pfnDestroy, h.hGraph)
+	if h.hQueue != 0 {
+		if r := zeCall(drv.zeCommandQueueSynchronize, h.hQueue, syncTimeoutNS); r != 0 {
+			return
+		}
 	}
 	if h.hList != 0 {
 		zeCall(drv.zeCommandListDestroy, h.hList)
 	}
 	if h.hQueue != 0 {
 		zeCall(drv.zeCommandQueueDestroy, h.hQueue)
+	}
+	if h.hGraph != 0 {
+		zeCall(drv.ddi.pfnDestroy, h.hGraph)
 	}
 	if h.oPtr != nil {
 		zeCall(drv.zeMemFree, h.hCtx, uintptr(unsafe.Pointer(h.oPtr)))
@@ -579,14 +594,35 @@ func (h handles) close() {
 	}
 }
 
-// Model is a compiled NPU graph opened on Level Zero; it is released when
-// the last reference to it is collected.
+// ErrClosed is Run's error on a Model that was closed.
+var ErrClosed = errors.New("the NPU model was closed")
+
+// Model is a compiled NPU graph opened on Level Zero. Close lets it go;
+// nothing else does, so a Model dropped without Close keeps its driver
+// objects until the process ends. A GC cleanup never destroys them: it
+// runs at a time no one chose, on the runtime's goroutine, and that is
+// where #9335's crash was.
 type Model struct {
-	mu     sync.Mutex
+	mu     sync.Mutex // held by Run and Close, so no call is ever on a closed handle
 	hd     handles
+	closed bool
 	s, h   int
 	k      int
 	Device string
+}
+
+// Close destroys the model's Level Zero objects, once, in order (see
+// handles.close), after a Run in flight returns. Run after it is ErrClosed.
+func (m *Model) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.closed = true
+	hd := m.hd
+	m.hd = handles{}
+	hd.close()
 }
 
 // Open loads a native NPU binary blob from path and prepares its execution
@@ -740,9 +776,7 @@ func Open(path string, s, h, k int) (*Model, error) {
 		return fail(zeErr("zeCommandListClose", r))
 	}
 
-	m := &Model{hd: hd, s: s, h: h, k: k, Device: info.Device}
-	runtime.AddCleanup(m, handles.close, hd)
-	return m, nil
+	return &Model{hd: hd, s: s, h: h, k: k, Device: info.Device}, nil
 }
 
 // Run computes logits [s, k] for x [s, h] and mask [s] on the NPU.
@@ -752,6 +786,10 @@ func (m *Model) Run(x, mask []float32, s, h, k int) ([]float32, error) {
 	}
 	out := make([]float32, s*k)
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, ErrClosed
+	}
 	copy(unsafe.Slice(m.hd.xPtr, s*h), x)
 	copy(unsafe.Slice(m.hd.mPtr, s), mask)
 	r := zeCall(drv.zeCommandQueueExecuteCommandLists, m.hd.hQueue, 1, uintptr(unsafe.Pointer(&m.hd.hList)), 0)
@@ -762,7 +800,6 @@ func (m *Model) Run(x, mask []float32, s, h, k int) ([]float32, error) {
 		copy(out, unsafe.Slice(m.hd.oPtr, s*k))
 	}
 	m.mu.Unlock()
-	runtime.KeepAlive(m)
 	if r != 0 {
 		return nil, zeErr("NPU execute", r)
 	}

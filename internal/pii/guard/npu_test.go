@@ -283,6 +283,7 @@ func TestNPUOpenUnderGC(t *testing.T) {
 	if base.npu == nil {
 		t.Fatalf("NPU didn't open: %v", base.NPUErr)
 	}
+	defer base.Close()
 	text := "联系人：张三，电话 13800138000，邮箱 zhangsan@example.com。"
 	want := base.Find(text)
 	if len(want) == 0 {
@@ -324,6 +325,10 @@ func TestNPUOpenUnderGC(t *testing.T) {
 		runtime.KeepAlive(churn)
 		if got := m.Find(text); !reflect.DeepEqual(got, want) {
 			t.Fatalf("iter %d Find = %v, want %v", i, got, want)
+		}
+		m.Close()
+		if got := m.Find(text); !reflect.DeepEqual(got, want) { // on the CPU
+			t.Fatalf("iter %d Find after Close = %v, want %v", i, got, want)
 		}
 	}
 }
@@ -439,5 +444,50 @@ func TestNPUCheckReadsTheProbe(t *testing.T) {
 	}
 	if m.npu != nil || m.NPUErr == nil || m.NPUErr.Error() != "device lost" {
 		t.Fatalf("a failed read: npu %v, %v", m.npu != nil, m.NPUErr)
+	}
+}
+
+// A driver that crashed magpie (#9335) isn't used again: the same device
+// and version read on the CPU, another version is tried (and compileNPU,
+// which sweeps every other file out of npu/, takes the note away with the
+// old blob).
+func TestNPUCrashedDriverNotUsedAgain(t *testing.T) {
+	d := t.TempDir()
+	crashedOn := levelzero.Info{DeviceID: 0x7d1d, DriverVersion: 1101}
+	if npuCrashedBefore(d, crashedOn) {
+		t.Fatal("no note, yet crashed before")
+	}
+	npuDir := filepath.Join(d, "npu")
+	if err := os.MkdirAll(npuDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(npuDir, npuCrashed)
+	if err := os.WriteFile(note, []byte(npuDriverKey(crashedOn)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !npuCrashedBefore(d, crashedOn) {
+		t.Error("the driver that crashed is used again")
+	}
+	updated := crashedOn
+	updated.DriverVersion++
+	if npuCrashedBefore(d, updated) {
+		t.Error("an updated driver is refused")
+	}
+	other := crashedOn
+	other.DeviceID++
+	if npuCrashedBefore(d, other) {
+		t.Error("another device is refused")
+	}
+
+	// a note that can't be read is taken as this driver's: it costs speed,
+	// a crash costs the app
+	if err := os.Remove(note); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(note, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !npuCrashedBefore(d, updated) {
+		t.Error("an unreadable note is taken as no crash")
 	}
 }
