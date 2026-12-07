@@ -109,11 +109,12 @@ type forbidden struct {
 }
 
 // plainForbidden says a reply is a 403 that says nothing of why: no
-// quota, credit, rate, verification, restriction, a model not served.
+// quota, credit, rate, verification, restriction, a model not served, nor
+// the vendor too busy (vendorOverloaded), whose 403 every account meets.
 // Such a 403 may be the key's or the request's.
 func plainForbidden(c candidate, status int, body []byte) bool {
 	return status == http.StatusForbidden && failureOf(c, status, body) == failOther &&
-		!modelRefused(status, body) && !codeAssistModelMissing(c.p, status, body)
+		!vendorOverloaded(status, body) && !modelRefused(status, body) && !codeAssistModelMissing(c.p, status, body)
 }
 
 // plainUnavailable says a reply is a 500, 502 or 503 that says nothing
@@ -494,6 +495,19 @@ var (
 	// RESOURCE_EXHAUSTED. A 5xx's words don't: a relay's 500 "当前模型 …
 	// 负载已经达到上限，请稍后重试" is its load's limit, not the plan's (#1418).
 	quotaCodes = lazyre.New(`(?i)limit reached\|\d{10}\b|usage_limit_reached|RESOURCE_EXHAUSTED`)
+	// demandWords: a vendor saying it is too busy for anyone just now, in
+	// whatever words and under whatever status: AutoClaw's 403 "We're
+	// experiencing high demand right now. Please try again shortly, or
+	// upgrade to a monthly subscription for priority access." (煮酒 on
+	// Discord, 12-07), a model "at capacity", a server "busy" or
+	// "overloaded", 服务器繁忙, 负载过高. Its moment passes; the account
+	// isn't out of anything (demanded). Antigravity's "exhausted your
+	// capacity on this model" is its quota, so capacity alone isn't one.
+	demandWords = lazyre.New(`(?i)high demand|(?:heavy|high|unusually high|increased) (?:load|traffic|volume)|experiencing (?:high|heavy|unusually high|increased) (?:demand|load|traffic|volume)|(?:at|over) capacity|capacity (?:issues?|constraints?)|(?:servers?|service|system|model) (?:is |are )?(?:currently |temporarily )?(?:busy|overloaded)|\boverloaded\b|try again shortly|服务器?(?:繁忙|忙碌)|系统繁忙|负载(?:过高|较高|已满)|访问(?:量|人数)?过(?:多|大)`)
+	// spentSaidWords say an account is out of what it pays for: its balance
+	// (brokeWords) or its allowance used up, which a moment doesn't mend,
+	// busy words beside them or not
+	spentSaidWords = lazyre.New(`(?i)quota|usage.?limit|limit.?reached|(?:hit|reached) your .*limit|limit.{0,24}resets|out of budget|budget.{0,32}(exceeded|exhausted)|` + allowanceSpent + `|额度|用量|套餐|限额|使用上限`)
 	// cutWords: a plugin's own error for the turn its upstream's stream
 	// died mid-call: the model wrote its tool call as text, the text
 	// stopped before the call was whole, and the plugin ends the turn as a
@@ -617,8 +631,25 @@ var proxyDown = lazyre.New(`proxyconnect |socks connect `)
 var recordWords = lazyre.New(`bad record MAC|received record with version|oversized record received|\bEPROTO\b`)
 
 // wordsOf is catalog.Words: an error body as its words are matched, with
-// the strings of a JSON body that escapes what isn't ASCII decoded (#1669).
-func wordsOf(body []byte) []byte { return catalog.Words(body) }
+// the strings of a JSON body that escapes what isn't ASCII decoded (#1669),
+// and without what a plugin adds of its own (pluginGloss).
+func wordsOf(body []byte) []byte {
+	w := catalog.Words(body)
+	if bytes.Contains(w, pluginGloss) {
+		w = bytes.ReplaceAll(w, pluginGloss, nil)
+	}
+	return w
+}
+
+// pluginGloss is what the AutoClaw plugin says of its own after AutoClaw's
+// words, in a 401 or 403 whose sign-in it found good on the wallets route
+// (magpie-community/plugins packages/autoclaw, keptRefusal): how it
+// checked, not why AutoClaw refused. Its "credits" read as the account
+// out of credit (creditWords) whatever AutoClaw had said: "We're
+// experiencing high demand right now" rested each of 煮酒's three accounts
+// half an hour "until someone tops it up", 4,618 credits left (Discord,
+// 12-07). The words are matched without it; the error is shown whole.
+var pluginGloss = []byte("while the credits route takes the same sign-in, so the account is not signed out")
 
 // carriedStatus is the status an error a reply carried under a success
 // status stands for: an `error` event, or a `{"error":{…}}` body, sent
@@ -683,6 +714,16 @@ func failure(status int, body []byte) string {
 	case overflowed(status, body):
 		// Kimi's "exceeded model token limit" is the conversation's
 		// length, not the plan's
+		return failOther
+	case demandRefused(status, body):
+		// the vendor too busy for anyone just now, whatever else it says
+		// ("or upgrade to a monthly subscription for priority access"):
+		// its moment, not the account out of credit or quota (煮酒 on
+		// Discord, 12-07). A 429 is a rate limit's short rest; any other
+		// status rests the model a moment (vendorOverloaded)
+		if status == http.StatusTooManyRequests {
+			return failRate
+		}
 		return failOther
 	case status == 402 && usedUpWords.Match(body) && !creditWords.Match(body) && !bodyHas(body, "insufficient_quota"):
 		// a 402 that says a usage limit and nothing of money is out of
@@ -2441,7 +2482,35 @@ func rateUntilSaid(why, by string, body []byte) bool {
 // 503 "The model is overloaded") — which any account of it would have
 // met alike (saidOverloaded).
 func vendorOverloaded(status int, body []byte) bool {
-	return saidOverloaded(status, string(wordsOf(body)))
+	w := wordsOf(body)
+	return saidOverloaded(status, string(w)) || demandRefused(status, w)
+}
+
+// demandRefused says a refusal, its words w (wordsOf), is the vendor too
+// busy for anyone just now (demanded), under any status but a 401's
+// sign-in or a 402's payment.
+func demandRefused(status int, w []byte) bool {
+	return status >= 400 && status != http.StatusUnauthorized && status != http.StatusPaymentRequired && demanded(w)
+}
+
+// demanded says an error's words (wordsOf) are the vendor too busy for
+// anyone just now (demandWords), and say nothing of a balance or an
+// allowance spent (brokeWords, spentSaidWords). Words in a link don't
+// count.
+func demanded(w []byte) bool {
+	w = urlWords.ReplaceAll(w, nil)
+	return demandWords.Match(w) && !brokeWords.Match(w) && !spentSaidWords.Match(w)
+}
+
+// restFail is how a try's row words the failure its rest r was for: the
+// vendor too busy for the request (vendorOverloaded) says so, as a told
+// failure does (toldFail), where r's Why is failOther, rather than "403 ·
+// failed".
+func restFail(r Rest, status int, body []byte) string {
+	if r.Why == failOther && vendorOverloaded(status, body) {
+		return failOverloaded
+	}
+	return r.Why
 }
 
 // modelCooledDown is a relay's refusal of one model whose pooled

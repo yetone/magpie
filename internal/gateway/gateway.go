@@ -6690,7 +6690,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 				}
 				rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
-				try.Fail, try.Rest = rest.Why, &rest
+				try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 				s.trace.update(tr, func(t *Route) {
 					t.Tries[len(t.Tries)-1] = try
 					t.Order, t.Left = askUnlisted(t.Order, t.Left, c, nextW)
@@ -6778,7 +6778,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			} else {
 				rest = s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
 			}
-			try.Fail, try.Rest = rest.Why, &rest
+			try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 			at := -1
 			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1], at = try, len(t.Tries)-1 })
 			if plain403 || words5xx != "" {
@@ -6836,7 +6836,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				try.Fail, try.Again = failureOf(c, hw.code(), hw.errBody()), wait.Milliseconds()
 				if lastSpent {
 					rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
-					try.Fail, try.Rest = rest.Why, &rest
+					try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 				}
 				if isGroup {
 					// a plain provider's is told as the last one left
@@ -6932,7 +6932,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					resort = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 				}
 				rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
-				try.Fail, try.Rest = rest.Why, &rest
+				try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 				s.trace.update(tr, func(t *Route) {
 					t.Tries[len(t.Tries)-1] = try
 					t.Order = append(slices.Clip(t.Order), nextW...)
@@ -6957,7 +6957,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// quotaHeld still holds keys alone, and autoReset lifts the
 			// rest of an account it spends a reset of
 			rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
-			try.Fail, try.Rest = rest.Why, &rest
+			try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 		} else if last && !held && !hw.passing && hw.failed() && hw.code() == http.StatusTooManyRequests && !hw.turnedAway && try.Fail != failPrompt && failure(hw.code(), hw.errBody()) == failRate && vendorSaidWhen(hw.header, hw.errBody()) {
 			// the last one left is rate limited till a time its vendor
 			// named: it rests till then too, for the agent's retries to be
@@ -6966,7 +6966,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// X). A 429 naming no time rests nobody, as before: a relay's
 			// moment of saturation is asked again
 			rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
-			try.Fail, try.Rest = rest.Why, &rest
+			try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
 		}
 		if !hw.passing && hw.code() == http.StatusTooManyRequests && hw.header.Get("Retry-After") == "" {
 			// the vendor said nothing of when: the agent is told when
@@ -7086,7 +7086,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// and nobody rests, as for that 400 sent before the 200
 			} else if lateRests(call.Error) {
 				rest := s.restAfter(c, call.Status, hw.header, []byte(call.Error))
-				try.Fail, try.Rest = rest.Why, &rest
+				try.Fail, try.Rest = restFail(rest, call.Status, []byte(call.Error)), &rest
 			}
 			if hw.looped == "" && !hw.refusedAfter {
 				// an upstream's error frame that named its status (#4855,
@@ -13642,13 +13642,14 @@ func upstreamDown(status int, body []byte) bool {
 // place, failed, as the Routing page words it: the vendor overloaded
 // (danzi002 on Discord: ChatGPT's 529 server_is_overloaded, on an
 // account with its allowance left, read as "quota used up" beside the
-// last account's usage limit), the agent's prompt turned away, or as
+// last account's usage limit; AutoClaw's 403 "high demand", 煮酒),
+// the agent's prompt turned away, or as
 // failure reads its status and words.
 func toldFail(o *Try) string {
 	switch {
 	case o.errType == turnedAwayErrType:
 		return failPrompt
-	case saidOverloaded(o.Status, string(wordsOf([]byte(o.Error)))):
+	case vendorOverloaded(o.Status, []byte(o.Error)):
 		return failOverloaded
 	}
 	return failure(o.Status, []byte(o.Error))

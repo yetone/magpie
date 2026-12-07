@@ -59,8 +59,9 @@ type busyTry struct {
 }
 
 // busy says whether a failure is one a member may be over in a moment:
-// overloaded, unavailable, timed out, or a rate limit that isn't the
-// plan's or the money's, nor an account's token wall (walled). A proxy
+// overloaded, unavailable, timed out, too busy (demandRefused), or a
+// rate limit that isn't the plan's or the money's, nor an account's
+// token wall (walled). A proxy
 // that refused the connection, a quota used up, response protection's
 // 502, a void cut at its length (cutVoidWords, #2972), an upstream
 // that answered a stream request with a whole reply (didNotStream), or
@@ -75,6 +76,11 @@ func busy(status int, body []byte) bool {
 			!queued(body)
 	case status == 429:
 		return failure(status, body) == failRate && !moneySaid(body) && !walled(body)
+	case demandRefused(status, wordsOf(body)):
+		// the vendor too busy for anyone just now under another status,
+		// AutoClaw's 403 "We're experiencing high demand right now.
+		// Please try again shortly" (煮酒 on Discord, 12-07)
+		return failure(status, body) == failOther && !queued(body)
 	}
 	return false
 }
@@ -85,10 +91,12 @@ func busy(status int, body []byte) bool {
 // spent) is a rate limit whatever billing advice follows: OpenAI's TPM
 // 429 ends "You can increase your rate limit by adding a payment method
 // to your account at https://platform.openai.com/account/billing.", and
-// read as money it was neither asked again nor waited for (#7274).
+// read as money it was neither asked again nor waited for (#7274). So is
+// the vendor too busy for anyone (demanded) whatever it says of buying
+// priority (煮酒 on Discord, 12-07).
 func moneySaid(body []byte) bool {
 	w := wordsOf(body)
-	return creditWords.Match(w) && !minuteRate(w)
+	return creditWords.Match(w) && !minuteRate(w) && !demanded(w)
 }
 
 // queuedWords matches the 503 the Qoder plugin answers when Qoder put a
