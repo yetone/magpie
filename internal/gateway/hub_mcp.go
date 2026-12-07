@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // The MCP hub (#2679): with the Library's switch on, magpie is the one MCP
@@ -1182,7 +1183,7 @@ func (s *Server) hubCall(r *http.Request, agent string, t hubTool, args json.Raw
 		c.Session = keyedSession(v.Key, c.Session)
 	}
 	if t.Roots {
-		c.Roots, c.Client = hubRoots(r, meta), hubClient(r)
+		c.Roots, c.Client = hubRoots(r, meta), hubClient(r, agent)
 	}
 	if !local(r) {
 		c.Base = imageMCPBase(r)
@@ -1365,9 +1366,21 @@ func fileURI(dir string) string {
 }
 
 // hubClient is the product a request's User-Agent starts with
-// (claude-code/2.1.314, codex-mcp-client/0.165.0).
-func hubClient(r *http.Request) string {
-	c, _, _ := strings.Cut(strings.TrimSpace(r.Header.Get("User-Agent")), " ")
+// (claude-code/2.1.314, codex-mcp-client/0.165.0). One that names no
+// product of its own, only an HTTP library or runtime (Pi's and
+// OpenCode's MCP clients fetch as node or Bun), a browser or Electron
+// (PI-Desktop), or nothing, is the agent the router's address is for
+// (HubMCPPath<agent>, the entry magpie wrote into that agent's config),
+// when it is for one: else Magpie Artifacts and Memory keep nobody, and a
+// comment on a page Pi published went to Claude Code (czr on Discord).
+func hubClient(r *http.Request, agent string) string {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	c, _, _ := strings.Cut(ua, " ")
+	if id := HubAgentOf(agent); id != "" {
+		if a := usage.AgentOf(ua); a == "other" || usage.IsLibrary(a) {
+			return id
+		}
+	}
 	return c
 }
 

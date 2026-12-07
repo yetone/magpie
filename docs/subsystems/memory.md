@@ -129,7 +129,9 @@ still judges by `fromBrowser`.
   answer sent as an event stream, answering a server's roots/list
   (`TestToolMemoryThroughTheGateway`, #6049).
 - Behind the [MCP router](mcp-router.md) the hub passes the caller in the
-  call's `_meta` instead (`HubRootsMeta`, `HubClientMeta`;
+  call's `_meta` instead (`HubRootsMeta`, `HubClientMeta`; a client whose
+  User-Agent names no agent of its own is the agent the router's address
+  is for, `hubClient`;
   `TestMemoryMCPHubMetaNamesTheProject`).
 - Without a folder the server can't name the project, nor the agent without
   a client name: such a save says so instead of guessing, and a save with

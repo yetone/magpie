@@ -24,7 +24,8 @@ package library
 // and the call carries them to it, in _meta (imageMeta). An agent in WSL
 // is given it directly still, run in the distro, whose paths it takes.
 // magpie's memory server (isMemory) is sent the same, for the project and
-// the agent a memory is kept for. A
+// the agent a memory is kept for, and so is Magpie Artifacts' publish, for
+// the agent and folder a version is kept with (wantsCaller). A
 // server the user keeps direct (Server.Hub, #4382) is each agent's own
 // too: a command that reads its project from the folder it starts in, or
 // keeps a session's state. What a server lists is kept until it says its
@@ -441,9 +442,17 @@ func ownRoute(s *Server) string {
 	return ""
 }
 
-// wantsCaller is whether a call of s is made with the calling agent's
-// roots and name (imageMeta): magpie's image and memory servers.
-func wantsCaller(s *Server) bool { return isSelf(s) || isMemory(s) }
+// wantsCaller is whether a call of tool on s is made with the calling
+// agent's roots and name (imageMeta): magpie's image and memory servers,
+// and Magpie Artifacts' publish, which keeps who published a version and
+// the folder it worked in, so a comment on the page goes back to that
+// agent's session. The router runs `magpie mcp artifacts` once, in
+// magpie's own folder, so its bridge names neither (czr on Discord: a
+// page Pi published through the router was sent to Claude Code, in the
+// user's home). Its other tools read no folder and keep no agent.
+func wantsCaller(s *Server, tool string) bool {
+	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && tool == artifactPublish)
+}
 
 // visitorServers are ss without those the hub's caller of ctx isn't
 // given (gateway.HubVisitor): the gateway leaves them out too, and this
@@ -489,7 +498,7 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 				if json.Unmarshal(t["name"], &name) != nil || name == "" || slices.Contains(s.DisabledTools, name) {
 					continue
 				}
-				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s), Wait: s.callWait()})
+				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Wait: s.callWait()})
 			}
 		}()
 	}
@@ -525,7 +534,7 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 		return nil, errors.New("the tool is turned off in magpie's Library")
 	}
 	var meta map[string]any
-	if wantsCaller(s) {
+	if wantsCaller(s, tool) {
 		meta = imageMeta(gateway.HubCallerOf(ctx))
 	}
 	if c := gateway.HubCallerOf(ctx); c.Base != "" && serverKey(s) == artifactsKey {
@@ -561,8 +570,8 @@ func keepsSession(s *Server) bool {
 	return len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "browser"
 }
 
-// imageMeta is the _meta a call of magpie's image or memory server is
-// made with:
+// imageMeta is the _meta a call of magpie's image or memory server, or
+// Magpie Artifacts' publish, is made with:
 // the calling agent's roots, which it saves into, and its name, which its
 // requests go under.
 func imageMeta(c gateway.HubCaller) map[string]any {

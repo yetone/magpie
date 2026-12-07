@@ -900,6 +900,71 @@ func TestHubTellsMagpieArtifactsWhereAnAgentAwayIs(t *testing.T) {
 	}
 }
 
+// Magpie Artifacts' publish is told the calling agent's roots and name,
+// as Magpie Memory is: the router runs `magpie mcp artifacts` once, in
+// magpie's own folder, so its bridge names neither, and a page Pi
+// published through the router was kept with no agent and magpie's
+// folder, its comments sent to Claude Code (czr on Discord). Its other
+// tools, which keep no agent and read no folder, ask nothing and are
+// told nothing; an agent away is told its address with them.
+func TestHubTellsMagpieArtifactsPublishItsCaller(t *testing.T) {
+	h := hubSandbox(t)
+	setPiVersion(t, "1.8.0")
+	write(t, filepath.Join(h, ".pi/agent/mcp.json"), `{"mcpServers": {}}`)
+	list := filepath.Join(t.TempDir(), "tools.json")
+	write(t, list, `{"jsonrpc":"2.0","result":{"tools":[{"name":"publish_artifact"},{"name":"read_artifact"},{"name":"artifact_data"}]}}`)
+	art := fakeStdio(t, "ok", map[string]string{"MAGPIE_FAKE_MCP_TOOLS": list})
+	art.Name, art.Args, art.Agents = ArtifactsServerName, []string{"mcp", "artifacts"}, []string{"pi"}
+	ok(t)(SaveServer("", *art))
+	ok(t)(SetMCPHub(true))
+	hub := theHub{}
+	ctx := context.Background()
+
+	tools := hub.Tools(ctx, "pi")
+	if len(tools) != 3 {
+		t.Fatalf("pi's tools %v", hubNames(tools))
+	}
+	for _, x := range tools {
+		if x.Roots != (x.Tool == "publish_artifact") {
+			t.Errorf("%s/%s: roots asked %v", x.Server, x.Tool, x.Roots)
+		}
+	}
+	caller := gateway.WithHubCaller(ctx, gateway.HubCaller{Roots: []string{"file:///work/proj"}, Client: "pi"})
+	res, err := hub.Call(caller, "pi", ArtifactsServerName, "publish_artifact", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/client":"pi","magpie/roots":["file:///work/proj"]}`) {
+		t.Errorf("publish called as %q", got)
+	}
+	// an agent that answers no roots: none, never the bridge's own folder
+	res, err = hub.Call(gateway.WithHubCaller(ctx, gateway.HubCaller{Client: "pi"}), "pi", ArtifactsServerName, "publish_artifact", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/client":"pi","magpie/roots":[]}`) {
+		t.Errorf("publish with no roots called as %q", got)
+	}
+	// away: no roots of this computer, its address beside the name
+	away := gateway.WithHubCaller(ctx, gateway.HubCaller{Client: "pi", Base: "http://magpie:3425"})
+	res, err = hub.Call(away, "pi", ArtifactsServerName, "publish_artifact", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/base":"http://magpie:3425","magpie/client":"pi","magpie/roots":[]}`) {
+		t.Errorf("publish away called as %q", got)
+	}
+	for _, tool := range []string{"read_artifact", "artifact_data"} {
+		res, err := hub.Call(caller, "pi", ArtifactsServerName, tool, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hubText(t, res); strings.Contains(got, "meta=") {
+			t.Errorf("%s was told the caller: %q", tool, got)
+		}
+	}
+}
+
 // The router runs one Magpie Browser for every agent behind it, so each
 // call names its caller's session in _meta, for the browser to keep each
 // caller in a tab of its own; another server is sent no session, and a
