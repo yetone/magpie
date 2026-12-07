@@ -1,11 +1,16 @@
 package gui
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
@@ -114,5 +119,88 @@ func TestTrayTimesInTheZoneSet(t *testing.T) {
 	}
 	if n := summed(); n != 1 {
 		t.Errorf("system: Today summed %d times within LA's day, want 1", n)
+	}
+}
+
+// The Usage page's Context tab reads the Routing history's day files,
+// which the gateway names by the zone set (gateway.HistoryZone), so it
+// asks for the days by that zone too: today's routes in the set zone's
+// file were left out when the computer's day was another. The computer
+// is held at UTC-11 and the zone set at UTC+14, a day apart at every
+// hour; the routes go in the set zone's today and tomorrow, so the test
+// can't cross a midnight between writing and reading.
+func TestContextDaysInTheZoneSet(t *testing.T) {
+	sandboxHome(t)
+	old := served.Swap(nil)
+	t.Cleanup(func() { served.Store(old) })
+	behind, err1 := time.LoadLocation("Pacific/Pago_Pago")
+	ahead, err2 := time.LoadLocation("Pacific/Kiritimati")
+	if err1 != nil || err2 != nil {
+		t.Skip(err1, err2)
+	}
+	testenv.Zone(t, behind)
+	s := settings.Load()
+	s.TimeZone = "Pacific/Kiritimati"
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(gateway.HistoryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(ahead)
+	for _, d := range []time.Time{now, now.AddDate(0, 0, 1)} {
+		line := `{"id":7,"model":"m","provider":"p","done":true}` + "\n"
+		if err := os.WriteFile(filepath.Join(gateway.HistoryDir(), d.Format("2006-01-02")+".jsonl"), []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recs, _ := contextRecs(httptest.NewRequest("GET", "/api/context", nil), 1)
+	if len(recs) != 1 || recs[0].ID != 7 {
+		t.Fatalf("today's routes in the zone set: %+v", recs)
+	}
+}
+
+// usage:day, the day card's read, counts the days of the zone set
+// whatever zone the page's frame names (the browser's: tzshim.js is the
+// window's only), and names that zone in its answer for the page's own
+// clock, the card's "issued" time (JackyFill on X: a magpie set to
+// Asia/Shanghai on a computer in another zone). With none set it is the
+// zone the frame named, and the answer names none. Every clock the read
+// takes is held.
+func TestPluginPageDayInTheZoneSet(t *testing.T) {
+	on, _ := dayPlugin(t)
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Skip(err)
+	}
+	testenv.Zone(t, la)
+	// 01:00 UTC on Dec 7: 09:00 on Dec 7 in Shanghai, 17:00 on Dec 6 in
+	// Los Angeles
+	call := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	held := usage.Clock
+	usage.Clock = func() time.Time { return call.Add(time.Hour).In(time.Local) }
+	t.Cleanup(func() { usage.Clock = held })
+	usage.Append(usage.Record{Time: call, Agent: "claude", Provider: "relay", Model: "m", Input: 10, Status: 200})
+	h := pageMux()
+	for _, c := range []struct{ set, day, zone string }{
+		{"Asia/Shanghai", "2026-12-07", "Asia/Shanghai"},
+		{"", "2026-12-06", ""},
+	} {
+		s := settings.Load()
+		s.TimeZone = c.set
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		w := pagePost(h, "/api/plugin-pages/read", map[string]any{"spec": on, "read": "usage:day", "params": map[string]any{"tz": "America/Los_Angeles"}})
+		var day struct {
+			Date, Today, Zone string
+			Calls             int
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &day) != nil {
+			t.Fatalf("usage:day: %d %s", w.Code, w.Body)
+		}
+		if day.Date != c.day || day.Today != c.day || day.Calls != 1 || day.Zone != c.zone {
+			t.Errorf("zone set %q: date %s, today %s, %d calls, zone %q; want %s, 1 call, zone %q", c.set, day.Date, day.Today, day.Calls, day.Zone, c.day, c.zone)
+		}
 	}
 }

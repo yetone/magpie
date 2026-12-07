@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -138,6 +139,19 @@ const dayForm = "2006-01-02"
 // and which are over or too old. A variable for the tests.
 var historyClock = time.Now
 
+// historyDay is the day t falls on in this magpie's zone: Settings › Usage
+// › Advanced › Time zone when it is set, else the computer's, as before
+// (settings.Location). A route's file, today's for the prune and the live
+// page's tallies are all cut there, so the Routing page's days are the ones
+// the page names them by (tzshim.js): a magpie on a server in UTC set to
+// Asia/Shanghai put a request at 07:00 in Shanghai under yesterday
+// (JackyFill on X). Days written before the zone changed keep their files.
+func historyDay(t time.Time) string { return t.In(HistoryZone()).Format(dayForm) }
+
+// HistoryZone is the zone the history's days are cut in, for a reader that
+// names its files by day (the Context tab).
+func HistoryZone() *time.Location { return settings.Location() }
+
 // saveRoute adds a done route to its day. Errors are swallowed: keeping
 // the history must never break a call.
 func saveRoute(r Route) {
@@ -153,7 +167,7 @@ func saveRoute(r Route) {
 	if os.MkdirAll(dir, 0o755) != nil {
 		return
 	}
-	f, err := os.OpenFile(dayAppendPath(dir, r.Time.Local().Format(dayForm)), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(dayAppendPath(dir, historyDay(r.Time)), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
@@ -183,14 +197,14 @@ func pruneHistory(dir string, now time.Time) {
 			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
-	today := now.Local().Format(dayForm)
+	today := historyDay(now)
 	for _, d := range historyFiles(dir) {
 		if d.day < today && !strings.HasSuffix(d.path, ".gz") {
 			gzipFile(d.path)
 		}
 	}
 	capToday(dir, today)
-	oldest := now.Local().AddDate(0, 0, -historyDays+1).Format(dayForm)
+	oldest := now.In(HistoryZone()).AddDate(0, 0, -historyDays+1).Format(dayForm)
 	days := historyFiles(dir)
 	// the days that are over, held to historyBytes: today's file isn't
 	// counted, being kept whatever its size and written plain, at many
@@ -688,7 +702,7 @@ func tallyKey(w Weighed) string {
 // hundreds of MB (#3383), read whole once at most. What it returns is a
 // copy, written out after the lock is let go.
 func DayTallies() map[string]Tally {
-	day := historyClock().Local().Format(dayForm)
+	day := historyDay(historyClock())
 	history.mu.Lock()
 	defer history.mu.Unlock()
 	var files []dayFile

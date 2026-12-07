@@ -104,11 +104,23 @@ func pageDay(params map[string]any) (any, error) {
 	}
 	// a cost as Settings shows a sum of several providers': in USD, or in
 	// CNY at the rate known now
-	cur := settings.Load().TotalCostIn()
+	st := settings.Load()
+	cur := st.TotalCostIn()
+	// the zone the days were cut in when it is this magpie's own (Settings ›
+	// Usage › Advanced › Time zone), for the page's clock: a page's frame
+	// keeps the browser's zone (tzshim.js is the window's only), so the
+	// day card issued a day of the set zone at the computer's hour, a day
+	// before it (JackyFill on X). "" with none set, when the days are the
+	// zone the page named, its own.
+	zone := ""
+	if settings.ValidTimeZone(st.TimeZone) {
+		zone = st.TimeZone
+	}
 	return struct {
 		usageapi.Day
 		Icons    map[string]pageIcon `json:"icons"`
 		Currency string              `json:"currency"`
 		Rate     float64             `json:"rate"` // CNY per USD, 0 when unknown
-	}{d, icons, cur, currentFX().Rate}, nil
+		Zone     string              `json:"zone,omitempty"`
+	}{d, icons, cur, currentFX().Rate, zone}, nil
 }
