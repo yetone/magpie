@@ -56,6 +56,9 @@ func TestHistoryDaysInTheZoneSet(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			// a narrowWhenRead an earlier test left reads time.Now, so
+			// time.Local, while Zone swaps it
+			narrowing.Wait()
 			testenv.Zone(t, c.computer)
 			setZone(c.set)
 			saveRoute(route(1))
