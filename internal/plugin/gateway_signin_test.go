@@ -61,3 +61,36 @@ export function onSignIn(ev, ctx) {
 		t.Fatalf("a sign-in-only hook stopped the request hooks: %s", body)
 	}
 }
+
+// An onSignIn that runs after the host's start has its whole budget, as a
+// request hook has (#7379): the host's start, held 6s here by the hook's
+// module, eats none of it. When the RPC's 11s counted the start too, a
+// hook of 10000 that took 7s was aborted at 5s.
+func TestGatewaySignInHookAfterSlowStart(t *testing.T) {
+	sandbox(t)
+	out := filepath.Join(t.TempDir(), "signins.jsonl")
+	spec := gatewayFixture(t, `import fs from "node:fs";
+await new Promise(resolve => setTimeout(resolve, 6000));
+export async function onSignIn(ev, ctx) {
+  await new Promise(resolve => setTimeout(resolve, 7000));
+  fs.appendFileSync(ctx.options.out, JSON.stringify({aborted: ctx.signal.aborted}) + "\n");
+}`)
+	if err := SetOptions(spec, map[string]any{"out": out, "gatewayTimeoutMs": 10000}); err != nil {
+		t.Fatal(err)
+	}
+	GatewaySignIn(t.Context(), SignInEvent{Provider: "codex", ProviderName: "Codex", Account: "me@example.com", State: "signed-out"})
+	deadline := time.Now().Add(40 * time.Second)
+	for {
+		b, _ := os.ReadFile(out)
+		if strings.Contains(string(b), "\n") {
+			if got := strings.TrimSpace(string(b)); got != `{"aborted":false}` {
+				t.Fatalf("onSignIn was cut inside its budget: %s", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("onSignIn never ran")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

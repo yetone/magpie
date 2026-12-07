@@ -254,12 +254,14 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 	if !HasGateway() {
 		return nil
 	}
-	// The whole run is bounded by the hooks' budget and a second; starting
-	// the host within it by the eleven seconds it always had. With the
-	// default budget (at most 10s) the two are one deadline, as before.
-	total, cancel := context.WithTimeout(ctx, gatewayWait())
-	defer cancel()
-	start, cancelStart := context.WithTimeout(total, gatewayStart)
+	// Starting the host (or waiting for one starting) is bounded by the
+	// eleven seconds it always had, and the hooks' RPC then by their budget
+	// and a second. The RPC's wait starts once the host has started: the
+	// host's chain counts its budget from when it has the request, so a
+	// wait that counted the start too gave up while the chain still had
+	// time, and a first request after a slow start lost every hook's
+	// change, the ones done in time too (#7379).
+	start, cancelStart := context.WithTimeout(ctx, gatewayStart)
 	defer cancelStart()
 	checkList()
 	// Provider discovery may already be starting the shared host. Wait within
@@ -276,6 +278,8 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 	if err != nil || start.Err() != nil {
 		return nil
 	}
+	total, cancel := context.WithTimeout(ctx, gatewayWait())
+	defer cancel()
 	var out struct {
 		ID        string          `json:"id"`
 		Token     string          `json:"token"`
@@ -364,16 +368,15 @@ type SignInEvent struct {
 
 // GatewaySignIn hands ev to every request hook's onSignIn, without waiting
 // for them: the host is started if it isn't, within the request hooks'
-// eleven seconds, and the hooks have their budget. Nothing is done for a
-// user with no hooks.
+// eleven seconds, and the hooks then have their budget, as in GatewayBegin.
+// Nothing is done for a user with no hooks.
 func GatewaySignIn(ctx context.Context, ev SignInEvent) {
 	if !HasGateway() {
 		return
 	}
 	total := gatewayWait()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), total)
-		defer cancel()
+		ctx := context.WithoutCancel(ctx)
 		start, cancelStart := context.WithTimeout(ctx, gatewayStart)
 		defer cancelStart()
 		checkList()
@@ -385,6 +388,8 @@ func GatewaySignIn(ctx context.Context, ev SignInEvent) {
 		if err != nil {
 			return
 		}
+		ctx, cancel := context.WithTimeout(ctx, total)
+		defer cancel()
 		_ = h.call(ctx, "gatewayRequest", map[string]any{"operation": "signIn", "event": ev}, nil)
 	}()
 }

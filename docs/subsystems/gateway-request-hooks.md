@@ -108,12 +108,15 @@ isn't an integer gets the default. The request hook chain's budget is the hooks'
 timeouts summed within two to ten seconds, or the longest hook's own timeout when
 that is longer, so a slow deep recall configured for 15 seconds gets them (#5890,
 plugins#926). Starting the host, including waiting for one already starting
-during provider discovery, is bounded to eleven seconds; the whole run (startup
-and the request RPC) to the budget plus one second, never under eleven seconds
-(`gatewayWait` in `gateway.go`, which mirrors host.js's `gatewayTimeout` and
-`gatewayBudget`). With every hook at 10000 ms or less both are the one
-eleven-second limit they always were. The first request waits within that budget
-rather than skipping its hook because startup holds the host lock. Client cancellation aborts the wait
+during provider discovery, is bounded to eleven seconds; the request RPC, from
+when the host has started, to the budget plus one second, never under eleven
+seconds (`gatewayWait` in `gateway.go`, which mirrors host.js's `gatewayTimeout`
+and `gatewayBudget`). The host's chain counts its budget from when it has the
+request, so the RPC's wait starts there too: when it counted the start as well,
+a first request after a slow start lost every hook's change, the ones done in
+time included (#7379). `GatewaySignIn` waits the same way. The first request
+waits for the start rather than skipping its hook because startup holds the
+host lock. Client cancellation aborts the wait
 and request-hook I/O. Hooks run in
 plugin order. Failure keeps the last accepted request; diagnostics contain fixed
 outcome codes and byte counts rather than private content.
