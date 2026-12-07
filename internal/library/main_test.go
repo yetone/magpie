@@ -35,6 +35,7 @@ func TestMain(m *testing.M) {
 	// Codex given its servers by their commands, as the tests expect;
 	// mcp_run_test.go turns it on
 	runOn = false
+	nativeDelivery = false // no test runs an agent's plugin command but its own fake
 	code := testenv.Run(m)
 	forgetProbes()
 	if left := leftDownloads(tmp); len(left) > 0 && code == 0 {

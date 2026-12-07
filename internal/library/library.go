@@ -557,6 +557,9 @@ func changeLocked(f func(l *Library) error, mcp bool) (*Result, error) {
 	} else {
 		res = l.sync()
 	}
+	// a plugin given to or taken from an agent with plugins of its own
+	// is installed or taken out there in the background (plugin_native.go)
+	l.kickNative()
 	return res, l.save()
 }
 

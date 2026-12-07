@@ -227,8 +227,21 @@ func (l *Library) claudeAside() func() {
 
 // claudeHubNatives are the plugins Claude Code loads natively where the
 // hub serves agent id, in project p or (nil) user-wide: none for any
-// other agent.
+// other agent but Codex, which has the plugins magpie installed in it
+// as its own (plugin_native.go), user-wide.
 func (l *Library) claudeHubNatives(id string, p *Project) map[string]string {
+	if id == "codex" {
+		var out map[string]string
+		for _, name := range codexMagpiePlugins("") {
+			if l.plugin(name) != nil {
+				if out == nil {
+					out = map[string]string{}
+				}
+				out[name] = name + "@" + nativeMarket
+			}
+		}
+		return out
+	}
 	if id != "claude" {
 		return nil
 	}

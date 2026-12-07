@@ -539,6 +539,11 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 				kept = append(kept, f)
 				continue
 			}
+			if ns, _, ok := strings.Cut(f.Name, ":"); ok && noun == "command" && filepath.Base(filepath.Dir(f.Path)) == ns {
+				// a plugin's folder of commands, once empty (a folder
+				// with something in it isn't removed)
+				os.Remove(filepath.Dir(f.Path))
+			}
 			res.changed(id)
 			continue
 		}

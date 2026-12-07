@@ -127,6 +127,7 @@ func (l *Library) syncMCPOnly() *Result {
 			if claudeCode(t) {
 				defer l.claudeAside()()
 			}
+			defer l.nativeAside(t)()
 			l.cindyLeftovers(t, b, res)
 			l.syncMCP(t, b, res)
 		}()
@@ -190,6 +191,8 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 				// (claude_native_overlap.go)
 				defer l.claudeAside()()
 			}
+			// nor one magpie installed in its own plugins (plugin_native.go)
+			defer l.nativeAside(t)()
 			l.syncInstructions(t, all, b, res, true)
 			l.cindyLeftovers(t, b, res)
 			l.syncMCP(t, b, res)
@@ -227,7 +230,10 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 			switch {
 			case t.Desktop != nil:
 				if !first {
-					steps = append(steps, func(l *Library) { l.syncDesktopSkills(t, res) })
+					steps = append(steps, func(l *Library) {
+						defer l.nativeAside(t)()
+						l.syncDesktopSkills(t, res)
+					})
 				}
 			case t.OMB != "":
 				// after Claude Code's and Codex's, whose folders its
@@ -240,6 +246,7 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 					if claudeCode(t) {
 						defer l.claudeAside()()
 					}
+					defer l.nativeAside(t)()
 					l.syncSkills(t, res, all)
 				})
 			}
@@ -306,6 +313,10 @@ func Sync() (*Result, error) {
 	if err := step(func(l *Library) { all = Targets(); gone = l.held(all); npxDirs = l.npxDirs() }); err != nil {
 		return nil, err
 	}
+	// the plugins given whole to the agents with plugins of their own,
+	// by their commands, without the lock; the steps after leave their
+	// parts out there (plugin_native.go)
+	syncNative(all, res)
 	for _, f := range syncSteps(all, gone, b, res) {
 		if err := step(f); err != nil {
 			return nil, err

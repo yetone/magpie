@@ -8317,7 +8317,7 @@ magpie.plugin("library", (ctx) => {
   ].filter(Boolean).join(" · ");
 
   function renderPlugins(body) {
-    body.append(intro(t("A Claude Code plugin is skills, MCP servers, hooks and subagents in one package. Install it once: magpie gives each part to the agents you pick, and you turn the plugin on, off or remove it as a whole. Its parts also show under their own tabs.")));
+    body.append(intro(t("A Claude Code plugin is skills, MCP servers, hooks and subagents in one package. Install it once: Claude Code, Claude Desktop and Codex get it as a plugin, other agents its parts, and you turn it on, off or remove it as a whole. Its parts also show under their own tabs.")));
     body.append(pluginFind());
     const all = shownAgents();
     const plugins = lib.plugins || [];
@@ -8544,6 +8544,12 @@ magpie.plugin("library", (ctx) => {
     // Claude Code loads it natively, so magpie leaves Claude Code out of
     // its parts: each hook would run twice (jinpwng on X)
     if (p.claudeNative) who.append(el("div", "sub lib-plnative", t("Claude Code loads {id} itself, so magpie gives it none of this", { id: p.claudeNative })));
+    // given whole, as the agent's own plugin, not as loose skills
+    // (plugin_native.go; jtbbtnt54249 on X)
+    if (p.native?.length) {
+      const names = p.native.map((id) => lib.agents?.find((a) => a.id === id)?.name || id);
+      who.append(el("div", "sub lib-plnative lib-plwhole", t("Installed in {agents} as a plugin", { agents: names.join(", ") })));
+    }
     // Update on the row, as a skill's: the spinner in its place while it
     // fetches, then whether anything changed
     const acts = el("div", "lib-rowacts");

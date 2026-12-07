@@ -230,7 +230,8 @@ func codexNative() []NativePlugin {
 		projects = codexProjects(conf.Projects)
 	}
 	for _, m := range markets {
-		if !m.IsDir() || strings.HasPrefix(m.Name(), ".") {
+		// magpie's own, its library's plugins (plugin_native.go)
+		if !m.IsDir() || strings.HasPrefix(m.Name(), ".") || m.Name() == nativeMarket {
 			continue
 		}
 		plugins, _ := os.ReadDir(filepath.Join(cache, m.Name()))
@@ -582,7 +583,7 @@ func claudeNative() []NativePlugin {
 	var out []NativePlugin
 	for _, id := range slices.Sorted(maps.Keys(doc.Plugins)) {
 		name, market, ok := strings.Cut(id, "@")
-		if !ok || name == "" {
+		if !ok || name == "" || market == nativeMarket {
 			continue
 		}
 		for _, e := range doc.Plugins[id] {

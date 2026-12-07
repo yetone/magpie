@@ -1862,6 +1862,9 @@ type PluginView struct {
 	// while it is given to Claude Code too: magpie gives Claude Code none
 	// of its parts (claude_native_overlap.go)
 	ClaudeNative string `json:"claudeNative,omitempty"`
+	// Native are the agents magpie installed it in as a plugin of their
+	// own, whole (plugin_native.go)
+	Native []string `json:"native,omitempty"`
 	// Check is what the last check for updates found of it
 	// (plugin_check.go)
 	Check *PluginCheck `json:"check,omitempty"`
@@ -1870,10 +1873,12 @@ type PluginView struct {
 func (l *Library) pluginsView() []PluginView {
 	out := []PluginView{}
 	natives := l.claudeNatives("")
+	given := nativeGiven()
 	for _, b := range l.Plugins {
-		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name)}
-		if slices.Contains(b.Agents, "claude") {
-			v.ClaudeNative = natives[b.Name]
+		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name), Native: given[b.Name]}
+		if id := natives[b.Name]; slices.Contains(b.Agents, "claude") && !strings.HasSuffix(id, "@"+nativeMarket) {
+			// magpie's own install of it is Native's
+			v.ClaudeNative = id
 		}
 		// the parts the user took out one by one aren't listed as its
 		c := *b

@@ -4,7 +4,9 @@
 // row in a project's card, where Claude Code loads it for that project;
 // given to Claude Code user-wide while a project loads it natively too, the
 // project's row says it runs twice there. A plugin Claude Code doesn't load
-// has no note. Every language, both engines, at 420 and 1100; nothing
+// has no note. One magpie installed in Claude Code and Codex as their own
+// plugin (plugin_native.go, jtbbtnt54249 on X) says that, by the agents'
+// names. Every language, both engines, at 420 and 1100; nothing
 // wider than the window. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -29,6 +31,7 @@ const lib = () => ({
     plugin("acme-kit", { agents: ["claude", "codex"], hooks: ["acme-kit:Stop"], skills: ["tdd"], claudeNative: "acme-kit@acme-market-with-a-long-name" }),
     plugin("tidy", { agents: ["claude"], hooks: ["tidy:Stop"] }),
     plugin("plain", { skills: ["plain"] }),
+    plugin("whole", { agents: ["claude", "codex"], skills: ["w"], native: ["claude", "codex"] }),
   ],
   projects: [{ dir: DIR, name: "app", copy: false, skills: {}, placed: [], servers: {}, subagents: {}, wrote: {},
     plugins: { "acme-kit": ["claude", "codex"], plain: ["codex"] },
@@ -45,6 +48,7 @@ function tr(lang, key, vars = {}) {
   return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 }
 const NATIVE = "Claude Code loads {id} itself, so magpie gives it none of this";
+const WHOLE = "Installed in {agents} as a plugin";
 const TWICE = "Claude Code loads {id} itself in this project too, so here it runs twice: take Claude Code off the plugin to stop it";
 
 function server(lang) {
@@ -100,6 +104,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row("acme-kit").waitFor();
         assert.equal((await row("acme-kit").locator(".lib-plnative").textContent()).trim(), tr(lang, NATIVE, { id: "acme-kit@acme-market-with-a-long-name" }));
         for (const n of ["tidy", "plain"]) assert.equal(await row(n).locator(".lib-plnative").count(), 0, `${n} is noted`);
+        assert.equal((await row("whole").locator(".lib-plwhole").textContent()).trim(), tr(lang, WHOLE, { agents: "Claude Code, Codex" }));
+        assert.equal(await row("acme-kit").locator(".lib-plwhole").count(), 0, "acme-kit is said installed whole");
 
         const card = v.locator(".lib-project");
         await card.locator(".lib-projhead").click();
