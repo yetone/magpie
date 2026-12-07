@@ -8,7 +8,8 @@ import (
 )
 
 // addresses= gives a Remote magpie its other addresses (evjohnicu on X),
-// comma or space apart; empty clears them; another provider is told it
+// and a provider added with its own base URL its backups (acezan on
+// Discord), comma or space apart; empty clears them; a preset is told it
 // has none to take.
 func TestAddressesPair(t *testing.T) {
 	p := provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset}
@@ -22,7 +23,14 @@ func TestAddressesPair(t *testing.T) {
 		t.Errorf("cleared: %q %v", p.Addresses, err)
 	}
 	r := provider.Provider{ID: "relay", Chat: "https://relay.example.com/v1"}
-	if err := applyPairs(&r, []string{"addresses=http://10.0.0.1"}); err == nil {
-		t.Error("a relay took other addresses")
+	if err := applyPairs(&r, []string{"addresses=https://backup.example.com/v1 http://10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"https://backup.example.com/v1", "http://10.0.0.1"}; !slices.Equal(r.Addresses, want) {
+		t.Errorf("relay: %q, want %q", r.Addresses, want)
+	}
+	o := provider.Provider{ID: "openrouter", Preset: "openrouter"}
+	if err := applyPairs(&o, []string{"addresses=http://10.0.0.1"}); err == nil {
+		t.Error("a preset took other addresses")
 	}
 }

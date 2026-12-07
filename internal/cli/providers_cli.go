@@ -82,9 +82,10 @@ const providerUsage = `usage:
                                           (service_tier flex, 在线推理（低优）) where a request names no tier;
                                           flex=off, the default, at Ark's default
                                           addresses=<url>[,<url>…], on a Remote magpie, its other addresses (the same
-                                          computer through Tailscale, EasyTier…): a request goes to the one that
-                                          last answered, and on to the next when it takes no connection;
-                                          addresses= clears them
+                                          computer through Tailscale, EasyTier…), and on a provider added with its
+                                          own base URL, its backup base URLs, typed as the base URL is: a request
+                                          goes to the one that last answered, and on to the next only when it
+                                          takes no connection (an error or a 5xx answer stays); addresses= clears them
                                           upstream-providers=on, on a Remote magpie, names its models by the
                                           provider serving each there (Claude · Office › RelayA); off, the
                                           default, as that magpie's own list names them
@@ -245,6 +246,9 @@ const providerUsage = `usage:
        magpie provider set office addresses=http://100.101.2.3:3425,http://10.144.0.2:3425
                                    (Advanced › Other addresses: the office magpie through Tailscale and
                                     EasyTier, asked when its own address takes no connection)
+       magpie provider set my-relay addresses=https://backup.relay.example.com/v1
+                                   (Advanced › Other addresses: the relay's backup, asked at the same paths
+                                    when its base URL takes no connection)
        magpie provider set my-relay search=yes
                                    (the relay answers Claude Code's WebSearch and Codex's web search itself, web_search
                                     and web.run's /alpha/search: those go to it as sent, not through magpie's search)
@@ -1552,9 +1556,12 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			}
 		case "addresses":
 			// a Remote magpie's other addresses (Provider.Addresses,
-			// evjohnicu on X); empty clears them
-			if !p.IsRemoteMagpie() {
-				return fmt.Errorf("addresses are a Remote magpie's; %s is not one", p.ID)
+			// evjohnicu on X), or the backup base URLs of a provider added
+			// with a base URL of the user's own (acezan on Discord); empty
+			// clears them. A preset's, a subscription's and a plugin's
+			// address is its vendor's.
+			if p.Account != nil || p.IsVertex() || p.Preset != "" && !p.IsRemoteMagpie() {
+				return fmt.Errorf("addresses are a Remote magpie's or a provider's added with its own base URL; %s is neither", p.ID)
 			}
 			p.Addresses = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
 		case "upstream-providers":

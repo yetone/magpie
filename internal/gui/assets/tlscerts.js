@@ -73,8 +73,10 @@ window.tlsCertRows = function ({ p, pr, draft, at, certTakes, http1Takes, onHTTP
     rows.push(row);
     show(() => { for (const e of row) e.style.display = onHTTPS() ? "" : "none"; });
   }
-  // a Remote magpie's other addresses (evjohnicu on X), first
-  if ((p?.preset || pr?.id) === "remote-magpie" && !p?.account) rows.push(addressesRow(p, draft));
+  // a Remote magpie's other addresses (evjohnicu on X), or a provider of
+  // the user's own's backup base URLs (acezan on Discord), first
+  const remote = (p?.preset || pr?.id) === "remote-magpie";
+  if (p ? !!p.takesAddresses : remote || !pr) rows.push(addressesRow(p, draft, remote));
   const takes = certTakes() || (p ? !!p.takesServerPin || (!!p.preset && !p.account) : !!pr) && (p?.preset || pr?.id) !== "google-vertex";
   if (takes) rows.push(pinRow({ p, pr, draft, certTakes, addressOf, asTyped, show, save: keep }));
   if (certTakes()) {
@@ -121,18 +123,21 @@ function resolveRow(draft) {
 }
 
 // addressesRow: the same magpie reached other ways (Tailscale, EasyTier…),
-// one per line; a request goes to the one that last answered, and on to
-// the next when it takes no connection (provider.Addresses).
-function addressesRow(p, draft) {
+// or a provider of the user's own's backup base URLs, one per line; a
+// request goes to the one that last answered, and on to the next when it
+// takes no connection (provider.Addresses).
+function addressesRow(p, draft, remote) {
   draft.addresses ??= [...(p?.addresses || [])];
   const box = el("textarea", "words other-addresses");
   box.rows = 2;
   box.spellcheck = false;
   box.value = draft.addresses.join("\n");
-  box.placeholder = "http://100.101.2.3:3425";
+  box.placeholder = remote ? "http://100.101.2.3:3425" : "https://backup.example.com/v1";
   box.onkeydown = (e) => e.stopPropagation();
   box.oninput = () => { draft.addresses = box.value.split(/[\s,]+/).filter(Boolean); };
-  return field(t("Other addresses"), box, t("The same magpie reached another way, such as Tailscale or EasyTier, one per line. When an address takes no connection, the next is tried."));
+  return field(t("Other addresses"), box, remote
+    ? t("The same magpie reached another way, such as Tailscale or EasyTier, one per line. When an address takes no connection, the next is tried.")
+    : t("Backup base URLs, one per line. When an address takes no connection, the next is tried; an error the server answers is not sent elsewhere."));
 }
 
 function pinRow({ p, pr, draft, certTakes, addressOf, asTyped, show, save }) {

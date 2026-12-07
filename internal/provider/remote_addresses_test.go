@@ -12,7 +12,7 @@ import (
 // A Remote magpie's other addresses (evjohnicu on X) are kept as its
 // address is, however typed: a bare host and port is http, an API's path
 // comes off, each once, none the same as its own; what can't be asked is
-// refused. Another provider keeps none.
+// refused. A preset keeps none (a custom provider's: custom_addresses_test.go).
 func TestRemoteMagpieOtherAddressesSaved(t *testing.T) {
 	azureHome(t)
 	err := Save(Provider{ID: "office", Preset: RemoteMagpiePreset, Key: "sk-magpie-x", Chat: "192.168.1.20:3425",
@@ -43,8 +43,8 @@ func TestRemoteMagpieOtherAddressesSaved(t *testing.T) {
 	if err := Save(Provider{ID: "office", Preset: RemoteMagpiePreset, Key: "sk-magpie-x", Chat: "192.168.1.20:3425", Addresses: many}); err == nil {
 		t.Errorf("%d addresses saved", len(many))
 	}
-	if q := normalize(Provider{ID: "relay", Chat: "https://relay.example.com/v1", Addresses: []string{"http://10.0.0.1"}}); q.Addresses != nil {
-		t.Errorf("a relay kept %q", q.Addresses)
+	if q := normalize(Provider{ID: "openrouter", Preset: "openrouter", Key: "sk-or", Addresses: []string{"http://10.0.0.1"}}); q.Addresses != nil {
+		t.Errorf("a preset kept %q", q.Addresses)
 	}
 }
 

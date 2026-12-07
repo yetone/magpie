@@ -39,7 +39,10 @@ func (p Provider) Via(ctx context.Context) context.Context {
 	}
 	if roots := p.failoverRoots(); len(roots) > 1 {
 		ctx = netproxy.WithFailover(ctx, roots...)
-		ctx = netproxy.WithVouch(ctx, p.vouch())
+		if p.IsRemoteMagpie() {
+			// a provider of the user's own is sent to the addresses they gave it
+			ctx = netproxy.WithVouch(ctx, p.vouch())
+		}
 	}
 	cert, key, ca := p.ClientCert, p.ClientKey, p.ServerCA
 	if !p.TakesClientCert() {
