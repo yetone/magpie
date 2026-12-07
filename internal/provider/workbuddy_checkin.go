@@ -454,8 +454,10 @@ func wbCheckinFailed(err error) WorkBuddyCheckin {
 // unanswered is Bun's and Node's words for a fetch that got no reply: no
 // name lookup, no connection, or one closed or mangled before the answer
 // (EPROTO: Bun 1.4.4's word for a TLS stream broken under it, which 1.4.3
-// said as ECONNRESET).
-var unanswered = lazyre.New(`\b(ECONNRESET|EPROTO|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ConnectionRefused|ConnectionClosed|FailedToOpenSocket)\b|Unable to connect|socket connection was closed unexpectedly`)
+// said as ECONNRESET), or one that waited past its own timeout
+// (AbortSignal.timeout: "The operation timed out." in Bun, "The operation
+// was aborted due to timeout" in Node; undici's connect timeout).
+var unanswered = lazyre.New(`\b(ECONNRESET|EPROTO|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ConnectionRefused|ConnectionClosed|FailedToOpenSocket|UND_ERR_CONNECT_TIMEOUT)\b|Unable to connect|socket connection was closed unexpectedly|The operation timed out|The operation was aborted due to timeout`)
 
 // CheckInWorkBuddy checks each WorkBuddy (China) account in use in for
 // today now, those not in yet, and says how each stands.

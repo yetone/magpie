@@ -254,3 +254,21 @@ func TestPluginCheckinFailedAnswerWithNoReplyIsOffline(t *testing.T) {
 		t.Fatalf("three minutes on, asked %v; want wake-a three times, vendor-b once", asked)
 	}
 }
+
+// A fetch that waited past its own AbortSignal.timeout got no reply either,
+// in Bun's words and Node's, so a plugin's failed answer carrying them is
+// offline (#9366); a vendor's refusal that says it is busy is not.
+func TestUnansweredTakesFetchTimeouts(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"The operation timed out.":                               true,
+		"TimeoutError: The operation was aborted due to timeout": true,
+		"fetch failed: UND_ERR_CONNECT_TIMEOUT":                  true,
+		"getaddrinfo ENOTFOUND copilot.tencent.com":              true,
+		"活动太火爆，请稍后再试":                                            false,
+		"request timed out, please try again later":              false,
+	} {
+		if got := unanswered.MatchString(msg); got != want {
+			t.Errorf("%q: unanswered %v, want %v", msg, got, want)
+		}
+	}
+}
