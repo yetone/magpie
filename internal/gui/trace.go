@@ -124,6 +124,11 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 	}
 	owners := routeSessions(need, loose)
 	pub := publicRefs()
+	// the agent each is drawn under: a client the user counts as an agent
+	// on the Usage page (Count as an agent…) is that agent here too, by the
+	// same reader. Set last: the titles and owners above go by the
+	// client's own name, as the gateway does
+	reported := usage.ReportingAs()
 	for _, r := range routes {
 		r = publicRoute(r, pub)
 		if looseRoute(r) {
@@ -155,6 +160,7 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 		if priced {
 			alone = routeAlone(r.Model, recs, sum.Unpriced)
 		}
+		r.Agent = reported(r.Agent)
 		out = append(out, routeJSON{Route: r, SessionTitle: name, Cost: sum.Cost, Priced: priced, Unpriced: sum.Unpriced, Alone: alone})
 	}
 	return out
