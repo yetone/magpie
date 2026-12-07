@@ -295,7 +295,11 @@ function places() {
       landAt($(sel(id)), go, v);
     } });
   };
-  tabs("library", LIB_TABS, (id) => `#view-library .lib-tabs .opt[data-seg="${id}"]`);
+  const libOff = (() => {
+    if (typeof window.libraryUntaken === "function") return window.libraryUntaken();
+    try { return new Set((localStorage.getItem("magpie.libUntaken") || "").split(",").filter(Boolean)); } catch { return new Set(); }
+  })();
+  tabs("library", LIB_TABS.filter(([id]) => !libOff.has(id)), (id) => `#view-library .lib-tabs .opt[data-seg="${id}"]`);
   tabs("usage", USE_TABS, (id) => `#usageTab .opt[data-seg="${id}"]`);
   if (pageOn("providers")) {
     for (const p of providers?.providers || []) {
