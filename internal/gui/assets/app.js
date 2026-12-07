@@ -23833,20 +23833,35 @@ function renderCrumb(items) {
   const c = $("#crumb");
   if (!c || c.hidden) return;
   const parts = [];
+  let up = -1, to;
   if (view === "settings") parts.push($("#prefs .side-l").textContent);
   else {
     const b = $(`#nav button[data-view="${tabOf(view)}"]`);
     let gl = b?.previousElementSibling;
     while (gl && !gl.matches(".nav-gl")) gl = gl.previousElementSibling;
     if (gl) parts.push(gl.textContent);
+    // a page under another's tab follows it (Routing groups / Group
+    // gallery), and the tab's part goes back to it, as the page's own back
+    // does: scrolled down, that is gone (chen on Discord)
+    if (b && b.dataset.view !== view) up = parts.length, to = b.dataset.view;
     // a plugin's page's tab has its own title, not one translated here
     if (b) parts.push((b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || "");
-    // a page under another's tab follows it (Routing groups / Group gallery)
-    if (b && b.dataset.view !== view) parts.push(t(pageName(view)));
+    if (up >= 0) parts.push(t(pageName(view)));
   }
   const on = items.find((b) => b.classList.contains("on"));
   if (on) parts.push(on.textContent.trim().split(" · ")[0]);
-  c.replaceChildren(...parts.flatMap((p, i) => i ? [el("i", "", "/"), el(i === parts.length - 1 ? "b" : "span", "", p)] : [el(parts.length === 1 ? "b" : "span", "", p)]));
+  const part = (p, i) => {
+    if (i === up) {
+      const u = el("button", "crumb-up", p);
+      u.type = "button";
+      u.onclick = () => show(to);
+      return u;
+    }
+    return el(i === parts.length - 1 ? "b" : "span", "", p);
+  };
+  // read aloud only with a button in it: else #pageTitle says it all
+  c.ariaHidden = up < 0 ? "true" : null;
+  c.replaceChildren(...parts.flatMap((p, i) => i ? [el("i", "", "/"), part(p, i)] : [part(p, i)]));
 }
 // the gateway at the sidebar's foot, boot.js's until providers says (#3429)
 var sideGwAt = window.bootPrefs?.sideGateway;
