@@ -1042,9 +1042,13 @@ removed by the `session_id` the helper's init line names (`dropOneOff`),
 so the folder's project doesn't fill with "hi"s. The helper is told when
 its caller stops waiting (`claudetui.DeadlineEnv`, the context's deadline
 less `oneOffMargin`, at most a quarter of what is left) and ends then on
-its own, saying what Claude Code hadn't done and its last screen ("Claude
-Code hadn't drawn /usage's panel in the 16.9s its caller waits for it:
-…"). Killed at the deadline instead, it said nothing, and on Windows the
+its own, saying what Claude Code hadn't done and the rows under its
+prompt, or that nothing was drawn ("Claude Code hadn't drawn /usage's
+panel in the 16.9s its caller waits for it; under the prompt: …"). That
+line never quotes the screen itself: at a deadline the prompt and the
+transcript hold the message and the answer under way, and the line is in
+the stderr tail the 502 carries; the screen goes on the `screen|` rows
+after it, which `unscreened` drops (`late`, #9355). Killed at the deadline instead, it said nothing, and on Windows the
 reading's error was "exit status 1" alone. A run that still says nothing
 is "Claude Code's interactive mode said nothing before magpie stopped
 waiting for it" (`oneOffErr`), and the card says the reason
