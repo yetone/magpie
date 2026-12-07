@@ -513,7 +513,14 @@ variable of its own.**
 - #2949 (TestHeldClock) and #4360 (testenv.Zone's cleanup) are the same
   race and still open. testenv.Zone waits for its own stand-ins only, not
   for whatever another test left running.
-- Seen 1× (2026-11-12).
+- 12-07: 4a49c29217 added TestHistoryDaysInTheZoneSet to internal/gateway
+  with testenv.Zone, where a request's narrowWhenRead waits up to a
+  minute after its test. It went red under -race on ubuntu CI at
+  c68b6cfa4d against one an earlier test left. 5216611303 waits on
+  `narrowing` first, red with a leftover reader injected and green with
+  the wait; the history code still reads time.Local, so the next
+  leftover reader races it again.
+- Seen 2× (2026-11-12, 2026-12-07).
 
 **Work added to a path every request or poll takes is costed at that
 rate and at its largest input** is in the code standards since 12-02. See
