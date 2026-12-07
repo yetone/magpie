@@ -1817,6 +1817,9 @@ type responsesDecoder struct {
 	// output_index: an upstream whose ids change per event (Copilot's)
 	// does the same item done by another (#2974)
 	addedID map[int]string
+	// thought: a summary part of the open reasoning item has given text,
+	// so the next part is set apart from it
+	thought bool
 }
 
 // rCall is a function_call item added before its arguments came (#3985):
@@ -2038,6 +2041,7 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 		}
 		if ev.Item.Type == "reasoning" {
 			// an item of its own, by the id the upstream gave it (#1445)
+			d.thought = false
 			emit(Event{Kind: KThinkStart, ID: ev.Item.ID})
 			if d.addedID == nil {
 				d.addedID = map[int]string{}
@@ -2049,8 +2053,20 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 	case "response.output_text.delta":
 		d.endCall(emit)
 		emit(Event{Kind: KText, Text: ev.Delta})
+	case "response.reasoning_summary_part.added":
+		// a summary comes in parts, each a heading and its paragraph; a
+		// client given them as one text is given them apart, as the
+		// Responses readers set them (pi-ai's adds "\n\n" a part), not
+		// one part's heading run on into the last one's sentence
+		if d.thought {
+			d.thought = false
+			emit(Event{Kind: KThink, Text: "\n\n"})
+		}
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 		d.endCall(emit)
+		if ev.Delta != "" && ev.Type == "response.reasoning_summary_text.delta" {
+			d.thought = true
+		}
 		emit(Event{Kind: KThink, Text: ev.Delta})
 	case "response.function_call_arguments.delta":
 		if d.giving == nil {
