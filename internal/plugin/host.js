@@ -1579,6 +1579,16 @@ function makeClient() {
         if (typeof id === "string") await removeAuth(keyFor(id))
         return { data: true }
       },
+      // magpie's own: lock({path: {id}}, fn) runs fn(stored) holding the
+      // account's renewal lock (underRenewLock) and gives what fn gives.
+      // An older magpie answers it with a stub that never calls fn, so a
+      // plugin knows it is there by fn having run.
+      lock: async (opts, fn) => {
+        if (typeof fn !== "function") throw new TypeError("auth.lock takes a function to run")
+        const id = opts?.path?.id ?? opts?.id
+        if (typeof id !== "string") return fn(undefined)
+        return underRenewLock(keyFor(id), fn)
+      },
     },
     tui: {
       showToast: async (opts) => {
@@ -3499,12 +3509,19 @@ function renewal(provider, key) {
   r = renew(provider, key, a).finally(() => {
     renewing.delete(key)
     // nor does magpie stop it in the middle of one (host.go's stop)
-    send({ event: "renewing", count: renewing.size })
+    tellRenewing()
     done()
   })
   renewing.set(key, r)
-  send({ event: "renewing", count: renewing.size })
+  tellRenewing()
   return r
+}
+
+// tellRenewing tells magpie how many renewals are under way: magpie's own
+// (renewing) and those a plugin makes in a request under the account's
+// renewal lock (renewLocking), which a stopped host is let finish alike.
+function tellRenewing() {
+  send({ event: "renewing", count: renewing.size + renewLocking })
 }
 
 // fresh renews the sign-in at key when it is due, waiting at most
@@ -3636,6 +3653,53 @@ function changed(now, was) {
   return !now || secretOf(now) !== secretOf(was) || now.access !== was.access
 }
 
+// A plugin that renews a sign-in itself, inside a request (WorkBuddy's
+// renewal before a request once its token is a day old, its renewal after
+// a 401), spent the refresh token outside the lock above: two hosts of one
+// magpie (one restarted while the old one finishes its calls, a CLI's) each
+// spent it, and a vendor that spends one once revoked the whole sign-in
+// (plugins#332, #8763, plugins#2156). And a host stopped in the middle
+// was killed two seconds in, the vendor having spent the old token and the
+// new one never saved. So the plugin is offered client.auth.lock({path:
+// {id}}, fn): fn(stored) runs holding the account's renewal lock, stored
+// being the sign-in as plugin-auth.json holds it now (read past authSeen),
+// so a token another host renewed and saved meanwhile is taken rather than
+// spent again. What fn saves (auth.set) is saved before the lock is let go.
+// It counts as a renewal while it runs: the host doesn't exit, nor magpie
+// kill it, in the middle of one. Called again for the same account within
+// fn, or from magpie's own renewal (auth.refresh, which holds the lock
+// already), it runs fn at once.
+let renewLocking = 0
+const renewHeld = new AsyncLocalStorage() // the accounts whose lock is held here
+const heldWith = (key) => new Set([...(renewHeld.getStore() ?? []), key])
+
+async function underRenewLock(key, fn) {
+  const stored = () => {
+    let all
+    try {
+      all = readAuthState().all
+    } catch {
+      // refused for a moment: the last good read, this host's writes in it
+      all = readAuth()
+    }
+    const v = all[key]
+    return v === undefined ? undefined : structuredClone(v)
+  }
+  if (renewHeld.getStore()?.has(key)) return fn(stored())
+  const unlock = await lockRenew(key)
+  pending++
+  renewLocking++
+  tellRenewing()
+  try {
+    return await renewHeld.run(heldWith(key), () => fn(stored()))
+  } finally {
+    unlock()
+    renewLocking--
+    tellRenewing()
+    done()
+  }
+}
+
 async function renew(provider, key, a) {
   const was = readAuth()[key]
   const at = renewAt(a, was)
@@ -3666,7 +3730,7 @@ async function renewLocked(provider, key, a, was) {
   const held = unsaved.get(key)
   let got = held && held.secret === secretOf(was) ? held.fields : undefined
   try {
-    got ??= await inScope(provider, key, () => a.refresh(JSON.parse(JSON.stringify(was)), provider))
+    got ??= await renewHeld.run(heldWith(key), () => inScope(provider, key, () => a.refresh(JSON.parse(JSON.stringify(was)), provider)))
   } catch (e) {
     // the token was spent by a host that didn't wait for this one's lock
     // (a magpie from before it) and saved what it got: not signed out

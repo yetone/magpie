@@ -1,14 +1,17 @@
 package plugin
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -112,6 +115,165 @@ func inbandSend(ctx context.Context, account string) error {
 	}
 	io.ReadAll(res.Body)
 	return res.Body.Close()
+}
+
+// begun counts the renewals the plugin began, in every host.
+func begun(logf string) int {
+	b, _ := os.ReadFile(logf)
+	return strings.Count(string(b), "start ")
+}
+
+// TestInBandOtherHost is the second host of TestInBandRenewOnceAcrossHosts:
+// it says "ready" once its host runs, and on "go" sends a request on the
+// account and says "sent".
+func TestInBandOtherHost(t *testing.T) {
+	account := os.Getenv("MAGPIE_INBAND_OTHER")
+	if account == "" {
+		t.Skip("run by TestInBandRenewOnceAcrossHosts")
+	}
+	t.Cleanup(Settle)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if _, err := get(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("ready")
+	if line, _ := bufio.NewReader(os.Stdin).ReadString('\n'); line != "go\n" {
+		t.Fatalf("told %q", line)
+	}
+	if err := inbandSend(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("sent")
+}
+
+// plugins#332, yetone/magpie#8763, plugins#2156: a plugin that renews a
+// sign-in inside a request (WorkBuddy's) did so outside magpie's renewal
+// lock, so two hosts of one magpie (one restarted while the old one
+// finishes its calls) each spent the refresh token, and the vendor revoked
+// the whole sign-in. Two hosts, one store: the first host's exchange is
+// held until the second has begun its renewal. The token is exchanged
+// once, nothing is revoked, and both requests go with the new token.
+func TestInBandRenewOnceAcrossHosts(t *testing.T) {
+	sandbox(t)
+	v := newFamilyVendor(t)
+	v.hold = make(chan struct{})
+	release := sync.OnceFunc(func() { close(v.hold) })
+	t.Cleanup(release)
+	logf := filepath.Join(t.TempDir(), "renewals")
+	t.Setenv("INBAND_LOG", logf)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	key := inbandAccount(t, ctx)
+
+	other := exec.Command(os.Args[0], "-test.run=^TestInBandOtherHost$", "-test.count=1", "-test.v")
+	other.Env = append(os.Environ(), "MAGPIE_INBAND_OTHER="+key)
+	stdin, _ := other.StdinPipe()
+	stdout, _ := other.StdoutPipe()
+	other.Stderr = os.Stderr
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+	lines := make(chan string, 64)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	expect := func(want string) {
+		t.Helper()
+		for l := range lines {
+			if l == want {
+				return
+			}
+		}
+		t.Fatalf("the other host ended before %q", want)
+	}
+	expect("ready")
+
+	sent := make(chan error, 1)
+	go func() { sent <- inbandSend(ctx, key) }()
+	<-v.arrived // this host's exchange, held
+	io.WriteString(stdin, "go\n")
+	for begun(logf) < 2 {
+		if ctx.Err() != nil {
+			t.Fatal("the other host never began its renewal")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	release()
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	expect("sent")
+	if err := other.Wait(); err != nil {
+		t.Fatalf("the other host: %v", err)
+	}
+
+	exchanges, auths, revoked := v.state()
+	if len(exchanges) != 1 || revoked {
+		t.Errorf("exchanges = %v, revoked %v: want r1 once", exchanges, revoked)
+	}
+	if len(auths) != 2 || auths[0] != "Bearer a-r2" || auths[1] != "Bearer a-r2" {
+		t.Errorf("requests went with %v, want the new token twice", auths)
+	}
+	if a := raceStored(key); a["refresh"] != "r2" || a["access"] != "a-r2" {
+		t.Errorf("kept %v", a)
+	}
+}
+
+// A host stopped (a plugin updated, magpie updating itself) once the
+// request a plugin was renewing a sign-in in was given up on was killed
+// two seconds in: the vendor had spent the old refresh token, the new one
+// was never saved, and the next renewal sent the spent one again. A
+// renewal under client.auth.lock is let finish and saved.
+func TestStopLetsAnInBandRenewalEnd(t *testing.T) {
+	sandbox(t)
+	v := newFamilyVendor(t)
+	v.hold = make(chan struct{})
+	release := sync.OnceFunc(func() { close(v.hold) })
+	t.Cleanup(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	key := inbandAccount(t, ctx)
+	h, err := get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	callCtx, giveUp := context.WithCancel(ctx)
+	sent := make(chan error, 1)
+	go func() { sent <- inbandSend(callCtx, key) }()
+	<-v.arrived // the exchange, held: the vendor has spent r1
+	giveUp()
+	<-sent
+	// the plugin's renewal under client.auth.lock is one magpie hears of
+	// from the host's output, which a busy machine reads late; a renewal
+	// outside it never is
+	heard, stopHearing := context.WithTimeout(ctx, 30*time.Second)
+	defer stopHearing()
+	for h.renewing.Load() == 0 {
+		if heard.Err() != nil {
+			t.Fatal("magpie never heard the host is renewing in-band")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Restart stops the host, and waits for it, when no call holds it
+	go Restart()
+	// the vendor answers only after a host not renewing was killed
+	time.Sleep(stopWait + time.Second)
+	release()
+	select {
+	case <-h.dead:
+	case <-ctx.Done():
+		t.Fatal("the stopped host never ended")
+	}
+	if a := raceStored(key); a["refresh"] != "r2" || a["access"] != "a-r2" {
+		t.Fatalf("kept %v: the renewed token was lost with the host", a)
+	}
 }
 
 // A host that saved a renewed sign-in and then had plugin-auth.json

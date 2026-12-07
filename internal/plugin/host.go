@@ -1027,7 +1027,9 @@ func (h *host) alive() bool {
 // stopWait is how long a stopped host has to finish its calls; while it
 // is renewing a sign-in it has up to stopRenewing in all, since a vendor
 // that rotates its refresh token has already spent the old one, and the
-// account is signed out unless the new one is saved.
+// account is signed out unless the new one is saved. A renewal a plugin
+// makes in a request under client.auth.lock counts too (host.js'
+// tellRenewing).
 var (
 	stopWait     = 2 * time.Second
 	stopRenewing = 15 * time.Second
