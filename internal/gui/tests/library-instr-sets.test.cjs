@@ -132,7 +132,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await work.locator(".lib-setfor .lib-ag[aria-pressed=\"true\"]").evaluateAll((cs) => cs.map((c) => c.dataset.agent)), ["codex"]);
           assert.equal(await page.locator(`${view} .lib-set`).nth(0).locator(".lib-setfor").count(), 0, "a set for every agent names none");
           await work.click();
-          const chips = page.locator(`${view} .lib-setagents .lib-ag`);
+          const chips = page.locator(`${view} .lib-setagents .lib-ag[data-agent]`);
           await chips.first().waitFor();
           assert.deepEqual(await chips.evaluateAll((cs) => cs.map((c) => c.dataset.agent + ":" + c.getAttribute("aria-pressed"))), ["claude:false", "codex:true"]);
           // the row stays within the page at every width
