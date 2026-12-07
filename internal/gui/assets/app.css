@@ -3167,7 +3167,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* the providers in no group under an Ungrouped header among the groups
    (pv-gnone, chen on Discord). A group's grip, in the margin before its
    name, is drawn as a row's is, with the pointer on the header (always on
-   a touch screen); held, the header stays under the pointer with its rows
+   a touch screen); it or the name (from a mouse) held, the header stays under the pointer with its rows
    tucked away, and a row can be taken into another group or onto a folded
    one's header (pv-drop) */
 #view-providers .pv-ghead { position: relative; }
@@ -3178,7 +3178,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 }
 #view-providers.pv-picking .pv-ggrip { display: none; }
 #view-providers .pv-ghead.dragging { border-radius: 6px; background: var(--card); box-shadow: 0 0 0 6px var(--card), 0 0 0 7px var(--line), 0 8px 20px 4px rgba(20, 22, 30, .12); }
-#view-providers.pv-lifting, #view-providers.pv-lifting .pv-ggrip { cursor: var(--grabbing); user-select: none; -webkit-user-select: none; }
+#view-providers.pv-lifting, #view-providers.pv-lifting :is(.pv-ggrip, .pv-ghead .fold) { cursor: var(--grabbing); user-select: none; -webkit-user-select: none; }
 #view-providers.pv-lifting .list { overflow: visible; }
 #view-providers.pv-lifting .list:not(:has(> :not(.dragging, [hidden]))) { border-color: transparent; background: none; }
 #view-providers.pv-lifting :is(#pvGroups > *, #providers, #offHead, #offProviders, .list > .row.provider) { transition: transform .2s cubic-bezier(.23, 1, .32, 1); }

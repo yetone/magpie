@@ -12,7 +12,7 @@
 // routing, the providers' ids and the order they are tried in never read
 // them. A provider switched off stays in its group, dimmed, after the
 // ones on there, so a provider is always where it was put. A group's grip
-// drags it, or Alt+↑/↓ moves it, among the groups; a row's logo drags it
+// or its name drags it, or Alt+↑/↓ moves it, among the groups; a row's logo drags it
 // anywhere in the list, into another group, out of one, or onto a folded
 // group's header, and the place it is let go sets the one order every
 // provider is tried in, as before (Alt+↑/↓ moves it among its own
@@ -129,7 +129,14 @@
     };
     h.append(grip);
     b.append(el("span", "label", name), el("span", "note"), svg(CHEV_R, 11, 1.6));
-    b.onclick = () => fold(id);
+    // its name drags it too (chen on Discord: the grip is a few pixels
+    // wide), from a mouse or pen once it has moved 4px, so a click still
+    // folds it and a finger still scrolls the page; not while picking,
+    // which hides the grip, nor while searching, which disables the fold
+    b.onpointerdown = (e) => {
+      if (e.pointerType !== "touch" && !b.disabled && !$("#view-providers.pv-picking")) liftGroup(e, b, h);
+    };
+    b.onclick = () => { if (!b.dataset.dragged) fold(id); };
     if (!g) return h.append(b), h;
     more.append(svg(DOTS, 14, 2.4));
     more.setAttribute("aria-label", t("Rename or delete {name}", { name: g.name }));
@@ -385,9 +392,9 @@
   // a group, or Ungrouped: its rows tucked away while its header is held,
   // before the first other header whose middle is under the pointer, or
   // last
-  function liftGroup(e, grip, h) {
+  function liftGroup(e, handle, h) {
     const box = $("#pvGroups");
-    lift(e, grip, h, (y) => ({ list: box, before: [...box.children].find((x) => x !== h && x.matches(".pv-ghead:not([hidden])") && y < lay(x).mid) || null }), (_, slot) => {
+    lift(e, handle, h, (y) => ({ list: box, before: [...box.children].find((x) => x !== h && x.matches(".pv-ghead:not([hidden])") && y < lay(x).mid) || null }), (_, slot) => {
       const ids = [...box.children].filter((x) => x === slot || x !== h && x.matches(".pv-ghead")).map((x) => (x === slot ? h : x).dataset.group);
       return () => ids.join() !== order().join() && arrange(ids);
     }, [h.nextElementSibling]);
