@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // keyed is a vendor that says which key each request came with, and
@@ -54,11 +55,13 @@ func fresh(t *testing.T) {
 	if !describedAll(describedWithin) {
 		t.Error("an image description an earlier test began was still being made 10s later")
 	}
-	home := t.TempDir() // no agent signed in
+	// testenv's folders name what is left in them, and the goroutine
+	// writing it, when one is written after the test (#9282)
+	home := testenv.TempDir(t) // no agent signed in
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows finds the home there
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", testenv.TempDir(t))
+	t.Setenv("XDG_CACHE_HOME", testenv.TempDir(t))
 	// after the test's own cleanups have let its vendors answer, and
 	// before HOME is given back
 	t.Cleanup(func() {
