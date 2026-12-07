@@ -236,7 +236,12 @@ type Provider struct {
 	// ThisDevice keeps the provider on this computer: sync never sends it
 	// out, and what another computer's sync brings neither replaces nor
 	// removes it. For a local model that exists only here (treydtw on X).
+	// A provider served on this computer's loopback is kept here without
+	// it, unless SyncLocal (OnThisDevice).
 	ThisDevice bool `json:"thisDevice,omitempty"`
+	// SyncLocal syncs a provider served on loopback all the same: the user
+	// turned Only on this device off for it (OnThisDevice).
+	SyncLocal bool `json:"syncLocal,omitempty"`
 
 	// MaxConcurrency is how many requests may be out at the vendor at once
 	// on each of its keys or accounts (Discord, Lemon: a Codex account is

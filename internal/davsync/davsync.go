@@ -1177,7 +1177,8 @@ func collect(c Config) (backup.Bundle, error) {
 		s := settings.Load()
 		b.Settings = &s
 	}
-	// a provider kept on this computer (Provider.ThisDevice) never goes out
+	// a provider kept on this computer (Provider.OnThisDevice: marked so,
+	// or on its loopback) never goes out
 	b.Providers, b.Order = provider.SyncedOnly(b.Providers, b.Order)
 	if !c.Agents {
 		b.Agents = nil
@@ -1812,6 +1813,15 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	libOff := c.libOff()
 	moved := !slices.Equal(kept, st.Here) || st.Settings != c.ProviderSettingsHere || !slices.Equal(libOff, st.LibHere)
 	keep, afterW := withLib(withSettings(withHere(own, kept), c.ProviderSettingsHere), libOff), withLib(withSettings(withHere(after, kept), c.ProviderSettingsHere), libOff)
+	if c.syncs("providers") {
+		// the providers kept here: the server's copies of them go up as
+		// they were, never without them (keepTheirsOfHere)
+		ids, err := provider.KeptHere()
+		if err != nil {
+			return err
+		}
+		keep = withProviders(keep, ids)
+	}
 	L := hashesOwn(local, prev)
 	// parts left out at the last sync and synced now: joined again
 	var rejoin []string

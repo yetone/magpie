@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/backup"
@@ -187,6 +188,91 @@ func hereOf(c Config, b backup.Bundle) []string {
 	return slices.Compact(slices.Sorted(slices.Values(b.Settings.AgentsHere)))
 }
 
+// providerOwn, in an own set, names a provider kept on this computer
+// (provider.OnThisDevice): providerOwn+id. As settingsOwn, it is made
+// for each sync, from providers.json (provider.KeptHere), and never kept
+// in Own.
+const providerOwn = "\x00provider:"
+
+// withProviders is own with the providers kept here in it.
+func withProviders(own map[string]bool, ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return own
+	}
+	out := maps.Clone(own)
+	if out == nil {
+		out = map[string]bool{}
+	}
+	for _, id := range ids {
+		out[providerOwn+id] = true
+	}
+	return out
+}
+
+// keepTheirsOfHere puts back the server's providers that this computer
+// leaves alone, into the providers a sync takes up from here: one under
+// the id of a provider kept here, and one kept on the computer that sent
+// it (on its loopback, from a magpie that still sent such a one). This
+// computer never took them in, so going up without them would take them
+// from every other computer (A11enChanne1 on X): a Mac with no local
+// model would remove the Windows PC's. They go up as the server had them,
+// in the places its order gave them, with their icons.
+func keepTheirsOfHere(merged *backup.Bundle, remote backup.Bundle, own map[string]bool) {
+	in := map[string]bool{}
+	for _, m := range merged.Providers {
+		in[m.ID] = true
+	}
+	var theirs []string
+	for _, r := range remote.Providers {
+		if in[r.ID] || !(own[providerOwn+r.ID] || r.OnThisDevice()) {
+			continue
+		}
+		in[r.ID] = true
+		theirs = append(theirs, r.ID)
+		merged.Providers = append(slices.Clone(merged.Providers), r)
+		if name, ok := strings.CutPrefix(r.Icon, "file:"); ok {
+			if data, ok := remote.Icons[name]; ok {
+				if _, have := merged.Icons[name]; !have {
+					icons := maps.Clone(merged.Icons)
+					if icons == nil {
+						icons = map[string][]byte{}
+					}
+					icons[name] = data
+					merged.Icons = icons
+				}
+			}
+		}
+	}
+	if len(theirs) > 0 && len(remote.Order) > 0 {
+		merged.Order = withPlaces(merged.Order, remote.Order, theirs)
+	}
+}
+
+// withPlaces is order with ids put in the places from gives them: each
+// after the one before it there that order has, or first.
+func withPlaces(order, from, ids []string) []string {
+	out := slices.Clone(order)
+	put := map[string]bool{}
+	for _, id := range ids {
+		put[id] = true
+	}
+	at := 0
+	for _, id := range from {
+		if !put[id] {
+			if i := slices.Index(out, id); i >= 0 {
+				at = i + 1
+			}
+			continue
+		}
+		if slices.Contains(out, id) {
+			continue
+		}
+		out = slices.Insert(out, at, id)
+		at++
+	}
+	return out
+}
+
 // hashesOwn is hashes of b with this computer's own fields left out.
 func hashesOwn(b backup.Bundle, own map[string]bool) map[string]string {
 	return hashes(withoutOwn(b, own))
@@ -197,6 +283,9 @@ func hashesOwn(b backup.Bundle, own map[string]bool) map[string]string {
 // they never go up. A provider the server doesn't have goes up with this
 // computer's settings, the ones another computer takes for it.
 func keepServersOwn(merged *backup.Bundle, remote backup.Bundle, own map[string]bool, p string) {
+	if p == "providers" {
+		keepTheirsOfHere(merged, remote, own)
+	}
 	if p == "providers" && own[settingsOwn] {
 		theirs := map[string]provider.Provider{}
 		for _, r := range remote.Providers {

@@ -195,21 +195,39 @@ Restore and the Restore's Undo do not (`TestProviderSettingsStayOnEachComputer`,
 `TestModelPicksStayOnEachComputer`, `TestProviderSettingsHereTurnedOnSendsNothing`,
 `TestWithSettingsOf`, `sync-provider-settings-here.test.cjs`).
 
-A provider can also be kept on one computer
-([`Provider.ThisDevice`](../../internal/provider/provider.go): the provider
-row's menu, `magpie provider this-device <id> yes|no`), for a local model that
-exists only there (treydtw on X). `collect` leaves it, and its place in the
-provider order, out of what sync sends, so changing it is no change to push
-and the other computers lose their copy of it at their next sync. When a
-bundle is brought in, `provider.Mirror` neither replaces nor removes a provider
+A provider can also be kept on one computer, for a local model that exists
+only there (treydtw and A11enChanne1 on X: a Mac that runs no local model
+and a Windows PC that runs Ollama, on one sync).
+[`Provider.OnThisDevice`](../../internal/provider/this_device.go) says which:
+one marked so (`ThisDevice`: the provider row's menu, Only on this device,
+or `magpie provider this-device <id> yes|no`), and one whose every URL is on
+this computer's loopback (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`: the
+Ollama, LM Studio, llama.cpp and other local presets at their own address),
+unless the user unticked Only on this device for it (`SyncLocal`), as for a
+server each computer runs alike. A local preset at a LAN address is
+reachable from the others and syncs. The row's menu shows the effective
+state.
+
+`collect` leaves a provider kept here, and its place in the provider order,
+out of what sync sends, so changing it is no change to push. When a bundle
+is brought in, `provider.Mirror` neither replaces nor removes a provider
 kept here, whatever the other computers have under its id, and takes in none
-that a bundle marks as kept on its computer
-(`TestProviderOnThisDeviceStaysOnIt`). It is off by default for every provider,
-local addresses included: a copy of a `127.0.0.1` provider on a computer that
-runs the same local server works, and turning it on by default would take the
-copies off the computers that have one. A file backup (`backup.Collect`) still
-carries the provider, with the mark, and a Restore keeps the mark a provider
-here has.
+that is kept on the computer that sent it (`TestProviderOnThisDeviceStaysOnIt`,
+`TestMirrorKeepsLoopbackProviders`); `MirrorOrder` leaves it in its place
+(`TestMirrorOrderKeepsKeptPlace`). Going up, the providers part puts back
+the server's providers this computer leaves alone (`keepTheirsOfHere`, with
+their icons and places): one under the id of a provider kept here, and one on
+the loopback of the computer that sent it, as a magpie before this one sent
+them. Without that, the Mac's push would take the PC's Ollama from the
+server, and an older magpie on the PC would then remove its own
+(`TestLoopbackProviderStaysOnItsComputer`, `TestServersLoopbackProvidersGoBackUp`).
+So marking a provider at one computer leaves the copies the others already
+have; each removes its own. The ids kept here are read from providers.json
+for each sync (`provider.KeptHere`); an unreadable file stops the sync. A
+group whose member names a provider kept elsewhere syncs as it is: the
+member shows as not ready on a computer without it. A file backup
+(`backup.Collect`) still carries the provider, with the mark, and a Restore
+keeps the mark a provider here has.
 
 Sharing turned on at one computer never turns it on or off at another
 (Lullaby on Discord). A backup restored onto a new computer leaves sharing as

@@ -102,7 +102,7 @@ func RestoreGroups(gs []Group) error {
 // this magpie is used anyway (KeepSelf), is this computer's own:
 // one person signs in to a personal account at home and a work account at
 // the office, and sync set each computer to the other's every day. A
-// provider kept on this computer (ThisDevice) is neither replaced nor
+// provider kept on this computer (OnThisDevice) is neither replaced nor
 // removed by them.
 func Mirror(ps []Provider, gs []Group) error { return mirror(ps, gs, false) }
 
@@ -129,9 +129,10 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 			continue
 		}
 		// a provider kept on this computer isn't replaced by another
-		// computer's copy of its id, and one another computer kept is not
-		// here to be taken in
-		if p.ThisDevice || here[p.ID].ThisDevice {
+		// computer's copy of its id, and one another computer keeps (one
+		// on its loopback, from a magpie that still sent it) is not here
+		// to be taken in
+		if p.OnThisDevice() || here[p.ID].OnThisDevice() {
 			continue
 		}
 		if h, ok := here[p.ID]; ok {
@@ -150,7 +151,7 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 		out = append(out, p)
 	}
 	for _, h := range f.Providers { // and those kept here stay, whatever the others have
-		if h.ThisDevice {
+		if h.OnThisDevice() {
 			out = append(out, h)
 		}
 	}
@@ -304,25 +305,27 @@ func notSignedIn(ps []Provider, have map[string]bool) []string {
 func OnlyPicks(p Provider) bool { return !hasEndpoint(normalize(p)) }
 
 // SetThisDevice keeps a provider on this computer, out of sync, or lets it
-// sync again (Provider.ThisDevice).
+// sync again (Provider.ThisDevice); one on loopback, kept here without the
+// mark, syncs then all the same (SyncLocal).
 func SetThisDevice(id string, only bool) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
 	}
 	p.ThisDevice = only
+	p.SyncLocal = !only && p.OnLoopback()
 	return Save(*p)
 }
 
 // SyncedOnly is the providers and their order without those kept on this
-// computer (ThisDevice): what sync sends out.
+// computer (OnThisDevice): what sync sends out.
 func SyncedOnly(ps []Provider, order []string) ([]Provider, []string) {
 	here := map[string]bool{}
 	out := slices.DeleteFunc(slices.Clone(ps), func(p Provider) bool {
-		if p.ThisDevice {
+		if p.OnThisDevice() {
 			here[p.ID] = true
 		}
-		return p.ThisDevice
+		return here[p.ID]
 	})
 	return out, slices.DeleteFunc(slices.Clone(order), func(id string) bool { return here[id] })
 }
