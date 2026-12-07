@@ -381,7 +381,9 @@ func wbUnique() string {
 }
 
 // wbWriteLikeApp writes b to p as the app does: a temp file beside it, in
-// p's mode (0600 when new), on the disk before it is renamed over p.
+// p's mode (0600 when new), on the disk before it is renamed over p. The
+// mode is set after the create, which the umask would narrow (#9390: a
+// 0644 file left 0600 under umask 077), as steady.WriteFile sets its.
 func wbWriteLikeApp(p string, b []byte) error {
 	mode := os.FileMode(0o600)
 	if fi, err := os.Stat(p); err == nil {
@@ -393,6 +395,9 @@ func wbWriteLikeApp(p string, b []byte) error {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
