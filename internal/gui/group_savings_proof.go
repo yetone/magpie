@@ -41,50 +41,53 @@ const proofRecent = 20
 
 // proofPrice is a list price per million tokens.
 type proofPrice struct {
-	Input      float64 `json:"input"`
-	Output     float64 `json:"output"`
-	CacheRead  float64 `json:"cache_read"`
-	CacheWrite float64 `json:"cache_write"`
+	Input        float64 `json:"input"`
+	Output       float64 `json:"output"`
+	CacheRead    float64 `json:"cache_read"`
+	CacheWrite   float64 `json:"cache_write"`
+	CacheWrite1h float64 `json:"cache_write_1h,omitempty"`
 }
 
 func priceOf(p catalog.Price) proofPrice {
-	return proofPrice{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite}
+	return proofPrice{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, CacheWrite1h: p.CacheWrite1h}
 }
 
 // proofMember is one member's calls in the period: Cost what they cost at
 // its price, Alone the same tokens at the priciest member's. Price is its
 // price on its latest priced call; nil when none of its calls had one.
 type proofMember struct {
-	Member     string      `json:"member"` // "provider/model"
-	Name       string      `json:"name,omitempty"`
-	Provider   string      `json:"provider,omitempty"`
-	Calls      int         `json:"calls"`
-	Unpriced   int         `json:"unpriced,omitempty"`
-	Input      int         `json:"in"`
-	Output     int         `json:"out"`
-	CacheRead  int         `json:"cache_read"`
-	CacheWrite int         `json:"cache_write"`
-	Cost       float64     `json:"cost"`
-	Alone      float64     `json:"alone"`
-	Price      *proofPrice `json:"price"`
-	last       time.Time   // of Price
+	Member       string      `json:"member"` // "provider/model"
+	Name         string      `json:"name,omitempty"`
+	Provider     string      `json:"provider,omitempty"`
+	Calls        int         `json:"calls"`
+	Unpriced     int         `json:"unpriced,omitempty"`
+	Input        int         `json:"in"`
+	Output       int         `json:"out"`
+	CacheRead    int         `json:"cache_read"`
+	CacheWrite   int         `json:"cache_write"`
+	CacheWrite1h int         `json:"cache_write_1h,omitempty"`
+	Cost         float64     `json:"cost"`
+	Alone        float64     `json:"alone"`
+	Price        *proofPrice `json:"price"`
+	last         time.Time   // of Price
 }
 
 // proofCall is one call: Priced false for one of no known price, which
 // has neither cost.
 type proofCall struct {
-	Time       time.Time `json:"t"`
-	Agent      string    `json:"agent,omitempty"`
-	AgentName  string    `json:"agentName,omitempty"`
-	Member     string    `json:"member"`
-	Name       string    `json:"name,omitempty"`
-	Input      int       `json:"in"`
-	Output     int       `json:"out"`
-	CacheRead  int       `json:"cache_read"`
-	CacheWrite int       `json:"cache_write"`
-	Priced     bool      `json:"priced"`
-	Cost       float64   `json:"cost"`
-	Alone      float64   `json:"alone"`
+	Time         time.Time `json:"t"`
+	Agent        string    `json:"agent,omitempty"`
+	AgentName    string    `json:"agentName,omitempty"`
+	Member       string    `json:"member"`
+	Name         string    `json:"name,omitempty"`
+	Input        int       `json:"in"`
+	Output       int       `json:"out"`
+	CacheRead    int       `json:"cache_read"`
+	CacheWrite   int       `json:"cache_write"`
+	CacheWrite1h int       `json:"cache_write_1h,omitempty"`
+	Priced       bool      `json:"priced"`
+	Cost         float64   `json:"cost"`
+	Alone        float64   `json:"alone"`
 }
 
 // add counts a call sumSavings gave the group: p is its price, nil for
@@ -108,6 +111,7 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		m.Output += r.Output
 		m.CacheRead += r.CacheRead
 		m.CacheWrite += r.CacheWrite
+		m.CacheWrite1h += r.CacheWrite1h
 		m.Cost += cost
 		m.Alone += alone
 		if m.Price == nil || !r.Time.Before(m.last) {
@@ -116,7 +120,7 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		}
 	}
 	pr.Recent = append(pr.Recent, proofCall{Time: r.Time, Agent: r.Agent, Member: key,
-		Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite,
+		Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h,
 		Priced: p != nil, Cost: cost, Alone: alone})
 	if len(pr.Recent) >= 4*proofRecent {
 		pr.latest() // keeps the slice small over a long period

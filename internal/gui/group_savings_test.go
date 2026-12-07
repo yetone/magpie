@@ -318,7 +318,7 @@ func TestRoutingSavedProof(t *testing.T) {
 		if pr.ID != "mix" || pr.Name != "Mix" || pr.Period != c.period || pr.Cost != g.Cost || pr.Alone != g.Alone || pr.Calls != g.Calls || pr.Unpriced != g.Unpriced {
 			t.Fatalf("%s: the proof %+v, the row %+v", c.period, pr, g)
 		}
-		if pr.Member != "dear/m-dear" || pr.MemberName != "m-dear" || pr.MemberProvider != "dear" || pr.Price != (proofPrice{5, 25, 0.5, 6.25}) {
+		if pr.Member != "dear/m-dear" || pr.MemberName != "m-dear" || pr.MemberProvider != "dear" || pr.Price != (proofPrice{Input: 5, Output: 25, CacheRead: 0.5, CacheWrite: 6.25}) {
 			t.Fatalf("%s: the priciest %q %q %q %+v", c.period, pr.Member, pr.MemberName, pr.MemberProvider, pr.Price)
 		}
 		cost, alone, calls, unpriced := 0.0, 0.0, 0, 0
@@ -340,7 +340,7 @@ func TestRoutingSavedProof(t *testing.T) {
 		if !near(cost, g.Cost) || !near(alone, g.Alone) || calls != g.Calls || unpriced != g.Unpriced {
 			t.Fatalf("%s: members sum to %v / %v, %d calls, %d unpriced; the row %+v", c.period, cost, alone, calls, unpriced, g)
 		}
-		if *pr.Members[0].Price != (proofPrice{1, 2, 0.1, 1.25}) {
+		if *pr.Members[0].Price != (proofPrice{Input: 1, Output: 2, CacheRead: 0.1, CacheWrite: 1.25}) {
 			t.Fatalf("%s: cheap's price %+v", c.period, *pr.Members[0].Price)
 		}
 		if len(pr.Recent) != c.recent {
