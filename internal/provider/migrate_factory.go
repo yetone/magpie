@@ -14,7 +14,7 @@ import (
 func init() {
 	movers["factory"] = &mover{
 		pkg:    "@magpie-community/opencode-factory-auth",
-		min:    "0.1.64", // 0.1.64: requests say droid 1.24.0, the current release, as X-Client-Version and User-Agent factory-cli/1.24.0, read from its binary (0.242.0 was 33 releases behind; plugins #1823); the reasons for earlier mins are in this line's git history
+		min:    "0.1.66", // 0.1.66: a renewal a request makes is made under magpie's renewal lock (client.auth.lock), so two plugin hosts no longer spend WorkOS's single-use refresh token (plugins#332); the reasons for earlier mins are in this line's git history
 		agents: []string{"factory"},
 		out: func() ([]Moving, error) {
 			ls := factoryLogins()
