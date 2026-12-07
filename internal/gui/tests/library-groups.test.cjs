@@ -79,14 +79,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => context.close());
       await page.waitForFunction(() => document.querySelector("#side .nav-sub .nav-sl"));
       const rows = await order(page);
-      assert.equal(rows.length, 16, rows.join(","));
+      assert.equal(rows.length, 17, rows.join(","));
       assert.deepEqual(rows.filter((x) => x[0] === "#"), ["#" + a, "#" + b, "#" + c]);
       // the order inside each: the shared nine, then Claude's and Pi's, then magpie's
       assert.equal(rows[0], "#" + a);
       assert.equal(rows[10], "#" + b);
-      assert.equal(rows[13], "#" + c);
+      // magpie's three, context-mode after billion-context: it once had no
+      // section and stood first, over Every agent (迎风渡 on Discord)
+      assert.deepEqual(rows.slice(13), ["#" + c, "RTK", "billion-context", "context-mode"]);
       // a name is no tab: picking by keyboard skips it, the rows are still the tabs
-      assert.equal(await page.locator("#side .nav-sub .nav-s").count(), 13);
+      assert.equal(await page.locator("#side .nav-sub .nav-s").count(), 14);
       // the page's own strip is as it was: no names in it
       assert.equal(await page.locator("#view-library .lib-tabs .nav-sl").count(), 0);
       // the name is quiet: the muted ink, no left border, no ground
@@ -105,12 +107,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector("#side .nav-sub .nav-sl"));
       // Claude plugins and Pi packages hidden: "One agent" has nothing to list
       await page.evaluate(() => { for (const b of document.querySelectorAll("#view-library .lib-tabs button")) if (["plugins", "pi"].includes(b.dataset.seg)) b.hidden = true; navSubs(); });
-      await page.waitForFunction(() => !document.querySelector("#side .nav-sub .nav-s[data-of]") || document.querySelectorAll("#side .nav-sub .nav-s").length === 11);
+      await page.waitForFunction(() => !document.querySelector("#side .nav-sub .nav-s[data-of]") || document.querySelectorAll("#side .nav-sub .nav-s").length === 12);
       assert.deepEqual(await heads(page), ["Every agent", "magpie"]);
       // one section left: no names at all
-      await page.evaluate(() => { for (const b of document.querySelectorAll("#view-library .lib-tabs button")) if (["rtk", "bili"].includes(b.dataset.seg)) b.hidden = true; navSubs(); });
+      await page.evaluate(() => { for (const b of document.querySelectorAll("#view-library .lib-tabs button")) if (["rtk", "bili", "ctxmode"].includes(b.dataset.seg)) b.hidden = true; navSubs(); });
       await page.waitForFunction(() => document.querySelectorAll("#side .nav-sub .nav-s").length === 9);
       assert.deepEqual(await heads(page), []);
+    });
+
+    // a tab added to the strip with no section stands first, over every
+    // name, and one with no mark has a blank where its glyph goes: each of
+    // the strip's tabs, Pi's and omp's too, has both
+    await t.test("every tab has a section and a mark", async (st) => {
+      lib.agents = [agent("codex", "Codex"), agent("pi", "Pi"), agent("omp", "omp")];
+      st.after(() => { lib.agents = AGENTS; });
+      const { page, context } = await open("en", 1100);
+      st.after(() => context.close());
+      await page.waitForFunction(() => window.NAV_SUB_GROUPS && document.querySelector('#view-library .lib-tabs > button[data-seg="omp"]'));
+      const segs = await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-tabs > button")].map((b) => b.dataset.seg));
+      assert.ok(segs.includes("ctxmode") && segs.includes("pi"), segs.join(","));
+      const bare = await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-tabs > button")].map((b) => b.dataset.seg)
+        .filter((id) => !window.NAV_SUB_GROUPS.library[id] || !window.NAV_SUB_IC.library[id]));
+      assert.deepEqual(bare, []);
+      // and the list's first row is a section's name, never a tab
+      assert.equal((await order(page))[0], "#Every agent");
     });
 
     await t.test("narrow and dark", async () => {
