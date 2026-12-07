@@ -130,7 +130,7 @@ func describedAll(d time.Duration) bool {
 // rather than a turn on, or with a failure already counted.
 func forgetRouting() {
 	routed.Lock()
-	routed.used, routed.failures, routed.slow, routed.answered = map[string]tokenUse{}, map[string]int{}, map[string]slowRun{}, map[string]time.Time{}
+	routed.used, routed.failures, routed.slow, routed.overloads, routed.answered = map[string]tokenUse{}, map[string]int{}, map[string]slowRun{}, map[string]slowRun{}, map[string]time.Time{}
 	routed.Unlock()
 	routes.Forget()
 }

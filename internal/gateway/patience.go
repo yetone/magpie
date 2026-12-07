@@ -136,13 +136,21 @@ func busyStatus(status int) bool {
 }
 
 // noteBusy adds c to the members to ask again, once, with when its vendor
-// said it may be asked.
+// said it may be asked, or its rest for an overload ends.
 func noteBusy(list []busyTry, c candidate, header http.Header) []busyTry {
 	if slices.ContainsFunc(list, func(b busyTry) bool { return b.c.restKey() == c.restKey() && b.c.effort == c.effort }) {
 		return list
 	}
 	now := time.Now()
-	return append(list, busyTry{c: c, ready: now.Add(retryAfter(header, now))})
+	ready := now.Add(retryAfter(header, now))
+	if r, ok := restingOf(c); ok && overloadRested(r) && r.Until.After(ready) {
+		// its vendor said it is overloaded: asked again once that rest is
+		// over, longer each time (restOverload), not at the round's pause
+		// (希莉綾 on Discord: a ChatGPT account answering 529 was asked
+		// again at every round of every request)
+		ready = r.Until
+	}
+	return append(list, busyTry{c: c, ready: ready})
 }
 
 // waitsOf is how long a member may be kept for replan: its own Patience

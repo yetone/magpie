@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"sort"
@@ -41,11 +42,14 @@ const usageHalfLife = time.Hour
 
 var routed = struct {
 	sync.Mutex
-	used     map[string]tokenUse  // candidate restKey → tokens it served
-	failures map[string]int       // candidate restKey → failures since it last answered
-	slow     map[string]slowRun   // candidate restID → its slow starts since it last answered (restSlow)
-	answered map[string]time.Time // provider ID → when one of its candidates last answered (answeringLately)
-}{used: map[string]tokenUse{}, failures: map[string]int{}, slow: map[string]slowRun{}, answered: map[string]time.Time{}}
+	used     map[string]tokenUse // candidate restKey → tokens it served
+	failures map[string]int      // candidate restKey → failures since it last answered
+	slow     map[string]slowRun  // candidate restID → its slow starts since it last answered (restSlow)
+	// candidate restID → its overloads in a row since it last answered
+	// (restOverload)
+	overloads map[string]slowRun
+	answered  map[string]time.Time // provider ID → when one of its candidates last answered (answeringLately)
+}{used: map[string]tokenUse{}, failures: map[string]int{}, slow: map[string]slowRun{}, overloads: map[string]slowRun{}, answered: map[string]time.Time{}}
 
 // slowRun is a model's slow starts in a row on one account or key, and
 // when the last of them was.
@@ -93,6 +97,7 @@ func servedCandidate(c candidate, tokens int) {
 		routed.Lock()
 		delete(routed.failures, id)
 		delete(routed.slow, id)
+		delete(routed.overloads, id)
 		routed.Unlock()
 		clearRest(id)
 	}
@@ -266,12 +271,18 @@ const (
 	// and a day over
 	longestQuota = 8 * 24 * time.Hour
 	longestRetry = 10 * time.Minute // failing again and again
-	// overloadRest: a vendor too busy for the request (vendorOverloaded)
-	// rests the model on that account this long when it says nothing of
-	// when, and no longer than overloadRestMost when it does: the same
-	// every time, never a step on the backoff ladder
-	overloadRest     = 30 * time.Second
-	overloadRestMost = time.Minute
+	// overloadRestMost: a vendor too busy for the request
+	// (vendorOverloaded) rests the model on that account overloadRest()
+	// the first time, twice as long each time it is overloaded again
+	// once that rest is over, up to this, each a fifth either way at
+	// random so a pool's accounts aren't all back in the same second; a
+	// Retry-After longer than that is honoured up to this too
+	// (restOverload). Its own ladder, never a step on the account's
+	// backoff ladder
+	overloadRestMost = 10 * time.Minute
+	// overloadForget: an overload this long after the last one is a new
+	// spell, overloadRest again
+	overloadForget = 30 * time.Minute
 	// longestRateRest is the most a rate limit that keeps coming back as
 	// soon as its rest is over is waited out, when the vendor says nothing
 	// of when (rateRest)
@@ -1110,7 +1121,10 @@ type Rest struct {
 	// failure, provider.RestCapOff), "once" (no rest: an account a
 	// provider keeps at once failed a 5xx the first time in a row, its
 	// failure counted; keepAtOnce), "suspended" (an Azure key that
-	// answered before refused 401: a day, or until its probe answers).
+	// answered before refused 401: a day, or until its probe answers),
+	// "overloaded" (its vendor too busy for the model: from 30s, twice as
+	// long each spell again up to 10 minutes, Failures the spells in a
+	// row; restOverload).
 	By       string `json:"by"`
 	Failures int    `json:"failures,omitempty"` // in a row, for a backoff
 	// Key is what it rests by, for the app to lift the rest (Unrest)
@@ -2230,14 +2244,14 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// on Discord: ChatGPT's 529 server_is_overloaded on gpt-6-sol
 			// rested eight Plus accounts each up to the 10-minute cap,
 			// "failed 5 times in a row", and left nothing to answer). It
-			// says nothing of the account: its model sits out a moment on
-			// it, as long as the vendor's Retry-After asks up to a minute,
-			// and no failure is counted, so the next overload rests it as
-			// briefly and its own failures climb as they did
-			d, r.By = overloadRest, "cooldown"
-			if w := retryAfter(header, now); w > 0 {
-				d, r.By = min(w, overloadRestMost), "retry-after"
-			}
+			// says nothing of the account: no failure is counted on its
+			// ladder, and its model alone sits out on it, on a ladder of
+			// its own (restOverload). Flat at 30s, an account that
+			// answered 529 for days was asked again every half a minute,
+			// and more as each of Codex's retries asked it (希莉綾 on
+			// Discord: two ChatGPT Business accounts banned after days of
+			// 529s)
+			d, r.By, r.Failures = restOverload(c, header, now)
 			break
 		}
 		counted := c.restKey()
@@ -2771,6 +2785,64 @@ func restSlow(c candidate, now time.Time) (Rest, bool) {
 		saveRests() // its ended ladder rest is a slow one's now
 	}
 	return r, true
+}
+
+// restOverload is how long c's model sits out on its account after its
+// vendor said it is overloaded (vendorOverloaded), By "overloaded", and
+// how many overloads in a row that makes: overloadRest() the first time,
+// twice as long for each one after, up to 20 times that (10 minutes),
+// each a fifth longer or shorter at random; never shorter than the vendor's
+// Retry-After, up to overloadRestMost. Overloaded again while it still
+// rests (asked all the same, as the last one left, or by another request
+// that took it before the rest) keeps the count where it is, so one
+// request's tries don't climb it; it climbs once a rest is over and the
+// vendor is still overloaded. The run ends when the model answers there
+// (servedCandidate), or overloadForget passes with no overload.
+func restOverload(c candidate, header http.Header, now time.Time) (time.Duration, string, int) {
+	id := c.restID()
+	prev, resting := restOf(id)
+	routed.Lock()
+	run := routed.overloads[id]
+	if now.Sub(run.at) >= overloadForget {
+		run.n = 0
+	}
+	if !resting || prev.By != "overloaded" || run.n == 0 {
+		run.n++
+	}
+	run.at = now
+	routed.overloads[id] = run
+	routed.Unlock()
+	d := min(overloadRest()<<min(run.n-1, 10), 20*overloadRest())
+	d = time.Duration(float64(d) * (0.8 + 0.4*rand.Float64()))
+	if w := retryAfter(header, now); w > d {
+		d = min(w, overloadRestMost)
+	}
+	return d, "overloaded", run.n
+}
+
+// overloadRest is the first rest of a model its vendor said is
+// overloaded: 30 times retryPause, 30s, as the patience's longest pause
+// (replanLongest).
+func overloadRest() time.Duration { return 30 * retryPause }
+
+// forgetOverload lifts c's overload rest and starts its ladder over:
+// what was overloaded is no longer where c is asked (a Remote magpie
+// saved at another address while a request to it waited, le13ure on X).
+func forgetOverload(c candidate) {
+	for _, key := range []string{c.restKey(), c.restID()} {
+		if r, ok := restOf(key); ok && overloadRested(r) {
+			clearRest(key)
+		}
+	}
+	routed.Lock()
+	delete(routed.overloads, c.restID())
+	routed.Unlock()
+}
+
+// overloadRested says r is a rest its vendor's overload took
+// (restOverload).
+func overloadRested(r Rest) bool {
+	return r.By == "overloaded"
 }
 
 // backingOff says key still rests after a failure that said nothing of

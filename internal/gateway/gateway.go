@@ -4495,6 +4495,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// cached, asked once more after a moment for a failure that passes
 	// before it moves (keptAgain, jiabubu)
 	keptAsked := false
+	// how many times this request asked each model on its account its
+	// vendor said is overloaded (overloadAsks), by restID
+	overAsked := map[string]int{}
 	// ended is when the last try's reply ended: the request's ms end there,
 	// not after what magpie writes down of it once it has (#1939: sticks
 	// and the provider's last answer, saved to disk, took seconds on a busy
@@ -4628,8 +4631,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if q, ok := provider.Readdressed(c.p); ok {
 			// a Remote magpie saved at another address since the
 			// request read it is asked there, a retry of it too
-			// (le13ure on X)
+			// (le13ure on X), its overload at the old address
+			// forgotten
 			c.p = q
+			forgetOverload(c)
 		}
 		if i < len(cands)-1 && lanUnreachable(c.p) {
 			// a Remote magpie on a network this computer isn't on now
@@ -4676,13 +4681,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		if i < len(cands)-1 {
 			_, _, spent := quotaHeld(cands[i:])
-			if _, _, timed := timedHeld(cands[i:]); spent || timed {
+			_, _, over := overloadHeld(cands[i:])
+			if _, _, timed := timedHeld(cands[i:]); spent || timed || over {
 				// every key left is out of its allowance, resting until it
 				// is back, or every one left is limited till a time its
-				// vendor named: none is asked, and the agent is told so at
-				// once (#1772; hsjzg58958 on X)
+				// vendor named, or overloaded: none is asked, and the agent
+				// is told so at once (#1772; hsjzg58958 on X; 希莉綾 on
+				// Discord)
 				cands = cands[:i+1]
 			}
+		}
+		if i < len(cands)-1 && overloadResting(c) {
+			// its vendor said it is overloaded, and its rest isn't over
+			// (restOverload): it isn't asked through it, as the one back
+			// soonest (probeLeft) or a round's member asked after those
+			// back (replan), while another is left to ask (希莉綾 on
+			// Discord: a ChatGPT account answering 529 was asked again on
+			// every request for days, until it was banned). The last one
+			// left is answered from its rest (overloadHeld)
+			skipped = append(skipped, c.label()+": overloaded, resting")
+			continue
 		}
 		if by := accountSkipped(r.Context(), c.p, c.model); by != "" {
 			// a middleware's onAccount passed the account over for this
@@ -5350,6 +5368,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		held := false           // answered as its vendor did a moment ago, without asking
 		heldRestricted := false // held as an account its vendor restricted (restrictedHeld)
 		var heldBack time.Time  // when the first of those held out of their allowance is back
+		heldOver := false       // held as overloaded (overloadHeld)
 		var queued int64        // ms it waited for a slot of its key's or account's
 		var laneErr error       // turned away by its key's or account's queue
 		at := &wireAt{}         // the level a translated request was built at
@@ -5416,6 +5435,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			} else {
 				writeError(hw, from, call.Status, msg)
 			}
+		} else if rested, back, ok := overloadHeld(cands[i:]); ok && last {
+			// its vendor said it is overloaded, and it rests so, as does
+			// every one that was left, or out of its allowance or limited
+			// till a time named: the agent is answered the overload here,
+			// with when the first of them is back as Retry-After, rather
+			// than the vendor asked again on every retry of the agent's
+			// (希莉綾 on Discord: two ChatGPT Business accounts banned
+			// after days of 529s, each asked again as Codex retried)
+			said := rested.Error
+			if said == "" {
+				said = http.StatusText(rested.Status)
+			}
+			msg := fmt.Sprintf("%s (overloaded: not asked again before %s)", said, heldClock(back, time.Now()))
+			held, heldOver, heldBack, call.Status, call.Error = true, true, back, rested.Status, nameOnce(c.p, msg)
+			if wait := time.Until(back); wait > 0 {
+				hw.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			}
+			noteMember(hw, r, c.p, c.model)
+			writeError(hw, from, call.Status, msg)
 		} else {
 			// a stream that fails before anything is said is let go at
 			// once (hw.stop), not read on until the vendor hangs up
@@ -5878,6 +5916,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		try.Reviewed = reviewedAs
 		watched.attempt(call, try, c.p.ID, sent, hw, capture)
+		// its vendor said it is overloaded (vendorOverloaded): it rests,
+		// longer each time (restOverload), and is asked no more than
+		// overloadAsks times in this request (overSpent), never again at
+		// once but for a kept conversation's one ask after a moment
+		// (keptAgain, jiabubu), and in a round not before its rest is
+		// over (noteBusy)
+		overTry := heldOver || hw.failed() && !hw.refused && !hw.turnedAway && overloadedFailure(c, hw.code(), hw.header, hw.errBody())
+		if overTry && !heldOver {
+			overAsked[c.restID()]++
+		}
+		overSpent := heldOver || overTry && overAsked[c.restID()] >= overloadAsks
 		if reviewedAs == "redo" {
 			// the reviewer sent the answer back: it answers in its place,
 			// its candidates next, and the rest of the turn goes to it
@@ -6541,7 +6590,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			break
 		}
 		planAgain = 0
-		if wait, ok := passing(hw.code(), hw.header, hw.errBody(), again); ok && !protected && !last && hw.failed() && spentAfter(cands[i+1:]) {
+		if overTry && !protected && !last && spentAfter(cands[i+1:]) {
+			// overloaded, and the others left are out of their
+			// allowance: this one is the last that may answer, and is
+			// waited for as the last one is, after its rest
+			// (restOverload), not asked again at once, nor the spent ones
+			// after it, whose usage limit the agent would be told
+			cands, last = cands[:i+1], true
+		}
+		if wait, ok := passing(hw.code(), hw.header, hw.errBody(), again); ok && !protected && !last && !overTry && hw.failed() && spentAfter(cands[i+1:]) {
 			// the others left are out of their allowance (Discord, waroy: a
 			// Codex account run out, Grok busy a moment): this one is the
 			// last that may answer, and is tried again as the last is
@@ -6742,7 +6799,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 			continue
 		}
-		if wait, ok := keptAgain(aff, c, hw, keptAsked); ok && !last && !kept.tooQuiet(wait) {
+		if wait, ok := keptAgain(aff, c, hw, keptAsked); ok && !last && !overSpent && !kept.tooQuiet(wait) {
 			// the one the conversation is kept on, for what its vendor
 			// cached of it, failed a way that passes — overloaded, a 5xx,
 			// timed out, not a rate limit, quota or sign-in: it is asked
@@ -6785,7 +6842,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				forbade = append(forbade, forbidden{c: c, rest: rest, try: at, words: words5xx})
 			}
 			skipped = append(skipped, c.label()+": "+call.Error)
-			if waitsOf(c.patience, patienceFallback) > 0 && !hw.turnedAway && busyFor(c, hw.code(), hw.errBody()) && !routedThere(hw.header) {
+			if waitsOf(c.patience, patienceFallback) > 0 && !hw.turnedAway && busyFor(c, hw.code(), hw.errBody()) && !routedThere(hw.header) && !overSpent {
 				busyNow = noteBusy(busyNow, c, hw.header)
 			}
 			continue
@@ -6806,7 +6863,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			slices.Contains([]string{failQuota, failCredit}, failure(hw.code(), hw.errBody())) && !spentAfter([]candidate{c})
 		if _, same := passingFor(c, hw.code(), hw.header, hw.errBody(), again); last && patience > 0 && !protected && !sameRefusal && !signInLost && !hw.turnedAway && !hw.refused && hw.failed() && (busyFor(c, hw.code(), hw.errBody()) && (!routedThere(hw.header) || len(busyNow) > 0) || lastSpent) &&
 			(isGroup || !codexReset(hw.code(), hw.errBody())) &&
-			(len(busyNow) > 0 || waitsOf(c.patience, patienceFallback) > 0 && !same) {
+			(len(busyNow) > 0 || waitsOf(c.patience, patienceFallback) > 0 && (!same || overTry)) {
 			// every member has failed, each in a way that passes — busy,
 			// overloaded, rate limited for a moment — with nothing of a
 			// reply sent: after a pause, longer each round and no shorter
@@ -6821,7 +6878,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if waitFrom.IsZero() {
 				waitFrom = time.Now()
 			}
-			if waitsOf(c.patience, patienceFallback) > 0 && !lastSpent && !routedThere(hw.header) {
+			if overTry && !held && try.Rest == nil {
+				// overloaded, the last one left too: it rests, for the
+				// round to wait it out (noteBusy) and the agent's retries
+				// to be answered from it (overloadHeld)
+				rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
+				try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			}
+			if waitsOf(c.patience, patienceFallback) > 0 && !lastSpent && !routedThere(hw.header) && !overSpent {
 				// (another magpie's routed answer isn't asked again:
 				// its own patience had its turn, routedThere)
 				busyNow = noteBusy(busyNow, c, hw.header)
@@ -6856,7 +6921,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				break
 			}
 		}
-		if wait, ok := passingFor(c, hw.code(), hw.header, hw.errBody(), again); ok && !protected && !sameRefusal && !signInLost && !hw.turnedAway && hw.failed() && waitFrom.IsZero() && !kept.tooQuiet(wait) && !kept.outlives(wait) {
+		if wait, ok := passingFor(c, hw.code(), hw.header, hw.errBody(), again); ok && !protected && !sameRefusal && !signInLost && !hw.turnedAway && !overTry && hw.failed() && waitFrom.IsZero() && !kept.tooQuiet(wait) && !kept.outlives(wait) {
 			// nobody else is left: the same one again, after a moment (not
 			// what Antigravity turned away: it turns it away again; nor
 			// once the group's patience is spent; nor an account whose
@@ -6967,6 +7032,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// moment of saturation is asked again
 			rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
 			try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
+		} else if last && !held && !hw.passing && overTry && try.Rest == nil {
+			// the last one left is overloaded, with no patience to wait it
+			// out: it rests all the same (restOverload), for the agent's
+			// retries to be answered from the rest (overloadHeld) rather
+			// than sent on to the vendor (希莉綾 on Discord)
+			rest := s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
+			try.Fail, try.Rest = restFail(rest, hw.code(), hw.errBody()), &rest
+		}
+		if !hw.passing && !held && overTry && hw.header.Get("Retry-After") == "" {
+			// the vendor said nothing of when: the agent is told when
+			// magpie asks again, the first of those resting back
+			if back, ok := soonestBack(cands[:i+1]); ok {
+				if wait := time.Until(back); wait > 0 {
+					w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+				}
+			}
 		}
 		if !hw.passing && hw.code() == http.StatusTooManyRequests && hw.header.Get("Retry-After") == "" {
 			// the vendor said nothing of when: the agent is told when

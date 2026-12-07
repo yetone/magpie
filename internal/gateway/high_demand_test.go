@@ -127,7 +127,7 @@ func TestHighDemandRestsAMoment(t *testing.T) {
 		}
 		restingUntil.Unlock()
 		r := s.restAfter(c, 403, http.Header{}, []byte(autoclawHighDemand))
-		if r.Why == failCredit || r.Why != failOther || r.By != "cooldown" || r.Failures != 0 || r.Key != c.restID() || time.Until(r.Until) > overloadRest {
+		if r.Why == failCredit || r.Why != failOther || r.By != "overloaded" || r.Failures != i+1 || r.Key != c.restID() || time.Until(r.Until) > time.Duration(float64(overloadRest()<<i)*1.2) {
 			t.Fatalf("refusal %d: rests %s as %s by %s for %v, %d failures", i+1, r.Key, r.Why, r.By, time.Until(r.Until).Round(time.Second), r.Failures)
 		}
 		if got := restFail(r, 403, []byte(autoclawHighDemand)); got != failOverloaded {

@@ -70,10 +70,11 @@ func TestQueuedGroupAsksEachMemberOnce(t *testing.T) {
 // A 5xx that is not the plugin's queue answer is still one a group's
 // patience waits out, the members asked again in turn (#1418), a relay's
 // own words for its queue included: the plugin's words, not the 503 nor
-// the word "queue", are what end the rounds.
+// the word "queue", are what end the rounds. A vendor overloaded is
+// asked at most overloadAsks times a request
+// (TestOverloadedGroupAsksEachMemberTwiceAtMost).
 func TestOverloadedGroupStillReplans(t *testing.T) {
 	for name, body := range map[string]string{
-		"overloaded": `{"error":{"message":"upstream overloaded, please try again","type":"api_error"}}`,
 		"queue full": `{"error":{"message":"Request queue is full, please retry later","type":"server_error"}}`,
 		"排队":         `{"error":{"message":"当前排队人数较多，请稍后重试","type":"new_api_error"}}`,
 	} {
@@ -83,5 +84,22 @@ func TestOverloadedGroupStillReplans(t *testing.T) {
 				t.Fatalf("an overloaded group asked %d times, want more than %d: its patience asks the members again", n, keys+lastRetries)
 			}
 		})
+	}
+}
+
+// A group whose every member the vendor says is overloaded asks each at
+// most overloadAsks times in one request, however long its patience: the
+// rounds wait for each one's overload rest, which climbs. Before, the
+// patience asked every member again each round (39 asks of 3 members in
+// 3s here), overloaded or not (希莉綾 on Discord: two ChatGPT Business
+// accounts banned after days of 529s).
+func TestOverloadedGroupAsksEachMemberTwiceAtMost(t *testing.T) {
+	const keys = 3
+	n, told := askQueuedGroup(t, keys, 503, `{"error":{"message":"upstream overloaded, please try again","type":"api_error"}}`)
+	if told != 503 {
+		t.Fatalf("the agent was told %d, want the 503", told)
+	}
+	if n < keys || n > keys*overloadAsks {
+		t.Fatalf("an overloaded group asked %d times, want %d to %d (each member, %d times at most)", n, keys, keys*overloadAsks, overloadAsks)
 	}
 }
