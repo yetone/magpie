@@ -28,6 +28,8 @@ import (
 //	             "set" is the variables forced into the environment of every command it runs)
 //	Pi           <agent dir>/extensions/magpie-env.ts  an extension magpie writes that sets them in
 //	             process.env as Pi starts: Pi has no setting for them (env_pi.go)
+//	Alma         its Secrets, through its API: each one with env on is in the environment of every
+//	             shell its agent starts; Alma gives back no value, only when each changed (env_alma.go)
 //
 // What magpie wrote is recorded name and value (Applied.Env). A variable
 // the file already has is the user's: another value is never written over
@@ -46,10 +48,13 @@ type EnvVar struct {
 type EnvEntry struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// At is when Alma, which never gives a value back, says the secret
+	// magpie set last changed (env_alma.go)
+	At string `json:"at,omitempty"`
 }
 
 // envAgents are the agents magpie can give variables to.
-var envAgents = []string{"claude", "codex", "pi"}
+var envAgents = []string{"claude", "codex", "pi", "alma"}
 
 const (
 	maxEnvName  = 128
@@ -67,7 +72,7 @@ func (e *EnvVar) check() error {
 	}
 	for _, a := range e.Agents {
 		if !slices.Contains(envAgents, a) {
-			return fmt.Errorf("magpie gives variables to Claude Code, Codex and Pi, not %s", a)
+			return fmt.Errorf("magpie gives variables to Claude Code, Codex, Pi and Alma, not %s", a)
 		}
 	}
 	return nil
@@ -97,6 +102,8 @@ func envFile(t *Target) (string, string) {
 			return "", fmt.Sprintf("magpie doesn't know where %s keeps its settings", t.Agent.Name)
 		}
 		return piEnvPath(t.Agent.Dir), ""
+	case t.Agent.ID == "alma":
+		return almaEnvAt, ""
 	}
 	return filepath.Join(codexDir(), "config.toml"), ""
 }
@@ -287,6 +294,10 @@ func (l *Library) syncEnv(t *Target, b *backups, res *Result) {
 		for _, n := range slices.Sorted(maps.Keys(want)) {
 			res.fail(id, "env:"+n, errors.New(why))
 		}
+		return
+	}
+	if id == "alma" {
+		l.syncAlmaEnv(t, a, want, res)
 		return
 	}
 	failAll := func(err error) {

@@ -329,8 +329,8 @@ func TestEnvPi(t *testing.T) {
 }
 
 // The Agents page offers a variable on an agent's row menu (SecSummers on
-// X) only where the Library's tab can write one: Claude Code, Codex and
-// Pi on this computer, not one in WSL nor one with no setting for it.
+// X) only where the Library's tab can write one: Claude Code, Codex, Pi
+// and Alma on this computer, not one in WSL nor one with no setting for it.
 func TestGivesEnvAsTheTabOffers(t *testing.T) {
 	h := sandbox(t)
 	for _, c := range []struct {
@@ -341,6 +341,8 @@ func TestGivesEnvAsTheTabOffers(t *testing.T) {
 		{&agent.Agent{ID: "codex", Name: "Codex"}, true},
 		{&agent.Agent{ID: "pi", Name: "Pi", Dir: filepath.Join(h, ".pi/agent")}, true},
 		{&agent.Agent{ID: "pi", Name: "Pi"}, false},
+		// Alma's Secrets, through its API (alviezhang on X)
+		{&agent.Agent{ID: "alma", Name: "Alma"}, true},
 		{&agent.Agent{ID: "claude", Name: "Claude Code", WSL: "Ubuntu"}, false},
 		{&agent.Agent{ID: "cursor", Name: "Cursor"}, false},
 		{&agent.Agent{ID: "gemini", Name: "Gemini CLI"}, false},
