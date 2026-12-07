@@ -19,6 +19,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // fake is an upstream that records what it got and replies with a script.
@@ -80,8 +81,8 @@ func setup(t *testing.T, proto provider.Protocol, f *fake) *httptest.Server {
 	t.Helper()
 	noRests()
 	t.Cleanup(noRests)
-	t.Setenv("XDG_CONFIG_HOME", leftDir(t))
-	t.Setenv("XDG_CACHE_HOME", leftDir(t))
+	t.Setenv("XDG_CONFIG_HOME", testenv.TempDir(t))
+	t.Setenv("XDG_CACHE_HOME", testenv.TempDir(t))
 	up := httptest.NewServer(f)
 	t.Cleanup(up.Close)
 	p := provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"m1"}}

@@ -1,4 +1,4 @@
-package gateway
+package testenv
 
 import (
 	"fmt"
@@ -12,23 +12,23 @@ import (
 	"time"
 )
 
-// leftDir is t.TempDir for the folders setup points XDG_CONFIG_HOME and
-// XDG_CACHE_HOME at, with a cleanup that names what is left when the
+// TempDir is t.TempDir with a cleanup that names what is left when the
 // folder can't be removed. testing's own cleanup says only "directory not
-// empty", and that red has come back one test at a time (#9282, #9243,
-// #9255, #7603, #4989) with its writer never named. Here a failed removal
-// lists every file still under the folder, with its age, and every
-// goroutine that runs magpie code at that moment, so the next red names
-// the writer instead of a path.
+// empty", and that red has come back one test at a time, in
+// internal/gateway (#9282, #9243, #9255, #7603, #4989) and internal/agent,
+// with its writer never named. Here a failed removal lists every file
+// still under the folder, with its age, and every goroutine that runs
+// magpie code at that moment, so the next red names the writer instead
+// of a path.
 //
 // Windows keeps t.TempDir: testing retries its removal there while
 // another process still holds a file, and a plain RemoveAll doesn't.
-func leftDir(t *testing.T) string {
+func TempDir(t testing.TB) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		return t.TempDir()
 	}
-	dir, err := os.MkdirTemp("", "gwtest")
+	dir, err := os.MkdirTemp("", "magpietest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func magpieStacks() string {
 	buf = buf[:runtime.Stack(buf, true)]
 	var keep []string
 	for _, g := range strings.Split(string(buf), "\n\n") {
-		if strings.Contains(g, "github.com/yetone/magpie/") && !strings.Contains(g, "magpieStacks") {
+		if strings.Contains(g, "github.com/yetone/magpie/") && !strings.Contains(g, "testenv.magpieStacks") {
 			keep = append(keep, g)
 		}
 	}
