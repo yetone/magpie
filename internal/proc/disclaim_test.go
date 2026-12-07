@@ -46,6 +46,9 @@ func TestCombinedOutputOwnAnswersForItself(t *testing.T) {
 	if self == 0 {
 		t.Skip("macOS doesn't say who is responsible for this process")
 	}
+	if !ChildrenAnswerToStarter() {
+		t.Skip("what this process starts answers for itself however it is started (no responsible process to pass on, as under nohup after its ssh session ended, #4795)")
+	}
 	// started the plain way, what is left running is this process's
 	// responsibility
 	if got := Responsible(startsLeft(t, (*exec.Cmd).CombinedOutput)); got != self {

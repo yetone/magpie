@@ -267,6 +267,9 @@ func TestRestartedCodexDaemonIsNotMagpies(t *testing.T) {
 	if self == 0 {
 		t.Skip("macOS doesn't say who is responsible for this process")
 	}
+	if !proc.ChildrenAnswerToStarter() {
+		t.Skip("what this process starts answers for itself however it is started (no responsible process to pass on, as under nohup after its ssh session ended, #4795)")
+	}
 	fakeCodex(t, 0)
 	// a codex whose restart leaves a daemon (a sleep) running, and says
 	// its pid
