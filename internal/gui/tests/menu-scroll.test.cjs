@@ -143,6 +143,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(filter + ": keyboard scroll and selection", async () => {
         await reset();
         await page.locator("#" + filter).click();
+        // the menu is opened after sesscombo.js is imported: a key pressed
+        // before it is there goes to the button
+        await page.locator(".sess-menu").waitFor();
         await page.keyboard.press("ArrowUp");
         await scrolled(page, ".sess-menu");
         assert(await page.locator(".sess-menu .pm-item").last().evaluate(e => e === document.activeElement));
