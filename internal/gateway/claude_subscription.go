@@ -8105,7 +8105,7 @@ func (s *Server) serveClaudeSubscription(w http.ResponseWriter, r *http.Request,
 		// the user lists it by (SetModelID): no wire name reaches its run
 		return s.subscription.start(ctx, req, p.OwnModelID(model), dir, owner, from)
 	}
-	return s.serveSubscription(w, r, from, "Claude Code", model, owner, body, usage, start)
+	return s.serveSubscriptionAs(w, r, from, "Claude Code", model, owner, body, usage, start, "", magpieSearches(r.Context(), p))
 }
 
 // limitHeaders says on a reply what is kept of the allowance of the account
@@ -8163,7 +8163,7 @@ var ratelimitWindows = map[string]string{
 // on them.
 func (s *Server) serveSubscription(w http.ResponseWriter, r *http.Request, from provider.Protocol, name, model, owner string, body []byte, usage *Usage,
 	start func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error)) (int, string) {
-	return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, "")
+	return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, "", !searching(r.Context()) && settings.Shared().SearchAll && canSearch())
 }
 
 // bridgeRequest is the request a Claude subscription's run is told, as
@@ -8213,7 +8213,7 @@ func bridgeRequest(r *http.Request, from provider.Protocol, name string, body []
 // of the reply said (redoAsPrint): thirdPartyCode, refused as a
 // third-party app's, or unpastedCode, its message not taken there.
 func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, from provider.Protocol, name, model, owner string, body []byte, usage *Usage,
-	start func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error), redo string) (int, string) {
+	start func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error), redo string, magpieSearch bool) (int, string) {
 	req, err := bridgeRequest(r, from, name, body)
 	if err != nil {
 		return writeError(w, from, 400, err.Error()), err.Error()
@@ -8304,13 +8304,15 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		answer = answerTool(req.Tools, req.Format.schema())
 		req.Tools = append(slices.Clone(req.Tools), answer)
 	}
-	// its model searches the web with magpie's tool, which magpie answers
+	// Claude Code runs its own WebSearch unless Settings asks magpie to
+	// search for every model (SearchAll), when only magpie's tool is given.
 	var search Tool
-	if req.WebSearch && !searching(r.Context()) {
-		if canSearch() {
-			search = searchTool(req.Tools)
-			req.Tools = append(slices.Clone(req.Tools), search)
-		}
+	if req.WebSearch && !searching(r.Context()) && magpieSearch {
+		withoutWeb := *req
+		withoutWeb.WebSearch = false
+		req = &withoutWeb
+		search = searchTool(req.Tools)
+		req.Tools = append(slices.Clone(req.Tools), search)
 	}
 	// and asks the advisor with magpie's tool, which magpie answers
 	if req.Advisor != "" {
@@ -8567,12 +8569,12 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	if code == redoAsPrint && unpastedSaid(name, msg) {
 		gone()
 		log.Printf("claude: the interactive mode didn't take a turn's message on %s, with nothing of the reply said: asked again as claude -p, which the plan counts at about twice the interactive mode's, with none of its cache (%.200s)", req.Model, msg)
-		return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, unpastedCode)
+		return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, unpastedCode, magpieSearch)
 	}
 	if code == redoAsPrint {
 		gone()
 		log.Printf("claude: Anthropic refused an interactive-mode turn on %s as a third-party app's, with nothing of the reply said: asked again as claude -p (#4503)", req.Model)
-		return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, thirdPartyCode)
+		return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, thirdPartyCode, magpieSearch)
 	}
 	return code, msg
 }

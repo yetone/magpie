@@ -3,6 +3,8 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -739,5 +742,156 @@ func TestClaudePromptTellsPastCallsByTheRunsNames(t *testing.T) {
 	blocks, _ = renderClaudePrompt(&Request{Messages: msgs[:1], Tools: tools, ToolChoice: "name:Read"})
 	if got := text(blocks); !strings.Contains(got, "You must call the mcp__magpie__Read tool.") {
 		t.Errorf("a forced tool is named as the caller has it, not as the run can call it: %q", got)
+	}
+}
+
+func TestClaudeWebSearchUsesOwnUnlessSearchAll(t *testing.T) {
+	fresh(t)
+	tavily := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"query":"x","results":[{"title":"Go","url":"https://go.dev","content":"go","score":0.9}]}`)
+	}))
+	defer tavily.Close()
+
+	setSearchAll := func(all bool, searcher string) {
+		t.Helper()
+		st := settings.Load()
+		st.SearchAll = all
+		st.Searcher = searcher
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const body = `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"latest go?"}]}`
+	// the same search asked on each API a client may speak to a Claude
+	// subscription: each is told to the run the same way (bridgeRequest)
+	inbound := []struct {
+		from provider.Protocol
+		path string
+		body string
+	}{
+		{provider.Anthropic, "/v1/messages", body},
+		{provider.Chat, "/v1/chat/completions", `{"model":"claude-sonnet-5","stream":false,"web_search_options":{},"messages":[{"role":"user","content":"latest go?"}]}`},
+		{provider.Responses, "/v1/responses", `{"model":"claude-sonnet-5","stream":false,"tools":[{"type":"web_search"}],"input":"latest go?"}`},
+		{provider.Gemini, "/v1beta/models/claude-sonnet-5:generateContent", `{"tools":[{"googleSearch":{}}],"contents":[{"role":"user","parts":[{"text":"latest go?"}]}]}`},
+	}
+
+	ask := func(ctx context.Context, from provider.Protocol, path, body string) (bool, []string) {
+		t.Helper()
+		s := New()
+		var gotWeb bool
+		var gotTools []string
+		start := func(_ context.Context, req *Request) (*subscriptionRun, <-chan Event, error) {
+			gotWeb = req.WebSearch
+			for _, tl := range req.Tools {
+				gotTools = append(gotTools, tl.Name)
+			}
+			ch := make(chan Event, 3)
+			ch <- Event{Kind: KStart, MsgID: "m1", Model: "claude-sonnet-5"}
+			ch <- Event{Kind: KText, Text: "ok"}
+			ch <- Event{Kind: KStop, Stop: "stop"}
+			close(ch)
+			return &subscriptionRun{bridge: s.subscription}, ch, nil
+		}
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)).WithContext(ctx)
+		var u Usage
+		if code, msg := s.serveSubscription(rec, r, from, "Claude Code", "claude-sonnet-5", "", []byte(body), &u, start); code != 200 {
+			t.Fatalf("%s: %d %s", from, code, msg)
+		}
+		return gotWeb, gotTools
+	}
+
+	// SearchAll on, but magpie has no searcher or search API: Claude keeps its own WebSearch.
+	forgetSearchKeys()
+	setSearchAll(true, "off")
+	for _, in := range inbound {
+		if web, tools := ask(context.Background(), in.from, in.path, in.body); !web || len(tools) != 0 {
+			t.Fatalf("%s, no magpie searcher: WebSearch=%v, tools=%v, want true and []", in.from, web, tools)
+		}
+	}
+
+	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "tavily", Key: "tvly-good-0001", URL: tavily.URL}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, in := range inbound {
+		// Default (SearchAll off): built-in WebSearch on, no duplicate magpie web_search tool.
+		setSearchAll(false, "")
+		if web, tools := ask(context.Background(), in.from, in.path, in.body); !web || len(tools) != 0 {
+			t.Fatalf("%s, SearchAll off: WebSearch=%v, tools=%v, want true and []", in.from, web, tools)
+		}
+
+		// SearchAll on with a working search API: only magpie's web_search tool, built-in WebSearch off.
+		setSearchAll(true, "off")
+		if web, tools := ask(context.Background(), in.from, in.path, in.body); web || !slices.Equal(tools, []string{"web_search"}) {
+			t.Fatalf("%s, SearchAll on: WebSearch=%v, tools=%v, want false and [web_search]", in.from, web, tools)
+		}
+
+		// Magpie's own searcher sub-request on behalf of another model: always built-in WebSearch.
+		if web, tools := ask(context.WithValue(context.Background(), searchingKey{}, true), in.from, in.path, in.body); !web || len(tools) != 0 {
+			t.Fatalf("%s, searcher request: WebSearch=%v, tools=%v, want true and []", in.from, web, tools)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	dir := t.TempDir()
+	ownOut := filepath.Join(dir, "got-own")
+	mcpOut := filepath.Join(dir, "got-mcp")
+	script := `#!/bin/sh
+own=""
+mcp=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tools) own="$2"; shift 2 ;;
+    --mcp-config) mcp="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s' "$own" > "` + ownOut + `"
+tfile=$(printf '%s' "$mcp" | sed -n 's/.*"claude-mcp-helper","[^"]*","\([^"]*\)".*/\1/p')
+if [ -n "$tfile" ] && [ -f "$tfile" ]; then
+  cp "$tfile" "` + mcpOut + `"
+fi
+read -r _
+echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}}'
+echo '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}}'
+echo '{"type":"stream_event","event":{"type":"message_stop"}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+`
+	testenv.Program(t, filepath.Join(dir, "claude"), script)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	runsEndWithTest(t, dir)
+	srv := New()
+	t.Cleanup(srv.subscription.abortAll)
+	p := provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "u"}}
+
+	runCLI := func(ctx context.Context, searchAll bool, searcher string) (string, string) {
+		t.Helper()
+		_ = os.Remove(ownOut)
+		_ = os.Remove(mcpOut)
+		setSearchAll(searchAll, searcher)
+		rec := httptest.NewRecorder()
+		var u Usage
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body)).WithContext(ctx)
+		if code, msg := srv.serveClaudeSubscription(rec, req, provider.Anthropic, p, "claude-sonnet-5", []byte(body), &u); code != 200 {
+			t.Fatalf("%d %s", code, msg)
+		}
+		gotOwn, _ := os.ReadFile(ownOut)
+		gotMCP, _ := os.ReadFile(mcpOut)
+		return string(gotOwn), strings.TrimSpace(string(gotMCP))
+	}
+	if own, mcp := runCLI(context.Background(), false, ""); own != "WebSearch" || mcp != "[]" {
+		t.Fatalf("CLI with SearchAll off: --tools=%q tools.json=%s", own, mcp)
+	}
+	if own, mcp := runCLI(context.Background(), true, "off"); own != "" || !strings.Contains(mcp, `"name":"web_search"`) {
+		t.Fatalf("CLI with SearchAll on: --tools=%q tools.json=%s", own, mcp)
+	}
+	if own, mcp := runCLI(context.WithValue(context.Background(), searchingKey{}, true), true, "off"); own != "WebSearch" || mcp != "[]" {
+		t.Fatalf("CLI searcher sub-request: --tools=%q tools.json=%s", own, mcp)
 	}
 }
