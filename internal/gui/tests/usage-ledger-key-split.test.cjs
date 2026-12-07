@@ -77,9 +77,7 @@ async function open(browser, lang, width, keyed) {
   p.setDefaultNavigationTimeout(60000);
   p.on("pageerror", (e) => errors.push(e.message));
   await p.route("**/*", server(lang, asked, keyed));
-  await p.goto("http://magpie.test/");
-  await p.locator('[data-view="usage"]').first().click();
-  await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
+  await p.goto("http://magpie.test/?view=usage&tab=requests");
   await p.locator("#ledWrap .led tbody tr").first().waitFor();
   await p.waitForTimeout(300);
   return { ctx, p, errors, asked };
@@ -101,14 +99,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(await key.isVisible(), "one key's filter shows");
           assert.equal((await key.textContent()).trim(), w.all);
           await reader.click(p, key);
-          const items = await p.locator(".sess-menu .pm-item").allTextContents();
+          const menuItems = p.locator(".sess-menu .pm-item");
+          await menuItems.first().waitFor();
+          const items = await menuItems.allTextContents();
           assert(items.some((x) => x.includes("Desk")) && items.some((x) => x.includes(w.none)), "the key and the calls of none: " + items.join(" | "));
-          await reader.click(p, p.locator(".sess-menu .pm-item").filter({ hasText: w.none }));
+          await reader.click(p, menuItems.filter({ hasText: w.none }));
           await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 1);
           assert.equal(asked.at(-1).get("callerKey"), "none");
           assert.equal((await key.textContent()).trim(), w.none);
           await reader.click(p, key);
-          await reader.click(p, p.locator(".sess-menu .pm-item").filter({ hasText: w.all }));
+          await reader.click(p, menuItems.filter({ hasText: w.all }));
           await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 2);
 
           // the chart split by key, the calls of none in the reader's words
