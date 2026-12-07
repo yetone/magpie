@@ -8,8 +8,10 @@
 // outlives a restart and an upgrade), and the status line says where it
 // comes back: Settings › General › Advanced, whose fold is open while the
 // line is away. The panel and the sidebar card stay, the line stays away
-// after a reload and isn't asked for, and On there brings it back. Every
-// language, Chromium and WebKit, at a phone's width and a window's.
+// after a reload and isn't asked for, and On there brings it back. So does
+// Settings › General's 智能路由已省 (Routing savings) turned Off and On:
+// On shows everything Off hid (OnurBennm on X, whose lines stayed away).
+// Every language, Chromium and WebKit, at a phone's width and a window's.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -63,7 +65,7 @@ function serve(lang, st, log) {
         // the Settings page's save never changes noGroupSavings (Merge)
         const { noGroupSavings: _, ...rest } = b;
         Object.assign(st, rest);
-        if (b.noSavings === false) st.noSavingsCard = st.noSavingsPanel = false;
+        if (b.noSavings === false) st.noSavingsCard = st.noSavingsPanel = st.noGroupSavings = false;
       }
       return json(settings());
     }
@@ -72,7 +74,7 @@ function serve(lang, st, log) {
       log.push(["savings", b]);
       if ("on" in b) {
         st.noSavings = !b.on;
-        if (b.on) st.noSavingsCard = st.noSavingsPanel = false;
+        if (b.on) st.noSavingsCard = st.noSavingsPanel = st.noGroupSavings = false;
       }
       if ("card" in b) st.noSavingsCard = !b.card;
       if ("panel" in b) st.noSavingsPanel = !b.panel;
@@ -183,26 +185,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   }
 
-  // Routing savings Off still hides the line with the rest, and On, which
-  // brings back the panel and the small cards, leaves a line its own Hide
-  // put away: it has its own row
-  test(`${engine}: Routing savings Off hides the lines too, and On leaves the line's own Hide`, async (t) => {
-    const st = { noGroupSavings: true, noSavings: true };
-    const { page, errors, log } = await open(t, engine, { st });
-    await page.locator('#view-groups .rt-group[data-id="mix"]').waitFor({ timeout: boot });
-    await page.waitForTimeout(1200);
-    assert.equal(await shown(page, "#view-groups .rt-gsave"), false);
-    assert.equal(asked(log), 0, "a group's week not asked for");
-    await page.evaluate(() => window.show("settings"));
-    const on = page.locator("#savingsRow .opt").nth(1);
-    await on.waitFor({ timeout: boot });
-    await on.click();
-    await page.waitForFunction(() => !document.documentElement.dataset.savings);
-    await page.evaluate(() => window.show("groups"));
-    await page.locator("#view-groups .sv-hero").waitFor({ timeout: boot });
-    await page.waitForTimeout(1200);
-    assert.equal(await shown(page, "#view-groups .rt-gsave"), false, "the line's own Hide kept");
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.groupSavings), "off");
-    assert.deepEqual(errors, []);
-  });
+  // Routing savings Off hides the line with the rest, and On brings back
+  // everything Off hid: the panel, the small cards and a line its own Hide
+  // put away (OnurBennm on X turned it Off and On, and the lines stayed
+  // away), the server's mark cleared
+  for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang}: Hide this line, then Routing savings Off and On, brings the lines back`, async (t) => {
+      const st = {};
+      const { page, errors, log } = await open(t, engine, { lang, st });
+      await page.locator(line("mix")).waitFor({ timeout: boot });
+      await page.locator(line("mix")).click({ button: "right" });
+      const menu = page.locator(".row-menu");
+      await menu.waitFor();
+      assert.deepEqual(await menu.locator(".rm-item .rm-name").allTextContents(), [words[lang].item]);
+      await menu.locator(".rm-item").click();
+      // the save landed (the status line says so after it)
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, words[lang].said);
+      assert.equal(st.noGroupSavings, true);
+      await page.evaluate(() => window.show("settings"));
+      const row = page.locator("#savingsRow");
+      // its choices are drawn by the lazy appearance.js
+      await row.locator(".opt").nth(1).waitFor({ timeout: boot });
+      assert.equal(await row.locator(".name").innerText(), lang === "zh" ? "智能路由已省" : "Routing savings");
+      await row.locator(".opt").nth(0).click();
+      await page.waitForFunction(() => document.documentElement.dataset.savings === "off");
+      await row.locator(".opt").nth(1).click();
+      await page.waitForFunction(() => !document.documentElement.dataset.savings && !document.documentElement.dataset.groupSavings);
+      assert.equal(st.noGroupSavings, false, "the line's own Hide cleared by On");
+      assert.equal(await root(page), ",,,", "nothing left off");
+      await page.evaluate(() => window.show("groups"));
+      await page.locator(line("mix")).waitFor({ timeout: boot });
+      await page.locator(line("duo")).waitFor({ timeout: boot });
+      assert.deepEqual(errors, []);
+    });
+  }
 }

@@ -61,13 +61,14 @@ function serve(lang, web, st, log) {
     // log.slow holds the window's first read of the settings, so what is
     // drawn before it comes from boot.js alone
     if (url.pathname === "/api/state" && log.slow) await new Promise((ok) => setTimeout(ok, log.slow));
+    if (url.pathname === "/api/state" && !url.search) log.push(["state"]);
     if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: settings() });
     if (url.pathname === "/api/settings") {
       if (r.request().method() === "POST") {
         const b = posted();
         log.push(["settings", b]);
         Object.assign(st, b);
-        if (b.noSavings === false) st.noSavingsCard = st.noSavingsPanel = false;
+        if (b.noSavings === false) st.noSavingsCard = st.noSavingsPanel = st.noGroupSavings = false;
       }
       return json(settings());
     }
@@ -76,7 +77,7 @@ function serve(lang, web, st, log) {
       log.push(["savings", b]);
       if ("on" in b) {
         st.noSavings = !b.on;
-        if (b.on) st.noSavingsCard = st.noSavingsPanel = false;
+        if (b.on) st.noSavingsCard = st.noSavingsPanel = st.noGroupSavings = false;
       }
       if ("card" in b) st.noSavingsCard = !b.card;
       if ("panel" in b) st.noSavingsPanel = !b.panel;
@@ -471,6 +472,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(log.filter(([k]) => k === "window").length, 0, "the window isn't opened");
     assert.deepEqual(errors, []);
   });
+}
+
+// the tray panel follows Routing savings turned Off and On in the window
+// (another page: the server's settings change under it) as soon as it is
+// shown again: the state it reads on its focus is drawn when it lands,
+// not a focus later (OnurBennm on X: On, and the panel's line stayed away)
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang}: the tray panel's line goes with Off in the window and comes back with On`, async (t) => {
+      const st = {};
+      const { page, errors, log } = await open(t, engine, { lang, width: 380, at: "/?mode=panel", st });
+      const strip = "#view-agents > .sv-stripbox .sv-strip";
+      await page.locator(strip + " .sv-v").waitFor({ timeout: boot });
+      // shown again, as the tray opens it: a focus, the page in sight
+      const again = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
+      const states = () => log.filter(([k]) => k === "state").length;
+      // the window's Settings › General saved it (settingsapi.Merge)
+      st.noSavings = true;
+      await again();
+      await page.waitForFunction(() => document.documentElement.dataset.savings === "off", null, { timeout: boot });
+      assert.equal(await shown(page, strip), false, "Off: the line gone");
+      // that read done, so the next focus reads again (loadBack)
+      await page.waitForFunction(() => !loadBack.flight, null, { timeout: boot });
+      st.noSavings = false;
+      const n = states();
+      await again();
+      await page.waitForFunction(() => !document.documentElement.dataset.savings, null, { timeout: boot });
+      await page.locator(strip + " .sv-v").waitFor({ timeout: boot });
+      assert(states() > n, "the state read again");
+      assert.deepEqual(errors, []);
+    });
+  }
 }
 
 // a touch screen has no hover: the × is always there, on the card's

@@ -2405,8 +2405,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// × turns off and leaves the Routing groups page's panel be (chen, 12-05);
 	// {"panel"} is that panel alone (NoSavingsPanel), its Hide (chen, 12-06),
 	// and On brings it back as well; {"groups"} is the line under each
-	// group's Tokens row (NoGroupSavings, chen, 12-07), which On leaves
-	// as it is: it has a row of its own
+	// group's Tokens row (NoGroupSavings, chen, 12-07), with a row of its
+	// own, and On brings it back too: On shows everything Off hid
+	// (OnurBennm on X)
 	mux.HandleFunc("POST /api/settings/savings", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct{ On, Card, Panel, Groups *bool }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -2425,7 +2426,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if in.On != nil {
 			s.NoSavings = !*in.On
 			if *in.On {
-				s.NoSavingsCard, s.NoSavingsPanel = false, false
+				s.NoSavingsCard, s.NoSavingsPanel, s.NoGroupSavings = false, false, false
 			}
 		}
 		if in.Card != nil {

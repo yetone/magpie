@@ -298,20 +298,20 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 		in.NoBird = cur.NoBird
 	}
 	// nor whether what the routing groups saved is shown; and its small
-	// cards, which their × keeps away on their own (savings), and the
-	// Routing groups page's panel, which its Hide does, come back when it
-	// is turned On
+	// cards, which their × keeps away on their own (savings), the Routing
+	// groups page's panel, which its Hide does, and each group's saving
+	// line, which its Hide this line does, come back when it is turned On:
+	// On shows everything Off hid (OnurBennm on X, who turned it Off and
+	// On and still missed the lines). The line is set by its own route
+	// otherwise, a save of the page never changes it
 	if _, sent := fields["noSavings"]; !sent {
 		in.NoSavings = cur.NoSavings
 	}
 	if _, sent := fields["noSavings"]; sent && !in.NoSavings {
-		in.NoSavingsCard, in.NoSavingsPanel = false, false
+		in.NoSavingsCard, in.NoSavingsPanel, in.NoGroupSavings = false, false, false
 	} else {
-		in.NoSavingsCard, in.NoSavingsPanel = cur.NoSavingsCard, cur.NoSavingsPanel
+		in.NoSavingsCard, in.NoSavingsPanel, in.NoGroupSavings = cur.NoSavingsCard, cur.NoSavingsPanel, cur.NoGroupSavings
 	}
-	// and each group's saving line, set by its own route alone and not
-	// brought back by On: it has its own row
-	in.NoGroupSavings = cur.NoGroupSavings
 	// nor whether a Quit asks first while agents go through magpie
 	// (zhujiu on Discord), which the Quit question sets too
 	if _, sent := fields["quitNoAsk"]; !sent {

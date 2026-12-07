@@ -88,7 +88,8 @@ type Settings struct {
 	// Discord, 12-04, who runs the web GUI and found the cards in the
 	// way): Settings › General's Routing savings. Off means shown, as
 	// magpie opens (52346d8107). Turned off, then on, it brings back the
-	// small cards too (NoSavingsCard).
+	// small cards, the page's panel and the groups' lines too
+	// (NoSavingsCard, NoSavingsPanel, NoGroupSavings).
 	NoSavings bool `json:"noSavings,omitempty"`
 	// NoSavingsCard keeps the small cards of it, the sidebar's and the
 	// tray panel's line, away and leaves the Routing groups page's panel
@@ -108,8 +109,8 @@ type Settings struct {
 	// the small cards as they are: the line's right-click Hide this line,
 	// or Settings › General › Advanced (chen, 12-07, who wanted the line
 	// gone and the panel kept). Set by /api/settings/savings only, and
-	// on its own: Routing savings turned On leaves it, as it has its own
-	// row to bring the line back. Routing savings Off hides the line too.
+	// on its own; Routing savings Off hides the line too, and On clears
+	// it with the others: On shows everything Off hid (OnurBennm on X).
 	NoGroupSavings bool `json:"noGroupSavings,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision

@@ -4511,6 +4511,10 @@ async function load(again) {
     tintPanel();
     tintTitleBar();
     renderAgents();
+    // Routing savings as this state says: a focus marks it before the
+    // state read on it lands, so a change from another window came a
+    // focus late (OnurBennm on X: the tray panel's line, On, stayed away)
+    window.routingSavedShown?.();
     // the Gateway card, drawn from a providers read that came first, says
     // what holds its port from this state (#8728; the page's held hook)
     if (view === "gateway") magpie.call("gateway", "held");

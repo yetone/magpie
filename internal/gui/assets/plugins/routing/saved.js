@@ -620,9 +620,9 @@
   // NoGroupSavings, each group's saving line's,
   // here or in another window or browser): the page's root
   // marked, the widgets drawn again or hidden, and read for at once when
-  // they come back. Settings › General calls it as its save lands, and a
-  // tick, a focus and the groups page shown again look; app.js has no
-  // part in it (its size budget)
+  // they come back. Settings › General calls it as its save lands, app.js's
+  // load as each state read lands (a focus looks before the read it starts
+  // has landed), and a tick and the groups page shown again look
   function sync() {
     // none until a state is read (applyPrefs.painted): till then the
     // root is as boot.js said

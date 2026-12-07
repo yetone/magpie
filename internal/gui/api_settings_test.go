@@ -650,9 +650,10 @@ func TestSettingsNoSavingsPanel(t *testing.T) {
 // A group's saving line's Hide this line (chen, 12-07) hides the line
 // under each group's Tokens row alone (NoGroupSavings): Routing savings,
 // the small cards and the page's panel are kept. A save of the Settings
-// page keeps it, even one that sends it, and Routing savings turned On
-// leaves it, since Settings › General › Advanced has its own row; only
-// the savings route's {"groups"} changes it.
+// page keeps it, even one that sends it; the savings route's {"groups"}
+// changes it, and Routing savings turned On, by either route, clears it
+// with the panel and the cards: On shows everything Off hid (OnurBennm
+// on X, who turned it Off and On and the lines stayed away).
 func TestSettingsNoGroupSavings(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
@@ -677,8 +678,11 @@ func TestSettingsNoGroupSavings(t *testing.T) {
 		{"/api/settings", `{"theme":"light","noGroupSavings":false}`, false, false, true},
 		{"/api/settings/savings", `{"panel":false}`, false, true, true},
 		{"/api/settings/savings", `{"on":false}`, true, true, true},
-		{"/api/settings/savings", `{"on":true}`, false, false, true},
-		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false, true},
+		{"/api/settings/savings", `{"on":true}`, false, false, false},
+		{"/api/settings/savings", `{"groups":false}`, false, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false, false},
+		{"/api/settings/savings", `{"groups":false}`, false, false, true},
 		{"/api/settings/savings", `{"groups":true}`, false, false, false},
 		{"/api/settings", `{"theme":"dark","noGroupSavings":true}`, false, false, false},
 	} {

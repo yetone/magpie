@@ -787,9 +787,10 @@ The lines also go on their own, the panel and the small cards kept
 `data-group-savings` on the root (from boot.js too, so a reload never
 draws them) and says Settings › General › Advanced brings them back.
 That fold has its row, Savings on group cards, and opens by itself
-while the lines are away. Routing savings On leaves `noGroupSavings`
-as it is, since the lines have their own row; a save of the Settings
-page never changes it (`settingsapi.Merge`). See
+while the lines are away. Routing savings On clears `noGroupSavings`
+with the panel's and the cards' marks, since On shows everything Off
+hid (OnurBennm on X); a save of the Settings page that doesn't turn
+Routing savings On never changes it (`settingsapi.Merge`). See
 `routing-group-save-hide.test.cjs` and `TestSettingsNoGroupSavings`. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
@@ -1021,10 +1022,14 @@ comes back (chen, 12-06; `noSavingsPanel`,
 through `{"panel":false}`, on the root from boot.js as
 `data-savings-panel`, so it is gone from the first paint).
 Settings › General's Routing savings (`noSavings`) hides all three, and
-the groups' saving lines, when Off, and On brings all three back, clearing `noSavingsCard` and
-`noSavingsPanel` (in `settingsapi.Merge` and the savings route's
-`{"on":true}`); a `noSavings` the × saved before 12-05 keeps all three
-away until then.
+the groups' saving lines, when Off, and On brings all three and the
+lines back, clearing `noSavingsCard`, `noSavingsPanel` and
+`noGroupSavings` (in `settingsapi.Merge` and the savings route's
+`{"on":true}`; OnurBennm on X); a `noSavings` the × saved before 12-05
+keeps all three away until then. Another window (the tray panel, a
+second browser) follows a change as it reads the state again on focus:
+`load` calls `routingSavedShown` once that read lands, since the focus's
+own tick looks before it has.
 The × sits on the card's top right corner, half outside it, over neither row
 and never on the chevron, which the row's overflow had pushed under it
 in a narrow sidebar; with a mouse it shows while the pointer is over
