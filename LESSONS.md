@@ -942,6 +942,20 @@ the tests run each order it can pick.**
   -count=N on a random path only shows that a common outcome passed.
 - Seen 1× (2026-12-07).
 
+**A wait for work a test leaves running reaches every package that
+starts that work.**
+- b684308c61 (#3174) counted the allowance and usage reads a call leaves
+  running (readsOut), so a test waits for them at its end. The count was
+  unexported, so only internal/provider's tests could wait. The gateway
+  starts the same reads (restingOf -> KeyAllowance). On 12-07 a read that
+  TestRenewalAsksAVendorTimedRestOnce left running raced
+  TestAntigravityModelTest's swap of http.DefaultClient. -race CI went red
+  at 21de60f8b9 and b28dce87a0 (#9373, 4ab972cc26).
+- When a test hook guards background work, grep for every caller of the
+  function that starts the work, outside the package too. Export the wait,
+  and call it from each package's shared test setup.
+- Seen 1× (2026-12-07).
+
 **A check and what it counts are one step, and a reading counts what it
 had when it was taken, not when it is looked at.**
 - #6958: TestCapHoldsUnderParallelSessions went red on ubuntu CI at 93%
