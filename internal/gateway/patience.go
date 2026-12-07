@@ -227,12 +227,49 @@ func replan(list []busyTry, round int, waitFrom time.Time, fallback time.Duratio
 	var next, later []candidate
 	for _, b := range alive {
 		if b.ready.After(at) {
+			if restsOverloaded(b) {
+				continue // carried to the round after (carriedOver)
+			}
 			later = append(later, b.c) // still asking for time: after those back
 			continue
 		}
 		next = append(next, b.c)
 	}
+	if len(next) == 0 {
+		// none is back by the pause: those asking for time are asked
+		// after it as before, an overloaded one held as the last left
+		for _, b := range alive {
+			if b.ready.After(at) && restsOverloaded(b) {
+				later = append(later, b.c)
+			}
+		}
+	}
 	return append(next, later...), wait, true
+}
+
+// restsOverloaded: b's vendor said it is overloaded, and it rests so
+// (restOverload). Asked before that rest is over, it would be held, the
+// agent answered the 529 as the last one left (overloadHeld).
+func restsOverloaded(b busyTry) bool {
+	r, ok := restingOf(b.c)
+	return ok && overloadRested(r)
+}
+
+// carriedOver is what of list a round of replan leaves for the round
+// after: a member resting for an overload past the round's pause, asked
+// once that rest is over, while its patience lasts. Asked in the round
+// after one back sooner, it was held as the last one left and the agent
+// was answered 529, a member back well inside the patience never asked
+// (#9367).
+func carriedOver(list []busyTry, next []candidate) []busyTry {
+	var keep []busyTry
+	for _, b := range list {
+		asked := slices.ContainsFunc(next, func(c candidate) bool { return c.restKey() == b.c.restKey() && c.effort == b.c.effort })
+		if !asked && restsOverloaded(b) {
+			keep = append(keep, b)
+		}
+	}
+	return keep
 }
 
 func minTime(a, b time.Time) time.Time {

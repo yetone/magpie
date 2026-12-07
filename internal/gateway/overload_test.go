@@ -96,13 +96,20 @@ func TestGroupWaitsOutEveryMemberOverloaded(t *testing.T) {
 		t.Fatalf("%d %s (a %d, b %d)", code, body, a.n, b.n)
 	}
 	r := s.trace.routes[len(s.trace.routes)-1]
-	var replanned *Try
-	for i := range r.Tries {
-		if r.Tries[i].Replan > 0 {
-			replanned = &r.Tries[i]
+	// each round counts the members back by its pause: one still resting
+	// is asked in a round of its own, after its rest (#9367), not as the
+	// last of a round it can only be held in
+	rounds := 0
+	for _, try := range r.Tries {
+		if try.Replan == 0 {
+			continue
+		}
+		rounds++
+		if try.Replan > 2 || try.Again == 0 || try.Patience != provider.PatienceDefault {
+			t.Fatalf("the trace doesn't say the members were asked again: %+v", r.Tries)
 		}
 	}
-	if replanned == nil || replanned.Replan != 2 || replanned.Again == 0 || replanned.Patience != provider.PatienceDefault {
+	if rounds == 0 {
 		t.Fatalf("the trace doesn't say the members were asked again: %+v", r.Tries)
 	}
 	if last := r.Tries[len(r.Tries)-1]; last.Status != 200 {

@@ -2813,7 +2813,7 @@ func restOverload(c candidate, header http.Header, now time.Time) (time.Duration
 	routed.overloads[id] = run
 	routed.Unlock()
 	d := min(overloadRest()<<min(run.n-1, 10), 20*overloadRest())
-	d = time.Duration(float64(d) * (0.8 + 0.4*rand.Float64()))
+	d = time.Duration(float64(d) * overloadJitter())
 	if w := retryAfter(header, now); w > d {
 		d = min(w, overloadRestMost)
 	}
@@ -2824,6 +2824,11 @@ func restOverload(c candidate, header http.Header, now time.Time) (time.Duration
 // overloaded: 30 times retryPause, 30s, as the patience's longest pause
 // (replanLongest).
 func overloadRest() time.Duration { return 30 * retryPause }
+
+// overloadJitter spreads an overload rest ±20%, so a pool's accounts
+// don't come back together (a variable for tests to set the order they
+// come back in, TestGroupAsksAMemberBackAfterTheRound)
+var overloadJitter = func() float64 { return 0.8 + 0.4*rand.Float64() }
 
 // forgetOverload lifts c's overload rest and starts its ladder over:
 // what was overloaded is no longer where c is asked (a Remote magpie
