@@ -2976,6 +2976,13 @@ function routingPage(part) {
   // group's models on one provider go over the same keys, and are two seats
   // — as is one model a group has twice, each at an effort of its own
   const seat = (x) => x.id + "\u0000" + (x.model || "") + (x.fixed ? ":" + x.fixed : "");
+  // seatRow is the stage's row for a seat on a route's way (wayOf): two
+  // routing groups that share a member each have it under their own
+  // heading. Keyed by the seat alone, the member was one row, under the
+  // heading of the first group to have it, and the second group's heading
+  // went without it (Norethcy on X: groups A and B both had P's model a,
+  // and with both in use, B showed no a)
+  const seatRow = (r, x) => wayOf(r) + "\u0004" + seat(x);
   // tried is the seat a try went to. A try's fixed is the effort it was
   // sent at by force — the member's own, or one its agent asked in the
   // model's id (a Claude Code tier at high) — where its seat's is the
@@ -2984,8 +2991,8 @@ function routingPage(part) {
   const tried = (r, tr) => r.order.find((x) => seat(x) === seat(tr))
     || r.order.find((x) => x.id === tr.id && (x.model || "") === (tr.model || ""))
     || r.order.find((x) => x.id === tr.id);
-  // tryseat is the seat of the row a try went to: its row is keyed by it
-  const tryseat = (r, tr) => seat(tried(r, tr) || tr);
+  // tryseat is the row a try went to, on its route's way (seatRow)
+  const tryseat = (r, tr) => seatRow(r, tried(r, tr) || tr);
   // made once for each route's list, which a trace update replaces whole
   const setsOf = new WeakMap();
   const setOf = (r) => {
@@ -3371,9 +3378,9 @@ function routingPage(part) {
     ways = byWay.size > 1 || [...byWay.keys()].some(tallNow) ? wayInfos(rs) : null;
     const wayAt = new Map();
     for (const [w, ks] of byWay) for (const k of ks) {
-      for (const x of seated(latest.get(k))) { const id = seat(x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
+      for (const x of seated(latest.get(k))) { const id = seatRow(latest.get(k), x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
     }
-    for (const r of rs) for (const w of [...r.order, ...(r.left || [])]) { wOf.set(seat(w), w); rOf.set(seat(w), r.id); }
+    for (const r of rs) for (const w of [...r.order, ...(r.left || [])]) { wOf.set(seatRow(r, w), w); rOf.set(seatRow(r, w), r.id); }
     // where each was, of those on the stage: a key folded away was nowhere
     const before = new Map([...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])]
       .filter(([, li]) => li.isConnected).map(([id, li]) => [id, li.getBoundingClientRect().top]));
@@ -3782,7 +3789,7 @@ function routingPage(part) {
       let f = v;
       // its account's card, the windows of the model it was weighed for
       const card = day ? null : seatCard(w);
-      const smart = r.order[0] && id === seat(r.order[0]) && smartFor(r), said = smart ? t("picked for “{intent}”", { intent: smart }) : "";
+      const smart = r.order[0] && id === seatRow(r, r.order[0]) && smartFor(r), said = smart ? t("picked for “{intent}”", { intent: smart }) : "";
       // the session it answers or answered, by its title, so which one
       // has the account shows (connor_yang on Discord): the request's
       // own, not each request's words
