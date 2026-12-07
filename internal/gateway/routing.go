@@ -791,7 +791,7 @@ func failureOf(c candidate, status int, body []byte) string {
 	if dashScopeRate(c.p, status, body) {
 		return failRate
 	}
-	if grokBalanceOut(c.p, status, body) {
+	if grokBalanceOut(c.p, status, body) || copilotQuotaOut(c.p, status, body) {
 		return failQuota
 	}
 	f := failure(status, body)
@@ -820,6 +820,55 @@ func grokBalanceOut(p provider.Provider, status int, body []byte) bool {
 		return bytes.Contains(bytes.ToLower(wordsOf(body)), []byte("usage balance exhausted"))
 	}
 	return false
+}
+
+// copilotQuotaOut says p is a Copilot account (magpie's own sign-in) and
+// GitHub refused it with a 402. GitHub's own client reads every 402 from
+// Copilot as its quota exceeded (vscode-copilot-chat's chatMLFetcher:
+// ChatFailKind.QuotaExceeded, "Free tier quota exceeded" when the body
+// says nothing more; getQuotaHitMessage words it as the monthly chat
+// messages, or the premium requests, used up until the allowance
+// renews), never as money owed. Read as out of credit by its "payment"
+// word, a Copilot account refused so rested half an hour, and alone
+// left it was asked on every request all the same, refused "402
+// Payment Required: payment required" after 6 to 12 seconds each, a
+// Codex turn's WebSocket first (AlanOpsLab, plugins#2123). Out of quota
+// it rests until the window renews, as its reading says, else
+// copilotQuotaLadder, and is held (quotaHeld, copilotHeld). Another
+// vendor's 402 is its own.
+func copilotQuotaOut(p provider.Provider, status int, body []byte) bool {
+	return status == http.StatusPaymentRequired && copilotAccount(p)
+}
+
+// copilotQuotaLadder is how long a Copilot account refused 402 sits out
+// when neither GitHub (Retry-After, a reset) nor its reading (a window
+// full) says when it is back (copilotBackoff): its allowance is a
+// month's, renewed on its quota_reset_date, so each refusal after a rest
+// ended rests it longer, up to a day. A reading that finds the window
+// renewed lifts it (renewed), and so does "Try now".
+var copilotQuotaLadder = []time.Duration{quotaRest, time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+
+// copilotBackoff is the rest of c, a Copilot account refused 402 with no
+// time named, and its rung on copilotQuotaLadder: the same rung while
+// the last rest still runs, one up once it has ended, kept under the
+// account or its model alike. An answer, or "Try now", starts it over.
+func copilotBackoff(c candidate, now time.Time) (time.Duration, int) {
+	n := 1
+	restingUntil.Lock()
+	for _, id := range []string{c.restKey(), c.restID()} {
+		prev, ok := restingUntil.note[id]
+		if !ok || prev.Why != failQuota || prev.By != "quota" || prev.Failures == 0 {
+			continue
+		}
+		if until, had := restingUntil.m[id]; had && now.Before(until) {
+			n = max(n, prev.Failures)
+		} else if had {
+			n = max(n, prev.Failures+1)
+		}
+	}
+	restingUntil.Unlock()
+	n = min(n, len(copilotQuotaLadder))
+	return copilotQuotaLadder[n-1], n
 }
 
 // restrictedSaid says an error is one magpie already put in words as an
@@ -2073,9 +2122,16 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// asked again every hour, whatever rest the user set)
 			d, r.By = w, "retry-after"
 		}
+		if r.By == "quota" && own <= 0 && copilotQuotaOut(c.p, status, body) {
+			// GitHub's 402 is the account's allowance spent, for the
+			// month (copilotQuotaOut): no moment's refusal to ask again
+			// in a minute, but the next rung of its ladder, held from
+			// the first refusal (copilotHeld)
+			d, r.Failures = copilotBackoff(c, now)
+		}
 		// a month's allowance whose refusal named its reset is out till
 		// then, past the week's cap (#3276); nothing else is held longer
-		guessed = r.By == "quota" && own <= 0
+		guessed = r.By == "quota" && own <= 0 && r.Failures == 0
 		longest := longestQuota
 		if r.By == "resets" && monthlyWords.Match(wordsOf(body)) {
 			longest = longestMonthly
