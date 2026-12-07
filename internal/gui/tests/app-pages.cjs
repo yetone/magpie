@@ -49,6 +49,15 @@ const BILI_SET = {
 const MEMORY = {
   memories: [{ id: "m1", text: "Use pnpm, never npm, in this repo", kind: "rule", scope: "global", origin: "user", status: "active", created: "2026-11-01T10:00:00Z", updated: "2026-11-02T10:00:00Z" }],
   projects: {}, digest: true, agents: ["claude"],
+  // what memory suggests, a card of its own over the list (card-gap)
+  suggestions: [{ key: "skill:m1", to: "skill", ids: ["m1"], text: "Use pnpm, never npm, in this repo", uses: 6 }],
+};
+// RTK's and context-mode's tabs (card-gap)
+const RTK = { path: "/u/.local/bin/rtk", version: "0.51.0", url: "https://www.rtk-ai.app", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }], gain: { commands: 42, input: 9000, saved: 8000, pct: 88.9 } };
+const CTXMODE = {
+  stats: { calls: 2, produced: 8000, returned: 2000, saved: 6000, projects: 1, last: now - 6e4, days: [], agents: { claude: { calls: 2, saved: 6000, last: now - 6e4 } } },
+  node: "24.15.0", nodeMin: "24.15.0", nodeOK: true, url: "https://github.com/mksglu/context-mode",
+  agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }],
 };
 const DISTILL = { on: false, model: "", auto: "", running: false, efforts: [], effort: "", days: 0, ranges: [7, 30], models: [] };
 const SEMANTIC = { on: false, installed: false, size: 135137323, downloading: false, done: 0, read: 0, of: 0, reading: false };
@@ -92,6 +101,8 @@ function server(lang, { folds } = {}) {
     if (url.pathname === "/api/library") return json(lib);
     if (folds && url.pathname === "/api/library/bili") return json(BILI);
     if (folds && url.pathname === "/api/library/bili/settings") return json(BILI_SET);
+    if (folds && url.pathname === "/api/library/rtk") return json(RTK);
+    if (folds && url.pathname === "/api/library/ctxmode") return json(CTXMODE);
     if (folds && url.pathname === "/api/memory") return json(MEMORY);
     if (folds && url.pathname.startsWith("/api/memory/distill")) return json(DISTILL);
     if (folds && url.pathname === "/api/memory/semantic") return json(SEMANTIC);

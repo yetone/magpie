@@ -1142,6 +1142,10 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 /* Memory's numbers (memstats.js): four tiles, each a value and its days
    as small columns, and the picked one's chart under them. Ink is the
    app's greys; the one accent is the data. Nothing moves but hover */
+/* what memory suggests is a card of its own over the memory list, with
+   the router's room under it: a .list has no margin, so the two sat
+   together (the owner, 12-07; card-gap measures every page for it) */
+.lib-memsugg { margin-bottom: 16px; }
 .lib-memstats-hold { height: 160px; margin-bottom: 12px; }
 .lib-memstats { margin-bottom: 12px; }
 .lib-memstats.wait .ms-tiles { opacity: .55; }
