@@ -26,7 +26,17 @@ import (
 //
 // With MAGPIE_PROC_HOLD set to a number of MiB, it holds that much
 // resident until it is killed (rss_unix_test.go).
+//
+// With MAGPIE_PROC_ENV set, it prints the environment it was left with,
+// one variable a line, which is what it would hand a program it started
+// (hostauth_test.go).
 func TestMain(m *testing.M) {
+	if os.Getenv("MAGPIE_PROC_ENV") != "" {
+		for _, e := range os.Environ() {
+			fmt.Println(e)
+		}
+		os.Exit(0)
+	}
 	if mib, err := strconv.Atoi(os.Getenv("MAGPIE_PROC_HOLD")); err == nil && mib > 0 {
 		b := make([]byte, mib<<20)
 		for i := 0; i < len(b); i += 4096 {

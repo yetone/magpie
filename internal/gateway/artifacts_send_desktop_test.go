@@ -137,3 +137,39 @@ func TestSendNotInClaudeDesktopsFolder(t *testing.T) {
 		}
 	}
 }
+
+// A comment sent to Claude Code from a page Claude Desktop's tree reached
+// starts a claude that signs in on its own: Claude Desktop's mark that it
+// injects the sign-in (CLAUDE_CODE_HOST_AUTH_ENV_VAR, with
+// CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST) is gone from what the run
+// inherits, and nothing is put in its place. Before, the claude said "Not
+// logged in" (czr on Discord). The marks are taken out as magpie starts
+// (proc.LeaveHostAuth); here they are set after, so it is run again.
+func TestSendRunLeavesHostAuth(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake claude is a shell script; internal/proc's TestHostAuthMarksLeftBehind runs on Windows")
+	}
+	dir := t.TempDir()
+	claude := filepath.Join(dir, "claude")
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\nexec env\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1")
+	t.Setenv("CLAUDE_CODE_HOST_AUTH_ENV_VAR", "ANTHROPIC_AUTH_TOKEN")
+	t.Setenv("MAGPIE_SEND_KEPT", "yes")
+	proc.LeaveHostAuth()
+	out, errb, err := sendRun(context.Background(), dir, "", claude, "-p")
+	if err != nil {
+		t.Fatalf("sendRun: %v %s", err, errb)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		k, _, _ := strings.Cut(line, "=")
+		switch k {
+		case "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_HOST_AUTH_ENV_VAR", "ANTHROPIC_AUTH_TOKEN":
+			t.Errorf("the run inherited %s", line)
+		}
+	}
+	if !strings.Contains(string(out), "\nMAGPIE_SEND_KEPT=yes\n") && !strings.HasPrefix(string(out), "MAGPIE_SEND_KEPT=yes\n") {
+		t.Error("the run lost a variable the user set")
+	}
+}

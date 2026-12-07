@@ -530,6 +530,13 @@ Sending to the agent:
   resume` (workspace-write), `opencode run --session`, `pi -p
   --session`. None found: a new session, in the publisher's folder or
   one of the artifact's own under `.runs`.
+- The run signs in on its own. Claude Desktop marks the whole tree it
+  starts as signed in by the host (`CLAUDE_CODE_HOST_AUTH_ENV_VAR`,
+  `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`) and hands the credential only
+  to its own child; magpie takes those marks out of its environment as
+  it starts ([hostauth.go](../../internal/proc/hostauth.go),
+  `LeaveHostAuth`), so neither this run nor anything else it starts
+  inherits them, and nothing is put in their place.
 - The prompt (`sendPrompt`) names no product. The thread's spot, label
   and quote come from the page, so they are quoted as data; the comments
   are the viewer's. One run at a time per artifact, a later send waiting
