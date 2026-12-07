@@ -997,8 +997,12 @@ function routingPage(part) {
   // why one is left out: an account's plan lacks the model; a key's list
   // from its vendor does — relays list each key its own group's models
   // or the user set the account or key to serve other models only (#474)
-  // or it is held at the usage cap the user set on the account
-  const unlistedWord = (w) => w.heldOwn ? t("another account is named for this model in {group}", { group: w.heldBy }) : w.heldBy ? t("not an account {group} may use", { group: w.heldBy }) : w.held ? t("not an account the gateway key may use") : w.noCredits ? t("held: its allowance used up, set not to spend credits") : w.capped ? t("held at its {cap}% usage cap", { cap: w.capped }) : w.standIn ? t("set never to be another model's fallback") : w.barred ? t("set to serve other models, not {model}", { model: w.model }) : w.kind === "key" ? t("{name}'s list for this key has no {model}", { name: w.name, model: w.model }) : t("its plan doesn't list {model}", { model: w.model });
+  // or it is held at the usage cap the user set on the account. Signed
+  // out, it says so, as its row under Providers does; held as what it
+  // has left can't be read (Unread), it says that is unknown, never that
+  // it is at its cap (chen on Discord: a Raccoon account whose sign-in
+  // its vendor refused read "held at its 90% usage cap")
+  const unlistedWord = (w) => w.heldOwn ? t("another account is named for this model in {group}", { group: w.heldBy }) : w.heldBy ? t("not an account {group} may use", { group: w.heldBy }) : w.held ? t("not an account the gateway key may use") : (w.capped || w.noCredits) && signedOut(w) ? t("Sign-in required") : w.noCredits ? t("held: its allowance used up, set not to spend credits") : w.capped && w.unread && !cardOf(w) ? (cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet")) : w.capped ? t("held at its {cap}% usage cap", { cap: w.capped }) : w.standIn ? t("set never to be another model's fallback") : w.barred ? t("set to serve other models, not {model}", { model: w.model }) : w.kind === "key" ? t("{name}'s list for this key has no {model}", { name: w.name, model: w.model }) : t("its plan doesn't list {model}", { model: w.model });
   // noURLWord: its keys are all set to a protocol its provider has no URL
   // for, so it went out on the URLs it has (#1702)
   const noURLWord = (w) => t("key set to {api} only, no {api} URL · sent on the others", { api: API[w.noURL] || w.noURL });
@@ -1380,8 +1384,12 @@ function routingPage(part) {
     ? t("{who} is left out: the gateway key asking may not use its account.", { who: who(x) })
     : x.window
     ? t("{who} is left out: this request is longer than its {n} context window, so it would only refuse it. It's asked only once every one with room is out of its allowance.", { who: who(x), n: ctxShort(x.window) })
+    : (x.capped || x.noCredits) && signedOut(x)
+    ? t("{who} is left out: it is signed out, so what it has left can't be read. Choose Sign in again on this account under Providers.", { who: who(x) })
     : x.noCredits
     ? t("{who} is left out: a usage window is used up, and the account is set not to spend its credits, so it counts as used up until that window renews.", { who: who(x) })
+    : x.capped && x.unread && !cardOf(x)
+    ? t("{who} is left out: a usage cap is set on it and what it has left can't be read, so it isn't asked until a reading shows it has room.", { who: who(x) })
     : x.capped
     ? t("{who} is left out: a usage window is at {n}, past the {cap}% cap set on the account, so it counts as used up until that window renews.", { who: who(x), n: pct(x.used), cap: x.capped })
     : x.standIn
@@ -3817,9 +3825,13 @@ function routingPage(part) {
       // what it did instead (a failure, the intent, spread past)
       const sunkNow = w.sunk && !lifted(sunkKey(w), at(w.sunk));
       const mine = !w.unlisted && !resting && !w.window && !w.noURL && !w.reserve && !sunkNow && !w.free;
+      // out: signed out, its vendor refused its sign-in (signedOut), so
+      // what it has left isn't known and its bar is empty (chen on Discord)
+      const out = !day && signedOut(w);
       if (w.unlisted) s = unlistedWord(w);
       else if (resting) s = restSay(rest);
       else if (w.window) s = t("request longer than its {n} window · passed over", { n: ctxShort(w.window) });
+      else if (!p && out) s = t("Sign-in required");
       // picked, it says its figure: what it tried before it answered is
       // the log's, the intent is on its line (p)
       else if (!p && gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });
@@ -3878,7 +3890,7 @@ function routingPage(part) {
       setText(row.st, s);
       // the intent and a session's title are the user's own words, of any
       // length: cut short on the row (routing.css), read whole over it
-      const full = said && s.includes(said) ? s : resting && !w.unlisted ? restTip(rest) : row.st.dataset.cut ? s : "";
+      const full = out && s === t("Sign-in required") ? t("Signed out — choose Sign in again on this account under Providers") : said && s.includes(said) ? s : resting && !w.unlisted ? restTip(rest) : row.st.dataset.cut ? s : "";
       if (row.st.title !== full) { if (full) row.st.title = full; else row.st.removeAttribute("title"); } // an empty title would hide the row's own
       // what it did for the request, the session's title in a span of its
       // own, the line cut short (routing.css .pick); empty, it is not shown
@@ -3911,7 +3923,7 @@ function routingPage(part) {
       const all = day || w.balance != null ? [] : winParts(w, card);
       const fig = figure || (mine && w.known ? v : null);
       const told = fig && (fig.usedWindow || (all.length === 1 ? all[0].x.name : ""));
-      const lead = mine && !w.known && w.kind === "account" && !day;
+      const lead = mine && !out && !w.known && w.kind === "account" && !day;
       const wp = all.slice(lead ? 1 : 0).filter((pt) => !gone.some((x) => x.name === pt.x.name) && pt.x.name !== told);
       const sig = wp.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
       if (row.wn.dataset.sig !== sig) {
@@ -3930,10 +3942,15 @@ function routingPage(part) {
       // and that at 0 (quotaAtZero: a Command Code account on no plan, out
       // of credit), has an empty bar, not none, so its fold's rows still
       // read alike (chen on Discord)
+      // One signed out, or held as what it has left can't be read
+      // (Unread), has an empty track: not known, so neither full nor used
+      // (chen on Discord: a Raccoon account refused at its token's
+      // refresh had a full bar, its used 0 read as all of it left)
+      const blank = out || !day && !!w.unread && !card;
       const empty = !day && !w.free && (w.balance != null ? !(w.balance > 0) : !w.known && !card && !!cardBalance(w) && !!globalThis.quotaAtZero?.(cardFor(w)));
-      const bar = empty || (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
+      const bar = blank || empty || (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
       row.li.classList.toggle("nobar", !bar);
-      row.bi.style.width = !bar ? "0" : empty ? fill({ used: 100 }) : fill(v);
+      row.bi.style.width = !bar || blank ? "0" : empty ? fill({ used: 100 }) : fill(v);
       // on: the row answers or answered the request shown; flying: a
       // request is with it now. Only that moves (the dot's pulse, the
       // wire's flow): an answer that is over stays lit, still, or a
@@ -5836,6 +5853,22 @@ function routingPage(part) {
     const q = cardFor(w);
     return q && !cardOf(w) && q.error ? String(q.error) : "";
   }
+  // signedOut: an account whose sign-in its vendor refused, as its row
+  // under Providers tells it (renderAccounts' unusable and signedOut):
+  // a plugin's or Claude's or Copilot's marked lapsed, a plugin's whose
+  // card says the sign-in is gone, another's whose mark says so. What it
+  // has left can't be read, so its row says sign in again, not a figure
+  // (chen on Discord: a Raccoon account refused at its token's refresh)
+  function signedOut(w) {
+    if (w.kind !== "account") return false;
+    const a = providers?.providers?.find((x) => x.id === w.provider)?.account;
+    const user = (w.user || w.who || "").trim().toLowerCase();
+    const l = a?.logins?.find((l) => String(l.user || "").trim().toLowerCase() === user);
+    if (!l) return false;
+    const plugin = !!subOf(a.agent)?.plugin;
+    if (plugin || a.agent === "claude" || a.agent === "copilot") return !!l.lapsed || plugin && SIGN_IN_GONE.test(cardFor(w)?.error || "");
+    return SIGN_IN_GONE.test(l.lapsed || "");
+  }
   // cardBalance: the balance an account's card tells with no window to
   // go with it, "" else: a Command Code account on no plan has "$0.00"
   // and nothing more, which is what is left, not "not known yet"
@@ -6315,6 +6348,8 @@ function routingPage(part) {
         .sort(([m, x], [l, y]) => at(x.rest.until) - at(y.rest.until) || m.localeCompare(l));
       if (resting) { st = restSay(a.rest); cls = "rest"; }
       else if (w.unlisted) { st = unlistedWord(w); cls = "left"; }
+      // signed out (signedOut): to sign in again, as under Providers
+      else if (!day && signedOut(w)) { st = t("Sign-in required"); readError = t("Signed out — choose Sign in again on this account under Providers"); }
       else if (w.noURL) st = noURLWord(w);
       // its windows each, below, say what the one figure would
       else if (grid) { st = ""; if (w.known) asOf = t("as of {time}", { time: clock(a.at) }); }
@@ -9718,7 +9753,8 @@ function routingPage(part) {
     const p = memberParts(g, r.member);
     const name = el("span", "mn", (p.pv ? p.pv + " · " : "") + p.mn + (r.kind !== "provider" && r.who ? " · " + whoOnly(r) : ""));
     li.append(el("span", "dot"), memberIcon(r.member), name);
-    const used = r.known && r.used >= 0 && !r.rest && !r.paused && !out && ["", "pace", "pace-drain", "usage", "drain"].includes(routing);
+    // signed out (signedOut), what it has left isn't known: no bar
+    const used = r.known && r.used >= 0 && !r.rest && !r.paused && !out && !signedOut(r) && ["", "pace", "pace-drain", "usage", "drain"].includes(routing);
     if (used) {
       const bar = el("span", "bar"), fill = el("i");
       fill.style.width = Math.min(100, Math.max(0, r.used)) + "%";
@@ -9737,7 +9773,10 @@ function routingPage(part) {
       const d = inD(r.rest.until);
       return r.rest.why === "rate" ? (d ? t("rate limited · back in {d}", { d }) : t("rate limited")) : (d ? t("resting · back in {d}", { d }) : t("resting"));
     }
-    if (out) return r.capped || r.pastCap ? t("at its usage cap") : t("can't take it now");
+    // signed out, it says so, as under Providers; held as what it has
+    // left can't be read (Unread), that it isn't known, not at its cap
+    if (signedOut(r)) return t("Sign-in required");
+    if (out) return r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
     const used = () => {
       if (!r.known) return r.kind === "key" && r.tokens ? t("{n} tokens lately", { n: tokens(r.tokens) }) : t("usage not known");
       const d = inD(r.renews?.[0]);
