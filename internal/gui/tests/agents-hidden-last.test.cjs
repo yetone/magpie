@@ -68,7 +68,7 @@ const fold = (page) => page.evaluate(() => {
   }
   return out;
 });
-const settle = (page) => page.locator(".agent-fold").evaluate((f) => Promise.all(f.getAnimations({ subtree: true }).map((a) => a.finished)));
+const settle = (page) => page.locator(".agent-fold").evaluate((f) => Promise.all(f.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
 
 const surfaces = [
   ["window, narrow", "http://magpie.test/?view=agents", { width: 420, height: 900 }],

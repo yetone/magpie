@@ -125,7 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const repo = page.locator('#view-library .mk-card[data-id="repo:acme/skills"]');
         // the view and its cards slide in; WebKit can't scroll to a card mid-slide
         await repo.waitFor();
-        await page.locator("#view-library").evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+        await page.locator("#view-library").evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
         await repo.click();
         const sheet = page.locator("#modal .mk-reposheet");
         const listed = sheet.locator(".lib-pick");

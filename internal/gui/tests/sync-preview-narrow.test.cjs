@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.locator("button").last().click();
         const modal = page.locator("#modal .sync-preview");
         await modal.locator(".sync-items").first().waitFor();
-        await modal.evaluate((e) => Promise.all(e.closest(".dialog").getAnimations({ subtree: true }).map((a) => a.finished)));
+        await modal.evaluate((e) => Promise.all(e.closest(".dialog").getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `sync-preview-narrow-${engine}-${lang}-${width}x${height}-${web ? "web" : "win"}.png`) });

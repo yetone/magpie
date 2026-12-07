@@ -81,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#addProvider").click();
           const sheet = page.locator("#addSheet");
           await sheet.locator(".tile").first().waitFor();
-          await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+          await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
           const long = await page.evaluate(() => t("Find a vendor, or paste a URL and key…"));
           const short = await page.evaluate(() => t("Find a provider"));
           if (lang !== "en") assert.notEqual(short, "Find a provider", "the short hint in " + lang);

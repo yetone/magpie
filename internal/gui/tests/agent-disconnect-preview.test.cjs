@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator(`.row.agent[data-id="${id}"] .ag-conn`).click();
           const ask = page.locator(".editor.disconnect-ask");
           await ask.locator(".ag-diff-file").last().waitFor();
-          await page.locator("#modal").evaluate((m) => Promise.all(m.getAnimations({ subtree: true }).map((a) => a.finished)));
+          await page.locator("#modal").evaluate((m) => Promise.all(m.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
           assert.equal(await page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--zoom"))), zoom, "the native text-size setting is retained");
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });

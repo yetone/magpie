@@ -68,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const sheet = page.locator("#addSheet");
         const row = sheet.locator(`.tile[data-pick="removed:qoder-plugin"]`);
         await row.waitFor();
-        await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
         assert.equal((await row.locator(".n").innerText()).trim(), "Qoder", "named by its provider, not \"plugin\"");
 
         // its two ways out, side by side on the row: nothing else, no menu

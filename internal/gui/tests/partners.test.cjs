@@ -81,7 +81,7 @@ async function openSheet(page) {
   await page.locator("#addProvider").click();
   const sheet = page.locator("#addSheet");
   await sheet.locator(".tile").first().waitFor();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
   return sheet;
 }
 
