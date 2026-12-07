@@ -476,6 +476,9 @@ func run(args []string) error {
 		case "-v", "--version", "version":
 			fmt.Println("magpie", version)
 			return nil
+		case "help":
+			fmt.Print(usage)
+			return nil
 		case "licenses":
 			fmt.Print(notices.Text)
 			return nil

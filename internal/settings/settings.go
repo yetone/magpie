@@ -2524,11 +2524,41 @@ func LoadChecked() (Settings, error) {
 // a caller never writes into its maps or slices (append reallocates, as
 // each slice is held at its length), and one that changes anything takes
 // Load's copy instead. Unreadable, it is Load's defaults as they are.
+var defaultSharedBase = sync.OnceValue(func() struct {
+	s       Settings
+	hasRefs bool
+} {
+	s := Settings{DockSettled: true}.normal()
+	return struct {
+		s       Settings
+		hasRefs bool
+	}{s: s, hasRefs: s.hasNonNilRefs()}
+})
+
+func defaultSettings() Settings {
+	s := defaultSharedBase().s
+	s.TextSize = DefaultTextSize()
+	return s
+}
+
+func defaultSettingsOwned() Settings {
+	d := defaultSharedBase()
+	s := d.s
+	s.TextSize = DefaultTextSize()
+	if d.hasRefs {
+		return s.clone()
+	}
+	return s
+}
+
 func Shared() Settings {
 	fileMu.RLock()
 	defer fileMu.RUnlock()
-	b, err := filememo.Read("settings", Path(), func(b []byte) ([]byte, error) { return b, nil })
+	b, err := filememo.Read("settings", pathNow(), func(b []byte) ([]byte, error) { return b, nil })
 	if err != nil {
+		if os.IsNotExist(err) {
+			return defaultSettings()
+		}
 		return load()
 	}
 	if s, ok := sharedFor(b); ok {
@@ -2557,6 +2587,8 @@ func SharedChecked() (Settings, error) {
 			if s, ok := sharedFor(b); ok {
 				return s, nil
 			}
+		} else if os.IsNotExist(err) {
+			return defaultSettings(), nil
 		}
 	}
 	return loadChecked()
@@ -2638,12 +2670,12 @@ func loadChecked() (Settings, error) {
 	if writing {
 		through = filememo.ReadNow[[]byte]
 	}
-	b, err := through("settings", Path(), func(b []byte) ([]byte, error) { return b, nil })
+	path := pathNow()
+	b, err := through("settings", path, func(b []byte) ([]byte, error) { return b, nil })
 	if err != nil {
 		if os.IsNotExist(err) {
 			// a new install: With window is its default
-			s.DockSettled = true
-			return s.normal(), nil
+			return defaultSettingsOwned(), nil
 		}
 		return s.settleDock().normal(), fmt.Errorf("could not read settings at %s: %w", Path(), err)
 	}
@@ -3764,13 +3796,63 @@ func (s Settings) normal() Settings {
 
 // Clock reads a time of day, "06:00" (seconds, as a time field may send
 // them, are dropped), as its hour and minute.
-func Clock(at string) (hour, min int, ok bool) {
-	for _, layout := range []string{"15:04", "15:04:05"} {
-		if t, err := time.Parse(layout, at); err == nil {
-			return t.Hour(), t.Minute(), true
-		}
+func twoDigits(s string) (int, bool) {
+	a, b := s[0]-'0', s[1]-'0'
+	if a > 9 || b > 9 {
+		return 0, false
 	}
-	return 0, 0, false
+	return int(a)*10 + int(b), true
+}
+
+func Clock(at string) (hour, min int, ok bool) {
+	if len(at) < 4 {
+		return 0, 0, false
+	}
+	var h, i int
+	if at[1] == ':' {
+		d := at[0] - '0'
+		if d > 9 {
+			return 0, 0, false
+		}
+		h, i = int(d), 2
+	} else if at[2] == ':' {
+		var hok bool
+		h, hok = twoDigits(at[0:2])
+		if !hok || h >= 24 {
+			return 0, 0, false
+		}
+		i = 3
+	} else {
+		return 0, 0, false
+	}
+	rest := at[i:]
+	switch len(rest) {
+	case 2:
+		m, mok := twoDigits(rest)
+		if mok && m < 60 {
+			return h, m, true
+		}
+		return 0, 0, false
+	case 5:
+		if rest[2] != ':' {
+			return 0, 0, false
+		}
+		m, mok := twoDigits(rest[0:2])
+		s, sok := twoDigits(rest[3:5])
+		if mok && sok && m < 60 && s < 60 {
+			return h, m, true
+		}
+		return 0, 0, false
+	default:
+		// Match time.Parse("15:04:05", ...) for fractional seconds without
+		// allocating time.ParseError on empty or short strings.
+		if len(rest) > 5 && rest[2] == ':' && (rest[5] == '.' || rest[5] == ',') {
+			if t, err := time.Parse("15:04:05", at); err == nil {
+				return t.Hour(), t.Minute(), true
+			}
+		}
+		return 0, 0, false
+	}
 }
 
 // clocks is ats as 06:00 (one Clock can't read kept as it came, for Save

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -374,7 +375,8 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 	}
 	var found []rTool // what Codex's tool searches found
 	var s string
-	if decodeJSON(q.Input, &s) == nil {
+	trimmedIn := trimJSON(q.Input)
+	if (len(trimmedIn) == 0 || trimmedIn[0] != '[') && decodeJSON(q.Input, &s) == nil {
 		r.Messages = append(r.Messages, Message{Role: "user", Parts: []Part{{Kind: Text, Text: s}}})
 	} else {
 		var items []rItem
@@ -415,7 +417,11 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 					role = "assistant"
 				}
 				var parts []Part
-				if !facts || role != "assistant" {
+				if facts {
+					if role != "assistant" {
+						parts = responsesFactParts(it.Content)
+					}
+				} else {
 					parts = responsesParts(it.Content)
 				}
 				if it.Role == "system" || it.Role == "developer" {
@@ -1213,9 +1219,149 @@ func responseInstructions(r *Request) *Request {
 	return &out
 }
 
+// responsesFactParts reads the part kinds and text of a Responses message for
+// readFacts without unquoting or copying inline image/file payloads.
+func responsesFactParts(raw json.RawMessage) []Part {
+	trimmed := trimJSON(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '"' {
+		if s, ok := factStringView(trimmed); ok && s != "" {
+			return []Part{{Kind: Text, Text: s}}
+		}
+		return nil
+	}
+	if trimmed[0] != '[' {
+		return nil
+	}
+	var out []Part
+	fallback := false
+	eachElement(trimmed, func(el []byte) bool {
+		if len(el) == 0 || bytes.Equal(el, []byte("null")) {
+			return true
+		}
+		if el[0] != '{' {
+			fallback = true
+			return false
+		}
+		var typ, textRaw, imgRaw, fileData, fileURL, fileID, fileName, fileObj []byte
+		eachMember(el, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				if v[0] != '"' && v[0] != 'n' {
+					fallback = true
+					return false
+				}
+				if s, ok := stringBytes(v); ok {
+					typ = s
+				}
+			case keyIs(k, "text"):
+				if v[0] != '"' && v[0] != 'n' {
+					fallback = true
+					return false
+				}
+				textRaw = v
+			case keyIs(k, "image_url"):
+				imgRaw = v
+			case keyIs(k, "file_data"):
+				fileData = v
+			case keyIs(k, "file_url"):
+				fileURL = v
+			case keyIs(k, "file_id"):
+				fileID = v
+			case keyIs(k, "filename"):
+				fileName = v
+			case keyIs(k, "file"):
+				fileObj = v
+			case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"),
+				isFoldOnlyKey(k, "image_url"), isFoldOnlyKey(k, "file_data"),
+				isFoldOnlyKey(k, "file_url"), isFoldOnlyKey(k, "file_id"),
+				isFoldOnlyKey(k, "filename"), isFoldOnlyKey(k, "file"):
+				fallback = true
+				return false
+			}
+			return true
+		})
+		if fallback {
+			return false
+		}
+		switch string(typ) {
+		case "input_text", "output_text", "text":
+			var t string
+			if len(textRaw) > 0 && textRaw[0] == '"' {
+				var ok bool
+				if t, ok = factStringView(textRaw); !ok {
+					fallback = true
+					return false
+				}
+			}
+			out = append(out, Part{Kind: Text, Text: t})
+		case "input_image":
+			if jsonStringNonEmpty(imgRaw) {
+				out = append(out, Part{Kind: Image})
+			}
+		case "input_file":
+			var nestedFD, nestedFID []byte
+			if len(fileObj) > 0 && fileObj[0] == '{' {
+				eachMember(fileObj, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "file_data"):
+						nestedFD = v
+					case keyIs(k, "file_id"):
+						nestedFID = v
+					case isFoldOnlyKey(k, "file_data"), isFoldOnlyKey(k, "file_id"):
+						fallback = true
+						return false
+					}
+					return true
+				})
+				if fallback {
+					return false
+				}
+			}
+			var srcRaw []byte
+			switch {
+			case jsonStringNonEmpty(fileData):
+				srcRaw = fileData
+			case jsonStringNonEmpty(fileURL):
+				srcRaw = fileURL
+			case jsonStringNonEmpty(nestedFD):
+				srcRaw = nestedFD
+			}
+			if len(srcRaw) > 0 {
+				if jsonDataNonEmpty(srcRaw) {
+					out = append(out, Part{Kind: File})
+				} else {
+					fallback = true
+					return false
+				}
+			} else if jsonStringNonEmpty(fileID) || jsonStringNonEmpty(nestedFID) {
+				var fn string
+				if jsonStringNonEmpty(fileName) {
+					var ok bool
+					if fn, ok = factStringView(fileName); !ok {
+						fallback = true
+						return false
+					}
+				}
+				if videoFileType("", fn) == "" {
+					out = append(out, Part{Kind: File})
+				}
+			}
+		}
+		return true
+	})
+	if fallback {
+		return responsesParts(raw)
+	}
+	return out
+}
+
 func responsesParts(raw json.RawMessage) []Part {
+	trimmed := trimJSON(raw)
 	var s string
-	if decodeJSON(raw, &s) == nil {
+	if (len(trimmed) == 0 || trimmed[0] != '[') && decodeJSON(raw, &s) == nil {
 		if s == "" {
 			return nil
 		}

@@ -14,7 +14,7 @@ func PublicServers() []string {
 	if err != nil {
 		return nil
 	}
-	return l.publicServers(append(slices.Clone(featured), popularServers()...))
+	return l.publicServers(append(slices.Clone(featuredServers()), popularServers()...))
 }
 
 func (l *Library) publicServers(listed []MarketServer) []string {

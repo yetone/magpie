@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
@@ -72,6 +73,8 @@ func readFacts(proto provider.Protocol, body []byte) bodyFacts {
 	var f bodyFacts
 	f.turn, f.within = turnIn(req)
 	f.dir, f.git = workPlace(req)
+	f.dir = strings.Clone(f.dir)
+	f.git = strings.Clone(f.git)
 	f.compact = compacting(req)
 	return f
 }

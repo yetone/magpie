@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -57,7 +58,161 @@ func toolBlocksPaired(body []byte) []byte {
 
 // pairedMessages is messages, a valid JSON array, with its tool exchange
 // mended, and whether anything had to be.
+// messagesPairedFast reports whether msgs already needs no edits (or is
+// non-object-array, which pairedMessages leaves unchanged), with zero heap
+// allocations on the common paired path.
+func messagesPairedFast(msgs []byte) bool {
+	var pendingStack [8][]byte
+	var answeredStack [8]bool
+	pending := pendingStack[:0]
+	answered := answeredStack[:0]
+	answeredCount := 0
+	ok := true
+	eachElement(msgs, func(el []byte) bool {
+		if len(el) == 0 || el[0] != '{' {
+			// matches pairedMessages' valid=false -> (nil, false)
+			pending = pending[:0]
+			answered = answered[:0]
+			answeredCount = 0
+			return false
+		}
+		var role, content []byte
+		eachMember(el, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "role"):
+				if s, sok := stringBytes(v); sok {
+					role = s
+				}
+			case keyIs(k, "content"):
+				content = v
+			}
+			return true
+		})
+		if (string(role) == "system" || string(role) == "developer") && len(pending) > 0 {
+			ok = false
+			return false
+		}
+		if string(role) == "assistant" {
+			if answeredCount != len(pending) {
+				ok = false
+				return false
+			}
+			pending = pending[:0]
+			answered = answered[:0]
+			answeredCount = 0
+			if len(content) > 0 && content[0] == '[' && (bytes.Contains(content, toolUseType) || bytes.Contains(content, unicodeEsc)) {
+				called := false
+				eachElement(content, func(b []byte) bool {
+					typ, id, _ := blockIDBytes(b)
+					switch string(typ) {
+					case "tool_use":
+						called = true
+						dup := false
+						for _, p := range pending {
+							if bytes.Equal(p, id) {
+								dup = true
+								break
+							}
+						}
+						if !dup {
+							pending = append(pending, id)
+							answered = append(answered, false)
+						}
+					case "thinking", "redacted_thinking":
+					default:
+						if called {
+							ok = false
+							return false
+						}
+					}
+					return true
+				})
+				if !ok {
+					return false
+				}
+			}
+			return true
+		}
+		// user or other turn
+		if len(content) > 0 && content[0] == '[' {
+			if len(pending) == 0 && !bytes.Contains(content, toolResultType) && !bytes.Contains(content, unicodeEsc) {
+				return true
+			}
+			sawRest := false
+			eachElement(content, func(b []byte) bool {
+				typ, _, useID := blockIDBytes(b)
+				if string(typ) != "tool_result" {
+					sawRest = true
+					return true
+				}
+				if sawRest {
+					ok = false
+					return false
+				}
+				foundIdx := -1
+				for idx, p := range pending {
+					if bytes.Equal(p, useID) {
+						foundIdx = idx
+						break
+					}
+				}
+				if foundIdx < 0 || answered[foundIdx] {
+					ok = false
+					return false
+				}
+				answered[foundIdx] = true
+				answeredCount++
+				return true
+			})
+			if !ok {
+				return false
+			}
+		}
+		if answeredCount != len(pending) {
+			ok = false
+			return false
+		}
+		pending = pending[:0]
+		answered = answered[:0]
+		answeredCount = 0
+		return true
+	})
+	return ok && answeredCount == len(pending)
+}
+
+var (
+	toolResultType = []byte(`"tool_result"`)
+	unicodeEsc     = []byte(`\u`)
+)
+
+func blockIDBytes(b []byte) (typ, id, useID []byte) {
+	if len(b) == 0 || b[0] != '{' {
+		return nil, nil, nil
+	}
+	eachMember(b, func(k, v []byte) bool {
+		var to *[]byte
+		switch {
+		case keyIs(k, "type"):
+			to = &typ
+		case keyIs(k, "id"):
+			to = &id
+		case keyIs(k, "tool_use_id"):
+			to = &useID
+		default:
+			return true
+		}
+		if s, ok := stringBytes(v); ok {
+			*to = s
+		}
+		return true
+	})
+	return typ, id, useID
+}
+
 func pairedMessages(msgs []byte) ([]byte, bool) {
+	if messagesPairedFast(msgs) {
+		return nil, false
+	}
 	var out []json.RawMessage
 	changed := false
 	var pending []string          // the calls of the assistant message in hand

@@ -404,17 +404,24 @@ var homepages = map[string]string{
 	"figma-desktop":   "https://developers.figma.com/docs/figma-mcp-server/local-server-installation/",
 }
 
-func init() {
-	for i := range featured {
-		m := &featured[i]
-		if m.Homepage == "" {
-			m.Homepage = homepages[m.ID]
+var featuredOnce sync.Once
+
+// featuredServers initializes featured's derived homepage, inputs and address
+// index on first use rather than on every CLI launch.
+func featuredServers() []MarketServer {
+	featuredOnce.Do(func() {
+		for i := range featured {
+			m := &featured[i]
+			if m.Homepage == "" {
+				m.Homepage = homepages[m.ID]
+			}
+			if m.Inputs == nil {
+				m.Inputs = []Input{}
+			}
+			m.addrs = addrsOf(m.Homepage, m.server.URL, packageOf(&m.server))
 		}
-		if m.Inputs == nil {
-			m.Inputs = []Input{}
-		}
-		m.addrs = addrsOf(m.Homepage, m.server.URL, packageOf(&m.server))
-	}
+	})
+	return featured
 }
 
 // registryURL is the MCP Registry's; a variable for tests.
@@ -438,7 +445,7 @@ func readPopular(b []byte) []MarketServer {
 	}
 	out := []MarketServer{}
 	seen := map[string]bool{}
-	for _, m := range featured {
+	for _, m := range featuredServers() {
 		seen[serverKey(&m.server)] = true
 	}
 	for i := range snap {
@@ -495,10 +502,10 @@ func MarketServers(q string) ([]MarketServer, error) {
 	var err error
 	switch {
 	case q == "":
-		add(featured)
+		add(featuredServers())
 		add(popularServers())
 	case addr != "":
-		add(pick(featured))
+		add(pick(featuredServers()))
 		add(pick(popularServers()))
 		var found []MarketServer
 		found, err = searchAt(raw, addr)
@@ -507,7 +514,7 @@ func MarketServers(q string) ([]MarketServer, error) {
 		found, ferr := searchWords(q)
 		err = ferr
 		var ranked []scored
-		for _, list := range [][]MarketServer{featured, found, popularServers()} {
+		for _, list := range [][]MarketServer{featuredServers(), found, popularServers()} {
 			for _, m := range list {
 				if score, ok := marketScore(m, q); ok {
 					ranked = append(ranked, scored{m: m, score: score})
@@ -987,8 +994,9 @@ func githubOwner(u string) string {
 }
 
 func marketServer(id string) (MarketServer, bool) {
-	if i := slices.IndexFunc(featured, func(m MarketServer) bool { return m.ID == id }); i >= 0 {
-		return featured[i], true
+	fs := featuredServers()
+	if i := slices.IndexFunc(fs, func(m MarketServer) bool { return m.ID == id }); i >= 0 {
+		return fs[i], true
 	}
 	list := popularServers()
 	if i := slices.IndexFunc(list, func(m MarketServer) bool { return m.ID == id }); i >= 0 {
@@ -1101,7 +1109,7 @@ func serverIcon(l *Library, s *Server) string {
 		return own
 	}
 	k := serverKey(s)
-	for _, m := range featured {
+	for _, m := range featuredServers() {
 		if serverKey(&m.server) == k {
 			return m.Icon
 		}
@@ -1116,7 +1124,7 @@ func serverIcon(l *Library, s *Server) string {
 		}
 		return u
 	}
-	for _, m := range featured {
+	for _, m := range featuredServers() {
 		if strings.EqualFold(m.ID, s.Name) {
 			return m.Icon
 		}
@@ -1142,7 +1150,7 @@ var registryOwners = sync.OnceValue(func() []registryOwner {
 		return nil
 	}
 	shown, icons := map[string]string{}, map[string]bool{}
-	for _, m := range slices.Concat(featured, popularServers()) {
+	for _, m := range slices.Concat(featuredServers(), popularServers()) {
 		if _, ok := shown[serverKey(&m.server)]; !ok {
 			shown[serverKey(&m.server)] = m.Icon
 		}
@@ -1220,7 +1228,7 @@ func publisherIcon(s *Server) string {
 // after; "" for the rest.
 func serverAbout(s *Server) string {
 	k := serverKey(s)
-	for _, m := range featured {
+	for _, m := range featuredServers() {
 		if serverKey(&m.server) == k {
 			return m.Description
 		}
@@ -1238,7 +1246,7 @@ func serverAbout(s *Server) string {
 		}
 	}
 	seenServers.Unlock()
-	for _, m := range featured {
+	for _, m := range featuredServers() {
 		if strings.EqualFold(m.ID, s.Name) {
 			return m.Description
 		}
@@ -1669,7 +1677,7 @@ func offered(u string) bool {
 	if !strings.HasPrefix(u, "https://") {
 		return false
 	}
-	if slices.ContainsFunc(featured, func(m MarketServer) bool { return m.Icon == u }) || slices.ContainsFunc(popularServers(), func(m MarketServer) bool { return m.Icon == u }) {
+	if slices.ContainsFunc(featuredServers(), func(m MarketServer) bool { return m.Icon == u }) || slices.ContainsFunc(popularServers(), func(m MarketServer) bool { return m.Icon == u }) {
 		return true
 	}
 	if avatar(u) {

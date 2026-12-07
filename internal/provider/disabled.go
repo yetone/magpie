@@ -50,7 +50,7 @@ type disabledRead struct {
 
 // readDisabled is disabledList read from settings.json now.
 func readDisabled() (list []string, unknown bool) {
-	s, err := settings.LoadChecked()
+	s, err := settings.SharedChecked()
 	lastDisabled.Lock()
 	defer lastDisabled.Unlock()
 	if err == nil {

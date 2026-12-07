@@ -21,7 +21,6 @@ import (
 	"container/list"
 	"crypto/sha256"
 	"strconv"
-	"strings"
 	"sync"
 )
 
@@ -147,9 +146,51 @@ func keptImageOf(ref string) (string, bool) {
 	return e.Value.(*keptImage).b64, true
 }
 
-// imageMagic is how a PNG, JPEG, GIF or WebP's base64 starts: an
+// imageMagicBytes is how a PNG, JPEG, GIF or WebP's base64 starts: an
 // Anthropic or Gemini source's data, which carries no data: head.
-var imageMagic = []string{"iVBORw0KGg", "/9j/", "R0lGOD", "UklGR"}
+var imageMagicBytes = [][]byte{
+	[]byte("iVBORw0KGg"),
+	[]byte("/9j/"),
+	[]byte("R0lGOD"),
+	[]byte("UklGR"),
+}
+
+var stdBase64Byte = func() (t [256]bool) {
+	for c := 'A'; c <= 'Z'; c++ {
+		t[c] = true
+	}
+	for c := 'a'; c <= 'z'; c++ {
+		t[c] = true
+	}
+	for c := '0'; c <= '9'; c++ {
+		t[c] = true
+	}
+	t['+'], t['/'], t['='] = true, true, true
+	return t
+}()
+
+func hasPrefixASCIIFold(b []byte, lower string) bool {
+	if len(b) < len(lower) {
+		return false
+	}
+	for i := range len(lower) {
+		c := b[i]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func hasSuffixASCIIFold(b []byte, lower string) bool {
+	if len(b) < len(lower) {
+		return false
+	}
+	return hasPrefixASCIIFold(b[len(b)-len(lower):], lower)
+}
 
 // imagePayload is where a JSON string's picture base64 starts: after a
 // data:image/…;base64, head, or at 0 for bare base64 that starts as a
@@ -157,19 +198,22 @@ var imageMagic = []string{"iVBORw0KGg", "/9j/", "R0lGOD", "UklGR"}
 func imagePayload(s []byte) (int, bool) {
 	at := 0
 	if bytes.HasPrefix(s, []byte("data:")) {
-		head, _, ok := bytes.Cut(s, []byte(","))
-		if !ok {
+		comma := bytes.IndexByte(s, ',')
+		if comma < 0 {
 			return 0, false
 		}
-		h := strings.ToLower(string(head))
-		if !strings.HasPrefix(h, "data:image/") || !strings.HasSuffix(h, ";base64") {
+		head := s[:comma]
+		if !hasPrefixASCIIFold(head, "data:image/") || !hasSuffixASCIIFold(head, ";base64") {
 			return 0, false
 		}
-		at = len(head) + 1
+		at = comma + 1
 	} else {
 		magic := false
-		for _, m := range imageMagic {
-			magic = magic || bytes.HasPrefix(s, []byte(m))
+		for _, m := range imageMagicBytes {
+			if bytes.HasPrefix(s, m) {
+				magic = true
+				break
+			}
 		}
 		if !magic {
 			return 0, false
@@ -179,7 +223,7 @@ func imagePayload(s []byte) (int, bool) {
 		return 0, false
 	}
 	for _, c := range s[at:] {
-		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '+' || c == '/' || c == '=') {
+		if !stdBase64Byte[c] {
 			return 0, false
 		}
 	}
@@ -195,37 +239,59 @@ func imagePayload(s []byte) (int, bool) {
 func leanImages(body []byte, keep bool) (lean []byte, kept []int64) {
 	var out []byte
 	last := 0
-	for i := 0; i < len(body); i++ {
-		if body[i] != '"' {
-			continue
+	for i := 0; i < len(body); {
+		q := bytes.IndexByte(body[i:], '"')
+		if q < 0 {
+			break
 		}
+		i += q
 		j, escaped := i+1, false
-		for ; j < len(body) && body[j] != '"'; j++ {
-			if body[j] == '\\' {
-				escaped = true
-				j++
+		closed := false
+		for j < len(body) {
+			k := bytes.IndexByte(body[j:], '"')
+			if k < 0 {
+				break
 			}
+			p := j + k
+			bs := 0
+			for b := p - 1; b > i && body[b] == '\\'; b-- {
+				bs++
+			}
+			if bs > 0 {
+				escaped = true
+			}
+			if bs%2 == 0 {
+				j = p
+				closed = true
+				break
+			}
+			j = p + 1
 		}
-		if j >= len(body) {
+		if !closed {
 			break
 		}
 		if s := body[i+1 : j]; !escaped && len(s) >= leanMin {
-			if at, ok := imagePayload(s); ok {
-				if out == nil {
-					out = make([]byte, 0, len(body)/8)
+			switch s[0] {
+			case 'd', 'i', '/', 'R', 'U':
+				if bytes.IndexByte(s, '\\') < 0 {
+					if at, ok := imagePayload(s); ok {
+						if out == nil {
+							out = make([]byte, 0, len(body)/8)
+						}
+						ref := imageRef
+						if keep {
+							id := keepImage(s[at:])
+							kept = append(kept, id)
+							ref += strconv.FormatInt(id, 10)
+						}
+						out = append(out, body[last:i+1+at]...)
+						out = append(out, ref...)
+						last = j
+					}
 				}
-				ref := imageRef
-				if keep {
-					id := keepImage(s[at:])
-					kept = append(kept, id)
-					ref += strconv.FormatInt(id, 10)
-				}
-				out = append(out, body[last:i+1+at]...)
-				out = append(out, ref...)
-				last = j
 			}
 		}
-		i = j
+		i = j + 1
 	}
 	if out == nil {
 		return body, kept

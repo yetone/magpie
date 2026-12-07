@@ -2005,11 +2005,37 @@ func buildGroupEntries(entries []Entry) []Entry {
 	var out []Entry
 	all := groupsIn(entries)
 	find := entriesBy(entries)
+	off := disabledNow()
+	var makers []string
+	makersReady := false
+	var knownGlobal map[string]bool
+	isLevelsUnknown := func(x *Entry) bool {
+		if len(x.Efforts) > 0 || x.Provider.Account != nil && x.Provider.Account.models != nil {
+			return false
+		}
+		if _, ok := catalog.ListedBy(x.Provider.Catalogs(), x.Model); ok {
+			return false
+		}
+		if known, ok := knownGlobal[x.Model]; ok {
+			return !known
+		}
+		if !makersReady {
+			makers = makerCatalogs()
+			makersReady = true
+		}
+		_, listed := catalog.ListedBy(makers, x.Model)
+		known := listed || catalog.Knows(x.Model)
+		if knownGlobal == nil {
+			knownGlobal = make(map[string]bool)
+		}
+		knownGlobal[x.Model] = known
+		return !known
+	}
 	for _, g := range all {
 		if g.Hidden || g.Disabled {
 			continue
 		}
-		ms := membersIn(entries, all, g)
+		ms := membersFound(entries, find, all, g, off, nil)
 		if len(ms) == 0 || DecisionGroup(ms) {
 			continue // a decision group answers System One, no agent's conversation
 		}
@@ -2040,7 +2066,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 				efforts, images, thinks, ctx, output, imageInput = x.Efforts, x.Images, x.Reasoning, x.Context, x.Output, x.ImageInput
 				inputs, outputs = x.Inputs, x.Outputs
 				typed = x.WindowSet
-				unknown, reasonless = levelsUnknown(*x), x.Reasonless
+				unknown, reasonless = isLevelsUnknown(x), x.Reasonless
 			}
 			// it reasons when a member does: the gateway sends the
 			// effort to the members that take it, and a member known not

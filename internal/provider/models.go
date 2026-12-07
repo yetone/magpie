@@ -4337,7 +4337,7 @@ func heldOffEntries() []Entry {
 // entriesOf is the catalog of the providers of, less the models off reports.
 func entriesOf(of func(Provider) bool, off func(pid, model string) bool) []Entry {
 	var out []Entry
-	s := settings.Load()
+	s := settings.Shared()
 	gone := retiredNow() // its vendor said it is retired (retired.go)
 	for _, p := range All() {
 		if !of(p) || p.DecideOnly() { // a dedicated decision API only routes

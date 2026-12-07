@@ -1,14 +1,117 @@
 package settings
 
-import "reflect"
+import (
+	"reflect"
+	"sync"
+)
 
 // clone is a deep copy of s: every map, slice and pointer it holds is its
 // own, so a caller changing what Load gave it changes nothing another
 // caller holds, nor the settings parse keeps for the file's bytes.
 func (s Settings) clone() Settings {
-	var out Settings
-	deepCopy(reflect.ValueOf(&out).Elem(), reflect.ValueOf(s))
+	out := s
+	copyStructFieldsInPlace(reflect.ValueOf(&out).Elem(), settingsTypeInfo())
 	return out
+}
+
+func (s *Settings) hasNonNilRefs() bool {
+	return structHasNonNilRef(reflect.ValueOf(s).Elem(), settingsTypeInfo())
+}
+
+func structHasNonNilRef(v reflect.Value, p *structPlan) bool {
+	for _, i := range p.refFields {
+		if valueHasNonNilRef(v.Field(i)) {
+			return true
+		}
+	}
+	return false
+}
+
+func valueHasNonNilRef(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Interface, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		return !v.IsNil()
+	case reflect.Array:
+		if plain(v.Type().Elem()) {
+			return false
+		}
+		for i := range v.Len() {
+			if valueHasNonNilRef(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		p := planFor(v.Type())
+		if !p.plain {
+			return structHasNonNilRef(v, p)
+		}
+	}
+	return false
+}
+
+type structPlan struct {
+	plain     bool
+	refFields []int // fields that hold a map, slice, pointer, interface, or non-plain aggregate
+}
+
+var (
+	plainCache       sync.Map // reflect.Type -> bool
+	structPlanCache  sync.Map // reflect.Type -> *structPlan
+	settingsTypeInfo = sync.OnceValue(func() *structPlan { return planFor(reflect.TypeFor[Settings]()) })
+)
+
+func planFor(t reflect.Type) *structPlan {
+	if p, ok := structPlanCache.Load(t); ok {
+		return p.(*structPlan)
+	}
+	p := &structPlan{plain: true}
+	for i := range t.NumField() {
+		if !plain(t.Field(i).Type) {
+			p.plain = false
+			p.refFields = append(p.refFields, i)
+		}
+	}
+	structPlanCache.Store(t, p)
+	return p
+}
+
+func copyStructFields(dst, src reflect.Value, p *structPlan) {
+	for _, i := range p.refFields {
+		sf := src.Field(i)
+		switch sf.Kind() {
+		case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Interface:
+			if sf.IsNil() {
+				continue
+			}
+		}
+		deepCopy(dst.Field(i), sf)
+	}
+}
+
+func copyStructFieldsInPlace(v reflect.Value, p *structPlan) {
+	for _, i := range p.refFields {
+		deepCopyInPlace(v.Field(i))
+	}
+}
+
+func deepCopyInPlace(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			deepCopy(v, v)
+		}
+	case reflect.Array:
+		if !plain(v.Type().Elem()) {
+			for i := range v.Len() {
+				deepCopyInPlace(v.Index(i))
+			}
+		}
+	case reflect.Struct:
+		p := planFor(v.Type())
+		if !p.plain {
+			copyStructFieldsInPlace(v, p)
+		}
+	}
 }
 
 // deepCopy sets dst, a settable value of src's type, to a copy of src
@@ -18,6 +121,7 @@ func deepCopy(dst, src reflect.Value) {
 	switch src.Kind() {
 	case reflect.Map:
 		if src.IsNil() {
+			dst.SetZero()
 			return
 		}
 		t := src.Type()
@@ -52,6 +156,7 @@ func deepCopy(dst, src reflect.Value) {
 		dst.Set(m)
 	case reflect.Slice:
 		if src.IsNil() {
+			dst.SetZero()
 			return
 		}
 		n := reflect.MakeSlice(src.Type(), src.Len(), src.Len())
@@ -65,6 +170,7 @@ func deepCopy(dst, src reflect.Value) {
 		dst.Set(n)
 	case reflect.Pointer:
 		if src.IsNil() {
+			dst.SetZero()
 			return
 		}
 		p := reflect.New(src.Type().Elem())
@@ -72,18 +178,24 @@ func deepCopy(dst, src reflect.Value) {
 		dst.Set(p)
 	case reflect.Interface:
 		if src.IsNil() {
+			dst.SetZero()
 			return
 		}
 		v := reflect.New(src.Elem().Type()).Elem()
 		deepCopy(v, src.Elem())
 		dst.Set(v)
-	case reflect.Struct:
-		if plain(src.Type()) {
-			dst.Set(src)
-			return
+	case reflect.Array:
+		dst.Set(src)
+		if !plain(src.Type().Elem()) {
+			for i := range src.Len() {
+				deepCopy(dst.Index(i), src.Index(i))
+			}
 		}
-		for i := range src.NumField() {
-			deepCopy(dst.Field(i), src.Field(i))
+	case reflect.Struct:
+		dst.Set(src)
+		p := planFor(src.Type())
+		if !p.plain {
+			copyStructFields(dst, src, p)
 		}
 	default:
 		dst.Set(src)
@@ -93,17 +205,23 @@ func deepCopy(dst, src reflect.Value) {
 // plain is whether a value of t holds nothing shared: no map, slice,
 // pointer or interface anywhere in it, so a plain assignment copies it.
 func plain(t reflect.Type) bool {
+	if v, ok := plainCache.Load(t); ok {
+		return v.(bool)
+	}
+	res := true
 	switch t.Kind() {
 	case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Interface, reflect.Chan, reflect.Func, reflect.UnsafePointer:
-		return false
+		res = false
 	case reflect.Array:
-		return plain(t.Elem())
+		res = plain(t.Elem())
 	case reflect.Struct:
 		for i := range t.NumField() {
 			if !plain(t.Field(i).Type) {
-				return false
+				res = false
+				break
 			}
 		}
 	}
-	return true
+	plainCache.Store(t, res)
+	return res
 }

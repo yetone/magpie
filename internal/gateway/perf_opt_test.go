@@ -1,0 +1,284 @@
+package gateway
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/yetone/magpie/internal/provider"
+)
+
+func TestDecodeJSONMisfitMatchesStdlib(t *testing.T) {
+	inputs := []string{"[]", "  []", "{}", "  {}", "123", "  true", `"hi"`}
+	makers := []func() any{
+		func() any { var s struct{ A int }; return &s },
+		func() any { var s []int; return &s },
+		func() any { var s string; return &s },
+		func() any { var n int; return &n },
+		func() any { var b bool; return &b },
+		func() any { var p *string; return &p },
+	}
+	for _, in := range inputs {
+		for _, mk := range makers {
+			gotDst, wantDst := mk(), mk()
+			gotErr := decodeJSON([]byte(in), gotDst)
+			wantErr := json.Unmarshal([]byte(in), wantDst)
+			if (gotErr == nil) != (wantErr == nil) {
+				t.Fatalf("in=%s dst=%T: gotErr=%v wantErr=%v", in, gotDst, gotErr, wantErr)
+			}
+			if wantErr == nil {
+				continue
+			}
+			var ge, we *json.UnmarshalTypeError
+			if errors.As(wantErr, &we) {
+				if !errors.As(gotErr, &ge) {
+					t.Fatalf("in=%s dst=%T: got %T (%v), want *UnmarshalTypeError (%v)", in, gotDst, gotErr, gotErr, we)
+				}
+				if ge.Value != we.Value || ge.Type != we.Type || ge.Offset != we.Offset {
+					t.Errorf("in=%s dst=%T: got {Value:%q Type:%v Offset:%d}, want {Value:%q Type:%v Offset:%d}",
+						in, gotDst, ge.Value, ge.Type, ge.Offset, we.Value, we.Type, we.Offset)
+				}
+			}
+		}
+	}
+}
+
+func TestHeldBodyRewritePreservesSpans(t *testing.T) {
+	pad := strings.Repeat("x", validMemoMin+512)
+	orig := []byte(`{"model":"claude-old","messages":[{"role":"user","content":"` + pad + `"}],"stream":true}`)
+
+	var scans, splits int
+	sf := func([]byte) { scans++ }
+	tf := func([]byte) { splits++ }
+	validScanned.Store(&sf)
+	topSplit.Store(&tf)
+	t.Cleanup(func() {
+		validScanned.Store(nil)
+		topSplit.Store(nil)
+	})
+
+	defer holdBodyScoped(orig, nil)()
+	if _, found, ok := topMember(orig, "model"); !ok || !found {
+		t.Fatal("orig topMember failed")
+	}
+	scansAfterOrig, splitsAfterOrig := scans, splits
+
+	rewritten, release1 := rewriteModelHeld(orig, "claude-much-longer-upstream-model")
+	defer release1()
+	if want := rewriteModel(orig, "claude-much-longer-upstream-model"); !bytes.Equal(rewritten, want) {
+		t.Fatalf("rewriteModelHeld mismatch")
+	}
+	noThink, release2 := thinkingOffUnlessAskedHeld(rewritten)
+	defer release2()
+	if want := thinkingOffUnlessAsked(rewritten); !bytes.Equal(noThink, want) {
+		t.Fatalf("thinkingOffUnlessAskedHeld mismatch")
+	}
+
+	// Reading members of both rewritten bodies should reuse shifted spans with no re-scan/re-split.
+	for name, want := range map[string]string{
+		"model":    `"claude-much-longer-upstream-model"`,
+		"stream":   `true`,
+		"thinking": `{"type":"disabled"}`,
+	} {
+		got, found, ok := topMember(noThink, name)
+		if !ok || !found || string(got) != want {
+			t.Fatalf("topMember(noThink, %q) = (%q, %v, %v), want %q", name, got, found, ok, want)
+		}
+	}
+	if scans != scansAfterOrig || splits != splitsAfterOrig {
+		t.Fatalf("rewritten held bodies triggered extra scan/split: scans %d->%d splits %d->%d",
+			scansAfterOrig, scans, splitsAfterOrig, splits)
+	}
+
+	fused, release3 := rewriteModelAndThinkingOffHeld(orig, "claude-much-longer-upstream-model")
+	defer release3()
+	if !bytes.Equal(fused, noThink) {
+		t.Fatalf("rewriteModelAndThinkingOffHeld mismatch")
+	}
+	for name, want := range map[string]string{
+		"model":    `"claude-much-longer-upstream-model"`,
+		"stream":   `true`,
+		"thinking": `{"type":"disabled"}`,
+	} {
+		got, found, ok := topMember(fused, name)
+		if !ok || !found || string(got) != want {
+			t.Fatalf("topMember(fused, %q) = (%q, %v, %v), want %q", name, got, found, ok, want)
+		}
+	}
+	if scans != scansAfterOrig || splits != splitsAfterOrig {
+		t.Fatalf("fused held body triggered extra scan/split: scans %d->%d splits %d->%d",
+			scansAfterOrig, scans, splitsAfterOrig, splits)
+	}
+}
+
+func TestPromptBuilderFastCallOfAndBlocks(t *testing.T) {
+	c1 := callOf("Read", []byte(`{"path":"b.go","file_path":"a.go"}`))
+	if len(c1.files) != 1 || c1.files[0] != "a.go" {
+		t.Fatalf("callOf Read priority failed: %+v", c1)
+	}
+	c2 := callOf("Bash", []byte(`{"command":"cat foo.txt bar.txt"}`))
+	if !reflect.DeepEqual(c2.files, []string{"foo.txt", "bar.txt"}) {
+		t.Fatalf("callOf Bash failed: %+v", c2)
+	}
+	c3 := callOf("Bash", []byte(`{"command":["cat","baz.txt"]}`))
+	if !reflect.DeepEqual(c3.files, []string{"baz.txt"}) {
+		t.Fatalf("callOf Bash argv failed: %+v", c3)
+	}
+	c4 := callOf("exec", []byte(`text(await tools.exec_command({cmd:"cat js.txt"}))`))
+	if c4.name != "exec_command" || !reflect.DeepEqual(c4.files, []string{"js.txt"}) {
+		t.Fatalf("callOf JS fallback failed: %+v", c4)
+	}
+
+	body := []byte(`{"model":"claude-sonnet-4-5","tools":[{"name":"Read","input_schema":{}}],"messages":[
+		{"role":"user","content":[{"type":"text","text":"hello"}]},
+		{"role":"assistant","content":[{"type":"tool_use","id":"u1","name":"Read","input":{"file_path":"main.go"}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"u1","content":[{"type":"text","text":"line1"},{"type":"text","text":"line2"}]}]}
+	]}`)
+	bSize := newPromptBuilder()
+	bKeep := newPromptBuilder()
+	bKeep.keep = true
+	bKeep.pieces = map[string][]PromptPiece{}
+	if !bSize.anthropic(body) || !bKeep.anthropic(body) {
+		t.Fatal("anthropic prompt parse failed")
+	}
+	pSize, pKeep := bSize.prompt(), bKeep.prompt()
+	if !reflect.DeepEqual(pSize, pKeep) {
+		t.Fatalf("prompt mismatch keep=false vs keep=true:\n got=%+v\nwant=%+v", pSize, pKeep)
+	}
+}
+
+func TestMessagesPairedFastAndUnicodeEscapes(t *testing.T) {
+	paired := []byte(`{"messages":[
+		{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}},{"type":"tool_use","id":"t1","name":"f","input":{}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}
+	]}`)
+	if got := toolBlocksPaired(paired); !bytes.Equal(got, paired) {
+		t.Fatalf("paired duplicate id changed: %s", got)
+	}
+
+	unpairedEsc := []byte(`{"messages":[
+		{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}},{"type":"tool\u005fuse","id":"t2","name":"f","input":{}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}
+	]}`)
+	ids := clientToolUseIDs(unpairedEsc)
+	if !ids["t1"] || !ids["t2"] {
+		t.Fatalf("clientToolUseIDs missed unicode-escaped tool_use: %v", ids)
+	}
+	if got := toolBlocksPaired(unpairedEsc); bytes.Equal(got, unpairedEsc) {
+		t.Fatalf("toolBlocksPaired missed unicode-escaped unpaired tool_use")
+	}
+
+	orphanEscResult := []byte(`{"messages":[
+		{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},
+		{"role":"user","content":[{"type":"tool\u005fresult","tool_use_id":"orphan","content":"oops"}]}
+	]}`)
+	if got := toolBlocksPaired(orphanEscResult); bytes.Equal(got, orphanEscResult) {
+		t.Fatalf("toolBlocksPaired missed unicode-escaped orphan tool_result")
+	}
+
+	misordered := []byte(`{"messages":[
+		{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}},{"type":"text","text":"after"}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}
+	]}`)
+	if got := toolBlocksPaired(misordered); bytes.Equal(got, misordered) {
+		t.Fatalf("toolBlocksPaired missed callsLast text after tool_use")
+	}
+}
+
+func TestLeanImagesAndFactsEquivalence(t *testing.T) {
+	b64 := "iVBORw0KGgo" + strings.Repeat("A", leanMin+64)
+	body := []byte(`{"a":"` + b64 + `","b":"data:image/png;base64,` + b64 + `","c":"` + b64[:100] + `","d":"` + b64 + `\n"}`)
+	lean, kept := leanImages(body, false)
+	if len(kept) != 0 {
+		t.Fatalf("unexpected kept ids: %v", kept)
+	}
+	if bytes.Contains(lean, []byte(`"a":"iVBOR`)) || !bytes.Contains(lean, []byte(`"a":"`+imageRef+`"`)) {
+		t.Fatalf("bare PNG not swapped: %s", lean)
+	}
+	if !bytes.Contains(lean, []byte(`"b":"data:image/png;base64,`+imageRef+`"`)) {
+		t.Fatalf("data URI PNG not swapped: %s", lean)
+	}
+	if !bytes.Contains(lean, []byte(`"c":"`+b64[:100]+`"`)) || !bytes.Contains(lean, []byte(`\n"`)) {
+		t.Fatalf("short or escaped string unexpectedly swapped")
+	}
+
+	// Verify readFacts matches full parseIn(..., false) on rich multimodal inputs.
+	cases := []struct {
+		name  string
+		proto provider.Protocol
+		body  string
+	}{
+		{
+			name:  "chat-multimodal",
+			proto: provider.Chat,
+			body: `{"model":"m","messages":[
+				{"role":"user","content":[
+					{"type":"text","text":"Working directory: /tmp/proj"},
+					{"type":"image_url","image_url":{"url":"data:image/png;base64,` + b64 + `"}},
+					{"type":"file","file":{"file_data":"data:application/pdf;base64,"}},
+					{"type":"file","file":{"file_data":"data:application/pdf;base64,` + b64 + `"}},
+					{"type":"video_url","video_url":{"url":"https://example.com/a.mp4"}},
+					{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}
+				]},
+				{"role":"assistant","content":"ok"},
+				{"role":"user","content":[{"Type":"image_url","image_url":{"url":"data:image/png;base64,` + b64 + `"}}]}
+			]}`,
+		},
+		{
+			name:  "responses-multimodal",
+			proto: provider.Responses,
+			body: `{"model":"m","input":[
+				{"type":"message","role":"user","content":[
+					{"type":"input_text","text":"hello"},
+					{"type":"input_image","image_url":"data:image/png;base64,` + b64 + `"},
+					{"type":"input_file","file_id":"file_1","filename":"clip.mp4"},
+					{"type":"input_file","file_id":"file_2","filename":"doc.pdf"}
+				]},
+				{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]},
+				{"type":"message","role":"user","content":[{"type":"input_image","image_url":""}]}
+			]}`,
+		},
+		{
+			name:  "anthropic-multimodal",
+			proto: provider.Anthropic,
+			body: `{"model":"m","messages":[
+				{"role":"user","content":[
+					{"type":"text","text":"hello"},
+					{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + b64 + `"}},
+					{"type":"document","source":{"type":"text","media_type":"text/plain","data":"doc words"}},
+					{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"` + b64 + `"}},
+					{"type":"video","source":{"type":"url","url":"https://example.com/v.mp4"}}
+				]},
+				{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}}]},
+				{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"big"}]}
+			]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(tc.body)
+			got := readFacts(tc.proto, raw)
+			full, err := parseIn(tc.proto, raw, false)
+			if err != nil {
+				t.Fatalf("parseIn full failed: %v", err)
+			}
+			var want bodyFacts
+			want.turn, want.within = turnIn(full)
+			want.dir, want.git = workPlace(full)
+			want.compact = compacting(full)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("readFacts = %+v, want %+v", got, want)
+			}
+		})
+	}
+
+	// Invalid block field type in Anthropic still fails in facts mode.
+	badAnth := []byte(`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":123}]}]}`)
+	if _, err := parseIn(provider.Anthropic, badAnth, true); err == nil {
+		t.Fatal("expected error on numeric Anthropic text block in facts mode")
+	}
+}

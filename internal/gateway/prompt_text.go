@@ -260,7 +260,7 @@ func promptTextOf(from provider.Protocol, body []byte, id int64, kind string, wi
 			e.N = it.N
 		}
 		if withText {
-			for _, pc := range b.pieces[kind+"\x00"+key] {
+			for _, pc := range b.pieces[kind+"\x00"+itemKey(key.tag, key.name)] {
 				e.Pieces = append(e.Pieces, pc.read())
 			}
 		}

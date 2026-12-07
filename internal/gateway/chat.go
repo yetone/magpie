@@ -168,6 +168,10 @@ func readChat(body []byte, facts bool) (*Request, error) {
 			}
 			sys = append(sys, stringOrText(m.Content))
 		case "user":
+			if facts {
+				r.Messages = append(r.Messages, Message{Role: "user", Parts: chatFactParts(m.Content)})
+				continue
+			}
 			r.Messages = append(r.Messages, Message{Role: "user", Parts: chatParts(m.Content)})
 		case "assistant":
 			replied = true
@@ -260,10 +264,169 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	return r, nil
 }
 
+// chatFactParts reads the part kinds and text of a Chat message for readFacts
+// without unquoting or copying inline image/file/video/audio payloads.
+func chatFactParts(raw json.RawMessage) []Part {
+	trimmed := trimJSON(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '"' {
+		if s, ok := factStringView(trimmed); ok && s != "" {
+			return []Part{{Kind: Text, Text: s}}
+		}
+		return nil
+	}
+	if trimmed[0] != '[' {
+		return nil
+	}
+	var out []Part
+	fallback := false
+	eachElement(trimmed, func(el []byte) bool {
+		if len(el) == 0 || string(el) == "null" {
+			return true
+		}
+		if el[0] != '{' {
+			fallback = true
+			return false
+		}
+		var typ, textRaw, fileRaw, videoRaw, audioRaw, dataRaw, mediaTypeRaw []byte
+		eachMember(el, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				if v[0] != '"' && v[0] != 'n' {
+					fallback = true
+					return false
+				}
+				if s, ok := stringBytes(v); ok {
+					typ = s
+				}
+			case keyIs(k, "text"):
+				if v[0] != '"' && v[0] != 'n' {
+					fallback = true
+					return false
+				}
+				textRaw = v
+			case keyIs(k, "file"):
+				fileRaw = v
+			case keyIs(k, "video_url"):
+				videoRaw = v
+			case keyIs(k, "input_audio"):
+				audioRaw = v
+			case keyIs(k, "data"):
+				dataRaw = v
+			case keyIs(k, "mediaType"):
+				mediaTypeRaw = v
+			case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"),
+				isFoldOnlyKey(k, "file"), isFoldOnlyKey(k, "video_url"),
+				isFoldOnlyKey(k, "input_audio"), isFoldOnlyKey(k, "data"),
+				isFoldOnlyKey(k, "mediaType"):
+				fallback = true
+				return false
+			}
+			return true
+		})
+		if fallback {
+			return false
+		}
+		switch string(typ) {
+		case "text":
+			var t string
+			if len(textRaw) > 0 && textRaw[0] == '"' {
+				var ok bool
+				if t, ok = factStringView(textRaw); !ok {
+					fallback = true
+					return false
+				}
+			}
+			out = append(out, Part{Kind: Text, Text: t})
+		case "image_url":
+			out = append(out, Part{Kind: Image})
+		case "file":
+			var fd, fid []byte
+			if len(fileRaw) > 0 && fileRaw[0] == '{' {
+				eachMember(fileRaw, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "file_data"):
+						fd = v
+					case keyIs(k, "file_id"):
+						fid = v
+					case isFoldOnlyKey(k, "file_data"), isFoldOnlyKey(k, "file_id"):
+						fallback = true
+						return false
+					}
+					return true
+				})
+				if fallback {
+					return false
+				}
+			}
+			if jsonDataNonEmpty(fd) || jsonStringNonEmpty(fid) {
+				out = append(out, Part{Kind: File})
+			} else if len(mediaTypeRaw) > 0 && mediaTypeRaw[0] == '"' {
+				mt, ok := factStringView(mediaTypeRaw)
+				if !ok {
+					fallback = true
+					return false
+				}
+				if strings.HasPrefix(strings.ToLower(mt), "video/") && jsonDataNonEmpty(dataRaw) {
+					out = append(out, Part{Kind: File})
+				}
+			}
+		case "video_url":
+			var u []byte
+			if len(videoRaw) > 0 && videoRaw[0] == '{' {
+				eachMember(videoRaw, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "url"):
+						u = v
+					case isFoldOnlyKey(k, "url"):
+						fallback = true
+						return false
+					}
+					return true
+				})
+				if fallback {
+					return false
+				}
+			}
+			if jsonDataNonEmpty(u) {
+				out = append(out, Part{Kind: File})
+			}
+		case "input_audio":
+			var d []byte
+			if len(audioRaw) > 0 && audioRaw[0] == '{' {
+				eachMember(audioRaw, func(k, v []byte) bool {
+					switch {
+					case keyIs(k, "data"):
+						d = v
+					case isFoldOnlyKey(k, "data"):
+						fallback = true
+						return false
+					}
+					return true
+				})
+				if fallback {
+					return false
+				}
+			}
+			if jsonStringNonEmpty(d) {
+				out = append(out, Part{Kind: File})
+			}
+		}
+		return true
+	})
+	if fallback {
+		return chatParts(raw)
+	}
+	return out
+}
+
 // chatParts reads a message's content: a string, or an array of parts.
 func chatParts(raw json.RawMessage) []Part {
+	trimmed := trimJSON(raw)
 	var s string
-	if decodeJSON(raw, &s) == nil {
+	if (len(trimmed) == 0 || trimmed[0] != '[') && decodeJSON(raw, &s) == nil {
 		if s == "" {
 			return nil
 		}

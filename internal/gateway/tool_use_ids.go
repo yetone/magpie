@@ -56,32 +56,47 @@ func clientToolUseIDs(body []byte) map[string]bool {
 	if !bodyHasBytes(body, toolUseType) {
 		return nil
 	}
-	var q struct {
-		Messages []struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	if decodeJSON(body, &q) != nil {
+	msgs, found, ok := topMember(body, "messages")
+	if !ok || !found || len(msgs) == 0 || msgs[0] != '[' {
 		return nil
 	}
 	var seen map[string]bool
-	for _, m := range q.Messages {
-		var blocks []struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
+	eachElement(msgs, func(el []byte) bool {
+		if len(el) == 0 || el[0] != '{' || (!bytes.Contains(el, toolUseType) && !bytes.Contains(el, unicodeEsc)) {
+			return true
 		}
-		if decodeJSON(m.Content, &blocks) != nil {
-			continue // a content of text alone, or a string
+		content, ok := memberOf(el, "content")
+		if !ok || len(content) == 0 || content[0] != '[' || (!bytes.Contains(content, toolUseType) && !bytes.Contains(content, unicodeEsc)) {
+			return true
 		}
-		for _, b := range blocks {
-			if b.Type == "tool_use" && b.ID != "" {
+		eachElement(content, func(b []byte) bool {
+			if len(b) == 0 || b[0] != '{' || (!bytes.Contains(b, toolUseType) && !bytes.Contains(b, unicodeEsc)) {
+				return true
+			}
+			var typ, id []byte
+			eachMember(b, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "type"):
+					if s, ok := stringBytes(v); ok {
+						typ = s
+					}
+				case keyIs(k, "id"):
+					if s, ok := stringBytes(v); ok {
+						id = s
+					}
+				}
+				return true
+			})
+			if string(typ) == "tool_use" && len(id) > 0 {
 				if seen == nil {
 					seen = map[string]bool{}
 				}
-				seen[b.ID] = true
+				seen[string(id)] = true
 			}
-		}
-	}
+			return true
+		})
+		return true
+	})
 	return seen
 }
 

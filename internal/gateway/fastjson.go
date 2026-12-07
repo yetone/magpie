@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode"
@@ -66,11 +67,18 @@ func decodeJSONIn(data []byte, dst any, share bool) error {
 		return json.Unmarshal(data, dst)
 	}
 	start := skipJSONSpace(data, 0)
-	if close := misfit(data[start], v.Type().Elem()); close != 0 {
+	elemType := v.Type().Elem()
+	if close := misfit(data[start], elemType); close != 0 {
 		// An array or object where dst can't take one, as a caller trying
-		// a string first and then a list of parts: encoding/json would
-		// read all of it to say so. It says the same, at the same offset,
-		// of the value's opening and its close.
+		// a string first and then a list of parts: return encoding/json's
+		// exact UnmarshalTypeError without allocating a decodeState/scanner.
+		if elemType.Kind() != reflect.Pointer {
+			val := "array"
+			if data[start] == '{' {
+				val = "object"
+			}
+			return &json.UnmarshalTypeError{Value: val, Type: elemType, Offset: int64(start + 1)}
+		}
 		return json.Unmarshal(append(data[:start+1:start+1], close), dst)
 	}
 	if err := fillJSONIn(trimJSON(data), v.Elem(), members, share); err != nil {
@@ -125,39 +133,82 @@ func holdBody(ctx context.Context, body []byte) {
 	if len(body) < validMemoMin || ctx.Done() == nil {
 		return // a short body's copies cost little; one never released would stay listed
 	}
+	if release := holdBodyScoped(body, nil); release != nil {
+		context.AfterFunc(ctx, release)
+	}
+}
+
+// holdBodyScoped holds body until the returned release function runs, with no
+// context.AfterFunc goroutine. When pre is non-nil, its validated top-level
+// member spans are recorded immediately so readers never re-validate or hash
+// a rewritten body. Returns nil when body is short, already held, or past
+// heldBodiesMost.
+func holdBodyScoped(body []byte, pre *heldLong) func() {
+	if len(body) < validMemoMin {
+		return nil
+	}
+	key := unsafe.SliceData(body)
 	heldBodies.Lock()
 	old := heldBodies.list.Load()
 	var cur [][]byte
 	if old != nil {
 		cur = *old
 	}
-	if len(cur) >= heldBodiesMost || slices.ContainsFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == unsafe.SliceData(body) }) {
+	if len(cur) >= heldBodiesMost || slices.ContainsFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == key }) {
 		heldBodies.Unlock()
-		return // held already: one release ends it
+		return nil // held already: one release ends it
 	}
 	next := append(slices.Clip(cur), body)
 	heldBodies.list.Store(&next)
+	if pre != nil && pre.n == len(body) {
+		if heldBodies.long == nil {
+			heldBodies.long = map[*byte]heldLong{}
+		}
+		heldBodies.long[key] = *pre
+	}
 	heldBodies.Unlock()
 	var unchanged func()
 	if checkHeldBody != nil {
 		unchanged = checkHeldBody(body)
 	}
-	context.AfterFunc(ctx, func() {
+	return func() {
 		if unchanged != nil {
 			unchanged()
 		}
 		heldBodies.Lock()
 		defer heldBodies.Unlock()
 		cur := *heldBodies.list.Load()
-		i := slices.IndexFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == unsafe.SliceData(body) })
+		i := slices.IndexFunc(cur, func(b []byte) bool { return unsafe.SliceData(b) == key })
 		if i < 0 {
 			return
 		}
-		delete(heldBodies.facts, unsafe.SliceData(body))
-		delete(heldBodies.long, unsafe.SliceData(body))
+		delete(heldBodies.facts, key)
+		delete(heldBodies.long, key)
 		next := slices.Delete(slices.Clone(cur), i, i+1)
 		heldBodies.list.Store(&next)
-	})
+	}
+}
+
+// shiftMembers copies old after replacing the top-level value starting at
+// rawOffset (relative to trimJSON(body)) of length oldLen with newLen bytes.
+func shiftMembers(old []memberSpan, rawOffset, oldLen, newLen int) []memberSpan {
+	if old == nil {
+		return nil
+	}
+	delta := newLen - oldLen
+	out := make([]memberSpan, len(old))
+	for i, m := range old {
+		if m.v0 == rawOffset && m.v1 == rawOffset+oldLen {
+			m.v1 += delta
+		} else if m.k0 > rawOffset {
+			m.k0 += delta
+			m.k1 += delta
+			m.v0 += delta
+			m.v1 += delta
+		}
+		out[i] = m
+	}
+	return out
 }
 
 // checkHeldBody, set by the tests, is handed every body holdBody lists and
@@ -417,7 +468,8 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share bool) e
 		if raw[0] != '[' {
 			return errSlowJSON
 		}
-		var elems [][]byte
+		var stack [8][]byte
+		elems := stack[:0]
 		eachElement(raw, func(el []byte) bool {
 			elems = append(elems, el)
 			return true
@@ -684,6 +736,13 @@ func keyName(key []byte) ([]byte, bool) {
 // unquoteJSON is the string a valid JSON string literal holds, as
 // encoding/json decodes it (unquoteBytes): invalid UTF-8 and lone
 // surrogates become U+FFFD.
+// stopsPlainASCII reports whether any byte of x is >= 0x80, < 0x20, '"' or '\'.
+func stopsPlainASCII(x uint64) bool {
+	const ones, highs = 0x0101010101010101, 0x8080808080808080
+	quote, slash := x^(ones*'"'), x^(ones*'\\')
+	return (x|(x-ones*0x20)|((quote-ones)&^quote)|((slash-ones)&^slash))&highs != 0
+}
+
 func unquoteJSON(q []byte) (string, bool) {
 	if len(q) < 2 || q[0] != '"' || q[len(q)-1] != '"' {
 		return "", false
@@ -691,6 +750,12 @@ func unquoteJSON(q []byte) (string, bool) {
 	s := q[1 : len(q)-1]
 	r := 0
 	for r < len(s) {
+		for r+8 <= len(s) && !stopsPlainASCII(binary.LittleEndian.Uint64(s[r:])) {
+			r += 8
+		}
+		if r >= len(s) {
+			break
+		}
 		c := s[r]
 		if c == '\\' || c == '"' || c < ' ' {
 			break
@@ -711,6 +776,15 @@ func unquoteJSON(q []byte) (string, bool) {
 	b := make([]byte, 0, len(s)+2*utf8.UTFMax)
 	b = append(b, s[:r]...)
 	for r < len(s) {
+		if r+8 <= len(s) && !stopsPlainASCII(binary.LittleEndian.Uint64(s[r:])) {
+			start := r
+			r += 8
+			for r+8 <= len(s) && !stopsPlainASCII(binary.LittleEndian.Uint64(s[r:])) {
+				r += 8
+			}
+			b = append(b, s[start:r]...)
+			continue
+		}
 		switch c := s[r]; {
 		case c == '\\':
 			r++
@@ -1405,12 +1479,85 @@ func stringBytes(raw []byte) ([]byte, bool) {
 // plainASCII reports whether s, a JSON string's insides, is printable ASCII
 // with no escape: what it decodes to is s itself.
 func plainASCII(s []byte) bool {
-	for _, c := range s {
-		if c == '\\' || c >= 0x80 {
+	i := 0
+	for i+8 <= len(s) {
+		if stopsPlainASCII(binary.LittleEndian.Uint64(s[i:])) {
+			return false
+		}
+		i += 8
+	}
+	for ; i < len(s); i++ {
+		if s[i] == '\\' || s[i] >= 0x80 {
 			return false
 		}
 	}
 	return true
+}
+
+// factStringView decodes a valid JSON string literal without copying plain
+// ASCII bytes. The returned string aliases raw and must not outlive raw.
+func factStringView(raw []byte) (string, bool) {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return "", false
+	}
+	if s := raw[1 : len(raw)-1]; plainASCII(s) {
+		return unsafe.String(unsafe.SliceData(s), len(s)), true
+	}
+	return unquoteJSON(raw)
+}
+
+// jsonDataNonEmpty reports whether raw, a valid JSON value, is a string whose
+// decoded payload is non-empty (and for a data: URL, has non-empty bytes after
+// the first comma), without copying large base64 strings.
+func jsonDataNonEmpty(raw []byte) bool {
+	if len(raw) <= 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return false
+	}
+	s := raw[1 : len(raw)-1]
+	if hasPrefix(s, "data:") {
+		if at := bytes.IndexByte(s[5:], ','); at >= 0 {
+			return 5+at+1 < len(s)
+		}
+		if bytes.IndexByte(s, '\\') < 0 {
+			return false
+		}
+		u, ok := unquoteJSON(raw)
+		if !ok {
+			return false
+		}
+		_, data, found := strings.Cut(strings.TrimPrefix(u, "data:"), ",")
+		return found && data != ""
+	}
+	if (s[0] == 'd' || s[0] == '\\') && bytes.IndexByte(s[:min(len(s), 30)], '\\') >= 0 {
+		u, ok := unquoteJSON(raw)
+		if !ok || u == "" {
+			return false
+		}
+		if strings.HasPrefix(u, "data:") {
+			_, data, found := strings.Cut(strings.TrimPrefix(u, "data:"), ",")
+			return found && data != ""
+		}
+		return true
+	}
+	return true
+}
+
+func jsonStringNonEmpty(raw []byte) bool {
+	return len(raw) > 2 && raw[0] == '"' && raw[len(raw)-1] == '"'
+}
+
+// isFoldOnlyKey reports whether a valid JSON key string matches name
+// case-insensitively (for falling back when callers send non-canonical casing).
+func isFoldOnlyKey(quoted []byte, name string) bool {
+	if len(quoted) == len(name)+2 && bytes.IndexByte(quoted, '\\') < 0 {
+		s := string(quoted[1 : len(quoted)-1])
+		return s != name && strings.EqualFold(s, name)
+	}
+	if bytes.IndexByte(quoted, '\\') >= 0 {
+		s, ok := unquoteJSON(quoted)
+		return ok && s != name && strings.EqualFold(s, name)
+	}
+	return false
 }
 
 // hasPrefix is strings.HasPrefix of b, nothing copied.

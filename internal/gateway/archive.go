@@ -85,7 +85,7 @@ type wire struct {
 // bucket that goes away never sends calls to the disk in its place: that
 // takes the local switch, turned on at this computer.
 func archiveDest() (Putter, bool) {
-	s := settings.Load()
+	s := settings.Shared()
 	if !s.RequestArchive && !s.RequestArchiveLocal {
 		return nil, false // off, as it is unless turned on: sync's file isn't read
 	}

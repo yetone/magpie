@@ -155,6 +155,177 @@ func readAnthropic(body []byte, clientMarks, facts bool) (*Request, error) {
 // magpie runs (advisor_serve.go): its calls and results in the
 // conversation are read as the model's tool calls and their results, and
 // its instructions stay as Claude Code wrote them.
+// anthropicFactBlocks reads the part kinds and text of an Anthropic message
+// block array for readFacts without unquoting or copying inline image/video/
+// document base64 payloads or tool_result contents. Returns ok=false on any
+// unusual casing or type mismatch so the caller falls back to decodeJSON.
+func anthropicFactBlocks(arr []byte) ([]Part, bool) {
+	out := make([]Part, 0, 2)
+	ok := true
+	eachElement(arr, func(el []byte) bool {
+		if len(el) == 0 || bytes.Equal(el, []byte("null")) {
+			return true
+		}
+		if el[0] != '{' {
+			ok = false
+			return false
+		}
+		var typ, textRaw, sourceRaw []byte
+		eachMember(el, func(k, v []byte) bool {
+			if len(v) == 0 {
+				ok = false
+				return false
+			}
+			switch {
+			case keyIs(k, "type"):
+				if v[0] != '"' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+				if s, sok := stringBytes(v); sok {
+					typ = s
+				}
+			case keyIs(k, "text"):
+				if v[0] != '"' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+				textRaw = v
+			case keyIs(k, "source"):
+				if v[0] != '{' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+				sourceRaw = v
+			case keyIs(k, "id"), keyIs(k, "name"), keyIs(k, "tool_use_id"),
+				keyIs(k, "thinking"), keyIs(k, "signature"):
+				if v[0] != '"' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+			case keyIs(k, "is_error"):
+				if v[0] != 't' && v[0] != 'f' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+			case keyIs(k, "cache_control"):
+				if v[0] != '{' && v[0] != 'n' {
+					ok = false
+					return false
+				}
+			case keyIs(k, "input"), keyIs(k, "content"):
+			case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"),
+				isFoldOnlyKey(k, "source"), isFoldOnlyKey(k, "id"),
+				isFoldOnlyKey(k, "name"), isFoldOnlyKey(k, "tool_use_id"),
+				isFoldOnlyKey(k, "thinking"), isFoldOnlyKey(k, "signature"),
+				isFoldOnlyKey(k, "is_error"), isFoldOnlyKey(k, "cache_control"):
+				ok = false
+				return false
+			}
+			return true
+		})
+		if !ok {
+			return false
+		}
+		var srcType, srcData, srcURL []byte
+		if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+			eachMember(sourceRaw, func(k, v []byte) bool {
+				if len(v) == 0 {
+					ok = false
+					return false
+				}
+				switch {
+				case keyIs(k, "type"):
+					if v[0] != '"' && v[0] != 'n' {
+						ok = false
+						return false
+					}
+					if s, sok := stringBytes(v); sok {
+						srcType = s
+					}
+				case keyIs(k, "media_type"):
+					if v[0] != '"' && v[0] != 'n' {
+						ok = false
+						return false
+					}
+				case keyIs(k, "data"):
+					if v[0] != '"' && v[0] != 'n' {
+						ok = false
+						return false
+					}
+					srcData = v
+				case keyIs(k, "url"):
+					if v[0] != '"' && v[0] != 'n' {
+						ok = false
+						return false
+					}
+					srcURL = v
+				case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "media_type"),
+					isFoldOnlyKey(k, "data"), isFoldOnlyKey(k, "url"):
+					ok = false
+					return false
+				}
+				return true
+			})
+			if !ok {
+				return false
+			}
+		}
+		switch string(typ) {
+		case "text":
+			var t string
+			if len(textRaw) > 0 && textRaw[0] == '"' {
+				var sok bool
+				if t, sok = factStringView(textRaw); !sok {
+					ok = false
+					return false
+				}
+			}
+			out = append(out, Part{Kind: Text, Text: t, block: true})
+		case "image":
+			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+				out = append(out, Part{Kind: Image, block: true})
+			}
+		case "video":
+			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+				src := srcData
+				if !jsonStringNonEmpty(src) {
+					src = srcURL
+				}
+				if jsonDataNonEmpty(src) {
+					out = append(out, Part{Kind: File, block: true})
+				}
+			}
+		case "document":
+			if len(sourceRaw) > 0 && sourceRaw[0] == '{' {
+				switch {
+				case string(srcType) == "text":
+					var t string
+					if len(srcData) > 0 && srcData[0] == '"' {
+						var sok bool
+						if t, sok = factStringView(srcData); !sok {
+							ok = false
+							return false
+						}
+					}
+					out = append(out, Part{Kind: Text, Text: t, block: true})
+				case string(srcType) == "base64" && jsonStringNonEmpty(srcData):
+					out = append(out, Part{Kind: File, block: true})
+				case jsonStringNonEmpty(srcURL):
+					out = append(out, Part{Kind: File, block: true})
+				}
+			}
+		case "tool_result":
+			out = append(out, Part{Kind: ToolResult})
+		}
+		return true
+	})
+	if !ok {
+		return nil, false
+	}
+	return out, true
+}
+
 func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error) {
 	decode := decodeJSON
 	if facts {
@@ -189,6 +360,7 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 	if oc := a.OutputConfig; oc != nil && oc.Format != nil && oc.Format.Type == "json_schema" && len(oc.Format.Schema) > 0 {
 		r.Format = &Format{Type: "json_schema", Name: formatName, Schema: oc.Format.Schema}
 	}
+	r.Messages = make([]Message, 0, len(a.Messages))
 	for mi, m := range a.Messages {
 		msg := Message{Role: m.Role}
 		if facts && m.Role == "assistant" {
@@ -196,7 +368,24 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 			continue
 		}
 		var s string
-		if decodeJSON(m.Content, &s) == nil {
+		trimmed := trimJSON(m.Content)
+		if facts && len(trimmed) > 0 && trimmed[0] == '"' {
+			if sv, ok := factStringView(trimmed); ok {
+				if sv != "" {
+					msg.Parts = append(msg.Parts, Part{Kind: Text, Text: sv})
+				}
+				r.Messages = append(r.Messages, msg)
+				continue
+			}
+		}
+		if facts && !clientMarks && !advised && len(trimmed) > 0 && trimmed[0] == '[' {
+			if parts, ok := anthropicFactBlocks(trimmed); ok {
+				msg.Parts = append(msg.Parts, parts...)
+				r.Messages = append(r.Messages, msg)
+				continue
+			}
+		}
+		if (len(trimmed) == 0 || trimmed[0] != '[') && decodeJSON(m.Content, &s) == nil {
 			if s != "" {
 				msg.Parts = append(msg.Parts, Part{Kind: Text, Text: s})
 			}
@@ -375,23 +564,74 @@ func turnEffort(body []byte) string {
 // mention it. That is what Anthropic's API assumes, but DeepSeek and other
 // vendors' Anthropic endpoints think by default, so Claude Code's requests
 // for a session title, sent without thinking, spent their tokens thinking.
+const thinkingOffSuffix = `"thinking":{"type":"disabled"}}`
+
 func thinkingOffUnlessAsked(body []byte) []byte {
-	var v struct {
-		Thinking json.RawMessage `json:"thinking"`
+	out, _ := thinkingOffWithLong(body, false)
+	return out
+}
+
+func thinkingOffUnlessAskedHeld(body []byte) ([]byte, func()) {
+	out, pre := thinkingOffWithLong(body, true)
+	if pre == nil {
+		return out, nil
 	}
-	if decodeJSON(body, &v) != nil || v.Thinking != nil {
-		return body
+	return out, holdBodyScoped(out, pre)
+}
+
+func thinkingOffWithLong(body []byte, keepLong bool) ([]byte, *heldLong) {
+	var oldMembers []memberSpan
+	if len(body) >= validMemoMin {
+		valid, members := longBody(body)
+		if !valid || members == nil {
+			return body, nil
+		}
+		oldMembers = members
+		lead := skipJSONSpace(body, 0)
+		raw := body[lead:]
+		for _, m := range members {
+			if keyIs(raw[m.k0:m.k1], "thinking") {
+				return body, nil
+			}
+		}
+	} else {
+		_, found, ok := topMember(body, "thinking")
+		if !ok || found {
+			return body, nil
+		}
 	}
 	// added at the end, the rest left byte for byte as the agent sent it
 	b := bytes.TrimRight(body, " \t\r\n")
 	if len(b) < 2 || b[len(b)-1] != '}' {
-		return withFields(body, map[string]any{"thinking": map[string]any{"type": "disabled"}})
+		return withFields(body, map[string]any{"thinking": map[string]any{"type": "disabled"}}), nil
 	}
-	out := append([]byte{}, b[:len(b)-1]...)
-	if len(bytes.TrimSpace(out)) > 1 {
+	needComma := len(oldMembers) > 0
+	if oldMembers == nil {
+		needComma = len(bytes.TrimSpace(b[:len(b)-1])) > 1
+	}
+	extra := len(thinkingOffSuffix)
+	if needComma {
+		extra++
+	}
+	out := make([]byte, 0, len(b)-1+extra)
+	out = append(out, b[:len(b)-1]...)
+	if needComma {
 		out = append(out, ',')
 	}
-	return append(out, `"thinking":{"type":"disabled"}}`...)
+	kStart := len(out)
+	out = append(out, thinkingOffSuffix...)
+	if keepLong && oldMembers != nil {
+		lead := skipJSONSpace(out, 0)
+		ks := kStart - lead
+		ke := ks + len(`"thinking"`)
+		vs := ke + 1 // ':'
+		ve := len(out) - 1 - lead
+		members := make([]memberSpan, len(oldMembers)+1)
+		copy(members, oldMembers)
+		members[len(oldMembers)] = memberSpan{k0: ks, k1: ke, v0: vs, v1: ve}
+		return out, &heldLong{n: len(out), valid: true, members: members}
+	}
+	return out, nil
 }
 
 // anthropicReplaysThinking is whether model, served by host's Messages

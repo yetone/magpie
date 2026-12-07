@@ -21,7 +21,9 @@ func TestNoCommandBypassesProc(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || path == filepath.Join(root, "internal", "proc") || path == filepath.Join(root, "internal", "testenv")) {
+			// third_party/clipboard is a separate vendored module (cannot import
+			// internal/proc); on Windows it calls user32 directly with no exec.
+			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || path == filepath.Join(root, "internal", "proc") || path == filepath.Join(root, "internal", "testenv") || path == filepath.Join(root, "third_party", "clipboard")) {
 				return filepath.SkipDir
 			}
 			return nil

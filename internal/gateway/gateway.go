@@ -3220,7 +3220,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// dirOf, a pause by folder): held, one parse serves them all
 	// (factsOf), where each read parsed the whole conversation again,
 	// ~27 MB a time for a 4 MB Codex request (XiaoYin_OK on X)
-	holdBody(r.Context(), plain)
+	if rel := holdBodyScoped(plain, nil); rel != nil {
+		defer rel()
+	}
 	capture := &captureResponseWriter{ResponseWriter: w}
 	if wholeBodies {
 		capture.whole = &spool{limit: wholeBodyLimit, pattern: "magpie-whole-*"}
@@ -8554,7 +8556,16 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a relay's effort family goes as the id of the effort asked
 	// (effort_variants.go); any other model as magpie knows it
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, p.SentIDAt(model, sentEffortIf(p, model, proto, body)))
-	body = rewriteModel(body, upstream)
+	var relModel func()
+	if proto == provider.Anthropic && !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) &&
+		!anthropicReplaysThinking(p.VendorHost(), model) && !anthropicReplaysThinking(p.VendorHost(), upstream) {
+		body, relModel = rewriteModelAndThinkingOffHeld(body, upstream)
+	} else {
+		body, relModel = rewriteModelHeld(body, upstream)
+	}
+	if relModel != nil {
+		defer relModel()
+	}
 	// the name it goes out as, for ${modelProvider} and ${modelName} in
 	// the user's headers (modelparts.go)
 	r = r.WithContext(provider.WithSentName(r.Context(), p.ID, upstream))
@@ -8834,7 +8845,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			body = withThinkingOnToolTurns(body)
 		}
 		if !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) {
-			body = thinkingOffUnlessAsked(body)
+			var relThink func()
+			body, relThink = thinkingOffUnlessAskedHeld(body)
+			if relThink != nil {
+				defer relThink()
+			}
 			// Claude Code's auto mode classifier, on a vendor's model that
 			// may think whatever it is told (#250); a Claude model's request
 			// goes as it was sent, safeguards and all
@@ -12719,18 +12734,122 @@ func modelOf(body []byte) string {
 // Claude Code in (packy) takes a body with its fields sorted and its < and >
 // escaped, as re-encoding leaves it, for one tampered with (#179).
 func rewriteModel(body []byte, model string) []byte {
+	out, _ := rewriteModelWithLong(body, model, false)
+	return out
+}
+
+func rewriteModelHeld(body []byte, model string) ([]byte, func()) {
+	out, pre := rewriteModelWithLong(body, model, true)
+	if pre == nil {
+		return out, nil
+	}
+	return out, holdBodyScoped(out, pre)
+}
+
+// rewriteModelAndThinkingOffHeld applies rewriteModel and thinkingOffUnlessAsked
+// in a single allocation when body is a held long JSON object that needs both.
+func rewriteModelAndThinkingOffHeld(body []byte, model string) ([]byte, func()) {
+	if len(body) >= validMemoMin {
+		valid, members := longBody(body)
+		if valid && members != nil {
+			lead := skipJSONSpace(body, 0)
+			raw := body[lead:]
+			modelIdx := -1
+			hasThinking := false
+			for i, m := range members {
+				k := raw[m.k0:m.k1]
+				if modelIdx < 0 && keyIs(k, "model") {
+					modelIdx = i
+				} else if keyIs(k, "thinking") {
+					hasThinking = true
+				}
+			}
+			if !hasThinking && modelIdx >= 0 {
+				m := members[modelIdx]
+				val := raw[m.v0:m.v1]
+				if len(val) >= 2 && val[0] == '"' {
+					if s, ok := stringBytes(val); ok && string(s) == model {
+						return thinkingOffUnlessAskedHeld(body)
+					}
+					b := bytes.TrimRight(body, " \t\r\n")
+					if len(b) >= 2 && b[len(b)-1] == '}' {
+						name, _ := json.Marshal(model)
+						idx := lead + m.v0
+						needComma := len(members) > 0
+						extra := len(thinkingOffSuffix)
+						if needComma {
+							extra++
+						}
+						out := make([]byte, 0, len(b)-1-len(val)+len(name)+extra)
+						out = append(out, b[:idx]...)
+						out = append(out, name...)
+						out = append(out, b[idx+len(val):len(b)-1]...)
+						if needComma {
+							out = append(out, ',')
+						}
+						kStart := len(out)
+						out = append(out, thinkingOffSuffix...)
+						shifted := shiftMembers(members, m.v0, len(val), len(name))
+						ks := kStart - lead
+						ke := ks + len(`"thinking"`)
+						vs := ke + 1
+						ve := len(out) - 1 - lead
+						shifted = append(shifted, memberSpan{k0: ks, k1: ke, v0: vs, v1: ve})
+						return out, holdBodyScoped(out, &heldLong{n: len(out), valid: true, members: shifted})
+					}
+				}
+			}
+		}
+	}
+	return rewriteModelHeld(body, model)
+}
+
+func rewriteModelWithLong(body []byte, model string, keepLong bool) ([]byte, *heldLong) {
+	var oldMembers []memberSpan
+	var lead int
+	if len(body) >= validMemoMin {
+		valid, members := longBody(body)
+		if valid && members != nil {
+			oldMembers = members
+			lead = skipJSONSpace(body, 0)
+			raw := body[lead:]
+			for _, m := range members {
+				if keyIs(raw[m.k0:m.k1], "model") {
+					val := raw[m.v0:m.v1]
+					if len(val) < 2 || val[0] != '"' {
+						return withFields(body, map[string]any{"model": model}), nil
+					}
+					if s, ok := stringBytes(val); ok && string(s) == model {
+						return body, nil
+					}
+					name, _ := json.Marshal(model)
+					idx := lead + m.v0
+					out := make([]byte, 0, len(body)-len(val)+len(name))
+					out = append(out, body[:idx]...)
+					out = append(out, name...)
+					out = append(out, body[idx+len(val):]...)
+					if keepLong {
+						shifted := shiftMembers(oldMembers, m.v0, len(val), len(name))
+						return out, &heldLong{n: len(out), valid: true, members: shifted}
+					}
+					return out, nil
+				}
+			}
+			return withFields(body, map[string]any{"model": model}), nil
+		}
+	}
 	v := topGet(body, "model")
 	if v.Type == gjson.String && v.Str == model {
-		return body
+		return body, nil
 	}
-	if v.Type != gjson.String || v.Index <= 0 || !gjson.ValidBytes(body) {
-		return withFields(body, map[string]any{"model": model})
+	if v.Type != gjson.String || v.Index <= 0 || !jsonValid(body) {
+		return withFields(body, map[string]any{"model": model}), nil
 	}
 	name, _ := json.Marshal(model)
-	out := make([]byte, 0, len(body)+len(name))
+	out := make([]byte, 0, len(body)-len(v.Raw)+len(name))
 	out = append(out, body[:v.Index]...)
 	out = append(out, name...)
-	return append(out, body[v.Index+len(v.Raw):]...)
+	return append(out, body[v.Index+len(v.Raw):]...), nil
 }
 
 // developerAsSystem turns "developer" messages into "system" ones. Agents
