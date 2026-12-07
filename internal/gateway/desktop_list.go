@@ -100,6 +100,16 @@ func DesktopTierAliases() map[string][]string {
 // given it through /v1/models (DesktopTierRows), as every entry here is a
 // row of Desktop's model menu, which the list replaces (yanghonghang on X:
 // "Gemini 4 Hydrogen · haiku" in the menu beside Gemini 4 Hydrogen).
+//
+// Its source is the one Desktop's GET /v1/models is listed from:
+// provider.CatalogFor("claude-desktop") made into Desktop's rows by
+// desktopModels, so an id here is one the gateway serves as it is built.
+// The written list is that as it was at the write: magpie writes it again
+// on a catalog.Changed (agent.SyncCatalog), as Desktop starts and when
+// Desktop asks for a model of it that the gateway no longer serves
+// (DesktopListCheck), and Desktop reads it only as it starts. A model
+// asked for from an older list is refused with why (menuStale), never
+// answered by another (fishstar on Discord).
 func DesktopInferenceModels() (list []map[string]any, ok bool) {
 	picked, ok := desktopTiersKnown()
 	if !ok {

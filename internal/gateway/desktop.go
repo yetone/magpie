@@ -581,6 +581,75 @@ func magpieAliasAsked(id string) bool {
 	return len(n) == 10 && strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }
 
+// desktopOwnName says asked is a model by a name Claude Desktop, the Claude
+// Code in its Code tab or Claude Science give on their own, not one magpie
+// listed them: a Claude model's id (Claude Code's
+// claude-haiku-4-5-20251001, Desktop's title pick) or a bare tier word.
+// Only such a name is put on another model when magpie doesn't serve it
+// (desktopMoveTo's gone, scienceTurn): the user never picked it. A name
+// magpie listed and serves no more (one of its aliases whose number names
+// no model now, a switched-off provider's model, any other id) is the
+// user's pick from a menu older than what the gateway serves, and is
+// refused with why (menuStale), never answered by another model: a menu's
+// "GPT-6 (Astra)" was answered by the model the last Desktop turn had
+// run on, MiniMax-M3.1-Flash, with a 200 and no word of it (fishstar on
+// Discord).
+func desktopOwnName(asked string) bool {
+	bare := strings.ToLower(strings.TrimSuffix(asked, "[1m]"))
+	if bare == "" || magpieAliasAsked(bare) || strings.Contains(bare, "/") {
+		return false
+	}
+	return strings.HasPrefix(bare, "claude-") || slices.Contains(DesktopTierNames, bare)
+}
+
+// menuStale is the refusal of asked, one of magpie's own alias ids that
+// names no model now (magpieAliasAsked, aliased finding none), asked for
+// by app (Claude Desktop or Claude Science): its menu was read before
+// the model left magpie, and it reads its list again only as it starts.
+// The list magpie writes into Desktop's profile is brought up to the
+// gateway's at once (desktopListCheck), so reopening it is enough.
+func menuStale(app, asked string) string {
+	return fmt.Sprintf("%s asked for %q, a model its menu still lists that magpie no longer serves (its provider was removed or switched off, or its list no longer has the model), so magpie sent this request nowhere rather than to another model. Quit and reopen %s so its menu is magpie's models as they are now, then pick one there", app, asked, app)
+}
+
+// DesktopListCheck brings the model lists magpie wrote into agents' files,
+// Claude Desktop's inferenceModels among them, up to the catalog the
+// gateway serves now (agent.SyncCatalogSoon). Those lists follow a
+// catalog.Changed, but a model can leave what the gateway serves with no
+// change magpie saved (a provider's list fetched with fewer models, a
+// model refused or retired), and Desktop's menu then kept models no
+// request on them could reach (fishstar on Discord: 728 in the menu, 719
+// in /v1/models).
+var DesktopListCheck func()
+
+// desktopListChecked is when desktopListCheck last asked for one.
+var desktopListChecked struct {
+	sync.Mutex
+	at time.Time
+}
+
+// desktopListCheck asks for DesktopListCheck as Desktop starts (its
+// check that the gateway answers) and when it asks for a model its menu
+// lists that magpie no longer serves (menuStale): at most once a
+// desktopListEvery, behind the request.
+func desktopListCheck() {
+	f := DesktopListCheck
+	if f == nil {
+		return
+	}
+	desktopListChecked.Lock()
+	if time.Since(desktopListChecked.at) < desktopListEvery {
+		desktopListChecked.Unlock()
+		return
+	}
+	desktopListChecked.at = time.Now()
+	desktopListChecked.Unlock()
+	go f()
+}
+
+// desktopListEvery is how often desktopListCheck asks at most.
+var desktopListEvery = 10 * time.Second
+
 // aliasDigits is the number in one of magpie's alias ids (aliased's forms,
 // with or without Claude Code's "[1m]"), "" when id has none of the forms.
 func aliasDigits(id string) string {
@@ -746,7 +815,9 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 		aside = desktopTitle(body)
 	}
 	title := !tools && aside && desktopAccepts(asked) && !desktopTierAsked(asked)
-	gone := unserved(asked)
+	// only a name Desktop or Claude Code gave on its own; one from the
+	// menu that magpie no longer serves is refused (desktopOwnName)
+	gone := unserved(asked) && desktopOwnName(asked)
 	if picked != "" && (gone || title || ((!tools || bySubagent) && claudeOwnID(asked))) && !desktopServes(picked) {
 		// the session's model is gone since, a routing group deleted or a
 		// model its provider no longer lists (#6719): no model of a
@@ -792,7 +863,9 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 		}
 		return asked, ""
 	}
-	if tools && !bySubagent {
+	// a turn on a model magpie doesn't serve is refused: the session's
+	// model stays the one its turns last ran on
+	if tools && !bySubagent && !unserved(asked) {
 		desktopPicked.model, desktopPicked.at = asked, time.Now()
 		if os.MkdirAll(settings.Dir(), 0o755) == nil {
 			os.WriteFile(desktopPickedPath(), []byte(asked+"\n"), 0o600)

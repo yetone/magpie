@@ -2595,6 +2595,12 @@ func unprefixed(id string) string {
 	if _, ok := provider.GroupFor(id); ok {
 		return id
 	}
+	// one of magpie's own aliases whose number names no model now stays
+	// the alias, so its refusal names what the menu asked for
+	// (menuStale), not "magpie-<number>"
+	if magpieAliasAsked(id) {
+		return id
+	}
 	return rest
 }
 
@@ -3329,6 +3335,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		sub, _ := subagentOf(r.Header)
 		probe := desktopProbe(body)
 		desktopCheck = probe
+		if probe {
+			// Desktop starting: the list it reads at its next start is
+			// what the gateway serves now
+			desktopListCheck()
+		}
 		var why string
 		asked, why = desktopMove(asked, body, claudeCodeAsks(r), sub != "")
 		move(asked, why)
@@ -3535,7 +3546,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			return
 		}
 		msg := unknownModel(r, call.Model, "")
-		if moved != nil && asked != call.Model {
+		if (agent == "claude-desktop" || agent == ScienceID) && moved == nil && magpieAliasAsked(asked) {
+			// Claude Desktop's or Science's menu, read before the model
+			// left magpie: said so, and the list magpie wrote for it
+			// brought up to date, rather than another model answering
+			// (fishstar on Discord)
+			app := "Claude Desktop"
+			if agent == ScienceID {
+				app = "Claude Science"
+			}
+			msg = menuStale(app, asked)
+			if agent == "claude-desktop" {
+				desktopListCheck()
+			}
+		} else if moved != nil && asked != call.Model {
 			// magpie put it on another model (Claude Desktop's moves), and
 			// that one is gone: name it, not the one the client asked for,
 			// which magpie serves (#6719: "magpie knows no model X; did

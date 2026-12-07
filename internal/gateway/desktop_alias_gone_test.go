@@ -122,7 +122,7 @@ func TestDesktopAliasSkipsGroupPick(t *testing.T) {
 // the Claude model and so its tier: the model picked for that tier takes
 // it, as it takes Claude Code's own id of one (desktopTierTurn), not the
 // model another session last ran on. With no pick for the tier, or for an
-// id that names no Claude model, it goes as before.
+// id that names no Claude model, it stays as asked, to be refused.
 func TestDesktopClaudeAliasGoneTakesItsTier(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -148,15 +148,16 @@ func TestDesktopClaudeAliasGoneTakesItsTier(t *testing.T) {
 		t.Errorf("aliasClaude reads %q, %q, %q", aliasClaude(gone), aliasClaude("claude-opus-5-5"), aliasClaude("magpie-12.anthropic.claude-opus-5-5"))
 	}
 
-	// no haiku pick: as before, the model the last turn ran on
+	// no haiku pick, or an id that names no Claude model: the user's
+	// pick from a menu older than magpie's list, refused with why
+	// (menuStale), not put on the model the last turn ran on (fishstar
+	// on Discord)
 	haiku := desktopClaudeAlias("removed/claude-haiku-4-5", "claude-haiku-4-5")
-	if to, why := desktopMove(haiku, turn, true, false); to != "other/some-model" || why != movedGone {
-		t.Errorf("an alias of a tier with no pick went to %q by %q", to, why)
-	}
-	// an id that names no Claude model: as before
 	other := desktopEffortAlias + aliasNumber("removed/some-model")
-	if to, why := desktopMove(other, turn, true, false); to != "other/some-model" || why != movedGone {
-		t.Errorf("an alias of a model that is no Claude model went to %q by %q", to, why)
+	for _, id := range []string{haiku, other, desktopAlias + aliasNumber("removed/some-model")} {
+		if to, why := desktopMove(unprefixed(id), turn, true, false); to != id || why != "" {
+			t.Errorf("%s went to %q by %q, want it as asked", id, to, why)
+		}
 	}
 }
 
