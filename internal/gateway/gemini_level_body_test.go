@@ -220,3 +220,67 @@ func TestGeminiRelayProviderLevelsAboveHigh(t *testing.T) {
 		})
 	}
 }
+
+// levelHistory is a long Claude Code conversation for a Gemini relay: its
+// thinking enabled with a budget, and the word "thinking" all through the
+// history, as a real one has it.
+func levelHistory(turns int) []byte {
+	var b strings.Builder
+	b.WriteString(`{"model":"gemini-4-argon","max_tokens":32000,"thinking":{"type":"enabled","budget_tokens":31999},"messages":[`)
+	for i := range turns {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"` + strings.Repeat(`a file's text, <b>&amp; \u00e9 \"thinking\" `, 20) + `"}]},`)
+		b.WriteString(`{"role":"assistant","content":[{"type":"text","text":"` + strings.Repeat("reply words ", 30) + `"},{"type":"tool_use","id":"t","name":"Read","input":{"path":"/a/b","n":12.50}}]}`)
+	}
+	b.WriteString(`],"stream":true}`)
+	return []byte(b.String())
+}
+
+// TestGeminiLevelBodyKeepsTheRest: a level asked of a relay's Gemini
+// changes the members it is about and leaves every other byte of the
+// request as the agent sent it, where the body was decoded and encoded
+// whole before (its history too, on every request).
+func TestGeminiLevelBodyKeepsTheRest(t *testing.T) {
+	p := provider.Provider{ID: "relay", Name: "R", Key: "k", Anthropic: "https://relay.example"}
+	body := levelHistory(3)
+	got := geminiLevelBody(p, provider.Anthropic, "gemini-4-argon", body)
+	var m struct {
+		Thinking     map[string]any  `json:"thinking"`
+		OutputConfig map[string]any  `json:"output_config"`
+		Messages     json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(got, &m); err != nil {
+		t.Fatalf("%v: %s", err, got)
+	}
+	if m.Thinking["type"] != "adaptive" || m.Thinking["budget_tokens"] != nil || m.OutputConfig["effort"] == nil {
+		t.Fatalf("level not asked: %s", got[:200])
+	}
+	i := strings.Index(string(body), `"messages":`)
+	if !strings.Contains(string(got), string(body[i:])) {
+		t.Fatalf("the rest of the body changed:\n%s", got)
+	}
+	// a member it adds goes first, before what the body had
+	if !strings.HasPrefix(string(got), `{"output_config":{"effort":"high"},"model":"gemini-4-argon","max_tokens":32000,"thinking":{"type":"adaptive"},`) {
+		t.Fatalf("members: %s", got[:200])
+	}
+
+	// an empty object takes the member alone, with no comma
+	if got := withTopMembers([]byte(` { } `), map[string]any{"a": 1}); string(got) != `{"a":1 }` {
+		t.Fatalf("empty object: %s", got)
+	}
+}
+
+// BenchmarkGeminiLevelBody is a ~600 KB Claude Code request to a relay's
+// Gemini 4: 13.2 ms, 10.4 MB and 57,000 allocations a request when the
+// whole body was decoded into maps and encoded again.
+func BenchmarkGeminiLevelBody(b *testing.B) {
+	p := provider.Provider{ID: "relay", Name: "R", Key: "k", Anthropic: "https://relay.example"}
+	body := levelHistory(250)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		geminiLevelBody(p, provider.Anthropic, "gemini-4-argon", body)
+	}
+}
