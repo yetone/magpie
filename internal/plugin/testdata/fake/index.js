@@ -521,6 +521,14 @@ export const FakePlugin = async ({ client, magpie }) => ({
                 return { outcome: "captcha", message: "slide the puzzle" }
               case "ck-throw":
                 throw new Error("FakeCo's check-in is down")
+              case "ck-expired":
+                return { outcome: "failed", signIn: "expired", message: "the device token refresh was refused" }
+              case "ck-expired-throw":
+                throw Object.assign(new Error("the device token refresh was refused"), { signIn: "expired" })
+              case "ck-kept":
+                return { outcome: "done", signIn: "kept" }
+              case "ck-renewed":
+                return { outcome: "done", signIn: "renewed" }
               case "ck-odd":
                 return { outcome: "yes", message: "the daily credits were refreshed" }
               case "ck-until":

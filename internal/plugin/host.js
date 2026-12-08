@@ -4048,7 +4048,9 @@ async function actionOf(provider, account, id, signal) {
 //       user checks in in its own app; never solved) | "failed",
 //     credit? (what it gave), streak? (days in a row), message?,
 //     until? (when the vendor's own day turns: an RFC 3339 time or epoch
-//       milliseconds; Qoder's daily credits open at 10:00 UTC+8)
+//       milliseconds; Qoder's daily credits open at 10:00 UTC+8),
+//     signIn?: "expired" | "kept" | "renewed" (what the check-in means
+//       for this account's sign-in, as an error thrown by the hook may say)
 //   }
 // magpie asks once a Beijing day per account while the user has it on, and
 // again later that day after a failure, or at until; a hook that throws is
@@ -4067,7 +4069,14 @@ async function checkinOf(provider, account) {
   if (!readAuth()[key]) throw new Error("not signed in")
   await fresh(provider, key)
   const p = await infoOf(provider, key)
-  const r = (await inScope(provider, key, () => a.checkin(async () => authCopy(key), JSON.parse(JSON.stringify(p))))) ?? {}
+  let r
+  try {
+    r = (await inScope(provider, key, () => a.checkin(async () => authCopy(key), JSON.parse(JSON.stringify(p))))) ?? {}
+  } catch (e) {
+    if (["expired", "kept", "renewed"].includes(e?.signIn)) send({ event: "signIn", provider, account: key, said: e.signIn })
+    throw e
+  }
+  if (["expired", "kept", "renewed"].includes(r.signIn)) send({ event: "signIn", provider, account: key, said: r.signIn })
   const num = (v) => (typeof v === "number" && isFinite(v) ? Math.max(0, v) : 0)
   const message = typeof r.message === "string" ? r.message : ""
   // a time that doesn't read is not told
