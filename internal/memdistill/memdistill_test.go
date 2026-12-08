@@ -729,7 +729,16 @@ func TestSecondConversationPutsItInUse(t *testing.T) {
 	if ms := memories(t); len(ms) != 1 || ms[0].Status != memory.Candidate || len(ms[0].Sources) != 1 {
 		t.Fatalf("a read again: %+v", ms[0])
 	}
-	sb.session("b", time.Hour, "pnpm for now, and tabs", "ok")
+	// another conversation in the same folder: a global memory needs two
+	// projects
+	sb.session("a2", time.Hour, "pnpm for now, and tabs", "ok")
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Read != 1 || res.Added != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if ms := memories(t); len(ms) != 1 || ms[0].Status != memory.Candidate || len(ms[0].Sources) != 2 {
+		t.Fatalf("a second conversation in one project: %+v", ms[0])
+	}
+	sb.session("b", time.Hour, "pnpm for now, and tabs", "ok").Cwd = filepath.Join(sb.dir, "other")
 	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Read != 1 || res.Added != 0 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -738,8 +747,8 @@ func TestSecondConversationPutsItInUse(t *testing.T) {
 		t.Fatalf("a candidate was shown as known:\n%s", known)
 	}
 	ms := memories(t)
-	if len(ms) != 1 || ms[0].Text != "Uses pnpm for now" || ms[0].Status != memory.Active || ms[0].Origin != memory.FromInferred || len(ms[0].Sources) != 2 {
-		t.Fatalf("after a second conversation: %+v", ms)
+	if len(ms) != 1 || ms[0].Text != "Uses pnpm for now" || ms[0].Status != memory.Active || ms[0].Origin != memory.FromInferred || len(ms[0].Sources) != 3 {
+		t.Fatalf("after a conversation in a second project: %+v", ms)
 	}
 	// in use now, it is known and shown
 	sb.session("c", time.Hour, "pnpm for now, and tabs", "ok")

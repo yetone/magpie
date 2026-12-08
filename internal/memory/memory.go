@@ -117,7 +117,11 @@ type Memory struct {
 type Source struct {
 	Agent   string `json:"agent,omitempty"`
 	Session string `json:"session,omitempty"`
-	Dir     string `json:"dir,omitempty"`  // the folder the agent worked in
+	Dir     string `json:"dir,omitempty"` // the folder the agent worked in
+	// Project is the key of the project Dir is in (ProjectOf), as the
+	// session was read: what tells two conversations in one repository
+	// from two in two (confirmed)
+	Project string `json:"project,omitempty"`
 	File    string `json:"file,omitempty"` // an imported memory's file
 	Quote   string `json:"quote,omitempty"`
 	// By is what wrote the words it rests on when a program did, not the
@@ -363,7 +367,8 @@ func norm(s string) string {
 // user threw the same text away before (dismissed), or set it aside in
 // that scope: m is nil then, or the one set aside, and added false. One
 // that is waiting To review, distilled, gets the source once a session
-// (Confirms), and is in use once Confirms sessions proposed it (#8712).
+// (Confirms), and is in use once it is confirmed: Confirms sessions of the
+// user's proposed it, from Confirms projects when it is global (#8712).
 func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added bool, err error) {
 	t := now()
 	m = &Memory{Kind: Fact, Scope: Global, Origin: origin, Status: Active, Created: t, Updated: t}
@@ -431,7 +436,7 @@ func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added
 			}
 			o.Sources = keepSources(append(o.Sources, m.Sources...))
 			tagDriven(o)
-			if origin == FromInferred && o.Origin == FromInferred && o.Status == Candidate && sessionsOf(o.Sources) >= Confirms {
+			if origin == FromInferred && o.Origin == FromInferred && o.Status == Candidate && confirmed(o.Scope, o.Sources) {
 				o.Status = Active
 			}
 			o.Updated = t
@@ -460,8 +465,32 @@ func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added
 
 // Confirms is how many conversations must propose a distilled memory for
 // it to be in use without the user keeping it: a second one saying the
-// same is what tells a fact from one remark (#8712).
+// same is what tells a fact from one remark (#8712). A global one needs
+// them in as many projects (confirmed).
 const Confirms = 2
+
+// confirmed says ss put a distilled memory of scope in use without the
+// user keeping it: Confirms sessions whose words the user wrote said it.
+// A program's words (Source.By) confirm nothing: a scheduled or headless
+// run's prompt says the same every time. A global memory is given to
+// every agent in every project, so its sessions come from Confirms
+// projects too: text planted in one repository (a README, an issue)
+// that the assistant says back in two of its conversations, with any
+// words of the user's as the quote, stays To review. A source from
+// before projects were recorded counts toward neither.
+func confirmed(scope string, ss []Source) bool {
+	sessions, projects := map[string]bool{}, map[string]bool{}
+	for _, s := range ss {
+		if s.Session == "" || s.By != "" {
+			continue
+		}
+		sessions[s.Agent+"/"+s.Session] = true
+		if s.Project != "" {
+			projects[s.Project] = true
+		}
+	}
+	return len(sessions) >= Confirms && (scope != Global || len(projects) >= Confirms)
+}
 
 // fromSession says s is from a session one of ss is from.
 func fromSession(ss []Source, s Source) bool {
@@ -469,17 +498,6 @@ func fromSession(ss []Source, s Source) bool {
 		return false
 	}
 	return slices.ContainsFunc(ss, func(o Source) bool { return o.Agent == s.Agent && o.Session == s.Session })
-}
-
-// sessionsOf counts the sessions ss come from.
-func sessionsOf(ss []Source) int {
-	seen := map[string]bool{}
-	for _, s := range ss {
-		if s.Session != "" {
-			seen[s.Agent+"/"+s.Session] = true
-		}
-	}
-	return len(seen)
 }
 
 // errSkip ends a change without writing it.

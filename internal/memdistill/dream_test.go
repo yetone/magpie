@@ -54,7 +54,7 @@ func status(t *testing.T, id string) string {
 // written. What it did is kept, undone once.
 func TestDreamTidiesAndUndoes(t *testing.T) {
 	sb := newSandbox(t)
-	a := note(t, "Ships on Tuesdays", memory.Global, memory.FromInferred)
+	a := note(t, "Ships on Tuesdays", memory.Global, memory.FromAgent)
 	b := note(t, "Releases go out each Tuesday", memory.Global, memory.FromAgent)
 	c := note(t, "Freeze until Nov 1", memory.Global, memory.FromInferred)
 	u := note(t, "Use tabs", memory.Global, memory.FromUser)
@@ -86,7 +86,7 @@ func TestDreamTidiesAndUndoes(t *testing.T) {
 	if n, err := Undo(); err != nil || n != 3 {
 		t.Fatalf("undo: %d %v", n, err)
 	}
-	if status(t, a.ID) != memory.Candidate || status(t, b.ID) != memory.Active || status(t, c.ID) != memory.Candidate {
+	if status(t, a.ID) != memory.Active || status(t, b.ID) != memory.Active || status(t, c.ID) != memory.Candidate {
 		t.Fatal("not undone")
 	}
 	if n, err := Undo(); err != nil || n != 0 {

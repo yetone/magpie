@@ -766,6 +766,9 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 			status = memory.Active
 		}
 		src := &memory.Source{Agent: s.Agent, Session: s.ID, Dir: s.Cwd, Quote: cut(strings.TrimSpace(f.Quote), 300), By: by}
+		if proj != nil {
+			src.Project = proj.Key
+		}
 		_, added, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope, Why: &why, Status: &status}, memory.FromInferred, src, p)
 		if err == nil && added {
 			n++

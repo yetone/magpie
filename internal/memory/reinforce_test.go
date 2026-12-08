@@ -55,7 +55,7 @@ func TestReinforcedOncePerDay(t *testing.T) {
 	propose := func(session string) *Memory {
 		t.Helper()
 		text := "Uses pnpm for now."
-		m, _, err := Save(Input{Text: &text, Kind: &k, Scope: &g, Status: &cand}, FromInferred, &Source{Agent: "codex", Session: session}, nil)
+		m, _, err := Save(Input{Text: &text, Kind: &k, Scope: &g, Status: &cand}, FromInferred, &Source{Agent: "codex", Session: session, Project: "github.com/a/" + session}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

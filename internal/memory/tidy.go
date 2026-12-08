@@ -90,6 +90,15 @@ func Tidy(p Plan) ([]Change, error) {
 			if len(fixed) > 1 {
 				continue
 			}
+			if len(fixed) == 0 && slices.ContainsFunc(ms, func(m *Memory) bool { return m.Status == Active }) {
+				// the text a merge says is the model's, and in use when a
+				// member was: a candidate's words don't get into use that
+				// way, past review and past confirmed. It waits as it is.
+				ms = slices.DeleteFunc(ms, func(m *Memory) bool { return m.Status == Candidate })
+				if len(ms) < 2 {
+					continue
+				}
+			}
 			var into *Memory
 			c := Change{Action: Merged}
 			if len(fixed) == 1 {

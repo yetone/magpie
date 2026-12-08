@@ -507,12 +507,25 @@ further (`State.Since`), unless a range is picked.
   shown, so another conversation that says the same proposes it again.
   `memory.Save` merges a distilled proposal into the waiting candidate of
   the same scope and `norm` text, adding its conversation as a source,
-  and once the sources come from `memory.Confirms` (2) distinct
-  conversations (agent and session) the candidate is in use, still
-  inferred. The same conversation read again adds no source and confirms
-  nothing (`fromSession`); a dismissed text or one set aside stays out
-  however many conversations say it (`TestSecondConversationConfirms`,
-  `TestSecondConversationPutsItInUse`). Before, candidates were shown as
+  and once it is `confirmed` the candidate is in use, still inferred:
+  `memory.Confirms` (2) distinct conversations (agent and session) said
+  it in words the user wrote (a source with `By`, a program's words,
+  confirms nothing), and for a global memory those conversations are in
+  as many projects (`Source.Project`, the session's `ProjectOf` key
+  recorded as it is read; a source from before has none). A global
+  memory is given to every agent everywhere, while the quote only has to
+  be some words of the user's: text planted in one repository and said
+  back in two of its conversations would otherwise be in use
+  everywhere. A project's memory needs two of its conversations. The same
+  conversation read again adds no source and confirms nothing
+  (`fromSession`); a dismissed text or one set aside stays out however
+  many conversations say it (`TestSecondConversationConfirms`,
+  `TestConfirmsNeedTheUsersWordsAndTwoProjects`,
+  `TestSecondConversationPutsItInUse`). The nightly tidy keeps
+  candidates out of a merge with a memory in use (`Tidy`,
+  `TestTidyKeepsCandidatesOutOfMergesInUse`): the merged text is the
+  model's and would be in use, and the model is shown the candidate's
+  own words. Before, candidates were shown as
   known, so they were never proposed again.
 - Keep what is learned at once (`State.Keep`, `SetKeep`, off by default):
   under the memory card's Advanced (`lib-memmore`, shown while
