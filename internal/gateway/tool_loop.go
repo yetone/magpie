@@ -153,24 +153,33 @@ func tailOf(from provider.Protocol, body []byte) []byte {
 	if !list.IsArray() || list.Index <= 0 {
 		return body
 	}
-	var items []gjson.Result
+	// the newest tailItems items, in a ring: a list of every item was
+	// some 90 KB a 1,000-item Codex input, made on every agent turn
+	type item struct {
+		raw   string
+		index int
+	}
+	var ring [tailItems]item
+	n := 0
 	list.ForEach(func(_, v gjson.Result) bool {
-		items = append(items, v)
+		ring[n%tailItems] = item{v.Raw, v.Index}
+		n++
 		return true
 	})
-	if len(items) <= tailItems {
+	if n <= tailItems {
 		return body
 	}
+	first, last := ring[n%tailItems], ring[(n-1)%tailItems]
 	// a slice made to its size, not a bytes.Buffer: under -race the
 	// Buffer's Grow allocates its slice twice
-	b := make([]byte, 0, len(body)-list.Index-len(list.Raw)+items[len(items)-1].Index+len(items[len(items)-1].Raw)-items[len(items)-tailItems].Index+list.Index+2)
+	b := make([]byte, 0, len(body)-list.Index-len(list.Raw)+last.index+len(last.raw)-first.index+list.Index+2)
 	b = append(b, body[:list.Index]...)
 	b = append(b, '[')
-	for i, v := range items[len(items)-tailItems:] {
+	for i := range tailItems {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		b = append(b, v.Raw...)
+		b = append(b, ring[(n+i)%tailItems].raw...)
 	}
 	b = append(b, ']')
 	return append(b, body[list.Index+len(list.Raw):]...)
