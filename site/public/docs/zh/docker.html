@@ -216,7 +216,7 @@ docker logs magpie</pre>
     <p>主机或其他机器上的应用是从容器外面连到 <a href="/docs/zh/mcp-router">MCP 路由</a>的。它用的网关密钥如果限定了模型、账号或花费，就只拿到资源库里的 URL 服务器，拿不到容器里以程序运行的服务器（<code>npx</code>、<code>uvx</code> 之类）。magpie 自己的图片、图片识别和联网搜索服务器照样给任何密钥，由 magpie 在密钥的限制内提供。换一个不限这些的密钥就都能拿到；路由会告诉应用少了哪些服务器、为什么（<a href="/docs/zh/mcp-router#away">从另一台电脑连接</a>）。</p>
 
     <h2 id="skills"><a class="anchor" href="#skills">其他电脑上的技能</a></h2>
-    <p>没装 magpie 的电脑上的 Agent，有两种办法从容器拿到资源库里的技能。两种都要用一个不限模型、账号、花费和 MCP 服务器的网关密钥（只开 MCP 服务器的密钥也可以）；有这些限制的密钥会被告知拿不到技能（下面的拉取会停在 <code>curl: (22) … 403</code>；停在 <code>401</code> 则是这个密钥不属于那个 magpie）。</p>
+    <p>没装 magpie 的电脑上的 Agent，有两种办法从容器拿到资源库里的技能。两种都要用一个不限 MCP 服务器的网关密钥，并且要么不限模型、账号和花费（只开 MCP 服务器的密钥也可以），要么允许在任何电脑上使用 <a href="/docs/zh/remote#memory">Magpie Memory</a>，这表示密钥是你自己的；其他密钥会被告知拿不到技能，以及怎样才能拿到（下面的拉取会停在 <code>curl: (22) … 403</code>；停在 <code>401</code> 则是这个密钥不属于那个 magpie）。</p>
     <p><b>通过 MCP 路由。</b>连到 <a href="/docs/zh/mcp-router">MCP 路由</a>的 Agent 会在说明里看到这些技能，并拿到一个 <code>get_skill</code> 工具，用它读技能的 <code>SKILL.md</code> 和其中每个文件。那台电脑上不用装任何东西。在 <code>/mcp/magpie/hub/claude</code> 上，它拿到勾给 Claude Code 的技能和没勾给任何 Agent 的技能；在容器里就是全部技能。</p>
     <p><b>作为那台电脑上的文件夹。</b>Agent 只从自己的文件夹读技能，或者技能的脚本要在那台电脑上运行时，就在那台电脑上把它们拉下来：</p>
     <div class="code">

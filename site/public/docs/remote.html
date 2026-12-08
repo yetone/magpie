@@ -269,7 +269,8 @@ curl -s -X POST http://127.0.0.1:3425/v1/magpie/admin/gateway-keys/add-key \
       <pre id="ex-memory">magpie gateway-key add remote-box
 magpie gateway-key memory &lt;id&gt; on</pre>
     </div>
-    <p>While magpie is shared, that agent uses <code>http://&lt;this computer&gt;:3425/mcp/magpie/memory</code> with <code>Authorization: Bearer &lt;key&gt;</code>, or finds <code>magpie-memory</code> in the MCP router. What it saves goes into every agent’s instructions here, so no other key gets it: not the sharing key, a read-only, issued or short-lived key, nor a web page, with the key or without.</p>
+    <p>While magpie is shared, that agent uses <code>http://&lt;this computer&gt;:3425/mcp/magpie/memory</code> with <code>Authorization: Bearer &lt;key&gt;</code>, or finds <code>magpie-memory</code> in the MCP router. What it saves goes into every agent’s instructions here, so no other key gets it: not the sharing key, a read-only, issued or short-lived key, nor a web page, with the key or without. In the app, the sharing key’s Advanced shows Magpie Memory turned off and says why.</p>
+    <p>Through the MCP router, the same key is also given the Library’s skills (<code>get_skill</code>), even when it is held to some models, accounts or a spend limit, as long as it isn’t held to some MCP servers. See <a href="/docs/docker#skills">Skills on other computers</a>. At <code>127.0.0.1</code> there is no <code>get_skill</code>: an agent there is on this computer, and the Library puts the skills in its own folder.</p>
     <p>The Library’s other MCP servers through the MCP router: a key with a model, account or spend limit isn’t given the ones that run as programs on the shared computer. See <a href="/docs/mcp-router#away">From another computer</a>.</p>
 
     <h2 id="api"><a class="anchor" href="#api">Stats API</a></h2>

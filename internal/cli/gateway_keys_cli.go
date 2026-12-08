@@ -1250,7 +1250,7 @@ func gatewayKeyMemory(out io.Writer, args []string) error {
 		return fmt.Errorf("Key not found")
 	}
 	if k := keys[i]; k.Memory {
-		_, err = fmt.Fprintf(out, "%s: its agents on other computers may read and save Magpie Memory, while magpie is shared\n", k.Name)
+		_, err = fmt.Fprintf(out, "%s: its agents on other computers may read and save Magpie Memory, and are given the Library's skills, while magpie is shared\n", k.Name)
 	} else {
 		_, err = fmt.Fprintf(out, "%s: Magpie Memory only for the agents on this computer\n", k.Name)
 	}

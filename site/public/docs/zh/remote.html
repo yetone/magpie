@@ -269,7 +269,8 @@ curl -s -X POST http://127.0.0.1:3425/v1/magpie/admin/gateway-keys/add-key \
       <pre id="ex-memory">magpie gateway-key add remote-box
 magpie gateway-key memory &lt;id&gt; on</pre>
     </div>
-    <p>共享 magpie 时，那个 Agent 用 <code>http://&lt;这台电脑&gt;:3425/mcp/magpie/memory</code> 加 <code>Authorization: Bearer &lt;密钥&gt;</code>，或在 MCP 路由器里找到 <code>magpie-memory</code>。它保存的内容会进入这里每个 Agent 的指令，所以别的密钥都用不了：共享密钥、只读密钥、签发的或短期的密钥都不行，网页带不带密钥也都不行。</p>
+    <p>共享 magpie 时，那个 Agent 用 <code>http://&lt;这台电脑&gt;:3425/mcp/magpie/memory</code> 加 <code>Authorization: Bearer &lt;密钥&gt;</code>，或在 MCP 路由器里找到 <code>magpie-memory</code>。它保存的内容会进入这里每个 Agent 的指令，所以别的密钥都用不了：共享密钥、只读密钥、签发的或短期的密钥都不行，网页带不带密钥也都不行。App 里共享密钥的「高级」会把 Magpie Memory 显示为不可用，并说明原因。</p>
+    <p>通过 MCP 路由，这个密钥同样能拿到资源库里的技能（<code>get_skill</code>），即使它限定了模型、账号或花费也可以，只要没有限定 MCP 服务器。见 <a href="/docs/zh/docker#skills">其他电脑上的技能</a>。连 <code>127.0.0.1</code> 时没有 <code>get_skill</code>：那是这台电脑上的 Agent，资源库已经把技能放进它自己的文件夹了。</p>
     <p>通过 MCP 路由使用资源库里的其他 MCP 服务器时，限定了模型、账号或花费的密钥拿不到在共享电脑上以程序运行的服务器。见 <a href="/docs/zh/mcp-router#away">从另一台电脑连接</a>。</p>
 
     <h2 id="api"><a class="anchor" href="#api">统计 API</a></h2>

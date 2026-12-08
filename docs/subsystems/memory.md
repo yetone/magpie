@@ -103,9 +103,13 @@ still judges by `fromBrowser`.
   (Niapyaya on X: an agent on a remote machine adding memories). As
   `Admin`, only a key the user made can have it (`memoryOf`): never the
   sharing key, a read-only or Browser key, nor an issued or expiring one
-  (`TestMemoryKey`). Read-only takes it away; the management API can't set
-  it. From elsewhere it answers only while magpie is shared
-  (`sharedWith`), and never to a page by `hubFromPage` (an Origin,
+  (`TestMemoryKey`). The GUI still shows Magpie Memory under the sharing
+  key's, an issued or an expiring key's Advanced, turned off with why
+  (`gatewayMemoryWhyNot`). Read-only takes it away; the management API
+  can't set it. A key let use it is given the Library's skills through
+  the router too, whatever models, accounts or budget it is held to
+  (`remoteSkillsFor`, mcp-router.md). From elsewhere it answers only
+  while magpie is shared (`sharedWith`), and never to a page by `hubFromPage` (an Origin,
   `Sec-Fetch-Site`, a `Mozilla/` agent), not `fromBrowser`, as Node's
   fetch, the MCP SDK's transport, sends `Sec-Fetch-Mode`
   (`TestMemoryMCPToAKeyGivenIt`, `TestHubGivesMemoryToAKeyLetUseIt`). Such

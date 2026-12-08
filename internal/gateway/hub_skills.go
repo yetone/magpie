@@ -71,10 +71,19 @@ func hubSkillsOfAgent(agent string) []RemoteSkill {
 	return ks
 }
 
-// hubSkillsHeld is why a key held to a budget, models, accounts or some
-// MCP servers is given no skill: what it may use is bounded, and a skill
-// is the user's own words and scripts.
-const hubSkillsHeld = "This gateway key is held to a budget, models, accounts or some MCP servers, so it is given none of the skills in magpie's Library."
+// hubSkillsHeld is why a key held to a budget, models or accounts is
+// given no skill: such a key is often a friend's, and a skill is the
+// user's own words and scripts. It names the one setting that gives them:
+// a key let use Magpie Memory from any computer is the user's own (only
+// one they made can be, memoryOf), and memory tells more of them than a
+// skill does, so it is given the skills whatever it is held to
+// (Kautism on Discord: a key for the user's own laptop, held to 13
+// models, was given memory there but no skill).
+const hubSkillsHeld = "This gateway key is held to a budget, models or accounts, so it is given none of the skills in magpie's Library. A key of yours let use Magpie Memory from any computer is given them too: the key's ··· › Advanced › Magpie Memory in magpie's gateway keys, or `magpie gateway-key memory <id> on`."
+
+// hubSkillsHeldMCP is why a key held to some MCP servers is given no
+// skill, memory or not: its owner chose what of the router it may use.
+const hubSkillsHeldMCP = "This gateway key is held to some MCP servers, so it is given none of the skills in magpie's Library. A key that may use every MCP server (the key's ··· › MCP servers in magpie's gateway keys) is given them."
 
 // hubSkillsFor is whether r is given the Library's skills through the
 // router, and why not when it is an agent on another computer that isn't:
@@ -91,9 +100,11 @@ func hubSkillsFor(r *http.Request) (bool, string) {
 // when it is an agent on another computer that isn't: a request from
 // another computer, with a gateway key (the hub and the pull take no
 // other from there: lanGuard), not a web page's or another magpie's
-// router, its key held to nothing. A key for MCP servers only
-// (ModelsOff) is held to no model, as hubVisitor reads it. This computer
-// is given none: its agents have the skills in their own folders.
+// router, its key held to no MCP list, and to no budget, model or
+// account unless it is let use Magpie Memory (hubSkillsHeld). A key for
+// MCP servers only (ModelsOff) is held to no model, as hubVisitor reads
+// it. This computer is given none: its agents have the skills in their
+// own folders.
 func remoteSkillsFor(r *http.Request) (bool, string) {
 	// The header too, not FromRouter alone: only the hub's handler turns
 	// it into the context, and the pull's routes are outside it.
@@ -107,7 +118,10 @@ func remoteSkillsFor(r *http.Request) (bool, string) {
 	if who.ModelsOff() {
 		who.Models = nil
 	}
-	if heldKey(who) || who.MCPHeld() {
+	if who.MCPHeld() {
+		return false, hubSkillsHeldMCP
+	}
+	if heldKey(who) && !who.Memory {
 		return false, hubSkillsHeld
 	}
 	return true, ""

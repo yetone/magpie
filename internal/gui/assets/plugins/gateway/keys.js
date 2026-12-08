@@ -364,8 +364,10 @@ function gatewayKeyMore(k) {
       // Advanced; only a key the user made can hold the first two
       // (access's adminOf, memoryOf). The sharing key is the one this
       // computer's own agents are given, whose chat pickers offer every
-      // model listed, so it lists chat models alone
-      ...(gatewayKeyCanList(k) ? [{ name: "Advanced", icon: ADVANCED_GLYPH, run: () => gatewayAdvanced(k, more) }] : []),
+      // model listed, so it lists chat models alone; its Advanced shows
+      // Magpie Memory off, with why, as that is where it is looked for
+      // (Kautism on Discord found it on one key only, and no reason)
+      ...(gatewayKeyCanList(k) || k.lan ? [{ name: "Advanced", icon: ADVANCED_GLYPH, run: () => gatewayAdvanced(k, more) }] : []),
       { name: "Remove", icon: REMOVE_GLYPH, sep: true, run: () => askGatewayKey(k, false) },
     ]);
   };
@@ -379,15 +381,21 @@ const ADVANCED_GLYPH = "M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v
 function gatewayKeyCanAdmin(k) {
   return !k.lan && !k.browser && !k.readOnly && !k.issuer && !k.expires;
 }
-// gatewayAdvanced is a key's seldom-set grants, each its own pick
+// gatewayAdvanced is a key's seldom-set grants, each its own pick. Magpie
+// Memory is shown off, with why, on a key that can't hold it but uses
+// models: the sharing key, an issued or expiring one
 function gatewayAdvanced(k, anchor) {
   openRowMenu(anchor, [
     ...(!gatewayKeyCanList(k) ? [] : [{ name: "Models listed", icon: LIST_GLYPH, run: () => gatewayKindsPick(k, anchor) }]),
-    ...(gatewayKeyCanAdmin(k) ? [
-      { name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) },
-      { name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor) },
-    ] : []),
+    ...(gatewayKeyCanAdmin(k) ? [{ name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) }] : []),
+    { name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor), off: !gatewayKeyCanAdmin(k), why: gatewayMemoryWhyNot(k) },
   ]);
+}
+// gatewayMemoryWhyNot is why k can't use Magpie Memory from other
+// computers, as access's memory-key refuses it, "" when it can
+function gatewayMemoryWhyNot(k) {
+  if (gatewayKeyCanAdmin(k)) return "";
+  return t(k.lan ? "The sharing key is given to agents, so it can't use memory from other computers: add a key for that" : "An issued or expiring key can't use memory from other computers: add a key of your own for that");
 }
 // gatewayKeyCanList: a key whose /v1/models may list more than chat
 // models: one that uses models, not the sharing key (gatewayKindsPick).
@@ -431,7 +439,7 @@ function gatewayMemoryPick(k, anchor) {
 // row, always: what it saves goes into every agent's instructions here
 function gatewayMemoryTag() {
   const tag = el("span", "amodels key-readonly key-memory set", t("Memory from any computer"));
-  tag.title = t("This key's agents on other computers can read and save Magpie Memory while magpie is shared");
+  tag.title = t("This key's agents on other computers can read and save Magpie Memory, and are given the Library's skills, while magpie is shared");
   return tag;
 }
 // gatewayAdminPick sets how the key may use the management API

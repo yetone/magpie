@@ -269,7 +269,8 @@ curl -s -X POST http://127.0.0.1:3425/v1/magpie/admin/gateway-keys/add-key \
       <pre id="ex-memory">magpie gateway-key add remote-box
 magpie gateway-key memory &lt;id&gt; on</pre>
     </div>
-    <p>magpie を共有している間、そのエージェントは <code>http://&lt;このコンピュータ&gt;:3425/mcp/magpie/memory</code> を <code>Authorization: Bearer &lt;キー&gt;</code> 付きで使うか、MCP ルーターで <code>magpie-memory</code> を見つけます。保存した内容はここのすべてのエージェントの指示に入るため、ほかのキーには渡しません。共有キー、読み取り専用・発行された・短期のキー、キーの有無にかかわらず Web ページも使えません。</p>
+    <p>magpie を共有している間、そのエージェントは <code>http://&lt;このコンピュータ&gt;:3425/mcp/magpie/memory</code> を <code>Authorization: Bearer &lt;キー&gt;</code> 付きで使うか、MCP ルーターで <code>magpie-memory</code> を見つけます。保存した内容はここのすべてのエージェントの指示に入るため、ほかのキーには渡しません。共有キー、読み取り専用・発行された・短期のキー、キーの有無にかかわらず Web ページも使えません。アプリでは、共有キーの詳細設定に Magpie Memory がオフの状態で表示され、その理由が書かれます。</p>
+    <p>MCP ルーターを通すと、同じキーにはライブラリのスキル（<code>get_skill</code>）も渡されます。モデル、アカウント、利用額の制限があっても、MCP サーバーの制限がなければ渡されます。<a href="/docs/ja/docker#skills">他のコンピュータのスキル</a> を参照してください。<code>127.0.0.1</code> では <code>get_skill</code> はありません。そこにいるのはこのコンピュータのエージェントで、ライブラリがスキルをそのエージェント自身のフォルダに置いているためです。</p>
     <p>MCP ルーターを通したライブラリのほかの MCP サーバーについて：モデル、アカウント、利用額の制限があるキーには、共有しているコンピュータでプログラムとして動くサーバーは渡されません。<a href="/docs/ja/mcp-router#away">別のコンピュータから</a> を参照してください。</p>
 
     <h2 id="api"><a class="anchor" href="#api">統計 API</a></h2>

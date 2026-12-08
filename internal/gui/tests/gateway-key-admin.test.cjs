@@ -6,8 +6,10 @@
 // Advanced also sets which models the key's /v1/models lists: chat
 // models alone, or image and video models too, for an app that can't ask
 // for them (hanzai on Discord).
-// The sharing key, a read-only key and Magpie Browser's can't hold
-// any of them, so their menus don't offer them.
+// A read-only key and Magpie Browser's can't hold any of them, so their
+// menus don't offer them. The sharing key can't either, but Advanced is
+// where Magpie Memory is looked for (Kautism on Discord), so its Advanced
+// shows Magpie Memory off, saying why, and nothing else.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -15,11 +17,11 @@ const { fixture } = require("./fixtures/caller-keys.cjs");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
-  en: { more: "Key actions", adv: "Advanced", head: "Management API", off: "Off", local: "From this computer", any: "From any computer", tag: "Manages magpie", madeLocal: "Server can manage magpie from this computer", madeOff: "Server can't manage magpie", mem: "Magpie Memory", memTag: "Memory from any computer", memOn: "Server can read and save Magpie Memory from any computer", memOff: "Server uses Magpie Memory from this computer only", list: "Models listed", chat: "Chat models", media: "Image and video models too", listOn: "Server lists image and video models too", listOff: "Server lists chat models" },
-  zh: { more: "密钥操作", adv: "高级", head: "管理 API", off: "关闭", local: "仅限本机", any: "任何电脑均可", tag: "可管理 magpie", madeLocal: "Server 现在可在本机管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何电脑可用记忆", memOn: "Server 现在可在任何电脑上读写 Magpie Memory", memOff: "Server 只在本机使用 Magpie Memory", list: "列出的模型", chat: "对话模型", media: "也列出图像和视频模型", listOn: "Server 现在也列出图像和视频模型", listOff: "Server 只列出对话模型" },
-  "zh-TW": { more: "金鑰操作", adv: "進階", head: "管理 API", off: "關閉", local: "僅限本機", any: "任何電腦均可", tag: "可管理 magpie", madeLocal: "Server 現在可在本機管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何電腦可用記憶", memOn: "Server 現在可在任何電腦上讀寫 Magpie Memory", memOff: "Server 只在本機使用 Magpie Memory", list: "列出的模型", chat: "對話模型", media: "也列出圖像和影片模型", listOn: "Server 現在也列出圖像和影片模型", listOff: "Server 只列出對話模型" },
-  ja: { more: "キーの操作", adv: "詳細設定", head: "管理 API", off: "オフ", local: "このコンピュータから", any: "どのコンピュータからでも", tag: "magpie を管理", madeLocal: "Server はこのコンピュータから magpie を管理できます", madeOff: "Server は magpie を管理できなくなりました", mem: "Magpie Memory", memTag: "どこからでもメモリー", memOn: "Server はどのコンピュータからでも Magpie Memory を読み書きできます", memOff: "Server はこのコンピュータでのみ Magpie Memory を使います", list: "一覧に載せるモデル", chat: "チャットモデル", media: "画像・動画モデルも", listOn: "Server は画像・動画モデルも一覧に載せます", listOff: "Server はチャットモデルだけを一覧に載せます" },
-  de: { more: "Schlüsselaktionen", adv: "Erweitert", head: "Verwaltungs-API", off: "Aus", local: "Von diesem Computer", any: "Von jedem Computer", tag: "Verwaltet magpie", madeLocal: "Server kann magpie von diesem Computer aus verwalten", madeOff: "Server kann magpie nicht mehr verwalten", mem: "Magpie Memory", memTag: "Memory von jedem Computer", memOn: "Server kann Magpie Memory von jedem Computer aus lesen und speichern", memOff: "Server nutzt Magpie Memory nur von diesem Computer aus", list: "Gelistete Modelle", chat: "Chat-Modelle", media: "Auch Bild- und Videomodelle", listOn: "Server listet jetzt auch Bild- und Videomodelle", listOff: "Server listet nur Chat-Modelle" },
+  en: { lanWhy: "The sharing key is given to agents, so it can't use memory from other computers: add a key for that", memTip: "This key's agents on other computers can read and save Magpie Memory, and are given the Library's skills, while magpie is shared", more: "Key actions", adv: "Advanced", head: "Management API", off: "Off", local: "From this computer", any: "From any computer", tag: "Manages magpie", madeLocal: "Server can manage magpie from this computer", madeOff: "Server can't manage magpie", mem: "Magpie Memory", memTag: "Memory from any computer", memOn: "Server can read and save Magpie Memory from any computer", memOff: "Server uses Magpie Memory from this computer only", list: "Models listed", chat: "Chat models", media: "Image and video models too", listOn: "Server lists image and video models too", listOff: "Server lists chat models" },
+  zh: { lanWhy: "共享密钥会交给 Agent 使用，不能在其他电脑上用记忆：请为此另加一个密钥", memTip: "共享 magpie 时，其他电脑上用这个密钥的 Agent 可以读写 Magpie Memory，也能拿到资源库里的技能", more: "密钥操作", adv: "高级", head: "管理 API", off: "关闭", local: "仅限本机", any: "任何电脑均可", tag: "可管理 magpie", madeLocal: "Server 现在可在本机管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何电脑可用记忆", memOn: "Server 现在可在任何电脑上读写 Magpie Memory", memOff: "Server 只在本机使用 Magpie Memory", list: "列出的模型", chat: "对话模型", media: "也列出图像和视频模型", listOn: "Server 现在也列出图像和视频模型", listOff: "Server 只列出对话模型" },
+  "zh-TW": { lanWhy: "共享金鑰會交給 Agent 使用，不能在其他電腦上用記憶：請為此另加一個金鑰", memTip: "共享 magpie 時，其他電腦上用這個金鑰的 Agent 可以讀寫 Magpie Memory，也能取得資源庫裡的技能", more: "金鑰操作", adv: "進階", head: "管理 API", off: "關閉", local: "僅限本機", any: "任何電腦均可", tag: "可管理 magpie", madeLocal: "Server 現在可在本機管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何電腦可用記憶", memOn: "Server 現在可在任何電腦上讀寫 Magpie Memory", memOff: "Server 只在本機使用 Magpie Memory", list: "列出的模型", chat: "對話模型", media: "也列出圖像和影片模型", listOn: "Server 現在也列出圖像和影片模型", listOff: "Server 只列出對話模型" },
+  ja: { lanWhy: "共有キーはエージェントに渡されるため、ほかのコンピュータからメモリーを使えません。そのためのキーを追加してください", memTip: "magpie を共有している間、ほかのコンピュータでこのキーを使うエージェントが Magpie Memory を読み書きでき、ライブラリのスキルも受け取れます", more: "キーの操作", adv: "詳細設定", head: "管理 API", off: "オフ", local: "このコンピュータから", any: "どのコンピュータからでも", tag: "magpie を管理", madeLocal: "Server はこのコンピュータから magpie を管理できます", madeOff: "Server は magpie を管理できなくなりました", mem: "Magpie Memory", memTag: "どこからでもメモリー", memOn: "Server はどのコンピュータからでも Magpie Memory を読み書きできます", memOff: "Server はこのコンピュータでのみ Magpie Memory を使います", list: "一覧に載せるモデル", chat: "チャットモデル", media: "画像・動画モデルも", listOn: "Server は画像・動画モデルも一覧に載せます", listOff: "Server はチャットモデルだけを一覧に載せます" },
+  de: { lanWhy: "Der Freigabeschlüssel wird an Agenten gegeben und kann Memory daher nicht von anderen Computern nutzen: Füge dafür einen Schlüssel hinzu", memTip: "Agents auf anderen Computern können mit diesem Schlüssel Magpie Memory lesen und speichern und erhalten die Skills der Bibliothek, solange magpie geteilt ist", more: "Schlüsselaktionen", adv: "Erweitert", head: "Verwaltungs-API", off: "Aus", local: "Von diesem Computer", any: "Von jedem Computer", tag: "Verwaltet magpie", madeLocal: "Server kann magpie von diesem Computer aus verwalten", madeOff: "Server kann magpie nicht mehr verwalten", mem: "Magpie Memory", memTag: "Memory von jedem Computer", memOn: "Server kann Magpie Memory von jedem Computer aus lesen und speichern", memOff: "Server nutzt Magpie Memory nur von diesem Computer aus", list: "Gelistete Modelle", chat: "Chat-Modelle", media: "Auch Bild- und Videomodelle", listOn: "Server listet jetzt auch Bild- und Videomodelle", listOff: "Server listet nur Chat-Modelle" },
 };
 
 const keys = () => [
@@ -109,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Magpie Memory from other computers: off unless given, and said
         // in the row while on
         assert.equal((await memTag("ops").textContent()).trim(), w.memTag);
-        assert.ok((await memTag("ops").getAttribute("title")).length > 10, "the memory tag says what it means");
+        assert.equal(await memTag("ops").getAttribute("title"), w.memTip, "the memory tag says what it gives");
         assert.equal(await memTag("server").count(), 0);
         await levels("server", w.mem);
         assert.equal(await level(w.local).getAttribute("aria-checked"), "true");
@@ -137,8 +139,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((want) => document.querySelector("#status")?.textContent.trim() === want, w.listOff);
         assert.deepEqual(listed().at(-1), { key: "server", kinds: false });
 
+        // the sharing key's Advanced has Magpie Memory off, and says why
+        await menu("magpie");
+        await item(w.adv).click();
+        await page.waitForFunction((n) => [...document.querySelectorAll(".row-menu [role=menuitem]")].some((b) => b.textContent.includes(n)), w.mem);
+        assert.deepEqual(await page.locator(".row-menu [role=menuitem]").evaluateAll((bs) => bs.map((b) => b.querySelector(".rm-name").firstChild.textContent.trim())), [w.mem], "the sharing key's Advanced offers more than Magpie Memory");
+        const lanMem = item(w.mem);
+        assert.equal(await lanMem.isDisabled(), true, "Magpie Memory is on offer on the sharing key");
+        assert.equal((await lanMem.locator(".rm-why").textContent()).trim(), w.lanWhy);
+        assert.equal(await lanMem.getAttribute("title"), w.lanWhy);
+        await lanMem.click({ force: true });
+        assert.equal(await page.locator(".proto-menu").count(), 0, "Magpie Memory opened on the sharing key");
+        await page.keyboard.press("Escape");
+        assert.equal(await memTag("magpie").count(), 0);
+        assert.equal(await tag("magpie").count(), 0);
+
         // keys that can't hold it aren't offered it
-        for (const id of ["laptop", "magpie", "ext"]) {
+        for (const id of ["laptop", "ext"]) {
           await menu(id);
           assert.equal(await item(w.adv).count(), 0, `${id} offers the management API`);
           await page.keyboard.press("Escape");

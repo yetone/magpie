@@ -10856,7 +10856,9 @@ magpie gateway-key add remote-box
 magpie gateway-key memory <id> on
 ```
 
-While magpie is shared, that agent uses `http://<this computer>:3425/mcp/magpie/memory` with `Authorization: Bearer <key>`, or finds `magpie-memory` in the MCP router. What it saves goes into every agent’s instructions here, so no other key gets it: not the sharing key, a read-only, issued or short-lived key, nor a web page, with the key or without.
+While magpie is shared, that agent uses `http://<this computer>:3425/mcp/magpie/memory` with `Authorization: Bearer <key>`, or finds `magpie-memory` in the MCP router. What it saves goes into every agent’s instructions here, so no other key gets it: not the sharing key, a read-only, issued or short-lived key, nor a web page, with the key or without. In the app, the sharing key’s Advanced shows Magpie Memory turned off and says why.
+
+Through the MCP router, the same key is also given the Library’s skills (`get_skill`), even when it is held to some models, accounts or a spend limit, as long as it isn’t held to some MCP servers. See [Skills on other computers](https://usemagpie.ai/docs/docker#skills). At `127.0.0.1` there is no `get_skill`: an agent there is on this computer, and the Library puts the skills in its own folder.
 
 The Library’s other MCP servers through the MCP router: a key with a model, account or spend limit isn’t given the ones that run as programs on the shared computer. See [From another computer](https://usemagpie.ai/docs/mcp-router#away).
 
@@ -10980,7 +10982,7 @@ An app on the host or another machine reaches the [MCP router](https://usemagpie
 
 ## Skills on other computers
 
-An agent on a computer with no magpie of its own gets the Library’s skills from the container in two ways. Both need a gateway key with no model, account, spend or MCP limit (a key for MCP servers only is fine); a key with such a limit is told it gets none (the pull below stops at `curl: (22) … 403`; at `401`, the key isn’t one of that magpie’s).
+An agent on a computer with no magpie of its own gets the Library’s skills from the container in two ways. Both need a gateway key with no MCP limit, and either no model, account or spend limit (a key for MCP servers only is fine) or [Magpie Memory](https://usemagpie.ai/docs/remote#memory) allowed from any computer, which marks the key as yours; any other key is told it gets none and how to get them (the pull below stops at `curl: (22) … 403`; at `401`, the key isn’t one of that magpie’s).
 
 **Through the MCP router.** An agent connected to the [MCP router](https://usemagpie.ai/docs/mcp-router) is told the skills in its instructions and given a `get_skill` tool, which gives a skill’s `SKILL.md` and each of its files. Nothing is installed on that computer. At `/mcp/magpie/hub/claude` it gets the skills ticked for Claude Code and those ticked for no agent, which in a container is every skill.
 
