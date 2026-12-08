@@ -19,6 +19,9 @@
 // on Linux `systemd-inhibit --what=idle:sleep`, whose idle inhibitor the
 // desktop may or may not take for the screen too; where none is there it
 // does nothing.
+// Helpers are waited for from startup, so an early refusal is an error
+// with its stderr, and a later exit is reaped and logged even while the
+// gateway still requests its hold (#8482)
 package awake
 
 import (
