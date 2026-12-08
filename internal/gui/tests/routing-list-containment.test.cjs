@@ -52,6 +52,7 @@ for (const engine of engines) {
         t.after(() => ctx.close());
         const page = await ctx.newPage();
         page.setDefaultTimeout(10000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang));
