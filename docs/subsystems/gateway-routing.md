@@ -3147,14 +3147,30 @@ the automated tests use a fake server.
 
 ## Search results in translated Responses replies
 
-When a search is done for a model (`searchReply`), or a Responses provider's
-search is decoded for translation, its `KSearch` event and collected
+When a search is done for a model (`searchReply`), or a Responses or
+Anthropic provider's search is decoded for translation, its `KSearch` event and collected
 `Search` part hold the query and pages found. [`responses.go`](../../internal/gateway/responses.go)'s
 `responsesEncoder.event` and `renderResponses` return these as completed
 `web_search_call` output items through the shared `responsesSearchItem`.
 The action says `search`, carries both `query` (older clients) and `queries`,
 and lists the nonempty source URLs in `action.sources`. An actual search
 with no sources has an empty list; a text answer alone creates no search.
+
+For an Anthropic upstream, `anthropicDecoder` in
+[`anthropic.go`](../../internal/gateway/anthropic.go) collects the query of a
+`server_tool_use` named `web_search`, from its whole input or streamed input
+deltas, and matches the `web_search_tool_result` by `tool_use_id`. Each
+matched result array makes one search event, including an empty array;
+titles, URLs and page ages are kept, never the upstream's sealed
+`encrypted_content`. Other server tools, unpaired results and error results
+make no completed search item. Server-tool input never becomes a client
+tool call. `usage.server_tool_use.web_search_requests` still has no
+Responses usage field. `TestAnthropicSearchDecoded`,
+`TestAnthropicSearchMatchedByID`, `TestAnthropicSearchNotInvented` and
+`TestAnthropicSearchReachesResponses` in
+[`anthropic_search_test.go`](../../internal/gateway/anthropic_search_test.go)
+cover the decoder and the gateway's streamed and whole Responses replies
+(#8695).
 
 The stream adds and completes each search item, emits
 `response.web_search_call.completed`, and keeps the same item in the final

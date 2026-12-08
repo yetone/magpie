@@ -1672,27 +1672,29 @@ func resultSaid(b aBlock) []aBlock {
 	return []aBlock{{Type: "text", Text: "Tool result received."}}
 }
 
-// anthropicDecoder leaves out the blocks of Anthropic's own server tools —
-// a web search it ran — whose input is no call of the client's. A
-// tool_use block whose start carries its whole input, as a relay in front
-// of another vendor's model may send it with no input_json_delta after
+// anthropicDecoder keeps Anthropic's own web searches as search events,
+// never calls of the client's. A tool_use block whose start carries its
+// whole input, as a relay in front of another vendor's model may send it
+// with no input_json_delta after
 // (蓝猫 on Discord), keeps that input; Anthropic's own start has an empty
 // one, its deltas after.
 type anthropicDecoder struct {
 	server map[int]bool
-	whole  map[int]bool // the tool_use blocks whose start carried their input
+	whole  map[int]bool // the blocks whose start carried their input
+	// Inputs are accumulated by block index, then matched to results by
+	// the server tool's id, which may arrive after another search's call
+	searchInputs map[int]*strings.Builder
+	searches     map[string]*strings.Builder
 }
 
 func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 	var ev struct {
 		Type         string `json:"type"`
 		Index        int    `json:"index"`
-		ContentBlock struct {
-			Type  string          `json:"type"`
-			Input json.RawMessage `json:"input"`
-		} `json:"content_block"`
-		Delta struct {
-			Type string `json:"type"`
+		ContentBlock aBlock `json:"content_block"`
+		Delta        struct {
+			Type        string `json:"type"`
+			PartialJSON string `json:"partial_json"`
 		} `json:"delta"`
 	}
 	if decodeJSON([]byte(data), &ev) == nil {
@@ -1700,6 +1702,44 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 		case "content_block_start":
 			d.server[ev.Index] = ev.ContentBlock.Type == "server_tool_use"
 			d.whole[ev.Index] = false
+			delete(d.searchInputs, ev.Index)
+			if b := ev.ContentBlock; b.Type == "server_tool_use" && b.Name == "web_search" && b.ID != "" {
+				if d.searches == nil {
+					d.searchInputs = map[int]*strings.Builder{}
+					d.searches = map[string]*strings.Builder{}
+				}
+				input := &strings.Builder{}
+				if fullInput(b.Input) {
+					input.Write(b.Input)
+					d.whole[ev.Index] = true
+				}
+				d.searchInputs[ev.Index], d.searches[b.ID] = input, input
+			}
+			if b := ev.ContentBlock; b.Type == "web_search_tool_result" {
+				input := d.searches[b.ToolUseID]
+				delete(d.searches, b.ToolUseID)
+				if input == nil {
+					return nil
+				}
+				var query struct {
+					Query string `json:"query"`
+				}
+				var results []struct {
+					Type string `json:"type"`
+					Hit
+				}
+				if decodeJSON([]byte(input.String()), &query) != nil || decodeJSON(b.Content, &results) != nil || results == nil {
+					return nil // an error result is no completed search
+				}
+				hits := make([]Hit, 0, len(results))
+				for _, r := range results {
+					if r.Type == "web_search_result" && r.URL != "" {
+						hits = append(hits, r.Hit)
+					}
+				}
+				emit(Event{Kind: KSearch, Text: query.Query, Hits: hits})
+				return nil
+			}
 			if ev.ContentBlock.Type == "tool_use" && fullInput(ev.ContentBlock.Input) {
 				if err := decodeAnthropic(data, emit); err != nil {
 					return err
@@ -1710,6 +1750,12 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 			}
 		case "content_block_delta", "content_block_stop":
 			if d.server[ev.Index] {
+				if input := d.searchInputs[ev.Index]; input != nil && !d.whole[ev.Index] && ev.Delta.Type == "input_json_delta" {
+					input.WriteString(ev.Delta.PartialJSON)
+				}
+				if ev.Type == "content_block_stop" {
+					delete(d.searchInputs, ev.Index)
+				}
 				return nil
 			}
 			if d.whole[ev.Index] && ev.Delta.Type == "input_json_delta" {
