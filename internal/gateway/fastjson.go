@@ -1713,28 +1713,7 @@ func marshalRaw(v any, escapeHTML bool) (_ []byte, ok bool) {
 		if v == nil {
 			return []byte("null"), true
 		}
-		n := 2
-		keys := make([]string, 0, len(v))
-		for k, raw := range v {
-			n += len(k) + len(raw) + 4
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		dst := make([]byte, 0, n)
-		dst = append(dst, '{')
-		for i, k := range keys {
-			if i > 0 {
-				dst = append(dst, ',')
-			}
-			if dst, ok = appendJSONKey(dst, k, escapeHTML); !ok {
-				return nil, false
-			}
-			dst = append(dst, ':')
-			if dst, ok = appendRawJSON(dst, v[k], escapeHTML); !ok {
-				return nil, false
-			}
-		}
-		return append(dst, '}'), true
+		return appendRawObject(make([]byte, 0, rawObjectSize(v)), v, escapeHTML)
 	case []json.RawMessage:
 		if v == nil {
 			return []byte("null"), true
@@ -1754,8 +1733,64 @@ func marshalRaw(v any, escapeHTML bool) (_ []byte, ok bool) {
 			}
 		}
 		return append(dst, ']'), true
+	case []map[string]json.RawMessage:
+		// a message's tool calls, each edited: encoding/json's way with
+		// them was its encoder's, each value compacted through a buffer
+		if v == nil {
+			return []byte("null"), true
+		}
+		n := 2
+		for _, m := range v {
+			n += rawObjectSize(m) + 1
+		}
+		dst := make([]byte, 0, n)
+		dst = append(dst, '[')
+		for i, m := range v {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			if m == nil {
+				dst = append(dst, "null"...)
+			} else if dst, ok = appendRawObject(dst, m, escapeHTML); !ok {
+				return nil, false
+			}
+		}
+		return append(dst, ']'), true
 	}
 	return nil, false
+}
+
+// rawObjectSize is about what appendRawObject writes of v.
+func rawObjectSize(v map[string]json.RawMessage) int {
+	n := 2
+	for k, raw := range v {
+		n += len(k) + len(raw) + 4
+	}
+	return n
+}
+
+// appendRawObject is v, a map of raw values, written as encoding/json
+// writes it: its keys sorted, each value compacted.
+func appendRawObject(dst []byte, v map[string]json.RawMessage, escapeHTML bool) (_ []byte, ok bool) {
+	keys := make([]string, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	dst = append(dst, '{')
+	for i, k := range keys {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		if dst, ok = appendJSONKey(dst, k, escapeHTML); !ok {
+			return nil, false
+		}
+		dst = append(dst, ':')
+		if dst, ok = appendRawJSON(dst, v[k], escapeHTML); !ok {
+			return nil, false
+		}
+	}
+	return append(dst, '}'), true
 }
 
 // appendJSONKey is key quoted as encoding/json quotes a string: as it is

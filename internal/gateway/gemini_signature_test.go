@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -628,5 +629,69 @@ func TestOldSignaturesPruned(t *testing.T) {
 	}
 	if _, back := unsignedID(keptID); back != sigFixtures()[1].sig {
 		t.Fatal("a signature read lately was pruned")
+	}
+}
+
+// callHistory is a Gemini agent's Chat request of turns tool calls, each
+// writing a file, with members after the messages as a client sends them.
+func callHistory(turns int) []byte {
+	var b strings.Builder
+	b.WriteString(`{"model": "gemini-3-pro", "messages": [{"role":"user","content":"go <b>&amp;</b>"}`)
+	for i := range turns {
+		id := strconv.Itoa(i)
+		b.WriteString(`, {"role":"assistant","content":null,"tool_calls":[{"id":"c` + id + `","type":"function","function":{"name":"write","arguments":"{\"text\":\"` + strings.Repeat(`line <i>é</i> of a file `, 60) + `\"}"}}]}`)
+		b.WriteString(`, {"role":"tool","tool_call_id":"c` + id + `","content":"done"}`)
+	}
+	b.WriteString(`], "stream": true, "tools": [{"type":"function","function":{"name":"write","parameters":{"type":"object"}}}]}`)
+	return []byte(b.String())
+}
+
+// A Gemini request's calls each get a signature, so its body is
+// rewritten on every request: the messages are written once into it,
+// every byte around them as it came, where the list and then the whole
+// body were encoded again, each a copy of the conversation.
+func TestChatCallSignaturesKeepTheRest(t *testing.T) {
+	body := callHistory(40)
+	out := chatCallSignatures(body, true, "google", true)
+	var q struct {
+		Messages []struct {
+			Content   any `json:"content"`
+			ToolCalls []struct {
+				ID           string          `json:"id"`
+				ExtraContent json.RawMessage `json:"extra_content"`
+				Function     struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+		Stream bool `json:"stream"`
+	}
+	if err := json.Unmarshal(out, &q); err != nil {
+		t.Fatalf("%v: %.300s", err, out)
+	}
+	if len(q.Messages) != 81 || !q.Stream {
+		t.Fatalf("%d messages, stream %v", len(q.Messages), q.Stream)
+	}
+	for _, m := range q.Messages[1:] {
+		for _, c := range m.ToolCalls {
+			if !strings.Contains(string(c.ExtraContent), skipSignature) || !strings.Contains(c.Function.Arguments, "<i>é</i>") {
+				t.Fatalf("call %s: extra_content %s", c.ID, c.ExtraContent)
+			}
+		}
+	}
+	if !bytes.HasPrefix(out, []byte(`{"model": "gemini-3-pro", "messages": [{"role":"user","content":"go <b>&amp;</b>"},`)) ||
+		!bytes.HasSuffix(out, []byte(`], "stream": true, "tools": [{"type":"function","function":{"name":"write","parameters":{"type":"object"}}}]}`)) {
+		t.Fatalf("the members around the messages changed: %.200s … %.200s", out, out[len(out)-200:])
+	}
+	if a := testing.AllocsPerRun(5, func() { chatCallSignatures(body, true, "google", true) }); a > 3000 {
+		t.Fatalf("%v allocations", a)
+	}
+}
+
+func BenchmarkChatCallSignatures(b *testing.B) {
+	body := callHistory(200)
+	b.ReportAllocs()
+	for b.Loop() {
+		chatCallSignatures(body, true, "google", true)
 	}
 }

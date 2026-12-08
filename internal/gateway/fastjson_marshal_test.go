@@ -71,6 +71,13 @@ func TestMarshalRawIsEncodingJSON(t *testing.T) {
 		all[k] = json.RawMessage(mrValues[i%14])
 	}
 	mrCompare(t, all)
+	// a message's tool calls, as chatCallSignatures edits them
+	mrCompare(t, []map[string]json.RawMessage(nil))
+	mrCompare(t, []map[string]json.RawMessage{})
+	mrCompare(t, []map[string]json.RawMessage{nil, all, {"id": json.RawMessage(` "c1" `)}})
+	for _, v := range mrValues {
+		mrCompare(t, []map[string]json.RawMessage{{"id": json.RawMessage(`"c"`)}, {"<x>": json.RawMessage(v)}})
+	}
 	// whole bodies split at their members and items, as the rewrites do
 	for _, proto := range []provider.Protocol{provider.Anthropic, provider.Chat, provider.Responses} {
 		body := largeConversation(proto, "m", 300)

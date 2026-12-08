@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 )
@@ -1118,12 +1119,46 @@ func editMessages(body []byte, fields []string, edit func(m map[string]json.RawM
 	if !changed {
 		return body
 	}
+	// the messages written once into a copy of body, every other byte as
+	// it came: encoding the list and then the whole body again, each value
+	// compacted on the way, was three copies of a conversation on every
+	// request of a Gemini agent (~2.4% of all a busy gateway allocated)
+	if at, ok := offsetIn(body, q["messages"]); ok {
+		n := len(body) - len(q["messages"]) + 2
+		for _, m := range msgs {
+			n += len(m) + 1
+		}
+		out := make([]byte, 0, n)
+		out = append(out, body[:at]...)
+		out = append(out, '[')
+		for i, m := range msgs {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, m...)
+		}
+		out = append(out, ']')
+		return append(out, body[at+len(q["messages"]):]...)
+	}
 	q["messages"], _ = marshalPlain(msgs)
 	nb, err := marshalPlain(q)
 	if err != nil {
 		return body
 	}
 	return nb
+}
+
+// offsetIn is where inner, a slice of outer's bytes, starts in it.
+func offsetIn(outer, inner []byte) (int, bool) {
+	if len(inner) == 0 || len(outer) == 0 {
+		return 0, false
+	}
+	o := uintptr(unsafe.Pointer(unsafe.SliceData(outer)))
+	p := uintptr(unsafe.Pointer(unsafe.SliceData(inner)))
+	if p < o || p+uintptr(len(inner)) > o+uintptr(len(outer)) {
+		return 0, false
+	}
+	return int(p - o), true
 }
 
 // withoutMessageFields leaves fields out of every message of a Chat

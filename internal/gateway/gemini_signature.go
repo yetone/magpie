@@ -325,7 +325,7 @@ func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 			}
 		}
 		var calls []map[string]json.RawMessage
-		if json.Unmarshal(m["tool_calls"], &calls) != nil || len(calls) == 0 {
+		if decodeJSONView(m["tool_calls"], &calls) != nil || len(calls) == 0 {
 			return changed
 		}
 		sigs := make([]string, len(calls))
