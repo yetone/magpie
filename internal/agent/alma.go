@@ -599,6 +599,59 @@ func almaDefault(s map[string]any) string {
 	return v
 }
 
+// almaDefaultSeen is almaDefault of the settings Alma last answered
+// (almaSettingsSeen), the one member read and an answer of the same bytes
+// read once: every Drift poll decoded all of Alma's settings into maps
+// for it, 2.8 GB in 4.5 hours of a live magpie with Alma on.
+func almaDefaultSeen() (string, error) {
+	if almaAPI == "" {
+		return "", errAlmaDown
+	}
+	b, err := almaSend("GET", "/api/settings", nil, true)
+	if err != nil {
+		return "", err
+	}
+	almaDefaultRead.Lock()
+	defer almaDefaultRead.Unlock()
+	if r := almaDefaultRead.body; len(b) > 0 && len(b) == len(r) && (&b[0] == &r[0] || bytes.Equal(b, r)) {
+		return almaDefaultRead.v, nil
+	}
+	v, err := almaDefaultOf(b)
+	if err != nil {
+		return "", err
+	}
+	almaDefaultRead.body, almaDefaultRead.v = b, v
+	return v, nil
+}
+
+// almaDefaultRead is the answer almaDefaultSeen last read, and its model.
+var almaDefaultRead struct {
+	sync.Mutex
+	body []byte
+	v    string
+}
+
+// almaDefaultOf is almaDefault of settings b, as almaSettingsOf would
+// decode them: an empty answer is none, one that isn't an object an error.
+func almaDefaultOf(b []byte) (string, error) {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return "", nil
+	}
+	var s map[string]json.RawMessage
+	if err := json.Unmarshal(b, &s); err != nil {
+		return "", err
+	}
+	var chat map[string]json.RawMessage
+	if json.Unmarshal(s["chat"], &chat) != nil {
+		return "", nil
+	}
+	var v string
+	if json.Unmarshal(chat["defaultModel"], &v) != nil {
+		return "", nil
+	}
+	return v, nil
+}
+
 // almaSetDefault sets chat.defaultModel, putting the rest of the settings
 // back as they were: Alma takes only the whole object.
 func almaSetDefault(v string) error {
@@ -676,14 +729,13 @@ func almaPutImage(s map[string]any, v string) error {
 // Alma not running it is what magpie last set there, so that isn't taken
 // for something else having changed it.
 func almaGet() string {
-	s, err := almaSettingsSeen()
+	v, err := almaDefaultSeen()
 	if err != nil {
 		if stashShared()[almaTakeOut] != "" {
 			return ""
 		}
 		return appliedOf("alma").Fields["model"]
 	}
-	v := almaDefault(s)
 	pid, model, ok := strings.Cut(v, ":")
 	if !ok {
 		return v
@@ -852,7 +904,7 @@ func alma() *Agent {
 			return almaSet("")
 		},
 		Check: func() string {
-			s, err := almaSettingsSeen()
+			def, err := almaDefaultSeen()
 			if err != nil {
 				return ""
 			}
@@ -864,7 +916,7 @@ func alma() *Agent {
 			if p == nil {
 				return ""
 			}
-			if pid, _, _ := strings.Cut(almaDefault(s), ":"); pid != p.ID {
+			if pid, _, _ := strings.Cut(def, ":"); pid != p.ID {
 				return ""
 			}
 			if !p.Enabled {
