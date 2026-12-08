@@ -269,6 +269,8 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	if sp := up.Subprotocol(); sp != "" {
 		accept = []string{sp}
 	}
+	// Capture the interval before the upgrade lets the client proceed
+	keyCheck := realtimeKeyCheck
 	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: accept})
 	if err != nil {
 		up.Close(websocket.StatusGoingAway, "")
@@ -289,7 +291,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	// its limit is spent (keyLimited let it in while it had some left)
 	if keyWho := access.Caller(r.Context()); keyWho.KeyID != "" {
 		go func() {
-			t := time.NewTicker(realtimeKeyCheck)
+			t := time.NewTicker(keyCheck)
 			defer t.Stop()
 			for {
 				select {
