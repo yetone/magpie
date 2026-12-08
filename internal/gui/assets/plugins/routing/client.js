@@ -2300,7 +2300,14 @@ function routingPage(part) {
   let day = "", days = [], past = [], pastCut = false; // a kept day looked at ("" for live), the days kept, its routes
   let tallies = null; // today's counts per account or key, from the history read (#3351); live only
   const src = () => rp ? rp.routes : routes; // the routes the stage plays from
-  const LINGER = 12e3;      // how long an agent's last request stays on the stage
+  // LINGER is how long an agent's last request on a route stays on the
+  // stage once it ends. Agents send the next request of a turn as soon as
+  // its tools have run: over a week of one machine's 21k model calls, the
+  // gap from one request's end to the same agent's next on the same model
+  // was under 1s for 37%, under 5s for 57% and under 12s for 65%, against
+  // 72% under a minute; past 12s the gaps are thin (a long tool run, or
+  // the person's own turn), so a route idle longer is no longer in use
+  const LINGER = 12e3;
   let gen = 0, trips = [], waiters = [];
   // a dot let go at an account waits there while it answers (held: it
   // fades, slowTick), and between flights a dot waits where the last one
@@ -3073,14 +3080,22 @@ function routingPage(part) {
   }
 
   // staged: the routes the stage shows — a picked one alone; else those
-  // playing, and each agent's latest while it lingers, a few agents at most
+  // playing, and each agent's latest on each route (wayOf) while it
+  // lingers, a few agents at most. Each route, not only the agent's
+  // newest: an agent on two groups at once (its main model and a small
+  // one) had the group whose reply ended first leave the stage at once,
+  // its request no longer playing nor the agent's newest, and come back
+  // with its next request a second later, dozens of times in half an
+  // hour (chen on Discord). Now it stays LINGER after its last request
+  // ends, as an agent's last route always did.
   function staged() {
     if (pinned) return [pinned];
     if (day && !rp) return [];
     const n = now(), last = new Map(), map = src();
     const rs = [...map.values()].filter(matchesPurpose).sort((a, b) => a.id - b.id);
-    for (const r of rs) last.set(srcOf(r), r);
-    const out = rs.filter((r) => playing.has(r.id) || (last.get(srcOf(r)) === r && (!r.done || at(r.time) + (r.ms || 0) > n - LINGER)));
+    const lastKey = (r) => srcOf(r) + "\u0005" + wayOf(r);
+    for (const r of rs) last.set(lastKey(r), r);
+    const out = rs.filter((r) => playing.has(r.id) || (last.get(lastKey(r)) === r && (!r.done || at(r.time) + (r.ms || 0) > n - LINGER)));
     const c = cur && map.get(cur.id);
     if (c && !out.includes(c)) out.push(c);
     const ags = [...new Set(out.map(srcOf))].slice(-4);
