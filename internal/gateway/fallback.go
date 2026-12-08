@@ -2513,6 +2513,9 @@ func elsewhereWeighed(left []candidate, w []Weighed, c candidate) ([]candidate, 
 // that failed this way: the vendor was busy, out of quota or failing, or
 // this key or provider can't serve it — not the request itself at fault.
 func retryable(status int, body []byte) bool {
+	if bodyArrivalTimeout(status, body) {
+		return true
+	}
 	raw := body
 	// the words are matched decoded, too (#1669)
 	body = wordsOf(body)
@@ -2924,6 +2927,22 @@ var longestPause = 8 * time.Second
 // each pause after is twice the one before.
 var retryPause = time.Second
 
+// bodyArrivalTimeout is Command Code's upload timeout, whose request can
+// be sent again after a pause (#9146).
+func bodyArrivalTimeout(status int, body []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	var e struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &e) == nil && e.Error.Code == "invalid_request" &&
+		e.Error.Message == "The request body did not arrive in time."
+}
+
 // passing says whether a failure is one that may be gone a moment later,
 // and how long to wait before trying the same one again, the again'th time.
 // An upstream that answered a stream request with a whole reply
@@ -2939,6 +2958,8 @@ func passing(status int, header http.Header, body []byte, again int) (time.Durat
 	switch {
 	case wait > longestPause:
 		return 0, false
+	case bodyArrivalTimeout(status, body):
+		return wait, again < lastRetries
 	case busyStatus(status):
 		if restrictedSaid(status, body) {
 			// an account its vendor restricted is out till the vendor
@@ -3331,6 +3352,9 @@ type holdWriter struct {
 	// the agent's shape, was WorkBuddy's 400 11133 (wbModelState): the
 	// told body no longer has the code (writeVendorErrorFrom)
 	modelState bool
+	// arrivalError keeps an upload timeout's original code and message for
+	// retry classification before writeVendorErrorFrom adds context
+	arrivalError []byte
 	// budgeted says firstWait was cut to what was left of the walk's
 	// total time (groupBudget), so its running out is the budget's end,
 	// not this member being slow (#5113)
@@ -4237,6 +4261,9 @@ func (h *holdWriter) code() int {
 func (h *holdWriter) errBody() []byte {
 	if h.failure != 0 {
 		return []byte(h.failMsg)
+	}
+	if len(h.arrivalError) > 0 {
+		return h.arrivalError
 	}
 	return h.held.Bytes()
 }
