@@ -4742,6 +4742,7 @@ const refusedStatus = http.StatusBadRequest
 var filterReasons = map[string]string{
 	"refusal":                  "refusal",
 	"content_filter":           "content_filter",
+	"content-filter":           "content_filter",
 	"content_policy_violation": "content_filter",
 	// Factory's usage policy check, a 403 whose code droid 0.245.0 tells
 	// apart from an account's 403 the same way (the Factory plugin keeps

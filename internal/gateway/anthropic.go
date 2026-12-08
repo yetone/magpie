@@ -1987,7 +1987,7 @@ func stopFromAnthropic(s string) string {
 		return "tool"
 	case "length":
 		return "length"
-	case "refusal", "content_filter":
+	case "refusal", "content_filter", "content-filter":
 		return "filter"
 	}
 	return "stop"
