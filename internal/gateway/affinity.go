@@ -899,6 +899,7 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 	switch a.Why {
 	case "session", "turn", "cache":
 		a.Kept = true
+		speedKept(cs)
 		if at > 0 {
 			weightedKept(cs[0], cs[at])
 			cs = append(append([]candidate{cs[at]}, cs[:at]...), cs[at+1:]...)
@@ -910,6 +911,7 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		}
 	case "strict":
 		a.Kept = true
+		speedKept(cs)
 		if at > 0 {
 			weightedKept(cs[0], cs[at])
 		}

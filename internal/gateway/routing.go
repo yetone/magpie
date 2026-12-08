@@ -3593,6 +3593,15 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 	for _, i := range order {
 		out = append(out, cs[i])
 	}
+	if st.BySpeed && !dry {
+		// a request Speed first counted toward its next probe: each
+		// candidate says so, for affinity to take it back (speedKept)
+		if counted, probed := routes.Probing(seats, order); counted {
+			for i := range out {
+				out[i].probes = append(slices.Clip(out[i].probes), speedProbe{pool: pool, probed: probed})
+			}
+		}
+	}
 	cs = out
 	if st.Exact {
 		return cs, wg

@@ -104,3 +104,59 @@ func TestFastestIsBuiltinFast(t *testing.T) {
 		t.Fatalf("fast: %+v %v", st, ok)
 	}
 }
+
+// With none measured the first goes first, and one request in ProbeEvery
+// goes round the others: the first's answer may tell no speed (one not
+// streamed), and the others would never be tried.
+func TestFastestProbesWhenNoneMeasured(t *testing.T) {
+	Forget("none-measured")
+	t.Cleanup(func() { Forget("none-measured") })
+	seats := []Seat{{Key: "a"}, {Key: "b"}, {Key: "c"}}
+	var firsts []int
+	for n := 1; n <= 2*ProbeEvery; n++ {
+		got := Fastest.Order("none-measured", seats)
+		counted, probed := Probing(seats, got)
+		if !counted || probed != (got[0] != 0) {
+			t.Fatalf("request %d: %v counted %v probed %v", n, got, counted, probed)
+		}
+		if got[0] != 0 {
+			firsts = append(firsts, got[0])
+		}
+	}
+	if !slices.Equal(firsts, []int{1, 2}) {
+		t.Fatalf("the others went first %v, want b then c", firsts)
+	}
+	// one alone, measured or not, is counted toward nothing
+	if counted, _ := Probing([]Seat{{Key: "a"}, {Key: "b", Resting: true}}, []int{0, 1}); counted {
+		t.Fatal("a pool with one awake counted toward a probe")
+	}
+}
+
+// A request affinity kept where it was is taken back: it counts toward no
+// probe, and a probe's turn it was given goes to the next request, for
+// the same seat.
+func TestProbeKeptGivesTheTurnBack(t *testing.T) {
+	Forget("kept")
+	t.Cleanup(func() { Forget("kept") })
+	seats := []Seat{{Key: "a", TTFT: 500}, {Key: "b"}, {Key: "c"}}
+	// kept requests: however many, none is a probe's by the next decided
+	for n := 0; n < 3*ProbeEvery; n++ {
+		got := Fastest.Order("kept", seats)
+		_, probed := Probing(seats, got)
+		ProbeKept("kept", probed)
+	}
+	for n := 1; n < ProbeEvery; n++ {
+		if got := Fastest.Order("kept", seats); got[0] != 0 {
+			t.Fatalf("decided request %d probed: %v", n, got)
+		}
+	}
+	got := Fastest.Order("kept", seats)
+	if got[0] != 1 {
+		t.Fatalf("the %dth decided request went to %v, want b's probe", ProbeEvery, got)
+	}
+	// that probe kept elsewhere: the next request has b's turn
+	ProbeKept("kept", true)
+	if got := Fastest.Order("kept", seats); got[0] != 1 {
+		t.Fatalf("a probe given back went to %v, want b again", got)
+	}
+}

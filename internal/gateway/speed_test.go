@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/routes"
 )
 
 // Speed lately is a decayed average: a sample counts half after
@@ -125,5 +127,130 @@ func TestSpeedFirstGroupSendsTheFastestLately(t *testing.T) {
 		if w.LateTTFT != 0 {
 			t.Fatalf("an In order row tells a speed: %+v", w)
 		}
+	}
+}
+
+// unstreamed is a vendor that answers a chat request whole, not streamed:
+// its answer tells no speed.
+func unstreamed(w http.ResponseWriter, r *http.Request) {
+	io.Copy(io.Discard, r.Body)
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, `{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`)
+}
+
+// cachedStreamed is streamed as streamed is, and says it read 4000 of the
+// prompt's tokens from its cache: a conversation stays with it across
+// turns (affinity's "cache").
+func cachedStreamed(w http.ResponseWriter, r *http.Request) {
+	io.Copy(io.Discard, r.Body)
+	time.Sleep(3 * time.Millisecond)
+	w.Header().Set("Content-Type", "text/event-stream")
+	io.WriteString(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}\n\n")
+	io.WriteString(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5000,\"completion_tokens\":1,\"total_tokens\":5001,\"prompt_tokens_details\":{\"cached_tokens\":4000}}}\n\n")
+	io.WriteString(w, "data: [DONE]\n\n")
+}
+
+// speedGroup is a group G routed Speed first over first/m, second/m and
+// third/m, each answering with h; ask sends it a request and says who
+// answered and why its conversation went there.
+func speedGroup(t *testing.T, h http.HandlerFunc) (ask func(body string) (who, why string)) {
+	t.Helper()
+	fresh(t)
+	forgetSpeeds()
+	t.Cleanup(forgetSpeeds)
+	routes.Forget(provider.GroupPrefix + "g")
+	t.Cleanup(func() { routes.Forget(provider.GroupPrefix + "g") })
+	for _, v := range []string{"first", "second", "third"} {
+		serveOn(t, v, "sk-"+v, []string{"m"}, h)
+	}
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"first/m", "second/m", "third/m"}, Routing: provider.Fastest}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	return func(body string) (string, string) {
+		t.Helper()
+		code, out := postAs(t, s, "", body)
+		if code != 200 {
+			t.Fatalf("code %d: %s", code, out)
+		}
+		r := s.trace.routes[len(s.trace.routes)-1]
+		why := ""
+		if r.Affinity != nil {
+			why = r.Affinity.Why
+		}
+		return r.Tries[len(r.Tries)-1].ID, why
+	}
+}
+
+// Speed first promises one request in routes.ProbeEvery to one not
+// measured lately. With none measured, the first went first, and its
+// answer was to measure it; an answer that isn't streamed measures
+// nothing, so the second was never tried at all (lileo on Discord: Speed
+// first stayed on the first model). Now the others still get their turn.
+func TestSpeedFirstTriesTheOthersWhenNoneIsMeasured(t *testing.T) {
+	ask := speedGroup(t, unstreamed)
+	got := map[string]int{}
+	for i := 0; i < 2*routes.ProbeEvery; i++ {
+		who, _ := ask(fmt.Sprintf(`{"model":"group/g","messages":[{"role":"user","content":"question %d"}]}`, i))
+		got[who]++
+	}
+	if got["second"] != 1 || got["third"] != 1 || got["first"] != 2*routes.ProbeEvery-2 {
+		t.Fatalf("of %d unstreamed requests, none measured, the others got %d and %d, want one each (one in %d): %v",
+			2*routes.ProbeEvery, got["second"], got["third"], routes.ProbeEvery, got)
+	}
+}
+
+// A conversation affinity keeps where it is isn't a request Speed first
+// decides: it doesn't count toward the next probe, and a probe's turn
+// that fell on it goes to the next request routing decides. Counted, a
+// long conversation spent the turns on its own requests, and new
+// conversations went on to the first as well (lileo on Discord).
+func TestSpeedFirstProbeSkipsKeptConversations(t *testing.T) {
+	ask := speedGroup(t, cachedStreamed)
+	sys := strings.Repeat("system ", 40)
+	// a conversation of turns turns: its first goes where routing says,
+	// and every later one stays there for its cache
+	conversation := func(name string, turns int) {
+		t.Helper()
+		var msgs []string
+		var on string
+		for turn := 0; turn < turns; turn++ {
+			if turn > 0 {
+				msgs = append(msgs, `{"role":"assistant","content":"hi"}`)
+			}
+			msgs = append(msgs, fmt.Sprintf(`{"role":"user","content":"%s turn %d"}`, name, turn))
+			who, why := ask(fmt.Sprintf(`{"model":"group/g","stream":true,"messages":[{"role":"system","content":%q},%s]}`, sys, strings.Join(msgs, ",")))
+			if turn == 0 {
+				on = who
+			} else if who != on || why != "cache" {
+				t.Fatalf("%s turn %d went to %s (%s), want %s kept for its cache", name, turn, who, why, on)
+			}
+		}
+	}
+	// new conversations: what each first went to
+	newOnes := func(name string, n int) map[string]int {
+		t.Helper()
+		got := map[string]int{}
+		for i := 0; i < n; i++ {
+			who, why := ask(fmt.Sprintf(`{"model":"group/g","stream":true,"messages":[{"role":"system","content":%q},{"role":"user","content":"%s %d"}]}`, sys, name, i))
+			if why != "first" {
+				t.Fatalf("new conversation %s %d: %s", name, i, why)
+			}
+			got[who]++
+		}
+		return got
+	}
+	// routing decides a long conversation's first turn and the four new
+	// ones after it: the fifth of those is the second's probe. Their kept
+	// turns are a multiple of ProbeEvery and one more, then a multiple,
+	// so counting them, with nothing measured or with the first, spent
+	// the turn on a kept request either way
+	conversation("long", 3*routes.ProbeEvery+1)
+	if got := newOnes("after long", routes.ProbeEvery-1); got["second"] != 1 {
+		t.Fatalf("of the %d requests routing decided, none went to the second, measured by no answer: %v", routes.ProbeEvery, got)
+	}
+	conversation("longer", 3*routes.ProbeEvery)
+	if got := newOnes("after longer", routes.ProbeEvery-1); got["third"] != 1 {
+		t.Fatalf("of the %d requests routing decided since, none went to the third, measured by no answer: %v", routes.ProbeEvery, got)
 	}
 }
