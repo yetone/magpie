@@ -13,7 +13,16 @@ import (
 func main() {
 	out := flag.String("out", "", "JavaScript asset to write")
 	flag.Parse()
-	b, err := json.Marshal(usage.PurposeKinds())
+	kinds := map[string]map[string]string{}
+	for kind, p := range usage.PurposeKinds() {
+		entry := map[string]string{"name": p.Name}
+		// purposeOf derives a canonical purpose from the kind
+		if p.Purpose != "kind:"+kind {
+			entry["purpose"] = p.Purpose
+		}
+		kinds[kind] = entry
+	}
+	b, err := json.Marshal(kinds)
 	if err != nil {
 		log.Fatal(err)
 	}

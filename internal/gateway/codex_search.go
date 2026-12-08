@@ -321,6 +321,7 @@ func (s *Server) alphaSearchHere(w http.ResponseWriter, r *http.Request, q alpha
 		return
 	}
 	ctx := withWebAccess(context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, Model: q.Model}), q.Settings.ExternalWebAccess)
+	ctx = withAdviseFor(ctx, r.Header)
 	var said []string
 	for _, query := range queries {
 		found, _, err := s.webSearch(ctx, query)

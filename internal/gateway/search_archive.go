@@ -197,7 +197,7 @@ func (s *Server) keepSearch(ctx context.Context, rec *usage.Record, start time.T
 	where := cmp.Or(rec.Provider, rec.Host, rec.Requested)
 	err := rec.Error
 	// magpie asked, as for a model's search; whose search it was is For
-	rt := Route{Time: start, Agent: "magpie", Kind: rec.Kind, For: searchFor(ctx),
+	rt := Route{Time: start, Agent: "magpie", Kind: rec.Kind, Session: rec.Session, For: searchFor(ctx),
 		Model: rec.Requested, Provider: where, Order: []Weighed{seat},
 		Tries: []Try{{ID: seat.ID, Model: seat.Model, Start: start, Done: true, Status: rec.Status, Millis: rec.Millis, Error: err}}}
 	rt.CallerKey, rt.CallerKeyName = callerKeyOf(ctx)

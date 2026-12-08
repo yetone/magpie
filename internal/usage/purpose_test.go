@@ -46,6 +46,17 @@ func TestDescriptionPurposeLabel(t *testing.T) {
 	}
 }
 
+func TestGroupReviewPurpose(t *testing.T) {
+	f := Filter{Purpose: "kind:group_review"}
+	if !f.keeps(Record{Kind: "group_review"}) || f.keeps(Record{Kind: "review"}) || f.keeps(Record{}) {
+		t.Fatal("group reviews must be filterable apart from agent reviews and turns")
+	}
+	p := PurposeKinds()["group_review"]
+	if p.Name != "Group review" || p.Purpose != "kind:group_review" {
+		t.Fatalf("group review purpose: %+v", p)
+	}
+}
+
 func TestPurposeRequestPages(t *testing.T) {
 	pageHome(t)
 	now := holdClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))

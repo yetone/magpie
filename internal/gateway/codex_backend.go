@@ -2570,6 +2570,9 @@ func callKind(h http.Header) string {
 	if v == "" && h.Get("User-Agent") == AdvisorAgent {
 		v = usage.KindAdvisor // Claude Code's advisor, run by magpie (advise)
 	}
+	if v == "" && h.Get("User-Agent") == ReviewAgent {
+		v = usage.KindGroupReview
+	}
 	if v == "" && h.Get("x-openai-codex-luna-reserve") != "" {
 		v = "luna_reserve"
 	}

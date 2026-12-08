@@ -43,28 +43,38 @@ const advisorTool = "advisor"
 // AdvisorAgent is the User-Agent of the advisor's requests magpie makes.
 const AdvisorAgent = "magpie-advisor/1"
 
-// adviseForKey holds the session of the request an advisor call magpie
-// makes is for. The call's own request carries no session header, so its
-// route and row went under "No session ID" on the Routing page, apart from
-// the Claude Code session that asked (JohnRee97129809 on X). The session
-// is put on the call's route and row only (advisedFor), never on its
-// headers: a stick, a rule's key and a plugin read those, and the advisor
-// is not to take over the lead's.
+// adviseForKey holds the session of the request that an advisor call, a
+// search or a group review magpie makes is for. The call's own request
+// carries no session header, so its route and row went under "No session
+// ID" on the Routing page, apart from the Claude Code session that asked
+// (JohnRee97129809 on X, #9086). The session is put on the call's route
+// and row only (advisedFor, logSearch), never on its headers: a stick, a
+// rule's key and a plugin read those, and the side call is not to take
+// over the lead's.
 type adviseForKey struct{}
 
 type adviseFor struct{ session, native string }
 
-// withAdviseFor is ctx with h's session, the request's whose advisor calls
-// are asked from ctx.
+// withAdviseFor is ctx with h's session, the request's whose side calls
+// are made from ctx. A request that has no session of its own (an advisor
+// call that searches) keeps the one ctx already carries.
 func withAdviseFor(ctx context.Context, h http.Header) context.Context {
-	return context.WithValue(ctx, adviseForKey{}, adviseFor{sessionOf(h), nativeSessionOf(h)})
+	f := adviseFor{sessionOf(h), nativeSessionOf(h)}
+	if f.session == "" && f.native == "" {
+		if _, ok := ctx.Value(adviseForKey{}).(adviseFor); ok {
+			return ctx
+		}
+	}
+	return context.WithValue(ctx, adviseForKey{}, f)
 }
 
-// advisedFor is the session of the request r, an advisor call magpie
-// made, is made for, and that request's own session id. Any other request
-// has none here: what it says is in its headers.
+// advisedFor is the session of the request r, an advisor call, search or
+// group review magpie made, is made for, and that request's own session
+// id. Any other request has none here: what it says is in its headers.
 func advisedFor(r *http.Request) (session, native string) {
-	if r.UserAgent() != AdvisorAgent {
+	switch r.UserAgent() {
+	case AdvisorAgent, SearchAgent, ReviewAgent:
+	default:
 		return "", ""
 	}
 	f, _ := r.Context().Value(adviseForKey{}).(adviseFor)

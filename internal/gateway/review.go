@@ -489,8 +489,8 @@ func reviewVerdict(said string) (redo bool, why string) {
 
 // review asks the group's reviewer, model, the review c (reviewFor,
 // stallFor). It fails open: an error lets the reply go.
-func (s *Server) review(ctx context.Context, c *Request, model string) (redo bool, why string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+func (s *Server) review(req *http.Request, c *Request, model string) (redo bool, why string, err error) {
+	ctx, cancel := context.WithTimeout(withAdviseFor(req.Context(), req.Header), reviewWait)
 	defer cancel()
 	began := time.Now()
 	body := buildAnthropic(c, model)

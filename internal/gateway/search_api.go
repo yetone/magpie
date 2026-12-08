@@ -314,6 +314,8 @@ func (s *Server) logSearch(ctx context.Context, rec usage.Record, query string, 
 	if f := searchFor(ctx); f != nil && f.Agent != "" {
 		rec.Agent = f.Agent
 	}
+	f, _ := ctx.Value(adviseForKey{}).(adviseFor)
+	rec.Session, rec.NativeSession = cmp.Or(rec.Session, f.session), cmp.Or(rec.NativeSession, f.native)
 	who := access.Caller(ctx)
 	rec.CallerKeyID, rec.CallerKeyName, rec.CallerIssuerID = who.KeyID, who.KeyName, who.IssuerID()
 	switch {

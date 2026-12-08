@@ -1454,10 +1454,7 @@ func textCallRound(ask round) round {
 func (s *Server) searchReply(w http.ResponseWriter, r *http.Request, from provider.Protocol, p provider.Provider, req *Request, usage *Usage, ask round, search bool) (int, string) {
 	ctx, cancel := context.WithCancel(withWebAccess(context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, Model: unprefixed(req.Model)}), req.WebAccess))
 	defer cancel()
-	if req.Advisor != "" {
-		// its advisor calls are recorded in its session
-		ctx = withAdviseFor(ctx, r.Header)
-	}
+	ctx = withAdviseFor(ctx, r.Header)
 	q := *req
 	q.Tools = slices.Clone(q.Tools)
 	var tool Tool

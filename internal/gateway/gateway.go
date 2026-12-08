@@ -5817,7 +5817,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				}
 			}
 			if ask != nil {
-				redo, why, err := s.review(r.Context(), ask, reviewer)
+				redo, why, err := s.review(r, ask, reviewer)
 				switch {
 				case err != nil:
 					// not counted: a later reply of the turn is read

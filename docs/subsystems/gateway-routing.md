@@ -1496,6 +1496,13 @@ conversation when it is long.
   the first answer, sent back, is not offered again.
 - The reviewer's own answers, and a group with no reviewer, are never
   held. Gemini's protocol isn't reviewed (its held reply isn't read back).
+- The review call is recorded in the asking request's session, with its
+  native session kept on the usage row and kind `group_review`
+  (`usage.KindGroupReview`, the "Group review" purpose). It adds no turn and is
+  left out of the session's prompt context. `withAdviseFor` carries the
+  attribution through context, read by `advisedFor`, without setting a
+  session header on the review request, so its affinity and plugin keys
+  remain its own. This covers answer reviews and stall checks.
 - The editor's Review row sits under Advanced (`drawReview`, redrawn as
   members come and go): "Off" until a member is picked in the app's menu
   (`pickFrom`), an ⓘ saying what it does; Advanced opens on a group that
@@ -3809,6 +3816,17 @@ Covered by `TestReadTavilyUsage`, `TestSearchKeysTakeTurnsRoundRobin`,
 `search-keys.test.cjs` and `search-key-list.test.cjs`.
 
 ## A search API's asks in the request log
+
+Searches magpie runs for a request carry its session in context
+(`withAdviseFor`), including Chat, Messages, Responses, Codex's web.run
+and the search MCP server. Model searches read it through `advisedFor`
+when making their route and usage row. API and plan searches read it in
+`logSearch`, and `keepSearch` gives their route the same session. Usage
+rows keep the native session too. The search requests receive no session
+header, so this attribution changes no affinity, rule or plugin key
+(`TestSearchCallsInTheirRequestsSession`). A search inside an advisor call
+keeps the asking request's session. Calls without an asking session keep
+none, and rows already written are left as recorded.
 
 Each ask of a search API with one key is a row of the request log
 (cybercaius on Discord: which search API a search used couldn't be seen).
