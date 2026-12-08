@@ -7965,6 +7965,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	body = copilotGrokFlat(p, to, body)
 	body = kimiToolEnumTypes(p, to, body)
 	body = kimiToolRefTypes(p, to, body)
+	// tool schemas whose $refs loop where Vertex AI turns the request
+	// away, broken (ref_loops.go, #9463)
+	body = googleToolRefLoops(to, body)
 	body = geminiTypes(body, copilotGemini(p, body))
 	body = kimiLockedSampling(p, to, body)
 	body = clinePin(p, to, body)

@@ -764,7 +764,9 @@ func buildCodeAssistSent(r *Request, sent, agent string) []byte {
 			if ag {
 				d["parameters"] = plainSchema(schema)
 			} else {
-				d["parametersJsonSchema"] = schema
+				// with the $ref loops Vertex AI turns away broken
+				// (ref_loops.go, #9463)
+				d["parametersJsonSchema"] = refLoopsRaw(schema)
 			}
 			decls = append(decls, d)
 		}
