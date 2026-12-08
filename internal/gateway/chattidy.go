@@ -982,18 +982,26 @@ func anySilentAssistant(msgs json.RawMessage) bool {
 		if el[0] != '{' {
 			return true
 		}
-		assistant, said := false, false
+		assistant, said, called := false, false, false
 		eachMember(el, func(key, val []byte) bool {
 			switch {
 			case jsonStringIs(key, "role"):
 				assistant = jsonStringIs(val, "assistant")
 			case jsonStringIs(key, "content"):
 				said = textSaysSomething(val)
+			case jsonStringIs(key, "tool_calls"):
+				// anything but null or an empty list, as silentAssistant
+				// reads it; a key given twice is read at its last, as
+				// the map it decodes into keeps it
+				called = !bytes.Equal(val, jsonNull) && !(val[0] == '[' && val[skipJSONSpace(val, 1)] == ']')
 			}
 			return true
 		})
-		if !assistant || said {
-			return true // a turn with text in it is never left out
+		if !assistant || said || called {
+			// a turn with text or calls in it is never left out: most
+			// assistant turns are only calls, whose arguments were
+			// decoded whole to see that
+			return true
 		}
 		dec := json.NewDecoder(bytes.NewReader(el))
 		dec.UseNumber()

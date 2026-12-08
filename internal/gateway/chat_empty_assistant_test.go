@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -291,6 +292,60 @@ func TestSilentAssistantsOutDecodesOnlyAssistants(t *testing.T) {
 		}
 		if err := json.Unmarshal(silentAssistantsOut(b), &q); err != nil || len(q.Messages) != len(turns)+1 {
 			t.Fatalf("%s: %d messages sent, want %d (%v)", last, len(q.Messages), len(turns)+1, err)
+		}
+	}
+}
+
+// An assistant turn of calls alone is most of an agent's conversation,
+// and says something: it isn't decoded to see that, where each one's
+// arguments (a file written whole) were decoded into maps on every
+// attempt. A turn whose calls are null or an empty list is still silent.
+func TestSilentAssistantsOutSkipsCallTurns(t *testing.T) {
+	var turns []string
+	for i := range 200 {
+		turns = append(turns, `{"role":"tool","tool_call_id":"c`+strconv.Itoa(i)+`","content":"done"}`,
+			`{"role":"assistant","content":null,"tool_calls":[{"id":"c`+strconv.Itoa(i+1)+`","type":"function","function":{"name":"write","arguments":"{\"text\":\"`+strings.Repeat("line of a file ", 200)+`\"}"}}]}`)
+	}
+	body := []byte(`{"model":"m","messages":[{"role":"user","content":"go"},` + strings.Join(turns, ",") + `]}`)
+	ctx, done := context.WithCancel(context.Background())
+	defer done()
+	holdBody(ctx, body)
+	if got := silentAssistantsOut(body); !bytes.Equal(got, body) {
+		t.Fatal("a body with no silent turn was rewritten")
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const n = 5
+	for range n {
+		silentAssistantsOut(body)
+	}
+	runtime.ReadMemStats(&after)
+	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > uint64(len(body))/8 {
+		t.Fatalf("looking at a %d-byte body of calls allocated %d bytes", len(body), per)
+	}
+
+	for _, last := range []string{
+		`{"role":"assistant","content":null,"tool_calls":[]}`,
+		`{"role":"assistant","content":"","tool_calls":[ ]}`,
+		`{"role":"assistant","content":null,"tool_calls":null}`,
+		`{"role":"assistant","tool_calls":[{"id":"x"}],"content":null,"tool_calls":[]}`,
+	} {
+		b := []byte(`{"model":"m","messages":[` + strings.Join(turns, ",") + `,` + last + `,{"role":"user","content":"go"}]}`)
+		var q struct {
+			Messages []json.RawMessage `json:"messages"`
+		}
+		if err := json.Unmarshal(silentAssistantsOut(b), &q); err != nil || len(q.Messages) != len(turns)+1 {
+			t.Fatalf("%s: %d messages sent, want %d (%v)", last, len(q.Messages), len(turns)+1, err)
+		}
+	}
+	for _, kept := range []string{
+		`{"role":"assistant","content":null,"tool_calls":[{"id":"x"}]}`,
+		`{"role":"assistant","content":null,"tool_calls":[],"tool_calls":[{"id":"x"}]}`,
+		`{"role":"assistant","content":null,"tool_calls":{}}`,
+	} {
+		b := []byte(`{"model":"m","messages":[{"role":"user","content":"go"},` + kept + `,{"role":"user","content":"go"}]}`)
+		if got := silentAssistantsOut(b); !bytes.Equal(got, b) {
+			t.Fatalf("%s was left out: %s", kept, got)
 		}
 	}
 }
