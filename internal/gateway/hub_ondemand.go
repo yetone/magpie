@@ -20,7 +20,7 @@ import (
 // Claude Code, Codex (supports_search_tool, codexcat.go), Pi, whose MCP
 // extension lists a server's tools only when they are searched for, Droid,
 // which defers every MCP tool to its ToolSearch, and omp, which mounts
-// them as xd:// devices named in a catalog, and Antigravity and agy, which
+// them as xd:// devices named in a catalog, fx, and Antigravity and agy, which
 // list an MCP tool by name only and read its schema file when it is called
 // for. Any other agent sends every
 // tool it is given, with its whole inputSchema, on every request, and so
@@ -73,7 +73,7 @@ const hubOnDemandOver = 10
 // name gets the fallback entry, with no supports_search_tool, so Cindy's
 // Codex sends every tool whole on every request. find_tools and call_tool
 // are what keep those requests small.
-var hubSearchers = []string{"claude", "claude-desktop", "codex", "pi", "droid", "omp", "agy", "antigravity"}
+var hubSearchers = []string{"claude", "claude-desktop", "codex", "pi", "droid", "omp", "fx", "agy", "antigravity"}
 
 var hubSearchesItself = func() map[string]bool {
 	m := map[string]bool{}

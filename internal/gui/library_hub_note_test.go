@@ -103,10 +103,13 @@ func TestHubFindsItselfInTheView(t *testing.T) {
 		t.Fatalf("view says %d, %q; the gateway %d, %q", v.HubOnDemandOver, v.HubFindsItself, gateway.HubOnDemandOver, ids)
 	}
 	for i, id := range ids {
-		if a, err := agent.Find(id); err == nil && a.ID == id && v.HubFindsItself[i] != a.Name {
+		a, err := agent.Find(id)
+		named := err == nil && a.ID == id
+		if named && v.HubFindsItself[i] != a.Name {
 			t.Fatalf("%s is said as %q, not %q", id, v.HubFindsItself[i], a.Name)
 		}
-		if v.HubFindsItself[i] == id && id != "omp" {
+		// omp and fx are their own names
+		if v.HubFindsItself[i] == id && !(named && a.Name == id) {
 			t.Fatalf("%s is said by its id", id)
 		}
 	}

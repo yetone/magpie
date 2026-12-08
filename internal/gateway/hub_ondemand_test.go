@@ -274,6 +274,12 @@ func TestHubFindsItselfIsWhoGetsEveryTool(t *testing.T) {
 			t.Fatalf("%s is given every tool but not named", id)
 		}
 	}
+	if hubOnDemand("fx", n, false) {
+		t.Fatal("fx searches its MCP tools itself and should receive them whole")
+	}
+	if !slices.Contains(HubFindsItself(), "fx") {
+		t.Fatal("fx searches its MCP tools itself but is not named")
+	}
 }
 
 // jjaychen1e on X (#7349): a Claude Code whose user set
