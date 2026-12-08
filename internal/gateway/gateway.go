@@ -6726,9 +6726,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 			break
 		}
-		if !last && hw.failed() && codexReset(hw.code(), hw.errBody()) {
+		if !last && hw.failed() && (codexReset(hw.code(), hw.errBody()) || bodyArrivalTimeout(hw.code(), hw.errBody())) {
 			// ChatGPT closed the connection before answering a large
-			// request (#1628): it may on any account, it often passes, and
+			// request (#1628), or Command Code didn't receive its body in
+			// time (#8848): it may on any account, it often passes, and
 			// no account is at fault for it, so the next is asked and this
 			// one doesn't rest (ylorn on Discord: acct-1 had rested for it).
 			// The last one left is asked again after a moment, as for any
