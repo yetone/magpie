@@ -11334,7 +11334,7 @@ Requests go straight through when the vendor speaks your API, and are translated
 
 ### The key names your app
 
-On this machine the gateway takes any key. Send `magpie-<your-app-id>` (`Authorization: Bearer magpie-acme`, or `x-api-key`) and every call is counted as `acme` in Usage, the Requests log and the routing rules that match on agents. Without it, magpie counts the call by the first word of your `User-Agent` (`Acme/1.4 (darwin)` is `Acme`); an SDK’s own User-Agent (`OpenAI/JS …`, `ai-sdk/…`) would count it as that SDK. From another computer (Settings → Share on local network) the key must be one of the user’s gateway keys, and the User-Agent names your app.
+On this machine the gateway takes any key. Send `magpie-<your-app-id>` (`Authorization: Bearer magpie-acme`, or `x-api-key`) and every call is counted as `acme` in Usage, the Requests log and the routing rules that match on agents. Without it, magpie counts the call by the first word of your `User-Agent` (`Acme/1.4 (darwin)` is `Acme`); an SDK’s own User-Agent (`OpenAI/JS …`, `ai-sdk/…`) would count it as that SDK. With an SDK’s User-Agent or none, a gateway key the user made names the call by its own name (a key named `Home Assistant` counts as `Home-Assistant`); an Electron app is counted by the name its User-Agent gives before Chrome’s, and a web page by its site. From another computer (Settings → Share on local network) the key must be one of the user’s gateway keys, and the User-Agent, or else the key’s name, names your app.
 
 ### Models
 

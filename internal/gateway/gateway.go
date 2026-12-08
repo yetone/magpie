@@ -109,7 +109,15 @@ func agentOf(r *http.Request) string {
 		// passes Codex's originator on and stays magpie's
 		return "codex"
 	}
-	return usage.AgentOf(ua)
+	a := usage.AgentOf(ua)
+	if a == "other" || usage.IsLibrary(a) {
+		// no User-Agent, a browser's naming no agent, or an HTTP
+		// library's: the key's name, the app's or the page's
+		if n := unnamedClient(r, a); n != "" {
+			return n
+		}
+	}
+	return a
 }
 
 // cursorUA says ua is Cursor's: Cursor Private Inference's runtime

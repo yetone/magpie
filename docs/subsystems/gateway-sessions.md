@@ -708,7 +708,11 @@ computers' agents that use this gateway, and Settings › Privacy leaves
 requests name one in a header (`sessionOf`: `X-Magpie-Session`, or the
 agent's own, `sessionHeaders`), under the agent its User-Agent names
 (`usage.AgentOf`, magpie's agents and plugins' agents; another client by
-its product name).
+its product name; one with no User-Agent or a library's or browser's by
+the name of the gateway key the user made for it, the Electron app its
+User-Agent names, or its web page's site, `unnamedClient` in
+[`client_unnamed.go`](../../internal/gateway/client_unnamed.go), else
+`other`).
 The stats' `keys` name these sessions too (`MergeExternalStats`), since
 Usage › Sessions lists only the keys it is given (linkaww on Discord: a
 Docker magpie in gateway mode listed almost none;

@@ -1,0 +1,155 @@
+package gateway
+
+import (
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/usage"
+)
+
+// unnamedClient names a request usage.AgentOf (as) can only call "other"
+// (no User-Agent, or a browser's that names no agent magpie knows) or an
+// HTTP library (curl, python-httpx, the OpenAI SDK): the app or page that
+// sent it, by what it says of itself, so Usage and the Routing page show
+// it apart from the rest (TJHHHH on Discord: a row of 249 calls named
+// "other" said nothing of where they came from). In order:
+//
+//   - the name the user gave the gateway key it carries, a label of their
+//     own (not the default sharing key, nor the browser extension's): a
+//     key made for one app or script names it, whatever library it uses;
+//   - for "other" only, the desktop app a browser's User-Agent names:
+//     Electron puts the app's name and version before Chrome's
+//     ("Mozilla/5.0 (…) AppleWebKit/537.36 (KHTML, like Gecko)
+//     MyApp/1.2.0 Chrome/… Electron/… Safari/537.36");
+//   - for "other" only, the web page's site, from its Origin (http or
+//     https, not magpie's own address).
+//
+// "" when none says anything: the request keeps as. A name that
+// usage.AgentOf would read as someone else's (an agent magpie knows, an
+// HTTP library, magpie) is not taken, so a key named "Codex" doesn't make
+// a request Codex's.
+func unnamedClient(r *http.Request, as string) string {
+	if who := access.Caller(r.Context()); who.KeyName != "" && !who.Default && !who.Browser {
+		if n := clientWord(who.KeyName); n != "" {
+			return n
+		}
+	}
+	if as != "other" {
+		return ""
+	}
+	if n := webAppOf(r.Header.Get("User-Agent")); n != "" {
+		return n
+	}
+	return pageSiteOf(r, r.Header.Get("Origin"))
+}
+
+// clientWord is s as a client's name a record can keep: one word, as
+// usage.AgentOf reads a record's agent back (up to a space or a "/"), so
+// "Home Assistant" is "Home-Assistant"; "#" and "@" too, which other ids
+// are cut at (agent@wsl:distro, provider#key). "" for a name that would be read
+// as another's, or says nothing.
+func clientWord(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, c := range strings.TrimSpace(s) {
+		switch {
+		case unicode.IsSpace(c) || c == '/' || c == '\\' || c == '#' || c == '@':
+			dash = b.Len() > 0
+		case unicode.IsControl(c) || c == '(' || c == ')' || c == ',' || c == ';':
+		default:
+			if dash {
+				b.WriteByte('-')
+				dash = false
+			}
+			b.WriteRune(c)
+		}
+	}
+	n := b.String()
+	if r := []rune(n); len(r) > 48 {
+		n = string(r[:48])
+	}
+	l := strings.ToLower(n)
+	if n == "" || l == "other" || l == "mozilla" || strings.HasPrefix(l, "magpie") ||
+		usage.IsLibrary(n) || usage.IsAgent(n) || usage.AgentOf(n) != n {
+		return ""
+	}
+	return n
+}
+
+// browserWords are the products a browser's or a webview's User-Agent
+// lists of its own engine, lower-cased: what is left is the app's.
+var browserWords = map[string]bool{
+	"mozilla": true, "applewebkit": true, "khtml": true, "gecko": true, "like": true,
+	"chrome": true, "chromium": true, "headlesschrome": true, "safari": true, "version": true, "mobile": true,
+	"firefox": true, "electron": true, "edg": true, "edge": true, "edga": true, "edgios": true,
+	"opr": true, "opera": true, "crios": true, "fxios": true, "yabrowser": true, "samsungbrowser": true,
+	"ucbrowser": true, "qqbrowser": true, "mqqbrowser": true, "vivaldi": true, "brave": true,
+	"trident": true, "presto": true, "duckduckgo": true, "qtwebengine": true,
+	"micromessenger": true, "nettype": true, "language": true, "wv": true,
+}
+
+// webAppOf is the app a browser's User-Agent names among its products
+// (outside the comments in parentheses), past the engine's own: the
+// Electron app's name. "" for a plain browser, or a User-Agent that isn't
+// a browser's.
+func webAppOf(ua string) string {
+	ua = strings.TrimSpace(ua)
+	if !strings.HasPrefix(strings.ToLower(ua), "mozilla/") {
+		return ""
+	}
+	var b strings.Builder
+	depth := 0
+	for _, c := range ua {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(c)
+		}
+	}
+	for _, w := range strings.Fields(b.String()) {
+		name, _, _ := strings.Cut(w, "/")
+		if name == "" || browserWords[strings.ToLower(name)] {
+			continue
+		}
+		if n := clientWord(name); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// pageSiteOf is the site of the web page origin names, its host (and
+// port, for a page on this computer), or "": an origin that isn't an
+// http(s) page's (an app's or an extension's scheme, "null"), magpie's own
+// address, or a webview's name under .localhost.
+func pageSiteOf(r *http.Request, origin string) string {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" || strings.HasSuffix(host, ".localhost") || hostPort(u.Host, scheme) == hostPort(r.Host, scheme) {
+		return ""
+	}
+	site := host
+	if p := u.Port(); p != "" && (host == "localhost" || loopbackIP(host)) {
+		site = net.JoinHostPort(host, p) // a dev server on this computer is its port
+	}
+	return clientWord(site)
+}
+
+func loopbackIP(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
