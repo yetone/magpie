@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/capre"
@@ -51,7 +52,15 @@ var toolsMissing = lazyre.New("(?i)must define tools|toolconfig field must be de
 // a call to it: not found, not defined, unknown.
 const toolNotDeclared = `(?:not (?:found|defined|declared|provided|offered|available|present|exist|in (?:the )?(?:tools?|request|list))|unknown|undefined|undeclared|does ?n[o']t exist|no such|missing|invalid)`
 
-var historyToolRes sync.Map // tool name -> *regexp.Regexp
+// historyToolRes keeps a compiled refusal per tool name, for the first
+// historyToolResMax names only: the names come from the client's request,
+// so a cache that kept every one grew for as long as the gateway ran.
+var (
+	historyToolRes  sync.Map // tool name -> *regexp.Regexp
+	historyToolResN atomic.Int32
+)
+
+const historyToolResMax = 256
 
 // containsFoldASCII reports whether b holds sub with ASCII case folding
 // (zero allocation). For non-ASCII sub it returns true so callers fall back
@@ -135,7 +144,11 @@ func refusesHistoryTools(b []byte, names []string, toolless bool) bool {
 			if err != nil {
 				continue
 			}
-			historyToolRes.Store(n, re)
+			if historyToolResN.Load() < historyToolResMax {
+				if _, had := historyToolRes.LoadOrStore(n, re); !had {
+					historyToolResN.Add(1)
+				}
+			}
 		}
 		if re.Match(b) {
 			return true
