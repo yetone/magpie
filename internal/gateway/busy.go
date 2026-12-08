@@ -177,6 +177,7 @@ func (s *Server) counted(h http.Handler) http.Handler {
 			shut()
 			done()
 			s.lastDone.Store(time.Now().UnixNano())
+			s.idle.ended.Store(int64(monoNow()))
 			if f := inflightOf(r.Context()); f != nil && f.agent == "codex" {
 				s.codexDone.Store(time.Now().UnixNano())
 			}

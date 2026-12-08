@@ -3,6 +3,7 @@ package gateway
 import (
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,7 +26,20 @@ type idleMemory struct {
 	due     *time.Timer   // the release to come, or nil
 	rest    time.Duration // idleRelease when zero
 	release func()        // debug.FreeOSMemory when nil
+	// ended is when the last request ended, on the monotonic clock
+	// (monoNow). Busy's lastDone is a wall time, and reading one back
+	// (time.Unix, time.Now) reads time.Local: a test holding another zone
+	// (testenv.Zone) swaps it while an earlier test's gateway is still
+	// resting, a race on CI at 570cf7fa7c. A clock jump (NTP, a sleeping
+	// laptop's set time) doesn't stretch or cut the rest either.
+	ended atomic.Int64
 }
+
+// clockStart anchors monoNow; time.Since of a time that has its
+// monotonic reading reads neither the wall clock nor time.Local.
+var clockStart = time.Now()
+
+func monoNow() time.Duration { return time.Since(clockStart) }
 
 // stop calls off the release to come.
 func (m *idleMemory) stop() {
@@ -63,7 +77,7 @@ func (s *Server) releaseIfResting() {
 	if s.inFlight.Load() != 0 {
 		return
 	}
-	if wait := s.idle.restFor() - time.Since(time.Unix(0, s.lastDone.Load())); wait > 0 {
+	if wait := s.idle.restFor() - (monoNow() - time.Duration(s.idle.ended.Load())); wait > 0 {
 		s.armRelease(wait)
 		return
 	}
