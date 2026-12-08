@@ -72,13 +72,17 @@ func modelKindIn(s settings.Settings, pid, model string) string {
 // ServesOf is the audio API p's model is made for, as ServesOf says of
 // its id, unless the user said otherwise (ModelKind): KindSpeech or
 // KindTranscription as they said, "" for one they said draws or films,
-// else catalog.ServesOf(model).
+// else what its plugin says it gives (PluginServing, #8663), else
+// catalog.ServesOf(model).
 func (p Provider) ServesOf(model string) string {
 	switch k := p.ModelKind(model); k {
 	case KindSpeech, KindTranscription:
 		return k
 	case KindImage, KindVideo:
 		return ""
+	}
+	if kind, found := PluginServing(p, model); found {
+		return kind
 	}
 	return catalog.ServesOf(model)
 }

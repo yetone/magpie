@@ -32,8 +32,10 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 			m.Serves = k
 		case k != "":
 			return
-		case m.Serves == "":
-			m.Serves = catalog.ServesOf(own)
+		case p.IsPlugin() || m.Serves == "":
+			// a plugin's word on what its model gives stands over its
+			// id (PluginServing, #8663)
+			m.Serves = p.ServesOf(own)
 		}
 		if m.Serves != catalog.ServesSpeech && m.Serves != catalog.ServesTranscription {
 			return

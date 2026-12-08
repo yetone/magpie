@@ -85,6 +85,15 @@ func servesKind(kind string) func(p provider.Provider, model string) bool {
 		}
 	}
 	return func(p provider.Provider, model string) bool {
+		// a model its plugin lists is an audio model as the plugin says
+		// what it gives (provider.PluginServing, #8663): an audio-only
+		// one whose id says nothing is a speech model, a chat model that
+		// also speaks is not
+		if kind == catalog.ServesSpeech || kind == catalog.ServesTranscription {
+			if _, found := provider.PluginServing(p, model); found {
+				return p.ServesOf(model) == kind
+			}
+		}
 		if slices.ContainsFunc(catalog.LiveServing(p.ID, kind), func(m catalog.Model) bool { return is(m, model) }) {
 			return true
 		}

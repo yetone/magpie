@@ -34,6 +34,44 @@ func TestAudioModelsIncludePluginAudioOnlyCatalog(t *testing.T) {
 	}
 }
 
+func TestAudioModelsUsePluginSpeechCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		m    plugin.Model
+		want string
+	}{
+		{"audio only without tts", plugin.Model{ID: "eleven_multilingual_v2", OutputsSaid: true, Outputs: []string{"audio"}}, catalog.ServesSpeech},
+		{"audio and text with tts", plugin.Model{ID: "chat-tts", OutputsSaid: true, Outputs: []string{"text", "audio"}}, ""},
+		{"audio and image with tts", plugin.Model{ID: "image-tts", OutputsSaid: true, Outputs: []string{"audio", "image"}}, ""},
+		{"audio and video with tts", plugin.Model{ID: "video-tts", OutputsSaid: true, Outputs: []string{"audio", "video"}}, ""},
+		{"audio and pdf with tts", plugin.Model{ID: "pdf-tts", OutputsSaid: true, Outputs: []string{"audio", "pdf"}}, ""},
+		{"text only with tts", plugin.Model{ID: "text-tts", OutputsSaid: true, Outputs: []string{"text"}}, ""},
+		{"no output with tts", plugin.Model{ID: "silent-tts", OutputsSaid: true}, ""},
+		{"undeclared output keeps tts id", plugin.Model{ID: "workbuddy-tts"}, catalog.ServesSpeech},
+		{"undeclared output without tts", plugin.Model{ID: "eleven_v3"}, ""},
+		{"transcription keeps its id", plugin.Model{ID: "workbuddy-transcribe", OutputsSaid: true}, catalog.ServesTranscription},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			azureHome(t)
+			pp := plugin.Provider{ID: "speech-capabilities", Models: []plugin.Model{tc.m}}
+			p := Provider{ID: pp.ID, Models: []string{"chosen"}, Account: &Account{Agent: "plugin", plugin: &pp, models: func() []catalog.Model { return pluginCatalog(pp) }}}
+			if err := settings.Save(settings.Settings{
+				ModelIDs: map[string]string{p.ID + "/chosen": tc.m.ID}, ModelNames: map[string]string{p.ID + "/chosen": "Chosen voice"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ms := p.AudioModels()
+			if tc.want == "" {
+				if len(ms) != 0 {
+					t.Fatalf("a model not made for an audio API was offered: %+v", ms)
+				}
+			} else if len(ms) != 1 || ms[0].ID != "chosen" || ms[0].Name != "Chosen voice" || ms[0].Serves != tc.want {
+				t.Fatalf("AudioModels() = %+v, want chosen (%s) with its local name", ms, tc.want)
+			}
+		})
+	}
+}
+
 func TestAudioModelsWithAvailableReusesProviderListing(t *testing.T) {
 	azureHome(t)
 	p := Provider{ID: "listed", Account: &Account{models: func() []catalog.Model {

@@ -103,13 +103,15 @@ func servingEach(kind string, fn func(ref string) bool) {
 		}
 		// A plugin's own list, of every account it is signed in to, in
 		// its order: its audio-only models (WorkBuddy's workbuddy-tts,
-		// workbuddy-transcribe) are in no chat list (#7969). An id is
-		// judged by the plugin's and listed by the user's local one.
+		// workbuddy-transcribe) are in no chat list (#7969). A model is
+		// judged by what the plugin says it gives, then by its id
+		// (provider.PluginServing, #8663), and listed by the user's local
+		// id.
 		if p.IsPlugin() {
 			if pp, ok := provider.PluginOf(p.ID); ok {
 				for _, m := range pp.Models {
-					if catalog.ServesOf(m.ID) == kind {
-						ids = append(ids, p.ListedModelID(m.ID))
+					if local := p.ListedModelID(m.ID); p.ServesOf(local) == kind {
+						ids = append(ids, local)
 					}
 				}
 			}

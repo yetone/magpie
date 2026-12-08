@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -85,5 +88,106 @@ func TestGooglePluginTakesEmbeddingsAndSpeech(t *testing.T) {
 	defer mu.Unlock()
 	if len(sent["/v1/embeddings"]) != 1 || len(sent["/v1/audio/speech"]) != 1 {
 		t.Fatalf("a refused key's request reached the plugin: %v", sent)
+	}
+}
+
+func TestPluginSpeechCapabilityDiscovery(t *testing.T) {
+	t.Setenv("FAKE_SPEECH_CAPABILITIES", "1")
+	var mu sync.Mutex
+	var sent []string
+	pid := besideFake(t, "elevenlabs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		sent = append(sent, r.URL.Path+" "+string(b))
+		mu.Unlock()
+		if r.URL.Path != "/v1/audio/speech" || !strings.Contains(string(b), `"model":"eleven_multilingual_v2"`) {
+			http.Error(w, "unexpected speech request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		io.WriteString(w, "ID3-plugin-speech")
+	}))
+	p, err := provider.Find(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A picked chat model must not bypass the plugin's declared outputs
+	p.Models = []string{"chat-tts"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	pp, ok := provider.PluginOf(pid)
+	if !ok {
+		t.Fatal("the plugin's model list is missing")
+	}
+	chat := slices.IndexFunc(pp.Models, func(m plugin.Model) bool { return m.ID == "chat-tts" })
+	if chat < 0 || !pp.Models[chat].OutputsSaid || !slices.Equal(pp.Models[chat].Outputs, []string{"text", "audio"}) {
+		t.Fatal("the host lost the chat model's declared text and audio outputs")
+	}
+	available := p.Available()
+	chat = slices.IndexFunc(available, func(m catalog.Model) bool { return m.ID == "chat-tts" })
+	if chat < 0 || !slices.Equal(available[chat].OutputModalities, []string{"text", "audio"}) {
+		t.Fatal("the mixed-output model lost its chat capabilities")
+	}
+	want := []string{pid + "/eleven_multilingual_v2", pid + "/listed-voice"}
+	if got := ServingAll("speech"); !slices.Equal(got, want) {
+		t.Errorf("ServingAll(speech) = %v, want only audio-only models %v", got, want)
+	}
+	if got := FirstServing("speech"); got != want[0] {
+		t.Errorf("FirstServing(speech) = %q, want %q", got, want[0])
+	}
+	for _, id := range []string{"chat-tts", "image-tts", "video-tts", "pdf-tts", "text-tts"} {
+		if servesKind("speech")(*p, id) {
+			t.Errorf("a model with non-audio output serves speech: %s", id)
+		}
+	}
+	if !servesKind("speech")(*p, "eleven_v3") {
+		t.Error("the plugin's apiId was not recognized as speech")
+	}
+	s := New()
+	for _, ref := range []string{want[0], "eleven_multilingual_v2", "group/auto-speech:eleven_multilingual_v2"} {
+		t.Run(ref, func(t *testing.T) {
+			code, h, audio := postSpeech(t, s, "/v1/audio/speech", `{"model":"`+ref+`","input":"Hello","voice":"fixture"}`)
+			if code != http.StatusOK || h.Get("Content-Type") != "audio/mpeg" || string(audio) != "ID3-plugin-speech" {
+				t.Fatalf("speech = %d %q %q", code, h.Get("Content-Type"), audio)
+			}
+		})
+	}
+	mu.Lock()
+	count := len(sent)
+	mu.Unlock()
+	if count != 3 {
+		t.Errorf("the vendor received %d requests, want 3", count)
+	}
+	p.Models = []string{"chat-tts", "eleven_multilingual_v2"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provider.SetModelID(want[0], "read-aloud"); err != nil {
+		t.Fatal(err)
+	}
+	if got := FirstServing("speech"); got != pid+"/read-aloud" {
+		t.Errorf("speech model's local alias = %q", got)
+	}
+	if err := provider.SetDisabledModels([]string{pid + "/read-aloud"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := FirstServing("speech"); got != want[1] {
+		t.Errorf("disabled speech model was not skipped: %q", got)
+	}
+	// a local id for a model whose apiId isn't its id is judged by what
+	// its plugin says it gives too
+	if p, err = provider.Find(pid); err != nil {
+		t.Fatal(err)
+	}
+	p.Models = append(p.Models, "listed-voice")
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provider.SetModelID(want[1], "my-voice"); err != nil {
+		t.Fatal(err)
+	}
+	if got := FirstServing("speech"); got != pid+"/my-voice" {
+		t.Errorf("renamed audio-only model with its own apiId = %q, want %s/my-voice", got, pid)
 	}
 }

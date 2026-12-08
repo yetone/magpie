@@ -154,7 +154,7 @@ func TestFirstServingSkipsPluginAudioModelsWhenOffNoneOrDisabled(t *testing.T) {
 	if err := provider.Save(*entry); err != nil {
 		t.Fatal(err)
 	}
-	if err := provider.SetDisabledModels([]string{p + "/workbuddy-tts", p + "/workbuddy-transcribe", p + "/workbuddy-tts-alt"}); err != nil {
+	if err := provider.SetDisabledModels([]string{p + "/workbuddy-tts", p + "/workbuddy-transcribe", p + "/workbuddy-tts-other"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"speech", "transcription"} {
@@ -170,13 +170,38 @@ func TestFirstServingPutsPickedPluginAudioModelFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry.Models = []string{"workbuddy-tts-alt"}
+	entry.Models = []string{"workbuddy-tts-other"}
 	if err := provider.Save(*entry); err != nil {
 		t.Fatal(err)
 	}
-	if got := FirstServing("speech"); got != p+"/workbuddy-tts-alt" {
+	if got := FirstServing("speech"); got != p+"/workbuddy-tts-other" {
 		t.Fatalf("FirstServing(speech) = %q, want the picked plugin model", got)
 	}
+}
+
+func TestFirstServingKeepsPickedMixedOutputModelInChat(t *testing.T) {
+	pid := pluginWithAudioModels(t)
+	p, err := provider.Find(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Models = []string{"workbuddy-tts-alt"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{pid + "/workbuddy-tts", pid + "/workbuddy-tts-other"}
+	if got := ServingAll("speech"); !slices.Equal(got, want) {
+		t.Errorf("speech models = %v, want only audio-only models %v", got, want)
+	}
+	for _, m := range p.Available() {
+		if m.ID == "workbuddy-tts-alt" {
+			if !slices.Equal(m.OutputModalities, []string{"text", "audio"}) {
+				t.Fatalf("mixed-output chat model's capabilities = %v", m.OutputModalities)
+			}
+			return
+		}
+	}
+	t.Fatal("the mixed-output model left the chat list")
 }
 
 func TestFirstServingKeepsProviderOrderAndSkipsAudioChatModels(t *testing.T) {
@@ -217,7 +242,7 @@ func TestFirstServingFindsPluginModelFromAnotherOnAccount(t *testing.T) {
 	if _, err := plugin.Providers(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := provider.SetDisabledModels([]string{p + "/workbuddy-tts", p + "/workbuddy-tts-alt"}); err != nil {
+	if err := provider.SetDisabledModels([]string{p + "/workbuddy-tts", p + "/workbuddy-tts-other"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := FirstServing("speech"); got != p+"/workbuddy-tts-second" {
@@ -227,7 +252,15 @@ func TestFirstServingFindsPluginModelFromAnotherOnAccount(t *testing.T) {
 
 func TestFirstServingUsesPluginModelAlias(t *testing.T) {
 	p := pluginWithAudioModels(t)
-	if _, _, err := provider.SetModelID(p+"/workbuddy-tts-alt", "my-read-aloud"); err != nil {
+	entry, err := provider.Find(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Models = []string{"workbuddy-tts-other"}
+	if err := provider.Save(*entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provider.SetModelID(p+"/workbuddy-tts-other", "my-read-aloud"); err != nil {
 		t.Fatal(err)
 	}
 	if err := provider.SetDisabledModels([]string{p + "/workbuddy-tts"}); err != nil {
