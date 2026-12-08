@@ -80,8 +80,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await browser.close();
     });
     for (const lang of Object.keys(more)) for (const width of [980, 420]) {
-      await t.test(`${lang} ${width}`, async () => {
+      await t.test(`${lang} ${width}`, async (t) => {
         const ctx = await browser.newContext({ viewport: { width, height: 860 }, reducedMotion: "reduce" });
+        t.after(() => ctx.close());
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "memory"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
@@ -131,10 +132,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await next.textContent(), more[lang](151));
 
         // ↓ past the last row drawn draws the next page and goes on to it
+        // Return to the toolbar with a scroll key before clicking Select
+        await page.locator(view).press("Home");
         await page.locator(`${view} .lib-memselect`).click();
         await page.locator(`${view} .lib-mempickbar`).waitFor();
+        // Select focuses the first box on its next animation frame
+        await page.waitForFunction(() => document.activeElement === document.querySelector("#view-library .lib-mems .lib-pickbox"));
         await rows.nth(99).click();
-        await page.keyboard.press("ArrowDown");
+        await rows.nth(99).locator(".lib-pickbox").press("ArrowDown");
         await count(200);
         assert.equal(await page.evaluate(() => document.activeElement.closest(".lib-mem")?.dataset.id), id(99));
         // All picks every one listed, drawn or not, and acts on them in one request
@@ -153,7 +158,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(st[0].body.ids.length, 250);
         assert.ok(!st[0].body.ids.includes("a1"));
         assert.equal(st[0].body.status, "archived");
-        await ctx.close();
       });
     }
     assert.deepEqual(errors, []);
