@@ -107,7 +107,12 @@ func readPackIndex(name string) []packEntry {
 		return nil
 	}
 	var es []packEntry
-	if gob.NewDecoder(bytes.NewReader(b)).Decode(&es) != nil {
+	if hasBinMagic(b, binMagicPackIndex) {
+		var ok bool
+		if es, ok = decodePackIndexBin(b); !ok {
+			return nil
+		}
+	} else if gob.NewDecoder(bytes.NewReader(b)).Decode(&es) != nil {
 		return nil
 	}
 	for _, e := range es {
@@ -185,12 +190,14 @@ func writePack(name string, refs []*packRef) ([]packEntry, bool) {
 		es[i] = packEntry{Path: r.e.Path, Off: w.n, N: int64(len(r.mem))}
 		ok = ok && writeAll(w, r.mem)
 	}
-	var idx bytes.Buffer
-	ok = ok && gob.NewEncoder(&idx).Encode(es) == nil
+	bp := getBinBuf()
+	defer putBinBuf(bp)
+	idx := appendPackIndexBin(*bp, es)
+	*bp = idx
 	var end [8]byte
-	binary.LittleEndian.PutUint32(end[:4], uint32(idx.Len()))
-	binary.LittleEndian.PutUint32(end[4:], crc32.ChecksumIEEE(idx.Bytes()))
-	ok = ok && writeAll(w, idx.Bytes()) && writeAll(w, end[:]) && writeAll(w, []byte(packMagic))
+	binary.LittleEndian.PutUint32(end[:4], uint32(len(idx)))
+	binary.LittleEndian.PutUint32(end[4:], crc32.ChecksumIEEE(idx))
+	ok = ok && writeAll(w, idx) && writeAll(w, end[:]) && writeAll(w, []byte(packMagic))
 	if cerr := out.Close(); !ok || cerr != nil || os.Rename(out.Name(), name) != nil {
 		return nil, false
 	}

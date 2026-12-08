@@ -33,6 +33,7 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 
 	"golang.org/x/net/publicsuffix"
 
@@ -965,17 +966,127 @@ func Hint(kind, v string) (head string, n int) {
 }
 
 // anyCases are the patterns that find a user's word in any case, by word.
-var anyCases sync.Map
+// Capped at maxAnyCases so dynamic caller input cannot grow memory without bound.
+var anyCases struct {
+	sync.Mutex
+	m map[string]*regexp.Regexp
+}
+
+const maxAnyCases = 4096
 
 // anyCase finds w as written but in any case (Unicode's simple folding, so
 // a word whose case changes its length in bytes is still found whole).
 func anyCase(w string) *regexp.Regexp {
-	if re, ok := anyCases.Load(w); ok {
-		return re.(*regexp.Regexp)
+	anyCases.Lock()
+	re, ok := anyCases.m[w]
+	anyCases.Unlock()
+	if ok {
+		return re
 	}
-	re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(w))
-	anyCases.Store(w, re)
+	re = regexp.MustCompile(`(?i)` + regexp.QuoteMeta(w))
+	anyCases.Lock()
+	if anyCases.m == nil || len(anyCases.m) >= maxAnyCases {
+		anyCases.m = make(map[string]*regexp.Regexp)
+	}
+	anyCases.m[w] = re
+	anyCases.Unlock()
 	return re
+}
+
+func isASCIIBytes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// hasCrossScriptASCIIFold reports whether ASCII w contains 'k'/'K' (folds to
+// Kelvin sign U+212A) or 's'/'S' (folds to Latin small letter long s U+017F)
+// under Unicode simple case folding used by Go's RE2 (?i).
+func hasCrossScriptASCIIFold(w string) bool {
+	for i := 0; i < len(w); i++ {
+		switch w[i] {
+		case 'k', 'K', 's', 'S':
+			return true
+		}
+	}
+	return false
+}
+
+// indexFoldASCII finds the first ASCII case-insensitive match of lowerW (which
+// must be pure ASCII and already lowercased, len >= 1) in s, scanning in L1-
+// friendly chunks with SIMD strings.IndexByte.
+func indexFoldASCII(s string, lowerW []byte) int {
+	n := len(lowerW)
+	if n == 0 {
+		return 0
+	}
+	if len(s) < n {
+		return -1
+	}
+	c0lo := lowerW[0]
+	c0hi := c0lo
+	if c0lo >= 'a' && c0lo <= 'z' {
+		c0hi = c0lo - ('a' - 'A')
+	}
+	limit := len(s) - n + 1
+	if c0lo == c0hi {
+		for off := 0; off < limit; {
+			k := strings.IndexByte(s[off:limit], c0lo)
+			if k < 0 {
+				return -1
+			}
+			pos := off + k
+			if matchFoldASCIITail(s[pos+1:pos+n], lowerW[1:]) {
+				return pos
+			}
+			off = pos + 1
+		}
+		return -1
+	}
+	const chunk = 4096
+	for off := 0; off < limit; {
+		end := min(off+chunk, limit)
+		sub := s[off:end]
+		a := strings.IndexByte(sub, c0lo)
+		bLim := len(sub)
+		if a >= 0 {
+			bLim = a
+		}
+		b := strings.IndexByte(sub[:bLim], c0hi)
+		hit := a
+		if b >= 0 {
+			hit = b
+		}
+		if hit < 0 {
+			off = end
+			continue
+		}
+		pos := off + hit
+		if matchFoldASCIITail(s[pos+1:pos+n], lowerW[1:]) {
+			return pos
+		}
+		off = pos + 1
+	}
+	return -1
+}
+
+func matchFoldASCIITail(s string, lowerTail []byte) bool {
+	for i, want := range lowerTail {
+		c := s[i]
+		if c == want {
+			continue
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != want {
+			return false
+		}
+	}
+	return true
 }
 
 // wordRune says r is a letter, a digit or _ of a script that puts spaces
@@ -1086,6 +1197,7 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		put = unescapedPut(put)
 	}
 	var found []span
+	sASCIIChecked, sASCII := false, false
 	for _, w := range o.Words {
 		if w = strings.TrimSpace(w); len(w) < 2 {
 			continue
@@ -1098,20 +1210,54 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		// next finds w at or after i; one inside a longer word, where the
 		// user asked for whole words, is passed over a letter at a time, so
 		// "XABC ABC" still finds the second
-		next := func(i int) (int, int) {
-			if o.WordsAnyCase {
-				if m := anyCase(w).FindStringIndex(s[i:]); m != nil {
-					return i + m[0], i + m[1]
+		var lowerStack [64]byte
+		var lowerW []byte
+		var anyRe *regexp.Regexp
+		useASCIIFold := false
+		if o.WordsAnyCase {
+			if isASCIIBytes(w) {
+				if !hasCrossScriptASCIIFold(w) {
+					useASCIIFold = true
+				} else {
+					if !sASCIIChecked {
+						sASCIIChecked, sASCII = true, isASCIIBytes(s)
+					}
+					useASCIIFold = sASCII
 				}
-				return -1, -1
 			}
-			if j := strings.Index(s[i:], w); j >= 0 {
-				return i + j, i + j + len(w)
+			if useASCIIFold {
+				if len(w) <= len(lowerStack) {
+					lowerW = lowerStack[:len(w)]
+				} else {
+					lowerW = make([]byte, len(w))
+				}
+				for k := 0; k < len(w); k++ {
+					c := w[k]
+					if c >= 'A' && c <= 'Z' {
+						c += 'a' - 'A'
+					}
+					lowerW[k] = c
+				}
+			} else {
+				anyRe = anyCase(w)
 			}
-			return -1, -1
 		}
 		for i := 0; i <= len(s); {
-			a, b := next(i)
+			a, b := -1, -1
+			switch {
+			case useASCIIFold:
+				if j := indexFoldASCII(s[i:], lowerW); j >= 0 {
+					a, b = i+j, i+j+len(lowerW)
+				}
+			case anyRe != nil:
+				if m := anyRe.FindStringIndex(s[i:]); m != nil {
+					a, b = i+m[0], i+m[1]
+				}
+			default:
+				if j := strings.Index(s[i:], w); j >= 0 {
+					a, b = i+j, i+j+len(w)
+				}
+			}
 			if a < 0 {
 				break
 			}
@@ -1317,37 +1463,127 @@ func unescapedPut(put func(kind, v string) string) func(kind, v string) string {
 // reads up to the backslash of \". One left with nothing goes. Every
 // finder's values go through here: the rules', the user's words, the
 // model's and those known before.
-func outsideEscapes(s string, found []span) []span {
-	if len(found) == 0 || strings.IndexByte(s, '\\') < 0 {
-		return found
+// escapeAt reports whether pos (0 <= pos <= len(s)) falls strictly inside a
+// JSON escape sequence (start < pos < end) of length 2 (\x) or 6 (\uXXXX,
+// clamped to len(s)). Because no escape exceeds 6 bytes, a gap of 5 consecutive
+// non-backslash bytes guarantees a fresh scan boundary, making the lookup O(1)
+// in normal text. ok=false when the backward chain exceeds maxBack bytes, in
+// which case the caller falls back to a linear single pass.
+func escapeAt(s string, pos int) (from, to int, inside, ok bool) {
+	if pos <= 0 {
+		return 0, 0, false, true
 	}
-	// esc[i], for i inside an escape past its backslash: where the escape
-	// starts and ends, plus one each so a zero is outside one
-	type edges struct{ from, to int }
-	esc := make([]edges, len(s)+1)
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' {
-			continue
+	lo := max(0, pos-5)
+	if strings.LastIndexByte(s[lo:pos], '\\') < 0 {
+		return 0, 0, false, true
+	}
+	const maxBack = 1024
+	cur := lo
+	for cur > 0 {
+		if pos-cur > maxBack {
+			return 0, 0, false, false
 		}
+		w := max(0, cur-5)
+		k := strings.LastIndexByte(s[w:cur], '\\')
+		if k < 0 {
+			break
+		}
+		cur = w + k
+	}
+	for i := cur; i < pos; {
+		k := strings.IndexByte(s[i:pos], '\\')
+		if k < 0 {
+			return 0, 0, false, true
+		}
+		i += k
 		n := 2
 		if i+1 < len(s) && s[i+1] == 'u' {
 			n = 6
 		}
 		end := min(i+n, len(s))
-		for j := i + 1; j < end; j++ {
-			esc[j] = edges{i + 1, end + 1}
+		if pos < end {
+			return i, end, true, true
 		}
-		i = end - 1
+		i = end
+	}
+	return 0, 0, false, true
+}
+
+func outsideEscapesLinear(s string, found []span) []span {
+	type endPt struct {
+		pos   int
+		idx   int
+		isEnd bool
+	}
+	var stack [64]endPt
+	var pts []endPt
+	if len(found)*2 <= len(stack) {
+		pts = stack[:0]
+	} else {
+		pts = make([]endPt, 0, len(found)*2)
+	}
+	maxPos := 0
+	for i, f := range found {
+		pts = append(pts, endPt{f.start, i, false}, endPt{f.end, i, true})
+		maxPos = max(maxPos, f.start, f.end)
+	}
+	slices.SortFunc(pts, func(a, b endPt) int { return a.pos - b.pos })
+	p := 0
+	for i := 0; i < maxPos && p < len(pts); {
+		k := strings.IndexByte(s[i:maxPos], '\\')
+		if k < 0 {
+			break
+		}
+		i += k
+		n := 2
+		if i+1 < len(s) && s[i+1] == 'u' {
+			n = 6
+		}
+		end := min(i+n, len(s))
+		for p < len(pts) && pts[p].pos <= i {
+			p++
+		}
+		for p < len(pts) && pts[p].pos < end {
+			if pts[p].isEnd {
+				found[pts[p].idx].end = i
+			} else {
+				found[pts[p].idx].start = end
+			}
+			p++
+		}
+		i = end
 	}
 	out := found[:0]
 	for _, f := range found {
-		if e := esc[f.start]; e.to > 0 {
-			f.start = e.to - 1
-		}
-		if e := esc[f.end]; e.from > 0 {
-			f.end = e.from - 1
-		}
 		if f.start < f.end {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func outsideEscapes(s string, found []span) []span {
+	if len(found) == 0 {
+		return found
+	}
+	out := found[:0]
+	for i := range found {
+		f := found[i]
+		_, to, inS, okS := escapeAt(s, f.start)
+		if !okS {
+			return append(out, outsideEscapesLinear(s, found[i:])...)
+		}
+		from, _, inE, okE := escapeAt(s, f.end)
+		if !okE {
+			return append(out, outsideEscapesLinear(s, found[i:])...)
+		}
+		if inS {
+			f.start = to
+		}
+		if inE {
+			f.end = from
+		}
+		if f.start < f.end || (!inS && !inE && strings.IndexByte(s, '\\') < 0) {
 			out = append(out, f)
 		}
 	}
@@ -1368,47 +1604,115 @@ func outsideEscapes(s string, found []span) []span {
 // (xiaojiang091499 on X). Every finder's values go through here, as
 // through outsideEscapes. Text that isn't JSON is left as it is.
 func inStrings(s string, found []span) []span {
-	if len(found) == 0 || !json.Valid([]byte(s)) {
+	if len(found) == 0 || !json.Valid(unsafe.Slice(unsafe.StringData(s), len(s))) {
 		return found
 	}
-	// in[i] is 1 + which string literal byte i is the text of, 0 for one
-	// outside every string (its quotes among them)
-	in := make([]int32, len(s))
-	n := int32(0)
-	for i := 0; i < len(s); i++ {
-		if s[i] != '"' {
-			continue
+	n := len(found)
+	var orderStack [32]int
+	var order []int
+	if n <= len(orderStack) {
+		order = orderStack[:n]
+	} else {
+		order = make([]int, n)
+	}
+	for i := range n {
+		order[i] = i
+	}
+	// Insertion sort keeps small span lists allocation-free; slices.SortFunc
+	// handles larger slices in O(n log n).
+	if n <= 32 {
+		for i := 1; i < n; i++ {
+			v := order[i]
+			sv := found[v].start
+			j := i - 1
+			for j >= 0 && found[order[j]].start > sv {
+				order[j+1] = order[j]
+				j--
+			}
+			order[j+1] = v
 		}
-		n++
-		j := i + 1
-		for ; j < len(s) && s[j] != '"'; j++ {
-			in[j] = n
-			if s[j] == '\\' && j+1 < len(s) {
-				j++
-				in[j] = n
+	} else {
+		slices.SortFunc(order, func(a, b int) int { return found[a].start - found[b].start })
+	}
+	var keepMask uint64
+	var keepSlice []bool
+	if n > 64 {
+		keepSlice = make([]bool, n)
+	}
+	setKeep := func(idx int) {
+		if n <= 64 {
+			keepMask |= 1 << uint(idx)
+		} else {
+			keepSlice[idx] = true
+		}
+	}
+	isKept := func(idx int) bool {
+		if n <= 64 {
+			return keepMask&(1<<uint(idx)) != 0
+		}
+		return keepSlice[idx]
+	}
+	// Sweep non-empty string literal interiors [strA, strB) using SIMD
+	// strings.IndexByte, advancing only as far as needed by sorted starts.
+	scanPos := 0
+	strA, strB := 0, 0
+	hasStr := false
+	nextStr := func() bool {
+		for scanPos < len(s) {
+			k := strings.IndexByte(s[scanPos:], '"')
+			if k < 0 {
+				scanPos = len(s)
+				return false
+			}
+			open := scanPos + k
+			j := open + 1
+			for j < len(s) {
+				q := strings.IndexByte(s[j:], '"')
+				if q < 0 {
+					scanPos = len(s)
+					return false
+				}
+				closeQ := j + q
+				bs := 0
+				for p := closeQ - 1; p > open && s[p] == '\\'; p-- {
+					bs++
+				}
+				if bs%2 == 0 {
+					scanPos = closeQ + 1
+					if closeQ > open+1 {
+						strA, strB = open+1, closeQ
+						return true
+					}
+					break
+				}
+				j = closeQ + 1
 			}
 		}
-		i = j
+		return false
+	}
+	for _, idx := range order {
+		f := found[idx]
+		for !hasStr || strB <= f.start {
+			if !nextStr() {
+				hasStr = false
+				break
+			}
+			hasStr = true
+		}
+		if hasStr && strA < f.end {
+			found[idx].start = max(f.start, strA)
+			found[idx].end = min(f.end, strB)
+			setKeep(idx)
+		} else if bareValue(s, f.start, f.end) {
+			found[idx].bare = true
+			setKeep(idx)
+		}
 	}
 	out := found[:0]
-	for _, f := range found {
-		a := f.start
-		for a < f.end && in[a] == 0 {
-			a++
+	for i := range n {
+		if isKept(i) {
+			out = append(out, found[i])
 		}
-		if a == f.end {
-			if bareValue(s, f.start, f.end) {
-				f.bare = true
-				out = append(out, f)
-			}
-			continue
-		}
-		b := a
-		for b < f.end && in[b] == in[a] {
-			b++
-		}
-		f.start, f.end = a, b
-		out = append(out, f)
 	}
 	return out
 }

@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"hash/fnv"
+	"bytes"
 	"sort"
 	"strings"
 	"unicode"
@@ -43,7 +43,8 @@ const (
 	// loopWindow is how many units of a channel are looked at: 256 of the
 	// reporter's lines are about 600 tokens, a moment of a reply that runs
 	// to its limit of tens of thousands.
-	loopWindow = 256
+	loopWindow     = 256
+	loopWindowMask = loopWindow - 1
 	// loopDistinct is the most different units the window may hold and
 	// still be a loop: the reporter's has 9.
 	loopDistinct = 24
@@ -55,10 +56,13 @@ const (
 	pendingMost = 1 << 20
 )
 
+// Compile-time guard: loopWindow must be a power of two for bitmask indexing.
+var _ [loopWindow & (loopWindow - 1)]struct{}
+
 // unitRun is one channel's units: its reasoning's, or its text's.
 type unitRun struct {
-	cur  strings.Builder // the unit being written
-	stop bool            // cur ends in a sentence's stop: a space after it ends the unit
+	cur  []byte // the unit being written (backing buffer reused across units)
+	stop bool   // cur ends in a sentence's stop: a space after it ends the unit
 	// lettered: cur has a letter in it, for a stop after it to end a
 	// sentence
 	lettered bool
@@ -331,38 +335,53 @@ func cmpStr(a, b string) string {
 
 // add reads s, the next of the channel.
 func (r *unitRun) add(s string) (loopTrip, bool) {
-	for _, c := range s {
-		switch {
-		case c == '\n':
-			if t, ok := r.end(); ok {
-				return t, true
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			i++
+			if b == '\n' || (r.stop && (b == ' ' || b == '\t' || b == '\r' || b == '\v' || b == '\f')) {
+				if t, ok := r.end(); ok {
+					return t, true
+				}
+				continue
 			}
-			continue
-		case r.stop && unicode.IsSpace(c):
-			if t, ok := r.end(); ok {
-				return t, true
+			r.cur = append(r.cur, b)
+			switch b {
+			case '.', '!', '?':
+				// a sentence's stop, not a list's number (1.) or a decimal
+				r.stop = r.lettered
+			default:
+				r.stop = false
+				if !r.lettered && ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) {
+					r.lettered = true
+				}
 			}
-			continue
+		} else {
+			c, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+			if r.stop && unicode.IsSpace(c) {
+				if t, ok := r.end(); ok {
+					return t, true
+				}
+				continue
+			}
+			r.cur = utf8.AppendRune(r.cur, c)
+			switch c {
+			case '。', '！', '？':
+				if t, ok := r.end(); ok {
+					return t, true
+				}
+				continue
+			default:
+				r.stop = false
+				r.lettered = r.lettered || unicode.IsLetter(c)
+			}
 		}
-		r.cur.WriteRune(c)
-		switch c {
-		case '.', '!', '?':
-			// a sentence's stop, not a list's number (1.) or a decimal
-			r.stop = r.lettered
-		case '。', '！', '？':
-			if t, ok := r.end(); ok {
-				return t, true
-			}
-			continue
-		default:
-			r.stop = false
-			r.lettered = r.lettered || unicode.IsLetter(c)
-		}
-		if r.cur.Len() >= unitMost {
+		if len(r.cur) >= unitMost {
 			// a unit this long has had no break: a loop with none in it
 			// ("mcp mcp mcp …", #1489) is never 256 of them before the
 			// reply's limit, so it is read on its own
-			if words, ok := runOnWords(r.cur.String()); ok {
+			if words, ok := runOnWords(string(r.cur)); ok {
 				if r.runOn++; r.runOn >= runOnUnits {
 					return loopTrip{units: words, window: r.runOn * unitMost, runOn: true}, true
 				}
@@ -381,30 +400,27 @@ func (r *unitRun) add(s string) (loopTrip, bool) {
 // end takes the unit written so far, and says whether the window has
 // become a loop with it.
 func (r *unitRun) end() (loopTrip, bool) {
-	raw := r.cur.String()
-	if r.cur.Len() < unitMost {
+	raw := r.cur
+	if len(raw) < unitMost {
 		// a break; a long unit before it that still runs on keeps the count
 		// (a loop broken into lines longer than unitMost)
 		if len(raw) < unitMost/8 {
 			r.runOn = 0
-		} else if _, ok := runOnWords(raw); !ok {
+		} else if _, ok := runOnWords(string(raw)); !ok {
 			r.runOn = 0
 		}
 	}
-	r.cur.Reset()
 	r.stop, r.lettered = false, false
-	key, ok := unitKey(raw)
-	r.cycle.add(raw, ok)
+	sum, ok := unitKeyHashBytes(raw)
+	r.cycle.addBytes(raw, ok)
 	if !ok {
+		r.resetCur()
 		return loopTrip{}, false
 	}
-	h := fnv.New64a()
-	h.Write([]byte(key))
-	sum := h.Sum64()
 	if r.counts == nil {
 		r.counts = map[uint64]*unitCount{}
 	}
-	slot := r.n % loopWindow
+	slot := r.n & loopWindowMask
 	if r.n >= loopWindow {
 		old := r.ring[slot]
 		if c := r.counts[old]; c != nil {
@@ -416,13 +432,17 @@ func (r *unitRun) end() (loopTrip, bool) {
 	r.ring[slot] = sum
 	c := r.counts[sum]
 	if c == nil {
-		text := strings.TrimSpace(raw)
-		if utf8.RuneCountInString(text) > 40 {
-			text = string([]rune(text)[:40]) + "…"
+		trimmed := trimSpaceBytes(raw)
+		var text string
+		if utf8.RuneCount(trimmed) > 40 {
+			text = string([]rune(string(trimmed))[:40]) + "…"
+		} else {
+			text = string(trimmed)
 		}
 		c = &unitCount{text: text, at: r.n}
 		r.counts[sum] = c
 	}
+	r.resetCur()
 	c.n++
 	r.n++
 	if len(r.counts) > loopDistinct {
@@ -451,6 +471,55 @@ func (r *unitRun) end() (loopTrip, bool) {
 	return t, true
 }
 
+func (r *unitRun) resetCur() {
+	if cap(r.cur) > unitMost*2 {
+		r.cur = nil
+		return
+	}
+	r.cur = r.cur[:0]
+}
+
+const (
+	fnvOffset64 = 14695981039346656037
+	fnvPrime64  = 1099511628211
+)
+
+func fnv64aBytes(b []byte) uint64 {
+	var h uint64 = fnvOffset64
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= fnvPrime64
+	}
+	return h
+}
+
+func fnv64aString(s string) uint64 {
+	var h uint64 = fnvOffset64
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= fnvPrime64
+	}
+	return h
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
+}
+
+func trimSpaceBytes(b []byte) []byte {
+	i, j := 0, len(b)
+	for i < j && b[i] < utf8.RuneSelf && isASCIISpace(b[i]) {
+		i++
+	}
+	for j > i && b[j-1] < utf8.RuneSelf && isASCIISpace(b[j-1]) {
+		j--
+	}
+	if i < j && (b[i] >= utf8.RuneSelf || b[j-1] >= utf8.RuneSelf) {
+		return bytes.TrimSpace(b[i:j])
+	}
+	return b[i:j]
+}
+
 // unitCycle keeps full, case-sensitive units for an exact repeating
 // block. The low-diversity check's shortened, case-folded keys aren't
 // enough here: lines can share a prefix but change in their final cells.
@@ -467,29 +536,44 @@ func (c *unitCycle) add(raw string, word bool) {
 	if s == "" {
 		return
 	}
-	h := fnv.New64a()
-	h.Write([]byte(s))
-	slot := c.n % loopWindow
-	c.ring[slot], c.words[slot] = h.Sum64(), word
+	slot := c.n & loopWindowMask
+	c.ring[slot], c.words[slot] = fnv64aString(s), word
+	c.n++
+}
+
+func (c *unitCycle) addBytes(raw []byte, word bool) {
+	s := trimSpaceBytes(raw)
+	if len(s) == 0 {
+		return
+	}
+	slot := c.n & loopWindowMask
+	c.ring[slot], c.words[slot] = fnv64aBytes(s), word
 	c.n++
 }
 
 func (c *unitCycle) period() (int, int) {
-	for p := 1; p <= loopWindow/4; p++ {
-		window := max(loopWindow/2, 4*p)
-		if c.n < window {
+	if c.n < loopWindow/2 {
+		return 0, 0
+	}
+	last := (c.n - 1) & loopWindowMask
+	head := c.ring[last]
+	maxP := min(loopWindow/4, c.n/4)
+	for p := 1; p <= maxP; p++ {
+		if c.ring[(last-p)&loopWindowMask] != head {
 			continue
 		}
-		var i int
-		for i = 0; i < window-p; i++ {
-			if c.ring[(c.n-1-i)%loopWindow] != c.ring[(c.n-1-i-p)%loopWindow] {
+		window := max(loopWindow/2, 4*p)
+		limit := window - p
+		i := 1
+		for ; i < limit; i++ {
+			if c.ring[(last-i)&loopWindowMask] != c.ring[(last-i-p)&loopWindowMask] {
 				break
 			}
 		}
-		if i == window-p {
+		if i == limit {
 			words := 0
 			for j := 0; j < window; j++ {
-				if c.words[(c.n-1-j)%loopWindow] {
+				if c.words[(last-j)&loopWindowMask] {
 					words++
 				}
 			}
@@ -499,6 +583,44 @@ func (c *unitCycle) period() (int, int) {
 		}
 	}
 	return 0, 0
+}
+
+// minBytePeriod returns the smallest p >= 1 such that s[i] == s[i-p] for all
+// p <= i < len(s), computed in O(len(s)) time via the KMP prefix function.
+func minBytePeriod(s string) int {
+	n := len(s)
+	if n <= 1 {
+		return n
+	}
+	var stack [unitMost + 8]uint16
+	if n <= len(stack) {
+		pi := stack[:n]
+		j := 0
+		for i := 1; i < n; i++ {
+			b := s[i]
+			for j > 0 && b != s[j] {
+				j = int(pi[j-1])
+			}
+			if b == s[j] {
+				j++
+			}
+			pi[i] = uint16(j)
+		}
+		return n - j
+	}
+	pi := make([]int, n)
+	j := 0
+	for i := 1; i < n; i++ {
+		b := s[i]
+		for j > 0 && b != s[j] {
+			j = pi[j-1]
+		}
+		if b == s[j] {
+			j++
+		}
+		pi[i] = j
+	}
+	return n - j
 }
 
 // runOnUnits is how many units cut at unitMost in a row, each the same
@@ -518,12 +640,8 @@ func runOnWords(s string) ([]string, bool) {
 	// no space between, or a clause or a paragraph of any length up to a
 	// quarter of the unit (a round of more than runOnDistinct words, or of
 	// Chinese, too long for the count of its words below)
-	for p := 1; 4*p <= len(s); p++ {
-		i := p
-		for i < len(s) && s[i] == s[i-p] {
-			i++
-		}
-		if i == len(s) {
+	if len(s) >= 4 {
+		if p := minBytePeriod(s); 4*p <= len(s) {
 			start := 0
 			for start < p && !utf8.RuneStart(s[start]) {
 				start++
@@ -568,6 +686,61 @@ func runOnWords(s string) ([]string, bool) {
 // runOnDistinct is the most different words a run-on loop has.
 const runOnDistinct = 8
 
+func isASCIIUnitTrim(c byte) bool {
+	return isASCIISpace(c) || c == '.' || c == '!' || c == '?' || c == ',' || c == ';' || c == ':'
+}
+
+func unitKeyHashBytes(raw []byte) (uint64, bool) {
+	s := trimSpaceBytes(raw)
+	for len(s) > 0 && s[len(s)-1] < utf8.RuneSelf && isASCIIUnitTrim(s[len(s)-1]) {
+		s = s[:len(s)-1]
+	}
+	if len(s) > 0 && s[len(s)-1] >= utf8.RuneSelf {
+		s = bytes.TrimRightFunc(s, func(c rune) bool {
+			return strings.ContainsRune(".!?。！？,，;；:：…", c) || unicode.IsSpace(c)
+		})
+	}
+	ascii := true
+	letters, digits, foundWord := false, false, false
+	for _, c := range s {
+		if c >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			letters = true
+		} else if c >= '0' && c <= '9' {
+			digits = true
+		} else if c != '_' {
+			if letters && !digits {
+				foundWord = true
+			}
+			letters, digits = false, false
+		}
+	}
+	if ascii {
+		if !foundWord && !(letters && !digits) {
+			return 0, false
+		}
+		limit := min(len(s), unitKept)
+		var h uint64 = fnvOffset64
+		for i := 0; i < limit; i++ {
+			c := s[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			h ^= uint64(c)
+			h *= fnvPrime64
+		}
+		return h, true
+	}
+	key, ok := unitKey(string(s))
+	if !ok {
+		return 0, false
+	}
+	return fnv64aString(key), true
+}
+
 // unitKey is what tells a unit apart from others, and whether it counts:
 // its words, without case or its closing stop. A unit with no word in it
 // — a brace, a rule, box drawing, a row of numbers or hex — is no
@@ -591,10 +764,35 @@ func unitKey(raw string) (string, bool) {
 // in it (Now, Writing, 好), not 0x00, v2 or a hash.
 func hasWord(s string) bool {
 	letters, digits := false, false
-	for _, c := range s + " " {
-		if unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' {
-			letters = letters || unicode.IsLetter(c)
-			digits = digits || unicode.IsDigit(c)
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			i++
+			if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+				letters = true
+				continue
+			}
+			if b >= '0' && b <= '9' {
+				digits = true
+				continue
+			}
+			if b == '_' {
+				continue
+			}
+			if letters && !digits {
+				return true
+			}
+			letters, digits = false, false
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		if unicode.IsLetter(c) {
+			letters = true
+			continue
+		}
+		if unicode.IsDigit(c) {
+			digits = true
 			continue
 		}
 		if letters && !digits {
@@ -602,5 +800,5 @@ func hasWord(s string) bool {
 		}
 		letters, digits = false, false
 	}
-	return false
+	return letters && !digits
 }

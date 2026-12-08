@@ -107,6 +107,12 @@ func TestValidateTOMLDefinitionsInGroups(t *testing.T) {
 	for name, bad := range map[string]string{
 		"a project twice":         "\n[projects.\"/Users/someone/workspace/projects/repo-00007\"]\ntrust_level = \"x\"\n",
 		"a key twice":             "\n[projects.\"/n\"]\na = 1\na = 2\n",
+		"a string key twice":      "\n[projects.\"/n\"]\ntrust_level = \"trusted\"\ntrust_level = \"untrusted\"\n",
+		"escaped dup key":         "\n[projects.\"/n\"]\na = \"x\"\n\"\\u0061\" = \"y\"\n",
+		"escaped dup project":     "\n[projects.\"\\u002fUsers/someone/workspace/projects/repo-00007\"]\ntrust_level = \"x\"\n",
+		"invalid utf8":            "\n[projects.\"/bad\"]\ntrust_level = \"ok\"\n# \xff\n",
+		"bad escape":              "\n[projects.\"/bad\"]\ntrust_level = \"\\q\"\n",
+		"many keys dup":           "\n[projects.\"/many\"]\nk0=\"a\"\nk1=\"a\"\nk2=\"a\"\nk3=\"a\"\nk4=\"a\"\nk5=\"a\"\nk6=\"a\"\nk7=\"a\"\nk8=\"a\"\nk3=\"b\"\n",
 		"a subtable then its key": "\n[projects.\"/m\".s]\nb = 1\n[projects.\"/m\"]\ns = 2\n",
 		"the rest's table twice":  "\n[features]\nz = 1\n",
 		"a bare projects table":   "\n[projects]\n\"/Users/someone/workspace/projects/repo-00003\" = 1\n",

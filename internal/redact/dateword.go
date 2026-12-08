@@ -130,19 +130,31 @@ func dateForms(y, m, d int, w string) string {
 	return `(?:` + strings.Join(forms, "|") + `|` + regexp.QuoteMeta(w) + `)`
 }
 
-var dateWords sync.Map // word → *regexp.Regexp, or nil for one that is no date
+var dateWords struct {
+	sync.Mutex
+	m map[string]*regexp.Regexp // word → *regexp.Regexp, or nil for one that is no date
+}
+
+const maxDateWords = 4096
 
 // dateWord is the pattern for the date the masked word w is, nil where it
 // is no date.
 func dateWord(w string) *regexp.Regexp {
-	if re, ok := dateWords.Load(w); ok {
-		return re.(*regexp.Regexp)
+	dateWords.Lock()
+	re, ok := dateWords.m[w]
+	dateWords.Unlock()
+	if ok {
+		return re
 	}
-	var re *regexp.Regexp
-	if y, m, d, ok := parseDateWord(w); ok {
+	if y, m, d, isDate := parseDateWord(w); isDate {
 		re = regexp.MustCompile(dateForms(y, m, d, w))
 	}
-	dateWords.Store(w, re)
+	dateWords.Lock()
+	if dateWords.m == nil || len(dateWords.m) >= maxDateWords {
+		dateWords.m = make(map[string]*regexp.Regexp)
+	}
+	dateWords.m[w] = re
+	dateWords.Unlock()
 	return re
 }
 

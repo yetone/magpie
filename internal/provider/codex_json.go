@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"unicode"
 	"unicode/utf16"
@@ -178,7 +179,16 @@ func (d *jsonReader) str() (any, bool) {
 	start := d.i
 	d.i++ // "
 	esc, wide := false, false
+	const ones, highs = 0x0101010101010101, 0x8080808080808080
 	for {
+		for d.i+8 <= len(d.b) {
+			x := binary.LittleEndian.Uint64(d.b[d.i:])
+			quote, slash := x^(ones*'"'), x^(ones*'\\')
+			if (x|(x-ones*0x20)|((quote-ones)&^quote)|((slash-ones)&^slash))&highs != 0 {
+				break
+			}
+			d.i += 8
+		}
 		for d.i < len(d.b) && jsonPlain[d.b[d.i]] {
 			d.i++
 		}

@@ -32,6 +32,26 @@ var codexFingerprintKey struct {
 // publishing a guessable hash. The key stays in Magpie's local config directory.
 func CodexPromptDigest(prompt string) string { return codexFingerprint("prompt", prompt) }
 
+func codexFingerprintWithHash(h hash.Hash, kind, text string) string {
+	if text == "" || h == nil {
+		return ""
+	}
+	h.Reset()
+	if len(kind) > 0 {
+		h.Write(unsafe.Slice(unsafe.StringData(kind), len(kind)))
+	}
+	var sep [1]byte
+	h.Write(sep[:])
+	h.Write(unsafe.Slice(unsafe.StringData(text), len(text)))
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	const prefix = "hmac-sha256:"
+	var out [len(prefix) + sha256.Size*2]byte
+	copy(out[:], prefix)
+	hex.Encode(out[len(prefix):], sum[:])
+	return string(out[:])
+}
+
 func codexFingerprint(kind, text string) string {
 	if text == "" {
 		return ""
@@ -43,23 +63,10 @@ func codexFingerprint(kind, text string) string {
 	ph, _ := codexHMACPool.Get().(*pooledCodexHMAC)
 	if ph == nil || !bytes.Equal(ph.key, key) {
 		ph = &pooledCodexHMAC{h: hmac.New(sha256.New, key), key: bytes.Clone(key)}
-	} else {
-		ph.h.Reset()
 	}
-	if len(kind) > 0 {
-		ph.h.Write(unsafe.Slice(unsafe.StringData(kind), len(kind)))
-	}
-	var sep [1]byte
-	ph.h.Write(sep[:])
-	ph.h.Write(unsafe.Slice(unsafe.StringData(text), len(text)))
-	var sum [sha256.Size]byte
-	ph.h.Sum(sum[:0])
+	out := codexFingerprintWithHash(ph.h, kind, text)
 	codexHMACPool.Put(ph)
-	const prefix = "hmac-sha256:"
-	var out [len(prefix) + sha256.Size*2]byte
-	copy(out[:], prefix)
-	hex.Encode(out[len(prefix):], sum[:])
-	return string(out[:])
+	return out
 }
 
 func codexTitleKey() []byte {

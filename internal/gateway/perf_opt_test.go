@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"hash/fnv"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -415,6 +417,117 @@ func BenchmarkRefusesHistoryToolsMiss(b *testing.B) {
 	for range b.N {
 		if refusesHistoryTools(errBody, names, false) {
 			b.Fatal("unexpected match")
+		}
+	}
+}
+
+func BenchmarkRunOnWordsAdversarial(b *testing.B) {
+	// Near-periodic 4096-byte unit (unitMost): naive O(N^2) period scan checks ~1024*4096 bytes.
+	s := strings.Repeat("a", unitMost-1) + "b"
+	b.SetBytes(int64(len(s)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, ok := runOnWords(s); ok {
+			b.Fatal("unexpected loop")
+		}
+	}
+}
+
+func TestMinBytePeriodMatchesBruteForce(t *testing.T) {
+	brute := func(s string) int {
+		for p := 1; 4*p <= len(s); p++ {
+			i := p
+			for i < len(s) && s[i] == s[i-p] {
+				i++
+			}
+			if i == len(s) {
+				return p
+			}
+		}
+		return 0
+	}
+	fixed := []string{
+		"", "a", "aa", "aaa", "aaaa", "aaaab", "abababab", "ababababa",
+		"abcabcabcab", "abcabcabcabc", strings.Repeat("中文", 4),
+		strings.Repeat("a", unitMost-1) + "b",
+		strings.Repeat("xyz12", 900), // exceeds stack [unitMost+8]
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 400 {
+		n := rng.IntN(64) + 1
+		alpha := rng.IntN(3) + 1
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte('a' + rng.IntN(alpha))
+		}
+		fixed = append(fixed, string(b))
+	}
+	for _, s := range fixed {
+		want := brute(s)
+		got := 0
+		if len(s) >= 4 {
+			if p := minBytePeriod(s); 4*p <= len(s) {
+				got = p
+			}
+		}
+		if got != want {
+			t.Fatalf("len=%d %q: got period %d, want %d", len(s), s[:min(len(s), 32)], got, want)
+		}
+	}
+}
+
+func TestUnitKeyHashBytesMatchesUnitKey(t *testing.T) {
+	cases := []string{
+		"", "   ", "12345", "0xdeadbeef", "v2", "Hello, World!..",
+		"  Now...  ", "Writing: ", "好。", "Hello 世界!", "a_b_c",
+		"a1_b2", "a1_b2 word", strings.Repeat("AbC", 120) + "!!!",
+		strings.Repeat("世", 120) + "。", "\u00a0Test\u00a0",
+	}
+	for _, s := range cases {
+		wantKey, wantOK := unitKey(s)
+		var wantSum uint64
+		if wantOK {
+			h := fnv.New64a()
+			h.Write([]byte(wantKey))
+			wantSum = h.Sum64()
+		}
+		gotSum, gotOK := unitKeyHashBytes([]byte(s))
+		if gotOK != wantOK || (wantOK && gotSum != wantSum) {
+			t.Errorf("%q: got (%#x, %v), want (%#x, %v)", s[:min(len(s), 32)], gotSum, gotOK, wantSum, wantOK)
+		}
+	}
+}
+
+func TestTitlePromptDigestFastMatchesGJSON(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	titleTestKey(t)
+	cases := [][]byte{
+		[]byte(`{}`),
+		[]byte(`{"input":null}`),
+		[]byte(`{"input":"not-array"}`),
+		[]byte(`{"input":[]}`),
+		[]byte(`{"input":[{"role":"developer","content":"sys"},{"role":"user","content":"<environment_context>x</environment_context>"},{"role":"user","content":"  hello world \n"}]}`),
+		[]byte(`{"input":[{"content":"content-before-role","role":"user"}]}`),
+		[]byte(`{"input":[{"role":"assistant","content":"hi"},{"role":"user","content":"late"}]}`),
+		[]byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"part1 "},{"type":"input_text","text":"part2"}]}]}`),
+		[]byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"escaped \"quote\"\nline"}]}]}`),
+		[]byte(`{"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,abc"}]}]}`),
+		[]byte(`{"\u0069nput":[{"role":"user","content":"escaped top key"}]}`),
+		[]byte(`{"input":[{"role":"user","content":"first"},{"role":"user","content":"second"}],"input":[{"role":"user","content":"dup"}]}`),
+		[]byte(`{"input":[123,null,{"role":"user","content":42}]}`),
+		imageLinkBody("explain this screenshot", 1),
+		imageLinkBody("two images", 2),
+		[]byte(`{"input":[{"role":"user","content":"You are a helpful assistant. You will be presented with a user prompt, write a title.\n\nUser prompt:\n  my prompt  "}]}`),
+		[]byte(`{"input":[{"role":"user","content":"incomplete`),
+	}
+	for i, body := range cases {
+		for _, title := range []bool{false, true} {
+			got := titlePromptDigest(body, title)
+			want := titlePromptDigestGJSON(body, title)
+			if got != want {
+				t.Errorf("case %d (title=%v): got %q, want %q for %s", i, title, got, want, string(body[:min(len(body), 80)]))
+			}
 		}
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestWriteJSONEscapedMatchesEncoder(t *testing.T) {
@@ -196,6 +198,282 @@ func BenchmarkRestoreShapes(b *testing.B) {
 		mu.RUnlock()
 		if len(out) == 0 || put["userfake07"] != 1 || put["sk_fake_key_0000_xxxxxxxxxxxx"] != 1 {
 			b.Fatalf("unexpected restore: len=%d put=%v", len(out), put)
+		}
+	}
+}
+
+func BenchmarkOutsideEscapesLarge(b *testing.B) {
+	s := strings.Repeat(`{"line":"hello\nworld\u00e9\\path"},`, 8000)
+	base := []span{
+		{start: 15, end: 22, kind: "TERM"},
+		{start: len(s)/2 + 3, end: len(s)/2 + 12, kind: "SECRET"},
+		{start: len(s) - 20, end: len(s) - 5, kind: "EMAIL"},
+	}
+	buf := make([]span, len(base))
+	b.SetBytes(int64(len(s)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		copy(buf, base)
+		_ = outsideEscapes(s, buf[:len(base)])
+	}
+}
+
+func BenchmarkInStringsLarge(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString(`{"items":[`)
+	for i := range 2000 {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		fmt.Fprintf(&sb, `{"cmd":"export FOO_%d=bar\\nbaz","n":%d}`, i, i)
+	}
+	sb.WriteString(`]}`)
+	s := sb.String()
+	base := []span{
+		{start: 20, end: 40, kind: "SECRET"},
+		{start: len(s) / 2, end: len(s)/2 + 18, kind: "SECRET"},
+		{start: len(s) - 25, end: len(s) - 2, kind: "SECRET"},
+	}
+	buf := make([]span, len(base))
+	b.SetBytes(int64(len(s)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		copy(buf, base)
+		_ = inStrings(s, buf[:len(base)])
+	}
+}
+
+func BenchmarkWordsAnyCaseLarge(b *testing.B) {
+	s := strings.Repeat("The quick brown fox jumps over the lazy dog in production logs.\n", 2000) + "SecretProjectAlpha appeared once.\n"
+	opts := Options{
+		Words:        []string{"secretprojectalpha", "internalcodename", "acmecorporation", "phantomgateway"},
+		WordsAnyCase: true,
+		WordsWhole:   true,
+	}
+	b.SetBytes(int64(len(s)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		out, n := mask(s, opts, tag, false)
+		if n != 1 || len(out) == 0 {
+			b.Fatalf("n=%d len=%d", n, len(out))
+		}
+	}
+}
+
+func TestOutsideEscapesMatchesReference(t *testing.T) {
+	ref := func(s string, found []span) []span {
+		if len(found) == 0 || strings.IndexByte(s, '\\') < 0 {
+			return found
+		}
+		type edges struct{ from, to int }
+		esc := make([]edges, len(s)+1)
+		for i := 0; i < len(s); i++ {
+			if s[i] != '\\' {
+				continue
+			}
+			n := 2
+			if i+1 < len(s) && s[i+1] == 'u' {
+				n = 6
+			}
+			end := min(i+n, len(s))
+			for j := i + 1; j < end; j++ {
+				esc[j] = edges{i + 1, end + 1}
+			}
+			i = end - 1
+		}
+		out := found[:0]
+		for _, f := range found {
+			if e := esc[f.start]; e.to > 0 {
+				f.start = e.to - 1
+			}
+			if e := esc[f.end]; e.from > 0 {
+				f.end = e.from - 1
+			}
+			if f.start < f.end {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	rng := rand.New(rand.NewPCG(7, 11))
+	samples := []string{
+		`plain text`,
+		`\\n\\\n\\u0061\u0061\u12\`,
+		`a\u\nb\u1234\n`,
+		strings.Repeat(`\`, 1500) + `n secret`, // triggers linear fallback > 1024 backslashes
+		`ok ` + strings.Repeat(`\`, 1500) + `u0041 tail`,
+	}
+	alphabet := []byte{'a', 'b', '\\', 'u', 'n', '"', '0'}
+	for range 200 {
+		b := make([]byte, rng.IntN(40)+1)
+		for i := range b {
+			b[i] = alphabet[rng.IntN(len(alphabet))]
+		}
+		samples = append(samples, string(b))
+	}
+	for _, s := range samples {
+		var found []span
+		for range 12 {
+			a := rng.IntN(len(s) + 1)
+			b := rng.IntN(len(s) + 1)
+			if a > b {
+				a, b = b, a
+			}
+			found = append(found, span{start: a, end: b, kind: "SECRET"})
+		}
+		got := outsideEscapes(s, slices.Clone(found))
+		want := ref(s, slices.Clone(found))
+		if !slices.Equal(got, want) {
+			t.Fatalf("outsideEscapes mismatch on len=%d:\n got %+v\nwant %+v", len(s), got, want)
+		}
+	}
+}
+
+func TestInStringsMatchesReference(t *testing.T) {
+	ref := func(s string, found []span) []span {
+		if len(found) == 0 || !json.Valid([]byte(s)) {
+			return found
+		}
+		in := make([]int32, len(s))
+		n := int32(0)
+		for i := 0; i < len(s); i++ {
+			if s[i] != '"' {
+				continue
+			}
+			n++
+			j := i + 1
+			for ; j < len(s) && s[j] != '"'; j++ {
+				in[j] = n
+				if s[j] == '\\' && j+1 < len(s) {
+					j++
+					in[j] = n
+				}
+			}
+			i = j
+		}
+		out := found[:0]
+		for _, f := range found {
+			a := f.start
+			for a < f.end && in[a] == 0 {
+				a++
+			}
+			if a == f.end {
+				if bareValue(s, f.start, f.end) {
+					f.bare = true
+					out = append(out, f)
+				}
+				continue
+			}
+			b := a
+			for b < f.end && in[b] == in[a] {
+				b++
+			}
+			f.start, f.end = a, b
+			out = append(out, f)
+		}
+		return out
+	}
+	samples := []string{
+		`{"empty":"","k":"v\"q\\","num":12345,"arr":[1,true,"a",""]}`,
+		`not json at all`,
+		`{"cmd":"export DB_PASSWORD=Hunt3r!","n":99,"x":"foo"}`,
+	}
+	rng := rand.New(rand.NewPCG(13, 17))
+	for _, s := range samples {
+		for _, count := range []int{5, 70} { // exercise both bitmask/stack and heap paths
+			found := make([]span, count)
+			for i := range count {
+				a := rng.IntN(len(s) + 1)
+				b := rng.IntN(len(s) + 1)
+				if a > b {
+					a, b = b, a
+				}
+				found[i] = span{start: a, end: b, kind: "SECRET"}
+			}
+			got := inStrings(s, slices.Clone(found))
+			want := ref(s, slices.Clone(found))
+			if !slices.Equal(got, want) {
+				t.Fatalf("inStrings mismatch (count=%d) on %s:\n got %+v\nwant %+v", count, s, got, want)
+			}
+		}
+	}
+}
+
+func TestCrossScriptASCIIFoldComplete(t *testing.T) {
+	for r := rune(0); r < 0x80; r++ {
+		f := unicode.SimpleFold(r)
+		for f != r {
+			if f >= 0x80 && !hasCrossScriptASCIIFold(string(byte(r))) {
+				t.Fatalf("ASCII %q (%U) folds to non-ASCII %U without being in hasCrossScriptASCIIFold", r, r, f)
+			}
+			f = unicode.SimpleFold(f)
+		}
+	}
+}
+
+func TestWordsAnyCaseMatchesRegexp(t *testing.T) {
+	texts := []string{
+		"Alpha beta ALPHA aLpHa alpha1 _alpha",
+		"Kelvin \u212aelvin and long \u017fecret with 中文 alpha 词",
+		strings.Repeat("x", 4094) + "AbCd" + strings.Repeat("y", 4096) + "aBcD",
+		"123-ABC 123-abc 0.123-abc",
+	}
+	words := []string{"alpha", "kelvin", "secret", "abcd", "123-abc", "中文"}
+	for _, s := range texts {
+		for _, w := range words {
+			for _, whole := range []bool{false, true} {
+				got, gn := mask(s, Options{Words: []string{w}, WordsAnyCase: true, WordsWhole: whole}, tag, false)
+				// Compare directly against regexp anyCase.
+				re := anyCase(w)
+				var wantSpans []span
+				for i := 0; i <= len(s); {
+					m := re.FindStringIndex(s[i:])
+					if m == nil {
+						break
+					}
+					a, b := i+m[0], i+m[1]
+					if whole && !wholeWord(s, a, b) {
+						i = a + 1
+						for i < len(s) && s[i]&0xc0 == 0x80 {
+							i++
+						}
+						continue
+					}
+					wantSpans = append(wantSpans, span{a, b, "TERM", ByWord, 0, false})
+					i = max(b, a+1)
+				}
+				want, wn := apply(s, wantSpans, tag, Options{Words: []string{w}, WordsAnyCase: true, WordsWhole: whole})
+				if gn != wn || got != want {
+					t.Errorf("mask(%q, w=%q, whole=%v): got (%d, %q), want (%d, %q)", s[:min(len(s), 24)], w, whole, gn, got[:min(len(got), 24)], wn, want[:min(len(want), 24)])
+				}
+			}
+		}
+	}
+}
+
+func TestSecretNameMatchesRegexp(t *testing.T) {
+	names := []string{
+		"", "a", "id", "key", "KEY", "pass", "PASS", "db_pass", "DB_PASS", "bypass",
+		"password", "MyPasswd", "passphrase", "client_secret", "access_token",
+		"max_tokens", "prompt_tokens", "token_count", "total_token_count", "tokens",
+		"apikey", "api_key", "api-key", "x-api-key", "accessKey", "access-key", "access_key",
+		"private_key", "private-key", "privatekey", "priv_key", "priv-key", "privkey",
+		"public_key", "cache_key", "sort_key", "monkey_api_key", "key_api",
+		"credential", "credentials", "Authorization", "authorisation", "Set-Cookie", "cookie",
+		"type", "role", "content", "model", "status", "arguments", "encrypted_content",
+		"api_\u212aey", "\u017fecret", "中文_token",
+		strings.Repeat("x", 140) + "_secret",
+		strings.Repeat("x", 140) + "_tokens",
+	}
+	for _, name := range names {
+		got := SecretName(name)
+		low := strings.ToLower(name)
+		want := secretName.MatchString(low) && !strings.HasSuffix(low, "tokens") && !strings.HasSuffix(low, "token_count")
+		if got != want {
+			t.Errorf("SecretName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

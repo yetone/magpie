@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -25,11 +26,105 @@ func scrubbed(kind, _ string) string { return "[REDACTED:" + kind + "]" }
 // ends in key is not — a sort key, a cache key, a public key hold no secret.
 var secretName = lazyre.New(`(?i)` + secretNames.pattern() + `|authori[sz]ation|cookie|^key$|^pass$|_pass$`)
 
+const (
+	maskPass       = uint32(1)<<('p'-'a') | 1<<('a'-'a') | 1<<('s'-'a')
+	maskSecret     = uint32(1)<<('s'-'a') | 1<<('e'-'a') | 1<<('c'-'a') | 1<<('r'-'a') | 1<<('t'-'a')
+	maskToken      = uint32(1)<<('t'-'a') | 1<<('o'-'a') | 1<<('k'-'a') | 1<<('e'-'a') | 1<<('n'-'a')
+	maskKey        = uint32(1)<<('k'-'a') | 1<<('e'-'a') | 1<<('y'-'a')
+	maskCredential = uint32(1)<<('c'-'a') | 1<<('r'-'a') | 1<<('e'-'a') | 1<<('d'-'a') | 1<<('n'-'a') | 1<<('t'-'a') | 1<<('i'-'a') | 1<<('a'-'a') | 1<<('l'-'a')
+	maskAuthori    = uint32(1)<<('a'-'a') | 1<<('u'-'a') | 1<<('t'-'a') | 1<<('h'-'a') | 1<<('o'-'a') | 1<<('r'-'a') | 1<<('i'-'a') | 1<<('n'-'a')
+	maskCookie     = uint32(1)<<('c'-'a') | 1<<('o'-'a') | 1<<('k'-'a') | 1<<('i'-'a') | 1<<('e'-'a')
+)
+
 // SecretName says a field or header called name holds a secret: a token,
 // key, password or cookie — not a count of tokens (max_tokens).
 func SecretName(name string) bool {
-	n := strings.ToLower(name)
-	return secretName.MatchString(n) && !strings.HasSuffix(n, "tokens") && !strings.HasSuffix(n, "token_count")
+	if len(name) < 3 {
+		return false
+	}
+	var stack [128]byte
+	var buf []byte
+	if len(name) <= len(stack) {
+		buf = stack[:len(name)]
+	} else {
+		buf = make([]byte, len(name))
+	}
+	var letters uint32
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 0x80 {
+			n := strings.ToLower(name)
+			return secretName.MatchString(n) && !strings.HasSuffix(n, "tokens") && !strings.HasSuffix(n, "token_count")
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c >= 'a' && c <= 'z' {
+			letters |= 1 << (c - 'a')
+		}
+		buf[i] = c
+	}
+	// Quick reject via 26-bit letter mask before any substring check.
+	if letters&maskKey != maskKey &&
+		letters&maskPass != maskPass &&
+		letters&maskToken != maskToken &&
+		letters&maskSecret != maskSecret &&
+		letters&maskCookie != maskCookie &&
+		letters&maskAuthori != maskAuthori &&
+		letters&maskCredential != maskCredential {
+		return false
+	}
+	n := unsafe.String(unsafe.SliceData(buf), len(buf))
+	if strings.HasSuffix(n, "tokens") || strings.HasSuffix(n, "token_count") {
+		return false
+	}
+	if letters&maskKey == maskKey {
+		if n == "key" || hasPrefixedKey(n) {
+			return true
+		}
+	}
+	if letters&maskPass == maskPass {
+		if n == "pass" || strings.HasSuffix(n, "_pass") ||
+			strings.Contains(n, "password") || strings.Contains(n, "passwd") || strings.Contains(n, "passphrase") {
+			return true
+		}
+	}
+	if letters&maskToken == maskToken && strings.Contains(n, "token") {
+		return true
+	}
+	if letters&maskSecret == maskSecret && strings.Contains(n, "secret") {
+		return true
+	}
+	if letters&maskCookie == maskCookie && strings.Contains(n, "cookie") {
+		return true
+	}
+	if letters&maskAuthori == maskAuthori && (strings.Contains(n, "authorization") || strings.Contains(n, "authorisation")) {
+		return true
+	}
+	if letters&maskCredential == maskCredential && strings.Contains(n, "credential") {
+		return true
+	}
+	return false
+}
+
+func hasPrefixedKey(n string) bool {
+	for off := 0; off < len(n); {
+		k := strings.Index(n[off:], "key")
+		if k < 0 {
+			return false
+		}
+		pos := off + k
+		p := pos
+		if p > 0 && (n[p-1] == '_' || n[p-1] == '-') {
+			p--
+		}
+		pre := n[:p]
+		if strings.HasSuffix(pre, "api") || strings.HasSuffix(pre, "access") || strings.HasSuffix(pre, "private") || strings.HasSuffix(pre, "priv") {
+			return true
+		}
+		off = pos + 3
+	}
+	return false
 }
 
 // Scrub takes the secrets Mask finds out of s.
@@ -41,7 +136,7 @@ func Scrub(s string) string {
 	// alone: a result is kept under the knownGen it was made at, and none
 	// made before a value became known is used again.
 	gen := knownGen.Load()
-	k := sha256.Sum256([]byte(s))
+	k := sha256.Sum256(unsafe.Slice(unsafe.StringData(s), len(s)))
 	if out, ok := scrubMemo.get(k, gen, s); ok {
 		return out
 	}
@@ -211,7 +306,7 @@ func ScrubJSON(body []byte) []byte {
 }
 
 func scrubJSON(b []byte) ([]byte, bool) {
-	return walk(b, func(_, key, s string) string {
+	return walkNoPath(b, func(key, s string) string {
 		switch {
 		case dataURL(s):
 			return s

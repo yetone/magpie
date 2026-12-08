@@ -151,6 +151,7 @@ func TestEveryWordHasZh(t *testing.T) {
 	if len(all) < 300 {
 		t.Fatalf("read only %d words from the source", len(all))
 	}
+	zh := zhWords()
 	for _, s := range all {
 		w, ok := zh[s]
 		if !ok || strings.TrimSpace(w) == "" && strings.TrimSpace(s) != "" {
@@ -181,7 +182,7 @@ func TestEveryWordHasZh(t *testing.T) {
 }
 
 func TestZhDateLayout(t *testing.T) {
-	if got := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC).Format(zh["Jan 2"]); got != "3月4日" {
+	if got := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC).Format(zhWords()["Jan 2"]); got != "3月4日" {
 		t.Fatalf("zh's Jan 2 layout gives %q", got)
 	}
 }

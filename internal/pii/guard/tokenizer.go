@@ -342,62 +342,69 @@ func (t *tokenizer) transform(s string) (string, bool) {
 // tokenizers library finds it (on a tie the split found first), with a
 // run of characters no piece has as one <unk>.
 func (t *tokenizer) unigram(out []token, word []nchar) []token {
-	var sb strings.Builder
-	at := make([]int, 0, len(word)+1) // byte offset of each character
+	n := len(word)
+	if n == 0 {
+		return out
+	}
+	var atStack [64]int
+	at := atStack[:0]
+	if n+1 > len(atStack) {
+		at = make([]int, 0, n+1)
+	}
+	var bufStack [128]byte
+	buf := bufStack[:0]
 	for _, c := range word {
-		at = append(at, sb.Len())
-		sb.WriteRune(c.r)
+		at = append(at, len(buf))
+		buf = utf8.AppendRune(buf, c.r)
 	}
-	s := sb.String()
-	at = append(at, len(s))
-	charAt := make(map[int]int, len(at))
-	for i, b := range at {
-		charAt[b] = i
-	}
+	at = append(at, len(buf))
 	type node struct {
 		score float64
 		from  int
 		id    int
 		set   bool
 	}
-	best := make([]node, len(s)+1)
+	var bestStack [64]node
+	var best []node
+	if n+1 <= len(bestStack) {
+		best = bestStack[:n+1]
+	} else {
+		best = make([]node, n+1)
+	}
 	best[0].set = true
-	for ci := 0; ci < len(word); ci++ {
-		from := at[ci]
-		if !best[from].set {
+	for ci := 0; ci < n; ci++ {
+		if !best[ci].set {
 			continue
 		}
-		base := best[from].score
+		from := at[ci]
+		base := best[ci].score
 		single := false
-		mb := at[ci+1] - from
-		for cj := ci + 1; cj <= len(word) && at[cj]-from <= t.maxLen; cj++ {
-			to := at[cj]
-			id, ok := t.pieces[s[from:to]]
+		for cj := ci + 1; cj <= n && at[cj]-from <= t.maxLen; cj++ {
+			id, ok := t.pieces[string(buf[from:at[cj]])]
 			if !ok {
 				continue
 			}
 			c := base + t.scores[id]
-			if n := &best[to]; !n.set || c > n.score {
-				*n = node{c, from, id, true}
+			if nd := &best[cj]; !nd.set || c > nd.score {
+				*nd = node{c, ci, id, true}
 			}
-			if to-from == mb {
+			if cj == ci+1 {
 				single = true
 			}
 		}
 		if !single {
-			to := from + mb
 			c := base + t.unkCost
-			if n := &best[to]; !n.set || c > n.score {
-				*n = node{c, from, t.unk, true}
+			if nd := &best[ci+1]; !nd.set || c > nd.score {
+				*nd = node{c, ci, t.unk, true}
 			}
 		}
 	}
-	var rev []token
-	for to := len(s); to > 0; {
-		n := best[to]
-		a, b := charAt[n.from], charAt[to]
-		rev = append(rev, token{n.id, word[a].s, word[b-1].e})
-		to = n.from
+	var revStack [64]token
+	rev := revStack[:0]
+	for cj := n; cj > 0; {
+		nd := best[cj]
+		rev = append(rev, token{nd.id, word[nd.from].s, word[cj-1].e})
+		cj = nd.from
 	}
 	for i := len(rev) - 1; i >= 0; i-- {
 		tk := rev[i]

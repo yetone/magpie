@@ -2,6 +2,8 @@ package edit
 
 import (
 	"bytes"
+	"unicode/utf8"
+	"unsafe"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -104,6 +106,149 @@ func tomlUnder(raw []byte, name string, group bool) (rest []byte, groups map[str
 	return out, groups, bare
 }
 
+// validateTOMLProjectsFast checks a file with many flat [projects."..."]
+// tables containing only single-segment string or boolean keys in a single
+// unstable.Parser pass, avoiding batch toml.Unmarshal allocations. Any table
+// nesting, array table, dotted key, non-string/bool value, duplicate key or
+// table, or parse/UTF-8 error returns false so the caller falls back to the
+// full toml.Unmarshal check and preserves its exact error.
+func validateTOMLProjectsFast(data []byte) bool {
+	if len(data) < 2048 || !bytes.Contains(data, []byte("projects")) || !utf8.Valid(data) {
+		return false
+	}
+	var p unstable.Parser
+	p.Reset(data)
+	var rest []byte
+	kept := 0
+	inProject := false
+	seenProj := make(map[string]struct{}, min(max(len(data)/96, 64), 32768))
+	var smallKeys [8]string
+	nSmall := 0
+	var curKeys map[string]struct{}
+
+	zeroCopyKey := func(node *unstable.Node) string {
+		off, n := int(node.Raw.Offset), int(node.Raw.Length)
+		if off >= 0 && n >= 0 && off <= len(data)-n {
+			raw := data[off : off+n]
+			if len(raw) == len(node.Data) && bytes.Equal(raw, node.Data) {
+				return unsafe.String(unsafe.SliceData(raw), len(raw))
+			}
+			if len(raw) == len(node.Data)+2 && (raw[0] == '"' || raw[0] == '\'') && raw[len(raw)-1] == raw[0] && bytes.Equal(raw[1:len(raw)-1], node.Data) {
+				return unsafe.String(unsafe.SliceData(raw[1:len(raw)-1]), len(node.Data))
+			}
+		}
+		return string(node.Data)
+	}
+
+	for p.NextExpression() {
+		e := p.Expression()
+		switch e.Kind {
+		case unstable.Table:
+			keys := e.Key()
+			if !keys.Next() {
+				return false
+			}
+			first := keys.Node()
+			at := bytes.LastIndexByte(data[:first.Raw.Offset], '\n') + 1
+			if string(first.Data) != "projects" {
+				inProject = false
+				if kept < 0 {
+					kept = at
+				}
+				continue
+			}
+			if !keys.Next() {
+				return false // bare [projects]
+			}
+			second := keys.Node()
+			if keys.Next() {
+				return false // nested [projects.k.sub]
+			}
+			if kept >= 0 {
+				rest = append(rest, data[kept:at]...)
+				kept = -1
+			}
+			if _, dup := seenProj[string(second.Data)]; dup {
+				return false
+			}
+			seenProj[zeroCopyKey(second)] = struct{}{}
+			inProject = true
+			nSmall = 0
+			if len(curKeys) > 0 {
+				clear(curKeys)
+			}
+		case unstable.ArrayTable:
+			keys := e.Key()
+			if !keys.Next() {
+				return false
+			}
+			first := keys.Node()
+			if string(first.Data) == "projects" {
+				return false
+			}
+			inProject = false
+			if kept < 0 {
+				kept = bytes.LastIndexByte(data[:first.Raw.Offset], '\n') + 1
+			}
+		case unstable.KeyValue:
+			if !inProject {
+				continue
+			}
+			val := e.Value()
+			if val.Kind != unstable.String && val.Kind != unstable.Bool {
+				return false
+			}
+			keys := e.Key()
+			if !keys.Next() {
+				return false
+			}
+			kNode := keys.Node()
+			if keys.Next() {
+				return false // dotted key inside project table
+			}
+			zk := zeroCopyKey(kNode)
+			if curKeys != nil {
+				if _, dup := curKeys[zk]; dup {
+					return false
+				}
+				curKeys[zk] = struct{}{}
+			} else {
+				for i := 0; i < nSmall; i++ {
+					if smallKeys[i] == zk {
+						return false
+					}
+				}
+				if nSmall < len(smallKeys) {
+					smallKeys[nSmall] = zk
+					nSmall++
+				} else {
+					curKeys = make(map[string]struct{}, 16)
+					for i := 0; i < nSmall; i++ {
+						curKeys[smallKeys[i]] = struct{}{}
+					}
+					curKeys[zk] = struct{}{}
+				}
+			}
+		default:
+			if inProject {
+				return false
+			}
+		}
+	}
+	if p.Error() != nil || len(seenProj) <= 64 {
+		return false
+	}
+	if kept >= 0 {
+		rest = append(rest, data[kept:]...)
+	}
+	var top map[string]any
+	if toml.Unmarshal(rest, &top) != nil {
+		return false
+	}
+	_, set := top["projects"]
+	return !set
+}
+
 // validateTOMLDefinitions is toml.Unmarshal's check of data's definitions
 // (no key or table defined twice). With many [projects."…"] tables, as a
 // config of Codex's has, the rest of the file and each project's tables
@@ -112,6 +257,9 @@ func tomlUnder(raw []byte, name string, group bool) (rest []byte, groups map[str
 // where they could clash, or any error, is decoded whole, so the error
 // is the one the whole file gives.
 func validateTOMLDefinitions(data []byte) error {
+	if validateTOMLProjectsFast(data) {
+		return nil
+	}
 	if rest, groups, bare := tomlUnder(data, "projects", true); len(groups) > 64 && !bare {
 		var top map[string]any
 		ok := toml.Unmarshal(rest, &top) == nil

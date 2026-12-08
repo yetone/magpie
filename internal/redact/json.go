@@ -959,6 +959,141 @@ func walk(b []byte, fn func(path, key, s string) string) (out []byte, ok bool) {
 	return out, true
 }
 
+// walkNoPath is walk for callers that do not use the dotted path.
+// Unescaped key and s values alias b via unsafe.String and must not be
+// retained past fn's return.
+func walkNoPath(b []byte, fn func(key, s string) string) (out []byte, ok bool) {
+	w := walkerNoPath{in: b, fn: fn}
+	i, good := w.value(w.ws(0), "")
+	if !good || w.ws(i) != len(b) {
+		return b, false
+	}
+	if w.last == 0 {
+		return b, true
+	}
+	w.out.Write(b[w.last:])
+	out = w.out.Bytes()
+	if cap(out)-len(out) > len(out)/8 {
+		out = bytes.Clone(out)
+	}
+	return out, true
+}
+
+type walkerNoPath struct {
+	in   []byte
+	out  bytes.Buffer
+	last int
+	fn   func(key, s string) string
+}
+
+func (w *walkerNoPath) ws(i int) int {
+	for i < len(w.in) && (w.in[i] == ' ' || w.in[i] == '\t' || w.in[i] == '\n' || w.in[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+func (w *walkerNoPath) value(i int, key string) (int, bool) {
+	if i >= len(w.in) {
+		return i, false
+	}
+	switch w.in[i] {
+	case '{':
+		i = w.ws(i + 1)
+		if i < len(w.in) && w.in[i] == '}' {
+			return i + 1, true
+		}
+		for {
+			if i >= len(w.in) || w.in[i] != '"' {
+				return i, false
+			}
+			end, esc, ok := scanStr(w.in, i)
+			if !ok {
+				return i, false
+			}
+			var k string
+			if !esc {
+				raw := w.in[i+1 : end-1]
+				k = unsafe.String(unsafe.SliceData(raw), len(raw))
+			} else if k, ok = unquoteJSONString(w.in[i:end]); !ok {
+				return i, false
+			}
+			i = w.ws(end)
+			if i >= len(w.in) || w.in[i] != ':' {
+				return i, false
+			}
+			if i, ok = w.value(w.ws(i+1), k); !ok {
+				return i, false
+			}
+			i = w.ws(i)
+			if i < len(w.in) && w.in[i] == ',' {
+				i = w.ws(i + 1)
+				continue
+			}
+			if i < len(w.in) && w.in[i] == '}' {
+				return i + 1, true
+			}
+			return i, false
+		}
+	case '[':
+		i = w.ws(i + 1)
+		if i < len(w.in) && w.in[i] == ']' {
+			return i + 1, true
+		}
+		for {
+			var ok bool
+			if i, ok = w.value(i, key); !ok {
+				return i, false
+			}
+			i = w.ws(i)
+			if i < len(w.in) && w.in[i] == ',' {
+				i = w.ws(i + 1)
+				continue
+			}
+			if i < len(w.in) && w.in[i] == ']' {
+				return i + 1, true
+			}
+			return i, false
+		}
+	case '"':
+		end, esc, ok := scanStr(w.in, i)
+		if !ok {
+			return i, false
+		}
+		var s string
+		if !esc {
+			raw := w.in[i+1 : end-1]
+			s = unsafe.String(unsafe.SliceData(raw), len(raw))
+		} else if s, ok = unquoteJSONString(w.in[i:end]); !ok {
+			return i, false
+		}
+		if t := w.fn(key, s); t != s {
+			if w.out.Cap() == 0 {
+				w.out.Grow(len(w.in) + len(w.in)/16 + 64)
+			}
+			w.out.Write(w.in[w.last:i])
+			w.out.WriteByte('"')
+			writeJSONEscaped(&w.out, t)
+			w.out.WriteByte('"')
+			w.last = end
+		}
+		return end, true
+	default:
+		j := i
+		for j < len(w.in) {
+			c := w.in[j]
+			if c == ',' || c == ']' || c == '}' || c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+				break
+			}
+			j++
+		}
+		if j == i {
+			return i, false
+		}
+		return j, true
+	}
+}
+
 type walker struct {
 	in   []byte
 	out  bytes.Buffer

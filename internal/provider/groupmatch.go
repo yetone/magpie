@@ -72,6 +72,74 @@ func (b backtracking) MatchString(s string) bool {
 	return err == nil && ok
 }
 
+// asciiStarMatcher matches an ASCII glob pattern ("*" only, never crossing
+// '\n') case-insensitively without compiling a regexp. Any non-ASCII target
+// falls back to RE2 so Unicode simple case folding (e.g. 'k' <-> U+212A,
+// 's' <-> U+017F) stays identical to regexp "(?i)^...$".
+type asciiStarMatcher string
+
+func (m asciiStarMatcher) MatchString(s string) bool {
+	if isASCIIString(s) {
+		return asciiStarMatchFold(string(m), s)
+	}
+	return compileGlobRegexp(string(m)).MatchString(s)
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiFoldEq(a, b byte) bool {
+	if a == b {
+		return true
+	}
+	if a >= 'A' && a <= 'Z' {
+		a += 'a' - 'A'
+	}
+	if b >= 'A' && b <= 'Z' {
+		b += 'a' - 'A'
+	}
+	return a == b
+}
+
+func asciiStarMatchFold(pat, s string) bool {
+	pi, si := 0, 0
+	star, match := -1, 0
+	for si < len(s) {
+		if pi < len(pat) && pat[pi] == '*' {
+			star = pi
+			match = si
+			pi++
+		} else if pi < len(pat) && asciiFoldEq(pat[pi], s[si]) {
+			pi++
+			si++
+		} else if star >= 0 && s[match] != '\n' {
+			match++
+			si = match
+			pi = star + 1
+		} else {
+			return false
+		}
+	}
+	for pi < len(pat) && pat[pi] == '*' {
+		pi++
+	}
+	return pi == len(pat)
+}
+
+func compileGlobRegexp(p string) *regexp.Regexp {
+	parts := strings.Split(p, "*")
+	for i, s := range parts {
+		parts[i] = regexp.QuoteMeta(s)
+	}
+	return regexp.MustCompile("(?i)^" + strings.Join(parts, ".*") + "$")
+}
+
 // compilePattern is a pattern as the regexp it means. A glob's "*" is any
 // run of characters, "/" too, and the rest is the id as spelt, in any case
 // ("openrouter/*:free", "*-free"); a regexp must match the whole id, in any
@@ -96,11 +164,10 @@ func compilePattern(p string) (matcher, error) {
 		y.MatchTimeout = patternTimeout
 		return backtracking{y}, nil
 	}
-	parts := strings.Split(p, "*")
-	for i, s := range parts {
-		parts[i] = regexp.QuoteMeta(s)
+	if isASCIIString(p) {
+		return asciiStarMatcher(p), nil
 	}
-	return regexp.MustCompile("(?i)^" + strings.Join(parts, ".*") + "$"), nil
+	return compileGlobRegexp(p), nil
 }
 
 // rule is a group's pattern compiled: the ids it matches, and with free
@@ -162,8 +229,18 @@ func CleanPatterns(in []string) ([]string, error) {
 // A free rule's scope is matched (FreePrefix): the flag is the model's,
 // not its id's, and a caller asks this of a model the rule took.
 func PatternMatches(pattern, id string) bool {
-	r, err := compileRule(pattern)
-	return err == nil && r.ids.MatchString(id)
+	if scope, free := strings.CutPrefix(pattern, FreePrefix); free {
+		scope = strings.TrimSpace(scope)
+		if scope == "" || strings.HasPrefix(scope, FreePrefix) {
+			return false
+		}
+		pattern = scope
+	}
+	if !strings.HasPrefix(pattern, RegexpPrefix) && isASCIIString(pattern) && isASCIIString(id) {
+		return asciiStarMatchFold(pattern, id)
+	}
+	r, err := compilePattern(pattern)
+	return err == nil && r.MatchString(id)
 }
 
 // matchesIn are the models g's patterns match among entries — the models

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"container/list"
 	"net/http"
 	"strings"
@@ -110,6 +111,13 @@ func titleUserText(content gjson.Result, title bool) string {
 // Codex's recognized image wrapper is supported; unfamiliar media or title
 // templates stay unassociated. Callers parse outside the prompt-cache lock.
 func titlePromptDigest(body []byte, title bool) string {
+	if digest, ok := titlePromptDigestFast(body, title); ok {
+		return digest
+	}
+	return titlePromptDigestGJSON(body, title)
+}
+
+func titlePromptDigestGJSON(body []byte, title bool) string {
 	var digest string
 	i := 0
 	input := getIn(body, "input")
@@ -150,6 +158,450 @@ func titlePromptDigest(body []byte, title bool) string {
 		return false
 	})
 	return digest
+}
+
+func isSkippedTitlePrompt(text string) bool {
+	return strings.HasPrefix(text, "<environment_context>") ||
+		strings.HasPrefix(text, "<user_instructions>") ||
+		strings.HasPrefix(text, "# AGENTS.md instructions for ") ||
+		strings.HasPrefix(text, "<external_codex_apps_open_page>")
+}
+
+func finishTitlePromptText(rawText string, title bool) (digest string, skip bool) {
+	text := strings.TrimSpace(rawText)
+	if isSkippedTitlePrompt(text) {
+		return "", true
+	}
+	if title {
+		const prefix = "You are a helpful assistant. You will be presented with a user prompt,"
+		const marker = "\n\nUser prompt:\n"
+		if !strings.HasPrefix(text, prefix) {
+			return "", false
+		}
+		_, tail, ok := strings.Cut(text, marker)
+		if !ok {
+			return "", false
+		}
+		text = strings.TrimSpace(tail)
+	}
+	if text == "" {
+		return "", false
+	}
+	return promptDigest(text), false
+}
+
+// titlePromptDigestFast scans body lazily with SIMD string skipping so multi-MB
+// assistant history after the first user turn is never touched and multi-MB
+// input_image payloads are skipped once instead of scanned repeatedly by gjson.
+// Any escaped key, non-string metadata field, or unexpected syntax returns ok=false
+// so titlePromptDigest falls back to titlePromptDigestGJSON.
+func titlePromptDigestFast(body []byte, title bool) (string, bool) {
+	i := skipJSONSpace(body, 0)
+	if i >= len(body) || body[i] != '{' {
+		return "", false
+	}
+	i = skipJSONSpace(body, i+1)
+	if i >= len(body) {
+		return "", false
+	}
+	if body[i] == '}' {
+		return "", true
+	}
+	inputAt := -1
+	for {
+		if i >= len(body) || body[i] != '"' {
+			return "", false
+		}
+		kEnd := skipJSONString(body, i)
+		if kEnd <= i+1 || body[kEnd-1] != '"' {
+			return "", false
+		}
+		key := body[i+1 : kEnd-1]
+		if bytes.IndexByte(key, '\\') >= 0 {
+			return "", false
+		}
+		i = skipJSONSpace(body, kEnd)
+		if i >= len(body) || body[i] != ':' {
+			return "", false
+		}
+		i = skipJSONSpace(body, i+1)
+		if i >= len(body) {
+			return "", false
+		}
+		if string(key) == "input" {
+			inputAt = i
+			break
+		}
+		vEnd := skipJSONValue(body, i)
+		if vEnd <= i || vEnd >= len(body) {
+			return "", false
+		}
+		i = skipJSONSpace(body, vEnd)
+		if i >= len(body) {
+			return "", false
+		}
+		if body[i] == ',' {
+			i = skipJSONSpace(body, i+1)
+			continue
+		}
+		if body[i] == '}' {
+			return "", true
+		}
+		return "", false
+	}
+	if body[inputAt] != '[' {
+		return "", true
+	}
+	i = skipJSONSpace(body, inputAt+1)
+	if i >= len(body) {
+		return "", false
+	}
+	if body[i] == ']' {
+		return "", true
+	}
+	for count := 1; count <= 32; count++ {
+		if i >= len(body) {
+			return "", false
+		}
+		if body[i] != '{' {
+			next := skipJSONValue(body, i)
+			if next <= i || next >= len(body) {
+				return "", false
+			}
+			i = skipJSONSpace(body, next)
+		} else {
+			digest, done, next, ok := scanTitleInputItem(body, i, title)
+			if !ok {
+				return "", false
+			}
+			if done {
+				return digest, true
+			}
+			i = skipJSONSpace(body, next)
+		}
+		if i >= len(body) {
+			return "", false
+		}
+		if body[i] == ',' {
+			i = skipJSONSpace(body, i+1)
+			continue
+		}
+		if body[i] == ']' {
+			return "", true
+		}
+		return "", false
+	}
+	return "", true
+}
+
+func scanTitleInputItem(body []byte, start int, title bool) (digest string, done bool, next int, ok bool) {
+	i := skipJSONSpace(body, start+1)
+	if i >= len(body) {
+		return "", false, 0, false
+	}
+	if body[i] == '}' {
+		return "", false, i + 1, true
+	}
+	var role string
+	hasRole := false
+	hasContent := false
+	parsedContent := false
+	var parsedText string
+	contentStart, contentEnd := -1, -1
+	for {
+		if i >= len(body) || body[i] != '"' {
+			return "", false, 0, false
+		}
+		kEnd := skipJSONString(body, i)
+		if kEnd <= i+1 || body[kEnd-1] != '"' {
+			return "", false, 0, false
+		}
+		key := body[i+1 : kEnd-1]
+		if bytes.IndexByte(key, '\\') >= 0 {
+			return "", false, 0, false
+		}
+		i = skipJSONSpace(body, kEnd)
+		if i >= len(body) || body[i] != ':' {
+			return "", false, 0, false
+		}
+		i = skipJSONSpace(body, i+1)
+		if i >= len(body) {
+			return "", false, 0, false
+		}
+		var vEnd int
+		switch string(key) {
+		case "role":
+			if !hasRole {
+				if body[i] != '"' {
+					return "", false, 0, false
+				}
+				vEnd = skipJSONString(body, i)
+				if vEnd <= i+1 || body[vEnd-1] != '"' {
+					return "", false, 0, false
+				}
+				role = gjsonStr(body[i:vEnd])
+				hasRole = true
+				if role == "assistant" {
+					return "", true, 0, true
+				}
+			} else {
+				vEnd = skipJSONValue(body, i)
+			}
+		case "content":
+			if !hasContent {
+				hasContent = true
+				if hasRole && role == "user" {
+					var tok bool
+					parsedText, vEnd, tok = titleUserTextFastAt(body, i, title)
+					if !tok {
+						return "", false, 0, false
+					}
+					parsedContent = true
+					d, skip := finishTitlePromptText(parsedText, title)
+					if !skip {
+						return d, true, 0, true
+					}
+				} else {
+					vEnd = skipJSONValue(body, i)
+					if vEnd <= i || vEnd >= len(body) {
+						return "", false, 0, false
+					}
+					contentStart, contentEnd = i, vEnd
+				}
+			} else {
+				vEnd = skipJSONValue(body, i)
+			}
+		default:
+			vEnd = skipJSONValue(body, i)
+		}
+		if vEnd <= i || vEnd >= len(body) {
+			return "", false, 0, false
+		}
+		i = skipJSONSpace(body, vEnd)
+		if i >= len(body) {
+			return "", false, 0, false
+		}
+		if body[i] == ',' {
+			i = skipJSONSpace(body, i+1)
+			continue
+		}
+		if body[i] == '}' {
+			next = i + 1
+			break
+		}
+		return "", false, 0, false
+	}
+	if !hasRole || role != "user" {
+		return "", false, next, true
+	}
+	if !parsedContent && contentStart >= 0 {
+		var tok bool
+		parsedText, _, tok = titleUserTextFastAt(body[:contentEnd], contentStart, title)
+		if !tok {
+			return "", false, 0, false
+		}
+	}
+	d, skip := finishTitlePromptText(parsedText, title)
+	if skip {
+		return "", false, next, true
+	}
+	return d, true, next, true
+}
+
+func titleUserTextFastAt(body []byte, start int, title bool) (string, int, bool) {
+	if start >= len(body) {
+		return "", 0, false
+	}
+	if body[start] == '"' {
+		end := skipJSONString(body, start)
+		if end <= start+1 || body[end-1] != '"' {
+			return "", 0, false
+		}
+		return gjsonStr(body[start:end]), end, true
+	}
+	if body[start] != '[' {
+		end := skipJSONValue(body, start)
+		if end <= start || end > len(body) {
+			return "", 0, false
+		}
+		return "", end, true
+	}
+	i := skipJSONSpace(body, start+1)
+	if i >= len(body) {
+		return "", 0, false
+	}
+	if body[i] == ']' {
+		return "", i + 1, true
+	}
+	var text strings.Builder
+	var single string
+	hasSingle := false
+	var question string
+	first, valid, attached := true, true, false
+	step, images := 0, 0
+	for {
+		if i >= len(body) {
+			return "", 0, false
+		}
+		var kind, partText string
+		if body[i] != '{' {
+			end := skipJSONValue(body, i)
+			if end <= i || end > len(body) {
+				return "", 0, false
+			}
+			i = end
+		} else {
+			var tok bool
+			kind, partText, i, tok = scanTitleContentPart(body, i)
+			if !tok {
+				return "", 0, false
+			}
+		}
+		if first {
+			first = false
+			if !title && kind == "input_text" {
+				question, attached = codexImageQuestion(partText)
+				if attached {
+					goto nextPart
+				}
+			}
+		}
+		if attached {
+			switch step {
+			case 0:
+				valid = kind == "input_text" && strings.HasPrefix(partText, "<image name=") && strings.Contains(partText, " path=") && strings.HasSuffix(partText, ">")
+			case 1:
+				valid = kind == "input_image"
+			case 2:
+				valid = kind == "input_text" && partText == "</image>"
+				images++
+			}
+			step = (step + 1) % 3
+		} else {
+			valid = kind == "input_text"
+			if valid && partText != "" {
+				if text.Len() > 0 {
+					text.WriteString(partText)
+				} else if !hasSingle {
+					single = partText
+					hasSingle = true
+				} else {
+					text.Grow(len(single) + len(partText))
+					text.WriteString(single)
+					text.WriteString(partText)
+				}
+			}
+		}
+		if !valid {
+			// Skip straight out: titleUserText returns "" and caller stops
+			// scanning without needing the rest of the array.
+			return "", i, true
+		}
+	nextPart:
+		i = skipJSONSpace(body, i)
+		if i >= len(body) {
+			return "", 0, false
+		}
+		if body[i] == ',' {
+			i = skipJSONSpace(body, i+1)
+			continue
+		}
+		if body[i] == ']' {
+			i++
+			break
+		}
+		return "", 0, false
+	}
+	if attached {
+		if images == 0 || step != 0 {
+			return "", i, true
+		}
+		return question, i, true
+	}
+	if text.Len() > 0 {
+		return text.String(), i, true
+	}
+	return single, i, true
+}
+
+func scanTitleContentPart(body []byte, start int) (kind, text string, next int, ok bool) {
+	i := skipJSONSpace(body, start+1)
+	if i >= len(body) {
+		return "", "", 0, false
+	}
+	if body[i] == '}' {
+		return "", "", i + 1, true
+	}
+	hasType, hasText := false, false
+	for {
+		if i >= len(body) || body[i] != '"' {
+			return "", "", 0, false
+		}
+		kEnd := skipJSONString(body, i)
+		if kEnd <= i+1 || body[kEnd-1] != '"' {
+			return "", "", 0, false
+		}
+		key := body[i+1 : kEnd-1]
+		if bytes.IndexByte(key, '\\') >= 0 {
+			return "", "", 0, false
+		}
+		i = skipJSONSpace(body, kEnd)
+		if i >= len(body) || body[i] != ':' {
+			return "", "", 0, false
+		}
+		i = skipJSONSpace(body, i+1)
+		if i >= len(body) {
+			return "", "", 0, false
+		}
+		var vEnd int
+		switch string(key) {
+		case "type":
+			if !hasType {
+				if body[i] != '"' {
+					return "", "", 0, false
+				}
+				vEnd = skipJSONString(body, i)
+				if vEnd <= i+1 || body[vEnd-1] != '"' {
+					return "", "", 0, false
+				}
+				kind = gjsonStr(body[i:vEnd])
+				hasType = true
+			} else {
+				vEnd = skipJSONValue(body, i)
+			}
+		case "text":
+			if !hasText {
+				if body[i] != '"' {
+					return "", "", 0, false
+				}
+				vEnd = skipJSONString(body, i)
+				if vEnd <= i+1 || body[vEnd-1] != '"' {
+					return "", "", 0, false
+				}
+				text = gjsonStr(body[i:vEnd])
+				hasText = true
+			} else {
+				vEnd = skipJSONValue(body, i)
+			}
+		default:
+			vEnd = skipJSONValue(body, i)
+		}
+		if vEnd <= i || vEnd > len(body) {
+			return "", "", 0, false
+		}
+		i = skipJSONSpace(body, vEnd)
+		if i >= len(body) {
+			return "", "", 0, false
+		}
+		if body[i] == ',' {
+			i = skipJSONSpace(body, i+1)
+			continue
+		}
+		if body[i] == '}' {
+			return kind, text, i + 1, true
+		}
+		return "", "", 0, false
+	}
 }
 
 func (p *titlePrompts) observe(r *http.Request, body []byte, m sessionMetadata, kind string, at time.Time) *TitleLink {

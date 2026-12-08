@@ -171,14 +171,72 @@ func ModelAllowed(patterns []string, id string) bool {
 			}
 			continue
 		}
-		if strings.EqualFold(p, id) {
-			return true
+		if strings.IndexByte(p, '*') >= 0 {
+			if isASCII(p) && isASCII(id) {
+				if asciiStarMatchFold(p, id) {
+					return true
+				}
+				continue
+			}
+			if strings.EqualFold(p, id) || globRe(p).MatchString(id) {
+				return true
+			}
+			continue
 		}
-		if strings.Contains(p, "*") && globRe(p).MatchString(id) {
+		if strings.EqualFold(p, id) {
 			return true
 		}
 	}
 	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiFoldEq(a, b byte) bool {
+	if a == b {
+		return true
+	}
+	if a >= 'A' && a <= 'Z' {
+		a += 'a' - 'A'
+	}
+	if b >= 'A' && b <= 'Z' {
+		b += 'a' - 'A'
+	}
+	return a == b
+}
+
+// asciiStarMatchFold matches an ASCII glob pattern ("*" matches any run of
+// bytes including '\n', matching compileGlob's "(?is)^...$") case-insensitively.
+func asciiStarMatchFold(pat, s string) bool {
+	pi, si := 0, 0
+	star, match := -1, 0
+	for si < len(s) {
+		if pi < len(pat) && pat[pi] == '*' {
+			star = pi
+			match = si
+			pi++
+		} else if pi < len(pat) && asciiFoldEq(pat[pi], s[si]) {
+			pi++
+			si++
+		} else if star >= 0 {
+			match++
+			si = match
+			pi = star + 1
+		} else {
+			return false
+		}
+	}
+	for pi < len(pat) && pat[pi] == '*' {
+		pi++
+	}
+	return pi == len(pat)
 }
 
 // globs keeps each pattern's expression compiled, as a model list asks

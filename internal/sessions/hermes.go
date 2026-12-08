@@ -306,18 +306,20 @@ func hermesFiles() []file {
 		}
 		prints := hermesPrintsFor(path, store)
 		storeID := hermesStoreID(path)
-		messageLast, usageLast := "0", "0"
+		messageLast, usageLast, joins := "0", "0", ""
 		if store.messages["session_id"] && store.messages["timestamp"] {
-			messageLast = "COALESCE((SELECT MAX(timestamp) FROM messages m WHERE m.session_id = sessions.id), 0)"
+			messageLast = "COALESCE(m.last, 0)"
+			joins += " LEFT JOIN (SELECT session_id, MAX(timestamp) AS last FROM messages GROUP BY session_id) m ON m.session_id = sessions.id"
 		}
 		if store.usage["session_id"] && store.usage["last_seen"] {
-			usageLast = "COALESCE((SELECT MAX(last_seen) FROM session_model_usage u WHERE u.session_id = sessions.id), 0)"
+			usageLast = "COALESCE(u.last, 0)"
+			joins += " LEFT JOIN (SELECT session_id, MAX(last_seen) AS last FROM session_model_usage GROUP BY session_id) u ON u.session_id = sessions.id"
 		}
-		query := "SELECT id, " + hermesSelect(
+		query := "SELECT sessions.id, " + hermesSelect(
 			store.sessions,
 			[]string{"started_at", "ended_at", "last_activity_at"},
 			"0",
-		) + ", " + messageLast + ", " + usageLast + " FROM sessions"
+		) + ", " + messageLast + ", " + usageLast + " FROM sessions" + joins
 		rows, err := db.Query(query)
 		if err != nil {
 			continue

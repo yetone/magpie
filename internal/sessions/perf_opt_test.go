@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -273,4 +274,100 @@ func BenchmarkCursorEditorMessages(b *testing.B) {
 			b.Fatalf("cnt=%d err=%v", cnt, err)
 		}
 	}
+}
+
+func BenchmarkHermesFiles(b *testing.B) {
+	home := b.TempDir()
+	b.Setenv("HOME", home)
+	b.Setenv("USERPROFILE", home)
+	b.Setenv("HERMES_HOME", filepath.Join(home, ".hermes"))
+	dir := HermesDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	path := filepath.Join(dir, "state.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.Exec(hermesSchema); err != nil {
+		b.Fatal(err)
+	}
+	tx, _ := db.Begin()
+	const nSessions = 400
+	for s := range nSessions {
+		sid := fmt.Sprintf("sess-%04d", s)
+		base := float64(1700000000 + s*100)
+		tx.Exec(`INSERT INTO sessions(id,title,cwd,model,started_at,ended_at,last_activity_at,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,api_call_count) VALUES(?,?,?,?,?,?,?,10,5,0,0,0,1)`,
+			sid, "title", "/tmp", "m1", base, base+10, base+10)
+		for m := range 20 {
+			tx.Exec(`INSERT INTO messages(session_id,role,content,timestamp) VALUES(?,?,?,?)`, sid, "user", "hello", base+float64(m))
+		}
+		for u := range 4 {
+			tx.Exec(`INSERT INTO session_model_usage(session_id,model,billing_provider,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,api_call_count,last_seen) VALUES(?,?,?,10,5,0,0,0,1,?)`,
+				sid, fmt.Sprintf("m%d", u), "openai", base+float64(u*10))
+		}
+	}
+	tx.Commit()
+	db.Close()
+	b.Cleanup(func() { closeDBs() })
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got := hermesFiles()
+		if len(got) != nSessions {
+			b.Fatalf("got %d sessions, want %d", len(got), nSessions)
+		}
+	}
+}
+
+func BenchmarkCallFrameCodec(b *testing.B) {
+	st := &callFile{Path: "/tmp/codex.jsonl", Agent: "codex", Size: 1 << 20, Mod: 1700000000, Off: 1 << 20, Session: "s1", Began: map[string]time.Time{}}
+	for i := range 2000 {
+		st.Calls = append(st.Calls, Call{
+			ResponseID: fmt.Sprintf("resp_%d", i),
+			Time:       time.Unix(1700000000+int64(i), 0).UTC(),
+			Agent:      "codex",
+			Session:    "s1",
+			ThreadID:   "th1",
+			Model:      "gpt-5.4",
+			Tokens:     Tokens{Input: 1000 + i, Output: 100, CacheRead: 500, CacheWrite: 50},
+			Reasoning:  20,
+			Effort:     "high",
+			Upstream:   "openai",
+			Cwd:        "/work/repo",
+			From:       int64(i * 100),
+			To:         int64((i + 1) * 100),
+			Msg:        fmt.Sprintf("msg_%d", i),
+		})
+	}
+	var encoded bytes.Buffer
+	if !encodeCalls(&encoded, st, 0) {
+		b.Fatal("encodeCalls failed")
+	}
+	raw := encoded.Bytes()
+	b.Run("encode", func(b *testing.B) {
+		var buf bytes.Buffer
+		b.SetBytes(int64(len(raw)))
+		b.ReportAllocs()
+		for range b.N {
+			buf.Reset()
+			if !encodeCalls(&buf, st, 0) {
+				b.Fatal("encodeCalls failed")
+			}
+		}
+	})
+	b.Run("decode", func(b *testing.B) {
+		payload := raw[8:]
+		var f callFrame
+		b.SetBytes(int64(len(payload)))
+		b.ReportAllocs()
+		for range b.N {
+			f.Patches = f.Patches[:0]
+			f.Strings = f.Strings[:0]
+			if err := decodeFrame(payload, &f); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
