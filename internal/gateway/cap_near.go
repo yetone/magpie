@@ -119,10 +119,11 @@ func (s *Server) nearCapOf(c candidate, now time.Time) (used, ahead float64, nea
 	if !ok {
 		return 0, 0, false
 	}
-	used, _ = al.For(c.model, now)
+	m := c.windowsModel()
+	used, _ = al.For(m, now)
 	out, _, turns := s.lanes.out(c.who())
 	ahead = s.turnSpend.ahead(c.who(), used, turns, s.lanes.inReading(c.who()), out)
-	return used, ahead, al.NearCap(c.model, caps, nearCapPoints+ahead, now)
+	return used, ahead, al.NearCap(m, caps, nearCapPoints+ahead, now)
 }
 
 // nearCapOf says whether c's account is within points of a usage cap set
@@ -130,10 +131,11 @@ func (s *Server) nearCapOf(c candidate, now time.Time) (used, ahead float64, nea
 // the model.
 func nearCapOf(c candidate, now time.Time, points float64) (float64, bool) {
 	al, caps, ok := capWatched(c)
-	if !ok || !al.NearCap(c.model, caps, points, now) {
+	m := c.windowsModel()
+	if !ok || !al.NearCap(m, caps, points, now) {
 		return 0, false
 	}
-	used, _ := al.For(c.model, now)
+	used, _ := al.For(m, now)
 	return used, true
 }
 
@@ -334,7 +336,7 @@ func (s *Server) nearCapHeld(c candidate, now time.Time) *capHold {
 	if turn+ahead <= 0 {
 		return nil
 	}
-	h := al.CapHeldWithin(c.model, caps, turn+ahead, now)
+	h := al.CapHeldWithin(c.windowsModel(), caps, turn+ahead, now)
 	if h == nil {
 		return nil
 	}

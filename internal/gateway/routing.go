@@ -2049,7 +2049,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// for below tells (Fable's week used up, the other weekly quota left:
 	// kaitokiku on X)
 	if !unread && why == failQuota && !pooled && c.p.Account != nil && c.model != "" && c.full(now).IsZero() {
-		unread = allowances(c.p.Account.UsageAgent())[c.p.Account.User].Scoped(c.model)
+		unread = allowances(c.p.Account.UsageAgent())[c.p.Account.User].Scoped(c.windowsModel())
 	}
 	// a model the key's plan doesn't serve rests alone, counted by itself
 	// (#1235): the key's other models are still served. So does a ZCode
@@ -2118,7 +2118,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 				d, r.By = w, "resets"
 			} else if w := resetsNoted(header, now); w > 0 {
 				d, r.By = w, "resets"
-			} else if t := al.Full(c.model, provider.SpentShareOf(c.p.Routing), now); !t.IsZero() {
+			} else if t := al.Full(c.windowsModel(), provider.SpentShareOf(c.p.Routing), now); !t.IsZero() {
 				d, r.By = t.Sub(now), "window"
 			} else if w := retryAfter(header, now); w > chatgptCreditRest {
 				d, r.By = w, "retry-after"
@@ -2943,7 +2943,7 @@ func (c candidate) full(now time.Time) time.Time {
 	if spendsCredits(c.p, a) || c.p.Account == nil && a.OnCredits() {
 		return time.Time{}
 	}
-	full := a.Full(c.model, provider.SpentShareOf(c.p.Routing), now)
+	full := a.Full(c.windowsModel(), provider.SpentShareOf(c.p.Routing), now)
 	// a Claude account Claude Code said is out for the model's family
 	// alone ("You've hit your Fable limit", claude-limits.json: from the
 	// warm-up, a /usage run or a refusal it wrote) is full for that
@@ -3008,7 +3008,7 @@ func (c candidate) creditsLast(now time.Time) bool {
 // it on its credits (spendsCredits).
 func (c candidate) pastWindows(now time.Time) bool {
 	a, _ := c.allowance()
-	return spendsCredits(c.p, a) && a.CapHeld(c.model, provider.WindowCaps{Credits: true}, now) != nil
+	return spendsCredits(c.p, a) && a.CapHeld(c.windowsModel(), provider.WindowCaps{Credits: true}, now) != nil
 }
 
 // creditsBehind: c is a plugin's account gone on past its windows on
@@ -3055,6 +3055,16 @@ func (c candidate) allowance() (provider.Allowance, bool) {
 		return al, ok
 	}
 	return keyAllowance(c.p)
+}
+
+// windowsModel is the id c's allowance counts: an account's windows
+// name the vendor's own model, even when the user lists it by another
+// id; a key's quota groups name the listed model (#8661)
+func (c candidate) windowsModel() string {
+	if c.p.Account == nil {
+		return c.model
+	}
+	return c.p.OwnModelID(c.model)
 }
 
 // keepRetry passes on, with a vendor's error, what it said about when to
@@ -3445,8 +3455,8 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 	for _, c := range cs {
 		var a provider.Allowance
 		var ok, free bool
-		whose := c.p.ID // whose wallet a balance is in
-		m := c.model    // the model as its allowance counts it
+		whose := c.p.ID       // whose wallet a balance is in
+		m := c.windowsModel() // the model as its allowance counts it
 		if c.p.IsRemoteMagpie() {
 			// another magpie's: by the card of its provider serving the
 			// model there, as last read from it (#6708, zzh11223311 on X);

@@ -193,10 +193,10 @@ type dryRun struct {
 // and the Gemini rows said "not enough data" though the account has no
 // credits (tmr11235 on X). A window the card no longer has may have
 // counted any call.
-func (d dryRun) draws(ws []provider.QuotaWindow, model string) bool {
+func (d dryRun) draws(ws []provider.QuotaWindow, model string, own func(string) string) bool {
 	for _, w := range ws {
 		if w.Family == "" && w.LineName() == d.line {
-			return w.CountsIn(ws, model)
+			return w.CountsCall(ws, model, own)
 		}
 	}
 	return true
@@ -297,6 +297,13 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 	why := map[slot]string{} // a window not reckoned, and why
 	byAccount := map[string][]slot{}
 	cards := map[string][]provider.QuotaWindow{} // account → its card's windows
+	owns := map[string]func(string) string{}
+	ownOf := func(pid string) func(string) string {
+		if owns[pid] == nil {
+			owns[pid] = provider.OwnModelIDs(pid)
+		}
+		return owns[pid]
+	}
 	for i, q := range qs {
 		cards[q.Provider+"\x00"+strings.ToLower(q.User)] = q.Windows
 		at := readAtOf(q, now)
@@ -334,6 +341,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		}
 		// who answered, not who a merge shows it under (Renames.Own)
 		r.Provider = renamed.Own(r.Provider, r.Time)
+		own := ownOf(r.Provider)
 		// the call answers as the account it went out as, or, when it went
 		// on a key (which names no account, #557), as the key: a plan's
 		// card is on the key, named as the ledger names it (#3747)
@@ -347,7 +355,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		}
 		var runs []runKey
 		for i, d := range dry[acct] {
-			if !d.holds(r.Time) || !d.draws(cards[acct], r.Model) {
+			if !d.holds(r.Time) || !d.draws(cards[acct], r.Model, own) {
 				continue
 			}
 			k := runKey{acct, i}
@@ -358,7 +366,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		}
 		for _, s := range byAccount[acct] {
 			b := want[s]
-			if r.Time.Before(b.start) || r.Time.After(b.end) || !qs[s.q].Windows[s.w].CountsIn(qs[s.q].Windows, r.Model) {
+			if r.Time.Before(b.start) || r.Time.After(b.end) || !qs[s.q].Windows[s.w].CountsCall(qs[s.q].Windows, r.Model, own) {
 				continue
 			}
 			inRun[s] = append(inRun[s], runs...)

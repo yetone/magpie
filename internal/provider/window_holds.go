@@ -175,6 +175,16 @@ func (w QuotaWindow) CountsIn(ws []QuotaWindow, model string) bool {
 	return false
 }
 
+// CountsCall matches a logged, listed model id against its window.
+// Vendors and plugins bind their own ids; user quota groups bind the
+// listed ids picked from magpie's model list (#8661)
+func (w QuotaWindow) CountsCall(ws []QuotaWindow, model string, own func(string) string) bool {
+	if !w.Group {
+		model = own(model)
+	}
+	return w.CountsIn(ws, model)
+}
+
 // PoolMembers are the per-model windows among ws whose models draw on
 // pool window w's allowance: the ones its pool's name was given to
 // (googleAccount.pools), else, when none was (a pool read with only its

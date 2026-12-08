@@ -1135,7 +1135,7 @@ func spendsOn(c candidate) string {
 	if c.p.Account == nil {
 		return ""
 	}
-	return allowances(c.p.Account.UsageAgent())[c.p.Account.User].PoolOf(c.model)
+	return allowances(c.p.Account.UsageAgent())[c.p.Account.User].PoolOf(c.windowsModel())
 }
 
 // readyForNew says whether order[i], behind order[0], is one routing would

@@ -833,7 +833,13 @@ files are not rewritten: an old `provider/<own id>` still resolves and is
 asked for as it is. A gateway key held to either id passes for both
 (`modelAllowed`). A group's `match` pattern is left as the user wrote it.
 Usage records the model by the listed id and `served` by the vendor's;
-the price is the own id's first (`ListPrice`). `TestModelIDListedAndAskedForByOwn`,
+the price is the own id's first (`ListPrice`). Account allowances, routing
+caps and near-cap checks match the provider's own id (`candidate.windowsModel`)
+while a key's quota groups keep the listed id. The ledger uses the source
+provider's ids for holds, dry runs and spend reckoning
+(`QuotaWindow.CountsCall`, `OwnModelIDs`), including calls shared with another account on the same plan;
+user quota groups still count their listed ids (#8661).
+`TestModelIDListedAndAskedForByOwn`,
 `TestModelIDLatestWins`, `TestModelIDMovesTheUsersRefs`,
 `TestLocalModelIDOnEveryRoute`.
 
@@ -943,7 +949,8 @@ leave out a window whose calls fall in one of the account's dry runs, since a
 call answered there may have been paid from credits or extra usage (#2010,
 NorethSea). A dry run is its window's, kept under the window's line name
 (`LineName`, as history keeps it), and only a call that window counts
-(`CountsIn`) falls in it: a Gemini call answered while Antigravity's
+(`CountsCall`, by the provider's own id, except for user quota groups) falls
+in it: a Gemini call answered while Antigravity's
 Claude & GPT pool read none was paid from Gemini's pool, and left every
 Gemini row "not enough data" (tmr11235 on X). A known vendor reset ends a dry run, even when the next poll sees
 the refill later, and a following dry run starts no earlier than that reset,
