@@ -2048,6 +2048,11 @@ each one.
 - **A fix reaches every sibling of the bug** (10-05, 10-06, 10-07). Seen
   six times on 10-05. On 10-07 cd8d64a9's sub2api balance URL was left out
   of the hint shown after a failed read.
+  On 12-09 a92ae5902c (#8278) gave TestCodexKeptSocketGoneWhileKeptIsLetGo
+  a second for a loaded runner's late pong and left its sibling
+  TestCodexSocketThinkingIsNotDead at 200ms. That one went red on macOS
+  CI at f6b8c4b240 until bffa0e1308. When a timing bound is widened,
+  grep the other tests that use the same fake for that bound.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
