@@ -48,7 +48,7 @@ func noAgents(t *testing.T) {
 	look, ses, run := sendLook, sendSessions, sendRun
 	sendLook = func(string) string { return "" }
 	sendSessions = func() []sessions.Session { return nil }
-	sendRun = func(context.Context, string, string, string, ...string) ([]byte, []byte, error) {
+	sendRun = func(context.Context, string, string, []string, string, ...string) ([]byte, []byte, error) {
 		t.Error("an agent was started")
 		return nil, nil, nil
 	}
@@ -257,7 +257,7 @@ func TestArtifactCommentSend(t *testing.T) {
 	var got []string
 	var gotDir, gotPrompt string
 	hold := make(chan struct{})
-	sendRun = func(ctx context.Context, d, stdin, name string, args ...string) ([]byte, []byte, error) {
+	sendRun = func(ctx context.Context, d, stdin string, _ []string, name string, args ...string) ([]byte, []byte, error) {
 		mu.Lock()
 		got, gotDir, gotPrompt = append([]string{name}, args...), d, stdin
 		mu.Unlock()

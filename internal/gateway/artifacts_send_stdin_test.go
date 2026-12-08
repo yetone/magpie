@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,11 +38,12 @@ func stdinSessions(t *testing.T, agent, dir string, at time.Time) []sessions.Ses
 // with "cmd.exe can't be handed a batch file with … a line break or NUL
 // in an argument" (czr on Discord).
 func TestSendPromptGoesOnStdin(t *testing.T) {
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
+	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
+	SendStart = nil
 	dir := t.TempDir()
 	at := time.Now()
-	publishers := map[string]string{"claude": "claude-cli/2.1.0", "codex": "codex_cli_rs/0.80.0", "opencode": "opencode/1.19.6", "pi": "pi/1.8.0"}
+	publishers := map[string]string{"claude": "claude-cli/2.1.0", "codex": "codex_cli_rs/0.80.0", "opencode": "opencode/1.19.6", "pi": "pi/1.8.0", "dsh": "dsh-mcp-client", "agy": "antigravity-client"}
 	for _, agent := range sendAgents {
 		t.Run(agent, func(t *testing.T) {
 			a := stdinArtifact(publishers[agent], dir, at)
@@ -52,7 +54,7 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 			sendSessions = func() []sessions.Session { return stdinSessions(t, agent, dir, at) }
 			var gotArgs []string
 			var gotStdin string
-			sendRun = func(_ context.Context, _, stdin, _ string, args ...string) ([]byte, []byte, error) {
+			sendRun = func(_ context.Context, _, stdin string, _ []string, _ string, args ...string) ([]byte, []byte, error) {
 				gotArgs, gotStdin = args, stdin
 				switch agent {
 				case "claude":
@@ -66,6 +68,8 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 					return nil, nil, nil
 				case "opencode":
 					return []byte(`{"type":"text","part":{"type":"text","text":"Done."}}` + "\n"), nil, nil
+				case "agy":
+					return []byte(`{"event":"init"}` + "\n" + `{"event":"result","result":{"conversation_id":"s1","status":"SUCCESS","response":"Done."}}` + "\n"), nil, nil
 				}
 				return []byte("Done.\n"), nil, nil
 			}
@@ -79,6 +83,17 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 				}
 			}
 			want := sendPrompt(a, stdinThread)
+			if agent == "agy" {
+				// agy reads stream-json: one user event a line
+				var e struct {
+					Event   string
+					Message struct{ Content string }
+				}
+				if strings.Count(gotStdin, "\n") != 1 || json.Unmarshal([]byte(gotStdin), &e) != nil || e.Event != "user" {
+					t.Fatalf("agy's stdin = %q, not one stream-json user event", gotStdin)
+				}
+				gotStdin = e.Message.Content
+			}
 			if gotStdin != want || !strings.Contains(gotStdin, "Make the heading blue\nand the title bigger") {
 				t.Errorf("%s's stdin = %q, want the prompt %q", agent, gotStdin, want)
 			}
@@ -89,27 +104,39 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 	}
 }
 
-// A comment reaches a Pi and an OpenCode that are batch files, as npm
-// installs them on Windows (pi.cmd, opencode.cmd), through the real
-// sendRun and proc: the fake Pi writes back what it read on stdin, and
-// the fake OpenCode answers only when the comment came on its stdin.
-// Elsewhere they are shell scripts doing the same. Before, on Windows,
-// proc refused to start either; elsewhere each read an empty stdin.
+// A comment reaches a Pi, an OpenCode and a dsh that are batch files, as
+// npm installs them on Windows (pi.cmd, opencode.cmd, dsh.cmd), and an
+// agy as one too, through the real sendRun and proc: the fake Pi and dsh
+// write back what they read on stdin, and the fake OpenCode and agy
+// answer only when the comment came on their stdin, agy only with the
+// variables SendStart gives it. Elsewhere they are shell scripts doing
+// the same. Before, on Windows, proc refused to start Pi or OpenCode;
+// elsewhere each read an empty stdin.
 func TestSendReachesBatchFileAgents(t *testing.T) {
-	look, ses, run := sendLook, sendSessions, sendRun
-	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
+	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
+	SendStart = func(agent string) ([]string, []string) {
+		if agent != "agy" {
+			return nil, nil
+		}
+		return []string{"MAGPIE_SEND_TEST=on"}, []string{"--model", "magpie/m"}
+	}
 	bin := t.TempDir()
 	dir := t.TempDir()
 	at := time.Now()
 	fakes := map[string]string{
 		"pi":       "#!/bin/sh\ncat\n",
 		"opencode": "#!/bin/sh\ngrep -q 'Make the heading blue' && echo '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}'\n",
+		"dsh":      "#!/bin/sh\ncat\n",
+		"agy":      "#!/bin/sh\n[ \"$MAGPIE_SEND_TEST\" = on ] || exit 1\ngrep -q 'Make the heading blue' && echo '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}'\n",
 	}
 	name := func(agent string) string { return filepath.Join(bin, agent) }
 	if runtime.GOOS == "windows" {
 		fakes = map[string]string{
 			"pi":       "@more\r\n",
 			"opencode": "@findstr /c:\"Make the heading blue\" >nul && echo {\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}\r\n",
+			"dsh":      "@more\r\n",
+			"agy":      "@if not \"%MAGPIE_SEND_TEST%\"==\"on\" exit /b 1\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}\r\n",
 		}
 		name = func(agent string) string { return filepath.Join(bin, agent+".cmd") }
 	}
@@ -122,6 +149,8 @@ func TestSendReachesBatchFileAgents(t *testing.T) {
 	for _, c := range []struct{ agent, publisher, want string }{
 		{"pi", "pi/1.8.0", "Make the heading blue"},
 		{"opencode", "opencode/1.19.6", "Took it"},
+		{"dsh", "dsh-mcp-client", "Make the heading blue"},
+		{"agy", "antigravity-client", "Took it"},
 	} {
 		t.Run(c.agent, func(t *testing.T) {
 			sendSessions = func() []sessions.Session { return stdinSessions(t, c.agent, dir, at) }
@@ -129,8 +158,8 @@ func TestSendReachesBatchFileAgents(t *testing.T) {
 			if err != nil || !strings.Contains(said, c.want) {
 				t.Fatalf("sendAgent(%s) = %q, %v; want it to say %q", c.agent, said, err, c.want)
 			}
-			if c.agent == "pi" && !strings.Contains(said, "and the title bigger") {
-				t.Errorf("pi read %q, not the whole comment", said)
+			if (c.agent == "pi" || c.agent == "dsh") && !strings.Contains(said, "and the title bigger") {
+				t.Errorf("%s read %q, not the whole comment", c.agent, said)
 			}
 		})
 	}

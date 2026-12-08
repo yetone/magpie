@@ -55,7 +55,7 @@ func TestSendLookPassesOverClaudeDesktop(t *testing.T) {
 // published, that is the app's install folder, with its claude.exe.
 func TestSendRunTakesAPathOnly(t *testing.T) {
 	dir := t.TempDir()
-	_, _, err := sendRun(context.Background(), dir, "", "claude", "-p")
+	_, _, err := sendRun(context.Background(), dir, "", nil, "claude", "-p")
 	if err == nil || !strings.Contains(err.Error(), "isn't a path") {
 		t.Errorf("sendRun(claude) = %v, want it refused as no path", err)
 	}
@@ -117,7 +117,7 @@ func TestSendNotInClaudeDesktopsFolder(t *testing.T) {
 	sendLook = func(string) string { return filepath.Join(root, "bin", "claude.exe") }
 	sendSessions = func() []sessions.Session { return nil }
 	var gotDir string
-	sendRun = func(_ context.Context, d, _, _ string, _ ...string) ([]byte, []byte, error) {
+	sendRun = func(_ context.Context, d, _ string, _ []string, _ string, _ ...string) ([]byte, []byte, error) {
 		gotDir = d
 		return []byte(`{"type":"result","result":"Done.","is_error":false}`), nil, nil
 	}
@@ -158,7 +158,7 @@ func TestSendRunLeavesHostAuth(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_HOST_AUTH_ENV_VAR", "ANTHROPIC_AUTH_TOKEN")
 	t.Setenv("MAGPIE_SEND_KEPT", "yes")
 	proc.LeaveHostAuth()
-	out, errb, err := sendRun(context.Background(), dir, "", claude, "-p")
+	out, errb, err := sendRun(context.Background(), dir, "", nil, claude, "-p")
 	if err != nil {
 		t.Fatalf("sendRun: %v %s", err, errb)
 	}

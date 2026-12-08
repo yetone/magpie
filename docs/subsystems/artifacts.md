@@ -536,17 +536,34 @@ The store and API:
 Sending to the agent:
 
 - The agent is the publisher's (`sendAgentOf`: claude-cli and
-  claude-code are Claude Code, opencode and pi by prefix) when its
-  command is installed, else the first installed of Claude Code, Codex,
-  OpenCode, Pi. With none, `canSendToClaude` is `no_session` and a send
+  claude-code are Claude Code, opencode and pi by prefix,
+  dsh-mcp-client is DeepSeek Harness, antigravity-client is Antigravity
+  CLI) when its command is installed, else the first installed of
+  Claude Code, Codex, OpenCode, Pi, dsh, agy. With none, `canSendToClaude` is `no_session` and a send
   is `claude_unavailable`, with nothing posted.
 - The publisher's session is found among the agent's sessions, in its
   folder, active when it published, with the artifact's id in its file,
   and resumed without a window: `claude -p --resume` (acceptEdits, the
   artifacts tools and Read/Glob/Grep/Edit/Write only), `codex exec
   resume` (workspace-write), `opencode run --session`, `pi -p
-  --session`. None found: a new session, in the publisher's folder or
-  one of the artifact's own under `.runs`.
+  --session`, `dsh --profile headless --session-id`, `agy
+  --conversation`. None found: a new session, in the publisher's folder
+  or one of the artifact's own under `.runs`. dsh won't take up a
+  session recorded in another folder, under an agent preset, a
+  subagent's or one a dsh open elsewhere runs: it says `dsh: session
+  "<id>" …`, and a new session in the same folder takes the comment;
+  so does a new agy conversation when agy says `conversation "<id>" not
+  found`.
+- agy runs with `--input-format stream-json --output-format
+  stream-json` (`-p` reads no stdin), started as `magpie agy run`
+  starts it (`SendStart`, set by internal/agent: the gateway's
+  variables and `--model`). Its permission rules come from a settings
+  file of the run's: magpie-settings.json, settings.json's allow rules
+  and `agySendAllow` (write_file and the artifact tools, on
+  magpie-artifacts and through the hub; never a command), since a second
+  `--settings` would replace the first and its allow rules take the
+  place of settings.json's; settings.json's deny rules still hold. What
+  agy is refused without a window is named in the error posted.
 - The run signs in on its own. Claude Desktop marks the whole tree it
   starts as signed in by the host (`CLAUDE_CODE_HOST_AUTH_ENV_VAR`,
   `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`) and hands the credential only
@@ -557,10 +574,10 @@ Sending to the agent:
 - The prompt (`sendPrompt`) names no product. The thread's spot, label
   and quote come from the page, so they are quoted as data; the comments
   are the viewer's. Every agent takes it on stdin (`codex exec -`; `pi
-  -p` and `opencode run` read a piped stdin as the message), never as an
-  argument: it has line breaks, which cmd.exe can't be handed for the
-  batch file an npm-installed pi.cmd or opencode.cmd is (proc's
-  `batch`). One run at a time per artifact, a later send waiting
+  -p`, `opencode run` and dsh's headless profile read a piped stdin as
+  the message; agy a stream-json user event), never as an argument: it
+  has line breaks, which cmd.exe can't be handed for the batch file an
+  npm-installed pi.cmd, opencode.cmd or dsh.cmd is (proc's `batch`). One run at a time per artifact, a later send waiting
   (`waiting`); Stop cancels it; at most 20 minutes. What the agent says
   at the end is posted in the thread, and a version it published shows
   in the shell at once.

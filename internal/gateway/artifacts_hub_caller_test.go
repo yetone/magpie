@@ -115,7 +115,7 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 	}
 	var gotArgs []string
 	var gotDir, gotStdin string
-	sendRun = func(_ context.Context, d, stdin string, name string, args ...string) ([]byte, []byte, error) {
+	sendRun = func(_ context.Context, d, stdin string, _ []string, name string, args ...string) ([]byte, []byte, error) {
 		gotArgs, gotDir, gotStdin = append([]string{name}, args...), d, stdin
 		return []byte("Made it bigger."), nil, nil
 	}
