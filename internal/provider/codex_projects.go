@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
+	"io"
 	"log"
 	"maps"
 	"os"
@@ -840,11 +842,71 @@ func codexProjectsStep(ctx context.Context) {
 // own) against those parked under the other identities. owner is that
 // identity's key; ok is false when the file isn't the shape magpie knows
 // or has no per-identity state.
+//
+// The answer is the file's bytes' alone, so it is kept with a hash of
+// them: while the app is open it is asked every 30 seconds, and each look
+// read and parsed the whole state (1.9 MB on the owner's Mac, unchanged
+// for weeks), 1.5 GB of a live magpie's 111 GB in 10 hours. The hash is
+// read through a pooled buffer, so an unchanged file costs a read and
+// nothing kept.
 func codexProjectsShort(home string) (owner string, short, ok bool) {
-	raw, err := os.ReadFile(codexGlobalStatePath(home))
+	path := codexGlobalStatePath(home)
+	n, sum, err := fileSum(path)
 	if err != nil {
 		return "", false, false
 	}
+	m := &codexProjectsSeen
+	m.Lock()
+	if m.known && m.path == path && m.n == n && m.sum == sum {
+		owner, short, ok = m.owner, m.short, m.ok
+		m.Unlock()
+		return owner, short, ok
+	}
+	m.Unlock()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", false, false // not kept: a read that failed is tried again
+	}
+	owner, short, ok = codexProjectsShortOf(raw)
+	m.Lock()
+	m.known, m.path, m.n, m.sum = true, path, int64(len(raw)), maphash.Bytes(fileSumSeed, raw)
+	m.owner, m.short, m.ok = owner, short, ok
+	m.Unlock()
+	return owner, short, ok
+}
+
+// codexProjectsSeen is codexProjectsShort's last answer and the length
+// and hash of the state file it was read from.
+var codexProjectsSeen struct {
+	sync.Mutex
+	known     bool
+	path      string
+	n         int64
+	sum       uint64
+	owner     string
+	short, ok bool
+}
+
+var fileSumSeed = maphash.MakeSeed()
+
+// fileSum is the length of the file at path and a maphash of its bytes,
+// read a piece at a time.
+func fileSum(path string) (int64, uint64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	buf := pieceBuf.Get().(*[32 << 10]byte)
+	defer pieceBuf.Put(buf)
+	var h maphash.Hash
+	h.SetSeed(fileSumSeed)
+	n, err := io.CopyBuffer(&h, struct{ io.Reader }{f}, buf[:])
+	return n, h.Sum64(), err
+}
+
+// codexProjectsShortOf is codexProjectsShort of the state file's bytes.
+func codexProjectsShortOf(raw []byte) (owner string, short, ok bool) {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(raw, &top) != nil || top == nil {
 		return "", false, false
