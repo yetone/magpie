@@ -12,6 +12,17 @@ languages at 1100px and 420px on Chromium and WebKit; `MAGPIE_ASSETS`
 selects older assets to see it fail, `BROWSER`, `LANGS`, `WIDTHS` and
 `THEME` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each.
 
+`library-mcp-health-late.test.cjs` checks that a server shown as not
+working is asked about again (李飞 on Discord: a local server another app
+starts after magpie stayed "connection refused" until a restart). While
+the MCP tab is open the page asks every 20s for the failed one alone, not
+fresh, and the row keeps what it shows meanwhile, never "checking…";
+coming back to the page or its MCP tab asks it fresh; once the server is
+up the row shows its tools, and a working server isn't asked again. In
+English and Chinese at 980px and 420px on Chromium and WebKit, with
+Playwright's clock; `MAGPIE_ASSETS` selects older assets to see it fail,
+`BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
 tabs (iXerol on X: why are This month and Last month only presets under
 Custom?). The pin at the end of the Custom menu's spans, or a right-click

@@ -14,6 +14,8 @@ import (
 // it back, none when it had none (it is the router's alone again). A
 // plugin's server is the same switch as its row on the Plugins page.
 func ServerOn(name string, on bool) (*Result, error) {
+	// turned off and on, it is checked again if it had failed
+	defer forgetFailed(name)
 	return changeMCP(func(l *Library) error {
 		s := l.server(name)
 		if s == nil {

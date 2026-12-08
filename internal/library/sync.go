@@ -1180,6 +1180,8 @@ func SaveServer(old string, s Server) (*Result, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
+	// saved, even as it was, it is checked again if it had failed
+	defer forgetFailed(s.Name)
 	return changeMCP(func(l *Library) error {
 		if s.Name != old && l.server(s.Name) != nil {
 			return fmt.Errorf("the library already has a server called %s", s.Name)

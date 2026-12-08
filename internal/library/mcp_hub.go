@@ -774,6 +774,9 @@ func (b *backend) start(ready chan struct{}) {
 	b.conn, b.err, b.ready = c, err, nil
 	if c != nil {
 		b.says = c.said()
+		// it works now: the Library's "connection refused" from before
+		// is checked again, not shown on (李飞 on Discord)
+		forgetFailed(b.s.Name)
 	}
 	if h, ok := c.(*httpConn); ok && b.router {
 		go b.watch(h)

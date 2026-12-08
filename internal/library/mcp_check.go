@@ -153,6 +153,43 @@ var checked = struct {
 type checkedServer struct {
 	key string
 	h   ServerHealth
+	// fails is how many checks in a row found it not working, as it is now
+	fails int
+}
+
+// A check that found a server not working is kept only a while: a local
+// server another app starts after magpie (李飞 on Discord: a login item's
+// HTTP server, up three minutes after magpie) was "connection refused"
+// until magpie restarted, while every call through the router worked. It
+// is checked again once failRetry has passed, twice that after a second
+// failure, and so on up to failRetryMax; at once when the router
+// connected to it since (backend.start), or it was saved or turned on
+// (SaveServer, ServerOn): forgetFailed.
+var (
+	failRetry    = 15 * time.Second
+	failRetryMax = 5 * time.Minute
+)
+
+// due is a failed check whose wait is over.
+func (c checkedServer) due(now time.Time) bool {
+	if c.h.State != "error" {
+		return false
+	}
+	wait := failRetryMax
+	if c.fails >= 1 && c.fails <= 8 {
+		wait = min(failRetry<<(c.fails-1), failRetryMax)
+	}
+	return now.Sub(time.UnixMilli(c.h.At)) >= wait
+}
+
+// forgetFailed drops a failed check of the server called name, for the
+// next to connect to it again; a working one's is kept.
+func forgetFailed(name string) {
+	checked.Lock()
+	if c, ok := checked.m[name]; ok && c.h.State == "error" {
+		delete(checked.m, name)
+	}
+	checked.Unlock()
 }
 
 func healthKey(s *Server, own ownSignIns) string {
@@ -178,7 +215,7 @@ func healthKey(s *Server, own ownSignIns) string {
 
 // CheckServers checks the library's servers called names (every one when
 // there are none). One checked already this session, as it is now, isn't
-// started again unless fresh.
+// started again unless fresh, or it failed and its wait is over (due).
 func CheckServers(ctx context.Context, names []string, fresh bool) (map[string]ServerHealth, error) {
 	return checkServers(ctx, names, fresh, false)
 }
@@ -221,7 +258,7 @@ func checkServers(ctx context.Context, names []string, fresh, look bool) (map[st
 		checked.Lock()
 		c, ok := checked.m[s.Name]
 		checked.Unlock()
-		if ok && c.key == key && !fresh {
+		if ok && c.key == key && !fresh && !c.due(time.Now()) {
 			outMu.Lock()
 			out[s.Name] = c.h
 			outMu.Unlock()
@@ -252,7 +289,14 @@ func checkServers(ctx context.Context, names []string, fresh, look bool) (map[st
 					// nor is an answer from before kept in its place
 					delete(checked.m, s.Name)
 				} else {
-					checked.m[s.Name] = checkedServer{key, h}
+					fails := 0
+					if h.State == "error" {
+						fails = 1
+						if was, ok := checked.m[s.Name]; ok && was.key == key && was.h.State == "error" {
+							fails = was.fails + 1
+						}
+					}
+					checked.m[s.Name] = checkedServer{key, h, fails}
 				}
 				checked.Unlock()
 			}
