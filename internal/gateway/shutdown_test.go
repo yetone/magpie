@@ -55,10 +55,7 @@ func (l *lateListener) Close() error {
 // quit said so, with no request in flight (#7729).
 func TestShutdownIgnoresAListenerClosedBefore(t *testing.T) {
 	fresh(t)
-	logged := &bytes.Buffer{}
-	old := log.Writer()
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(old) })
+	logged := keepLog(t)
 
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

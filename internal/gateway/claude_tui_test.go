@@ -1,10 +1,8 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -68,10 +66,7 @@ func TestClaudeTUIChosen(t *testing.T) {
 // The helper's line saying why it became -p is logged; the rest of Claude
 // Code's stderr isn't.
 func TestClaudeTUIFallbackLogged(t *testing.T) {
-	var logs bytes.Buffer
-	old := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(old)
+	logs := keepLog(t)
 	w := &lockedWriter{run: &subscriptionRun{}}
 	_, _ = w.Write([]byte("warming up\nclaude-tui: Claude Code ended before it showed its prompt (exit status 1): B; this run is -p\n"))
 	_, _ = w.Write([]byte("Error: something else\n"))
@@ -88,10 +83,7 @@ func TestClaudeTUIFallbackLogged(t *testing.T) {
 // go to the log without the user's folders or secrets, as a one-off run's
 // do (logOneOff): the screen is the user's own, a folder and a token on it.
 func TestClaudeTUIScreenLoggedSafe(t *testing.T) {
-	var logs bytes.Buffer
-	old := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(old)
+	logs := keepLog(t)
 	token := "sk-ant-oat01-" + strings.Repeat("Q7x", 20)
 	w := &lockedWriter{run: &subscriptionRun{}}
 	_, _ = w.Write([]byte("claude-tui: Claude Code did not take the message: ⎿ Error · Please run /login\n" +

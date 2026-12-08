@@ -101,6 +101,9 @@ done
 `
 	testenv.Program(t, filepath.Join(dir, "claude"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// a run that ends reads its memory beside the request; the reading
+	// logs, so it ends with the test, not in the next test's log
+	t.Cleanup(readingsOwned(t))
 	s := New()
 	t.Cleanup(s.subscription.abortAll)
 	return &resumeHarness{t: t, s: s, p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "u"}}, logs: logs, config: config}

@@ -49,24 +49,52 @@ func runLog(t *testing.T) *lockedLog {
 // readingsOwned has the test's sizeUp readings counted, and gives what
 // waits for them to end, a run each let go included: one letting go as
 // the test ended raced with its cleanup (claudeRoom put back).
+//
+// The test's readings are counted once: a second ask waits for the same
+// ones, so whichever cleanup runs first waits, before anything it puts
+// back. A reading a helper holds (hangRSS) is let go by the first wait,
+// not only by the helper's own cleanup, which runs last when it was asked
+// first.
 func readingsOwned(t *testing.T) (wait func()) {
 	t.Helper()
-	var readings sync.WaitGroup
+	if r := readingsNow; r != nil {
+		return r.wait
+	}
+	r := &testReadings{}
+	readingsNow = r
 	old := sizeUpStart
 	// the app's own start still starts it, so a test of where it runs
 	// tests that
 	sizeUpStart = func(read func()) {
-		readings.Add(1)
+		r.wg.Add(1)
 		old(func() {
-			defer readings.Done()
+			defer r.wg.Done()
 			read()
 		})
 	}
 	return func() {
-		readings.Wait()
+		r.wait()
 		sizeUpStart = old
+		readingsNow = nil
 	}
 }
+
+// testReadings is the readings a test counts, and what lets go the ones
+// held on purpose.
+type testReadings struct {
+	wg      sync.WaitGroup
+	release []func()
+}
+
+func (r *testReadings) wait() {
+	for _, f := range r.release {
+		f()
+	}
+	r.wg.Wait()
+}
+
+// readingsNow is the readings counted now, nil between tests.
+var readingsNow *testReadings
 
 // A run that holds more than claudeRunBudget once its turn is whole is let
 // go, not kept for the next turn: its session is shelved, and that turn
@@ -193,8 +221,11 @@ func hangRSS(t *testing.T) {
 		return 0, false
 	}
 	wait := readingsOwned(t)
+	var once sync.Once
+	release := func() { once.Do(func() { close(hang) }) }
+	readingsNow.release = append(readingsNow.release, release)
 	t.Cleanup(func() {
-		close(hang)
+		release()
 		wait()
 		claudeRunRSS = old
 	})

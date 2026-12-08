@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,10 +75,7 @@ var joinPageHeaders = map[string]string{
 // it, which works at once and stops when removed in Gateway keys.
 func TestJoinMakesARevocableKey(t *testing.T) {
 	h, _ := joinGateway(t)
-	var logs bytes.Buffer
-	was := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(was) })
+	logs := keepLog(t)
 
 	page := keyPageReq{method: "GET", path: JoinPagePath, from: "192.168.1.9:5000", host: "192.168.1.5:3425"}.do(h)
 	if page.Code != 200 || !strings.Contains(page.Body.String(), `id="join"`) {
@@ -143,10 +138,7 @@ func TestJoinMakesARevocableKey(t *testing.T) {
 // password too, until the bucket refills.
 func TestJoinHoldsAGuesser(t *testing.T) {
 	h, now := joinGateway(t)
-	var logs bytes.Buffer
-	was := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(was) })
+	logs := keepLog(t)
 	for i := range joinBurst {
 		if w := (joinReq{body: joinBody("guess-"+string(rune('a'+i))+"-wrong", "")}).do(h); w.Code != 401 {
 			t.Fatal(i, w.Code, w.Body.String())
