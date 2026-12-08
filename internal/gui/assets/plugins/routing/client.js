@@ -3829,6 +3829,7 @@ function routingPage(part) {
       // rest of one model only: the account's other models' rows don't
       // rest with it (#1960)
       const r = src().get(row.rid) || pinned || cur, { answered, rests, gave, went } = findings(r);
+      const active = trying.get(id);
       const w = row.w, rest = rests.get(w.id) || rests.get(w.id + "\u0000" + (w.model || "")), resting = rest && at(rest.until) > n;
       // v: w as its bar says it, the plan's window (planSeat); f: the
       // window its words say, v but where routing held it back by its own
@@ -3848,16 +3849,16 @@ function routingPage(part) {
       if (!w.unlisted && !resting && !w.window) {
         // a row another request weighed, answering that one: the header
         // tells of this request, so it says the answer is not this one's
-        if (trying.has(id)) {
+        if (active) {
           // this request's progress beside the account answering it; not
           // when the account answers another request, whose numbers they are
-          const live = r.id === cur.id ? liveParts(r).map(([value]) => value).join(" · ") : "";
+          const live = active.id === cur.id ? liveParts(active).map(([value]) => value).join(" · ") : "";
           // gone quiet, it says the numbers only: "answering…" would read as
           // the vendor still writing
-          const hushed = live && r.contentAt && Date.now() - r.contentAt >= liveQuietMs;
+          const hushed = live && active.contentAt && Date.now() - active.contentAt >= liveQuietMs;
           p = hushed ? live
-            : (r.id !== cur.id && agents.size <= 1 ? t("answering another request…") : t("answering…")) + (said && " · " + said) + (live ? " · " + live : "");
-          named = titleOf(trying.get(id));
+            : (active.id !== cur.id && agents.size <= 1 ? t("answering another request…") : t("answering…")) + (said && " · " + said) + (live ? " · " + live : "");
+          named = titleOf(active);
         } else if (answered.has(id)) { p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
       }
       // mine: the row says its own words, unless this request has it say
@@ -4000,7 +4001,7 @@ function routingPage(part) {
       lightRow(row.li, row.wire, on, flying);
       // quiet: the reply is still out but no content came for liveQuietMs;
       // the dot stops pulsing, as it has not failed
-      const quiet = flying && r.id === cur.id && !cur.done && cur.contentAt && Date.now() - cur.contentAt >= liveQuietMs;
+      const quiet = flying && (active || r).id === cur.id && !cur.done && cur.contentAt && Date.now() - cur.contentAt >= liveQuietMs;
       row.li.classList.toggle("quiet", !!quiet);
       row.li.classList.toggle("low", !!(tiered(w) && w.known && group(w) !== "fine"));
       row.li.classList.toggle("rest", !!resting || gave.has(id));

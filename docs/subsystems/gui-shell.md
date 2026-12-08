@@ -460,6 +460,13 @@ at wide and narrow widths, beside the stage/fold checks in
 
 ### Routing key and account folds
 
+When concurrent requests occupy different accounts in the same plan, each
+row's progress and quiet state belong to the request occupying that seat,
+not the request whose weight order built the row. Only the account serving
+the selected request shows its bytes and token estimate; another occupied
+account says it is answering another request (#8670,
+`routing-active-seat.test.cjs`).
+
 Three or more API keys, or three or more accounts, of one provider standing
 next to each other for one model (same fixed effort, fallback and
 group-in-group heading) fold into one stage row, `li.rt-fold` in
