@@ -57,6 +57,67 @@ const words = {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": git skill groups show short names and initial avatars", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const repos = [
+      ["codeup.aliyun.com/65e1650223114c851047f13c/zoy-agent-skills", "65e1650223114c851047f13c/zoy-agent-skills", "6"],
+      ["gitlab.corp.example/company/team/skills", "team/skills", "T"],
+      ["another.example/team/skills", "team/skills", "T"],
+      ["git.example/solo", "solo", "S"],
+      ["owner/repo", "owner/repo", ""],
+      ["git.example/broken/picture", "broken/picture", "B"],
+    ];
+    const avatar = "https://avatars.example/owner.svg";
+    const fixture = { ...lib(), skills: repos.map(([repo], i) => ({
+      name: "skill-" + i, kind: i === 4 ? "github" : "git", repo,
+      source: i === 4 ? "https://github.com/owner/repo/tree/main/skill" : "https://" + repo,
+      icon: i === 4 ? avatar : i === 5 ? "https://icons.example/missing.png" : null, agents: ["claude"],
+    })) };
+    for (const width of [900, 400]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 1200 }, reducedMotion: "reduce" });
+        try {
+          await ctx.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); });
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          const serve = server(lang, []);
+          await page.route("**/*", async (route) => {
+            const url = route.request().url();
+            if (new URL(url).pathname === "/api/library") return route.fulfill({ json: fixture });
+            if (new URL(url).pathname === "/api/library/icon") {
+              if (new URL(url).searchParams.get("u") !== avatar) return route.fulfill({ status: 404, body: "" });
+              return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8"/></svg>' });
+            }
+            return serve(route);
+          });
+          await page.goto("http://magpie.test/");
+          await page.locator('button[data-view="library"]').click();
+          const view = page.locator("#view-library");
+          for (const [repo, label, initial] of repos) {
+            const row = view.locator(`[data-group=${JSON.stringify("gh:" + repo.toLowerCase())}] > .lib-grouphead`);
+            await row.waitFor();
+            assert.equal(await row.locator(".who > .name").textContent(), label, repo);
+            assert.ok((await row.locator(".lib-rowacts button").first().getAttribute("title")).includes(repo), "the link keeps the full repository");
+            if (initial) assert.equal(await row.locator(".lib-logo .mk-mono").textContent(), initial, repo);
+            else {
+              const image = row.locator(".lib-logo img");
+              assert.match(await image.getAttribute("src"), /avatars\.example/);
+              await page.waitForFunction((img) => img.complete && img.naturalWidth > 0, await image.elementHandle());
+            }
+          }
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+
   test(engine + ": a skill from a git repository shows it, updates from it, and the add box says so", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

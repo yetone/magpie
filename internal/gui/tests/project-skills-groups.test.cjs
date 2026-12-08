@@ -30,7 +30,7 @@ function server(lang, posts) {
       agent("codex", "Codex", { projectSkills: ".agents/skills" }),
       agent("goose", "Goose"),
     ],
-    instructions: { agents: [] }, servers: [], skills: [sk("pdf"), sk("l1"), sk("l2"), sk("l3"), sk("l4"), sk("l5"), sk("kit-a", "acme/kit"), sk("kit-b", "acme/kit"), sk("tool-c", "beta/tools")], foundServers: [], foundSkills: [],
+    instructions: { agents: [] }, servers: [], skills: [sk("pdf"), sk("l1"), sk("l2"), sk("l3"), sk("l4"), sk("l5"), sk("kit-a", "acme/kit"), sk("kit-b", "acme/kit"), { ...sk("tool-c"), kind: "git", repo: "gitlab.corp.example/team/beta/tools", source: "https://gitlab.corp.example/team/beta/tools/-/tree/HEAD/skills/tool-c" }], foundServers: [], foundSkills: [],
     projects: Object.entries(projects).map(([dir, skills]) => ({ dir, name: path.basename(dir), copy: false, skills: { ...skills }, placed: [], servers: {}, wrote: {} })),
   });
   return async (route) => {
@@ -111,6 +111,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const q = menu.locator(".sc-q");
         await q.fill("beta");
         assert.deepEqual(await menu.locator(".pm-item:not([hidden])").evaluateAll((bs) => bs.map((b) => b.textContent.trim())), ["beta/tools", "tool-c"]);
+        await q.fill("gitlab.corp.example");
+        assert.deepEqual(await menu.locator(".pm-item:not([hidden])").evaluateAll((bs) => bs.map((b) => b.textContent.trim())), ["beta/tools", "tool-c"], "the full host still finds the shortened group");
         await q.fill("");
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.querySelector("#status")?.textContent.trim());
