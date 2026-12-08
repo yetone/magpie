@@ -1257,6 +1257,19 @@ test that reaches it, not only the new feature's own.**
   them where the binary isn't (mote has no opencode).
 - Seen 1× (2026-12-04).
 
+**An allocation budget runs once under -race before it lands, and a run
+promised for after the push is not a run.**
+- 3ae84cf1f6 (12-09) added TestSticksWrittenAConversationAtATime with a
+  2 MB budget. Under -race sync.Pool drops a quarter of what is put back,
+  so json.Encoder's state is made afresh and the write takes 2.6 MB on
+  every run. Its own CI run was cancelled by the next push, and the
+  "full gateway package runs on mote after the push" never came back
+  with a result. The race job was red at 2f1cc94532 until the budget
+  was gated on raceOn, as TestMarshalBodyAllocatesTwoBodies already was.
+- A test that counts bytes or allocations runs with -race once. Anything
+  that goes through a sync.Pool is checked only where raceOn is false.
+- Seen 1× (2026-12-09).
+
 **A deferred write keeps the destination it was armed for.**
 - redact's redact-sent save waits 5s on a timer and wrote wherever the
   package-level path pointed when it fired. Each gateway test points it
