@@ -81,9 +81,10 @@ func libraryCmd(args []string) error {
 		return libraryStatus()
 	}
 	var (
-		res    *library.Result
-		err    error
-		unused string // a server just added that no agent is given
+		res      *library.Result
+		err      error
+		unused   string // a server just added that no agent is given
+		assigned bool
 	)
 	switch sub, rest := args[1], args[2:]; sub {
 	case "sync":
@@ -178,6 +179,7 @@ func libraryCmd(args []string) error {
 			var as []string
 			if as, err = libraryAgents(rest[2], "mcp"); err == nil {
 				res, err = library.ServerAgents(rest[1], as)
+				assigned = err == nil
 			}
 		case len(rest) == 3 && rest[0] == "local" && (rest[2] == "on" || rest[2] == "off") && !strings.HasPrefix(rest[1], "-"):
 			if res, err = library.ServerLocal(rest[1], rest[2] == "on"); err == nil && len(res.Changed) == 0 && len(res.Problems) == 0 {
@@ -226,6 +228,7 @@ func libraryCmd(args []string) error {
 			var as []string
 			if as, err = libraryAgents(rest[2], "skills"); err == nil {
 				res, err = library.SkillAgents(rest[1], as)
+				assigned = err == nil
 			}
 		case len(rest) >= 2 && rest[0] == "rm" && slices.Contains(rest[1:], "--gone"):
 			if res, err = removeGoneSkills(rest[1:]); res == nil && err == nil {
@@ -328,7 +331,7 @@ func libraryCmd(args []string) error {
 		fmt.Println(muted.Render("  magpie library mcp agents " + unused + " <a,b…> gives it to them"))
 		return nil
 	}
-	printLibraryResult(res)
+	printLibraryResult(res, assigned)
 	return nil
 }
 
@@ -485,8 +488,10 @@ func libraryAgents(s, kind string) ([]string, error) {
 	return out, nil
 }
 
-func printLibraryResult(res *library.Result) {
-	if len(res.Changed) == 0 {
+func printLibraryResult(res *library.Result, assigned bool) {
+	if assigned && len(res.Changed) == 0 && len(res.Problems) == 0 {
+		fmt.Println(green.Render("✓"), "agent selection saved in the library")
+	} else if len(res.Changed) == 0 {
 		fmt.Println(green.Render("✓"), "every agent already has it")
 	} else {
 		fmt.Println(green.Render("✓"), "written into", strings.Join(res.Changed, ", "))

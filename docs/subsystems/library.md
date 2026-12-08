@@ -125,6 +125,10 @@ does (`mark` with a name).
 2. **Change.** `change` edits `library.json` under the lock and calls `sync`.
 3. **Write.** For each target, `syncInstructions`, `syncMCP`, `syncHooks`, `syncSubagents` and `syncCommands` write magpie's part in the agent's format and record it in `Applied`. Skills are linked or copied into the agent's skills folder. A copy edited since it was made is taken into the library first.
 4. **Result.** The `Result` lists the agents changed, a `Problem` for each thing that couldn't be given, and the backup folder. Each change's folder is its own (`freshBackup`): named by the millisecond, with `-2`, `-3`… after it when another change took that millisecond, so a change's copy is never another's (`TestBackupsInOneMillisecond`).
+   The CLI's `skill agents` and `mcp agents` say the selection was saved
+   when no agent's files needed writing, as on a headless hub, rather
+   than "every agent already has it" (#9047,
+   `TestLibraryAgentSelectionSavedWithoutLocalWrites`).
 
 ## Constraints and failure behavior
 
