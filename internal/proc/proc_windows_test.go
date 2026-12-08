@@ -76,6 +76,28 @@ func TestBatchFileInFolderWithSpace(t *testing.T) {
 	}
 }
 
+// A PowerShell script with no .exe, .cmd or .bat beside it is started by
+// PowerShell, with the arguments passed to it (#9190).
+func TestPowerShellScriptRunsWithItsArguments(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Program Files", "npm")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "claude.ps1")
+	if err := os.WriteFile(script, []byte(`Write-Output ($args -join '|')`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := Command(script, "first value", "second")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("PowerShell shim: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "first value|second" {
+		t.Fatalf("PowerShell shim output %q", got)
+	}
+}
+
 // TestEchoArgs is the program TestBatchFileInFolderWithSpace's scripts run.
 func TestEchoArgs(t *testing.T) {
 	if os.Getenv("MAGPIE_PROC_ECHO") != "1" {

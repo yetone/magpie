@@ -242,7 +242,10 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   took the helper's own standard handles (the bridge's pipes) and drew
   into them rather than the console (tried on Windows 11 26200). An npm
   install's `claude.cmd` is run by cmd.exe with its arguments quoted as
-  the `-p` run's (`proc.Command`). Ending, the helper closes the console
+  the `-p` run's (`proc.Command`), and so is the `claude.cmd` beside a
+  `claude.ps1` that a PATHEXT listing .PS1 first has the lookup name
+  (#9190; a script with no such sibling runs under Windows PowerShell).
+  Ending, the helper closes the console
   (Claude Code is told as a closed window tells it) and kills it after
   3s. Its `-p` fallback runs Claude Code as a child, since Windows has no
   exec. A Claude Code in WSL is run the same way, through `wsl.exe` in

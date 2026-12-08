@@ -29,6 +29,9 @@ func batch(cmd *exec.Cmd) {
 	if cmd.Err != nil || cmd.Path == "" {
 		return
 	}
+	if strings.EqualFold(filepath.Ext(cmd.Path), ".ps1") {
+		powerShellScript(cmd)
+	}
 	switch strings.ToLower(filepath.Ext(cmd.Path)) {
 	case ".cmd", ".bat":
 	default:
@@ -111,4 +114,36 @@ func comSpec() string {
 		root = `C:\Windows`
 	}
 	return filepath.Join(root, "System32", "cmd.exe")
+}
+
+// powerShellScript has a .ps1 run as a program can be. A PATHEXT that
+// lists .PS1 before .CMD has the lookup name npm's claude.ps1 rather than
+// the claude.cmd beside it (#9190), and Windows can't start a script
+// itself ("%1 is not a valid Win32 application"). The shim's .exe, .cmd
+// or .bat sibling runs instead, as a terminal would run it, with no
+// PowerShell to start and no execution policy to meet; a script on its
+// own is run by Windows PowerShell.
+func powerShellScript(cmd *exec.Cmd) {
+	stem := strings.TrimSuffix(cmd.Path, filepath.Ext(cmd.Path))
+	for _, x := range []string{".exe", ".cmd", ".bat"} {
+		if fi, err := os.Stat(stem + x); err == nil && fi.Mode().IsRegular() {
+			cmd.Path = stem + x
+			if len(cmd.Args) > 0 {
+				cmd.Args[0] = cmd.Path
+			}
+			return
+		}
+	}
+	ps := powerShellExe()
+	cmd.Args = append([]string{ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = ps
+}
+
+// powerShellExe is Windows PowerShell, which every Windows since 7 has.
+func powerShellExe() string {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	return filepath.Join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 }

@@ -38,6 +38,49 @@ func TestToolIn(t *testing.T) {
 	}
 }
 
+// Windows follows PATHEXT when a command has several shims. A PowerShell shim
+// may therefore be the command FindTool returns, and proc.Command starts
+// that same path through the .cmd beside it, as a terminal runs it (#9190).
+func TestFindToolWithPowerShellShimFirst(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows PATHEXT")
+	}
+	d := t.TempDir()
+	ps := filepath.Join(d, "claude.ps1")
+	cmd := filepath.Join(d, "claude.cmd")
+	if err := os.WriteFile(ps, []byte(`Write-Output 'powershell shim'`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cmd, []byte("@echo cmd shim\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", d)
+	t.Setenv("PATHEXT", ".PS1;.CMD")
+	Forget()
+	t.Cleanup(Forget)
+
+	for _, got := range []string{mustLook(t, "claude"), FindTool("claude")} {
+		if !strings.EqualFold(got, ps) {
+			t.Errorf("found %q, want %q", got, ps)
+		}
+	}
+	if got := FindTools("claude"); !slices.EqualFunc(got, []string{ps}, strings.EqualFold) {
+		t.Fatalf("FindTools = %q, want %q", got, ps)
+	}
+	if out, err := Command(FindTool("claude")).Output(); err != nil || strings.TrimSpace(string(out)) != "cmd shim" {
+		t.Fatalf("run selected shim: %v %q", err, out)
+	}
+}
+
+func mustLook(t *testing.T, name string) string {
+	t.Helper()
+	p, err := Look(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // A test that empties PATH means a machine without the tool: the folders
 // of the machine's own, which the host's Homebrew fills, lie under the
 // test's home, and a tool put there is still found (#1525: the host's
