@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -98,6 +99,7 @@ func TestWSLDetectionOff(t *testing.T) {
 // install it — one per Claude request.
 func TestWSLStandInAsksNothingWhenOff(t *testing.T) {
 	root, home := claudeDistroHome(t, "")
+	mustSave(t, provider.Provider{ID: "a", Name: "A", Key: "k", Anthropic: "http://127.0.0.1:1/v1", Models: []string{"main", "small"}})
 	fakeWSL(t, "Debian\r\n", "Debian\r\n", map[string]string{
 		"Debian": "home:/home/me\ndir:.claude\nroute:default via 172.20.0.1 dev eth0\n",
 	}, map[string]string{"Debian": root})

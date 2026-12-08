@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
 func TestClaudeStandIn(t *testing.T) {
+	syncHome(t)
+	mustSave(t, provider.Provider{ID: "a", Name: "A", Key: "k", Anthropic: "http://127.0.0.1:1/v1", Models: []string{"main", "small", "big", "mid", "fab"}})
 	path := filepath.Join(t.TempDir(), "settings.json")
 	write := func(s string) {
 		if err := os.WriteFile(path, []byte(s), 0o644); err != nil {

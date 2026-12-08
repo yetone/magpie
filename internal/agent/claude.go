@@ -3630,6 +3630,11 @@ func claudeStandInAt(at place, path, model string) string {
 	m := strings.ToLower(model)
 	tier := func(k string) string {
 		if v := env(k); v != "" && bare(v) != bare(model) {
+			// nor does one on a provider deleted or turned off: the
+			// tier is left as set, for when the provider is back (#9089)
+			if ref := bare(v); strings.Contains(ref, "/") && !isMagpie(ref) {
+				return ""
+			}
 			return v
 		}
 		return ""
