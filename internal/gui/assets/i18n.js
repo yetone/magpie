@@ -13583,7 +13583,7 @@ const I18N = {
     "No models": "モデルなし",
     "Connected · {n} models in {agent}'s model menu": "接続済み · {agent} のモデルメニューに {n} モデル",
     "Connected · {n} models in {agent}'s {menu} model menu": "接続済み · {agent} の {menu} のモデルメニューに {n} モデル",
-    "{menu} is off in {agent} · turn it on there to use magpie's {n} models": "{agent} で {menu} がオフです · magpie の {n} モデルを使うには {agent} でオンにしてください",
+    "{menu} is off in {agent} · turn it on there to use magpie's {n} models": "{agent} で {menu} がオフです · magpie の {n} モデルを使うにはそこでオンにしてください",
     "for {other} in {agent}, connect {other}": "{agent} で {other} を使うには {other} を接続",
     "Connect {menu} to magpie first · until then the models in {agent}'s {menu} menu answer /login": "先に {menu} を magpie に接続してください · それまで {agent} の {menu} メニューのモデルは /login を求めます",
     "connect {menu} to magpie too": "{menu} も magpie に接続してください",
