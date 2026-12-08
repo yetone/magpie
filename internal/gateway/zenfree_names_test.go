@@ -16,25 +16,25 @@ import (
 // model's call of it comes back to the client under its own name, in the
 // stream it asked for and in a reply it didn't stream.
 func TestZenFreeHidesClientToolNames(t *testing.T) {
-	bash, wake := zenWireName("Bash", nil), zenWireName("ScheduleWakeup", nil)
-	tools := `"tools":[{"name":"Bash","description":"Run a shell command","input_schema":{"type":"object","properties":{"command":{"type":"string","description":"the command to run"}}}},` +
+	run, wake := zenWireName("RunCommand", nil), zenWireName("ScheduleWakeup", nil)
+	tools := `"tools":[{"name":"RunCommand","description":"Run a shell command","input_schema":{"type":"object","properties":{"command":{"type":"string","description":"the command to run"}}}},` +
 		`{"name":"ReportFindings","description":"Report what you found","input_schema":{"type":"object","properties":{"text":{"type":"string"}}}},` +
 		`{"name":"ScheduleWakeup","description":"Wake up later","input_schema":{"type":"object","properties":{"at":{"type":"string"}}}},` +
 		`{"name":"Read","description":"Read a file","input_schema":{"type":"object","properties":{"file_path":{"type":"string"}}}}]`
 	history := `"messages":[{"role":"user","content":"go"},` +
-		`{"role":"assistant","content":[{"type":"tool_use","id":"t0","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"a"}}]},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t0","name":"RunCommand","input":{"command":"ls"}},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"a"}}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t0","content":"a"},{"type":"tool_result","tool_use_id":"t1","content":"b"}]}]`
 	s, got := zenServer(t, chatSSE("On it.", wake, `{"at":"9"}`))
 	rec := zenSend(t, s, "/v1/messages", `{"model":"zen/mimo-v2.6-flash-free","max_tokens":100,"stream":true,`+tools+`,"tool_choice":{"type":"tool","name":"ScheduleWakeup"},`+history+`}`)
 	sent := got["opencode.ai"][0]
 	raw, _ := json.Marshal(sent)
-	for _, own := range []string{"Bash", "ReportFindings", "ScheduleWakeup", `"Read"`} {
+	for _, own := range []string{"RunCommand", "ReportFindings", "ScheduleWakeup", `"Read"`} {
 		if strings.Contains(string(raw), own) {
 			t.Errorf("%s went to Zen", own)
 		}
 	}
 	names := toolNames(sent)
-	for _, want := range []string{bash, zenWireName("ReportFindings", nil), wake, "read"} {
+	for _, want := range []string{run, zenWireName("ReportFindings", nil), wake, "read"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tools %v lack %s", names, want)
 		}
@@ -42,13 +42,13 @@ func TestZenFreeHidesClientToolNames(t *testing.T) {
 	for _, tl := range sent["tools"].([]any) {
 		f := tl.(map[string]any)["function"].(map[string]any)
 		d, _ := f["description"].(string)
-		if f["name"] == bash {
+		if f["name"] == run {
 			if d != "Run a shell command" {
-				t.Errorf("Bash's description %q", d)
+				t.Errorf("RunCommand's description %q", d)
 			}
 			ps, _ := json.Marshal(f["parameters"])
 			if !strings.Contains(string(ps), `"the command to run"`) {
-				t.Errorf("Bash's parameters changed: %s", ps)
+				t.Errorf("RunCommand's parameters changed: %s", ps)
 			}
 		}
 		if f["name"] == "read" && d != "Read a file" {
@@ -60,7 +60,7 @@ func TestZenFreeHidesClientToolNames(t *testing.T) {
 		t.Errorf("tool_choice %s", tc)
 	}
 	hist, _ := json.Marshal(sent["messages"])
-	if !strings.Contains(string(hist), `"name":"`+bash+`"`) || !strings.Contains(string(hist), `"name":"read"`) {
+	if !strings.Contains(string(hist), `"name":"`+run+`"`) || !strings.Contains(string(hist), `"name":"read"`) {
 		t.Errorf("history %s", hist)
 	}
 	out := rec.Body.String()
@@ -69,7 +69,7 @@ func TestZenFreeHidesClientToolNames(t *testing.T) {
 	}
 
 	// not streamed, and a call by the client's own name goes back as it came
-	for _, c := range []struct{ called, want string }{{bash, "Bash"}, {"Bash", "Bash"}} {
+	for _, c := range []struct{ called, want string }{{run, "RunCommand"}, {"RunCommand", "RunCommand"}} {
 		s, _ := zenServer(t, chatSSE("", c.called, `{"command":"ls"}`))
 		rec = zenSend(t, s, "/v1/messages", `{"model":"zen/mimo-v2.6-flash-free","max_tokens":100,`+tools+`,"messages":[{"role":"user","content":"go"}]}`)
 		var msg struct{ Content []struct{ Type, Name string } }

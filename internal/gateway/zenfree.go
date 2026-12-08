@@ -33,14 +33,16 @@ import (
 //     Code's Read, Edit, Glob and Grep) is offered under the lowercase name,
 //     and the model's calls of it go back to the client under the client's
 //     own;
-//   - every other tool of the client's (Claude Code's Bash, Agent,
+//   - every other tool of the client's (Claude Code's Agent,
 //     ScheduleWakeup) is offered under a name made from a hash of its own
 //     (zenWireName), in the tool list, the calls so far and tool_choice,
 //     and the model's calls of it go back under the client's name; a call
 //     the model makes by the client's own name goes back as it came;
 //   - each description of the client's goes with its spaces no-break
 //     (zenSpaced); its parameters go as they came;
-//   - a missing core tool (Claude Code's Bash is not shell) is offered as
+//   - a compatible Bash tool stands in for shell, with its parameters and
+//     calls translated both ways by zenShellTool;
+//   - a missing core tool is offered as
 //     a stub that says never to call it, with OpenCode's own parameters.
 //     On Chat each tool says strict false, as OpenCode's do. tool_choice
 //     is left as the client sent it. A call of a stub is never handed on:
@@ -63,6 +65,7 @@ import (
 type zenTools struct {
 	back  map[string]string // name offered under → the client's name
 	stubs map[string]bool   // names offered as stubs
+	shell *zenShellTool
 }
 
 // zenStubNote is the reply to a turn that called nothing but a stub.
@@ -89,6 +92,21 @@ func zenFreeTools(r *Request) *zenTools {
 				tools[i].Name = need
 			}
 			continue
+		}
+		if need == "shell" {
+			for j, t := range tools {
+				if stand := zenShellStand(t); stand != nil {
+					z.shell, z.back[need] = stand, t.Name
+					tools[j].Name = need
+					tools[j].Schema = json.RawMessage(provider.OpenCodeToolSchemas[need])
+					tools[j].Strict = false
+					i = j
+					break
+				}
+			}
+			if i >= 0 {
+				continue
+			}
 		}
 		tools = append(tools, Tool{Name: need, Description: provider.OpenCodeStub, Schema: json.RawMessage(provider.OpenCodeToolSchemas[need])})
 		z.stubs[need] = true
@@ -133,6 +151,9 @@ func zenFreeTools(r *Request) *zenTools {
 			}
 			if named {
 				parts[j].Name = hide(p.Name)
+				if p.Kind == ToolCall && z.shell != nil && p.Name == z.shell.name {
+					parts[j].Args = z.shell.upstream(p.Args)
+				}
 			}
 			if len(p.Loads) > 0 {
 				loads := make([]string, len(p.Loads))
@@ -224,25 +245,41 @@ func openCodeDir(dir string) string {
 // names, and no call of a stub. One is made for each reply.
 type zenReply struct {
 	z        *zenTools
-	dropping bool // the open tool call is a stub's
-	stubbed  bool // a stub was called
-	calls    int  // calls handed on
-	said     bool // text handed on
+	dropping bool   // the open tool call is a stub's
+	stubbed  bool   // a stub was called
+	calls    int    // calls handed on
+	said     bool   // text handed on
+	shell    *Event // the open call awaiting its complete Bash parameters
+	args     strings.Builder
 }
 
 func (f *zenReply) see(ev Event, emit func(Event)) {
+	// Text and reasoning can arrive between fragments of the open call.
+	switch ev.Kind {
+	case KStart, KToolStart, KStop, KError:
+		f.releaseShell(emit)
+	}
 	switch ev.Kind {
 	case KToolStart:
 		if f.dropping = f.z.stubs[ev.Name]; f.dropping {
 			f.stubbed = true
 			return
 		}
+		standIn := ev.Name == "shell" && f.z.shell != nil
 		if own, ok := f.z.back[ev.Name]; ok {
 			ev.Name = own
 		}
 		f.calls++
+		if standIn {
+			f.shell = &ev
+			return
+		}
 	case KToolArgs:
 		if f.dropping {
+			return
+		}
+		if f.shell != nil {
+			f.args.WriteString(ev.Text)
 			return
 		}
 	case KText:
@@ -262,9 +299,19 @@ func (f *zenReply) see(ev Event, emit func(Event)) {
 	emit(ev)
 }
 
+func (f *zenReply) releaseShell(emit func(Event)) {
+	if f.shell != nil {
+		emit(*f.shell)
+		emit(Event{Kind: KToolArgs, Text: f.z.shell.downstream(f.args.String())})
+		f.args.Reset()
+		f.shell = nil
+	}
+}
+
 // end is the reply ending: one that called nothing but a stub, and said
 // nothing, says so.
 func (f *zenReply) end(emit func(Event)) {
+	f.releaseShell(emit)
 	if f.stubbed && f.calls == 0 && !f.said {
 		emit(Event{Kind: KText, Text: zenStubNote})
 		f.said = true

@@ -103,8 +103,8 @@ const claudeTools = `"tools":[{"name":"Bash","description":"run","input_schema":
 	`{"name":"Grep","description":"grep","input_schema":{"type":"object"}}]`
 
 // Claude Code's Read and Grep go to Zen's free models as OpenCode's read
-// and grep, beside stubs of the core tools it lacks (its Bash is not
-// shell), in a streamed request, and the model's call of read comes back
+// and grep, its Bash as shell, beside stubs of the core tools it lacks,
+// in a streamed request, and the model's call of read comes back
 // to Claude Code as Read, in the stream it asked for and in a reply it
 // didn't stream.
 func TestZenFreeClaudeCodeTools(t *testing.T) {
@@ -117,7 +117,7 @@ func TestZenFreeClaudeCodeTools(t *testing.T) {
 	if sent["stream"] != true {
 		t.Fatalf("not streamed: %v", sent)
 	}
-	if n := toolNames(sent); strings.Join(n, ",") != zenWireName("Bash", nil)+",read,grep,edit,glob,question,shell,skill,subagent,webfetch,websearch,write,execute" {
+	if n := toolNames(sent); strings.Join(n, ",") != "shell,read,grep,edit,glob,question,skill,subagent,webfetch,websearch,write,execute" {
 		t.Fatalf("tools %v", n)
 	}
 	tc, _ := json.Marshal(sent["tool_choice"])
