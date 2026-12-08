@@ -1882,6 +1882,15 @@ standards since 10-18, widened to a worktree and its logs. See
   the monotonic clock instead, red 4 DATA RACE with the swap injected
   on the old code and green on the new. The test itself still swaps
   time.Local.
+  - 12-08, the same evening: a third reader. At 78afec70b6 the test
+    raced provider's sweepStale timer (time.Now in staleArmLocked) on
+    ubuntu CI -race. 920c7a474c's body had named that very pair, "only
+    pre-existing testenv.Zone vs provider.staleArmLocked", and filed
+    nothing. 97ef2a9c92 gives the history's fallback zone a gateway
+    variable (systemZone), so the test swaps no time.Local at all; the
+    other 17 testenv.Zone callers stay on #4360. A race a body calls
+    pre-existing is checked against the open issue for its class, and
+    noted there, in the same commit.
 - **An edit to a file a cache is keyed by costs every user a rebuild**
   (11-27, 12-06, 12-08). On 12-08 570cf7fa7c, a 9,187-line perf commit,
   unrolled rowChunk's 38 string slots in request_page.go, a rowSource
