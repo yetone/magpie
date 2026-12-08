@@ -277,6 +277,17 @@ func (s *Server) forwardAsSent(ctx context.Context, p provider.Provider, to prov
 		return revokedReply(req, why), nil
 	}
 	sentUp(ctx, len(body), len(body))
-	res, err := p.Do(s.client, req)
+	res, err := p.Do(s.client, saidBody(p, req, body))
 	return gotDown(ctx, res), err
+}
+
+// saidBody is req, to a plugin's provider, saying body is what it was made
+// of: the plugin's fetch then takes body as it is once the request's body
+// reads the same, rather than reading it into a copy of its own
+// (provider/plugin_sent_body.go). Any other request goes as it is.
+func saidBody(p provider.Provider, req *http.Request, body []byte) *http.Request {
+	if !p.IsPlugin() || req.Body == nil || req.ContentLength != int64(len(body)) {
+		return req
+	}
+	return req.WithContext(provider.WithSentBody(req.Context(), body))
 }
