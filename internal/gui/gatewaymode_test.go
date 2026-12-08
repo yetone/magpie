@@ -172,3 +172,69 @@ func TestGatewayModeInAContainer(t *testing.T) {
 		t.Fatalf("the app's window was told gateway mode: %s", rec.Body)
 	}
 }
+
+// sppp on Discord: magpie web opened on a server before DeepSeek Harness
+// was installed there stayed in gateway mode with it installed, no Agents
+// tab, while the terminal opened after listed it: only Settings' read said
+// gateway mode had turned. Every state read of magpie web's own page says
+// it now, as that read finds the agents; the app's windows' reads don't.
+func TestStateSaysGatewayMode(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(h, ".local", "share"))
+	t.Setenv("PATH", t.TempDir())
+	here := false
+	was, wasBox := agentsHere, containerKept
+	agentsHere = func() bool { return here }
+	containerKept = func() bool { return false }
+	t.Cleanup(func() { agentsHere, containerKept = was, wasBox; WebGateway.Store(false); webPage.Store(false) })
+
+	read := func(srv http.Handler, when string) map[string]json.RawMessage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("GET", "/api/state", nil))
+		var s map[string]json.RawMessage
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+			t.Fatalf("%s: state %d %s", when, rec.Code, rec.Body)
+		}
+		return s
+	}
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	check := func(when, want string) {
+		t.Helper()
+		s := read(srv, when)
+		if string(s["agents"]) != "[]" && string(s["agents"]) != "null" {
+			t.Fatalf("%s: the sandbox found agents: %s", when, s["agents"])
+		}
+		if got := string(s["gatewayMode"]); got != want {
+			t.Fatalf("%s: state says gatewayMode %q, want %q", when, got, want)
+		}
+	}
+	check("no agents here", "true")
+	here = true
+	check("dsh installed", "false")
+	here = false
+	check("the last one gone", "true")
+	WebGateway.Store(true)
+	here = true
+	check("--gateway", "true")
+	WebGateway.Store(false)
+
+	// an agent the read itself found (a WSL one on Windows, which the
+	// boot's look doesn't wait for) counts as here
+	if on := stateGatewayMode(true, 1); on == nil || *on {
+		t.Fatalf("an agent the read found: %v", on)
+	}
+	if on := stateGatewayMode(false, 0); on != nil {
+		t.Fatalf("not web: %v", *on)
+	}
+
+	// the app's window: never said
+	here = false
+	if s := read(Handler(&zoomWindows{}, nil), "the app's window"); s["gatewayMode"] != nil {
+		t.Fatalf("the app's window was told gatewayMode %s", s["gatewayMode"])
+	}
+}

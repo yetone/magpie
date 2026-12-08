@@ -4497,6 +4497,9 @@ async function load(again) {
     }
     state = next;
     load.done = true;
+    // gateway mode as this read finds it: an agent installed, or the last
+    // one gone, while the page is open
+    if (web && typeof state.gatewayMode === "boolean" && state.gatewayMode !== gatewayMode) setGatewayMode(state.gatewayMode);
     // the sidebar's gateway follows a port moved outside the page (#8856)
     self.sideGwMoved?.(state.gateway);
     // the library may have drawn itself before the saved language was known

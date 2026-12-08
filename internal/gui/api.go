@@ -395,6 +395,10 @@ type stateJSON struct {
 	// window offers to make theirs again; "" when magpie can save
 	ConfigBlocked string            `json:"configBlocked,omitempty"`
 	Settings      settings.Settings `json:"settings"`
+	// GatewayMode is whether magpie web's own page is in gateway mode as
+	// this read finds it (stateGatewayMode); nil for the app's windows and
+	// a page another magpie serves
+	GatewayMode *bool `json:"gatewayMode,omitempty"`
 	// JSRoutings are the routings JS gateway plugins serve now
 	// ("<plugin>/<name>"), for every routing picker: here, not only in
 	// settingsJSON, which the page reads on Settings alone, so a page
@@ -1630,6 +1634,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s := state()
+		s.GatewayMode = stateGatewayMode(ownWeb(w), len(s.Agents))
 		if sum, ok := writeStateJSON(rw, s); ok {
 			keepStateSummed(s, sum)
 		}

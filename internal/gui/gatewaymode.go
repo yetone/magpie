@@ -50,6 +50,23 @@ func gatewayMode(web bool) (bool, string) {
 	return gatewaymode.Decide(WebGateway.Load(), containerKept, agentsHere)
 }
 
+// stateGatewayMode is gatewayMode for a state read that found the
+// agents it counts (found), which the page reads on every focus and after
+// every change: a page that opened in gateway mode as no agent was here
+// leaves it once one is installed, and goes back to it once the last is
+// gone, without a reload. Only Settings' read said so before, and a page
+// opened on a server before DSH was installed there kept Agents hidden,
+// while the terminal opened after showed it (sppp on Discord). nil when
+// not web: the app's windows have no gateway mode. found spares the look
+// for agents when the read listed one.
+func stateGatewayMode(web bool, found int) *bool {
+	if !web {
+		return nil
+	}
+	on, _ := gatewaymode.Decide(WebGateway.Load(), containerKept, func() bool { return found > 0 || agentsHere() })
+	return &on
+}
+
 // agentsHere and containerKept are gatewaymode's; a test's own.
 var (
 	agentsHere    = gatewaymode.AgentsHere
