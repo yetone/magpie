@@ -1635,7 +1635,7 @@ func ReadCallSource(s CallSource) []Call {
 	if isKeptPath(s.Path) {
 		return readKeptSource(s)
 	}
-	st := readCalls(file{path: s.Path, key: s.Key, agent: s.Agent, size: s.Size, mod: modOf(s.Modified)})
+	st := readCallsFor(file{path: s.Path, key: s.Key, agent: s.Agent, size: s.Size, mod: modOf(s.Modified)}, true)
 	// Requests retains its own compact snapshot. Keeping the expanded parser's
 	// calls as well doubles residency, especially for long active sessions. The
 	// append-frame shard still carries the continuation for the next read.

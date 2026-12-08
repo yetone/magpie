@@ -331,7 +331,11 @@ func callLock(path string) *sync.Mutex {
 	return &callIO[h.Sum32()%uint32(len(callIO))]
 }
 
-func readCalls(f file) *callFile {
+func readCalls(f file) *callFile { return readCallsFor(f, false) }
+
+// readCallsFor is readCalls for a caller that keeps the result in the row
+// cache (source false) or, as ReadCallSource does, only as a continuation.
+func readCallsFor(f file, source bool) *callFile {
 	lock := callLock(f.path)
 	lock.Lock()
 	defer lock.Unlock()
@@ -344,7 +348,7 @@ func readCalls(f file) *callFile {
 		owned = true
 	}
 	if old != nil && old.Size == f.size && old.Mod == f.mod.UnixNano() {
-		if owned {
+		if owned && windowMayStay(old, source) {
 			// a Claude session's calls a parse read along (callsRide) left
 			// their window on disk, not here
 			old = withCallRevisions(old)

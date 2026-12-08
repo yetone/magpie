@@ -193,6 +193,38 @@ func trimSummaryRevisions(now time.Time) {
 	}
 }
 
+// windowMayStay says whether a Claude file's window, read from disk for
+// st, could stay in memory once trimCallRevisions has run: in the row
+// cache's windows, or for a source reader (ReadCallSource, which takes the
+// file out of the row cache again) in the continuations'. retainedRevisions
+// ranks by work, size and time, never by weight, so a window that would
+// not stay at the least weight stays at none. A rebuild of the request
+// cache read and decoded every Claude session's kept window (~0.9 GB of
+// its ~3.4 GB allocated) to keep eight. A window left on disk is read when
+// its file changes (readCalls' prepareCalls).
+func windowMayStay(st *callFile, source bool) bool {
+	if st == nil || st.Claude != nil || !ccCallAgent(st.Agent) {
+		return true
+	}
+	pool := []revisionCandidate{{path: st.Path, mod: st.Mod, weight: 1, size: st.Size, bounded: true}}
+	callsMu.Lock()
+	if source {
+		for path, entry := range callContinuations {
+			if path != st.Path {
+				pool = append(pool, revisionCandidate{path: path, mod: entry.state.Mod, weight: entry.state.revisionWeight(), size: entry.state.Size, bounded: entry.state.Claude != nil})
+			}
+		}
+	} else {
+		for path, s := range callCache {
+			if n := s.revisionWeight(); n > 0 && path != st.Path {
+				pool = append(pool, revisionCandidate{path: path, mod: s.Mod, weight: n, size: s.Size, bounded: s.Claude != nil})
+			}
+		}
+	}
+	callsMu.Unlock()
+	return retainedRevisions(pool, time.Now())[st.Path]
+}
+
 // Called with callsMu held. The row cache and compact continuation cache have
 // independent fixed bounds. A disk shard without a window stays disk-only.
 func trimCallRevisions(now time.Time) {
