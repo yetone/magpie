@@ -2730,6 +2730,15 @@ again as the reply begins (`relay`'s `begin`), once the turn's own
 `rate_limit_event` is in. A run on Claude Code's own home that has moved to
 another account says nothing (`ClaudeCodeMovedOff`), as its event isn't
 kept either.
+
+The event is also what makes good the reading claim the request took with
+its lane (`lanes.began`, `readClaim`): a turn back by then is counted in
+the account's reading only once an event tells a window
+(`NoteClaudeLimitsWithOverage` says true), so one telling none, or
+overage alone, or no event at all leaves it outside, as a Codex reply
+without its headers does (#9148). The run holds the claim of the request
+it answers now (`runTold`, a tool result's continuation, a resumed run).
+`TestClaudeReadingClaim` and `TestClaudeReadingClaimWaitsForUsage`.
 Each window also gets its `anthropic-ratelimit-unified-<window>-status`
 (`allowed`, `allowed_warning` or `rejected`) when Claude Code told one
 for it (gakiclin1 on X): the window's own in the event's

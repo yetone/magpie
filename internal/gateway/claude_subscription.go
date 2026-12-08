@@ -215,6 +215,10 @@ type subscriptionRun struct {
 	names map[string]string
 
 	mu sync.Mutex
+	// readClaim is the turns come back on the account as the request
+	// the run answers now took its lane: its rate_limit_event, telling
+	// a window, makes it good (#9148). Under mu.
+	readClaim readClaim
 	// sending is held across a send to the segment and taken before it is
 	// closed, so a send blocked on a full segment no one reads yet holds
 	// this, not mu: the request's heard, stderr and abort go on meanwhile
@@ -2268,6 +2272,11 @@ func (b *subscriptionBridge) resume(req *Request, owner string) (*subscriptionRu
 			run.abortFor("it could not be told the next turn's effort: " + err.Error())
 			return nil, nil
 		}
+	}
+	// told before the turn, as its rate_limit_event may come before
+	// resume returns (#9148)
+	if req.runTold != nil {
+		req.runTold(run)
 	}
 	if err := run.tell(line); err != nil {
 		run.abortFor("it could not be told the next turn: " + err.Error())
@@ -5276,7 +5285,15 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			// Claude Code is signed in to by now: switched off the
 			// owner's, what it says is another's (nil_1024)
 			if user, own := ownerAccount(r.owned()); user != "" && !(own && provider.ClaudeCodeMovedOff(user)) {
-				provider.NoteClaudeLimitsWithOverage(user, claudeLimits(envelope.RateLimitInfo), claudeUsingOverage(envelope.RateLimitInfo))
+				// the reading it tells has the turns come back as the
+				// request took its lane: one telling no window has
+				// nothing to count them in (#9148)
+				r.mu.Lock()
+				claim := r.readClaim
+				r.mu.Unlock()
+				if provider.NoteClaudeLimitsWithOverage(user, claudeLimits(envelope.RateLimitInfo), claudeUsingOverage(envelope.RateLimitInfo)) {
+					claim.told()
+				}
 			}
 			refusedTill = rejectedTill(envelope.RateLimitInfo, time.Now())
 			return
@@ -8467,6 +8484,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			// choose none once it has its tools' results
 			run.mu.Lock()
 			run.allowed = allowedTools(req)
+			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
 			run.mu.Unlock()
 			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
 			events, err = run.continueWith(withTaskNotices(withSkillBodies(results, req.Messages), req.Messages), saidWithResults(req.Messages), more)
@@ -8506,6 +8524,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		req.runTold = func(run *subscriptionRun) {
 			run.mu.Lock()
 			run.tools = tools
+			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
 			if search.Name != "" {
 				run.search, run.searchName = s.webSearch, search.Name
 			}

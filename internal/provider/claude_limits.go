@@ -139,11 +139,13 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 // rate_limit_event said the account is spending overage. nil means the event
 // did not say. A true reading adds Claude's "Extra usage" window until one of
 // the used-up windows it follows renews, or a later event says false.
-func NoteClaudeLimitsWithOverage(user string, ls []ClaudeLimit, usingOverage *bool) {
-	noteClaudeLimits(user, ls, usingOverage)
+// It says whether the event told a window it knows: one telling none, or
+// only overage, is no reading of the account's usage (#9148).
+func NoteClaudeLimitsWithOverage(user string, ls []ClaudeLimit, usingOverage *bool) bool {
+	return noteClaudeLimits(user, ls, usingOverage)
 }
 
-func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) {
+func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) bool {
 	var heard []QuotaWindow
 	said := map[string]claudeStatusTold{}
 	for _, l := range ls {
@@ -168,7 +170,7 @@ func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) {
 		}
 	}
 	if len(heard) == 0 && usingOverage == nil {
-		return
+		return false
 	}
 	key := strings.ToLower(user)
 	onDisk := keptClaudeWindows(key) // read before claudeUsage is held: lastQuotas has its own lock
@@ -210,6 +212,7 @@ func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) {
 	c.m[key] = e
 	c.Unlock()
 	StaleAllowance("claude", user)
+	return len(heard) > 0
 }
 
 // ClaudeUsingOverage says whether the latest allowance kept for user has it
