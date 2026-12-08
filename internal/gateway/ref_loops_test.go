@@ -45,7 +45,7 @@ func asJSON(t *testing.T, s string) any {
 func breaks(t *testing.T, schema string) (string, bool) {
 	t.Helper()
 	in := []byte(schema)
-	out, changed := refLoopsBroken(in)
+	out, changed := refLoopsBroken(in, newRefWork())
 	if string(in) != schema {
 		t.Fatalf("the caller's bytes were written: %s", in)
 	}

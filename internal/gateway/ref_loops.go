@@ -154,7 +154,8 @@ func refPointer(root map[string]any, ref string) any {
 	return cur
 }
 
-func refKeys(m map[string]any) []string {
+func refKeys(m map[string]any, w *refWork) []string {
+	w.spend(len(m))
 	ks := make([]string, 0, len(m))
 	for k := range m {
 		ks = append(ks, k)
@@ -164,7 +165,7 @@ func refKeys(m map[string]any) []string {
 }
 
 // refSteps are the steps out of schema s that don't end a loop.
-func refSteps(root, s map[string]any) []refStep {
+func refSteps(root, s map[string]any, w *refWork) []refStep {
 	var out []refStep
 	add := func(to any, kind int, fix func()) {
 		if m, ok := to.(map[string]any); ok {
@@ -172,13 +173,19 @@ func refSteps(root, s map[string]any) []refStep {
 		}
 	}
 	if ref, ok := s["$ref"].(string); ok {
+		w.spend(strings.Count(ref, "/"))
 		add(refPointer(root, ref), stepRef, func() { delete(s, "$ref") })
 	}
 	if props, ok := s["properties"].(map[string]any); ok {
 		req, _ := s["required"].([]any)
-		for _, k := range refKeys(props) {
+		w.spend(len(req))
+		need := make(map[any]bool, len(req))
+		for _, r := range req {
+			need[r] = true
+		}
+		for _, k := range refKeys(props, w) {
 			v := props[k]
-			if !slices.Contains(req, any(k)) || refNullable(v) {
+			if !need[k] || refNullable(v) {
 				continue
 			}
 			add(v, stepRequired, func() {
@@ -214,7 +221,7 @@ func refSteps(root, s map[string]any) []refStep {
 	}
 	add(s["additionalProperties"], stepAdditional, func() { delete(s, "additionalProperties") })
 	if pp, ok := s["patternProperties"].(map[string]any); ok {
-		for _, p := range refKeys(pp) {
+		for _, p := range refKeys(pp, w) {
 			add(pp[p], stepAdditional, func() {
 				delete(pp, p)
 				if len(pp) == 0 {
@@ -235,7 +242,7 @@ func refSteps(root, s map[string]any) []refStep {
 	}
 	for _, k := range refPassMap {
 		if m, ok := s[k].(map[string]any); ok {
-			for _, n := range refKeys(m) {
+			for _, n := range refKeys(m, w) {
 				add(m[n], stepPass, nil)
 			}
 		}
@@ -245,7 +252,7 @@ func refSteps(root, s map[string]any) []refStep {
 
 // refSchemas is every schema in root, $defs entries and those no loop
 // reaches included: a loop is looked for from each of them.
-func refSchemas(root map[string]any) []map[string]any {
+func refSchemas(root map[string]any, w *refWork) []map[string]any {
 	var all []map[string]any
 	seen := map[uintptr]bool{}
 	var walk func(v any)
@@ -256,9 +263,10 @@ func refSchemas(root map[string]any) []map[string]any {
 		}
 		seen[schemaID(s)] = true
 		all = append(all, s)
+		w.spend(1)
 		for _, k := range append(append([]string{"properties", "patternProperties"}, refPassMap...), refDefs...) {
 			if m, ok := s[k].(map[string]any); ok {
-				for _, n := range refKeys(m) {
+				for _, n := range refKeys(m, w) {
 					walk(m[n])
 				}
 			}
@@ -280,16 +288,20 @@ func refSchemas(root map[string]any) []map[string]any {
 
 // refLoop is a loop in root with nothing in it that ends it, as the steps
 // that make it, or nil when there is none.
-func refLoop(root map[string]any) []refStep {
-	state := map[uintptr]int{} // 1 on the path, 2 done
-	at := map[uintptr]int{}    // a schema on the path: its depth in path
+func refLoop(root map[string]any, f *refFind) []refStep {
+	w := f.w
+	state, at := f.state, map[uintptr]int{} // at: a schema on the path, its depth in path
 	var path []refStep
 	var visit func(s map[string]any) []refStep
 	visit = func(s map[string]any) []refStep {
 		id := schemaID(s)
 		state[id] = 1
 		at[id] = len(path)
-		for _, st := range refSteps(root, s) {
+		w.spend(1)
+		for _, st := range refSteps(root, s, w) {
+			if w.out() {
+				return nil
+			}
 			to := schemaID(st.to)
 			switch state[to] {
 			case 1:
@@ -307,21 +319,67 @@ func refLoop(root map[string]any) []refStep {
 		delete(at, id)
 		return nil
 	}
-	for _, s := range refSchemas(root) {
+	if f.schemas == nil {
+		f.schemas = refSchemas(root, w)
+	}
+	for ; f.next < len(f.schemas); f.next++ {
+		s := f.schemas[f.next]
+		w.spend(1)
+		if w.out() {
+			return nil
+		}
 		if state[schemaID(s)] != 0 {
 			continue
 		}
 		if loop := visit(s); loop != nil {
+			// the schemas on the path are looked at again, the loop
+			// broken; those done stay done
+			for id := range at {
+				delete(state, id)
+			}
 			return loop
 		}
 	}
 	return nil
 }
 
+// refFind is what one schema's look for loops keeps from one loop to
+// the next. A schema done reaches no loop, and a break only takes steps
+// out, so it stays done: the look goes on from where it found the loop
+// instead of from the start, which cost a schema's loops times its size.
+type refFind struct {
+	w       *refWork
+	schemas []map[string]any // refSchemas, found once
+	next    int              // those before it in schemas are done
+	state   map[uintptr]int  // 1 on the path, 2 done
+}
+
+// refWorkMost is the most work (schemas visited, keys and steps read)
+// one request's tool schemas are looked through for loops with. Each
+// break looked again from the start, so a schema of many loops behind
+// many plain properties cost its loops times its size: a 1.4MB tool
+// schema of 20,000 properties and 10,000 loops held a core for minutes,
+// and any caller of a Google route could send one. The look goes on from
+// where it was now (refFind), but a schema whose loops all pass through
+// a large one still costs that one's size per loop. A real tool's schema
+// takes a few thousand; one past the bound goes as it came, as before
+// #9463.
+const refWorkMost = 2_000_000
+
+// refWork is what is left of a request's refWorkMost.
+type refWork struct{ left int }
+
+func newRefWork() *refWork { return &refWork{left: refWorkMost} }
+
+func (w *refWork) spend(n int) { w.left -= n }
+
+func (w *refWork) out() bool { return w.left < 0 }
+
 // refLoopsBroken is schema with every loop Vertex turns away broken, and
-// whether it changed. A schema with no such loop, or that isn't an object
-// of JSON, is given back as it came; the caller's bytes are never written.
-func refLoopsBroken(schema []byte) ([]byte, bool) {
+// whether it changed. A schema with no such loop, that isn't an object of
+// JSON, or whose look ran past w, is given back as it came; the caller's
+// bytes are never written.
+func refLoopsBroken(schema []byte, w *refWork) ([]byte, bool) {
 	if !bytes.Contains(schema, []byte(`"$ref"`)) {
 		return schema, false
 	}
@@ -331,13 +389,17 @@ func refLoopsBroken(schema []byte) ([]byte, bool) {
 	if dec.Decode(&root) != nil || root == nil {
 		return schema, false
 	}
-	if refLoop(root) == nil {
+	f := &refFind{w: w, state: map[uintptr]int{}}
+	if w.out() || refLoop(root, f) == nil {
 		return schema, false
 	}
 	// Each break takes one step out of the graph, so this ends; the bound
 	// only guards against a schema too large to be worth it.
 	for range 10000 {
-		loop := refLoop(root)
+		loop := refLoop(root, f)
+		if w.out() {
+			return schema, false
+		}
 		if loop == nil {
 			break
 		}
@@ -368,8 +430,8 @@ func refLoopsBroken(schema []byte) ([]byte, bool) {
 }
 
 // refLoopsRaw is refLoopsBroken for a schema held as json.RawMessage.
-func refLoopsRaw(schema json.RawMessage) json.RawMessage {
-	out, _ := refLoopsBroken(schema)
+func refLoopsRaw(schema json.RawMessage, w *refWork) json.RawMessage {
+	out, _ := refLoopsBroken(schema, w)
 	return out
 }
 
@@ -396,11 +458,12 @@ func googleToolRefLoops(to provider.Protocol, body []byte) []byte {
 		raw []byte
 	}
 	var cuts []cut
+	w := newRefWork()
 	try := func(s gjson.Result) {
 		if !s.IsObject() || !at(body, s) {
 			return
 		}
-		if raw, changed := refLoopsBroken([]byte(s.Raw)); changed {
+		if raw, changed := refLoopsBroken([]byte(s.Raw), w); changed {
 			cuts = append(cuts, cut{s, raw})
 		}
 	}
