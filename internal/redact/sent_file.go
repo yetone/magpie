@@ -47,12 +47,27 @@ var sentFile struct {
 // SetSentPath chooses where what was sent is remembered across restarts;
 // "" keeps it in memory only. The gateway's owner sets it, beside
 // SetKeyPath, before requests arrive.
+//
+// A save still waiting is not written to the old path: its timer stops,
+// and what it held stays in memory for the next write, to the new path.
+// Left armed, the timer wrote wherever the path pointed when it fired. In
+// tests each gateway sets its own HOME's path, so a timer an earlier test
+// armed fired inside a later one and wrote redact-sent into a folder its
+// cleanup was removing (#9474, #9506). A write already under way is
+// waited for (sentSaving), so none goes to the old path after this.
 func SetSentPath(path string) {
+	sentSaving.Lock()
+	defer sentSaving.Unlock()
 	sentFile.Lock()
 	defer sentFile.Unlock()
-	if sentFile.path != path {
-		sentFile.path, sentFile.loaded = path, false
+	if sentFile.path == path {
+		return
 	}
+	if sentFile.timer != nil {
+		sentFile.timer.Stop()
+		sentFile.timer = nil
+	}
+	sentFile.path, sentFile.loaded = path, false
 }
 
 // loadSent brings what the file remembers into sentMemo, once for its

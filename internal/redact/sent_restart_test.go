@@ -147,3 +147,47 @@ func TestSentFileCutShortIsNotRead(t *testing.T) {
 		t.Error("another file was read")
 	}
 }
+
+// A change of where what was sent is kept stops the save waiting for the
+// old place, and writes nothing there after. Left armed, the timer an
+// earlier test's gateway set fired inside a later test and wrote
+// redact-sent into a folder that test's cleanup was removing (#9474,
+// #9506; the stack named sentChanged.func1 -> FlushSent). What was
+// waiting goes with the next write, to the new place.
+func TestSentPathChangeStopsTheOldSave(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	mu.Lock()
+	oldKey, oldPath := keyOf, keyPath
+	mu.Unlock()
+	t.Cleanup(func() {
+		FlushSent()
+		SetSentPath("")
+		Forget()
+		mu.Lock()
+		keyOf, keyPath = oldKey, oldPath
+		mu.Unlock()
+	})
+	restartRedact(t, a)
+	MaskJSON([]byte(`{"messages":[{"role":"user","content":"DB_PASSWORD=Wm6cacheCc29qy"}]}`), Options{Secrets: true, Personal: true, Route: "a"})
+	sentFile.Lock()
+	armed := sentFile.timer != nil
+	sentFile.Unlock()
+	if !armed {
+		t.Fatal("masking armed no save")
+	}
+
+	SetSentPath(filepath.Join(b, "redact-sent"))
+	sentFile.Lock()
+	armed = sentFile.timer != nil
+	sentFile.Unlock()
+	if armed {
+		t.Error("the old path's save is still armed after the path changed")
+	}
+	if _, err := os.Stat(filepath.Join(a, "redact-sent")); err == nil {
+		t.Error("a's file was written after the path left it")
+	}
+	FlushSent()
+	if _, err := os.Stat(filepath.Join(b, "redact-sent")); err != nil {
+		t.Errorf("what was waiting never reached the new path: %v", err)
+	}
+}
