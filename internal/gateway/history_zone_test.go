@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A magpie set to a time zone of its own (Settings › Usage › Advanced ›
@@ -56,10 +55,13 @@ func TestHistoryDaysInTheZoneSet(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			// a narrowWhenRead an earlier test left reads time.Now, so
-			// time.Local, while Zone swaps it
-			narrowing.Wait()
-			testenv.Zone(t, c.computer)
+			// the computer's zone is held by the history's own variable:
+			// swapping time.Local raced a time.Now in whatever an earlier
+			// test left running (narrowWhenRead, the gateway's idle
+			// release, provider's sweepStale; #4360)
+			old := systemZone
+			systemZone = func() *time.Location { return c.computer }
+			t.Cleanup(func() { systemZone = old })
 			setZone(c.set)
 			saveRoute(route(1))
 			pruneHistory(HistoryDir(), now)

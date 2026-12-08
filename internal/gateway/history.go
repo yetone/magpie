@@ -150,7 +150,18 @@ func historyDay(t time.Time) string { return t.In(HistoryZone()).Format(dayForm)
 
 // HistoryZone is the zone the history's days are cut in, for a reader that
 // names its files by day (the Context tab).
-func HistoryZone() *time.Location { return settings.Location() }
+func HistoryZone() *time.Location {
+	if l := settings.OwnZone(); l != nil {
+		return l
+	}
+	return systemZone()
+}
+
+// systemZone is the computer's zone, time.Local, the history's when none
+// is set. A variable so a test sets the computer's zone without swapping
+// time.Local, which races every time.Now a goroutine an earlier test left
+// still makes (#4360).
+var systemZone = func() *time.Location { return time.Local }
 
 // saveRoute adds a done route to its day. Errors are swallowed: keeping
 // the history must never break a call.
