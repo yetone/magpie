@@ -778,12 +778,13 @@ func hermesBack(at place, dir, ref string) error {
 }
 
 type hermesProviderEntry struct {
-	Name    string            `yaml:"name"`
-	BaseURL string            `yaml:"base_url"`
-	APIKey  string            `yaml:"api_key"`
-	APIMode string            `yaml:"api_mode"`
-	Headers map[string]string `yaml:"extra_headers"`
-	Models  []string          `yaml:"models"`
+	Name           string            `yaml:"name"`
+	BaseURL        string            `yaml:"base_url"`
+	APIKey         string            `yaml:"api_key"`
+	APIMode        string            `yaml:"api_mode"`
+	Headers        map[string]string `yaml:"extra_headers"`
+	Models         []string          `yaml:"models"`
+	DiscoverModels *bool             `yaml:"discover_models,omitempty"`
 }
 
 // hermesAnthropicID is magpie's second entry under providers: the gateway
@@ -874,6 +875,7 @@ func hermesProviderAt(gw string) hermesProviderEntry {
 	return hermesProviderEntry{
 		Name: magpieID, BaseURL: hermesBase(gw, "chat_completions"), APIKey: keyAt(gw), APIMode: "chat_completions",
 		Headers: map[string]string{"User-Agent": "hermes-agent"}, Models: ms,
+		DiscoverModels: new(bool),
 	}
 }
 
@@ -1011,6 +1013,11 @@ func hermesUnwireEntries(path string) error {
 // which e was given).
 func hermesKept(at place, path, name string, e hermesProviderEntry) any {
 	e.APIKey = hermesKeptKey(at, path, name, e.APIKey)
+	// Default a missing discovery setting only, keeping the user's value
+	// through yamlKept, including Hermes's string spellings
+	if _, ok := edit.GetYAMLText(path, "providers."+name+".discover_models"); ok {
+		e.DiscoverModels = nil
+	}
 	if n, ok := edit.GetYAML(path, "providers."+name+".name"); ok && strings.TrimSpace(n) != "" {
 		e.Name = n
 	}

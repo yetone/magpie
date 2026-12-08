@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"gopkg.in/yaml.v3"
@@ -36,11 +37,12 @@ func hermesAnthropicHome(t *testing.T) (home, path string) {
 }
 
 type hermesTestEntry struct {
-	BaseURL   string   `yaml:"base_url"`
-	APIKey    string   `yaml:"api_key"`
-	APIMode   string   `yaml:"api_mode"`
-	Transport string   `yaml:"transport"`
-	Models    []string `yaml:"models"`
+	BaseURL        string   `yaml:"base_url"`
+	APIKey         string   `yaml:"api_key"`
+	APIMode        string   `yaml:"api_mode"`
+	Transport      string   `yaml:"transport"`
+	Models         []string `yaml:"models"`
+	DiscoverModels any      `yaml:"discover_models"`
 }
 
 type hermesTestConfig struct {
@@ -86,6 +88,9 @@ func TestHermesClaudeGoesOnMessages(t *testing.T) {
 		chat, anth := c.Providers[magpieID], c.Providers[hermesAnthropicID]
 		if chat == nil || anth == nil {
 			t.Fatalf("%s: entries:\n%s", p, raw)
+		}
+		if chat.DiscoverModels != false || anth.DiscoverModels != false {
+			t.Errorf("%s: discovery must be off for each protocol's explicit model list:\n%s", p, raw)
 		}
 		if anth.APIMode != "anthropic_messages" || anth.BaseURL != gw || anth.APIKey == "" || !slices.Equal(anth.Models, []string{"relay/claude-opus-5-5"}) {
 			t.Fatalf("%s: magpie-anthropic:\n%s", p, raw)
@@ -152,6 +157,17 @@ func TestHermesSyncMovesClaudeOntoMessages(t *testing.T) {
 		slices.Contains(c.Providers[magpieID].Models, "relay/claude-opus-5-5") {
 		t.Fatalf("after sync:\n%s", raw)
 	}
+	for name, entry := range c.Providers {
+		if entry.DiscoverModels != false {
+			t.Errorf("%s: an old config must stop discovering the whole gateway catalog:\n%s", name, raw)
+		}
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(path); got != raw {
+		t.Errorf("a second sync changed the migrated config:\n%s", got)
+	}
 	// the relay now serves it on chat only: back under "magpie", and the
 	// entry with no models goes
 	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example/v1", Key: "k", Models: []string{"claude-opus-5-5"}}); err != nil {
@@ -162,6 +178,20 @@ func TestHermesSyncMovesClaudeOntoMessages(t *testing.T) {
 	}
 	if c, raw = readHermes(t, path); c.Model.Provider != magpieID || c.Providers[hermesAnthropicID] != nil || !slices.Contains(c.Providers[magpieID].Models, "relay/claude-opus-5-5") {
 		t.Fatalf("after the relay went chat:\n%s", raw)
+	}
+	if c.Providers[magpieID].DiscoverModels != false {
+		t.Errorf("discovery after the relay went chat:\n%s", raw)
+	}
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Anthropic: "https://relay.example/v1", Key: "k", Models: []string{"claude-opus-5-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	c, raw = readHermes(t, path)
+	if c.Model.Provider != hermesAnthropicID || c.Providers[hermesAnthropicID] == nil || c.Providers[hermesAnthropicID].DiscoverModels != false ||
+		c.Providers[magpieID].DiscoverModels != false || slices.Contains(c.Providers[magpieID].Models, "relay/claude-opus-5-5") {
+		t.Fatalf("after the relay returned to Messages:\n%s", raw)
 	}
 }
 
@@ -188,6 +218,9 @@ func TestHermesKeepsTheUsersAPIMode(t *testing.T) {
 				mp := cfg.Providers[magpieID]
 				if mp == nil || cfg.Model.Provider != magpieID || cfg.Model.Default != model || cfg.Providers[hermesAnthropicID] != nil {
 					t.Fatalf("%s:\n%s", when, raw)
+				}
+				if mp.DiscoverModels != false {
+					t.Errorf("%s: discovery with the user's API mode:\n%s", when, raw)
 				}
 				if mode, mine := hermesModeIn(path, magpieID); !mine || mode != c.mode || mp.BaseURL != hermesBase(gw, c.mode) ||
 					!slices.Contains(mp.Models, "relay/claude-opus-5-5") || !slices.Contains(mp.Models, "deepseek/pro") {
@@ -223,6 +256,69 @@ func TestHermesKeepsTheUsersAPIMode(t *testing.T) {
 	}
 	if c, raw := readHermes(t, path); c.Model.Provider != hermesAnthropicID {
 		t.Fatalf("openai alias:\n%s", raw)
+	}
+}
+
+// A discovery setting the user wrote stays per provider and per profile
+// through syncs and picks, including Hermes's string spellings of false
+func TestHermesKeepsTheUsersDiscovery(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		chat, anthropic any
+	}{
+		{"on and off", true, false},
+		{"off and on", false, true},
+		{"string false", "false", "no"},
+		{"string zero", "0", "true"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, path := hermesAnthropicHome(t)
+			bot := filepath.Join(filepath.Dir(path), "profiles", "coder", "config.yaml")
+			if err := os.MkdirAll(filepath.Dir(bot), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []string{path, bot} {
+				if err := os.WriteFile(p, []byte("model:\n  default: kimi-k3\n  provider: moonshot\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			setUpInMagpie("hermes")
+			a := hermes(home)
+			if err := a.Field("model").Set("magpie/deepseek/pro"); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []string{path, bot} {
+				chat, anth := c.chat, c.anthropic
+				if p == bot {
+					chat, anth = anth, chat
+				}
+				if err := edit.SetYAML(p,
+					edit.KV{Path: "providers.magpie.discover_models", Value: chat},
+					edit.KV{Path: "providers.magpie-anthropic.discover_models", Value: anth},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, model := range []string{"magpie/relay/claude-opus-5-5", "magpie/deepseek/pro"} {
+				if err := a.Field("model").Set(model); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.Sync(); err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range []string{path, bot} {
+					chat, anth := c.chat, c.anthropic
+					if p == bot {
+						chat, anth = anth, chat
+					}
+					cfg, raw := readHermes(t, p)
+					if cfg.Providers[magpieID] == nil || cfg.Providers[hermesAnthropicID] == nil ||
+						cfg.Providers[magpieID].DiscoverModels != chat || cfg.Providers[hermesAnthropicID].DiscoverModels != anth {
+						t.Fatalf("%s: the user's discovery setting changed after picking %s:\n%s", p, model, raw)
+					}
+				}
+			}
+		})
 	}
 }
 
