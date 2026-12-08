@@ -62,7 +62,11 @@ async function open(browser, reduced, market, prefs, posted, view = "plugins") {
       return id;
     };
     window.clearInterval = function (id) { looks.live.delete(id); return ci.call(window, id); };
-    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains("sk-bird")) seen.birds++; })
+    // Stamp the first roaming bird in the page's clock, before a late poll
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains("sk-bird")) {
+      seen.birds++;
+      if (n.matches(".sk-bird.roam") && seen.birdAt === undefined) seen.birdAt = performance.now();
+    } })
       .observe(document, { childList: true, subtree: true });
     const step = () => {
       const b = document.querySelector(".sk-bird.roam");
@@ -114,14 +118,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       seen.dipsAtGone = seen.dips; seen.goneAt = performance.now(); o.disconnect();
     }).observe(document.body, { childList: true, subtree: true }));
     await page.locator(".sk-bird.roam").waitFor({ state: "attached", timeout: 3000 });
-    const at = await page.evaluate(() => performance.now());
     release();
     await page.waitForFunction(() => seen.goneAt, null, { timeout: 3000 });
-    const { dipsAtGone, goneAt } = await page.evaluate(() => seen);
+    const { dipsAtGone, birdAt, goneAt } = await page.evaluate(() => seen);
+    const elapsed = goneAt - birdAt;
     assert.ok(dipsAtGone > 0, "the bird landed on a bar before the skeletons went");
     // drop 300ms, three landings 220ms each, two hops 340ms each: ~1.64s
-    assert.ok(goneAt - at > 1300, `the load waited for three landings (${Math.round(goneAt - at)}ms)`);
-    assert.ok(goneAt - at < 3500, `and no longer (${Math.round(goneAt - at)}ms)`);
+    assert.ok(elapsed > 1300, `the load waited for three landings (${Math.round(elapsed)}ms)`);
+    assert.ok(elapsed < 3500, `and no longer (${Math.round(elapsed)}ms)`);
     await page.waitForFunction(() => !document.querySelector(".sk-bird"), null, { timeout: 2000 });
     assert.deepEqual(errors, []);
   });
