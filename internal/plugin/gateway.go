@@ -286,7 +286,14 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		Unchanged bool            `json:"unchanged"`
 		Body      json.RawMessage `json:"body"`
 	}
-	err = h.call(total, "gatewayRequest", map[string]any{"operation": "begin", "body": json.RawMessage(body), "context": info}, &out)
+	params := newParams(len(body))
+	if !params.raw("body", body) {
+		return nil
+	}
+	line, err := params.with(map[string]any{"operation": "begin", "context": info})
+	if err == nil {
+		err = h.call(total, "gatewayRequest", line, &out)
+	}
 	if err != nil || out.ID == "" || out.Token == "" {
 		return nil
 	}
@@ -320,13 +327,23 @@ func (r *GatewayRun) Finish(ctx context.Context, reply json.RawMessage, success 
 	}
 	r.finished, r.closed = true, true
 	r.mu.Unlock()
-	if !json.Valid(reply) {
-		reply = json.RawMessage("null")
+	// the reply and request are compacted into the call's params here,
+	// which is the copy the call needs of the caller's bytes
+	size := len(reply)
+	if len(request) != 0 {
+		size += len(request[0])
+	}
+	b := newParams(size)
+	if len(reply) == 0 || !b.raw("reply", reply) {
+		b.raw("reply", []byte("null"))
 		success = false
 	}
-	params := map[string]any{"operation": "finish", "id": r.id, "token": r.token, "reply": append(json.RawMessage(nil), reply...), "success": success}
-	if len(request) != 0 && json.Valid(request[0]) {
-		params["request"] = append(json.RawMessage(nil), request[0]...)
+	if len(request) != 0 && len(request[0]) != 0 {
+		b.raw("request", request[0])
+	}
+	params, err := b.with(map[string]any{"operation": "finish", "id": r.id, "token": r.token, "success": success})
+	if err != nil {
+		return
 	}
 	wait := gatewayWait()
 	go func() {

@@ -1810,6 +1810,123 @@ func fetchLine(id int64, r FetchRequest) ([]byte, error) {
 	return append(b, tail...), nil
 }
 
+// callLine is the line of call id: params marshalled with it, or, when
+// they were built as a line's already (paramsBuf), the call's head
+// written into the room left before them, the body not copied again.
+func callLine(id int64, method string, params any) ([]byte, error) {
+	p, ok := params.(lineParams)
+	if !ok {
+		b, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+		return append(b, '\n'), err
+	}
+	m, err := json.Marshal(method)
+	if err != nil {
+		return nil, err
+	}
+	var at [lineHead]byte
+	head := strconv.AppendInt(append(at[:0], `{"id":`...), id, 10)
+	head = append(append(head, `,"method":`...), m...)
+	head = append(head, `,"params":`...)
+	if len(head) > lineHead {
+		return slices.Concat(head, p.b[lineHead:], []byte("}\n")), nil
+	}
+	start := lineHead - len(head)
+	copy(p.b[start:], head)
+	return append(p.b, "}\n"...)[start:], nil
+}
+
+// lineHead is the room a paramsBuf leaves before its params for a call's
+// head: {"id":…,"method":"gatewayRequest","params": fits in it.
+const lineHead = 64
+
+// lineParams is a call's params object as JSON, compacted, after
+// lineHead bytes of room for the head of the line it goes in.
+type lineParams struct{ b []byte }
+
+// paramsBuf builds a call's params with raw JSON values written straight
+// into the line they go in, compacted: json.Marshal took a RawMessage
+// through a buffer grown to it twice over, copied it out, and once more
+// for the line's newline, so a hook's request and reply were some five
+// times their size on every request a gateway hook saw.
+type paramsBuf struct{ b []byte }
+
+// newParams is a paramsBuf with room for size bytes of raw values.
+func newParams(size int) *paramsBuf {
+	b := make([]byte, lineHead+1, lineHead+size+512)
+	b[lineHead] = '{'
+	return &paramsBuf{b: b}
+}
+
+// raw puts key's value v in, compacted, as json.Marshal puts a
+// RawMessage (a nil one is null). It says false, and puts nothing in,
+// when v isn't JSON.
+func (p *paramsBuf) raw(key string, v []byte) bool {
+	if v == nil {
+		v = []byte("null")
+	}
+	mark := len(p.b)
+	p.b = append(append(append(p.b, '"'), key...), `":`...)
+	buf := bytes.NewBuffer(p.b)
+	if json.Compact(buf, v) != nil {
+		p.b = p.b[:mark]
+		return false
+	}
+	p.b = append(escapeSeps(buf.Bytes(), mark), ',')
+	return true
+}
+
+// escapeSeps writes each U+2028 and U+2029 in b[from:] as \u2028 and
+// \u2029, as json.Marshal does, so no reader of the host's lines takes
+// either for the end of one. It moves the bytes after each one along in
+// place, from the end, and copies nothing when there are none.
+func escapeSeps(b []byte, from int) []byte {
+	n := bytes.Count(b[from:], lineSep) + bytes.Count(b[from:], paraSep)
+	if n == 0 {
+		return b
+	}
+	r := len(b)
+	b = slices.Grow(b, 3*n)[:r+3*n]
+	w := len(b)
+	for n > 0 {
+		i := from + bytes.LastIndex(b[from:r], lineSep[:2])
+		if b[i+2] != lineSep[2] && b[i+2] != paraSep[2] {
+			// another character with these two bytes: keep looking before it
+			k := r - i
+			copy(b[w-k:w], b[i:r])
+			w, r = w-k, i
+			continue
+		}
+		last := b[i+2]
+		k := r - (i + 3)
+		copy(b[w-k:w], b[i+3:r])
+		w -= k + 6
+		copy(b[w:], `\u2028`)
+		if last == paraSep[2] {
+			b[w+5] = '9'
+		}
+		r = i
+		n--
+	}
+	return b
+}
+
+var lineSep, paraSep = []byte("\u2028"), []byte("\u2029")
+
+// with is the params: what raw put in, then small's members.
+func (p *paramsBuf) with(small map[string]any) (lineParams, error) {
+	rest, err := json.Marshal(small)
+	if err != nil {
+		return lineParams{}, err
+	}
+	if len(rest) == 2 { // {}
+		if p.b[len(p.b)-1] == ',' {
+			p.b = p.b[:len(p.b)-1]
+		}
+		return lineParams{append(p.b, '}')}, nil
+	}
+	return lineParams{append(p.b, rest[1:]...)}, nil
+}
+
 // enqueueLine is enqueueOwned for a call already a line.
 func (h *host) enqueueLine(ctx context.Context, line []byte, done chan error, c *call, state callState) error {
 	req := writeReq{b: line, done: done}
@@ -2117,7 +2234,11 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 	// interrupt its own load.
 	c.cancellable = method != "init"
 	c.mu.Unlock()
-	if err := h.enqueueCall(ctx, map[string]any{"id": id, "method": method, "params": params}, nil, c); err != nil {
+	line, err := callLine(id, method, params)
+	if err == nil {
+		err = h.enqueueLine(ctx, line, nil, c, callSending)
+	}
+	if err != nil {
 		c.settle(err)
 		return err
 	}
