@@ -33,9 +33,10 @@
 //
 // quotaAll: the strip of them under a Usage card's or the tray panel's
 // head: "All 3 accounts", each window's figure and a thin bar, and how many
-// couldn't be read. Nothing when fewer than two accounts read, or nothing
-// of theirs adds up. No account is named in it (Hide accounts). A click on
-// it, or its chevron, folds the accounts under it away (justfreefall on X),
+// couldn't be read. An account turned off or paused (off) is left out, and
+// the head then says "2 accounts in use". Nothing when fewer than two
+// accounts read, or nothing of theirs adds up. No account is named in it
+// (Hide accounts). A click on it, or its chevron, folds the accounts under it away (justfreefall on X),
 // remembered by provider for the window and the panel alike
 // (magpie.usageAllFolded): quotaAllFolded says whether a provider's are.
 const WEEK = 7 * 864e5;
@@ -132,13 +133,17 @@ function mergeQuotas(subs, now = Date.now()) {
   return { accounts: read.length, unknown, windows };
 }
 // quotaAll: the strip (above)
-function quotaAll(subs, cls = "", max = Infinity) {
+function quotaAll(cards, cls = "", max = Infinity) {
+  // an account turned off or paused (off, provider.WithAccountsOff) is
+  // none of what is left: the strip is of the others (蛋仔 on Discord)
+  const subs = cards.filter((q) => !q.off), offs = cards.length - subs.length;
   if (subs.length < 2) return null;
   const all = mergeQuotas(subs);
   if (all.accounts < 2 || !all.windows.length) return null;
   const box = el("div", "quota-all" + (cls ? " " + cls : ""));
-  const lead = el("span", "quota-all-head", t("All {n} accounts", { n: subs.length }));
-  lead.title = t("These accounts' windows together: amounts of one unit are added up; a window said only as a share is the mean of the accounts on one plan, which have the same allowance. Each account is below.");
+  const lead = el("span", "quota-all-head", t(offs ? "{n} accounts in use" : "All {n} accounts", { n: subs.length }));
+  lead.title = tipLines(t("These accounts' windows together: amounts of one unit are added up; a window said only as a share is the mean of the accounts on one plan, which have the same allowance. Each account is below."),
+    offs && t("{n} turned off: left out", { n: offs }));
   const p = subs[0].provider, open = !quotaAllFolded(p);
   const fold = el("button", "quota-acct-fold quota-all-fold");
   fold.type = "button";

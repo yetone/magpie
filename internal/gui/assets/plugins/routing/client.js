@@ -8315,7 +8315,8 @@ function routingPage(part) {
   // balances alone have no bar
   function memberCards(i) {
     const read = (q) => q.error || q.windows?.length;
-    const of = (list) => list.some(read) ? list.filter((q) => read(q) || q.balance) : [];
+    // an account turned off or paused (off) is none the group can use (蛋仔 on Discord)
+    const of = (list) => list.some(read) ? list.filter((q) => !q.off && (read(q) || q.balance)) : [];
     if (!i.cards) return { key: i.provider, subs: of(quotas.filter((q) => !q.from && q.provider === i.provider)) };
     for (let k = i.cards; k.length > i.provider.length && k.includes("/"); k = k.slice(0, k.lastIndexOf("/"))) {
       const subs = of(quotas.filter((q) => q.from && q.provider === k));

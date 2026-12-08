@@ -2632,6 +2632,18 @@ with its spend a day and no dashes past now, even with a runsOut sent, in
 all five languages at 900px and 380px; `MAGPIE_ASSETS` selects older
 assets to see it fail.
 
+`usage-accounts-off.test.cjs` checks that an account turned off or paused
+(a card marked `off`) is none of what a provider has left (蛋仔 on Discord:
+a ChatGPT Plus account in use and three Free ones turned off, and the tray
+panel listed all four as "All 4 accounts · 30 days · free"). In the tray
+panel's Usage tab the reporter's case shows the Plus card alone, with no
+count and no strip; with two Plus accounts in use and a Free one off, the
+panel lists the two, and its strip and the Usage page's are their 5 hours
+and 7 days, the Usage page's headed "2 accounts in use", and the Usage
+table's row of the provider's accounts is their mean alone. In all five languages, the panel at 320px
+and the Usage page at 1200px and 560px, on Chromium and WebKit, the API
+faked; `MAGPIE_ASSETS` selects older assets to see it fail.
+
 `segs-contrast.test.cjs` reads every Off / On control on Settings › Privacy
 (big_yooooo on X: in the dark theme the chosen side couldn't be told from
 the other). In dark the chosen option's thumb is lighter than its track by

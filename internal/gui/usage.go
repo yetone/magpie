@@ -374,6 +374,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// for the Overview and the tray panel to leave out (Axel Burks on
 		// Discord)
 		qs = provider.WithModelsOff(qs)
+		// and which are of an account turned off or paused, for the tray
+		// panel and the accounts' strip to leave out (蛋仔 on Discord)
+		qs = provider.WithAccountsOff(qs)
 		// and which models each of the rest counts, when not every one,
 		// for a Routing seat to show only its model's (chen on Discord)
 		qs = provider.WithModelScope(qs)
@@ -399,7 +402,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		provider.RefreshUsage(ctx, id, r.URL.Query().Get("user"))
-		writeJSON(rw, withTrayKinds(provider.WithModelScope(provider.WithModelsOff(provider.WithHeldWindows(provider.WithWindowPeriods(provider.WithWindowStarts(usage.WithWindowHolds(provider.InProviderOrder(provider.WithCheckins(provider.Quotas(ctx))), usage.Clock()), usage.Clock())), usage.Clock())))))
+		writeJSON(rw, withTrayKinds(provider.WithModelScope(provider.WithAccountsOff(provider.WithModelsOff(provider.WithHeldWindows(provider.WithWindowPeriods(provider.WithWindowStarts(usage.WithWindowHolds(provider.InProviderOrder(provider.WithCheckins(provider.Quotas(ctx))), usage.Clock()), usage.Clock())), usage.Clock()))))))
 	})
 	// WorkBuddy's daily check-in pressed now, from the Usage card, for
 	// each account not in yet today, as `magpie accounts checkin` does; the

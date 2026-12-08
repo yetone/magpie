@@ -150,8 +150,9 @@ function quotaTable(subs) {
     if (g) g.rows.push(r); else groups.push({ order: r.order, rows: [r] });
   }
   // a column's share over a provider's accounts: their mean, -1 when none has one
+  // an account turned off or paused (off) is none of the mean (蛋仔 on Discord)
   const mean = (g, key) => {
-    const v = g.rows.map((r) => value(r, key)).filter((x) => x >= 0);
+    const v = g.rows.filter((r) => !r.sub.off).map((r) => value(r, key)).filter((x) => x >= 0);
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : -1;
   };
   if (sorted) {
