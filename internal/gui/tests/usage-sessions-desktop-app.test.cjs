@@ -72,21 +72,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelectorAll("#sessList .sess-item").length === 2);
       assert.deepEqual((await listed()).sort(), ["Desktop task", "Terminal task"]);
 
-      const choose = async (name) => {
+      const menu = page.locator(".pop.proto-menu.sess-menu");
+      const openMenu = async () => {
         await pick.click();
-        const menu = page.locator(".pop.proto-menu.sess-menu");
-        await menu.waitFor();
+        await menu.locator(".pm-item").first().waitFor();
+      };
+      const choose = async (name) => {
+        await openMenu();
         await menu.locator(".pm-item", { hasText: name }).click();
         await menu.waitFor({ state: "detached" });
         await page.waitForFunction((n) => document.querySelector("#sessAgent span")?.textContent === n, name);
       };
       // the menu has each agent once: the session's app, not a second
       // Claude Code from its folder
-      await pick.click();
-      const names = await page.locator(".pop.proto-menu.sess-menu .pm-item .pm-name").allInnerTexts();
+      await openMenu();
+      const names = await menu.locator(".pm-item .pm-name").allInnerTexts();
       assert.deepEqual(names.slice(1).sort(), ["Claude Code", "Claude Desktop"]);
       await page.keyboard.press("Escape");
-      await page.locator(".pop.proto-menu.sess-menu").waitFor({ state: "detached" });
+      await menu.waitFor({ state: "detached" });
 
       await choose("Claude Desktop");
       await page.waitForFunction(() => document.querySelectorAll("#sessList .sess-item").length === 1);
