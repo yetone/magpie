@@ -181,11 +181,16 @@ func shareOptions(s stateJSON) stateJSON {
 	if s.OptionLists != nil {
 		return s
 	}
-	n := 0
+	n, fast := 0, 0
 	for i := range s.Agents {
 		for _, f := range s.Agents[i].Fields {
 			if len(f.Options) >= 2 {
 				n += len(f.Options)
+				for k := range f.Options {
+					if sentAsSelf(&f.Options[k], s.Agents[i].ID) {
+						fast++
+					}
+				}
 			}
 		}
 	}
@@ -194,14 +199,20 @@ func shareOptions(s stateJSON) stateJSON {
 	}
 	// every listed option, in field order, as it is sent
 	all := make([]*agent.Option, 0, n)
+	copies := make([]agent.Option, 0, fast)
 	agents := slices.Clone(s.Agents)
 	for i := range agents {
 		fields := slices.Clone(agents[i].Fields)
 		for j := range fields {
 			if opts := fields[j].Options; len(opts) >= 2 {
-				opts = fastForSelf(opts, agents[i].ID)
 				for k := range opts {
-					all = append(all, &opts[k])
+					o := &opts[k]
+					if sentAsSelf(o, agents[i].ID) {
+						copies = append(copies, *o)
+						o = &copies[len(copies)-1]
+						o.FastFor = fastSelf
+					}
+					all = append(all, o)
 				}
 			}
 		}
@@ -262,21 +273,11 @@ func shareOptions(s stateJSON) stateJSON {
 // were alike. The page puts the agent's id back (api in app.js).
 const fastSelf = "*"
 
-// fastForSelf is opts with each FastFor that names id as fastSelf; opts
-// itself when none does, a copy otherwise.
-func fastForSelf(opts []agent.Option, id string) []agent.Option {
-	copied := false
-	for k := range opts {
-		if opts[k].FastFor != id || id == "" {
-			continue
-		}
-		if !copied {
-			opts, copied = slices.Clone(opts), true
-		}
-		opts[k].FastFor = fastSelf
-	}
-	return opts
-}
+// sentAsSelf reports whether o's FastFor names id, the agent whose list it is
+// in: it is sent as fastSelf, in a copy of o. Only those options are
+// copied, all into one slice: a copy of each list that held one was 390
+// MB of what a live magpie allocated in its first 15 minutes.
+func sentAsSelf(o *agent.Option, id string) bool { return id != "" && o.FastFor == id }
 
 // sameOption reports whether a and b are the same option.
 func sameOption(a, b *agent.Option) bool {
