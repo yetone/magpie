@@ -906,6 +906,28 @@ the tests run each order it can pick.**
   -count=N on a random path only shows that a common outcome passed.
 - Seen 1× (2026-12-07).
 
+**A test leaves process-wide state as it found it, and a red that comes
+only in a shuffled whole-package run is found by that run's seed.**
+- CI's provider run (-shuffle, -count=2) went red on three tests from
+  one seed, each on origin/main too (12-09). All three were state an
+  earlier test left: ForgetCopilotForTest reset every Copilot cache but
+  copilotRefusals, so a 401 for signIn's shared gho_x signed the next
+  Copilot test out for five minutes (7f393fe295; five tests red under
+  -shuffle 4 and 5). TestNoteCodexCreditsKeepsThem wrote settings into
+  the package's HOME, and its own second round read them back
+  (e7d8da17b1). TestCodexSubagentModelsKept measured a path
+  that copies os.Environ, whose slots grow with every t.Setenv the
+  binary has run (8e35643da8, #5435).
+- A reset helper names every cache of the thing it resets. A test that
+  writes settings or files gets its own HOME (ownHome), not isolate
+  alone. An allocation or timing bound measures only what it is about:
+  subtract a shared path whose cost grows with the run's history.
+- Reproduce with CI's seed on the whole package
+  (`-shuffle=<seed> -count=2`), then narrow it with `-run` and a few
+  seeds. A diagnostic before a fix: the stamp printed unchanged showed
+  nothing was rebuilt, which ruled out the first guess.
+- Seen 1× (2026-12-09).
+
 **A wait for work a test leaves running reaches every package that
 starts that work.**
 - b684308c61 (#3174) counted the allowance and usage reads a call leaves
