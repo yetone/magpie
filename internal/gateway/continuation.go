@@ -488,6 +488,8 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	}
 	var failed, failedCode string
 	var failedStatus int
+	// failedVendor: the vendor's own code for the error held (VendorCode)
+	var failedVendor string
 	// errNamed: the status the last try's error event named for itself,
 	// 0 when it named none or the try failed otherwise
 	var errNamed int
@@ -561,7 +563,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if ev.Code == "" && cont.possible() && !inGroupTry(r.Context()) {
 				// held while the reply may yet go on; sent when it can't
 				failed, failedCode, failedStatus, cut = ev.Text, ev.Code, ev.Status, true
-				errNamed = ev.Status
+				errNamed, failedVendor = ev.Status, ev.VendorCode
 				return
 			}
 			failed, failedCode, failedStatus = ev.Text, ev.Code, ev.Status
@@ -613,7 +615,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// continuation's prefill away
 		cutBy, cutCode, cutErr := failed, failedCode, serr
 		failed, failedCode, failedStatus, cut, serr = "", "", 0, false, nil
-		errNamed, spent = 0, false
+		errNamed, failedVendor, spent = 0, "", false
 		var held func() // what a textCallSee of this try holds back
 		req := request
 		if cont.resume {
@@ -890,7 +892,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		noteSaidStatus(w, errNamed)
 	}
 	if !errSent {
-		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed})
+		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed, VendorCode: failedVendor})
 	}
 	return 200, failed
 }

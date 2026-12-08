@@ -95,7 +95,7 @@ func gatherMessages(rd io.Reader) ([]byte, int, error) {
 		return nil, 502, fmt.Errorf("incomplete Messages stream: %w", err)
 	}
 	if failure != nil {
-		status := namedEventStatus(string(failure))
+		status := eventStatus(string(failure))
 		if status == 0 {
 			status = streamStatus(provider.APIError(failure, string(failure)))
 		}

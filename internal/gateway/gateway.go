@@ -12099,7 +12099,13 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		// the vendor failing, with the status its words would have come
 		// with: a minute limit in a 200 stream is a 429, not a 502
 		resetsOn(w, col.errResets)
-		return writeVendorError(w, from, cmp.Or(col.errStatus, streamStatus(said)), nameOnce(p, said), col.errSaid), said
+		told := col.errSaid
+		if col.errVendor != "" && !topGet(told, "error").Get("code").Exists() {
+			// the vendor's own code for a failure of no request's fault,
+			// as the same reply relayed says it (#9421)
+			told, _ = json.Marshal(map[string]any{"error": map[string]string{"code": col.errVendor}})
+		}
+		return writeVendorError(w, from, cmp.Or(col.errStatus, streamStatus(said)), nameOnce(p, said), told), said
 	}
 	if col.err == "" && !ended && saysItsEnd(p, actual, model) && r.Context().Err() == nil && endsAtProbeCap(actual, request.MaxTokens, spent) {
 		// a short probe's reply that stopped at its own small limit with
@@ -14022,6 +14028,46 @@ func writeErrorSaid(w http.ResponseWriter, proto provider.Protocol, status int, 
 		}
 	}
 	return writeErrorAs(w, proto, status, typ, msg, code, param)
+}
+
+// streamErrorType is the type an Anthropic- or Chat-shaped error event
+// magpie writes into a stream names for ev: the one errorTypeFor names
+// for the status the upstream's error stood for, as a client answered
+// with that status would be told. Every error went as api_error, so an
+// upstream's overload or rate limit, translated, was an error of no kind
+// to the agent, where the same error relayed said overloaded_error or
+// rate_limit_error (#9421). A refusal, its Code its own, stays
+// api_error; a 413 that is no context overflow is request_too_large, as
+// a 413 JSON body is (writeErrorSaid).
+func streamErrorType(ev Event) string {
+	if ev.Status == http.StatusRequestEntityTooLarge && ev.Code != "context_length_exceeded" {
+		return "request_too_large"
+	}
+	if ev.Code != "" || ev.Status == 0 {
+		return "api_error"
+	}
+	return errorTypeFor(ev.Status)
+}
+
+// responsesCodeFor is the code a Responses error event magpie writes
+// names for a failure of status with msg, when the upstream named none of
+// its own: the ones Codex reads (codex-rs codex-api
+// sse/responses_error.rs). server_error, which Codex asks again as a
+// dropped stream, went for every failure, so an overload from an
+// upstream of another protocol was asked again where the same overload
+// relayed was the model at capacity (#9421, #1418).
+func responsesCodeFor(status int, msg string) string {
+	switch {
+	case tooLong(status, msg):
+		return "context_length_exceeded"
+	case saidOverloaded(status, msg):
+		return "server_is_overloaded"
+	case status == http.StatusTooManyRequests:
+		return "rate_limit_exceeded"
+	case status == http.StatusPaymentRequired:
+		return "insufficient_quota"
+	}
+	return "server_error"
 }
 
 // errorTypeFor is the error type an OpenAI- or Anthropic-shaped answer

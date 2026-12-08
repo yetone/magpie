@@ -4902,10 +4902,17 @@ func streamEvent(ev []byte) (kind, status int, msg string) {
 	if name == "" && len(data) == 0 {
 		return eventLead, 0, "" // a comment, a keep-alive
 	}
+	return eventOf(name, data)
+}
+
+// eventOf is streamEvent of an event already read: its name, "" for
+// none, and its data.
+func eventOf(name string, data []byte) (kind, status int, msg string) {
 	var v struct {
 		Type     string          `json:"type"`
 		Error    json.RawMessage `json:"error"`
 		Message  json.RawMessage `json:"message"` // a Responses error's; an Anthropic start's is the message
+		Code     json.RawMessage `json:"code"`    // a Responses error event's own
 		Response struct {
 			Error             json.RawMessage `json:"error"`
 			Status            string          `json:"status"`
@@ -4948,6 +4955,13 @@ func streamEvent(ev []byte) (kind, status int, msg string) {
 		var m string
 		if json.Unmarshal(v.Message, &m) == nil && m != "" {
 			msg += " " + m
+		}
+		if c := ""; !carries(raw) && json.Unmarshal(v.Code, &c) == nil && c != "" {
+			// Responses' own error event says its code beside its
+			// message, {"type":"error","code":"server_is_overloaded",…}:
+			// read with only the message, an overload whose words don't
+			// say so failed as a 502 (#9421)
+			msg = c + " " + msg
 		}
 		if said := namedStatusOf(raw); said != 0 {
 			// the error names its own status, and it is the one it fails

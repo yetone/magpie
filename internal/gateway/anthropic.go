@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -1827,9 +1826,12 @@ func decodeAnthropic(data string, emit func(Event)) error {
 	case "error":
 		code, status, said := filterRefused(data)
 		if status == 0 {
-			status = namedEventStatus(data)
+			// its type and words, not its message alone: an
+			// overloaded_error said in other words failed as a 502 (#9421)
+			status = eventStatus(data)
 		}
-		emit(Event{Kind: KError, Text: cmp.Or(ev.Error.Message, ev.Error.Type, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
+		emit(Event{Kind: KError, Text: cmp.Or(ev.Error.Message, ev.Error.Type, streamErrorText(data)), Code: code, Status: status, Said: said,
+			Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
 	}
 	return nil
 }
@@ -2299,14 +2301,13 @@ func (e *anthropicEncoder) event(ev Event) {
 		e.index++
 	case KError:
 		e.close()
-		typ := "api_error"
-		if ev.Status == http.StatusRequestEntityTooLarge && ev.Code != "context_length_exceeded" {
-			// the same type a 413 JSON body carries (writeErrorSaid)
-			typ = "request_too_large"
-		}
-		failed := map[string]any{"type": typ, "message": ev.Text}
-		if ev.Code != "" {
-			failed["code"] = ev.Code // preserve the upstream error type, including refusals
+		failed := map[string]any{"type": streamErrorType(ev), "message": ev.Text}
+		if code := cmp.Or(ev.Code, ev.VendorCode); code != "" {
+			// preserve the upstream error type, including refusals, and
+			// the vendor's own code for any other: insufficient_quota is
+			// an account out of credit, where its type alone said a rate
+			// limit (#9421)
+			failed["code"] = code
 		}
 		saidError(failed, ev.Said)
 		resetsSaid(failed, ev.Resets)

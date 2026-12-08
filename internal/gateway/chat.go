@@ -9,7 +9,6 @@ import (
 	"maps"
 	"mime"
 	"net"
-	"net/http"
 	"path"
 	"slices"
 	"sort"
@@ -1857,9 +1856,11 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 	if ch.Error != nil {
 		code, status, said := filterRefused(data)
 		if status == 0 {
-			status = namedEventStatus(data)
+			// its code and words, not its message alone (#9421)
+			status = eventStatus(data)
 		}
-		emit(Event{Kind: KError, Text: cmp.Or(ch.Error.Message, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
+		emit(Event{Kind: KError, Text: cmp.Or(ch.Error.Message, streamErrorText(data)), Code: code, Status: status, Said: said,
+			Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
 		return nil
 	}
 	if !d.started {
@@ -2151,14 +2152,11 @@ func (e *chatEncoder) event(ev Event) {
 				"function": map[string]any{"arguments": ev.Text}}}}, nil, nil)
 		}
 	case KError:
-		typ := "api_error"
-		if ev.Status == http.StatusRequestEntityTooLarge && ev.Code != "context_length_exceeded" {
-			// the same type a 413 JSON body carries (writeErrorSaid)
-			typ = "request_too_large"
-		}
-		failed := map[string]any{"message": ev.Text, "type": typ}
-		if ev.Code != "" {
-			failed["code"] = ev.Code // preserve the upstream error type, including refusals
+		failed := map[string]any{"message": ev.Text, "type": streamErrorType(ev)}
+		if code := cmp.Or(ev.Code, ev.VendorCode); code != "" {
+			// preserve the upstream error type, including refusals, and
+			// the vendor's own code for any other (#9421)
+			failed["code"] = code
 		}
 		saidError(failed, ev.Said)
 		resetsSaid(failed, ev.Resets)

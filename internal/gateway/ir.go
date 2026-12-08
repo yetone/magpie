@@ -569,6 +569,12 @@ type Event struct {
 	// said the request itself is at fault; its code and param go to a
 	// client answered whole (writeVendorError)
 	Said json.RawMessage
+	// VendorCode: for KError, the upstream's own code for an error that
+	// is no refusal (server_is_overloaded, rate_limit_exceeded,
+	// insufficient_quota), for the client's error to say as the vendor
+	// said it (streamErrorCode, #9421). Code stays a refusal's: a translated
+	// reply with a Code is not continued, nor booked by its Status
+	VendorCode string
 }
 
 // Usage counts tokens.
@@ -844,6 +850,7 @@ type collector struct {
 	errStatus int
 	errCode   string
 	errSaid   json.RawMessage
+	errVendor string // the vendor's own code (Event.VendorCode)
 	errResets time.Time
 }
 
@@ -969,6 +976,7 @@ func (c *collector) add(ev Event) {
 		}
 	case KError:
 		c.err, c.errStatus, c.errCode, c.errSaid, c.errResets = ev.Text, ev.Status, ev.Code, ev.Said, ev.Resets
+		c.errVendor = ev.VendorCode
 	case KSearch:
 		c.closeTool()
 		c.res.Parts = append(c.res.Parts, Part{Kind: Search, Text: ev.Text, Hits: ev.Hits})

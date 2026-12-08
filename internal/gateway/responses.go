@@ -2306,9 +2306,11 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 				status, said = fs, fsaid
 			}
 			if status == 0 {
-				status = namedEventStatus(data)
+				// its code and words, not its message alone (#9421)
+				status = eventStatus(data)
 			}
-			emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
+			emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said,
+				Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
 			return nil
 		}
 		// the reply ends: every call still waiting goes before its stop
@@ -2345,9 +2347,10 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 			status, said = fs, fsaid
 		}
 		if status == 0 {
-			status = namedEventStatus(data)
+			status = eventStatus(data)
 		}
-		emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
+		emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said,
+			Resets: saidResets(data, time.Now()), VendorCode: streamErrorCode(data, code)})
 	}
 	return nil
 }
@@ -2757,11 +2760,7 @@ func (e *responsesEncoder) event(ev Event) {
 	case KError:
 		e.closeItem()
 		e.release("")
-		code := "server_error"
-		if ev.Code != "" {
-			code = ev.Code
-		}
-		failed := map[string]any{"code": code, "message": ev.Text}
+		failed := map[string]any{"code": cmp.Or(ev.Code, ev.VendorCode, responsesCodeFor(ev.Status, ev.Text)), "message": ev.Text}
 		saidError(failed, ev.Said)
 		resetsSaid(failed, ev.Resets)
 		e.send("response.failed", map[string]any{"response": e.response("failed", map[string]any{"error": failed})})

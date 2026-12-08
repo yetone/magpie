@@ -862,7 +862,14 @@ func (e *geminiEncoder) event(ev Event) {
 		}
 	case KError:
 		code := cmp.Or(ev.Status, 502)
-		e.w.event("", map[string]any{"error": map[string]any{"code": code, "message": ev.Text, "status": geminiStatus(code)}})
+		failed := map[string]any{"code": code, "message": ev.Text, "status": geminiStatus(code)}
+		if ev.VendorCode != "" {
+			// the vendor's own code, as Google says its own reason
+			// (google.rpc.ErrorInfo): insufficient_quota is an account out
+			// of credit, where 429 alone said a rate limit (#9421)
+			failed["details"] = []any{map[string]any{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": ev.VendorCode}}
+		}
+		e.w.event("", map[string]any{"error": failed})
 	}
 	e.col.add(ev)
 }
