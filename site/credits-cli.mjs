@@ -35,12 +35,15 @@
 // Discord account's credited names to a login while that login's profile
 // lists the account's discord.com/users/<id> link (discordJoins).
 // contributors-same.txt joins the names one Discord account is credited
-// under. Names in contributors-exclude.txt are never given.
+// under. A commit author or co-author who wrote their own address is
+// credited under the GitHub account GitHub ties that address to
+// (commitLogins); the address is never written out. Names in
+// contributors-exclude.txt are never given.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, logins, handlesOf, checkedX, replay, cards, deck, anchors, PLUGINS } from "./credits.mjs";
+import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, logins, handlesOf, checkedX, replay, cards, deck, anchors, unlinked, authorKey, MAGPIE, PLUGINS } from "./credits.mjs";
 import { isMain } from "./entry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -369,6 +372,74 @@ export async function authors(refs, { known = {}, fetchImpl = globalThis.fetch, 
   return got;
 }
 
+// The logins GitHub names for the commits' authors and co-authors who wrote
+// their own address rather than GitHub's noreply one (credits.mjs
+// unlinked): one commit is asked about per name and address, the first,
+// and GitHub's authors of it (the git author and each Co-authored-by, with
+// the account each address is verified on) are matched by address.
+// Returns { logins: Map of authorKey → login, asked: "repo@sha" → {
+// lowercased name: login, "" for none } }; asked is what the next run
+// passes back as known (contributors.json's commitAuthors), so the
+// addresses themselves are never written. A commit GitHub doesn't answer
+// leaves its people without a login, as before, and is asked again next
+// time.
+export async function commitLogins(commits, { known = {}, fetchImpl = globalThis.fetch, tok = token() } = {}) {
+  const logins = new Map(), asked = {};
+  const want = new Map(); // authorKey → { repo, sha, name }
+  for (const c of commits) for (const p of unlinked(c)) {
+    const k = authorKey(p.name, p.email);
+    if (logins.has(k) || want.has(k)) continue;
+    const at = `${c.repo || MAGPIE}@${c.sha}`, name = String(p.name).trim().toLowerCase();
+    const had = known[at];
+    if (had && Object.hasOwn(had, name)) {
+      (asked[at] || (asked[at] = {}))[name] = had[name];
+      logins.set(k, had[name] || "");
+      continue;
+    }
+    if (c.sha) want.set(k, { repo: c.repo || MAGPIE, sha: c.sha, name, email: String(p.email).trim().toLowerCase(), k });
+  }
+  if (!want.size) return { logins, asked };
+  if (!tok) { warn(`no GitHub token: the accounts of ${want.size} commit authors not read`); return { logins, asked }; }
+  const byRepo = new Map();
+  for (const w of want.values()) (byRepo.get(w.repo) || byRepo.set(w.repo, []).get(w.repo)).push(w);
+  for (const [repo, ws] of byRepo) {
+    const [owner, name] = repo.split("/");
+    const shas = [...new Set(ws.map((w) => w.sha))];
+    for (let i = 0; i < shas.length; i += 50) {
+      const chunk = shas.slice(i, i + 50);
+      const q = `query { repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${chunk.map((sha, j) => `c${j}: object(oid: ${JSON.stringify(sha)}) { ... on Commit { authors(first: 20) { nodes { email user { login } } } } }`).join(" ")} } }`;
+      try {
+        const res = await fetchImpl("https://api.github.com/graphql", {
+          method: "POST",
+          headers: { Authorization: `bearer ${tok}`, "Content-Type": "application/json", "User-Agent": "magpie-credits" },
+          body: JSON.stringify({ query: q }),
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.json();
+        const data = body && body.data && body.data.repository;
+        if (!data) throw new Error(JSON.stringify((body && body.errors) || body).slice(0, 300));
+        chunk.forEach((sha, j) => {
+          const o = data[`c${j}`];
+          // not answered, or not a commit GitHub has: unknown, asked again
+          if (!o || !o.authors) return;
+          const nodes = o.authors.nodes || [];
+          for (const w of ws) {
+            if (w.sha !== sha) continue;
+            const n = nodes.find((x) => x && String(x.email || "").trim().toLowerCase() === w.email);
+            const login = (n && n.user && /^[A-Za-z0-9-]{1,39}$/.test(n.user.login || "") && n.user.login) || "";
+            logins.set(w.k, login);
+            (asked[`${repo}@${sha}`] || (asked[`${repo}@${sha}`] = {}))[w.name] = login;
+          }
+        });
+      } catch (e) {
+        warn(`${repo}: commit authors' accounts not read (${e.message}); those people keep the name they wrote`);
+      }
+    }
+  }
+  return { logins, asked };
+}
+
 // What each GitHub login's public profile names, asked fresh each time:
 // { x: login → its X handle (twitter_username, and any x.com or
 // twitter.com link among its social accounts; a list when they name more
@@ -428,14 +499,15 @@ async function cmdThanks(range) {
   const commits = log(["--no-merges", range]);
   const refs = commits.flatMap(commitRefs);
   const issueAuthors = await authors(refs);
+  const cl = (await commitLogins(commits)).logins;
   const exclude = excluded();
   const sm = same();
-  const credited = logins(credit(commits, { issueAuthors, exclude, same: sm }));
+  const credited = logins(credit(commits, { issueAuthors, exclude, same: sm, commitLogins: cl }));
   const al = aliases();
   const prof = await profiles(toLookUp(credited, al));
   const x = honoured(prof.x, credited, al);
   const dj = discordJoins(prof.discord, al);
-  const people = everyone(credit(commits, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, same: sm }));
+  const people = everyone(credit(commits, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, same: sm, commitLogins: cl }));
   const en = thanks(people, "en");
   if (en) process.stdout.write(en + "\n" + thanks(people, "zh") + "\n");
 }
@@ -473,9 +545,10 @@ async function cmdWall(out = join(here, "public", "contributors.json")) {
   const released = [...own, ...plug.commits];
   const refs = released.flatMap(commitRefs);
   const issueAuthors = await authors(refs, { known: before.issueAuthors || {} });
+  const ca = await commitLogins(released, { known: before.commitAuthors || {} });
   const exclude = excluded();
   const sm = same();
-  const credited = logins(credit(released, { issueAuthors, exclude, same: sm }));
+  const credited = logins(credit(released, { issueAuthors, exclude, same: sm, commitLogins: ca.logins }));
   const al = aliases();
   const prof = await profiles(toLookUp(credited, al), { known: before.xAccounts || {}, knownDiscord: before.discordAccounts || {} });
   const x = honoured(prof.x, credited, al);
@@ -486,8 +559,8 @@ async function cmdWall(out = join(here, "public", "contributors.json")) {
   const tags = commits.flatMap((c) => c.tags.map((t) => ({ v: t.slice(1), t: c.time })));
   const times = { ...plug.times };
   for (const g of tags) if (!(g.v in times)) times[g.v] = g.t;
-  const people = wall(released, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, checkedX: checked, times, same: sm });
-  const data = { generated: new Date().toISOString(), head: commits.length ? commits.at(-1).sha : "", pluginsHead: plug.head, plugins: plug.plugins, issueAuthors, xAccounts: x, discordAccounts: dj.accounts, discordNames: dj.names, people };
+  const people = wall(released, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, checkedX: checked, times, same: sm, commitLogins: ca.logins });
+  const data = { generated: new Date().toISOString(), head: commits.length ? commits.at(-1).sha : "", pluginsHead: plug.head, plugins: plug.plugins, issueAuthors, commitAuthors: ca.asked, xAccounts: x, discordAccounts: dj.accounts, discordNames: dj.names, people };
   const put = (file, text) => { writeFileSync(file + ".tmp", text); renameSync(file + ".tmp", file); };
   put(out, JSON.stringify(data) + "\n");
   const dir = join(dirname(out), "contributors");

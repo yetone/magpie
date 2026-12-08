@@ -8,7 +8,9 @@
 //   - the author of an issue or PR such a group names, "(#4532)" (looked up
 //     by credits-cli.mjs; a lookup that fails names nobody);
 //   - a commit's GitHub author and Co-authored-by names other than the
-//     maintainer's and bots';
+//     maintainer's and bots', under the GitHub account their noreply
+//     address names, or the one GitHub ties their own address to
+//     (unlinked, credits-cli.mjs commitLogins);
 //   - the reporter a body's sentence names: "Reported on X by
 //     @niyezaimenglima: …", "Reported by 教父 on Discord.", "Requested by
 //     ssharpcc on X.", "…; reported by FiendSaws.", "Reported by OldSuns,
@@ -369,6 +371,21 @@ function noreply(email) {
 
 export function refKey(r) { return `${r.repo}#${r.n}`; }
 
+// A commit's author or co-author written with their own address, not
+// GitHub's noreply one, carries no login. GitHub knows the account an
+// address is verified on and names it on the commit (as the web page's
+// avatar does), so credits-cli.mjs asks it (commitLogins) for the people
+// unlinked() lists, and credit() takes the answers as commitLogins, by
+// authorKey. Without that, "如是 <their address>" and the GitHub login
+// MiFaZhan were two people on the wall. The key is only ever held in
+// memory: no address is written out.
+export const authorKey = (name, email) => `${lower(String(name || "").trim())}\n${lower(String(email || "").trim())}`;
+export function unlinked(c) {
+  if (c.parents != null && c.parents >= 2) return [];
+  return [{ name: c.author, email: c.email }, ...(c.coauthors || []).map(coName)]
+    .filter((p) => p.email && human(p.name, p.email) && !noreply(p.email) && !MAINTAINERS.includes(lower(String(p.name).trim())));
+}
+
 // excluded: maintainer, bots, the people who asked to be left off
 function left(name, exclude) {
   const k = lower(name);
@@ -394,9 +411,16 @@ const coName = (c) => (typeof c === "string" ? { name: c, email: "" } : c);
 // that name (credits-cli.mjs discordJoins). It takes a credit on Discord
 // or on no platform, under that name or the one contributors-same.txt
 // lists it under.
+// commitLogins: Map or object of authorKey(name, address) → the login
+// GitHub names for a commit's author or co-author (see unlinked).
 // Returns an array beside commits, each [{ key, name, via, github }].
-export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {}, same = {}, discord = {} } = {}) {
+export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {}, same = {}, discord = {}, commitLogins = {} } = {}) {
   const authorOf = issueAuthors instanceof Map ? (k) => issueAuthors.get(k) : (k) => issueAuthors[k];
+  const cl = commitLogins instanceof Map ? (k) => commitLogins.get(k) : (k) => (Object.hasOwn(commitLogins, k) ? commitLogins[k] : undefined);
+  const ghOf = (name, email) => {
+    const l = noreply(email) || (email ? cl(authorKey(name, email)) || "" : "");
+    return l && !BOT.test(l) ? l : "";
+  };
   const sameOf = same instanceof Map ? (k) => same.get(k) : (k) => (Object.hasOwn(same, k) ? same[k] : undefined);
   const dOf = discord instanceof Map ? (k) => discord.get(k) : (k) => (Object.hasOwn(discord, k) ? discord[k] : undefined);
   const onDiscord = (name) => dOf(lower(name)) || dOf(lower(sameOf(lower(name)) || "")) || "";
@@ -414,7 +438,7 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
     for (const n of parsed[i].names) if (n.sure) known.add(lower(n.name));
     for (const r of parsed[i].refs) { const a = authorOf(refKey(r)); if (a) known.add(lower(a)); }
     if (human(c.author, c.email)) known.add(lower(c.author));
-    const gh = noreply(c.email);
+    const gh = ghOf(c.author, c.email);
     if (gh) known.add(lower(gh));
     for (const co of (c.coauthors || []).map(coName)) if (human(co.name, co.email)) known.add(lower(co.name));
   });
@@ -451,8 +475,8 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
       if (a && !BOT.test(a)) add(a, "GitHub", a);
     }
     if (c.parents == null || c.parents < 2) {
-      if (human(c.author, c.email)) add(c.author, "GitHub", noreply(c.email));
-      for (const co of (c.coauthors || []).map(coName)) if (human(co.name, co.email)) add(co.name, "GitHub", noreply(co.email));
+      if (human(c.author, c.email)) add(c.author, "GitHub", ghOf(c.author, c.email));
+      for (const co of (c.coauthors || []).map(coName)) if (human(co.name, co.email)) add(co.name, "GitHub", ghOf(co.name, co.email));
     }
     return [...people.values()];
   });

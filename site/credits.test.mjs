@@ -2,9 +2,9 @@
 // one from yetone/magpie's own history, word for word.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards, deck } from "./credits.mjs";
+import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards, deck, unlinked, authorKey } from "./credits.mjs";
 import { titleOf } from "./cards.js";
-import { authors, excluded, same, xAccounts, profiles, aliases, toLookUp, honoured, discordJoins, xOfLink, discordOfLink } from "./credits-cli.mjs";
+import { authors, commitLogins, excluded, same, xAccounts, profiles, aliases, toLookUp, honoured, discordJoins, xOfLink, discordOfLink } from "./credits-cli.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -1014,4 +1014,80 @@ test("a plugin's commit is credited in the first published version made from it 
     rmSync(dir, { recursive: true, force: true });
     rmSync(dirname(clone), { recursive: true, force: true });
   }
+});
+
+// MiFaZhan on GitHub committed as "如是" with their own address, opened
+// issues as MiFaZhan and reported on Discord as 歧路亡羊: three people on
+// the wall until GitHub's account for the address and the profile's
+// Discord link joined them (12-08).
+const MIFA_ID = "1051074665000480848";
+const ruShi = [
+  { sha: "a1", subject: "provider: a routing group reasons when any member does (#950)", author: "如是", email: "rushi@example.com", v: "0.1.1112" },
+  { sha: "a2", subject: "gui: a ZCode account with nothing left says so (#1245)", author: "如是", email: "rushi@example.com", v: "0.1.1113" },
+  { sha: "a3", subject: "provider: Sign out… takes every account (歧路亡羊 on Discord)", author: "yetone", email: "yetoneful@gmail.com", v: "0.1.976" },
+  { sha: "a4", subject: "gui: plugins narrow by installed", author: "yetone", email: "yetoneful@gmail.com", coauthors: [{ name: "如是", email: "RuShi@Example.com" }, { name: "Claude", email: "noreply@anthropic.com" }], v: "0.1.1258" },
+];
+const ruShiAuthors = { "yetone/magpie#950": "MiFaZhan", "yetone/magpie#1245": "MiFaZhan" };
+
+test("a commit author's own address is the GitHub account GitHub names for it, and no address is written out", async () => {
+  // as before: the name they committed under, apart from the login
+  assert.deepEqual(wall(ruShi, { issueAuthors: ruShiAuthors }).map((p) => [p.name, p.github || ""]).sort(), [["MiFaZhan", "MiFaZhan"], ["如是", ""], ["歧路亡羊", ""]]);
+
+  // who GitHub is asked about: not the maintainer, an agent, a noreply
+  // address (its login is in it) or a merge's author
+  assert.deepEqual(unlinked(ruShi[0]), [{ name: "如是", email: "rushi@example.com" }]);
+  assert.deepEqual(unlinked(ruShi[2]), []);
+  assert.deepEqual(unlinked(ruShi[3]), [{ name: "如是", email: "RuShi@Example.com" }]);
+  assert.deepEqual(unlinked({ author: "Ann", email: "1+ann@users.noreply.github.com" }), []);
+  assert.deepEqual(unlinked({ author: "Ann", email: "ann@example.com", parents: 2 }), []);
+
+  // one commit asked about per name and address; GitHub's authors of it
+  // matched by address, case aside
+  const asked = [];
+  const gh = async (url, init) => {
+    asked.push(JSON.parse(init.body).query);
+    return { ok: true, json: async () => ({ data: { repository: { c0: { authors: { nodes: [{ email: "rushi@example.com", user: { login: "MiFaZhan" } }] } } } } }) };
+  };
+  const got = await commitLogins(ruShi, { fetchImpl: gh, tok: "t" });
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /object\(oid: "a1"\)/);
+  assert.doesNotMatch(asked[0], /"a2"|"a4"/);
+  assert.equal(got.logins.get(authorKey("如是", "rushi@example.com")), "MiFaZhan");
+  // what the next run reads back holds no address
+  assert.deepEqual(got.asked, { "yetone/magpie@a1": { 如是: "MiFaZhan" } });
+  assert.doesNotMatch(JSON.stringify(got.asked), /example/);
+
+  // with the profile's Discord link and the alias line: one person
+  const dj = discordJoins({ MiFaZhan: [MIFA_ID] }, [{ discord: MIFA_ID, login: "MiFaZhan", names: ["歧路亡羊"] }]);
+  const people = wall(ruShi, { issueAuthors: ruShiAuthors, commitLogins: got.logins, discord: dj.joins });
+  assert.deepEqual(people.map((p) => [p.name, p.github, p.via, p.releases.length]), [["MiFaZhan", "MiFaZhan", ["GitHub", "Discord"], 4]]);
+  assert.doesNotMatch(JSON.stringify(people), /example/);
+  // the co-author's address in another case is the same one
+  assert.equal(everyone(credit([ruShi[3]], { commitLogins: got.logins }))[0].github, "MiFaZhan");
+  // and the login is looked up for its profile
+  assert.deepEqual(logins(credit(ruShi, { commitLogins: got.logins })), ["MiFaZhan"]);
+
+  // an address GitHub ties to no account stays the name, and is not asked again
+  const none = async () => ({ ok: true, json: async () => ({ data: { repository: { c0: { authors: { nodes: [{ email: "rushi@example.com", user: null }] } } } } }) });
+  const n = await commitLogins(ruShi, { fetchImpl: none, tok: "t" });
+  assert.deepEqual(n.asked, { "yetone/magpie@a1": { 如是: "" } });
+  assert.equal(wall(ruShi, { commitLogins: n.logins }).find((p) => p.name === "如是").github, undefined);
+  let calls = 0;
+  const count = async () => { calls++; return { ok: false, status: 502 }; };
+  const again = await commitLogins(ruShi, { fetchImpl: count, tok: "t", known: got.asked });
+  assert.equal(calls, 0);
+  assert.equal(again.logins.get(authorKey("如是", "rushi@example.com")), "MiFaZhan");
+
+  // a failed read or no token: unknown, the name as written, asked again
+  const err = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    const down = await commitLogins(ruShi, { fetchImpl: count, tok: "t" });
+    assert.equal(calls, 1);
+    assert.deepEqual([down.logins.size, down.asked], [0, {}]);
+    assert.deepEqual((await commitLogins(ruShi, { fetchImpl: gh, tok: "" })).logins.size, 0);
+    // a commit GitHub doesn't have
+    const gone = async () => ({ ok: true, json: async () => ({ data: { repository: { c0: null } } }) });
+    assert.deepEqual((await commitLogins(ruShi, { fetchImpl: gone, tok: "t" })).asked, {});
+  } finally { process.stderr.write = err; }
 });
