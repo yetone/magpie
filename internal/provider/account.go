@@ -562,6 +562,46 @@ func claudeShownPlan(acct map[string]any) string {
 	return s
 }
 
+// claudeProfileFetched says Claude Code stamped the profile acct as read
+// from /api/oauth/profile (profileFetchedAt), so it is newer than the
+// credentials it signed in with.
+func claudeProfileFetched(acct map[string]any) bool {
+	switch at := acct["profileFetchedAt"].(type) {
+	case json.Number:
+		n, err := at.Float64()
+		return err == nil && n > 0
+	case float64:
+		return at > 0
+	default:
+		return false
+	}
+}
+
+// claudeMaxTier is the Max tier (max_5x or max_20x) a stamped profile
+// acct names its organization at, "" for any other. Claude Code keeps an
+// upgrade's tier there while the credentials still name the Pro plan it
+// signed in on, and Max 5x has no planDisplayName (#8150).
+func claudeMaxTier(acct map[string]any) string {
+	if !claudeProfileFetched(acct) {
+		return ""
+	}
+	tier, _ := acct["organizationRateLimitTier"].(string)
+	tier = strings.ToLower(strings.TrimSpace(tier))
+	if strings.Contains(tier, "max_5x") || strings.Contains(tier, "max_20x") {
+		return tier
+	}
+	return ""
+}
+
+// claudeProfileTier is claudeMaxTier for the profile acct of the account
+// magpie names user, "" when the profile is another account's.
+func claudeProfileTier(acct map[string]any, user string) string {
+	if t := claudeMaxTier(acct); t != "" && claudeProfileIs(acct, user) {
+		return t
+	}
+	return ""
+}
+
 // claudeUltraSince says a Pro or Max account (plan, as its credentials
 // name it) is Ultra now by the profile Claude Code read for it, acct.
 // Claude Code reads /api/oauth/profile again at most a day apart and
@@ -580,14 +620,7 @@ func claudeUltraSince(plan string, acct map[string]any) bool {
 	if plan != "pro" && plan != "max" || !strings.EqualFold(strings.TrimSpace(claudeShownPlan(acct)), "ultra") {
 		return false
 	}
-	switch at := acct["profileFetchedAt"].(type) {
-	case json.Number:
-		n, err := at.Float64()
-		return err == nil && n > 0
-	case float64:
-		return at > 0
-	}
-	return false
+	return claudeProfileFetched(acct)
 }
 
 // claudeProfileHolds says the profile acct is that of the account whose
@@ -627,7 +660,13 @@ func claudeLivePlan(c claudeCredentials, statusPlan string, acct map[string]any)
 	if statusPlan != "" {
 		sub = statusPlan
 	}
-	plan := claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	tier := c.OAuth.RateLimitTier
+	// the cheap check first: the profile's owner is looked up in the
+	// saved accounts only for a Max tier it may raise the plan to
+	if t := claudeMaxTier(acct); t != "" && claudeProfileHolds(c, acct) {
+		tier = t
+	}
+	plan := claudePlanShown(sub, tier, claudeShownPlan(acct))
 	// the cheap checks first: the profile's owner is looked up in the
 	// saved accounts only for an account it may rename
 	if claudeUltraSince(plan, acct) && claudeProfileHolds(c, acct) {

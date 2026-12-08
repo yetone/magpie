@@ -513,6 +513,8 @@ func syncClaudeDir(l *savedLogin) (has, changed bool, err error) {
 // directory's profile.
 func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 	plan := l.Plan
+	var profile json.RawMessage
+	profileChanged := false
 	if c.OAuth.SubscriptionType != "" {
 		var acct map[string]any
 		if len(l.Profile) > 0 {
@@ -520,10 +522,23 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 		}
 		// the profile Claude Code keeps in the account's own directory,
 		// which it read with this sign-in, when it names a plan
-		if d := claudeDirAccount(claudeAccountDir(l.User)); claudeShownPlan(d) != "" {
-			acct = d
+		// or its organization's Max tier: kept as the login's profile,
+		// so the plan holds when the logins are read again (#8150)
+		if d := claudeDirAccount(claudeAccountDir(l.User)); d != nil {
+			maxTier := claudeProfileTier(d, l.User) != ""
+			if claudeShownPlan(d) != "" || maxTier {
+				acct = d
+			}
+			if maxTier {
+				profile, _ = json.Marshal(d)
+				profileChanged = !bytes.Equal(profile, l.Profile)
+			}
 		}
-		plan = claudePlanShown(c.OAuth.SubscriptionType, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+		tier := c.OAuth.RateLimitTier
+		if profileTier := claudeProfileTier(acct, l.User); profileTier != "" {
+			tier = profileTier
+		}
+		plan = claudePlanShown(c.OAuth.SubscriptionType, tier, claudeShownPlan(acct))
 		if claudeUltraSince(plan, acct) && claudeProfileIs(acct, l.User) {
 			plan = "ultra"
 		}
@@ -531,7 +546,7 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 	old, ok := parseClaudeCredentials(l.Auth)
 	renewed := !ok || old.OAuth.AccessToken != c.OAuth.AccessToken || old.OAuth.RefreshToken != c.OAuth.RefreshToken
 	if !renewed && old.OAuth.SubscriptionType == c.OAuth.SubscriptionType &&
-		old.OAuth.RateLimitTier == c.OAuth.RateLimitTier && plan == l.Plan {
+		old.OAuth.RateLimitTier == c.OAuth.RateLimitTier && plan == l.Plan && !profileChanged {
 		return false, nil
 	}
 	b, err := c.marshal()
@@ -539,6 +554,9 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 		return false, err
 	}
 	l.Auth, l.Plan = b, plan
+	if profileChanged {
+		l.Profile = profile
+	}
 	if renewed {
 		l.Renewed = time.Now().UTC().Truncate(time.Second)
 		l.Lapsed, l.Refused = "", ""

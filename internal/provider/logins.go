@@ -246,7 +246,11 @@ func parseLogins(b []byte) ([]savedLogin, error) {
 			if c, ok := parseClaudeCredentials(out[i].Auth); ok {
 				var acct map[string]any
 				_ = json.Unmarshal(out[i].Profile, &acct)
-				out[i].Plan = claudePlanShown(out[i].Plan, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+				tier := c.OAuth.RateLimitTier
+				if profileTier := claudeProfileTier(acct, out[i].User); profileTier != "" {
+					tier = profileTier
+				}
+				out[i].Plan = claudePlanShown(out[i].Plan, tier, claudeShownPlan(acct))
 				if claudeUltraSince(out[i].Plan, acct) && claudeProfileIs(acct, out[i].User) {
 					out[i].Plan = "ultra"
 				}
