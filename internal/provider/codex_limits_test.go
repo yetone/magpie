@@ -268,7 +268,7 @@ func creditsTold(t *testing.T) func() []string {
 // newly so — not again, not when it says none, and not for an account
 // set not to spend them.
 func TestNoteCodexCreditsKeepsThem(t *testing.T) {
-	isolate(t)
+	ownHome(t) // SetCodexCredits writes settings: not into the package's HOME for the next test
 	resetUsed(t)
 	told := creditsTold(t)
 	now := time.Now()
