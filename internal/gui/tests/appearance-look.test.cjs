@@ -362,10 +362,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const log = [];
     let release;
     const held = new Promise((r) => (release = r));
+    t.after(() => release());
     await page.route("**/*", serve({ wallpaper: 1700000000000 }, log));
     // appearance.js is held back, so the page shows the rows before their controls
     await page.route("**/appearance.js", async (r) => { await held; await r.fallback(); });
-    await page.goto("http://magpie.test/?view=settings");
+    // not "load": appearance.js asked for while the page still loads (an
+    // import from applyPrefs or the Settings page) holds the load event
+    // until it is let go, below, after goto (#9022)
+    await page.goto("http://magpie.test/?view=settings", { waitUntil: "domcontentloaded" });
     await page.locator("#colorblindRow").waitFor();
     const ids = ["accentRow", "wallpaperRow", "colorblindRow", "reduceMotionRow", "birdRow"];
     const heights = () => page.evaluate((ids) => ids.map((id) => [id, Math.round(document.getElementById(id)?.getBoundingClientRect().height)]), ids);
