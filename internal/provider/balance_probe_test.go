@@ -159,6 +159,17 @@ func TestBalanceProbeLeavesOthersAlone(t *testing.T) {
 	}
 }
 
+func TestBalanceProbeAcceptsPartnerPreset(t *testing.T) {
+	probeSandbox(t)
+	restore := PartnersForTest([]Partner{{PresetDef: PresetDef{ID: "partner-relay", Kind: KindPartner}}})
+	t.Cleanup(restore)
+
+	p := Provider{Chat: "https://partner.example.com/v1", Key: "k", Preset: "partner-relay"}
+	if !probesBalance(p) {
+		t.Fatal("a partner preset is not looked at")
+	}
+}
+
 // A query found is looked for again a day on: a relay that moved to other
 // software is read where it now tells the balance, not at the old query.
 func TestFoundBalanceLookedForAgain(t *testing.T) {

@@ -159,6 +159,9 @@ func relayPreset(id string) bool {
 			return d.Kind == KindRelay || d.Kind == KindPartner
 		}
 	}
+	if d := partnerPreset(id); d != nil {
+		return d.Kind == KindPartner
+	}
 	return false
 }
 
