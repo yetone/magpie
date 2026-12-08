@@ -115,7 +115,9 @@ func (p Provider) listed() []catalog.Model {
 		if p.synthetic() {
 			catalog.KeepListedLevels(out, live)
 		}
-		return catalog.Named(p.foldEffortVariants(out))
+		// out is Decorate's own, and foldEffortVariants gives it or a
+		// list of its own back: named where it lies
+		return catalog.NamedOwned(p.foldEffortVariants(out))
 	}
 	if p.IsAzure() {
 		// an Azure resource serves its deployments alone, named as the
@@ -2023,7 +2025,7 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		if !p.IsAzure() {
 			// Available has already named the listed models. Reserve their
 			// names and ids without refilling ones it left as ids.
-			unlisted = catalog.Named(unlisted, avail...)
+			unlisted = catalog.NamedOwned(unlisted, avail...)
 		}
 		for _, m := range unlisted {
 			byID[m.ID] = m

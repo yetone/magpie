@@ -1533,31 +1533,40 @@ func targetAPIs(target string) []string {
 // Decorate fills in names and reasoning levels for live models from the
 // catalog's entry for the same id, keeping the live order.
 func Decorate(live []Model, known []Model) []Model {
-	byID := make(map[string]Model, len(known))
-	var bySame map[string]Model
-	for _, m := range known {
-		byID[m.ID] = m
+	// known's models by index, not copied whole into the maps: each list
+	// of hundreds copied every model twice, 640 MB of what a live magpie
+	// allocated in two hours
+	byID := make(map[string]int32, len(known))
+	var bySame map[string]int32
+	for i, m := range known {
+		byID[m.ID] = int32(i)
+	}
+	find := func(ix map[string]int32, id string) (Model, bool) {
+		if i, ok := ix[id]; ok {
+			return known[i], true
+		}
+		return Model{}, false
 	}
 	out := make([]Model, 0, len(live))
 	fallback := make([]string, len(live))
 	for i, m := range live {
-		k, ok := byID[m.ID]
+		k, ok := find(byID, m.ID)
 		if i := strings.LastIndexByte(m.ID, '/'); !ok && i >= 0 {
-			k, ok = byID[m.ID[i+1:]] // a gateway's "deepseek/deepseek-chat"
+			k, ok = find(byID, m.ID[i+1:]) // a gateway's "deepseek/deepseek-chat"
 		}
 		if !ok && len(known) > 0 {
 			// the same model under another spelling (SameModel): Ark's
 			// list says glm-5-3-flash-260828 where its plan's catalog
 			// says glm-5.3-flash. Of several, the first known.
 			if bySame == nil {
-				bySame = make(map[string]Model, len(known))
-				for _, x := range known {
+				bySame = make(map[string]int32, len(known))
+				for j, x := range known {
 					if _, dup := bySame[SameModel(x.ID)]; !dup {
-						bySame[SameModel(x.ID)] = x
+						bySame[SameModel(x.ID)] = int32(j)
 					}
 				}
 			}
-			k, ok = bySame[SameModel(m.ID)]
+			k, ok = find(bySame, SameModel(m.ID))
 		}
 		if ok {
 			if m.Name == "" || m.Name == m.ID {
