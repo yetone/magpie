@@ -242,11 +242,11 @@
   async function askGit(only) {
     if (!(mine?.plugins || []).some((e) => isGit(e.spec) && (!only || !heads[e.spec]))) return;
     try {
-      const r = await api("plugins/git");
-      Object.assign(heads, r.heads || {});
-    } catch { return; }
+      Object.assign(heads, (await api("plugins/git")).heads);
+    } catch {}
     merge();
     drawBody();
+    window.renderPluginDot?.();
   }
 
   async function load() {

@@ -346,7 +346,14 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 			break
 		}
 	}
-	looks := plugin.PendingUpdates().Looked
+	pu := plugin.PendingUpdates()
+	looks := pu.Looked
+	// the last look reaches the Installed list too, so its update controls do
+	// not wait for the slower /api/plugins/git ask or disappear after a restart
+	pending := map[string]plugin.Waiting{}
+	for _, wt := range pu.Waiting {
+		pending[wt.Spec] = wt
+	}
 	for _, e := range l.Plugins {
 		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec), Auto: plugin.AutoUpdates(e), Pinned: plugin.Pinned(e.Spec)}
 		if plugin.Gateway(plugin.Target(e.Spec)) != "" {
@@ -370,7 +377,11 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 			j.Package = plugin.Name(e.Spec)
 			j.Commit = plugin.ShortCommit(plugin.GitCommit(e.Spec))
 			if j.Pin = plugin.GitPin(e.Spec); j.Pin == "" {
-				j.Head = plugin.ShortCommit(plugin.GitHeadCached(e.Spec))
+				head := plugin.GitHeadCached(e.Spec)
+				if wt, ok := pending[e.Spec]; head == "" && ok && wt.Git {
+					head = wt.Latest
+				}
+				j.Head = plugin.ShortCommit(head)
 			}
 		}
 		if u, ok := plugin.LastUpdated(plugin.Name(e.Spec), time.Now().Add(-autoUpdatedFor)); ok && !plugin.IsPath(e.Spec) {

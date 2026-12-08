@@ -506,6 +506,8 @@ A plugin the user turned off stays off through every install path: `add` keeps `
 
 A chat reply cut partway through its stream names the host whose connection closed (#9069). The fetch relay in [`host.js`](../../internal/plugin/host.js) (`fetchAs`) passes the reply's final `url` to `closedSaid` with `partway` set, so a fetch hook or a redirect that went elsewhere names the host it reached, not the provider's declared API. The bytes already relayed stay with the reader. A reply with no URL (a hook that built its own `Response`) and errors other than `ECONNRESET` and `ConnectionClosed` keep their own messages. `TestPluginStreamResetSaysWhose` in [`fetch_closed_test.go`](../../internal/plugin/fetch_closed_test.go) covers a direct fetch, a fetch hook, a clone and a redirect.
 
+The last update look also feeds Installed after a restart. Its git waiting record supplies the row's head until `/api/plugins/git` answers, so the update bar, row Update and Update all paint without waiting on GitHub. A live head replaces that fallback; when it equals the installed commit, `PendingUpdates` omits the waiting record and the row, bar and dot go together. A slow or failed live ask leaves the local waiting state in place. Tests: `TestPluginsStateKeepsPendingGitUpdateWhenHeadCacheIsCold`, `TestGitWaitingFollowsTheCachedHead`, `plugin-update-pending-head.test.cjs`.
+
 ## Constraints for fixes
 
 Determine ownership before choosing the fix location. A bug affecting a moved subscription usually needs a change in the community plugin. A built-in-only fix does not reach moved users.

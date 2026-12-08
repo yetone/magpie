@@ -207,7 +207,14 @@ func waitsNoMore(have map[string]Entry) func(Waiting) bool {
 	return func(w Waiting) bool {
 		e, ok := have[w.Package]
 		if ok && w.Git {
-			return e.Off || e.Spec != w.Spec || !GitBehind(e.Spec, w.Latest) || !SameCommit(GitCommit(e.Spec), w.Version)
+			have := GitCommit(e.Spec)
+			if e.Off || e.Spec != w.Spec || !SameCommit(have, w.Version) {
+				return true
+			}
+			if head := GitHeadCached(e.Spec); head != "" && SameCommit(have, head) {
+				return true
+			}
+			return !GitBehind(e.Spec, w.Latest)
 		}
 		return !ok || e.Off || !update.Newer(w.Latest, Installed(e.Spec))
 	}

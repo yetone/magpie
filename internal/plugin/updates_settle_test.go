@@ -112,6 +112,35 @@ func TestGitWaitingGoneOnceUpdatedPastTheLook(t *testing.T) {
 	})
 }
 
+// A cached git head is newer information than the pending update file. Once
+// it says the repository is back at the installed commit, the update waits no
+// more; a head at another commit still waits.
+func TestGitWaitingFollowsTheCachedHead(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		head string
+		wait bool
+	}{
+		{"caught up", reportWas, false},
+		{"still moved on", reportSeen, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			updatesSandbox(t)
+			if err := save(List{Plugins: []Entry{{Spec: reportSpec}}}); err != nil {
+				t.Fatal(err)
+			}
+			gitInstalledAt(t, reportSpec, reportPkg, "faithleysath-magpie-oh-my-aihub-"+reportWas)
+			writeWaiting(t, Waiting{Spec: reportSpec, Package: reportPkg, Version: reportWas, Latest: reportSeen, Git: true})
+			heads[reportSpec] = headAnswer{sha: c.head, at: time.Now()}
+
+			got := PendingUpdates().Waiting
+			if (len(got) == 1) != c.wait {
+				t.Fatalf("cached head %s with %s installed: Waiting = %+v, want waiting %v", c.head, reportWas, got, c.wait)
+			}
+		})
+	}
+}
+
 // An install or update writes plugin-updates.json again without what it
 // updated, rather than leaving the look's answer on file till the next
 // look (#4802); an npm one updated past the version the look found too.
