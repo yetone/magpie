@@ -28,6 +28,7 @@ package gateway
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -357,38 +358,30 @@ func saveSticks() {
 	}
 	sticksFlush.Unlock()
 	now := time.Now()
-	type kept struct {
-		k string
-		v savedStick
-	}
-	var ks []kept
+	// only each conversation's key and time are copied to sort by: a
+	// whole copy of each, and a map of them for json.Marshal, came to
+	// about 4 MB a write (2.7 GB of a live magpie's 111 GB in 10 hours)
 	sticks.Lock()
+	ks := make([]keptStick, 0, len(sticks.m))
 	for k, st := range sticks.m {
 		if now.Sub(st.at) <= stickKeep {
-			ks = append(ks, kept{k, savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn}})
+			ks = append(ks, keptStick{k, st.at})
 		}
 	}
 	sticks.Unlock()
-	slices.SortFunc(ks, func(a, b kept) int { return b.v.At.Compare(a.v.At) })
+	slices.SortFunc(ks, func(a, b keptStick) int { return b.at.Compare(a.at) })
 	ks = ks[:min(len(ks), sticksKept)]
-	out := make(map[string]savedStick, len(ks))
-	for _, k := range ks {
-		out[k.k] = k.v
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return
-	}
 	path := sticksPath()
 	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return
 	}
-	path, err = edit.Target(path) // a symlink stays, its target written
+	path, err := edit.Target(path) // a symlink stays, its target written
 	if err != nil {
 		return
 	}
 	tmp := path + ".magpie-tmp"
-	if os.WriteFile(tmp, b, 0o600) != nil {
+	if writeSticks(tmp, ks) != nil {
+		os.Remove(tmp)
 		return
 	}
 	if steady.Rename(tmp, path) != nil {
@@ -401,6 +394,73 @@ func saveSticks() {
 		sticks.from, sticks.mod = sticksPath(), fi.ModTime()
 		sticks.Unlock()
 	}
+}
+
+// keptStick is a conversation a write of the file keeps, and when it was
+// answered, to sort by.
+type keptStick struct {
+	key string
+	at  time.Time
+}
+
+// writeSticks writes the conversations ks names to path as one JSON
+// object, key to savedStick, streamed a conversation at a time: each is
+// read as it is now, under sticks a moment, and one gone since is left
+// out.
+func writeSticks(path string, ks []keptStick) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriterSize(f, 64<<10)
+	var one bytes.Buffer
+	enc := json.NewEncoder(&one)
+	// value is one value's JSON, without the newline Encode ends it with
+	value := func(v any) ([]byte, error) {
+		one.Reset()
+		if err := enc.Encode(v); err != nil {
+			return nil, err
+		}
+		return bytes.TrimSuffix(one.Bytes(), []byte{'\n'}), nil
+	}
+	w.WriteByte('{')
+	first := true
+	// encoded through pointers: a value put in an any is copied to the
+	// heap, each conversation's twice
+	var name string
+	var sv savedStick
+	for _, k := range ks {
+		name = k.key
+		sticks.Lock()
+		st, ok := sticks.m[name]
+		sticks.Unlock()
+		if !ok {
+			continue
+		}
+		if !first {
+			w.WriteByte(',')
+		}
+		first = false
+		b, err := value(&name)
+		if err != nil {
+			f.Close()
+			return err
+		}
+		w.Write(b)
+		w.WriteByte(':')
+		sv = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn}
+		if b, err = value(&sv); err != nil {
+			f.Close()
+			return err
+		}
+		w.Write(b)
+	}
+	w.WriteByte('}')
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // turnOf counts the user's turns in a request's conversation, and says
