@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -166,6 +167,57 @@ func TestClaudeGatedModelGoesToTheAccountThatHasIt(t *testing.T) {
 	}
 	if code, got := claudeAsk(t, s, "claude-sonnet-5"); code != 200 || got != "tok-a claude-sonnet-5" {
 		t.Errorf("Sonnet 5 left A, the first account: %d %q", code, got)
+	}
+}
+
+func TestClaudeModelIncludedInPlanGoesBeforeUsageCredits(t *testing.T) {
+	asks := claudeMythosAccounts(t, false)
+	home := os.Getenv("HOME")
+	sum := sha256.Sum256([]byte("b@example.com"))
+	bdir := filepath.Join(filepath.Dir(provider.Path()), "claude-accounts", hex.EncodeToString(sum[:])[:16])
+	for _, account := range []struct {
+		profile, dir, email, uuid string
+		credits                   bool
+	}{
+		{filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude"), "a@example.com", "u-a", true},
+		{filepath.Join(bdir, ".claude.json"), bdir, "b@example.com", "u-b", false},
+	} {
+		state := map[string]any{
+			"oauthAccount":                map[string]any{"emailAddress": account.email, "accountUuid": account.uuid, "organizationUuid": "org"},
+			"additionalModelOptionsCache": []map[string]any{{"value": "claude-fable-5-2[1m]"}},
+		}
+		if err := os.WriteFile(account.profile, mustJSON(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		model := map[string]any{"id": "claude-fable-5-2", "name": "Fable 5.2"}
+		if account.credits {
+			model["badge"] = map[string]any{"message": "Requires usage credits"}
+		}
+		body := mustJSON(map[string]any{"version": 2, "fetchedAt": time.Now().UnixMilli(),
+			"catalog": map[string]any{"surface": "cc", "config": map[string]any{"models": []any{model}}}})
+		uuid := sha256.Sum256([]byte(account.uuid))
+		path := filepath.Join(account.dir, "cache", "model-catalog", "org-"+hex.EncodeToString(uuid[:])[:12]+"-cc.json")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filememo.Forget()
+	provider.ForgetAccounts()
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	for range 2 {
+		if code, got := claudeAsk(t, s, "claude-fable-5-2"); code != 200 || got != "tok-b claude-fable-5-2" {
+			t.Fatalf("Fable: %d %q; want the account whose plan includes it", code, got)
+		}
+	}
+	if n := asksOf(t, asks, "tok-a claude-fable-5-2"); n != 0 {
+		t.Errorf("the credits-only account was asked Fable %d times", n)
+	}
+	if code, got := claudeAsk(t, s, "claude-sonnet-5"); code != 200 || got != "tok-a claude-sonnet-5" {
+		t.Errorf("Sonnet left the first account: %d %q", code, got)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -332,5 +333,80 @@ func TestClaudeCatalogUnknownShape(t *testing.T) {
 	c, err := parseClaudeCatalog([]byte(fableCatalog))
 	if err != nil || len(c.models) != 1 || c.models[0].id != "claude-fable-5-2" {
 		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestClaudePlanModelPrecedesUsageCredits(t *testing.T) {
+	home := claudeHome(t)
+	claudeSignIn(t, home, time.Now().Add(time.Hour))
+	claudeBase = "http://127.0.0.1:1"
+	fableCatalogs(t, home)
+	const own = "catalog-repro@example.com"
+	const spare = "max@example.com"
+	writeFile(t, filepath.Join(home, ".claude.json"), map[string]any{
+		"oauthAccount":                map[string]any{"emailAddress": own, "accountUuid": fableAccount, "organizationUuid": fableOrg},
+		"additionalModelOptionsCache": []map[string]any{{"value": "claude-fable-5-2[1m]", "label": "Fable"}},
+		"modelAccessCache":            []map[string]any{{"apiName": "claude-fable-5-2", "entitled": true}},
+	})
+	saveLogins(t, savedLogin{Agent: "claude", User: spare, Plan: "max", On: true})
+	sdir := claudeAccountDir(spare)
+	writeFile(t, filepath.Join(sdir, ".claude.json"), map[string]any{
+		"oauthAccount": map[string]any{"emailAddress": spare, "accountUuid": "acct-max", "organizationUuid": "org-max"},
+	})
+	write := func(dir, name, body string) {
+		t.Helper()
+		path := filepath.Join(dir, "cache", "model-catalog", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		filememo.Forget()
+		ForgetAccounts()
+	}
+	write(sdir, claudeCatalogName("org-max", "acct-max"), fableCatalog)
+	credits := strings.Replace(fableCatalog, `"short_name": "Fable"`,
+		`"badge": {"message": "Requires usage credits"}, "short_name": "Fable"`, 1)
+	write(filepath.Join(home, ".claude"), claudeCatalogName(fableOrg, fableAccount), credits)
+	p, err := Find("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := func(as []AccountOn) []string {
+		var out []string
+		for _, a := range as {
+			out = append(out, a.Account.User)
+		}
+		return out
+	}
+	for _, model := range []string{"claude-fable-5-2", "claude-fable-5-2[1m]"} {
+		on, left, barred := p.AccountsFor(model, nil)
+		if !slices.Equal(users(on), []string{spare}) || !slices.Equal(users(left), []string{own}) || len(barred) != 0 {
+			t.Errorf("%s: preferred %v, fallback %v, barred %v; want Max before the credits-only account", model, users(on), users(left), users(barred))
+		}
+	}
+	if on, left, _ := p.AccountsFor("claude-sonnet-5-5", nil); !slices.Equal(users(on), []string{own, spare}) || len(left) != 0 {
+		t.Errorf("a model included on both accounts: preferred %v, fallback %v", users(on), users(left))
+	}
+	p.AccountModels = map[string][]string{spare: {"claude-sonnet-5-5"}}
+	if on, left, barred := p.AccountsFor("claude-fable-5-2", nil); !slices.Equal(users(on), []string{own}) || len(left) != 0 || !slices.Equal(users(barred), []string{spare}) {
+		t.Errorf("the user's account restriction: preferred %v, fallback %v, barred %v", users(on), users(left), users(barred))
+	}
+	p.AccountModels = nil
+	write(filepath.Join(home, ".claude"), claudeCatalogName(fableOrg, fableAccount), strings.Replace(credits, "Requires usage credits", "New", 1))
+	if on, left, _ := p.AccountsFor("claude-fable-5-2", nil); !slices.Equal(users(on), []string{own, spare}) || len(left) != 0 {
+		t.Errorf("an unrelated badge: preferred %v, fallback %v", users(on), users(left))
+	}
+	write(filepath.Join(home, ".claude"), claudeCatalogName(fableOrg, fableAccount), credits)
+	// A credits-only account stays usable when no plan includes the model
+	write(sdir, claudeCatalogName("org-max", "acct-max"), credits)
+	if on, left, _ := p.AccountsFor("claude-fable-5-2", nil); !slices.Equal(users(on), []string{own, spare}) || len(left) != 0 {
+		t.Errorf("only credits accounts: preferred %v, fallback %v", users(on), users(left))
+	}
+	// A later catalog without the badge restores the account's plan access
+	write(filepath.Join(home, ".claude"), claudeCatalogName(fableOrg, fableAccount), fableCatalog)
+	if on, left, _ := p.AccountsFor("claude-fable-5-2", nil); !slices.Equal(users(on), []string{own}) || !slices.Equal(users(left), []string{spare}) {
+		t.Errorf("updated plan: preferred %v, fallback %v", users(on), users(left))
 	}
 }

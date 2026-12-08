@@ -41,8 +41,11 @@ func parseClaudeCatalog(b []byte) (claudeCatalog, error) {
 			Surface string `json:"surface"`
 			Config  *struct {
 				Models []struct {
-					ID      string `json:"id"`
-					Name    string `json:"name"`
+					ID    string `json:"id"`
+					Name  string `json:"name"`
+					Badge struct {
+						Message string `json:"message"`
+					} `json:"badge"`
 					Runtime struct {
 						MaxInput     int      `json:"max_input_tokens"`
 						MaxOutput    int      `json:"max_output_tokens"`
@@ -74,6 +77,7 @@ func parseClaudeCatalog(b []byte) (claudeCatalog, error) {
 			id: id, name: strings.TrimSpace(m.Name),
 			context: max(r.MaxInput, 0), output: max(r.MaxOutput, 0),
 			efforts: slices.Clip(r.Efforts), images: slices.Contains(r.Capabilities, "mm_images"),
+			credits: strings.EqualFold(strings.TrimSpace(m.Badge.Message), "Requires usage credits"),
 		})
 	}
 	return out, nil
@@ -160,7 +164,7 @@ func (m claudeCodeModels) withCatalog(c claudeCatalog) claudeCodeModels {
 				m.extra[i].name = x.name
 			}
 			e := &m.extra[i]
-			e.context, e.output, e.efforts, e.images = x.context, x.output, x.efforts, x.images
+			e.context, e.output, e.efforts, e.images, e.credits = x.context, x.output, x.efforts, x.images, x.credits
 			continue
 		}
 		m.extra = append(m.extra, x)
