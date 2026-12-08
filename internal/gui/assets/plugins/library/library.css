@@ -511,6 +511,11 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pick .sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* "adds as skill-creator-openai": a name can be 64 letters long, so the
    tag gives way to the skill's own name and is cut short, its title whole */
+/* a found skill's or server's tag beside its buttons gives way first, cut
+   short (its title says it whole), so Bring in and the trash stay in the
+   row at every width (#9015; Hank on Discord) */
+.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 .lib-pick > .lib-tag { flex: 0 1 auto; min-width: 0; max-width: 45%; display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 .lib-probefoot { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid var(--line-2); flex-wrap: wrap; }
 .lib-probefoot .note { font-size: 12px; color: var(--muted); }
@@ -608,10 +613,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
   .lib-list .row { flex-wrap: wrap; }
   /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
   .lib-list > .row.lib-found { flex-wrap: nowrap; }
-  /* so a tag beside them gives way first, cut short (its title says it
-     whole), and the trash stays in the row (#9015) */
-  .lib-list > .row.lib-found > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
-  .lib-list > .row.lib-found > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
   /* a long command ellipsizes beside the row's picture rather than taking
      the name to a line under it (tao0194) */
   .lib-list .lib-row > .lib-glyph + .who, .lib-list .lib-row > .lib-logo + .who { max-width: calc(100% - var(--lib-indent)); }
