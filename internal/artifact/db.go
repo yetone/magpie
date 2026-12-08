@@ -403,6 +403,8 @@ const (
 	autoIndexMaxPer  = 12
 )
 
+// docFieldIdx is, per open store, the names of its field indexes (on disk
+// or being built), read from sqlite_master on first use.
 var docFieldIdx = map[string]map[string]bool{}
 
 // jsonFieldLiteral returns a SQLite single-quoted JSON1 path literal '$."f"'
@@ -428,42 +430,108 @@ func orderValExpr(jp string) string {
 	return `CASE json_type(body, ` + jp + `) WHEN 'false' THEN 0 WHEN 'true' THEN 1 WHEN 'integer' THEN CAST(json_extract(body, ` + jp + `) AS REAL) WHEN 'real' THEN CAST(json_extract(body, ` + jp + `) AS REAL) WHEN 'text' THEN json_extract(body, ` + jp + `) END`
 }
 
+// maybeIndexField builds an expression index on field once a store is big
+// enough to gain from one. A page's script picks the fields, so the count
+// is held on what is on disk: the slot is taken under the lock before the
+// index is built (parallel queries can't each pass the check), and the
+// count is read from sqlite_master when the store is first touched (a
+// restart doesn't give out another autoIndexMaxPer). Each index is
+// partial, over the docs that have the field, so its bytes stay within
+// what the store's quota already counts; an older index that held every
+// doc, or one past the cap, is dropped.
 func maybeIndexField(id string, h *sql.DB, field string, ordered bool) {
 	jp, ok := jsonFieldLiteral(field)
 	if !ok {
 		return
 	}
-	tag := "eq:" + field
-	if ordered {
-		tag = "ord:" + field
-	}
-	handlesMu.Lock()
-	seen := docFieldIdx[id]
-	if seen[tag] || len(seen) >= autoIndexMaxPer {
-		handlesMu.Unlock()
-		return
-	}
-	handlesMu.Unlock()
-
 	var totalDocs int64
 	if err := h.QueryRow(`SELECT docs FROM totals WHERE k = 0`).Scan(&totalDocs); err != nil || totalDocs < autoIndexMinDocs {
 		return
 	}
+	tag := "eqp:" + field
+	if ordered {
+		tag = "ord:" + field
+	}
 	sum := sha256.Sum256([]byte(tag))
 	name := "docs_jf_" + hex.EncodeToString(sum[:8])
+
+	handlesMu.Lock()
+	seen, known := docFieldIdx[id]
+	handlesMu.Unlock()
+	if !known {
+		onDisk, err := fieldIndexesOnDisk(h)
+		if err != nil {
+			return // unknown: build nothing
+		}
+		handlesMu.Lock()
+		if seen, known = docFieldIdx[id]; !known {
+			seen = onDisk
+			docFieldIdx[id] = seen
+		}
+		handlesMu.Unlock()
+	}
+	handlesMu.Lock()
+	if seen[name] || len(seen) >= autoIndexMaxPer {
+		handlesMu.Unlock()
+		return
+	}
+	seen[name] = true // held even when the build fails: no retry storm
+	handlesMu.Unlock()
+
 	var ddl string
 	if ordered {
 		ddl = `CREATE INDEX IF NOT EXISTS ` + name + ` ON docs(coll, ` + orderKindExpr(jp) + `, ` + orderValExpr(jp) + `) WHERE json_type(body, ` + jp + `) IS NOT NULL`
 	} else {
-		ddl = `CREATE INDEX IF NOT EXISTS ` + name + ` ON docs(coll, json_type(body, ` + jp + `), json_extract(body, ` + jp + `), path)`
+		ddl = `CREATE INDEX IF NOT EXISTS ` + name + ` ON docs(coll, json_type(body, ` + jp + `), json_extract(body, ` + jp + `), path) WHERE json_type(body, ` + jp + `) IS NOT NULL`
 	}
 	_, _ = h.Exec(ddl)
-	handlesMu.Lock()
-	if docFieldIdx[id] == nil {
-		docFieldIdx[id] = map[string]bool{}
+}
+
+// fieldIndexesOnDisk is the store's field indexes, by name, after dropping
+// any that hold every doc (built before they were partial) and any past
+// autoIndexMaxPer.
+func fieldIndexesOnDisk(h *sql.DB) (map[string]bool, error) {
+	rows, err := h.Query(`SELECT name, coalesce(sql, '') FROM sqlite_master WHERE type = 'index' AND name LIKE 'docs\_jf\_%' ESCAPE '\' ORDER BY name`)
+	if err != nil {
+		return nil, err
 	}
-	docFieldIdx[id][tag] = true
-	handlesMu.Unlock()
+	seen := map[string]bool{}
+	var drop []string
+	for rows.Next() {
+		var name, ddl string
+		if err := rows.Scan(&name, &ddl); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if !fieldIndexName(name) {
+			continue
+		}
+		if !strings.Contains(ddl, " WHERE ") || len(seen) >= autoIndexMaxPer {
+			drop = append(drop, name)
+			continue
+		}
+		seen[name] = true
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, name := range drop {
+		_, _ = h.Exec(`DROP INDEX IF EXISTS ` + name)
+	}
+	return seen, nil
+}
+
+// fieldIndexName is a name maybeIndexField makes: docs_jf_ and 16 hex digits.
+func fieldIndexName(name string) bool {
+	hexPart, ok := strings.CutPrefix(name, "docs_jf_")
+	if !ok || len(hexPart) != 16 {
+		return false
+	}
+	_, err := hex.DecodeString(hexPart)
+	return err == nil
 }
 
 func finiteNum(v any) (float64, bool) {
