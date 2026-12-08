@@ -611,7 +611,10 @@ func Providers(ctx context.Context) ([]Provider, error) { return ProvidersAsking
 // ProvidersAsking is Providers asking the providers in ids too, though
 // they act only when asked: the user's Fetch models or Refresh of one. On
 // a ctx of the user's refresh (UserRefresh), the models hooks of the
-// providers in ids are told refresh: true.
+// providers in ids are told refresh: true, and are asked though switched
+// off in magpie (ListingOff): the user's own Fetch models of one kept the
+// list it told last, an account signed out since included, and said "0
+// models · same as last time" (plugins#2199).
 func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	provMu.Lock()
 	epoch, scope := provEpoch, listScope{}
@@ -620,6 +623,14 @@ func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	args := listingArgs(scope)
 	if userRefresh(ctx) && len(ids) > 0 {
 		args["refresh"] = slices.Compact(slices.Sorted(slices.Values(ids)))
+		if off, _ := args["off"].([]string); len(off) > 0 {
+			off = slices.DeleteFunc(slices.Clone(off), func(id string) bool { return slices.Contains(ids, id) })
+			if len(off) > 0 {
+				args["off"] = off
+			} else {
+				delete(args, "off")
+			}
+		}
 	}
 	var ps []Provider
 	if err := Call(ctx, "providers", args, &ps); err != nil {
