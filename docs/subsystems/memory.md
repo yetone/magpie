@@ -211,6 +211,17 @@ one's instructions grow on upgrade (`TestDigestFitsTheWholeBudget`).
   room; every other agent gets `digest`. `digestOf` still holds a digest
   published before the upgrade to 8000 part by part, so no one's
   instructions grow on upgrade before the next publish.
+- `digestOf` includes a project's published part on this computer when
+  any recorded root is a directory here. It omits the part only when all
+  roots are known to be missing or not directories. Missing project
+  metadata, no recorded roots, or a stat error other than not-exist mean
+  unknown and keep the part (`TestDigestProjectsHere`). This check also
+  applies to previously published digests on each read, so a directory
+  appearing or disappearing needs no republish. Publishing still fits
+  every scope against the full budget. Filtering keeps the stored digest
+  intact and all memories and project roots available to sync
+  (`TestDigestStoredProjectsHere`,
+  `TestPublishKeepsRemoteProjectBudget`).
 - Reinforcement ([reinforce.go](../../internal/memory/reinforce.go), after
   claude-mem's reinforcement dates): a search returning a memory
   (`touch`), the same text saved again, a second conversation confirming

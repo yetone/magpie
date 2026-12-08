@@ -182,10 +182,11 @@ func TestDigestFitsTheWholeBudget(t *testing.T) {
 		save(t, text, Fact, Global)
 		globals = append(globals, text)
 	}
+	roots := map[string]string{"small": t.TempDir(), "big": t.TempDir(), "third": t.TempDir()}
 	saveIn := func(key, text string) {
 		t.Helper()
 		*at = at.Add(time.Minute)
-		p := &Project{Key: "github.com/u/" + key, Name: key, Roots: []string{"/w/" + key}}
+		p := &Project{Key: "github.com/u/" + key, Name: key, Roots: []string{roots[key]}}
 		if _, _, err := Save(Input{Text: str(text), Kind: str(Fact), Scope: str(ScopeOf(p))}, FromAgent, nil, p); err != nil {
 			t.Fatal(err)
 		}

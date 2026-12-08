@@ -2,7 +2,9 @@ package memory
 
 import (
 	"cmp"
+	"errors"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -301,7 +303,7 @@ func PublishDue() (bool, error) {
 }
 
 // Digest is the published digest an agent is given: the global part, the
-// agent's own, and each project's under the folders it was seen in, held
+// agent's own, and each project's known here under its recorded folders, held
 // to the whole budget, the projects with the newest memories first. ""
 // when there is nothing, or memory can't be read (unknown: the
 // caller keeps what the agent has).
@@ -321,6 +323,14 @@ func digestOf(f *file, agent string) string {
 	if len(secs) == 0 {
 		return ""
 	}
+	// Only the local rendering is filtered: publishing must fit and keep
+	// every scope, including projects synced from another computer
+	secs = maps.Clone(secs)
+	for scope := range secs {
+		if key, ok := strings.CutPrefix(scope, "project:"); ok && !projectHere(f.Projects[key]) {
+			delete(secs, scope)
+		}
+	}
 	// held to allBudget part by part as well, for a digest published
 	// before the parts were fitted together (#8875): a part that doesn't
 	// fit is left out, as it was then
@@ -339,6 +349,25 @@ func digestOf(f *file, agent string) string {
 	}
 	return "## Memory\n\nWhat is known from earlier conversations with the user. Follow it unless the user says otherwise now. The project's own instruction files (AGENTS.md and the like) and docs come first: where a memory disagrees with them, follow the project's files and tell the user which memory is out of date. A rule or fact of one project belongs in that project's files; memory keeps what holds for the user across projects. This is a summary: more is remembered than it holds. When a memory_search tool is at hand (it may be listed only through your tool search), search it when you start a task, and before asking the user something they may have said before; save what they ask to be remembered with memory_save.\n\n" +
 		strings.Join(parts, "\n\n")
+}
+
+// projectHere keeps projects with a local directory or unknown roots
+// Only roots known to be missing or not directories rule a project out
+func projectHere(p *Project) bool {
+	if p == nil || len(p.Roots) == 0 {
+		return true
+	}
+	for _, root := range p.Roots {
+		info, err := os.Stat(root)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return true
+			}
+		} else if info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // compose is the parts of agent's digest from its scopes' parts, in the
