@@ -270,9 +270,13 @@ var presets = []PresetDef{
 	// requests carry fields of their own, so they are translated instead
 	// of passed through. A Muse Code plan's credential is "for use with
 	// Muse Code only" (docs/muse-code/subscriptions), so this is the
-	// pay-as-you-go key alone.
+	// pay-as-you-go key alone. Its /v1/models lists the text models
+	// alone, so Muse Image, drawn at /v1/images/generations
+	// (dev.meta.ai/docs/api-reference/images/create-image), is named
+	// here (#9153).
 	{ID: "meta", Name: "Meta Model API", Short: "Meta", Icon: "meta-color", Kind: KindVendor, Catalog: "meta",
 		Chat: "https://api.meta.ai/v1", Responses: "https://api.meta.ai/v1",
+		Drawers: []string{"muse-image-1.0"},
 		Website: "https://dev.meta.ai/docs", KeysURL: "https://dev.meta.ai"},
 	// Kimi's key pages and sites carry its referral (aff=magpie), as its
 	// partner card's do: Kimi sponsors magpie

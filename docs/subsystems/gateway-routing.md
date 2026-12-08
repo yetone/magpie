@@ -2395,6 +2395,14 @@ go on that account. The account is picked as a drawing's is
 `AutoVideomaker` never picks one, as `AutoDrawer` doesn't. Covered by
 `TestWorkBuddyMakesVideos` and `TestWorkBuddyVideoRefusals`.
 
+Meta's Model API (`meta`) names Muse Image (`muse-image-1.0`) in its
+preset's `Drawers`, as its `/v1/models` lists the text models alone, and
+`catalog.ImagesAPI` knows `muse-image`, so a key draws it at
+`/v1/images/generations` in OpenAI's shape, as
+[Meta documents](https://dev.meta.ai/docs/api-reference/images/create-image)
+(#9153). A Muse subscription's plugin still draws on `/responses`.
+`TestMetaModelAPIImages` and `TestMusePluginDraws`.
+
 Alibaba's Token Plans (`qwen-token-plan`, `bailian-token-plan`,
 `alibaba-token-plan`, `qwencloud-token-plan`) name every kind of model the
 plan serves, each in its own list on the preset (`PresetDef.Drawers`,
