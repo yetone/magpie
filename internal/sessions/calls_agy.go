@@ -105,10 +105,16 @@ func agySessionDirs() []string {
 	return append([]string{AgyDir()}, cindyAgyDirs()...)
 }
 
+// agyCallOnlyDirs are ACP folders outside the CLI's resumable sessions:
+// the default ACP server's folder (#8355) and each T3 Code profile's
+func agyCallOnlyDirs() []string {
+	dirs := []string{filepath.Join(filepath.Dir(AgyDir()), "antigravity-acp")}
+	return append(dirs, t3AgyDirs()...)
+}
+
 // agyDataDirs are the folders agy keeps conversations in on this computer:
-// those the Sessions page lists (agySessionDirs) and each T3 Code profile's
-// (t3AgyDirs), which is a call source alone.
-func agyDataDirs() []string { return append(agySessionDirs(), t3AgyDirs()...) }
+// those the Sessions page lists (agySessionDirs) and its ACP call sources
+func agyDataDirs() []string { return append(agySessionDirs(), agyCallOnlyDirs()...) }
 
 // agyCallFiles are each conversation's transcript_full.jsonl, in every
 // folder agy keeps them in (agyDataDirs). A file's size and time take in
@@ -129,7 +135,7 @@ func agyCallFiles() []file {
 		}
 		out = append(out, fs...)
 	}
-	for _, d := range t3AgyDirs() {
+	for _, d := range agyCallOnlyDirs() {
 		out = append(out, agyTranscripts(d)...)
 	}
 	for i := range out {

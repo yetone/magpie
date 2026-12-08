@@ -1668,6 +1668,12 @@ reads each from that transcript. They are read only and offer no resume,
 since plain `agy --conversation` would open agy's own account rather than
 the isolated one Cindy selected. A sibling Cindy plugin's agy-shaped folder
 is not read.
+agy's calls and discovery also include the default ACP server's
+`~/.gemini/antigravity-acp` folder, beside the CLI's folder
+(`agyCallOnlyDirs`, [`calls_agy.go`](../../internal/sessions/calls_agy.go);
+#8355, `TestAgyCallsInDefaultFolders`, using agy 1.5.10's ACP output).
+This folder is a call source alone: resuming with `agy --conversation`
+would look in the CLI's folder.
 agy's calls are also read from the profile T3 Code gives each of its
 Antigravity instances (`t3AgyDirs`): T3 Code runs `agy acp --gemini-dir
 <profile> --app-data-dir antigravity-acp` on the instance's own Google
