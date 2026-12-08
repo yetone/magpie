@@ -1596,7 +1596,7 @@ magpie.plugin("sessions", (ctx) => {
       const qo = q + (only ? "&only=" + only : "");
       if (web) {
         const a = el("a");
-        a.href = "/api/sessions/markdown?" + qo;
+        a.href = "api/sessions/markdown?" + qo;
         a.download = "";
         a.click();
         return;

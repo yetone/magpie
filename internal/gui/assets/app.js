@@ -138,7 +138,7 @@ async function api(path, body, heads, signal) {
   path = path.replace(/#/g, "%23");
   const same = body === undefined && readsSame(path);
   const had = same ? sameReads.get(path) : undefined;
-  const res = await fetch("/api/" + path, {
+  const res = await fetch("api/" + path, {
     method: body === undefined ? "GET" : "POST",
     headers: had ? { "Content-Type": "application/json", "X-Magpie-Had": had.tag } : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -393,7 +393,7 @@ function icon(name, lazy) {
     // a picture the user gave their own provider
     const img = el("img");
     if (lazy) img.loading = "lazy";
-    img.src = "/api/icons/" + encodeURIComponent(name.slice(5));
+    img.src = "api/icons/" + encodeURIComponent(name.slice(5));
     img.alt = "";
     img.draggable = false;
     img.onerror = () => e.replaceWith(icon("generic"));
@@ -4755,7 +4755,7 @@ async function backAsNew(was) {
   if (!web) return;
   for (let i = 0; i < 180; i++) {
     await new Promise((r) => setTimeout(r, 1000));
-    const u = await fetch("/api/update").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const u = await fetch("api/update").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (u && u.current !== was) return location.reload();
   }
 }
@@ -6904,7 +6904,7 @@ function accountPlan(a) {
 // shows the text to copy by hand.
 async function copy(text, what, btn, message) {
   const done = () => { status(message || t("{what} copied", { what }), "ok"); flashCopied(btn); };
-  const res = await fetch("/api/copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => null);
+  const res = await fetch("api/copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => null);
   if (res && res.ok) return done();
   try { await navigator.clipboard.writeText(text); return done(); } catch {}
   if (copyByCommand(text)) return done();
@@ -20347,7 +20347,7 @@ function renderSettings() {
   // feedback post on X, to reply to there (River_WLan on X)
   const report = el("button", "text", t("Open"));
   report.onclick = async () => {
-    const f = await fetch("/api/feedback?surface=" + (web ? "browser" : "app")).then((r) => r.ok ? r.json() : null).catch(() => null);
+    const f = await fetch("api/feedback?surface=" + (web ? "browser" : "app")).then((r) => r.ok ? r.json() : null).catch(() => null);
     if (!f) return status(t("Couldn't read the details to copy"), "err");
     await copy(f.text, "", report, t("Details copied. Paste them in your reply"));
     api("open", { url: f.url }).catch(statusErr);
@@ -23999,7 +23999,7 @@ function loadBack() {
 // and one gone from view, hidden or closed (which hides it first), says
 // so: what its Sessions and Usage pages keep goes 30 s later unless a page
 // asks again (pageAwayFor)
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { playViews(); loadBack(); wag(); refreshLanes(); } else fetch("/api/page-away", { method: "POST", keepalive: true }).catch(() => {}); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { playViews(); loadBack(); wag(); refreshLanes(); } else fetch("api/page-away", { method: "POST", keepalive: true }).catch(() => {}); });
 // an agent's config can be rewritten, or the agent run round magpie, while the
 // window is up: ask what drifted now and then, and redraw only on a change —
 // never under an open menu

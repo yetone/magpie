@@ -90,7 +90,7 @@ function counting() {
   const f = window.fetch;
   const done = () => setTimeout(() => n--, 0);
   window.fetch = async (...a) => {
-    if (!String(a[0]).startsWith("/api/")) return f(...a);
+    if (!new URL(String(a[0]), location.href).pathname.startsWith("/api/")) return f(...a);
     n++;
     let r;
     try { r = await f(...a); } catch (e) { done(); throw e; }

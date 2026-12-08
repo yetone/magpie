@@ -63,7 +63,7 @@ func webArtifactPages(next http.Handler) http.Handler {
 				// a tab opened before magpie restarted: the address
 				// takes the sign-in again, and hands it this run's token
 				webNoStore(rw)
-				http.Redirect(rw, r, (&url.URL{Path: gateway.ArtifactPagePath + ref + "/" + name}).EscapedPath(), http.StatusFound)
+				http.Redirect(rw, r, webMountPath()+(&url.URL{Path: gateway.ArtifactPagePath + ref + "/" + name}).EscapedPath(), http.StatusFound)
 				return
 			}
 			http.NotFound(rw, r)
@@ -100,7 +100,7 @@ func webArtifactLinks(next http.Handler) http.Handler {
 			return
 		}
 		webNoStore(rw)
-		http.Redirect(rw, r, (&url.URL{Path: webArtifactPrefix + webArtifactToken(id) + "/" + ref + "/" + name}).EscapedPath(), http.StatusFound)
+		http.Redirect(rw, r, webMountPath()+(&url.URL{Path: webArtifactPrefix + webArtifactToken(id) + "/" + ref + "/" + name}).EscapedPath(), http.StatusFound)
 	})
 }
 

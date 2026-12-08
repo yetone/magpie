@@ -12806,16 +12806,16 @@ magpie.plugin("library", (ctx) => {
     img.referrerPolicy = "no-referrer";
     // a server's own icon, picked here (library/server_icon.go)
     const own = url.startsWith("own:");
-    img.src = own ? "/api/library/mcp-icon/" + encodeURIComponent(url.slice(4))
-      : url.startsWith("file:") ? "/api/icons/" + encodeURIComponent(url.slice(5))
-      : "/api/library/icon?u=" + encodeURIComponent(url);
+    img.src = own ? "api/library/mcp-icon/" + encodeURIComponent(url.slice(4))
+      : url.startsWith("file:") ? "api/icons/" + encodeURIComponent(url.slice(5))
+      : "api/library/icon?u=" + encodeURIComponent(url);
     if (/\.svg(\?|$)/i.test(url)) box.classList.add("svg");
     // a first fetch from GitHub can fail once (magpie-community's avatar
     // showed an M on the user's first look), so it's asked once more
     img.onerror = () => {
       if (own || img.dataset.again) return fallback();
       img.dataset.again = "1";
-      setTimeout(() => { if (img.isConnected) img.src = "/api/library/icon?again=1&u=" + encodeURIComponent(url); }, 2000);
+      setTimeout(() => { if (img.isConnected) img.src = "api/library/icon?again=1&u=" + encodeURIComponent(url); }, 2000);
     };
     box.append(img);
     return box;
@@ -13141,7 +13141,7 @@ magpie.plugin("library", (ctx) => {
     // or magpie in a container): the extension comes as a zip, pointed at
     // this page's address with a gateway key of its own
     const download = async () => {
-      const r = await fetch("/api/library/browser/extension", {
+      const r = await fetch("api/library/browser/extension", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ at: location.origin }),

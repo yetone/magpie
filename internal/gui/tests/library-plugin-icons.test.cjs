@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }, name);
         assert.equal(await item.locator(".lib-logo img").count(), 1, `${name}: the row lost its picture`);
         const image = item.locator(".lib-logo img");
-        assert.equal(await image.getAttribute("src"), src);
+        assert.equal(await image.evaluate((i) => i.src.slice(location.origin.length)), src);
         assert.equal(await image.evaluate((i) => i.naturalWidth), 1, `${name}: the picture did not load`);
       };
       await loaded("inherited", "/api/icons/" + cached);

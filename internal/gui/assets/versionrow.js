@@ -32,7 +32,7 @@ window.restartSelf = async function (r, u) {
   if (!web || !u.run) return;
   for (let i = 0; i < 180; i++) {
     await new Promise((res) => setTimeout(res, 1000));
-    const n = await fetch("/api/update").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const n = await fetch("api/update").then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (n && n.run && n.run !== u.run) return location.reload();
   }
 };

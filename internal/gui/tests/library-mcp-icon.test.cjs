@@ -122,12 +122,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await (await chooser).setFiles({ name: "icon.png", mimeType: "image/png", buffer: PNG });
           const img = pick.locator("img");
           await img.waitFor();
-          assert.equal(await img.getAttribute("src"), "/api/library/mcp-icon/" + KEPT);
+          assert.equal(await img.evaluate((i) => i.src.slice(location.origin.length)), "/api/library/mcp-icon/" + KEPT);
           await page.waitForFunction(() => document.querySelector("#modal .lib-iconpick img")?.complete);
           assert.equal(await img.evaluate((i) => i.naturalWidth), 1, "the kept picture did not load");
           assert.deepEqual(st.posts, [{ name: "local-tool", data: PNG.toString("base64") }]);
           assert.equal(await ed.isVisible(), true, "the editor stays open");
-          assert.equal(await page.locator('#view-library .lib-server[data-server="local-tool"] img').getAttribute("src"), "/api/library/mcp-icon/" + KEPT);
+          assert.equal(await page.locator('#view-library .lib-server[data-server="local-tool"] img').evaluate((i) => i.src.slice(location.origin.length)), "/api/library/mcp-icon/" + KEPT);
 
           // removed: the glyph again
           await pick.click();

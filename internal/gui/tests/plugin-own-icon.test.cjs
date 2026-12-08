@@ -66,8 +66,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = (name) => view.locator(".pm-row").filter({ has: page.locator(".name", { hasText: name }) });
         const suite = row("example-suite");
         await suite.waitFor();
-        assert.equal(await suite.locator(".pm-logo img").getAttribute("src"), "/api/icons/suite.png", "the plugin's own, not its first provider's");
-        assert.equal(await row("plain").locator(".pm-logo img").getAttribute("src"), "/api/icons/pc.png", "none of its own: its first provider's, as before");
+        assert.equal(await suite.locator(".pm-logo img").evaluate((i) => i.src.slice(location.origin.length)), "/api/icons/suite.png", "the plugin's own, not its first provider's");
+        assert.equal(await row("plain").locator(".pm-logo img").evaluate((i) => i.src.slice(location.origin.length)), "/api/icons/pc.png", "none of its own: its first provider's, as before");
         // a row's picture is asked for as it nears the screen: each SVG an
         // <img> draws is a document of its own in the webview (#909); one
         // on screen still loads
@@ -80,7 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await suite.locator(".name").click();
         const dlg = page.locator("#modal .pm-detail");
         await dlg.waitFor();
-        assert.equal(await dlg.locator(".pm-dhead .pm-logo img").getAttribute("src"), "/api/icons/suite.png");
+        assert.equal(await dlg.locator(".pm-dhead .pm-logo img").evaluate((i) => i.src.slice(location.origin.length)), "/api/icons/suite.png");
         assert.equal(await dlg.locator(".pm-dhead .pm-logo img").getAttribute("loading"), null, "the page's own picture loads at once");
         assert.deepEqual(errors, []);
         await page.context().close();

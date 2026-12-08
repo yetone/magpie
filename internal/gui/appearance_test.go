@@ -168,12 +168,12 @@ func TestWallpaper(t *testing.T) {
 		t.Fatalf("served %d %s", r.Code, r.Header().Get("Content-Type"))
 	}
 	boot := lookServe(srv, "GET", "/boot.js", "").Body.String()
-	if !strings.Contains(boot, "/api/appearance/wallpaper?v=") || !strings.Contains(boot, "color-mix(in srgb,var(--bg) 84%") || !strings.Contains(boot, "body:not(.panel)") {
+	if !strings.Contains(boot, `url(\"api/appearance/wallpaper?v=`) || !strings.Contains(boot, "color-mix(in srgb,var(--bg) 84%") || !strings.Contains(boot, "body:not(.panel)") {
 		t.Fatalf("boot.js draws no picture: %s", boot)
 	}
 	// /api/appearance/css says the same, for a page whose settings changed
 	var css struct{ CSS, Key string }
-	if json.Unmarshal(lookServe(srv, "GET", "/api/appearance/css", "").Body.Bytes(), &css); !strings.Contains(css.CSS, "/api/appearance/wallpaper?v=") || css.Key != lookKey(settings.Load()) {
+	if json.Unmarshal(lookServe(srv, "GET", "/api/appearance/css", "").Body.Bytes(), &css); !strings.Contains(css.CSS, `url("api/appearance/wallpaper?v=`) || css.Key != lookKey(settings.Load()) {
 		t.Fatalf("css: %+v", css)
 	}
 	// a save from Settings keeps it

@@ -13,7 +13,7 @@ let lookVersion = 0;
 window.lookPaint = async function () {
   const version = ++lookVersion;
   try {
-    const r = await (await fetch("/api/appearance/css")).json();
+    const r = await (await fetch("api/appearance/css")).json();
     if (version !== lookVersion) return;
     let st = document.getElementById("lookCSS");
     if (!st) document.head.append((st = Object.assign(document.createElement("style"), { id: "lookCSS" })));
@@ -240,7 +240,7 @@ function drawWallpaper(s) {
   if (!s.wallpaper) { box.replaceChildren(choose, file); return; }
   const thumb = el("img", "wall-thumb");
   thumb.alt = "";
-  thumb.src = "/api/appearance/wallpaper?v=" + s.wallpaper;
+  thumb.src = "api/appearance/wallpaper?v=" + s.wallpaper;
   thumb.onerror = () => thumb.remove(); // a stamp whose file is gone (another computer's settings)
   const remove = el("button", "text", t("Remove"));
   remove.type = "button";

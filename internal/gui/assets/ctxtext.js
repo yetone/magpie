@@ -11,7 +11,7 @@ const ROLE_NAMES = {
 // read: /api/context/<what>; a 404 is {archive: why}, why it is gone
 async function read(what, q) {
   // fetched, not api(): the text isn't looked through for accounts
-  const res = await fetch("/api/context/" + what + "?" + new URLSearchParams(q));
+  const res = await fetch("api/context/" + what + "?" + new URLSearchParams(q));
   if (res.status === 404) return { gone: (await res.json().catch(() => ({}))).archive || "off" };
   if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
   return res.json();

@@ -134,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const c = cards.filter({ hasText: "opencode-claude-auth" });
           assert.equal((await c.locator(".pm-by > span").first().innerText()).trim(), "griffinmartin");
           // the picture its package.json gives (magpie.icon), as magpie keeps it; one that gives none, the puzzle
-          assert.equal(await c.locator(".pm-logo img").getAttribute("src"), "/api/icons/claude-auth.svg");
+          assert.equal(await c.locator(".pm-logo img").evaluate((i) => i.src.slice(location.origin.length)), "/api/icons/claude-auth.svg");
           assert.equal(await cards.filter({ hasText: "agy-staff" }).locator(".pm-logo img").count(), 0);
           // a provider and a middleware part by hue (yetone: 中间件和供应商稍微有点区分吧)
           assert.equal(await c.locator(".pm-chip.kind.pv").count(), 1);

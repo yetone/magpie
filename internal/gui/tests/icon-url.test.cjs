@@ -78,7 +78,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const fetch = window.fetch;
       window.fetch = async (url, options) => {
         const res = await fetch(url, options);
-        if (url === "/api/icons/favicon" && JSON.parse(options.body).url === firstURL) {
+        if (new URL(url, location.href).pathname === "/api/icons/favicon" && JSON.parse(options.body).url === firstURL) {
           const text = res.text.bind(res);
           res.text = async () => {
             const body = await text();
@@ -133,7 +133,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const fetch = window.fetch;
         window.fetch = async (url, options) => {
           const res = await fetch(url, options);
-          if (url === endpoint && options?.method === "POST") {
+          if (new URL(url, location.href).pathname === endpoint && options?.method === "POST") {
             const text = res.text.bind(res);
             res.text = async () => {
               const body = await text();

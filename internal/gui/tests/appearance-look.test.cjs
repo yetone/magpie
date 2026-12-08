@@ -367,7 +367,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const sent = log.find(([k]) => k === "wallpaper")[1];
     assert.equal(sent.data, PNG.toString("base64"));
     assert.deepEqual(await row.locator("button").allTextContents(), ["Change", "Remove"]);
-    assert.match(await row.locator(".wall-thumb").getAttribute("src"), /^\/api\/appearance\/wallpaper\?v=\d+$/);
+    const wallpaperURL = new URL(await row.locator(".wall-thumb").evaluate((img) => img.src));
+    assert.equal(wallpaperURL.origin, new URL(page.url()).origin);
+    assert.equal(wallpaperURL.pathname, "/api/appearance/wallpaper");
+    assert.match(wallpaperURL.search, /^\?v=\d+$/);
     // the look changed: the page takes the server's stylesheet again
     await page.waitForFunction(() => document.getElementById("lookCSS"));
     assert.ok(log.some(([k]) => k === "css"));

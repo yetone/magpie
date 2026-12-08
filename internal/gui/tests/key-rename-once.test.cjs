@@ -65,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         window.renames = 0;
         const send = window.fetch;
         window.fetch = function (url) {
-          if (String(url).endsWith("/api/keys/rename")) window.renames++;
+          if (new URL(String(url), location.href).pathname === "/api/keys/rename") window.renames++;
           return send.apply(this, arguments);
         };
       });
