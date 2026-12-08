@@ -114,9 +114,9 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 		}
 	}
 	var gotArgs []string
-	var gotDir string
-	sendRun = func(_ context.Context, d, _ string, name string, args ...string) ([]byte, []byte, error) {
-		gotArgs, gotDir = append([]string{name}, args...), d
+	var gotDir, gotStdin string
+	sendRun = func(_ context.Context, d, stdin string, name string, args ...string) ([]byte, []byte, error) {
+		gotArgs, gotDir, gotStdin = append([]string{name}, args...), d, stdin
 		return []byte("Made it bigger."), nil, nil
 	}
 	if ag := sendAgentFor(art); ag != "pi" {
@@ -126,8 +126,9 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 	if err != nil || said != "Made it bigger." {
 		t.Fatalf("send: %q %v", said, err)
 	}
-	if a := strings.Join(gotArgs, " "); !strings.HasPrefix(a, "/fake/pi -p --session p1 ") || filepath.Clean(gotDir) != filepath.Clean(proj) {
-		t.Fatalf("ran %q in %s, want Pi's session p1 in %s", a, gotDir, proj)
+	// the prompt on stdin (TestSendPromptGoesOnStdin)
+	if a := strings.Join(gotArgs, " "); a != "/fake/pi -p --session p1" || !strings.Contains(gotStdin, "Make it bigger") || filepath.Clean(gotDir) != filepath.Clean(proj) {
+		t.Fatalf("ran %q in %s with %q on stdin, want Pi's session p1 in %s, the comment on stdin", a, gotDir, gotStdin, proj)
 	}
 
 	// what the router sent before: nothing, and the bridge's folder and

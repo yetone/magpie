@@ -271,7 +271,11 @@ func oneLineErr(err error) string {
 }
 
 // sendPrompt is what the agent is asked. It goes to the agent's model,
-// so it names no product, the agent's or this one.
+// so it names no product, the agent's or this one. Every agent takes it
+// on stdin, never as an argument: it has line breaks, and on Windows an
+// npm-installed agent (pi.cmd, opencode.cmd) is a batch file, which
+// cmd.exe can't be handed one in (proc's batch). Pi and OpenCode then
+// failed every comment (czr on Discord).
 func sendPrompt(a *artifact.Artifact, t artifact.Thread) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "A comment on the page %q (artifact %s, version %d)", a.Title, a.ID, t.Version)
@@ -440,8 +444,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 		if sid != "" {
 			args = append(args, "--session", sid)
 		}
-		args = append(args, prompt)
-		out, errb, err := sendRun(ctx, dir, "", bin, args...)
+		out, errb, err := sendRun(ctx, dir, prompt, bin, args...)
 		said := opencodeText(out)
 		if said == "" {
 			return "", runError(err, errb, out)
@@ -452,8 +455,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 		if sid != "" {
 			args = append(args, "--session", sid)
 		}
-		args = append(args, prompt)
-		out, errb, err := sendRun(ctx, dir, "", bin, args...)
+		out, errb, err := sendRun(ctx, dir, prompt, bin, args...)
 		if err != nil || len(bytes.TrimSpace(out)) == 0 {
 			return "", runError(err, errb, out)
 		}

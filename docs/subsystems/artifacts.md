@@ -556,7 +556,11 @@ Sending to the agent:
   inherits them, and nothing is put in their place.
 - The prompt (`sendPrompt`) names no product. The thread's spot, label
   and quote come from the page, so they are quoted as data; the comments
-  are the viewer's. One run at a time per artifact, a later send waiting
+  are the viewer's. Every agent takes it on stdin (`codex exec -`; `pi
+  -p` and `opencode run` read a piped stdin as the message), never as an
+  argument: it has line breaks, which cmd.exe can't be handed for the
+  batch file an npm-installed pi.cmd or opencode.cmd is (proc's
+  `batch`). One run at a time per artifact, a later send waiting
   (`waiting`); Stop cancels it; at most 20 minutes. What the agent says
   at the end is posted in the thread, and a version it published shows
   in the shell at once.
