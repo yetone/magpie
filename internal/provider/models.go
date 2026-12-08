@@ -2408,8 +2408,38 @@ func (p Provider) FreeModel(model string) bool {
 			break
 		}
 	}
+	return p.listedAtZero(model)
+}
+
+// listedAtZero is FreeModel's word for a model the vendor's list doesn't
+// call free: its list price is 0.
+func (p Provider) listedAtZero(model string) bool {
 	pr, ok := p.ListPrice(model)
 	return ok && pr.Input == 0 && pr.Output == 0 && pr.CacheRead == 0 && pr.CacheWrite == 0
+}
+
+// FreeModels is FreeModel for many of p's models, its Available built
+// once for them all rather than for each: Routing's pass over the groups'
+// members built it again for every member of a provider.
+func (p Provider) FreeModels() func(model string) bool {
+	if p.CountFree {
+		return func(string) bool { return true }
+	}
+	var free map[string]bool
+	return func(model string) bool {
+		if free == nil {
+			// the first of an id, as FreeModel's loop finds it
+			ms := p.Available()
+			free = make(map[string]bool, len(ms))
+			for _, m := range ms {
+				id := strings.ToLower(m.ID)
+				if _, ok := free[id]; !ok {
+					free[id] = m.Free
+				}
+			}
+		}
+		return free[strings.ToLower(model)] || p.listedAtZero(model)
+	}
 }
 
 // PricedFree says model is listed at $0 on p (ListPrice) on every count
@@ -3409,7 +3439,13 @@ func priceOf(s settings.Settings, p Provider, known bool, model string, at time.
 // with Price.In and tell whether it did. A model served at no cost there
 // (FreeModel) costs nothing.
 func (p Provider) PriceAt(s settings.Settings, model string, at time.Time) (catalog.Price, bool) {
-	if p.FreeModel(model) {
+	return p.PriceAtFree(s, model, at, p.FreeModel)
+}
+
+// PriceAtFree is PriceAt with free as p's FreeModel: FreeModels' for a
+// caller pricing many of p's models.
+func (p Provider) PriceAtFree(s settings.Settings, model string, at time.Time, free func(model string) bool) (catalog.Price, bool) {
+	if free(model) {
 		return catalog.Price{}, true
 	}
 	// a key that bills at its own rate (KeyPriceRates) is priced at it,

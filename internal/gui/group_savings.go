@@ -69,6 +69,15 @@ func dearMembers(now time.Time) map[string]dear {
 	dearPasses.Add(1)
 	set := settings.Shared()
 	dearest := map[string]dear{}
+	// each provider's free models, its list built once for all its
+	// members in every group: a member holds its provider's value as
+	// the provider's entry has it, so one of an id, key and account is
+	// the same provider
+	type freeKey struct {
+		id, key string
+		acct    *provider.Account
+	}
+	frees := map[freeKey]func(string) bool{}
 	for _, g := range provider.Groups() {
 		_, ms, ok := provider.FindGroup(g.Ref())
 		if !ok {
@@ -82,7 +91,13 @@ func dearMembers(now time.Time) map[string]dear {
 				continue
 			}
 			seen[key] = true
-			pr, ok := m.Provider.PriceAt(set, m.Model, now)
+			fk := freeKey{m.Provider.ID, m.Provider.Key, m.Provider.Account}
+			free := frees[fk]
+			if free == nil {
+				free = m.Provider.FreeModels()
+				frees[fk] = free
+			}
+			pr, ok := m.Provider.PriceAtFree(set, m.Model, now, free)
 			if !ok || pr.Input == 0 && pr.Output == 0 {
 				continue // free, or no price: nothing to weigh
 			}

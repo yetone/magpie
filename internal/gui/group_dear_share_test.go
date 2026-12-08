@@ -127,3 +127,56 @@ func TestSavingsMinuteBench(t *testing.T) {
 	t.Logf("a minute's savings reads: %.2f ms, %.2f MB, %d allocs, %d passes",
 		float64(took.Microseconds())/1000/runs, float64(b.TotalAlloc-a.TotalAlloc)/runs/1e6, (b.Mallocs-a.Mallocs)/runs, dearPasses.Load())
 }
+
+// A pass over the groups' members prices each as PriceAt does on its own,
+// each provider's list built once for all its members.
+func TestDearMembersAsPricedAlone(t *testing.T) {
+	dearFixture(t, 3, 6, 3)
+	now := time.Now()
+	set := settings.Shared()
+	got := dearMembers(now)
+	want := map[string]dear{}
+	for _, g := range provider.Groups() {
+		_, ms, _ := provider.FindGroup(g.Ref())
+		priced, best := 0, dear{}
+		for _, m := range ms {
+			pr, ok := m.Provider.PriceAt(set, m.Model, now)
+			if !ok || pr.Input == 0 && pr.Output == 0 {
+				continue
+			}
+			if priced++; priced == 1 || pricier(pr, best.price) {
+				best = dear{member: m.ID, price: pr, name: g.Name}
+				if len(m.Path) > 0 {
+					best.member = m.Path[len(m.Path)-1]
+				}
+			}
+		}
+		if priced >= 2 {
+			want[g.ID] = best
+		}
+	}
+	if len(got) < 3 || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("dearMembers: %v\nalone: %v", got, want)
+	}
+}
+
+// MAGPIE_BENCH=1: one pass over the members, 8 providers of 24 models in
+// 10 groups.
+func TestDearMembersBench(t *testing.T) {
+	if testing.Short() || os.Getenv("MAGPIE_BENCH") == "" {
+		t.Skip("MAGPIE_BENCH=1")
+	}
+	dearFixture(t, 8, 24, 10)
+	dearMembers(time.Now())
+	var a, b runtime.MemStats
+	const runs = 10
+	runtime.GC()
+	runtime.ReadMemStats(&a)
+	start := time.Now()
+	for range runs {
+		dearMembers(time.Now())
+	}
+	took := time.Since(start)
+	runtime.ReadMemStats(&b)
+	t.Logf("a pass: %.2f ms, %.2f MB, %d allocs", float64(took.Microseconds())/1000/runs, float64(b.TotalAlloc-a.TotalAlloc)/runs/1e6, (b.Mallocs-a.Mallocs)/runs)
+}
