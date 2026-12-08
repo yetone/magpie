@@ -1249,7 +1249,7 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 		"state":     map[string]any{"text": "ping"},
 		"questions": map[string]any{"ok": map[string]any{"type": "noul", "instructions": "Is this a test?"}}})
 	via := p.DecideVia()
-	body = DecideAsk(via, model, body)
+	body, names := DecideAskNamed(via, model, body)
 	req, err := http.NewRequestWithContext(probelog.WithModel(ctx, model), http.MethodPost, u, strings.NewReader(string(body)))
 	if err != nil {
 		return err
@@ -1267,6 +1267,9 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	status, b := DecideResult(via, res.StatusCode, b)
+	if status < 300 {
+		b = names.Answer(b)
+	}
 	if status != http.StatusOK {
 		return p.decideFailed(http.MethodPost, u, status, b)
 	}

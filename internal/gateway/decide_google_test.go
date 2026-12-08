@@ -3,13 +3,17 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
@@ -28,6 +32,7 @@ const googleChoiceReply = `{"answers":{"ticket_route":{"type":"choice","choice":
 type googleDecisionsUp struct {
 	mu     sync.Mutex
 	reply  string
+	answer func(q map[string]any) string // the reply to q, in place of reply
 	asked  []string
 	bodies []map[string]any
 }
@@ -56,7 +61,39 @@ func (u *googleDecisionsUp) RoundTrip(r *http.Request) (*http.Response, error) {
 	if _, isObject := q["input"].(map[string]any); isObject || q["input"] == nil {
 		return reply(400, `{"error":{"code":400,"message":"type parameter is required at input[0]","status":"INVALID_ARGUMENT"}}`)
 	}
+	if msg := googleKeysRefused(q); msg != "" {
+		m, _ := json.Marshal(msg)
+		return reply(400, `{"error":{"code":400,"message":`+string(m)+`,"status":"INVALID_ARGUMENT"}}`)
+	}
+	if u.answer != nil {
+		return reply(200, u.answer(q))
+	}
 	return reply(200, u.reply)
+}
+
+// googleKeysRefused is what Google says of a request's keys it turns
+// away, as its Decisions API's limits give them: a question's key 1 to 64
+// of [A-Za-z0-9_-], a choice's option id 1 to 128 characters and 512
+// UTF-8 bytes; "" when it takes them all. Its 400 for an id too long is
+// the one jwaitq on Discord got.
+func googleKeysRefused(q map[string]any) string {
+	qs, _ := q["questions"].(map[string]any)
+	for _, k := range slices.Sorted(maps.Keys(qs)) {
+		if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(k) {
+			return "CreateDecisionRequest.questions[" + k + "]: must be a key of 1 to 64 letters, digits, '_' or '-'"
+		}
+		x, _ := qs[k].(map[string]any)
+		c, _ := x["criteria"].(map[string]any)
+		if x["type"] != "choice" {
+			continue
+		}
+		for _, id := range slices.Sorted(maps.Keys(c)) {
+			if n := utf8.RuneCountInString(id); n == 0 || n > 128 || len(id) > 512 || strings.TrimSpace(id) != id {
+				return "CreateDecisionRequest.questions[" + k + "].choice.criteria[" + id + "]: must have an id of at most 128 characters"
+			}
+		}
+	}
+	return ""
 }
 
 func (u *googleDecisionsUp) got() ([]string, []map[string]any) {
@@ -291,4 +328,90 @@ func (h hostSplit) RoundTrip(r *http.Request) (*http.Response, error) {
 func fmtJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// jwaitq on Discord: a routing group's intents written as whole
+// paragraphs, its classifier Google's gemini-decision-1, failed every
+// turn with Google's 400 "CreateDecisionRequest.questions[level].choice
+// .criteria[…]: must have an id of at most 128 characters", magpie having
+// sent each intent's text as its option's id. Each goes as a short id now,
+// its whole text the option's description, and Google's pick of it routes
+// the turn by its rule.
+func TestGoogleClassifierLongIntents(t *testing.T) {
+	const (
+		code = "实际执行任务与修改代码，对准确性和代码质量要求高。适用：开发新功能、增删改或重构代码、排查并修复Bug与报错、编写和运行测试、配置构建与部署环境、阅读大型代码库后做跨文件改动、设计数据结构与算法、处理并发与性能问题、需要多步规划并反复验证结果的工程任务。不适用：只问概念或用法、闲聊、翻译和总结等不需要改动任何文件的请求，这些交给轻量模型处理即可。"
+		talk = "日常问答与轻量任务，对响应速度要求高、对推理深度要求低。适用：概念解释、知识问答、翻译润色、总结归纳文章或网页、闲聊、简单的单行命令或配置查询、给出思路建议但不改动代码、格式转换、写简短文案、回答关于工具用法的快速问题、查看文件内容并说明含义。不适用：需要修改代码、排查报错或在多个文件之间做改动的请求，以及任何需要反复运行和验证结果的任务。"
+	)
+	s, _, _ := ruled(t)
+	// Google picks the option whose description is the code intent's
+	pick := func(c map[string]any) (string, map[string]any) {
+		chosen, ps := "", map[string]any{}
+		for id, d := range c {
+			ps[id] = 0.0
+			if strings.HasPrefix(fmt.Sprint(d), code) {
+				chosen = id
+			}
+		}
+		ps[chosen] = 0.97
+		return chosen, ps
+	}
+	up := &googleDecisionsUp{answer: func(q map[string]any) string {
+		qs := q["questions"].(map[string]any)
+		if _, ok := qs["levels"]; ok { // the kinds are levels: code the more work
+			return `{"answers":{"levels":{"type":"noul","noul":0.9,"confidence":0.8},"work0":{"type":"score","score":2.6,"confidence":0.8},"work1":{"type":"score","score":0.4,"confidence":0.8}},"usage":{"total_input_tokens":300,"total_output_tokens":0}}`
+		}
+		answers := map[string]any{}
+		for k, v := range qs {
+			choice, ps := pick(v.(map[string]any)["criteria"].(map[string]any))
+			answers[k] = map[string]any{"type": "choice", "choice": choice, "confidence": 0.96, "probabilities": ps}
+		}
+		b, _ := json.Marshal(map[string]any{"answers": answers, "usage": map[string]int{"total_input_tokens": 400}})
+		return string(b)
+	}}
+	p, err := provider.FromPreset("google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key = "AIza-test"
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	g, _, _ := provider.FindGroup("group/r")
+	g.Rules = []provider.Rule{{Use: "b/big", Intent: code}, {Use: "a/small", Intent: talk}}
+	g.Classifier = p.ID + "/" + provider.GoogleDecision
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	s.client = &http.Client{Transport: hostSplit{google: up}}
+
+	out, r := postOK(t, s, "s1", chat("登录页一点提交就报 500，帮我查一下原因并修好", nil, 0, ""))
+	if !strings.Contains(out, "from kb") || r.Rule.N != 1 || r.Rule.Classified.Intent != code || r.Rule.Classified.Error != "" {
+		_, bodies := up.got()
+		t.Fatalf("routed %s %+v\nsent %s", out, r.Rule.Classified, fmtJSON(bodies))
+	}
+	_, bodies := up.got()
+	if len(bodies) != 2 {
+		t.Fatalf("Google asked %d times", len(bodies))
+	}
+	turn := bodies[1]["questions"].(map[string]any)
+	for _, k := range []string{"intent", "level"} {
+		c := turn[k].(map[string]any)["criteria"].(map[string]any)
+		seen := map[string]bool{}
+		for id, d := range c {
+			if utf8.RuneCountInString(id) > 128 || len(id) > 128 {
+				t.Fatalf("%s: an id of %d bytes: %q", k, len(id), id)
+			}
+			for _, in := range []string{code, talk} {
+				if strings.HasPrefix(fmt.Sprint(d), in) {
+					seen[in] = true
+				}
+			}
+		}
+		if !seen[code] || !seen[talk] {
+			t.Fatalf("%s: the intents' text not told: %v", k, c)
+		}
+	}
+	if _, ok := turn["intent"].(map[string]any)["criteria"].(map[string]any)[noIntent]; !ok {
+		t.Fatalf("%q renamed: %v", noIntent, turn["intent"])
+	}
 }

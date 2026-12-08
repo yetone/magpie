@@ -394,6 +394,24 @@ and a `prompt_feedback.block_reason` with no answers is a 400 saying why
 decision list. `TestGoogleDecideWire`, `TestGoogleKeyDecides`,
 `TestGoogleSystemOne`, `TestGoogleDecisionsTakesImages`,
 `TestGoogleDecisionKeyLists`, `TestSystemOneAudio`.
+Google takes a question key of 1 to 64 of `[A-Za-z0-9_-]` and a choice's
+option id of 1 to 128 characters (512 UTF-8 bytes) with no leading or
+trailing space, control character or non-ASCII space, and turns a longer
+one away, failing the whole call; a Clef on Workers AI takes a question
+id of up to 100 of `[A-Za-z0-9_.-]`. Every decision call
+(`postDecideSent`, `AskSystemOne`) goes through `DecideAskNamed`, which
+renames for that vendor only what it would turn away: an option to its
+text's first 100 characters (at most 120 bytes) and "…", a number after
+where two meet, its whole text the description, before what the caller
+said of it; a question to a plain key. `DecideNames.Answer` puts the
+caller's names back in the answer's choice, probabilities and keys.
+Before, a routing group's intents written as paragraphs went as option
+ids and every turn's classifier call was Google's 400 "must have an id
+of at most 128 characters" (jwaitq on Discord). OpenAI, Vercel and Jev
+document no such limit, so their keys go as they are.
+`TestDecideNamesGoogleLongOptions`, `TestDecideNamesQuestionKeys`,
+`TestDecideNamesOptionsApart`, `TestDecideNamesKeepTakenKeys`,
+`TestGoogleClassifierLongIntents`.
 A routing rule's classifier set to an OpenAI API key's `gpt-6-luna`
 (`api.openai.com`; not Azure, a relay listing the id, a ChatGPT sign-in, a
 plugin, another magpie or a provider with a decision API of its own) is
