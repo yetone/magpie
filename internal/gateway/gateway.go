@@ -9048,6 +9048,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if s.foldsRoots(p, model, proto) {
 		body, _ = objectRootsBody(proto, body)
 	}
+	// a tool schema whose required is left null, to an upstream that
+	// turned one away before (required_null.go)
+	if s.fillsRequired(p, proto) {
+		body = toolsRequiredFilled(body)
+	}
 	// a tool's strict, to an upstream that turned it away before
 	// (strict_refused.go, #1980)
 	if !s.fits(p.ID, toolStrictRefused, proto) {
@@ -9344,6 +9349,18 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// (#1271): asked once more with them folded to an object
 			if nb, changed := objectRootsBody(proto, body); changed {
 				refused = append(refused, rootUnionRefused(model))
+				body = nb
+				if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(body), r.Header); err != nil {
+					return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
+				}
+				continue
+			}
+		}
+		if len(fs) == 0 && len(ms) == 0 && requiredNullRefusal.Match(b) {
+			// a tool's schema refused for a required that is null
+			// (required_null.go): asked once more with them filled
+			if nb := toolsRequiredFilled(body); !bytes.Equal(nb, body) {
+				refused = append(refused, requiredNullRefused)
 				body = nb
 				if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(body), r.Header); err != nil {
 					return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
@@ -10607,6 +10624,10 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		if to != provider.Anthropic && s.foldsRoots(p, model, to) {
 			req, _ = objectRootsReq(req)
 		}
+		// a tool schema whose required is left null (required_null.go)
+		if s.fillsRequired(p, to) {
+			req, _ = requiredFilledReq(req)
+		}
 		// only a provider that searches by itself is asked to
 		if want := web && searchesFor(p, to, model, req); want != req.WebSearch {
 			r := *req
@@ -11069,6 +11090,15 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 				// (#1271): asked again with them folded to an object, and
 				// so from then on
 				s.markUnfit(p.ID, rootUnionRefused(model), to)
+				continue
+			}
+		}
+		if badRequest(res.StatusCode) && requiredNullRefusal.Match(b) && s.fits(p.ID, requiredNullRefused, to) {
+			if _, changed := requiredFilledReq(req); changed {
+				// a tool's schema refused for a required that is null
+				// (required_null.go): asked again with them filled, and so
+				// from then on
+				s.markUnfit(p.ID, requiredNullRefused, to)
 				continue
 			}
 		}
