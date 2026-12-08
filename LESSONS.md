@@ -607,25 +607,6 @@ back every line after it, and the log moves in bursts.
   can't explain a silence.
 - Seen 1× (2026-11-15).
 
-**A new GUI test file runs the guard tests that read every GUI file.**
-- 265217bf4, a10ac7bb0 and e5c0c23de (11-18) each added a test file
-  with `page.setDefaultTimeout(5000)` and no 60s navigation timeout, and
-  ran only their own file. nav-timeout.test.cjs (#4787's guard) failed
-  CI's cli job from cf20df721 for ~2h until 2acc2660e.
-- 12-02: 40f1d7728 (focus-ring-room) and 62ccc5d52 (font-weight-follows)
-  did it again with a 10s default; the cli job was red from da9782739
-  until 9ce54e4d8. Both were pushed with the whole GUI suite still
-  queued or running, and nav-timeout, which takes under a second, was
-  not among the files they ran.
-- Later on 12-02, a third time: 922882660 (modal-centred-resize) ran
-  78 GUI tests and the 24 files that resize a dialog, but not
-  nav-timeout. The cli job was red from 2e5267ae6 until a771504c9.
-  Three files in one day means the rule in this file is not holding;
-  a GUI run that leaves out these guards should be refused.
-- Run `node --test internal/gui/tests/nav-timeout.test.cjs` and the
-  other whole-folder guards with any new file there.
-- Seen 2× (2026-11-18, 2026-12-02).
-
 **A new test, a ported one too, runs with -count on every OS it can
 fail on before it lands.**
 - qq01-hub's TestClaudeSandboxIgnoresMachineClaude (#8274) was green
@@ -1894,6 +1875,14 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A new GUI test file runs the guards that read every GUI file**
+  (11-18, 12-02, 12-09). On 12-09 257285d337 (#8670) and be5f4dca76
+  (#9157) each added a routing test file with `page.setDefaultTimeout(10000)`
+  and no navigation timeout, and ran their own file beside other routing
+  files, but not nav-timeout.test.cjs. CI's cli job was red at
+  cfa7838ad6 and fe75e9dea1 (~1h) until decf35d977. The guards are the
+  files in test.yml's "GUI guards that need no browser" step; they take
+  under a second.
 - **A test never swaps time.Local** (11-12, 12-07, 12-08). On 12-07
   5216611303 made TestHistoryDaysInTheZoneSet wait for a leftover
   narrowWhenRead, and said the history code still reads time.Local, so
