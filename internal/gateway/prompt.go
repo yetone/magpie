@@ -1743,11 +1743,16 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		Summary   []struct {
 			Text string `json:"text"`
 		} `json:"summary"`
-		Encrypted string          `json:"encrypted_content"`
+		// Encrypted: a string, read for its length alone (sealedLen)
+		Encrypted json.RawMessage `json:"encrypted_content"`
 		Action    json.RawMessage `json:"action"`
 	}
 	if decodeJSONView(raw, &it) != nil {
 		return
+	}
+	sealed, ok := sealedLen(it.Encrypted)
+	if !ok {
+		return // no string: the item was not read, as decoding it failed
 	}
 	if it.Type == "" && it.Role != "" {
 		it.Type = "message"
@@ -1758,6 +1763,16 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 			b.responsesTool(t)
 		}
 	case "message":
+		if !b.keep && it.Role != "system" && it.Role != "developer" && it.Role != "user" {
+			// what the assistant said, a piece a part, counted off the JSON
+			var stack [16]partCount
+			if parts, ok := partsCounted(it.Content, false, stack[:0]); ok {
+				for _, p := range parts {
+					b.chat(p.tokens, PromptPiece{Role: "assistant", Size: p.size})
+				}
+				return
+			}
+		}
 		parts := responsesContent(it.Content)
 		switch it.Role {
 		case "system", "developer":
@@ -1787,10 +1802,10 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 			n += tokensOf(s.Text)
 			said = append(said, s.Text)
 		}
-		n += sealedTokens(len(it.Encrypted))
+		n += sealedTokens(sealed)
 		pc := txt("thinking", strings.Join(said, "\n\n"))
-		if len(it.Encrypted) > 0 {
-			pc.Size = len(it.Encrypted)
+		if sealed > 0 {
+			pc.Size = sealed
 		}
 		b.chat(n, pc)
 	case "function_call", "custom_tool_call", "local_shell_call", "tool_search_call":
@@ -1804,6 +1819,17 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		b.calls[it.CallID] = callOf(it.Name, input)
 		b.chat(tokensOf(it.Name)+(len(input)+3)/4, rawPiece("call", it.Name, input))
 	case "function_call_output", "custom_tool_call_output", "local_shell_call_output", "tool_search_output":
+		if it.Type == "tool_search_output" {
+			for _, t := range it.Tools {
+				b.responsesTool(t)
+			}
+		}
+		if !b.keep {
+			if n, size, ok := chatTextsCounted(it.Output, true); ok {
+				b.result(it.CallID, n, PromptPiece{Role: "result", Size: size})
+				return
+			}
+		}
 		n := 0
 		var s string
 		if decodeJSONView(it.Output, &s) == nil {
@@ -1820,17 +1846,32 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 			}
 			s = strings.Join(texts, "\n")
 		}
-		if it.Type == "tool_search_output" {
-			for _, t := range it.Tools {
-				b.responsesTool(t)
-			}
-		}
 		b.result(it.CallID, n, txt("result", s))
 	case "compaction", "compaction_summary":
 		b.add(PartChat, "compacted", "compacted", rawTokens(raw), sealedPiece(len(raw)))
 	default:
 		b.chat(rawTokens(raw), rawPiece("", it.Type, raw))
 	}
+}
+
+// sealedLen is the length of a reasoning item's encrypted_content, the
+// string raw, read off the JSON: decoding it was a copy of every sealed
+// item of the conversation (KBs of base64 each, one a step on Codex) on
+// every request, only for its length. ok is false when raw is no string,
+// as decoding it into one failed.
+func sealedLen(raw json.RawMessage) (int, bool) {
+	raw = trimJSON(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, true
+	}
+	if _, n, ok := tokensAndLenJSONString(raw); ok {
+		return n, true
+	}
+	var s string
+	if decodeJSONView(raw, &s) != nil {
+		return 0, false
+	}
+	return len(s), true
 }
 
 type rPart struct {
@@ -2022,21 +2063,45 @@ func (b *promptBuilder) chatSaid(content json.RawMessage) {
 // counted off the JSON as sent: decoding each text into a string of its
 // own, only to count it, was a copy of every tool result and answer of
 // the conversation on every request (a quarter of what a long Chat
-// request allocated). ok is false where only decoding can say: a shape
-// other than a string or a list of objects, a field of another type or
-// spelled in another case, and, with images, an image part, which a
-// tool's result counts apart.
+// request allocated). ok is false where only decoding can say (partsCounted).
 func chatTextsCounted(c json.RawMessage, images bool) (tokens, size int, ok bool) {
-	c = trimJSON(c)
-	switch {
-	case len(c) == 0 || string(c) == "null":
-		return 0, 0, true
-	case c[0] == '"':
-		return tokensAndLenJSONString(c)
-	case c[0] != '[' || (!inHeldBody(c) && !jsonValid(c)):
+	var stack [16]partCount
+	parts, ok := partsCounted(c, images, stack[:0])
+	if !ok {
 		return 0, 0, false
 	}
-	count := 0
+	for _, p := range parts {
+		tokens += p.tokens
+		size += p.size
+	}
+	if len(parts) > 1 {
+		size += len(parts) - 1
+	}
+	return tokens, size, true
+}
+
+// partCount is one content part's text, counted: its tokens and its length.
+type partCount struct{ tokens, size int }
+
+// partsCounted is each part of a content responsesContent reads, its text
+// counted off the JSON, appended to parts: one for a string or null, one a
+// part for a list of objects. ok is false where only decoding can say: no
+// content at all, a shape other than those, a field of another type or
+// spelled in another case, and, with images, an image part, which is
+// counted apart.
+func partsCounted(c json.RawMessage, images bool, parts []partCount) (_ []partCount, ok bool) {
+	c = trimJSON(c)
+	switch {
+	case len(c) == 0:
+		return parts, false
+	case string(c) == "null":
+		return append(parts, partCount{}), true
+	case c[0] == '"':
+		n, l, ok := tokensAndLenJSONString(c)
+		return append(parts, partCount{n, l}), ok
+	case c[0] != '[' || (!inHeldBody(c) && !jsonValid(c)):
+		return parts, false
+	}
 	ok = true
 	eachElement(c, func(el []byte) bool {
 		if len(el) == 0 || el[0] != '{' {
@@ -2069,25 +2134,17 @@ func chatTextsCounted(c json.RawMessage, images bool) (tokens, size int, ok bool
 				return false
 			}
 		}
+		var pc partCount
 		if text != nil {
-			n, l, tok := tokensAndLenJSONString(text)
-			if !tok {
-				ok = false
+			pc.tokens, pc.size, ok = tokensAndLenJSONString(text)
+			if !ok {
 				return false
 			}
-			tokens += n
-			size += l
 		}
-		count++
+		parts = append(parts, pc)
 		return true
 	})
-	if !ok {
-		return 0, 0, false
-	}
-	if count > 1 {
-		size += count - 1
-	}
-	return tokens, size, true
+	return parts, ok
 }
 
 // --- Gemini ---

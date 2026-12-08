@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -85,5 +87,92 @@ func BenchmarkChatPromptSizes(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		promptOf(provider.Chat, body)
+	}
+}
+
+// The same for a Responses request: what the assistant said, a piece a
+// part, the tools' outputs and the sealed reasoning, counted off the JSON,
+// come to the prompt read with every text kept.
+func TestResponsesPromptSizesAsDecoded(t *testing.T) {
+	const call = `{"type":"function_call","call_id":"c1","name":"Read","arguments":"{\"file_path\":\"/a/b.go\"}"}`
+	for name, items := range map[string]string{
+		"output string":     `{"type":"function_call_output","call_id":"c1","output":"line one\nline \"two\" é 漢字 😀 \/"}`,
+		"output surrogate":  `{"type":"function_call_output","call_id":"c1","output":"bad \ud83d tail"}`,
+		"output null":       `{"type":"function_call_output","call_id":"c1","output":null}`,
+		"output missing":    `{"type":"function_call_output","call_id":"c1"}`,
+		"output parts":      `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"a\nb"},{"type":"input_text","text":"漢字"}]}`,
+		"output image":      `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"shot"},{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="}]}`,
+		"output folded":     `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","TEXT":"folded"}]}`,
+		"output number":     `{"type":"function_call_output","call_id":"c1","output":7}`,
+		"output object":     `{"type":"function_call_output","call_id":"c1","output":{"text":"x"}}`,
+		"custom output":     `{"type":"custom_tool_call_output","call_id":"c1","output":"patched"}`,
+		"tool search":       `{"type":"tool_search_output","call_id":"c1","output":"found","tools":[{"type":"function","name":"Grep","parameters":{"type":"object"}}]}`,
+		"said parts":        `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"one"},{"type":"output_text","text":"two \"2\""},{"type":"refusal","refusal":"no"}]}`,
+		"said string":       `{"role":"assistant","content":"plain é"}`,
+		"said null":         `{"type":"message","role":"assistant","content":null}`,
+		"said missing":      `{"type":"message","role":"assistant"}`,
+		"said number text":  `{"type":"message","role":"assistant","content":[{"type":"output_text","text":3}]}`,
+		"said folded":       `{"type":"message","role":"assistant","content":[{"Type":"output_text","text":"x"}]}`,
+		"said other role":   `{"type":"message","role":"tool","content":"odd"}`,
+		"reasoning sealed":  `{"type":"reasoning","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":"` + strings.Repeat("QUJD", 2000) + `"}`,
+		"reasoning escaped": `{"type":"reasoning","summary":[],"encrypted_content":"` + strings.Repeat(`ab\/cd`, 1000) + `"}`,
+		"reasoning null":    `{"type":"reasoning","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":null}`,
+		"reasoning number":  `{"type":"reasoning","summary":[],"encrypted_content":12}`,
+		"sealed on message": `{"type":"message","role":"assistant","content":"x","encrypted_content":false}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := []byte(`{"model":"m","instructions":"be brief","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"read b.go"}]},` + call + `,` + items + `,{"role":"user","content":"go on"}]}`)
+			got := promptOf(provider.Responses, body)
+			b, ok := promptPieces(provider.Responses, body)
+			var want *Prompt
+			if ok {
+				want = b.prompt()
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("sizes alone:\n%+v\nkept:\n%+v", got, want)
+			}
+		})
+	}
+	body := largeConversation(provider.Responses, "m", 20_000)
+	b, ok := promptPieces(provider.Responses, body)
+	if !ok {
+		t.Fatal("the conversation was not read")
+	}
+	if got, want := promptOf(provider.Responses, body), b.prompt(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sizes alone:\n%+v\nkept:\n%+v", got, want)
+	}
+}
+
+// Reading a long Responses conversation for its sizes copies none of its
+// tools' outputs, answers or sealed reasoning.
+func TestResponsesPromptSizesCopyNoTexts(t *testing.T) {
+	body := sealedConversation()
+	promptOf(provider.Responses, body)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if promptOf(provider.Responses, body) == nil {
+		t.Fatal("the conversation was not read")
+	}
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > uint64(len(body))*3/4 {
+		t.Fatalf("%d KB allocated to read the sizes of a %d KB conversation", got>>10, len(body)>>10)
+	}
+}
+
+// sealedConversation is a long Codex conversation: before each call, a
+// reasoning item sealed in ~6 KB of encrypted_content, as Codex sends one
+// a step.
+func sealedConversation() []byte {
+	body := largeConversation(provider.Responses, "m", 75_000)
+	sealed := []byte(`{"type":"reasoning","summary":[],"encrypted_content":"gAAAAAB` + strings.Repeat("aGVsbG8gd29ybGQ", 400) + `"},{"arguments":`)
+	return bytes.ReplaceAll(body, []byte(`{"arguments":`), sealed)
+}
+
+func BenchmarkResponsesPromptSizes(b *testing.B) {
+	body := sealedConversation()
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		promptOf(provider.Responses, body)
 	}
 }
