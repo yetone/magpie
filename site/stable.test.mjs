@@ -376,6 +376,40 @@ test("keepLedger: a page that couldn't be read across a hole is asked again next
   assert.equal(JSON.parse(env.LEDGER.m.get("index")).hole, undefined);
 });
 
+for (const method of ["get", "put"]) {
+  test(`keepLedger: a historical notes bucket that couldn't be ${method === "get" ? "read" : "written"} is retried by the runs after, the index held back (#9113)`, async () => {
+    const now = at("2026-10-28T12:00:00Z");
+    const ledger = kv();
+    const env = { LEDGER: ledger };
+    GITHUB = releases(400, now - 5 * DAY, 2 * 3600e3);
+    await keepLedger(env, now - 5 * DAY);
+    // 250 more while the cron was stopped: the catch-up reaches the old
+    // ledger within its four asks
+    GITHUB = [...releasesFrom(400, 250, now, 20 * 60e3), ...GITHUB];
+    const release = GITHUB.find((r) => r.version === "0.1.401");
+    const key = "notes:" + release.published.slice(0, 10);
+    const priorIndex = ledger.m.get("index");
+    const original = ledger[method];
+    ledger[method] = async (name, ...args) => {
+      if (name === key) throw new Error("injected notes bucket failure");
+      return original(name, ...args);
+    };
+    try {
+      await keepLedger(env, now);
+      assert.equal(ledger.m.get("index"), priorIndex);
+    } finally {
+      ledger[method] = original;
+    }
+    // four healthy runs: each only reads page 1, so the historical body
+    // is only retried if the index stayed back with it
+    for (let i = 1; i <= 4; i++) await keepLedger(env, now + i * 15 * 60e3);
+    const result = await ask("/api/notes?after=0.1.400&upto=0.1.401", env);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.releases[0]?.version, release.version);
+    assert.equal(result.body.releases[0]?.notes, release.notes);
+  });
+}
+
 const ctx = { waitUntil: (p) => p };
 const ask = async (path, env) => {
   const res = await worker.fetch(new Request("https://usemagpie.ai" + path), env, ctx);
