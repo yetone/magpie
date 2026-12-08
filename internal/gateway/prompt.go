@@ -1904,8 +1904,10 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 			Role       string          `json:"role"`
 			Content    json.RawMessage `json:"content"`
 			ToolCallID string          `json:"tool_call_id"`
-			Reasoning  string          `json:"reasoning_content"`
-			ToolCalls  []struct {
+			// Reasoning: a string, read only for its size unless the
+			// pieces are kept (chatReasoningCounted)
+			Reasoning json.RawMessage `json:"reasoning_content"`
+			ToolCalls []struct {
 				ID       string `json:"id"`
 				Function struct {
 					Name      string `json:"name"`
@@ -1924,13 +1926,13 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 		b.responsesTool(t)
 	}
 	for _, m := range req.Messages {
-		parts := responsesContent(m.Content)
 		switch m.Role {
 		case "system", "developer":
-			for _, p := range parts {
+			for _, p := range responsesContent(m.Content) {
 				b.systemText(p.text, "prompt")
 			}
 		case "user":
+			parts := responsesContent(m.Content)
 			if slices.ContainsFunc(parts, func(p rPart) bool { return p.image || userSays(p.text) }) {
 				b.newTurn()
 			}
@@ -1942,9 +1944,15 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 				b.userText(p.text)
 			}
 		case "tool", "function":
+			if !b.keep {
+				if n, size, ok := chatTextsCounted(m.Content, true); ok {
+					b.result(m.ToolCallID, n, PromptPiece{Role: "result", Size: size})
+					continue
+				}
+			}
 			n := 0
 			var texts []string
-			for _, p := range parts {
+			for _, p := range responsesContent(m.Content) {
 				if p.image {
 					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
 					continue
@@ -1955,21 +1963,131 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 			b.result(m.ToolCallID, n, txt("result", strings.Join(texts, "\n")))
 		default:
 			// its reasoning, what it said and its calls, a piece each
-			b.chat(tokensOf(m.Reasoning), txt("thinking", m.Reasoning))
-			n := 0
-			var texts []string
-			for _, p := range parts {
-				n += tokensOf(p.text)
-				texts = append(texts, p.text)
+			if !b.chatReasoning(m.Reasoning) {
+				return false
 			}
-			b.chat(n, txt("assistant", strings.Join(texts, "\n")))
+			b.chatSaid(m.Content)
 			for _, c := range m.ToolCalls {
-				b.calls[c.ID] = callOf(c.Function.Name, []byte(c.Function.Arguments))
-				b.chat(tokensOf(c.Function.Name)+tokensOf(c.Function.Arguments), rawPiece("call", c.Function.Name, []byte(c.Function.Arguments)))
+				args := []byte(c.Function.Arguments) // one copy for both
+				b.calls[c.ID] = callOf(c.Function.Name, args)
+				b.chat(tokensOf(c.Function.Name)+tokensOf(c.Function.Arguments), rawPiece("call", c.Function.Name, args))
 			}
 		}
 	}
 	return true
+}
+
+// chatReasoning adds a Chat assistant message's reasoning_content, raw:
+// counted off the JSON when only sizes are read, its text when the pieces
+// are kept. false when it is no string, as decoding it into one failed.
+func (b *promptBuilder) chatReasoning(raw json.RawMessage) bool {
+	raw = trimJSON(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return true
+	}
+	if !b.keep {
+		if n, size, ok := tokensAndLenJSONString(raw); ok {
+			b.chat(n, PromptPiece{Role: "thinking", Size: size})
+			return true
+		}
+	}
+	var think string
+	if decodeJSONView(raw, &think) != nil {
+		return false
+	}
+	b.chat(tokensOf(think), txt("thinking", think))
+	return true
+}
+
+// chatSaid adds what a Chat assistant message said: every part's text,
+// a newline between them.
+func (b *promptBuilder) chatSaid(content json.RawMessage) {
+	if !b.keep {
+		if n, size, ok := chatTextsCounted(content, false); ok {
+			b.chat(n, PromptPiece{Role: "assistant", Size: size})
+			return
+		}
+	}
+	n := 0
+	var texts []string
+	for _, p := range responsesContent(content) {
+		n += tokensOf(p.text)
+		texts = append(texts, p.text)
+	}
+	b.chat(n, txt("assistant", strings.Join(texts, "\n")))
+}
+
+// chatTextsCounted is the tokens and bytes of a Chat message's content as
+// responsesContent reads it, every part's text joined by a newline,
+// counted off the JSON as sent: decoding each text into a string of its
+// own, only to count it, was a copy of every tool result and answer of
+// the conversation on every request (a quarter of what a long Chat
+// request allocated). ok is false where only decoding can say: a shape
+// other than a string or a list of objects, a field of another type or
+// spelled in another case, and, with images, an image part, which a
+// tool's result counts apart.
+func chatTextsCounted(c json.RawMessage, images bool) (tokens, size int, ok bool) {
+	c = trimJSON(c)
+	switch {
+	case len(c) == 0 || string(c) == "null":
+		return 0, 0, true
+	case c[0] == '"':
+		return tokensAndLenJSONString(c)
+	case c[0] != '[' || (!inHeldBody(c) && !jsonValid(c)):
+		return 0, 0, false
+	}
+	count := 0
+	ok = true
+	eachElement(c, func(el []byte) bool {
+		if len(el) == 0 || el[0] != '{' {
+			ok = false
+			return false
+		}
+		var typ, text []byte
+		eachMember(el, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
+				typ, ok = stringBytes(v)
+			case keyIs(k, "text"):
+				text = nil
+				if string(v) != "null" {
+					text, ok = v, len(v) > 0 && v[0] == '"'
+				}
+			case keyIs(k, "detail"):
+				ok = string(v) == "null" || len(v) > 0 && v[0] == '"'
+			case isFoldOnlyKey(k, "type"), isFoldOnlyKey(k, "text"), isFoldOnlyKey(k, "detail"), isFoldOnlyKey(k, "image_url"):
+				ok = false
+			}
+			return ok
+		})
+		if !ok {
+			return false
+		}
+		if images {
+			if t := string(typ); t == "input_image" || t == "input_file" || t == "image_url" {
+				ok = false
+				return false
+			}
+		}
+		if text != nil {
+			n, l, tok := tokensAndLenJSONString(text)
+			if !tok {
+				ok = false
+				return false
+			}
+			tokens += n
+			size += l
+		}
+		count++
+		return true
+	})
+	if !ok {
+		return 0, 0, false
+	}
+	if count > 1 {
+		size += count - 1
+	}
+	return tokens, size, true
 }
 
 // --- Gemini ---
