@@ -33,7 +33,7 @@ func init() {
 		--model --models --multimodal --name --new --no-agent-settings --no-agents
 		--no-backup --no-keys --no-library --no-mcp --no-open --no-provider-picks
 		--no-sign-ins --no-skills --no-tls --no-usage --no-web --off --only-picked
-		--out --output --over --owner --path --provider-picks --proxy --quiet
+		--out --output --over --owner --path --provider --provider-picks --proxy --quiet
 		--read-only --reasoning --reasoning-override --ref --refill --replace-edits
 		--repo --reset --seconds --sessions --settings --show-new --sign-ins --stdin
 		--stop --stop-at --text --tier --timeout --title --tls-cert --tls-key --to

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/csv"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -81,6 +82,54 @@ func TestUsageCSV(t *testing.T) {
 	}
 	if err := usageTo(&b, []string{"usage", "--csv", "today", "extra"}); err == nil {
 		t.Fatal("took an extra argument")
+	}
+}
+
+// magpie usage --csv --provider <id> writes only that provider's calls
+// (lzyleo on Discord), as --provider=<id> does, beside --account too; a
+// --provider without --csv or without a value is turned away.
+func TestUsageCSVByProvider(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	stats.Append(stats.Record{Time: now.Add(-time.Hour), Agent: "codex", Provider: "a", ProviderAccount: "me@x", Model: "m", Input: 10, Status: 200})
+	stats.Append(stats.Record{Time: now.Add(-2 * time.Hour), Agent: "codex", Provider: "b", ProviderAccount: "me@x", Model: "m", Input: 10, Status: 200})
+	stats.Append(stats.Record{Time: now.Add(-3 * time.Hour), Agent: "claude", Provider: "a", ProviderAccount: "other@x", Model: "m", Input: 10, Status: 200})
+	rows := func(args ...string) [][]string {
+		t.Helper()
+		var b strings.Builder
+		if err := usageTo(&b, append([]string{"usage"}, args...)); err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return recs[1:]
+	}
+	// magpie itself lets it through to usage (strayFlag)
+	for _, args := range [][]string{{"usage", "--csv", "--provider", "a"}, {"usage", "--csv", "--provider=a"}} {
+		if f := strayFlag(args); f != "" {
+			t.Fatalf("%q: magpie turns %s away before usage reads it", args, f)
+		}
+	}
+	prov := slices.Index(stats.CSVHeader, "provider")
+	for _, args := range [][]string{{"--csv", "--provider", "a", "--days", "1"}, {"--provider=a", "--csv", "today"}} {
+		got := rows(args...)
+		if len(got) != 2 || got[0][prov] != "a" || got[1][prov] != "a" {
+			t.Fatalf("%q gave %q, want provider a's two calls", args, got)
+		}
+	}
+	if got := rows("--csv", "--provider", "a", "--account", "me@x", "today"); len(got) != 1 {
+		t.Fatalf("provider a and me@x gave %q, want one call", got)
+	}
+	if got := rows("--csv", "--provider", "nobody", "today"); len(got) != 0 {
+		t.Fatalf("a provider with no calls gave %q", got)
+	}
+	for _, args := range [][]string{{"--provider", "a"}, {"--csv", "--provider"}, {"--csv", "--provider="}, {"--csv", "--provider", "--days", "1"}} {
+		var b strings.Builder
+		if err := usageTo(&b, append([]string{"usage"}, args...)); err == nil {
+			t.Errorf("%q was taken", args)
+		}
 	}
 }
 

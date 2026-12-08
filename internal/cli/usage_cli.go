@@ -47,7 +47,8 @@ func loadCostCurrency() {
 // usageCmd: `magpie usage [today|7d|30d|all]` — tokens and cost per agent,
 // model, subscription account and session; with --csv, every request of the
 // period as CSV, one row each, to set beside a vendor's bill, and with
-// --account <name> too, only the calls that account answered (#557). With
+// --account <name> too, only the calls that account answered (#557), with
+// --provider <id> only the calls of that provider. With
 // --days or --last, a rolling window ending now rather than a preset's
 // calendar boundary (#2075), as magpie sessions and magpie quota history
 // take --days.
@@ -83,17 +84,39 @@ func lastWindow(v string) (time.Duration, error) {
 }
 
 func usageTo(out io.Writer, args []string) error {
-	const how = "usage: magpie usage [--csv [--account <name>]] [--days <n>|--last <dur>] [today|7d|30d|all]"
+	const how = "usage: magpie usage [--csv [--account <name>] [--provider <id>]] [--days <n>|--last <dur>] [today|7d|30d|all]"
 	asCSV := false
 	if i := slices.Index(args, "--csv"); i > 0 {
 		asCSV, args = true, slices.Delete(slices.Clone(args), i, i+1)
 	}
 	var f stats.Filter
-	if i := slices.Index(args, "--account"); i > 0 {
-		if i+1 >= len(args) || !asCSV {
-			return fmt.Errorf("%s", how)
+	// --account and --provider narrow the CSV's rows: the provider by its
+	// id, as the CSV's provider column has it (lzyleo on Discord)
+	for _, nf := range []struct {
+		flag string
+		to   *string
+	}{{"--account", &f.Account}, {"--provider", &f.Provider}} {
+		for i := 1; i < len(args); i++ {
+			a, v := args[i], ""
+			switch {
+			case a == nf.flag && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--"):
+				v, args = args[i+1], slices.Delete(slices.Clone(args), i, i+2)
+			case strings.HasPrefix(a, nf.flag+"="):
+				v, args = strings.TrimPrefix(a, nf.flag+"="), slices.Delete(slices.Clone(args), i, i+1)
+			case a == nf.flag:
+				return fmt.Errorf("%s takes a value\n%s", nf.flag, how)
+			default:
+				continue
+			}
+			if v = strings.TrimSpace(v); v == "" {
+				return fmt.Errorf("%s takes a value\n%s", nf.flag, how)
+			}
+			if !asCSV {
+				return fmt.Errorf("%s goes with --csv\n%s", nf.flag, how)
+			}
+			*nf.to = v
+			i--
 		}
-		f.Account, args = args[i+1], slices.Delete(slices.Clone(args), i, i+2)
 	}
 	// a rolling window: --days takes a number of days (1, 7, even 1.5, as
 	// magpie quota history's does) and --last a duration (24h, 90m), both

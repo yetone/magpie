@@ -188,8 +188,9 @@
 magpie usage today                # or 7d, 30d, all
 magpie usage --last 24h           # a window ending now (90m, 1.5 days…)
 magpie usage --csv 7d             # every request as CSV
-magpie usage --csv --account <name> 30d</pre></div>
-    <p><code>--last</code> and <code>--days</code> count a window ending now, not from a midnight. Each CSV row is one request: the model asked for, sent and served, tokens, cost, time, status and account.</p>
+magpie usage --csv --account &lt;name&gt; 30d
+magpie usage --csv --provider &lt;id&gt; 30d</pre></div>
+    <p><code>--last</code> and <code>--days</code> count a window ending now, not from a midnight. <code>--account</code> and <code>--provider</code> keep one account's or one provider's calls. Each CSV row is one request: the model asked for, sent and served, tokens, cost, time, status and account.</p>
     <h2 id="sessions"><a class="anchor" href="#sessions">What each session cost</a></h2>
     <p>The <span class="ui">Sessions</span> page and <code>magpie sessions</code> list the latest Claude Code, Codex, OpenCode, Pi and other agents' sessions with what each cost, filtered by model or project folder:</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="use-ses">Copy</button><pre id="use-ses">magpie sessions                   # the latest sessions, with what each cost

@@ -188,8 +188,9 @@
 magpie usage today                # or 7d, 30d, all
 magpie usage --last 24h           # a window ending now (90m, 1.5 days…)
 magpie usage --csv 7d             # every request as CSV
-magpie usage --csv --account <name> 30d</pre></div>
-    <p><code>--last</code> 和 <code>--days</code> 统计截至现在的一段时间，而不是从某天零点算起。CSV 里每一行是一个请求：请求的模型、发出的模型和实际回答的模型、Token、费用、时间、状态和账号。</p>
+magpie usage --csv --account &lt;name&gt; 30d
+magpie usage --csv --provider &lt;id&gt; 30d</pre></div>
+    <p><code>--last</code> 和 <code>--days</code> 统计截至现在的一段时间，而不是从某天零点算起。<code>--account</code> 和 <code>--provider</code> 只导出一个账号或一个服务商的请求。CSV 里每一行是一个请求：请求的模型、发出的模型和实际回答的模型、Token、费用、时间、状态和账号。</p>
     <h2 id="sessions"><a class="anchor" href="#sessions">每个会话花了多少</a></h2>
     <p><span class="ui">会话</span> 页和 <code>magpie sessions</code> 列出 Claude Code、Codex、OpenCode、Pi 等 Agent 最近的会话，以及每个会话的花费，可以按模型或项目文件夹筛选：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="use-ses">复制</button><pre id="use-ses">magpie sessions                   # the latest sessions, with what each cost

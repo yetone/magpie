@@ -9390,10 +9390,11 @@ magpie usage                      # the last 30 days: tokens and cost per agent,
 magpie usage today                # or 7d, 30d, all
 magpie usage --last 24h           # a window ending now (90m, 1.5 days…)
 magpie usage --csv 7d             # every request as CSV
-magpie usage --csv --account  30d
+magpie usage --csv --account <name> 30d
+magpie usage --csv --provider <id> 30d
 ```
 
-`--last` and `--days` count a window ending now, not from a midnight. Each CSV row is one request: the model asked for, sent and served, tokens, cost, time, status and account.
+`--last` and `--days` count a window ending now, not from a midnight. `--account` and `--provider` keep one account's or one provider's calls. Each CSV row is one request: the model asked for, sent and served, tokens, cost, time, status and account.
 
 ## What each session cost
 

@@ -188,8 +188,9 @@
 magpie usage today                # or 7d, 30d, all
 magpie usage --last 24h           # a window ending now (90m, 1.5 days…)
 magpie usage --csv 7d             # every request as CSV
-magpie usage --csv --account <name> 30d</pre></div>
-    <p><code>--last</code> と <code>--days</code> は、ある日の 0 時からではなく、今までの期間を数えます。CSV の各行は 1 件のリクエストで、指定・送信・応答したモデル、トークン、コスト、時間、ステータス、アカウントが入ります。</p>
+magpie usage --csv --account &lt;name&gt; 30d
+magpie usage --csv --provider &lt;id&gt; 30d</pre></div>
+    <p><code>--last</code> と <code>--days</code> は、ある日の 0 時からではなく、今までの期間を数えます。<code>--account</code> と <code>--provider</code> で 1 アカウントや 1 プロバイダーのリクエストに絞れます。CSV の各行は 1 件のリクエストで、指定・送信・応答したモデル、トークン、コスト、時間、ステータス、アカウントが入ります。</p>
     <h2 id="sessions"><a class="anchor" href="#sessions">セッションごとの費用</a></h2>
     <p><span class="ui">セッション</span> ページと <code>magpie sessions</code> は、Claude Code・Codex・OpenCode・Pi などの最近のセッションと、それぞれの費用を表示します。モデルやプロジェクトフォルダーで絞り込めます。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="use-ses">コピー</button><pre id="use-ses">magpie sessions                   # the latest sessions, with what each cost
