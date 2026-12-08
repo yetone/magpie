@@ -210,6 +210,8 @@ type lane struct {
 // ZCode accounts at three at once, the first two resting after a 405; once
 // they were back, the requests already waiting for the third waited on
 // behind its long turns, in every routing, until its own were cut by hand.
+// A kept request within a turn instead waits on its own account, still
+// bounded by QueueLimit and QueueWait (staysWithin, #9058).
 
 // errQueueFull and errQueueWait turn a request away from a lane: its queue
 // at its bound, or the request waited as long as it may.

@@ -1948,6 +1948,13 @@ func keptAgain(aff *Affinity, c candidate, hw *holdWriter, asked bool) (time.Dur
 	return passing(hw.code(), hw.header, hw.errBody(), 0)
 }
 
+// staysWithin keeps a tool-result request on the account holding its turn
+// while its lane is full (#9058). QueueWait still bounds that wait; a new
+// turn or a candidate reached after a failure gives way as before.
+func staysWithin(aff *Affinity, c candidate) bool {
+	return aff != nil && aff.Kept && aff.Within && c.rest == aff.Last
+}
+
 // cacheHolds says whether what the conversation has cached would keep it
 // where it is: enough written or read (cacheWorth), and not gone cold
 // (coldAfter, or kept for an hour: #2302). The "no-cache" and "cold"

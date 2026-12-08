@@ -4721,6 +4721,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		if handed.release != nil {
 			// it holds a slot of this one already: no giving way
+		} else if staysWithin(aff, c) {
+			// a kept turn's tool result waits for its own lane, below,
+			// not given way: another account would replay the
+			// conversation (#9058)
 		} else if j := s.laneMate(cands, i, isGroup, gaveWay); j > i {
 			// its key or account is full, and another of its provider's,
 			// or of its group, has a slot free: that one is asked first,
@@ -5593,15 +5597,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// waiting, it goes to the first other key or account with
 				// room, not resting, once there is one (01huadalang on
 				// Discord: the requests already waiting for a third ZCode
-				// account waited on once the first two were back)
-				release, inLane, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), c.p.QueueLimit, time.Duration(c.p.QueueWait)*time.Second, func() (bool, time.Time) {
-					m, rel, next, ok := s.waitMate(cands, i, isGroup, gaveWay, all)
-					if !ok {
-						return false, next
+				// account waited on once the first two were back), unless
+				// it is a kept turn's tool result, which waits for its
+				// own (staysWithin, #9058)
+				var move func() (bool, time.Time)
+				if !staysWithin(aff, c) {
+					move = func() (bool, time.Time) {
+						m, rel, next, ok := s.waitMate(cands, i, isGroup, gaveWay, all)
+						if !ok {
+							return false, next
+						}
+						mate, handed.who, handed.release = m, m.who(), rel
+						return true, time.Time{}
 					}
-					mate, handed.who, handed.release = m, m.who(), rel
-					return true, time.Time{}
-				})
+				}
+				release, inLane, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), c.p.QueueLimit, time.Duration(c.p.QueueWait)*time.Second, move)
 			}
 			if err == nil {
 				// the reply's reading has the turns come back by now
