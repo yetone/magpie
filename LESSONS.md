@@ -502,25 +502,8 @@ next start does with it.
   midnight to see the red before fixing it.
 - Seen 2× (2026-10-15, 2026-12-03).
 
-**A test never swaps time.Local: the code it tests takes its zone from a
-variable of its own.**
-- 4028687b8 (11-12) set time.Local to +08:00 in
-  TestMemorySearchDatesInLocalTime. Every time.Now reads time.Local, so
-  the swap raced an http conn goroutine an earlier test had left
-  finishing, and main's Test run at 727e23637 went red on macOS -race.
-  af212c945 gave memoryStamp a memoryZone variable and moved the
-  saved-zone check into memory, where the clock is already a variable.
-- #2949 (TestHeldClock) and #4360 (testenv.Zone's cleanup) are the same
-  race and still open. testenv.Zone waits for its own stand-ins only, not
-  for whatever another test left running.
-- 12-07: 4a49c29217 added TestHistoryDaysInTheZoneSet to internal/gateway
-  with testenv.Zone, where a request's narrowWhenRead waits up to a
-  minute after its test. It went red under -race on ubuntu CI at
-  c68b6cfa4d against one an earlier test left. 5216611303 waits on
-  `narrowing` first, red with a leftover reader injected and green with
-  the wait; the history code still reads time.Local, so the next
-  leftover reader races it again.
-- Seen 2× (2026-11-12, 2026-12-07).
+**A test never swaps time.Local** is in the code standards since 12-08.
+See [Moved to the code standards](#moved-to-the-code-standards).
 
 **Work added to a path every request or poll takes is costed at that
 rate and at its largest input** is in the code standards since 12-02. See
@@ -1889,6 +1872,16 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A test never swaps time.Local** (11-12, 12-07, 12-08). On 12-07
+  5216611303 made TestHistoryDaysInTheZoneSet wait for a leftover
+  narrowWhenRead, and said the history code still reads time.Local, so
+  the next leftover reader would race it again. At 570cf7fa7c the next
+  one did: a gateway's idle-release timer, due up to 30s after an
+  earlier test (#5261), read time.Local through time.Unix on ubuntu CI
+  -race. A timer can't be waited on, so a29156e483 times the rest on
+  the monotonic clock instead, red 4 DATA RACE with the swap injected
+  on the old code and green on the new. The test itself still swaps
+  time.Local.
 - **An edit to a file a cache is keyed by costs every user a rebuild**
   (11-27, 12-06, 12-08). On 12-08 570cf7fa7c, a 9,187-line perf commit,
   unrolled rowChunk's 38 string slots in request_page.go, a rowSource
