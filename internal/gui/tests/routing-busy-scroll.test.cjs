@@ -8,11 +8,15 @@
 // which works out the whole page's style anew, and each answer read and
 // moved every row twice. Now at most eight magpies carry at once (one
 // making room for a newer request's flies off, unscientific-9) and none
-// is drawn while the page scrolls: one made then is tucked away and flies
-// on with its dot once the scroll stops (left out, two in three requests
-// made while scrolling never got one, unscientific-9), a tick plays on,
+// is drawn while the page scrolls: they are tucked away, those already up
+// too, and fly on with their dots once the scroll stops (left out, two in
+// three requests made while scrolling never got one, unscientific-9;
+// tucking only those, the ones up stuttered Edge's scroll), a tick plays on,
 // an answer places the rows once, and the page draws at most a third of
-// its time. The page never moves by itself while the reader scrolls it.
+// its time. The page never moves by itself while the reader scrolls it,
+// and the rows hold still while it doesn't: a card the requests reached
+// first took its line's room then, one card after another, and the rows
+// under it slid down by it (unscientific-9: the page jumps up and down).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -105,8 +109,9 @@ function serve(lang, f) {
 // (and when), the page's scrolls, getAnimations asked, and each frame the
 // view's scroll and where the rows in sight are on the screen
 const init = () => {
+  window.drawn = (e) => getComputedStyle(e).display !== "none";
   localStorage.setItem("magpie.routingDepth", "accounts");
-  const n = window.__n = { anims: 0, birds: [], tucked: 0, scrolls: [], on: false };
+  const n = window.__n = { anims: 0, birds: [], made: 0, scrolls: [], on: false };
   const ga = Element.prototype.getAnimations;
   // a row's slide read where it is (rebuild's transform transition,
   // 386383bfd1) asks once a move and isn't a tick rewound: not counted
@@ -118,7 +123,7 @@ const init = () => {
   const watch = () => {
     const sky = document.querySelector(".rt-sky"), v = document.querySelector("#view-routing");
     if (!sky || !v) return requestAnimationFrame(watch);
-    new MutationObserver((ms) => { if (!n.on) return; for (const m of ms) for (const e of m.addedNodes) if (e.classList?.contains("rt-flier") && !e.classList.contains("tucked")) n.birds.push(performance.now()); else if (e.classList?.contains("rt-flier")) n.tucked++; }).observe(sky, { childList: true });
+    new MutationObserver((ms) => { if (!n.on) return; for (const m of ms) for (const e of m.addedNodes) if (e.classList?.contains("rt-flier")) { n.made++; if (drawn(e)) n.birds.push(performance.now()); } }).observe(sky, { childList: true });
     v.addEventListener("scroll", () => { if (n.on) n.scrolls.push(performance.now()); }, { passive: true });
   };
   document.addEventListener("DOMContentLoaded", watch);
@@ -137,7 +142,7 @@ const record = () => {
       ys[k] = r.top;
     }
     for (const k of dup) delete ys[k];
-    rec.push({ top: v.scrollTop, ys, fliers: document.querySelectorAll(".rt-sky .rt-flier:not(.away)").length, all: document.querySelectorAll(".rt-sky .rt-flier").length });
+    rec.push({ top: v.scrollTop, ys, fliers: document.querySelectorAll(".rt-sky .rt-flier:not(.away)").length, drawn: [...document.querySelectorAll(".rt-sky .rt-flier:not(.away)")].filter(drawn).length, at: performance.now(), all: document.querySelectorAll(".rt-sky .rt-flier").length });
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -193,18 +198,18 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     await page.evaluate(record);
     await page.waitForTimeout(3000);
     const still = await page.evaluate(stop);
-    const n1 = await page.evaluate(() => { const n = window.__n; n.on = false; const o = { anims: n.anims, birds: n.birds.length }; n.anims = 0; n.birds = []; n.tucked = 0; n.scrolls = []; return o; });
+    const n1 = await page.evaluate(() => { const n = window.__n; n.on = false; const o = { anims: n.anims, birds: n.birds.length }; n.anims = 0; n.birds = []; n.made = 0; n.scrolls = []; return o; });
     // then the reader scrolls the page down over the stage, a notch at a time
     await page.mouse.move(Math.round(width * .7), 400);
     await page.evaluate(() => { window.__n.on = true; });
     await page.evaluate(record);
     for (let i = 0; i < 30; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(80); }
     const down = await page.evaluate(stop);
-    const n2 = await page.evaluate(() => { const n = window.__n; n.on = false; return { anims: n.anims, birds: n.birds, tucked: n.tucked, scrolls: n.scrolls }; });
+    const n2 = await page.evaluate(() => { const n = window.__n; n.on = false; return { anims: n.anims, birds: n.birds, made: n.made, scrolls: n.scrolls }; });
     // the scroll over, the magpies made during it are drawn, with their dots
     await page.waitForTimeout(700);
-    const left = await page.evaluate(() => document.querySelectorAll(".rt-sky .rt-flier.tucked").length);
-    t.diagnostic(`still: ${n1.birds} magpies set off, ${n1.anims} getAnimations, at most ${Math.max(...still.map((r) => r.fliers))} aloft; scrolling: ${n2.birds.length} set off, ${n2.tucked} tucked, ${n2.anims} getAnimations`);
+    const after = await page.evaluate(() => { const all = [...document.querySelectorAll(".rt-sky .rt-flier")]; return { all: all.length, hidden: all.filter((e) => !drawn(e)).length }; });
+    t.diagnostic(`still: ${n1.birds} magpies set off, ${n1.anims} getAnimations, at most ${Math.max(...still.map((r) => r.fliers))} aloft; scrolling: ${n2.birds.length} set off drawn, ${n2.made} made, ${n2.anims} getAnimations`);
 
     const sent = f.seq;
     assert(sent > 60, `requests must have come in meanwhile (${sent})`);
@@ -221,9 +226,13 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     const during = n2.birds.filter((b) => n2.scrolls.some((s) => b >= s && b - s < 250) && b <= scrollEnd);
     assert(n2.scrolls.length > 10, `the wheel must have scrolled the page (${n2.scrolls.length} scrolls)`);
     assert.deepEqual(during.length, 0, `${during.length} magpies set off while the page scrolled`);
+    // nor are the ones already up: a frame drawn within 250ms of a scroll
+    // shows none
+    const shownWhile = down.filter((r) => r.drawn > 0 && n2.scrolls.some((s) => r.at > s + 20 && r.at - s < 250));
+    assert.deepEqual(shownWhile.length, 0, `${shownWhile.length} frames drew magpies while the page scrolled (up to ${Math.max(0, ...shownWhile.map((r) => r.drawn))})`);
     // but the requests made then get theirs, drawn once it stops
-    assert(n2.tucked > 0, "requests made while the page scrolled got no magpie at all");
-    assert.equal(left, 0, `${left} magpies still tucked away after the scroll stopped`);
+    assert(n2.made > 0, "requests made while the page scrolled got no magpie at all");
+    assert.equal(after.hidden, 0, `${after.hidden} of ${after.all} magpies still tucked away after the scroll stopped`);
     // a tick (a row hit, an agent asking) plays on instead of asking the
     // page for its animations: that works the whole page's style out anew
     assert(n1.anims + n2.anims <= 20, `${n1.anims} + ${n2.anims} getAnimations while the requests came`);
@@ -236,7 +245,7 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     const stillTops = new Set(still.map((r) => r.top));
     assert.equal(stillTops.size, 1, `the page moved by itself while still: ${[...stillTops]}`);
     const jumpedStill = moves(still).filter((m) => Math.abs(m.dy) > 2);
-    assert.deepEqual(jumpedStill, [], "rows in sight moved on the screen while the page was still");
+    assert.deepEqual(jumpedStill, [], `rows in sight moved on the screen while the page was still: ${JSON.stringify(jumpedStill.slice(0, 6))}`);
     const jumpedDown = moves(down).filter((m) => m.dy > 2);
     assert.deepEqual(jumpedDown, [], "rows in sight went down the screen while the reader scrolled up through them");
     assert.deepEqual(errors, []);

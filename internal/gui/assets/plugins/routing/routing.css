@@ -54,7 +54,7 @@
 .rt-flier .rt-lift { animation: rtcome .3s ease-out; transition: transform .45s cubic-bezier(.3, 0, .2, 1), opacity .45s; }
 /* motion reduced: the magpie only fades in and out, wings still (opacity alone) */
 .rt-flier.calm .wing { animation: none; }
-.rt-flier.tucked { display: none; }
+.rt-sky.tucked .rt-flier { display: none; }
 .rt-flier.calm .rt-lift { animation: rtfade .2s cubic-bezier(.23, 1, .32, 1); transition: opacity .25s cubic-bezier(.23, 1, .32, 1); }
 .rt-flier.calm.away .rt-lift { transform: none; opacity: 0; }
 @keyframes rtfade { from { opacity: 0; } }
@@ -203,8 +203,12 @@
    cards under it slide there by transform (nudge in client.js, li.nudge),
    the line fading in: unscientific-9 on Discord saw cards "repeatedly
    stretched and resized" when they jumped. A card the line left keeps
-   its room (li.hold) until no line has moved for a while, so requests
-   coming one after another move the line, not the cards (chen: 鸟多的时候).
+   its room (li.hold) until no line has moved for a while and no request
+   is under way, so requests coming one after another move the line, not
+   the cards (chen: 鸟多的时候); with requests under way the first line to
+   come gives every card its room at once, so the cards don't grow one by
+   one under the reader as the requests reach them (unscientific-9 on
+   Discord: the page jumps up and down).
    An open fold has none: its accounts' cards say it */
 .rt-accts li > .pick { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 16px; color: var(--fg-2); font-variant-numeric: tabular-nums; animation: rtpick .18s cubic-bezier(.23, 1, .32, 1); }
 .rt-accts li > .pick:empty { display: none; }
