@@ -81,6 +81,13 @@ func TestSticksWrittenAConversationAtATime(t *testing.T) {
 		t.Fatalf("an escaped key not read back: %+v %v", st, ok)
 	}
 
+	// the write's budget is checked off -race: there sync.Pool drops what
+	// json.Encoder's encode states keep, and each conversation allocates
+	// afresh (2.6 MB on every round, alone too; TestMarshalBodyAllocatesTwoBodies
+	// skips for the same reason)
+	if raceOn {
+		return
+	}
 	var m0, m1 runtime.MemStats
 	runtime.ReadMemStats(&m0)
 	saveSticks()
