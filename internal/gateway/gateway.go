@@ -2037,7 +2037,7 @@ func cursorLocalModel(m map[string]any, e provider.Entry) {
 func mediaNamer(r *http.Request) func(ref, name, pname string) (string, string) {
 	set := settings.Shared()
 	if r.Header.Get(provider.DrawersHeader) != "" || r.Header.Get(provider.VideomakersHeader) != "" ||
-		provider.SuffixModeFor(agentOf(r)) != provider.SuffixID {
+		r.Header.Get(provider.ServingHeader) != "" || provider.SuffixModeFor(agentOf(r)) != provider.SuffixID {
 		return func(_, name, pname string) (string, string) { return name, name + " · " + pname }
 	}
 	set.IDNames = true // the caller's own mode, not every agent's
@@ -2131,29 +2131,39 @@ func videomakerObjects(r *http.Request) []map[string]any {
 	return out
 }
 
-// retrievalObjects are the embedding or rerank models, kind's, that
-// magpie serves on /v1/embeddings or /v1/rerank (RetrievalModels), as a
-// client asks for them (?kind=embedding,rerank, listKinds): "kind":
-// "embedding" or "rerank", each provider's by "provider/model", the id
-// either route takes. supported_endpoint_types is new-api's word for the
-// route, which Cherry Studio's new-api provider reads the model's kind
-// from (listModels.ts ENDPOINT_TYPE_ALIASES: "embeddings",
-// "jina-rerank"). Models disabled in magpie are left out, and a gateway
-// key held to some models or accounts is told of those alone, as its
-// chat list is (#2579).
+// retrievalObjects are the models of kind's API other than chat, images
+// and video that magpie serves: embedding or rerank models on
+// /v1/embeddings or /v1/rerank (RetrievalModels), text-to-speech or
+// speech-to-text ones on /v1/audio/speech or /v1/audio/transcriptions
+// (provider.AudioModels, those Settings › Models › Speech offers), as a
+// client asks for them (?kind=embedding,rerank,speech,transcription,
+// listKinds) or another magpie does (provider.ServingHeader): "kind" is
+// the API's ("embedding", "rerank", "speech", "transcription"), each
+// provider's by "provider/model", the id the route takes.
+// supported_endpoint_types is new-api's word for the route, which Cherry
+// Studio's new-api provider reads the model's kind from (listModels.ts
+// ENDPOINT_TYPE_ALIASES: "embeddings", "jina-rerank"); an audio model's
+// has no such word, and says none. Models disabled in magpie are left
+// out, and a gateway key held to some models or accounts is told of those
+// alone, as its chat list is (#2579).
 func retrievalObjects(r *http.Request, kind string) []map[string]any {
 	who, held := keyListHolds(r)
 	named := mediaNamer(r)
 	path, ends := "/v1/embeddings", []string{"embeddings"}
-	if kind == catalog.ServesRerank {
+	switch kind {
+	case catalog.ServesRerank:
 		path, ends = "/v1/rerank", []string{"jina-rerank"}
+	case catalog.ServesSpeech:
+		path, ends = "/v1/audio/speech", nil
+	case catalog.ServesTranscription:
+		path, ends = "/v1/audio/transcriptions", nil
 	}
 	var out []map[string]any
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
-		for _, m := range RetrievalModels(p, kind) {
+		for _, m := range servedModels(p, kind) {
 			if _, off := modelOff(p, m.ID, p.ID+"/"+m.ID); off {
 				continue
 			}
@@ -2163,12 +2173,36 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
 			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": kind, "created": 0,
 				"owned_by": p.ID, "display_name": name, "magpie_label": label,
-				"native_endpoints": []string{path}, "supported_endpoint_types": ends,
-				"magpie_via": catalog.ViaHere(m.Via)}
+				"native_endpoints": []string{path},
+				"magpie_via":       catalog.ViaHere(m.Via)}
+			if ends != nil {
+				o["supported_endpoint_types"] = ends
+			}
 			if m.Context > 0 {
 				o["context_window"] = m.Context
 			}
 			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// servedModels are p's models of kind's API as retrievalObjects lists
+// them: its speech or transcription models as Settings › Models › Speech
+// offers them (AudioModels: the user's own, a plugin's own list's, the
+// vendor's list's and the preset's), its embedding or rerank models as
+// their routes take them (RetrievalModels).
+func servedModels(p provider.Provider, kind string) []catalog.Model {
+	if kind != catalog.ServesSpeech && kind != catalog.ServesTranscription {
+		return RetrievalModels(p, kind)
+	}
+	if p.ServesNone() {
+		return nil
+	}
+	var out []catalog.Model
+	for _, m := range p.AudioModels() {
+		if m.Serves == kind {
+			out = append(out, m)
 		}
 	}
 	return out
@@ -2212,9 +2246,9 @@ func catalogFor(r *http.Request) []provider.Entry {
 
 // listKinds is which of magpie's models a /v1/models call lists: its chat
 // models alone, unless it names the kinds it wants in ?kind= (chat, image,
-// video, embedding, rerank, comma separated; all for every one). The
-// others are listed only when asked for, each marked "kind"
-// (drawerObjects, videomakerObjects, retrievalObjects): OpenAI's own list
+// video, embedding, rerank, speech, transcription, comma separated; all
+// for every one). The others are listed only when asked for, each marked
+// "kind" (drawerObjects, videomakerObjects, retrievalObjects): OpenAI's own list
 // puts gpt-image and sora among its chat models with nothing to tell them
 // apart, and the clients and agents that offer every id this list gives
 // as a model to chat with (OpenCode's, Cherry Studio's, ZCode's pasted
@@ -2254,10 +2288,14 @@ func listKinds(r *http.Request) (k listKind, err error) {
 				k.embedding = true
 			case "rerank":
 				k.rerank = true
+			case "speech":
+				k.speech = true
+			case "transcription":
+				k.transcription = true
 			case "all":
-				k = listKind{true, true, true, true, true}
+				k = listKind{chat: true, image: true, video: true, embedding: true, rerank: true, speech: true, transcription: true}
 			default:
-				return listKind{}, fmt.Errorf("kind %q: /v1/models lists the kinds chat, image, video, embedding and rerank (or all), comma separated", kind)
+				return listKind{}, fmt.Errorf("kind %q: /v1/models lists the kinds chat, image, video, embedding, rerank, speech and transcription (or all), comma separated", kind)
 			}
 		}
 	}
@@ -2265,7 +2303,9 @@ func listKinds(r *http.Request) (k listKind, err error) {
 }
 
 // listKind is which kinds of model a /v1/models call lists (listKinds).
-type listKind struct{ chat, image, video, embedding, rerank bool }
+type listKind struct {
+	chat, image, video, embedding, rerank, speech, transcription bool
+}
 
 // cherryStudio is a request of Cherry Studio's: with the key magpie's link
 // gives it (agentOf), or a key the user typed in by hand, by its User-Agent,
@@ -2482,11 +2522,21 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 	if videos || r.Header.Get(provider.VideomakersHeader) != "" {
 		data = append(data, videomakerObjects(r)...)
 	}
-	if kinds.embedding {
+	// another magpie asks for the models of every other API at once
+	// (provider.ServingHeader), so its Remote magpie provider has them for
+	// those routes and their pickers, as it has the image and video ones
+	serving := r.Header.Get(provider.ServingHeader) != ""
+	if kinds.embedding || serving {
 		data = append(data, retrievalObjects(r, catalog.ServesEmbedding)...)
 	}
-	if kinds.rerank {
+	if kinds.rerank || serving {
 		data = append(data, retrievalObjects(r, catalog.ServesRerank)...)
+	}
+	if kinds.speech || serving {
+		data = append(data, retrievalObjects(r, catalog.ServesSpeech)...)
+	}
+	if kinds.transcription || serving {
+		data = append(data, retrievalObjects(r, catalog.ServesTranscription)...)
 	}
 	if r.Header.Get(provider.DecidersHeader) != "" {
 		// the decision models its own pickers offer: of a provider with

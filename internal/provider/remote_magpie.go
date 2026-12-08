@@ -40,6 +40,15 @@ import (
 // credits) says "magpie_picked_only", and this magpie's doesn't pick it
 // either: it is drawn with when picked or named (hxy920830 on X).
 
+// Its models made for the other APIs come the same way (ServingHeader):
+// its embedding, rerank, text-to-speech and speech-to-text models, each
+// marked "kind": "embedding", "rerank", "speech" or "transcription", for
+// this magpie's /v1/embeddings, /v1/rerank and /v1/audio routes, their
+// groups and Settings › Models › Speech, and they go on to that API of
+// the other magpie's. Before it they weren't listed here at all: its
+// image and video models came across, its TTS and ASR models didn't
+// (Hank on Discord).
+
 // Its list also tells what each model costs there (PricesHeader): the
 // price the other magpie counts its usage at — what its user set for the
 // model by hand, else its provider's list price, at that provider's price
@@ -61,6 +70,12 @@ const DrawersHeader = "X-Magpie-Drawers"
 // well: a magpie that doesn't send it would take grok-imagine-video, whose
 // id says "imagine", for an image model.
 const VideomakersHeader = "X-Magpie-Videomakers"
+
+// ServingHeader asks a magpie's model list for its models made for the
+// other APIs as well: embedding, rerank, speech and transcription. A
+// magpie that doesn't send it is told none of them, as before; one from
+// before it, asked, tells none.
+const ServingHeader = "X-Magpie-Serving"
 
 // PricesHeader asks a magpie's model list for what each model costs
 // there ("magpie_price"): a magpie that doesn't send it is told nothing
@@ -310,7 +325,8 @@ func sharedPath(a, b string) string {
 }
 
 // listHeaders are the headers p's model list is asked with: a remote
-// magpie is asked for its image, video and decision models too, and its prices.
+// magpie is asked for its image, video, decision, embedding, rerank,
+// speech and transcription models too, and its prices.
 // Its key goes as x-api-key whatever the user's headers say (remoteKey).
 // A list is no turn of a conversation: ${sessionId} and ${threadId} in a
 // value are an id of the list's own (conversation.go).
@@ -332,6 +348,7 @@ func (p Provider) listHeaders() map[string]string {
 	h[VideomakersHeader] = "1"
 	h[PricesHeader] = "1"
 	h[DecidersHeader] = "1"
+	h[ServingHeader] = "1"
 	return h
 }
 

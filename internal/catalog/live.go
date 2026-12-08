@@ -1080,6 +1080,15 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			(slices.Contains(outs, "embeddings") || slices.Contains(outs, "embedding")) {
 			serves = ServesEmbedding
 		}
+		// another magpie's row marked for one of those APIs
+		// (provider.ServingHeader): its TTS and ASR models, which no id
+		// rule here may know (Hank on Discord), as it serves them
+		if headers["X-Magpie-Drawers"] != "" {
+			switch r.Kind {
+			case ServesEmbedding, ServesRerank, ServesSpeech, ServesTranscription:
+				drawer, films, serves = false, false, r.Kind
+			}
+		}
 		switch strings.ToLower(r.Type) {
 		case "embedding", "embeddings":
 			drawer, films, serves = false, false, ServesEmbedding

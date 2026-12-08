@@ -232,16 +232,19 @@ A `remote-magpie` provider derives Chat, Responses, Messages and System One
 bases from one address (`remoteMagpieEndpoints` in
 [`remote_magpie.go`](../../internal/provider/remote_magpie.go)). Its model
 list requests images, videos and decisions with `X-Magpie-Drawers`,
-`X-Magpie-Videomakers` and `X-Magpie-Deciders`. The gateway includes these
-only when asked, with `kind` of `image`, `video` or `decision`. An image
+`X-Magpie-Videomakers` and `X-Magpie-Deciders`, and embedding, rerank,
+speech and transcription models with `X-Magpie-Serving`. The gateway
+includes these only when asked, with `kind` of `image`, `video`,
+`decision`, `embedding`, `rerank`, `speech` or `transcription`. An image
 or video row its own Automatic never picks (a WorkBuddy plan's, each image
 or video its credits) says `magpie_picked_only`, kept as
 `catalog.Model.PickedOnly` and passed on down a chain of magpies, so the
 other magpie's `AutoDrawer` and `AutoVideomaker` don't pick it either; it
 draws there when picked in Settings › Models › Images or named
 (hxy920830 on X, `TestRemoteMagpieDrawsWithWorkBuddy`). Any other
-client asks for image, video, embedding and rerank models with `?kind=`
-(`chat`, `image`, `video`, `embedding`, `rerank`, comma separated, or
+client asks for image, video, embedding, rerank, speech and
+transcription models with `?kind=` (`chat`, `image`, `video`,
+`embedding`, `rerank`, `speech`, `transcription`, comma separated, or
 `all`; `listKinds` in
 [`gateway.go`](../../internal/gateway/gateway.go)); without it the list is
 chat models alone, so no agent's chat picker offers an image or video
@@ -250,10 +253,17 @@ model, and an unknown kind is a 400 (axelburks on Discord;
 `retrievalObjects`: every on provider's `RetrievalModels` (its fetched
 list's `Serves` models and its preset's), as `provider/model`, with
 `supported_endpoint_types` `embeddings` or `jina-rerank`, less disabled
-models and those a held key can't reach. Cherry Studio, which can't ask,
-gets every kind; a remote magpie asks by its headers, not `?kind=`, so
-its list is unchanged (@rfiacne on X;
-`TestAddedProvidersRetrievalModelsListed`). A provider's editor lists the
+models and those a held key can't reach; speech and transcription
+entries are the same for each provider's `AudioModels` of that kind
+(`servedModels`), with no `supported_endpoint_types`. Cherry Studio,
+which can't ask, gets every kind but speech and transcription
+(@rfiacne on X; `TestAddedProvidersRetrievalModelsListed`). A remote
+magpie asks for all four by `X-Magpie-Serving` (`provider.ServingHeader`),
+and its list keeps each such row's `kind` as the model's `Serves`
+(`catalog/live.go`), so they are in its Settings › Models › Speech lists
+and its embedding and rerank routes, never among its chat models (Hank
+on Discord: image and video models came across, TTS and ASR didn't;
+`TestRemoteMagpieServesItsAudioAndRetrievalModels`). A provider's editor lists the
 same models read only, as Embedding models and Rerank models
 (`embedIds`/`rerankIds`, `retrievalRows` in app.js), and its models for
 `/v1/audio/transcriptions` and `/v1/audio/speech` as Speech to text and

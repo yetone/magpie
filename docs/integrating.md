@@ -61,13 +61,16 @@ it takes images. List them from there rather than shipping a list: the
 user adds and removes providers in magpie. Reasoning is asked in your
 API's own field (`reasoning_effort`, `reasoning.effort`, Anthropic's
 `thinking` or `output_config.effort`). `?format=text` gives the ids one a
-line. The list holds chat models only. Ask for image, video, embedding
-and rerank models with `?kind=image,video,embedding,rerank` (or
+line. The list holds chat models only. Ask for image, video, embedding,
+rerank, text-to-speech and speech-to-text models with
+`?kind=image,video,embedding,rerank,speech,transcription` (or
 `?kind=chat,image`, any of them, or `?kind=all`). Each of them is marked
-`"kind": "image"`, `"video"`, `"embedding"` or `"rerank"` and goes to
-`/v1/images/generations`, `/v1/videos`, `/v1/embeddings` or `/v1/rerank`,
-never to a chat route. Cherry Studio, which can't ask and tells an image
-or embedding model from a chat one by its id, is listed every kind.
+`"kind": "image"`, `"video"`, `"embedding"`, `"rerank"`, `"speech"` or
+`"transcription"` and goes to `/v1/images/generations`, `/v1/videos`,
+`/v1/embeddings`, `/v1/rerank`, `/v1/audio/speech` or
+`/v1/audio/transcriptions`, never to a chat route. Cherry Studio, which
+can't ask and tells an image or embedding model from a chat one by its
+id, is listed every kind but speech and transcription.
 
 **A vendor's own fields.** `/v1/images/generations` and `/v1/videos`
 take OpenAI's fields and pass the others on to a vendor that takes them:
