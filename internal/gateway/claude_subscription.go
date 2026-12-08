@@ -4933,7 +4933,14 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	said := func(s string) { text(calls.push(s)) }
 	// what each message's end does, once its stop is known
 	end := func(why string) {
-		if goesOn := why != "" && r.schema && !theirs || why == "tool_use" && len(own) > 0 && !theirs; goesOn {
+		// A message that stops to call tools but shows the client none of
+		// them, each told already by its own call (onCall), goes on too:
+		// ended here, the client was told tool_use with no tool_use block,
+		// a 200 it ends its turn on in silence (#9441, Claude Code 2.1.339
+		// writing every message after its calls are answered). Claude Code
+		// goes on once its calls' results are in, so the next message, or
+		// the turn's result, ends the reply.
+		if goesOn := why != "" && r.schema && !theirs || why == "tool_use" && !theirs; goesOn {
 			inside = true // the answer is the next message's, or the result's
 		} else if why == "refusal" && !theirs {
 			// the attempt Claude Code retracts: its held words go with it
@@ -5062,6 +5069,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	written := map[string]bool{} // calls in a message left out, not made yet
 	unheard := map[string]bool{} // calls held back: no reply to tell them in, or their input not written yet
 	lateID := ""                 // the message left out
+	owed := map[string]bool{}    // the calls awaited as it began, which it was to have
 	over := false                // the output has ended
 	if r.tui {
 		r.mu.Lock()
@@ -5311,6 +5319,9 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			// this and no message_stop, the CLI waiting on its next input:
 			// the reply ends here, or it would wait with it (#177)
 			waiting := r.schema && inside
+			// a reply going on past a message that showed the client no
+			// call (end) whose turn ended with no message after it
+			goingOn := !r.schema && inside && !refused
 			standing := refused
 			inside, refused = false, false
 			switch {
@@ -5357,6 +5368,11 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			case waiting:
 				r.emit(Event{Kind: KError, Text: "Claude Code ended the turn with no answer fitting the schema", RequestID: reqID})
 				r.endSegment()
+			case goingOn:
+				held, _ := calls.end()
+				text(held)
+				r.emit(Event{Kind: KStop, Stop: stopFromAnthropic("end_turn")})
+				r.endSegment()
 			case silent && r.waitingOnReply():
 				r.emit(Event{Kind: KError, Text: noAnswer(said, envelope.Result), Status: http.StatusBadGateway, RequestID: reqID})
 				r.endSegment()
@@ -5389,13 +5405,36 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 				}
 			}
 			if whole.ID != lateID && whole.ID != unstreamed {
-				if lateID != "" && len(awaited) > 0 {
-					log.Printf("claude: %d calls told by themselves were not in the message written after them", len(awaited))
+				// Only the calls the message left out was to have are
+				// given up on: one told by itself since waits for this
+				// message, the first written after it. The message left
+				// out an earlier turn isn't this one's: taken for it, its
+				// calls were dropped from those awaited and this message
+				// told the client whole.
+				missing := 0
+				for id := range owed {
+					if awaited[id] {
+						delete(awaited, id)
+						missing++
+					}
+				}
+				// A message that ends the turn called nothing, so none of
+				// those awaited will be written: left out, it would be lost,
+				// and nothing else would end the reply.
+				if whole.StopReason == "end_turn" || whole.StopReason == "stop_sequence" {
+					missing += len(awaited)
 					clear(awaited)
 				}
+				if missing > 0 {
+					log.Printf("claude: %d calls told by themselves were not in the message written after them", missing)
+				}
+				clear(owed)
 				lateID = ""
 				if len(awaited) > 0 && !anyUnheard {
 					lateID = whole.ID
+					for id := range awaited {
+						owed[id] = true
+					}
 				}
 			}
 			if whole.ID == lateID && !anyUnheard {

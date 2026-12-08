@@ -851,6 +851,11 @@ func TestClaudeBridgeSafeguardConcurrentHandoff(t *testing.T) {
 	}
 	blocked("b")
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}`)
+	// the message calls the client's tool: one stopping on tool_use with no
+	// call shown goes on, and would hold the segment open (#9441)
+	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"mcp__magpie__Read","input":{}}}}`)
+	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}}`)
+	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`)
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"}}}`)
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"message_stop"}}`)
 	for range segment {
