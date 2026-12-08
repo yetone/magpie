@@ -714,7 +714,9 @@ func groupsState() groupsJSON {
 		}
 		pools := keyPools(p)
 		for _, kp := range pools {
-			if len(kp.Who) > 1 {
+			// Keys made for different protocols are separate pools, so a
+			// provider with two enabled keys can have one key in each pool
+			if len(kp.Who) > 1 || len(pools) > 1 {
 				kp.Provider, kp.Name, kp.Icon, kp.Kind, kp.Routing, kp.Affinity, kp.Sink = p.ID, p.Name, p.Icon, "key", p.Routing, p.Affinity, p.Sink
 				if len(pools) == 1 {
 					kp.Protocol = ""

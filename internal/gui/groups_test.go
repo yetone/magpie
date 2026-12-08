@@ -131,6 +131,33 @@ func TestGroupsOfOneSwitch(t *testing.T) {
 	}
 }
 
+// A provider's keys made for different APIs are separate routing pools, but
+// two one-key pools still make one provider a several-key provider
+func TestGroupsShowSeveralKeyPools(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{
+		ID: "relay", Name: "Relay", Chat: "https://relay.test/v1", Anthropic: "https://relay.test",
+		Key: "sk-chat", KeyProtocol: provider.Chat, Keys: []provider.KeyAccount{{Key: "sk-anthropic", Protocol: provider.Anthropic}},
+		Models: []string{"m"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	st := groupsState()
+	var pools []poolJSON
+	for _, p := range st.Pools {
+		if p.Provider == "relay" {
+			pools = append(pools, p)
+		}
+	}
+	if len(pools) != 2 || len(pools[0].Who) != 1 || len(pools[1].Who) != 1 {
+		t.Fatalf("key pools %v, want two one-key pools", pools)
+	}
+}
+
 // groups/skip keeps providers out of the groups magpie finds
 // (chenxiang0010 on Discord): the state names them, and lists every
 // provider that can be, one kept out that is gone too.
