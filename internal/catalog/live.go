@@ -1191,6 +1191,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			m.MaxContext = int(n)
 		}
 		kimiFacts(&m, r)
+		if images, ok := r.SupportsImages.(bool); ok && m.ImageInput == nil {
+			m.ImageInput, m.Images = &images, images
+		}
 		m.Free = m.Free || goFree(r.Go)
 		m.Via = slices.Clip(r.Via)
 		m.Local = localLogo(r.Local)
@@ -1275,6 +1278,9 @@ type liveModel struct {
 	// {"input_modalities":[…],"output_modalities":[…]}), or a flat string
 	// array (["text","image"]); any odd value mustn't lose the whole list
 	Modalities liveModalities `json:"modalities"`
+	// a boolean image input flag (WorkBuddy2API Panel's list has it),
+	// read only when no input kinds were listed
+	SupportsImages any `json:"supports_images"`
 	// what Volcengine Ark's list says a model is for: "LLM",
 	// "VideoGeneration", "ImageGeneration"…
 	Domain string `json:"domain"`

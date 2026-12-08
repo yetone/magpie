@@ -31,6 +31,12 @@ func TestFetchModalitiesShapes(t *testing.T) {
 		{"object then array", `"modalities":{"input":["text"],"output":["video"]},"modalities":["text","image"]`, []string{"text", "image"}, nil, true, true, ""},
 		{"array then null", `"modalities":["image"],"modalities":null`, nil, nil, false, false, ""},
 		{"object then number", `"modalities":{"input":["image"]},"modalities":42`, nil, nil, false, false, ""},
+		{"supports images", `"supports_images":true`, nil, nil, true, true, ""},
+		{"supports no images", `"supports_images":false`, nil, nil, true, false, ""},
+		{"malformed supports images", `"supports_images":"true"`, nil, nil, false, false, ""},
+		{"input kinds exclude images", `"modalities":{"input":["text"]},"supports_images":true`, []string{"text"}, nil, true, false, ""},
+		{"input kinds include images", `"input_modalities":["text","image"],"supports_images":false`, []string{"text", "image"}, nil, true, true, ""},
+		{"empty input beats images", `"input_modalities":[],"supports_images":true`, []string{}, nil, true, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
