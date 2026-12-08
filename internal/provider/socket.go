@@ -63,12 +63,15 @@ func (p Provider) SocketMode() string {
 }
 
 // SocketByDefault says p's turns go over the Responses WebSocket with
-// Socket unset (SocketMode): a key's provider at an https Responses URL,
-// but another magpie, whose turns go as deltas over HTTP already
+// Socket unset (SocketMode): ChatGPT or a key's https Responses URL,
+// except another magpie, whose turns go as deltas over HTTP already
 // (remote_delta.go in the gateway), and a plugin's.
 func (p Provider) SocketByDefault() bool {
 	if !p.TakesSocket() || p.PluginProvider() != "" || p.IsRemoteMagpie() {
 		return false
+	}
+	if p.ID == "codex" {
+		return true
 	}
 	u, err := url.Parse(strings.TrimSpace(p.Responses))
 	return err == nil && u.Scheme == "https" && u.Host != ""
@@ -83,11 +86,13 @@ func openAIHost(host string) bool {
 }
 
 // TakesSocket says p can have its turns go over the Responses WebSocket
-// (Socket): a provider of a key with a Responses URL. A signed-in account
-// or a plugin's provider has its own way there, and Mistral's Responses
-// API has no socket (MistralResponses).
+// (Socket): the built-in ChatGPT subscription, or a provider of a key with
+// a Responses URL (#9074). Another signed-in account or a plugin's provider
+// has its own way there, and Mistral's Responses API has no socket
+// (MistralResponses).
 func (p Provider) TakesSocket() bool {
-	return p.Account == nil && p.Responses != "" && !p.IsVertex() && !p.MistralResponses()
+	return p.ID == "codex" && p.PluginProvider() == "" ||
+		p.Account == nil && p.Responses != "" && !p.IsVertex() && !p.MistralResponses()
 }
 
 type socketKey struct{}
@@ -121,6 +126,11 @@ func withSocket(ctx context.Context, p Provider) context.Context {
 }
 
 func (p Provider) socketAt() (socketAt, bool) {
+	// ChatGPT's turns go to the Codex backend, where SocketTurn reads its
+	// saved socket= (#9074)
+	if p.ID == "codex" {
+		return socketAt{}, false
+	}
 	if p.copilotSocket() {
 		return socketAt{copilot: true, shun: true}, true
 	}
@@ -162,7 +172,17 @@ func SocketTurn(req *http.Request) (ok, shun bool) {
 		return false, false
 	}
 	if codexTurnURL(req.URL) {
-		return true, true
+		// ChatGPT's saved socket=, Codex's own pass-through included
+		// (#9074); storedFile keeps the parsed file between requests
+		p, _ := find(storedFile().Providers, "codex")
+		switch p.Socket {
+		case SocketOff:
+			return false, false
+		case SocketOn:
+			return true, false
+		default:
+			return true, true
+		}
 	}
 	at, _ := req.Context().Value(socketKey{}).(socketAt)
 	if at.copilot {

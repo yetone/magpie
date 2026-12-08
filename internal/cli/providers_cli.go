@@ -1851,7 +1851,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		}
 	}
 	if p.Socket != "" && p.Socket != provider.SocketOff && !p.TakesSocket() {
-		return fmt.Errorf("socket=%s: %s has no Responses API of its own to speak a WebSocket to; only a provider with responses= and a key can", p.Socket, p.Name)
+		return fmt.Errorf("socket=%s: %s has no Responses API of its own to speak a WebSocket to; only ChatGPT or a provider with responses= and a key can", p.Socket, p.Name)
 	}
 	if p.NativeCompaction && !p.CarriesCompaction() {
 		return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; only a provider with a Responses API (responses=), a ChatGPT account or GitHub Copilot can", p.Name)

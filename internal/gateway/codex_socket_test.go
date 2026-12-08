@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +25,34 @@ type socketTurn struct {
 	header http.Header
 	msg    []byte
 	socket int // which handshake, from 1
+}
+
+// #9074: the persisted builtin option governs the real gateway transport,
+// including a native Codex turn carrying the client's own sign-in
+func TestCodexSavedSocketModes(t *testing.T) {
+	for _, c := range []struct {
+		mode           string
+		posts, sockets int
+	}{{"off", 1, 0}, {"auto", 0, 1}, {"on", 0, 1}, {"", 0, 1}} {
+		t.Run(c.mode, func(t *testing.T) {
+			socketOn(t)
+			f := &fakeSocketBackend{frames: wholeReply, whole: true}
+			chatgpt(t, f.ServeHTTP)
+			if err := os.MkdirAll(filepath.Dir(provider.Path()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(provider.Path(), []byte(`{"providers":[{"id":"codex","socket":"`+c.mode+`"}]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			code, body := codexPost(t, `{"model":"gpt-5.5","stream":true,"input":"ping"}`)
+			if code != 200 || !strings.Contains(body, "pong") || !strings.Contains(body, "response.completed") {
+				t.Fatalf("%d %s", code, body)
+			}
+			if posts, sockets := f.counts(); posts != c.posts || sockets != c.sockets {
+				t.Fatalf("socket=%q: %d HTTP posts, %d socket turns, want %d and %d", c.mode, posts, sockets, c.posts, c.sockets)
+			}
+		})
+	}
 }
 
 // fakeSocketBackend stands in for the ChatGPT backend: a turn over its

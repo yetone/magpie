@@ -274,9 +274,8 @@ type providerJSON struct {
 	// (provider.PinHosts), a preset's pointed at their own server too
 	TakesServerPin bool `json:"takesServerPin,omitempty"`
 	// its Responses turns over the Responses WebSocket (provider.Socket,
-	// #5781): auto, on, off or "" (auto on OpenAI's own API, HTTP
-	// elsewhere: provider.SocketMode); TakesSocket: a provider of a key with a
-	// Responses URL
+	// #5781, #9074): auto, on, off or "" (provider.SocketMode);
+	// TakesSocket: ChatGPT, or a provider of a key with a Responses URL
 	Socket      string `json:"socket"`
 	TakesSocket bool   `json:"takesSocket"`
 	// asked as usual after a quota refusal or a 429, never set aside for
@@ -2755,6 +2754,15 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 		case "save":
+			// a socket= it doesn't know is refused, not saved as the default
+			if req.Socket != nil {
+				mode, ok := provider.ParseSocket(*req.Socket)
+				if !ok {
+					fail(rw, fmt.Errorf("socket=auto|on|off|default, not %q", *req.Socket))
+					return
+				}
+				*req.Socket = mode
+			}
 			// a preset needs nothing but the key; a saved provider keeps
 			// its key when the form left it blank
 			if pr, err := provider.FromPreset(in.Preset); err == nil && in.Chat == "" && in.Responses == "" && in.Anthropic == "" && in.Gemini == "" {

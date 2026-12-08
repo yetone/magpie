@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +77,63 @@ func TestProviderSaveSocket(t *testing.T) {
 	post(`{"id":"chat","name":"Chat","key":"sk-c","chat":"https://chat.example/v1","icon":"generic","new":true}`)
 	if info("chat").TakesSocket {
 		t.Error("a provider without a Responses URL is offered the socket")
+	}
+}
+
+func TestProviderSaveCodexSocketEntry(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"models":[]}`))
+	}))
+	t.Cleanup(up.Close)
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	t.Cleanup(func() { provider.CodexBase = was })
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := filepath.Join(home, ".codex")
+	t.Setenv("CODEX_HOME", dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"auth_mode":"chatgpt","tokens":{"access_token":"socket-test","account_id":"acct-socket"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	providerRoutes(mux, nil)
+	for _, c := range []struct{ value, want string }{{`"off"`, "off"}, {`null`, "off"}, {`"auto"`, "auto"}, {`"on"`, "on"}, {`"default"`, ""}} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/provider/save", strings.NewReader(`{"id":"codex","from":"codex","socket":`+c.value+`}`)))
+		if w.Code != 200 {
+			t.Errorf("socket=%s: %d %s", c.value, w.Code, w.Body.String())
+			continue
+		}
+		p, err := provider.Find("codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in := providerInfo(*p, nil); in.Socket != c.want || !in.TakesSocket {
+			t.Errorf("socket=%s after save: socket %q, takes %v", c.value, in.Socket, in.TakesSocket)
+		}
+	}
+	for _, body := range []string{
+		`{"id":"codex","from":"codex","socket":"sometimes"}`,
+	} {
+		before, err := os.ReadFile(provider.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/provider/save", strings.NewReader(body)))
+		if w.Code < 400 {
+			t.Errorf("unsupported socket accepted: %d %s", w.Code, w.Body.String())
+		}
+		after, err := os.ReadFile(provider.Path())
+		if err != nil || string(before) != string(after) {
+			t.Errorf("a rejected socket changed providers.json: %v", err)
+		}
 	}
 }
