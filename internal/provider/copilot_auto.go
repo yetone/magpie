@@ -461,8 +461,10 @@ func copilotSeenAPIs(model string) []Protocol {
 
 // ForgetCopilotForTest drops what magpie keeps of each Copilot account for
 // the process's life — its session (and the API endpoint it named), Auto's
-// session, the models it was refused, may pick or saw — so a test run
-// again (-count) asks the fake GitHub it serves rather than the last run's.
+// session, the models it was refused, may pick or saw, and the GitHub
+// tokens whose trade was refused — so a test run again (-count), or after
+// another that refused the same token, asks the fake GitHub it serves
+// rather than the last run's.
 func ForgetCopilotForTest() {
 	copilotMu.Lock()
 	copilotSessions = map[string]copilotSession{}
@@ -479,4 +481,7 @@ func ForgetCopilotForTest() {
 	copilotRefusedMu.Lock()
 	copilotRefusedAt = map[string]map[string]time.Time{}
 	copilotRefusedMu.Unlock()
+	copilotRefusals.Lock()
+	copilotRefusals.at, copilotRefusals.status, copilotRefusals.said = map[string]time.Time{}, map[string]int{}, map[string]error{}
+	copilotRefusals.Unlock()
 }
