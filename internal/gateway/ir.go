@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/catalog"
 )
@@ -1044,7 +1045,9 @@ func parseArgs(s string) json.RawMessage {
 	if s == "" {
 		return json.RawMessage("{}")
 	}
-	if json.Valid([]byte(s)) && strings.HasPrefix(s, "{") {
+	// checked where it lies: []byte(s) for json.Valid was a second copy
+	// of every call's arguments on every request a Chat client sent
+	if strings.HasPrefix(s, "{") && jsonCheck(unsafe.Slice(unsafe.StringData(s), len(s))) {
 		return json.RawMessage(s)
 	}
 	b, _ := json.Marshal(map[string]string{"input": s})

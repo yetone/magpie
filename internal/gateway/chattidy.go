@@ -850,19 +850,30 @@ var messageReasoning = []string{"reasoning_content", "reasoning", "reasoning_tex
 // reasoning_content, else reasoning, else reasoning_text, else
 // reasoning_details' text.
 func reasoningText(m map[string]json.RawMessage) string {
-	for _, f := range messageReasoning[:3] {
+	return chatReasoning(m["reasoning_content"], m["reasoning"], m["reasoning_text"], m["reasoning_details"])
+}
+
+// chatReasoning is reasoningText of a message's four fields as they are,
+// with no map to make for each assistant turn a parse reads, and a field
+// the message hasn't is passed over, not handed to encoding/json to fail
+// on as empty (an error made for each).
+func chatReasoning(content, reasoning, text, details json.RawMessage) string {
+	for _, raw := range [...]json.RawMessage{content, reasoning, text} {
 		var s string
-		if decodeJSON(m[f], &s) == nil && s != "" {
+		if len(raw) > 0 && decodeJSON(raw, &s) == nil && s != "" {
 			return s
 		}
 	}
-	var details []struct {
+	if len(details) == 0 {
+		return ""
+	}
+	var parts []struct {
 		Text    string `json:"text"`
 		Summary string `json:"summary"`
 	}
-	decodeJSON(m["reasoning_details"], &details)
+	decodeJSON(details, &parts)
 	var b strings.Builder
-	for _, d := range details {
+	for _, d := range parts {
 		if d.Text != "" {
 			b.WriteString(d.Text)
 		} else {
