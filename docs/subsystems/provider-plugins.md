@@ -502,6 +502,8 @@ A plugin added from a git repository is reinstalled by `reinstall`'s `bun update
 
 A plugin the user turned off stays off through every install path: `add` keeps `Off` when it replaces an existing entry, so Add, Update, Update all and Upgrade all leave it as the user left it.
 
+A chat reply cut partway through its stream names the host whose connection closed (#9069). The fetch relay in [`host.js`](../../internal/plugin/host.js) (`fetchAs`) passes the reply's final `url` to `closedSaid` with `partway` set, so a fetch hook or a redirect that went elsewhere names the host it reached, not the provider's declared API. The bytes already relayed stay with the reader. A reply with no URL (a hook that built its own `Response`) and errors other than `ECONNRESET` and `ConnectionClosed` keep their own messages. `TestPluginStreamResetSaysWhose` in [`fetch_closed_test.go`](../../internal/plugin/fetch_closed_test.go) covers a direct fetch, a fetch hook, a clone and a redirect.
+
 ## Constraints for fixes
 
 Determine ownership before choosing the fix location. A bug affecting a moved subscription usually needs a change in the community plugin. A built-in-only fix does not reach moved users.

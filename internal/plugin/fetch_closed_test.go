@@ -5,6 +5,10 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,6 +135,113 @@ func TestPluginUsageResetSaysWhose(t *testing.T) {
 			want := "The socket connection was closed unexpectedly — 127.0.0.1 or something on the way there (a proxy, VPN or firewall) closed the connection " + c.said
 			if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "verbose") {
 				t.Errorf("err = %v\nwant it to say %q", err, want)
+			}
+		})
+	}
+}
+
+// A chat cut after its first event keeps that event and names the host
+// reached by the fetch hook, including a cloned reply (#9069)
+func TestPluginStreamResetSaysWhose(t *testing.T) {
+	sandbox(t)
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
+	Restart()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	src := `export default async () => ({
+  auth: {
+    provider: "streamco",
+    methods: [{ type: "api", label: "API key" }],
+    loader: async () => ({
+      async fetch(url, init) {
+        const u = new URL(url)
+        const mode = u.searchParams.get("mode")
+        if (mode === "distinct" || mode === "unknown") {
+          const res = new Response(new ReadableStream({
+            pull(c) { c.error(Object.assign(new Error("plugin stream failed"), { code: mode === "distinct" ? "EDECODE" : "ECONNRESET" })) },
+          }))
+          if (mode === "distinct") Object.defineProperty(res, "url", { value: u.href })
+          return res
+        }
+        const res = await fetch(u.searchParams.get("upstream"), init)
+        return u.searchParams.get("mode") === "clone" ? res.clone() : res
+      },
+    }),
+  },
+})
+`
+	file := filepath.Join(t.TempDir(), "index.js")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := APIKey(ctx, "streamco", 0, nil, "k1", NewAccount); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"direct", "hook", "clone", "redirect"} {
+		t.Run(mode, func(t *testing.T) {
+			cut, end := context.WithCancel(ctx)
+			const first = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/redirect" {
+					http.Redirect(w, r, "http://"+strings.ReplaceAll(r.Host, "localhost", "127.0.0.1")+"/stream", http.StatusFound)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Content-Length", "4096")
+				io.WriteString(w, first)
+				w.(http.Flusher).Flush()
+				<-cut.Done()
+				c, _, err := w.(http.Hijacker).Hijack()
+				if err == nil {
+					c.(*net.TCPConn).CloseWrite()
+					c.Close()
+				}
+			}))
+			t.Cleanup(srv.Close)
+			t.Cleanup(end)
+			upstream := srv.URL + "/stream"
+			provider, target := "magpie-opencode-free", upstream
+			if mode == "redirect" {
+				target = strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) + "/redirect"
+			} else if mode != "direct" {
+				provider = "streamco"
+				target = "https://declared.invalid/chat?mode=" + mode + "&upstream=" + url.QueryEscape(upstream)
+			}
+			res, err := Fetch(ctx, FetchRequest{Provider: provider, URL: target, Method: "GET"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b := make([]byte, len(first))
+			if _, err := io.ReadFull(res.Body, b); err != nil || string(b) != first {
+				t.Fatalf("first event = %q, %v", b, err)
+			}
+			end()
+			rest, err := io.ReadAll(res.Body)
+			if len(rest) != 0 || err == nil {
+				t.Fatalf("cut stream = %q, %v", rest, err)
+			}
+			want := "The socket connection was closed unexpectedly — 127.0.0.1 or something on the way there (a proxy, VPN or firewall) closed the connection partway through its reply"
+			if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "verbose") || strings.Contains(err.Error(), "declared.invalid") {
+				t.Errorf("stream error = %v\nwant it to say %q", err, want)
+			}
+		})
+	}
+	for _, mode := range []string{"distinct", "unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			res, err := Fetch(ctx, FetchRequest{Provider: "streamco", URL: "https://declared.invalid/chat?mode=" + mode, Method: "GET"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if _, err := io.ReadAll(res.Body); err == nil || err.Error() != "plugin stream failed" {
+				t.Fatalf("stream error = %v, want the plugin's own error", err)
 			}
 		})
 	}

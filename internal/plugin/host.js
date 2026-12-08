@@ -709,7 +709,7 @@ const closedCodes = new Set(["ECONNRESET", "ConnectionClosed"])
 // (L_8ang on X). Its code and first sentence stay, which the gateway and
 // magpie's other readers match (linkBroke, unanswered); what follows " — "
 // the GUI says in the reader's language (HINTS). partway: the reply had
-// begun, and its body was cut (bodySaid).
+// begun, and its body was cut (bodySaid, fetchAs).
 function closedSaid(e, input, partway = false) {
   if (!e || !closedCodes.has(e.code) || typeof e.message !== "string" || e.message.includes(" — ")) return e
   const h = hostOf(input)?.host
@@ -731,7 +731,7 @@ const BODY_READS = ["text", "json", "arrayBuffer", "bytes", "blob", "formData"]
 // only Bun's words, "ECONNRESET: The socket connection was closed
 // unexpectedly. For more information, pass `verbose: true` …", on the
 // card, and read like the vendor refusing the account (ljq906416 on X,
-// WorkBuddy). A stream read off res.body is left as it is.
+// WorkBuddy). The fetch relay names a cut stream in fetchAs.
 function bodySaid(res, input) {
   if (!(res instanceof Response)) return res
   const own = (k, fn) => {
@@ -4214,6 +4214,7 @@ async function fetchAs(id, record, key, params) {
   // the sign-in as the request found it, before its loader or magpie
   // renewed it: a 401 is judged against it (staleAccess)
   const before = key ? readAuth()[key] : undefined
+  let replyURL
   try {
     const o = await options(provider, key)
     checkFetch(record)
@@ -4266,6 +4267,8 @@ async function fetchAs(id, record, key, params) {
       body: bodyOf(body),
       signal: ctl.signal,
     })
+    // A fetch hook can send to another host than the provider declared
+    replyURL = res.url
     record.unconsumedBody = res.body
     checkFetch(record)
     transitionFetch(record, "streaming")
@@ -4309,6 +4312,7 @@ async function fetchAs(id, record, key, params) {
     transitionFetch(record, "finishing")
     await sendForFetch(record, { id, result: null })
   } catch (e) {
+    e = closedSaid(e, replyURL, true)
     transitionFetch(record, "finishing")
     // a fetch hook that threw on its sign-in (a refresh the vendor turned
     // away) marks the account, as a built-in's refused refresh marked it
