@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 	"gopkg.in/yaml.v3"
 )
 
@@ -250,19 +251,11 @@ func stepcodeScopeSynced(at place, path, modelsPath, mem string) error {
 // user's list for those projects and stays as it is. offered is what
 // models.yml's magpie provider gives omp.
 func ompScopeSynced(cfg, modelsYML, mem string) error {
-	var doc struct {
-		Providers map[string]struct {
-			Models []struct {
-				ID string `yaml:"id"`
-			} `yaml:"models"`
-		} `yaml:"providers"`
-	}
-	raw, err := edit.Read(modelsYML)
-	if err != nil || raw == nil || yaml.Unmarshal(raw, &doc) != nil {
+	ms, err := filememo.ReadNow("omp offered ids", modelsYML, ompOfferedIDs)
+	if err != nil || ms == nil {
 		return nil
 	}
-	ms := doc.Providers[magpieID].Models
-	offered := offeredSet(len(ms), func(i int) string { return ms[i].ID })
+	offered := offeredSet(len(ms), func(i int) string { return ms[i] })
 	if offered == nil {
 		return nil
 	}
@@ -327,4 +320,28 @@ func ompScopeSynced(cfg, modelsYML, mem string) error {
 	}
 	scopeGoneSave(mem, out)
 	return nil
+}
+
+// ompOfferedIDs is the ids of the models magpie's provider in omp's
+// models.yml lists, kept with the file (filememo): each sync round decoded
+// all of it (3.5 MB with a real one of 165 KB) for these alone. nil is a
+// file that isn't YAML; a file with no models of magpie's gives none, not
+// nil.
+func ompOfferedIDs(b []byte) ([]string, error) {
+	var doc struct {
+		Providers map[string]struct {
+			Models []struct {
+				ID string `yaml:"id"`
+			} `yaml:"models"`
+		} `yaml:"providers"`
+	}
+	if yaml.Unmarshal(edit.TrimBOM(b), &doc) != nil {
+		return nil, nil
+	}
+	ms := doc.Providers[magpieID].Models
+	ids := make([]string, len(ms))
+	for i, m := range ms {
+		ids[i] = m.ID
+	}
+	return ids, nil
 }

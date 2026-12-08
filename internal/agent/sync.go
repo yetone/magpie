@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
@@ -390,15 +392,19 @@ func mergeKept(have, want map[string]any, own []string) map[string]any {
 }
 
 // syncYAML is syncJSON for a YAML file.
+//
+// A round that finds the file as magpie would write it parsed the whole
+// file and what it would write again to say so: with omp's models.yml of
+// every model magpie serves (165 KB), 12 MB and 28 ms a round. The file's
+// parse is now kept with the file (filememo), and a round that finds the
+// same parse and the same value as the last one that read alike skips the
+// compare: 4 MB.
 func syncYAML(path, key string, value func() any) error {
-	raw, err := edit.Read(path)
-	if err != nil || raw == nil {
+	d, err := filememo.ReadNow("sync yaml", path, parseYAMLDoc)
+	if err != nil || !d.ok {
 		return nil
 	}
-	var doc any
-	if yaml.Unmarshal(raw, &doc) != nil {
-		return nil
-	}
+	doc := d.v
 	for _, k := range strings.Split(key, ".") {
 		m, _ := doc.(map[string]any)
 		if doc = m[k]; doc == nil {
@@ -410,9 +416,52 @@ func syncYAML(path, key string, value func() any) error {
 	if err != nil {
 		return err
 	}
+	seen := yamlSeen{weak.Make(d), sha256.Sum256(b)}
+	at := path + "\x00" + key
+	yamlAlike.Lock()
+	same := yamlAlike.m[at] == seen
+	yamlAlike.Unlock()
+	if same {
+		return nil
+	}
 	var want any
 	if yaml.Unmarshal(b, &want) == nil && reflect.DeepEqual(doc, want) {
+		yamlAlike.Lock()
+		if yamlAlike.m == nil {
+			yamlAlike.m = map[string]yamlSeen{}
+		}
+		yamlAlike.m[at] = seen
+		yamlAlike.Unlock()
 		return nil
 	}
 	return edit.SetYAML(path, edit.KV{Path: key, Value: v})
+}
+
+// yamlDoc is a YAML file as syncYAML reads it, kept with the file and
+// shared, so read only. ok is false for a file that isn't YAML.
+type yamlDoc struct {
+	v  any
+	ok bool
+}
+
+func parseYAMLDoc(b []byte) (*yamlDoc, error) {
+	var v any
+	if yaml.Unmarshal(edit.TrimBOM(b), &v) != nil {
+		return &yamlDoc{}, nil
+	}
+	return &yamlDoc{v: v, ok: true}, nil
+}
+
+// yamlAlike is, per file and key, the parse of the file and the sum of what
+// magpie would write there the last time a round found them alike. The
+// parse is held weakly: a parse filememo let go of is never the one read
+// next, and isn't kept for this.
+var yamlAlike struct {
+	sync.Mutex
+	m map[string]yamlSeen
+}
+
+type yamlSeen struct {
+	doc weak.Pointer[yamlDoc]
+	sum [sha256.Size]byte
 }
