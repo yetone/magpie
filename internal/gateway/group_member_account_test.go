@@ -117,6 +117,75 @@ func TestGroupMemberAccountNeverSpills(t *testing.T) {
 	}
 }
 
+// A group's allowed account can exclude the model in its own local list
+// while another account serves it. The refusal names that list (#8603).
+func TestGroupAccountModelListRefusal(t *testing.T) {
+	for _, member := range []bool{false, true} {
+		t.Run(map[bool]string{false: "group accounts", true: "member account"}[member], func(t *testing.T) {
+			relay, other := groupAccountsSetup(t)
+			work := provider.KeyID("sk-work")
+			if err := provider.SetAccountModels("relay", work, []string{"small"}); err != nil {
+				t.Fatal(err)
+			}
+			g := provider.Group{Name: "Pinned", Routing: provider.Ordered, Members: []string{"relay/m"}}
+			if member {
+				g.Members[0] += "#" + work
+			} else {
+				g.Accounts = []string{"relay/" + work}
+			}
+			if err := provider.SaveGroup(g); err != nil {
+				t.Fatal(err)
+			}
+			h := New().Handler()
+			for _, rt := range groupRoutes("group/pinned")[:6] {
+				w := askGroup(h, "", rt[0], rt[1])
+				body := w.Body.String()
+				if w.Code != http.StatusForbidden || !strings.Contains(body, "own list of models") || !strings.Contains(body, "Providers") || !strings.Contains(body, "account-models relay") {
+					t.Errorf("%s %s: %d %s", rt[0], rt[1], w.Code, body)
+				}
+			}
+			if len(relay.asked()) != 0 || len(other.asked()) != 0 {
+				t.Fatalf("a refused request reached an upstream: relay %v, other %v", relay.asked(), other.asked())
+			}
+		})
+	}
+}
+
+// An account outside the group leaving the model out of its own list is
+// not what holds the group: the 403 says the group's accounts, as before,
+// and doesn't send the user to a list the group can't use (#8603).
+func TestGroupAccountOutsideListNotNamed(t *testing.T) {
+	relay, other := groupAccountsSetup(t)
+	// the group's one account is off, sk-third (outside it) serves the
+	// model, and sk-mine (outside it too) leaves it out of its own list
+	p, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Keys = []provider.KeyAccount{{Key: "sk-work", Off: true}, {Key: "sk-third"}}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAccountModels("relay", provider.KeyID("sk-mine"), []string{"small"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{Name: "Pinned", Routing: provider.Ordered, Members: []string{"relay/m"},
+		Accounts: []string{"relay/" + provider.KeyID("sk-work")}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	for _, rt := range groupRoutes("group/pinned")[:6] {
+		w := askGroup(h, "", rt[0], rt[1])
+		body := w.Body.String()
+		if w.Code != http.StatusForbidden || strings.Contains(body, "own list of models") || !strings.Contains(body, "Pinned") {
+			t.Errorf("%s %s: %d %s", rt[0], rt[1], w.Code, body)
+		}
+	}
+	if len(relay.asked()) != 0 || len(other.asked()) != 0 {
+		t.Fatalf("a refused request reached an upstream: relay %v, other %v", relay.asked(), other.asked())
+	}
+}
+
 // A member's account is kept as its id though typed by the name it is
 // shown by; one the provider has none such for, and one on a group, are
 // refused; a group saved before (no account) is as it was; a shared or

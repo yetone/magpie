@@ -893,7 +893,12 @@ func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.
 				}
 			}
 		}
-		pl.left = append(pl.left, barredOf(barred, m.Provider, false, from, m.Groups())...)
+		for _, w := range barredOf(barred, m.Provider, false, from, m.Groups()) {
+			// it passed the group's hold above: one the group may use
+			// (groupsHeldError, #8603)
+			w.groupMay = true
+			pl.left = append(pl.left, w)
+		}
 		pl.held = append(pl.held, creditsHeld(barred)...)
 		pl.capped = append(pl.capped, capHeldOnly(barred)...)
 		*asides = append(*asides, aside...)
@@ -1473,7 +1478,7 @@ func barredOf(cs []candidate, q provider.Provider, fallback bool, from provider.
 				w.CapBack = &h.back
 			}
 		} else {
-			w.Barred = true
+			w.Barred, w.barredAccount = true, [2]string{c.p.ID, c.p.AccountID()}
 		}
 		out = append(out, w)
 	}

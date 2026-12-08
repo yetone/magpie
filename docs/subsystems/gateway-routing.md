@@ -1188,6 +1188,15 @@ used only on the accounts it names, one it doesn't name on every account.
   group's usual error; when a key and the group share no account it is 403
   naming the group and the Routing page (`keyAccountsError`,
   `groupsHeldError`), and nothing upstream is asked.
+- When an account the group may use has the model but its own list in
+  magpie leaves it out (Barred), that 403 names the account and its list:
+  add the model in Providers → the account's Models or with `magpie
+  provider account-models`, or change the group's accounts
+  (`groupBarredError` for the group's accounts, by each Barred row's
+  `barredAccount`; `groupsHeldError` for a member's own account, by
+  `groupMay`, set on a Barred row that passed the hold in `planLevel`;
+  #8603, fobenshidao86). A Barred account outside the group isn't named.
+  `TestGroupAccountModelListRefusal`, `TestGroupAccountOutsideListNotNamed`.
 - `provider.SaveGroup` resolves each entry (`cleanGroupAccounts`,
   `provider.ResolveAccount`): an account named by the name it is shown by is
   kept as its stable id, duplicates collapse, and a new unknown provider or

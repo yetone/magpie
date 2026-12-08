@@ -540,6 +540,13 @@ type Weighed struct {
 	// back of an order that sinks (sink.go); nil when it didn't, or the
 	// order doesn't sink
 	Sunk *time.Time `json:"sunk,omitempty"`
+	// barredAccount: a Barred row's provider and account or key id
+	// (barredOf), for a group's 403 to tell those it may use
+	// (groupBarredError, #8603); not in the trace
+	barredAccount [2]string
+	// groupMay: a Barred row that passed a routing group's hold
+	// (planLevel), so one the group may use (groupsHeldError, #8603)
+	groupMay bool
 }
 
 // Try is one candidate trying the request.

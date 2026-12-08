@@ -4183,7 +4183,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		} else if keyWho.Group != "" {
 			call.Error = "every account outside the group's accounts"
 		}
-		writeError(w, from, 403, keyAccountsError(keyWho, call.Model))
+		msg := keyAccountsError(keyWho, call.Model)
+		if keyWho.Group != "" {
+			// those the group may use may leave the model out of their own
+			// list: that list is what to change, or the group's (#8603)
+			msg = groupBarredError(keyWho, call.Model, pl.left)
+		}
+		writeError(w, from, 403, msg)
 		turnedAway()
 		return
 	}
