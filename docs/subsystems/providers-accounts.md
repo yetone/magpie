@@ -33,6 +33,16 @@ This changes display only: balance fields do not create routing windows.
 [`balance-time.test.cjs`](../../internal/gui/tests/balance-time.test.cjs)
 covers the editor's help and keeping the suffix through Check balance and Save.
 
+Balance-only cards and API keys keep their readings in `balance-history.json`
+and use [`balanceTrend`](../../internal/provider/balance_history.go) to fit
+the decline since the last top-up within seven days. All readings remain in
+the chart. For the fit alone, a rebound no greater than 0.1% of the preceding
+balance is skipped when it returns to that balance or below within 30 minutes
+of the first rise, without crossing that ceiling. A larger, lasting or
+unconfirmed rise still begins a new fit window (#9092,
+`TestBalanceTrendKeepsForecastThroughSmallTransientRise`,
+`TestBalanceTrendStillStartsOverAtTopUp`).
+
 A custom provider's **quota groups** (`Provider.QuotaGroups`, `QuotaGroup`
 in [`quota_groups.go`](../../internal/provider/quota_groups.go);
 FrankYa25198244 on X) are the allowances its vendor keeps apart under one

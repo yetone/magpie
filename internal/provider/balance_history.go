@@ -45,6 +45,9 @@ const (
 	// early (skytechfyh, plugins#1845, a window's pace the same way)
 	balanceFitPoints = 3
 	balanceFitMin    = 24 * time.Hour
+	// Only a small rise confirmed to have reversed promptly is a transient
+	balanceFitBumpSpan  = 30 * time.Minute
+	balanceFitBumpShare = 0.001
 	// a runs-out further than this isn't said
 	balanceRunsOutMax = 365 * 24 * time.Hour
 )
@@ -286,12 +289,8 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 		return nil
 	}
 	tr := &BalanceTrend{Points: shown}
-	// the points since the last top-up, within balanceFitSpan
-	j := len(shown) - 1
-	for j > 0 && shown[j-1].Amount >= shown[j].Amount && now.Sub(shown[j-1].At) <= balanceFitSpan {
-		j--
-	}
-	fit := shown[j:]
+	start, _ := slices.BinarySearchFunc(shown, now.Add(-balanceFitSpan), func(p BalancePoint, t time.Time) int { return p.At.Compare(t) })
+	fit := balanceFitReadings(shown[start:])
 	if len(fit) < balanceFitPoints || fit[len(fit)-1].At.Sub(fit[0].At) < balanceFitMin {
 		return tr
 	}
@@ -328,6 +327,36 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 		}
 	}
 	return tr
+}
+
+// balanceFitReadings keeps the decline since the last top-up for the fit
+// Confirmed brief rebounds stay in the chart but are left out of the fit
+func balanceFitReadings(points []BalancePoint) []BalancePoint {
+	fit := make([]BalancePoint, 0, len(points))
+	for i := 0; i < len(points); i++ {
+		point := points[i]
+		if len(fit) > 0 && point.Amount > fit[len(fit)-1].Amount {
+			baseline := fit[len(fit)-1].Amount
+			ceiling := baseline + math.Abs(baseline)*balanceFitBumpShare
+			deadline := point.At.Add(balanceFitBumpSpan)
+			if point.Amount <= ceiling {
+				for j := i + 1; j < len(points); j++ {
+					if points[j].At.After(deadline) || points[j].Amount > ceiling {
+						break
+					}
+					if points[j].Amount <= baseline {
+						i, point = j, points[j]
+						break
+					}
+				}
+			}
+			if point.Amount > baseline {
+				fit = fit[:0]
+			}
+		}
+		fit = append(fit, point)
+	}
+	return fit
 }
 
 func round4(v float64) float64 { return math.Round(v*1e4) / 1e4 }
