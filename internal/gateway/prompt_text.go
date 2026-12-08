@@ -160,7 +160,7 @@ func (s *Server) PromptText(id int64, kind string, withText bool) (PromptText, b
 	s.trace.mu.Lock()
 	for _, r := range s.trace.routes {
 		if r.ID == id && r.Prompt != nil {
-			tokens = r.Prompt.Tokens
+			tokens = r.Prompt.Sent()
 		}
 	}
 	s.trace.mu.Unlock()
@@ -173,8 +173,9 @@ func (s *Server) PromptText(id int64, kind string, withText bool) (PromptText, b
 // archive keeps the body as the agent sent it, its secrets taken out; it
 // is masked here as the body in memory is, so the card shows no more from
 // the archive than from memory. tokens is the route's prompt as counted,
-// to scale the sizes as the card does. One masked body is kept, in memory,
-// for the item clicked next. False when the body can't be read: the
+// less what was added on its way (Prompt.Sent), to scale the sizes as the
+// card does. One masked body is kept, in memory, for the item clicked
+// next. False when the body can't be read: the
 // archive kept only its start, or masking failed.
 func ArchivedPromptText(from provider.Protocol, body []byte, id int64, kind string, withText bool, tokens int) (PromptText, bool) {
 	if !slices.Contains(partOrder, kind) {

@@ -7,11 +7,14 @@
 // page's Context tab scores each agent's use of its window, tags it, and
 // lists its sessions' fill request by request.
 (() => {
-  const PARTS = ["system", "tools", "skills", "memory", "files", "results", "chat"];
+  // upstream: what the vendor counted beyond the agent's request, added on
+  // its way (gateway.PartUpstream); it has no text to open
+  const PARTS = ["system", "tools", "skills", "memory", "files", "results", "chat", "upstream"];
   const PART_NAMES = {
     system: "System prompt", tools: "Tools", skills: "Skills", memory: "Memory",
-    files: "Files", results: "Tool results", chat: "Conversation",
+    files: "Files", results: "Tool results", chat: "Conversation", upstream: "Added upstream",
   };
+  const opens = (k) => k !== "upstream";
   const PART_NOTES = {
     system: "The agent's own instructions",
     tools: "The definitions of the tools it can call",
@@ -20,9 +23,11 @@
     files: "Files it read, and images",
     results: "What the other tools it called returned",
     chat: "What you and the model said, turn by turn",
+    upstream: "Counted by the vendor beyond what your agent sent: added on the way by the provider, a plugin or magpie",
   };
   const CELLS = 400;
   const partName = (k) => t(PART_NAMES[k] || k);
+  const partOfKind = (p, k) => (p.parts || []).find((x) => x.kind === k && x.tokens > 0);
   // the Codexes here before 0.163 or of no known version (app.js too)
   const codexHeld = window.codexHeld = (held) => t("{who}: the share needs Codex 0.163 or later; until it's updated magpie writes only async_compaction = true, at 65%", { who: held.map((r) => t({ app: "Codex app", ide: "Codex editor extension", wsl: "Codex in WSL" }[r.kind] || "Codex CLI") + (r.version ? " " + r.version : "")).join(", ") });
 
@@ -414,7 +419,10 @@
     bar.setAttribute("role", "img");
     bar.setAttribute("aria-label", t("{used} of {window} tokens used", { used: fmtK(p.tokens), window: fmtK(w || p.tokens) }));
     for (const k of PARTS) {
-      const i = el("i", "k-" + k), n = (p.parts || []).find((x) => x.kind === k)?.tokens || 0;
+      const n = (p.parts || []).find((x) => x.kind === k)?.tokens || 0;
+      // most prompts have nothing added upstream: no empty slot for it
+      if (k === "upstream" && n <= 0) continue;
+      const i = el("i", "k-" + k);
       i.title = partName(k);
       i.style.width = +(Math.max(0, n) / scale * 100).toFixed(2) + "%";
       bar.append(i);
@@ -551,7 +559,7 @@
     // a tile clicked opens the text of what it shows, as a cell does
     map.addEventListener("click", (e) => {
       const n = tileAt(e);
-      if (!n || n._tile.free) return;
+      if (!n || n._tile.free || !opens(n._tile.kind)) return;
       e.stopPropagation();
       tip.hidden = true;
       openCtxText(rid, n._tile.kind, n._tile.it);
@@ -664,7 +672,7 @@
     grid.addEventListener("click", (e) => {
       if (!cur || e.target.parentElement !== grid) return;
       const c = cur.cells[[...grid.children].indexOf(e.target)];
-      if (!c) return;
+      if (!c || !opens(c.kind)) return;
       e.stopPropagation();
       const items = [...(cur.partOf.get(c.kind)?.items || [])].sort((a, b) => b.tokens - a.tokens);
       tip.hidden = true;
@@ -765,7 +773,8 @@
       }
       st.append(el("i"), words);
       st.title = t(live ? "The request is on its way: the prompt is estimated from what the agent sent"
-        : p.counted ? "As many tokens as the vendor counted; the parts are measured from the request and scaled to it"
+        : p.counted ? (partOfKind(p, "upstream") ? "As many tokens as the vendor counted; the parts are measured from the request, and what it counted beyond them is added upstream"
+          : "As many tokens as the vendor counted; the parts are measured from the request and scaled to it")
         : "Estimated from what the agent sent: the vendor didn't say how many tokens it read");
       head.append(title);
       if (opts.foldable) {
@@ -891,7 +900,7 @@
         const li = el("span", "ctx-leg");
         li.title = t(PART_NOTES[kind]);
         li.append(el("i", "dot k-" + kind), el("span", "n", partName(kind)), num("span", "v", part.tokens));
-        clickable(li, () => openCtxText(rid, kind));
+        if (opens(kind)) clickable(li, () => openCtxText(rid, kind));
         li.onpointerenter = () => focusOn(kind);
         li.onpointerleave = unfocus;
         legend.append(li);
@@ -921,7 +930,7 @@
       legend.append(look);
 
       // the contents' tabs, drawn again only when they change
-      const tabs = [["all", t("All")], ...PARTS.filter((k) => partOf.get(k)?.tokens > 0).map((k) => [k, partName(k)])];
+      const tabs = [["all", t("All")], ...PARTS.filter((k) => opens(k) && partOf.get(k)?.tokens > 0).map((k) => [k, partName(k)])];
       if (!tabs.some(([id]) => id === tab)) { tab = "all"; more = false; }
       const key = JSON.stringify([tabs, tab]);
       if (key !== chKey) {

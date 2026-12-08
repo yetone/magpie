@@ -1187,6 +1187,17 @@ Chromium and WebKit, in English, Chinese, Japanese and German, at 1100px and
 420px. With the state answering after the history, the cards drawn by the
 agents' ids take their names once it is in, though the history is the same.
 
+`context-upstream.test.cjs` draws supermc5657's request (Discord: Pi through
+the agy-cli plugin, 11.3K counted where Pi sent 1.5K): the legend shows Pi's
+system prompt at 651 and its tools at 812, and the 9.9K the vendor counted
+beyond them as Added upstream, in a plain grey that is no part's colour and
+not the free cells'; its grid cells, its map tile and its legend entry open
+no text, it is no tab of the contents, Pi's own parts still open, and the
+state's tip says what was added upstream; nothing scrolls sideways — in
+Chromium and WebKit, in all five languages, at 1100px and 420px.
+`MAGPIE_ASSETS` selects older assets to see it fail; `BROWSER`, `LANGS` and
+`WIDTHS` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each card.
+
 `sessions-context-line.test.cjs` opens a session's details on the Sessions
 page (liang_yongxiang on Discord): one the gateway sent calls of asks
 `/api/context/session` once, with its first and last, and draws a Context

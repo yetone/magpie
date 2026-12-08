@@ -3,6 +3,8 @@
 :root {
   --k-system: var(--c6); --k-tools: var(--c2); --k-skills: var(--c7); --k-memory: var(--c4);
   --k-files: var(--c3); --k-chat: var(--c1);
+  /* added upstream: not the agent's, so no hue of its own, a plain grey */
+  --k-upstream: color-mix(in srgb, var(--fg) 34%, transparent);
   --k-free: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 /* the default palette's --c2 is amber and --c5 cyan (#8403): tools keep
@@ -21,6 +23,7 @@
 .k-files { --k: var(--k-files); }
 .k-results { --k: var(--k-results); }
 .k-chat { --k: var(--k-chat); }
+.k-upstream { --k: var(--k-upstream); }
 i.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2.5px; background: var(--k); }
 i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent); }
 
@@ -98,7 +101,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-waffle[data-f] > i { opacity: .16; }
 .ctx-waffle[data-f="system"] > i.k-system, .ctx-waffle[data-f="tools"] > i.k-tools, .ctx-waffle[data-f="skills"] > i.k-skills,
 .ctx-waffle[data-f="memory"] > i.k-memory, .ctx-waffle[data-f="files"] > i.k-files,
-.ctx-waffle[data-f="results"] > i.k-results, .ctx-waffle[data-f="chat"] > i.k-chat,
+.ctx-waffle[data-f="results"] > i.k-results, .ctx-waffle[data-f="chat"] > i.k-chat, .ctx-waffle[data-f="upstream"] > i.k-upstream,
 .ctx-waffle[data-f="free"] > i.free, .ctx-waffle[data-f="item"] > i.on { opacity: 1; }
 .ctx-waffle[data-f="item"] > i.on { transform: scale(1.12); }
 .ctx-tip { position: absolute; z-index: 5; min-width: 190px; max-width: 280px; padding: 8px 10px; border-radius: 9px; background: var(--pop-bg); color: var(--fg); box-shadow: var(--shadow); font-size: 11.5px; pointer-events: none; display: flex; flex-direction: column; gap: 3px; }
@@ -280,7 +283,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 /* Safari 15: no color-mix, so the free cells and the line's area are
    tinted by opacity */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
-  :root { --k-free: rgba(128, 128, 128, .12); }
+  :root { --k-free: rgba(128, 128, 128, .12); --k-upstream: rgba(128, 128, 128, .45); }
   i.dot.free { box-shadow: inset 0 0 0 1px var(--line); }
   .ctx-spark .area { fill: var(--k-chat); fill-opacity: .14; }
   .ctx-spark .hit:hover { fill: var(--line); }
@@ -343,7 +346,8 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-click { cursor: pointer; }
 .ctx-leg.ctx-click { border-radius: 5px; }
 .ctx-click:focus-visible { outline: 2px solid var(--accent, var(--fg)); outline-offset: 1px; }
-.ctx-waffle > i:not(.free) { cursor: pointer; }
+.ctx-waffle > i:not(.free, .k-upstream) { cursor: pointer; }
+.ctx-tile.k-upstream { cursor: default; }
 .modal .dialog.wide { width: min(880px, 100%); }
 .modal .editor.ctx-view { height: min(760px, calc(100vh - 80px)); }
 .modal .editor.ctx-view > .ehead { gap: 8px; }
@@ -414,7 +418,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-map[data-f] > .ctx-tile { opacity: .32; }
 .ctx-map[data-f="system"] > .k-system, .ctx-map[data-f="tools"] > .k-tools, .ctx-map[data-f="skills"] > .k-skills,
 .ctx-map[data-f="memory"] > .k-memory, .ctx-map[data-f="files"] > .k-files,
-.ctx-map[data-f="results"] > .k-results, .ctx-map[data-f="chat"] > .k-chat,
+.ctx-map[data-f="results"] > .k-results, .ctx-map[data-f="chat"] > .k-chat, .ctx-map[data-f="upstream"] > .k-upstream,
 .ctx-map[data-f="free"] > .free, .ctx-map[data-f="tile"] > .on { opacity: 1; }
 .ctx-pane.still .ctx-tile { transition: none; }
 @media (prefers-reduced-motion: reduce) { .ctx-tile { transition: background-color .2s, box-shadow .2s, opacity .2s; } }

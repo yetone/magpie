@@ -39,8 +39,16 @@ const (
 	PartFiles   = "files"   // files and images the tools read in
 	PartResults = "results" // the tools' other output
 	PartChat    = "chat"    // what the user and the model said, the model's calls
+	// PartUpstream is what the vendor counted beyond the agent's request:
+	// added on its way, by the provider or its plugin (an agy-cli
+	// plugin's agy puts its own system prompt and tools before the
+	// agent's) or by magpie. It has no items and no text: the body the
+	// card reads is the agent's (addedUpstream).
+	PartUpstream = "upstream"
 )
 
+// partOrder is the parts of the request the agent sent; PartUpstream,
+// shown last, isn't one of them.
 var partOrder = []string{PartSystem, PartTools, PartSkills, PartMemory, PartFiles, PartResults, PartChat}
 
 // Prompt is a request's prompt, part by part.
@@ -487,9 +495,66 @@ func (p *Prompt) calibrate(counted, window int) {
 	if counted <= 0 || p.Counted {
 		return
 	}
-	if p.scale(counted) {
+	if p.addedUpstream(counted) || p.scale(counted) {
 		p.Counted = true
 	}
+}
+
+// A count at least upstreamRatio times the estimate, and upstreamMin
+// tokens over it, is more than the agent sent: the rest was added on the
+// way (PartUpstream). The estimate is chars/4 (tokensOf); real tokenizers
+// count the same text at 0.74x to 1.28x of it (o200k, Gemma 3, DeepSeek
+// V3, Qwen3 and the legacy Claude tokenizer over eleven agents' requests
+// in testdata, and Chinese prose), and Claude's newer tokenizer
+// counts up to 1.35x what the one before did: 1.73x at most. 2x is past
+// that, and the 1024 tokens past a vendor's own few hundred per request
+// (Anthropic's tool-use system prompt is 346), so a small request with
+// tools isn't one. supermc5657 on Discord: Pi's 1.5K prompt through the
+// agy-cli plugin was counted 11.3K, and spread over Pi's parts its
+// 651-token prompt showed as 5K.
+const (
+	upstreamRatio = 2.0
+	upstreamMin   = 1024
+)
+
+// addedUpstream keeps the parts at their size and puts what counted has
+// over them in a part of its own, when that is more than the estimate
+// can be off by (upstreamRatio); false, and p as it was, when it isn't,
+// or when p names a previous response the vendor holds (Held: the rest
+// is those turns), or already has the part (anchored brought it along:
+// the counted prompt is scaled as a whole).
+func (p *Prompt) addedUpstream(counted int) bool {
+	if p.Held || p.Tokens <= 0 || p.Upstream() > 0 {
+		return false
+	}
+	if float64(counted) < upstreamRatio*float64(p.Tokens) || counted-p.Tokens < upstreamMin {
+		return false
+	}
+	p.Parts = append(p.Parts, PromptPart{Kind: PartUpstream, Tokens: counted - p.Tokens})
+	p.Tokens = counted
+	return true
+}
+
+// Upstream is the tokens added on the request's way (PartUpstream).
+func (p *Prompt) Upstream() int {
+	if p == nil {
+		return 0
+	}
+	for _, x := range p.Parts {
+		if x.Kind == PartUpstream {
+			return x.Tokens
+		}
+	}
+	return 0
+}
+
+// Sent is the prompt less what was added on its way: the agent's request,
+// as the parts' sizes have it. The card's text scales its items to it.
+func (p *Prompt) Sent() int {
+	if p == nil {
+		return 0
+	}
+	return p.Tokens - p.Upstream()
 }
 
 // scale scales the parts to counted tokens, the largest taking what rounding
@@ -2057,8 +2122,18 @@ func anchored(routes []*Route, r *Route, p *Prompt) *Prompt {
 	if at == nil {
 		return p
 	}
+	// what was added on the earlier request's way is added on this one's
+	// too: the agent's parts go on from that request's, and the part
+	// added comes along as it was counted (a session through the
+	// agy-cli plugin keeps its agy prompt apart as the conversation
+	// grows past twice it)
 	c := p.copied()
-	c.scale(at.Tokens + p.est - at.est)
+	up := at.Upstream()
+	c.scale(at.Tokens - up + p.est - at.est)
+	if up > 0 {
+		c.Parts = append(c.Parts, PromptPart{Kind: PartUpstream, Tokens: up})
+		c.Tokens += up
+	}
 	return c
 }
 

@@ -188,7 +188,7 @@ func archivedPromptText(rw http.ResponseWriter, r *http.Request, id int64, kind 
 	}
 	tokens := 0
 	if route.Prompt != nil {
-		tokens = route.Prompt.Tokens
+		tokens = route.Prompt.Sent()
 	}
 	pt, ok := gateway.ArchivedPromptText(c.from, []byte(c.request.Body), id, kind, withText, tokens)
 	if !ok {
