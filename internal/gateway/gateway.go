@@ -2267,12 +2267,16 @@ func catalogFor(r *http.Request) []provider.Entry {
 // (isNonChatModel), and its embedding and rerank models (text-embedding-3,
 // bge-m3, Qwen3-Embedding, bge-reranker) to its knowledge bases. Without
 // them listed, Paintings had no model of magpie's (pingqipai3 on X). So it
-// is listed every kind.
+// is listed every kind, and so is a gateway key its owner set to be
+// (access.Key.Kinds) for an app of theirs that tells them apart the same
+// way.
 func listKinds(r *http.Request) (k listKind, err error) {
 	q, ok := r.URL.Query()["kind"]
 	if !ok {
 		// a list of ids pasted somewhere (?format=text) stays chat models
-		media := cherryStudio(r) && r.URL.Query().Get("format") != "text"
+		// and so is a key its owner let list them (access.Key.Kinds,
+		// hanzai on Discord: an app of theirs that can't ask)
+		media := (cherryStudio(r) || access.Caller(r.Context()).Kinds) && r.URL.Query().Get("format") != "text"
 		return listKind{chat: true, image: media, video: media, embedding: media, rerank: media}, nil
 	}
 	for _, v := range q {
@@ -2615,7 +2619,37 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// an image, video, embedding, rerank, speech or transcription model,
+	// as /v1/models?kind= lists it, of those the key may use: a client
+	// that looks a model up by the id it was given found none and took
+	// it for gone (hanzai on Discord)
+	if o, ok := otherKindModel(r, id); ok {
+		toldModels(r, o)
+		writeJSON(w, 200, o)
+		return
+	}
 	writeError(w, provider.Chat, 404, "unknown model "+id)
+}
+
+// otherKindModel is the row /v1/models?kind=all lists for id among its
+// models that aren't chat models, each list already held to what the
+// calling key may use.
+func otherKindModel(r *http.Request, id string) (map[string]any, bool) {
+	for _, list := range []func() []map[string]any{
+		func() []map[string]any { return drawerObjects(r) },
+		func() []map[string]any { return videomakerObjects(r) },
+		func() []map[string]any { return retrievalObjects(r, catalog.ServesEmbedding) },
+		func() []map[string]any { return retrievalObjects(r, catalog.ServesRerank) },
+		func() []map[string]any { return retrievalObjects(r, catalog.ServesSpeech) },
+		func() []map[string]any { return retrievalObjects(r, catalog.ServesTranscription) },
+	} {
+		for _, o := range list() {
+			if o["id"] == id {
+				return o, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // unprefixed is the model magpie serves by an id Claude Desktop was given

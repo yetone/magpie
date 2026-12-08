@@ -3,8 +3,11 @@
 // computer or from any. A key that can manage magpie says so in its row.
 // Beside it, Advanced lets a key's agents on other computers read and
 // save Magpie Memory (Niapyaya on X), and such a key says so in its row.
+// Advanced also sets which models the key's /v1/models lists: chat
+// models alone, or image and video models too, for an app that can't ask
+// for them (hanzai on Discord).
 // The sharing key, a read-only key and Magpie Browser's can't hold
-// either, so their menus don't offer them.
+// any of them, so their menus don't offer them.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -12,11 +15,11 @@ const { fixture } = require("./fixtures/caller-keys.cjs");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
-  en: { more: "Key actions", adv: "Advanced", head: "Management API", off: "Off", local: "From this computer", any: "From any computer", tag: "Manages magpie", madeLocal: "Server can manage magpie from this computer", madeOff: "Server can't manage magpie", mem: "Magpie Memory", memTag: "Memory from any computer", memOn: "Server can read and save Magpie Memory from any computer", memOff: "Server uses Magpie Memory from this computer only" },
-  zh: { more: "密钥操作", adv: "高级", head: "管理 API", off: "关闭", local: "仅限本机", any: "任何电脑均可", tag: "可管理 magpie", madeLocal: "Server 现在可在本机管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何电脑可用记忆", memOn: "Server 现在可在任何电脑上读写 Magpie Memory", memOff: "Server 只在本机使用 Magpie Memory" },
-  "zh-TW": { more: "金鑰操作", adv: "進階", head: "管理 API", off: "關閉", local: "僅限本機", any: "任何電腦均可", tag: "可管理 magpie", madeLocal: "Server 現在可在本機管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何電腦可用記憶", memOn: "Server 現在可在任何電腦上讀寫 Magpie Memory", memOff: "Server 只在本機使用 Magpie Memory" },
-  ja: { more: "キーの操作", adv: "詳細設定", head: "管理 API", off: "オフ", local: "このコンピュータから", any: "どのコンピュータからでも", tag: "magpie を管理", madeLocal: "Server はこのコンピュータから magpie を管理できます", madeOff: "Server は magpie を管理できなくなりました", mem: "Magpie Memory", memTag: "どこからでもメモリー", memOn: "Server はどのコンピュータからでも Magpie Memory を読み書きできます", memOff: "Server はこのコンピュータでのみ Magpie Memory を使います" },
-  de: { more: "Schlüsselaktionen", adv: "Erweitert", head: "Verwaltungs-API", off: "Aus", local: "Von diesem Computer", any: "Von jedem Computer", tag: "Verwaltet magpie", madeLocal: "Server kann magpie von diesem Computer aus verwalten", madeOff: "Server kann magpie nicht mehr verwalten", mem: "Magpie Memory", memTag: "Memory von jedem Computer", memOn: "Server kann Magpie Memory von jedem Computer aus lesen und speichern", memOff: "Server nutzt Magpie Memory nur von diesem Computer aus" },
+  en: { more: "Key actions", adv: "Advanced", head: "Management API", off: "Off", local: "From this computer", any: "From any computer", tag: "Manages magpie", madeLocal: "Server can manage magpie from this computer", madeOff: "Server can't manage magpie", mem: "Magpie Memory", memTag: "Memory from any computer", memOn: "Server can read and save Magpie Memory from any computer", memOff: "Server uses Magpie Memory from this computer only", list: "Models listed", chat: "Chat models", media: "Image and video models too", listOn: "Server lists image and video models too", listOff: "Server lists chat models" },
+  zh: { more: "密钥操作", adv: "高级", head: "管理 API", off: "关闭", local: "仅限本机", any: "任何电脑均可", tag: "可管理 magpie", madeLocal: "Server 现在可在本机管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何电脑可用记忆", memOn: "Server 现在可在任何电脑上读写 Magpie Memory", memOff: "Server 只在本机使用 Magpie Memory", list: "列出的模型", chat: "对话模型", media: "也列出图像和视频模型", listOn: "Server 现在也列出图像和视频模型", listOff: "Server 只列出对话模型" },
+  "zh-TW": { more: "金鑰操作", adv: "進階", head: "管理 API", off: "關閉", local: "僅限本機", any: "任何電腦均可", tag: "可管理 magpie", madeLocal: "Server 現在可在本機管理 magpie", madeOff: "Server 不再能管理 magpie", mem: "Magpie Memory", memTag: "任何電腦可用記憶", memOn: "Server 現在可在任何電腦上讀寫 Magpie Memory", memOff: "Server 只在本機使用 Magpie Memory", list: "列出的模型", chat: "對話模型", media: "也列出圖像和影片模型", listOn: "Server 現在也列出圖像和影片模型", listOff: "Server 只列出對話模型" },
+  ja: { more: "キーの操作", adv: "詳細設定", head: "管理 API", off: "オフ", local: "このコンピュータから", any: "どのコンピュータからでも", tag: "magpie を管理", madeLocal: "Server はこのコンピュータから magpie を管理できます", madeOff: "Server は magpie を管理できなくなりました", mem: "Magpie Memory", memTag: "どこからでもメモリー", memOn: "Server はどのコンピュータからでも Magpie Memory を読み書きできます", memOff: "Server はこのコンピュータでのみ Magpie Memory を使います", list: "一覧に載せるモデル", chat: "チャットモデル", media: "画像・動画モデルも", listOn: "Server は画像・動画モデルも一覧に載せます", listOff: "Server はチャットモデルだけを一覧に載せます" },
+  de: { more: "Schlüsselaktionen", adv: "Erweitert", head: "Verwaltungs-API", off: "Aus", local: "Von diesem Computer", any: "Von jedem Computer", tag: "Verwaltet magpie", madeLocal: "Server kann magpie von diesem Computer aus verwalten", madeOff: "Server kann magpie nicht mehr verwalten", mem: "Magpie Memory", memTag: "Memory von jedem Computer", memOn: "Server kann Magpie Memory von jedem Computer aus lesen und speichern", memOff: "Server nutzt Magpie Memory nur von diesem Computer aus", list: "Gelistete Modelle", chat: "Chat-Modelle", media: "Auch Bild- und Videomodelle", listOn: "Server listet jetzt auch Bild- und Videomodelle", listOff: "Server listet nur Chat-Modelle" },
 };
 
 const keys = () => [
@@ -64,6 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const memTag = (id) => row(id).locator(".key-memory");
         const memories = () => events.filter((e) => e.action === "memory-key").map((e) => e.body);
         const admins = () => events.filter((e) => e.action === "admin-key").map((e) => e.body);
+        const listed = () => events.filter((e) => e.action === "kinds-key").map((e) => e.body);
 
         // a key that can manage magpie says so always, not only on hover
         await page.mouse.move(0, 0);
@@ -120,6 +124,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(memories().at(-1), { key: "server", memory: false });
         assert.equal((await page.locator("#status").textContent()).trim(), w.memOff);
 
+        // the models a key's /v1/models lists: chat models unless set
+        await levels("server", w.list);
+        assert.equal(await level(w.chat).getAttribute("aria-checked"), "true");
+        assert.equal(await level(w.media).getAttribute("aria-checked"), "false");
+        await level(w.media).click();
+        await page.waitForFunction((want) => document.querySelector("#status")?.textContent.trim() === want, w.listOn);
+        assert.deepEqual(listed(), [{ key: "server", kinds: true }]);
+        await levels("server", w.list);
+        assert.equal(await level(w.media).getAttribute("aria-checked"), "true");
+        await level(w.chat).click();
+        await page.waitForFunction((want) => document.querySelector("#status")?.textContent.trim() === want, w.listOff);
+        assert.deepEqual(listed().at(-1), { key: "server", kinds: false });
+
         // keys that can't hold it aren't offered it
         for (const id of ["laptop", "magpie", "ext"]) {
           await menu(id);
@@ -130,6 +147,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         assert.equal(admins().length, 2);
         assert.equal(memories().length, 2);
+        assert.equal(listed().length, 2);
         assert.deepEqual(await scrolled(), before, "a click moved the page");
 
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -249,7 +249,12 @@ transcription models with `?kind=` (`chat`, `image`, `video`,
 [`gateway.go`](../../internal/gateway/gateway.go)); without it the list is
 chat models alone, so no agent's chat picker offers an image or video
 model, and an unknown kind is a 400 (axelburks on Discord;
-`TestModelsListMediaOnlyWhenAsked`). Embedding and rerank entries are
+`TestModelsListMediaOnlyWhenAsked`). A gateway key whose owner set it
+to (`access.Key.Kinds`, "kinds-key", Advanced › Models listed; never
+the sharing key) is listed as Cherry Studio is, for an app that can't
+ask (hanzai on Discord), and `GET /v1/models/{id}` finds an image, video
+or retrieval model by its id (`otherKindModel`); both through the same
+held-key filters (`TestGatewayKeyListsImageModelsWhenSet`). Embedding and rerank entries are
 `retrievalObjects`: every on provider's `RetrievalModels` (its fetched
 list's `Serves` models and its preset's), as `provider/model`, with
 `supported_endpoint_types` `embeddings` or `jina-rerank`, less disabled

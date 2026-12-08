@@ -193,6 +193,13 @@ type Key struct {
 	// have it, as Admin (memoryOf). Agents on this computer use memory
 	// whatever it says.
 	Memory bool `json:"memory,omitempty"`
+	// Kinds lets the key's /v1/models list image, video, embedding and
+	// rerank models too without asking for them with ?kind=, as Cherry
+	// Studio is listed: for an app that can't ask and tells them from its
+	// chat models itself (hanzai on Discord). The list is chat models
+	// alone otherwise, so no agent's chat picker offers an image model.
+	// It lists only what the key may use.
+	Kinds bool `json:"kinds,omitempty"`
 	// Expires is when the key stops working (an issued key, IssueKey);
 	// zero for one that doesn't. Prune removes it a while after.
 	Expires time.Time `json:"expires,omitzero"`
@@ -338,6 +345,8 @@ type Identity struct {
 	Admin string
 	// Memory is Key.Memory, false for a key that can't have it (memoryOf).
 	Memory bool
+	// Kinds is Key.Kinds.
+	Kinds bool
 	// sum is the SHA-256 of the secret the request came with, so a
 	// connection kept open can tell the key was rotated since (Current).
 	sum [32]byte
@@ -587,6 +596,8 @@ type Change struct {
 	Admin string `json:"admin,omitempty"`
 	// Memory is what "memory-key" sets (Key.Memory).
 	Memory bool `json:"memory,omitempty"`
+	// Kinds is what "kinds-key" sets (Key.Kinds).
+	Kinds bool `json:"kinds,omitempty"`
 	// Issues is what "issuer-key" sets: the key may issue short-lived
 	// keys under itself (Key.Issues).
 	Issues bool `json:"issues,omitempty"`
@@ -780,6 +791,14 @@ func Update(action string, in Change) (string, error) {
 			keys[i].MCP = mcp
 		case "quotas-key":
 			keys[i].Quotas = in.Quotas
+		case "kinds-key":
+			// the sharing key is the one magpie writes into this
+			// computer's own agents, whose chat pickers offer every model
+			// the list gives
+			if in.Kinds && defaultKey {
+				return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, whose chat pickers offer every model listed, so it lists chat models alone: add a key of its own for an app that lists image and video models")
+			}
+			keys[i].Kinds = in.Kinds
 		case "concurrency-key":
 			if in.MaxConcurrency < 0 || in.MaxConcurrency > MaxKeyConcurrency {
 				return "", fmt.Errorf("Requests at once: a whole number from 0 to %d", MaxKeyConcurrency)
@@ -890,7 +909,7 @@ func Update(action string, in Change) (string, error) {
 		default:
 			return "", fmt.Errorf("unknown key action %q", action)
 		}
-		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "move-key" {
+		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}
