@@ -245,8 +245,8 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 				e := d + "/" + name
 				want[e] = name
 				copies[e] = copies[e] || p.Copy || projectCopies(id)
-				if specAgents[id] {
-					as[e] = l.agentNames()[name]
+				if as[e] == "" || specAgents[id] {
+					as[e] = l.nameFor(id, name)
 				}
 			}
 		}

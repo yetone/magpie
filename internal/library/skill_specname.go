@@ -150,10 +150,36 @@ func (l *Library) agentNames() map[string]string {
 // own isn't one t (or an agent reading that folder too) takes; "" when it
 // goes as it is.
 func (l *Library) nameIn(t *Target, sharers []string, name string) string {
-	if !specNamed(t, sharers) {
-		return ""
+	if specNamed(t, sharers) {
+		return l.agentNames()[name]
 	}
-	return l.agentNames()[name]
+	if as := l.nameFor(t.Agent.ID, name); as != "" {
+		return as
+	}
+	for _, id := range sharers {
+		if as := l.nameFor(id, name); as != "" {
+			return as
+		}
+	}
+	return ""
+}
+
+// nameFor gives a skill a name only when id would drop the one it has.
+// Gemini, Kimi Code, Qwen, Goose and Alma require a name but accept its
+// spelling, so a missing one takes the library's folder name (#9119).
+// Goose's shared folder is also read by Crush, which requires that match.
+func (l *Library) nameFor(id, name string) string {
+	if specAgents[id] {
+		return l.agentNames()[name]
+	}
+	switch id {
+	case "gemini", "kimi", "qwen", "goose", "alma":
+		m, ok := readMeta(skillDir(name))
+		if ok && m.Name == "" && m.FrontmatterError == "" && hasFront(filepath.Join(skillDir(name), "SKILL.md")) {
+			return name
+		}
+	}
+	return ""
 }
 
 // hasFront is whether the SKILL.md at p opens with front matter.
