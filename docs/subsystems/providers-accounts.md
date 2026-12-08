@@ -843,7 +843,15 @@ provider's own id that another is listed by (`grok-4.6` beside
 user set of the model (picks, contexts, fallbacks, routing groups'
 members and rules, the pickers' lists, every per-model setting, gateway
 keys' models through `provider.ModelMoved`) to it, but never over a value
-the user already has under the new id (`Settings.MoveModel`). Agents'
+the user already has under the new id (`Settings.MoveModel`). Job model
+picks, Searcher and SearcherThen, exact DisabledModels entries and
+AgentContexts keys follow the new id too (`moveModelJobRefs`, #9005),
+preserving a `magpie/` prefix and leaving other models, provider-only
+searchers and wildcard patterns as written. An existing context under the
+new id wins. Stores registered through `provider.OnModelID` are notified
+after the settings are saved; the memory reader updates its exact model
+pick in distill.json. Automatic picks in auto-picks.json hold provider ids
+alone and need no model move. Agents'
 files are not rewritten: an old `provider/<own id>` still resolves and is
 asked for as it is. A gateway key held to either id passes for both
 (`modelAllowed`). A group's `match` pattern is left as the user wrote it.

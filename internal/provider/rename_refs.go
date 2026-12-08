@@ -129,15 +129,8 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 			*p, changed = out, true
 		}
 	}
-	// the models picked for a job: a model's id, a group's never moves
-	for _, p := range []*string{
-		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
-		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
-		&s.CodexAutoReview, &s.CodexSubagentModel, &s.CodexCompactModel,
-		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
-		&s.GroupDraft,
-	} {
-		one(p, ref(false))
+	if mapJobModels(s, ref(false)) {
+		changed = true
 	}
 	// a searcher is a provider alone too
 	one(&s.Searcher, ref(true))
@@ -211,6 +204,24 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 				g.Members[k], grouped = to, true
 			}
 			changed = true
+		}
+	}
+	return changed
+}
+
+// mapJobModels maps the model picked for each job (a model's id; a
+// group's never moves), for a provider's rename and a model's new id alike.
+func mapJobModels(s *settings.Settings, move func(string) string) bool {
+	changed := false
+	for _, p := range []*string{
+		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
+		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
+		&s.CodexAutoReview, &s.CodexSubagentModel, &s.CodexCompactModel,
+		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
+		&s.GroupDraft,
+	} {
+		if n := move(*p); n != *p {
+			*p, changed = n, true
 		}
 	}
 	return changed

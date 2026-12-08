@@ -351,7 +351,11 @@ further (`State.Since`), unless a range is picked.
   conversation older than 30 days was read again every hour
   (`TestOldConversationReadOnce`). It is written through temp-and-rename
   under a file lock; an unreadable file runs nothing
-  (`TestUnreadableStateRunsNothing`).
+  (`TestUnreadableStateRunsNothing`). A model's listed id changed through
+  `provider.SetModelID` also updates this exact model pick through
+  `provider.OnModelID` (`TestModelIDMovesMemoryReader`, #9005), preserving
+  its `magpie/` prefix and leaving another model or an unreadable state
+  alone.
 - `Keep` runs 5 minutes after a backend starts, then hourly
   (`keepDistilling`, started by `keepMemory` in
   `internal/gui/memory_distill.go`). Every backend starts it: the app's,
