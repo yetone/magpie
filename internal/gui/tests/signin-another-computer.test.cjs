@@ -153,7 +153,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.goto("http://magpie.test/?view=providers");
             // no provider yet: the Add sheet is open on its own
             const sheet = page.locator("#addSheet");
-            await sheet.locator(`.tile[data-pick="${tile}"]`).click();
+            await sheet.locator(`.tile[data-pick="${tile}"] .n`).click();
             const box = sheet.locator(".signing");
             const away = box.locator("button.another-computer");
             // Claude's ban warning, or ChatGPT's ask of where, comes

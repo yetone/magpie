@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const sheet = await addSheet(page);
       // beside the built-in Antigravity tile, which has the same short name
       const tile = sheet.locator('.tile[title*="local agy CLI"]');
-      await tile.click();
+      await tile.locator(".n").click();
       let box = sheet.locator(".signing");
       await box.waitFor();
       assert.equal((await box.locator(".n").textContent()).trim(), await tr(page, "{name} accounts can be suspended", { name: plugin.name }));
@@ -125,7 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const move = page.locator("#movable .agy-move");
     await move.waitFor();
     assert.ok(!(await move.innerText()).includes(L.en.risk), `said again beside an account: ${await move.innerText()}`);
-    await (await addSheet(page)).locator('.tile[title*="local agy CLI"]').click();
+    await (await addSheet(page)).locator('.tile[title*="local agy CLI"] .n').click();
     for (let i = 0; i < 300 && !asked.length; i++) await page.waitForTimeout(50);
     assert.deepEqual(asked, ["agy-cli"]);
     assert.ok(!(await page.locator("#addSheet").textContent()).includes(L.en.risk));

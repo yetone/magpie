@@ -62,7 +62,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=providers");
       await page.locator("#addProvider").click();
       const sheet = page.locator("#addSheet");
-      await sheet.locator('.tile[data-pick="Factory"]').click();
+      await sheet.locator('.tile[data-pick="Factory"] .n').click();
       const box = sheet.locator(".signing");
       await box.locator("button", { hasText: w.anyway }).click();
       const link = box.locator(".signlink");

@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.match(await global.getAttribute("title"), w.globalTitle);
 
       const before = await scrolls(page);
-      await cn.click();
+      await cn.locator(".n").click();
       const box = sheet.locator(".signing");
       await box.waitFor();
       assert.equal(await scrolls(page), before, "the click moved nothing");

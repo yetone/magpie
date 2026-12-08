@@ -64,7 +64,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.waitFor();
 
         // Cancel leaves it unasked
-        await row.click();
+        await row.locator(".n").click();
         let box = sheet.locator(".signing");
         await box.waitFor();
         await box.locator("button", { hasText: w.cancel }).click();
@@ -72,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(asked.length, 0);
 
         const before = await scrolls(page);
-        await row.click();
+        await row.locator(".n").click();
         box = sheet.locator(".signing");
         await box.waitFor();
         assert.equal(await scrolls(page), before, "the click moved nothing");

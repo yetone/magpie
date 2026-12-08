@@ -109,7 +109,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Factory, two ways: still one click to its device code, no picker;
         // its other way is the key link it had, with no "Other ways" beside it
         asked.length = 0;
-        await sheet.locator('.tile[data-pick="Factory"]').click();
+        await sheet.locator('.tile[data-pick="Factory"] .n').click();
         await box.locator("button", { hasText: w.anyway }).click();
         await box.locator(".devcode code", { hasText: "ABCD-EFGH" }).waitFor();
         assert.deepEqual(signins(), [{ provider: "factory", method: 0, inputs: {} }]);

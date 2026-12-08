@@ -99,7 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Cursor keeps both its accounts, not "signed in" to one
         const cursor = sheet.locator('.tile[data-pick="Cursor"]');
-        assert.equal(await cursor.locator(".cnt").innerText(), "2");
+        const count = cursor.locator(".cnt");
+        await count.waitFor();
+        assert.equal(await count.textContent(), "2");
         assert.ok(!(await cursor.getAttribute("title")).includes(w.signedIn), "Cursor reads as keeping one account");
 
         // ZCode: the site, then that site's way, no picker; tried again,
@@ -119,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Factory: warned, its one way, the code to copy
         asked.length = 0;
-        await sheet.locator('.tile[data-pick="Factory"]').click();
+        await sheet.locator('.tile[data-pick="Factory"] .n').click();
         // and its API keys, which its plugin keeps (factory_key.go)
         await box.locator("button", { hasText: w.key }).waitFor();
         await box.locator("button", { hasText: w.anyway }).click();

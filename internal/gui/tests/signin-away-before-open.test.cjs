@@ -92,7 +92,7 @@ async function open(browser, width, lang, id, have, linkOnly) {
   await page.locator("#providers .row[data-id]").first().waitFor();
   await page.locator("#addProvider").click();
   const sheet = page.locator("#addSheet");
-  await sheet.locator(`.tile[data-pick="${id === "claude" ? "Claude" : "ChatGPT"}"]`).click();
+  await sheet.locator(`.tile[data-pick="${id === "claude" ? "Claude" : "ChatGPT"}"] .n`).click();
   return { ctx, page, sheet, box: sheet.locator(".signing"), errors, posts };
 }
 

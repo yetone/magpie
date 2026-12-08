@@ -69,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.evaluate(() => accountPlan({ agent: "mimo-app", plan: "Free" })), w.plan);
 
         const top = await page.evaluate(() => window.scrollY);
-        await row.click();
+        await row.locator(".n").click();
         const box = sheet.locator(".signing");
         await box.waitFor();
         assert.equal(await box.locator(".n").textContent(), w.title);

@@ -72,14 +72,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const row = sheet.locator(`.tile[data-pick="${w[which].replace(/\s*\([^()]*\)$/, "")}"]`);
           await row.waitFor();
 
-          await row.click();
+          await row.locator(".n").click();
           let box = sheet.locator(".signing");
           await box.waitFor();
           await box.locator("button", { hasText: w.cancel }).click();
           await box.waitFor({ state: "detached" });
           assert.equal(asked.length, 0);
 
-          await row.click();
+          await row.locator(".n").click();
           box = sheet.locator(".signing");
           await box.waitFor();
           assert.equal(await box.locator(".n").textContent(), w.title(w[which]));

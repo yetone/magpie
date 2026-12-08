@@ -98,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const sheet = page.locator("#addSheet");
 
       // the built-in: the key field, hidden, beside a link to the keys page
-      await sheet.locator('.tile[data-pick="Command Code"]').click();
+      await sheet.locator('.tile[data-pick="Command Code"] .n').click();
       let box = sheet.locator(".signing");
       await box.locator("button", { hasText: w.anyway }).click();
       await box.getByText(w.say).waitFor();
