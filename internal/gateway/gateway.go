@@ -9669,7 +9669,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	defer func() { u.add(sniff.usage().advisedAs(advisor)) }()
 	var tidy *chatTidy
 	if proto == provider.Chat && sse {
-		tidy = &chatTidy{}
+		tidy = &chatTidy{object: p.Account != nil && p.Account.Agent == "copilot"}
 	}
 	// calls a model wrote into its text are made calls (textcalls.go)
 	var written interface {
