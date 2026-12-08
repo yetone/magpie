@@ -55,7 +55,11 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 			if t.Skills == "" || t.indexed() || t.Unreached != nil || !s.gives(t.Agent.ID) {
 				continue
 			}
-			p := filepath.Join(t.Skills, s.Name)
+			p := skillPath(t, s.Name)
+			// A copy from before Crush's matching folders may hold an edit.
+			if _, err := os.Lstat(p); os.IsNotExist(err) {
+				p = filepath.Join(t.Skills, s.Name)
+			}
 			// an agent in WSL linked to magpie's copy there: an edit made
 			// through the link is in that copy (wsl_skills.go)
 			if t.Store != "" && ours(p, s.Name) && linked(p) {
@@ -111,6 +115,16 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 				l.untouched[p] = true
 			case !sameAsLibrary(p, lib):
 				edits = append(edits, edit{agent, p, at})
+			}
+		}
+		// An interrupted Crush migration may leave both entries. Read the
+		// older folder too before syncSkills removes it.
+		for _, t := range targets {
+			if baseID(t) != "crush" || t.Skills == "" || t.Unreached != nil || !s.gives(t.Agent.ID) {
+				continue
+			}
+			if old := filepath.Join(t.Skills, s.Name); old != skillPath(t, s.Name) {
+				other(t.Agent.ID, old)
 			}
 		}
 		// the shared copy (#4958), in ~/.agents/skills where no link could

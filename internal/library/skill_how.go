@@ -185,7 +185,7 @@ func (l *Library) behind(targets []*Target) map[string][]string {
 			if !s.gives(t.Agent.ID) {
 				continue
 			}
-			p := filepath.Join(t.Skills, s.Name)
+			p := skillPath(t, s.Name)
 			if !ours(p, s.Name) || linked(p) {
 				continue
 			}

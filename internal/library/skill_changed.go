@@ -162,7 +162,7 @@ func (l *Library) editState(s *Skill, targets []*Target) (edited, known bool) {
 		if t.Skills == "" || t.indexed() || !s.gives(t.Agent.ID) {
 			continue
 		}
-		p := filepath.Join(t.Skills, s.Name)
+		p := skillPath(t, s.Name)
 		if !ours(p, s.Name) || linked(p) {
 			continue
 		}

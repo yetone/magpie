@@ -2,7 +2,6 @@ package library
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 )
@@ -45,7 +44,7 @@ func sameNameSkills(l *Library) []SameNameSkill {
 			continue
 		}
 		for _, s := range l.Skills {
-			p := filepath.Join(t.Skills, s.Name)
+			p := skillPath(t, s.Name)
 			if _, err := os.Lstat(p); err != nil {
 				continue
 			}

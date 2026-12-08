@@ -307,7 +307,7 @@ func (l *Library) routedFor(t *Target, sharers []string, cp bool, inShared func(
 		}
 		// the agent's own skill by that name, or one blocked, stays as it
 		// is: the user settles it as with the router off
-		q := filepath.Join(t.Skills, s.Name)
+		q := skillPath(t, s.Name)
 		if l.blocked(q) {
 			continue
 		}

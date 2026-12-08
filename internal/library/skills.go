@@ -319,10 +319,34 @@ func ours(p, name string) bool {
 		return false
 	}
 	if fi.IsDir() {
-		_, err := os.Stat(filepath.Join(p, marker))
-		return err == nil
+		b, err := os.ReadFile(filepath.Join(p, marker))
+		if err != nil {
+			return false
+		}
+		line, _, _ := strings.Cut(string(b), "\n")
+		from, ok := strings.CutPrefix(strings.TrimSpace(line), "copied from ")
+		from = strings.TrimSuffix(from, " by magpie, and copied again when it changes")
+		// A renamed folder can also be another library skill's name.
+		from = filepath.FromSlash(strings.ReplaceAll(from, "\\", "/"))
+		return ok && samePlace(filepath.Base(from), name)
 	}
 	return false
+}
+
+// marked is whether p is a folder holding magpie's mark, whichever
+// library skill the mark names. A list of what isn't magpie's leaves out
+// such a copy even where its folder isn't the skill's name (Crush's
+// matching folder, skill_specname.go).
+func marked(p string) bool {
+	if _, ok := linkTarget(p); ok {
+		return false
+	}
+	fi, err := os.Lstat(p)
+	if err != nil || linkEntry(fi) || !fi.IsDir() {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(p, marker))
+	return err == nil
 }
 
 // samePlace is whether two paths name one place: on Windows, where a
@@ -900,7 +924,22 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 	var mine []string
 	for _, name := range a.Skills {
 		s := l.skill(name)
-		p := filepath.Join(t.Skills, name)
+		p := skillPath(t, name)
+		// An older Crush entry used the library's folder name. takeEdits
+		// has read its edits before this sync replaces it.
+		old := filepath.Join(t.Skills, name)
+		if old != p && ours(old, name) {
+			if l.blocked(old) {
+				mine = append(mine, name)
+				continue
+			}
+			if err := unlink(old); err != nil {
+				res.fail(id, "skill:"+name, err)
+				mine = append(mine, name)
+				continue
+			}
+			res.changed(id)
+		}
 		if l.blocked(p) {
 			mine = append(mine, name)
 			continue
@@ -928,7 +967,7 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			}
 			continue
 		}
-		p := filepath.Join(t.Skills, s.Name)
+		p := skillPath(t, s.Name)
 		if l.blocked(p) {
 			if !slices.Contains(mine, s.Name) {
 				mine = append(mine, s.Name)
@@ -2761,7 +2800,7 @@ func takeLibrary(l *Library, ss []*Skill, t *Target) error {
 	others := sharing(t)
 	for _, s := range ss {
 		name := s.Name
-		p := filepath.Join(t.Skills, name)
+		p := skillPath(t, name)
 		if _, err := os.Lstat(p); err == nil && !ours(p, name) && realDir(p) != realDir(skillDir(name)) {
 			if _, err := setAside(t.Agent.ID, p); err != nil {
 				return err
@@ -2959,7 +2998,7 @@ func foundSkills(l *Library) []FoundSkill {
 			// one found there
 			// and the skill router's entry and slash stubs are magpie's own
 			// (skill_router.go)
-			if strings.HasPrefix(name, ".") || ours(p, name) && (f == nil || f.Library == "") || l.skill(name) != nil || !nameRe.MatchString(name) ||
+			if strings.HasPrefix(name, ".") || (ours(p, name) || marked(p)) && (f == nil || f.Library == "") || l.skill(name) != nil || !nameRe.MatchString(name) ||
 				routerOurs(p) {
 				continue
 			}

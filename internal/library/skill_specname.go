@@ -24,6 +24,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // specAgents are the agents that drop a skill whose SKILL.md names it
@@ -169,10 +171,19 @@ func (l *Library) nameIn(t *Target, sharers []string, name string) string {
 // spelling, so a missing one takes the library's folder name (#9119).
 // Goose's shared folder is also read by Crush, which requires that match.
 func (l *Library) nameFor(id, name string) string {
+	if strings.HasPrefix(id, "crush@") {
+		id = "crush"
+	}
 	if specAgents[id] {
 		return l.agentNames()[name]
 	}
 	switch id {
+	case "crush":
+		m, ok := readMeta(skillDir(name))
+		if ok && m.FrontmatterError == "" && hasFront(filepath.Join(skillDir(name), "SKILL.md")) &&
+			(!crushNameOK(m.Name) || !strings.EqualFold(m.Name, crushFolder(name))) {
+			return crushFolder(name)
+		}
 	case "gemini", "kimi", "qwen", "goose", "alma":
 		m, ok := readMeta(skillDir(name))
 		if ok && m.Name == "" && m.FrontmatterError == "" && hasFront(filepath.Join(skillDir(name), "SKILL.md")) {
@@ -180,6 +191,31 @@ func (l *Library) nameFor(id, name string) string {
 		}
 	}
 	return ""
+}
+
+var crushNamePattern = lazyre.New(`^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$`)
+
+func crushNameOK(name string) bool {
+	return len(name) <= 64 && crushNamePattern.MatchString(name)
+}
+
+// Crush requires the name and folder to match, ignoring case (Crush
+// 23a91682b0, internal/skills/skills.go, Validate). Invalid folder names
+// get a stable tag so pdf_tools and pdf-tools keep separate copies.
+func crushFolder(name string) string {
+	if crushNameOK(name) {
+		return name
+	}
+	return taggedName(specName(name), name)
+}
+
+// skillPath is the agent's entry for the library name, including Crush's
+// matching folder. Applied keeps the library name for edits and removal.
+func skillPath(t *Target, name string) string {
+	if baseID(t) == "crush" {
+		name = crushFolder(name)
+	}
+	return filepath.Join(t.Skills, name)
 }
 
 // hasFront is whether the SKILL.md at p opens with front matter.
