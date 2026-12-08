@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -50,7 +51,7 @@ func groupSavings(now time.Time) map[string]groupSaving {
 	if savings.out != nil && now.Sub(savings.at) >= 0 && now.Sub(savings.at) < savingsKept {
 		return savings.out
 	}
-	out := sumSavings(usage.Week.Since(now), dearMembers(now), nil)
+	out := sumSavings(usage.Week.Since(now), dearNow(now), nil)
 	savings.at, savings.out = now, out
 	return out
 }
@@ -65,6 +66,7 @@ type dear struct {
 // dearMembers is the priciest member of each group with two or more
 // members of a known price, by its price now, by the group's id.
 func dearMembers(now time.Time) map[string]dear {
+	dearPasses.Add(1)
 	set := settings.Shared()
 	dearest := map[string]dear{}
 	for _, g := range provider.Groups() {
@@ -211,7 +213,9 @@ func savedLocked(now time.Time, p usage.Period) (routingSaving, map[string]*save
 		}
 	}
 	since := p.Since(now)
-	dearest := dearMembers(now)
+	// the priciest members as every period and the trace priced them this
+	// minute: each period's reading priced every group's members again
+	dearest := dearNow(now)
 	days := map[string]*daySaved{}
 	byGroup := map[string]map[string]*[2]float64{} // id → day → [cost, alone]
 	proofs := map[string]*savedProof{}
@@ -313,8 +317,13 @@ func pricier(a, b catalog.Price) bool {
 	return a.Input > b.Input
 }
 
+// dearPasses counts dearMembers' passes, for a test.
+var dearPasses atomic.Int64
+
 // routeDear is dearMembers kept a minute for the Routing page's trace,
-// priced on every poll, a second or two apart (routeAlone).
+// priced on every poll, a second or two apart (routeAlone), and for each
+// period's savings and the groups' (savedLocked, groupSavings): read
+// only.
 var routeDear struct {
 	sync.Mutex
 	at time.Time
