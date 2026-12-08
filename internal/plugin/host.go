@@ -509,6 +509,9 @@ type host struct {
 	proxyAt time.Time
 	// addr is the gateway's address the host was told (hostAddr)
 	addr string
+	// started is when its child was started; zero in the tests' fake
+	// hosts (staleWait)
+	started time.Time
 	// output is the child's stdout and stderr, read apart from its Wait,
 	// and waited gives what that Wait said; both are nil in the tests'
 	// fake hosts, which have no child
@@ -641,6 +644,9 @@ type Loaded struct {
 	Tools []Tool `json:"tools,omitempty"`
 	// Searches are the web search APIs its search hook gives (search.go)
 	Searches []SearchDef `json:"searches,omitempty"`
+	// Files are, for a plugin added by its path, the files of its folder
+	// the host loaded as modules (withFiles in host.js); none is unknown
+	Files []string `json:"files,omitempty"`
 }
 
 // Clash is a provider id more than one plugin signs in to. The host runs
@@ -1114,9 +1120,18 @@ func get(ctx context.Context) (*host, error) {
 // getLocked requires hostMu. Gateway hooks bound both the lock wait and
 // startup with their request-hook budget.
 func getLocked(ctx context.Context) (*host, error) {
-	if hostStale.Swap(false) && current != nil {
-		go current.retire()
-		current = nil
+	if current == nil {
+		hostStale.Store(false)
+	} else if hostStale.Load() {
+		if wait := staleWait(current); wait > 0 {
+			// the plugins keep changing: this host goes on until it has
+			// lived its wait (staleWait), then the change is taken
+			staleLater(wait)
+		} else if hostStale.Swap(false) {
+			staleRetired(current)
+			go current.retire()
+			current = nil
+		}
 	}
 	if current != nil && current.alive() && current.proxyMoved() {
 		go current.retire()
@@ -1131,6 +1146,97 @@ func getLocked(ctx context.Context) (*host, error) {
 	}
 	current = h
 	return h, nil
+}
+
+// stale counts the hosts in a row a change to the plugins replaced
+// young (staleRetired), and holds the timer that takes a change once the
+// host has lived its wait (staleLater). Under hostMu.
+var stale struct {
+	n     int
+	timer *time.Timer
+}
+
+// staleYoung is how long after its wait a host must have lived for its
+// replacement not to count as one more in a row; staleFloor is the first
+// wait, from the third host in a row on, doubled each one after, up to
+// staleCap. A var for the tests.
+var (
+	staleYoung = 15 * time.Second
+	staleFloor = 5 * time.Second
+	staleCap   = 5 * time.Minute
+)
+
+// staleNeed is how long a host must live before a change to the plugins
+// replaces it, after n hosts in a row replaced young: none for the first
+// two, so an edit to a plugin is taken at once.
+func staleNeed(n int) time.Duration {
+	if n < 2 {
+		return 0
+	}
+	d := staleFloor
+	for i := 2; i < n && d < staleCap; i++ {
+		d *= 2
+	}
+	return min(d, staleCap)
+}
+
+// staleWait is how much longer h goes on before a change to the plugins
+// replaces it. A plugin that writes into its own files as it starts, or
+// anything else that changes them each time the host starts, had a new
+// host started every few seconds for as long as magpie ran, every other
+// plugin with it (lzyleo on Discord). A host not started here (the
+// tests' fakes) has none.
+func staleWait(h *host) time.Duration {
+	if h.started.IsZero() {
+		return 0
+	}
+	return staleNeed(stale.n) - time.Since(h.started)
+}
+
+// staleRetired counts h, replaced by a change to the plugins.
+func staleRetired(h *host) {
+	if !h.started.IsZero() && time.Since(h.started) < staleNeed(stale.n)+staleYoung {
+		stale.n++
+	} else {
+		stale.n = 0
+	}
+	if stale.timer != nil {
+		stale.timer.Stop()
+		stale.timer = nil
+	}
+}
+
+// staleLater takes the change to the plugins once wait has passed, the
+// host asked for again then.
+func staleLater(wait time.Duration) {
+	if stale.timer != nil {
+		return
+	}
+	log.Printf("plugin: the plugins keep changing (%d hosts in a row); the next host starts in %s", stale.n, wait.Round(time.Second))
+	var t *time.Timer
+	t = time.AfterFunc(wait, func() {
+		hostMu.Lock()
+		mine := stale.timer == t
+		if mine {
+			stale.timer = nil
+		}
+		hostMu.Unlock()
+		if mine {
+			changed()
+		}
+	})
+	stale.timer = t
+}
+
+// staleStop forgets the hosts replaced in a row, and the change waiting.
+func staleStop() {
+	hostMu.Lock()
+	if stale.timer != nil {
+		stale.timer.Stop()
+		stale.timer = nil
+	}
+	stale.n = 0
+	hostMu.Unlock()
 }
 
 func start(ctx context.Context) (*host, error) {
@@ -1228,6 +1334,8 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 			}
 		}()
 	}
+	// what the host is about to load from, for noteFiles to rebase on
+	seen, seenParts := seenStampParts()
 	// the host outlives the request that started it
 	proxy := hostProxy(env()) // what bunCommand gives it
 	cmd := bunCommand(context.Background(), bun, settings.Dir(), "run", "--preload", opens, js)
@@ -1274,6 +1382,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		cancel:   hcancel,
 		proxy:    proxy,
 		proxyAt:  time.Now(),
+		started:  time.Now(),
 		addr:     addr,
 		output:   output,
 		waited:   waited,
@@ -1299,6 +1408,8 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		Target  string         `json:"target"`
 		Options map[string]any `json:"options,omitempty"`
 		Gateway string         `json:"gateway,omitempty"`
+		// Path asks the host which of its files it loaded (Loaded.Files)
+		Path bool `json:"path,omitempty"`
 	}
 	var items []item
 	var held []Loaded
@@ -1316,7 +1427,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 			held = append(held, Loaded{Spec: e.Spec, Error: why})
 			continue
 		}
-		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options), Gateway(Target(e.Spec))})
+		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options), Gateway(Target(e.Spec)), IsPath(e.Spec)})
 	}
 	var res struct {
 		Plugins []Loaded `json:"plugins"`
@@ -1353,6 +1464,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	}
 	res.Plugins = append(res.Plugins, held...)
 	h.loaded = res.Plugins
+	noteFiles(res.Plugins, seen, seenParts, h.started)
 	noteLoaded(res.Plugins)
 	noteHanded(opts)
 	noteTools(res.Plugins)

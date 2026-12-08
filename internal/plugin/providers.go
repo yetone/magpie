@@ -1174,6 +1174,10 @@ func Answered() bool {
 // folder as it went, or in the next test's, while that one signed in
 // (#2449).
 func Settle() {
+	// no change to the plugins waits to start a host (staleLater), and
+	// the next test's path plugins are looked at whole until loaded
+	staleStop()
+	forgetFiles()
 	provMu.Lock()
 	provSettling = true
 	// a listing waiting its turn (relistWait) is not waited for

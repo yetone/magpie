@@ -3,8 +3,10 @@ package plugin
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,25 +32,65 @@ var pathsSeen struct {
 	sync.Mutex
 	at    time.Time
 	list  string // plugins.json's stamp the paths were found under
+	files int    // hostFiles.gen they were found under
 	stamp string
+	parts map[string]string // each plugin's part of stamp, by spec
+}
+
+// hostFiles are, for each plugin added by its path, the files of its
+// folder the last host to load it loaded as modules (Loaded.Files): the
+// plugin's code. Only they, and its package.json, are looked at for an
+// edit. Its folder holds more than its code: a plugin writes its own
+// files there as it runs (the data its panel reads, a cache), and when
+// every file was looked at, such a write started the host again, which
+// ran the plugin, which wrote it again, every few seconds for hours,
+// every other plugin started again with it (lzyleo on Discord). A plugin
+// not loaded yet, or one that didn't load, has every file looked at.
+var hostFiles struct {
+	sync.Mutex
+	of  map[string][]string
+	gen int
+}
+
+// forgetFiles forgets what every host loaded (hostFiles).
+func forgetFiles() {
+	hostFiles.Lock()
+	if len(hostFiles.of) > 0 {
+		hostFiles.of = nil
+		hostFiles.gen++
+	}
+	hostFiles.Unlock()
 }
 
 // seenStamp is what the host loaded the plugins from: plugins.json and
 // what is installed (listStamp), and the files of the plugins added by
 // their path.
-func seenStamp() string { return listStamp() + "|" + pathsStamp() }
+func seenStamp() string { s, _ := seenStampParts(); return s }
+
+// seenStampParts is seenStamp and each path plugin's part of it.
+func seenStampParts() (string, map[string]string) {
+	ps, parts := pathsStampParts()
+	return listStamp() + "|" + ps, parts
+}
 
 // pathsStamp is the files of every plugin on in plugins.json that was
 // added by its path: their names, times and sizes. Walked at most once a
-// pathsEvery, unless plugins.json changed since.
-func pathsStamp() string {
+// pathsEvery, unless plugins.json or what the host loaded changed since.
+func pathsStamp() string { s, _ := pathsStampParts(); return s }
+
+func pathsStampParts() (string, map[string]string) {
 	ls := listStamp()
+	hostFiles.Lock()
+	gen := hostFiles.gen
+	own := maps.Clone(hostFiles.of)
+	hostFiles.Unlock()
 	pathsSeen.Lock()
 	defer pathsSeen.Unlock()
-	if pathsSeen.list == ls && time.Since(pathsSeen.at) < pathsEvery {
-		return pathsSeen.stamp
+	if pathsSeen.list == ls && pathsSeen.files == gen && time.Since(pathsSeen.at) < pathsEvery {
+		return pathsSeen.stamp, pathsSeen.parts
 	}
 	var b strings.Builder
+	parts := map[string]string{}
 	for _, e := range list().Plugins {
 		if e.Off || !IsPath(e.Spec) {
 			continue
@@ -60,16 +102,114 @@ func pathsStamp() string {
 		root := Target(e.Spec)
 		files, err := onPath(root, "walk", func() (string, error) {
 			var w strings.Builder
-			stampPath(&w, root)
+			if fs, ok := own[e.Spec]; ok {
+				stampFiles(&w, root, fs)
+			} else {
+				stampPath(&w, root)
+			}
 			return w.String(), nil
 		})
+		var part strings.Builder
 		if err != nil || Held(root) != "" {
-			fmt.Fprintf(&b, "%s\x00held\n", root)
+			fmt.Fprintf(&part, "%s\x00held\n", root)
 		}
-		b.WriteString(files)
+		part.WriteString(files)
+		parts[e.Spec] = part.String()
+		b.WriteString(part.String())
 	}
-	pathsSeen.at, pathsSeen.list, pathsSeen.stamp = time.Now(), ls, b.String()
-	return pathsSeen.stamp
+	pathsSeen.at, pathsSeen.list, pathsSeen.files, pathsSeen.stamp, pathsSeen.parts = time.Now(), ls, gen, b.String(), parts
+	return pathsSeen.stamp, pathsSeen.parts
+}
+
+// stampFiles writes the files the host loaded of the plugin at root to b,
+// with its package.json, which says what is loaded: a file gone is a
+// change too.
+func stampFiles(b *strings.Builder, root string, files []string) {
+	b.WriteString("loaded;")
+	if st, err := os.Stat(root); err == nil && st.IsDir() {
+		files = append([]string{filepath.Join(root, "package.json")}, files...)
+	}
+	for _, p := range files {
+		fi, err := os.Stat(p)
+		if err != nil {
+			fmt.Fprint(b, p, ":gone;")
+			continue
+		}
+		fmt.Fprint(b, p, ":", fi.ModTime().UnixNano(), ":", fi.Size(), ";")
+	}
+}
+
+// noteFiles keeps the files each path plugin's host loaded (hostFiles),
+// from the plugins a host just loaded (init's answer). The host was
+// started at since, from the plugins as before stamped them. When what
+// is looked at changes, so does the stamp, though nothing was edited:
+// the stamp magpie has seen is then taken anew, as long as nothing else
+// changed (plugins.json, what is installed, the other path plugins) and
+// none of the files the host loaded was written since it started, so an
+// edit made while it loaded still starts it again.
+func noteFiles(ls []Loaded, before string, beforeParts map[string]string, since time.Time) {
+	moved := map[string]bool{}
+	hostFiles.Lock()
+	for _, l := range ls {
+		if !IsPath(l.Spec) {
+			continue
+		}
+		was, known := hostFiles.of[l.Spec]
+		if l.Error != "" || len(l.Files) == 0 {
+			if known {
+				delete(hostFiles.of, l.Spec)
+				moved[l.Spec] = true
+			}
+			continue
+		}
+		if !known || !slices.Equal(was, l.Files) {
+			if hostFiles.of == nil {
+				hostFiles.of = map[string][]string{}
+			}
+			hostFiles.of[l.Spec] = slices.Clone(l.Files)
+			moved[l.Spec] = true
+		}
+	}
+	if len(moved) > 0 {
+		hostFiles.gen++
+	}
+	hostFiles.Unlock()
+	if len(moved) == 0 || before == "" {
+		return
+	}
+	for _, l := range ls {
+		if !moved[l.Spec] {
+			continue
+		}
+		fs := l.Files
+		if st, err := os.Stat(Target(l.Spec)); err == nil && st.IsDir() {
+			fs = append([]string{filepath.Join(Target(l.Spec), "package.json")}, fs...)
+		}
+		for _, f := range fs {
+			if fi, err := os.Stat(f); err == nil && !fi.ModTime().Before(since) {
+				return
+			}
+		}
+		if len(l.Files) == 0 {
+			return // every file is looked at again: one written meanwhile can't be told from an edit
+		}
+	}
+	now, nowParts := seenStampParts()
+	beforeList, _, _ := strings.Cut(before, "|")
+	nowList, _, _ := strings.Cut(now, "|")
+	if beforeList != nowList || len(beforeParts) != len(nowParts) {
+		return
+	}
+	for spec, p := range nowParts {
+		if w, ok := beforeParts[spec]; !ok || !moved[spec] && w != p {
+			return
+		}
+	}
+	listSeen.Lock()
+	if listSeen.set && listSeen.stamp == before {
+		listSeen.stamp = now
+	}
+	listSeen.Unlock()
 }
 
 // stampPath writes root's files to b: root itself when it is a file, else
