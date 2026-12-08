@@ -1257,6 +1257,18 @@ test that reaches it, not only the new feature's own.**
   them where the binary isn't (mote has no opencode).
 - Seen 1× (2026-12-04).
 
+**A deferred write keeps the destination it was armed for.**
+- redact's redact-sent save waits 5s on a timer and wrote wherever the
+  package-level path pointed when it fired. Each gateway test points it
+  at its own HOME, so an earlier test's timer wrote into a later test's
+  folder during its cleanup. That red was filed three times (#9474, #9485,
+  #9506, plus 920c7a474c's body) before aa395d6eaf (12-09) fixed it.
+  testenv.TempDir's goroutine dump had named the writer
+  (sentChanged.func1 -> FlushSent) on the first red.
+- A timer, a debounce or a background flush takes its path when it is
+  armed. When a global it reads changes, it is stopped or written first.
+- Seen 1× (2026-12-09).
+
 ## Red tests and releases
 
 **An injection that turns the old test red shows the cause could happen,
