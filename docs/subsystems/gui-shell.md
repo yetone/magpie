@@ -243,12 +243,15 @@ them, reasoning and tool-call arguments included (Archivemylife on X), from
 its first output of any kind to its end: the earlier of its first content
 (`TTFT`) and its first sign of reasoning (`FirstReasoning`). That sign is
 `firstToken.reasoningMs` in [`ttft.go`](../../internal/gateway/ttft.go), in
-every protocol: a Responses reasoning item's start, an Anthropic thinking
-or redacted-thinking block's start, sealed thinking, or reasoning deltas
-spread over 100 ms or more (deltas that came at once are a buffered burst
-and tell none). A summary is no sign (`summaryPart`: a Responses reasoning
-summary's words, a Gemini thought, or one translated from another protocol,
-`summarized`), as it is written after some of the reasoning it sums up
+every protocol: a Responses reasoning item's start, whose `encrypted_content`
+seals it only when nothing of its reasoning follows the start (`started`; a
+translated reply trusts none of it, as below); an
+Anthropic thinking or redacted-thinking block's start; sealed thinking that
+came whole; or reasoning deltas spread over 100 ms or more (deltas that came
+at once are a buffered burst and tell none). A summary is no sign
+(`summaryPart`: a Responses reasoning summary's words, a Gemini thought, or
+one translated from another protocol, `summarized`), as it is written after
+some of the reasoning it sums up
 (#1463). When the stream didn't show the reasoning being written, the
 gateway records `FirstReasoning` as the time the request went to the
 vendor (netTrace's last write, `firstToken.reasonedFrom`), the earliest the
@@ -257,7 +260,8 @@ reasoning could have begun, so all its output counts over the whole wait
 model read many times its pace, and its replies with no sign and no text,
 over half of them, told none). That is `unseenReasoning`: reasoning the
 vendor counted with no sign of when (none streamed, a summary, deltas that
-came at once), sealed thinking that came first, or deltas with no thinking
+came at once), sealed thinking that came whole (or an item's start that then
+showed nothing of its reasoning), or deltas with no thinking
 block or reasoning item begun before them that showed under one byte per
 counted reasoning token (a summary passed on as plain reasoning, as the
 agy-cli plugin's Gemini thoughts are; raw reasoning is about 3). In a
