@@ -284,7 +284,7 @@ func (p *passkeyPage) signInOptions(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, map[string]any{
 		"challenge":        base64.RawURLEncoding.EncodeToString(ch),
 		"timeout":          int(challengeLife / time.Millisecond),
-		"userVerification": "preferred",
+		"userVerification": "required",
 	})
 }
 
@@ -489,7 +489,7 @@ func (p *passkeyPage) routes() http.Handler {
 			},
 			"pubKeyCredParams":       params,
 			"excludeCredentials":     exclude,
-			"authenticatorSelection": map[string]string{"residentKey": "required", "userVerification": "preferred"},
+			"authenticatorSelection": map[string]string{"residentKey": "required", "userVerification": "required"},
 			"attestation":            "none",
 			"timeout":                int(challengeLife / time.Millisecond),
 		})

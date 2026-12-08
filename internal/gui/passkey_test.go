@@ -401,6 +401,7 @@ func TestPasskeySignInChecksEachPart(t *testing.T) {
 		{"sent from another origin", nil, func(as *assertion) { as.sentFrom = other }},
 		{"another site's rpId", func(as *assertion) { as.rpID = "evil.example.test" }, nil},
 		{"no user present", func(as *assertion) { as.flags = flagUV }, nil},
+		{"no user verified", func(as *assertion) { as.flags = flagUP }, nil},
 		{"a signature over other data", nil, func(as *assertion) { as.cdj = append(as.cdj[:len(as.cdj)-1], `,"other":1}`...) }},
 		{"a broken signature", nil, func(as *assertion) { as.sig[len(as.sig)/2] ^= 1 }},
 		{"a count that went back", nil, func(as *assertion) {
@@ -485,6 +486,10 @@ func TestPasskeyRegistrationChecksEachPart(t *testing.T) {
 		{"another site's rpId", func(cdj, att *[]byte) {
 			a := newSoftAuth(t, coseES256)
 			*att = cborEnc(map[any]any{"fmt": "none", "attStmt": map[any]any{}, "authData": a.authData("evil.example.test", flagUP|flagAT, true)})
+		}},
+		{"no user verified", func(cdj, att *[]byte) {
+			a := newSoftAuth(t, coseES256)
+			*att = cborEnc(map[any]any{"fmt": "none", "attStmt": map[any]any{}, "authData": a.authData("magpie.example.test", flagUP|flagAT, true)})
 		}},
 		{"no key in it", func(cdj, att *[]byte) {
 			a := newSoftAuth(t, coseES256)

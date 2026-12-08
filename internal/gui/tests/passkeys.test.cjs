@@ -46,7 +46,7 @@ function server(lang, web, calls) {
         user: { id: b64u(USER), name: "magpie · " + url.hostname, displayName: "magpie · " + url.hostname },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -8 }, { type: "public-key", alg: -257 }],
         excludeCredentials: keys.map((k) => ({ type: "public-key", id: k.id })),
-        authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
         attestation: "none",
         timeout: 300000,
       });

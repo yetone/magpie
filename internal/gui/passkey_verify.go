@@ -156,7 +156,11 @@ func parseAuthData(b []byte) (authData, error) {
 	return a, nil
 }
 
-// checkAuthData checks a is for rpID and the user was there.
+// checkAuthData checks a is for rpID, the user was there, and the
+// authenticator verified them (a PIN, a fingerprint, a face): a passkey
+// stands for magpie's key, which spends the user's subscriptions, so a
+// security key touched by whoever holds it is not enough. The options
+// ask for it ("required"); a browser that skips it is turned away here.
 func checkAuthData(a authData, rpID string) error {
 	want := sha256.Sum256([]byte(rpID))
 	if !bytes.Equal(a.rpIDHash, want[:]) {
@@ -164,6 +168,9 @@ func checkAuthData(a authData, rpID string) error {
 	}
 	if a.flags&flagUP == 0 {
 		return errors.New("the authenticator says no one was there")
+	}
+	if a.flags&flagUV == 0 {
+		return errors.New("the authenticator didn't verify who you are: use a passkey with a PIN, fingerprint or face")
 	}
 	return nil
 }
