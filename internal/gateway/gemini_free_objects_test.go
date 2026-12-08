@@ -117,7 +117,7 @@ func TestGeminiFreeObjectsWhich(t *testing.T) {
 	for _, sp := range got {
 		paths = append(paths, strings.Join(sp.path, "."))
 	}
-	want := []string{"free", "emptied", "more", "shaped.k", "list.[]"}
+	want := []string{"free", "emptied", "more", "shaped.k", "list.[]", "untyped"}
 	if !reflect.DeepEqual(paths, want) {
 		t.Fatalf("free objects at %v, want %v", paths, want)
 	}
@@ -125,7 +125,7 @@ func TestGeminiFreeObjectsWhich(t *testing.T) {
 		t.Fatalf("a free root counted: %v", spots)
 	}
 	// only a string that is a JSON object is read back
-	paths2 := [][]string{{"free"}, {"list", "[]"}}
+	paths2 := []freeArgPath{{keys: []string{"free"}}, {keys: []string{"list", "[]"}}}
 	in := `{"free":"{\"a\":1}","list":["{\"b\":[2]}","plain",{"c":3},"{bad"],"other":"{\"x\":1}"}`
 	out := freeArgs(in, paths2)
 	if wantOut := `{"free":{"a":1},"list":[{"b":[2]},"plain",{"c":3},"{bad"],"other":"{\"x\":1}"}`; out != wantOut {

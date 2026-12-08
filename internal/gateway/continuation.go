@@ -481,6 +481,7 @@ func (c *continuation) unecho(s string) string {
 func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p provider.Provider, from, to provider.Protocol, request *Request, model string, zen *zenReply, u *Usage) (int, string) {
 	sw := newSSEWriter(w)
 	enc := encoder(from, sw, request, u)
+	free := request.Free
 	cont := &continuation{mode: prefillHow(p, to, model)}
 	if !s.fits(p.ID, prefillRefused(model), to) {
 		// the model turned a prefill away before (prefill.go, #1447)
@@ -629,6 +630,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			serr = err
 		}
 		if err == nil {
+			request.Free = free
+			if actual == provider.Gemini || actual == provider.CodeAssist {
+				request.Free = nil
+			}
 			u.RequestID = requestID(res.Header)
 			summaryUpstream = actual == provider.Responses || actual == provider.Gemini || actual == provider.CodeAssist
 			empty, counts = emptyFails(actual), repliesCounted(actual)

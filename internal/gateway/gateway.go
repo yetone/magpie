@@ -7960,6 +7960,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	body = deepseekTokenField(p, to, body)
 	body = s.chatTokenField(p, to, body)
 	body = toolOneOfAsAnyOf(p, to, body)
+	body = geminiToolJSON(body)
 	body = copilotGeminiToolsFit(p, to, body)
 	body = copilotGeminiToolShapes(p, to, body)
 	body = copilotGrokFlat(p, to, body)
@@ -11993,6 +11994,9 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	defer res.Body.Close()
 	u.RequestID = requestID(res.Header)
+	if actual == provider.Gemini || actual == provider.CodeAssist {
+		request.Free = nil
+	}
 	if res.StatusCode >= 400 && p.PassesErrors() {
 		return passError(w, p, from, actual, res, u)
 	}
@@ -12634,7 +12638,7 @@ func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage)
 		// a Gemini model's objects of any fields, which it was asked for
 		// as JSON text, read back (gemini_free_objects.go, #7363); past
 		// crEncoder, which drops what would keep the text from parsing
-		enc = &freeEncoder{streamEncoder: enc, tools: r.Free}
+		enc = &freeEncoder{streamEncoder: enc, req: r}
 	}
 	if r.CR {
 		enc = &crEncoder{streamEncoder: enc}

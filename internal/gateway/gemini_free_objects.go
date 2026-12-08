@@ -35,10 +35,38 @@ import (
 // the model wrote goes as it came. The root, an array's items and
 // properties are walked; a union, a $ref and what is under them are left
 // as they came. Every other model's request and reply go as they came.
+//
+// An unconstrained parameter ({} or annotations alone, as agy's lazy MCP
+// Arguments) also needs JSON text. Its text may hold any JSON value, with
+// a JSON string's quotes included so "42" stays a string when read back
+// (#9073).
 
 // freeObjectHint is what a free object's description is told beside its
 // own, so the model writes JSON text in the string.
 const freeObjectHint = "A JSON object, written as JSON text."
+
+// freeValueHint is freeObjectHint for an unconstrained parameter, whose
+// text may hold any JSON value.
+const freeValueHint = "A JSON value, written as JSON text. Include the quotes of a JSON string."
+
+// freeValue is an unconstrained schema with only annotations. A Gemini
+// relay needs a string type for it, and its value is carried as JSON text
+// so an object in agy's lazy MCP Arguments reaches the client whole (#9073).
+func freeValue(s gjson.Result) bool {
+	if !s.IsObject() {
+		return false
+	}
+	free := true
+	s.ForEach(func(k, _ gjson.Result) bool {
+		switch k.String() {
+		case "$schema", "title", "description", "$comment", "examples", "deprecated", "readOnly", "writeOnly":
+		default:
+			free = false
+		}
+		return free
+	})
+	return free
+}
 
 // freeObject is whether schema s is an object of any fields: typed
 // object, with no properties to fill, and more fields not ruled out.
@@ -64,17 +92,27 @@ func freeObject(s gjson.Result) bool {
 // arguments (property names, "[]" for each of an array's items) and the
 // node itself.
 type freeObjectSpot struct {
-	path []string
-	node gjson.Result
+	path      []string
+	node      gjson.Result
+	jsonValue bool
 }
 
-// freeObjectSpots lists the free objects under a tool's root schema.
+// freeArgPath keeps the original schema's value kind beside the path:
+// an object schema accepts objects, an unconstrained schema any JSON value.
+type freeArgPath struct {
+	keys      []string
+	jsonValue bool
+}
+
+// freeObjectSpots lists free objects and unconstrained values under a
+// tool's root schema.
 func freeObjectSpots(root gjson.Result) []freeObjectSpot {
 	var out []freeObjectSpot
 	var walk func(s gjson.Result, path []string, depth int)
 	visit := func(s gjson.Result, path []string, depth int) {
-		if freeObject(s) {
-			out = append(out, freeObjectSpot{append([]string(nil), path...), s})
+		jsonValue := freeValue(s)
+		if jsonValue || freeObject(s) {
+			out = append(out, freeObjectSpot{append([]string(nil), path...), s, jsonValue})
 			return
 		}
 		walk(s, path, depth+1)
@@ -119,8 +157,11 @@ func geminiFreeObjects(body []byte) []byte {
 					continue
 				}
 				desc := freeObjectHint
+				if sp.jsonValue {
+					desc = freeValueHint
+				}
 				if d := strings.TrimSpace(n.Get("description").String()); d != "" {
-					desc = d + " (" + freeObjectHint + ")"
+					desc = d + " (" + desc + ")"
 				}
 				d, _ := json.Marshal(desc)
 				raw := `{"type":"string","description":` + string(d)
@@ -149,20 +190,20 @@ func geminiFreeObjects(body []byte) []byte {
 	return append(out, body[last:]...)
 }
 
-// freeObjectPaths are the free objects of each tool the client declared,
-// by its name, for reading a Gemini model's calls back; nil when there
-// are none.
-func freeObjectPaths(tools []Tool) map[string][][]string {
-	var out map[string][][]string
+// freeObjectPaths are the JSON-text parameters of each tool the client
+// declared, by its name, for reading a Gemini model's calls back; nil
+// when there are none.
+func freeObjectPaths(tools []Tool) map[string][]freeArgPath {
+	var out map[string][]freeArgPath
 	for _, t := range tools {
 		if len(t.Schema) == 0 {
 			continue
 		}
 		for _, sp := range freeObjectSpots(gjson.ParseBytes(t.Schema)) {
 			if out == nil {
-				out = map[string][][]string{}
+				out = map[string][]freeArgPath{}
 			}
-			out[t.Name] = append(out[t.Name], sp.path)
+			out[t.Name] = append(out[t.Name], freeArgPath{sp.path, sp.jsonValue})
 		}
 	}
 	return out
@@ -170,7 +211,7 @@ func freeObjectPaths(tools []Tool) map[string][][]string {
 
 // freeObjectPathsOf is freeObjectPaths for a request body as a client sent
 // it, on any of the three APIs.
-func freeObjectPathsOf(body []byte) map[string][][]string {
+func freeObjectPathsOf(body []byte) map[string][]freeArgPath {
 	tools := topGet(body, "tools")
 	if !tools.IsArray() {
 		return nil
@@ -197,10 +238,10 @@ func geminiServed(wires map[string]string, p provider.Provider, model string) bo
 	return geminiNamed(model) || geminiNamed(provider.UpstreamNameIn(wires, p.ID, model))
 }
 
-// freeArgs is a call's whole arguments with each string at one of paths
-// that is a JSON object read back into that object. Everything else stays
-// byte for byte.
-func freeArgs(args string, paths [][]string) string {
+// freeArgs reads JSON text at each tracked path back into the value the
+// original schema accepts: an object schema's only a JSON object, an
+// unconstrained one's any JSON value. Everything else stays byte for byte.
+func freeArgs(args string, paths []freeArgPath) string {
 	if len(paths) == 0 || !gjson.Valid(args) {
 		return args
 	}
@@ -209,14 +250,14 @@ func freeArgs(args string, paths [][]string) string {
 		raw   string
 	}
 	var reps []rep
-	var walk func(v gjson.Result, path []string)
-	walk = func(v gjson.Result, path []string) {
+	var walk func(v gjson.Result, path []string, jsonValue bool)
+	walk = func(v gjson.Result, path []string, jsonValue bool) {
 		if len(path) == 0 {
 			if v.Type != gjson.String {
 				return
 			}
 			s := strings.TrimSpace(v.String())
-			if strings.HasPrefix(s, "{") && gjson.Valid(s) {
+			if (jsonValue || strings.HasPrefix(s, "{")) && gjson.Valid(s) {
 				reps = append(reps, rep{v.Index, len(v.Raw), s})
 			}
 			return
@@ -225,7 +266,7 @@ func freeArgs(args string, paths [][]string) string {
 		if seg == "[]" {
 			if v.IsArray() {
 				v.ForEach(func(_, e gjson.Result) bool {
-					walk(e, path[1:])
+					walk(e, path[1:], jsonValue)
 					return true
 				})
 			}
@@ -234,7 +275,7 @@ func freeArgs(args string, paths [][]string) string {
 		if v.IsObject() {
 			v.ForEach(func(k, e gjson.Result) bool {
 				if k.String() == seg {
-					walk(e, path[1:])
+					walk(e, path[1:], jsonValue)
 				}
 				return true
 			})
@@ -242,7 +283,7 @@ func freeArgs(args string, paths [][]string) string {
 	}
 	root := gjson.Parse(args)
 	for _, p := range paths {
-		walk(root, p)
+		walk(root, p.keys, p.jsonValue)
 	}
 	if len(reps) == 0 {
 		return args
@@ -267,10 +308,10 @@ func freeArgs(args string, paths [][]string) string {
 // are held until the call is whole, and said at once.
 type freeEncoder struct {
 	streamEncoder
-	paths [][]string // of the call being held; nil when none is
+	paths []freeArgPath // of the call being held; nil when none is
 	held  strings.Builder
 	open  bool
-	tools map[string][][]string
+	req   *Request
 }
 
 func (e *freeEncoder) event(ev Event) {
@@ -280,7 +321,7 @@ func (e *freeEncoder) event(ev Event) {
 	}
 	e.release()
 	if ev.Kind == KToolStart {
-		if ps := e.tools[ev.Name]; len(ps) > 0 {
+		if ps := e.req.Free[ev.Name]; len(ps) > 0 {
 			e.paths, e.open = ps, true
 		}
 	}
@@ -306,7 +347,7 @@ func (e *freeEncoder) finish() {
 
 // freeResult is a Gemini model's whole reply with its calls' free objects
 // read back.
-func freeResult(res Result, tools map[string][][]string) Result {
+func freeResult(res Result, tools map[string][]freeArgPath) Result {
 	if len(tools) == 0 {
 		return res
 	}
@@ -340,7 +381,7 @@ func freeResult(res Result, tools map[string][][]string) Result {
 type freeTidy struct {
 	proto provider.Protocol
 	sse   bool
-	tools map[string][][]string
+	tools map[string][]freeArgPath
 	buf   []byte
 	block []byte // a stream's event so far, to its blank line
 

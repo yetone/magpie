@@ -108,15 +108,16 @@ func TestGeminiToolTypes(t *testing.T) {
 		`"num":{"oneOf":[{"type":"integer"},{"type":"number"}]},"r":{"$ref":"#/$defs/D"},"dflt":{"default":3},` +
 		`"neg":{"type":"string","not":{"enum":["x"]}},"typed":{"type":"array","items":{"type":"integer"}}},` +
 		`"$defs":{"D":{"properties":{}}}}`
+	jsonText := `{"type":"string","description":"A JSON value, written as JSON text. Include the quotes of a JSON string."}`
 	want := strings.NewReplacer(
-		`{"properties":{"any":{}`, `{"type":"object","properties":{"any":{"type":"string"}`,
-		`"spaced":{ }`, `"spaced":{"type":"string" }`,
-		`"said":{`, `"said":{"type":"string",`,
+		`{"properties":{"any":{}`, `{"type":"object","properties":{"any":`+jsonText,
+		`"spaced":{ }`, `"spaced":`+jsonText,
+		`"said":{"description":"x"}`, `"said":{"type":"string","description":"x (A JSON value, written as JSON text. Include the quotes of a JSON string.)"}`,
 		`"n":{`, `"n":{"type":"integer",`,
 		`"f":{`, `"f":{"type":"number",`,
 		`"b":{`, `"b":{"type":"boolean",`,
 		`"maybe":{`, `"maybe":{"type":"string",`,
-		`"list":{"items":{}}`, `"list":{"type":"array","items":{"type":"string"}}`,
+		`"list":{"items":{}}`, `"list":{"type":"array","items":`+jsonText+`}`,
 		`"obj":{`, `"obj":{"type":"object",`,
 		`"pat":{`, `"pat":{"type":"string",`,
 		`"u":{`, `"u":{"type":"string",`,

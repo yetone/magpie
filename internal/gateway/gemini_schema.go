@@ -26,9 +26,9 @@ import (
 // left out: Vertex has one type a node, nullable apart. A node whose
 // branches have more than one type, or a $ref or union whose types can't
 // be told, is left as it came: no one type is right for it. One that says
-// nothing ({} or only a description) is a string, the value that carries
-// anything; a tool's root is an object. "not" and "if" are left alone: a
-// type there would turn the rule round. The type is written in place,
+// nothing ({} or only a description) goes as a string of JSON text
+// (geminiToolJSON); a tool's root is an object. "not" and "if" are left
+// alone: a type there would turn the rule round. The type is written in place,
 // after the schema's brace, so the rest of the body and a cache's prefix
 // stay as they were; every other model's body goes as it came.
 //
@@ -38,7 +38,19 @@ import (
 // Google's own Gemini API and Code Assist are sent parametersJsonSchema,
 // which takes JSON Schema whole, and Antigravity its own cut-down schema
 // (plainSchema), so a Gemini-shaped body isn't walked.
-func geminiToolTypes(body []byte) []byte { return geminiTypes(body, false) }
+func geminiToolTypes(body []byte) []byte { return geminiTypes(geminiToolJSON(body), false) }
+
+// geminiToolJSON is body with the client's own free objects and
+// unconstrained parameters as JSON text (gemini_free_objects.go), for a
+// Gemini model. forwardOnce runs it before a vendor's schema fitting
+// (copilotGeminiToolShapes) adds or flattens nodes, so each one it
+// rewrites is one the client's tools name, and its reply is read back.
+func geminiToolJSON(body []byte) []byte {
+	if !geminiNamed(topGet(body, "model").String()) {
+		return body
+	}
+	return geminiFreeObjects(body)
+}
 
 // geminiTypes is geminiToolTypes, with keepUnions leaving a union node
 // (anyOf or oneOf) without the type written beside it: Copilot's Gemini
@@ -51,9 +63,6 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 		return body
 	}
 	body = geminiSchemaShapes(body)
-	// an object of any fields, which Gemini's Schema can't say, as JSON
-	// text in a string (gemini_free_objects.go, #7363)
-	body = geminiFreeObjects(body)
 	tools := topGet(body, "tools")
 	if !tools.IsArray() || tools.Index <= 0 {
 		return body
