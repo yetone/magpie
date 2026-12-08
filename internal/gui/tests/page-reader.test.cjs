@@ -132,8 +132,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: no API that reads, no row; a reader that can't read says so`, async (t) => {
       {
         const { page, errors } = await open(engine, t, lang, [API.tavily], undefined, [], 560);
-        await reach(page, page.locator("#searchMcpRow"));
-        assert.equal(await page.locator("#searchMore").isVisible(), false, "nothing to choose");
+        await press(page, page.locator("#searchMore summary"));
+        assert.equal(await page.locator("#searchReaderRow").count(), 0, "nothing to choose");
         assert.deepEqual(errors, []);
       }
       {

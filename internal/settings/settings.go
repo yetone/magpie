@@ -911,6 +911,12 @@ type Settings struct {
 	// as for a model that can't, and the provider is sent no search tool.
 	// Only while magpie can search for it (gateway.magpieSearches).
 	SearchAll bool `json:"searchAll,omitempty"`
+	// SearchFetch gives magpie's guarded web_fetch tool to a search turn
+	// whose model has no fetch tool of its own (Claude subscriptions for
+	// now, #9030) and whose client offered none, reading pages with
+	// PageReader (else magpie's own fetch). Off by default: a fetched
+	// page's text can steer the model into fetching other URLs.
+	SearchFetch bool `json:"searchFetch,omitempty"`
 	// SearchCount is how many pages a client's search is answered with
 	// when it names no count, as Claude Code's WebSearch and Codex's
 	// web_search never do (#5545, mdwsk88): from 1 to SearchCountMost, 0

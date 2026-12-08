@@ -237,6 +237,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		GatewayMode:             "off",
 		QuotaReads:              "asked",
 		SearchAll:               true,
+		SearchFetch:             true,
 		SearchCount:             9,
 		PageReader:              "crawl-search:crawl",
 		NoAccountDiscovery:      true,

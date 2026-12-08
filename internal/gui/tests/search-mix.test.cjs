@@ -114,11 +114,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
 
-    test(`${engine} ${lang}: one search API has no Advanced; a mix of some names them`, async (t) => {
+    test(`${engine} ${lang}: one search API has nothing to mix; a mix of some names them`, async (t) => {
       {
         const { page, errors } = await open(engine, t, lang, [API.tavily, { ...API.brave, off: true }], [], 560);
-        await reach(page, page.locator("#searchMcpRow"));
-        assert.equal(await page.locator("#searchMore").isVisible(), false, "nothing to mix with one on");
+        await press(page, page.locator("#searchMore summary"));
+        assert.equal(await page.locator("#searchMixRow").count(), 0, "nothing to mix with one on");
         assert.deepEqual(errors, []);
       }
       const { page, errors } = await open(engine, t, lang, [{ ...API.tavily, mix: true }, API.exa, { ...API.brave, mix: true }], [], 560);

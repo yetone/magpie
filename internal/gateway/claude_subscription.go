@@ -64,6 +64,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/bridgesid"
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/claudetui"
@@ -369,6 +370,14 @@ type subscriptionRun struct {
 	// client never sees
 	search     func(ctx context.Context, query string) (string, []Hit, error)
 	searchName string
+	// fetch answers magpie's web_fetch tool for the current turn (nil when
+	// not offered on this turn), while fetchNames remembers every web_fetch
+	// tool name magpie ever attached to this run's MCP server so a later
+	// turn with SearchFetch off or no search still intercepts lingering
+	// calls inside magpie instead of leaking them to the client.
+	fetch      func(ctx context.Context, who access.Identity, callFor *CallFor, a fetchArgs) (string, error)
+	fetchNames map[string]bool
+	fetchFor   *CallFor
 	// advice answers Claude Code's advisor (advisor_serve.go), which the
 	// client is told of as Anthropic's server tells it: for the request
 	// the run now answers, adviceReq, its nth call made after said. The
@@ -5003,7 +5012,8 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		r.mu.Lock()
 		called := name
 		name = declaredName(r.names, rest)
-		search := r.search != nil && name == r.searchName || r.answerName != "" && name == r.answerName ||
+		search := r.search != nil && name == r.searchName || r.fetchNames[name] ||
+			r.answerName != "" && name == r.answerName ||
 			r.advice != nil && name == advisorTool
 		refused := r.allowed != nil && !r.allowed[name]
 		// a tool the client announced but hasn't loaded yet (Claude
@@ -7380,6 +7390,7 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 	run.mu.Lock()
 	call.Name = declaredName(run.names, call.Name)
 	search, searchName, answerName := run.search, run.searchName, run.answerName
+	fetch, ownFetch, fetchFor := run.fetch, run.fetchNames[call.Name], run.fetchFor
 	advice, asker := run.advice, run.asker
 	run.mu.Unlock()
 	if answerName != "" && call.Name == answerName {
@@ -7418,6 +7429,31 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		}
 		run.emit(Event{Kind: KSearch, Text: a.Query, Hits: hits})
 		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": found}}})
+		return
+	}
+	if ownFetch {
+		if fetch == nil || !settings.Shared().SearchFetch {
+			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": "web_fetch isn't available for this turn."}}, IsError: true})
+			return
+		}
+		var a fetchArgs
+		_ = json.Unmarshal(call.Arguments, &a)
+		// within the minute Claude Code's MCP client waits for a call
+		// (readPage uses at most 20s for PageReader + 30s for fetchPage = 50s)
+		ctx, cancel := context.WithTimeout(access.WithIdentity(r.Context(), asker), 55*time.Second)
+		defer cancel()
+		got, err := fetch(ctx, asker, fetchFor, a)
+		if err != nil {
+			msg := err.Error()
+			var refused *budget.Refusal
+			if errors.As(err, &refused) {
+				log.Printf("claude: web_fetch refused: %v", refused)
+				msg = "web_fetch isn't available for this turn."
+			}
+			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": msg}}, IsError: true})
+			return
+		}
+		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": got}}})
 		return
 	}
 	run.mu.Lock()
@@ -8268,6 +8304,11 @@ func bridgeRequest(r *http.Request, from provider.Protocol, name string, body []
 	return req, err
 }
 
+// afterSubscriptionStart, when non-nil in tests, runs right after start
+// returns and before serveSubscriptionAs calls req.runTold(run), pinning the
+// window a resumed run's agent could otherwise race ahead of req.runTold.
+var afterSubscriptionStart func()
+
 // serveSubscriptionAs is serveSubscription, redo the code of a turn asked
 // again as claude -p after the interactive mode's run failed with nothing
 // of the reply said (redoAsPrint): thirdPartyCode, refused as a
@@ -8364,6 +8405,14 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		answer = answerTool(req.Tools, req.Format.schema())
 		req.Tools = append(slices.Clone(req.Tools), answer)
 	}
+	// Record whether the client asked for web search and which tools the
+	// client itself declared before magpie clears req.WebSearch (SearchAll)
+	// or appends its own internal tools.
+	askedWebSearch := req.WebSearch
+	clientTools := map[string]bool{}
+	for _, t := range req.Tools {
+		clientTools[t.Name] = true
+	}
 	// Claude Code runs its own WebSearch unless Settings asks magpie to
 	// search for every model (SearchAll), when only magpie's tool is given.
 	var search Tool
@@ -8373,6 +8422,33 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		req = &withoutWeb
 		search = searchTool(req.Tools)
 		req.Tools = append(slices.Clone(req.Tools), search)
+	}
+	// When Settings turns on SearchFetch, give a Claude Code search turn
+	// magpie's guarded web_fetch (answered in the gateway) unless this is
+	// magpie's own searcher sub-request or the client offers a fetch tool.
+	var fetch Tool
+	if name == "Claude Code" && askedWebSearch && !searching(r.Context()) && settings.Shared().SearchFetch && !clientOffersFetch(req, from, body) {
+		fetch = bridgeFetchTool(req.Tools)
+		req.Tools = append(slices.Clone(req.Tools), fetch)
+	}
+	bindFetch := func(run *subscriptionRun) {
+		for existing := range run.fetchNames {
+			if clientTools[existing] {
+				delete(run.fetchNames, existing)
+			}
+		}
+		if fetch.Name != "" {
+			if run.fetchNames == nil {
+				run.fetchNames = map[string]bool{}
+			}
+			run.fetchNames[fetch.Name] = true
+			run.fetch = s.runWebFetch
+			run.fetchFor = &CallFor{Agent: callerOf(r).agent, Model: unprefixed(req.Model)}
+			run.asker = access.Caller(r.Context())
+		} else {
+			run.fetch = nil
+			run.fetchFor = nil
+		}
 	}
 	// and asks the advisor with magpie's tool, which magpie answers
 	if req.Advisor != "" {
@@ -8489,6 +8565,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			run.mu.Lock()
 			run.allowed = allowedTools(req)
 			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
+			bindFetch(run)
 			run.mu.Unlock()
 			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
 			events, err = run.continueWith(withTaskNotices(withSkillBodies(results, req.Messages), req.Messages), saidWithResults(req.Messages), more)
@@ -8532,6 +8609,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			if search.Name != "" {
 				run.search, run.searchName = s.webSearch, search.Name
 			}
+			bindFetch(run)
 			if answer.Name != "" && run.tui {
 				run.answerName, run.answerSchema = answer.Name, answerSchema
 			}
@@ -8539,6 +8617,9 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		}
 		run, events, err = start(r.Context(), req)
 		if err == nil {
+			if fn := afterSubscriptionStart; fn != nil {
+				fn()
+			}
 			// a run resumed is told this request's too
 			req.runTold(run)
 			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)

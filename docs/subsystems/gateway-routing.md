@@ -3994,24 +3994,29 @@ Discord): one whose entry has a `read` hook (`SearchVendor.Reads`,
 [Plugin tools](plugin-tools.md)), on the list and on, picked under
 Settings › Models › Web search › Advanced › Read pages with
 (`settings.PageReader`, `POST /api/settings/page-reader`; "" is magpie's
-own fetch, the default). `readPage` serves `web_fetch` (`fetchMCPRun`,
-which the hub server and the agy loopback share) and the chat page's
-`read_url` (`chatTurn.read`). It hands the URL to the plugin only when it
-names a public address (`publicPage`: an address literal that
-`publicAddr` passes, or a name every resolved address of which does, a
-fake-IP resolver's answer counting as for an image; `fetchPrivate` is
-left out, so a host the user lets magpie's own fetch reach is never
-handed on, and a name that doesn't resolve isn't either). A private or
-loopback URL goes straight to magpie's own fetch, which refuses it. The
-reader is asked as a search is (`askReader`): each key in the API's
-order, or each account of the provider it signs in as, the next only after
-a refusal, which rests that key or account for searches too, within 20
-seconds in all (`pageReaderTimeout`), each ask a row of the request log
-of kind `web_fetch` ("Read a page") with its exchange archived as a
-search's (`notePluginSearch`). It answers `{title, url, text}`; the text
-is cut as magpie's own read is. When every try fails, or it reads no
-text, magpie's own fetch reads the page with its own 30 seconds. No model
-turn reads a page. `TestPageReaderReadsWhenChosen`,
+own fetch, the default). `readPage` serves `web_fetch` (`runWebFetch`,
+shared by `fetchMCPRun`, the hub server, the agy loopback, and — when
+`settings.SearchFetch` (`POST /api/settings/search-fetch`, off by default)
+is on — Claude subscription search turns whose client offers no fetch tool,
+with `CallFor{Agent, Model}` and `MCP: false`) and the chat page's
+`read_url` (`chatTurn.read`). Magpie's own fetch writes no separate usage
+row; a configured `PageReader` writes one `web_fetch` row per read
+attempt. It hands the URL to the plugin only when it names a public
+address (`publicPage`: an address literal that `publicAddr` passes, or a
+name every resolved address of which does, a fake-IP resolver's answer
+counting as for an image; `fetchPrivate` is left out, so a host the user
+lets magpie's own fetch reach is never handed on, and a name that doesn't
+resolve isn't either). A private or loopback URL goes straight to magpie's
+own fetch, which refuses it. The reader is asked as a search is
+(`askReader`): each key in the API's order, or each account of the
+provider it signs in as, the next only after a refusal, which rests that
+key or account for searches too, within 20 seconds in all
+(`pageReaderTimeout`), each ask a row of the request log of kind
+`web_fetch` ("Read a page") with its exchange archived as a search's
+(`notePluginSearch`). It answers `{title, url, text}`; the text is cut as
+magpie's own read is. When every try fails, or it reads no text, magpie's
+own fetch reads the page with its own 30 seconds. No model turn reads a
+page. `TestPageReaderReadsWhenChosen`,
 `TestPageReaderFallsBackToOwnFetch`, `TestPageReaderNeverGetsPrivateURL`,
 `TestPageReaderDefaultUnchanged`, `TestSettingsPageReaderSetOnItsOwn` and
 `page-reader.test.cjs`.

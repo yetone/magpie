@@ -66,6 +66,28 @@ FrierenF on Discord). A run as anyone else has its env as before. Only the
 bridge's run gets it; the warm-up and `/usage` runs don't skip
 permissions.
 
+When **Settings › Models › Web search › Advanced › Fetch pages in search
+turns** (`settings.SearchFetch`, `POST /api/settings/search-fetch`, off by
+default) is enabled, a Claude Code search turn whose client offered no
+URL-fetching tool of its own (`clientOffersFetch`, hosted server-side
+`web_fetch_*` without `input_schema` excluded) and that is not magpie's own
+searcher sub-request is also given magpie's guarded `web_fetch` MCP tool
+(`bridgeFetchTool`), whether `SearchAll` is off (`WebSearch` + `web_fetch`)
+or on (`web_search` + `web_fetch`). The call runs inside the gateway via
+`runWebFetch` within a 55-second tool timeout (`readPage` uses up to 20s
+for the configured `PageReader` plus up to 30s for `publicClient`, 50s at
+most; timeouts and refusals return an `isError` tool result so Claude Code
+continues answering). Fetches are hidden from the client (no `tool_use` or
+separate fetch billing), held to the caller gateway key's budget (not
+`access.Key.MCP`; when over budget, magpie logs the refusal locally and
+sends only the neutral unavailable message to the model), and refuse
+loopback (IPv4, IPv6, and names resolving to it), RFC1918/IPv6 ULA LAN,
+link-local, and cloud metadata addresses unless listed in
+`settings.FetchPrivate`. If `SearchFetch` is turned off or a later turn
+omits search while reusing the same process, `fetchNames` still hides and
+refuses any lingering `web_fetch` call inside magpie instead of forwarding
+it to the client (`TestClaudeSearchFetch*`).
+
 A run asks Claude Code for the model by `claudeRunName`. A Claude model
 of the 5 generation or later that Claude Code doesn't know (Fable 5.2 on
 2.1.316) is asked for by its `[1m]` name. By its own name Claude Code

@@ -434,6 +434,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.QuotaLeft = cur.QuotaLeft
 	in.QuotaReads = cur.QuotaReads               // set on its own (quota-reads)
 	in.SearchAll = cur.SearchAll                 // set on its own (search-all)
+	in.SearchFetch = cur.SearchFetch             // and this (search-fetch)
 	in.SearchCount = cur.SearchCount             // and so is this (search-count)
 	in.PageReader = cur.PageReader               // and this (page-reader)
 	in.UsageOrder = cur.UsageOrder               // the Usage page's, dragged there

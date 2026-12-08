@@ -2181,6 +2181,24 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// whether a search turn whose model has no fetch tool of its own gets
+	// magpie's guarded web_fetch (Settings › Models › Web search, #9030)
+	mux.HandleFunc("POST /api/settings/search-fetch", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		s := settings.Load()
+		s.SearchFetch = in.On
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// how many results a search that names no count is answered with
 	// (Settings › Models › Web search, #5545): 0 for the default; one
 	// out of range is refused by Save and nothing is written

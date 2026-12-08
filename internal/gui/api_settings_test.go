@@ -733,6 +733,37 @@ func TestSettingsSearchAllSetOnItsOwn(t *testing.T) {
 	}
 }
 
+// Fetch pages in search turns (Settings › Models › Web search, #9030) is
+// set on its own: the endpoint sets it, and a save of the rest of the page
+// keeps it.
+func TestSettingsSearchFetchSetOnItsOwn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	post := func(path, body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+	}
+	if settings.Load().SearchFetch {
+		t.Fatal("searchFetch should be off by default")
+	}
+	post("/api/settings/search-fetch", `{"on":true}`)
+	if !settings.Load().SearchFetch {
+		t.Fatal("search-fetch didn't set it")
+	}
+	post("/api/settings", `{"theme":"dark"}`)
+	if !settings.Load().SearchFetch {
+		t.Fatal("a save of the page dropped searchFetch")
+	}
+	post("/api/settings/search-fetch", `{"on":false}`)
+	if settings.Load().SearchFetch {
+		t.Fatal("search-fetch didn't turn it off")
+	}
+}
+
 // How many results a search is answered with (Settings › Models › Web
 // search, #5545) is set on its own: the endpoint sets it and says it
 // back, a save of the whole page keeps it, and one out of 1 to 20 is
