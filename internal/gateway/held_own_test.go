@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -95,10 +96,15 @@ func TestHeldReportSaysWhereItStood(t *testing.T) {
 	if !ok || !strings.Contains(own, "internal/gateway/affinity.go:") || !strings.Contains(own, "serveCodexBackend") && !strings.Contains(own, "codexBackend") {
 		t.Fatalf("the report's own stack doesn't show the request's path:\n%s", head)
 	}
-	if strings.Contains(own, "0x") {
+	if stackValue.MatchString(own) {
 		t.Fatalf("the request's own stack holds values:\n%s", own)
 	}
 }
+
+// stackValue is an argument or offset in a goroutine's stack (0xc000a1b2c0,
+// +0x1f): a hex number that starts a word, so a folder named like
+// magpie-perf-100x in a frame's path isn't one (f039807195's run).
+var stackValue = regexp.MustCompile(`\b0x[0-9a-fA-F]+`)
 
 // heldOf finds a goroutine by its id at the dump's start or after a
 // blank line, never one whose id only begins the same, and strips what
