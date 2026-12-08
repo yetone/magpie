@@ -305,8 +305,13 @@ func (nt *net) logits(ids []int, procs int) []float32 {
 // embed is the layer-normed embeddings of ids, [len(ids), hidden], in a
 // slice of at least rows rows (the rest zero).
 func (nt *net) embed(ids []int, rows int) []float32 {
+	return nt.embedIn(make([]float32, max(len(ids), rows)*hidden), ids)
+}
+
+// embedIn writes the layer-normed embeddings of ids into x's first
+// len(ids) rows, and leaves the rest of x as it is.
+func (nt *net) embedIn(x []float32, ids []int) []float32 {
 	n := len(ids)
-	x := make([]float32, max(n, rows)*hidden)
 	for t, id := range ids {
 		row := x[t*hidden : t*hidden+hidden]
 		w := nt.word[id*hidden : id*hidden+hidden]

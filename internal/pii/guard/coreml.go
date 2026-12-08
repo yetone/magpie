@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/yetone/magpie/internal/pii/guard/coreml"
 )
@@ -227,13 +228,47 @@ func coremlLogits(m *coreml.Model, nt *net, ids []int) ([]float32, error) {
 	if n > maxPos {
 		return nil, errors.New("more tokens than a window")
 	}
-	mask := make([]float32, maxPos)
-	for t := n; t < maxPos; t++ {
-		mask[t] = -1e4
-	}
-	out, err := m.Run(nt.embed(ids, maxPos), mask, maxPos, hidden, nt.labels)
+	in := coremlInputs(nt, ids)
+	out, err := m.Run(in.x, in.mask, maxPos, hidden, nt.labels)
+	coremlIns.Put(in)
 	if err != nil {
 		return nil, err
 	}
 	return out[:n*nt.labels], nil
+}
+
+// coremlIn is a run's inputs: the embeddings of a whole window, [maxPos,
+// hidden], and its attention mask. Run copies both before it reads them,
+// so they go back to coremlIns as it returns.
+type coremlIn struct {
+	x, mask []float32
+	rows    int // x's rows that may not be zero, the mask's not masked
+}
+
+// coremlIns keeps the inputs of runs between them: made for each, a
+// window's embeddings were 768 KB of garbage a run, however short its
+// text (1.8 GB of a live magpie's 10 hours).
+var coremlIns = sync.Pool{New: func() any {
+	in := &coremlIn{x: make([]float32, maxPos*hidden), mask: make([]float32, maxPos)}
+	for t := range in.mask {
+		in.mask[t] = -1e4
+	}
+	return in
+}}
+
+// coremlInputs are ids' inputs, in a coremlIn from coremlIns: ids'
+// embeddings with zero rows after them, and a mask over those rows.
+func coremlInputs(nt *net, ids []int) *coremlIn {
+	in := coremlIns.Get().(*coremlIn)
+	n := len(ids)
+	if in.rows > n {
+		clear(in.x[n*hidden : in.rows*hidden])
+		for t := n; t < in.rows; t++ {
+			in.mask[t] = -1e4
+		}
+	}
+	clear(in.mask[:n])
+	in.rows = n
+	nt.embedIn(in.x, ids)
+	return in
 }
