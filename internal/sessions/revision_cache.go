@@ -55,6 +55,15 @@ func (s *claudeUsageState) weight() int {
 	if s == nil {
 		return 0
 	}
+	if w := s.weighed.Load(); w > 0 {
+		return int(w - 1)
+	}
+	n := s.countWeight()
+	s.weighed.Store(int64(n) + 1)
+	return n
+}
+
+func (s *claudeUsageState) countWeight() int {
 	n := len(s.Messages)
 	for _, branches := range s.Messages {
 		for _, m := range branches {

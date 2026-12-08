@@ -3,6 +3,7 @@ package sessions
 import (
 	"container/list"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,6 +20,12 @@ type claudeUsageState struct {
 	// start's read of a 21 GB Claude Code history, #2278)
 	free         []*claudeContribution
 	freeBranches []map[string]*claudeContribution
+	// weighed is weight()+1 once asked, 0 after a change: a usage build
+	// trimmed the kept windows after every file it read, and walked each
+	// window's maps again each time (0.86s of ~14s rebuilding the request
+	// cache after an upgrade). message and finish, the only ways a line
+	// changes the window, reset it.
+	weighed atomic.Int64
 }
 
 // claudeFree is how many evicted contributions are kept to use again:
@@ -139,6 +146,7 @@ func (r *claudeUsageState) message(id, request string) *claudeContribution {
 	if id == "" && request == "" {
 		return &claudeContribution{Call: -1}
 	}
+	r.weighed.Store(0)
 	// the key is looked up from a buffer and made a string only to be
 	// kept: every line of a message looks it up, one keeps it
 	var buf [96]byte
@@ -205,6 +213,7 @@ func (r *claudeUsageState) message(id, request string) *claudeContribution {
 // used contributions. It never throws away the file's append offset or the
 // current message's usage. Weight includes nested revision, block and tool IDs.
 func (r *claudeUsageState) finish(m *claudeContribution) {
+	r.weighed.Store(0)
 	if m.node == nil {
 		return
 	}
