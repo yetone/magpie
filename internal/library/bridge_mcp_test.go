@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -443,5 +444,77 @@ func TestRemoteMagpieRouterLeavesOutTheLibrarysOwn(t *testing.T) {
 	}
 	if res, err := hub.Call(ctx, "claude", "magpie-44", "anysearch__a", json.RawMessage(`{}`)); err != nil || hubText(t, res) != "remote anysearch__a" {
 		t.Fatalf("magpie-44's anysearch__a: %s %v", res, err)
+	}
+}
+
+// A Remote magpie's router beside this magpie's own Web Search, with
+// nothing here to search (Norcleeh on Discord: the magpie in a container
+// searched, the one here didn't): the agent called the web_search here,
+// which only says how to set it up, and the router's copy, which
+// searches, was left out as its twin. The one here gives way while it is
+// dead; web_fetch, which works without a searcher, stays the one here.
+// Without the router it stays, saying how; once something here searches,
+// it is the one given again; and the user's own off for it holds.
+func TestDeadOwnToolGivesWayToARemoteMagpies(t *testing.T) {
+	hubSandbox(t)
+	srv := httptest.NewServer(remoteHub("magpie-web-search__web_search", "magpie-web-search__web_fetch", "exa__a"))
+	t.Cleanup(srv.Close)
+	fakeRemoteHubs(t, provider.RemoteHub{ID: "m44", Name: "magpie-44", Root: srv.URL + "/", Key: "k"})
+	tools := filepath.Join(t.TempDir(), "tools.json")
+	write(t, tools, `{"jsonrpc":"2.0","result":{"tools":[{"name":"web_search","description":"Search the web"},{"name":"web_fetch","description":"Read a page"}]}}`)
+	web := fakeStdio(t, "ok", map[string]string{"MAGPIE_FAKE_MCP_TOOLS": tools})
+	web.Name, web.Args, web.Agents = searchServerName, []string{"mcp", "search"}, []string{"claude"}
+	ok(t)(SaveServer("", *web))
+	ok(t)(SetMCPHub(true))
+	ok(t)(SetRemoteMCP("m44", true))
+	provider.RemoteHubFound("m44")
+	if !gateway.OwnToolDead(gateway.SearchMCPPath, "web_search") {
+		t.Fatal("something searches in the sandbox")
+	}
+	ctx, hub := context.Background(), theHub{}
+	every := deadEvery
+	t.Cleanup(func() { deadEvery = every })
+	deadEvery = 0
+	v0 := hub.Version()
+	want := []string{"magpie-44/exa__a", "magpie-44/magpie-web-search__web_search", "magpie-web-search/web_fetch"}
+	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, want) {
+		t.Fatalf("claude's tools %v, want %v", got, want)
+	}
+	notes := map[string][]string{}
+	for _, s := range hub.Servers("claude") {
+		for _, tl := range s.Tools {
+			notes[s.Name] = append(notes[s.Name], tl.Name)
+		}
+	}
+	if !slices.Contains(notes["magpie-44"], "magpie-web-search__web_search") || slices.Contains(notes["magpie-44"], "magpie-web-search__web_fetch") || slices.Contains(notes[searchServerName], "web_search") {
+		t.Errorf("the agent is told of %v", notes)
+	}
+	if res, err := hub.Call(ctx, "claude", "magpie-44", "magpie-web-search__web_search", json.RawMessage(`{}`)); err != nil || hubText(t, res) != "remote magpie-web-search__web_search" {
+		t.Fatalf("magpie-44's web_search: %s %v", res, err)
+	}
+	// the user's own off for it holds for the router's copy too
+	ok(t)(ServerTools(searchServerName, []string{"web_search"}))
+	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-44/exa__a", "magpie-web-search/web_fetch"}) {
+		t.Fatalf("web_search off, claude's tools %v", got)
+	}
+	ok(t)(ServerTools(searchServerName, nil))
+	// once something here searches, it is the one here again, and the
+	// hub's clients are told
+	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "tavily", Key: "tvly-here"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := hub.Version(); v == v0 {
+		t.Errorf("Version %s didn't change as search came here", v)
+	}
+	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-44/exa__a", "magpie-web-search/web_fetch", "magpie-web-search/web_search"}) {
+		t.Fatalf("searching here, claude's tools %v", got)
+	}
+	if err := provider.RemoveSearchAPI("tavily"); err != nil {
+		t.Fatal(err)
+	}
+	// without the router it stays, saying how to set it up
+	ok(t)(SetRemoteMCP("m44", false))
+	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-web-search/web_fetch", "magpie-web-search/web_search"}) {
+		t.Fatalf("no router, claude's tools %v", got)
 	}
 }

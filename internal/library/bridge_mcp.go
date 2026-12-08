@@ -349,6 +349,25 @@ func ownPrefixes(hub []*Server, listed []bool, direct []*Server) []string {
 	return out
 }
 
+// deadOwn is whether tool, of s, is one of magpie's own tools that can
+// only answer with how to set it up (gateway.OwnToolDead), while a Remote
+// magpie's router is given beside it; dead is told the name the router
+// gives its copy, which stays (twinTool) though s is listed. Norcleeh's
+// agents, given this magpie's Web Search with nothing here to search and
+// the router of the magpie in their container that searches, called the
+// one here and stopped at its "set up a search API". Without a router
+// beside it the tool stays and says how (matrix0487 on Discord: never a
+// dead tool); once it can answer, it is given again and the router's copy
+// is left out.
+func deadOwn(s *Server, tool string, dead map[string]bool) bool {
+	r := ownRoute(s)
+	if r == "" || !gateway.OwnToolDead(r, tool) {
+		return false
+	}
+	dead[gateway.HubToolName(s.Name, tool)] = true
+	return true
+}
+
 // twinTool is whether name, a Remote magpie's router's tool, is a tool of
 // one of the servers own stands for (ownPrefixes).
 func twinTool(name string, own []string) bool {

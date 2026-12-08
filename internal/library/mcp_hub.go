@@ -380,9 +380,15 @@ func (theHub) Servers(agentID string) []gateway.HubServer {
 	// from this Library's own servers (twinTools): its instructions name
 	// only what it adds
 	own := ownPrefixes(ss, nil, direct)
+	dead := map[string]bool{}
+	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" }) {
+		for i, s := range ss {
+			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return deadOwn(s, t.Name, dead) })
+		}
+	}
 	for i := range out {
 		if out[i].Bridge && len(own) > 0 {
-			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return twinTool(t.Name, own) })
+			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return twinTool(t.Name, own) && !dead[t.Name] })
 		}
 	}
 	return out
@@ -504,10 +510,18 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 	}
 	wg.Wait()
 	own := ownPrefixes(ss, listed, direct)
+	// one of magpie's own tools that can only say how to set it up gives
+	// way to a Remote magpie's router that listed beside it (deadOwn)
+	dead := map[string]bool{}
+	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" && listed[slices.Index(ss, s)] }) {
+		for i, s := range ss {
+			lists[i] = slices.DeleteFunc(lists[i], func(t gateway.HubTool) bool { return deadOwn(s, t.Tool, dead) })
+		}
+	}
 	var out []gateway.HubTool
 	for i, l := range lists {
 		if ss[i].Bridge != "" && len(own) > 0 {
-			l = slices.DeleteFunc(l, func(t gateway.HubTool) bool { return twinTool(t.Tool, own) })
+			l = slices.DeleteFunc(l, func(t gateway.HubTool) bool { return twinTool(t.Tool, own) && !dead[t.Tool] })
 		}
 		out = append(out, l...)
 	}

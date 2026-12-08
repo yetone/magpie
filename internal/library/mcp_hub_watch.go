@@ -20,6 +20,7 @@ package library
 //     doesn't answer then has its last list kept.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,12 +43,39 @@ import (
 var hubGen atomic.Int64
 
 // Version is library.json as it is, and hubGen: what the hub gives
-// anyone changes with one of them.
+// anyone changes with one of them. With a Remote magpie's router in the
+// Library it is also which of magpie's own tools are dead (deadOwn), so
+// one that can answer again is listed again, and the router's copy, which
+// a call is looked for in the list, isn't called after it is gone. That
+// is read only then, and once in deadEvery: the Version is read every 2s
+// while a stream is open, and the read parses providers.json.
 func (theHub) Version() string {
 	h := fnv.New64a()
 	b, _ := os.ReadFile(path())
 	h.Write(b)
-	return fmt.Sprintf("%x.%d", h.Sum64(), hubGen.Load())
+	v := fmt.Sprintf("%x.%d", h.Sum64(), hubGen.Load())
+	if bytes.Contains(b, []byte(`"bridge":`)) {
+		v += "." + deadState()
+	}
+	return v
+}
+
+// deadEvery is how long gateway.OwnDeadState is kept for the Version.
+var deadEvery = 10 * time.Second
+
+var deadRead struct {
+	sync.Mutex
+	at time.Time
+	v  string
+}
+
+func deadState() string {
+	deadRead.Lock()
+	defer deadRead.Unlock()
+	if deadRead.at.IsZero() || time.Since(deadRead.at) >= deadEvery {
+		deadRead.v, deadRead.at = gateway.OwnDeadState(), time.Now()
+	}
+	return deadRead.v
 }
 
 // sameTools is whether two lists of a server's tools are the same.
