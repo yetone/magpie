@@ -356,7 +356,11 @@ func TestCodexKeptSocketStuckWriteIsAskedAgain(t *testing.T) {
 // (#6163 saw 66 to 155 s with no event).
 func TestCodexSocketThinkingIsNotDead(t *testing.T) {
 	socketOn(t)
-	aliveKnobs(t, 100*time.Millisecond, 200*time.Millisecond, 200*time.Millisecond)
+	// pinged after 100ms of quiet, many times in each 2s of thinking; a
+	// pong has a second to come, as in TestCodexKeptSocketGoneWhileKeptIsLetGo
+	// (#8278): at 200ms a loaded macOS CI runner's late pong had the live
+	// socket taken for dead, and the second turn went on a new one
+	aliveKnobs(t, 100*time.Millisecond, time.Second, time.Minute)
 	f := &thinkingBackend{hold: 2 * time.Second, pause: 2 * time.Second}
 	behindHole(t, f)
 
