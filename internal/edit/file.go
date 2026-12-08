@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/appdir"
@@ -143,8 +144,9 @@ func Filtered(f func(path string, data []byte) []byte, fn func() error) error {
 // never leave a half-written config behind. File mode and group are
 // preserved. When path is a symlink (a config kept in a dotfiles repo) the
 // file it points at is written and the link stays; a file with other hard
-// links is written in place, see writeInPlace. Once written, temp files
-// earlier writes of path left behind go, see steady.RemoveStaleTemps.
+// links or a file bind mount is written in place, see writeInPlace. Once
+// written, temp files earlier writes of path left behind go, see
+// steady.RemoveStaleTemps.
 func WriteAtomic(path string, data []byte) error {
 	path, wrote, err := writeAtomic(path, data)
 	if wrote {
@@ -178,6 +180,9 @@ func (b *Batch) Reap() {
 
 // writeAtomic is WriteAtomic but the reaping: it returns the path it wrote
 // (a link's target) and whether it wrote it.
+// rename puts the written temp file in place; a test stands in for it.
+var rename = steady.Rename
+
 func writeAtomic(path string, data []byte) (string, bool, error) {
 	path, err := Target(path)
 	if err != nil {
@@ -261,16 +266,28 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 		cleanup()
 		return path, false, err
 	}
-	if err := steady.Rename(tmpName, path); err != nil {
+	if err := rename(tmpName, path); err != nil {
 		cleanup()
+		// A file bind mount cannot be replaced by rename (#8820). Keep the
+		// mount, with the same recovery copy as a hard-linked config.
+		if errors.Is(err, syscall.EBUSY) && statErr == nil && st.Mode().IsRegular() {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				return path, false, err
+			}
+			if err := writeInPlace(f, data); err != nil {
+				return path, false, err
+			}
+			return path, true, nil
+		}
 		return path, false, err
 	}
 	return path, true, nil
 }
 
 // writeInPlace writes data into f, opened for writing, and closes it: for
-// a file that has other names too (a hard link, as Orca keeps omp's
-// models.yml in its overlay), where a new file renamed over one name would
+// a file bind mount or a file that has other names too (a hard link, as Orca
+// keeps omp's models.yml in its overlay), where a new file renamed over one name would
 // split it from the others, each left with its own text. Every name sees
 // the write, so does a copy a backup tool made as a hard link (rsnapshot,
 // cp -al, rsync --link-dest): that copy changes with it. It is the trade
