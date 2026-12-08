@@ -39,6 +39,8 @@ func (h *host) OpenRemote(link, title string) {
 		})
 		nextLink, nextTitle := h.remoteMake.finish()
 		h.remote = w
+		// framed by its rounded corners, not its rectangle (Stage Manager)
+		solidFrame(w)
 		// closed, it is gone; the next Open makes it again
 		w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 			application.InvokeAsync(func() {

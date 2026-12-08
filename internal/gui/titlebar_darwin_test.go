@@ -61,7 +61,8 @@ const (
 // window keeps its toolbar. The windows' program is run as linked against
 // each SDK, whatever the toolchain has, in a process of its own that runs
 // AppKit on its main thread. A right-click on the title bar gets no menu
-// from the toolbar.
+// from the toolbar. The main window is opaque, so its frame and shadow
+// follow its corners (solidFrame).
 func TestMainWindowCorners(t *testing.T) {
 	for _, sdk := range []struct {
 		name string
@@ -79,6 +80,13 @@ func checkMainWindowCorners(t *testing.T, sdk uint32) {
 		t.Logf("%s: corners %.2fpt (plain %.2f, toolbar %.2f), lights %v (toolbar %v), title bar %.0fpt (toolbar %.0f), toolbar kept %v, title bar menu %q (toolbar %q)", s.Name,
 			s.Main.Radius, s.Plain.Radius, s.Toolbar.Radius, s.Main.Lights, s.Toolbar.Lights, s.Main.Titlebar, s.Toolbar.Titlebar, s.Main.Toolbar,
 			s.Main.Menu, s.Toolbar.Menu)
+		// Wails makes a window see-through, and the window server frames
+		// one by its rectangle: picked from Stage Manager's strip, the
+		// window showed a square frame behind its rounded corners
+		// (aetroxxx on Discord). An opaque one is framed by its corners
+		if !s.Main.Opaque {
+			t.Errorf("%s: the main window is see-through (Wails' own windows: %v), so the window server frames it as a rectangle", s.Name, s.Plain.Opaque)
+		}
 		if s.Plain.Radius < 0 {
 			t.Errorf("%s: AppKit doesn't tell a window's corner radius", s.Name)
 		} else if !near(s.Main.Radius, s.Plain.Radius) {

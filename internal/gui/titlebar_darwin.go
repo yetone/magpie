@@ -224,6 +224,30 @@ static void insetLights(void *p) {
 	[l apply];
 }
 
+// solidFrame makes a titled window opaque, its background the page's own
+// ground in light and dark (app.css's --bg). Wails makes every window
+// see-through (setOpaque:NO, a clear background), and the window server
+// then draws such a window's frame and shadow from its rectangle, not
+// AppKit's rounded shape: picked from Stage Manager's strip, or brought
+// forward after another app, magpie's window showed a square frame behind
+// its rounded corners (aetroxxx on Discord, macOS 27). An opaque titled
+// window is rounded by the window server itself, as every other app's is.
+// The page covers the whole window, so the background shows only where it
+// hasn't drawn yet, as an edge in a resize. A borderless window (the tray
+// panel, see-through for its frosted backdrop and rounded by its own
+// layer) is left alone.
+static void solidFrame(void *p) {
+	NSWindow *w = (NSWindow *)p;
+	if (w.isOpaque || !(w.styleMask & NSWindowStyleMaskTitled)) return;
+	w.backgroundColor = [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *a) {
+		BOOL dark = [[a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+		return dark ? [NSColor colorWithSRGBRed:0x1a/255.0 green:0x1a/255.0 blue:0x1e/255.0 alpha:1]
+			: [NSColor colorWithSRGBRed:0xf4/255.0 green:0xf4/255.0 blue:0xf6/255.0 alpha:1];
+	}];
+	w.opaque = YES;
+	[w invalidateShadow];
+}
+
 // quietToolbar takes the menu off the main window's toolbar: a right-click
 // on the title bar (by the traffic lights) offered Icon and Text, Icon Only
 // and Text Only, for a toolbar that is empty and there only to inset the
@@ -249,12 +273,23 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // plainTitlebar gives the main window, in the design of macOS 26, the
 // corners of a window with a plain title bar (see insetLights); the traffic
 // lights stay inset into the page's header. Where the toolbar stays, it has
-// no menu (quietToolbar).
+// no menu (quietToolbar). The window is opaque (solidFrame).
 func plainTitlebar(w *application.WebviewWindow) {
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
+			C.solidFrame(p)
 			C.quietToolbar(p)
 			C.insetLights(p)
+		}
+	})
+}
+
+// solidFrame makes a titled window opaque, so its frame and shadow follow
+// its rounded corners (see the C solidFrame); on the main thread or off it.
+func solidFrame(w *application.WebviewWindow) {
+	application.InvokeSync(func() {
+		if p := w.NativeWindow(); p != nil {
+			C.solidFrame(p)
 		}
 	})
 }
