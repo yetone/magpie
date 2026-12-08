@@ -1268,6 +1268,11 @@ promised for after the push is not a run.**
   was gated on raceOn, as TestMarshalBodyAllocatesTwoBodies already was.
 - A test that counts bytes or allocations runs with -race once. Anything
   that goes through a sync.Pool is checked only where raceOn is false.
+- fd9ea28470 (12-09, the plugin request body) said the full gateway
+  package and suite would run after the push, "the result goes on the
+  release". v0.1.5973's notes carry no run, and its own CI run was
+  cancelled by the next push; it was first run whole by 5c0eff209d's
+  CI, green by luck. Run it before the push, or write "not run".
 - Seen 1× (2026-12-09).
 
 **A deferred write keeps the destination it was armed for.**
