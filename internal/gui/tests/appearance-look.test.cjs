@@ -105,6 +105,31 @@ async function ownColor(page, hex) {
 const chosen = (page) => page.evaluate(() => [...document.querySelectorAll("#accentPick .swatch.on")].map((b) => b.dataset.accent ?? "own:" + b.style.getPropertyValue("--sw")));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the latest appearance read wins when an older reply arrives last`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",")) for (const width of [1000, 420]) {
+      await t.test(`${lang} ${width}px`, async () => {
+        const { page, errors } = await open(browser, { lang }, width);
+        try {
+          const waiting = [];
+          let arrived;
+          const both = new Promise((resolve) => arrived = resolve);
+          await page.route("**/api/appearance/css", (r) => { waiting.push(r); if (waiting.length === 2) arrived(); });
+          await page.evaluate(() => { window.appearanceReads = [lookPaint(), lookPaint()]; });
+          await both;
+          const latest = "#0d9488", older = "#db2777";
+          await waiting[1].fulfill({ json: { css: accentCSS(latest), key: latest + "," } });
+          await page.waitForFunction((wanted) => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() === wanted, varOf(latest, "--accent"));
+          await waiting[0].fulfill({ json: { css: accentCSS(older), key: older + "," } });
+          await page.evaluate(() => Promise.all(window.appearanceReads));
+          assert.equal(await accentNow(page), varOf(latest, "--accent"), "an obsolete response must not replace the latest appearance");
+          assert.deepEqual(errors, []);
+        } finally { await page.context().close(); }
+      });
+    }
+  });
+
   test(`${engine}: an accent colour of the reader's own`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());

@@ -67,6 +67,13 @@ See `internal/agent/install.go`, `loadInstalls` and `installNoteFor` in
 
 ## Constraints and failure behavior
 
+### Appearance reads
+
+`lookPaint` in [`appearance.js`](../../internal/gui/assets/appearance.js)
+versions its stylesheet reads. Only the latest call may replace `lookCSS`,
+update the app's marks or tint the panel; an older response arriving later
+is discarded (#8673, `appearance-look.test.cjs`).
+
 ### Download source field keeps its row in place
 
 `renderUpdateMirror` in [`updatesource.js`](../../internal/gui/assets/updatesource.js)

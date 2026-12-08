@@ -9,9 +9,12 @@
 // the presets: magpie's own first, then a few quiet ones
 const ACCENTS = () => [["", t("Default"), "#4f46e5"], ["#2563eb", t("Blue")], ["#0d9488", t("Teal")], ["#16a34a", t("Green")], ["#ea580c", t("Orange")], ["#db2777", t("Pink")], ["#52525b", t("Graphite")]];
 
+let lookVersion = 0;
 window.lookPaint = async function () {
+  const version = ++lookVersion;
   try {
     const r = await (await fetch("/api/appearance/css")).json();
+    if (version !== lookVersion) return;
     let st = document.getElementById("lookCSS");
     if (!st) document.head.append((st = Object.assign(document.createElement("style"), { id: "lookCSS" })));
     st.textContent = r.css || "";
