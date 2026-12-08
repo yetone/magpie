@@ -8,7 +8,9 @@
 // which works out the whole page's style anew, and each answer read and
 // moved every row twice. Now at most eight magpies carry at once (one
 // making room for a newer request's flies off, unscientific-9) and none
-// sets off while the page scrolls (its dot still flies), a tick plays on,
+// is drawn while the page scrolls: one made then is tucked away and flies
+// on with its dot once the scroll stops (left out, two in three requests
+// made while scrolling never got one, unscientific-9), a tick plays on,
 // an answer places the rows once, and the page draws at most a third of
 // its time. The page never moves by itself while the reader scrolls it.
 const assert = require("node:assert/strict");
@@ -104,13 +106,19 @@ function serve(lang, f) {
 // view's scroll and where the rows in sight are on the screen
 const init = () => {
   localStorage.setItem("magpie.routingDepth", "accounts");
-  const n = window.__n = { anims: 0, birds: [], scrolls: [], on: false };
+  const n = window.__n = { anims: 0, birds: [], tucked: 0, scrolls: [], on: false };
   const ga = Element.prototype.getAnimations;
-  Element.prototype.getAnimations = function (...a) { if (n.on) n.anims++; return ga.apply(this, a); };
+  // a row's slide read where it is (rebuild's transform transition,
+  // 386383bfd1) asks once a move and isn't a tick rewound: not counted
+  Element.prototype.getAnimations = function (...a) {
+    const got = ga.apply(this, a);
+    if (n.on && !(got.length && got.every((x) => x instanceof CSSTransition && x.transitionProperty === "transform"))) n.anims++;
+    return got;
+  };
   const watch = () => {
     const sky = document.querySelector(".rt-sky"), v = document.querySelector("#view-routing");
     if (!sky || !v) return requestAnimationFrame(watch);
-    new MutationObserver((ms) => { if (!n.on) return; for (const m of ms) for (const e of m.addedNodes) if (e.classList?.contains("rt-flier")) n.birds.push(performance.now()); }).observe(sky, { childList: true });
+    new MutationObserver((ms) => { if (!n.on) return; for (const m of ms) for (const e of m.addedNodes) if (e.classList?.contains("rt-flier") && !e.classList.contains("tucked")) n.birds.push(performance.now()); else if (e.classList?.contains("rt-flier")) n.tucked++; }).observe(sky, { childList: true });
     v.addEventListener("scroll", () => { if (n.on) n.scrolls.push(performance.now()); }, { passive: true });
   };
   document.addEventListener("DOMContentLoaded", watch);
@@ -185,15 +193,18 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     await page.evaluate(record);
     await page.waitForTimeout(3000);
     const still = await page.evaluate(stop);
-    const n1 = await page.evaluate(() => { const n = window.__n; n.on = false; const o = { anims: n.anims, birds: n.birds.length }; n.anims = 0; n.birds = []; n.scrolls = []; return o; });
+    const n1 = await page.evaluate(() => { const n = window.__n; n.on = false; const o = { anims: n.anims, birds: n.birds.length }; n.anims = 0; n.birds = []; n.tucked = 0; n.scrolls = []; return o; });
     // then the reader scrolls the page down over the stage, a notch at a time
     await page.mouse.move(Math.round(width * .7), 400);
     await page.evaluate(() => { window.__n.on = true; });
     await page.evaluate(record);
     for (let i = 0; i < 30; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(80); }
     const down = await page.evaluate(stop);
-    const n2 = await page.evaluate(() => { const n = window.__n; n.on = false; return { anims: n.anims, birds: n.birds, scrolls: n.scrolls }; });
-    t.diagnostic(`still: ${n1.birds} magpies set off, ${n1.anims} getAnimations, at most ${Math.max(...still.map((r) => r.fliers))} aloft; scrolling: ${n2.birds.length} set off, ${n2.anims} getAnimations`);
+    const n2 = await page.evaluate(() => { const n = window.__n; n.on = false; return { anims: n.anims, birds: n.birds, tucked: n.tucked, scrolls: n.scrolls }; });
+    // the scroll over, the magpies made during it are drawn, with their dots
+    await page.waitForTimeout(700);
+    const left = await page.evaluate(() => document.querySelectorAll(".rt-sky .rt-flier.tucked").length);
+    t.diagnostic(`still: ${n1.birds} magpies set off, ${n1.anims} getAnimations, at most ${Math.max(...still.map((r) => r.fliers))} aloft; scrolling: ${n2.birds.length} set off, ${n2.tucked} tucked, ${n2.anims} getAnimations`);
 
     const sent = f.seq;
     assert(sent > 60, `requests must have come in meanwhile (${sent})`);
@@ -205,11 +216,14 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     // in under half a second: on the stage at all, still a few
     const stage = Math.max(...still.map((r) => r.all), ...down.map((r) => r.all));
     assert(stage <= 24, `${stage} magpies on the stage at once`);
-    // none sets off while the page scrolls under the reader
+    // none is drawn while the page scrolls under the reader
     const scrollEnd = n2.scrolls.length ? n2.scrolls[n2.scrolls.length - 1] : -Infinity;
     const during = n2.birds.filter((b) => n2.scrolls.some((s) => b >= s && b - s < 250) && b <= scrollEnd);
     assert(n2.scrolls.length > 10, `the wheel must have scrolled the page (${n2.scrolls.length} scrolls)`);
     assert.deepEqual(during.length, 0, `${during.length} magpies set off while the page scrolled`);
+    // but the requests made then get theirs, drawn once it stops
+    assert(n2.tucked > 0, "requests made while the page scrolled got no magpie at all");
+    assert.equal(left, 0, `${left} magpies still tucked away after the scroll stopped`);
     // a tick (a row hit, an agent asking) plays on instead of asking the
     // page for its animations: that works the whole page's style out anew
     assert(n1.anims + n2.anims <= 20, `${n1.anims} + ${n2.anims} getAnimations while the requests came`);

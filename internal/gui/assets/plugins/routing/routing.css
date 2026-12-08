@@ -54,6 +54,7 @@
 .rt-flier .rt-lift { animation: rtcome .3s ease-out; transition: transform .45s cubic-bezier(.3, 0, .2, 1), opacity .45s; }
 /* motion reduced: the magpie only fades in and out, wings still (opacity alone) */
 .rt-flier.calm .wing { animation: none; }
+.rt-flier.tucked { display: none; }
 .rt-flier.calm .rt-lift { animation: rtfade .2s cubic-bezier(.23, 1, .32, 1); transition: opacity .25s cubic-bezier(.23, 1, .32, 1); }
 .rt-flier.calm.away .rt-lift { transform: none; opacity: 0; }
 @keyframes rtfade { from { opacity: 0; } }

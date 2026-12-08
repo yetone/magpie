@@ -3649,16 +3649,21 @@ function routingPage(part) {
     if (what.childElementCount !== 2 || what.firstChild.textContent !== name || what.lastChild.textContent !== tail) what.replaceChildren(el("b", "", name), el("span", "", tail));
     // keys that read their own windows are weighed as accounts are
     setText(mode, none ? noneWhy(r) : lone ? t(LONE) : g && routing === "order" ? t(GROUP_ORDER) : g && routing === "weight" ? t(GROUP_WEIGHT) : t(!routing && f?.kind === "key" && !r.order.some((x) => x.known) && !g ? KEYS_SMART : m[1]));
-    holdMode(r);
+    holdMode();
   }
-  // holdMode keeps the line under the head, live, as tall as the last
-  // few requests told it, as holdStory does the story: it sits over the
-  // list, so a request picked whose line is shorter (one nothing took
-  // says so in a line, where one account on gave three) pulled the list
-  // up under the reader's click. A layout is read only when the line's
-  // words or the width change, not on each second's telling (#3164)
+  // holdMode keeps the line under the head, live, as tall as the tallest
+  // of the lines it said in the last minute: it sits over the list, so a
+  // request picked whose line is shorter (one nothing took says so in a
+  // line, where one account on gave three) pulled the list up under the
+  // reader's click. Held by the words and when they were last said, not
+  // by the last few requests: with several providers and groups the line
+  // takes turns between one line and three, and the last three alone let
+  // it shrink and grow again, moving the whole stage 36px each time
+  // (unscientific-9 on Discord: the page jumped up and down). A layout is
+  // read only when new words or a new width come (#3164)
+  const MODE_HELD = 6e4;
   let modeHold = { key: "", told: new Map() };
-  function holdMode(r) {
+  function holdMode() {
     const w = storyW;
     if (rp || day || !w) {
       if (mode.style.minHeight) mode.style.minHeight = "";
@@ -3667,15 +3672,19 @@ function routingPage(part) {
     }
     const key = JSON.stringify([w, document.documentElement.lang]);
     if (key !== modeHold.key) modeHold = { key, told: new Map() };
-    if (modeHold.told.get(r.id)?.[0] !== mode.textContent) {
+    const at = performance.now();
+    let own = modeHold.told.get(mode.textContent);
+    if (!own) {
       mode.style.minHeight = "";
-      modeHold.told.set(r.id, [mode.textContent, mode.getBoundingClientRect().height]);
-      const ids = [...modeHold.told.keys()].sort((x, y) => y - x);
-      for (const id of ids.slice(3)) if (id !== r.id) modeHold.told.delete(id);
+      modeHold.told.set(mode.textContent, own = [mode.getBoundingClientRect().height, at]);
     }
-    const own = modeHold.told.get(r.id)[1];
-    const held = Math.max(...[...modeHold.told.values()].map((h) => h[1]));
-    const min = held > own ? held + "px" : "";
+    own[1] = at;
+    let held = 0;
+    for (const [words, h] of modeHold.told) {
+      if (at - h[1] > MODE_HELD) modeHold.told.delete(words);
+      else held = Math.max(held, h[0]);
+    }
+    const min = held > own[0] ? held + "px" : "";
     if (mode.style.minHeight !== min) mode.style.minHeight = min;
   }
   // goTo makes what names a routing a way to where it is set: a provider's
@@ -6710,12 +6719,13 @@ function routingPage(part) {
     + '<path class="bar" d="M-14.6 -5.6C-15.4 -10.4 -13.8 -14.4 -10.4 -17.2"/></g>'
     + "</g></g>";
 
-  // A magpie flies only while there is room in the sky and the reader
-  // isn't scrolling: with dozens of requests under way, each one's magpie
-  // beat its wings in every frame, and scrolling through the accounts the
-  // page stuttered and flashed (@shittosurunano on X: 喜鹊飞出的时候 页面
-  // 来回闪烁). The request's dot still flies its whole way, so every one is
-  // seen going and coming back; only the magpie carrying it is left out.
+  // A magpie made while the reader scrolls is tucked away (not drawn, its
+  // wings still) until the scroll stops, then flies on with its dot: with
+  // dozens of requests under way, each one's magpie beat its wings in
+  // every frame, and scrolling through the accounts the page stuttered
+  // and flashed (@shittosurunano on X: 喜鹊飞出的时候 页面来回闪烁). Left
+  // out instead, two in three requests made while scrolling never got a
+  // magpie at all (unscientific-9 on Discord: 发出了请求但是没有喜鹊飞出).
   // With the sky full, the newest request's magpie flies all the same,
   // and the one longest in the air lets go of its dot and flies off: left
   // out, the newest went without, and with requests coming every 90ms
@@ -6723,18 +6733,28 @@ function routingPage(part) {
   // One flying off has let go: it isn't counted.
   const ALOFT = 8, SCROLLED = 300;
   const aloft = new Set(); // the magpies carrying, the oldest first
+  let untuckAt = 0;
   function bird(kind) {
-    if (!shown() || performance.now() - scrollAt < SCROLLED) return null;
+    if (!shown()) return null;
     for (const b of aloft) if (!b.isConnected) aloft.delete(b);
     if (aloft.size >= ALOFT) away(aloft.values().next().value, true);
     const g = document.createElementNS(NS, "g");
     // with motion reduced the magpie doesn't fly or beat its wings: it fades
     // in where the dot is put and fades out (routing.css .calm)
-    g.setAttribute("class", "rt-flier " + kind + (still() ? " calm" : ""));
+    const tucked = performance.now() - scrollAt < SCROLLED;
+    g.setAttribute("class", "rt-flier " + kind + (still() ? " calm" : "") + (tucked ? " tucked" : ""));
     g.innerHTML = FLIER;
     sky.appendChild(g);
     aloft.add(g);
+    if (tucked && !untuckAt) untuckAt = setTimeout(untuck, SCROLLED);
     return g;
+  }
+  // untuck: the scroll over, the magpies made during it are drawn
+  function untuck() {
+    const left = SCROLLED - (performance.now() - scrollAt);
+    if (left > 0) { untuckAt = setTimeout(untuck, left); return; }
+    untuckAt = 0;
+    for (const b of aloft) b.classList.remove("tucked");
   }
   // off it goes, up and away, once it has let go of the dot
   // (now: making room for a newer one, it goes at once)

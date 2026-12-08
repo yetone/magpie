@@ -32,8 +32,14 @@ func (h *host) watchTrayUsage() {
 	// that lands, not a tick later, so the menu bar says what the panel does
 	provider.OnSubscriptionUsage(onTrayUsage)
 	// another account answering, or the agent switched to another: a card
-	// following the account in use reads it at once (#1516)
-	provider.OnServedMoved(onTrayUsage)
+	// following the account in use reads it (#1516), paced (trayServedWait)
+	moved := make(chan struct{}, 1)
+	provider.OnServedMoved(func() {
+		select {
+		case moved <- struct{}{}:
+		default:
+		}
+	})
 	// the Claude accounts' way out moved into, or out of, a region
 	// Anthropic doesn't list: the tooltip says so at once
 	egress.OnChange(onTrayUsage)
@@ -48,7 +54,9 @@ func (h *host) watchTrayUsage() {
 	go func() {
 		<-h.ready // the tray is made once the app runs
 		shown, drawn, numbered := "", false, false
+		served, drawnAs := false, "" // woken by another account answering; the cells last put up
 		for {
+			ran := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			s := settings.Load()
 			// in magpie's language, as the tray menu is (yi_time)
@@ -111,8 +119,11 @@ func (h *host) watchTrayUsage() {
 				}
 			}
 			// Reapply even unchanged cells: a system menu-bar rebuild can
-			// replace the composed image with Wails' bird icon.
-			if len(cells) > 0 {
+			// replace the composed image with Wails' bird icon. Not for
+			// another account answering, which wakes it many times a
+			// second when nothing shown has changed (trayServedGap).
+			if len(cells) > 0 && (!served || now != drawnAs) {
+				drawnAs = now
 				bird := trayIcon
 				if s.TrayNoBird {
 					bird = nil // the cards alone
@@ -121,7 +132,7 @@ func (h *host) watchTrayUsage() {
 					drawn = true
 				} else {
 					h.tray.SetLabel(label)
-					shown = "" // and try again next time
+					shown, drawnAs = "", "" // and try again next time
 				}
 			}
 			// the first answer can take a while; look again soon after it
@@ -129,9 +140,23 @@ func (h *host) watchTrayUsage() {
 			if label == "" && len(s.TrayUsages) > 0 {
 				next = 20 * time.Second
 			}
+			served = false
+			timer := time.After(next)
+		wait:
 			select {
 			case <-wake:
-			case <-time.After(next):
+			case <-timer:
+			case <-moved:
+				run, pause := trayServedWait(s.TrayUsages, time.Since(ran))
+				if !run {
+					goto wait
+				}
+				select {
+				case <-time.After(pause):
+				case <-backendCtx.Done():
+					return
+				}
+				served = true
 			case <-backendCtx.Done():
 				// handed the gateway to the new version, whose icon
 				// shows the usage now: this one's is hidden (#4938)
