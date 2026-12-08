@@ -48,6 +48,9 @@ type Fake struct {
 	// and a refresh token is given only to a sign-in that asked for
 	// offline_access, which the authorization server's metadata offers
 	OpenID bool
+	// Scopes overrides the resource's scopes when non-nil; an empty slice
+	// leaves scopes out of both the resource metadata and the 401 (#9133)
+	Scopes []string
 	// AuthMethods are the token endpoint's client authentications, as its
 	// metadata lists them (none when unset): a registration asking for
 	// another is refused (RFC 7591's invalid_client_metadata), and a client
@@ -141,7 +144,14 @@ func New(t *testing.T) *Fake {
 		if f.OpenID {
 			scopes = []string{"openid"}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"resource": f.URL, "authorization_servers": []string{issuer}, "scopes_supported": scopes})
+		if f.Scopes != nil {
+			scopes = f.Scopes
+		}
+		metadata := map[string]any{"resource": f.URL, "authorization_servers": []string{issuer}}
+		if len(scopes) > 0 {
+			metadata["scopes_supported"] = scopes
+		}
+		json.NewEncoder(w).Encode(metadata)
 	})
 	// a tool's own metadata, which an OpenInitialize server's tools/call
 	// 401 names: another resource and a narrower scope than the server's
@@ -383,7 +393,7 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok && !open {
 		meta := f.Server.URL + "/.well-known/oauth-protected-resource/mcp"
-		if f.OpenID {
+		if f.OpenID || f.Scopes != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+meta+`"`)
 		} else {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+meta+`", scope="read write"`)

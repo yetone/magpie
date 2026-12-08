@@ -48,6 +48,8 @@ Gateway health checks and MCP routing read the last saved Library configuration 
 
 Remote MCP sign-in uses `mcpauth` metadata discovery. When an authorization-server issuer has a path, discovery tries the RFC 8414 path-inserted OAuth and OpenID URLs, the issuer's OpenID metadata URL, then the issuer path-appended `/.well-known/oauth-authorization-server` URL (#7091: a host whose root `/.well-known/` paths answer its web app's HTML page). Each reply is read on its own, so two replies that each lack an endpoint aren't taken together as one (`TestSignInPathAppendedASMetadata`, `TestSignInPathAppendedASMetadataDoesNotCombineCandidates`).
 
+When a sign-in uses the user's own OAuth app and neither the resource nor its 401 names a scope, it asks for `offline_access` when the authorization server advertises it, so the app can receive and renew a refresh token (#9133, `TestStaticAppOfflineScope`). magpie's own registration names `refresh_token` in its grant types and keeps the server's default scope (`TestRegisteredClientKeepsDefaultScope`).
+
 ## Constraints and failure behavior
 
 - Off means off: no tool is listed, a call says the router is off, and no server is started (`TestHubMCPOff`, `TestHubToolsAndCalls`).

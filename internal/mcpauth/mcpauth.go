@@ -895,6 +895,7 @@ type meta struct {
 	RegisterURL  string
 	Scope        string
 	AuthMethods  []string // token_endpoint_auth_methods_supported
+	Offline      bool     // the authorization server lists offline_access
 }
 
 func origin(u *url.URL) string { return u.Scheme + "://" + u.Host }
@@ -1109,6 +1110,7 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 		}
 		m.Issuer, m.AuthorizeURL, m.TokenURL, m.RegisterURL, m.AuthMethods = as.Issuer, as.Authorize, as.Token, as.Register, as.AuthMethods
 		m.Scope = withOffline(m.Scope, as.ScopesSupport)
+		m.Offline = contains(as.ScopesSupport, "offline_access")
 	case !found:
 		// the older spec: the server's origin is its authorization server,
 		// at these paths when it has no metadata
@@ -1141,7 +1143,8 @@ func turnedAway(resp *http.Response) bool {
 // asks for it (Vercel's: the server names only "openid", and without
 // offline_access its access token runs out in an hour with nothing to renew
 // it by, #615); the MCP spec lets a client add it. A sign-in that names no
-// scope is left as the server's default.
+// scope is left as the server's default here; start asks for it then only
+// for the user's own app.
 func withOffline(scope string, supported []string) string {
 	if scope == "" || !contains(supported, "offline_access") || contains(strings.Fields(scope), "offline_access") {
 		return scope
@@ -1385,6 +1388,15 @@ func start(ctx context.Context, name, serverURL string, app *App, add *string) (
 	var id, secret, method string
 	if app != nil {
 		id, secret, method = app.ClientID, app.ClientSecret, appMethod(m, app.ClientSecret)
+		// The user's own app has no registration to have asked for
+		// refresh_token, so a server naming no scope gives it an access
+		// token with nothing to renew it by (Ampcode's WorkOS: five
+		// minutes, #9133). It asks for offline_access when the
+		// authorization server lists it. magpie's own registration keeps
+		// the server's default, which its grant_types already get renewed.
+		if m.Scope == "" && m.Offline {
+			m.Scope = "offline_access"
+		}
 	} else if id, secret, method, err = register(ctx, m, redirect); err != nil {
 		ln.Close()
 		return State{}, err
