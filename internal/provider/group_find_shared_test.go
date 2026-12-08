@@ -2,20 +2,14 @@ package provider
 
 import (
 	"fmt"
-	"runtime"
 	"testing"
 )
 
-// totalAlloc is the bytes allocated by f, run n times.
+// totalAlloc is the bytes allocated by f, run n times: n times the fewest
+// a run took over leastBytes' rounds, so another goroutine's allocations
+// in one round don't count as f's (#5435).
 func totalAlloc(n int, f func()) uint64 {
-	var a, b runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&a)
-	for range n {
-		f()
-	}
-	runtime.ReadMemStats(&b)
-	return b.TotalAlloc - a.TotalAlloc
+	return leastBytes(n, f) * uint64(n)
 }
 
 // A routing group's lookup copied every group and its rules for the one it
