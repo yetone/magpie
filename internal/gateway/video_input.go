@@ -118,8 +118,8 @@ func hasCurrentVideo(from provider.Protocol, body []byte) bool {
 	if !bodyHas(body, "video") {
 		return false
 	}
-	req, err := parse(from, body)
-	return err == nil && currentVideo(req)
+	f := parsedOf(from, body, false)
+	return f.ok && f.video
 }
 
 // videoRefused is what the agent is told of a video for a model, or a

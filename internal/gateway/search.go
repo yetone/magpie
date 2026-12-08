@@ -350,8 +350,8 @@ func searchAsked(proto provider.Protocol, body []byte) bool {
 	if !bodyHas(body, "web_search") && !bodyHas(body, "oogle_search") && !bodyHas(body, "googleSearch") {
 		return false
 	}
-	req, err := parse(proto, body)
-	return err == nil && req.WebSearch
+	f := parsedOf(proto, body, false)
+	return f.ok && f.search
 }
 
 // chatWebSearchAsked is whether a Chat body asks for web search in Chat's
