@@ -125,6 +125,7 @@ function routingPage(part) {
   const hubSub = el("small"), chip = el("i");
   hub.append(logo, el("b", "", "magpie"), hubSub, chip);
   const list = el("ol", "rt-accts");
+  const listHold = { key: "", hs: [], t: 0, f: 0, on: false }; // its room held (holdList)
   // the magpies fly over the nodes, the wires run under them
   const sky = document.createElementNS(NS, "svg");
   sky.setAttribute("class", "rt-sky");
@@ -2234,6 +2235,9 @@ function routingPage(part) {
   try { keysShut = new Set(JSON.parse(localStorage.getItem("magpie.routingFolded") || "[]")); } catch {}
   const isOpen = (k, dflt) => keysShut.has(k) ? false : keysOpen.has(k) ? true : dflt;
   function keepOpen(k, open) {
+    // the reader's own fold: the list's held room goes (holdList)
+    listHold.hs = [];
+    list.style.minHeight = "";
     if (open) { keysOpen.add(k); keysShut.delete(k); } else { keysOpen.delete(k); keysShut.add(k); }
     keepFolds();
   }
@@ -3536,6 +3540,10 @@ function routingPage(part) {
     // reads laid the stage out again, once a row of hundreds (#3164)
     // (a row still sliding from the last move is read where it slides to)
     const dys = still() ? [] : placed.map(([id, li]) => before.has(id) ? before.get(id) - li.getBoundingClientRect().top + (slides.has(li) ? slid(slides.get(li)) : 0) : 0);
+    // a route gone from the stage took its rows with it: the list keeps its
+    // room, read with the rows just read, before anything is moved (once
+    // what it reads is there: storyW is declared further down)
+    if (listHold.on) holdList();
     // each slides from there by its transform's transition (routing.css),
     // which says how far it has come (slid) without the page being laid
     // out to read it. A slide made with li.animate() instead painted the
@@ -4114,6 +4122,44 @@ function routingPage(part) {
     if (lineGone) { clearTimeout(unholdT); unholdT = setTimeout(unhold, HOLD); }
     flowSoon();
     if (tallSoon) measureTall();
+    if (!listHold.f) listHold.f = requestAnimationFrame(holdList);
+  }
+  // holdList keeps the accounts' list, live, as tall as it was at its
+  // tallest in the last minute, the cards at its top. The list has a
+  // section for each route the agents on the stage last asked (staged), and
+  // with several providers and models in use, about five requests at once,
+  // the routes come and go with the requests: each time one went, the list
+  // shrank by its fold and its cards, and the agents, magpie and the
+  // requests under the stage went up with it, then down again with the
+  // next, 100 to 400px a few times a minute (unscientific-9 on Discord,
+  // Windows, 3-4 providers and 20+ accounts: the page jumps up and down).
+  // The tallest is kept as long as the head's line is (holdMode, MODE_HELD)
+  // and let go when it lapses; a fold the reader opens or shuts (keepOpen)
+  // lets it go at once, so what they shut gives its room back. Read as
+  // rebuild puts the rows in, where they are read anyway (read in the next
+  // frame instead, WebKit painted the list shrunk for a frame first), and
+  // in the frame after a render, whose lines change the cards' heights
+  function holdList() {
+    clearTimeout(listHold.t);
+    listHold.f = 0;
+    if (!list.isConnected || !list.offsetParent) return;
+    if (!cur || rp || day || win || !storyW) {
+      if (list.style.minHeight) list.style.minHeight = "";
+      listHold.hs = [];
+      return;
+    }
+    const key = JSON.stringify([storyW, document.documentElement.lang, openTo]);
+    if (key !== listHold.key) { listHold.key = key; listHold.hs = []; }
+    const last = list.lastElementChild, own = last ? last.offsetTop + last.offsetHeight : 0;
+    const at = performance.now();
+    // the heights still held, tallest first: one as tall or less than the
+    // one now is let go after it, so it need not be kept
+    const hs = listHold.hs = listHold.hs.filter((h) => h[0] > own && at - h[1] < MODE_HELD);
+    hs.push([own, at]);
+    const min = hs[0][0] > own + .5 ? hs[0][0] + "px" : "";
+    if (list.style.minHeight !== min) list.style.minHeight = min;
+    // let go when it lapses, even if nothing is drawn until then
+    if (min) listHold.t = setTimeout(holdList, hs[0][1] + MODE_HELD - at + 50);
   }
   // the room held for lines gone, given back together once no line has
   // moved for HOLD ms and no request is under way: one slide when the
@@ -4328,6 +4374,7 @@ function routingPage(part) {
   // scrollbar's width off it before the first live request)
   const STORY_HELD = 3;
   let storyHold = { key: "", told: new Map() }, storyDrawn = "", storyW = 0;
+  listHold.on = true;
   function holdStory() {
     const follow = !pinned && !rp && !day;
     // the width as the observer below last found it: read here, it laid

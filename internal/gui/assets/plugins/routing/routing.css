@@ -105,7 +105,8 @@
    last drew it (content-visibility), and in a column as wide as its rows
    "No request yet" held the page as wide as a wider window had it, a
    scrollbar under it (young02036 on Discord) */
-.rt-accts { position: relative; z-index: 1; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; }
+/* held taller than its cards (holdList in client.js), the cards stay at its top */
+.rt-accts { position: relative; z-index: 1; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 7px; min-width: 0; }
 /* a row's name, plan and model as wide as they are, and what it says the
    rest: a long status (an intent smart routing picked it for) is what is
    cut short, never the model, which says what answered (yi_time on
