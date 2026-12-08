@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { settled } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const all = ["none", "low", "medium", "high", "xhigh", "max"];
@@ -87,10 +88,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // (the view wheeled down to it, as the reader would — the page
         // keeps still for any other scroll — and clicked where it shows)
         const b = ed.locator("button.primary", { hasText: w.save });
+        await settled(page);
         await page.mouse.move(550, 600);
         for (let i = 0; i < 10 && (await b.boundingBox()).y > 1400 - 160; i++) {
           await page.mouse.wheel(0, 300);
-          await page.waitForTimeout(150);
+          await settled(page);
         }
         const bb = await b.boundingBox();
         await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
@@ -108,10 +110,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // WebKit's own scroll left a sliver of it over the footer and clicked
       // the footer)
       const wheelToRow = async () => {
+        await settled(page);
         await page.mouse.move(550, 600);
         for (let i = 0; i < 10 && (await row().boundingBox()).y > 1400 - 260; i++) {
           await page.mouse.wheel(0, 300);
-          await page.waitForTimeout(150);
+          await settled(page);
         }
       };
       await wheelToRow();
@@ -119,9 +122,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row().locator(".hint").textContent(), w.namedHint);
       assert.deepEqual(await chips().allTextContents(), ["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
       assert.deepEqual(await lit(), ["low", "high", "max"]);
-      const at = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e.id || e.className, e.scrollTop]).join(";") + "|" + Math.round(document.querySelector(".rt-gedit").getBoundingClientRect().top));
+      const at = async () => {
+        let last;
+        for (let i = 0; i < 40; i++) {
+          await settled(page);
+          const now = await page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e.id || e.className, e.scrollTop]).join(";") + "|" + Math.round(document.querySelector(".rt-gedit").getBoundingClientRect().top));
+          if (now === last) return now;
+          last = now;
+        }
+        assert.fail("the editor's scroll and position did not settle: " + last);
+      };
       await row().evaluate((x) => x.scrollIntoView({ block: "center" })); // by the test, as the reader would
-      await page.waitForTimeout(200);
       const before = await at();
       const widths = () => chips().evaluateAll((cs) => cs.map((c) => c.getBoundingClientRect().width));
       const wide = await widths();
@@ -141,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }));
       const on = ["low", "medium", "high", "xhigh", "max"];
       let seen;
-      const settled = async () => {
+      const colorsSettled = async () => {
         for (let i = 0; i < 40; i++) { // its colour eases in: waited for, not timed
           seen = await looks();
           const by = Object.fromEntries(seen.map((x) => [x.v, x]));
@@ -150,7 +161,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         return false;
       };
-      assert(await settled(), "none, clicked off, looks as minimal does, and the picked ones alike: " + JSON.stringify(seen));
+      assert(await colorsSettled(), "none, clicked off, looks as minimal does, and the picked ones alike: " + JSON.stringify(seen));
       for (const x of seen) {
         const picked = on.includes(x.v);
         assert.equal(x.pressed, String(picked), `${x.v} says it is ${picked ? "" : "not "}picked`);
