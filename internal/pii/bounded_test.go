@@ -23,7 +23,7 @@ type fakeReader struct {
 	during func(n int)
 }
 
-func newReader(t *testing.T, chunk int) *fakeReader {
+func newReader(t testing.TB, chunk int) *fakeReader {
 	dir := t.TempDir()
 	r := &fakeReader{}
 	r.backend = &backend{turn: make(chan struct{}, 1), waiting: new(atomic.Int32), cache: newLRU(10000), disk: new(diskState),

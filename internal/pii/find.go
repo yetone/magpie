@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
 )
@@ -148,7 +149,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	lenient := IsBounded(ctx)
 	var ks [][32]byte
 	for _, u := range b.missing(texts, miss, nil) {
-		ks = append(ks, sha256.Sum256([]byte(u)))
+		ks = append(ks, textSum(u))
 	}
 	backlog := b.sent.mark(ks)
 	// a request that waits for every text but has a bound (masking's
@@ -161,7 +162,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	left := func(got map[[32]byte][]redact.Found, miss []int, read int) int {
 		n, old := 0, 0
 		for _, u := range b.missing(texts, miss, got) {
-			if backlog[sha256.Sum256([]byte(u))] {
+			if backlog[textSum(u)] {
 				old += len(u)
 			} else {
 				n += len(u)
@@ -244,7 +245,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				return
 			}
 			units := b.missing(texts, miss, got)
-			if early && !answered && !slices.ContainsFunc(units, func(u string) bool { return !backlog[sha256.Sum256([]byte(u))] }) {
+			if early && !answered && !slices.ContainsFunc(units, func(u string) bool { return !backlog[textSum(u)] }) {
 				answer(result{slices.Clone(out), &Partial{Missing: len(miss), Of: len(texts), Err: afterSent}})
 				rctx = after
 			}
@@ -253,7 +254,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				// what the rules find
 				var keep []string
 				for _, u := range units {
-					if !backlog[sha256.Sum256([]byte(u))] || read < backlogCap {
+					if !backlog[textSum(u)] || read < backlogCap {
 						keep = append(keep, u)
 					}
 				}
@@ -287,7 +288,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			}
 			b.cache.mu.Lock()
 			for _, p := range parts[0] {
-				k := sha256.Sum256([]byte(p.s))
+				k := textSum(p.s)
 				if backlog[k] {
 					read += len(p.s)
 				}
@@ -364,7 +365,7 @@ func (r *readingSet) claim(units []string, size int) (chunks []string, parts [][
 	defer r.mu.Unlock()
 	var rest []string
 	for _, u := range units {
-		if c, ok := r.m[sha256.Sum256([]byte(u))]; ok {
+		if c, ok := r.m[textSum(u)]; ok {
 			if wait == nil {
 				wait = c
 			}
@@ -382,7 +383,7 @@ func (r *readingSet) claim(units []string, size int) (chunks []string, parts [][
 	c := make(chan struct{})
 	var ks [][32]byte
 	for _, p := range parts[0] {
-		k := sha256.Sum256([]byte(p.s))
+		k := textSum(p.s)
 		if _, ok := r.m[k]; !ok {
 			r.m[k] = c
 			ks = append(ks, k)
@@ -546,6 +547,14 @@ func waitErr(ctx context.Context) error {
 	return fmt.Errorf("stopped waiting for the local masking model: %w", context.Cause(ctx))
 }
 
+// textSum is s's SHA-256, read where s is: sha256.Sum256([]byte(s)) copied
+// every text it hashed first, 2.9 GB of a live magpie's 111 GB in 10
+// hours, nearly all of it known's look at each text of every request.
+// Sum256 only reads what it is given.
+func textSum(s string) [32]byte {
+	return sha256.Sum256(unsafe.Slice(unsafe.StringData(s), len(s)))
+}
+
 // known is what is known of texts, from got (this call's answers) and the
 // cache, and which texts it isn't. A text kept whole is taken as it is;
 // a long one is put together from its pieces, once all of them are known,
@@ -555,7 +564,7 @@ func (b *backend) known(texts []string, got map[[32]byte][]redact.Found) (out []
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
 	look := func(s string) ([]redact.Found, bool) {
-		k := sha256.Sum256([]byte(s))
+		k := textSum(s)
 		if fs, ok := got[k]; ok {
 			return fs, true
 		}
@@ -591,7 +600,7 @@ func (b *backend) known(texts []string, got map[[32]byte][]redact.Found) (out []
 			continue
 		}
 		out[i] = spread(t, merge(all))
-		b.cache.put(sha256.Sum256([]byte(t)), out[i])
+		b.cache.put(textSum(t), out[i])
 	}
 	return out, miss
 }
@@ -812,7 +821,7 @@ func (b *backend) missing(texts []string, miss []int, got map[[32]byte][]redact.
 		for q := len(ps) - 1; q >= 0; q-- {
 			p := ps[q]
 			s := t[p.at:p.end]
-			k := sha256.Sum256([]byte(s))
+			k := textSum(s)
 			if seen[k] {
 				continue
 			}
