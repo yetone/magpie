@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -470,12 +471,81 @@ func parseAntigravity(f file) *state {
 		s.own().Named, s.Title, s.Cwd = title(r.Title), title(r.Preview), r.Cwd
 	}
 	for _, c := range calls {
+		model := agAppModelOr(c.model)
 		s.saw(c.at, true)
-		s.useAt(c.at, agAppModelOr(c.model), c.tokens)
+		s.useAt(c.at, model, c.tokens)
 		s.day(dateOf(c.at)).Replies++
+		if c.response != "" {
+			id := antigravityCallID(strings.TrimPrefix(f.key, "antigravity:"), c)
+			more := s.own()
+			more.AntigravityCalls = append(more.AntigravityCalls, agAppUsage{
+				ID: id, Time: c.at, Model: model, Tokens: c.tokens,
+			})
+		}
 	}
 	agyToolUse(s, antigravityTranscript(f.path))
 	return s
+}
+
+type agAppUsage struct {
+	ID     string    `json:"id"`
+	Time   time.Time `json:"time"`
+	Model  string    `json:"model"`
+	Tokens Tokens    `json:"tokens"`
+}
+
+// antigravityUsage gives a listing adjusted copies of the parses that hold a
+// shared call. As in callsFor, the earliest file by modification time, then
+// path, counts the response. Keep each original parse so a vanished copy can
+// give ownership back to the remaining file without a reparse.
+func antigravityUsage(files []file) []file {
+	var indices []int
+	for i, f := range files {
+		if f.agent == "antigravity" {
+			if st := cache[f.path]; st != nil && len(st.more().AntigravityCalls) != 0 {
+				indices = append(indices, i)
+			}
+		}
+	}
+	if len(indices) < 2 {
+		return files
+	}
+	slices.SortFunc(indices, func(i, j int) int {
+		a, b := files[i], files[j]
+		return cmp.Or(a.mod.Compare(b.mod), strings.Compare(a.path, b.path))
+	})
+	seen := map[string]bool{}
+	var out []file
+	for _, i := range indices {
+		st := cache[files[i].path]
+		var adjusted *state
+		for _, call := range st.more().AntigravityCalls {
+			if !seen[call.ID] {
+				seen[call.ID] = true
+				continue
+			}
+			if call.Tokens.zero() {
+				continue
+			}
+			if adjusted == nil {
+				adjusted = st.clone()
+			}
+			adjusted.unuseAt(call.Time, call.Model, call.Tokens)
+			if adjusted.Models.of(call.Model).zero() {
+				adjusted.Models.del(call.Model)
+			}
+		}
+		if adjusted != nil {
+			if out == nil {
+				out = slices.Clone(files)
+			}
+			out[i].w().antigravityUsage = adjusted
+		}
+	}
+	if out == nil {
+		return files
+	}
+	return out
 }
 
 // agyToolUse counts the tools and skills of the transcript at path (the

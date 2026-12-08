@@ -61,6 +61,7 @@ func TestAntigravityAppSubagentCallOnce(t *testing.T) {
 	}
 
 	calls := map[string]int{}
+	tokensBySession := map[string]Tokens{}
 	var tokens Tokens
 	for _, c := range Calls(time.Time{}) {
 		if c.Agent != "antigravity" {
@@ -68,6 +69,9 @@ func TestAntigravityAppSubagentCallOnce(t *testing.T) {
 		}
 		calls[c.Session]++
 		tokens.add(c.Tokens)
+		total := tokensBySession[c.Session]
+		total.add(c.Tokens)
+		tokensBySession[c.Session] = total
 	}
 	if n := calls[parent] + calls[sub]; n != 5 {
 		t.Errorf("Calls counted %d (by session %v), want 5: the parent's 4 and the subagent's own, the shared one once", n, calls)
@@ -108,5 +112,45 @@ func TestAntigravityAppSubagentCallOnce(t *testing.T) {
 	}
 	if twice != 1 {
 		t.Errorf("%d call ids in both files, want the shared call's alone: %v", twice, ids)
+	}
+
+	stats := StatsFor(0)
+	var sessionTokens, dailyTokens Tokens
+	var sessionCount int
+	for _, s := range stats.Sessions {
+		if s.Agent == "antigravity" {
+			sessionTokens.add(s.Tokens)
+			sessionCount++
+			if s.Tokens != tokensBySession[s.ID] {
+				t.Errorf("summary %s tokens %+v, want Calls tokens %+v", s.ID, s.Tokens, tokensBySession[s.ID])
+			}
+		}
+	}
+	if sessionCount != 2 {
+		t.Errorf("Sessions lists %d Antigravity conversations, want 2", sessionCount)
+	}
+	if sessionTokens != want {
+		t.Errorf("Sessions' tokens %+v, want %+v with the shared call counted once", sessionTokens, want)
+	}
+	for _, day := range stats.Days {
+		for _, usage := range day.Usage {
+			if usage.Agent == "antigravity" {
+				dailyTokens.add(usage.Tokens)
+			}
+		}
+	}
+	if dailyTokens != want {
+		t.Errorf("daily usage tokens %+v, want %+v", dailyTokens, want)
+	}
+	for _, s := range List(0) {
+		if s.Agent == "antigravity" && s.Tokens != tokensBySession[s.ID] {
+			t.Errorf("list entry %s tokens %+v, want Calls tokens %+v", s.ID, s.Tokens, tokensBySession[s.ID])
+		}
+	}
+	for _, id := range []string{parent, sub} {
+		s, ok := Get("antigravity:" + id)
+		if !ok || s.Tokens != tokensBySession[id] {
+			t.Errorf("Get(%s) returned tokens %+v, found %v, want %+v", id, s.Tokens, ok, tokensBySession[id])
+		}
 	}
 }

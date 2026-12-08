@@ -285,6 +285,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 		return out, keptStats.native
 	}
 	price, titles = keptPrice(price), keptTitle(titles)
+	files = antigravityUsage(files)
 	identities := codexIdentitySnapshot(files)
 	taskTitles := codexSubagentTaskTitles(files)
 	// each session as listed, by key: what native is made of, and what a
@@ -406,7 +407,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		if f.mod.Before(modOf(since)) || (copies[f.key] != "" && copied[f.path] == nil) {
 			continue
 		}
-		st := cache[f.path]
+		st := cmp.Or(f.m().antigravityUsage, cache[f.path])
 		if keeper := copies[f.key]; keeper != "" {
 			st, f.key = copied[f.path], keeper
 		} else if own := copied[f.path]; own != nil {
