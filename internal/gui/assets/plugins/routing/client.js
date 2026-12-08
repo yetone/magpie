@@ -14590,6 +14590,7 @@ function routingPage(part) {
       // its box
       const smart = el("button", "text rt-gsmartbtn rt-gsmartedit");
       smart.type = "button";
+      smart.dataset.scrollEndsClear = "";
       smart.append(svg(SPARK, 13, 1.4), el("span", "", t("Smart edit")));
       smart.title = t("Say what to change and magpie drafts it from your models");
       smart.setAttribute("aria-label", t("Smart edit"));
@@ -14598,6 +14599,7 @@ function routingPage(part) {
       // History: the versions kept, to compare and go back to
       const hist = el("button", "text rt-gsmartbtn rt-ghistbtn");
       hist.type = "button";
+      hist.dataset.scrollEndsClear = "";
       hist.append(svg(HIST_ICON, 13, 1.4), el("span", "", t("History")));
       hist.title = t("Each version of {name} saved, to compare and go back to", { name: g.name });
       hist.onclick = (e) => { e.stopPropagation(); openHistory(g); };

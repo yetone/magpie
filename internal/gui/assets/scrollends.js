@@ -35,7 +35,6 @@
     // never changed for it: app.js's "where the reader is" measures it.
     const gutter = pad >= box.offsetWidth + 16;
     if (!gutter && v.scrollHeight - v.clientHeight - v.scrollTop < box.offsetHeight + 24) on = false;
-    box.classList.toggle("on", on || held);
     let bottom = innerHeight - r.bottom + 16;
     // above a page's own sticky foot under it (Providers' Add buttons, a
     // Routing group editor's Cancel and Add: Jiabubu on Discord; Plugins'
@@ -44,7 +43,21 @@
       const f = foot.getBoundingClientRect();
       if (getComputedStyle(foot).position === "sticky" && f.bottom > innerHeight - bottom - box.offsetHeight && f.top < innerHeight - bottom) bottom = Math.max(bottom, innerHeight - f.top + 8);
     }
-    box.style.right = Math.max(8, innerWidth - r.right + bar + (gutter ? (pad - box.offsetWidth) / 2 : 10)) + "px";
+    const right = Math.max(8, innerWidth - r.right + bar + (gutter ? (pad - box.offsetWidth) / 2 : 10));
+    const boxRight = innerWidth - right;
+    const controls = [...v.querySelectorAll("[data-scroll-ends-clear]")].map((control) => control.getBoundingClientRect())
+      .filter((control) => control.width > 0 && control.height > 0 && control.bottom > r.top && control.top < r.bottom &&
+        control.left < boxRight && control.right > boxRight - box.offsetWidth)
+      .sort((first, second) => second.top - first.top);
+    for (const control of controls) {
+      const boxBottom = innerHeight - bottom;
+      if (control.top < boxBottom && control.bottom > boxBottom - box.offsetHeight) {
+        bottom = innerHeight - control.top + 8;
+      }
+    }
+    if (innerHeight - bottom - box.offsetHeight < r.top) on = false;
+    box.classList.toggle("on", on || held);
+    box.style.right = right + "px";
     box.style.bottom = bottom + "px";
     up.setAttribute("aria-disabled", v.scrollTop < 1);
     down.setAttribute("aria-disabled", atEnd(v));
