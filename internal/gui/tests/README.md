@@ -33,6 +33,13 @@ English and Chinese at 980px and 420px on Chromium and WebKit, with
 Playwright's clock; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`routing-list-containment.test.cjs` checks Routing's requests and accounts
+have a layout boundary without paint clipping (#9157), and compares every
+box and the page's scroll range with that boundary disabled. Both stacked
+and side-by-side layouts still reach and stay at their foot (#1249), in
+all five languages on Chromium and WebKit. `MAGPIE_ASSETS` selects older
+assets to see the regression fail; `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
 tabs (iXerol on X: why are This month and Last month only presets under
 Custom?). The pin at the end of the Custom menu's spans, or a right-click

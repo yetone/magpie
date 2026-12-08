@@ -489,6 +489,9 @@ body.side-nav #view-groups:not(.rt-gfrom) .rt-gback { display: none; }
 @keyframes rtpii { from { filter: blur(0); opacity: 1; } }
 #view-routing .rt { margin: 0; }
 .rt-more { padding-bottom: 12px; }
+/* Keep the requests and accounts out of the stage's layout work (#9157)
+   No paint containment: overflow stays visible, and row menus live on body */
+#rtMore { contain: layout style; }
 .rt-cols { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 16px; }
 /* side by side, the accounts end where the requests do and scroll like
    them, not run on down the page beside an empty column: of no height of
