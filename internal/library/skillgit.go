@@ -247,7 +247,9 @@ func gitEnv(git string) []string {
 // runGit runs git with args in dir, and gives back its output, or an
 // error saying plainly what went wrong for src.
 func runGit(ctx context.Context, git string, env []string, dir string, src Source, args ...string) ([]byte, error) {
-	cmd := proc.CommandContext(ctx, git, append([]string{"-c", "protocol.ext.allow=never", "-c", "core.symlinks=false"}, args...)...)
+	// A downloaded skill's scripts keep their LF bytes even when the
+	// Windows user's own checkouts use CRLF (#8490)
+	cmd := proc.CommandContext(ctx, git, append([]string{"-c", "protocol.ext.allow=never", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir, cmd.Env = dir, env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
