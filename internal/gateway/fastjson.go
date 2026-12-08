@@ -642,6 +642,12 @@ func elementsOf(raw []byte) []json.RawMessage {
 	return out
 }
 
+// hasElements says raw, a valid JSON value, is an array with an element:
+// what a non-empty elementsOf says, without listing them.
+func hasElements(raw []byte) bool {
+	return len(raw) > 0 && raw[0] == '[' && raw[skipJSONSpace(raw, 1)] != ']'
+}
+
 // inputList is a request's input list, raw from a decoded body (so valid
 // JSON), for a reader that looks at its items and keeps none past its
 // return: elementsOf, so no item is copied. Decoding it as a

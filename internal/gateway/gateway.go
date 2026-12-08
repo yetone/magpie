@@ -13188,31 +13188,25 @@ func conversationID(in http.Header, body []byte) string {
 	// The turns are the body's own bytes, not a copy of each: this runs on
 	// every request, and a 1.5 MB conversation's copy was ~2.8 MB of each
 	// request's allocations (yg6888 on X).
-	items, contents := elementsOf(m.Messages), elementsOf(m.Contents)
-	geminiContents := len(items) == 0 && len(contents) > 0
-	if geminiContents {
-		items = contents // Gemini generateContent repeats the first user turn.
+	list, geminiContents := json.RawMessage(nil), false
+	switch {
+	case hasElements(m.Messages):
+		list = m.Messages
+	case hasElements(m.Contents):
+		// Gemini generateContent repeats the first user turn.
+		list, geminiContents = m.Contents, true
+	case hasElements(m.Input):
+		list = m.Input
 	}
-	if len(items) == 0 {
-		items = elementsOf(m.Input)
-	}
-	first := []byte(m.Input)
-	if len(items) > 0 {
-		first = items[0]
-	}
-	if len(first) == 0 {
-		first = body
-	}
-	opening := [][]byte{first}
-	for i, it := range items {
-		var r struct {
-			Role string `json:"role"`
+	opening, first := conversationOpening(list, geminiContents)
+	if opening == nil {
+		if first == nil {
+			first = m.Input
 		}
-		// Gemini treats an omitted role as user; Chat and Responses do not.
-		if decodeJSONView(it, &r) == nil && (r.Role == "user" || (geminiContents && r.Role == "")) {
-			opening = conversationOpening(items[i:], geminiContents)
-			break
+		if len(first) == 0 {
+			first = body
 		}
+		opening = [][]byte{first}
 	}
 	h := sha256.New()
 	if len(opening) == 1 {
@@ -13417,9 +13411,9 @@ func oneTextPart(content []byte) ([]byte, bool) {
 	return text, ok && typed && text != nil
 }
 
-// conversationOpening is how a conversation opens. items are its turns from
-// its first user message on (gemini: Gemini's contents, where an omitted
-// role is the user's). A first message that holds anything of the user's
+// conversationOpening is how a conversation opens, from its first user
+// message on (gemini: Gemini's contents, where an omitted role is the
+// user's). A first message that holds anything of the user's
 // own (userOpens) opens it alone, and the id is what it always was. One the
 // agent wrote alone opens it with the user messages after it, through the
 // first that holds the user's own: some agents open every conversation on
@@ -13433,38 +13427,60 @@ func oneTextPart(content []byte) ([]byte, bool) {
 // the first message alone is the opening, as before. A history that starts
 // with a tool's result was cut by its client: its opening is gone, and
 // what follows the cut moves with it.
-func conversationOpening(items []json.RawMessage, gemini bool) [][]byte {
-	open := [][]byte{items[0]}
-	for _, it := range items[1:] {
+//
+// list is the conversation's turns, an array with an element or nil, and
+// first is its first turn (nil without one). opening is nil when no turn
+// is the user's. The turns are walked only as far as the opening goes,
+// never listed: a list of every turn was some 10 KB a 300-turn request.
+func conversationOpening(list []byte, gemini bool) (opening [][]byte, first []byte) {
+	if list == nil {
+		return nil, nil
+	}
+	whole, i := false, 0
+	eachElement(list, func(it []byte) bool {
+		if i == 0 {
+			first = it
+		}
+		i++
 		var r struct {
 			Role string `json:"role"`
 		}
+		if opening == nil {
+			// its first user message; Gemini treats an omitted role as
+			// user, Chat and Responses do not
+			if decodeJSONView(it, &r) == nil && (r.Role == "user" || (gemini && r.Role == "")) {
+				opening = [][]byte{it}
+			}
+			return true
+		}
 		if decodeJSONView(it, &r) != nil {
-			break
+			return false
 		}
 		if r.Role == "system" || r.Role == "developer" {
-			continue
+			return true
 		}
 		if r.Role != "user" && !(gemini && r.Role == "") {
-			break
+			return false
 		}
-		if len(open) == 1 {
+		if len(opening) == 1 {
 			// read only once another user message follows: most
 			// conversations open on one, which goes alone either way
-			if theirs, result := userOpens(open[0]); theirs || result {
-				break
+			if theirs, result := userOpens(opening[0]); theirs || result {
+				return false
 			}
 		}
 		theirs, result := userOpens(it)
 		if result {
-			break
+			return false
 		}
-		open = append(open, it)
-		if theirs {
-			return open
-		}
+		opening = append(opening, it)
+		whole = theirs
+		return !theirs
+	})
+	if !whole && opening != nil {
+		opening = opening[:1]
 	}
-	return open[:1]
+	return opening, first
 }
 
 // userMedia are the content types of an image, a file or a recording a

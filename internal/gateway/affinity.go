@@ -695,22 +695,26 @@ func historyID(body []byte) string {
 	if decodeJSONView(body, &m) != nil {
 		return ""
 	}
-	items := elementsOf(m.Messages)
-	if len(items) == 0 {
-		items = elementsOf(m.Input)
+	// the turns are walked to the opening's end, not listed whole first
+	list := m.Messages
+	if !hasElements(list) {
+		list = m.Input
+	}
+	if !hasElements(list) {
+		return ""
 	}
 	h := sha256.New()
 	w := bufio.NewWriterSize(h, 512)
-	n := 0
-	for _, it := range items {
+	n, id := 0, ""
+	eachElement(list, func(it []byte) bool {
 		var r struct {
 			Role string `json:"role"`
 		}
 		if decodeJSONView(it, &r) != nil {
-			return ""
+			return false
 		}
 		if r.Role == "system" || r.Role == "developer" {
-			continue
+			return true
 		}
 		if n > 0 {
 			w.WriteByte('\n')
@@ -718,14 +722,15 @@ func historyID(body []byte) string {
 		n++
 		writeOpening(w, it)
 		if r.Role != "user" {
-			if n == 1 {
-				return "" // a history cut by its client: no opening to name
+			if n > 1 { // with n 1, a history cut by its client: no opening to name
+				w.Flush()
+				id = "magpie-history-" + hex.EncodeToString(h.Sum(nil)[:12])
 			}
-			w.Flush()
-			return "magpie-history-" + hex.EncodeToString(h.Sum(nil)[:12])
+			return false
 		}
-	}
-	return ""
+		return true
+	})
+	return id
 }
 
 // strictOnly leaves of cs, for a conversation kept strictly, the key or
