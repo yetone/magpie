@@ -142,16 +142,15 @@ func FlushSent() {
 	if !dirty || path == "" {
 		return
 	}
+	// encoded straight from both generations, in one buffer of the
+	// file's size: a merged copy of the memo and a buffer grown by
+	// doubling were ~8 MB of garbage a write of a 2 MB file, every 5s
+	// while requests came (2.5 GB of a live magpie's 10 hours)
 	sentMemo.Lock()
-	all := make(map[[32]byte][]span, len(sentMemo.cur)+len(sentMemo.old))
-	for k, sp := range sentMemo.old {
-		all[k] = sp
-	}
-	for k, sp := range sentMemo.cur {
-		all[k] = sp
-	}
+	b := encodeSentGens(sentMemo.cur, sentMemo.old, sentSize)
 	sentMemo.Unlock()
-	if err := writeSent(path, encodeSent(all)); err != nil {
+	sentSize = len(b)
+	if err := writeSent(path, b); err != nil {
 		sentFile.Lock()
 		sentFile.dirty = true // tried again at the next change or end
 		sentFile.Unlock()
@@ -160,6 +159,9 @@ func FlushSent() {
 
 // sentSaving keeps two writes of the file from crossing.
 var sentSaving sync.Mutex
+
+// sentSize is what the last write came to, held under sentSaving.
+var sentSize int
 
 // writeSent writes b to path through a temp file renamed over it, so a
 // reader never sees half of it. The folder is not made: it is magpie's,
@@ -187,31 +189,64 @@ func writeSent(path string, b []byte) error {
 	return err
 }
 
-func encodeSent(m map[[32]byte][]span) []byte {
-	var b bytes.Buffer
-	b.WriteString(sentMagic)
-	b.Write(binary.AppendUvarint(nil, uint64(len(m))))
-	str := func(s string) {
-		b.Write(binary.AppendUvarint(nil, uint64(len(s))))
-		b.WriteString(s)
+func encodeSent(m map[[32]byte][]span) []byte { return encodeSentGens(m, nil, 0) }
+
+// encodeSentGens encodes old and cur as one map, cur's entry winning for a
+// key in both, without making that map, in one walk of each: the entries
+// go after room for the file's head, and the head (magic, count) is put
+// at the end of that room once the count is known. size is what the last
+// write came to, the buffer's first guess.
+func encodeSentGens(cur, old map[[32]byte][]span, size int) []byte {
+	const room = len(sentMagic) + binary.MaxVarintLen64
+	if size < room {
+		size = room + 48*(len(cur)+len(old))
 	}
-	for k, sp := range m {
-		b.Write(k[:])
-		b.Write(binary.AppendUvarint(nil, uint64(len(sp))))
-		for _, s := range sp {
-			b.Write(binary.AppendUvarint(nil, uint64(s.start)))
-			b.Write(binary.AppendUvarint(nil, uint64(s.end)))
-			str(s.kind)
-			str(s.by)
-			b.Write(binary.LittleEndian.AppendUint64(nil, math.Float64bits(s.score)))
-			if s.bare {
-				b.WriteByte(1)
-			} else {
-				b.WriteByte(0)
-			}
+	b := make([]byte, room, size+size/16)
+	n := 0
+	for k, sp := range old {
+		if _, ok := cur[k]; !ok {
+			b = appendSentEntry(b, &k, sp)
+			n++
 		}
 	}
-	return b.Bytes()
+	for k, sp := range cur {
+		b = appendSentEntry(b, &k, sp)
+		n++
+	}
+	start := room - len(sentMagic) - uvarintLen(uint64(n))
+	copy(b[start:], sentMagic)
+	binary.PutUvarint(b[start+len(sentMagic):], uint64(n))
+	return b[start:]
+}
+
+func appendSentEntry(b []byte, k *[32]byte, sp []span) []byte {
+	b = append(b, k[:]...)
+	b = binary.AppendUvarint(b, uint64(len(sp)))
+	for _, s := range sp {
+		b = binary.AppendUvarint(b, uint64(s.start))
+		b = binary.AppendUvarint(b, uint64(s.end))
+		b = binary.AppendUvarint(b, uint64(len(s.kind)))
+		b = append(b, s.kind...)
+		b = binary.AppendUvarint(b, uint64(len(s.by)))
+		b = append(b, s.by...)
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(s.score))
+		if s.bare {
+			b = append(b, 1)
+		} else {
+			b = append(b, 0)
+		}
+	}
+	return b
+}
+
+// uvarintLen is how many bytes binary.AppendUvarint writes for x.
+func uvarintLen(x uint64) int {
+	n := 1
+	for x >= 0x80 {
+		x >>= 7
+		n++
+	}
+	return n
 }
 
 var errSentFile = errors.New("redact: not a file of texts sent")
