@@ -98,12 +98,21 @@ func codexSession(n, kb int) []byte {
 // BenchmarkMaskLongSession is masking one turn of a ~66k-token session
 // whose turns before it were masked already, as each request of a long
 // conversation is: the history is the same, one turn is new.
-func BenchmarkMaskLongSession(b *testing.B) {
+func BenchmarkMaskLongSession(b *testing.B) { benchLongSession(b, false) }
+
+// BenchmarkMaskLongSessionModel is the same with a model on (one that
+// finds nothing), as magpie masks with its local model.
+func BenchmarkMaskLongSessionModel(b *testing.B) { benchLongSession(b, true) }
+
+func benchLongSession(b *testing.B, model bool) {
 	for _, s := range sessions {
 		b.Run(s.name, func(b *testing.B) {
 			Forget()
 			resetRuleMemo()
 			o := Options{Secrets: true, Personal: true, Route: "openai"}
+			if model {
+				o.Model = func(ts []string) [][]Found { return make([][]Found, len(ts)) }
+			}
 			const turns, kb = 60, 4
 			MaskJSON(s.body(turns, kb), o)
 			body := s.body(turns+1, kb)

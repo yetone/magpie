@@ -3,6 +3,7 @@ package redact
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1121,27 +1122,94 @@ func (w *walker) str(i int) (end int, escaped, ok bool) {
 	return scanStr(w.in, i)
 }
 
-func walkFlags(b []byte, ri *rootIndex, onlyMask, excludeMask uint8, fn func(flags uint8, key, s string) string) (out []byte, ok bool) {
-	w := flagWalker{in: b, ri: ri, onlyMask: onlyMask, excludeMask: excludeMask, fn: fn}
+// walkFlags walks b's strings, giving fn each one the masks let through,
+// and adds to edits each string fn changed, in b's order. It writes
+// nothing: MaskJSON's walks are all walked over the body as it came and
+// written once, at the end, by withEdits. Each walk wrote a copy of the
+// whole body before, regrown when placeholders made it longer, and the
+// next walk walked that copy and wrote it again. A string an earlier walk
+// changed is in prior (in b's order): fn is given its text as that walk
+// left it, and what fn makes of it is put in place of that edit, as when
+// the walk read the earlier one's copy.
+func walkFlags(b []byte, ri *rootIndex, onlyMask, excludeMask uint8, log walkLog, fn func(flags uint8, key, s string) string) bool {
+	w := flagWalker{in: b, ri: ri, onlyMask: onlyMask, excludeMask: excludeMask, fn: fn, walkLog: log}
 	i, good := w.value(w.ws(0), "", ri.rootFlags)
-	if !good || w.ws(i) != len(b) {
-		return b, false
+	return good && w.ws(i) == len(b)
+}
+
+// strEdit is the string literal at b[start:end] to be written as t.
+type strEdit struct {
+	start, end int
+	t          string
+}
+
+// withEdits is b with each edit's string literal written as its text, in
+// one buffer of the length that takes. With no edits it is b.
+func withEdits(b []byte, edits []strEdit) []byte {
+	if len(edits) == 0 {
+		return b
 	}
-	if w.last == 0 {
-		return b, true
+	slices.SortFunc(edits, func(x, y strEdit) int { return x.start - y.start })
+	n := len(b)
+	for _, e := range edits {
+		n += 2 + jsonEscapedLen(e.t) - (e.end - e.start)
 	}
-	w.out.Write(b[w.last:])
-	out = w.out.Bytes()
-	if cap(out)-len(out) > len(out)/8 {
-		out = bytes.Clone(out)
+	out := bytes.NewBuffer(make([]byte, 0, n))
+	last := 0
+	for _, e := range edits {
+		out.Write(b[last:e.start])
+		out.WriteByte('"')
+		writeJSONEscaped(out, e.t)
+		out.WriteByte('"')
+		last = e.end
 	}
-	return out, true
+	out.Write(b[last:])
+	return out.Bytes()
+}
+
+// jsonEscapedLen is how long writeJSONEscaped writes s.
+func jsonEscapedLen(s string) int {
+	n := len(s)
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c < 0x20 || c == '\\' || c == '"' {
+				switch c {
+				case '\\', '"', '\b', '\f', '\n', '\r', '\t':
+					n++
+				default:
+					n += 5 // \u00XX
+				}
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			n += 5 // \ufffd for 1 byte
+		} else if r == '\u2028' || r == '\u2029' {
+			n += 6 - size
+		}
+		i += size
+	}
+	return n
+}
+
+// walkLog is what a walk is given of the walks before it, and keeps for
+// the walks after.
+type walkLog struct {
+	prior []strEdit  // strings an earlier walk changed, ahead of this one
+	edits *[]strEdit // the strings this walk changes
+	// read: every string the walk gives fn, as fn is given it; texts: those
+	// of a walk before over the same strings (the same masks), given fn
+	// again in place of unescaping each a second time
+	read  *[]string
+	texts []string
 }
 
 type flagWalker struct {
-	in          []byte
-	out         bytes.Buffer
-	last        int
+	in []byte
+	walkLog
 	path        []byte
 	ri          *rootIndex
 	onlyMask    uint8
@@ -1276,21 +1344,29 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 			}
 			return end, true
 		}
+		for len(w.prior) > 0 && w.prior[0].start < i {
+			w.prior = w.prior[1:]
+		}
+		if len(w.prior) > 0 && w.prior[0].start == i {
+			// changed by an earlier walk, which read it whole: as it
+			// left it
+			e := &w.prior[0]
+			e.t = w.fn(flags, key, e.t)
+			return end, true
+		}
 		var s string
-		if !esc {
+		if len(w.texts) > 0 {
+			s, w.texts = w.texts[0], w.texts[1:]
+		} else if !esc {
 			s = string(w.in[i+1 : end-1])
 		} else if s, ok = unquoteJSONString(w.in[i:end]); !ok {
 			return i, false
 		}
-		if t := w.fn(flags, key, s); t != s {
-			if w.out.Cap() == 0 {
-				w.out.Grow(len(w.in) + len(w.in)/16 + 64)
-			}
-			w.out.Write(w.in[w.last:i])
-			w.out.WriteByte('"')
-			writeJSONEscaped(&w.out, t)
-			w.out.WriteByte('"')
-			w.last = end
+		if w.read != nil {
+			*w.read = append(*w.read, s)
+		}
+		if t := w.fn(flags, key, s); t != s && w.edits != nil {
+			*w.edits = append(*w.edits, strEdit{i, end, t})
 		}
 		return end, true
 	default:
@@ -1527,16 +1603,20 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	// requests the model masked nothing there the rules didn't.
 	defsO := o
 	defsO.Model = nil
+	// the strings the model's walk read, for the walk that masks them
+	var read []string
 	if o.Model != nil {
 		// the model is asked once, for all of the request's texts
 		var texts []string
-		if _, ok := walkFlags(body, &ri, 0, flagSigned|flagDefs, func(flags uint8, key, s string) string {
+		if ok := walkFlags(body, &ri, 0, flagSigned|flagDefs, walkLog{read: &read}, func(flags uint8, key, s string) string {
 			if masked(flags, key, s) && flags&flagDefs == 0 {
 				texts = append(texts, s)
 			}
 			return s
 		}); ok {
 			o = withModel(o, texts)
+		} else {
+			read = nil
 		}
 	}
 	total := 0
@@ -1548,7 +1628,8 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	}
 	// the definitions after the rest, so a value the model found in what
 	// is said is masked in them too, as known
-	out, ok := walkFlags(body, &ri, 0, flagSigned|flagDefs, func(flags uint8, key, s string) string {
+	var edits, defEdits []strEdit
+	ok := walkFlags(body, &ri, 0, flagSigned|flagDefs, walkLog{edits: &edits, texts: read}, func(flags uint8, key, s string) string {
 		if dataURL(s) || flags&flagSigned != 0 {
 			return s
 		}
@@ -1567,7 +1648,7 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		return t
 	})
 	if ok && len(defs) > 0 {
-		out, ok = walkFlags(out, &ri, flagDefs, flagSigned, func(flags uint8, key, s string) string {
+		ok = walkFlags(body, &ri, flagDefs, flagSigned, walkLog{prior: edits, edits: &defEdits}, func(flags uint8, key, s string) string {
 			if !masked(flags, key, s) || flags&flagDefs == 0 {
 				return s
 			}
@@ -1580,14 +1661,16 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		t, n := Mask(string(body), o)
 		return []byte(t), n
 	}
+	edits = append(edits, defEdits...)
 	if len(signed) == 0 {
-		return out, total
+		return withEdits(body, edits), total
 	}
 	var remask *strings.Replacer
 	if len(seen) > 0 {
 		remask = replacerOf(seen)
 	}
-	out, _ = walkFlags(out, &ri, flagSigned, 0, func(flags uint8, key, s string) string {
+	signedEdits := edits[len(edits):]
+	if walkFlags(body, &ri, flagSigned, 0, walkLog{edits: &signedEdits}, func(flags uint8, key, s string) string {
 		if keepFlags(flags, key, s) || flags&flagSigned == 0 {
 			return s
 		}
@@ -1607,8 +1690,10 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		t, n := apply(t, sentSpans(sentKnown, t, ko, func() []span { return knownSpans(t, ko) }), o.put(), o)
 		total += n
 		return t
-	})
-	return out, total
+	}) {
+		edits = append(edits, signedEdits...)
+	}
+	return withEdits(body, edits), total
 }
 
 // replacerOf swaps each value of pairs (value, placeholder, …) for its
