@@ -109,6 +109,18 @@ func releaseOnce(s chan struct{}) func() {
 	return func() { once.Do(func() { <-s }) }
 }
 
+// readTold counts who's turns come back by back as in the reading just
+// read (lanes.readThrough), under the check that reads an account's usage
+// and then the turns in it (nearCapOf). Counted between the two, another
+// session's check paired the usage from before the read with the turns
+// it has, saw room that wasn't there, and let an eighth four-point turn
+// in at 88% of a 90% cap, to 92% (#9237).
+func (s *Server) readTold(who string, back int) {
+	s.nearCap.check.Lock()
+	defer s.nearCap.check.Unlock()
+	s.lanes.readThrough(who, back)
+}
+
 // nearCapOf says whether c's account is within nearCapPoints of a usage
 // cap set on it, by what is known of its usage at now and what is ahead
 // of it: added to its reading, what its turns not in the reading yet will

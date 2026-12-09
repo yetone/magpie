@@ -5012,7 +5012,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				_, ended, back := s.lanes.out(c.who())
 				if nearCapAgain(r.Context(), c, nearUsed, nearAhead, held, ended) {
 					// every turn back before it was read is in it
-					s.lanes.readThrough(c.who(), back)
+					s.readTold(c.who(), back)
 				}
 				nearDone = done
 				// let in, the turn is out on the account from here, as a turn

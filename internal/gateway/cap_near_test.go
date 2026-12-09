@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -454,5 +455,65 @@ func TestNearCapOnlyCreditsOffOneAccountSendsAtOnce(t *testing.T) {
 		if r := <-replies; r.code != 200 {
 			t.Fatalf("status %d: %s", r.code, r.body)
 		}
+	}
+}
+
+// A turn near its cap reads the usage again and counts the turns come
+// back as in that reading (readTold). Another session's check reads the
+// usage and then the turns in it: counted between the two, the check
+// paired the usage from before the read with the turns it has, saw room
+// that wasn't there, and an eighth four-point turn went in at 88% of a
+// 90% cap, to 92% (#9237). The check is held here once it has read the
+// usage: the turns are counted only after it.
+func TestReadToldWaitsForACheck(t *testing.T) {
+	now := time.Now()
+	read := provider.Allowance{{Used: 80, Resets: now.Add(2 * time.Hour), Span: 5 * time.Hour}}
+	inCheck, release := make(chan struct{}), make(chan struct{})
+	c := candidate{p: provider.Provider{ID: "relay", AccountCaps: map[string]int{"near": 90},
+		Account: &provider.Account{Agent: "plugin:relay", User: "near"}}, model: "relay-model", rest: "relay#near"}
+	if !provider.HoldCaps(c.p, "plugin:relay", "near").Holds() {
+		t.Fatal("no cap holds the account: the check would never read its usage")
+	}
+	srv := New()
+	var armed atomic.Bool
+	var once sync.Once
+	old := allowances
+	t.Cleanup(func() { allowances = old })
+	allowances = func(agent string) map[string]provider.Allowance {
+		if agent != "plugin:relay" {
+			return nil
+		}
+		m := map[string]provider.Allowance{"near": read}
+		if armed.Load() {
+			once.Do(func() { close(inCheck); <-release })
+		}
+		return m
+	}
+	who := c.who()
+	checked := make(chan struct{})
+	go func() {
+		defer close(checked)
+		srv.nearCap.check.Lock()
+		defer srv.nearCap.check.Unlock()
+		armed.Store(true)
+		srv.nearCapOf(c, now)
+	}()
+	<-inCheck
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		srv.readTold(who, 7)
+	}()
+	select {
+	case <-told:
+		close(release)
+		t.Fatalf("the turns were counted in a reading (%d) while a check that read the usage before it went on", srv.lanes.inReading(who))
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	<-checked
+	<-told
+	if n := srv.lanes.inReading(who); n != 7 {
+		t.Fatalf("in the reading after the check: %d turns, want 7", n)
 	}
 }
