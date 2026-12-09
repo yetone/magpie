@@ -68,6 +68,9 @@ func TestChatPromptSizesAsDecoded(t *testing.T) {
 // results or answers: each was decoded into a string of its own only to
 // be counted, about the conversation's size again on every request.
 func TestChatPromptSizesCopyNoTexts(t *testing.T) {
+	if raceOn {
+		t.Skip("-race allocates for itself what this counts (2 MB, not 0.3, on CI)")
+	}
 	body := largeConversation(provider.Chat, "m", 75_000)
 	promptOf(provider.Chat, body) // warm: the lazy regexps, the pools
 	var before, after runtime.MemStats
@@ -146,6 +149,9 @@ func TestResponsesPromptSizesAsDecoded(t *testing.T) {
 // Reading a long Responses conversation for its sizes copies none of its
 // tools' outputs, answers or sealed reasoning.
 func TestResponsesPromptSizesCopyNoTexts(t *testing.T) {
+	if raceOn {
+		t.Skip("-race allocates for itself what this counts (2 MB, not 0.3, on CI)")
+	}
 	body := sealedConversation()
 	promptOf(provider.Responses, body)
 	var before, after runtime.MemStats
