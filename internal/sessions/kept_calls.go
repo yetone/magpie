@@ -410,9 +410,12 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 }
 
 // keptSessions are the sessions of the kept calls, by agent.
-func keptSessions() map[string]map[string]bool {
+func keptSessions() map[string]map[string]bool { return keptSessionsIn(keptMonthFiles()) }
+
+// keptSessionsIn is keptSessions of the month files listed.
+func keptSessionsIn(months []keptListed) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
-	for _, f := range keptMonthFiles() {
+	for _, f := range months {
 		r := keptLoadRead(f.path)
 		if r == nil || len(r.sessions) == 0 {
 			continue
@@ -429,8 +432,9 @@ func keptSessions() map[string]map[string]bool {
 
 // keptDrop takes out the kept calls that are one of calls (keptKey): calls
 // read from a live file again. A month file none of them is in is left
-// unread and unwritten.
-func keptDrop(calls []Call) {
+// unread and unwritten. It says whether every month file was looked at and
+// none had one of calls to take out.
+func keptDrop(calls []Call) (none bool) {
 	by := map[string]map[string]bool{}
 	for i := range calls {
 		c := &calls[i]
@@ -453,7 +457,7 @@ func keptDrop(calls []Call) {
 		}
 	}
 	if len(some) == 0 {
-		return
+		return true
 	}
 	slices.Sort(some)
 	defer keptLock()()
@@ -467,6 +471,7 @@ func keptDrop(calls []Call) {
 			log.Printf("sessions: kept calls read again from their files stay in %s: %v", p, err)
 		}
 	}
+	return false
 }
 
 // keptSources are the month files as call sources, read by ReadCallSource.

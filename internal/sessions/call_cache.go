@@ -127,6 +127,7 @@ func resetCalls() {
 	callRoot = ""
 	callSwept = time.Time{}
 	callGeneration++
+	relistedSeen.mark(nil, 0)
 	resetOCCalls()
 	// ZCode's listing names another HOME's files: a read after a Reset()
 	// would otherwise hand back sources that are not here. It is stamped,

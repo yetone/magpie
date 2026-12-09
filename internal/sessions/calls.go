@@ -1640,22 +1640,28 @@ func ReadCallSource(s CallSource) []Call {
 	// Requests retains its own compact snapshot. Keeping the expanded parser's
 	// calls as well doubles residency, especially for long active sessions. The
 	// append-frame shard still carries the continuation for the next read.
+	letGoCalls(s.Path, st)
+	return cindyCalls(cindyRoots(), s.Agent, s.Path, st.Calls)
+}
+
+// letGoCalls takes a file's calls, as st read them, out of the row cache,
+// keeping only the continuation the next read goes on from.
+func letGoCalls(path string, st *callFile) {
 	callsMu.Lock()
+	defer callsMu.Unlock()
 	keepCallContinuation(st)
 	// Index eviction can replace the cached snapshot with a shallow copy.
 	// Release its rows too, but never evict a newer parse from another reader.
-	cached := callCache[s.Path]
+	cached := callCache[path]
 	if cached != nil && cached.Size == st.Size && cached.Mod == st.Mod && cached.Off == st.Off && cached.ContentHash == st.ContentHash {
-		delete(callCache, s.Path)
+		delete(callCache, path)
 		for i, p := range callOrder {
-			if p == s.Path {
+			if p == path {
 				callOrder = append(callOrder[:i], callOrder[i+1:]...)
 				break
 			}
 		}
 	}
-	callsMu.Unlock()
-	return cindyCalls(cindyRoots(), s.Agent, s.Path, st.Calls)
 }
 
 // desktopEntrypoint is a Claude Code transcript's entrypoint when Claude
