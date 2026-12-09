@@ -35,7 +35,7 @@ type bodyFacts struct {
 // conversation for the request's life.
 func factsOf(proto provider.Protocol, body []byte) bodyFacts {
 	if len(body) < validMemoMin {
-		return readFacts(proto, body)
+		return shortFactsOf(proto, body)
 	}
 	key := unsafe.SliceData(body)
 	heldBodies.Lock()
@@ -61,6 +61,49 @@ func factsOf(proto provider.Protocol, body []byte) bodyFacts {
 			}
 		}
 	}
+	return f
+}
+
+// shortFacts is the last short bodies' bodyFacts, each body known by its
+// length and a hash under parsedSeed. A body under validMemoMin is never
+// held, so it was parsed again for each reader: three times for every
+// request a short conversation makes (a 25 KB one: ~51 KB and two parses
+// a request more than one).
+var shortFacts struct {
+	sync.Mutex
+	ring [16]shortFactsEntry
+	next int
+}
+
+type shortFactsEntry struct {
+	n     int
+	sum   uint64
+	proto provider.Protocol
+	f     bodyFacts
+}
+
+// shortFactsOf is factsOf for a body too short to be held: one under
+// parsedMemoMin is parsed again sooner than it is summed.
+func shortFactsOf(proto provider.Protocol, body []byte) bodyFacts {
+	if len(body) < parsedMemoMin {
+		return readFacts(proto, body)
+	}
+	n, sum := len(body), maphash.Bytes(parsedSeed, body)
+	same := func(e shortFactsEntry) bool { return e.n == n && e.sum == sum && e.proto == proto }
+	shortFacts.Lock()
+	if i := slices.IndexFunc(shortFacts.ring[:], same); i >= 0 {
+		f := shortFacts.ring[i].f
+		shortFacts.Unlock()
+		return f
+	}
+	shortFacts.Unlock()
+	f := readFacts(proto, body)
+	shortFacts.Lock()
+	if !slices.ContainsFunc(shortFacts.ring[:], same) {
+		shortFacts.ring[shortFacts.next] = shortFactsEntry{n: n, sum: sum, proto: proto, f: f}
+		shortFacts.next = (shortFacts.next + 1) % len(shortFacts.ring)
+	}
+	shortFacts.Unlock()
 	return f
 }
 
