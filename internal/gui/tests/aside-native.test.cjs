@@ -24,7 +24,8 @@ for (const engine of ['chromium', 'webkit']) {
       const state = () => ({ agents: [a], profiles: [], settings: { lang, theme: 'light', guideHidden: true } });
       await page.route('**/*', async (route) => {
         const req = route.request(), url = new URL(req.url()), p = url.pathname;
-        if (req.method() === 'POST') posts.push(p);
+        // the window saying it is in use (update/using), or that it went from view (page-away), is not the page's doing
+        if (req.method() === 'POST' && p !== '/api/update/using' && p !== '/api/page-away') posts.push(p);
         if (p === '/boot.js') return route.fulfill({ contentType: 'text/javascript', body: `window.bootPrefs=${JSON.stringify({ lang, theme: 'light', web: true })}` });
         if (p === '/api/state') return route.fulfill({ json: state() });
         if (p === '/api/agents/connect/aside') { a.wired = true; a.native.provider = 'connected'; return route.fulfill({ json: { ...state(), connected: { how: 'joined' } } }); }
