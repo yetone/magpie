@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/usage"
@@ -44,6 +45,19 @@ func (c *capturedBody) text() string { return c.buf.String() }
 // its string, 512 KiB for every request of 256 KiB or more.
 func captureRequestBody(p []byte) (string, bool) {
 	return string(p[:min(len(p), callBodyLimit)]), len(p) > callBodyLimit
+}
+
+// keptRequestBody is captureRequestBody, sharing the bytes of a body
+// that fits whole instead of copying them: a request's body is never
+// written over once read (each change to it is made in a copy), and
+// Recent calls kept the copy as long as it would keep the body. One with
+// much more room behind it than it uses is copied, so the room isn't
+// kept with it.
+func keptRequestBody(p []byte) (string, bool) {
+	if len(p) == 0 || len(p) > callBodyLimit || cap(p)-len(p) > len(p)/8 {
+		return captureRequestBody(p)
+	}
+	return unsafe.String(unsafe.SliceData(p), len(p)), false
 }
 
 type captureResponseWriter struct {
