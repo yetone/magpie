@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Open control panel": "打开控制面板",
     "Hide in panel": "在面板中隐藏",
     "Artifacts hidden; Settings › General brings them back": "已在面板中隐藏 Artifacts，可在 设置 › 常规 里恢复",
     "Artifacts are back in the panel": "Artifacts 已回到面板",
@@ -1507,6 +1508,7 @@ magpie.strings({
     "updates / day": "次/天",
   },
   "zh-TW": {
+    "Open control panel": "開啟控制面板",
     "Hide in panel": "在面板中隱藏",
     "Artifacts hidden; Settings › General brings them back": "已在面板中隱藏 Artifacts，可在 設定 › 常規 裡恢復",
     "Artifacts are back in the panel": "Artifacts 已回到面板",
@@ -3012,6 +3014,7 @@ magpie.strings({
     "updates / day": "次/天",
   },
   ja: {
+    "Open control panel": "コントロールパネルを開く",
     "Hide in panel": "パネルで非表示",
     "Artifacts hidden; Settings › General brings them back": "パネルの Artifacts を隠しました。設定 › 一般 で戻せます",
     "Artifacts are back in the panel": "Artifacts をパネルに戻しました",
@@ -4517,6 +4520,7 @@ magpie.strings({
     "updates / day": "回/日",
   },
   de: {
+    "Open control panel": "Systemsteuerung öffnen",
     "Hide in panel": "Im Panel ausblenden",
     "Artifacts hidden; Settings › General brings them back": "Artifacts im Panel ausgeblendet; Einstellungen › Allgemein holt sie zurück",
     "Artifacts are back in the panel": "Artifacts sind wieder im Panel",

@@ -74,9 +74,12 @@ func TestBiliSavedFromRunningBili(t *testing.T) {
 	}
 	t.Cleanup(func() { biliFetch = fetch })
 
-	s := readBiliSaved()
+	s, panelURL := readBiliSaved()
 	if s == nil {
 		t.Fatal("nothing read from a running bili")
+	}
+	if panelURL != live.URL {
+		t.Fatalf("panel URL %q, want %q", panelURL, live.URL)
 	}
 	want := BiliSaved{Net: 166285, Gross: 166390, HasFolds: true, Folds: 7, Sessions: 1, Requests: 10, Input: 175279,
 		At: "2026-11-10T07:21:30Z", Live: true, Version: "0.1.213"}
@@ -90,16 +93,19 @@ func TestBiliSavedFromRunningBili(t *testing.T) {
 	// no bili runs: the last answer, marked as kept
 	live.Close()
 	asked = nil
-	s = readBiliSaved()
+	s, panelURL = readBiliSaved()
 	want.Live = false
 	if s == nil || *s != want {
 		t.Fatalf("with no bili running read %+v, want %+v", s, want)
 	}
+	if panelURL != "" {
+		t.Fatalf("cached savings kept panel URL %q", panelURL)
+	}
 
 	// a kept answer that doesn't parse is no answer, never zeros
 	write(t, filepath.Join(settings.Dir(), "bili-saved.json"), `{"net":`)
-	if s := readBiliSaved(); s != nil {
-		t.Fatalf("read %+v from a half-written file", *s)
+	if s, panelURL := readBiliSaved(); s != nil || panelURL != "" {
+		t.Fatalf("read %+v and panel URL %q from a half-written file", s, panelURL)
 	}
 }
 
@@ -118,9 +124,12 @@ func TestBiliSavedNoFolds(t *testing.T) {
 	live := biliServeOverview(t, b)
 	biliRegister(t, h, "live", live.URL, 1)
 
-	s := readBiliSaved()
+	s, panelURL := readBiliSaved()
 	if s == nil || s.HasFolds || s.Net != 0 || s.Folds != 0 || s.Requests != 3 || s.Input != 1200 || !s.Live {
 		t.Fatalf("read %+v", s)
+	}
+	if panelURL != live.URL {
+		t.Fatalf("panel URL %q, want %q", panelURL, live.URL)
 	}
 }
 
@@ -133,8 +142,8 @@ func TestBiliSavedNoneYet(t *testing.T) {
 		return nil, nil
 	}
 	t.Cleanup(func() { biliFetch = fetch })
-	if s := readBiliSaved(); s != nil {
-		t.Fatalf("read %+v with no bili", *s)
+	if s, panelURL := readBiliSaved(); s != nil || panelURL != "" {
+		t.Fatalf("read %+v and panel URL %q with no bili", s, panelURL)
 	}
 }
 
@@ -148,9 +157,29 @@ func TestBiliSavedOnThePage(t *testing.T) {
 	if v.Saved == nil || v.Saved.Net != 166285 {
 		t.Fatalf("saved %+v", v.Saved)
 	}
+	if v.PanelURL != live.URL {
+		t.Fatalf("panel URL %q, want %q", v.PanelURL, live.URL)
+	}
 	b, _ := json.Marshal(v)
 	if !strings.Contains(string(b), `"saved":{"net":166285,"gross":166390,"hasFolds":true,"folds":7,`) {
 		t.Fatalf("the page gets %s", b)
+	}
+	if !strings.Contains(string(b), `"panelUrl":"`+live.URL+`"`) {
+		t.Fatalf("the page gets no live panel URL: %s", b)
+	}
+
+	// with no bili running the cached savings stay, but the link does not
+	live.Close()
+	v = readBili(nil)
+	if v.Saved == nil || v.Saved.Net != 166285 || v.Saved.Live {
+		t.Fatalf("cached saved %+v", v.Saved)
+	}
+	if v.PanelURL != "" {
+		t.Fatalf("cached savings kept panel URL %q", v.PanelURL)
+	}
+	b, _ = json.Marshal(v)
+	if strings.Contains(string(b), `"panelUrl"`) {
+		t.Fatalf("cached page still has panelUrl: %s", b)
 	}
 }
 

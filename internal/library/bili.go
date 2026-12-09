@@ -119,6 +119,9 @@ type BiliView struct {
 	// Saved is what bili says it saved (bili_saved.go), nil when no bili
 	// has answered here yet
 	Saved *BiliSaved `json:"saved,omitempty"`
+	// PanelURL is the live bili instance that answered Saved, "" when only
+	// cached savings are available.
+	PanelURL string `json:"panelUrl,omitempty"`
 	// Latest is npm's latest billion-context (CheckLatest, bili_update.go),
 	// "" when it isn't known
 	Latest string `json:"latest,omitempty"`
@@ -365,7 +368,7 @@ func readBiliUp(agents []*agent.Agent, up func(string) bool) *BiliView {
 		if out, err := biliRun(v.Path, nil, 30*time.Second, "--version"); err == nil {
 			v.Version = biliVersion(out)
 		}
-		v.Saved = readBiliSaved()
+		v.Saved, v.PanelURL = readBiliSaved()
 		out, err := biliRun(v.Path, nil, 30*time.Second, "plugin", "list")
 		if st = parseBiliList(out); err != nil || len(st) == 0 {
 			v.ListErr = lastLines(out, 2)

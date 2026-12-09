@@ -171,9 +171,10 @@ var biliAsk = 3 * time.Second
 // biliNow is the clock; a var for tests.
 var biliNow = time.Now
 
-// readBiliSaved is what bili says it saved: a running bili's answer,
-// else the last one kept, else nil (no bili has answered here yet).
-func readBiliSaved() *BiliSaved {
+// readBiliSaved is what bili says it saved: a running bili's answer and
+// its origin, else the last one kept with no origin, else nil (no bili has
+// answered here yet).
+func readBiliSaved() (*BiliSaved, string) {
 	if origins := biliOrigins(); len(origins) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), biliAsk)
 		defer cancel()
@@ -191,19 +192,19 @@ func readBiliSaved() *BiliSaved {
 				_ = edit.WriteAtomic(biliSavedFile(), b)
 			}
 			s.Live = true
-			return s
+			return s, o
 		}
 	}
 	b, err := os.ReadFile(biliSavedFile())
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	var s BiliSaved
 	if json.Unmarshal(b, &s) != nil || s.At == "" {
-		return nil
+		return nil, ""
 	}
 	s.Live = false
-	return &s
+	return &s, ""
 }
 
 func savedOf(ov *biliOverview) *BiliSaved {

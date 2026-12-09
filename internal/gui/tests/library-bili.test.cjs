@@ -54,7 +54,7 @@ async function openBili(page) {
 }
 
 const view = (st) => st.installed
-  ? { path: `${HOME}/.local/bin/bili`, version: st.version || "0.1.213", latest: st.latest, url: "https://github.com/ranxianglei/billion-context",
+  ? { path: `${HOME}/.local/bin/bili`, version: st.version || "0.1.213", latest: st.latest, url: "https://github.com/ranxianglei/billion-context", panelUrl: st.panelUrl,
     agents: [{ id: "claude", name: "Claude Code", icon: "", on: st.on.claude }, { id: "pi", name: "Pi", icon: "", on: st.on.pi }], restart: st.restart, saved: st.saved }
   : { url: "https://github.com/ranxianglei/billion-context", install: npm, agents: [{ id: "claude", name: "Claude Code", icon: "", on: false }, { id: "pi", name: "Pi", icon: "", on: false }] };
 
@@ -103,6 +103,7 @@ const NONE = "What billion-context saves shows here once it has run for an agent
 // /__bili/overview of bili 0.1.213 after ten turns on mote, as magpie
 // passes it on (internal/library/testdata/bili/overview-0.1.213.json)
 const SAVED = { net: 166285, gross: 166390, hasFolds: true, folds: 7, sessions: 1, requests: 10, input: 175279, at: "2026-11-10T07:21:30Z", live: true, version: "0.1.213" };
+const PANEL_URL = "http://127.0.0.1:18787";
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": billion-context installs from its tab and switches each agent", async (t) => {
@@ -185,9 +186,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
     for (const lang of LANGS) for (const width of [1100, 420]) for (const [name, saved] of Object.entries(cases)) {
       await t.test(`${lang} ${width} ${name}`, async () => {
-        const st = { installed: true, installs: 0, on: { claude: false, pi: true }, posts: [], saved };
+        const st = { installed: true, installs: 0, on: { claude: false, pi: true }, posts: [], saved, panelUrl: name === "live" ? PANEL_URL : undefined };
         const ctx = await browser.newContext({ viewport: { width, height: 800 } });
         const page = await ctx.newPage();
+        await page.addInitScript(() => { window.open = (url) => { window.__biliOpened = url; return null; }; });
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
@@ -214,6 +216,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const asof = await v.locator(".lib-bili .lib-bili-asof").textContent();
           assert(/2026/.test(asof), asof);
           if (lang !== "en") assert(!asof.startsWith("As of"), asof);
+        }
+        const panel = v.locator(".lib-bili .lib-bili-panel");
+        if (name === "live") {
+          await panel.waitFor();
+          const label = await panel.textContent();
+          if (lang === "en") assert.equal(label, "Open control panel");
+          else assert.notEqual(label, "Open control panel");
+          const opened = page.waitForFunction((url) => window.__biliOpened === url, PANEL_URL);
+          await panel.click();
+          await opened;
+          assert.equal(await page.evaluate(() => window.__biliOpened), PANEL_URL);
+        } else {
+          assert.equal(await panel.count(), 0, "a cached or unfolded view has no live panel URL");
         }
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert(sideways <= 0, `the page scrolls sideways by ${sideways}px`);
