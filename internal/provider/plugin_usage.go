@@ -363,6 +363,9 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 			// a wallet's balance: a reading, though it tells no share (#3950)
 			b := *x.Balance
 			w.Balance = &b
+			// told in the plugin's words, the figure still a reading
+			// (#9532)
+			w.BalanceText = x.BalanceText
 		}
 		used := x.Used
 		if used == nil && x.Limit > 0 && x.Amount > 0 && x.Balance == nil {

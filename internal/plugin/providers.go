@@ -2000,6 +2000,10 @@ type UsageWindow struct {
 	// Balance is how much is left in Unit, a prepaid wallet's reading,
 	// with no share to tell (#3950); nil when the plugin didn't say.
 	Balance *float64 `json:"balance"`
+	// BalanceText is what a window with a Balance says in place of
+	// magpie's "6,291 积分 left": the plugin's own words for the figure,
+	// which still goes for routing (#9532). Ignored with no Balance.
+	BalanceText string `json:"balanceText"`
 }
 
 // Checkin is what came of an account's daily check-in, as the plugin's

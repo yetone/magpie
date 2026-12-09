@@ -169,6 +169,9 @@ type QuotaSpan struct {
 	// Balance is how much is left in Unit, a prepaid wallet's reading
 	// (QuotaWindow.Balance, #3950): Used and Remaining are then no share.
 	Balance *float64 `json:"balance,omitempty"`
+	// BalanceText is the plugin's own words for Balance
+	// (QuotaWindow.BalanceText, #9532)
+	BalanceText string `json:"balanceText,omitempty"`
 	// Spent is what magpie counted such a wallet spending since
 	// SpentSince, its period's first reading (QuotaWindow.Spent, #5770).
 	Spent      *float64   `json:"spent,omitempty"`
@@ -261,7 +264,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {
 				s := QuotaSpan{Unlimited: w.Unlimited, Name: w.Name, Used: w.Used, Remaining: max(0, 100-w.Used), ResetsAt: w.ResetsAt, NotReadSince: w.NotReadSince, Display: w.Display, Text: w.Text, Lane: w.Lane,
-					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance,
+					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance, BalanceText: w.BalanceText,
 					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Spend: w.Spend, SpendWhy: w.SpendWhy, Aside: w.Aside, Credits: w.Credits, Group: w.Group}
 				if s.ResetsAt == nil && w.ResetSecs > 0 {
 					t := now.Add(time.Duration(w.ResetSecs) * time.Second)
@@ -290,6 +293,16 @@ func BalanceText(b float64, unit string) string {
 		whole = "-" + whole
 	}
 	return strings.TrimSpace(whole+" "+unit) + " left"
+}
+
+// WalletText is a wallet window's figure as it is said: the plugin's own
+// words for it when it gave them (QuotaWindow.BalanceText, #9532), else
+// BalanceText's.
+func WalletText(b float64, unit, said string) string {
+	if said = strings.TrimSpace(said); said != "" {
+		return said
+	}
+	return BalanceText(b, unit)
 }
 
 // ResetClock is when a window starts again, on the clock: "14:30" today,

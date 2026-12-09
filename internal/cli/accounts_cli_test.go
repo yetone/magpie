@@ -167,6 +167,10 @@ func TestQuotaCell(t *testing.T) {
 	if got := provider.StatuslineCard(provider.Quota{Provider: "magicrew-plugin", Windows: []provider.QuotaSpan{{Name: "Wallet", Balance: &bal, Unit: "积分"}}}, now); got != "magicrew-plugin Wallet 6,291 积分 left" {
 		t.Fatalf("status line balance: %q", got)
 	}
+	// one the plugin words itself says its words (#9532)
+	if got := quotaCell(quotaSpan{Name: "积分", Balance: &bal, Unit: "积分", BalanceText: "6,291"}, now); got != "积分 6,291" {
+		t.Fatalf("worded balance: %q", got)
+	}
 	for b, want := range map[float64]string{0: "0 pts left", 1234567.5: "1,234,567.5 pts left", 12.345: "12.35 pts left"} {
 		if got := provider.BalanceText(b, "pts"); got != want {
 			t.Errorf("BalanceText(%v): %q, want %q", b, got, want)

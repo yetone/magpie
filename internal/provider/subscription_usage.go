@@ -85,6 +85,12 @@ type QuotaWindow struct {
 	// usage cap, Amount of Limit and Used are what the wallet spent in the
 	// cap's period instead (wallet_spend.go, #5770), for the cap to hold.
 	Balance *float64 `json:"balance,omitempty"`
+	// BalanceText is what a wallet's window says in place of "6,291 积分
+	// left" (BalanceText), when the plugin words the figure itself: a
+	// vendor that tells a balance and no total, whose name already says
+	// what is left (MusicBuddy's 积分, #9532). The window is still a
+	// wallet's: routing goes by Balance, and one at 0 is used up.
+	BalanceText string `json:"balanceText,omitempty"`
 	// Spent is, on a wallet's window (Balance), how much of it magpie saw
 	// go since SpentSince, the first reading of the period a cap counts it
 	// over: the window's own until its reset, else the local day

@@ -655,6 +655,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     runsOutAt: <span class="s">"2026-10-05T00:00:00Z"</span>, runsOut: 120, <span class="c">// when the soonest credits left are lost, and how many</span>
     outlasts: 80,               <span class="c">// how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)</span>
     balance: 6291,              <span class="c">// a prepaid wallet: what is left, in unit; no used or limit</span>
+    balanceText: <span class="s">"6,291"</span>,        <span class="c">// with balance: the words shown in place of “6,291 points left”</span>
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// resets the account may spend</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// as X-Magpie-Sign-In</span>
@@ -663,6 +664,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     </div>
     <p>Times are ISO strings or epoch numbers, in seconds or in milliseconds. Without <code>signIn</code>, an <code>error</code> that says to sign in again marks the account, and a clean read clears the mark.</p>
     <p>Leave <code>used</code> out when the vendor doesn’t tell it, never send 0 for “not known”. Left out with <code>amount</code> and <code>limit</code>, the share is theirs (370 of 1000 is 37 used). Left out with no count, the window is its <code>display</code> alone: routing doesn’t read it, and an account whose windows all say nothing is weighed as one never read, not as the one with the most left. A window with <code>aside: true</code> is shown on the account’s card, with its share and count, and in <code>GET /v1/magpie/quotas</code>, but routing never reads it: using it up doesn’t stop the account or weigh it against the others, whatever <code>amount</code> and <code>limit</code> say. Leave <code>aside</code> off a window the account really stops at.</p>
+    <p>A window with <code>balance</code> is a prepaid wallet: magpie shows “6,291 points left” and routing goes by the figure, the account with more left first, and one at 0 used up. When the window’s name already says it is what is left, send <code>balanceText</code> with the figure as it should read (“6,291”); magpie shows those words in place of its own and still routes by <code>balance</code>. Don’t put a figure only in <code>display</code> for this: a window with no <code>used</code>, count or <code>balance</code> is text that routing doesn’t read.</p>
 
     <h2 id="checkin"><a class="anchor" href="#checkin">Check-in</a></h2>
     <p>A vendor that gives credits for a daily check-in can have the plugin press it with <code>auth.checkin</code>, magpie’s own hook (OpenCode ignores it). magpie runs it for each signed-in account once a Beijing day while the user has check-in on for the provider, and shows what came of it on the account’s Usage card and in Settings.</p>

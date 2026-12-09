@@ -375,6 +375,11 @@ func trayCardText(lang string, q provider.SubscriptionQuota, now time.Time, left
 		if w.Balance == nil {
 			continue
 		}
+		if said := strings.TrimSpace(w.BalanceText); said != "" {
+			// in the plugin's own words, as its card says it (#9532)
+			long = append(long, trayWindowName(lang, w.Name)+" "+said)
+			continue
+		}
 		amt := strconv.FormatFloat(math.Round(*w.Balance*100)/100, 'f', -1, 64)
 		if u := pageWord(lang, w.Unit); u != "" {
 			amt += " " + u

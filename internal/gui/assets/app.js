@@ -14740,7 +14740,10 @@ function quotaFill(w) {
 function winName(w) { return w.group ? w.name : winWord(w.name); }
 function quotaText(w) {
   if (w.unlimited) return t("Unlimited");
-  // shown: money as the balances it adds up are written (mergeQuotas)
+  // shown: money as the balances it adds up are written (mergeQuotas);
+  // balanceText: the plugin's own words for its figure, which name and
+  // figure alone say (#9532)
+  if (w.balance != null && w.balanceText) return w.balanceText;
   if (w.balance != null) return t("{n} left", { n: w.shown || (countFormat.format(w.balance) + " " + t(w.unit || "")).trim() });
   // a text row used 100 is Claude's overages (claudeOveragesWindow): "In use", said in the reader's language
   if (w.text && w.used >= 100) return t("In use");

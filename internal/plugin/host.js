@@ -3889,7 +3889,10 @@ async function load({ provider, account, proxy }) {
 //       (how much is left, in unit, of a prepaid wallet with no total:
 //       sent without used, it is no share, yet routing knows the account
 //       and puts the one with the most left first among the provider's
-//       accounts in the same unit, #3950) }],
+//       accounts in the same unit, #3950), balanceText? (with balance:
+//       the words the window says in place of magpie's "6,291 积分
+//       left", the plugin's own figure; routing still goes by balance,
+//       and one at 0 is still used up, #9532) }],
 //     signIn?: "expired" | "kept" | "renewed" (what the read means for the
 //       account's sign-in, as a model request's X-Magpie-Sign-In says;
 //       without it an error saying to sign in again marks the account and
@@ -3979,6 +3982,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
       outlasts: Math.max(0, num(w?.outlasts)),
       credits: !!w?.credits,
       balance: typeof w?.balance === "number" && isFinite(w.balance) ? Math.max(0, w.balance) : null, // null: not said
+      balanceText: text(w?.balanceText),
     })),
     actions: actionsOf(provider, key, a, u.actions),
   }

@@ -80,7 +80,7 @@ func StatuslineCard(q Quota, now time.Time) string {
 			cells = append(cells, n+" ∞")
 		case w.Balance != nil:
 			// a wallet's figure in its unit, never a share (#3950)
-			cells = append(cells, n+" "+BalanceText(*w.Balance, w.Unit))
+			cells = append(cells, n+" "+WalletText(*w.Balance, w.Unit, w.BalanceText))
 		case w.Text:
 			// a row of text alone (a plugin's balance) has no share
 			cells = append(cells, n+" "+w.Display)

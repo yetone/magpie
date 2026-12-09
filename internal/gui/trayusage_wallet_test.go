@@ -33,3 +33,20 @@ func TestTrayTipSaysWalletLeft(t *testing.T) {
 		t.Fatalf("zh tip: %q", tip)
 	}
 }
+
+// A wallet the plugin words itself (#9532, a balance with no total whose
+// name says it is what is left) says those words in the tooltip, as its
+// card does, in every language.
+func TestTrayTipSaysWalletInItsOwnWords(t *testing.T) {
+	now := time.Now()
+	left := 10996.0
+	q := provider.SubscriptionQuota{Provider: "musicbuddy-plugin", Name: "MusicBuddy", User: "m", Windows: []provider.QuotaWindow{
+		{Name: "积分", Balance: &left, BalanceText: "10,996"},
+	}}
+	for _, lang := range []string{"en", "zh"} {
+		_, tip := trayCardText(lang, q, now, false, false, nil)
+		if !strings.Contains(tip, "\n积分 10,996") || strings.Contains(tip, "left") || strings.Contains(tip, "剩余") {
+			t.Errorf("%s tip: %q", lang, tip)
+		}
+	}
+}
