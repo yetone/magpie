@@ -291,9 +291,13 @@ func TestKeepAsksNothingWithoutChoices(t *testing.T) {
 	var status atomic.Int32
 	loc.Store("US")
 	asked := fakeTrace(t, &loc, &status)
-	wasPoll := Poll
-	t.Cleanup(func() { Poll = wasPoll })
+	wasPoll, wasFP := Poll, fingerprint
+	t.Cleanup(func() { Poll, fingerprint = wasPoll, wasFP })
 	Poll = time.Millisecond
+	// nor is the network looked at: the system proxy in it is a scutil
+	// run on macOS, every Poll
+	var looked atomic.Int32
+	fingerprint = func(cs []string) string { looked.Add(1); return strings.Join(cs, ",") }
 	var polled atomic.Int32
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -306,6 +310,9 @@ func TestKeepAsksNothingWithoutChoices(t *testing.T) {
 	<-done
 	if n := asked.Load(); n != 0 {
 		t.Fatalf("looked up %d times with no Claude account", n)
+	}
+	if n := looked.Load(); n != 0 {
+		t.Fatalf("took the network's fingerprint %d times with no Claude account", n)
 	}
 }
 

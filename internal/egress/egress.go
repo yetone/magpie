@@ -316,16 +316,19 @@ func Keep(ctx context.Context, choices func() []string) {
 	t := time.NewTicker(Poll)
 	defer t.Stop()
 	for {
-		cs := choices()
-		fp := fingerprint(cs)
-		if len(cs) > 0 && (fp != last || time.Since(at) >= Every) {
-			last, at = fp, time.Now()
-			var wg sync.WaitGroup
-			for _, c := range cs {
-				wg.Add(1)
-				go func() { defer wg.Done(); Check(ctx, c) }()
+		// with no choice nothing is looked up, so the fingerprint isn't
+		// taken either: its system proxy ran scutil every Poll (an idle
+		// magpie with no Claude account's one process a poll)
+		if cs := choices(); len(cs) > 0 {
+			if fp := fingerprint(cs); fp != last || time.Since(at) >= Every {
+				last, at = fp, time.Now()
+				var wg sync.WaitGroup
+				for _, c := range cs {
+					wg.Add(1)
+					go func() { defer wg.Done(); Check(ctx, c) }()
+				}
+				wg.Wait()
 			}
-			wg.Wait()
 		}
 		select {
 		case <-ctx.Done():
