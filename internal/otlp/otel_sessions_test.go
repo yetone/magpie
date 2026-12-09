@@ -142,7 +142,10 @@ func TestOTelSessionWatcherExportsNewInteractionWithoutGatewayDuplicates(t *test
 	if err := os.Chtimes(path, coarse, coarse); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(6 * time.Second)
+	// The watcher's first look comes on its 2s beat, and a loaded machine
+	// can take seconds more (#7294): wait for the reader's state, bounded by
+	// the run's own deadline rather than a fixed 6s.
+	deadline := time.Now().Add(sessionWaitLimit(t))
 	for !OTelSessionAgent("pi") && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -185,10 +188,22 @@ func TestOTelSessionWatcherExportsNewInteractionWithoutGatewayDuplicates(t *test
 				}
 			}
 		}
-	case <-time.After(10 * time.Second):
+	// the batch goes after OTelEvery (5s), later on a loaded machine
+	case <-time.After(sessionWaitLimit(t)):
 		t.Fatal("session watcher did not export")
 	}
 	stop()
+}
+
+// sessionWaitLimit is how long a test waits on the session watcher: two
+// minutes, or less when the run's own deadline comes sooner, so a loaded
+// machine's slow look is waited for and a real hang still fails.
+func sessionWaitLimit(t *testing.T) time.Duration {
+	limit := 2 * time.Minute
+	if d, ok := t.Deadline(); ok {
+		limit = min(limit, time.Until(d)*9/10)
+	}
+	return limit
 }
 
 func TestSessionTracingRetainsRemoteGatewayTraces(t *testing.T) {
