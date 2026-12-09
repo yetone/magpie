@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/claudeseal"
 	"github.com/yetone/magpie/internal/codexsummary"
+	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
@@ -190,7 +191,11 @@ func portCodexRollouts(ctx context.Context, home string, left bool) (CodexPort, 
 		}
 	}
 	for _, folder := range []string{"sessions", "archived_sessions"} {
-		filepath.WalkDir(filepath.Join(home, folder), func(p string, d fs.DirEntry, err error) error {
+		root := filepath.Join(home, folder)
+		if rolloutsChangedSince(root, since, add) {
+			continue
+		}
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || codexThreadOf(d.Name()) == "" {
 				return nil
 			}
@@ -267,6 +272,48 @@ var codexRolloutName = lazyre.New(`^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-
 
 // codexThreadOf is the thread a rollout's file name says it is of; "" for
 // a file that isn't one.
+// rolloutsChangedSince gives add each rollout under root, as WalkDir would find
+// it (links not followed), whose file changed at since or later, from one
+// bulk listing a folder (dirent.Each). A pass every ten minutes walked the
+// whole history, ~16k files, and each file was a listing entry, an lstat
+// and its answer, and a regexp match: ~14 MB a pass. Nothing is made for an
+// old file now, and the name is matched only for a changed one. It is false
+// where a folder can't be listed so (no bulk listing, Windows, an error);
+// what add was given by then is given again by the caller's walk, which
+// add takes once.
+func rolloutsChangedSince(root string, since time.Time, add func(string)) bool {
+	fi, err := os.Lstat(root)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if !fi.IsDir() {
+		return true // WalkDir doesn't go into a link either
+	}
+	at := since.UnixNano()
+	var in func(dir string) bool
+	in = func(dir string) bool {
+		var sub []string // folders, read after this one's listing is done
+		if !dirent.Each(dir, func(name string, s dirent.Stat) bool {
+			switch {
+			case s.Mode == fs.ModeDir:
+				sub = append(sub, filepath.Join(dir, name))
+			case s.Mode == 0 && s.Mod >= at && codexThreadOf(name) != "":
+				add(filepath.Join(dir, name))
+			}
+			return true
+		}) {
+			return false
+		}
+		for _, d := range sub {
+			if !in(d) {
+				return false
+			}
+		}
+		return true
+	}
+	return in(root)
+}
+
 func codexThreadOf(name string) string {
 	m := codexRolloutName.FindStringSubmatch(name)
 	if m == nil {
