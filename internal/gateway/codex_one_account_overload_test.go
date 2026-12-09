@@ -78,14 +78,35 @@ func oneCodexAccount(t *testing.T, o *overloadedBackend) {
 
 const oneAccountTurn = `{"model":"gpt-5.5","stream":true,"input":"ping"}`
 
-// noneResting says nothing rests after an overload: no account is at
-// fault for it.
+// noneResting says no account rests after an overload: no account is at
+// fault for it. Its model may (overloadHold).
 func noneResting(t *testing.T) {
 	t.Helper()
 	restingUntil.Lock()
 	defer restingUntil.Unlock()
 	if len(restingUntil.m) > 0 {
 		t.Fatalf("rested for an overload: %v", restingUntil.m)
+	}
+}
+
+// overloadHold is the one account's hold of model for an overload, and
+// its overloads in a row (noteCodexOverload).
+func overloadHold(model string) (codexHold, slowRun, bool) {
+	key := codexOverKey("me@example.com", model)
+	codexHolds.Lock()
+	defer codexHolds.Unlock()
+	h, ok := codexHolds.m[key]
+	return h, codexHolds.over[key], ok
+}
+
+// overloadOver ends the hold of model for an overload, as its time does.
+func overloadOver(model string) {
+	codexHolds.Lock()
+	defer codexHolds.Unlock()
+	key := codexOverKey("me@example.com", model)
+	if h, ok := codexHolds.m[key]; ok {
+		h.until = time.Now().Add(-time.Second)
+		codexHolds.m[key] = h
 	}
 }
 
@@ -110,6 +131,9 @@ func TestCodexOneAccountOverloadAskedAgain(t *testing.T) {
 		}
 	}
 	noneResting(t)
+	if _, _, held := overloadHold("gpt-5.5"); held {
+		t.Fatal("held after the turn was answered")
+	}
 }
 
 // The ChatGPT backend's overload as it says it on a turn (#1418): a 200,
@@ -150,6 +174,9 @@ func TestCodexOneAccountOverloadBounded(t *testing.T) {
 				t.Fatalf("status %d, the backend's %d", code, failed.code)
 			}
 			noneResting(t)
+			if _, _, held := overloadHold("gpt-5.5"); !held {
+				t.Fatal("the model not held after the overload outlasted the turn")
+			}
 		})
 	}
 }
@@ -180,6 +207,9 @@ func TestCodexOneAccountOverloadFallsBack(t *testing.T) {
 				t.Fatalf("ChatGPT asked %d times, the fallback %d", o.asked(), fb.n)
 			}
 			noneResting(t)
+			if _, _, held := overloadHold("gpt-5.5"); !held {
+				t.Fatal("the model not held after the overload outlasted the turn")
+			}
 		})
 	}
 }
@@ -241,5 +271,86 @@ func TestCodexOneAccountOverloadKeptAlive(t *testing.T) {
 			t.Fatalf("no fallback: %q", body)
 		}
 		noneResting(t)
+	}
+}
+
+// An overload that outlasts a turn's retries rests the account's model on
+// the accounts loop's overload ladder (restOverload): the next turn on it
+// is answered the overload at once, with a Retry-After, nothing sent to
+// the backend, rather than the account asked again every turn (#9333).
+// Another model of the account is still asked; once the rest is over the
+// model is asked again, and overloaded again it rests twice as long; an
+// answer ends the run.
+func TestCodexOneAccountOverloadRests(t *testing.T) {
+	jitter := overloadJitter
+	// the rest set long, so the turn after can't come once it is over
+	overloadJitter = func() float64 { return 2000 }
+	t.Cleanup(func() { overloadJitter = jitter })
+	for name, failed := range map[string]reply{
+		"status": {529, "application/json", overloadedStatus},
+		"stream": {200, "", sse(append(slices.Clone(overloadedLead), overloadedFailed)...)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			turn := 1 + lastRetries
+			replies := slices.Repeat([]reply{failed}, 3*turn)
+			o := &overloadedBackend{replies: append(replies, reply{200, "", codexAnswer})}
+			oneCodexAccount(t, o)
+			codexPost(t, oneAccountTurn)
+			if o.asked() != turn {
+				t.Fatalf("first turn asked %d times", o.asked())
+			}
+			first, run, ok := overloadHold("gpt-5.5")
+			if !ok || run.n != 1 {
+				t.Fatalf("not held after the overload: %v, run %d", ok, run.n)
+			}
+			rec := httptest.NewRecorder()
+			codexServe(rec, oneAccountTurn)
+			if o.asked() != turn {
+				t.Fatalf("the turn after asked the backend again: %d asks", o.asked())
+			}
+			if rec.Code != 529 || !strings.Contains(rec.Body.String(), "overloaded") || rec.Header().Get("Retry-After") == "" {
+				t.Fatalf("held turn: %d %q, Retry-After %q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
+			}
+			// the account's other models are not held
+			codexPost(t, `{"model":"gpt-5.4","stream":true,"input":"ping"}`)
+			if o.asked() != 2*turn {
+				t.Fatalf("another model: %d asks", o.asked())
+			}
+			overloadOver("gpt-5.4")
+			// over: asked again, and overloaded again it rests longer
+			overloadOver("gpt-5.5")
+			codexPost(t, oneAccountTurn)
+			second, run, ok := overloadHold("gpt-5.5")
+			if o.asked() != 3*turn || !ok || run.n != 2 {
+				t.Fatalf("after the rest: %d asks, held %v, run %d", o.asked(), ok, run.n)
+			}
+			if d1, d2 := first.until.Sub(time.Now()), second.until.Sub(time.Now()); d2 < d1*3/2 {
+				t.Fatalf("second rest %v, the first %v", d2, d1)
+			}
+			overloadOver("gpt-5.5")
+			code, body := codexPost(t, oneAccountTurn)
+			if code != 200 || !strings.Contains(body, "hello") {
+				t.Fatalf("answer: %d %q", code, body)
+			}
+			if _, run, ok := overloadHold("gpt-5.5"); ok || run.n != 0 {
+				t.Fatalf("an answer left the run: held %v, run %d", ok, run.n)
+			}
+			noneResting(t)
+		})
+	}
+}
+
+// A failure busy but not overloaded (a plain 500) is asked again within
+// the turn as before and rests nothing: the next turn asks the backend.
+func TestCodexOneAccountBusyNotOverloadedRestsNot(t *testing.T) {
+	o := &overloadedBackend{replies: []reply{{500, "application/json", `{"error":{"type":"server_error","message":"internal error"}}`}}}
+	oneCodexAccount(t, o)
+	codexPost(t, oneAccountTurn)
+	codexPost(t, oneAccountTurn)
+	if o.asked() != 2*(1+lastRetries) {
+		t.Fatalf("asked %d times", o.asked())
+	}
+	if _, _, held := overloadHold("gpt-5.5"); held {
+		t.Fatal("held for a 500")
 	}
 }

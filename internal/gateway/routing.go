@@ -2835,21 +2835,33 @@ func restOverload(c candidate, header http.Header, now time.Time) (time.Duration
 	prev, resting := restOf(id)
 	routed.Lock()
 	run := routed.overloads[id]
+	overloadStep(&run, resting && prev.By == "overloaded", now)
+	routed.overloads[id] = run
+	routed.Unlock()
+	return overloadRestFor(run, header, now), "overloaded", run.n
+}
+
+// overloadStep moves run, a model's overloads in a row on one account,
+// on by an overload at now: a new spell after overloadForget, the same
+// step while it still rests for one (resting), one step up otherwise.
+func overloadStep(run *slowRun, resting bool, now time.Time) {
 	if now.Sub(run.at) >= overloadForget {
 		run.n = 0
 	}
-	if !resting || prev.By != "overloaded" || run.n == 0 {
+	if !resting || run.n == 0 {
 		run.n++
 	}
 	run.at = now
-	routed.overloads[id] = run
-	routed.Unlock()
+}
+
+// overloadRestFor is how long run's step rests the model (restOverload).
+func overloadRestFor(run slowRun, header http.Header, now time.Time) time.Duration {
 	d := min(overloadRest()<<min(run.n-1, 10), 20*overloadRest())
 	d = time.Duration(float64(d) * overloadJitter())
 	if w := retryAfter(header, now); w > d {
 		d = min(w, overloadRestMost)
 	}
-	return d, "overloaded", run.n
+	return d
 }
 
 // overloadRest is the first rest of a model its vendor said is

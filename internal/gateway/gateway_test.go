@@ -113,7 +113,7 @@ func noRests() {
 	restingUntil.askedResting = nil
 	restingUntil.Unlock()
 	codexHolds.Lock()
-	codexHolds.m = nil
+	codexHolds.m, codexHolds.over = nil, nil
 	codexHolds.Unlock()
 	limitNotices.Lock()
 	limitNotices.m = map[string]LimitNotice{}
