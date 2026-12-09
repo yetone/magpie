@@ -14306,10 +14306,10 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     const m = el("span", "aq-w" + (used >= 90 ? " full" : ""));
     const track = el("span", "aq-track");
     const fill = el("i");
-    fill.style.width = quotaFill(w) + "%";
+    fill.style.width = (quotaGauge(w) ? 0 : quotaFill(w)) + "%";
     track.append(fill);
     capMark(track, w, capFor(w));
-    m.append(el("span", "aq-n", winName(w)), ...(quotaNoShare(w) ? [] : [track]), el("b", "", quotaText(w)));
+    m.append(el("span", "aq-n", winName(w)), ...(quotaNoShare(w) && !quotaGauge(w) ? [] : [track]), el("b", "", quotaText(w)));
     if (w.resetsAt) {
       const at = new Date(w.resetsAt);
       m.title = resetTip(at);
@@ -14320,6 +14320,7 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     if (w.tiers) m.title = tiersText(w);
     // how much of the window's time has gone by (fysly on X)
     elapsedMark(track, w, m);
+    markerMark(track, w);
     line.append(settable ? settable(m, w) : m);
   }
   return line;
@@ -14341,12 +14342,13 @@ function poolLine(line, ws, q, capFor = () => 0, settable = null) {
     for (const w of p.ws) {
       const track = el("span", "aq-track");
       const fill = el("i");
-      fill.style.width = quotaFill(w) + "%";
+      fill.style.width = (quotaGauge(w) ? 0 : quotaFill(w)) + "%";
       track.append(fill);
       capMark(track, w, capFor(w));
       elapsedMark(track, w);
+      markerMark(track, w);
       const part = el("span", "aq-win");
-      part.append(el("span", "aq-k", w.window ? shortWindow(w.window) : ""), ...(quotaNoShare(w) ? [] : [track]), el("b", "", quotaText(w)));
+      part.append(el("span", "aq-k", w.window ? shortWindow(w.window) : ""), ...(quotaNoShare(w) && !quotaGauge(w) ? [] : [track]), el("b", "", quotaText(w)));
       m.append(settable ? settable(part, w) : part);
     }
     const w = p.ws[0];
@@ -14778,6 +14780,25 @@ function elapsedMark(track, w, tip) {
   track.appendChild(el("span", "q-elapsed")).style.setProperty("--e", quotaLeft ? 100 - g : g);
   if (tip) tip.title = tipLines(tip.title, elapsedTip(w));
 }
+// quotaMarker: the share used, 0 to 100, a window's plugin asks its meter
+// to mark (baijiu666, #9314): a position on the allowance the vendor
+// names; null with none, or where the window's figure isn't known now
+function quotaMarker(w) {
+  if (w.marker == null || !isFinite(w.marker) || w.unlimited || w.notReadSince || w.historyMissing) return null;
+  return Math.max(0, Math.min(100, +w.marker));
+}
+// markerMark: that position as a line across the meter (or ring), the
+// fill's edge where it is the share used, read from the same side as the
+// fill; unlike elapsedMark's faint tick, it is the vendor's own figure
+function markerMark(track, w) {
+  const g = quotaMarker(w);
+  if (g == null) return;
+  track.classList.add("marked");
+  track.appendChild(el("span", "q-marker")).style.setProperty("--m", quotaLeft ? 100 - g : g);
+}
+// quotaGauge: a window with no share told whose plugin marks a position
+// on it: its meter is drawn empty with the mark alone
+function quotaGauge(w) { return quotaNoShare(w) && quotaMarker(w) != null; }
 // quotaPace: a window's distance from an even pace, in points (fflake33);
 // null with no known start or reset; over: more used than even
 function quotaPace(w, now = Date.now()) {
@@ -18008,6 +18029,7 @@ function panelQuotaCard(q, first = false) {
     dial.append(el("b", "", w.notReadSince ? "—" : quotaFill(w) + "%"));
     // how much of the window's time has gone by, a tick on the ring (fysly on X)
     elapsedMark(dial, w);
+    markerMark(dial, w);
     // a pool's ring: its first word over its span, too long for one line
     const two = ringParts(w), rn = el("span", "pq-rn" + (two ? " pq-rn2" : ""), two ? void 0 : ringName(w));
     two?.forEach((x) => rn.append(el("span", "", x)));
@@ -18922,11 +18944,11 @@ function quotaWindows(sub) {
     labels.append(el("span", "quota-name", winName(w)), n);
     const track = el("div", "quota-track");
     const fill = el("i");
-    fill.style.width = w.historyMissing ? "0%" : `${quotaFill(w)}%`;
+    fill.style.width = w.historyMissing || quotaGauge(w) ? "0%" : `${quotaFill(w)}%`;
     if (w.historyMissing) track.style.visibility = "hidden";
     track.append(fill);
     quota.append(labels);
-    if (!w.unlimited && !quotaNoShare(w)) quota.append(track);
+    if (!w.unlimited && (!quotaNoShare(w) || quotaGauge(w))) quota.append(track);
     // when it starts again, on the clock and how long until then
     let r = null;
     if (w.resetsAt) {
@@ -18977,6 +18999,7 @@ function quotaWindows(sub) {
     if (w.members) quota.title = tipLines(quota.title, poolTip(w));
     // how much of the window's time has gone by (fysly on X)
     if (!sub.history) elapsedMark(track, w, quota);
+    markerMark(track, w);
     // the plugin that serves it another way, linked on its line (quotafix.js)
     if (w.plugin && !sub.history) import("./quotafix.js").then(() => quotaPlugin(w, quota), () => {});
     windows.append(quota);

@@ -91,6 +91,11 @@ type QuotaWindow struct {
 	// what is left (MusicBuddy's 积分, #9532). The window is still a
 	// wallet's: routing goes by Balance, and one at 0 is used up.
 	BalanceText string `json:"balanceText,omitempty"`
+	// Marker is a share used, 0 to 100, the window's meter draws a line
+	// at: a position its plugin names on the allowance, beside the fill
+	// or, with no share told, alone on an empty track (#9314). Display
+	// only; routing never reads it.
+	Marker *float64 `json:"marker,omitempty"`
 	// Spent is, on a wallet's window (Balance), how much of it magpie saw
 	// go since SpentSince, the first reading of the period a cap counts it
 	// over: the window's own until its reset, else the local day

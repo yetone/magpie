@@ -172,6 +172,9 @@ type QuotaSpan struct {
 	// BalanceText is the plugin's own words for Balance
 	// (QuotaWindow.BalanceText, #9532)
 	BalanceText string `json:"balanceText,omitempty"`
+	// Marker is where the meter draws its plugin's line
+	// (QuotaWindow.Marker, #9314)
+	Marker *float64 `json:"marker,omitempty"`
 	// Spent is what magpie counted such a wallet spending since
 	// SpentSince, its period's first reading (QuotaWindow.Spent, #5770).
 	Spent      *float64   `json:"spent,omitempty"`
@@ -264,7 +267,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {
 				s := QuotaSpan{Unlimited: w.Unlimited, Name: w.Name, Used: w.Used, Remaining: max(0, 100-w.Used), ResetsAt: w.ResetsAt, NotReadSince: w.NotReadSince, Display: w.Display, Text: w.Text, Lane: w.Lane,
-					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance, BalanceText: w.BalanceText,
+					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance, BalanceText: w.BalanceText, Marker: w.Marker,
 					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Spend: w.Spend, SpendWhy: w.SpendWhy, Aside: w.Aside, Credits: w.Credits, Group: w.Group}
 				if s.ResetsAt == nil && w.ResetSecs > 0 {
 					t := now.Add(time.Duration(w.ResetSecs) * time.Second)

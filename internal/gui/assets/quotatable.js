@@ -99,6 +99,7 @@ function windowCell(w, name) {
     track.append(fill);
     // how much of the window's time has gone by (fysly on X)
     elapsedMark(track, w);
+    markerMark(track, w);
     box.append(track);
   }
   const at = w.resetsAt ? new Date(w.resetsAt) : null;

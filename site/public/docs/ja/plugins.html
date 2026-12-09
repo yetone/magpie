@@ -656,6 +656,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     outlasts: 80,               <span class="c">// how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)</span>
     balance: 6291,              <span class="c">// a prepaid wallet: what is left, in unit; no used or limit</span>
     balanceText: <span class="s">"6,291"</span>,        <span class="c">// with balance: the words shown in place of “6,291 points left”</span>
+    marker: 28.2,               <span class="c">// メーター上に線を引く使用率（0–100）：ベンダーが示す枠内の位置</span>
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// resets the account may spend</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// as X-Magpie-Sign-In</span>
@@ -665,6 +666,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>時刻は ISO 文字列か、秒またはミリ秒のエポック数値です。<code>signIn</code> がない場合、再サインインを求める <code>error</code> はアカウントに記録を付け、問題なく読み取れれば記録は消えます。</p>
     <p>ベンダーが <code>used</code> を示さないときは省略し、「不明」の意味で 0 を送らないでください。<code>used</code> を省略して <code>amount</code> と <code>limit</code> を送ると、使用率はそこから計算されます（1000 のうち 370 なら 37）。数値もない場合、ウィンドウは <code>display</code> の表示だけになり、ルーティングは読みません。すべてのウィンドウが何も示さないアカウントは、残りが最も多いものではなく、まだ読み取っていないものとして扱われます。<code>aside: true</code> のウィンドウは、使用率と数値とともにアカウントのカードと <code>GET /v1/magpie/quotas</code> に表示されますが、ルーティングは読みません。<code>amount</code> や <code>limit</code> が何であっても、使い切ってもアカウントは止まらず、ほかのアカウントとの比較で不利にもなりません。アカウントが実際に止まるウィンドウには <code>aside</code> を付けないでください。</p>
     <p><code>balance</code> のあるウィンドウはプリペイドの残高です。magpie は「残り 6,291 ポイント」と表示し、ルーティングはその数値で決まります。残りの多いアカウントが先に使われ、0 のものは使い切りとして扱われます。ウィンドウ名がすでに残りを示している場合（「积分」など）は、表示したい形の数値を <code>balanceText</code> で一緒に送ってください（「6,291」）。magpie は自分の表記の代わりにそれを表示し、ルーティングは引き続き <code>balance</code> で決まります。このために数値を <code>display</code> だけに入れないでください。<code>used</code>、数値、<code>balance</code> のどれもないウィンドウは文字だけになり、ルーティングは読みません。</p>
+    <p>ウィンドウは <code>marker</code>（0〜100 の使用率）を送れます。メーターのその位置に細い線が引かれ、経過時間の目盛りとは別に表示されます。プランの超過前に付与されるクレジットなど、ベンダーが枠内で示す位置に使います。表示だけで、ルーティングは読みません。比率のないウィンドウ（<code>display</code> だけ）が送った場合は、空のメーターにその線が引かれます。</p>
 
     <h2 id="checkin"><a class="anchor" href="#checkin">チェックイン</a></h2>
     <p>毎日のチェックインでクレジットをくれるベンダーなら、プラグインが <code>auth.checkin</code> で押せます。magpie 独自の hook です（OpenCode は無視します）。ユーザーがそのプロバイダーのチェックインをオンにしている間、magpie はサインイン済みの各アカウントについて北京時間の 1 日に 1 回呼び、結果をアカウントの使用量カードと設定に表示します。</p>

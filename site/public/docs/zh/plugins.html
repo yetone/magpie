@@ -656,6 +656,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     outlasts: 80,               <span class="c">// 剩余额度中有多少（以 unit 计）在重置后仍然保留（随套餐重置的总额度里的加量包积分）</span>
     balance: 6291,              <span class="c">// 预付钱包：剩余多少（按 unit 计），不写 used 和 limit</span>
     balanceText: <span class="s">"6,291"</span>,        <span class="c">// 和 balance 一起：显示这句话，代替“剩余 6,291 积分”</span>
+    marker: 28.2,               <span class="c">// 一个已用比例（0–100），在额度条上画一条线：供应商标出的某个位置</span>
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// 账号可用的重置次数</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// 同 X-Magpie-Sign-In</span>
@@ -665,6 +666,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>时间可以是 ISO 字符串，也可以是以秒或毫秒为单位的时间戳。没有 <code>signIn</code> 时，提示要重新登录的 <code>error</code> 会标记账号，一次正常读取会清除标记。</p>
     <p>厂商没有给出 <code>used</code> 时就不要传，不要用 0 表示“不知道”。没传 <code>used</code> 但给了 <code>amount</code> 和 <code>limit</code> 时，用量就按它们算（1000 用了 370 就是 37）。没传也没有计数时，窗口只显示它的 <code>display</code>：路由不读它，所有窗口都没给用量的账号，按从未读到用量来权衡，而不是当作剩得最多的那个。<code>aside: true</code> 的窗口会连同用量和计数显示在账号卡片上，也会出现在 <code>GET /v1/magpie/quotas</code> 里，但路由从不读它：不管 <code>amount</code> 和 <code>limit</code> 是多少，用完它不会让账号停用，也不会让账号在比较中靠后。账号真正会被它卡住的窗口，不要设 <code>aside</code>。</p>
     <p>带 <code>balance</code> 的窗口是预付钱包：magpie 显示“剩余 6,291 积分”，路由按这个数走，剩得多的账号先用，为 0 的算用完。如果窗口名本身已经说明是剩余的（比如“积分”），就同时传 <code>balanceText</code>，写成想显示的样子（“6,291”）；magpie 会显示这句话，代替自己的说法，路由仍按 <code>balance</code> 走。不要为此只把数字放进 <code>display</code>：没有 <code>used</code>、计数或 <code>balance</code> 的窗口只是文字，路由不读。</p>
+    <p>窗口可以传 <code>marker</code>，一个 0 到 100 的已用比例，额度条会在那里画一条细线，和表示时间已过的刻度分开：供应商在额度上标出的某个位置，比如套餐超额前给的积分。它只用于显示，路由不读。没有比例的窗口（只有 <code>display</code>）带了它，会显示一条空的额度条，上面画着这条线。</p>
 
     <h2 id="checkin"><a class="anchor" href="#checkin">签到</a></h2>
     <p>每日签到送额度的供应商，可以让插件用 <code>auth.checkin</code> 去签，这是 magpie 自己的 hook（OpenCode 会忽略）。用户为这个供应商开着签到时，magpie 每个北京日为每个已登录账号调用一次，结果显示在账号的用量卡片和设置里。</p>

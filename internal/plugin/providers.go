@@ -2004,6 +2004,10 @@ type UsageWindow struct {
 	// magpie's "6,291 积分 left": the plugin's own words for the figure,
 	// which still goes for routing (#9532). Ignored with no Balance.
 	BalanceText string `json:"balanceText"`
+	// Marker is a share used, 0 to 100, the meter draws a line at: a
+	// position the vendor names on the window's allowance (#9314). Nil
+	// draws none.
+	Marker *float64 `json:"marker"`
 }
 
 // Checkin is what came of an account's daily check-in, as the plugin's

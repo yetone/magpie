@@ -89,6 +89,7 @@ function compactRow(w, q) {
     const fill = track.appendChild(el("i"));
     fill.style.width = quotaFill(w) + "%";
     elapsedMark(track, w);
+    markerMark(track, w);
     const reset = at && !idle(w, q) ? (at <= Date.now() ? t("Reset time passed") : resetClock(at) + " · " + untilText(at)) : "";
     cells.push(track, el("b", "pc-pct", quotaFill(w) + "%"), el("span", "pc-reset", reset));
   }

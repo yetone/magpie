@@ -3892,7 +3892,10 @@ async function load({ provider, account, proxy }) {
 //       accounts in the same unit, #3950), balanceText? (with balance:
 //       the words the window says in place of magpie's "6,291 积分
 //       left", the plugin's own figure; routing still goes by balance,
-//       and one at 0 is still used up, #9532) }],
+//       and one at 0 is still used up, #9532), marker? (a percent, 0 to
+//       100: a line drawn on the window's meter at that share used, a
+//       position the vendor names, beside the fill or alone; display
+//       only, #9314) }],
 //     signIn?: "expired" | "kept" | "renewed" (what the read means for the
 //       account's sign-in, as a model request's X-Magpie-Sign-In says;
 //       without it an error saying to sign in again marks the account and
@@ -3983,6 +3986,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
       credits: !!w?.credits,
       balance: typeof w?.balance === "number" && isFinite(w.balance) ? Math.max(0, w.balance) : null, // null: not said
       balanceText: text(w?.balanceText),
+      marker: typeof w?.marker === "number" && isFinite(w.marker) ? Math.max(0, Math.min(100, w.marker)) : null, // null: none
     })),
     actions: actionsOf(provider, key, a, u.actions),
   }

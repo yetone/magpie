@@ -11888,6 +11888,7 @@ throw Object.assign(new Error("Acme refused the sign-in; sign in again"), { sign
     outlasts: 80,               // how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)
     balance: 6291,              // a prepaid wallet: what is left, in unit; no used or limit
     balanceText: "6,291",        // with balance: the words shown in place of “6,291 points left”
+    marker: 28.2,               // a share used (0–100) where the meter draws a line: a point the vendor names on the allowance
   }],
   resets: { count: 2, until: "…", byWindow: false, fiveHour: 1, weekly: 1 }, // resets the account may spend
   signIn: "kept",               // as X-Magpie-Sign-In
@@ -11900,6 +11901,8 @@ Times are ISO strings or epoch numbers, in seconds or in milliseconds. Without `
 Leave `used` out when the vendor doesn’t tell it, never send 0 for “not known”. Left out with `amount` and `limit`, the share is theirs (370 of 1000 is 37 used). Left out with no count, the window is its `display` alone: routing doesn’t read it, and an account whose windows all say nothing is weighed as one never read, not as the one with the most left. A window with `aside: true` is shown on the account’s card, with its share and count, and in `GET /v1/magpie/quotas`, but routing never reads it: using it up doesn’t stop the account or weigh it against the others, whatever `amount` and `limit` say. Leave `aside` off a window the account really stops at.
 
 A window with `balance` is a prepaid wallet: magpie shows “6,291 points left” and routing goes by the figure, the account with more left first, and one at 0 used up. When the window’s name already says it is what is left, send `balanceText` with the figure as it should read (“6,291”); magpie shows those words in place of its own and still routes by `balance`. Don’t put a figure only in `display` for this: a window with no `used`, count or `balance` is text that routing doesn’t read.
+
+A window may send `marker`, a share used from 0 to 100, and its meter draws a thin line there, apart from the tick for the time gone by: a point the vendor names on the allowance, such as the credits a plan grants before overage. It is drawn only: routing doesn’t read it. A window with no share that sends one (its `display` alone) gets an empty meter with the line on it.
 
 ## Check-in
 

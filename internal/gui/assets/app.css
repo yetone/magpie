@@ -1368,6 +1368,9 @@ body.panel .row.pref.flash { border-radius: 10px; }
    The meter keeps its size; the tick is laid over it */
 .quota-track.elapsed, .acc .aq-track.elapsed { position: relative; overflow: visible; }
 .q-elapsed { position: absolute; top: -2px; bottom: -2px; left: calc(var(--e) * 1%); width: 1px; margin-left: -.5px; background: var(--muted); pointer-events: none; }
+/* a position the window's plugin marks on it (#9314): a firmer, wider line than the elapsed tick */
+.quota-track.marked, .acc .aq-track.marked { position: relative; overflow: visible; }
+.q-marker { position: absolute; top: -2px; bottom: -2px; left: calc(var(--m) * 1%); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg); pointer-events: none; }
 /* a provider's accounts together (CryptoSarom on X): a quiet inset under
    the card's head, each window's figure over a thin bar, side by side
    while they fit, the accounts as they were below it */
@@ -2604,6 +2607,7 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
    share of a turn */
 .pq-dial { position: relative; }
 .pq-dial > .q-elapsed { top: -1px; bottom: auto; left: 50%; height: 5px; transform-origin: 50% 18px; transform: rotate(calc(var(--e) * 3.6deg)); }
+.pq-dial > .q-marker { top: -1px; bottom: auto; left: 50%; height: 5px; transform-origin: 50% 18px; transform: rotate(calc(var(--m) * 3.6deg)); }
 .pq-dial b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--card); font-size: 9.5px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .pq-ring.full .pq-dial { background: conic-gradient(var(--amber) calc(var(--p) * 1%), color-mix(in srgb, var(--amber) 18%, transparent) 0); }
 .pq-ring.full b { color: var(--fg); }

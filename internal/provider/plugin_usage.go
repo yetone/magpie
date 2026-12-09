@@ -367,6 +367,11 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 			// (#9532)
 			w.BalanceText = x.BalanceText
 		}
+		if x.Marker != nil {
+			// a line on the meter, display only (#9314)
+			m := max(0, min(100, *x.Marker))
+			w.Marker = &m
+		}
 		used := x.Used
 		if used == nil && x.Limit > 0 && x.Amount > 0 && x.Balance == nil {
 			// the plugin told the window's count and not its share: the share
