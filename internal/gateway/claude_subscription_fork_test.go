@@ -218,9 +218,15 @@ wait
 // that reply, a session of its own (bbfatx on X): Claude Code's
 // interactive mode doesn't take --resume-session-at, so a branch was -p,
 // and read none of the conversation its interactive lead had cached; with
-// the interactive mode on, a -p branch is never run.
+// the interactive mode on, a -p branch is never run, unless its lead is
+// the claude -p run started for a message the interactive mode didn't
+// take ("unpasted"): its branch is -p too, as its next turns are (#7616).
+// It is so in a caller's folder the user never trusted in Claude Code
+// ("unpasted-folder"): -p asks nothing about it, so the lead's -p run
+// worked there, and its branch is marked -p before its folder is chosen,
+// or it went in magpie's folder, found no session and was told it whole.
 func TestClaudeForkBranchesOffTheLeadsSession(t *testing.T) {
-	for _, mode := range []string{"print", "interactive"} {
+	for _, mode := range []string{"print", "interactive", "unpasted", "unpasted-folder"} {
 		t.Run(mode, func(t *testing.T) { forkBranches(t, mode) })
 	}
 }
@@ -296,6 +302,10 @@ while read -r line; do
     continue ;;
   esac
   echo "told $line" >> $log
+  if [ -n "$FAKE_UNPASTE" ]; then
+    echo '`+strings.ReplaceAll(tuiUnpastedResult, "'", `'"'"'`)+`'
+    exit 1
+  fi
   if [ -n "$resumed" ]; then say "branched at $cut"; continue; fi
   case "$line" in
     *"Fork started"*) say "told it whole"; continue ;;
@@ -329,11 +339,17 @@ wait
 		// Code as it was asked, saying the run is the interactive mode's
 		claudeTUIRuns = true
 		t.Cleanup(func() { claudeTUIRuns = false })
+		// "unpasted": the interactive mode takes no message, and each
+		// turn it is given is asked again as -p (#7556)
+		unpaste := ""
+		if strings.HasPrefix(mode, "unpasted") {
+			unpaste = "FAKE_UNPASTE=1 "
+		}
 		helper := filepath.Join(t.TempDir(), "magpie")
 		testenv.Program(t, helper, `#!/bin/sh
 [ "$1" = "`+claudetui.Command+`" ] || exit 9
 shift; claude=$1; shift
-FAKE_TUI=interactive exec "$claude" "$@"
+`+unpaste+`FAKE_TUI=interactive exec "$claude" "$@"
 `)
 		claudeTUIHelper = helper
 		t.Cleanup(func() { claudeTUIHelper = "" })
@@ -349,9 +365,14 @@ FAKE_TUI=interactive exec "$claude" "$@"
 	t.Cleanup(s.subscription.abortAll) // before srv.Close: a run's MCP call holds a request open
 	t.Setenv("MAGPIE_ADDR", srv.Listener.Addr().String())
 
+	system := ""
+	if mode == "unpasted-folder" {
+		// the caller's folder, which the profile (none here) doesn't trust
+		system = `"system":` + string(mustJSON("Primary working directory: "+t.TempDir())) + `,`
+	}
 	post := func(messages string) (int, string) {
 		res, err := http.Post(srv.URL+"/v1/messages", "application/json", strings.NewReader(
-			`{"model":"group/orchestrator","max_tokens":1000,"stream":true,"tools":[{"name":"Agent","input_schema":{"type":"object","properties":{"part":{"type":"integer"}}}}],"messages":`+messages+`}`))
+			`{"model":"group/orchestrator","max_tokens":1000,"stream":true,`+system+`"tools":[{"name":"Agent","input_schema":{"type":"object","properties":{"part":{"type":"integer"}}}}],"messages":`+messages+`}`))
 		if err != nil {
 			return 0, err.Error()
 		}
@@ -396,10 +417,13 @@ FAKE_TUI=interactive exec "$claude" "$@"
 		t.Fatalf("the fork was answered %d %.600s, want a run branched off the lead's session at line-%s", code, body, pid)
 	}
 	entries, _ := os.ReadDir(logs)
-	branched := 0
+	branched, interactive := 0, 0
 	for _, e := range entries {
 		b, _ := os.ReadFile(filepath.Join(logs, e.Name()))
 		log := string(b)
+		if strings.Contains(log, "\nmode interactive\n") {
+			interactive++
+		}
 		if !strings.Contains(log, "--resume ") {
 			continue
 		}
@@ -409,7 +433,7 @@ FAKE_TUI=interactive exec "$claude" "$@"
 		}
 		// the branch is its lead's mode: the prompt its lead's cache has
 		want := "mode print"
-		if mode != "print" {
+		if mode == "interactive" {
 			want = "mode interactive"
 		}
 		if !strings.Contains(log, "\n"+want+"\n") {
@@ -422,6 +446,10 @@ FAKE_TUI=interactive exec "$claude" "$@"
 	}
 	if branched != 1 {
 		t.Errorf("%d runs branched, want 1", branched)
+	}
+	// the lead's first turn alone was tried in the interactive mode
+	if strings.HasPrefix(mode, "unpasted") && interactive != 1 {
+		t.Errorf("the interactive mode started %d times, want once", interactive)
 	}
 	if files, _ := filepath.Glob(filepath.Join(config, "projects", "*", "lead"+pid+".jsonl")); len(files) == 0 {
 		t.Error("the lead's session file is gone")

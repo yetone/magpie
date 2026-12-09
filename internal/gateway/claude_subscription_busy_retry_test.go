@@ -23,7 +23,9 @@ import (
 // file, and answered with its pid and turn. A run resumed from a session
 // answers at once; the second turn of a run started anew holds mid-reply,
 // as one whose client went away without magpie hearing of it does (#5405).
-// It says where the per-run logs are, and the log of what it was told.
+// Run with FAKE_UNPASTE, it fails each turn as one whose message the
+// interactive mode didn't take (tuiUnpastedResult). It says where the
+// per-run logs are, and the log of what it was told.
 func busyRetryClaude(t *testing.T) (string, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -64,6 +66,10 @@ while read -r line; do
   esac
   echo "told $line" >> $log
   echo "told $line" >> ` + told + `
+  if [ -n "$FAKE_UNPASTE" ]; then
+    echo '` + strings.ReplaceAll(tuiUnpastedResult, "'", `'"'"'`) + `'
+    exit 1
+  fi
   n=$((n+1))
   case "$line" in *"SLOW cancelled"*)
       echo '{"type":"user","uuid":"cancelled","sessionId":"'$sid'"}' >> "$file"
@@ -110,11 +116,17 @@ func newBusyRetryHarness(t *testing.T, mode string) *busyRetryHarness {
 	if mode != "print" {
 		claudeTUIRuns = true
 		t.Cleanup(func() { claudeTUIRuns = false })
+		// "unpasted": the interactive mode takes no message, as a console
+		// that doesn't pass pasting through (#7556)
+		unpaste := ""
+		if mode == "unpasted" {
+			unpaste = "FAKE_UNPASTE=1 "
+		}
 		helper := filepath.Join(t.TempDir(), "magpie")
 		testenv.Program(t, helper, `#!/bin/sh
 [ "$1" = "`+claudetui.Command+`" ] || exit 9
 shift; claude=$1; shift
-FAKE_TUI=interactive exec "$claude" "$@"
+`+unpaste+`FAKE_TUI=interactive exec "$claude" "$@"
 `)
 		claudeTUIHelper = helper
 		t.Cleanup(func() { claudeTUIHelper = "" })

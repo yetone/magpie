@@ -750,8 +750,14 @@ reporter's conversation (#7556, lshen1120;
 `TestClaudeUnpastedPrintRunKeepsItsConversation`). A new conversation
 still starts in the interactive mode, and a `-p` run from before the
 interactive mode was turned on is still let go at its next turn. A
-branch or a retry of such a run's session still goes to the interactive
-mode (#7616). When the redo can't
+branch of such a run's session for tool results another request
+answered first (`branch`), and a turn sent again while the run is busy
+answering it (`retryBranch`), go on as `-p` too, in a copy of its
+session told only their own messages (`savedSession.unpasted`, marked
+`unpasted` in `startRun`). Before, each went to a new interactive run
+told the whole conversation, which pasted the message again (#7616;
+`TestClaudeUnpastedPrintRunsTurnSentAgainBranchesOffIt`,
+`TestClaudeForkBranchesOffTheLeadsSession/unpasted`). When the redo can't
 run (Off meanwhile, the client gone) the failure is a 400, not a 502
 (`bridgeFailed`), so neither the client nor the fallback asks it again.
 An account Anthropic turned off (its organization disabled, a 400 or
@@ -2602,7 +2608,9 @@ interactive for an interactive run, `-p` for a `-p` one while the
 interactive mode is off. With it on, a branch of a `-p` run's session (one
 made before it was turned on) is told the whole conversation in a new
 interactive Claude Code instead (`startRun`): its prompt isn't the
-interactive mode's, so the cache has nothing of it to read. Until 11-01
+interactive mode's, so the cache has nothing of it to read. A `-p` run
+started for a message the interactive mode didn't take (`keepsPrint`)
+is branched as `-p` (#7616). Until 11-01
 it was refused with a 502 (`branch` in `claudePrint`). Claude Code's own
 `--fork-session --resume-session-at` cut is not used, as the interactive
 mode ignores `--resume-session-at` and resumes the whole session, and a

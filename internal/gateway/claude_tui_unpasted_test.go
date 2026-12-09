@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/claudetui"
 	"github.com/yetone/magpie/internal/provider"
@@ -166,5 +167,55 @@ func TestClaudeUnpastedPrintRunKeepsItsConversation(t *testing.T) {
 	h.ask("other rules", "another conversation")
 	if n := helperStarts(started); n != 2 {
 		t.Fatalf("the interactive mode started %d times, want twice: a new conversation still tries it", n)
+	}
+}
+
+// A turn sent again while the claude -p run started for its
+// conversation's unpasted message is busy answering it goes on in a branch
+// of that run's session, as -p, told only the turn (#7616). Before, the
+// branch (retryBranch) took no -p run with the interactive mode on, so the
+// retry went to a new interactive run told the whole conversation, which
+// pasted the message the interactive mode didn't take once again.
+func TestClaudeUnpastedPrintRunsTurnSentAgainBranchesOffIt(t *testing.T) {
+	h := newBusyRetryHarness(t, "unpasted")
+	logs := keepLog(t)
+	first := h.ask(`[` + rmsg("user", "the conversation so far, told at length. fix the bug") + `]`)
+	if !strings.Contains(first, "turn 1") {
+		t.Fatalf("the first turn: %q\nmagpie log:\n%s", first, logs.String())
+	}
+	conv := `[` + rmsg("user", "the conversation so far, told at length. fix the bug") + `,` + rmsg("assistant", first) + `,` + rmsg("user", "and run the tests") + `]`
+	firstTold := h.heard()
+	done := h.send(conv)
+	t.Cleanup(func() {
+		h.s.subscription.abortAll() // the busy run holds to the end: stop it
+		<-done
+	})
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(h.read(), "and run the tests") || h.heard() == firstTold {
+		if time.Now().After(deadline) {
+			t.Fatalf("the -p run was never told the turn:\n%s\nmagpie log:\n%s", h.read(), logs.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	before := h.toldBy()
+	if again := h.ask(conv); !strings.Contains(again, "turn 1") {
+		t.Fatalf("the retry was answered %q\nmagpie log:\n%s", again, logs.String())
+	}
+	interactive, started := 0, 0
+	for name, told := range h.toldBy() {
+		if strings.Contains(told, "\nmode interactive\n") {
+			interactive++
+		}
+		if _, ok := before[name]; ok {
+			continue
+		}
+		started++
+		if !strings.Contains(told, "\nmode print\n") || !strings.Contains(told, "--resume ") ||
+			strings.Contains(told, "the conversation so far") || !strings.Contains(told, "and run the tests") {
+			t.Errorf("the retry's run %s, want -p resumed from a branch and told only the turn:\n%.600s", name, told)
+		}
+	}
+	if interactive != 1 || started != 1 {
+		t.Fatalf("the interactive mode started %d times, want once; the retry started %d runs, want one\nmagpie log:\n%s", interactive, started, logs.String())
 	}
 }
