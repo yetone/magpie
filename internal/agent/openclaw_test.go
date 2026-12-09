@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -331,6 +332,123 @@ func TestOpenClawAllowList(t *testing.T) {
 	if got := openClawAt_(m, "agents", "defaults", "model"); got != "deepseek/deepseek-v4-pro" {
 		t.Fatalf("model after Disconnect: %v", got)
 	}
+}
+
+// openClawSetAllow writes allow as the allow list at keys in path, as
+// OpenClaw's migration or Doctor would.
+func openClawSetAllow(t *testing.T, path string, allow []any, keys ...string) {
+	t.Helper()
+	m := openClawParse(t, path)
+	o := m
+	for _, k := range keys[:len(keys)-1] {
+		n, _ := o[k].(map[string]any)
+		if n == nil {
+			n = map[string]any{}
+			o[k] = n
+		}
+		o = n
+	}
+	o[keys[len(keys)-1]] = allow
+	b, _ := json.MarshalIndent(m, "", "  ")
+	writeFile(t, path, string(b)+"\n")
+}
+
+// An allow list that names some of magpie's models, but not all of them,
+// gets magpie/* (EKvan on Discord): OpenClaw's migration copies the old
+// model map in as exact refs, and Doctor turns those into
+// magpie/group/*, either of which hid every auto/ group. A pick in magpie
+// and a catalog sync both let all of magpie's in; Disconnect takes it out
+// again and leaves the list as it was.
+func TestOpenClawAllowListNamingSomeOfMagpies(t *testing.T) {
+	for _, allow := range [][]any{
+		{"deepseek/*", "magpie/kimi/k2"},
+		{"deepseek/*", "magpie/kimi/*"},
+	} {
+		t.Run("pick "+allow[1].(string), func(t *testing.T) {
+			home, path := openClawHomeWith(t, openClawConfig)
+			openClawSetAllow(t, path, allow, "agents", "defaults", "modelPolicy", "allow")
+			a := openClaw(home)
+			if err := a.Pick("model", "magpie/kimi/k2"); err != nil {
+				t.Fatal(err)
+			}
+			got := openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow")
+			if want := append(slices.Clone(allow), "magpie/*"); !reflect.DeepEqual(got, want) {
+				t.Fatalf("allow: %v, want %v", got, want)
+			}
+			if err := a.Disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			if got := openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow"); !reflect.DeepEqual(got, allow) {
+				t.Fatalf("allow after Disconnect: %v", got)
+			}
+		})
+	}
+	t.Run("sync", func(t *testing.T) {
+		home, path := openClawHomeWith(t, openClawConfig)
+		a := openClaw(home)
+		if err := a.Pick("model", "magpie/kimi/k2"); err != nil {
+			t.Fatal(err)
+		}
+		// OpenClaw's migration, after magpie connected it
+		allow := []any{"deepseek/deepseek-v4-pro", "magpie/kimi/k2"}
+		openClawSetAllow(t, path, allow, "agents", "defaults", "modelPolicy", "allow")
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		got := openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow")
+		if want := append(slices.Clone(allow), "magpie/*"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("allow after a sync: %v, want %v", got, want)
+		}
+		// taken out again by hand: a sync leaves it out
+		openClawSetAllow(t, path, allow, "agents", "defaults", "modelPolicy", "allow")
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if got := openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow"); !reflect.DeepEqual(got, allow) {
+			t.Fatalf("a sync put magpie/* back after it was taken out: %v", got)
+		}
+		// a pick in magpie lets them in again
+		if err := a.Pick("model", "magpie/kimi/k2.5-vision"); err != nil {
+			t.Fatal(err)
+		}
+		got = openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow")
+		if want := append(slices.Clone(allow), "magpie/*"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("allow after a pick: %v, want %v", got, want)
+		}
+		if err := a.Disconnect(); err != nil {
+			t.Fatal(err)
+		}
+		if got := openClawAt_(openClawParse(t, path), "agents", "defaults", "modelPolicy", "allow"); !reflect.DeepEqual(got, allow) {
+			t.Fatalf("allow after Disconnect: %v", got)
+		}
+	})
+	// an agent's own list replaces the default one for it: one naming
+	// some of magpie's gets the rest, one naming none stays off magpie
+	t.Run("agent's own", func(t *testing.T) {
+		home, path := openClawHomeWith(t, openClawConfig)
+		openClawSetAllow(t, path, []any{"magpie/group/*"}, "agents", "entries", "main", "modelPolicy", "allow")
+		openClawSetAllow(t, path, []any{"deepseek/*"}, "agents", "entries", "work.bot", "modelPolicy", "allow")
+		a := openClaw(home)
+		if err := a.Pick("model", "magpie/kimi/k2"); err != nil {
+			t.Fatal(err)
+		}
+		m := openClawParse(t, path)
+		if got := openClawAt_(m, "agents", "entries", "main", "modelPolicy", "allow"); !reflect.DeepEqual(got, []any{"magpie/group/*", "magpie/*"}) {
+			t.Fatalf("main's allow: %v", got)
+		}
+		if got := openClawAt_(m, "agents", "entries", "work.bot", "modelPolicy", "allow"); !reflect.DeepEqual(got, []any{"deepseek/*"}) {
+			t.Fatalf("an agent kept off magpie got it: %v", got)
+		}
+		if got := openClawAt_(m, "agents", "defaults", "modelPolicy"); got != nil {
+			t.Fatalf("no default list, but one was written: %v", got)
+		}
+		if err := a.Disconnect(); err != nil {
+			t.Fatal(err)
+		}
+		if got := openClawAt_(openClawParse(t, path), "agents", "entries", "main", "modelPolicy", "allow"); !reflect.DeepEqual(got, []any{"magpie/group/*"}) {
+			t.Fatalf("main's allow after Disconnect: %v", got)
+		}
+	})
 }
 
 // A model of OpenClaw's own picked while it is on magpie takes magpie
