@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -78,5 +80,100 @@ func TestModelFieldSaysWhichGroupsItLacks(t *testing.T) {
 	}
 	if u := unserved("opencode")["group/open-chatgpt"]; u.Value != "magpie/group/open-chatgpt" || u.Why != provider.WhyGroupOff {
 		t.Errorf("OpenCode's Open-ChatGPT: %+v", u)
+	}
+}
+
+// A found group the user saved as theirs keeps the id agents are given it
+// by, auto/<model>: its row in a picker that offers it is that one alone,
+// with no grey group/auto-<slug> twin saying the agent can't use its
+// models (#9362: leohxj on Pi, JJasonSun on Codex, DeepSeek Harness and
+// Qoder CN). One the agent's lists leave out is offered under that id, so
+// picking it puts it back in them.
+func TestSavedFoundGroupIsOneRowInEveryPicker(t *testing.T) {
+	sandboxHome(t)
+	const model = "deepseek-v4.1-flash"
+	const public = "auto/" + model
+	const id = "auto-deepseek-v4-1-flash"
+	for _, p := range []string{"relay-a", "relay-b"} {
+		if err := provider.Save(provider.Provider{ID: p, Name: p, Key: "k", Chat: "http://127.0.0.1:1/v1", Anthropic: "http://127.0.0.1:1",
+			Models: []string{model}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the found group, renamed: saved as the user's, its id and members kept
+	if err := provider.SaveGroup(provider.Group{ID: id, Name: "Saved Flash", Members: []string{"relay-a/" + model, "relay-b/" + model}}); err != nil {
+		t.Fatal(err)
+	}
+	field := func(agentID string) fieldJSON {
+		t.Helper()
+		a, err := agent.Find(agentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := agentFields(a, a.Values())
+		if len(fs) == 0 {
+			t.Fatalf("%s has no fields", agentID)
+		}
+		return fs[0]
+	}
+	saved := func(ref string) bool { return strings.HasSuffix(ref, model) || strings.HasSuffix(ref, id) }
+	for _, agentID := range []string{"pi", "codex", "dsh", "qoder-cn"} {
+		f := field(agentID)
+		if !slices.ContainsFunc(f.Options, func(o agent.Option) bool { return o.Ref == public && o.Group == agent.RoutingGroups }) {
+			t.Errorf("%s's picker doesn't offer %s", agentID, public)
+			continue
+		}
+		for _, u := range f.Unserved {
+			if saved(u.Ref) {
+				t.Errorf("%s offers %s, and also lists %s as unavailable: %s", agentID, public, u.Value, u.Why)
+			}
+		}
+	}
+	// Codex shown only its picks, the group not among them
+	if err := provider.SetOnlyPicked("codex", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetPickedModels("codex", []string{"relay-a/" + model}); err != nil {
+		t.Fatal(err)
+	}
+	var row unservedJSON
+	for _, u := range field("codex").Unserved {
+		if saved(u.Ref) {
+			row = u
+		}
+	}
+	if row.Ref != public || row.Value != public || row.Why != provider.WhyGroupNotPicked || !row.Pick {
+		t.Fatalf("Codex's row for the group it isn't shown: %+v", row)
+	}
+	// as the picker does: put back in the lists, then set
+	if err := provider.ShowFor("codex", row.Ref); err != nil {
+		t.Fatal(err)
+	}
+	f := field("codex")
+	if !slices.ContainsFunc(f.Options, func(o agent.Option) bool { return o.Ref == public }) {
+		t.Errorf("picking %s didn't put it back in Codex's lists: %+v", row.Ref, f.Unserved)
+	}
+	if slices.ContainsFunc(f.Unserved, func(u unservedJSON) bool { return saved(u.Ref) }) {
+		t.Errorf("Codex still lists the group it was given as unavailable: %+v", f.Unserved)
+	}
+	// DeepSeek Harness with the group taken out of its list, under the id
+	// magpie keeps it by
+	if err := provider.SetHiddenModels("dsh", []string{provider.GroupPrefix + id}); err != nil {
+		t.Fatal(err)
+	}
+	row = unservedJSON{}
+	for _, u := range field("dsh").Unserved {
+		if saved(u.Ref) {
+			row = u
+		}
+	}
+	if row.Ref != public || row.Why != provider.WhyGroupTakenOut || !row.Pick {
+		t.Fatalf("DeepSeek Harness's row for the group taken out: %+v", row)
+	}
+	if err := provider.ShowFor("dsh", row.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if f := field("dsh"); !slices.ContainsFunc(f.Options, func(o agent.Option) bool { return o.Ref == public }) {
+		t.Errorf("picking %s didn't put it back in DeepSeek Harness's list: %+v", row.Ref, f.Unserved)
 	}
 }

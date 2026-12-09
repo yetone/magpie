@@ -28,7 +28,11 @@ const (
 // X: DeepSeek-API-Agents, on on the Routing page, was in no section of
 // Codex's picker).
 type UnservedGroup struct {
-	Ref   string   // group/<id>, as agents are given it
+	// Ref is the id agents are given the group by (Group.Ref): group/<id>,
+	// or a found group's auto/<model> when the user saved it as theirs,
+	// as the agent's lists name it, so a picker that offers it knows it
+	// (#9362) and ShowFor puts that id back in them
+	Ref   string
 	Name  string   // as the user named it
 	Icons []string // its members' providers' icons, each once
 	// Why is one of the Why… words, "" for a group the agent's lists
@@ -74,7 +78,7 @@ func UnservedGroups(agent string) []UnservedGroup {
 		if g.Auto || g.Hidden {
 			continue
 		}
-		u := UnservedGroup{Ref: GroupPrefix + g.ID, Name: g.Name}
+		u := UnservedGroup{Ref: g.Ref(), Name: g.Name}
 		if e, ok := in(shown, g.ID); ok {
 			u.Icons = e.Icons
 			out = append(out, u)
