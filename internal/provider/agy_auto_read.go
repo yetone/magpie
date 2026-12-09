@@ -19,12 +19,15 @@ package provider
 // and an idle account read on a timer is that again. Each read is still
 // about twelve calls agy makes to Google, so it is every ten minutes, not
 // on the Usage page's minute. Nothing reads it where any of these isn't
-// so: agy 1.5.22 or later (unknown counts as not), agy-cli 0.1.204 or
-// later, the Antigravity app's gateway off in ~/.gemini/config/config.json
-// (agy-cli reads through `agy -p /usage --gemini_dir` there, `agy usage`
-// taking no folder), allowances not set to "When I ask" (#1518), and the
-// account's sign-in not refused (Lapsed): such a reading can't renew it,
-// only a refresh the user asks for can (plugins#1923).
+// so: agy 1.5.22 or later (an agy-cli that declares usageCmdOnly checks it
+// on the agy it actually runs, its own copy in magpie-agy-cli included,
+// #9577; for one that doesn't, AgyVersion checks the agy on PATH here,
+// unknown counting as not), agy-cli 0.1.204 or later, the Antigravity app's
+// gateway off in ~/.gemini/config/config.json (agy-cli reads through
+// `agy -p /usage --gemini_dir` there, `agy usage` taking no folder),
+// allowances not set to "When I ask" (#1518), and the account's sign-in
+// not refused (Lapsed): such a reading can't renew it, only a refresh the
+// user asks for can (plugins#1923).
 
 import (
 	"context"
@@ -51,9 +54,11 @@ const agyCLIUsageCmdMin = "0.1.204"
 // waits.
 const agyAutoReadEvery = 10 * time.Minute
 
-// AgyVersion is the version of the agy installed here, "" when unknown;
-// the agent package sets it (its --version, kept per binary). Nil or ""
-// reads nothing by itself.
+// AgyVersion is the version of the user's agy on PATH or in UserBinDirs,
+// "" when unknown; the agent package sets it (its --version, kept per
+// binary). Asked only for an agy-cli that doesn't declare usageCmdOnly
+// (agyPluginJudgesUsage): agy-cli may run another agy, its own copy in
+// magpie-agy-cli included, which this never sees (#9577).
 var AgyVersion func() string
 
 // agyAppGatewayOn says the Antigravity app's gateway is on in agy's
@@ -93,6 +98,13 @@ func agyHasUsageCmd() bool {
 	// an answer that isn't a version is unknown: Newer is false for it
 	return update.Newer(v, "0.0.0") && !update.Newer(agyUsageCmdMin, v)
 }
+
+// agyPluginJudgesUsage says pp, agy-cli, declares usageCmdOnly: it checks
+// the agy it runs itself, and answers NotRead with no command run where
+// that agy has no `agy usage`. Its declaration, not a version number: an
+// agy-cli that doesn't know the option would take the read for a
+// printOnly one and run `agy -p /usage` on an agy before 1.5.22.
+func agyPluginJudgesUsage(pp plugin.Provider) bool { return pp.UsageCmdOnly }
 
 // agyAuto is what magpie's own reads of the account agy is on left: when
 // each account was last tried, the reading of one that failed (shown until
@@ -184,12 +196,26 @@ func agyAutoReading(ctx context.Context, pp plugin.Provider, on Login) Subscript
 	}()
 	// asked only once it is due: the version may run agy --version, and
 	// the gateway's is a file read
-	if agyAppGatewayOn() || !agyHasUsageCmd() {
+	pluginJudges := agyPluginJudgesUsage(pp)
+	if agyAppGatewayOn() || (!pluginJudges && !agyHasUsageCmd()) {
 		return agyAutoFailed(kept, failed, hasFailed, tried)
 	}
 	rctx := agySwitchReading(ctx) // printOnly, and not asked
-	forgetLoginReading(on)
+	if pluginJudges {
+		rctx = agyAutoReadCtx(ctx) // printOnly and usageCmdOnly, not asked
+	}
 	q := readNow(namedFor(on, pluginLoginQuota(rctx, on)))
+	if q.notRead {
+		agyAuto.Lock()
+		if agyAuto.tried == nil {
+			agyAuto.tried = map[string]time.Time{}
+		}
+		agyAuto.tried[user] = now
+		delete(agyAuto.failed, user)
+		agyAuto.Unlock()
+		return kept
+	}
+	forgetLoginReading(on)
 	agyAskedRoom(pp, on.User, q)
 	q = keepReading(rctx, q, on.User)
 	agyAuto.Lock()

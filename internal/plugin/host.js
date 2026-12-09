@@ -3095,6 +3095,9 @@ function rowOf(id, a, keys, stored, p, own) {
     // refused (invalid_grant). magpie never carries such a sign-in to
     // another computer (#5583)
     rotating: a.auth.rotating === true,
+    // its usage hook takes usageCmdOnly: magpie's own ten-minute read of
+    // the account agy is on runs `agy usage` alone or nothing (#9577)
+    usageCmdOnly: a.auth.usageCmdOnly === true,
     options: optionsOf(a.auth),
     decide: p.decide === true,
     searches: p.searches === true,
@@ -3901,29 +3904,33 @@ async function load({ provider, account, proxy }) {
 // read (a refresh they pressed or ran), not magpie by itself (Switch
 // automatically): agy-cli lets agy renew an ended sign-in then
 // (plugins#1923), with the user there if Google asks them to sign in.
-async function usage({ provider, account, proxy, printOnly, asked }, signal) {
-  return via.run(proxy ?? "", () => usageOf(provider, account, signal, printOnly === true, asked === true))
+// usageCmdOnly says the read is magpie's ten-minute auto-read of the
+// account agy is on: agy-cli runs `agy usage` alone on the agy it picks,
+// or answers { notRead: true } without running `agy -p /usage`.
+async function usage({ provider, account, proxy, printOnly, asked, usageCmdOnly }, signal) {
+  return via.run(proxy ?? "", () => usageOf(provider, account, signal, printOnly === true, asked === true, usageCmdOnly === true))
 }
 
 // usageOptions are the options a usage hook is handed: none when there
 // is nothing to say, as before any was
-function usageOptions(signal, printOnly, asked = false) {
-  if (signal === undefined && !printOnly && !asked) return undefined
+function usageOptions(signal, printOnly, asked = false, usageCmdOnly = false) {
+  if (signal === undefined && !printOnly && !asked && !usageCmdOnly) return undefined
   return {
     ...(signal === undefined ? {} : { signal }),
     ...(printOnly ? { printOnly: true } : {}),
     ...(asked ? { asked: true } : {}),
+    ...(usageCmdOnly ? { usageCmdOnly: true } : {}),
   }
 }
 
-async function usageOf(provider, account, signal, printOnly = false, asked = false) {
+async function usageOf(provider, account, signal, printOnly = false, asked = false, usageCmdOnly = false) {
   const a = auths().get(provider)?.auth
   if (typeof a?.usage !== "function") throw new Error(`${provider}'s plugin doesn't tell its usage`)
   const key = accountKey(provider, account)
   if (!readAuth()[key]) throw new Error("not signed in")
   await fresh(provider, key)
   const p = await infoOf(provider, key)
-  const u = (await inScope(provider, key, () => a.usage(async () => authCopy(key), JSON.parse(JSON.stringify(p)), usageOptions(signal, printOnly, asked)))) ?? {}
+  const u = (await inScope(provider, key, () => a.usage(async () => authCopy(key), JSON.parse(JSON.stringify(p)), usageOptions(signal, printOnly, asked, usageCmdOnly)))) ?? {}
   const when = (v) => {
     if (v === undefined || v === null || v === "") return ""
     const d = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v)
@@ -3933,6 +3940,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : 0)
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : [])
   return {
+    ...(u.notRead === true ? { notRead: true } : {}),
     plan: text(u.plan),
     until: when(u.until),
     renew: u.renew === "auto" || u.renew === "off" ? u.renew : "",

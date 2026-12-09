@@ -32,16 +32,25 @@ func agyAskedWorld(t *testing.T) (ctx context.Context, on, other string, reads f
 // one magpie made by itself.
 func agyAskedWorldWho(t *testing.T) (ctx context.Context, on, other string, reads, asked func() []string) {
 	t.Helper()
+	ctx, on, other, reads, asked, _ = agyAskedWorldHow(t)
+	return ctx, on, other, reads, asked
+}
+
+// agyAskedWorldHow is agyAskedWorldWho that also tells, for each usage
+// read, the account it was asked for with usageCmdOnly, "" otherwise.
+func agyAskedWorldHow(t *testing.T) (ctx context.Context, on, other string, reads, asked, usageCmdOnly func() []string) {
+	t.Helper()
 	bun := testenv.Bun(t)
 	claudeHome(t)
 	t.Setenv("MAGPIE_BUN", bun)
 	t.Setenv("FAKE_ID", agyCLIID)
 	var mu sync.Mutex
-	var got, gotAsked []string
+	var got, gotAsked, gotUsageCmdOnly []string
 	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		got = append(got, r.URL.Query().Get("printOnly"))
 		gotAsked = append(gotAsked, r.URL.Query().Get("asked"))
+		gotUsageCmdOnly = append(gotUsageCmdOnly, r.URL.Query().Get("usageCmdOnly"))
 		mu.Unlock()
 		if f, ok := agyFakeReply.Load().(func(http.ResponseWriter)); ok && f != nil {
 			f(w)
@@ -105,6 +114,10 @@ func agyAskedWorldWho(t *testing.T) (ctx context.Context, on, other string, read
 			mu.Lock()
 			defer mu.Unlock()
 			return append([]string(nil), gotAsked...)
+		}, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), gotUsageCmdOnly...)
 		}
 }
 

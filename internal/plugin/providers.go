@@ -199,6 +199,12 @@ type Provider struct {
 	// and the loser is signed out for good, so its sign-ins are never
 	// carried by a backup or a sync (provider.CollectSignIns, #5583).
 	Rotating bool `json:"rotating,omitempty"`
+	// UsageCmdOnly is the auth hook declaring that its usage hook takes
+	// usageCmdOnly (auth.usageCmdOnly): agy-cli then checks the agy it
+	// runs itself and reads with `agy usage` alone, or answers NotRead
+	// with no command run (AccountUsageCmdOnly, #9577). A declaration, not
+	// a version, so no agy-cli that doesn't know the option is sent it.
+	UsageCmdOnly bool `json:"usageCmdOnly,omitempty"`
 	// Options are the switches the plugin declares for the provider
 	// (auth.options, #2038), as the host checked them
 	Options []Option `json:"options,omitempty"`
@@ -1908,6 +1914,10 @@ type Usage struct {
 	// runs on the user's click (AccountAction); none when it has no
 	// auth.action
 	Actions []UsageAction `json:"actions,omitempty"`
+	// NotRead says the plugin made no usage request (agy-cli's usageCmdOnly
+	// when the agy it runs has no `agy usage`, or the app's gateway is on),
+	// rather than a read that failed or an empty quota.
+	NotRead bool `json:"notRead,omitempty"`
 }
 
 // UsageAction is a button a plugin's usage card shows: ID is what the
@@ -2044,7 +2054,7 @@ func AccountCalls(ctx context.Context, provider, account string, since time.Time
 
 // AccountUsage asks the plugin for account's usage of provider.
 func AccountUsage(ctx context.Context, provider, account string) (Usage, error) {
-	return accountUsage(ctx, provider, account, false, false)
+	return accountUsage(ctx, provider, account, false, false, false)
 }
 
 // AccountUsagePrintOnly is AccountUsage with printOnly in the hook's
@@ -2052,7 +2062,18 @@ func AccountUsage(ctx context.Context, provider, account string) (Usage, error) 
 // or agy's TUI (plugins#1824). magpie asks so for the one reading of agy's
 // usage the user asks for; a plugin that doesn't know it reads as usual.
 func AccountUsagePrintOnly(ctx context.Context, provider, account string) (Usage, error) {
-	return accountUsage(ctx, provider, account, true, false)
+	return accountUsage(ctx, provider, account, true, false, false)
+}
+
+// AccountUsageCmdOnly is AccountUsagePrintOnly with usageCmdOnly in the
+// hook's options too: magpie's own ten-minute auto-read of the account agy
+// is on (agy_auto_read.go). agy-cli checks the agy it actually runs (its
+// own copy in magpie-agy-cli included) and runs `agy usage` alone, or
+// answers Usage{NotRead: true} with no command run whenever that agy lacks
+// `agy usage`, is missing or of unknown version, or sits behind the
+// Antigravity app's gateway.
+func AccountUsageCmdOnly(ctx context.Context, provider, account string) (Usage, error) {
+	return accountUsage(ctx, provider, account, true, false, true)
 }
 
 // AccountUsageAsked is AccountUsagePrintOnly with asked in the hook's
@@ -2062,10 +2083,10 @@ func AccountUsagePrintOnly(ctx context.Context, provider, account string) (Usage
 // makes by itself (plugins#1923). A plugin that doesn't know it reads as
 // usual.
 func AccountUsageAsked(ctx context.Context, provider, account string) (Usage, error) {
-	return accountUsage(ctx, provider, account, true, true)
+	return accountUsage(ctx, provider, account, true, true, false)
 }
 
-func accountUsage(ctx context.Context, provider, account string, printOnly, asked bool) (Usage, error) {
+func accountUsage(ctx context.Context, provider, account string, printOnly, asked, usageCmdOnly bool) (Usage, error) {
 	var u Usage
 	params := map[string]any{"provider": provider, "account": account, "proxy": proxyOf(ctx)}
 	if printOnly {
@@ -2073,6 +2094,9 @@ func accountUsage(ctx context.Context, provider, account string, printOnly, aske
 	}
 	if asked {
 		params["asked"] = true
+	}
+	if usageCmdOnly {
+		params["usageCmdOnly"] = true
 	}
 	err := Call(ctx, "usage", params, &u)
 	return u, err

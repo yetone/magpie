@@ -272,6 +272,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
   auth: {
     provider: ID,
     single: process.env.FAKE_KEYLESS === "1",
+    // FAKE_USAGE_CMD_ONLY: the usage hook takes usageCmdOnly, as agy-cli's
+    // declares it (#9577)
+    usageCmdOnly: process.env.FAKE_USAGE_CMD_ONLY === "1",
     // FAKE_SAME: one account is one uid, whatever it is named by now, as
     // WorkBuddy's plugin says (its nickname names it, or its phone)
     same: process.env.FAKE_SAME === "1" ? (a, b) => (a.uid && b.uid ? a.uid === b.uid : undefined) : undefined,
@@ -378,6 +381,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
         const u = new URL(process.env.FAKE_USAGE)
         if (options?.printOnly === true) u.searchParams.set("printOnly", a.accountId ?? "")
         if (options?.asked === true) u.searchParams.set("asked", a.accountId ?? "")
+        if (options?.usageCmdOnly === true) u.searchParams.set("usageCmdOnly", a.accountId ?? "")
         const r = await fetch(u)
         // a 401 there: the vendor refused the sign-in
         if (r.status === 401) return { error: "the FakeCo sign-in has expired — sign in again" }

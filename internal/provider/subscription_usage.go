@@ -397,6 +397,9 @@ type SubscriptionQuota struct {
 	// glmPlan marks a key's quota read from the GLM Coding Plan endpoint,
 	// including custom providers. Only these can share ZCode's allowance.
 	glmPlan bool
+	// notRead marks a plugin usage reply that made no request (agy-cli's
+	// usageCmdOnly when its agy has no `agy usage`).
+	notRead bool
 }
 
 var subscriptionUsageCache struct {

@@ -342,3 +342,212 @@ func TestQuotaReportKeepsCardsWhileStillReading(t *testing.T) {
 		t.Fatalf("agy-cli's card kept while agy is still read: %+v", card)
 	}
 }
+
+// An agy-cli that declares usageCmdOnly checks the agy it actually runs
+// (its own copy in magpie-agy-cli, off PATH, included), so magpie asks it
+// by itself even when AgyVersion is unknown, as in the Docker image
+// (#9577): printOnly and usageCmdOnly, not asked. The Antigravity app's
+// gateway on still keeps magpie from asking.
+func TestAgyAutoReadPluginJudgesUsageCmd(t *testing.T) {
+	t.Setenv("FAKE_USAGE_CMD_ONLY", "1")
+	ctx, on, _, reads, asked, usageCmdOnly := agyAskedWorldHow(t)
+	agyPluginVersion = func(plugin.Provider) string { return agyCLIUsageCmdMin }
+	setAgyVersion(t, "")
+	// the host carries the auth hook's declaration to the provider
+	if !agyPluginJudgesUsage(agyCLIPluginOrFail(t)) {
+		t.Fatal("agy-cli's usageCmdOnly declaration didn't reach the provider")
+	}
+
+	home, _ := os.UserHomeDir()
+	gw := filepath.Join(home, ".gemini", "config", "config.json")
+	writeGW(t, gw, `{"gateway":{"enabled":true,"url":"http://127.0.0.1:3425"}}`)
+	if q := agyCardOf(t, ctx, on); q.Error != errAgyNotAsked.Error() || len(reads()) != 0 {
+		t.Fatalf("with the app's gateway on: card %+v, reads %q", q, reads())
+	}
+	os.Remove(gw)
+
+	q := agyCardOf(t, ctx, on)
+	if q.Error != "" || q.Plan != "Antigravity Pro" || len(q.Windows) != 1 || q.ReadAt == nil {
+		t.Fatalf("card with AgyVersion empty: %+v", q)
+	}
+	if !slices.Equal(reads(), []string{on}) || !slices.Equal(usageCmdOnly(), []string{on}) || !slices.Equal(asked(), []string{""}) {
+		t.Fatalf("options sent: printOnly=%q usageCmdOnly=%q asked=%q", reads(), usageCmdOnly(), asked())
+	}
+
+	// Nil AgyVersion hook too.
+	old := AgyVersion
+	AgyVersion = nil
+	t.Cleanup(func() { AgyVersion = old })
+	agyAutoAge(agyAutoReadEvery)
+	if q := agyCardOf(t, ctx, on); q.Error != "" || q.ReadAt == nil {
+		t.Fatalf("card with AgyVersion nil: %+v", q)
+	}
+	if !slices.Equal(usageCmdOnly(), []string{on, on}) || !slices.Equal(asked(), []string{"", ""}) {
+		t.Fatalf("second auto-read options: usageCmdOnly=%q asked=%q", usageCmdOnly(), asked())
+	}
+}
+
+// When agy-cli answers NotRead (the agy it runs has no `agy usage`, or none
+// is installed), magpie keeps whatever reading was saved before (quotas.json
+// untouched), shows neither Error nor ReadError on it, waits
+// agyAutoReadEvery before asking again by itself, and leaves manual refresh
+// free to read at once.
+func TestAgyAutoReadPluginNotReadKeepsReadingAndWaits(t *testing.T) {
+	t.Setenv("FAKE_USAGE_CMD_ONLY", "1")
+	ctx, on, _, reads, asked, usageCmdOnly := agyAskedWorldHow(t)
+	agyPluginVersion = func(plugin.Provider) string { return agyCLIUsageCmdMin }
+	setAgyVersion(t, "")
+	t.Cleanup(func() { agyFakeReply.Store((func(http.ResponseWriter))(nil)) })
+
+	// 1. Fresh account with no saved reading yet: NotRead leaves no
+	// quotas.json and shows errAgyNotAsked, waiting 10m before trying again.
+	agyFakeReply.Store(func(w http.ResponseWriter) {
+		w.Write([]byte(`{"notRead":true,"windows":[]}`))
+	})
+	q0 := agyCardOf(t, ctx, on)
+	if q0.Error != errAgyNotAsked.Error() || q0.ReadError != "" {
+		t.Fatalf("fresh account NotRead card: %+v, want errAgyNotAsked", q0)
+	}
+	if _, err := os.Stat(lastQuotasPath()); !os.IsNotExist(err) {
+		t.Fatalf("NotRead wrote quotas.json: %v", err)
+	}
+	if !slices.Equal(usageCmdOnly(), []string{on}) {
+		t.Fatalf("first auto-read usageCmdOnly=%q", usageCmdOnly())
+	}
+	agyAutoAge(agyAutoReadEvery - time.Minute)
+	agyCardOf(t, ctx, on)
+	LoginUsageShown(ctx, agyCLIID)
+	if len(usageCmdOnly()) != 1 {
+		t.Fatalf("asked again before %s: usageCmdOnly=%q", agyAutoReadEvery, usageCmdOnly())
+	}
+
+	// 2. Account has a saved reading (40%): NotRead keeps quotas.json
+	// byte-for-byte, shows neither Error nor ReadError, and waits 10m.
+	agyFakeReply.Store((func(http.ResponseWriter))(nil))
+	agyAutoAge(time.Minute)
+	if q := agyCardOf(t, ctx, on); q.Error != "" || len(q.Windows) != 1 || q.Windows[0].Used != 40 {
+		t.Fatalf("saved reading: %+v", q)
+	}
+	keptBytes, err := os.ReadFile(lastQuotasPath())
+	if err != nil || len(keptBytes) == 0 {
+		t.Fatalf("read quotas.json: %v", err)
+	}
+
+	cacheKey := "plugin:" + agyCLIID + "/" + strings.ToLower(on)
+	loginUsageCache.Lock()
+	if loginUsageCache.m == nil {
+		loginUsageCache.m = map[string]loginUsageEntry{}
+	}
+	loginUsageCache.m[cacheKey] = loginUsageEntry{at: time.Now()}
+	loginUsageCache.Unlock()
+
+	agyFakeReply.Store(func(w http.ResponseWriter) {
+		w.Write([]byte(`{"notRead":true,"windows":[]}`))
+	})
+	agyAutoAge(agyAutoReadEvery)
+	q := agyCardOf(t, ctx, on)
+	if q.Error != "" || q.ReadError != "" || q.AsOf == nil || len(q.Windows) != 1 || q.Windows[0].Used != 40 {
+		t.Fatalf("card after NotRead over saved reading: %+v", q)
+	}
+	loginUsageCache.Lock()
+	cachedAt := loginUsageCache.m[cacheKey].at
+	loginUsageCache.Unlock()
+	if cachedAt.IsZero() {
+		t.Fatal("NotRead cleared loginUsageCache entry")
+	}
+	afterBytes, err := os.ReadFile(lastQuotasPath())
+	if err != nil || string(afterBytes) != string(keptBytes) {
+		t.Fatalf("NotRead modified quotas.json:\ngot:  %s\nwant: %s", afterBytes, keptBytes)
+	}
+	if got := usageCmdOnly(); len(got) != 3 {
+		t.Fatalf("usageCmdOnly calls so far = %q, want 3", got)
+	}
+
+	// Within 9 minutes, looking at the card and account rows triggers no auto-read.
+	agyAutoAge(agyAutoReadEvery - time.Minute)
+	for range 3 {
+		if look := agyCardOf(t, ctx, on); look.Error != "" || look.ReadError != "" || len(look.Windows) != 1 || look.Windows[0].Used != 40 {
+			t.Fatalf("card between tries: %+v", look)
+		}
+		if row := LoginUsageShown(ctx, agyCLIID)[on]; row.Error != "" || row.ReadError != "" || len(row.Windows) != 1 || row.Windows[0].Used != 40 {
+			t.Fatalf("row between tries: %+v", row)
+		}
+	}
+	if got := usageCmdOnly(); len(got) != 3 {
+		t.Fatalf("auto-read fired within 9m: usageCmdOnly=%q", got)
+	}
+
+	// After the 10th minute, auto-read tries again with usageCmdOnly.
+	agyAutoAge(time.Minute)
+	if look := agyCardOf(t, ctx, on); look.Error != "" || look.ReadError != "" || len(look.Windows) != 1 || look.Windows[0].Used != 40 {
+		t.Fatalf("card at 10m retry: %+v", look)
+	}
+	if got := usageCmdOnly(); len(got) != 4 || got[3] != on {
+		t.Fatalf("10m retry usageCmdOnly=%q, want 4th call for %s", got, on)
+	}
+	if len(reads()) != 4 || slices.ContainsFunc(asked(), func(s string) bool { return s != "" }) {
+		t.Fatalf("auto-reads had unexpected asked=%q reads=%q", asked(), reads())
+	}
+
+	// Manual refresh right after NotRead runs at once with printOnly + asked
+	// and no usageCmdOnly.
+	agyFakeReply.Store((func(http.ResponseWriter))(nil))
+	RefreshUsage(ctx, PluginID(agyCLIID), "")
+	if len(reads()) != 5 || reads()[4] != on || asked()[4] != on || usageCmdOnly()[4] != "" {
+		t.Fatalf("manual refresh after NotRead: printOnly=%q asked=%q usageCmdOnly=%q", reads(), asked(), usageCmdOnly())
+	}
+}
+
+// An agy-cli that doesn't declare usageCmdOnly, of any version, still
+// goes by AgyVersion: nothing is asked when AgyVersion is unknown, and
+// when AgyVersion is 1.5.22 or later the read goes out with printOnly
+// alone (no usageCmdOnly). Such an agy-cli would take a usageCmdOnly read
+// for a printOnly one and run `agy -p /usage` on an agy before 1.5.22.
+func TestAgyAutoReadUndeclaredPluginStillUsesAgyVersion(t *testing.T) {
+	ctx, on, _, reads, asked, usageCmdOnly := agyAskedWorldHow(t)
+	agyPluginVersion = func(plugin.Provider) string { return "0.1.999" }
+	if agyPluginJudgesUsage(agyCLIPluginOrFail(t)) {
+		t.Fatal("an agy-cli that doesn't declare usageCmdOnly counts as judging")
+	}
+
+	setAgyVersion(t, "")
+	if q := agyCardOf(t, ctx, on); q.Error != errAgyNotAsked.Error() || len(reads()) != 0 {
+		t.Fatalf("old agy-cli with unknown AgyVersion: card %+v, reads %q", q, reads())
+	}
+
+	setAgyVersion(t, "1.5.27")
+	q := agyCardOf(t, ctx, on)
+	if q.Error != "" || len(q.Windows) != 1 {
+		t.Fatalf("old agy-cli with AgyVersion 1.5.27: %+v", q)
+	}
+	if !slices.Equal(reads(), []string{on}) || !slices.Equal(asked(), []string{""}) || !slices.Equal(usageCmdOnly(), []string{""}) {
+		t.Fatalf("old agy-cli options: printOnly=%q asked=%q usageCmdOnly=%q", reads(), asked(), usageCmdOnly())
+	}
+}
+
+// Neither Switch automatically nor a refresh the user asked for sends
+// usageCmdOnly, even to an agy-cli that declares it.
+func TestAgySwitchAndManualRefreshOmitUsageCmdOnly(t *testing.T) {
+	t.Setenv("FAKE_USAGE_CMD_ONLY", "1")
+	ctx, on, other, reads, asked, usageCmdOnly := agyAskedWorldHow(t)
+	agyPluginVersion = func(plugin.Provider) string { return agyCLIUsageCmdMin }
+	setAgyVersion(t, "")
+
+	// Switch automatically: printOnly, neither asked nor usageCmdOnly.
+	u := someLoginUsage(agySwitchReading(ctx), agyCLIID, on, other)
+	for _, user := range []string{on, other} {
+		if q := u[user]; q.Error != "" || len(q.Windows) != 1 {
+			t.Fatalf("Switch automatically %s: %+v", user, q)
+		}
+	}
+	if len(reads()) != 2 || slices.Contains(reads(), "") || !slices.Equal(asked(), []string{"", ""}) || !slices.Equal(usageCmdOnly(), []string{"", ""}) {
+		t.Fatalf("Switch automatically options: printOnly=%q asked=%q usageCmdOnly=%q", reads(), asked(), usageCmdOnly())
+	}
+
+	// User's card refresh and CLI refresh: printOnly + asked, no usageCmdOnly.
+	RefreshUsage(ctx, PluginID(agyCLIID), "")
+	RefreshReport(ctx, PluginID(agyCLIID), "", time.Now())
+	if len(reads()) != 4 || !slices.Equal(asked()[2:], []string{on, on}) || !slices.Equal(usageCmdOnly()[2:], []string{"", ""}) {
+		t.Fatalf("manual refresh options: printOnly=%q asked=%q usageCmdOnly=%q", reads(), asked(), usageCmdOnly())
+	}
+}
