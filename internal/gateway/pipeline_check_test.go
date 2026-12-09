@@ -414,3 +414,50 @@ func TestCheckSearchAsksEveryAPI(t *testing.T) {
 		t.Fatalf("one call each: asked %v", asked)
 	}
 }
+
+// A search API row's Test (Settings › Models › Web search) asks that API
+// alone, once, one switched off included, and says what it found as the
+// check's one part.
+func TestCheckSearchAPIAsksOnlyIt(t *testing.T) {
+	fresh(t)
+	f := newSearchAPIs(t)
+	for _, a := range []provider.SearchAPI{f.api("exa", "exa-k"), f.api("tavily", "tvly-k")} {
+		if err := provider.SetSearchAPI(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SwitchSearchAPI("tavily", false); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() []string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		a := slices.Clone(f.asked)
+		f.asked = nil
+		return a
+	}
+	s := New()
+	c := s.CheckSearchAPI(context.Background(), "exa")
+	if !c.OK || c.Error != "" || len(c.Searches) != 1 || c.Searches[0].Name != "Exa" || !c.Searches[0].OK {
+		t.Fatalf("exa: %+v", c)
+	}
+	if got := asked(); !slices.Equal(got, []string{"exa: magpie"}) {
+		t.Fatalf("exa's Test asked %v", got)
+	}
+	f.mu.Lock()
+	f.broken = true
+	f.mu.Unlock()
+	c = s.CheckSearchAPI(context.Background(), "tavily")
+	if c.OK || c.Error == "" || len(c.Searches) != 1 || c.Searches[0].Name != "Tavily" || c.Searches[0].OK {
+		t.Fatalf("tavily, off and down: %+v", c)
+	}
+	if got := asked(); !slices.Equal(got, []string{"tavily: magpie"}) {
+		t.Fatalf("tavily's Test, switched off, asked %v", got)
+	}
+	if c := s.CheckSearchAPI(context.Background(), "brave"); c.OK || !strings.Contains(c.Error, "no such search API") {
+		t.Fatalf("one not added: %+v", c)
+	}
+	if got := asked(); len(got) != 0 {
+		t.Fatalf("one not added asked %v", got)
+	}
+}

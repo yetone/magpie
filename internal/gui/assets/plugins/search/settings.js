@@ -126,7 +126,12 @@ function renderSearch(s, keep) {
       : t("Signed in to {name} · accounts on: {n}", { name: auth.name, n: auth.on });
     // its keys are listed under it, each with its own Show and Copy
     const what = [signedIn || (a.ready ? "" : t("needs its key")), a.url].filter(Boolean).join(" · ");
-    const tools = [x];
+    // Test asks it for one real search, alone, so the user sees it works;
+    // a search costs what it costs, so only a press asks
+    const test = el("button", "text search-test");
+    test.type = "button";
+    test.onclick = () => searchTest(a.vendor);
+    const tools = [test, x];
     // switched off it stays, key and all, and no search asks it (#2286)
     const sw = el("button", "lib-switch use-credits search-on" + (a.off ? "" : " on"));
     sw.type = "button";
@@ -147,6 +152,7 @@ function renderSearch(s, keep) {
     // with-keys, not :has(), which Safari before 15.4 can't parse
     if (!auth && (a.keyList?.length || !vendors.find((v) => v.id === a.vendor)?.needURL)) { unit.classList.add("with-keys"); searchKeysRow(s, a, row, set); }
     into = box;
+    searchTestFill(a.vendor);
   });
   searchArrange(box, units, set);
   // which goes first when both a provider and a search API can search
@@ -328,6 +334,40 @@ function searchArrange(box, units, set) {
         () => { searchArranging = false; });
     };
   }
+}
+
+// searchTest: a search API row's Test, one real search asked of that API
+// alone (pipelines/check with its vendor), its keys in turn as a search
+// asks them. What it found stays with the vendor across draws.
+const searchChecks = {}; // vendor → { busy } or what its Test found
+function searchTest(vendor) {
+  if (searchChecks[vendor]?.busy) return;
+  searchChecks[vendor] = { busy: true };
+  searchTestFill(vendor);
+  api("pipelines/check", { kind: "search", vendor })
+    .then((r) => { searchChecks[vendor] = r.searches?.[0] || r; }, (e) => { searchChecks[vendor] = { error: e.message }; })
+    .finally(() => searchTestFill(vendor));
+}
+
+// searchTestFill draws a row's Test and what it found in place, so the
+// press keeps its focus; the line is there only once a Test found something
+function searchTestFill(vendor) {
+  const row = [...document.querySelectorAll("#searchList .search-unit")].find((u) => u.dataset.vendor === vendor)?.querySelector(".search-api");
+  const b = row?.querySelector(".search-test");
+  if (!b) return;
+  const c = searchChecks[vendor];
+  b.textContent = c?.busy ? t("Testing…") : t("Test");
+  b.disabled = !!c?.busy;
+  const text = !c || c.busy ? "" : c.ok ? t("Answered in {took}", { took: ledTook(c.ms) }) : t(c.error || "");
+  let line = row.querySelector(".search-said");
+  if (!text) return line?.remove();
+  if (!line) {
+    line = el("div", "sub say search-said");
+    line.setAttribute("role", "status");
+    row.querySelector(".who").append(line);
+  }
+  line.textContent = line.title = text;
+  line.classList.toggle("err", !c.ok);
 }
 
 // searchKeysRow: under a search API that takes keys, its list of them

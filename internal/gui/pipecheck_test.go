@@ -23,6 +23,9 @@ func TestPipelineCheckRoute(t *testing.T) {
 	if code, body := post(`{"kind":"chat"}`); code < 400 || !strings.Contains(body, "no such pipeline") {
 		t.Fatalf("an unknown kind: %d %s", code, body)
 	}
+	if code, body := post(`{"kind":"speech","vendor":"exa"}`); code < 400 || !strings.Contains(body, "only a web search check") {
+		t.Fatalf("a vendor on another kind: %d %s", code, body)
+	}
 	if code, body := post(`{"kind":"speech"}`); code < 400 || !strings.Contains(body, "Another magpie serves the gateway") {
 		t.Fatalf("no gateway here: %d %s", code, body)
 	}
@@ -31,5 +34,9 @@ func TestPipelineCheckRoute(t *testing.T) {
 	var c gateway.PipelineCheck
 	if err := json.Unmarshal([]byte(body), &c); err != nil || code != 200 || c.Kind != "speech" || !c.Unset {
 		t.Fatalf("a fresh home has no speech model: %d %s", code, body)
+	}
+	code, body = post(`{"kind":"search","vendor":"exa"}`)
+	if err := json.Unmarshal([]byte(body), &c); err != nil || code != 200 || c.OK || !strings.Contains(c.Error, "no such search API") {
+		t.Fatalf("a search API not added: %d %s", code, body)
 	}
 }

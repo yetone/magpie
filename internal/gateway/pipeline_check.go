@@ -226,17 +226,7 @@ func (s *Server) checkSearch(ctx context.Context, c *PipelineCheck) {
 	}
 	var ones []one
 	for _, a := range provider.SearchAPIs() {
-		ones = append(ones, one{a.Name(), func(ctx context.Context) error {
-			q, err := maskedQuery(ctx, query, nil)
-			if err != nil {
-				return err
-			}
-			pages, err := s.askSearchAPIKeys(ctx, a, q)
-			if err == nil && len(pages) == 0 {
-				err = errFoundNothing
-			}
-			return err
-		}})
+		ones = append(ones, one{a.Name(), func(ctx context.Context) error { return s.checkSearchAPI(ctx, a, query) }})
 	}
 	if settings.Shared().Searcher != "off" {
 		if p, model, ok := searcher(); ok {
@@ -278,6 +268,50 @@ func (s *Server) checkSearch(ctx context.Context, c *PipelineCheck) {
 		}
 	}
 	c.OK, c.Error = len(bad) == 0, strings.Join(bad, "; ")
+}
+
+// checkSearchAPI asks one search API for query by the path a search takes
+// to it, its keys in turn; finding nothing is a failure.
+func (s *Server) checkSearchAPI(ctx context.Context, a provider.SearchAPI, query string) error {
+	q, err := maskedQuery(ctx, query, nil)
+	if err != nil {
+		return err
+	}
+	pages, err := s.askSearchAPIKeys(ctx, a, q)
+	if err == nil && len(pages) == 0 {
+		err = errFoundNothing
+	}
+	return err
+}
+
+// CheckSearchAPI checks the one search API of vendor, as Settings' row of
+// it asks: one real search, through its keys as a search goes. One
+// switched off is asked too, so it can be tried before it is turned on;
+// one missing its key or address says so without a call.
+func (s *Server) CheckSearchAPI(ctx context.Context, vendor string) PipelineCheck {
+	c := PipelineCheck{Kind: PipelineSearch}
+	all := provider.StoredSearchAPIs()
+	i := slices.IndexFunc(all, func(a provider.SearchAPI) bool { return a.Vendor == vendor })
+	if i < 0 {
+		c.Error = "no such search API: " + vendor
+		return c
+	}
+	a := all[i]
+	r := SearchCheck{Name: a.Name()}
+	if err := a.Problem(); err != nil {
+		r.Error = err.Error()
+	} else {
+		ctx = netproxy.With(context.WithValue(ctx, searchForKey{}, &CallFor{Agent: CheckAgent}), "")
+		start := time.Now()
+		err := s.checkSearchAPI(withSearchCount(ctx, 1), a, "magpie")
+		r.OK, r.Millis = err == nil, time.Since(start).Milliseconds()
+		if err != nil {
+			r.Error = err.Error()
+		}
+	}
+	c.Searches = []SearchCheck{r}
+	c.OK, c.Millis, c.Error = r.OK, r.Millis, r.Error
+	return c
 }
 
 // checkCall posts body to the gateway's own route, as CheckAgent, and

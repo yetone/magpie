@@ -309,6 +309,10 @@ func (a SearchAPI) Ready() bool {
 	return known && (a.Base() != "" || (v.Plugin != "" && !v.NeedURL)) && (a.Key != "" || v.KeyOptional || v.Auth != "")
 }
 
+// Problem says what keeps a saved search API from being asked (no key, no
+// address), or nil.
+func (a SearchAPI) Problem() error { return a.check() }
+
 // check says what is wrong with a search API the user gives.
 func (a SearchAPI) check() error {
 	v, ok := SearchVendorOf(a.Vendor)
