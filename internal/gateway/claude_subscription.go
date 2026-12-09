@@ -9086,7 +9086,11 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 		// answer yet, queued or thinking (KAlive): the client is then
 		// sent the reply's start and kept alive while it waits, as a
 		// translated stream's is, or Codex hangs up at its idle timeout
-		// with only comments heard (#2316)
+		// with only comments heard (#2316). A card the client's protocol
+		// has no place for (a web_fetch's to a Chat or Responses client,
+		// a search's to a Chat one) is none of the answer either: it went
+		// as a 200 its client was shown nothing of, and a 429 after it
+		// as an error inside that stream (#9586, ManTouMT)
 		var head []Event
 		alive := false
 		for ev := range events {
@@ -9095,7 +9099,7 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 				break
 			}
 			head = append(head, ev)
-			if ev.Kind != KStart && ev.Kind != KUsage {
+			if ev.Kind != KStart && ev.Kind != KUsage && shownTo(from, ev) {
 				break
 			}
 		}

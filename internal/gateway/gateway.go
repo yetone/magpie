@@ -12455,6 +12455,22 @@ func saysSomething(ev Event) bool {
 	return false
 }
 
+// shownTo tells whether a client speaking from is shown anything of a
+// card event: a search, a page read, the advisor, an image each have a
+// place in some protocols only, and the others' encoders pass them by.
+// TestShownToIsWhatEncodersDraw holds it to the encoders.
+func shownTo(from provider.Protocol, ev Event) bool {
+	switch ev.Kind {
+	case KSearch:
+		return from != provider.Chat
+	case KFetch, KAdvice:
+		return from != provider.Chat && from != provider.Responses && from != provider.Gemini
+	case KImage:
+		return from == provider.Gemini
+	}
+	return true
+}
+
 // ---- protocol tables --------------------------------------------------------
 
 func pathOf(proto provider.Protocol) string {
