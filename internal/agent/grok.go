@@ -198,6 +198,12 @@ func grokHadIn(path string) (grokHad, error) {
 	if err != nil {
 		return had, err
 	}
+	return grokHadOf(b)
+}
+
+// grokHadOf is grokHad of a config's bytes.
+func grokHadOf(b []byte) (grokHad, error) {
+	var had grokHad
 	var doc struct {
 		Model   map[string]map[string]any `toml:"model"`
 		Session map[string]any            `toml:"session"`
@@ -533,14 +539,26 @@ func GrokURL(a *Agent) string {
 	if a == nil {
 		return ""
 	}
-	had, err := grokHadIn(a.Path)
+	// read again only when the config changes: billion-context's keeper
+	// asks every 30 s, and a parse of the whole config is ~0.8 MB
+	u, err := filememo.Read("grok url", a.Path, grokURLOf)
 	if err != nil {
 		return ""
 	}
-	for _, id := range slices.Sorted(maps.Keys(had.urls)) {
-		return had.urls[id]
+	return u
+}
+
+// grokURLOf is the base_url of magpie's first model table, by catalog id,
+// in a config's bytes.
+func grokURLOf(b []byte) (string, error) {
+	had, err := grokHadOf(b)
+	if err != nil {
+		return "", err
 	}
-	return ""
+	for _, id := range slices.Sorted(maps.Keys(had.urls)) {
+		return had.urls[id], nil
+	}
+	return "", nil
 }
 
 // grokPrefix keeps a loopback proxy prefix across model picks and syncs,
