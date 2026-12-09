@@ -403,8 +403,30 @@ func ctxClaudeSet(a *agent.Agent, on bool) error {
 func ctxCodexConfig(a *agent.Agent) string { return filepath.Join(a.Dir, "config.toml") }
 
 // ctxCodexRead is Codex's config.toml's marketplaces and plugins tables.
+//
+// The maps are kept for the file as it is, and given again until it
+// changes (ctxCodexRead's callers only read them): the MCP hub asks on
+// every call, and a config.toml Codex has added each trusted project to
+// is large (one of 1.5 MB, 11k tables, took most of magpie's CPU parsing
+// it again and again).
 func ctxCodexRead(a *agent.Agent) (markets, plugins map[string]any, err error) {
-	raw, err := os.ReadFile(ctxCodexConfig(a))
+	path := ctxCodexConfig(a)
+	// looked at before it is read: a change after this is read with the
+	// old look, which the next call doesn't match
+	fi, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	codexRead.mu.Lock()
+	r, ok := codexRead.of[path]
+	codexRead.mu.Unlock()
+	if ok && os.SameFile(r.fi, fi) && r.fi.Size() == fi.Size() && r.fi.ModTime().Equal(fi.ModTime()) {
+		return r.markets, r.plugins, nil
+	}
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
 	}
@@ -415,10 +437,34 @@ func ctxCodexRead(a *agent.Agent) (markets, plugins map[string]any, err error) {
 		Marketplaces map[string]any `toml:"marketplaces"`
 		Plugins      map[string]any `toml:"plugins"`
 	}
+	// a failed parse (a file half written) is not kept: read again next time
 	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
 		return nil, nil, fmt.Errorf("config.toml: %w", err)
 	}
+	// kept only when changed a while ago: a file written again within its
+	// clock's tick, as long as before, would look the same
+	if time.Since(fi.ModTime()) > codexReadSettled {
+		codexRead.mu.Lock()
+		if codexRead.of == nil {
+			codexRead.of = map[string]codexReadOf{}
+		}
+		codexRead.of[path] = codexReadOf{fi, doc.Marketplaces, doc.Plugins}
+		codexRead.mu.Unlock()
+	}
 	return doc.Marketplaces, doc.Plugins, nil
+}
+
+const codexReadSettled = 2 * time.Second
+
+// codexRead is ctxCodexRead's last read of each config.toml.
+var codexRead struct {
+	mu sync.Mutex
+	of map[string]codexReadOf
+}
+
+type codexReadOf struct {
+	fi               os.FileInfo
+	markets, plugins map[string]any
 }
 
 // ctxCodexOn: config.toml has [plugins."context-mode@context-mode"], not
