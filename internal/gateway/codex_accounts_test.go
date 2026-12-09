@@ -199,14 +199,18 @@ func TestCodexPausedOwnAccountPassedOver(t *testing.T) {
 // ChatGPT account kept for Codex's remote control and Computer Use):
 // it goes to the account that is on, signed as that account, not relayed
 // on the paused one's sign-in as it came. With nothing else on, or not
-// paused, it relays on the sign-in as before.
+// paused, it relays on the sign-in as before. What holds for the
+// sign-in's account alone (its allowance used up, its turn's routing,
+// its workspace residency, #9325) goes with the sign-in only, not to
+// the account that is on.
 func TestCodexPausedOwnAccountNotCompactedOn(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
-	var tried, auths, paths []string
+	var tried, auths, paths, own []string
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tried = append(tried, r.Header.Get("chatgpt-account-id"))
 		auths = append(auths, r.Header.Get("Authorization"))
 		paths = append(paths, r.URL.Path)
+		own = append(own, r.Header.Get("x-openai-codex-luna-reserve")+","+r.Header.Get("x-codex-turn-state")+","+r.Header.Get("x-openai-account-routing-override"))
 		io.WriteString(w, `{"output":[{"type":"compaction","encrypted_content":"gAAAAAx"}]}`)
 	}))
 	t.Cleanup(up.Close)
@@ -215,23 +219,26 @@ func TestCodexPausedOwnAccountNotCompactedOn(t *testing.T) {
 	t.Cleanup(func() { provider.CodexBase = was })
 	compact := func() int {
 		t.Helper()
-		tried, auths, paths = nil, nil, nil
+		tried, auths, paths, own = nil, nil, nil, nil
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", CodexPath+"/responses/compact", strings.NewReader(`{"model":"gpt-5.5","input":[{"type":"message","role":"user","content":"ping"}]}`))
 		req.Header.Set("Authorization", "Bearer chatgpt-token")
 		req.Header.Set("chatgpt-account-id", "acct-1")
+		req.Header.Set("x-openai-codex-luna-reserve", "true")
+		req.Header.Set("x-codex-turn-state", "s1")
+		req.Header.Set("x-openai-account-routing-override", "us")
 		New().Handler().ServeHTTP(rec, req)
 		return rec.Code
 	}
 
-	if code := compact(); code != 200 || strings.Join(tried, ",") != "acct-1" || auths[0] != "Bearer chatgpt-token" {
-		t.Fatalf("in use: %d tried %v auth %v", code, tried, auths)
+	if code := compact(); code != 200 || strings.Join(tried, ",") != "acct-1" || auths[0] != "Bearer chatgpt-token" || own[0] != "true,s1,us" {
+		t.Fatalf("in use: %d tried %v auth %v luna, turn state, override %q", code, tried, auths, own)
 	}
 	if err := provider.SetLoginOn("codex", "me@example.com", false); err != nil {
 		t.Fatal(err)
 	}
-	if code := compact(); code != 200 || strings.Join(tried, ",") != "acct-2" || auths[0] == "Bearer chatgpt-token" || paths[0] != "/backend-api/codex/responses/compact" {
-		t.Fatalf("paused: %d tried %v auth %v path %v", code, tried, auths, paths)
+	if code := compact(); code != 200 || strings.Join(tried, ",") != "acct-2" || auths[0] == "Bearer chatgpt-token" || paths[0] != "/backend-api/codex/responses/compact" || own[0] != ",," {
+		t.Fatalf("paused: %d tried %v auth %v path %v luna, turn state, override %q", code, tried, auths, paths, own)
 	}
 	// a key held to some accounts (#905) is asked of the account it goes
 	// to: held to the paused sign-in alone, refused with nothing asked;
@@ -637,6 +644,7 @@ func TestCodexPoolForwardsCodexHeaders(t *testing.T) {
 	req.Header.Set("x-openai-codex-luna-reserve", "true")
 	req.Header.Set("x-codex-installation-id", "inst-1")
 	req.Header.Set("x-codex-turn-state", "acct-1-state")
+	req.Header.Set("x-openai-account-routing-override", "us")
 	req.Header.Set("x-oai-attestation", "device-proof")
 	req.Header.Set("x-openai-actor-authorization", "Bearer someone")
 	s.Handler().ServeHTTP(rec, req)
@@ -657,7 +665,7 @@ func TestCodexPoolForwardsCodexHeaders(t *testing.T) {
 				t.Errorf("request %d: %s %q, want %q", i, k, got, want)
 			}
 		}
-		if h.Get("x-openai-codex-luna-reserve") != "" || h.Get("x-codex-turn-state") != "" {
+		if h.Get("x-openai-codex-luna-reserve") != "" || h.Get("x-codex-turn-state") != "" || h.Get("x-openai-account-routing-override") != "" {
 			t.Errorf("request %d carries what holds for Codex's own account: %v", i, h)
 		}
 		if h.Get("Authorization") == "Bearer chatgpt-token" || h.Get("x-oai-attestation") != "" || h.Get("x-openai-actor-authorization") != "" {
@@ -778,7 +786,7 @@ func TestCallKind(t *testing.T) {
 		}
 	}
 	for k, want := range map[string]bool{
-		"x-openai-subagent": true, "X-Codex-Turn-Metadata": true, "X-Codex-Turn-State": false, "x-openai-codex-luna-reserve": false, "session_id": true, "Session_id": true, "session-id": true, "Thread-Id": true,
+		"x-openai-subagent": true, "X-Codex-Turn-Metadata": true, "X-Codex-Turn-State": false, "x-openai-codex-luna-reserve": false, "X-OpenAI-Account-Routing-Override": false, "session_id": true, "Session_id": true, "session-id": true, "Thread-Id": true,
 		"Authorization": false, "chatgpt-account-id": false, "x-oai-attestation": false,
 		"x-openai-actor-authorization": false, "User-Agent": false, "Cookie": false,
 	} {

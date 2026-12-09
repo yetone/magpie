@@ -1543,6 +1543,12 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				for _, v := range accept {
 					req.Header.Add("Accept", v)
 				}
+				// what holds for the sign-in's account alone stays with
+				// the sign-in, as in codexHeader: its plan's allowance
+				// used up, its turn's routing, its workspace residency
+				for _, k := range []string{"x-openai-codex-luna-reserve", "x-codex-turn-state", "x-openai-account-routing-override"} {
+					req.Header.Del(k)
+				}
 			}
 			if rest == "/responses" && base == provider.CodexBase {
 				// the model and tier the turn goes at, which magpie may
@@ -2562,12 +2568,16 @@ func hopHeader(k string) bool {
 // the session. Never a sign-in: the account's own goes in its place, and
 // Codex's device attestation is its own sign-in's. Nor what holds for
 // Codex's own account alone: x-openai-codex-luna-reserve, which says its
-// plan's allowance is used up (another account's may not be), and
-// x-codex-turn-state, the backend's routing of the turn for that account.
+// plan's allowance is used up (another account's may not be),
+// x-codex-turn-state, the backend's routing of the turn for that account,
+// and x-openai-account-routing-override, the data residency of its
+// workspace (codex-rs sends it for "us" and "us_cr"), which a pool
+// account's workspace may not have (#9325).
 func codexHeader(k string) bool {
 	k = strings.ToLower(k)
 	if strings.Contains(k, "authorization") || k == "x-oai-attestation" ||
-		k == "x-openai-codex-luna-reserve" || k == "x-codex-turn-state" {
+		k == "x-openai-codex-luna-reserve" || k == "x-codex-turn-state" ||
+		k == "x-openai-account-routing-override" {
 		return false
 	}
 	switch k {
