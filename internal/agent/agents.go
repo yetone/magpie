@@ -90,6 +90,16 @@ func init() {
 	// app-servers started, which list Codex's models alone till then
 	provider.CodexAppDesk = func() time.Time {
 		home, _ := homes()
+		// asked every 3s too: DeskAt is zero with no list named for the
+		// app (codex.desk_at) or no catalog in Codex's config, and a
+		// profile's agent has none, so the agent isn't built for those
+		at := here(home)
+		if codexProfileOnly(at) || stashShared()[at.key("codex.desk_at")] == "" {
+			return time.Time{}
+		}
+		if c, _ := edit.GetTOMLTop(codexConfigAt(at), "model_catalog_json"); c == "" {
+			return time.Time{}
+		}
 		a := codex(home)
 		if a.DeskAt == nil {
 			return time.Time{}
@@ -144,6 +154,16 @@ func init() {
 	}
 }
 
+// codexConfigAt is the file the Codex agent built at the place goes by
+// (its Path): config.toml, or magpie's profile file when Codex is wired
+// through the profile alone.
+func codexConfigAt(at place) string {
+	if codexProfileOnly(at) {
+		return filepath.Join(at.codexHome(), codexProfileFile)
+	}
+	return filepath.Join(at.codexHome(), "config.toml")
+}
+
 // codexAppRoute is where Codex's config sends it, as the app-server reads
 // it at its start: the keys magpie writes for that, never one the Codex
 // app writes itself (model, model_reasoning_effort); and whether magpie
@@ -163,26 +183,35 @@ func codexAppRoute() (route string, out, known bool) {
 	// for its keys, not once for each (#1665)
 	defer filememo.Hold()()
 	home, _ := homes()
-	a := codex(home)
+	at := here(home)
+	// the agent itself, some 200 closures, is built only when it can be out
+	path := codexConfigAt(at)
 	// opened, not read: a config.toml of 1.5 MB (Codex keeps every
 	// project's trust level in it) read whole every 3s was 1.55 GB of a
 	// live magpie's 33 GB in 53 minutes; the keys below come from filememo
-	if f, err := os.Open(a.Path); err == nil {
+	if f, err := os.Open(path); err == nil {
 		f.Close()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", false, false
 	}
-	out = a.AppOut != nil && a.AppOut()
 	var b strings.Builder
 	var mp string
 	for _, k := range []string{"model_provider", "openai_base_url"} {
-		v, _ := edit.GetTOMLTop(a.Path, k)
+		v, _ := edit.GetTOMLTop(path, k)
 		if k == "model_provider" {
 			mp = v
 		}
 		b.WriteString(k + "=" + v + "\n")
 	}
-	t, _ := edit.GetTOMLTable(a.Path, "model_providers."+magpieID)
+	// AppOut needs magpie as Codex's provider and codex.out marked
+	// (codexIn): without either it is false, and the agent isn't built.
+	// Built every 3s for that alone, it was a quarter of an idle magpie's
+	// allocations (TestCodexAppRouteOutAsTheAgentSays)
+	if mp == magpieID && stashShared()[at.key("codex.out")] == "1" {
+		a := codex(home)
+		out = a.AppOut != nil && a.AppOut()
+	}
+	t, _ := edit.GetTOMLTable(path, "model_providers."+magpieID)
 	b.WriteString("magpie.base_url=" + t["base_url"] + "\n")
 	// and, while magpie's table is Codex's provider, whether it requires
 	// OpenAI auth, which decides whether the app has its ChatGPT account
