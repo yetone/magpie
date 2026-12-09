@@ -179,12 +179,12 @@ func TestDecodeJSONKeyTwice(t *testing.T) {
 	}
 	// the fast path's own refusal, which encoding/json then decodes
 	for _, s := range []string{`{"f66":"a","f66":"b"}`, `{"f3":"a","F3":"b"}`} {
-		if err := fillJSON([]byte(s), reflect.New(wide).Elem(), false); err != errSlowJSON {
+		if err := fillJSON([]byte(s), reflect.New(wide).Elem(), copyAll); err != errSlowJSON {
 			t.Fatalf("%s: fillJSON %v, want errSlowJSON", s, err)
 		}
 	}
 	for _, s := range []string{`{"model":"a","model":"b"}`, `{"Model":"a","MODEL":"b"}`} {
-		if err := fillJSON([]byte(s), reflect.ValueOf(new(fjBody)).Elem(), false); err != errSlowJSON {
+		if err := fillJSON([]byte(s), reflect.ValueOf(new(fjBody)).Elem(), copyAll); err != errSlowJSON {
 			t.Fatalf("%s: fillJSON %v, want errSlowJSON", s, err)
 		}
 	}

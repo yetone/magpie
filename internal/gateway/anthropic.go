@@ -339,7 +339,7 @@ func anthropicFactBlocksInto(out []Part, arr []byte) ([]Part, bool) {
 func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error) {
 	decode := decodeJSON
 	if facts {
-		decode = decodeJSONView
+		decode = decodeJSONFacts
 	}
 	var a aRequest
 	if err := decode(body, &a); err != nil {

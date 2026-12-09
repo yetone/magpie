@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -296,5 +298,77 @@ func TestShortBodyFactsParsedOnce(t *testing.T) {
 	}
 	if parsed.Load() == before+1 {
 		t.Fatal("the Chat reading was taken from the Messages one")
+	}
+}
+
+// readFacts' parse keeps none of what it decodes, so its plain ASCII
+// strings are the body's own bytes (decodeJSONFacts): a tool's
+// description, a message's role and the system prompt were each copied
+// for a parse dropped at once. What it decodes is what decodeJSON does;
+// a string with an escape or past ASCII is still a string of its own.
+func TestFactsDecodeSharesPlainStrings(t *testing.T) {
+	type tool struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	type req struct {
+		Model  string   `json:"model"`
+		Escape string   `json:"escape"`
+		Wide   string   `json:"wide"`
+		Empty  string   `json:"empty"`
+		Null   string   `json:"null"`
+		Tools  []tool   `json:"tools"`
+		Stop   []string `json:"stop"`
+	}
+	body := []byte(`{"model":"claude-x","escape":"a\"b\\n\u00e9","wide":"漢字 é","empty":"","null":null,` +
+		`"tools":[{"name":"Read","description":"Reads a file."},{"name":"Bash","description":"Runs \"a\" command"}],"stop":["END","\u0041"]}`)
+	var want, got req
+	if err := decodeJSON(body, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := decodeJSONFacts(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decodeJSONFacts = %+v, decodeJSON %+v", got, want)
+	}
+	in := func(s string) bool {
+		p := uintptr(unsafe.Pointer(unsafe.StringData(s)))
+		b := uintptr(unsafe.Pointer(unsafe.SliceData(body)))
+		return s != "" && p >= b && p < b+uintptr(len(body))
+	}
+	for _, s := range []string{got.Model, got.Tools[0].Name, got.Tools[0].Description, got.Tools[1].Name, got.Stop[0]} {
+		if !in(s) {
+			t.Fatalf("%q is a copy, not the body's bytes", s)
+		}
+	}
+	for _, s := range []string{got.Escape, got.Wide, got.Tools[1].Description, got.Stop[1]} {
+		if in(s) {
+			t.Fatalf("%q, which decodes to other bytes, is the body's", s)
+		}
+	}
+	// decodeJSONView still copies them: its readers may keep a string
+	var view req
+	if err := decodeJSONView(body, &view); err != nil || in(view.Model) {
+		t.Fatalf("decodeJSONView shared a string (%v)", err)
+	}
+
+	// a request's tools cost readFacts nothing per description
+	conv := func(tools int) []byte {
+		var ts []string
+		for i := range tools {
+			ts = append(ts, `{"name":"Tool`+strconv.Itoa(i)+`","description":"`+strings.Repeat("Reads the file at a path. ", 16)+`","input_schema":{"type":"object"}}`)
+		}
+		return []byte(`{"model":"m","system":" - Primary working directory: /work/a\n","tools":[` + strings.Join(ts, ",") +
+			`],"messages":[{"role":"user","content":"fix it"},{"role":"assistant","content":"ok"},{"role":"user","content":"and this"}]}`)
+	}
+	bare, tooled := conv(0), conv(30)
+	grew := testing.AllocsPerRun(20, func() { readFacts(provider.Anthropic, tooled) }) -
+		testing.AllocsPerRun(20, func() { readFacts(provider.Anthropic, bare) })
+	if grew >= 30 {
+		t.Fatalf("30 tools cost readFacts %.0f allocations more, a copy of each one's text", grew)
+	}
+	if f := readFacts(provider.Anthropic, tooled); f.dir != "/work/a" || f.turn != 2 {
+		t.Fatalf("readFacts = %+v", f)
 	}
 }

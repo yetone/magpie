@@ -42,7 +42,7 @@ import (
 // error, and what it leaves in dst, are encoding/json's own. So does a dst
 // that already holds something, which encoding/json decodes into in ways
 // of its own (a slice's old elements are decoded over, not replaced).
-func decodeJSON(data []byte, dst any) error { return decodeJSONIn(data, dst, false) }
+func decodeJSON(data []byte, dst any) error { return decodeJSONIn(data, dst, copyAll) }
 
 // decodeJSONView is decodeJSON for a reader that keeps nothing it decodes
 // past its return and writes none of it: every raw value shares data's
@@ -50,9 +50,26 @@ func decodeJSON(data []byte, dst any) error { return decodeJSONIn(data, dst, fal
 // body. A body a route has rewritten is held by nobody, so each reader of
 // a rewritten Codex request copied its whole input to look at it: 1.4 of
 // the 16.4 MB a 680 KB request allocated (#3383).
-func decodeJSONView(data []byte, dst any) error { return decodeJSONIn(data, dst, true) }
+func decodeJSONView(data []byte, dst any) error { return decodeJSONIn(data, dst, shareRaw) }
 
-func decodeJSONIn(data []byte, dst any, share bool) error {
+// decodeJSONFacts is decodeJSONView for a reader that keeps nothing at all
+// of what it decodes, not a string either: a string of plain ASCII is
+// data's own bytes too, as factStringView reads one. readFacts' parse is
+// dropped as soon as its few facts are read (cloned), and copying every
+// tool's description, every message's role and the system prompt was most
+// of what it allocated.
+func decodeJSONFacts(data []byte, dst any) error { return decodeJSONIn(data, dst, shareText) }
+
+// jsonShare is how much of the bytes it decodes a decodeJSON shares.
+type jsonShare uint8
+
+const (
+	copyAll   jsonShare = iota // decodeJSON: a copy, but of a held body
+	shareRaw                   // decodeJSONView: raw values shared
+	shareText                  // decodeJSONFacts: plain ASCII strings too
+)
+
+func decodeJSONIn(data []byte, dst any, share jsonShare) error {
 	v := reflect.ValueOf(dst)
 	if v.Kind() != reflect.Pointer || v.IsNil() || !v.Elem().IsZero() {
 		return json.Unmarshal(data, dst)
@@ -354,15 +371,17 @@ func (f *fastFields) field(key []byte) int {
 
 // fillJSON decodes raw, a whole valid JSON value, into v; errSlowJSON or
 // another error leaves it to encoding/json.
-func fillJSON(raw []byte, v reflect.Value, share bool) error { return fillJSONIn(raw, v, nil, share) }
+func fillJSON(raw []byte, v reflect.Value, share jsonShare) error {
+	return fillJSONIn(raw, v, nil, share)
+}
 
 // fillJSONIn is fillJSON with where raw's members are, when known
 // (longBody): a struct or map at raw's top is filled from them. share
 // is decodeJSONView's: every raw value is raw's own bytes.
-func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share bool) error {
+func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonShare) error {
 	t := v.Type()
 	if t == rawMessageType {
-		if share || inHeldBody(raw) {
+		if share != copyAll || inHeldBody(raw) {
 			// the request's own body, which nothing writes to: shared,
 			// and capped so an append to it can't write over the body
 			v.SetBytes(raw[:len(raw):len(raw)])
@@ -395,6 +414,12 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share bool) e
 		}
 		if raw[0] != '"' {
 			return errSlowJSON
+		}
+		if share == shareText && len(raw) >= 2 && raw[len(raw)-1] == '"' {
+			if in := raw[1 : len(raw)-1]; plainASCII(in) {
+				v.SetString(unsafe.String(unsafe.SliceData(in), len(in)))
+				return nil
+			}
 		}
 		s, ok := unquoteJSON(raw)
 		if !ok {
