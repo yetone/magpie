@@ -9,7 +9,10 @@
 // the same column, named as the Usage page names it ("ChatGPT · Office");
 // a relay's plan told at a parent id is found there; a member with no
 // card read there has no bar and stays on the members line. The remote's
-// account addresses appear nowhere on the card, its hover included.
+// account addresses, and this computer's, appear nowhere on the card, its
+// hovers included, but the Tokens row's hover, which names each account it
+// leaves out (routing-group-tokens); with Hide accounts on, not there
+// either (#9550).
 // Every language, Chromium and WebKit, wide and a phone's width.
 // MAGPIE_ROUTING_ASSETS=<dir> runs it against older assets to see it fail.
 const assert = require("node:assert/strict");
@@ -134,10 +137,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const m of ["Solo", "Kiro K"]) assert.ok(rest.includes(m), `${m} on the rest line: ${rest}`);
         for (const m of ["GPT Local", "GPT-6", "Opus 5", "Strata M"]) assert.ok(!rest.includes(m), `${m} has its bar: ${rest}`);
 
-        // no account address of the remote's, or this computer's, on the card or its hovers
-        const said = await page.$eval('#view-groups .rt-group[data-id="mix"]', (c) =>
-          [c.innerText, ...[...c.querySelectorAll("[title]")].map((e) => e.title), ...[...c.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join("\n"));
-        assert.ok(!/@(remote\.)?example\.com|@remote\.example/.test(said), `an account named: ${said.match(/\S*@\S*/)?.[0]}`);
+        // no account address of the remote's, or this computer's, on the
+        // card or its hovers. The Tokens row's hover is the one place
+        // that names accounts: each it leaves out, with why
+        // (routing-group-tokens, chen on Discord), the remote's too
+        const card = '#view-groups .rt-group[data-id="mix"]', address = /@(remote\.)?example\.com|@remote\.example/;
+        const saidOn = (tokens) => page.$eval(card, (c, tokens) => {
+          const keep = (e) => tokens || !e.closest(".rt-gtok");
+          const hid = tokens ? [] : [...c.querySelectorAll(".rt-gtok")].map((e) => [e, e.style.display]);
+          for (const [e] of hid) e.style.display = "none"; // out of innerText
+          const text = c.innerText;
+          for (const [e, d] of hid) e.style.display = d;
+          return [text, ...[...c.querySelectorAll("[title]")].filter(keep).map((e) => e.title),
+            ...[...c.querySelectorAll("[aria-label]")].filter(keep).map((e) => e.getAttribute("aria-label"))].join("\n");
+        }, tokens);
+        const said = await saidOn(false);
+        assert.ok(!address.test(said), `an account named: ${said.match(/\S*@\S*/)?.[0]}`);
+        const tokTip = await page.locator(`${card} .rt-gtok`).getAttribute("title");
+        for (const u of ["me@example.com", "a@remote.example"]) assert.ok(tokTip.includes(u + ": "), `the Tokens row names ${u}, left out:\n${tokTip}`);
+        // with Hide accounts on, no address anywhere on the card, the
+        // Tokens row's hover included
+        await page.evaluate(() => window.hideAccounts.set(true));
+        await page.waitForFunction(([sel, re]) => {
+          const c = document.querySelector(sel);
+          return c && ![c.innerText, ...[...c.querySelectorAll("[title], [aria-label]")].map((e) => e.title + "\n" + (e.getAttribute("aria-label") || ""))].some((s) => new RegExp(re).test(s));
+        }, [card, address.source], { timeout: boot }).catch(() => {});
+        const hidden = await saidOn(true);
+        assert.ok(!address.test(hidden), `an account named with Hide accounts on: ${hidden.match(/\S*@\S*/)?.[0]}`);
 
         const pageOver = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(pageOver <= 0, `no sideways scroll (${pageOver}px)`);
