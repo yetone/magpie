@@ -777,6 +777,15 @@ another spelling (`catalog.SameModel`, the rule routing groups use): Ark's
 `ListedBy` try another spelling last, only when no spelling matches as
 given (`normalFor`, the spelling most entries list: Ark's
 `kimi-k3-1-pro-261024` reads as `kimi-k3.1-pro`; `TestOtherSpellingLimits`).
+`normalFor` last drops OpenAI's dashed snapshot date, which `SameModel`
+keeps for routing groups, so `ContextOf`, `OutputOf`, `EffortsOf`,
+`Thinks`, `SeesImages`, `IsOneOf`, `InputsOf` and `ReleasedOf` read a
+relay's `gpt-6.1-sol-2026-09-29` as `gpt-6.1-sol` (#5643,
+`TestDashedSnapshotDateLimits`); its release day is the model's, as
+an eight-digit date's is (`gpt-4o-2024-08-06` reads 2024-05-13). Only a real day from 2000 on counts
+(`undated`), and a snapshot models.dev lists, as given or under another
+spelling, keeps its own (`gpt-4o-2024-05-13`'s 4096 reply limit).
+`ListedBy`, `Decorate` and `Spelling` don't drop it.
 The id stays the upstream's. Its name is borrowed only when the ids differ by spelling alone, not by a snapshot's date (`NameOf`, `snapshotted`): Claude Code's `claude-mythos-5-2` is the `claude-mythos-5.2` kilo lists, while Ark's `kimi-k3-1-pro-261024` doesn't take `kimi-k3.1-pro`'s name. A price never is:
 `PricedBy` matches only as before (`TestOtherSpellingIsNotPriced`). The
 usage report sends a model id only when models.dev knows it as written
