@@ -2165,6 +2165,26 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			fail(rw, err)
 			return
 		}
+		wakeQuotaEvery() // which holds the background refresh too
+		writeJSON(rw, settingsState())
+	})
+	// how often the allowances are read in the background, 0 for off
+	// (Axel Burks on Discord)
+	mux.HandleFunc("POST /api/settings/quota-every", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Every int `json:"every"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		s := settings.Load()
+		s.QuotaEvery = in.Every
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		wakeQuotaEvery()
 		writeJSON(rw, settingsState())
 	})
 	// whether magpie searches for a model whose provider searches by itself

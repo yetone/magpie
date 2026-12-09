@@ -1,10 +1,17 @@
-// Settings › Usage › Currency, its Totals in row, Day starts at, and
-// Advanced's Menu bar currency, Allowance card details and In without
-// cache, and Advanced's Time zone through timezone.js. app.js imports
+// Settings › Usage › Allowance reads, Currency, its Totals in row, Day
+// starts at, and Advanced's Background refresh, Menu bar currency,
+// Allowance card details and In without cache, and Advanced's Time zone
+// through timezone.js. app.js imports
 // this when Settings draws its usage prefs (renderTrayUsage), so it weighs
 // nothing on the core.
 
 window.currencyPrefs = function currencyPrefs(s, keep) {
+  // allowances read by magpie itself, or only when the user asks: at login
+  // before a proxy app, a read by itself goes out direct (#1518)
+  $("#quotaReadsSegs").replaceChildren(segs([["", t("Automatic")], ["asked", t("When I ask")]], s.quotaReads || "", (v) =>
+    writingPrefs(api("settings/quota-reads", { reads: v })).then((ns) => { prefs = state.settings = ns; renderSettings(); })
+      .catch(settingsErr)));
+  quotaEveryPref(s);
   const two = CURRENCIES.slice(0, 2).map(([id, name]) => [id, t(name)]);
   const pick = segs(CURRENCIES.map(([id, name]) => [id, t(name)]), s.currency || "usd", (v) => savePrefs({ ...keep, currency: v }));
   // "provider": each provider's costs in what it sells in, every sum in
@@ -30,6 +37,29 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   $("#currencySegs").replaceChildren(segsSay(pick, CURRENCIES.map(([id]) => said(id))));
   sub.title = rate ? t("1 USD = {rate} CNY{when}", { rate: rate.toFixed(2), when: s.fx.at ? " · " + (s.fx.stale ? t("last fetched {when}", { when: syncWhen(s.fx.at) }) : t("fetched {when}", { when: syncWhen(s.fx.at) })) : "" }) : "";
 };
+
+// how often magpie reads the allowances in the background, off unless set
+// (Axel Burks on Discord): the menu bar and the alerts go by that reading
+// too, and the tray panel shows it at once. Seldom changed, so under
+// Advanced, open when it is on; none while allowances are read only when
+// asked, which holds those reads.
+const QUOTA_EVERY = [0, 5, 10, 15, 20, 30];
+function quotaEveryPref(s) {
+  const cur = s.quotaEvery || 0, name = (m) => m ? t("{n} min", { n: m }) : t("Off");
+  $("#quotaEveryRow").hidden = s.quotaReads === "asked";
+  const b = el("button", "proto pick" + (cur ? " set" : ""));
+  b.type = "button";
+  b.append(el("span", "", name(cur)), svg(CHEV, 11, 1.6));
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, QUOTA_EVERY.map((m) => ({ v: m, name: name(m), literalName: true, note: "" })), cur, (v) => v !== cur &&
+      writingPrefs(api("settings/quota-every", { every: v })).then((ns) => { prefs = state.settings = ns; renderSettings(); })
+        .catch(settingsErr), "Background refresh");
+  };
+  $("#quotaEveryPick").replaceChildren(b);
+  if (cur && s.quotaReads !== "asked") $("#usageMore").open = true;
+}
 
 // what an allowance card shows beside a window's reset time, which always
 // stays, and its row of resets (settings.CardHide, Yi_timeL on X, who

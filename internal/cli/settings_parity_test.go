@@ -352,6 +352,7 @@ var notYet = map[string]string{
 	"POST /api/settings/plugin-option":           S2, // api.go
 	"POST /api/settings/port":                    S2, // api.go
 	"POST /api/settings/qoder-checkin":           S2, // api.go
+	"POST /api/settings/quota-every":             S2, // api.go
 	"POST /api/settings/quota-left":              S2, // api.go
 	"POST /api/settings/quota-reads":             S2, // api.go
 	"POST /api/settings/redact-actions":          S2, // api.go

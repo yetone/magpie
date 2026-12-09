@@ -1046,6 +1046,13 @@ type Settings struct {
 	// This computer's own (KeepOwn): magpie at login comes up before the
 	// proxy app, and its reads went out direct.
 	QuotaReads string `json:"quotaReads,omitempty"`
+	// QuotaEvery is how often, in minutes, magpie reads the allowances in
+	// the background (Axel Burks on Discord), one of QuotaEveries; 0 is
+	// off. The menu bar's number and the alerts share its reading: a read
+	// any of them made recently enough serves the others. The tray panel
+	// then draws that reading when its Allowances open, and reads again
+	// only on Refresh. This computer's own (KeepOwn), as QuotaReads is.
+	QuotaEvery int `json:"quotaEvery,omitempty"`
 	// UsageAlert is how much of a subscription's or plan's window, in
 	// percent, is used when magpie says so with a notification (#368):
 	// once for each time the window runs, for every window routing counts
@@ -2088,6 +2095,8 @@ var (
 	Warmups = []string{"", "week", "all"}
 	// TrayEvery are TrayUsageEvery's values, in minutes.
 	TrayEvery = []int{1, 3, 5, 10, 30}
+	// QuotaEveries are QuotaEvery's values, in minutes; 0 is off.
+	QuotaEveries = []int{0, 5, 10, 15, 20, 30}
 	// UpdateChannels are UpdateChannel's values: every version, Daily,
 	// Stable.
 	UpdateChannels = []string{"", UpdateDaily, UpdateStable}
@@ -2364,7 +2373,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.TrayWindows, s.TrayNoNumber, s.TrayCurrency, s.TrayAnthropicMark = cur.TrayWindows, cur.TrayNoNumber, cur.TrayCurrency, cur.TrayAnthropicMark
 	s.GatewayMode = cur.GatewayMode
 	s.NoWSLAgents = cur.NoWSLAgents
-	s.QuotaReads = cur.QuotaReads
+	s.QuotaReads, s.QuotaEvery = cur.QuotaReads, cur.QuotaEvery
 	s.NoAccountDiscovery = cur.NoAccountDiscovery
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
 	s.DesktopGateway = cur.DesktopGateway // an address of this computer
@@ -3410,6 +3419,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if s.ReplyModel != "" && !slices.Contains(ReplyModels, s.ReplyModel) {
 		return fmt.Errorf("a reply's model names %q (the model asked for), %q or %q, not %q", ReplyAsked, ReplyMember, ReplyVendor, s.ReplyModel)
+	}
+	if !slices.Contains(QuotaEveries, s.QuotaEvery) {
+		return fmt.Errorf("allowances are read in the background every %v minutes (0 for off), not %d", QuotaEveries, s.QuotaEvery)
 	}
 	if s.QuotaReads != "" && s.QuotaReads != "asked" {
 		return fmt.Errorf(`allowances are read "" (whenever magpie needs them) or "asked" (only when asked), not %q`, s.QuotaReads)

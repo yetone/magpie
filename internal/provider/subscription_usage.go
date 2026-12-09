@@ -471,7 +471,7 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	c := &subscriptionUsageCache
 	c.Lock()
 	have, fresh := c.data != nil, time.Since(c.at) < time.Minute
-	held := heldRead(ctx)
+	held := servedKept(ctx) // or kept only (KeptOnly)
 	if held && have {
 		// allowances read only when asked (#1518): the cards stand as
 		// they were last read till the user asks again

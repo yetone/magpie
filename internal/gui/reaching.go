@@ -83,3 +83,14 @@ func resumeReaching() {
 		startReachingLocked(run)
 	}
 }
+
+// quotaEveryWake has the background refresh (provider.KeepQuotasRead)
+// take its interval again, once Settings changed it.
+var quotaEveryWake = make(chan struct{}, 1)
+
+func wakeQuotaEvery() {
+	select {
+	case quotaEveryWake <- struct{}{}:
+	default:
+	}
+}

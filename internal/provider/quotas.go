@@ -15,9 +15,11 @@ import (
 // Quotas is what is left everywhere magpie can ask: the signed-in
 // subscriptions' windows, the plans bought with a key, and the keys'
 // balances, as the Usage page shows them. The vendors are asked at once;
-// what doesn't answer before ctx ends comes back with an error.
+// what doesn't answer before ctx ends comes back with an error. A read on
+// a timer (ReadEvery) another read has covered, or one kept only
+// (KeptOnly), gives what was read last instead (quota_clock.go).
 func Quotas(ctx context.Context) []SubscriptionQuota {
-	subs, plans, balances := quotas(ctx)
+	subs, plans, balances := quotas(timedRead(ctx, time.Now()))
 	return cardsServed(subs, plans, balances, LastServed())
 }
 

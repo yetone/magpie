@@ -54,6 +54,10 @@ func startBackend() (gw *gateway.Server) {
 	// line over Providers and the tray, when another magpie serves the
 	// gateway too (egress.Keep: one at a time with the gateway's)
 	go egress.Keep(backendCtx, provider.ClaudeProxies)
+	// the allowances read in the background as often as Settings › Usage
+	// › Advanced says, off unless set (Axel Burks on Discord), until a
+	// handover (reaching.go)
+	keepReaching(func(ctx context.Context) { provider.KeepQuotasRead(ctx, quotaEveryWake) })
 	// the usage log parsed now, not when the tray panel first asks for
 	// today's calls (CyberCaius)
 	go func() {

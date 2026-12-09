@@ -55,9 +55,15 @@ func (h *host) watchTrayUsage() {
 		<-h.ready // the tray is made once the app runs
 		shown, drawn, numbered := "", false, false
 		served, drawnAs := false, "" // woken by another account answering; the cells last put up
+		waiting := true              // no figure yet: the vendors read as ever
 		for {
 			ran := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			if !waiting {
+				// read on its interval, sharing the clock with the alerts
+				// and the background refresh (provider.ReadEvery)
+				ctx = provider.ReadEvery(ctx, trayUsageEvery())
+			}
 			s := settings.Load()
 			// in magpie's language, as the tray menu is (yi_time)
 			lang := trayLang(s.Lang, systemLang)
@@ -137,7 +143,7 @@ func (h *host) watchTrayUsage() {
 			}
 			// the first answer can take a while; look again soon after it
 			next := trayUsageEvery()
-			if label == "" && len(s.TrayUsages) > 0 {
+			if waiting = label == "" && len(s.TrayUsages) > 0; waiting {
 				next = 20 * time.Second
 			}
 			served = false

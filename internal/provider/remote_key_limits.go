@@ -154,7 +154,7 @@ func remoteKeyCardOf(ctx context.Context, p Provider, name, key string, fresh bo
 	c.Lock()
 	r, ok := c.m[id]
 	c.Unlock()
-	if !ok || fresh || time.Since(r.at) >= remoteCardsFor {
+	if !ok || fresh || time.Since(r.at) >= remoteCardsFor && !keptOnly(ctx) {
 		got, err := askRemoteKeyLimit(ctx, p, key)
 		r.at = time.Now()
 		if err != nil {

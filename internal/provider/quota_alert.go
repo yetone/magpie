@@ -313,7 +313,9 @@ func WatchQuotas(ctx context.Context, wake <-chan struct{}, send func(QuotaAlert
 		}
 		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || QuotaGroupAlerts() {
 			cx, cancel := context.WithTimeout(ctx, time.Minute)
-			qs := Quotas(cx)
+			// what the menu bar or the background refresh read in this
+			// while stands (quota_clock.go)
+			qs := Quotas(ReadEvery(cx, quotaAlertEvery))
 			cancel()
 			lead := time.Duration(s.ResetReminder) * time.Hour
 			for _, a := range checkAlerts(quotaAlertPath(), qs, s.UsageAlert, s.BalanceAlert, lead, time.Now()) {

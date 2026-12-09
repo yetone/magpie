@@ -346,9 +346,14 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// panel's, the Usage page's, routing's): each saved Claude account's
 	// /usage is run too, as its card's refresh runs it (#5380); opening
 	// the page asks without it.
+	// &open=1 is the tray panel's Allowances opened: with the background
+	// refresh on (provider.QuotaEvery), what it read last comes back at
+	// once, and no vendor is asked (Axel Burks on Discord).
 	mux.HandleFunc("GET /api/usage/quotas", func(rw http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		if q := r.URL.Query(); q.Get("asked") != "" {
+		if q := r.URL.Query(); q.Get("open") != "" && provider.QuotaEvery() > 0 {
+			ctx = provider.KeptOnly(ctx)
+		} else if q.Get("asked") != "" {
 			if q.Get("all") != "" {
 				provider.AskEveryClaudeUsage()
 			} else {

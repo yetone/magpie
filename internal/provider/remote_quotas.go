@@ -330,7 +330,7 @@ func remoteCards(ctx context.Context, p Provider, fresh bool) []SubscriptionQuot
 	c.Lock()
 	r, ok := c.m[id]
 	c.Unlock()
-	if !ok || fresh || time.Since(r.at) >= remoteCardsFor {
+	if !ok || fresh || time.Since(r.at) >= remoteCardsFor && !keptOnly(ctx) {
 		asked := time.Now()
 		cards, err := askRemote(ctx, p, http.MethodGet, RemoteCardsPath, remoteWait)
 		r = keepRemoteCards(id, asked, cards, err)
