@@ -56,6 +56,8 @@ function serve(lang, saves, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
+    // the editor's dry plan of where requests would go: a read, not a save
+    if (url.pathname === "/api/groups/plan") return json({});
     if (url.pathname.startsWith("/api/groups/")) { posts.push({ path: url.pathname, body: JSON.parse(req.postData() || "{}") }); return json(groups()); }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);

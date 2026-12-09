@@ -48,6 +48,8 @@ function serve(lang, posts) {
     // the card's savings line is a read (GET), not a save (#8263)
     if (url.pathname === "/api/groups/savings") return json({});
     if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, over the page (saved.js)
+    // the editor's dry plan of where requests would go: a read, not a save
+    if (url.pathname === "/api/groups/plan") return json({});
     if (url.pathname.startsWith("/api/groups/")) {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push({ path: url.pathname, body });

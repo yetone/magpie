@@ -59,6 +59,8 @@ function serve(lang, posts) {
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
     if (url.pathname === "/api/providers") return json(providers);
+    // the editor's dry plan of where requests would go: a read, not a save
+    if (url.pathname === "/api/groups/plan") return json({});
     if (r.request().method() === "POST" && (url.pathname.startsWith("/api/provider") || url.pathname.startsWith("/api/groups/"))) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(url.pathname.startsWith("/api/groups/") ? groups() : providers);

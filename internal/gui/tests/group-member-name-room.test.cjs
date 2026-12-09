@@ -48,6 +48,8 @@ function serve(lang, posts) {
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], plugins: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/groups/savings") return json({});
     if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, over the page (saved.js)
+    // the editor's dry plan of where requests would go: a read, not a save
+    if (url.pathname === "/api/groups/plan") return json({});
     if (url.pathname.startsWith("/api/groups/")) posts.push(url.pathname);
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
