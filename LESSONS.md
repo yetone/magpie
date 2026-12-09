@@ -906,6 +906,15 @@ holds reads both under the lock that moves them.**
   usage, and is red at once without the lock.
 - When a fix closes a flake, ask what other interleaving reaches the same
   wrong pair before closing the issue.
+- The same day, the other side of it: a reset is a write to what reads
+  see. sessions.Reset cleared most of its caches under their own locks
+  before it took mu. Turning gateway mode off forgets twice, the second
+  time late from ownTurned's goroutine, and that Reset landed inside the
+  next listing and emptied the folders it read. The Sessions page then
+  listed none of this computer's sessions (#7064's line 237, CI run
+  48393898412). Reset now takes storeMu, as Delete and the moves do
+  (5afa59eee0). A reset or forget takes the lock its readers take, not
+  only the one its own fields have.
 - Seen 1× (2026-12-10).
 
 **Randomness added to a timing decision is a variable a test can set, and
