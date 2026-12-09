@@ -8,6 +8,13 @@
 // tallest of the last minute (holdList in client.js):
 // with requests going to a group of 20 accounts and to single providers of
 // 5 at once, what is under the stage never moves up, and down at most once.
+// #9509: on a busy machine, with the requests coming late and bunched, a
+// try's answer and a line of words took turns in the caption under the
+// stage, and at 560px the answer is 55px taller: what is under it went
+// down and up each time. The caption now keeps its tallest too (capHold in
+// client.js). "late" answers the page's polls on a beat, as a busy machine
+// does. The list and the caption each grow once to their tallest at most,
+// as the first route or answer that tall can come after the warm-up there.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -72,7 +79,7 @@ function traffic(f) {
   return () => { clearInterval(iv); for (const a of timers) clearTimeout(a); };
 }
 
-function serve(lang, f) {
+function serve(lang, f, late) {
   const state = { agents: agents.map((id) => ({ id, name: id, path: "/test/" + id, fields: [] })), profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -84,6 +91,7 @@ function serve(lang, f) {
     if (url.pathname === "/api/gateway/trace") {
       const after = Number(url.searchParams.get("after") || 0);
       if (url.searchParams.get("wait")) await f.next(after);
+      if (late) await new Promise((res) => setTimeout(res, late - Date.now() % late));
       const live = [...f.routes.values()].map(({ pick, ...r }) => r);
       return json({ mine: true, now: new Date().toISOString(), seq: f.seq, totals: { requests: live.length, rerouted: 0, errors: 0 }, routes: live.filter((r) => r.seq > after), ids: live.map((r) => r.id) });
     }
@@ -109,7 +117,8 @@ const record = () => {
   const tick = () => {
     if (window.__rec !== rec) return;
     const log = document.querySelector("#view-routing .rt-log");
-    rec.push({ y: Math.round(log.getBoundingClientRect().top + v.scrollTop), route: document.querySelector("#view-routing .rt-what b")?.textContent || "", cards: document.querySelectorAll(".rt-accts > li").length });
+    rec.push({ y: Math.round(log.getBoundingClientRect().top + v.scrollTop), route: document.querySelector("#view-routing .rt-what b")?.textContent || "", cards: document.querySelectorAll(".rt-accts > li").length,
+      list: document.querySelector("#view-routing .rt-accts").offsetHeight, foot: document.querySelector("#view-routing .rt-foot").offsetHeight });
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -118,8 +127,8 @@ const stop = () => { const r = window.__rec; window.__rec = null; return r; };
 
 const engines = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["zh", "en", "zh-TW", "ja", "de"];
-for (const engine of engines) for (const lang of langs) for (const width of [1280, 560]) {
-  test(`${engine} ${lang} ${width}px: requests to routes of more cards and fewer at once, what is under the stage holds still`, async (t) => {
+for (const engine of engines) for (const lang of langs) for (const [width, late] of [[1280, 0], [560, 0], [560, 1200]]) {
+  test(`${engine} ${lang} ${width}px${late ? ", the requests coming late" : ""}: requests to routes of more cards and fewer at once, what is under the stage holds still`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
     const context = await browser.newContext({ viewport: { width, height: 860 } });
     await context.addInitScript(() => localStorage.setItem("magpie.routingDepth", "accounts"));
@@ -134,7 +143,7 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
       Object.assign(r, { done: true, status: 200, ms: 400, tokens: 300, tries: [{ id: r.pick.id, model: r.pick.model, start: iso(t0 + i * 5000), done: true, status: 200, ms: 400 }] });
       f.put(r);
     }
-    await page.route("**/*", serve(lang, f));
+    await page.route("**/*", serve(lang, f, late));
     let halt = () => {};
     t.after(async () => {
       halt();
@@ -158,12 +167,14 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     assert(routes.size >= 2 && sizes.size >= 2, `the stage must have told of routes of more cards and fewer (${[...routes]}; ${[...sizes]})`);
     const up = [], down = [];
     for (let i = 1; i < rec.length; i++) {
-      const d = rec[i].y - rec[i - 1].y;
-      if (d < -2) up.push([rec[i - 1].cards, rec[i].cards, d]);
-      else if (d > 2) down.push([rec[i - 1].cards, rec[i].cards, d]);
+      const a = rec[i - 1], b = rec[i], d = b.y - a.y;
+      const what = b.list > a.list ? "list" : b.foot > a.foot ? "caption" : "other";
+      if (d < -2) up.push([a.cards, b.cards, a.foot, b.foot, d]);
+      else if (d > 2) down.push([what, a.cards, b.cards, a.foot, b.foot, d]);
     }
-    assert.deepEqual(up, [], "the requests under the stage went up as the stage told of a route of fewer cards");
-    assert(down.length <= 1, `the requests under the stage went down ${down.length} times: ${JSON.stringify(down.slice(0, 6))}`);
+    assert.deepEqual(up, [], "the requests under the stage went up (cards, cards after, caption's foot, after, px)");
+    const twice = ["list", "caption", "other"].filter((w) => down.filter((x) => x[0] === w).length > (w === "other" ? 0 : 1));
+    assert.deepEqual(twice, [], `the requests under the stage went down ${down.length} times: ${JSON.stringify(down.slice(0, 6))}`);
     assert.deepEqual(errors, []);
   });
 }

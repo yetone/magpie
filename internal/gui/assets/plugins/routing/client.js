@@ -2331,6 +2331,7 @@ function routingPage(part) {
   }
   const rest = (dot, legs) => { rests.set(dot, legs); pose({ dot, legs: legs() }, 1); };
   let capQ = [], capAt = -1e9, capLo = false, sliding = false;
+  const capHold = { w: 0, h: 0, t: 0 }; // the caption's height held (show)
   // the frame loop's own state; see frame below
   let seen = false, lastFrame = 0, ticking = 0;
   // busy: something on the stage still moves — a flight, a caption waiting
@@ -2580,6 +2581,36 @@ function routingPage(part) {
     if (c.s.card) { cap.replaceChildren(c.s.card()); cap.title = c.s.text; }
     else { cap.textContent = c.s; cap.removeAttribute("title"); }
     rerun(cap, "in", "rtin"); capAt = performance.now();
+    if (capHold.h) capHeld();
+  }
+  // the caption keeps its tallest at this width while captions come, and
+  // for a minute (MODE_HELD) after the last, as the accounts' list keeps
+  // its tallest (holdList). A try's answer (answered) is a line of names
+  // over a line of figures, and under 720px four lines, 55px taller than
+  // a line of words: each time an answer and words took turns, what is
+  // under the stage went down 55px and up again (#9509, WebKit at 560px,
+  // requests coming late and bunched on a busy machine). Read in its
+  // ResizeObserver, after the layout it needs anyway, and written in the
+  // next frame (a size written in its own observer's callback is a loop
+  // WebKit reports): a caption that shrinks is held at its height and isn't
+  // reported; one that grows is, and becomes the height held
+  new ResizeObserver(([e]) => {
+    const w = Math.round(e.contentRect.width), h = e.borderBoxSize?.[0]?.blockSize ?? cap.offsetHeight;
+    if (!w) return;
+    if (w !== capHold.w) {
+      capHold.w = w; capHold.h = 0;
+      // a new width lays the caption out anew: its height there, unheld,
+      // is the first held (a resize that keeps it isn't reported)
+      if (cap.style.minHeight) { requestAnimationFrame(() => { if (!capHold.h && capHold.w === w) { cap.style.minHeight = ""; capHold.h = cap.getBoundingClientRect().height; cap.style.minHeight = capHold.h + "px"; capHeld(); } }); return; }
+    }
+    if (h <= capHold.h + 0.5) return;
+    capHold.h = h;
+    requestAnimationFrame(() => { if (capHold.h === h) cap.style.minHeight = h + "px"; });
+    capHeld();
+  }).observe(cap);
+  function capHeld() {
+    clearTimeout(capHold.t);
+    capHold.t = setTimeout(() => { capHold.h = 0; cap.style.minHeight = ""; }, MODE_HELD);
   }
 
   // curve is a wire's S from (x0, y0) to (x3, y3), its bends at mx: one
