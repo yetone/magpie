@@ -3,8 +3,6 @@ package gateway
 import (
 	"encoding/json"
 	"strings"
-
-	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A tool call that names no function runs nowhere, so it is no call. An
@@ -225,7 +223,7 @@ func withMember(raw json.RawMessage, key, v string) json.RawMessage {
 // emptyName finds a name given as "" or null in a body: the only bodies a
 // relay decodes to look for a nameless call. One with no name member at all
 // is left as it came; every client seen writes the member it was given.
-var emptyName = lazyre.New(`"name"\s*:\s*(""|null)`)
+func emptyName(body []byte) bool { return bodyHasValue(body, `"name"`, `""`, "null") }
 
 // namesNothing says whether a call's name member, raw, names no function:
 // none, null, "", or not a string.
@@ -239,7 +237,7 @@ func namesNothing(raw json.RawMessage) bool {
 // answering them. A body with none comes back byte for byte, and a message
 // with none as it came.
 func namelessBlocksOut(body []byte) []byte {
-	if !emptyName.Match(body) || !bodyHas(body, `"tool_use"`) {
+	if !emptyName(body) || !bodyHas(body, `"tool_use"`) {
 		return body
 	}
 	type block struct {
@@ -323,7 +321,7 @@ func namelessBlocksOut(body []byte) []byte {
 // next named call of its step (signatureTail), and on the output
 // answering that call, so the two still pair on any upstream.
 func namelessItemsOut(body []byte) []byte {
-	if !emptyName.Match(body) {
+	if !emptyName(body) {
 		return body
 	}
 	type item struct {
@@ -399,7 +397,7 @@ func namelessItemsOut(body []byte) []byte {
 // extra_content, goes on the next named call of its message that has
 // none, and an id given it on the tool message answering that call.
 func namelessChatCallsOut(body []byte) []byte {
-	if !emptyName.Match(body) || !bodyHas(body, `"tool_calls"`) {
+	if !emptyName(body) || !bodyHas(body, `"tool_calls"`) {
 		return body
 	}
 	raw, found, ok := topMember(body, "messages")

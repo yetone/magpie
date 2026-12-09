@@ -88,3 +88,41 @@ func bodyIndexBytes(b, sep []byte) int { return bodyIndex(b, bytesStr(sep)) }
 // bytesStr reads b as a string without copying it; b must not change
 // while the string is in use.
 func bytesStr(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
+
+// bodyHasValue says whether b holds key, then spaces, a colon, spaces
+// and one of vals: the regexp key\s*:\s*(vals...), \s being regexp's
+// [\t\n\f\r ]. Such a regexp ran its machine from every "name" or "type"
+// of a body, ~4% of a 2 MB request's CPU (BenchmarkLargeRequest);
+// bodyHasValue finds the key as bodyHas does and looks only after it.
+func bodyHasValue(b []byte, key string, vals ...string) bool {
+	for i := 0; i < len(b); {
+		n := bodyIndex(b[i:], key)
+		if n < 0 {
+			return false
+		}
+		if j := skipRESpace(b, i+n+len(key)); j < len(b) && b[j] == ':' {
+			j = skipRESpace(b, j+1)
+			for _, v := range vals {
+				if len(b)-j >= len(v) && string(b[j:j+len(v)]) == v {
+					return true
+				}
+			}
+		}
+		i += n + 1
+	}
+	return false
+}
+
+// skipRESpace is the index of b's first byte from i on that regexp's \s
+// doesn't match.
+func skipRESpace(b []byte, i int) int {
+	for i < len(b) {
+		switch b[i] {
+		case ' ', '\t', '\n', '\f', '\r':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}

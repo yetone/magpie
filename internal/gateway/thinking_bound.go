@@ -250,7 +250,7 @@ func (s *Server) withoutForeignThinking(p provider.Provider, body []byte) []byte
 }
 
 func withoutForeignThinking(p provider.Provider, body []byte) []byte {
-	if !bodyHas(body, `"signature"`) && !thinkingTyped.Match(body) {
+	if !bodyHas(body, `"signature"`) && !thinkingTyped(body) {
 		return body
 	}
 	model := modelOf(body)
@@ -268,7 +268,7 @@ func withoutForeignThinking(p provider.Provider, body []byte) []byte {
 
 // thinkingTyped is a body with a thinking block in it, for one that says
 // no signature at all.
-var thinkingTyped = lazyre.New(`"type"\s*:\s*"thinking"`)
+func thinkingTyped(body []byte) bool { return bodyHasValue(body, `"type"`, `"thinking"`) }
 
 // deepseekSignature is the signature DeepSeek's Anthropic endpoint gives
 // its thinking: the reply's id, a UUID.

@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,4 +130,72 @@ func TestOddBase64LooksAsItWalked(t *testing.T) {
 			t.Errorf("%s: %v, want %v", p, got, want)
 		}
 	}
+}
+
+// TestBodyHasValueIsTheRegexp holds bodyHasValue to the regexps it took
+// the place of, on real conversations and on random bytes made of what
+// they turn on: quotes, colons, each \s byte and the words.
+func TestBodyHasValueIsTheRegexp(t *testing.T) {
+	type form struct {
+		re   *regexp.Regexp
+		key  string
+		vals []string
+	}
+	forms := []form{
+		{regexp.MustCompile(`"name"\s*:\s*(""|null)`), `"name"`, []string{`""`, "null"}},
+		{regexp.MustCompile(`"type"\s*:\s*"thinking"`), `"type"`, []string{`"thinking"`}},
+	}
+	for _, api := range []provider.Protocol{provider.Responses, provider.Anthropic, provider.Chat} {
+		body := largeConversation(api, "fake/m1", 20_000)
+		for _, f := range forms {
+			if got, want := bodyHasValue(body, f.key, f.vals...), f.re.Match(body); got != want {
+				t.Errorf("%s: bodyHasValue(%s) = %v, regexp %v", api, f.key, got, want)
+			}
+		}
+	}
+	for _, s := range []string{`"name":""`, `"name" :  null`, "\"name\"\f:\r\n\t\"\"", `"name":"x"`, `"name"`, `"name":`, `"name" "":`,
+		`"name":nul`, `"name""name":null`, `"type":"thinking"`, `"type" : "thinkin"`, `{"type":"text","type" :"thinking"}`, "\"type\":\v\"thinking\""} {
+		for _, f := range forms {
+			if got, want := bodyHasValue([]byte(s), f.key, f.vals...), f.re.MatchString(s); got != want {
+				t.Errorf("bodyHasValue(%q, %s) = %v, regexp %v", s, f.key, got, want)
+			}
+		}
+	}
+	r := rand.New(rand.NewPCG(3, 4))
+	parts := []string{`"name"`, `"type"`, `"thinking"`, `""`, "null", "nul", ":", " ", "\t", "\n", "\f", "\r", "\v", `"`, "a", "x", `"name`, "{", ","}
+	for range 20000 {
+		var sb strings.Builder
+		for range r.IntN(40) {
+			sb.WriteString(parts[r.IntN(len(parts))])
+		}
+		if r.IntN(4) == 0 {
+			sb.WriteString(strings.Repeat("q", 1100))
+			for range r.IntN(10) {
+				sb.WriteString(parts[r.IntN(len(parts))])
+			}
+		}
+		s := sb.String()
+		for _, f := range forms {
+			if got, want := bodyHasValue([]byte(s), f.key, f.vals...), f.re.MatchString(s); got != want {
+				t.Fatalf("bodyHasValue(%q, %s) = %v, regexp %v", s, f.key, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkBodyHasValue(b *testing.B) {
+	body := largeConversation(provider.Anthropic, "fake/m1", 300_000)
+	re := regexp.MustCompile(`"name"\s*:\s*(""|null)`)
+	b.Run("regexp", func(b *testing.B) {
+		b.SetBytes(int64(len(body)))
+		for range b.N {
+			re.Match(body)
+		}
+	})
+	b.Run("bodyHasValue", func(b *testing.B) {
+		b.SetBytes(int64(len(body)))
+		for range b.N {
+			bodyHasValue(body, `"name"`, `""`, "null")
+		}
+	})
 }
