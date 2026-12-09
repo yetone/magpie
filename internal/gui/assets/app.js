@@ -4859,12 +4859,13 @@ function scoreWord(q, o) {
 
 // popTop is the highest a popover's top edge may go, pad under the window's
 // own chrome: on a Mac window the traffic lights are drawn over the page's
-// header.top, so a list that opens upward in a short window stops under it
+// header.top, and on Windows its minimise, maximise and close (#wincap, over
+// every popover), so a list that opens upward in a short window stops under
+// it (dalek on Discord: "按厂商" sat under Windows' buttons)
+// (the buttons are as tall as the header: app.css .wincap)
 function popTop(pad) {
   const b = document.body.classList;
-  if (!b.contains("window") || !b.contains("mac")) return pad;
-  const head = document.querySelector("header.top");
-  return Math.max(0, head ? head.getBoundingClientRect().bottom : 0) + pad;
+  return b.contains("window") && (b.contains("mac") || $("#wincap").getClientRects().length) ? Math.max(0, $("header.top")?.getBoundingClientRect().bottom || 0) + pad : pad;
 }
 
 function placePop(anchor, w, h) {
@@ -21874,9 +21875,10 @@ function maskTip(anchor, v) {
   const place = () => {
     const a = anchor.getBoundingClientRect(), b = tip.getBoundingClientRect();
     const left = Math.max(8, Math.min(a.left + a.width / 2 - b.width / 2, innerWidth - b.width - 8));
+    // over it, or under it where the window's top or its own chrome (popTop) comes first
     const above = a.top - b.height - 8;
     tip.style.left = left + "px";
-    tip.style.top = (above > 8 ? above : a.bottom + 8) + "px";
+    tip.style.top = (above >= popTop(8) ? above : a.bottom + 8) + "px";
   };
   place();
   maskValue(v.p).then((s) => {

@@ -4,10 +4,16 @@
 // traffic lights and the header they are drawn over. Every placer that opens
 // upward stops under the window's chrome now: an agent's model list (Pick),
 // the field picker (#pop) and the app menu (.proto-menu). On a Mac window
-// each one's top edge sits under header.top's bottom; on Windows they are
-// where they were, 8px from the top. Each is opened from an anchor at the
-// foot of a short, narrow window; no click moves the page. English and
-// Chinese, Chromium and WebKit; no backend, the API is faked here.
+// each one's top edge sits under header.top's bottom. dalek on Discord: on
+// Windows the page draws minimise, maximise and close (#wincap) over every
+// popover, and in a narrow window the model list's "按厂商" sat under them,
+// neither clicked nor selected; there each one stops under the header and
+// the buttons too, its box clear of theirs. Linux's close is the header's
+// own, under a popover, which keeps 8px from the top. A masked value's tip
+// (.mask-tip) over its anchor keeps under the chrome as well. Each is
+// opened from an anchor at the foot of a short, narrow window; no click
+// moves the page. English and Chinese, Chromium and WebKit; no backend, the
+// API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -52,9 +58,9 @@ function server(lang) {
 const settled = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const platform of ["MacIntel", "Win32"]) for (const lang of ["en", "zh"]) {
+  for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) for (const lang of ["en", "zh"]) {
     test(`${engine} ${platform} ${lang}: a popover opened upward stays under the window's chrome`, async (t) => {
-      const mac = platform === "MacIntel";
+      const mac = platform === "MacIntel", win = platform === "Win32";
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const ctx = await browser.newContext({ viewport: { width: 480, height: 560 } });
@@ -69,8 +75,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.evaluate(() => document.body.classList.contains("mac")), mac);
       const head = await page.evaluate(() => document.querySelector("header.top").getBoundingClientRect().bottom);
       if (mac) assert(head >= 49, `a Mac window's header reaches under the traffic lights: ${head}`);
-      // the highest a popover may start: under the chrome on a Mac, 8px elsewhere
-      const floor = mac ? head + 8 : 8;
+      // Windows' caption buttons, drawn by the page over its popovers
+      const cap = await page.evaluate(() => { const c = document.getElementById("wincap"); return c.getClientRects().length ? c.getBoundingClientRect().toJSON() : null; });
+      assert.equal(!!cap, win, "the caption buttons show on Windows alone");
+      if (win) assert(cap.bottom >= 40 && cap.width >= 120, `the caption buttons: ${JSON.stringify(cap)}`);
+      // the highest a popover may start: under the chrome on a Mac and on
+      // Windows, 8px on Linux
+      const floor = mac || win ? Math.max(head, cap?.bottom || 0) + 8 : 8;
+      // a box clear of the caption buttons, whose page they would cover
+      const clear = (b, what) => {
+        if (!cap) return;
+        const over = b.x < cap.right && b.x + b.width > cap.left && b.y < cap.bottom && b.y + b.height > cap.top;
+        assert(!over, `${what} ${JSON.stringify(b)} is under the caption buttons ${JSON.stringify(cap)}`);
+      };
 
       const row = page.locator('.row.agent[data-id="codex"]');
       await row.locator(".ag-link").click();
@@ -102,6 +119,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       let b = await am.boundingBox();
       assert(b.y >= floor - 0.5, `the model list's top ${b.y} is under ${floor}`);
       assert(b.y < floor + 40, `the model list still uses the room it has: ${b.y}`);
+      clear(b, "the model list");
+      // the reporter's control, By maker, takes a click where it is drawn
+      const byMaker = am.locator(".am-by button").nth(1);
+      const m = await byMaker.boundingBox();
+      clear(m, "By maker");
+      assert(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".am-by"), [m.x + m.width / 2, m.y + m.height / 2]), "By maker is the topmost thing at its middle");
       assert.deepEqual(await tops(), was, "opening it moves nothing");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => !document.querySelector(".am-pop:not(.leaving)"));
@@ -119,6 +142,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       b = await pop.boundingBox();
       assert(b.y >= floor - 0.5, `the picker's top ${b.y} is under ${floor}`);
       assert(b.y + b.height <= (await page.evaluate(() => innerHeight)) + 0.5, "the picker is on the screen whole");
+      clear(b, "the picker");
       assert.deepEqual(await tops(), was, "opening it moves nothing");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector("#pop").hidden);
@@ -140,7 +164,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(await menu.evaluate((e) => e.classList.contains("up")), "the menu opens upward");
       assert(b.y >= floor - 0.5, `the menu's top ${b.y} is under ${floor}`);
       assert(b.y + b.height <= (await page.evaluate(() => innerHeight)) - 30, "the menu ends over its anchor");
+      clear(b, "the menu");
       assert.deepEqual(await tops(), was, "opening it moves nothing");
+      await page.keyboard.press("Escape");
+
+      // 4. a masked value's tip, at the window's right under the header,
+      // where there is room over its anchor below the window's top but not
+      // below its chrome: it goes under the anchor
+      b = await page.evaluate((floor) => {
+        const a = document.createElement("span");
+        a.textContent = "{{EMAIL_x1}}";
+        a.style.cssText = "position:fixed;right:12px;top:0;width:90px;height:18px";
+        document.body.append(a);
+        const v = { kind: "email", by: "rule", p: "{{EMAIL_x1}}" };
+        maskTip(a, v);
+        const h = document.querySelector(".mask-tip").getBoundingClientRect().height;
+        maskTipOff();
+        // over it there is room to the window's top, short of popTop
+        a.style.top = Math.max(0, floor - 20) + h + 8 + "px";
+        maskTip(a, v);
+        return document.querySelector(".mask-tip").getBoundingClientRect().toJSON();
+      }, floor);
+      assert(b.y >= floor - 0.5, `the masked value's tip's top ${b.y} is under ${floor}`);
+      clear(b, "the masked value's tip");
+      await page.evaluate(() => maskTipOff());
 
       if (process.env.ARTIFACT_DIR) {
         await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });

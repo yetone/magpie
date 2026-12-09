@@ -84,8 +84,9 @@ function show(r, ptr, again) {
   // asked by the pointer, it starts there
   if (!again) x0 = ptr && px >= 0 ? px : -1;
   const left = Math.max(16, Math.min(x0 >= 0 ? x0 - 12 : who.left - pad, innerWidth - 16 - w));
-  // under the row, or over it where the window ends first
-  const top = box.bottom + 4 + h <= innerHeight - 8 ? box.bottom + 4 : Math.max(8, box.top - 4 - h);
+  // under the row, or over it where the window ends first, never under the
+  // window's own chrome (popTop)
+  const top = box.bottom + 4 + h <= innerHeight - 8 ? box.bottom + 4 : Math.max(popTop(8), box.top - 4 - h);
   card.style.left = left + "px";
   card.style.top = top + "px";
   card.style.transformOrigin = (top < box.top ? "bottom " : "top ") + Math.round(Math.min(Math.max((x0 >= 0 ? x0 : who.left) - left, 0), w)) + "px";
