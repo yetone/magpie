@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -163,22 +164,14 @@ func (t *Term) Ended(err error, open bool) {
 // of the terminal: where the cursor is, and what terminal it is.
 func (t *Term) read() {
 	defer close(t.readDone)
-	buf := make([]byte, 64<<10)
+	asks := newAsks(t.Replies, 64<<10)
 	for {
-		n, err := t.pty.Read(buf)
+		n, err := t.pty.Read(asks.room())
 		if n > 0 {
 			t.nread.Add(int64(n))
-			d := buf[:n]
-			if bytes.Contains(d, []byte("\x1b[6n")) {
-				_, _ = io.WriteString(t.pty, "\x1b[1;1R")
-			}
-			if bytes.Contains(d, []byte("\x1b[c")) || bytes.Contains(d, []byte("\x1b[0c")) {
-				_, _ = io.WriteString(t.pty, "\x1b[?62;c")
-			}
-			for _, r := range t.Replies {
-				if bytes.Contains(d, []byte(r.Ask)) {
-					_, _ = io.WriteString(t.pty, r.Answer)
-				}
+			d, says := asks.read(n)
+			for _, a := range says {
+				_, _ = io.WriteString(t.pty, a)
 			}
 			t.Feed(d)
 		}
@@ -193,6 +186,88 @@ func (t *Term) read() {
 			return
 		}
 	}
+}
+
+// asks finds what the agent asks of the terminal in what it draws, read
+// piece by piece. A pseudo-terminal's reads split and join its writes as
+// they come: a question cut across two reads was answered by neither, and
+// one asked twice in a read was answered once (#9570, ManTouMT), so an
+// agent that waits for its answer before it draws could wait for good.
+// The bytes a question could have begun in stay in front of the next
+// read, and each question is answered once, in the order its last byte
+// came.
+type asks struct {
+	replies []Reply
+	buf     []byte
+	held    int   // bytes at buf's start kept from the reads before
+	used    int   // bytes in buf, the last read's included
+	keep    int   // the most a question can have begun before a read: its length less one
+	after   []int // per reply, where in buf its last answer ended: not read for it again
+}
+
+// newAsks answers where the cursor is and what terminal it is, and
+// replies besides, in reads of at most size bytes. A reply that asks
+// nothing is never given: every read holds nothing.
+func newAsks(replies []Reply, size int) *asks {
+	a := &asks{replies: []Reply{
+		{Ask: "\x1b[6n", Answer: "\x1b[1;1R"},
+		{Ask: "\x1b[c", Answer: "\x1b[?62;c"},
+		{Ask: "\x1b[0c", Answer: "\x1b[?62;c"},
+	}}
+	for _, r := range replies {
+		if r.Ask != "" {
+			a.replies = append(a.replies, r)
+		}
+	}
+	for _, r := range a.replies {
+		a.keep = max(a.keep, len(r.Ask)-1)
+	}
+	a.buf = make([]byte, a.keep+size)
+	a.after = make([]int, len(a.replies))
+	return a
+}
+
+// room is where the next read goes: after the bytes of the reads before
+// that a question may have begun in.
+func (a *asks) room() []byte {
+	cut := a.used - min(a.keep, a.used)
+	copy(a.buf, a.buf[cut:a.used])
+	a.held, a.used = a.used-cut, a.used-cut
+	for i := range a.after {
+		a.after[i] = max(a.after[i]-cut, 0)
+	}
+	return a.buf[a.held:]
+}
+
+// read takes the n bytes read into room: what was drawn, and the answers
+// to the questions it finishes, in the order they finish.
+func (a *asks) read(n int) (d []byte, says []string) {
+	a.used = a.held + n
+	b := a.buf[:a.used]
+	type found struct {
+		end int
+		say string
+	}
+	var got []found
+	for i, r := range a.replies {
+		ask := []byte(r.Ask)
+		// a question wholly in the bytes held was answered by its read
+		from := max(a.after[i], a.held-len(ask)+1, 0)
+		for from < len(b) {
+			j := bytes.Index(b[from:], ask)
+			if j < 0 {
+				break
+			}
+			from += j + len(ask)
+			got = append(got, found{from, r.Answer})
+			a.after[i] = from
+		}
+	}
+	slices.SortStableFunc(got, func(x, y found) int { return x.end - y.end })
+	for _, f := range got {
+		says = append(says, f.say)
+	}
+	return b[a.held:], says
 }
 
 // Feed takes d as drawn by the agent: kept as drawn since the screen was
