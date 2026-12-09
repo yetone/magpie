@@ -50,14 +50,44 @@ var hubGen atomic.Int64
 // is read only then, and once in deadEvery: the Version is read every 2s
 // while a stream is open, and the read parses providers.json.
 func (theHub) Version() string {
-	h := fnv.New64a()
-	b, _ := os.ReadFile(path())
-	h.Write(b)
-	v := fmt.Sprintf("%x.%d", h.Sum64(), hubGen.Load())
-	if bytes.Contains(b, []byte(`"bridge":`)) {
+	gen := hubGen.Load()
+	p := path()
+	fi, err := os.Stat(p)
+	hubRead.Lock()
+	if err != nil || hubRead.fi == nil || hubRead.p != p || !os.SameFile(fi, hubRead.fi) || fi.Size() != hubRead.fi.Size() || !fi.ModTime().Equal(hubRead.fi.ModTime()) {
+		h := fnv.New64a()
+		b, _ := os.ReadFile(p)
+		h.Write(b)
+		hubRead.sum, hubRead.bridge, hubRead.v = h.Sum64(), bytes.Contains(b, []byte(`"bridge":`)), ""
+		hubRead.fi, hubRead.p = nil, p
+		if err == nil {
+			hubRead.fi = fi
+		}
+	}
+	if hubRead.v == "" || hubRead.gen != gen {
+		hubRead.v, hubRead.gen = fmt.Sprintf("%x.%d", hubRead.sum, gen), gen
+	}
+	v, bridge := hubRead.v, hubRead.bridge
+	hubRead.Unlock()
+	if bridge {
 		v += "." + deadState()
 	}
 	return v
+}
+
+// hubRead is library.json's last read for the Version, kept while the
+// file is the same one (library.json is written by a rename, so a save
+// is another file) with the same size and time: the Version is asked
+// every 2 s while a client holds the hub's event stream, and reading the
+// whole file each time was ~1.5 MB of a live idle gateway's 5 minutes.
+var hubRead struct {
+	sync.Mutex
+	p      string
+	fi     os.FileInfo
+	sum    uint64
+	bridge bool
+	gen    int64
+	v      string // without deadState
 }
 
 // deadEvery is how long gateway.OwnDeadState is kept for the Version.
