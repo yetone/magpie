@@ -218,6 +218,9 @@ func TestMissingModelReadOnceForMany(t *testing.T) {
 		}
 		return inner(ctx, p)
 	}
+	missingReads.Lock()
+	waitingBefore := missingReads.waiting
+	missingReads.Unlock()
 	// the first asks and goes away while the read runs
 	gone, cancel := context.WithCancel(context.Background())
 	first := make(chan bool)
@@ -236,6 +239,20 @@ func TestMissingModelReadOnceForMany(t *testing.T) {
 	cancel()
 	if <-first {
 		t.Fatal("a request that went away was told its read was done")
+	}
+	// the read ends only once all five wait on it: one that came after
+	// would find the model listed and rightly not wait
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		missingReads.Lock()
+		n := missingReads.waiting - waitingBefore
+		missingReads.Unlock()
+		if n == len(results) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d requests waited on the read", n, len(results))
+		}
+		time.Sleep(time.Millisecond)
 	}
 	close(held)
 	wg.Wait()
