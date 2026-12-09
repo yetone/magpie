@@ -100,7 +100,7 @@ func TestFlushSentAllocatesTheFile(t *testing.T) {
 	var most uint64
 	for i := range 4 {
 		sentFile.Lock()
-		sentFile.dirty = true
+		sentFile.dirty, sentFile.lost = true, true // the whole memo written
 		sentFile.Unlock()
 		var a, z runtime.MemStats
 		runtime.ReadMemStats(&a)
@@ -142,8 +142,32 @@ func BenchmarkFlushSent(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			sentFile.Lock()
-			sentFile.dirty = true
+			sentFile.dirty, sentFile.lost = true, true
 			sentFile.Unlock()
+			FlushSent()
+		}
+	})
+	// a turn's 10 new texts written after the whole memo was: what a
+	// write is while requests come
+	b.Run("add10", func(b *testing.B) {
+		sentFile.Lock()
+		sentFile.dirty, sentFile.lost = true, true
+		sentFile.Unlock()
+		FlushSent()
+		b.ReportAllocs()
+		i := 1 << 30
+		for b.Loop() {
+			sentMemo.Lock()
+			for range 10 {
+				i++
+				var k sentKey
+				binary.LittleEndian.PutUint64(k[:], uint64(i))
+				k[15] = 9
+				pl, _ := sentPlaces([]span{{start: i % 50, end: i%50 + 30, kind: "SECRET", by: ByRule, score: 1}})
+				sentAdd(k, pl)
+				sentChanged(k)
+			}
+			sentMemo.Unlock()
 			FlushSent()
 		}
 	})

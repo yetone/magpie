@@ -559,7 +559,7 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 	sp = find()
 	sentMemo.Lock()
 	if pl, ok := sentPlaces(sp); ok && sentAdd(sk, pl) {
-		sentChanged() // a text new to the file, written for the next start
+		sentChanged(sk) // a text new to the file, written for the next start
 	}
 	sentMemo.Unlock()
 	return sp
@@ -579,5 +579,8 @@ func resetSent() {
 	sentMemo.Lock()
 	defer sentMemo.Unlock()
 	sentMemo.cur, sentMemo.old = sentGen{}, sentGen{}
+	sentFile.Lock()
+	sentFile.fresh, sentFile.lost = nil, true // the file is written whole, without what was let go of
+	sentFile.Unlock()
 	resetKept()
 }
