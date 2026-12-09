@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
 	"runtime"
 	"testing"
 
@@ -47,6 +49,8 @@ func TestProvidersWrittenAsEncoded(t *testing.T) {
 	}
 }
 
+const providersWriteAllocEnv = "MAGPIE_TEST_PROVIDERS_WRITE_ALLOC"
+
 // Each poll of the Providers page encoded the answer whole, growing a
 // buffer to its size: 27 MB of what forty polls allocated. Each provider
 // is encoded alone now.
@@ -54,6 +58,19 @@ func TestProvidersWriteGrowsNoBufferItsSize(t *testing.T) {
 	if raceOn {
 		t.Skip("-race: sync.Pool drops what it holds, so allocations are not what a build allocates")
 	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), self, "-test.run=^$", "-test.count=1")
+	cmd.Env = append(os.Environ(), providersWriteAllocEnv+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("allocating the answer in its own process: %v\n%s", err, out)
+	}
+}
+
+// Measure before the package's fixtures and background tasks start.
+func providersWriteAllocChild() int {
 	s := bigProviders()
 	w := &sinkWriter{}
 	writeProvidersJSON(w, s) // json's encoders, warmed
@@ -72,8 +89,10 @@ func TestProvidersWriteGrowsNoBufferItsSize(t *testing.T) {
 		all += m1.TotalAlloc - m0.TotalAlloc
 	}
 	if per := int(all) / runs; per > size/2 {
-		t.Fatalf("writing a %d-byte answer allocated %d bytes, want under half its size", size, per)
+		fmt.Fprintf(os.Stderr, "writing a %d-byte answer allocated %d bytes, want under half its size\n", size, per)
+		return 1
 	}
+	return 0
 }
 
 // The sum writeProvidersJSON takes while writing is the one keepProviders

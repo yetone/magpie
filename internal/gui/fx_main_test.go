@@ -30,6 +30,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv(stateWriteAllocEnv) != "" {
 		os.Exit(stateWriteAllocChild())
 	}
+	// started by TestProvidersWriteGrowsNoBufferItsSize, the same way
+	if os.Getenv(providersWriteAllocEnv) != "" {
+		os.Exit(providersWriteAllocChild())
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err == nil {
 		addr := l.Addr().String()
