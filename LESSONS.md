@@ -889,6 +889,25 @@ too.**
 
 ## Concurrency and tests
 
+**A check that reads a value and then how much of the work that value
+holds reads both under the lock that moves them.**
+- The near-cap check read an account's usage, then how many turns that
+  reading held (lanes.inReading). A turn near the cap read the usage
+  again and raised that count outside the check's lock. Another
+  session's check, landing between its two reads, paired 80% with the
+  7 turns that only 88% held. It saw room that wasn't there and let an
+  eighth four-point turn in, to 92% of a 90% cap. That is #9237 at /6,
+  three days after e4f8532fcc fixed /3 of the same test by another
+  route. The trace caught the torn pair at once; logging by hand hid
+  it, and so did fresh processes. readTold now counts under the check.
+- The first test for the fix slowed the usage read to widen the gap.
+  It stayed green with the lock taken out by hand, so it guarded
+  nothing. The test that stayed holds the check after it has read the
+  usage, and is red at once without the lock.
+- When a fix closes a flake, ask what other interleaving reaches the same
+  wrong pair before closing the issue.
+- Seen 1× (2026-12-10).
+
 **Randomness added to a timing decision is a variable a test can set, and
 the tests run each order it can pick.**
 - 1e01bcfa52 (12-07) spread each overload rest ±20% at random, so two
