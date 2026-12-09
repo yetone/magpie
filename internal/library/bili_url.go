@@ -307,11 +307,15 @@ func keepBiliServe(ctx context.Context) {
 		biliServer.ctx = ctx
 	}
 	biliServer.Unlock()
-	if !biliURLOn(detected()) {
-		return
-	}
+	// bili's path first: it is kept (proc.FindTools, biliOwn), while
+	// which agents go through bili is every agent detected again and
+	// Grok's whole config parsed, ~1.7 MB each 30 s tick, for the many
+	// who never installed bili.
 	bin := biliPath()
 	if bin == "" {
+		return
+	}
+	if !biliURLOn(detected()) {
 		return
 	}
 	if biliServing() {
