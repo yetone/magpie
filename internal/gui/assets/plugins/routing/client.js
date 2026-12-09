@@ -7791,7 +7791,28 @@ function routingPage(part) {
   // what a button opens at the list's top, from the title bar or the held
   // toolbar, is brought into sight
   const gAway = () => gDocked || (!document.body.classList.contains("side-nav") && gHead.classList.contains("stuck"));
-  const gReveal = (e) => { if (gAway() && window.scrollOnPurpose?.(e)) gView().scrollTo({ top: 0, behavior: still() ? "auto" : "smooth" }); };
+  // The box opens as the page goes up to it, and WebKit's scroll anchoring
+  // held the groups under it in place: the page stopped short of the top,
+  // further down than it started, the box out of sight (#9385). Anchoring
+  // is off till the page is at its top or the reader takes the scroll.
+  let gRevealDone = null;
+  const gReveal = (e) => {
+    if (!gAway() || !window.scrollOnPurpose?.(e)) return;
+    gRevealDone?.();
+    const v = gView(), was = v.style.overflowAnchor, took = ["wheel", "pointerdown", "keydown", "touchstart"];
+    const done = () => {
+      if (gRevealDone === done) gRevealDone = null;
+      v.style.overflowAnchor = was;
+      v.removeEventListener("scroll", atTop);
+      for (const k of took) v.removeEventListener(k, done);
+    };
+    const atTop = () => { if (v.scrollTop <= 0) done(); };
+    gRevealDone = done;
+    v.style.overflowAnchor = "none";
+    v.addEventListener("scroll", atTop, { passive: true });
+    for (const k of took) v.addEventListener(k, done, { passive: true });
+    v.scrollTo({ top: 0, behavior: still() ? "auto" : "smooth" });
+  };
   const SPARK = "M7 2.5l1.2 3.3 3.3 1.2-3.3 1.2L7 11.5 5.8 8.2 2.5 7l3.3-1.2zM12.5 10v4M10.5 12h4";
   const GLOBE = "M13.5 8a5.5 5.5 0 1 1-11 0a5.5 5.5 0 1 1 11 0M2.5 8h11M8 2.5c1.5 1.6 2.2 3.4 2.2 5.5S9.5 11.9 8 13.5M8 2.5C6.5 4.1 5.8 5.9 5.8 8s.7 3.9 2.2 5.5";
   const ROUTE_OPTS = [["", "Quota first"], ["order", "In order"], ["drain", "Until used up"], ["pace-drain", "Before expiry, one by one"], ["rotate", "In turn"], ["usage", "Least used first"], ["pace", "Use before expiry"], ["free", "Free first"], ["fast", "Speed first"]];
