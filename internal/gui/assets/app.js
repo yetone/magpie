@@ -15596,6 +15596,8 @@ function scrollCloses(box, e) {
 // in turn, menu kept open; live: choose after each tick). Several with an
 // item of go: true are chosen by that item alone, a click elsewhere
 // choosing nothing (the Library's Bring in, its agents ticked first).
+// An item with off: true is greyed and can't be picked, its note saying
+// why (an agent that can't take a found hook, #9245).
 // placeMenu puts an app menu under its anchor, or over it, or where there
 // is more room, scrolling inside itself (#1437)
 function placeMenu(box, anchor, align = "left", dx = 0, at) {
@@ -15653,6 +15655,7 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
   const items = opts.map((o) => {
     const b = el("button", "pm-item" + (o.group ? " pm-group" : o.go ? " pm-go" : ""));
     b.type = "button";
+    b.disabled = !!o.off;
     if (o.title) b.title = o.title;
     b.setAttribute("role", o.go ? "menuitem" : o.group || multi && o.v && o.v !== "\x00" || typeof o.ticked === "boolean" ? "menuitemcheckbox" : "menuitemradio");
     const words = el("span", "pm-words");
@@ -15698,7 +15701,8 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
     if (scrollCloses(box, e)) closeProtoMenu();
   };
   const keys = (e) => {
-    const shown = filter ? items.filter((b) => !b.hidden) : items;
+    // an item that is off can't take the focus: the arrows go past it
+    const shown = items.filter((b) => !b.hidden && !b.disabled);
     const i = shown.indexOf(document.activeElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       stepFocus(e, shown, i);

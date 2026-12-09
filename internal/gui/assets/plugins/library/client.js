@@ -6898,7 +6898,7 @@ magpie.plugin("library", (ctx) => {
     const a = agentOf(f.agent);
     if (a) { const i = agentIcon(a.icon); i.title = a.name; have.append(i); }
     row.append(glyph(GLYPH.hook), who, have);
-    const b = button(t("Bring in"), "action", () => change("hooks/import", { names: [f.key] }, t("{name} is in the library now", { name: f.hook.name })));
+    const b = button(t("Bring in"), "action", (e, b) => bringInMenu(b, "hooks", [f]));
     if (f.hook) {
       b.title = f.joins ? t("It is {name} of the library: {agent} is ticked for it", { name: f.joins, agent: a?.name || f.agent })
         : t("Keeps it in the library as {name}: {agent} goes on running it, and you can give it to the others", { name: f.hook.name, agent: a?.name || f.agent });
@@ -12420,39 +12420,43 @@ magpie.plugin("library", (ctx) => {
   // Twins (one skills folder or MCP file) are one line, named as their
   // chip is; an agent not chosen on the Agents page is listed only when
   // it has them, or no agent is chosen. A click outside brings in nothing.
+  // A found hook (#9245) is its agent's, and the library hook's it joins;
+  // an agent that can't take it is greyed, saying why, as its chip is.
   function bringInMenu(b, kind, found) {
     if (changing || !found.length) return;
-    const skills = kind === "skills", items = skills ? found : found.map((f) => f.server);
-    const has = (it) => skills ? [...it.agents, ...(it.copies || [])] : it.agents || [];
-    const all = skills ? skillAgents() : mcpAgents(), seen = new Set(), opts = [], add = [];
+    const skills = kind === "skills", hooks = kind === "hooks", items = skills || hooks ? found : found.map((f) => f.server);
+    const has = (it) => skills ? [...it.agents, ...(it.copies || [])] : hooks ? [it.agent, ...(lib.hooks || []).find((h) => h.name === it.joins)?.agents || []] : it.agents || [];
+    const all = skills ? skillAgents() : hooks ? hookAgents() : mcpAgents(), seen = new Set(), opts = [], add = [];
     for (const a of all) {
       if (seen.has(a.id)) continue;
       const ids = [a.id, ...(a.twins || []).filter((id) => all.some((x) => x.id === id))];
       for (const id of ids) seen.add(id);
-      if (!skills && !items.some((s) => reaches(s)(a))) continue;
+      if (!skills && !hooks && !items.some((s) => reaches(s)(a))) continue;
       const name = ids.map(nameOf).reduce((m, x) => (x.length < m.length ? x : m));
+      const no = hooks && items.map((f) => hookBlocked(f.hook)(a)).find(Boolean);
       if (items.every((it) => ids.some((id) => has(it).includes(id)))) opts.push({ v: "\x00", ticked: true, name, literalName: true, note: "" });
-      else add.push({ a, o: { v: a.id, ids, name, literalName: true, note: "" } });
+      else add.push({ a, o: no ? { v: "\x00", ticked: false, off: true, name, literalName: true, note: no } : { v: a.id, ids, name, literalName: true, note: "" } });
     }
     const listed = chosenOf(add.map((x) => x.a));
     opts.push(...add.filter((x) => listed.includes(x.a)).map((x) => x.o));
     opts.push({ v: "\x02", go: true, always: true, name: t("Bring in"), literalName: true, note: "" });
-    openProtoMenu(b, opts, [], (ids) => bringIn(kind, items.map((x) => x.name), ids.flatMap((v) => opts.find((o) => o.v === v).ids), opts.filter((o) => o.ticked || ids.includes(o.v)).map((o) => o.name), b),
+    openProtoMenu(b, opts, [], (ids) => bringIn(kind, items.map((x) => hooks ? x.hook.name : x.name), ids.flatMap((v) => opts.find((o) => o.v === v).ids), opts.filter((o) => o.ticked || ids.includes(o.v)).map((o) => o.name), b, hooks && items.map((f) => f.key)),
       "Agents", "", "right", false, opts.length > 9 ? "Find an agent" : "");
   }
 
   // brought into the library, then given to the agents ticked, each agent
   // the ones it can be (a skill it reads itself from ~/.agents/skills is
   // left as it is). One that couldn't be brought in is said, stays in the
-  // agents' list, and isn't given.
-  async function bringIn(kind, names, agents, who, b) {
+  // agents' list, and isn't given. Hooks are brought in by their keys
+  // (all of them or none), and given by the names they have then.
+  async function bringIn(kind, names, agents, who, b, keys) {
     if (changing) return;
     const skills = kind === "skills", one = names.length === 1;
     changing = true;
     b.disabled = true;
     saving(b, t("Bringing in…"));
     try {
-      let v = await api("library/" + kind + "/" + (one ? "import" : skills ? "import-all" : "import-some"), one ? { name: names[0] } : { names });
+      let v = await api("library/" + kind + "/" + (one || keys ? "import" : skills ? "import-all" : "import-some"), keys ? { names: keys } : one ? { name: names[0] } : { names });
       take(v);
       const first = v.result || {}, no = first.unimported || [];
       const what = (p) => p.what.replace(/^(skill|mcp):/, "");

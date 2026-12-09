@@ -2,7 +2,12 @@
 // @InkCoalW on X: read and manage the hooks an agent already runs, and
 // clean them up. The Hooks tab lists them "In your agents", under the
 // library's own: each with its event and matcher, its command, its agent
-// and the file it is in. Bring in posts hooks/import with its key; one
+// and the file it is in. Bring in asks which agents get it (#9245), as
+// skills and servers do: the app menu of the agents, its own agent ticked
+// and kept so, one that can't take hooks greyed with the reason, Bring in
+// at its foot. That posts hooks/import with its key, then
+// hooks/agents-some with the agents ticked; with none ticked the import
+// alone, and a click outside posts nothing. One
 // the library can't keep as written (two commands, a prompt hook) has
 // Bring in greyed, saying why, and can still be removed. Remove asks
 // first, says the file is copied to the backups, and posts
@@ -23,6 +28,7 @@ const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skill
 const HOOK_AGENTS = [
   { id: "claude", file: `${HOME}/.claude/settings.json`, events: ["PreToolUse", "PostToolUse", "Notification", "Stop"] },
   { id: "codex", file: `${HOME}/.codex/hooks.json`, events: ["PreToolUse", "PostToolUse", "Stop"] },
+  { id: "goose", no: true },
 ];
 const FOUND = () => [
   { key: "k-say", agent: "claude", event: "Stop", commands: ["say done"], file: `${HOME}/.claude/settings.json`, hook: { name: "say", event: "turn-end", command: "say done", agents: ["claude"] } },
@@ -31,7 +37,7 @@ const FOUND = () => [
 ];
 const lib = (state) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-  agents: [agent("claude", "Claude Code"), agent("codex", "Codex")],
+  agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("goose", "Goose")],
   instructions: { agents: [] }, servers: [], skills: [], foundServers: [], projects: [], foundSkills: [], problems: [],
   hooks: state.hooks, hookAgents: HOOK_AGENTS, foundHooks: state.found,
 });
@@ -61,6 +67,9 @@ function server(lang, state, posts) {
         const f = state.found.find((x) => body.names.includes(x.key));
         state.hooks = [...state.hooks, f.hook];
         state.found = state.found.filter((x) => !body.names.includes(x.key));
+      }
+      if (what === "hooks/agents-some") {
+        state.hooks = state.hooks.map((h) => (body.names.includes(h.name) ? { ...h, agents: [...new Set([...h.agents, ...body.agents])] } : h));
       }
       if (what === "hooks/remove-found") state.found = state.found.filter((x) => !body.names.includes(x.key));
       return json({ ...lib(state), result: { changed: ["claude"] } });
@@ -140,10 +149,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-foundhook").length === 1);
         assert.deepEqual(posts.at(-1), { what: "hooks/remove-found", body: { names: ["k-two"] } });
 
-        // bringing one in posts its key, and it is the library's after
-        await say.getByRole("button", { name: w("Bring in"), exact: true }).click();
+        // Bring in asks which agents get it; a click outside posts nothing
+        const bring = say.getByRole("button", { name: w("Bring in"), exact: true });
+        const menu = page.locator(".proto-menu");
+        await bring.click();
+        await menu.waitFor();
+        assert.equal((await menu.locator(".pm-head").textContent()).trim(), w("Agents"));
+        const ticks = () => menu.locator(".pm-item").evaluateAll((es) => es.map((e) => (e.disabled ? "off " : "") + (e.getAttribute("aria-checked") === "true" ? "✓ " : "") + e.querySelector(".pm-name").textContent));
+        assert.deepEqual(await ticks(), ["✓ Claude Code", "Codex", "off Goose", w("Bring in")]);
+        const goose = menu.locator(".pm-item", { hasText: "Goose" });
+        assert.equal((await goose.locator(".pm-note").textContent()).trim(), w("{agent} has no hooks magpie can write", { agent: "Goose" }));
+        const r = await menu.boundingBox(), vw = page.viewportSize().width;
+        assert(r.x >= 0 && r.x + r.width <= vw + 0.5, `the menu runs off the window: ${JSON.stringify(r)}`);
+        // the arrows go past the greyed agent, from Codex to Bring in (the
+        // pointer out of the way: a row under it takes the focus)
+        await page.mouse.move(1, 1);
+        await menu.locator(".pm-item", { hasText: "Codex" }).focus();
+        await page.keyboard.press("ArrowDown");
+        assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("pm-go")), true, "the arrows stopped at the greyed agent");
+        await page.mouse.click(2, 2);
+        await page.waitForTimeout(150);
+        assert.equal(await menu.count(), 0);
+        assert.equal(posts.length, 1, "a click outside brought it in");
+
+        // brought in, and given to Codex in the same step (in zh and ja
+        // nothing is ticked: the import alone, as Bring in was before)
+        const give = !["zh", "ja"].includes(lang);
+        await bring.click();
+        await menu.waitFor();
+        await menu.locator(".pm-item", { hasText: "Claude Code" }).click();
+        if (give) await menu.locator(".pm-item", { hasText: "Codex" }).click();
+        assert.deepEqual(await ticks(), ["✓ Claude Code", give ? "✓ Codex" : "Codex", "off Goose", w("Bring in")]);
+        assert.equal(posts.length, 1, "a tick posted");
+        await menu.locator(".pm-go").click();
         await page.waitForFunction(() => !document.querySelector("#view-library .lib-foundhook"));
-        assert.deepEqual(posts.at(-1), { what: "hooks/import", body: { names: ["k-say"] } });
+        await page.locator("#status").filter({ hasText: give ? w("{name} is in the library now, for {agents}", { name: "say", agents: "Claude Code, Codex" }) : w("{name} is in the library now", { name: "say" }) }).waitFor();
+        assert.deepEqual(posts.slice(1), [
+          { what: "hooks/import", body: { names: ["k-say"] } },
+          ...(give ? [{ what: "hooks/agents-some", body: { names: ["say"], agents: ["codex"], on: true } }] : []),
+        ]);
+        assert.deepEqual(state.hooks.find((h) => h.name === "say").agents, give ? ["claude", "codex"] : ["claude"]);
         assert.equal(await page.locator("#view-library .lib-hook .name").first().textContent(), "say");
         assert.equal(await page.locator("#view-library .lib-foundhookhead").count(), 0, "with none found, no heading");
         assert.deepEqual(errors, []);
