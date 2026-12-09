@@ -51,10 +51,11 @@ func forgetGoneSeen() {
 
 // keepGone keeps the calls of the cached sessions not listed (on) whose
 // files are surely gone: each orphan shard in root (shards are the listed
-// ones') and each packed session. It gives the orphan shards whose calls
-// couldn't be kept, for the sweep to leave until the next.
+// ones') and each packed session. It gives the orphan shards and the packs
+// whose calls couldn't be kept, by name, for the sweep to leave until the
+// next: a pack swept with them took the only copy (#9585, ManTouMT).
 func keepGone(root string, on map[string]struct{}, shards map[string]bool) (hold map[string]bool) {
-	type gone struct{ path, agent, shard string }
+	type gone struct{ path, agent, shard, pack string }
 	var all []gone
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
@@ -66,28 +67,29 @@ func keepGone(root string, on map[string]struct{}, shards map[string]bool) (hold
 			continue
 		}
 		if surelyGone(path, agent) {
-			all = append(all, gone{path, agent, e.Name()})
+			all = append(all, gone{path: path, agent: agent, shard: e.Name()})
 		}
 	}
 	callPacks.Lock()
 	packsFor(root)
-	var packed []string
+	var packed []gone
 	goneMu.Lock()
-	for p := range callPacks.byPath {
+	for p, r := range callPacks.byPath {
 		if _, listed := on[p]; !listed && !goneSeen[p] {
 			goneSeen[p] = true
-			packed = append(packed, p)
+			packed = append(packed, gone{path: p, pack: r.file})
 		}
 	}
 	goneMu.Unlock()
 	callPacks.Unlock()
-	for _, p := range packed {
-		b, ok := packedCalls(p)
+	for _, g := range packed {
+		b, ok := packedCalls(g.path)
 		if !ok {
 			continue
 		}
-		if _, agent := frameHead(bytes.NewReader(b)); surelyGone(p, agent) {
-			all = append(all, gone{path: p, agent: agent})
+		if _, agent := frameHead(bytes.NewReader(b)); surelyGone(g.path, agent) {
+			g.agent = agent
+			all = append(all, g)
 		}
 	}
 	if len(all) == 0 {
@@ -110,6 +112,9 @@ func keepGone(root string, on map[string]struct{}, shards map[string]bool) (hold
 				hold[g.shard] = true
 			} else {
 				delete(goneSeen, g.path) // tried again on the next sweep
+				if g.pack != "" {
+					hold[filepath.Base(g.pack)] = true // and read from its pack then
+				}
 			}
 		}
 		goneMu.Unlock()

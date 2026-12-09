@@ -205,7 +205,7 @@ func pruneCalls(files []file) {
 	}
 	// what a file gone on its own held stays in Usage (kept_gone.go)
 	hold := keepGone(root, on, shards)
-	sweepCallPacks(root, on)
+	sweepCallPacks(root, on, hold)
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		if e.IsDir() || hold[e.Name()] {
