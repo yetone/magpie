@@ -179,7 +179,9 @@
       for (const a of b.getAnimations()) a.cancel();
     }
     b.setAttribute("aria-label", g.name || g.id);
-    // once for each reading of the row whose figure the evidence's isn't
+    // once for each reading of the row whose figure the evidence's isn't:
+    // its sums, its calls, or its calls of no known price, which add to
+    // no sum (ManTouMT, #9323)
     const p = b.proof;
     if (b.dataset.state !== "loading" && b.forRow !== g && (!p || p.cost !== g.cost || p.alone !== g.alone || p.calls !== g.calls || (p.unpriced || 0) !== (g.unpriced || 0))) {
       b.forRow = g;

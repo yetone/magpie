@@ -78,7 +78,7 @@ const words = {
   de: { model: "Modell", at: "Mit m-dear", diff: "Differenz", total: "Gesamt", latest: "Letzte Aufrufe", none: "1 Aufruf hatte keinen bekannten Preis und wird nicht gezählt.", lead: "zum Preis von m-dear (Dear): $5 Eingabe, $25 Ausgabe, $0.5 Cache-Lesen, $6.25 Cache-Schreiben pro 1M Tokens." },
 };
 
-function serve(lang, web, asked) {
+function serve(lang, web, asked, data = { saved, proofs }) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -93,11 +93,11 @@ function serve(lang, web, asked) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
-    if (url.pathname === "/api/groups/saved") return json(saved);
+    if (url.pathname === "/api/groups/saved") return json(data.saved);
     if (url.pathname === "/api/groups/saved/proof") {
       const g = url.searchParams.get("group");
       asked.push(g + " " + url.searchParams.get("period"));
-      return proofs[g] ? json(proofs[g]) : r.fulfill({ status: 404, body: "no such group" });
+      return data.proofs[g] ? json(data.proofs[g]) : r.fulfill({ status: 404, body: "no such group" });
     }
     if (url.pathname === "/api/window/fit") return r.fulfill({ status: 204 });
     if (url.pathname === "/api/usage/quotas") return json([]);
@@ -112,7 +112,7 @@ function serve(lang, web, asked) {
 // the page's boot under the whole suite's load (#3478)
 const boot = 15000;
 
-async function open(t, engine, { lang = "en", width = 1280, motion = "reduce", name = "" } = {}) {
+async function open(t, engine, { lang = "en", width = 1280, motion = "reduce", name = "", data } = {}) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: motion })).newPage();
   t.after(async () => {
@@ -126,7 +126,7 @@ async function open(t, engine, { lang = "en", width = 1280, motion = "reduce", n
   page.setDefaultNavigationTimeout(60000);
   const errors = [], asked = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, width < 600, asked));
+  await page.route("**/*", serve(lang, width < 600, asked, data));
   await page.goto("http://magpie.test/?view=groups");
   return { page, errors, asked };
 }
@@ -231,6 +231,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+
+  test(`${engine}: a call of no known price since the evidence was read reads it again (#9323)`, async (t) => {
+    // the row's next reading differs from the evidence's in its unpriced
+    // calls alone: a call of no known price adds to no sum
+    const data = { saved: structuredClone(saved), proofs: structuredClone(proofs) };
+    const { page, errors, asked } = await open(t, engine, { data });
+    const hero = page.locator("#view-groups .sv-hero");
+    await hero.locator(".sv-group").first().waitFor({ timeout: boot });
+    await settled(page);
+    await hero.locator('.sv-group[data-id="mix"]').click();
+    const proof = hero.locator(".sv-proof");
+    await proof.locator(".sv-pmembers").waitFor();
+    assert.equal(await proof.locator(".sv-pnote").textContent(), words.en.none);
+    data.saved.unpriced = 2;
+    data.saved.groups[0].unpriced = 2;
+    data.proofs.mix.unpriced = 2;
+    data.proofs.mix.members[2].unpriced = 2;
+    // the next reading, a minute on
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 61e3;
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-proof .sv-pnote")?.textContent === "2 calls had no known price and are not counted.");
+    assert.deepEqual(asked, ["mix 30d", "mix 30d"]);
+    assert.equal((await cells(proof.locator(".sv-pmembers tbody tr")))[2][2], "2");
+    assert.deepEqual(errors, []);
+  });
 
   test(`${engine}: with motion on, the evidence glides open from nothing and shut, a little faster, and is gone after`, async (t) => {
     const { page, errors } = await open(t, engine, { motion: "no-preference", name: "-motion" });
