@@ -43,6 +43,10 @@ function serve(lang, state) {
     }
     if (url.pathname === "/api/usage/quotas") return json(state.cards);
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
+    // what the page posts on its own is not what is pressed: the window in
+    // use (update/using, 10c4dc109) and the Claude editor's way-out lookup
+    // as it opens (egress/check, 1be8e1512)
+    if (url.pathname === "/api/update/using" || url.pathname === "/api/egress/check") return json({});
     if (url.pathname.startsWith("/api/")) {
       assert.equal(route.request().method(), "GET", `unexpected mutation: ${url.pathname}`);
       return json({});
