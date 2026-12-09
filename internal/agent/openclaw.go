@@ -102,12 +102,20 @@ func openClawTilde(p, home string) string {
 	return p
 }
 
-// openClawPaths are OpenClaw's state folder and its openclaw.json.
+// openClawPaths are OpenClaw's state folder and its openclaw.json. In a
+// WSL distro, whose variables magpie can't read, they are ~/.openclaw's,
+// opened where a link there leads (place.join).
 func openClawPaths(at place) (dir, path string) {
 	home := openClawHome(at)
-	dir = filepath.Join(home, ".openclaw")
+	under := func(name string) string {
+		if home == at.home {
+			return at.join(name)
+		}
+		return filepath.Join(home, name)
+	}
+	dir = under(".openclaw")
 	if p := strings.TrimSpace(at.getenv("OPENCLAW_PROFILE")); p != "" && !strings.EqualFold(p, "default") && openClawProfile.MatchString(p) {
-		dir = filepath.Join(home, ".openclaw-"+p)
+		dir = under(".openclaw-" + p)
 	}
 	if d := strings.TrimSpace(at.getenv("OPENCLAW_STATE_DIR")); d != "" {
 		dir = openClawTilde(d, home)
@@ -258,9 +266,12 @@ func openClawAt(at place) *Agent {
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
+		made := false
 		if raw == nil {
 			// OpenClaw keeps its folder to its user (io.write.ts), and the
 			// file holds keys
+			_, err := os.Stat(filepath.Dir(path))
+			made = errors.Is(err, fs.ErrNotExist)
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				return err
 			}
@@ -268,7 +279,20 @@ func openClawAt(at place) *Agent {
 				return err
 			}
 		}
-		return edit.WriteAtomic(path, out)
+		if err := edit.WriteAtomic(path, out); err != nil {
+			return err
+		}
+		// in a distro a file written through \\wsl.localhost comes out
+		// 0644, a folder 0755, whatever magpie asks for; OpenClaw writes
+		// them 0600 and 0700, and its security audit calls a config others
+		// can read critical
+		if at.chmod != nil {
+			if made {
+				at.chmod(filepath.Dir(path))
+			}
+			return at.chmod(path)
+		}
+		return nil
 	}
 	// wire writes magpie's provider and its models, the user's own keys in
 	// it left as they are, and with model, if given, makes it the primary;
@@ -386,6 +410,7 @@ func openClawAt(at place) *Agent {
 		// the objects magpie made, where nothing else is in them now,
 		// deepest first; and the file, where magpie made it and it is
 		// left empty
+		trimmed := false
 		for i := len(was.Made) - 1; i >= 0; i-- {
 			k := was.Made[i]
 			if strings.HasSuffix(k, "[]") {
@@ -395,12 +420,17 @@ func openClawAt(at place) *Agent {
 				if err := edit.DelJSON(path, k); err != nil {
 					return err
 				}
+				trimmed = true
 			}
 		}
 		if was.File {
 			if r := read(); r.IsObject() && len(r.Map()) == 0 {
 				return os.Remove(path)
 			}
+		}
+		// written again through \\wsl.localhost, 0644 like patch's
+		if trimmed && at.chmod != nil {
+			return at.chmod(path)
 		}
 		return nil
 	}

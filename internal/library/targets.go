@@ -1168,7 +1168,7 @@ func wslOpened(t *Target) {
 var ownFolder = map[string]bool{
 	"hermes": true, "omp": true, "opencode": true, "mimocode": true, "droid": true,
 	"grok": true, "kigi": true, "commandcode": true, "atomcode": true, "qoder": true, "qoder-cn": true,
-	"minimax-code": true, "fx": true, "dsh": true, "qwen": true,
+	"minimax-code": true, "fx": true, "dsh": true, "qwen": true, "openclaw": true,
 }
 
 // wslOwnFolder is the target of a, an agent in a running WSL distro that

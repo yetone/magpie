@@ -74,3 +74,40 @@ func TestWSLOwnFolderTargets(t *testing.T) {
 		t.Error("the Windows program was given to hermes@wsl")
 	}
 }
+
+// OpenClaw in a distro (EKvan on Discord) is given MCP servers in the
+// distro's ~/.openclaw/openclaw.json, its own settings kept, and never a
+// Windows program.
+func TestWSLOpenClawTarget(t *testing.T) {
+	sandbox(t)
+	root := t.TempDir()
+	h := filepath.Join(root, "home", "me")
+	cfg := filepath.Join(h, ".openclaw", "openclaw.json")
+	write(t, cfg, `{"agents":{"defaults":{"model":{"primary":"anthropic/claude-sonnet-4"}}}}`+"\n")
+	t.Cleanup(agent.FakeWSL(map[string]string{
+		"Ubuntu": "home:/home/me\ndir:.openclaw\nbin:openclaw /home/me/.local/bin/openclaw\n",
+	}, map[string]string{"Ubuntu": root}))
+
+	const oc = "openclaw@wsl:Ubuntu"
+	tg := targetByID(oc)
+	if tg == nil {
+		t.Fatalf("%s isn't a target: %v", oc, ids(Targets()))
+	}
+	if tg.MCP == nil || tg.MCP.Path != cfg || tg.MCP.Format != fmtOpenClaw || !tg.MCP.WSL || tg.MCP.Distro != "Ubuntu" || tg.Agent.ID != oc {
+		t.Fatalf("%+v (mcp %+v)", tg, tg.MCP)
+	}
+	ok(t)(SaveServer("", Server{Name: "fetch", Transport: "stdio", Command: "uvx", Args: []string{"mcp-server-fetch"}, Agents: []string{oc}}))
+	if s := read(t, cfg); !strings.Contains(s, `"fetch"`) || !strings.Contains(s, "uvx") || !strings.Contains(s, "anthropic/claude-sonnet-4") {
+		t.Errorf("openclaw@wsl openclaw.json:\n%s", s)
+	}
+	if _, err := os.Stat(filepath.Join(home(), ".openclaw")); !os.IsNotExist(err) {
+		t.Errorf("this machine's OpenClaw got it: %v", err)
+	}
+	res, err := SaveServer("", Server{Name: "win", Transport: "stdio", Command: `C:\Program Files\nodejs\npx.cmd`, Args: []string{"x"}, Agents: []string{oc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) != 1 || res.Problems[0].Agent != oc || strings.Contains(read(t, cfg), "npx") {
+		t.Errorf("the Windows program went to openclaw@wsl: %+v\n%s", res.Problems, read(t, cfg))
+	}
+}
