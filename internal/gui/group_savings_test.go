@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -318,7 +319,7 @@ func TestRoutingSavedProof(t *testing.T) {
 		if pr.ID != "mix" || pr.Name != "Mix" || pr.Period != c.period || pr.Cost != g.Cost || pr.Alone != g.Alone || pr.Calls != g.Calls || pr.Unpriced != g.Unpriced {
 			t.Fatalf("%s: the proof %+v, the row %+v", c.period, pr, g)
 		}
-		if pr.Member != "dear/m-dear" || pr.MemberName != "m-dear" || pr.MemberProvider != "dear" || pr.Price != (proofPrice{Input: 5, Output: 25, CacheRead: 0.5, CacheWrite: 6.25}) {
+		if pr.Member != "dear/m-dear" || pr.MemberName != "m-dear" || pr.MemberProvider != "dear" || pr.Price != (proofPrice{Input: 5, Output: 25, CacheRead: 0.5, CacheWrite: 6.25, CacheWrite1h: 6.25}) {
 			t.Fatalf("%s: the priciest %q %q %q %+v", c.period, pr.Member, pr.MemberName, pr.MemberProvider, pr.Price)
 		}
 		cost, alone, calls, unpriced := 0.0, 0.0, 0, 0
@@ -340,7 +341,7 @@ func TestRoutingSavedProof(t *testing.T) {
 		if !near(cost, g.Cost) || !near(alone, g.Alone) || calls != g.Calls || unpriced != g.Unpriced {
 			t.Fatalf("%s: members sum to %v / %v, %d calls, %d unpriced; the row %+v", c.period, cost, alone, calls, unpriced, g)
 		}
-		if *pr.Members[0].Price != (proofPrice{Input: 1, Output: 2, CacheRead: 0.1, CacheWrite: 1.25}) {
+		if *pr.Members[0].Price != (proofPrice{Input: 1, Output: 2, CacheRead: 0.1, CacheWrite: 1.25, CacheWrite1h: 1.25}) {
 			t.Fatalf("%s: cheap's price %+v", c.period, *pr.Members[0].Price)
 		}
 		if len(pr.Recent) != c.recent {
@@ -373,5 +374,64 @@ func TestRoutingSavedProof(t *testing.T) {
 	}
 	if pr.Recent[0].Input != 1000+3*proofRecent-1 || pr.Recent[proofRecent-1].Input != 1000+2*proofRecent || pr.Calls != 2+3*proofRecent {
 		t.Fatalf("recent: first %+v last %+v, %d calls", pr.Recent[0], pr.Recent[proofRecent-1], pr.Calls)
+	}
+}
+
+// A call's 1-hour cache writes are in its evidence, with the rate they
+// are billed at, so its cost is worked out again from what the evidence
+// says alone (ManTouMT, #9328: 80K of 100K writes at the 1-hour rate,
+// which the proof left out, so its figures didn't add up to its costs). A
+// model with no 1-hour rate of its own bills them at the 5-minute one,
+// and its evidence says so.
+func TestSavedProofOneHourCacheWrites(t *testing.T) {
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name        string
+		cheap, dear catalog.Price
+		w1h         float64 // dear's rate for a 1-hour write
+	}{
+		{"own rate", catalog.Price{Input: 1, Output: 5, CacheRead: 0.1, CacheWrite: 1.25, CacheWrite1h: 2},
+			catalog.Price{Input: 2, Output: 10, CacheRead: 0.2, CacheWrite: 2.5, CacheWrite1h: 4}, 4},
+		{"5-minute rate", catalog.Price{Input: 1, Output: 5, CacheRead: 0.1, CacheWrite: 1.25},
+			catalog.Price{Input: 2, Output: 10, CacheRead: 0.2, CacheWrite: 2.5}, 2.5},
+	} {
+		// two calls, the second's 1-hour writes over its writes (as
+		// CostSplit bills them, no more than the writes)
+		calls := []usage.Record{
+			{Time: now.Add(-time.Hour), Provider: "cheap", Model: "m", Input: 100_000, Output: 5_000, CacheRead: 30_000, CacheWrite: 100_000, CacheWrite1h: 80_000},
+			{Time: now, Provider: "cheap", Model: "m", Input: 1_000, CacheWrite: 10_000, CacheWrite1h: 50_000},
+		}
+		var pr *savedProof
+		var s groupSaving
+		for _, r := range calls {
+			cost, alone := r.CostAt(c.cheap), r.CostAt(c.dear)
+			pr = pr.add(r, &c.cheap, cost, alone)
+			s.Calls++
+			s.Cost += cost
+			s.Alone += alone
+		}
+		s.Member = "dear/m"
+		pr.done("g", usage.Period("7d"), dear{name: "G", price: c.dear}, s)
+		if pr.Price.CacheWrite1h != c.w1h {
+			t.Fatalf("%s: the priciest's 1-hour rate %+v, want %v", c.name, pr.Price, c.w1h)
+		}
+		m := pr.Members[0]
+		if len(pr.Members) != 1 || m.CacheWrite != 110_000 || m.CacheWrite1h != 90_000 || m.Price == nil || m.Price.CacheWrite1h != c.cheap.OneHour() {
+			t.Fatalf("%s: member %+v", c.name, pr.Members)
+		}
+		// worked out from the evidence alone, it is the row's figure
+		at := func(p proofPrice, in, out, cr, cw, cw1h int) float64 {
+			return (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead +
+				float64(cw-cw1h)*p.CacheWrite + float64(cw1h)*p.CacheWrite1h) / 1e6
+		}
+		if cost, alone := at(*m.Price, m.Input, m.Output, m.CacheRead, m.CacheWrite, m.CacheWrite1h), at(pr.Price, m.Input, m.Output, m.CacheRead, m.CacheWrite, m.CacheWrite1h); !near(cost, s.Cost) || !near(alone, s.Alone) {
+			t.Fatalf("%s: the evidence says %v / %v, the row %v / %v", c.name, cost, alone, s.Cost, s.Alone)
+		}
+		for _, call := range pr.Recent {
+			if cost, alone := at(*m.Price, call.Input, call.Output, call.CacheRead, call.CacheWrite, call.CacheWrite1h), at(pr.Price, call.Input, call.Output, call.CacheRead, call.CacheWrite, call.CacheWrite1h); !near(cost, call.Cost) || !near(alone, call.Alone) {
+				t.Fatalf("%s: call %+v says %v / %v", c.name, call, cost, alone)
+			}
+		}
 	}
 }

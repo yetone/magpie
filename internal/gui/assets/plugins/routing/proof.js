@@ -44,25 +44,28 @@
     return tr;
   }
   const n = (v) => (v ? fmtN(v) : "0");
+  // the 1-hour writes, among the writes, billed at their own rate, are
+  // named apart wherever there are any (ManTouMT, #9328), so the cost can
+  // be worked out from what the table says
   const cacheOf = (m) => {
-    const cw = m.cache_write || 0, cw1h = m.cache_write_1h || 0;
-    const tip = cw1h > 0
-      ? t("Cache read") + " " + n(m.cache_read || 0) + " · " + t("Cache write (5m)") + " " + n(Math.max(0, cw - cw1h)) + " · " + t("Cache write (1h)") + " " + n(cw1h)
-      : t("Cache read") + " " + n(m.cache_read || 0) + " · " + t("Cache write") + " " + n(cw);
-    return [n((m.cache_read || 0) + cw), "num", tip];
+    const cw = m.cache_write || 0, h = m.cache_write_1h || 0;
+    const writes = h > 0 ? t("Cache write 5m") + " " + n(cw - h) + " · " + t("Cache write 1h") + " " + n(h) : t("Cache write") + " " + n(cw);
+    return [n((m.cache_read || 0) + cw), "num", t("Cache read") + " " + n(m.cache_read || 0) + " · " + writes];
   };
-  const cwRateText = (pr) => pr?.cache_write_1h > 0 && pr.cache_write_1h !== pr.cache_write
-    ? perM(pr.cache_write) + " (5m) / " + perM(pr.cache_write_1h) + " (1h)"
-    : perM(pr?.cache_write);
+  // a price per 1M tokens, the words' values: the 1-hour write's rate is
+  // said when the calls it is for have 1-hour writes
+  const rates = (pr) => ({ in: perM(pr?.input), out: perM(pr?.output), cr: perM(pr?.cache_read), cw: perM(pr?.cache_write), cw1h: perM(pr?.cache_write_1h ?? pr?.cache_write) });
   const nameOf = (m) => m.name || m.member;
 
   function fill(box, p) {
     box.drawnIn = inSum(1).join(" ");
     const dear = p.memberName || p.member;
     const at = t("At {model}", { model: dear });
-    const lead = el("p", "sv-plead", t("Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens.", {
-      model: dear + (p.memberProvider ? " (" + p.memberProvider + ")" : ""),
-      in: perM(p.price?.input), out: perM(p.price?.output), cr: perM(p.price?.cache_read), cw: cwRateText(p.price),
+    const oneHour = (p.members || []).some((m) => m.cache_write_1h > 0);
+    const lead = el("p", "sv-plead", t(oneHour
+      ? "Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} 5-minute cache write, {cw1h} 1-hour cache write per 1M tokens."
+      : "Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens.", {
+      model: dear + (p.memberProvider ? " (" + p.memberProvider + ")" : ""), ...rates(p.price),
     }));
     const tbl = el("table", "sv-ptbl sv-pmembers");
     tbl.append(head([[t("Model")], [t("In / out per 1M"), "num"], [t("Calls"), "num"], [t("Input"), "num"], [t("Output"), "num"], [t("Cache"), "num"], [t("Cost"), "num"], [at, "num"], [t("Difference"), "num"]]));
@@ -74,7 +77,7 @@
         body.append(row([name, ["—", "num"], [n(m.unpriced), "num"], ["—", "num"], ["—", "num"], ["—", "num"], ["—", "num", t(m.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: m.unpriced })], ["—", "num"], ["—", "num"]], "unpriced"));
         continue;
       }
-      const price = m.price ? [perM(m.price.input) + " / " + perM(m.price.output), "num", t("{in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens", { in: perM(m.price.input), out: perM(m.price.output), cr: perM(m.price.cache_read), cw: cwRateText(m.price) })] : ["—", "num"];
+      const price = m.price ? [perM(m.price.input) + " / " + perM(m.price.output), "num", t(m.cache_write_1h > 0 ? "{in} input, {out} output, {cr} cache read, {cw} 5-minute cache write, {cw1h} 1-hour cache write per 1M tokens" : "{in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens", rates(m.price))] : ["—", "num"];
       const less = m.alone - m.cost;
       body.append(row([name, price, [n(m.calls), "num"], [n(m.in), "num"], [n(m.out), "num"], cacheOf(m), [cents(m.cost), "num"], [cents(m.alone), "num"], [cents(less), "num" + (less >= 0.00005 ? " less" : "")]]));
     }

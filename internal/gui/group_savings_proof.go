@@ -39,7 +39,10 @@ type savedProof struct {
 // proofRecent is how many of a group's latest calls its evidence lists.
 const proofRecent = 20
 
-// proofPrice is a list price per million tokens.
+// proofPrice is a list price per million tokens. CacheWrite1h is what a
+// 1-hour cache write is billed at (catalog.Price.OneHour: the 5-minute
+// rate when the model has none of its own), so a call's cost can be
+// worked out again from what the proof says (ManTouMT, #9328).
 type proofPrice struct {
 	Input        float64 `json:"input"`
 	Output       float64 `json:"output"`
@@ -49,7 +52,7 @@ type proofPrice struct {
 }
 
 func priceOf(p catalog.Price) proofPrice {
-	return proofPrice{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, CacheWrite1h: p.CacheWrite1h}
+	return proofPrice{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, CacheWrite1h: p.OneHour()}
 }
 
 // proofMember is one member's calls in the period: Cost what they cost at
@@ -65,7 +68,7 @@ type proofMember struct {
 	Output       int         `json:"out"`
 	CacheRead    int         `json:"cache_read"`
 	CacheWrite   int         `json:"cache_write"`
-	CacheWrite1h int         `json:"cache_write_1h,omitempty"`
+	CacheWrite1h int         `json:"cache_write_1h,omitempty"` // of CacheWrite
 	Cost         float64     `json:"cost"`
 	Alone        float64     `json:"alone"`
 	Price        *proofPrice `json:"price"`
@@ -84,7 +87,7 @@ type proofCall struct {
 	Output       int       `json:"out"`
 	CacheRead    int       `json:"cache_read"`
 	CacheWrite   int       `json:"cache_write"`
-	CacheWrite1h int       `json:"cache_write_1h,omitempty"`
+	CacheWrite1h int       `json:"cache_write_1h,omitempty"` // of CacheWrite
 	Priced       bool      `json:"priced"`
 	Cost         float64   `json:"cost"`
 	Alone        float64   `json:"alone"`
@@ -103,6 +106,8 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		i = len(pr.Members) - 1
 	}
 	m := &pr.Members[i]
+	// the 1-hour writes as CostSplit bills them: no more than the writes
+	w1h := min(max(r.CacheWrite1h, 0), max(r.CacheWrite, 0))
 	if p == nil {
 		m.Unpriced++
 	} else {
@@ -111,7 +116,7 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		m.Output += r.Output
 		m.CacheRead += r.CacheRead
 		m.CacheWrite += r.CacheWrite
-		m.CacheWrite1h += r.CacheWrite1h
+		m.CacheWrite1h += w1h
 		m.Cost += cost
 		m.Alone += alone
 		if m.Price == nil || !r.Time.Before(m.last) {
@@ -120,8 +125,8 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		}
 	}
 	pr.Recent = append(pr.Recent, proofCall{Time: r.Time, Agent: r.Agent, Member: key,
-		Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h,
-		Priced: p != nil, Cost: cost, Alone: alone})
+		Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite,
+		CacheWrite1h: w1h, Priced: p != nil, Cost: cost, Alone: alone})
 	if len(pr.Recent) >= 4*proofRecent {
 		pr.latest() // keeps the slice small over a long period
 	}
