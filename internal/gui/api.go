@@ -2496,6 +2496,31 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// whether a plain open of magpie shows its window (OpenInTray; Alex on
+	// Discord): Settings › General › Advanced › Show window when magpie
+	// opens, read at the app's next start (plainOpenInTray)
+	mux.HandleFunc("POST /api/settings/open-window", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On *bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.On == nil {
+			http.Error(rw, `send "on"`, http.StatusBadRequest)
+			return
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s.OpenInTray = !*in.On
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// whether Claude Desktop lists a model of 1M or more once, by its 1M id
 	// (settings.DesktopLongest, #1272): it reads the list as it starts
 	mux.HandleFunc("POST /api/settings/desktop-longest", func(rw http.ResponseWriter, r *http.Request) {

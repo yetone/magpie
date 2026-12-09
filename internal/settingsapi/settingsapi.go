@@ -315,6 +315,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether the routing groups' Tokens rows are shown, set by the
 	// row's own Hide this line and its row in General's Advanced alone
 	in.NoGroupTokens = cur.NoGroupTokens
+	// nor whether a plain open of magpie shows its window, set by its row
+	// in General's Advanced alone
+	in.OpenInTray = cur.OpenInTray
 	// nor whether a Quit asks first while agents go through magpie
 	// (zhujiu on Discord), which the Quit question sets too
 	if _, sent := fields["quitNoAsk"]; !sent {

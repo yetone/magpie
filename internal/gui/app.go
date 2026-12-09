@@ -406,6 +406,11 @@ func Run(version string, showMain bool, link string) error {
 	// a restart magpie made by itself: back as it was, taking no focus
 	// (quiet_restart.go)
 	quiet, minimised := takeQuietRestart()
+	// a plain open with Show window when magpie opens Off: the tray icon
+	// alone, as at login
+	if plainOpenInTray(showMain, PlainOpen, quiet, settings.Shared()) {
+		showMain = false
+	}
 	quietShow.Store(quiet && showMain)
 	quietMinimised.Store(quiet && showMain && minimised)
 	// before the first webview, which opens WebKit's data where programName says
@@ -1011,6 +1016,24 @@ const uninstallView = "settings&tab=about&uninstall=1"
 // OpenView is the tab the window opens on, as `magpie gui settings` asks:
 // a restart to update comes back where it was asked for.
 var OpenView string
+
+// PlainOpen: magpie was opened with no arguments, as the Finder, the Dock,
+// the Start menu, a desktop entry or another app's updater opens it, not
+// by `magpie gui` (magpie's own restart with its window up), at login
+// (`magpie tray`) or for a view. Such an open shows the window unless
+// Show window when magpie opens is Off (plainOpenInTray).
+var PlainOpen bool
+
+// plainOpenInTray says whether this start, asked to show the window,
+// shows the tray icon alone instead: a plain open with Settings › General
+// › Advanced › Show window when magpie opens Off (settings.OpenInTray;
+// Alex on Discord, whose updater opens magpie again after each update).
+// A restart magpie made by itself (quiet) comes back as it was, and an
+// open for a tab or Uninstall shows it. Asked after runningAlready, so
+// opening magpie again while it runs still shows the running one's window.
+func plainOpenInTray(showMain, plain, quiet bool, s settings.Settings) bool {
+	return showMain && plain && !quiet && s.OpenInTray && OpenView == "" && !OpenUninstall
+}
 
 // Started is called once the app has started, by when Wails handles SIGINT
 // and SIGTERM itself (it starts listening as it runs, before the app is

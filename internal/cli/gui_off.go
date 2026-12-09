@@ -13,3 +13,5 @@ func runPanel() error { return runGUI(false, "") }
 func runWindow(string) error { return runGUI(true, "") }
 
 func runUninstallWindow() error { return runGUI(true, "") }
+
+func runOpened() error { return runGUI(true, "") }

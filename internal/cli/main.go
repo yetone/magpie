@@ -697,7 +697,7 @@ func run(args []string) error {
 	gateway.WhileServing = append(gateway.WhileServing, gateway.KeepBucketArchiveBounded)
 	if len(args) == 0 {
 		if hasGUI {
-			return runGUI(true, "")
+			return runOpened()
 		}
 		gateway.Serves = "tui"
 		return runTUI()

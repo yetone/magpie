@@ -750,8 +750,11 @@ func openCommand(bundle string, window, quiet bool) string {
 	if quiet || !window {
 		g = "-g "
 	}
+	// gui, not a plain open: one with Show window when magpie opens Off
+	// shows the tray icon alone (gui.PlainOpen), and a restart with the
+	// window up brings it back
 	if window {
-		return fmt.Sprintf("open -n %s%q", g, bundle)
+		return fmt.Sprintf("open -n %s%q --args gui", g, bundle)
 	}
 	return fmt.Sprintf("open -n %s%q --args tray", g, bundle)
 }

@@ -29,6 +29,14 @@ var openApp = func(showMain bool, link string) error {
 	return gui.Run(version, showMain, link)
 }
 
+// runOpened starts the app as magpie opened with no arguments (the
+// Finder, the Dock, the Start menu, an updater): its window, unless
+// Settings › General › Advanced › Show window when magpie opens is Off.
+func runOpened() error {
+	gui.PlainOpen = true
+	return runGUI(true, "")
+}
+
 // runWindow starts the app with its window open on view ("" for the first
 // tab).
 func runWindow(view string) error {

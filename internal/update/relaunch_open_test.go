@@ -15,14 +15,19 @@ import (
 // the menu bar icon to come back, opens in the background (-g): without
 // it, Settings' AutoRestart took the focus from the app the user was
 // typing in (xyxyxy_15591 on Discord).
+//
+// One with the window says gui, never opening magpie bare: a bare open
+// is the Finder's, which Show window when magpie opens Off answers with
+// the menu bar icon alone (Alex on Discord), and the window a restart
+// brings back would stay away.
 func TestRelaunchOpen(t *testing.T) {
 	const app = "/Applications/magpie.app"
 	for _, c := range []struct {
 		window, quiet bool
 		want          string
 	}{
-		{true, false, `open -n "/Applications/magpie.app"`},
-		{true, true, `open -n -g "/Applications/magpie.app"`},
+		{true, false, `open -n "/Applications/magpie.app" --args gui`},
+		{true, true, `open -n -g "/Applications/magpie.app" --args gui`},
 		{false, false, `open -n -g "/Applications/magpie.app" --args tray`},
 		{false, true, `open -n -g "/Applications/magpie.app" --args tray`},
 	} {
