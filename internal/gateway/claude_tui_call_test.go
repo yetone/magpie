@@ -89,6 +89,7 @@ func (c *tuiCalls) answer(id string) chan Event {
 	c.run.mu.Lock()
 	waiter := c.run.pending[id]
 	delete(c.run.pending, id)
+	c.run.answeredAt = time.Now()
 	c.run.mu.Unlock()
 	if waiter == nil {
 		c.t.Fatalf("%s isn't waiting", id)

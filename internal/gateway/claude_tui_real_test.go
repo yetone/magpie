@@ -48,6 +48,9 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 	const calls = 4
 	var mu sync.Mutex
 	var asked []string
+	// each message's prompt is its own, by the call it makes ("" for the
+	// answer), so a reply told another message's usage shows
+	prompts := map[string]int{}
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Stream bool                    `json:"stream"`
@@ -98,7 +101,20 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 		asked = append(asked, fmt.Sprintf("ours=%v results=%d stop=%s", ours, results, stop))
 		mu.Unlock()
 		id := fmt.Sprintf("msg_real%d", time.Now().UnixNano())
-		usage := block{"input_tokens": 5, "output_tokens": 3}
+		in := 5
+		if ours {
+			in = 100 * (results + 1)
+			first := ""
+			for _, c := range content {
+				if c["type"] == "tool_use" && first == "" {
+					first, _ = c["id"].(string)
+				}
+			}
+			mu.Lock()
+			prompts[first] = in
+			mu.Unlock()
+		}
+		usage := block{"input_tokens": in, "cache_read_input_tokens": 1000 * in, "cache_creation_input_tokens": 10 * in, "output_tokens": 3}
 		if !req.Stream {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(block{"id": id, "type": "message", "role": "assistant", "model": "claude-sonnet-5",
@@ -119,7 +135,7 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 			time.Sleep(pace)
 		}
 		ev("message_start", block{"type": "message_start", "message": block{"id": id, "type": "message", "role": "assistant", "model": "claude-sonnet-5",
-			"content": []any{}, "stop_reason": nil, "usage": block{"input_tokens": 5, "output_tokens": 0}}})
+			"content": []any{}, "stop_reason": nil, "usage": block{"input_tokens": in, "cache_read_input_tokens": 1000 * in, "cache_creation_input_tokens": 10 * in, "output_tokens": 0}}})
 		for i, c := range content {
 			if c["type"] == "text" {
 				ev("content_block_start", block{"type": "content_block_start", "index": i, "content_block": block{"type": "text", "text": ""}})
@@ -174,6 +190,7 @@ os.execve(real, [real] + args, env)
 	msgs := []msg{{"role": "user", "content": "read the four parts"}}
 	seen := map[string]int{}
 	var text string
+	output := 0 // billed over the replies
 	for turn := 1; ; turn++ {
 		if turn > 12 {
 			t.Fatalf("no answer after %d replies", turn-1)
@@ -205,6 +222,21 @@ os.execve(real, [real] + args, env)
 			}
 		}
 		t.Logf("reply %d in %v: stop %s, %d calls, %s", turn, time.Since(began).Round(time.Millisecond), reply.StopReason, len(uses), rec.Body.String())
+		// the reply tells its own message's usage, nothing deferred (#9445
+		// with #9441: a call told by itself went with none, ZoeCats)
+		first := ""
+		if len(uses) > 0 {
+			first, _ = uses[0]["id"].(string)
+		}
+		mu.Lock()
+		want := prompts[first]
+		mu.Unlock()
+		b := u.billed()
+		output += b.Output
+		t.Logf("reply %d recorded input %d, cache read %d, write %d, output %d, deferred %v; its message's input %d", turn, b.Input, b.CacheRead, b.CacheWrite, b.Output, u.Deferred != nil, want)
+		if !sideBySide && (b.Input != want || b.CacheRead != 1000*want || b.CacheWrite != 10*want || u.Deferred != nil) {
+			t.Errorf("reply %d told input %d, cache read %d, write %d (deferred %v); its message's are %d, %d, %d", turn, b.Input, b.CacheRead, b.CacheWrite, u.Deferred != nil, want, 1000*want, 10*want)
+		}
 		if reply.StopReason != "tool_use" {
 			break
 		}
@@ -228,7 +260,18 @@ os.execve(real, [real] + args, env)
 	}
 	mu.Lock()
 	t.Logf("asked Anthropic: %v", asked)
+	ours := 0
+	for _, a := range asked {
+		if strings.HasPrefix(a, "ours=true ") {
+			ours++
+		}
+	}
 	mu.Unlock()
+	// every message's output is billed once, side by side too, where the
+	// first call is told before its message's output is known
+	if output != 3*ours {
+		t.Errorf("output billed %d over the replies; the %d messages wrote %d", output, ours, 3*ours)
+	}
 	for _, l := range strings.Split(logs.String(), "\n") {
 		if strings.Contains(l, "claude:") && !strings.Contains(l, "screen|") {
 			t.Log(l)

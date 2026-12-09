@@ -223,12 +223,15 @@ type subscriptionRun struct {
 	// sending is held across a send to the segment and taken before it is
 	// closed, so a send blocked on a full segment no one reads yet holds
 	// this, not mu: the request's heard, stderr and abort go on meanwhile
-	sending  sync.Mutex
-	segment  chan Event
-	pending  map[string]chan mcpToolResult
-	closed   bool
-	resuming bool // a tool-result request owns this run until its segment ends
-	stderr   strings.Builder
+	sending sync.Mutex
+	segment chan Event
+	pending map[string]chan mcpToolResult
+	// answeredAt is when a call's result was last handed to Claude Code
+	// (onCall: a call made at once after it is another of its message's)
+	answeredAt time.Time
+	closed     bool
+	resuming   bool // a tool-result request owns this run until its segment ends
+	stderr     strings.Builder
 
 	// Only one settings update is in flight; it must be acknowledged before
 	// a tool result or a new user turn can trigger the next model request.
@@ -4895,7 +4898,47 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	// itself and the client keeps the last it is told: their output is
 	// told with this one's, their prompt billed only (after)
 	var before, this Usage
-	var lateUsage cliUsage    // a message left out as told by its call (onCall)
+	var lateUsage cliUsage // a message left out as told by its call (onCall)
+	// the message lateUsage is of, and the last one a reply took it from:
+	// Claude Code writes a message a line a block, each with the whole
+	// message's usage, and a line written after a reply took it is told
+	// again by none
+	var lateFrom, lateSpent string
+	// A call told by itself is told before its message is written, and
+	// its message's usage with it from what Claude Code's status line
+	// said (claudetui's status): the latest message's, as Claude Code
+	// ended it. Fresh is a usage of a message whose usage wasn't told yet:
+	// its prompt isn't the last one told (claimed). A Claude Code whose
+	// status line says nothing tells it a reply late, as lateUsage.
+	var status, claimed cliUsage
+	statusOn, statusFresh := false, false
+	statusCh := make(chan struct{}) // closed as a fresh usage comes
+	// byCall is the usage a call was told with: the message's lines
+	// written later (Claude Code writes a line a block, each with the
+	// message's usage) are told with only the output it didn't have
+	// (byCallRest), matched by prompt as nothing else names the message
+	var byCall cliUsage
+	// callTook is whether a call took the latest status line's usage
+	callTook := false
+	claim := func(u cliUsage) {
+		if u.Input+u.CacheRead+u.CacheWrite == 0 {
+			return
+		}
+		claimed = u
+		if statusFresh && samePrompt(status, u) {
+			statusFresh = false
+		}
+	}
+	byCallRest := func(u cliUsage) cliUsage {
+		if byCall.Input+byCall.CacheRead+byCall.CacheWrite == 0 || !samePrompt(u, byCall) {
+			return u
+		}
+		rest := cliUsage{Output: max(0, u.Output-byCall.Output), ServerToolUse: u.ServerToolUse}
+		if rest.Output > 0 {
+			rest.OutputDetails = u.OutputDetails
+		}
+		return rest
+	}
 	var reqID, errKind string // the last request's id, and how it failed
 	// when the limit that turned the turn away renews, as its
 	// rate_limit_event said: told with the turn's error (Event.Resets)
@@ -5070,11 +5113,22 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		ownSearches = 0
 		before, this = lateUsage.gateway(), Usage{}
 		lateUsage = cliUsage{}
+		if lateFrom != "" {
+			lateSpent, lateFrom = lateFrom, ""
+		}
 		calls, retold = textCalls{}, false
 		r.mu.Lock()
 		r.asked = nil
 		r.mu.Unlock()
-		r.emit(Event{Kind: KStart, MsgID: id, Model: model, Usage: usage(u)})
+		// the start tells the reply's usage whole: the output of the
+		// messages before is added even to none of its own. A call told
+		// by itself has no message_delta to add it to, and the output
+		// of the message before, written since, was lost (its rest,
+		// byCallRest, when Claude Code's status line drew the message
+		// as it streamed)
+		start := u.gateway()
+		this.add(start)
+		r.emit(Event{Kind: KStart, MsgID: id, Model: model, Usage: start.after(before, false)})
 	}
 	// A run in Claude Code's interactive mode tells its messages from the
 	// session's transcript (claudetui), where a message is written whole
@@ -5099,9 +5153,39 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	if r.tui {
 		r.mu.Lock()
 		r.onCall = func(id, name string, args json.RawMessage) {
+			r.mu.Lock()
+			atOnce := time.Since(r.answeredAt) < sameMessageGap
+			r.mu.Unlock()
 			time.AfterFunc(callFirst, func() {
 				pmu.Lock()
 				defer pmu.Unlock()
+				if over || told[id] {
+					return
+				}
+				// a call made at once after another's result, that one
+				// told with the status line's usage, is another of its
+				// message's: Claude Code asks for no other message
+				// before it writes this one, once its calls are answered
+				// (#9441), and the next one's call comes a round trip to
+				// Anthropic later
+				sameMessage := callTook && atOnce
+				// Claude Code runs its status line a moment after the
+				// message ends (0.2s with 2.1.339): its usage is waited
+				// for, for statusWait at most
+				for until := time.Now().Add(statusWait); statusOn && !statusFresh && !sameMessage && !over && !told[id]; {
+					left := time.Until(until)
+					if left <= 0 {
+						log.Printf("claude: Claude Code's status line told no usage for a call within %v; its usage is told with the next reply", statusWait)
+						break
+					}
+					ch := statusCh
+					pmu.Unlock()
+					select {
+					case <-ch:
+					case <-time.After(left):
+					}
+					pmu.Lock()
+				}
 				if over || told[id] {
 					return
 				}
@@ -5118,7 +5202,12 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 					unheard[id] = true
 					return
 				}
-				begin("msg_"+strings.ReplaceAll(newUUID(), "-", ""), r.model, cliUsage{})
+				var u cliUsage
+				if statusFresh {
+					u, claimed, statusFresh = status, status, false
+					byCall, callTook = status, true
+				}
+				begin("msg_"+strings.ReplaceAll(newUUID(), "-", ""), r.model, u)
 				name, _ = toolStart(0, "mcp__magpie__"+name)
 				told[id] = true
 				if written[id] {
@@ -5230,6 +5319,26 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			} `json:"event"`
 		}
 		if json.Unmarshal(b, &envelope) != nil {
+			return
+		}
+		if envelope.Type == "system" && envelope.Subtype == claudetui.StatusSubtype {
+			// what the status line said is no message's end either
+			var st struct {
+				Usage cliUsage `json:"usage"`
+			}
+			_ = json.Unmarshal(b, &st)
+			statusOn = true
+			u := st.Usage
+			if u.Input+u.CacheRead+u.CacheWrite == 0 || samePrompt(u, claimed) {
+				return
+			}
+			if statusFresh && samePrompt(u, status) {
+				status = u // drawn again as the message streams on: its output grew
+				return
+			}
+			status, statusFresh, callTook = u, true, false
+			close(statusCh)
+			statusCh = make(chan struct{})
 			return
 		}
 		if envelope.Type == "control_response" && looked(envelope.Response) {
@@ -5430,6 +5539,9 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			if !next {
 				return
 			}
+			claim(whole.Usage)
+			// a message whose usage its call told is told with the rest
+			wholeUsage := byCallRest(whole.Usage)
 			anyUnheard := false
 			for _, c := range whole.Content {
 				if c.Type == "tool_use" && unheard[c.ID] {
@@ -5471,7 +5583,9 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 				}
 			}
 			if whole.ID == lateID && !anyUnheard {
-				lateUsage = whole.Usage
+				if whole.ID != lateSpent {
+					lateUsage, lateFrom = wholeUsage, whole.ID
+				}
 				for _, c := range whole.Content {
 					if c.Type != "tool_use" {
 						continue
@@ -5487,7 +5601,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			// asked again without a stream, after attempts cut short:
 			// the answer is told here only
 			if whole.ID != unstreamed {
-				begin(whole.ID, whole.Model, whole.Usage)
+				begin(whole.ID, whole.Model, wholeUsage)
 				unstreamed, blocks = whole.ID, 0
 			}
 			unstreamedStop = whole.StopReason
@@ -5534,7 +5648,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 					}
 				}
 			}
-			r.emit(Event{Kind: KUsage, Usage: usage(whole.Usage), RequestID: reqID, SafeguardResults: whole.SafeguardResults, StopDetails: heldIfRefused(whole.StopReason, whole.StopDetails)})
+			r.emit(Event{Kind: KUsage, Usage: usage(wholeUsage), RequestID: reqID, SafeguardResults: whole.SafeguardResults, StopDetails: heldIfRefused(whole.StopReason, whole.StopDetails)})
 			if quiet != nil {
 				quiet.Stop()
 			}
@@ -5704,6 +5818,22 @@ var unstreamedQuiet = 300 * time.Millisecond
 // so half a second leaves it room and makes a late message cost half as
 // long as it did at 1s.
 var callFirst = 500 * time.Millisecond
+
+// statusWait is how long after callFirst a call told by itself waits for
+// Claude Code's status line to say what its message cost, once the status
+// line has said anything (claudetui's status).
+var statusWait = 1500 * time.Millisecond
+
+// sameMessageGap is how soon after a call's result Claude Code makes a
+// call of the same message: at once, as it runs a message's calls one at
+// a time. The next message's call waits for a round trip to Anthropic.
+var sameMessageGap = time.Second
+
+// samePrompt is whether two usages are of one prompt: a message's, as its
+// status line and its transcript tell it.
+func samePrompt(a, b cliUsage) bool {
+	return a.Input == b.Input && a.CacheRead == b.CacheRead && a.CacheWrite == b.CacheWrite
+}
 
 type cliUsage struct {
 	Input         int             `json:"input_tokens"`
@@ -7266,6 +7396,9 @@ func (r *subscriptionRun) continueWith(results []Part, said string, tools []brid
 		r.mu.Lock()
 		waiter := r.pending[p.CallID]
 		delete(r.pending, p.CallID)
+		if waiter != nil {
+			r.answeredAt = time.Now()
+		}
 		if waiter == nil && !r.closed {
 			if r.early == nil {
 				r.early = map[string]mcpToolResult{}

@@ -111,6 +111,10 @@ type shim struct {
 	tap *tap
 	env []string
 
+	// statusLine reads the usage Claude Code's status line tells (status.go),
+	// nil with none
+	statusLine *status
+
 	// listed is the file magpie's tool server writes once Claude Code has
 	// listed its tools (mcpListed), "" for a run without it
 	listed string
@@ -194,6 +198,14 @@ func Run(args []string) error {
 		s.tap.out, s.tap.sid = s, s.sid
 	}
 	defer s.tap.drop()
+	// a Claude Code in WSL runs its status line there, where the helper's
+	// file and magpie aren't what it names
+	if s.tap != nil && wsl == nil {
+		if exe, err := os.Executable(); err == nil {
+			s.statusLine, args = newStatus(s.tap.dir, exe, args)
+		}
+	}
+	defer s.statusLine.drop()
 	if err := s.Start(path, append(slices.Clone(wslArgs(wsl)), args...), childEnv(s.env...)); err != nil {
 		s.tap.drop()
 		return fail(fmt.Sprintf("Claude Code's interactive mode could not start (%v)", err))
@@ -1893,6 +1905,10 @@ func (s *shim) tail(from int64) {
 		}
 		t.quiet()
 		s.tap.read()
+		if s.tap == nil || !s.tap.on {
+			// a tapped reply's stream tells its usage
+			s.statusLine.read(s)
+		}
 		wait := 50 * time.Millisecond
 		if s.tap != nil && s.tap.going(false) {
 			wait = tapPoll

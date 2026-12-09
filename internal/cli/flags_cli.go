@@ -81,7 +81,7 @@ func notFlags(words []string, what string) error {
 // in the library, and a provider's model edits (-id takes one out).
 func passesWords(args []string) bool {
 	switch args[0] {
-	case "mcp", "fast-tools", "claude-mcp-helper", claudetui.Command, codexrelay.Command,
+	case "mcp", "fast-tools", "claude-mcp-helper", claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
 		"statusline", "tool", "tools", agent.DryRunArg:
 		return true
 	case "library", "lib":
