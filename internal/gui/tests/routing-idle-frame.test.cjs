@@ -70,8 +70,11 @@ function serve(lang, feed = [req(1)], next = []) {
 }
 
 // counts the callbacks of the loop's own frame, whatever name the minifier
-// would give it: the function that asks for itself again
-const init = () => {
+// would give it: the function that asks for itself again, written in the
+// Routing plugin's own file (own, its source). navlamp.js's loop is a
+// function named frame too, in a module's scope, and it runs after the
+// pointer crosses the sidebar, while Routing is hidden and shown (#8649)
+const init = (own) => {
   const raf = window.requestAnimationFrame.bind(window);
   window.__frames = 0;
   window.__steps = 0;
@@ -100,12 +103,17 @@ const init = () => {
   };
   // the live dot's pulse, running or not
   window.__pulses = () => [...document.querySelectorAll(".rt-livedot")].filter((d) => d.getAnimations({ subtree: true }).some((a) => a.playState === "running")).length;
+  // a callback the Routing plugin wrote; each function looked up once
+  const written = new WeakMap();
+  const routing = (cb) => { if (!written.has(cb)) written.set(cb, own.includes(cb.toString())); return written.get(cb); };
   window.requestAnimationFrame = (cb) => {
+    const fn = typeof cb === "function";
     // a loop of the core's (app.js's sidebar spring, navTopStep) is a
     // global; the Routing plugin's is in its own scope
-    const self = typeof cb === "function" && window[cb.name] !== cb && /requestAnimationFrame\s*\(\s*([A-Za-z_$][\w$]*)/.test(cb.toString()) && new RegExp(`\\b${RegExp.$1}\\s*\\(`).test(cb.toString());
-    if (typeof cb === "function" && (cb.name === "frame" || self)) window.__seenFrame = true;
-    return raf((ts) => { if (cb.name === "step") window.__steps++; if (typeof cb === "function" && (cb.name === "frame" || self)) window.__frames++; cb(ts); });
+    const self = fn && window[cb.name] !== cb && /requestAnimationFrame\s*\(\s*([A-Za-z_$][\w$]*)/.test(cb.toString()) && new RegExp(`\\b${RegExp.$1}\\s*\\(`).test(cb.toString());
+    const loop = fn && (cb.name === "frame" || self) && routing(cb);
+    if (loop) window.__seenFrame = true;
+    return raf((ts) => { if (fn && cb.name === "step" && routing(cb)) window.__steps++; if (loop) window.__frames++; cb(ts); });
   };
 };
 
@@ -121,7 +129,7 @@ for (const engine of engines) for (const lang of ["en", "zh"]) {
   test(`${engine} ${lang}: the Routing loop runs only while its stage moves, asks for no frames with Agents selected, and picking Routing again resumes it`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
-    await context.addInitScript(init);
+    await context.addInitScript(init, await fs.readFile(routing, "utf8"));
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(60000);
@@ -207,7 +215,7 @@ async function routingPage(t, engine, lang, feed, view = "routing") {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
-  await context.addInitScript(init);
+  await context.addInitScript(init, await fs.readFile(routing, "utf8"));
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
@@ -246,11 +254,20 @@ for (const engine of engines) {
       r.status = 0;
       r.tries.forEach(tr => { tr.done = false; tr.status = 0; });
       const { page, errors } = await routingPage(t, engine, lang, [r], "agents");
+      // Waits for the packet itself, not for a count of frames: a count
+      // can be reached before Routing's first frame in sight has resumed
+      // (#8649). Then two of the poll's answers (the one it asked on coming
+      // back included) and two frames, to see no second play.
+      const trace = r => new URL(r.url()).pathname === "/api/gateway/trace";
       const showOnce = async show => {
-        await page.evaluate(() => { window.__packets = window.__frames = 0; });
+        await page.evaluate(() => { window.__packets = 0; });
         await show(page);
-        await page.waitForFunction(() => window.__frames >= 2);
-        assert.equal(await page.evaluate(() => window.__packets), 1, "resume played a live request twice");
+        await page.waitForFunction(() => window.__packets >= 1).catch(() => {});
+        await page.waitForResponse(trace);
+        await page.waitForResponse(trace);
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const n = await page.evaluate(() => window.__packets);
+        assert.equal(n, 1, n ? `resume played a live request ${n} times` : "resume played no live request");
       };
       await showOnce(hiddenWays["another view"].show);
       for (const how of Object.values(hiddenWays)) {
