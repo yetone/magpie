@@ -3467,14 +3467,17 @@ func BaseKeyPriceIn(s settings.Settings, providerID, keyID, model string) (catal
 // BaseCallPriceIn is BaseKeyPriceIn for a call that went out on the API
 // endpoint (EndpointCalled), at that API's own price rate when it has one
 // and the key none the user typed (atCallRate, @iXerol on X). An empty
-// endpoint is BaseKeyPriceIn.
+// endpoint is BaseKeyPriceIn. A key billed at its read rate has its
+// group's peak hours among the windows (#7286), for RateAt to read each
+// record's time against on the relay's clock.
 func BaseCallPriceIn(s settings.Settings, providerID, keyID string, endpoint Protocol, model string) (catalog.Price, bool, []RateWindow) {
 	p, known := byIDOrWas(providerID)
 	if !known {
 		p = Provider{ID: providerID}
 	}
-	pr, ok := priceOf(s, p.atCallRate(keyID, endpoint), known, model, time.Time{})
-	return pr, ok, p.RateWindowsForModel(model)
+	q := p.atCallRate(keyID, endpoint)
+	pr, ok := priceOf(s, q, known, model, time.Time{})
+	return pr, ok, q.pricedWindows(s, model)
 }
 
 // UserBasePriceIn is BasePriceIn without the catalogs' word: the price the
@@ -3506,7 +3509,7 @@ func UserBasePriceIn(s settings.Settings, providerID, model string) (catalog.Pri
 func priceOf(s settings.Settings, p Provider, known bool, model string, at time.Time) (catalog.Price, bool) {
 	pr, ok := tariffOf(s, p, known, model)
 	if ok && !at.IsZero() {
-		if w := p.RateAtModel(model, at); w > 0 && w != 1 {
+		if w := RateAt(p.pricedWindows(s, model), at); w > 0 && w != 1 {
 			pr = pr.Times(w)
 		}
 	}

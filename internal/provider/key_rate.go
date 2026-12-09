@@ -14,6 +14,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // KeyPriceRate is the price rate the key keyID bills at: its own when the
@@ -143,17 +145,37 @@ func normalKeyRateFactors(m map[string]float64) map[string]float64 {
 
 // atKeyRate is p as the key keyID bills: its price rate the key's own when
 // it has one, so pricing p prices that key's calls. A read rate of 0 (a
-// free group) prices at nothing, not as listed.
+// free group) prices at nothing, not as listed, and a read rate carries
+// the group's peak hours read with it (keyPeak); a rate the user gave
+// the key has none.
 func (p Provider) atKeyRate(keyID string) Provider {
 	if keyID == "" {
 		return p
 	}
-	p.PriceRate, _ = p.KeyPriceRate(keyID)
-	p.zeroRate = false
-	if p.PriceRate == 0 {
-		_, p.zeroRate = p.readKeyPriceRate(keyID)
+	var own bool
+	p.PriceRate, own = p.KeyPriceRate(keyID)
+	p.zeroRate, p.keyPeak = false, nil
+	if !own {
+		if _, read := p.readKeyPriceRate(keyID); read {
+			p.zeroRate = p.PriceRate == 0
+			p.keyPeak = readKeyPeak(p.ID, keyID)
+		}
 	}
 	return p
+}
+
+// pricedWindows is p's windows for model, with its key's peak hours
+// (keyPeak) after them, unless the user set model's price themselves,
+// which the key's read rate leaves as set and so its peak too.
+func (p Provider) pricedWindows(s settings.Settings, model string) []RateWindow {
+	ws := p.RateWindowsForModel(model)
+	if p.keyPeak == nil {
+		return ws
+	}
+	if _, set := userPrice(s, p, model); set {
+		return ws
+	}
+	return append(ws, p.keyPeak.window())
 }
 
 // KeyPriceRateOK says what is wrong with a key's own price rate, "" when

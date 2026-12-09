@@ -734,6 +734,9 @@ type Provider struct {
 	// zeroRate marks a PriceRate of 0 that is a rate, a free group's, not
 	// the price as listed; set by atKeyRate alone
 	zeroRate bool
+	// keyPeak is the peak hours read with the key's rate (#7286), set by
+	// atKeyRate alone when it prices at that rate
+	keyPeak *keyRatePeak
 
 	// BalanceURL, when set, is where the vendor tells what is left on a
 	// key, asked with the key the way a chat request carries it; BalancePath

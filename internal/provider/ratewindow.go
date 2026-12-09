@@ -28,6 +28,11 @@ type RateWindow struct {
 	Rate  float64 `json:"rate"`
 	// Models limits the window to these exact model IDs; empty applies to all.
 	Models []string `json:"models,omitempty"`
+	// zone, when set, makes this a relay key's peak hours read from its
+	// relay (keyRatePeak.window), never one the user set: Start and End
+	// are on that zone's clock, within one day, Days and Models unused,
+	// and its Rate multiplies the user's window that holds the call
+	zone *time.Location
 }
 
 // RateWindowsMax is how many windows one provider can have (#2463).
@@ -114,11 +119,33 @@ func CheckRateWindows(ws []RateWindow) string {
 // model-specific price uses RateAtModel. The first applicable window that
 // holds the time wins. A window's span is from its start in and to
 // its end out; one that crosses midnight belongs to the day it starts
-// on, so its early hours read as that day's.
+// on, so its early hours read as that day's. A relay key's peak hours
+// among ws (#7286) multiply that rate, or the price rate alone, when t is
+// in them on the relay's clock.
 func RateAt(ws []RateWindow, t time.Time) float64 {
 	if len(ws) == 0 || t.IsZero() {
 		return 0
 	}
+	r := userRateAt(ws, t)
+	for _, w := range ws {
+		if w.zone == nil {
+			continue
+		}
+		start, ok1 := ParseClock(w.Start)
+		end, ok2 := ParseClock(w.End)
+		at := t.In(w.zone)
+		if m := at.Hour()*60 + at.Minute(); ok1 && ok2 && m >= start && m < end {
+			if r == 0 {
+				r = 1
+			}
+			r *= w.Rate
+		}
+	}
+	return r
+}
+
+// userRateAt is RateAt of the windows the user set alone.
+func userRateAt(ws []RateWindow, t time.Time) float64 {
 	// t's own zone is whatever wrote it: a call reported to
 	// /v1/magpie/usage as "…Z" parses in UTC, and its hour read there
 	// missed a window by the zone's offset
@@ -126,7 +153,7 @@ func RateAt(ws []RateWindow, t time.Time) float64 {
 	m := t.Hour()*60 + t.Minute()
 	day := int(t.Weekday())
 	for _, w := range ws {
-		if len(w.Models) > 0 {
+		if len(w.Models) > 0 || w.zone != nil {
 			continue
 		}
 		start, ok1 := ParseClock(w.Start)
