@@ -1387,7 +1387,7 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .quota-all.pq-all { margin: 0; padding: 7px 12px 8px; border-radius: 10px; font-size: 11px; }
 .subscription-error { font-size: 11px; color: var(--muted); }
 /* the way to the provider's settings, on a plan card that needs its access key (#1821) */
-.subscription-error .quota-fix { font: inherit; color: var(--accent); padding: 0; background: none; border: 0; cursor: pointer; }
+.subscription-error .quota-fix, .quota-reset .quota-fix { font: inherit; color: var(--accent); padding: 0; background: none; border: 0; cursor: pointer; }
 /* WorkBuddy's credits a day (#568): the period's sum over a bar a day; a
    day before counting began is an empty slot, not a zero */
 .credit-days { margin-top: 10px; }

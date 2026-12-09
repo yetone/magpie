@@ -5921,6 +5921,7 @@ const I18N = {
     "API · Month": "API · 本月",
     "Requests from magpie": "magpie 发出的请求",
     "Count toward API · Month from 12-01": "12-01 起计入 API · 本月",
+    "Use the Vibe budget through the Mistral Vibe plugin": "通过 Mistral Vibe 插件使用 Vibe 预算",
     "Video · 7 days": "视频 · 7 天",
     // agents' advice after a change (NOTICES)
     "Ante reads its catalog at start-up — restart open ante sessions to use this.": "Ante 启动时读取模型目录，需重启已打开的 ante 会话才会生效。",
@@ -12213,6 +12214,7 @@ const I18N = {
     "API · Month": "API · 本月",
     "Requests from magpie": "magpie 發出的請求",
     "Count toward API · Month from 12-01": "12-01 起計入 API · 本月",
+    "Use the Vibe budget through the Mistral Vibe plugin": "透過 Mistral Vibe 外掛使用 Vibe 預算",
     "Video · 7 days": "影片 · 7 天",
     // agents' advice after a change (NOTICES)
     "Ante reads its catalog at start-up — restart open ante sessions to use this.": "Ante 啟動時讀取模型目錄，需重啟已打開的 ante 會話才會生效。",
@@ -18479,6 +18481,7 @@ const I18N = {
     "API · Month": "API · 今月",
     "Requests from magpie": "magpie からのリクエスト",
     "Count toward API · Month from 12-01": "12-01 から API · 今月に計上",
+    "Use the Vibe budget through the Mistral Vibe plugin": "Mistral Vibe プラグインで Vibe の予算を使う",
     "Video · 7 days": "動画 · 7 日",
     "Menu bar magpie icon": "メニューバーの magpie アイコン",
     "Menu bar Claude logo": "メニューバーの Claude アイコン",
@@ -24793,6 +24796,7 @@ const I18N = {
     "API · Month": "API · Monat",
     "Requests from magpie": "Anfragen von magpie",
     "Count toward API · Month from 12-01": "Zählen ab 12-01 zu API · Monat",
+    "Use the Vibe budget through the Mistral Vibe plugin": "Vibe-Budget über die Mistral-Vibe-Erweiterung nutzen",
     "Video · 7 days": "Video · 7 Tage",
     "Discard unsaved changes? Your changes will be lost.": "Nicht gespeicherte Änderungen verwerfen? Ihre Änderungen gehen verloren.",
     "This removes the selected item. Continue?": "Das ausgewählte Element wird entfernt. Fortfahren?",

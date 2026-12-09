@@ -91,6 +91,16 @@ func TestMistralVibeBudget(t *testing.T) {
 	if row := ws[2]; row.Name != mistralDirectName || row.Display != mistralDirectSays || !row.Text || !row.Aside || row.Used != 0 {
 		t.Errorf("the row on magpie's own requests: %+v", row)
 	}
+	// and the way to the Vibe month on it: the Mistral Vibe plugin, by the
+	// provider id its registry entry serves (dalek on Discord)
+	if row := ws[2]; row.Plugin != "mistral-vibe" || row.PluginSays != "Use the Vibe budget through the Mistral Vibe plugin" {
+		t.Errorf("the row names no plugin: %+v", row)
+	}
+	for _, w := range ws[:2] {
+		if w.Plugin != "" || w.PluginSays != "" {
+			t.Errorf("a month names the plugin: %+v", w)
+		}
+	}
 	want := []string{"console.mistral.ai Bearer vibe-key", "api.mistral.ai Bearer vibe-key", "api.mistral.ai Bearer vibe-key"}
 	if strings.Join(auths, "|") != strings.Join(want, "|") {
 		t.Errorf("asked %q, want whoami at the console, then the budget and the subscription, the key as a Bearer", auths)

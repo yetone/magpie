@@ -70,3 +70,27 @@ const at = (e, b) => {
   e.insertBefore(b, e.querySelector(".quota-refresh"));
   b.before(" ");
 };
+
+// quotaPlugin puts the link to the community plugin that serves window w
+// another way (QuotaWindow.Plugin, its words pluginSays) on the window's
+// second line, quota's reset line: the plugin on the Plugins page while
+// it isn't installed, its sign-in while it isn't signed in, and nothing
+// once it is, nor while the providers list can't be read (dalek on
+// Discord asked how to spend Mistral's Vibe month: the Mistral Vibe
+// plugin is how).
+window.quotaPlugin = async (w, quota) => {
+  if (!providers) {
+    prefetchProviders();
+    await Promise.resolve(providersEarly?.read || loadProviders.first).catch(() => {});
+  }
+  const ps = providers || providersEarly?.got;
+  if (!ps || !quota.isConnected) return;
+  const p = ps.plugins?.find((x) => x.pid === w.plugin);
+  if (p?.signedIn) return;
+  let r = quota.querySelector(".quota-reset");
+  if (!r) quota.append(r = el("div", "quota-reset"));
+  const b = el("button", "quota-fix", t(w.pluginSays));
+  b.type = "button";
+  b.onclick = (ev) => { ev.stopPropagation(); p ? pluginSignIn(p.id, ev) : openPlugins(w.plugin); };
+  r.append(b);
+};

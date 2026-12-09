@@ -108,6 +108,10 @@ func mistralKeyKind(ctx context.Context, key string) (string, error) {
 const (
 	mistralDirectName = "Requests from magpie"
 	mistralDirectSays = "Count toward API · Month from 12-01"
+	// the row's link to the plugin (QuotaWindow.Plugin), for a user who
+	// has the Vibe month to spend and no way to it yet
+	mistralVibePlugin     = "mistral-vibe"
+	mistralVibePluginSays = "Use the Vibe budget through the Mistral Vibe plugin"
 )
 
 // readMistralBudget is a Mistral key's month: what share of the budget
@@ -120,7 +124,8 @@ const (
 // the window doesn't stop the models. The Studio month is "API · Month",
 // so the accounts' strip never adds it to a Vibe month. A Vibe key's
 // card has its API month too, when billing names one, and a row that
-// says magpie's requests count toward it (above).
+// says magpie's requests count toward it (above), with the way to the
+// Vibe month: the Mistral Vibe plugin.
 func readMistralBudget(b []byte, kind string, sub *mistralSubscription) ([]QuotaWindow, error) {
 	var r mistralBudget
 	if err := json.Unmarshal(b, &r); err != nil {
@@ -144,7 +149,8 @@ func readMistralBudget(b []byte, kind string, sub *mistralSubscription) ([]Quota
 		if api, ok := mistralMonth(r.API, "API · Month", apiPayg); ok {
 			ws = append(ws, api)
 		}
-		return append(ws, QuotaWindow{Name: mistralDirectName, Display: mistralDirectSays, Text: true, Aside: true}), nil
+		return append(ws, QuotaWindow{Name: mistralDirectName, Display: mistralDirectSays, Text: true, Aside: true,
+			Plugin: mistralVibePlugin, PluginSays: mistralVibePluginSays}), nil
 	}
 	return []QuotaWindow{}, nil
 }
