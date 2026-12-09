@@ -133,6 +133,9 @@ func readDist(ctx context.Context, done chan struct{}) {
 	c, cancel := context.WithTimeout(ctx, distReadFor)
 	idx, err := readDistIndex(c)
 	cancel()
+	if err == nil {
+		latestManifests(idx)
+	}
 	distMu.Lock()
 	if err == nil {
 		distIdx, distOK, distErr = idx, true, nil
@@ -211,6 +214,21 @@ func readDistIndex(ctx context.Context) (*distIndex, error) {
 		return or.idx, nil
 	}
 	return mergeDist(or.idx, mr.idx), nil
+}
+
+// latestManifests drops every version's package.json but the latest's,
+// the only one read (distInfo): an install takes a version's tarball and
+// sha512 alone. The index is kept between reads, and the other ~1,400
+// manifests were ~3MB of the 4.5MB it held.
+func latestManifests(idx *distIndex) {
+	for _, p := range idx.Packages {
+		for v, x := range p.Versions {
+			if v != p.Latest && x.Manifest != nil {
+				x.Manifest = nil
+				p.Versions[v] = x
+			}
+		}
+	}
 }
 
 func parseDistIndex(b []byte, err error) (*distIndex, error) {
