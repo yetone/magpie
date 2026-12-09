@@ -136,6 +136,9 @@ function fixture(lang, theme, events, options = {}) {
       }
       return json({ groups: accountGroups });
     }
+    // options.nameable: the models each key may name (?key=<id>, the
+    // server's access.MayName); a key not in it, every model
+    const nameable = options.nameable?.[url.searchParams.get("key")];
     if (url.pathname === "/api/caller-keys/models") return json({ models: [
       ...(options.groups ? [
         { id: "group/coding", name: "Coding", group: true },
@@ -151,7 +154,7 @@ function fixture(lang, theme, events, options = {}) {
       ] : []),
       // options.remote: a Remote magpie, Office, and its models
       ...(options.remote ? [{ id: "office/codex/gpt-5.5", name: "GPT-5.5", provider: "office", providerName: "Office" }] : []),
-    ], accounts: options.accounts === false ? [] : [
+    ].filter((m) => !nameable || nameable.includes(m.id)), accounts: options.accounts === false ? [] : [
       { id: "relay/me@example.com", name: "me@example.com", provider: "relay", providerName: "Relay", account: true, plan: "Pro" },
       { id: "relay/spare@example.com", name: "spare@example.com", provider: "relay", providerName: "Relay", account: true },
       { id: "openai/k-1a2b3c", name: "k-1a2b3c", provider: "openai", providerName: "OpenAI", key: true },

@@ -332,6 +332,40 @@ func patternMatches(p, id string) bool {
 	return false
 }
 
+// nameable is the models key k may give a name of its own: those a
+// request by it may use, with its account groups in their place, as a
+// request reads them. None listed is every model.
+func nameable(k Key) ([]string, error) {
+	accounts, err := expandGroups(k.Accounts, loadGroups)
+	if err != nil {
+		return nil, err
+	}
+	return HeldModels(k.Models, accounts), nil
+}
+
+// MayName says which models key id may give a name of its own, as
+// aliases-key checks a name's model: the Model names editor's picker
+// offers those alone (hanzai on Discord). A key not found, or one whose
+// account groups can't be read, may name none.
+func MayName(id string) func(model string) bool {
+	none := func(string) bool { return false }
+	mu.Lock()
+	keys, err := load()
+	mu.Unlock()
+	if err != nil {
+		return none
+	}
+	i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == id })
+	if i < 0 {
+		return none
+	}
+	held, err := nameable(keys[i])
+	if err != nil {
+		return none
+	}
+	return func(model string) bool { return ModelAllowed(held, model) }
+}
+
 // MaxAliases is the most model names a key may give.
 const MaxAliases = 200
 

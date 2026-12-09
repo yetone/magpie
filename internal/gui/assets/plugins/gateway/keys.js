@@ -487,11 +487,24 @@ function gatewayBrowserTag() {
 // gatewayAliasesAsk edits the names a key gives its models: a row each, the
 // name typed and the model picked in the model picker. /v1/models lists the
 // name in the model's place and a request by it goes to the model.
+// The picker offers the models the key may use, and each model picked for
+// the key one by one has a row already, its name left to type (hanzai on
+// Discord: the key's models were picked a second time here); such a row
+// with no name typed is left out.
 function gatewayAliasesAsk(k) {
   const ed = el("div", "editor alias-ask");
   const head = el("div", "ehead");
   head.append(el("b", "", t("Model names")));
   const rows = Object.entries(k.aliases || {});
+  // the key's own picks, by their ids: no pattern, provider's every model
+  // or "No model", and none a name already stands for
+  for (const m of k.models || []) {
+    if (!m.includes("/") || m.includes("*") || /^re:/i.test(m)) continue;
+    if (rows.some((r) => r[1].toLowerCase() === m.toLowerCase())) continue;
+    const row = ["", m];
+    row.seed = true;
+    rows.push(row);
+  }
   let models = null;  // the models a row may pick
   const box = el("div", "headers aliases");
   const bar = el("div", "bar");
@@ -499,13 +512,14 @@ function gatewayAliasesAsk(k) {
   cancel.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); };
   const go = el("button", "text primary", t("Save"));
   // a row with a name and no model, or a model and no name, isn't one yet;
-  // a row with neither is left out
-  const half = () => rows.some(([n, m]) => !!n.trim() !== !!m);
+  // a row with neither is left out, as is one the key's models started
+  // with and no name was typed in
+  const half = () => rows.some((r) => !!r[0].trim() !== !!r[1] && !r.seed);
   const check = () => { go.disabled = half(); };
-  // the models a row may pick, in the model picker: a key's models, not
-  // its accounts and keys; read once the editor opens
-  const loaded = api("caller-keys/models").then((r) => { models = (r.models || []).filter((m) => !m.account && !m.key); }, (err) => status(t(err.message), "err"));
-  const pick = (row) => ({ value: row[1], models: models || [], name: row[1] ? "" : t("Pick a model"), onPick: (v) => { row[1] = v; draw(rows.indexOf(row)); check(); } });
+  // the models a row may pick, in the model picker: those this key may
+  // use, not its accounts and keys; read once the editor opens
+  const loaded = api("caller-keys/models?key=" + encodeURIComponent(k.id)).then((r) => { models = (r.models || []).filter((m) => !m.account && !m.key); }, (err) => status(t(err.message), "err"));
+  const pick = (row) => ({ value: row[1], models: models || [], name: row[1] ? "" : t("Pick a model"), onPick: (v) => { row[1] = v; row.seed = false; draw(rows.indexOf(row)); check(); } });
   const draw = (at = -1) => {
     box.replaceChildren();
     rows.forEach((row, i) => {

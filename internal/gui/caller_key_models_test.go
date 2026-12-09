@@ -303,3 +303,85 @@ func TestCallerKeyModelsOfferDecisionGroups(t *testing.T) {
 		}
 	}
 }
+
+// A key's Model names editor asks for the models with ?key=<id>, and is
+// given those the key may use alone, as aliases-key checks a name's model:
+// every model for a key on all of them, its picks and its providers' for
+// one held to some, its account's provider's for one held to an account,
+// and none for a key not found (hanzai on Discord: the picker offered
+// every model, and one the key may not use was refused on Save).
+func TestCallerKeyModelsForANameAreTheKeys(t *testing.T) {
+	sandboxHome(t)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m", "m-mini"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "other", Name: "Other", Chat: "http://127.0.0.1:1/v1", Keys: []provider.KeyAccount{{Key: "sk-1", Name: "First"}}, Models: []string{"o"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{Name: "Mine", Members: []string{"relay/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	callerKeyRoutes(mux)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w
+	}
+	listed := func(q string) []string {
+		t.Helper()
+		var l struct{ Models []keyModelJSON }
+		if w := request("GET", "/api/caller-keys/models"+q, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &l) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		var ids []string
+		for _, m := range l.Models {
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	every := listed("")
+	if !slices.Equal(every, []string{"group/mine", "relay/m", "relay/m-mini", "other/o"}) {
+		t.Fatal("every model", every)
+	}
+	var s struct{ Keys []access.Key }
+	if w := request("POST", "/api/caller-keys/add-key", `{"name":"Phone"}`); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
+		t.Fatal(w.Code, w.Body)
+	}
+	id := s.Keys[0].ID
+	if got := listed("?key=" + id); !slices.Equal(got, every) {
+		t.Fatal("a key on every model", got)
+	}
+	if w := request("POST", "/api/caller-keys/models-key", `{"key":"`+id+`","models":["relay/m-mini","group/mine"]}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := listed("?key=" + id); !slices.Equal(got, []string{"group/mine", "relay/m-mini"}) {
+		t.Fatal("a key held to some", got)
+	}
+	// what the picker gives, aliases-key takes; what it leaves out is refused
+	if w := request("POST", "/api/caller-keys/aliases-key", `{"key":"`+id+`","aliases":{"gpt-4":"relay/m-mini","auto":"group/mine"}}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := request("POST", "/api/caller-keys/aliases-key", `{"key":"`+id+`","aliases":{"gpt-4":"relay/m"}}`); w.Code == 200 {
+		t.Fatal("named a model the key may not use")
+	}
+	if w := request("POST", "/api/caller-keys/models-key", `{"key":"`+id+`","models":["relay/*"]}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := listed("?key=" + id); !slices.Equal(got, []string{"relay/m", "relay/m-mini"}) {
+		t.Fatal("a key held to a provider", got)
+	}
+	// held to an account and no model: its provider's models
+	if w := request("POST", "/api/caller-keys/models-key", `{"key":"`+id+`","models":[]}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := request("POST", "/api/caller-keys/accounts-key", `{"key":"`+id+`","accounts":["other/First"]}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := listed("?key=" + id); !slices.Equal(got, []string{"other/o"}) {
+		t.Fatal("a key held to an account", got)
+	}
+	if got := listed("?key=nokey"); len(got) != 0 {
+		t.Fatal("a key not found", got)
+	}
+}

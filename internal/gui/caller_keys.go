@@ -266,6 +266,13 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				out[i].Name = provider.ShownName(set, out[i].ID, out[i].Name)
 			}
 		}
+		// ?key=<id>: the models that key may give a name of its own (its
+		// Model names editor's picker), as aliases-key checks a name's
+		// model, not every model to be refused on Save (hanzai on Discord)
+		if id := r.URL.Query().Get("key"); id != "" {
+			may := access.MayName(id)
+			out = slices.DeleteFunc(out, func(m keyModelJSON) bool { return !may(m.ID) })
+		}
 		writeJSON(w, map[string]any{"models": out, "accounts": accounts, "providers": empty, "groups": accountGroupsJSON()})
 	})
 	// the MCP servers and tools a key may be held to (wakaka on Discord):
