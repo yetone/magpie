@@ -222,17 +222,3 @@ func TestClassifierThinkingAsEachVendorTakes(t *testing.T) {
 		}
 	})
 }
-
-// The Image recognition model's own level is left as it was: the least
-// of its levels, none asked of one whose levels aren't known.
-func TestVisionEffortUnchangedByClassifier(t *testing.T) {
-	fresh(t)
-	thinkVendor(t, provider.Provider{ID: "vu"}, "seer", nil)
-	thinkVendor(t, provider.Provider{ID: "vl"}, "seer", []string{"low", "high"})
-	if e := visionEffort("vu/seer"); e != "" {
-		t.Errorf("unknown levels: %q", e)
-	}
-	if e := visionEffort("vl/seer"); e != "low" {
-		t.Errorf("low, high: %q", e)
-	}
-}

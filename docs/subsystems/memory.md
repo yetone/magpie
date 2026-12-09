@@ -472,7 +472,7 @@ further (`State.Since`), unless a range is picked.
   `TestSideCallChatNoneRefusedIsRemembered`, `TestSideCallWaitIsBounded`).
   An artifact page's sample (`WithSideEffort`) keeps its room on every
   API, as it has no second try; Image recognition and the searcher keep
-  their own levels (`visionEffort`, `searchEffort`).
+  their own levels (`askVisionWith`, `searchEffort`).
 - Each proposal is saved as an inferred candidate (To review) with its
   conversation as the source and the quote it rests on; at most 5 per
   conversation. A proposal whose quote isn't in what the user wrote

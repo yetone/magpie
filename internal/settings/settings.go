@@ -821,7 +821,8 @@ type Settings struct {
 	// VisionEffort is how hard the Image recognition model thinks as it
 	// reads an image (MOMO on Discord): a level of catalog.EffortRank,
 	// fitted to the model's own levels when it is asked, or empty for
-	// magpie's choice, the least the model has (gateway.visionEffort).
+	// magpie's choice, thinking off, or the least the model has where it
+	// can't go without (gateway.askVisionWith).
 	VisionEffort string `json:"visionEffort,omitempty"`
 	// Translate is the model the Plugins page's and the Library's listings
 	// are translated into the window's language with (Timzevk on X): a

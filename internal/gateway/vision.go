@@ -700,6 +700,16 @@ func (s *Server) askVision(ctx context.Context, model, src string) (string, erro
 // askVisionWith asks model about the image at src: system, and the user's
 // text beside the image. most is how long it may take, the waits for a
 // slot or a resting provider with it: what describeWith has left.
+//
+// A level picked in Settings is asked with room to think in. With none
+// picked the model is asked with thinking off as Chat turns it off
+// (WithSideOff): no reasoning field for a model whose levels have no none
+// or minimal. One that refuses that, or thinks anyway until its reply is
+// cut with nothing said, is remembered (SideOffFailed, as memory's side
+// calls remember it) and asked at its least level with room
+// (WithSideLeast), now and from then on. Before, the default asked such a
+// model its lowest level, which thinks, and glm-5.4 spent the 4096 tokens
+// on it and described nothing (#8878).
 func (s *Server) askVisionWith(ctx context.Context, model, src, system, text string, most time.Duration) (string, error) {
 	if err := autoSpent(model); err != nil {
 		return "", err
@@ -718,17 +728,44 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 		},
 		"max_tokens": 4096,
 	}
-	if effort := visionEffort(model); effort != "" {
-		req["reasoning_effort"] = effort
+	picked := sideEffort(model, provider.HeldSettings().VisionEffort)
+	if picked != "" {
+		req["reasoning_effort"] = picked
 		// a level picked in Settings is given room to think in
-		if picked := sideEffort(model, provider.HeldSettings().VisionEffort); picked != "" {
-			req["max_tokens"] = replyRoom(4096, picked)
-		}
+		req["max_tokens"] = replyRoom(4096, picked)
 	}
-	body, _ := json.Marshal(req)
+	plain, _ := json.Marshal(req)
+	// the vendor's API, which the gateway remembers a refused off under
+	proto := s.AskProtocol(model)
+	off := picked == "" && s.SideOffTaken(proto, model)
+	for {
+		body := plain
+		switch {
+		case picked != "":
+		case off:
+			body = WithSideOff(provider.Chat, plain, model)
+		default:
+			body = WithSideLeast(provider.Chat, plain, model)
+		}
+		said, cut, code, failed, err := s.sendVision(ctx, body)
+		if err == nil || !off || !cut && !SideOffRefused(code, failed) {
+			return said, err
+		}
+		// it must think, or thought with thinking off: at its least,
+		// with room for it, now and from now on
+		s.SideOffFailed(proto, model)
+		off = false
+	}
+}
+
+// sendVision sends an image's Chat body through the gateway itself, as a
+// client would: what the model said, or, when it said nothing, whether
+// its reply was cut at its length with nothing said (cut), the status and
+// the failed reply's body, and the error the description fails with.
+func (s *Server) sendVision(ctx context.Context, body []byte) (said string, cut bool, code int, failed []byte, err error) {
 	r, err := http.NewRequestWithContext(ownAsk(magpieChose(ctx)), http.MethodPost, "http://magpie/v1/chat/completions", nil)
 	if err != nil {
-		return "", err
+		return "", false, 0, nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", VisionAgent)
@@ -743,6 +780,7 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Error *struct {
 			Message string `json:"message"`
@@ -753,26 +791,29 @@ func (s *Server) askVisionWith(ctx context.Context, model, src, system, text str
 		if said := strings.TrimSpace(out.Choices[0].Message.Content); said != "" {
 			// a description that came whole is kept, though what asked
 			// for it ended as it came: it was paid for
-			return said, nil
+			return said, false, w.Code, nil, nil
 		}
 	}
 	if t, ok := sideTimeout(ctx); ok {
-		return "", t
+		return "", false, w.Code, nil, t
 	}
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return "", false, w.Code, nil, ctx.Err()
 	}
 	if !parsed {
-		return "", fmt.Errorf("%d, not an answer", w.Code)
+		return "", false, w.Code, w.Body.Bytes(), fmt.Errorf("%d, not an answer", w.Code)
 	}
 	if w.Code >= 300 || out.Error != nil {
 		msg := http.StatusText(w.Code)
 		if out.Error != nil && out.Error.Message != "" {
 			msg = out.Error.Message
 		}
-		return "", errors.New(msg)
+		// the gateway fails a reply cut with nothing said on Chat
+		// (cutVoidFailed)
+		return "", CutVoid(w.Body.Bytes()), w.Code, w.Body.Bytes(), errors.New(msg)
 	}
-	return "", errors.New("no description")
+	cut = len(out.Choices) > 0 && out.Choices[0].FinishReason == "length"
+	return "", cut, w.Code, w.Body.Bytes(), errors.New("no description")
 }
 
 // seenBody is the body with each of its images described by model in its

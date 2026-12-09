@@ -30,8 +30,10 @@ func pickEfforts(t *testing.T, vision, searcher string) {
 
 // The reasoning level picked for Image recognition (MOMO on Discord) is
 // what its model is asked at, fitted to the levels it has, with room to
-// think in; Default is magpie's own, the least it has, as before. The
-// model's own requests, from an agent, are sent as they came.
+// think in. Default is magpie's own, thinking off: no reasoning field for
+// a model without none, whose lowest level thinks; before, it was asked
+// at low and glm-5.4 spent the reply on it (#8878). The model's own
+// requests, from an agent, are sent as they came.
 func TestVisionEffortPicked(t *testing.T) {
 	fresh(t)
 	u := &eyeUp{}
@@ -65,8 +67,8 @@ func TestVisionEffortPicked(t *testing.T) {
 		return gjson.Parse(sent[len(sent)-1])
 	}
 
-	// Default: the least it has, in the reply limit it always had
-	if q := ask("aW1nMQ=="); q.Get("reasoning_effort").String() != "low" || q.Get("max_tokens").Int() != 4096 {
+	// Default: thinking off, in the reply limit it always had
+	if q := ask("aW1nMQ=="); q.Get("reasoning_effort").Exists() || q.Get("max_tokens").Int() != 4096 {
 		t.Fatalf("default sent %s", q.Raw)
 	}
 	if VisionEffortNow() != "" {

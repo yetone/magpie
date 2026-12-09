@@ -3505,9 +3505,13 @@ or empty. The chip offers only the model's own levels (`ModelEfforts`:
 read), and none for a model whose levels aren't known. A level picked is
 fitted to the model's levels (`sideEffort`, `fitEffort`) when the call is
 made, so a saved level outlives a change of model. Empty keeps magpie's own:
-Image recognition at the least level the model has (`classifyEffort`), the
-searcher with no level at all. Only these two calls carry it
-([`side_effort.go`](../../internal/gateway/side_effort.go)):
+Image recognition with thinking off as Chat turns it off (`WithSideOff`: none
+or minimal where the model has one, no reasoning field where it hasn't), the
+searcher with no level at all. An image model that refuses off, or thinks
+anyway until its reply is cut with nothing said, is remembered as memory's
+side calls remember it (`SideOffFailed`) and asked at its least level with
+room (`WithSideLeast`), at once and from then on (#8878). Only these two
+calls carry a picked level ([`side_effort.go`](../../internal/gateway/side_effort.go)):
 
 - `askVisionWith` sends Chat's `reasoning_effort`; the image cache key
   (`sightKey`) has the level picked in it, so a new pick reads the image
@@ -3526,6 +3530,7 @@ searcher with no level at all. Only these two calls carry it
   own model.
 
 Covered by `TestVisionEffortPicked`, `TestVisionEffortOnAnthropic`,
+`TestVisionOffThatThinksIsRemembered`,
 `TestSearcherEffortPicked`, `TestSearcherEffortOnGemini`,
 `TestSideEffortChecked` and `side-effort.test.cjs`.
 

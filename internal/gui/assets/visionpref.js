@@ -45,7 +45,7 @@ window.renderImages = function renderImages(s, keep) {
   const val = el("div", "val");
   val.append(b);
   if (v !== "off") sideEffortChip(val, s.visionEfforts, s.visionEffort || "", s.visionEffortNow, "vision-effort",
-    "the least it has", (e) => savePrefs({ ...keep, visionEffort: e }));
+    "thinking off", (e) => savePrefs({ ...keep, visionEffort: e }));
   r.append(who, val);
   box.append(r);
   renderImageGen(s, keep, box);

@@ -53,7 +53,7 @@ var Writable = map[string]string{
 	"replyModel":      "how a reply names the model that wrote it",
 	"retryAfterCap":   "the most seconds a Retry-After passed on to an agent says, unset to pass it as it is",
 	"vision":          "the model that describes an image to a model that can't see: a model id, \"off\", or empty for magpie's pick",
-	"visionEffort":    "how hard the image recognition model thinks, empty for the least it has",
+	"visionEffort":    "how hard the image recognition model thinks, empty for thinking off where the model can go without",
 	"translate":       "the model the Plugins page's and the Library's listings are translated with: a model id, \"off\" to show them as written, or empty for magpie's pick",
 	"groupDraft":      "the model that drafts routing groups from a description: a model id, or empty for magpie's pick",
 	"imageGen":        "the model an image request that names none is drawn with: a model id, \"off\", or empty for magpie's pick",

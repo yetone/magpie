@@ -23,11 +23,11 @@ const choices = [
 ];
 // the menu's head and Default, said in each language
 const words = {
-  en: { head: "Thinking", dflt: "Default", visionNote: "the least it has", searchNote: "none sent, the model's own" },
-  zh: { head: "思考", dflt: "默认", visionNote: "它最低的一档", searchNote: "不发送，由模型自己决定" },
-  "zh-TW": { head: "思考", dflt: "預設", visionNote: "它最低的一檔", searchNote: "不傳送，由模型自己決定" },
-  ja: { head: "思考", dflt: "デフォルト", visionNote: "最も低いレベル", searchNote: "送らず、モデル自身に任せる" },
-  de: { head: "Denken", dflt: "Standard", visionNote: "seine niedrigste Stufe", searchNote: "nichts gesendet, das Modell entscheidet" },
+  en: { head: "Thinking", dflt: "Default", visionNote: "thinking off", searchNote: "none sent, the model's own" },
+  zh: { head: "思考", dflt: "默认", visionNote: "不思考", searchNote: "不发送，由模型自己决定" },
+  "zh-TW": { head: "思考", dflt: "預設", visionNote: "不思考", searchNote: "不傳送，由模型自己決定" },
+  ja: { head: "思考", dflt: "デフォルト", visionNote: "思考オフ", searchNote: "送らず、モデル自身に任せる" },
+  de: { head: "Denken", dflt: "Standard", visionNote: "Denken aus", searchNote: "nichts gesendet, das Modell entscheidet" },
 };
 
 function serve(lang, posted, st) {
