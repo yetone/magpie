@@ -42,8 +42,10 @@ func TestListedByReadsAnIndex(t *testing.T) {
 	}
 	runtime.ReadMemStats(&b)
 	// a SameModel of each of 2000 keys is ~200KB; a look in the index a
-	// few strings
-	if per := (b.TotalAlloc - a.TotalAlloc) / 20; per > 8<<10 {
+	// few strings. Under -race, where sync.Pool lets a quarter of what is
+	// put in it go (regexp's matchers), an ask took tens of KB, so the
+	// bound holds in the plain run only (#6023).
+	if per := (b.TotalAlloc - a.TotalAlloc) / 20; per > 8<<10 && !raceOn {
 		t.Fatalf("an ask took %d bytes with the catalog unchanged", per)
 	}
 
