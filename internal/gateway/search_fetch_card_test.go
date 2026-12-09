@@ -380,8 +380,8 @@ const fetchCardHistory = `{"model":"%MODEL%","max_tokens":100,"stream":false,"to
 // The cards come out of a Messages request relayed as the client wrote it,
 // and nothing else does: Anthropic's own web_fetch, the text, the other
 // messages. A request with none comes back byte for byte.
-func TestOwnFetchCardsOut(t *testing.T) {
-	got := ownFetchCardsOut([]byte(fetchCardHistory))
+func TestOwnCardsOut(t *testing.T) {
+	got := ownCardsOut([]byte(fetchCardHistory))
 	if !json.Valid(got) {
 		t.Fatalf("not JSON: %s", got)
 	}
@@ -399,7 +399,7 @@ func TestOwnFetchCardsOut(t *testing.T) {
 		t.Errorf("an assistant message of cards alone should go, leaving 3: %s", got)
 	}
 	none := []byte(strings.ReplaceAll(fetchCardHistory, fetchCardMark, "srvtoolu_01OTHER_"))
-	if again := ownFetchCardsOut(none); !bytes.Equal(again, none) {
+	if again := ownCardsOut(none); !bytes.Equal(again, none) {
 		t.Errorf("a request with no card changed: %s", again)
 	}
 }
@@ -438,60 +438,76 @@ func (v *fetchCardVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // them: a Messages one given the client's body as it came (an Anthropic API
 // key, a relay) keeps Anthropic's own web_fetch and loses only magpie's;
 // a translated one is given neither, as magpie's web_search card isn't.
+// So with the cards Kelivo sends back as its own calls (kelivoCardHistory):
+// every upstream loses them and keeps the rest.
 func TestFetchCardsNeverReachAnUpstream(t *testing.T) {
+	cases := []struct {
+		name, history           string
+		gone, kept, keptByAsked []string
+	}{
+		{"cards", fetchCardHistory, []string{fetchCardMark, "MAGPIE_CARD_TEXT"},
+			[]string{"Go 1.24 came out in February.", "and Go 1.25?", "read go.dev"}, []string{"srvtoolu_01ANTHROPICOWN"}},
+		{"kelivo", kelivoCardHistory, kelivoGone, kelivoKept, nil},
+	}
 	for _, upAPI := range []provider.Protocol{provider.Anthropic, provider.Chat, provider.Responses} {
-		t.Run(string(upAPI), func(t *testing.T) {
-			fresh(t)
-			up := &fetchCardVendor{proto: upAPI}
-			vendor := httptest.NewServer(up)
-			t.Cleanup(vendor.Close)
-			p := provider.Provider{ID: "fc", Name: "FC", Key: "k", Models: []string{"m"}}
-			switch upAPI {
-			case provider.Responses:
-				p.Responses = vendor.URL + "/v1"
-			case provider.Chat:
-				p.Chat = vendor.URL + "/v1"
-			default:
-				p.Anthropic = vendor.URL
-			}
-			if err := provider.Save(p); err != nil {
-				t.Fatal(err)
-			}
-			srv := httptest.NewServer(New().Handler())
-			t.Cleanup(srv.Close)
-			ask := strings.Replace(fetchCardHistory, "%MODEL%", "fc/m", 1)
-			for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens"} {
-				if upAPI != provider.Anthropic && path != "/v1/messages" {
-					continue
+		for _, c := range cases {
+			t.Run(string(upAPI)+"/"+c.name, func(t *testing.T) {
+				fresh(t)
+				up := &fetchCardVendor{proto: upAPI}
+				vendor := httptest.NewServer(up)
+				t.Cleanup(vendor.Close)
+				p := provider.Provider{ID: "fc", Name: "FC", Key: "k", Models: []string{"m"}}
+				switch upAPI {
+				case provider.Responses:
+					p.Responses = vendor.URL + "/v1"
+				case provider.Chat:
+					p.Chat = vendor.URL + "/v1"
+				default:
+					p.Anthropic = vendor.URL
 				}
-				res, err := http.Post(srv.URL+path, "application/json", strings.NewReader(ask))
-				if err != nil {
+				if err := provider.Save(p); err != nil {
 					t.Fatal(err)
 				}
-				reply, _ := io.ReadAll(res.Body)
-				res.Body.Close()
-				if res.StatusCode != 200 {
-					t.Fatalf("%s: %d %s", path, res.StatusCode, reply)
-				}
-				sent := up.last()
-				if len(sent) == 0 {
-					t.Fatalf("%s: nothing reached the upstream", path)
-				}
-				if bytes.Contains(sent, []byte(fetchCardMark)) || bytes.Contains(sent, []byte("MAGPIE_CARD_TEXT")) {
-					t.Errorf("%s: magpie's card reached the upstream: %s", path, sent)
-				}
-				for _, kept := range []string{"Go 1.24 came out in February.", "and Go 1.25?", "read go.dev"} {
-					if !bytes.Contains(sent, []byte(kept)) {
-						t.Errorf("%s: %q was lost: %s", path, kept, sent)
+				srv := httptest.NewServer(New().Handler())
+				t.Cleanup(srv.Close)
+				ask := strings.Replace(c.history, "%MODEL%", "fc/m", 1)
+				for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens"} {
+					if upAPI != provider.Anthropic && path != "/v1/messages" {
+						continue
+					}
+					res, err := http.Post(srv.URL+path, "application/json", strings.NewReader(ask))
+					if err != nil {
+						t.Fatal(err)
+					}
+					reply, _ := io.ReadAll(res.Body)
+					res.Body.Close()
+					if res.StatusCode != 200 {
+						t.Fatalf("%s: %d %s", path, res.StatusCode, reply)
+					}
+					sent := up.last()
+					if len(sent) == 0 {
+						t.Fatalf("%s: nothing reached the upstream", path)
+					}
+					for _, gone := range c.gone {
+						if bytes.Contains(sent, []byte(gone)) {
+							t.Errorf("%s: magpie's card (%q) reached the upstream: %s", path, gone, sent)
+						}
+					}
+					for _, kept := range c.kept {
+						if !bytes.Contains(sent, []byte(kept)) {
+							t.Errorf("%s: %q was lost: %s", path, kept, sent)
+						}
+					}
+					for _, kept := range c.keptByAsked {
+						if upAPI == provider.Anthropic && !bytes.Contains(sent, []byte(kept)) {
+							t.Errorf("%s: Anthropic's own %q was taken out: %s", path, kept, sent)
+						}
+					}
+					if path == "/v1/messages" && !bytes.Contains(reply, []byte("vendor-ok")) {
+						t.Errorf("%s: %s", path, reply)
 					}
 				}
-				if upAPI == provider.Anthropic && !bytes.Contains(sent, []byte("srvtoolu_01ANTHROPICOWN")) {
-					t.Errorf("%s: Anthropic's own web_fetch was taken out: %s", path, sent)
-				}
-				if path == "/v1/messages" && !bytes.Contains(reply, []byte("vendor-ok")) {
-					t.Errorf("%s: %s", path, reply)
-				}
-			}
-		})
+			})
+		}
 	}
 }

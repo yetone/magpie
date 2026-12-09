@@ -92,8 +92,17 @@ Chat or Responses client is shown nothing. The card's ids start
 cards are dropped where every server-tool block is (`readAdvised`), so the
 bridge and translated upstreams never see them; a Messages upstream given
 the client's body as it came (passthrough and `count_tokens`) has them cut
-out by `ownFetchCardsOut`, which leaves Anthropic's own `web_fetch` blocks
-alone (`TestFetchCardsNeverReachAnUpstream`). Claude Code's TUI draws no
+out by `ownCardsOut` (with magpie's `web_search` cards, whose ids are
+`srvtoolu_` and `newID`'s 24 lowercase hex digits, `ownCardID`), which
+leaves Anthropic's own base62 `srvtoolu_01…` blocks alone
+(`TestFetchCardsNeverReachAnUpstream`). A client that replays server
+blocks only to Anthropic's own host (Kelivo through a relay) sends a card
+back as its own `tool_use` with the card's id and a `tool_result` cut to
+4000 characters; `readAdvised` and `ownCardsOut` drop that pair, and a
+user message of its results alone, as the card it was (`ownCardCall`,
+never the advisor's), so the run that showed the card goes on instead of
+a new Claude Code told the whole conversation
+(`TestClaudeKelivoCardsKeepTheRun`). Claude Code's TUI draws no
 card for a `web_fetch` or `web_search` server block, and its `WebSearch`
 tool counts each `server_tool_use`, a fetch card too, as a search. Fetches
 are held to the caller gateway key's budget (not

@@ -2779,7 +2779,7 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	// counted as it will be sent: its tool exchange mended where it
 	// doesn't pair (tool_blocks_paired.go), without a call naming no
 	// function (nameless_calls.go)
-	body = toolBlocksPaired(namelessBlocksOut(ownFetchCardsOut(body)))
+	body = toolBlocksPaired(namelessBlocksOut(ownCardsOut(body)))
 	named := unprefixed(model)
 	stood := false // put on another model, as serve says it moved it
 	if m := s.t3ThreadTo(r, model); m != "" {
@@ -8941,9 +8941,10 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// one of the conversation with it (tool_blocks_paired.go); a
 		// call naming no function, and its answer, first
 		// (nameless_calls.go, #7565)
-		// the web_fetch cards magpie showed the client, of fetches no
-		// upstream ran or was offered (search_fetch_card.go), first
-		body = toolBlocksPaired(namelessBlocksOut(ownFetchCardsOut(body)))
+		// the cards magpie showed the client, of searches and fetches no
+		// upstream ran or was offered, and those cards sent back as the
+		// client's own calls (search_fetch_card.go), first
+		body = toolBlocksPaired(namelessBlocksOut(ownCardsOut(body)))
 		// Claude Code's advisor, named by magpie's id (advisor.go); its
 		// calls' usage rows go by that id (advisorRows)
 		advisor = advisorKeyModel(advisorNamed(r, advisorAsked(provider.Anthropic, body)))
