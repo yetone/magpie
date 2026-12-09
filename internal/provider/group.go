@@ -237,6 +237,14 @@ type Group struct {
 	Placed   []string `json:"placed,omitempty"`
 	Routing  string   `json:"routing,omitempty"`  // as Provider.Routing, over all the members' keys and accounts; or Manual
 	Affinity string   `json:"affinity,omitempty"` // as Provider.Affinity
+	// NoReroute is, under Stays: Strict, that a conversation whose key or
+	// account is gone (switched off, removed, taken out of the group, or,
+	// for a member that pins one account on another magpie by its own
+	// X-Magpie-Account header, pinned to another) is refused rather than
+	// routed anew: the agent is told to start a new conversation, which
+	// is routed as usual (Anifalak on Discord). Unset under any other
+	// Stays.
+	NoReroute bool `json:"noReroute,omitempty"`
 	// RoutedAt is when the user last changed Routing (SaveGroup): a
 	// conversation the group last answered before it is routed the new
 	// way at its next turn under Stays: Auto, whatever its old member
@@ -2588,6 +2596,9 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	}
 	if !slices.Contains(Affinities, g.Affinity) {
 		g.Affinity = ""
+	}
+	if g.Affinity != AffinityStrict {
+		g.NoReroute = false
 	}
 	if g.Pick = strings.TrimPrefix(strings.TrimSpace(g.Pick), "magpie/"); g.Pick != "" {
 		g.Pick = cleanMember(entries, g.Pick)

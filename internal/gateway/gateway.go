@@ -4281,6 +4281,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		inOrder = routingOf(g.Routing) == provider.Ordered
 	}
 	cands, pl, aff, stuck := affine(scope, mode, rotate, spread, inOrder, hit != nil && hit.Ended > 0, r.Header, from, body, plain, cands, pl)
+	if isGroup && g.NoReroute && mode == provider.AffinityStrict && aff.Why == "gone" {
+		// the key or account a strict conversation is on is gone from
+		// the group, and the user set it to be refused then, not routed
+		// anew: on another account it reads the old one's history in a
+		// cache of its own (Anifalak on Discord). A 400, which agents
+		// don't retry; a new conversation is routed as usual
+		call.Status, call.Error = 400, "strict conversation's account gone"
+		// on the Routing page with the group and why, not as one
+		// turned away before routing (turnedAwayRoute)
+		rt := s.trace.beginFor(r, Route{Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Kind: call.Kind, For: call.For, Model: call.Model, Provider: p.ID, Group: group, Affinity: aff})
+		s.trace.update(rt, func(t *Route) {
+			t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, time.Since(start).Milliseconds()
+		})
+		call.Route = rt.ID
+		writeError(w, from, 400, goneError(g.Name, aff))
+		turnedAway()
+		return
+	}
 	if from == provider.Responses {
 		// what this request carries sealed that wasn't known came in
 		// the reply of the conversation's last answerer (sealedWho)

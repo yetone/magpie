@@ -36,7 +36,7 @@ func TestSticksWrittenAConversationAtATime(t *testing.T) {
 		}
 		sticks.m[k] = st
 		if i < sticksKept {
-			want[k] = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn}
+			want[k] = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin}
 		}
 	}
 	// past stickKeep: not written

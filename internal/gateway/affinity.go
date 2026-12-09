@@ -135,6 +135,9 @@ type Affinity struct {
 	// "strict" (Stays: Strict, kept whatever it is), "lead" (put with the
 	// key or account its session's main conversation is on: withSession).
 	Why string `json:"why"`
+	// pin is the account the gone one named by X-Magpie-Account, for the
+	// refusal of a strict group set to refuse it (goneError)
+	pin string
 	// Spread is, for a new conversation ("first") a session kept whole put
 	// on the key or account the fewest others are on (leastHeld), how many
 	// were ahead of it: the order's next Spread, passed over for the
@@ -169,6 +172,11 @@ type stick struct {
 	// on after one that had: a stand-in, given back at a new turn once a
 	// member ahead is ready (backFromStandIn). Kept on disk too
 	stoodIn bool
+	// pin is the account its member named on another magpie by its own
+	// X-Magpie-Account header when it answered (pinOf): under Stays:
+	// Strict the member pinned to another since is that account gone,
+	// not the same one (Anifalak on Discord). Kept on disk too
+	pin string
 }
 
 // hourCache is the part of a conversation's prompt the vendor said it keeps
@@ -308,6 +316,10 @@ type savedStick struct {
 	// StoodIn is its stoodIn, absent from a file written before it was
 	// kept: such a stick is no stand-in, kept by its cache as it was
 	StoodIn bool `json:"stoodIn,omitempty"`
+	// Pin is its pin, absent where its member pinned no account, and
+	// from a file written before it was kept: such a stick is judged as
+	// it was, by its key alone
+	Pin string `json:"pin,omitempty"`
 }
 
 func sticksPath() string { return filepath.Join(filepath.Dir(provider.Path()), "affinity.json") }
@@ -341,7 +353,7 @@ func stickOf(key string) (stick, bool) {
 			continue
 		}
 		sticks.m[k] = stick{rest: v.Rest, who: v.Who, model: v.Model, effort: v.Effort, turn: v.Turn, at: v.At, cacheRead: v.CacheRead, cacheWrite: v.CacheWrite,
-			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn}
+			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn, pin: v.Pin}
 	}
 	st, ok := sticks.m[key]
 	return st, ok
@@ -448,7 +460,7 @@ func writeSticks(path string, ks []keptStick) error {
 		}
 		w.Write(b)
 		w.WriteByte(':')
-		sv = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn}
+		sv = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin}
 		if b, err = value(&sv); err != nil {
 			f.Close()
 			return err
@@ -569,7 +581,7 @@ func strictKeep(scope, mode string, in http.Header, body, written []byte, cs []c
 		return cs, pl, nil
 	}
 	st, had, _ := strictStick(scope, in, stickKey(scope, in, body), written)
-	if !had || time.Since(st.at) > stickKeep || slices.ContainsFunc(cs, func(c candidate) bool { return c.sameVendor(st.who, st.model) }) {
+	if !had || time.Since(st.at) > stickKeep || slices.ContainsFunc(cs, st.on) {
 		return cs, pl, nil
 	}
 	// the left's line for c, as it was left out
@@ -581,7 +593,7 @@ func strictKeep(scope, mode string, in http.Header, body, written []byte, cs []c
 	var back []candidate
 	var order []Weighed
 	for _, c := range pl.capped {
-		if !c.sameVendor(st.who, st.model) {
+		if !st.on(c) {
 			continue
 		}
 		i := leftAt(c)
@@ -595,12 +607,12 @@ func strictKeep(scope, mode string, in http.Header, body, written []byte, cs []c
 		back, order = append(back, c), append(order, w)
 	}
 	if len(back) > 0 {
-		pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), func(c candidate) bool { return c.sameVendor(st.who, st.model) })
+		pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), st.on)
 		return append(back, cs...), planned{order: append(order, pl.order...), left: pl.left, held: pl.held, capped: pl.capped, routing: pl.routing, grouped: pl.grouped}, nil
 	}
 	var held []Weighed
 	for _, c := range pl.held {
-		if !c.sameVendor(st.who, st.model) {
+		if !st.on(c) {
 			continue
 		}
 		if i := slices.IndexFunc(pl.left, func(w Weighed) bool { return w.ID == c.rest && w.NoCredits }); i >= 0 {
@@ -609,7 +621,7 @@ func strictKeep(scope, mode string, in http.Header, body, written []byte, cs []c
 	}
 	if len(held) > 0 {
 		// only its own reset, should it spend one by itself, brings it back
-		pl.held = slices.DeleteFunc(slices.Clone(pl.held), func(c candidate) bool { return !c.sameVendor(st.who, st.model) })
+		pl.held = slices.DeleteFunc(slices.Clone(pl.held), func(c candidate) bool { return !st.on(c) })
 		return nil, planned{order: nil, left: pl.left, held: pl.held, capped: pl.capped, routing: pl.routing, grouped: pl.grouped}, held[:1]
 	}
 	return cs, pl, nil
@@ -677,7 +689,43 @@ func strictCounts(scope string, in http.Header, body []byte, cs []candidate) []c
 	if !had {
 		return cs
 	}
-	return slices.DeleteFunc(cs, func(c candidate) bool { return !c.sameVendor(st.who, st.model) })
+	return slices.DeleteFunc(cs, func(c candidate) bool { return !st.on(c) })
+}
+
+// pinOf is the account p names on another magpie by its own
+// X-Magpie-Account header (a Remote Magpie provider added once per
+// account there), "" where it names none.
+func pinOf(p provider.Provider) string {
+	for k, v := range p.Headers {
+		if http.CanonicalHeaderKey(k) == AccountHeader {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// pinned is whether c names the account st was answered on, as far as
+// its X-Magpie-Account header says: a member pinned to another account
+// since is that account gone under Stays: Strict, not the same one
+// (Anifalak on Discord: a key's member re-pinned from an expired account
+// went on with its conversations on the new one). A stick kept before
+// the pin was, or a member pinning none, is judged by its key alone.
+func (st stick) pinned(c candidate) bool { return st.pin == "" || pinOf(c.p) == st.pin }
+
+// on is whether c is the key or account st, a conversation kept strictly,
+// is on: the same vendor (sameVendor), pinned to the same account.
+func (st stick) on(c candidate) bool { return c.sameVendor(st.who, st.model) && st.pinned(c) }
+
+// goneError is what the agent is told when a conversation a group keeps
+// strictly, set to be refused once its key or account is gone
+// (provider.Group.NoReroute), comes back to a group without it.
+func goneError(group string, a *Affinity) string {
+	who := provider.RestShown(a.Last)
+	if a.pin != "" {
+		who += " (" + AccountHeader + ": " + a.pin + ")"
+	}
+	return "This conversation stays on " + who + " (Stays: Strict), which is no longer in " + group +
+		": switched off, deleted, taken out of the group, or pinned to another account. magpie doesn't move the conversation to another account, as the group is set to refuse it. Start a new conversation to go on; a new one is routed as usual."
 }
 
 // historyID is the hash of how a conversation's history begins: its turns
@@ -842,7 +890,7 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		func(c candidate) bool { return c.sameVendor(st.who, st.model) },
 	} {
 		for i, c := range cs {
-			if had && at < 0 && same(c) {
+			if had && at < 0 && same(c) && (mode != provider.AffinityStrict || st.pinned(c)) {
 				at, a.Last = i, c.rest // as it goes by now
 			}
 		}
@@ -853,7 +901,7 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 	case !had:
 		a.Why = "first"
 	case at < 0:
-		a.Why = "gone"
+		a.Why, a.pin = "gone", st.pin
 	case mode == provider.AffinityStrict:
 		// whatever it is — resting, all but used up, past its cap
 		// (strictKeep) — it is the one asked (#1797)
@@ -1160,7 +1208,7 @@ func leastHeldAt(scope, key string, cs []candidate, pl planned, ready bool) ([]c
 	}
 	defer func() {
 		// counted from now until it is answered or ends
-		sticks.opening[key] = stick{rest: cs[0].rest, who: cs[0].who(), model: cs[0].model, effort: cs[0].effort, at: now}
+		sticks.opening[key] = stick{rest: cs[0].rest, who: cs[0].who(), model: cs[0].model, effort: cs[0].effort, at: now, pin: pinOf(cs[0].p)}
 	}()
 	if len(held) == 0 {
 		return cs, pl, 0
@@ -1356,7 +1404,7 @@ func withSession(scope, key string, named bool, a *Affinity, own stick, had bool
 			pl.order[j].Turn = false
 		}
 		if _, opening := sticks.opening[key]; opening {
-			sticks.opening[key] = stick{rest: cs[0].rest, who: cs[0].who(), model: cs[0].model, effort: cs[0].effort, at: now}
+			sticks.opening[key] = stick{rest: cs[0].rest, who: cs[0].who(), model: cs[0].model, effort: cs[0].effort, at: now, pin: pinOf(cs[0].p)}
 		}
 	}
 	if a.Kept && i == 0 || !a.Kept && i == 0 && pl.order[0].Rest != nil {
@@ -1450,7 +1498,7 @@ func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn bool) 
 		stoodIn = stoodIn || st.stoodIn
 	}
 	hour = hour.after(u, now)
-	sticks.m[key] = stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn}
+	sticks.m[key] = stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, pin: pinOf(c.p)}
 	delete(sticks.opening, key)
 	if len(sticks.m) > 4096 {
 		for k, st := range sticks.m {
