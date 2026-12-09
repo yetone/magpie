@@ -11,7 +11,8 @@
 // - in WebKit the live stage's "No request yet" kept the width it had in a
 //   wider window once it was out of sight (content-visibility remembered
 //   it), and held the whole page that wide, a scrollbar under it.
-// Members are "WorkBuddy AI · Hy3 · 免费", as the reporter's were. Chromium and
+// Members are WorkBuddy AI's Hy3, free, as the reporter's were; the card
+// says each as "WorkBuddy AI Hy3 · 免费" (memberLine). Chromium and
 // WebKit, the desktop window down to 560px and the browser page to 360px,
 // en/zh/zh-TW/ja/de.
 const assert = require("node:assert/strict");
@@ -94,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=groups");
         await page.locator(".rt-group").nth(2).waitFor();
         const memLine = await page.locator(".rt-group[data-id=g1] .mem").first().textContent();
-        assert(memLine.includes("WorkBuddy AI · Hy3"), `the reporter's member line: ${memLine}`);
+        assert(memLine.includes("WorkBuddy AI Hy3"), `the reporter's member line: ${memLine}`);
         const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150)))));
         // the list, then each group's editor in turn, on one page: the
         // window narrowed and widened again under each
