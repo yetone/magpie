@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -529,5 +530,61 @@ func TestTitlePromptDigestFastMatchesGJSON(t *testing.T) {
 				t.Errorf("case %d (title=%v): got %q, want %q for %s", i, title, got, want, string(body[:min(len(body), 80)]))
 			}
 		}
+	}
+}
+
+// A short body's model and thinking rewrites, done in one copy, give
+// byte for byte what the two did in turn, for every shape of body.
+func TestShortModelAndThinkingOffAsInTurn(t *testing.T) {
+	bodies := []string{
+		`{"model":"glm","messages":[{"role":"user","content":"hi"}]}`,
+		`{"messages":[{"role":"user","content":"hi"}],"model":"glm"}`,
+		"{\"model\":\"glm\",\"stream\":true}\n \t",
+		`{ "model" : "glm" , "max_tokens": 10 }`,
+		`{"model":"g\u006cm","messages":[]}`,
+		`{"model":"same","messages":[]}`,
+		`{"model":"glm","thinking":{"type":"enabled","budget_tokens":1024}}`,
+		`{"model":"glm","messages":[{"role":"user","content":[{"type":"thinking","thinking":"x"}]}]}`,
+		`{"model":"glm","model":"other","messages":[]}`,
+		`{"model":7,"messages":[]}`,
+		`{"messages":[]}`,
+		`{"model":"glm","messages":[`,
+		`{"model":"glm"}`,
+		`[{"model":"glm"}]`,
+		`{"metadata":{"model":"inner"},"model":"glm"}`,
+	}
+	for _, b := range bodies {
+		for _, model := range []string{"same", "deepseek-v4-much-longer", `a"b<c>`} {
+			want := thinkingOffUnlessAsked(rewriteModel([]byte(b), model))
+			got, release := rewriteModelAndThinkingOffHeld([]byte(b), model)
+			got = thinkingOffUnlessAsked(got) // as passthrough does after it
+			if release != nil {
+				release()
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("%s to %q:\n got %s\nwant %s", b, model, got, want)
+			}
+		}
+	}
+	// and one copy of the body, not two
+	body := []byte(`{"model":"glm","messages":[{"role":"user","content":"` + strings.Repeat("x", 8000) + `"}]}`)
+	perRun := func(f func()) uint64 {
+		var a, b runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&a)
+		for range 20 {
+			f()
+		}
+		runtime.ReadMemStats(&b)
+		return (b.TotalAlloc - a.TotalAlloc) / 20
+	}
+	inTurn := perRun(func() { thinkingOffUnlessAsked(rewriteModel(body, "deepseek-v4")) })
+	once := perRun(func() {
+		if out, _ := rewriteModelAndThinkingOffShort(body, "deepseek-v4"); out == nil {
+			t.Fatal("not rewritten")
+		}
+	})
+	if once*2 > uint64(len(body))*3 || once >= inTurn {
+		t.Errorf("%d bytes a rewrite of %d (in turn: %d), want one copy", once, len(body), inTurn)
 	}
 }

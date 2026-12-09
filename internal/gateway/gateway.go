@@ -12909,7 +12909,11 @@ func rewriteModelHeld(body []byte, model string) ([]byte, func()) {
 // rewriteModelAndThinkingOffHeld applies rewriteModel and thinkingOffUnlessAsked
 // in a single allocation when body is a held long JSON object that needs both.
 func rewriteModelAndThinkingOffHeld(body []byte, model string) ([]byte, func()) {
-	if len(body) >= validMemoMin {
+	if len(body) < validMemoMin {
+		if out, ok := rewriteModelAndThinkingOffShort(body, model); ok {
+			return out, nil
+		}
+	} else {
 		valid, members := longBody(body)
 		if valid && members != nil {
 			lead := skipJSONSpace(body, 0)
@@ -12962,6 +12966,36 @@ func rewriteModelAndThinkingOffHeld(body []byte, model string) ([]byte, func()) 
 		}
 	}
 	return rewriteModelHeld(body, model)
+}
+
+// rewriteModelAndThinkingOffShort is the same for a body short of
+// validMemoMin, most requests: the two rewrites in turn each copied the
+// whole body, this copies it once. ok is false when it can't tell the
+// result would be byte for byte theirs; the caller then does them in
+// turn. Neither holds a short body, so there is nothing to release.
+func rewriteModelAndThinkingOffShort(body []byte, model string) ([]byte, bool) {
+	// as rewriteModelWithLong reads a short body
+	v := topGet(body, "model")
+	if v.Type != gjson.String || v.Index <= 0 || v.Str == model || !jsonValid(body) {
+		return nil, false
+	}
+	// as thinkingOffWithLong does
+	if _, found, ok := topMember(body, "thinking"); !ok || found {
+		return nil, false
+	}
+	b := bytes.TrimRight(body, " \t\r\n")
+	end := v.Index + len(v.Raw)
+	if len(b) < 2 || b[len(b)-1] != '}' || end > len(b)-1 {
+		return nil, false
+	}
+	name, _ := json.Marshal(model)
+	// the model's member is there, so the object is never empty: a comma
+	out := make([]byte, 0, len(b)-len(v.Raw)+len(name)+len(thinkingOffSuffix))
+	out = append(out, b[:v.Index]...)
+	out = append(out, name...)
+	out = append(out, b[end:len(b)-1]...)
+	out = append(out, ',')
+	return append(out, thinkingOffSuffix...), true
 }
 
 func rewriteModelWithLong(body []byte, model string, keepLong bool) ([]byte, *heldLong) {
