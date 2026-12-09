@@ -48,7 +48,23 @@ type diskState struct {
 	// saves counts a timer's write from when it is set until it is
 	// done, so a test's cleanup can wait for one under way.
 	saves sync.WaitGroup
+
+	// What saving knows is in the file at file, held under saving: it
+	// holds count entries in size bytes, as this process read or wrote
+	// it last (info). A write adds what was learnt since to its end and
+	// counts it in the head (appendCache), rather than write the whole
+	// cache (some 2 MB) again for a burst's few answers. file is "" when
+	// that isn't known, and the next write is the whole cache.
+	file  string
+	count int
+	size  int64
+	info  os.FileInfo
 }
+
+// The file is written whole again once it holds half as many entries
+// again as the cache, so what is evicted from the cache doesn't stay in
+// it for ever.
+func (d *diskState) roomFor(c *lru, n int) bool { return d.count+n <= c.max+c.max/2 }
 
 var disk diskState
 
@@ -70,11 +86,27 @@ func (bk *backend) loadCache() {
 	if err != nil {
 		return // a file cut short or not ours: nothing is kept, the model asked again
 	}
+	if bytes.HasPrefix(b, []byte(cacheMagic)) {
+		if info, err := os.Stat(p); err == nil && info.Size() == int64(len(b)) {
+			disk.saving.Lock()
+			disk.file, disk.count, disk.size, disk.info = p, len(es), info.Size(), info
+			disk.saving.Unlock()
+		}
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
+	// What the cache holds already stays. A text written twice (its
+	// answer added again) is read as its last.
+	var had map[[32]byte]bool
+	if cache.ll.Len() > 0 {
+		had = make(map[[32]byte]bool, cache.ll.Len())
+		for k := range cache.m {
+			had[k] = true
+		}
+	}
 	for _, e := range es {
-		if _, ok := cache.m[e.k]; !ok {
-			cache.put(e.k, e.fs)
+		if !had[e.k] {
+			cache.place(e.k, e.fs)
 		}
 	}
 }
@@ -96,18 +128,100 @@ func (bk *backend) saveSoon() {
 	}
 }
 
-// saveCache writes what cache holds, oldest first, to a file beside the
-// old one and renames it over it: a reader never sees half of it.
+// saveCache adds what the cache learnt since the last write to the end
+// of the file (appendCache), or writes what it holds, oldest first, to a
+// file beside the old one and renames it over it: a reader never sees
+// half of it.
 func saveCache() error { return pf.saveCache() }
 
 func (bk *backend) saveCache() error {
 	disk, cache := bk.disk, bk.cache
 	disk.saving.Lock()
 	defer disk.saving.Unlock()
-	cache.mu.Lock()
-	b := encodeCache(cache)
-	cache.mu.Unlock()
 	p := bk.path()
+	cache.mu.Lock()
+	if !cache.lost && disk.file == p && disk.roomFor(cache, len(cache.fresh)) {
+		var add []byte
+		n := 0
+		for k := range cache.fresh {
+			if e, ok := cache.m[k]; ok {
+				add = appendEntry(add, e.Value.(*entry))
+				n++
+			}
+		}
+		cache.fresh = nil
+		cache.mu.Unlock()
+		if n == 0 {
+			return nil
+		}
+		if disk.appendCache(p, add, n) == nil {
+			return nil
+		}
+		disk.file = "" // the file is not as it was: written whole
+		cache.mu.Lock()
+	}
+	b := encodeCache(cache)
+	n := cache.ll.Len()
+	cache.fresh, cache.lost = nil, false
+	cache.mu.Unlock()
+	err := writeWhole(p, b)
+	if err != nil {
+		disk.file = ""
+		cache.mu.Lock()
+		cache.fresh, cache.lost = nil, true // written whole next time
+		cache.mu.Unlock()
+		return err
+	}
+	disk.file, disk.count, disk.size, disk.info = "", 0, 0, nil
+	if info, err := os.Stat(p); err == nil && info.Size() == int64(len(b)) {
+		disk.file, disk.count, disk.size, disk.info = p, n, info.Size(), info
+	}
+	return nil
+}
+
+// errNotOurs is a cache file another process wrote, or moved, since this
+// one read or wrote it.
+var errNotOurs = errors.New("the cache file changed")
+
+// appendCache adds n entries, add, to the end of the file at p, then
+// counts them in its head. A file this process didn't leave so isn't
+// touched. Cut off part way, the file's count and its length disagree,
+// and it is read as empty, as a half-written file always was.
+func (d *diskState) appendCache(p string, add []byte, n int) error {
+	f, err := os.OpenFile(p, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, d.info) || info.Size() != d.size {
+		return errNotOurs
+	}
+	if _, err := f.WriteAt(add, d.size); err != nil {
+		return err
+	}
+	var head [4]byte
+	binary.LittleEndian.PutUint32(head[:], uint32(d.count+n))
+	if _, err := f.WriteAt(head[:], int64(len(cacheMagic))); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if info, err = f.Stat(); err != nil {
+		return err
+	}
+	d.count += n
+	d.size += int64(len(add))
+	d.info = info
+	return nil
+}
+
+// writeWhole writes b to a file beside p and renames it over p.
+func writeWhole(p string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(p), "found-*.tmp")
 	if err != nil {
 		return err
@@ -144,20 +258,26 @@ func encodeCache(c *lru) []byte {
 	b = append(b, cacheMagic...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(c.ll.Len()))
 	for e := c.ll.Back(); e != nil; e = e.Prev() {
-		en := e.Value.(*entry)
-		b = append(b, en.k[:]...)
-		b = binary.LittleEndian.AppendUint16(b, uint16(len(en.fs)))
-		for _, f := range en.fs {
-			label := f.Label
-			if len(label) > 255 {
-				label = label[:255]
-			}
-			b = binary.LittleEndian.AppendUint32(b, uint32(f.Start))
-			b = binary.LittleEndian.AppendUint32(b, uint32(f.End))
-			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(float32(f.Score)))
-			b = append(b, byte(len(label)))
-			b = append(b, label...)
+		b = appendEntry(b, e.Value.(*entry))
+	}
+	return b
+}
+
+// appendEntry is en as the file holds it: its hash, its spans' count and
+// each span's start, end, score and label.
+func appendEntry(b []byte, en *entry) []byte {
+	b = append(b, en.k[:]...)
+	b = binary.LittleEndian.AppendUint16(b, uint16(len(en.fs)))
+	for _, f := range en.fs {
+		label := f.Label
+		if len(label) > 255 {
+			label = label[:255]
 		}
+		b = binary.LittleEndian.AppendUint32(b, uint32(f.Start))
+		b = binary.LittleEndian.AppendUint32(b, uint32(f.End))
+		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(float32(f.Score)))
+		b = append(b, byte(len(label)))
+		b = append(b, label...)
 	}
 	return b
 }

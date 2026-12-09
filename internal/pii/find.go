@@ -903,6 +903,12 @@ type lru struct {
 	max int
 	ll  *list.List
 	m   map[[32]byte]*list.Element
+	// fresh is what put learned since the cache file was last written,
+	// all the next write adds to the file (saveCache); lost is that more
+	// than max were, or one was taken back, and the whole file is
+	// written instead.
+	fresh map[[32]byte]struct{}
+	lost  bool
 }
 
 type entry struct {
@@ -911,6 +917,21 @@ type entry struct {
 }
 
 func newLRU(n int) *lru { return &lru{max: n, ll: list.New(), m: map[[32]byte]*list.Element{}} }
+
+// learnt notes k for the next write of the cache file.
+func (c *lru) learnt(k [32]byte) {
+	if c.lost {
+		return
+	}
+	if len(c.fresh) >= c.max {
+		c.fresh, c.lost = nil, true
+		return
+	}
+	if c.fresh == nil {
+		c.fresh = map[[32]byte]struct{}{}
+	}
+	c.fresh[k] = struct{}{}
+}
 
 func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
 	e, ok := c.m[k]
@@ -922,6 +943,18 @@ func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
 }
 
 func (c *lru) put(k [32]byte, fs []redact.Found) {
+	if e, ok := c.m[k]; ok {
+		if en := e.Value.(*entry); !slices.Equal(en.fs, fs) {
+			c.learnt(k)
+		}
+	} else {
+		c.learnt(k)
+	}
+	c.place(k, fs)
+}
+
+// place is put for what the cache file holds already (loadCache).
+func (c *lru) place(k [32]byte, fs []redact.Found) {
 	if e, ok := c.m[k]; ok {
 		c.ll.MoveToFront(e)
 		e.Value.(*entry).fs = fs
