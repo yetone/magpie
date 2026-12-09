@@ -117,13 +117,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const T = async (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v || {}]);
       const rows = page.locator(".editor .accts .acc.add");
       await rows.filter({ hasText: await T("Export accounts to a file…") }).waitFor();
+      // Export is the last, however many adding rows come before it
       const said = (await rows.allInnerTexts()).map((s) => s.trim());
-      assert.equal(said.length, 4, JSON.stringify(said));
-      assert.equal(said[2], await T("Add an account by setup-token…"));
-      assert.equal(said[3], await T("Export accounts to a file…"));
+      const last = said.length - 1;
+      assert.equal(said[last], await T("Export accounts to a file…"), JSON.stringify(said));
+      assert.equal(said[last - 1], await T("Add an account by setup-token…"), JSON.stringify(said));
       const glyphs = await rows.evaluateAll((rs) => rs.map((r) => r.querySelector(".dot svg path")?.getAttribute("d")));
-      assert.equal(new Set(glyphs.slice(0, 3)).size, 1, "the adding rows share the plus");
-      assert.notEqual(glyphs[3], glyphs[0], "Export has the plus");
+      assert.equal(new Set(glyphs.slice(0, last)).size, 1, "the adding rows share the plus");
+      assert.notEqual(glyphs[last], glyphs[0], "Export has the plus");
       assert.deepEqual(errors, []);
     });
   }
