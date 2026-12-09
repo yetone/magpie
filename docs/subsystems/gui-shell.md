@@ -1151,10 +1151,18 @@ for an agent, has no line. See `routing-corrections.test.cjs`.
 A Usage card of several accounts (not a card of keys, which has its sum)
 has "All N accounts" under its head, and the tray panel's group of
 several the same strip above its cards (`quotaAll`, CryptoSarom on
-X). A routing group's row has a line for each provider among its
-members: what is left of that provider's accounts together
-(`groupQuota` in `plugins/routing/client.js`, drawn again when
-`quotas` is new). The line is the provider's name, a bar and its
+X). A routing group's row has a line for each provider among the
+members the Tokens row counts: what is left of that provider's
+accounts together (`groupQuota` in `plugins/routing/client.js`, drawn
+again when `quotas` is new). Those members are `barMember`'s: one the
+group sends to (`routedMembers`: a manual group's pick, else every
+member not switched off), whose provider is known and on. A member
+switched off in the group has no bar and is on the members line beside
+them, said "(off)" (`planRest`). Before, the bars were over
+`shownMembers`, so chen's group (Discord, v0.1.6001) had bars for four
+providers switched off in it, whose hover said what the group can use,
+over a Tokens row of 0/9 (`routing-group-bars-routed.test.cjs`, with
+chen's data in `fixtures/chen-group-bars.json`). The line is the provider's name, a bar and its
 words (`planFigure`). The bar is the plan's window, as on the Routing
 page (its credits, else its longest window, or its shortest as Expand's
 "Bars show the shortest window" says; of two alike, the fuller),

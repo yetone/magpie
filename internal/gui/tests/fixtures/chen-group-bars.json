@@ -1,0 +1,1274 @@
+{
+  "source": "chen on Discord, 2026-12-09, v0.1.6001: the Routing page's own data, redacted by the reporter (groups and accounts as sent)",
+  "capturedAt": "2026-12-09T04:52:01.887Z",
+  "version": "v0.1.6001",
+  "groups": [
+    {
+      "id": "minimax-m4-cc",
+      "name": "MiniMax-M4 cc",
+      "members": [
+        "opencode-go/minimax-m4",
+        "commandcode-plan/minimax/minimax-m4",
+        "opendesign/minimax-m4",
+        "workbuddy/minimax-m4",
+        "workbuddy-ai/minimax-m4"
+      ],
+      "off": [
+        "workbuddy-ai/minimax-m4",
+        "workbuddy/minimax-m4"
+      ],
+      "routing": "pace",
+      "ready": true,
+      "memberInfo": [
+        {
+          "id": "opencode-go/minimax-m4",
+          "provider": "opencode-go",
+          "model": "minimax-m4",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "commandcode-plan/minimax/minimax-m4",
+          "provider": "commandcode-plan",
+          "model": "minimax/minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "opendesign/minimax-m4",
+          "provider": "opendesign",
+          "model": "minimax-m4",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "workbuddy/minimax-m4",
+          "provider": "workbuddy",
+          "model": "minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "workbuddy-ai/minimax-m4",
+          "provider": "workbuddy-ai",
+          "model": "minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        }
+      ],
+      "rates": null,
+      "costs": {
+        "commandcode-plan": {
+          "perM": 1.9170554344706934,
+          "models": [
+            "minimax/minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 1634,
+          "fit": true
+        },
+        "opencode-go": {
+          "perM": 2.149954463880704,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 537,
+          "fit": true
+        },
+        "opendesign": {
+          "perM": 2.0385803423274402,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 653,
+          "fit": true
+        }
+      }
+    },
+    {
+      "id": "deepseek-v4.1-flash-cc",
+      "name": "DeepSeek V4.1 Flash cc",
+      "members": [
+        "opendesign/deepseek-v4.1-flash",
+        "opencode-go/deepseek-v4.1-flash",
+        "commandcode-plan/deepseek/deepseek-v4.1-flash",
+        "workbuddy/deepseek-v4.1-flash",
+        "workbuddy-ai/deepseek-v4.1-flash-sg",
+        "raccoon/sn-deepseek-v4-1-flash-1017",
+        "meoo/deepseek-v4.1-flash-1017",
+        "codearts/deepseek-v4.1-flash-1017"
+      ],
+      "off": [
+        "opencode-go/deepseek-v4.1-flash",
+        "commandcode-plan/deepseek/deepseek-v4.1-flash",
+        "workbuddy/deepseek-v4.1-flash",
+        "workbuddy-ai/deepseek-v4.1-flash-sg"
+      ],
+      "routing": "pace",
+      "ready": true,
+      "memberInfo": [
+        {
+          "id": "opendesign/deepseek-v4.1-flash",
+          "provider": "opendesign",
+          "model": "deepseek-v4.1-flash",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "opencode-go/deepseek-v4.1-flash",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "commandcode-plan/deepseek/deepseek-v4.1-flash",
+          "provider": "commandcode-plan",
+          "model": "deepseek/deepseek-v4.1-flash",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "workbuddy/deepseek-v4.1-flash",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "workbuddy-ai/deepseek-v4.1-flash-sg",
+          "provider": "workbuddy-ai",
+          "model": "deepseek-v4.1-flash-sg",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "raccoon/sn-deepseek-v4-1-flash-1017",
+          "provider": "raccoon",
+          "model": "sn-deepseek-v4-1-flash-1017",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "meoo/deepseek-v4.1-flash-1017",
+          "provider": "meoo",
+          "model": "deepseek-v4.1-flash-1017",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "codearts/deepseek-v4.1-flash-1017",
+          "provider": "codearts",
+          "model": "deepseek-v4.1-flash-1017",
+          "on": 3,
+          "billing": "plan"
+        }
+      ],
+      "rates": null,
+      "costs": {
+        "codearts": {
+          "perM": 0.23328890121185777,
+          "models": [
+            "deepseek-v4.1-flash-1017"
+          ],
+          "byUse": true,
+          "calls": 890,
+          "fit": true
+        },
+        "meoo": {
+          "perM": 0.15688469313493109,
+          "models": [
+            "deepseek-v4.1-flash-1017"
+          ],
+          "byUse": true,
+          "calls": 94,
+          "fit": true
+        },
+        "opendesign": {
+          "perM": 0.46827558739660174,
+          "models": [
+            "deepseek-v4.1-flash"
+          ],
+          "byUse": false,
+          "calls": 18
+        },
+        "raccoon": {
+          "perM": 0.5301007394182613,
+          "models": [
+            "sn-deepseek-v4-1-flash-1017"
+          ],
+          "byUse": true,
+          "calls": 6989,
+          "fit": true
+        }
+      }
+    },
+    {
+      "id": "auto-minimax-m4",
+      "name": "MiniMax-M4",
+      "members": [
+        "workbuddy/minimax-m4",
+        "workbuddy-ai/minimax-m4",
+        "opendesign/minimax-m4",
+        "commandcode-plan/minimax/minimax-m4",
+        "opencode-go/minimax-m4"
+      ],
+      "auto": true,
+      "ready": true,
+      "memberInfo": [
+        {
+          "id": "workbuddy/minimax-m4",
+          "provider": "workbuddy",
+          "model": "minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "workbuddy-ai/minimax-m4",
+          "provider": "workbuddy-ai",
+          "model": "minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "opendesign/minimax-m4",
+          "provider": "opendesign",
+          "model": "minimax-m4",
+          "on": 1,
+          "billing": "plan"
+        },
+        {
+          "id": "commandcode-plan/minimax/minimax-m4",
+          "provider": "commandcode-plan",
+          "model": "minimax/minimax-m4",
+          "on": 4,
+          "billing": "plan"
+        },
+        {
+          "id": "opencode-go/minimax-m4",
+          "provider": "opencode-go",
+          "model": "minimax-m4",
+          "on": 1,
+          "billing": "plan"
+        }
+      ],
+      "rates": {
+        "workbuddy": {
+          "perM": 464.89231880139295,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 4779,
+          "fit": true
+        },
+        "workbuddy-ai": {
+          "perM": 156.48140165849352,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 420,
+          "fit": true
+        }
+      },
+      "costs": {
+        "commandcode-plan": {
+          "perM": 1.8904341164891627,
+          "models": [
+            "minimax/minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 1634,
+          "fit": true
+        },
+        "opencode-go": {
+          "perM": 2.1490210097081146,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": false,
+          "calls": 537
+        },
+        "opendesign": {
+          "perM": 2.038580342327439,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": false,
+          "calls": 653
+        },
+        "workbuddy": {
+          "perM": 2.1698508748406846,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 4779,
+          "fit": true
+        },
+        "workbuddy-ai": {
+          "perM": 1.5174737473411035,
+          "models": [
+            "minimax-m4"
+          ],
+          "byUse": true,
+          "calls": 420,
+          "fit": true
+        }
+      }
+    }
+  ],
+  "accounts": [
+    {
+      "account": "workbuddy-A1",
+      "provider": "workbuddy",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:51.996528783+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 500,
+          "limit": 500,
+          "unit": "credits",
+          "display": "500 / 500",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 83.58133900510889,
+          "amount": 3108.3899976,
+          "limit": 3719,
+          "unit": "credits",
+          "display": "3108.39 / 3719",
+          "aside": true,
+          "runsOut": 10.6100024,
+          "runsOutAt": "2027-01-02T16:01:47Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 85.52713907561034,
+          "amount": 3608.3899976,
+          "limit": 4219,
+          "unit": "credits",
+          "display": "3608.39 / 4219",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 610.6100024,
+          "runsOut": 10.6100024,
+          "runsOutAt": "2027-01-02T16:01:47Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-A2",
+      "provider": "workbuddy",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:51.994740693+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 500,
+          "limit": 500,
+          "unit": "credits",
+          "display": "500 / 500",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 77.81293606387548,
+          "amount": 2899.30999774,
+          "limit": 3726,
+          "unit": "credits",
+          "display": "2899.31 / 3726",
+          "aside": true,
+          "runsOut": 26.69000226,
+          "runsOutAt": "2026-12-31T16:01:24Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 80.43800278608614,
+          "amount": 3399.30999774,
+          "limit": 4226,
+          "unit": "credits",
+          "display": "3399.31 / 4226",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 826.6900022599998,
+          "runsOut": 26.69000226,
+          "runsOutAt": "2026-12-31T16:01:24Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-A3",
+      "provider": "workbuddy",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:50.750397151+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 500,
+          "limit": 500,
+          "unit": "credits",
+          "display": "500 / 500",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 80.09412648042169,
+          "amount": 2127.29999932,
+          "limit": 2656,
+          "unit": "credits",
+          "display": "2127.3 / 2656",
+          "aside": true,
+          "runsOut": 28.70000068,
+          "runsOutAt": "2027-01-03T16:02:13Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 83.24778198098859,
+          "amount": 2627.29999932,
+          "limit": 3156,
+          "unit": "credits",
+          "display": "2627.3 / 3156",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 528.7000006799999,
+          "runsOut": 28.70000068,
+          "runsOutAt": "2027-01-03T16:02:13Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-A4",
+      "provider": "workbuddy",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:51.995662431+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 500,
+          "limit": 500,
+          "unit": "credits",
+          "display": "500 / 500",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 75.82564501759187,
+          "amount": 1939.61999955,
+          "limit": 2558,
+          "unit": "credits",
+          "display": "1939.62 / 2558",
+          "aside": true,
+          "runsOut": 18.38000045,
+          "runsOutAt": "2027-01-03T02:29:17Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 79.7782864470242,
+          "amount": 2439.61999955,
+          "limit": 3058,
+          "unit": "credits",
+          "display": "2439.62 / 3058",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 618.3800004499999,
+          "runsOut": 18.38000045,
+          "runsOutAt": "2027-01-03T02:29:17Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-ai-A1",
+      "provider": "workbuddy-ai",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:50.389113903+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 100,
+          "limit": 100,
+          "unit": "credits",
+          "display": "100 / 100",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 83.93809518571429,
+          "amount": 176.26999989,
+          "limit": 210,
+          "unit": "credits",
+          "display": "176.27 / 210",
+          "aside": true,
+          "runsOut": 3.73000011,
+          "runsOutAt": "2027-01-05T23:16:33Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 89.1193548032258,
+          "amount": 276.26999989,
+          "limit": 310,
+          "unit": "credits",
+          "display": "276.27 / 310",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 33.73000010999999,
+          "runsOut": 3.73000011,
+          "runsOutAt": "2027-01-05T23:16:33Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-ai-A2",
+      "provider": "workbuddy-ai",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:50.328691641+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 100,
+          "limit": 100,
+          "unit": "credits",
+          "display": "100 / 100",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 77.42499999166667,
+          "amount": 92.90999999,
+          "limit": 120,
+          "unit": "credits",
+          "display": "92.91 / 120",
+          "aside": true,
+          "runsOut": 27.09000001,
+          "runsOutAt": "2027-01-06T21:39:09Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 87.6863636318182,
+          "amount": 192.90999999000002,
+          "limit": 220,
+          "unit": "credits",
+          "display": "192.91 / 220",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 27.090000009999997,
+          "runsOut": 27.09000001,
+          "runsOutAt": "2027-01-06T21:39:09Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-ai-A3",
+      "provider": "workbuddy-ai",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:50.332311974+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 100,
+          "limit": 100,
+          "unit": "credits",
+          "display": "100 / 100",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 84.51666648333334,
+          "amount": 50.70999989,
+          "limit": 60,
+          "unit": "credits",
+          "display": "50.71 / 60",
+          "aside": true,
+          "runsOut": 9.29000011,
+          "runsOutAt": "2027-01-04T18:36:05Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 94.19374993125,
+          "amount": 150.70999989,
+          "limit": 160,
+          "unit": "credits",
+          "display": "150.71 / 160",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "credits",
+          "outlasts": 9.29000011,
+          "runsOut": 9.29000011,
+          "runsOutAt": "2027-01-04T18:36:05Z"
+        }
+      ]
+    },
+    {
+      "account": "workbuddy-ai-A4",
+      "provider": "workbuddy-ai",
+      "plan": "Free plan",
+      "readAt": "2026-12-09T12:48:50.405928156+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Credits",
+          "used": 100,
+          "amount": 100,
+          "limit": 100,
+          "unit": "credits",
+          "display": "100 / 100",
+          "aside": true,
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399
+        },
+        {
+          "name": "Extra credits",
+          "used": 70.41428566666667,
+          "amount": 147.8699999,
+          "limit": 210,
+          "unit": "credits",
+          "display": "147.87 / 210",
+          "aside": true,
+          "runsOut": 2.1300001,
+          "runsOutAt": "2027-01-04T18:36:02Z"
+        },
+        {
+          "name": "Total credits",
+          "used": 79.95806448387097,
+          "amount": 247.8699999,
+          "limit": 310,
+          "unit": "credits",
+          "display": "247.87 / 310",
+          "startsAt": "2026-11-30T16:00:00Z",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "period": 2678399,
+          "holdsWhy": "none",
+          "outlasts": 62.13000009999999,
+          "runsOut": 2.1300001,
+          "runsOutAt": "2027-01-04T18:36:02Z"
+        }
+      ]
+    },
+    {
+      "account": "meoo-A1",
+      "provider": "meoo",
+      "plan": "个人版",
+      "readAt": "2026-12-09T12:48:49.827720679+08:00",
+      "hasError": false,
+      "hasBalance": true,
+      "windows": [
+        {
+          "name": "登录赠送积分",
+          "used": 50,
+          "amount": 250,
+          "limit": 500,
+          "unit": "积分",
+          "display": "剩 250 / 500 积分",
+          "holdsWhy": "clock",
+          "spendWhy": "few",
+          "runsOut": 250,
+          "runsOutAt": "2026-12-13T00:00:00Z"
+        },
+        {
+          "name": "每日登录",
+          "used": 0,
+          "display": "500 积分/日",
+          "aside": true
+        }
+      ]
+    },
+    {
+      "account": "raccoon-A1",
+      "provider": "raccoon",
+      "plan": "Free",
+      "readAt": "2026-12-09T12:48:49.849454769+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Daily pool",
+          "used": 3.3333333333333335,
+          "amount": 60,
+          "limit": 1800,
+          "unit": "credits",
+          "display": "60 / 1800",
+          "aside": true,
+          "period": 86400,
+          "runsOut": 240,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        },
+        {
+          "name": "Credits",
+          "used": 0.5555555555555556,
+          "amount": 60,
+          "limit": 10800,
+          "unit": "credits",
+          "display": "60 / 10800",
+          "holdsWhy": "low",
+          "runsOut": 240,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        }
+      ]
+    },
+    {
+      "account": "raccoon-A2",
+      "provider": "raccoon",
+      "plan": "Free",
+      "readAt": "2026-12-09T12:48:49.841748807+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Daily pool",
+          "used": 0,
+          "limit": 900,
+          "unit": "credits",
+          "display": "0 / 900",
+          "aside": true,
+          "period": 86400,
+          "runsOut": 300,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        },
+        {
+          "name": "Credits",
+          "used": 0,
+          "limit": 8400,
+          "unit": "credits",
+          "display": "0 / 8400",
+          "holdsWhy": "low",
+          "runsOut": 300,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        }
+      ]
+    },
+    {
+      "account": "raccoon-A3",
+      "provider": "raccoon",
+      "plan": "Free",
+      "readAt": "2026-12-09T12:48:49.857707499+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Daily pool",
+          "used": 0,
+          "limit": 1800,
+          "unit": "credits",
+          "display": "0 / 1800",
+          "aside": true,
+          "period": 86400,
+          "runsOut": 300,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        },
+        {
+          "name": "Credits",
+          "used": 0,
+          "limit": 9300,
+          "unit": "credits",
+          "display": "0 / 9300",
+          "holdsWhy": "low",
+          "runsOut": 300,
+          "runsOutAt": "2026-12-09T15:59:59Z"
+        }
+      ]
+    },
+    {
+      "account": "raccoon-A4",
+      "provider": "raccoon",
+      "plan": "Free",
+      "readAt": "2026-12-09T12:48:49.790193948+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "Daily pool",
+          "used": 0.16666666666666666,
+          "amount": 1,
+          "limit": 600,
+          "unit": "credits",
+          "display": "1 / 600",
+          "aside": true,
+          "period": 86400,
+          "runsOut": 299,
+          "runsOutAt": "2026-12-13T15:59:59Z"
+        },
+        {
+          "name": "Credits",
+          "used": 0.015151515151515152,
+          "amount": 1,
+          "limit": 6600,
+          "unit": "credits",
+          "display": "1 / 6600",
+          "holdsWhy": "low",
+          "runsOut": 299,
+          "runsOutAt": "2026-12-13T15:59:59Z"
+        }
+      ]
+    },
+    {
+      "account": "opendesign-A1",
+      "provider": "opendesign",
+      "plan": "Design Plan Go",
+      "readAt": "2026-12-09T12:48:50.717294598+08:00",
+      "hasError": false,
+      "hasBalance": true,
+      "balance": "$1.00",
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 63.5,
+          "display": "31.7k / 50k credits",
+          "startsAt": "2026-12-09T02:24:06Z",
+          "resetsAt": "2026-12-09T07:24:06Z",
+          "period": 18000,
+          "holdsWhy": "balance"
+        },
+        {
+          "name": "7 days",
+          "used": 55.2,
+          "display": "82.8k / 150k credits",
+          "startsAt": "2026-12-08T01:24:06Z",
+          "resetsAt": "2026-12-15T01:24:06Z",
+          "period": 604800,
+          "holdsWhy": "balance"
+        }
+      ]
+    },
+    {
+      "account": "commandcode-plan-A1",
+      "provider": "commandcode-plan",
+      "plan": "Go",
+      "readAt": "2026-12-09T12:48:50.387212346+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 0,
+          "period": 18000,
+          "holdsWhy": "low"
+        },
+        {
+          "name": "Credits",
+          "used": 60.591797740000004,
+          "amount": 6.06,
+          "limit": 10,
+          "unit": "credits",
+          "display": "6.06 / 10.00 credits",
+          "resetsAt": "2026-12-25T14:22:57Z",
+          "holdsWhy": "span",
+          "spendWhy": "few"
+        },
+        {
+          "name": "Weekly",
+          "used": 100,
+          "startsAt": "2026-12-02T08:25:14.392Z",
+          "resetsAt": "2026-12-09T08:25:14.392Z",
+          "period": 604800,
+          "holdsWhy": "none"
+        }
+      ]
+    },
+    {
+      "account": "commandcode-plan-A2",
+      "provider": "commandcode-plan",
+      "plan": "Go",
+      "readAt": "2026-12-09T12:48:50.371956256+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 0,
+          "period": 18000,
+          "holdsWhy": "low"
+        },
+        {
+          "name": "Credits",
+          "used": 60.591797740000004,
+          "amount": 6.06,
+          "limit": 10,
+          "unit": "credits",
+          "display": "6.06 / 10.00 credits",
+          "resetsAt": "2026-12-25T14:22:57Z",
+          "holdsWhy": "span",
+          "spend": {
+            "cost": 6.207050281151225,
+            "perM": 0.9324208839042815,
+            "used": 60.11,
+            "readings": 59,
+            "calls": 626,
+            "r2": 0.996,
+            "sure": "high",
+            "since": "2026-12-02T08:44:08Z"
+          }
+        },
+        {
+          "name": "Weekly",
+          "used": 100,
+          "startsAt": "2026-12-02T08:25:14.392Z",
+          "resetsAt": "2026-12-09T08:25:14.392Z",
+          "period": 604800,
+          "holds": {
+            "tokens": 4048415,
+            "cost": 3.740488082000001,
+            "priced": true,
+            "used": 100,
+            "routed": {
+              "calls": 631,
+              "tokens": 4048415,
+              "cacheRead": 54455268,
+              "cost": 3.740488082000001
+            },
+            "since": "2026-12-02T08:25:14.392Z"
+          }
+        }
+      ]
+    },
+    {
+      "account": "commandcode-plan-A3",
+      "provider": "commandcode-plan",
+      "plan": "GOAT",
+      "readAt": "2026-12-09T12:48:51.996651181+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 0,
+          "period": 18000,
+          "holdsWhy": "low"
+        },
+        {
+          "name": "Credits",
+          "used": 37.2689445,
+          "amount": 26.09,
+          "limit": 70,
+          "unit": "credits",
+          "display": "26.09 / 70.00 credits",
+          "resetsAt": "2027-01-07T07:47:14Z",
+          "holdsWhy": "span",
+          "spend": {
+            "cost": 19.924437885698953,
+            "perM": 1.9871014872813098,
+            "used": 37.27,
+            "readings": 66,
+            "calls": 575,
+            "r2": 1,
+            "sure": "high",
+            "since": "2026-12-07T07:48:22Z"
+          }
+        },
+        {
+          "name": "Weekly",
+          "used": 74.537889,
+          "startsAt": "2026-12-07T07:50:42.859Z",
+          "resetsAt": "2026-12-14T07:50:42.859Z",
+          "period": 604800,
+          "holds": {
+            "tokens": 4812528,
+            "cost": 9.752984552594462,
+            "priced": true,
+            "used": 74.537889,
+            "routed": {
+              "calls": 571,
+              "tokens": 3587157,
+              "cacheRead": 51757856,
+              "cost": 7.269668800000008
+            },
+            "since": "2026-12-07T07:50:42.859Z"
+          }
+        }
+      ]
+    },
+    {
+      "account": "commandcode-plan-A4",
+      "provider": "commandcode-plan",
+      "plan": "GOAT",
+      "readAt": "2026-12-09T12:48:50.683784684+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 0,
+          "period": 18000,
+          "holdsWhy": "low"
+        },
+        {
+          "name": "Credits",
+          "used": 40.030518,
+          "amount": 28.02,
+          "limit": 70,
+          "unit": "credits",
+          "display": "28.02 / 70.00 credits",
+          "resetsAt": "2027-01-07T11:16:43Z",
+          "holdsWhy": "span",
+          "spend": {
+            "cost": 20.1088643517362,
+            "perM": 1.9248725691531747,
+            "used": 40.03,
+            "readings": 51,
+            "calls": 603,
+            "r2": 1,
+            "sure": "high",
+            "since": "2026-12-07T11:17:12Z"
+          }
+        },
+        {
+          "name": "Weekly",
+          "used": 80.06103599999999,
+          "startsAt": "2026-12-07T12:32:46.532Z",
+          "resetsAt": "2026-12-14T12:32:46.532Z",
+          "period": 604800,
+          "holds": {
+            "tokens": 4920150,
+            "cost": 9.7431731960101,
+            "priced": true,
+            "used": 80.06103599999999,
+            "routed": {
+              "calls": 600,
+              "tokens": 3939123,
+              "cacheRead": 59290212,
+              "cost": 7.800485399999995
+            },
+            "since": "2026-12-07T12:32:46.532Z"
+          }
+        }
+      ]
+    },
+    {
+      "account": "opencode-go-A1",
+      "provider": "opencode-go",
+      "readAt": "2026-12-09T12:50:30.026305159+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "5 hours",
+          "used": 0,
+          "period": 18000,
+          "spendWhy": "short"
+        },
+        {
+          "name": "7 days",
+          "used": 43,
+          "startsAt": "2026-12-07T00:00:00Z",
+          "resetsAt": "2026-12-14T00:00:00Z",
+          "period": 604800,
+          "spend": {
+            "cost": 7.418946842105264,
+            "perM": 2.330893853871002,
+            "used": 38,
+            "readings": 9,
+            "calls": 207,
+            "r2": 0.998,
+            "sure": "high",
+            "since": "2026-12-07T06:30:18Z"
+          }
+        },
+        {
+          "name": "Month",
+          "used": 65,
+          "startsAt": "2026-11-23T17:42:57Z",
+          "resetsAt": "2026-12-23T17:42:57Z",
+          "period": 2592000,
+          "spend": {
+            "cost": 15.220228235294117,
+            "perM": 2.2009629174698064,
+            "used": 51,
+            "outside": 1,
+            "readings": 26,
+            "calls": 540,
+            "r2": 1,
+            "sure": "high",
+            "since": "2026-12-04T06:56:40Z"
+          }
+        }
+      ]
+    },
+    {
+      "account": "codearts-A1",
+      "provider": "codearts",
+      "plan": "体验版",
+      "readAt": "2026-12-09T12:48:49.901723548+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "总积分",
+          "used": 0.0033333333333303017,
+          "amount": 0.01999999999998181,
+          "limit": 600,
+          "unit": "credits",
+          "display": "0 / 600 · 100 即将过期",
+          "resetsAt": "2026-12-16T16:00:00Z",
+          "holdsWhy": "low",
+          "runsOut": 99.98,
+          "runsOutAt": "2026-12-09T16:01:43.71Z"
+        },
+        {
+          "name": "基础积分包",
+          "used": 0,
+          "limit": 500,
+          "unit": "credits",
+          "display": "0 / 500",
+          "aside": true,
+          "resetsAt": "2026-12-16T16:00:00Z"
+        },
+        {
+          "name": "赠送积分包",
+          "used": 0.01999999999999602,
+          "amount": 0.01999999999999602,
+          "limit": 100,
+          "unit": "credits",
+          "display": "0 / 100 · 100 即将过期",
+          "aside": true,
+          "runsOut": 99.98,
+          "runsOutAt": "2026-12-09T16:01:43.71Z"
+        }
+      ]
+    },
+    {
+      "account": "codearts-A2",
+      "provider": "codearts",
+      "plan": "体验版",
+      "readAt": "2026-12-09T12:48:49.933325477+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "总积分",
+          "used": 0.5699999999999932,
+          "amount": 3.419999999999959,
+          "limit": 600,
+          "unit": "credits",
+          "display": "3 / 600 · 97 即将过期",
+          "resetsAt": "2026-12-16T16:00:00Z",
+          "holdsWhy": "low",
+          "runsOut": 96.58,
+          "runsOutAt": "2026-12-09T16:01:44.527Z"
+        },
+        {
+          "name": "基础积分包",
+          "used": 0,
+          "limit": 500,
+          "unit": "credits",
+          "display": "0 / 500",
+          "aside": true,
+          "resetsAt": "2026-12-16T16:00:00Z"
+        },
+        {
+          "name": "赠送积分包",
+          "used": 3.4200000000000017,
+          "amount": 3.4200000000000017,
+          "limit": 100,
+          "unit": "credits",
+          "display": "3 / 100 · 97 即将过期",
+          "aside": true,
+          "runsOut": 96.58,
+          "runsOutAt": "2026-12-09T16:01:44.527Z"
+        }
+      ]
+    },
+    {
+      "account": "codearts-A3",
+      "provider": "codearts",
+      "plan": "体验版",
+      "readAt": "2026-12-09T12:48:49.868684639+08:00",
+      "hasError": false,
+      "hasBalance": false,
+      "windows": [
+        {
+          "name": "总积分",
+          "used": 0.7433333333333394,
+          "amount": 4.460000000000036,
+          "limit": 600,
+          "unit": "credits",
+          "display": "4 / 600 · 96 即将过期",
+          "resetsAt": "2026-12-18T16:00:00Z",
+          "holdsWhy": "low",
+          "runsOut": 95.54,
+          "runsOutAt": "2026-12-09T16:01:45.414Z"
+        },
+        {
+          "name": "基础积分包",
+          "used": 0,
+          "limit": 500,
+          "unit": "credits",
+          "display": "0 / 500",
+          "aside": true,
+          "resetsAt": "2026-12-18T16:00:00Z"
+        },
+        {
+          "name": "赠送积分包",
+          "used": 4.459999999999994,
+          "amount": 4.459999999999994,
+          "limit": 100,
+          "unit": "credits",
+          "display": "4 / 100 · 96 即将过期",
+          "aside": true,
+          "runsOut": 95.54,
+          "runsOutAt": "2026-12-09T16:01:45.414Z"
+        }
+      ]
+    }
+  ]
+}

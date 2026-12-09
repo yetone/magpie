@@ -8207,6 +8207,16 @@ function routingPage(part) {
   // 4 of 22 accounts when none it sends through could be)
   const routedMembers = (g) => g.routing === "manual" ? [g.members.includes(g.pick) ? g.pick : g.members[0]].filter(Boolean)
     : g.members.filter((id) => !(g.off || []).includes(id));
+  // barMember: whether i, a member of g, is one whose plan the group
+  // can use: one it sends to (routedMembers), not a group, its provider
+  // known and on and the member not switched off in the group. The
+  // Tokens row (planTokens) and the plan bars (groupQuota) both count
+  // these, so the bars say no provider the row leaves out (chen on
+  // Discord, v0.1.6001: DeepSeek V4.1 Flash cc's bars listed Opencode,
+  // Command Code, WorkBuddy and WorkBuddy AI, each switched off in the
+  // group, as what it can use, over a Tokens row of 0/9)
+  const barMember = (g, i, routed = routedMembers(g)) => g.members.includes(i.id) && !i.group && !!i.provider && !i.providerOff
+    && !(g.off || []).includes(i.id) && routed.includes(i.id);
   // newestFirst: a copy of models as a picker offers them (elis_pina on
   // X: 根据模型的推出时间进行排序), each provider's together where its first
   // stands, the newest release first, the undated after in the provider's
@@ -8381,8 +8391,10 @@ function routingPage(part) {
   // (planFigure picks the window). Every window, and how many accounts, on
   // hover. From the Usage page's readings (mergeQuotas over two or more
   // accounts, one account's own), nothing read for it; a member that is a
-  // group, or whose provider is off, has none. Each account's own is on
-  // the Usage page.
+  // group, whose provider is off, or that the group doesn't send to
+  // (barMember: switched off in it, not a manual group's pick) has none,
+  // as the Tokens row counts none of its accounts. Each account's own is
+  // on the Usage page.
   // A member a Remote magpie serves has the remote's cards of the
   // provider serving it there (memberCards; baranwang on X: a remote's
   // subscriptions count as this computer's own), named as the Usage page
@@ -8390,9 +8402,9 @@ function routingPage(part) {
   // and its hover, as a local provider's do.
   function groupQuota(g) {
     if (!Array.isArray(quotas)) return [];
-    const shown = shownMembers(g), seen = new Set(), lines = [];
+    const routed = routedMembers(g), seen = new Set(), lines = [];
     for (const i of g.memberInfo || []) {
-      if (!shown.includes(i.id) || i.group || i.providerOff || !i.provider) continue;
+      if (!barMember(g, i, routed)) continue;
       const { key, subs } = memberCards(i);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -8437,12 +8449,14 @@ function routingPage(part) {
   }
   // planRest: the members of g shown on its card that no bar of bars
   // (groupQuota's, one a provider) stands for: a member that is a group,
-  // whose provider is off or has no plan read. Null when no member has a
+  // whose provider is off or has no plan read, or one switched off in the
+  // group (said "(off)"), whose provider's bar is the members' on. Null when no member has a
   // bar, so the card's line is the same with the plans shown or hidden
   function planRest(g, bars) {
     if (!bars.length) return null;
     const barred = new Set(bars.map((l) => l.dataset.provider));
-    const has = (id) => { const i = memberInfoOf(g, id); return !!i && !i.group && !i.providerOff && !!i.provider && barred.has(memberCards(i).key); };
+    const routed = routedMembers(g);
+    const has = (id) => { const i = memberInfoOf(g, id); return !!i && barMember(g, i, routed) && barred.has(memberCards(i).key); };
     const shown = shownMembers(g);
     return shown.some(has) ? shown.filter((id) => !has(id)) : null;
   }
@@ -8698,7 +8712,7 @@ function routingPage(part) {
     for (const i of g.memberInfo || []) {
       if (!g.members.includes(i.id) || i.group || !i.provider) continue;
       if (i.providerOff || (g.off || []).includes(i.id)) { if (g.routing !== "manual") out.off.push(i); continue; }
-      if (!routed.includes(i.id)) continue;
+      if (!barMember(g, i, routed)) continue;
       const { key, subs } = memberCards(i);
       if (seen.has(key) || !subs.length) continue;
       seen.add(key);
