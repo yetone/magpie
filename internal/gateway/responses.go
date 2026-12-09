@@ -2550,8 +2550,9 @@ type responsesEncoder struct {
 	input customStream
 	// a message's output_item.done, and the events after it, wait here
 	// until its phase is known (phase.go, #2437)
-	heldMsg map[string]any
-	held    []heldEvent
+	heldMsg  map[string]any
+	held     []heldEvent
+	searches int // web_search_call items emitted so far
 }
 
 type heldEvent struct {
@@ -2839,6 +2840,7 @@ func (e *responsesEncoder) event(ev Event) {
 		e.closeItem()
 		e.release(phaseCommentary)
 		e.item++
+		e.searches++
 		item := responsesSearchItem(ev.Text, ev.Hits)
 		e.send("response.output_item.added", map[string]any{"output_index": e.item, "item": item})
 		e.send("response.web_search_call.completed", map[string]any{"output_index": e.item, "item_id": item["id"]})
@@ -2913,6 +2915,14 @@ func (e *responsesEncoder) finish() {
 		e.release(phaseFinal)
 	}
 	e.release("")
+	for range res.Usage.searches - e.searches {
+		e.item++
+		item := map[string]any{"id": "ws_" + newID(), "type": "web_search_call", "status": "completed"}
+		e.send("response.output_item.added", map[string]any{"output_index": e.item, "item": item})
+		e.send("response.web_search_call.completed", map[string]any{"output_index": e.item, "item_id": item["id"]})
+		e.send("response.output_item.done", map[string]any{"output_index": e.item, "item": item})
+		e.output = append(e.output, item)
+	}
 	e.send(typ, map[string]any{"response": e.response(status, extra)})
 }
 
@@ -2934,6 +2944,15 @@ func responsesSearchItem(query string, hits []Hit) map[string]any {
 // renderResponses is the non-streaming reply.
 func renderResponses(res Result, model string, named map[string]nsTool) []byte {
 	output := []any{}
+	already := 0
+	for _, p := range res.Parts {
+		if p.Kind == Search {
+			already++
+		}
+	}
+	for range res.Usage.searches - already {
+		output = append(output, map[string]any{"id": "ws_" + newID(), "type": "web_search_call", "status": "completed"})
+	}
 	for _, p := range res.Parts {
 		switch p.Kind {
 		case Text:

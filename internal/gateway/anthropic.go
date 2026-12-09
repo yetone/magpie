@@ -1981,6 +1981,9 @@ type aUsage struct {
 	// context's size, and the earlier call's comes here. Booked, never
 	// told (Usage.billed); anthropic() leaves it out.
 	Deferred *aCounts `json:"magpie_deferred,omitempty"`
+	// MagpieSearches: as cUsage's, read into Usage.searches and told as
+	// server_tool_use.web_search_requests; anthropic() leaves this field 0.
+	MagpieSearches int `json:"magpie_searches,omitempty"`
 }
 
 // aCounts is a plugin's private count of a reply's tokens, in Anthropic's
@@ -2045,6 +2048,9 @@ func (u aUsage) usage() Usage {
 	}
 	if u.ServerToolUse != nil && u.ServerToolUse.WebSearchRequests > 0 {
 		out.searches = u.ServerToolUse.WebSearchRequests
+	}
+	if u.MagpieSearches > out.searches {
+		out.searches = u.MagpieSearches
 	}
 	out.Estimated, out.Deferred = u.Estimated.usage(), u.Deferred.usage()
 	// the list is cumulative, so one with no advisor call in it says

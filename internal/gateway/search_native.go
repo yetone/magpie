@@ -17,19 +17,15 @@ import (
 // searchTally counts the web searches a provider's reply says it ran by
 // itself: Anthropic's server_tool_use blocks named web_search (DeepSeek's
 // Anthropic API answers with them too, #669) and its usage's
-// server_tool_use.web_search_requests, and the Responses API's
-// web_search_call items. A model searching with its own provider's tool
-// was in no row of the request log (cybercaius on Discord: DeepSeek
-// searched and Usage showed nothing of it). A stream names each search
-// once as it goes (a block's start, an item done) and may list them all
-// again at its end, so what it streamed, what it listed whole and what
-// its usage said are counted apart, and the most of them is the count.
-type pendingSearch struct {
-	id    string
-	kind  string
-	input strings.Builder
-}
-
+// server_tool_use.web_search_requests, DeepSeek's deepseek_web_search
+// blocks whose action is a search, the Responses API's web_search_call
+// items, and a plugin's usage.magpie_searches (#9584). A model searching
+// with its own provider's tool was in no row of the request log
+// (cybercaius on Discord: DeepSeek searched and Usage showed nothing of
+// it). A stream names each search once as it goes (a block's start, an
+// item done) and may list them all again at its end, so what it
+// streamed, what it listed whole and what its usage said are counted
+// apart, and the most of them is the count.
 type searchTally struct {
 	ids     map[string]bool
 	anon    int // streamed blocks or items with no id
@@ -38,10 +34,24 @@ type searchTally struct {
 	pending map[int]*pendingSearch
 }
 
+// pendingSearch is a deepseek_web_search block whose start carried no
+// input: whether it is a search is known when its input has streamed.
+type pendingSearch struct {
+	id    string
+	kind  string
+	input strings.Builder
+}
+
 // see reads one event of a reply, or a whole reply, of proto. Only one
 // that names a search is parsed: every event of every relayed reply goes
 // by here.
 func (t *searchTally) see(proto provider.Protocol, b []byte) {
+	if bodyHas(b, "magpie_searches") {
+		v := gjson.ParseBytes(b)
+		for _, u := range []gjson.Result{v.Get("usage"), v.Get("message.usage"), v.Get("response.usage")} {
+			t.said = max(t.said, int(u.Get("magpie_searches").Int()))
+		}
+	}
 	switch proto {
 	case provider.Anthropic:
 		if len(t.pending) == 0 && !bodyHas(b, "server_tool_use") {

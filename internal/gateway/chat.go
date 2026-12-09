@@ -1558,6 +1558,10 @@ type cUsage struct {
 	// token_usage naming no cache field (yetone/magpie#3991, #3979).
 	// It is read, never told: chat() leaves it out.
 	MagpieCacheUnknown bool `json:"magpie_cache_unknown"`
+	// MagpieSearches: how many web searches a plugin's vendor ran inside
+	// this reply (the Cursor plugin's web_search_tool_call completions,
+	// #9584). Read into Usage.searches and searchTally; chat() leaves it out.
+	MagpieSearches int `json:"magpie_searches"`
 }
 
 func (u cUsage) usage() Usage {
@@ -1569,7 +1573,7 @@ func (u cUsage) usage() Usage {
 // from the cache and written to it (OpenAI's way, and every other's but
 // a relay's in Anthropic's names that counts less than its cache).
 func (u cUsage) counted() (Usage, bool) {
-	out := Usage{Output: u.CompletionTokens, cacheUnknown: u.MagpieCacheUnknown}
+	out := Usage{Output: u.CompletionTokens, cacheUnknown: u.MagpieCacheUnknown, searches: max(u.MagpieSearches, 0)}
 	if d := u.PromptTokensDetails; d != nil {
 		out.CacheRead, out.CacheWrite = d.CachedTokens, d.CacheWriteTokens
 	}
@@ -1973,7 +1977,7 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 			emit(Event{Kind: KStop, Stop: stopFromChat(c.FinishReason)})
 		}
 	}
-	if ch.Usage != nil && (ch.Usage.PromptTokens > 0 || ch.Usage.CompletionTokens > 0 || ch.Usage.MagpieDeferred != nil || ch.Usage.Credit != nil) {
+	if ch.Usage != nil && (ch.Usage.PromptTokens > 0 || ch.Usage.CompletionTokens > 0 || ch.Usage.MagpieDeferred != nil || ch.Usage.Credit != nil || ch.Usage.MagpieSearches > 0) {
 		emit(Event{Kind: KUsage, Usage: ch.Usage.streamed(&d.prompt)})
 	}
 	return nil
