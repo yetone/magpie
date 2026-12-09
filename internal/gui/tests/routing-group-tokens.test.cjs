@@ -766,7 +766,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const spent = await page.evaluate(() => shortWindow("积分用量") + " " + t("used up") + " · ");
           for (const [who, why] of [
             ["m1@example.com: " + spent, "too few readings of its share used to reckon from"],
-            ["b@example.com: ", "its calls may have been paid from its balance"],
+            ["b@example.com: ", "it has a balance beside its plan, so which of them paid for magpie's calls isn't known"],
             ["r@example.com: ", "its calls go through another magpie, whose log this one doesn't have"],
             ["g@example.com: ", "its window counts only some models' calls"],
             ["cp@example.com: ", "using its window up doesn't stop the account"],
@@ -785,6 +785,160 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
           if (process.env.ARTIFACT_DIR) await page.locator('#view-groups .rt-group[data-id="why"]').screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-why-${engine}-${lang}-${width}.png`) });
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}
+
+// chen on Discord (v0.1.5987, "现在是越修复越差, 能反推出Token总量的供应商
+// 数量越来越少"), with the Routing page's own data as the attachment
+// (fixtures/chen-group-tokens.json, its bytes): a group of the user's
+// counted the members it has switched off. minimax-m4-cc, WorkBuddy and
+// WorkBuddy AI off, said 4/14 accounts where 6 are its own; and
+// deepseek-v4.1-flash-cc, its four plans that could be reckoned all off,
+// said ≈4.0M / 17M left and 4/22, where none of its 9 accounts can be
+// reckoned and the total isn't known. The row is now told over the
+// members the gateway sends to (provider.Group.routes), as
+// /api/usage/groups prices them: one switched off in the group is no
+// account of it, named apart on hover; a group whose every plan account
+// can't be reckoned says total unknown, 0/N, not nothing or the old
+// figure; the other groups sharing its accounts are those that send
+// through them. Open Design's 7 days, with "$1.00" beside it, says that
+// which of the two paid isn't known, not that the balance did.
+const ev = require("./fixtures/chen-group-tokens.json");
+const shift = now - Date.parse(ev.capturedAt); // its clock to the test's
+function shifted(x) {
+  if (Array.isArray(x)) return x.map(shifted);
+  if (!x || typeof x !== "object") return x;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ["startsAt", "resetsAt", "since", "readAt"].includes(k) && typeof v === "string" ? iso(Date.parse(v) + shift) : shifted(v)]));
+}
+// the evidence names each account A1, A2 by provider, and tells a
+// balance only as there being one, but for Open Design's, read again
+const evBalance = { opendesign: ev.openDesignAdditionalEvidence.balance, meoo: "250 积分" };
+const evQuotas = ev.accounts.map((a) => ({ provider: a.provider, name: a.provider, user: a.account, plan: a.plan || "", readAt: iso(Date.parse(a.readAt) + shift),
+  ...(a.hasError ? { error: "read failed" } : {}), ...(a.hasBalance ? { balance: evBalance[a.provider] } : {}), windows: shifted(a.windows) }));
+const evModels = [...new Set(ev.groups.flatMap((g) => g.members))].map((id) => ({ id, name: id.slice(id.indexOf("/") + 1), providerName: id.slice(0, id.indexOf("/")), icon: "generic" }));
+const evGroup = (g) => ({ ...g, name: g.id, ready: true, memberInfo: g.memberInfo.map((i) => ({ ...i, ready: true })) });
+const evTokens = { days: tokens.days, groups: {}, rates: Object.fromEntries(ev.groups.filter((g) => g.rates).map((g) => [g.id, g.rates])), costs: Object.fromEntries(ev.groups.map((g) => [g.id, g.costs])) };
+const chenOff = { quotas: evQuotas, models: evModels, groups: ev.groups.map(evGroup), tokens: evTokens };
+// what minimax-m4-cc's four are told, by windowTokens' own sums: OpenCode
+// Go's 7 days and Command Code's Weekly windows, the ones with the fewest
+// tokens left (A1's Weekly is used up, with no figure)
+const acc = (p, n) => ev.accounts.find((a) => a.account === `${p}-A${n}`), win = (a, name) => a.windows.find((w) => w.name === name);
+const costM4 = ev.groups.find((g) => g.id === "minimax-m4-cc").costs;
+const oc7 = win(acc("opencode-go", 1), "7 days"), ocPer = 1e6 / costM4["opencode-go"].perM;
+const weeks = [2, 3, 4].map((n) => win(acc("commandcode-plan", n), "Weekly"));
+const m4Whole = Math.round(oc7.spend.cost * ocPer) + weeks.reduce((a, w) => a + w.holds.tokens, 0);
+const m4Left = Math.round(oc7.spend.cost * (1 - oc7.used / 100) * ocPer) + weeks.reduce((a, w) => a + Math.round(w.holds.tokens * (1 - w.used / 100)), 0);
+// and the edges beside it: every member off; a manual group, which sends
+// to its pick alone; one provider's two models, one off; a found group
+// with a provider switched off
+const OCm = "opencode-go/minimax-m4", CCm = "commandcode-plan/minimax/minimax-m4", OCd = "opencode-go/deepseek-v4.1-flash";
+const info2 = (id) => ({ id, ready: true, provider: id.slice(0, id.indexOf("/")) });
+const chenEdge = { quotas: evQuotas, models: evModels, tokens: { ...evTokens, costs: { alloff: costM4, manual: costM4, part: costM4, found: costM4 } },
+  groups: [
+    { id: "alloff", name: "alloff", members: [OCm, CCm], off: [OCm, CCm], ready: true, memberInfo: [OCm, CCm].map(info2) },
+    { id: "manual", name: "manual", members: [OCm, CCm], routing: "manual", pick: OCm, ready: true, memberInfo: [OCm, CCm].map(info2) },
+    { id: "part", name: "part", members: [OCd, OCm], off: [OCd], ready: true, memberInfo: [OCd, OCm].map(info2) },
+    { id: "found", name: "found", auto: true, members: [OCm, CCm], ready: true, memberInfo: [info2(OCm), { ...info2(CCm), providerOff: true }] },
+  ] };
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a group's Tokens row counts only the members it sends to, and a row none of whose accounts can be reckoned says the total isn't known`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          recordNavigationErrors(page, engine, errors);
+          await page.route("**/*", serve(lang, true, chenOff));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = (id) => page.locator(`#view-groups .rt-group[data-id="${id}"] .rt-gtok`);
+          await line("minimax-m4-cc").waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          const n = (x) => page.evaluate((x) => fmtN(x), x);
+          const m4 = await say("≈ {n} / {whole} left", { n: await n(m4Left), whole: await n(m4Whole) });
+          await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="minimax-m4-cc"] .rt-gtok .say')?.textContent.startsWith(a), m4, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: "${await line("minimax-m4-cc").locator(".say").textContent().catch(() => "")}" wants "${m4}"`));
+          // the same four counted, of its own 6, not 14
+          const text = { m4: await line("minimax-m4-cc").locator(".say").textContent() };
+          assert.ok(text.m4.includes(await say("{n}/{total} accounts", { n: 4, total: 6 })), `${lang}: "${text.m4}" says 4 of 6 accounts`);
+          // none of the 9 can be reckoned: total unknown, 0/9, never the 17M of the members switched off
+          await line("deepseek-v4.1-flash-cc").waitFor()
+            .catch(async () => assert.fail(`${lang}: deepseek-v4.1-flash-cc has no Tokens row`));
+          text.flash = await line("deepseek-v4.1-flash-cc").locator(".say").textContent();
+          assert.ok(text.flash.startsWith(await say("total unknown")), `${lang}: "${text.flash}" says the total isn't known`);
+          assert.ok(text.flash.includes(await say("{n}/{total} accounts", { n: 0, total: 9 })), `${lang}: "${text.flash}" says 0 of 9 accounts`);
+          assert.ok(!text.flash.includes(await n(m4Whole)), `${lang}: "${text.flash}" tells no figure`);
+          assert.equal(await line("deepseek-v4.1-flash-cc").locator(".rt-pbar.none").count(), 1, `${lang}: an empty bar for no figure`);
+
+          const tip = { m4: await line("minimax-m4-cc").getAttribute("title"), flash: await line("deepseek-v4.1-flash-cc").getAttribute("title") };
+          const unknown = await say("None of them can be reckoned yet, so the total isn't known. That doesn't mean none is left.");
+          assert.ok(tip.flash.includes(await say("Left now in its members' plans, pay-as-you-go aside: {n} of {total} accounts counted", { n: 0, total: 9 })), `${lang}: 0 of 9:\n${tip.flash}`);
+          assert.ok(tip.flash.includes(unknown), `${lang}: unknown is not none:\n${tip.flash}`);
+          assert.ok(!tip.m4.includes(unknown), `${lang}: m4 has a figure:\n${tip.m4}`);
+          // the members switched off, named apart; none of their accounts in a count
+          const offSay = (names) => say("Switched off in this group, so not counted: {names}", { names });
+          assert.ok(tip.m4.includes(await offSay("workbuddy, workbuddy-ai")), `${lang}: m4 names its members off:\n${tip.m4}`);
+          assert.ok(tip.flash.includes(await offSay("opencode-go, commandcode-plan, workbuddy, workbuddy-ai")), `${lang}: flash names its members off:\n${tip.flash}`);
+          for (const [id, off] of [["m4", ["workbuddy-A", "workbuddy-ai-A"]], ["flash", ["opencode-go-A", "commandcode-plan-A", "workbuddy-A", "workbuddy-ai-A"]]]) {
+            const bad = tip[id].split("\n").filter((l) => off.some((p) => l.trim().startsWith(p)));
+            assert.deepEqual(bad, [], `${lang} ${id}: no account of a member switched off:\n${tip[id]}`);
+          }
+          // each account left out says which case it is
+          for (const [who, why] of [
+            ["opendesign-A1: ", ["it has a balance beside its plan, so which of them paid for magpie's calls isn't known"]],
+            ["meoo-A1: ", ["too few readings of its share used to reckon from"]],
+            ["raccoon-A1: ", ["under 5% used, too little to reckon from"]],
+            ["codearts-A3: ", ["under 5% used, too little to reckon from"]],
+          ]) {
+            const said = who + (await Promise.all(why.map((k) => say(k)))).join(" · ");
+            assert.ok(tip.flash.includes(said), `${lang}: "${said}":\n${tip.flash}`);
+          }
+          assert.ok(!tip.flash.includes(await say("its calls may have been paid from credits")), `${lang}: no member on says credits:\n${tip.flash}`);
+          // shared only with the groups that send through its accounts:
+          // flash's Open Design with minimax-m4-cc and two found groups,
+          // not auto-gpt-6-2-sol, whose Command Code flash has off
+          const shared = (k) => say("{n} other groups send through these accounts too, so what is left is shared with them.", { n: k });
+          assert.ok(tip.flash.includes(await shared(3)), `${lang}: flash shares with 3:\n${tip.flash}`);
+          assert.ok(tip.m4.includes(await shared(4)), `${lang}: m4 shares with 4:\n${tip.m4}`);
+
+          for (const id of ["minimax-m4-cc", "deepseek-v4.1-flash-cc"]) {
+            const fit = await line(id).evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+              return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+            assert.ok(fit.inside, `${lang} at ${width}: ${id}'s line inside its card`);
+            assert.ok(!fit.cut, `${lang} at ${width}: ${id}'s figure isn't cut`);
+          }
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
+          if (process.env.ARTIFACT_DIR) await page.locator("#view-groups").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-off-${engine}-${lang}-${width}.png`) });
+
+          // the edges
+          await page.unrouteAll({ behavior: "ignoreErrors" });
+          await page.route("**/*", serve(lang, true, chenEdge));
+          await page.goto("http://magpie.test/?view=groups");
+          await line("manual").waitFor({ timeout: boot });
+          const oc = await say("≈ {n} / {whole} left", { n: await n(Math.round(oc7.spend.cost * (1 - oc7.used / 100) * ocPer)), whole: await n(Math.round(oc7.spend.cost * ocPer)) });
+          for (const id of ["manual", "part"]) {
+            const s = await line(id).locator(".say").textContent();
+            assert.ok(s.startsWith(oc) && !s.includes("/5"), `${lang} ${id}: OpenCode Go's alone, "${s}" wants "${oc}"`);
+          }
+          assert.ok((await line("part").getAttribute("title")).includes(await offSay("opencode-go")), `${lang}: part names its model off`);
+          assert.ok(!(await line("manual").getAttribute("title")).includes(await offSay("commandcode-plan")), `${lang}: a manual group's other members aren't off`);
+          // OpenCode Go is shared with part and found, not alloff, which has it off
+          assert.ok((await line("manual").getAttribute("title")).includes(await shared(2)), `${lang}: manual shares with 2:\n${await line("manual").getAttribute("title")}`);
+          assert.ok((await line("found").getAttribute("title")).includes(await offSay("commandcode-plan")), `${lang}: a found group names its provider off`);
+          // every member off: nothing it sends through, no row
+          assert.equal(await line("alloff").count(), 0, `${lang}: a group with every member off has no row`);
           assert.deepEqual(errors, []);
         } finally {
           await ctx.close();

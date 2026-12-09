@@ -8168,6 +8168,14 @@ function routingPage(part) {
   // has them, greyed with why. A group of the user's lists what they put in.
   const offIn = (g) => g.auto ? (g.memberInfo || []).filter((i) => i.providerOff && g.members.includes(i.id)) : [];
   const shownMembers = (g) => { const off = offIn(g).map((i) => i.id); const left = g.members.filter((id) => !off.includes(id)); return left.length ? left : g.members; };
+  // routedMembers: the members the gateway sends the group's requests to
+  // (provider.Group.routes): a manual group's pick alone, else every one
+  // the group hasn't switched off, none when every one is. What a group's
+  // plans hold is told over these, as /api/usage/groups prices them (chen
+  // on Discord, v0.1.5987: a group's members switched off were counted,
+  // 4 of 22 accounts when none it sends through could be)
+  const routedMembers = (g) => g.routing === "manual" ? [g.members.includes(g.pick) ? g.pick : g.members[0]].filter(Boolean)
+    : g.members.filter((id) => !(g.off || []).includes(id));
   // newestFirst: a copy of models as a picker offers them (elis_pina on
   // X: 根据模型的推出时间进行排序), each provider's together where its first
   // stands, the newest release first, the undated after in the provider's
@@ -8584,7 +8592,10 @@ function routingPage(part) {
   }
   // notCounted: why an account's window holds no figure, in a few words,
   // each of the Usage page's reasons (holdsWhy) its own, and first why
-  // its spend against its share used (spendWhy) bore none out
+  // its spend against its share used (spendWhy) bore none out. A balance
+  // beside its plan (paidApart in usage) is said as what it is: which of
+  // the two paid magpie's calls isn't known, not that the balance did
+  // (chen on Discord, v0.1.5987)
   function notCounted(q, w, rate) {
     if (q.error) return t("magpie couldn't read its usage");
     if (!w) return t("its vendor tells no share used");
@@ -8598,18 +8609,19 @@ function routingPage(part) {
       unsteady: t("its share used doesn't follow magpie's spend closely enough"),
       unpriced: t("some of magpie's calls through it have no known price"),
       none: t("magpie sent nothing through it in this window"),
-      balance: t("its calls may have been paid from its balance"),
+      balance: t("it has a balance beside its plan, so which of them paid for magpie's calls isn't known"),
     }[w.spendWhy];
-    if (spendWhy) return spendWhy;
-    return {
+    const holdsWhy = {
       low: t("under 5% used, too little to reckon from"),
       clock: t("its vendor tells no reset time"),
       span: t("its vendor doesn't tell how long its window runs"),
       log: t("its window began before magpie's log"),
       none: t("magpie sent nothing through it in this window"),
       credits: t("its calls may have been paid from credits"),
-      balance: t("its calls may have been paid from its balance"),
-    }[w.holdsWhy] || (q.from ? t("its calls go through another magpie, whose log this one doesn't have")
+      balance: t("it has a balance beside its plan, so which of them paid for magpie's calls isn't known"),
+    }[w.holdsWhy];
+    if (spendWhy) return spendWhy;
+    return holdsWhy || (q.from ? t("its calls go through another magpie, whose log this one doesn't have")
       : w.family ? t("its window counts only some models' calls")
       : w.pool ? t("the models sharing its window aren't known")
       : w.aside ? t("using its window up doesn't stop the account")
@@ -8641,16 +8653,21 @@ function routingPage(part) {
   // long, and its bar says so in red. One of those used up and telling
   // no figure leaves the account at none left, out of the count with
   // when it is back. Added up over the accounts the group can send
-  // through, a provider once (as groupQuota's bars).
+  // through (routedMembers: a member switched off in the group, or whose
+  // provider is, is none of them, an account of its provider counted only
+  // through a member on), a provider once (as groupQuota's bars).
   // Pay-as-you-go members hold no figure. Each provider keeps how many
   // of its accounts were counted (n of all), each one left out with why
-  // (out), the windows counted (ws) and how they were told (how)
+  // (out), the windows counted (ws) and how they were told (how); off
+  // names the members switched off, said apart
   function planTokens(g) {
-    const out = { whole: 0, left: 0, n: 0, all: 0, by: [], keys: [] };
+    const out = { whole: 0, left: 0, n: 0, all: 0, by: [], keys: [], off: [] };
     if (!Array.isArray(quotas) || g.decides) return out;
-    const shown = shownMembers(g), seen = new Set();
+    const routed = routedMembers(g), seen = new Set();
     for (const i of g.memberInfo || []) {
-      if (!shown.includes(i.id) || i.group || i.providerOff || !i.provider) continue;
+      if (!g.members.includes(i.id) || i.group || !i.provider) continue;
+      if (i.providerOff || (g.off || []).includes(i.id)) { if (g.routing !== "manual") out.off.push(i); continue; }
+      if (!routed.includes(i.id)) continue;
       const { key, subs } = memberCards(i);
       if (seen.has(key) || !subs.length) continue;
       seen.add(key);
@@ -8706,11 +8723,12 @@ function routingPage(part) {
     return Number.isFinite(at) ? dateFmt({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...hourClock() }).format(new Date(at)) : "";
   }
   // sharedWith: how many other groups send through the accounts this
-  // one counts: what is left is theirs as much as its own
+  // one counts, by the members each sends to (routedMembers): what is
+  // left is theirs as much as its own
   function sharedWith(g, keys) {
     if (!keys.length) return 0;
-    return (groups?.groups || []).filter((x) => x.id !== g.id && !x.hidden && !x.decides
-      && (x.memberInfo || []).some((i) => !i.group && !i.providerOff && i.provider && keys.includes(memberCards(i).key))).length;
+    return (groups?.groups || []).filter((x) => x.id !== g.id && !x.hidden && !x.decides && !x.disabled
+      && (x.memberInfo || []).some((i) => !i.group && !i.providerOff && i.provider && routedMembers(x).includes(i.id) && keys.includes(memberCards(i).key))).length;
   }
   // tokenTip: the row's tooltip. What is left comes first and alone:
   // plan accounts only, for each provider its window, the figure, n of
@@ -8722,6 +8740,7 @@ function routingPage(part) {
     const lines = [], week7 = [];
     if (est.all) {
       lines.push(t("Left now in its members' plans, pay-as-you-go aside: {n} of {total} accounts counted", { n: est.n, total: est.all }));
+      if (!est.whole) lines.push(t("None of them can be reckoned yet, so the total isn't known. That doesn't mean none is left."));
       for (const p of est.by) {
         const names = [...new Set(p.ws.map((w) => winName(w)))].join(", ");
         const soon = p.ws.map((w) => w.resetsAt && new Date(w.resetsAt)).filter((d) => d > Date.now()).sort((a, b) => a - b)[0];
@@ -8776,6 +8795,11 @@ function routingPage(part) {
       const others = sharedWith(g, est.keys);
       if (others) lines.push(t(others === 1 ? "Another group sends through these accounts too, so what is left is shared with it." : "{n} other groups send through these accounts too, so what is left is shared with them.", { n: others }));
     }
+    // the members switched off, by name: their accounts are in no count above
+    if (est.off.length && (est.all || week)) {
+      const names = [...new Set(est.off.map((i) => i.name || (groups?.models || []).find((m) => m.id === i.id)?.providerName || i.provider))];
+      lines.push(t("Switched off in this group, so not counted: {names}", { names: names.join(", ") }));
+    }
     if (week) {
       week7.push(prev ? t("The group's calls took {n} tokens in the last 7 days, {prev} in the 7 before", { n: fmtN(week), prev: fmtN(prev) })
         : t("The group's calls took {n} tokens in the last 7 days", { n: fmtN(week) }));
@@ -8797,7 +8821,7 @@ function routingPage(part) {
     const daily = Array.isArray(use) && Array.isArray(days) && use.length === days.length && use.length >= 14 ? use : null;
     const sum = (xs) => xs.reduce((a, b) => a + (Number(b) || 0), 0);
     const week = daily ? sum(daily.slice(-7)) : 0, prev = daily ? sum(daily.slice(-14, -7)) : 0;
-    if (!est.whole && !week) return null;
+    if (!est.whole && !est.all && !week) return null;
     const line = el("div", "mem rt-gplan rt-gtok");
     const name = el("span", "pv");
     name.append(el("span", "n", t("Tokens")));
@@ -8813,6 +8837,10 @@ function routingPage(part) {
       // accounts left out are not dropped without a word: a part of its
       // own, in the line's grey, so a narrow card wraps it whole
       if (est.n < est.all) say.append(" ", el("span", "part of", t("{n}/{total} accounts", { n: est.n, total: est.all })));
+    } else if (est.all) {
+      // plan accounts, none reckoned: the total isn't known, which is not
+      // none left (chen on Discord: a row of 0 of 9 said nothing at all)
+      say.append(el("span", "part left unknown", t("total unknown")), " ", el("span", "part of", t("{n}/{total} accounts", { n: 0, total: est.all })));
     }
     if (week) {
       const part = el("span", "part week", t("{n} in 7 days", { n: fmtN(week) }));

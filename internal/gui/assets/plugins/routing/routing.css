@@ -889,7 +889,7 @@ button.rt-session { cursor: pointer; }
    own grey, more use being neither good nor bad */
 .rt-gtok .fig { display: flex; align-items: center; gap: 8px; }
 .rt-gtok .fig .say { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gtok .fig .trend, .rt-gtok .fig .of { color: var(--muted); }
+.rt-gtok .fig .trend, .rt-gtok .fig .of, .rt-gtok .fig .unknown { color: var(--muted); }
 .rt-gtok .fig .part { white-space: nowrap; }
 .rt-gtok .fig .part + .part { margin-inline-start: .4em; }
 .rt-gspark { flex: none; width: 76px; height: 12px; overflow: visible; }
