@@ -187,3 +187,58 @@ func TestPIDesktopDataFolder(t *testing.T) {
 		t.Fatalf("a relative $PI_DESKTOP_DATA_DIR read as %q, want unknown", d)
 	}
 }
+
+// PI-Desktop's names are known for the database they were read from: one
+// in another folder, of the same size and time, is read for its own
+// names, and a new start (Reset) reads them again (#9593's sibling: an
+// answer kept for another place).
+func TestPIDesktopTitlesAreTheirFoldersOwn(t *testing.T) {
+	setup(t)
+	held := piDesktopTitlesHeld
+	t.Cleanup(func() { piDesktopTitlesHeld = held; forgetPIDesktopTitles() })
+	forgetPIDesktopTitles()
+	at := time.Now().Add(-time.Hour)
+	made := func(title string) string {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "pi.sqlite")
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{piDesktopSchema,
+			`INSERT INTO sessions (id, title, title_source, created_at, updated_at) VALUES ('chat-0001', '` + title + `', 'manual', 1, 2)`,
+		} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		db.Close()
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	one, other := made("Plan A"), made("Plan B")
+	a, _ := os.Stat(filepath.Join(one, "pi.sqlite"))
+	b, _ := os.Stat(filepath.Join(other, "pi.sqlite"))
+	if a.Size() != b.Size() || !a.ModTime().Equal(b.ModTime()) {
+		t.Fatalf("the two databases differ in size or time (%d, %d): the case tests nothing", a.Size(), b.Size())
+	}
+
+	piDesktopTitlesHeld = 0
+	t.Setenv("PI_DESKTOP_DATA_DIR", one)
+	if got := PIDesktopTitles([]string{"chat-0001"})["chat-0001"]; got != "Plan A" {
+		t.Fatalf("titled %q, want Plan A", got)
+	}
+	t.Setenv("PI_DESKTOP_DATA_DIR", other)
+	if got := PIDesktopTitles([]string{"chat-0001"})["chat-0001"]; got != "Plan B" {
+		t.Errorf("another folder's database of the same size and time: titled %q, want Plan B", got)
+	}
+
+	piDesktopTitlesHeld = time.Hour
+	t.Setenv("PI_DESKTOP_DATA_DIR", t.TempDir())
+	Reset()
+	if got := PIDesktopTitles([]string{"chat-0001"}); len(got) != 0 {
+		t.Errorf("a new start with no database: titled %v, the last folder's", got)
+	}
+}

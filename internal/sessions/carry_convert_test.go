@@ -391,3 +391,29 @@ func TestCodexOwnWords(t *testing.T) {
 		t.Fatalf("the image went with %d", n)
 	}
 }
+
+// Whether an agent is installed was kept by its name alone for 30 s, so
+// a listing asked it for one Pi folder was answered for the last one
+// looked at, and a listing a moment later, past the 30 s, offered other
+// carries for the same sessions (#9593). The answer is kept for the place
+// it was looked for in, and a new start (Reset) looks again.
+func TestAgentThereAnswersForItsOwnFolder(t *testing.T) {
+	setup(t)
+	t.Setenv("PATH", t.TempDir()) // no pi command: the folder decides
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	if !agentThere("pi") {
+		t.Fatal("pi with its folder there: not installed")
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(dir, "none"))
+	if agentThere("pi") {
+		t.Error("pi with no folder: given the other folder's answer")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "none"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Reset()
+	if !agentThere("pi") {
+		t.Error("pi's folder made before a new start: the answer before it kept")
+	}
+}

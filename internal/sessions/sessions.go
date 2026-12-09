@@ -2194,6 +2194,8 @@ func Reset() {
 	wslReset()
 	forgetHermesPrints()
 	forgetAgySummaries()
+	forgetThere()
+	forgetPIDesktopTitles()
 	gatewayIdentityTitles.Clear()
 	forgetBehind()
 	mu.Lock()

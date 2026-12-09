@@ -155,7 +155,9 @@ func scanPIDesktopTitles() {
 	} else if err != nil {
 		return
 	}
-	stamp := main.ModTime().String() + "|" + strconv.FormatInt(main.Size(), 10)
+	// the path too: another folder's database of the same size and time
+	// is another's names (#9593)
+	stamp := path + "|" + main.ModTime().String() + "|" + strconv.FormatInt(main.Size(), 10)
 	if wal, err := os.Stat(path + "-wal"); err == nil {
 		stamp += "|" + wal.ModTime().String() + "|" + strconv.FormatInt(wal.Size(), 10)
 	}
@@ -183,6 +185,14 @@ func scanPIDesktopTitles() {
 		return
 	}
 	piDesktopTitles.names, piDesktopTitles.stamp = names, stamp
+}
+
+// forgetPIDesktopTitles lets the names read go: a new start (Reset) reads
+// them again.
+func forgetPIDesktopTitles() {
+	piDesktopTitles.Lock()
+	piDesktopTitles.names, piDesktopTitles.stamp, piDesktopTitles.at = nil, "", time.Time{}
+	piDesktopTitles.Unlock()
 }
 
 // isPIDesktop says whether a gateway session's agent may be PI-Desktop's:

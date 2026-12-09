@@ -100,42 +100,64 @@ var convertsTo = map[string][]string{
 
 // agentThere says whether an agent is installed: its command, or its folder.
 // A var so tests can say. Answers are kept a little while, as the listing
-// asks it of every session on every read.
+// asks it of every session on every read, and only for the places they
+// were looked for in: an answer kept by the agent's name alone was given
+// for another folder, HOME or PATH for up to thereFor (#9593), so one
+// listing offered a carry the next didn't.
 var agentThere = func(agent string) bool {
-	thereMu.Lock()
-	defer thereMu.Unlock()
-	if t, ok := thereAt[agent]; ok && time.Since(t.at) < 30*time.Second {
-		return t.ok
-	}
-	ok := false
+	dir := ""
 	switch agent {
 	case "claude":
-		ok = lookOK("claude") || dirOK(ClaudeDir())
+		dir = ClaudeDir()
 	case "codex":
-		ok = lookOK("codex") || dirOK(CodexDir())
+		dir = CodexDir()
 	case "opencode":
-		// a session is made by OpenCode's own importer
-		ok = lookOK("opencode")
+		// a session is made by OpenCode's own importer: no folder
 	case "grok":
-		ok = lookOK("grok") || dirOK(GrokDir())
+		dir = GrokDir()
 	case "pi":
-		ok = lookOK("pi") || dirOK(PiDir())
+		dir = PiDir()
 	case "omp":
-		ok = lookOK("omp") || dirOK(OmpDir())
+		dir = OmpDir()
+	default:
+		return false
 	}
-	thereAt[agent] = there{ok, time.Now()}
+	home, _ := os.UserHomeDir()
+	where := thereWhere{dir, home, os.Getenv("PATH")}
+	thereMu.Lock()
+	defer thereMu.Unlock()
+	if t, ok := thereAt[agent]; ok && t.where == where && time.Since(t.at) < thereFor {
+		return t.ok
+	}
+	ok := lookOK(agent) || dir != "" && dirOK(dir)
+	thereAt[agent] = there{ok, time.Now(), where}
 	return ok
 }
 
+// thereFor is how long agentThere's answer for one place stands.
+const thereFor = 30 * time.Second
+
+// thereWhere is where agentThere looked: the agent's folder, and the home
+// and PATH its command is found by (lookOK).
+type thereWhere struct{ dir, home, path string }
+
 type there struct {
-	ok bool
-	at time.Time
+	ok    bool
+	at    time.Time
+	where thereWhere
 }
 
 var (
 	thereMu sync.Mutex
 	thereAt = map[string]there{}
 )
+
+// forgetThere lets agentThere's answers go: a new start (Reset) looks again.
+func forgetThere() {
+	thereMu.Lock()
+	clear(thereAt)
+	thereMu.Unlock()
+}
 
 // lookOK says whether a command is installed, found as the Agents page
 // finds an agent's (agent's binAt): on magpie's PATH, else in a folder a
