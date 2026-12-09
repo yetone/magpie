@@ -159,7 +159,7 @@ func TestTokenPlansNameEveryKind(t *testing.T) {
 		if got := ids(p.PlanDrawers()); !strings.Contains(strings.Join(got, ","), "qwen-image-3.0-pro") {
 			t.Fatalf("%s draws with %v", preset, got)
 		}
-		if got := ids(p.PlanVideos()); strings.Join(got, ",") != "wan3.0-video,happyhorse-1.1-t2v,happyhorse-1.1-i2v,happyhorse-1.1-r2v" {
+		if got := ids(p.PlanVideos()); strings.Join(got, ",") != "wan3.0-video,happyhorse-1.1-t2v,happyhorse-1.1-i2v,happyhorse-1.1-r2v,happywan" {
 			t.Fatalf("%s films with %v", preset, got)
 		}
 		if got := ids(p.PlanSpeakers()); strings.Join(got, ",") != "qwen-audio-3.0-tts-plus" {
@@ -168,7 +168,7 @@ func TestTokenPlansNameEveryKind(t *testing.T) {
 		if got := ids(p.PlanTranscribers()); strings.Join(got, ",") != "qwen-audio-3.0-asr-flash" {
 			t.Fatalf("%s transcribes with %v", preset, got)
 		}
-		if !filmsDashScope(p) || !makesDashScopeVideo(p, "wan3.0-video") || makesDashScopeVideo(p, "qwen3.8-max") {
+		if !filmsDashScope(p) || !makesDashScopeVideo(p, "wan3.0-video") || !makesDashScopeVideo(p, "happywan") || makesDashScopeVideo(p, "qwen3.8-max") {
 			t.Fatalf("%s isn't asked for videos at DashScope", preset)
 		}
 		if !dashScopeAudio(p, "qwen-audio-3.0-tts-plus", catalog.ServesSpeech) || !dashScopeAudio(p, "qwen-audio-3.0-asr-flash", catalog.ServesTranscription) || dashScopeAudio(p, "qwen-audio-3.0-asr-flash", catalog.ServesSpeech) {

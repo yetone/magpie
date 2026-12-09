@@ -2172,7 +2172,7 @@ Each vendor is sent its own request:
 | Gemini at Google, a Google sign-in | `generateContent` asking for images | the images as inline parts | a plugin's Veo through its fetch |
 | Gemini on Google Vertex AI (`vertexGeminiDrawer`: a Gemini model, not a partner model, Claude or an Imagen; a `google/` or `models/` before the id dropped) | `generateContent` asking for images at the project's `…/publishers/google/models/<model>:generateContent` (`VertexWholePath`), signed as its chat is: the Google token, or an express-mode key in `x-goog-api-key` at the global endpoint, whose drawers are its Gemini image models alone. Never Vertex AI's OpenAI-compatible chat completions, which drew nothing (#7263, `TestVertexGeminiImageDrawsOnGenerateContent`, `TestVertexGeminiDrawOnlyForVertex`) | the images as inline parts | none |
 | OpenRouter | `/images` for image-only models, chat with modalities for the others | `input_references` | none |
-| DashScope, ModelScope | their own asynchronous image APIs (`draw_dashscope.go`, `draw_modelscope.go`) | their image fields | a Token Plan's Wan 3.0 and HappyHorse at `/api/v1/services/aigc/video-generation/video-synthesis` (below); none for ModelScope |
+| DashScope, ModelScope | their own asynchronous image APIs (`draw_dashscope.go`, `draw_modelscope.go`) | their image fields | a Token Plan's Wan 3.0, HappyHorse and HappyWan at `/api/v1/services/aigc/video-generation/video-synthesis` (below); none for ModelScope |
 | MiniMax API key | | | H3 at `/v2/video_generation` (below) |
 | Another magpie | its images API | its images API | its videos API, ids wrapped |
 
@@ -2426,7 +2426,7 @@ Alibaba's Token Plans (`qwen-token-plan`, `bailian-token-plan`,
 plan serves, each in its own list on the preset (`PresetDef.Drawers`,
 `Videos`, `Speakers`, `Transcribers`, read by `PlanDrawers`, `PlanVideos`,
 `PlanSpeakers`, `PlanTranscribers`): Qwen-Image and Wan 2.7 images
-(drawn as above), Wan 3.0 and HappyHorse 1.1 videos, qwen-audio TTS and
+(drawn as above), Wan 3.0, HappyHorse 1.1 and HappyWan videos, qwen-audio TTS and
 ASR, beside the chat models (@gaubeebangeel on X). A key of such a plan
 (no account, not a plugin or another magpie, `dashScope`) is asked on
 DashScope's own APIs at its host's root (`dashScopeRoot`), since the
