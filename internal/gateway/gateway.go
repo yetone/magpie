@@ -3536,10 +3536,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		move(m, movedDshCompact)
 	}
 	// and, its provider out of its limit, on the same model from another
-	// provider: DSH compacts on the model it switches away from
-	if m := s.dshCompactElsewhere(r, agent, call.Kind, asked, from); m != "" {
+	// provider, else on a model of DSH's list that holds the conversation:
+	// DSH compacts on the model it switches away from
+	if m, why := s.dshCompactElsewhere(r, agent, call.Kind, asked, body, from); m != "" {
 		asked = m
-		move(m, movedDshCompactRested)
+		move(m, why)
 	}
 	// the Codex app's prompt suggestions on the model set for them, not
 	// the one its server names, which falls back to the provider's

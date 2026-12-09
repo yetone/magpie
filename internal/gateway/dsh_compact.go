@@ -3,6 +3,7 @@ package gateway
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -15,6 +16,11 @@ const movedDshCompact = "dsh-compact"
 // model from another provider: the one it asked for rests out of its
 // limit (dshCompactElsewhere).
 const movedDshCompactRested = "dsh-compact-rested"
+
+// movedDshCompactFits is the reason DSH's compaction went on another
+// model of DSH's list: its provider is out of its limit and no other
+// provider serves that model (dshCompactElsewhere).
+const movedDshCompactFits = "dsh-compact-fits"
 
 func isDshAgent(agent string) bool { return agent == "dsh" || agent == "ds-bot" }
 
@@ -63,30 +69,34 @@ func compactRefused(r *http.Request, to string) string {
 }
 
 // dshCompactElsewhere is the model a DeepSeek Harness compaction asked on
-// asked goes on instead, "" to leave it: when every account of asked's
-// provider rests out of its limit, the same model (as magpie's found
+// asked goes on instead, and why, "" to leave it, when every account of
+// asked's provider is out of its limit (compactOut). DSH compacts on the
+// session's previous model before a switch to one with a smaller window,
+// and fails the switch when that compaction is refused, so the model
+// switched to was never asked. First the same model (as magpie's found
 // groups merge models, provider.AutoGroupOf) from another provider that
-// isn't resting, the largest window first. DSH compacts on the session's
-// previous model before a switch to one with a smaller window, so a
-// switch away from a provider out of its limit failed on that provider's
-// refusal, and the model switched to was never asked (qtwaiter on X:
-// WorkBuddy's deepseek-v4.1-flash out of its rate, Trae CN's
-// deepseek-v4.1-flash picked, "Cannot switch to magpie/trae-cn/
+// isn't out, the largest window first (qtwaiter on X: WorkBuddy's
+// deepseek-v4.1-flash out of its rate, "Cannot switch to magpie/trae-cn/
 // deepseek-v4.1-flash: context compaction failed: 429 ... WorkBuddy").
-// Without magpie DSH's own DeepSeek routes all have 1M windows and never
-// compact on a switch. A routing group's request is left: the group
-// already goes past a resting member. The cheap checks come first: only
-// a DSH compaction on a resting model reads the served list.
-func (s *Server) dshCompactElsewhere(r *http.Request, agent, kind, asked string, from provider.Protocol) string {
+// Else the first model of DSH's own list, in its order, from another
+// provider that isn't out and whose window holds the conversation
+// (dshCompactFits; 0xBCD18E on X: Kimi Code out of its usage, a switch to
+// another provider's model failed on Kimi's 429, and no other provider
+// serves Kimi's model). Without magpie DSH's own DeepSeek routes all have
+// 1M windows and never compact on a switch. A routing group's request is
+// left: the group already goes past a resting member. The cheap checks
+// come first: only a DSH compaction on a provider that is out reads the
+// served list.
+func (s *Server) dshCompactElsewhere(r *http.Request, agent, kind, asked string, body []byte, from provider.Protocol) (string, string) {
 	if !isDshAgent(agent) || kind != KindCompact {
-		return ""
+		return "", ""
 	}
 	if _, _, isGroup := provider.FindGroup(asked); isGroup {
-		return ""
+		return "", ""
 	}
 	p, model, ok := provider.Resolve(asked)
-	if !ok || !s.allResting(p, model, from) {
-		return ""
+	if !ok || !s.compactOut(p, model, from) {
+		return "", ""
 	}
 	key := provider.AutoGroupOf(p.ID, model)
 	best, window := "", -1
@@ -94,15 +104,65 @@ func (s *Server) dshCompactElsewhere(r *http.Request, agent, kind, asked string,
 		if e.Group != "" || e.Provider.ID == p.ID || e.Context <= window || provider.AutoGroupOf(e.Provider.ID, e.Model) != key {
 			continue
 		}
-		if compactRefused(r, e.ID) != "" || s.allResting(*e.Provider, e.Model, from) {
+		if compactRefused(r, e.ID) != "" || s.compactOut(*e.Provider, e.Model, from) {
 			continue
 		}
 		best, window = e.ID, e.Context
 	}
-	if best == "" {
-		log.Printf("gateway: DeepSeek Harness's compaction stays on %s, out of its limit: no other provider serves %s", asked, model)
+	if best != "" {
+		return best, movedDshCompactRested
 	}
-	return best
+	if m := s.dshCompactFits(r, agent, p.ID, body, from); m != "" {
+		return m, movedDshCompactFits
+	}
+	log.Printf("gateway: DeepSeek Harness's compaction stays on %s, out of its limit: no other provider serves %s, and no model of its list from another provider holds the conversation", asked, model)
+	return "", ""
+}
+
+// dshCompactFits is the first model of agent's list (as the agent is
+// offered it, in its order) from a provider other than out that can take
+// a compaction of body: allowed to the key, not out of its limit itself,
+// and with a window known to hold body's tokens with room for the
+// summary. A routing group of the list counts by its own window; it goes
+// past a resting member by itself. "" when none does.
+func (s *Server) dshCompactFits(r *http.Request, agent, out string, body []byte, from provider.Protocol) string {
+	need := tokensOf(string(body))
+	need += need/8 + 8192
+	shown, _ := provider.CatalogFor(agent)
+	for _, e := range provider.PickOrder(agent, shown) {
+		if e.Context < need || e.Group == "" && (e.Provider == nil || e.Provider.ID == out) {
+			continue
+		}
+		if compactRefused(r, e.ID) != "" {
+			continue
+		}
+		if e.Group == "" && s.compactOut(*e.Provider, e.Model, from) {
+			continue
+		}
+		return e.ID
+	}
+	return ""
+}
+
+// compactOut says whether every candidate a request for p's model would
+// try rests out of its allowance, its credit or its rate, till a time
+// not come yet. It is allResting without the early ask a guessed rest
+// gets (Rest.asksAt): that ask finds out whether the key is back, which
+// a compaction that fails the user's switch is no request to find out
+// with.
+func (s *Server) compactOut(p provider.Provider, model string, from provider.Protocol) bool {
+	if s.allResting(p, model, from) {
+		return true
+	}
+	cs := s.candidates(p, model, from)
+	now := time.Now()
+	for _, c := range cs {
+		rest, ok := restingOf(c)
+		if !ok || rest.there || rest.Why != failQuota && rest.Why != failCredit && rest.Why != failRate || !now.Before(rest.Until) {
+			return false
+		}
+	}
+	return len(cs) > 0
 }
 
 // allResting says whether every candidate a request for p's model would
