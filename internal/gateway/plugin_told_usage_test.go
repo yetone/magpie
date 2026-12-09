@@ -118,9 +118,10 @@ func TestEstimatedCacheComesOff(t *testing.T) {
 	if r := (Usage{CacheRead: 5, Estimated: &Usage{CacheRead: 9, CacheWrite: 4}}).real(); r != (Usage{}) {
 		t.Fatalf("real %+v", r)
 	}
-	// and Claude Code is never told the marks
+	// Estimated is never told; Deferred is told apart as magpie_deferred
+	// without altering the context-size fields (#9584).
 	a := aUsage{CacheReadInputTokens: 7, Estimated: &aCounts{CacheReadInputTokens: 7}, Deferred: &aCounts{InputTokens: 3}}.usage().anthropic()
-	if a.Estimated != nil || a.Deferred != nil || a.CacheReadInputTokens != 7 {
+	if a.Estimated != nil || a.Deferred == nil || *a.Deferred != (aCounts{InputTokens: 3}) || a.CacheReadInputTokens != 7 {
 		t.Fatalf("told %+v", a)
 	}
 }

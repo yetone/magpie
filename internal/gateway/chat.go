@@ -1533,10 +1533,11 @@ type cUsage struct {
 	// its model is Usage.Counted (quotaModel). Raw, so a quota of another
 	// shape spoils none of the counts above. It is read, never told.
 	Quota json.RawMessage `json:"quota,omitempty"`
-	// what a plugin's step collected of its conversation's earlier steps,
-	// which their own replies couldn't count (the Cursor plugin's usage
-	// events that showed late, yetone/magpie#1053): billed with the step,
-	// never its prompt, which a client reads as how full its context is
+	// what a plugin's step or multi-call turn collected of earlier calls
+	// (the Cursor plugin's usage events that showed late, yetone/magpie#1053):
+	// billed with the step and told apart as magpie_deferred (billable,
+	// never context, #9584), never added to prompt_tokens, which a client
+	// reads as how full its context is
 	MagpieDeferred *struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
@@ -1625,9 +1626,14 @@ func (u cUsage) streamed(p *promptCount) Usage {
 
 func (u Usage) chat() map[string]any {
 	in := u.prompt()
-	return map[string]any{"prompt_tokens": in, "completion_tokens": u.Output, "total_tokens": in + u.Output,
+	out := map[string]any{"prompt_tokens": in, "completion_tokens": u.Output, "total_tokens": in + u.Output,
 		"prompt_tokens_details":     map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
 		"completion_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning}}
+	if d := u.Deferred; d != nil && d.prompt()+d.Output > 0 {
+		out["magpie_deferred"] = map[string]any{"prompt_tokens": d.prompt(), "completion_tokens": d.Output,
+			"cached_tokens": d.CacheRead, "cache_write_tokens": d.CacheWrite}
+	}
+	return out
 }
 
 // chatDecoder turns a Chat Completions stream into events. Tool calls come

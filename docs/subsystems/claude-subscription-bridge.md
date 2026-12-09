@@ -541,9 +541,16 @@ full the conversation is, and each message re-sent what the one before
 it had: summed, a reply after a ToolSearch read 1,154,857 cached tokens
 for a 577k conversation and Claude Code compacted early (sleepy_shibe on
 Discord). The earlier messages' prompts go in `Usage.Deferred`, billed in
-the ledger and never told. The translated route's tries (the empty reply
-asked again, a loop's re-ask, a cut reply's continuation) and web search
-rounds tell theirs the same way (#5115). A later message's prompt counts
+the ledger and told apart as `usage.magpie_deferred` on every route and
+format (Anthropic, Chat, Responses, and the bridge): `magpie_deferred` is
+for billing only and never counts toward context window size, while the
+standard input and cache fields remain the last message's context size
+(#9584; omitted when there is no `Deferred`). Claude Code's own
+`WebSearch` results also increment `Usage.searches`, reported on
+Anthropic replies as `usage.server_tool_use.web_search_requests` (magpie's
+free `web_fetch` cards do not). The translated route's tries (the empty
+reply asked again, a loop's re-ask, a cut reply's continuation) and web
+search rounds tell their `Deferred` the same way (#5115, #9584). A later message's prompt counts
 replace the earlier's, a zero too (`Usage.restart`), so a field the later
 one reads nothing in is not left at the earlier's (`TestClaudeOwnCallReplyTellsLastPrompt`,
 `TestClaudeTUILateMessagePromptNotTold`, `TestRetriedReplyTellsLastPrompt`,

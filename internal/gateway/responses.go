@@ -1969,21 +1969,40 @@ type rUsage struct {
 	} `json:"output_tokens_details"`
 	// Quota: as cUsage's, read and never told
 	Quota json.RawMessage `json:"quota,omitempty"`
+	// MagpieDeferred: earlier calls of the turn, booked with this reply
+	// and told apart from input_tokens as billable usage that never counts
+	// toward context size (#9584)
+	MagpieDeferred *struct {
+		InputTokens      int `json:"input_tokens"`
+		OutputTokens     int `json:"output_tokens"`
+		CachedTokens     int `json:"cached_tokens"`
+		CacheWriteTokens int `json:"cache_write_tokens"`
+	} `json:"magpie_deferred,omitempty"`
 }
 
 // usage: input_tokens is the whole prompt, what was read from the cache and
 // what was written to it among it.
 func (u rUsage) usage() Usage {
 	d := u.InputTokensDetails
-	return Usage{Input: max(u.InputTokens-d.CachedTokens-d.CacheWriteTokens, 0), Output: u.OutputTokens,
+	out := Usage{Input: max(u.InputTokens-d.CachedTokens-d.CacheWriteTokens, 0), Output: u.OutputTokens,
 		CacheRead: d.CachedTokens, CacheWrite: d.CacheWriteTokens, Reasoning: u.OutputTokensDetails.ReasoningTokens, Counted: quotaModel(u.Quota)}
+	if md := u.MagpieDeferred; md != nil && md.InputTokens+md.OutputTokens > 0 {
+		out.Deferred = &Usage{Input: max(md.InputTokens-md.CachedTokens-md.CacheWriteTokens, 0), Output: md.OutputTokens,
+			CacheRead: md.CachedTokens, CacheWrite: md.CacheWriteTokens}
+	}
+	return out
 }
 
 func (u Usage) responses() map[string]any {
 	in := u.prompt()
-	return map[string]any{"input_tokens": in, "output_tokens": u.Output, "total_tokens": in + u.Output,
+	out := map[string]any{"input_tokens": in, "output_tokens": u.Output, "total_tokens": in + u.Output,
 		"input_tokens_details":  map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
 		"output_tokens_details": map[string]any{"reasoning_tokens": u.Reasoning}}
+	if d := u.Deferred; d != nil && d.prompt()+d.Output > 0 {
+		out["magpie_deferred"] = map[string]any{"input_tokens": d.prompt(), "output_tokens": d.Output,
+			"cached_tokens": d.CacheRead, "cache_write_tokens": d.CacheWrite}
+	}
+	return out
 }
 
 // responsesDecoder turns a Responses stream into events.

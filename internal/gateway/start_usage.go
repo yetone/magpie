@@ -50,7 +50,7 @@ import (
 // then, or, when it counted no prompt yet, req's estimate as its input.
 func startUsage(u Usage, req *Request) aUsage {
 	out := u.anthropic()
-	out.ServerToolUse = nil
+	out.ServerToolUse, out.Deferred = nil, nil
 	if u.prompt() == 0 && req != nil {
 		out.InputTokens, _ = estimateWithImages(req)
 	}

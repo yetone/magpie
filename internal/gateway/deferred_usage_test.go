@@ -116,14 +116,19 @@ func TestTranslatedReplyTellsOwnUsageBillsDeferred(t *testing.T) {
 	if a.InputTokens+a.CacheReadInputTokens+a.CacheCreationInputTokens != 1371 || a.OutputTokens != 48 {
 		t.Fatalf("told Claude Code %+v", a)
 	}
+	if a.Deferred == nil || a.Deferred.InputTokens+a.Deferred.CacheReadInputTokens+a.Deferred.CacheCreationInputTokens != 2619 || a.Deferred.OutputTokens != 106 {
+		t.Fatalf("told magpie_deferred %+v", a.Deferred)
+	}
 	if b := res.Usage.billed(); b.prompt() != 1371+2619 || b.Output != 48+106 {
 		t.Fatalf("billed %+v", b)
 	}
 }
 
-// Through the whole gateway: a client is told the request's own usage and
-// never magpie_deferred's, while the ledger and the OTel span carry both.
-// own 0 is a step whose event showed late: only its deferred is in the reply.
+// Through the whole gateway: a client's standard input and cache fields tell
+// strictly the request's own context size while magpie_deferred carries the
+// earlier calls' billable counts, and the ledger and the OTel span carry both
+// (#1053, #9584). own 0 is a step whose event showed late: only its deferred
+// is in the reply.
 func TestDeferredUsageThroughTheGateway(t *testing.T) {
 	const deferred = `"magpie_deferred":{"prompt_tokens":181270,"completion_tokens":1913,"cached_tokens":177533,"cache_write_tokens":3735}`
 	own := `"usage":{"prompt_tokens":185670,"completion_tokens":2240,"prompt_tokens_details":{"cached_tokens":181266,"cache_write_tokens":4400},` + deferred + `}`
@@ -166,8 +171,8 @@ func TestDeferredUsageThroughTheGateway(t *testing.T) {
 				t.Fatalf("gateway: %d %s", code, body)
 			}
 			stop()
-			if c.path == "/v1/messages" && strings.Contains(body, "magpie_deferred") {
-				t.Errorf("Claude Code was told magpie_deferred: %s", body)
+			if c.path == "/v1/messages" && (strings.Count(body, `"magpie_deferred"`) != 1 || !strings.Contains(body, `"input_tokens":4,"output_tokens":2240,"cache_read_input_tokens":181266,"cache_creation_input_tokens":4400`)) {
+				t.Errorf("Claude Code usage wrong: %s", body)
 			}
 			if r := lastUsage(t); r.Input != c.in || r.Output != c.out || r.CacheRead != c.read || r.CacheWrite != c.write {
 				t.Errorf("ledger %+v", r)

@@ -1975,11 +1975,12 @@ type aUsage struct {
 	// never booked (Usage.real). It is read, never told: anthropic()
 	// leaves it out.
 	Estimated *aCounts `json:"magpie_estimated,omitempty"`
-	// Deferred: what a plugin counted of its vendor's calls the counts
-	// above leave out, as cUsage's MagpieDeferred: agy-cli's reply that
-	// spans two native calls tells the latest call's prompt, the
-	// context's size, and the earlier call's comes here. Booked, never
-	// told (Usage.billed); anthropic() leaves it out.
+	// Deferred: what a plugin or multi-call turn counted of earlier
+	// upstream calls the counts above leave out, as cUsage's
+	// MagpieDeferred: agy-cli's reply that spans two native calls tells
+	// the latest call's prompt, the context's size, and the earlier
+	// call's comes here. Booked in Usage.billed and told apart as
+	// usage.magpie_deferred (billable, never context; #9584).
 	Deferred *aCounts `json:"magpie_deferred,omitempty"`
 	// MagpieSearches: as cUsage's, read into Usage.searches and told as
 	// server_tool_use.web_search_requests; anthropic() leaves this field 0.
@@ -1989,10 +1990,11 @@ type aUsage struct {
 // aCounts is a plugin's private count of a reply's tokens, in Anthropic's
 // names (aUsage's Estimated and Deferred).
 type aCounts struct {
-	InputTokens              int `json:"input_tokens"`
-	OutputTokens             int `json:"output_tokens"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	InputTokens              int             `json:"input_tokens"`
+	OutputTokens             int             `json:"output_tokens"`
+	CacheReadInputTokens     int             `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int             `json:"cache_creation_input_tokens"`
+	CacheCreation            *aCacheCreation `json:"cache_creation,omitempty"`
 }
 
 // usage is c as magpie counts, nil when it counts nothing.
@@ -2002,10 +2004,27 @@ func (c *aCounts) usage() *Usage {
 	}
 	u := Usage{Input: max(c.InputTokens, 0), Output: max(c.OutputTokens, 0),
 		CacheRead: max(c.CacheReadInputTokens, 0), CacheWrite: max(c.CacheCreationInputTokens, 0)}
+	if cc := c.CacheCreation; cc != nil {
+		m5, h := max(cc.Ephemeral5m, 0), max(cc.Ephemeral1h, 0)
+		u.CacheWrite = max(u.CacheWrite, m5+h)
+		u.CacheWrite1h = min(h, u.CacheWrite)
+	}
 	if u == (Usage{}) {
 		return nil
 	}
 	return &u
+}
+
+func (u *Usage) aCounts() *aCounts {
+	if u == nil || u.Input+u.Output+u.CacheRead+u.CacheWrite == 0 {
+		return nil
+	}
+	out := &aCounts{InputTokens: u.Input, OutputTokens: u.Output,
+		CacheReadInputTokens: u.CacheRead, CacheCreationInputTokens: u.CacheWrite}
+	if h := min(u.CacheWrite1h, u.CacheWrite); h > 0 {
+		out.CacheCreation = &aCacheCreation{Ephemeral5m: u.CacheWrite - h, Ephemeral1h: h}
+	}
+	return out
 }
 
 // aIteration is one entry of usage.iterations: "message" for the
@@ -2087,6 +2106,7 @@ func (u Usage) anthropic() aUsage {
 	if u.searches > 0 {
 		out.ServerToolUse = &aServerToolUse{WebSearchRequests: u.searches}
 	}
+	out.Deferred = u.Deferred.aCounts()
 	return out
 }
 
