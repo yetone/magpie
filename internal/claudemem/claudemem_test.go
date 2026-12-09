@@ -154,11 +154,17 @@ func makeDB(t *testing.T, dir string, schema string, stmts ...string) string {
 	return p
 }
 
-// repo is a clone of github.com/acme/widgets in a folder of its own.
+// repo is a clone of github.com/acme/widgets in a folder of its own,
+// with a HEAD, objects and refs as git init lays them out (provider.GitAt).
 func repo(t *testing.T) string {
 	t.Helper()
 	d := filepath.Join(t.TempDir(), "widgets")
-	if err := os.MkdirAll(filepath.Join(d, ".git"), 0o755); err != nil {
+	for _, sub := range []string{"objects", "refs/heads"} {
+		if err := os.MkdirAll(filepath.Join(d, ".git", sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(d, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(d, ".git", "config"), []byte("[remote \"origin\"]\n\turl = git@github.com:acme/widgets.git\n"), 0o644); err != nil {

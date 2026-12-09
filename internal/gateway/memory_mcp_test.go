@@ -65,10 +65,16 @@ func tool(body string) string {
 	return m.Params.Name
 }
 
-// gitRepo makes a checkout at dir whose origin is remote.
+// gitRepo makes a checkout at dir whose origin is remote, with what git
+// looks for in its .git (provider.GitAt) as git init lays it out.
 func gitRepo(t *testing.T, dir, remote string) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+	for _, d := range []string{"objects", "refs/heads"} {
+		if err := os.MkdirAll(filepath.Join(dir, ".git", d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = " + remote + "\n"
@@ -415,12 +421,7 @@ func TestMemoryMCPRemoteProjectHeaders(t *testing.T) {
 	// folder at the same path
 	local := t.TempDir()
 	sub := filepath.Join(local, "sub")
-	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sub, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/here/sub.git\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	gitRepo(t, sub, "https://github.com/here/sub.git")
 	headers = append([]string{MemoryProjectKeyHeader, "github.com/acme/remote-app", MemoryProjectRootHeader, local}, key...)
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_save","arguments":{"text":"sub fact","kind":"fact","scope":"project","project":"sub"}}}`
 	if m := readMCP(t, mcpPostTo(h, MemoryMCPPath, there, body, headers...)); m.Error == nil && !m.Result.IsError {

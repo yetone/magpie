@@ -442,9 +442,7 @@ func TestMemoryBridgeContextAndProject(t *testing.T) {
 	d := t.TempDir()
 	repo := func(name string) string {
 		dir := filepath.Join(d, name)
-		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		gitInit(t, filepath.Join(dir, ".git"))
 		cfg := "[remote \"origin\"]\n\turl = https://github.com/someone/" + name + ".git\n"
 		if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte(cfg), 0o644); err != nil {
 			t.Fatal(err)
@@ -485,14 +483,26 @@ func TestMemoryBridgeContextAndProject(t *testing.T) {
 	}
 }
 
+// gitInit lays out at dotGit what git looks for in a repository's .git
+// (provider.GitAt), as git init does: a HEAD, objects and refs.
+func gitInit(t *testing.T, dotGit string) {
+	t.Helper()
+	for _, d := range []string{"objects", "refs/heads"} {
+		if err := os.MkdirAll(filepath.Join(dotGit, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dotGit, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // magpie mcp memory names the project its folder is in, as found on the
 // agent's computer: a gateway on another computer can't look in that
 // folder, and keeps project memories under it (#8880).
 func TestMemoryBridgeNamesItsProject(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	gitInit(t, filepath.Join(dir, ".git"))
 	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
