@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -179,6 +180,31 @@ func TestMiniMaxKeysMakeH3Videos(t *testing.T) {
 		if filmsMiniMax(p) || len(Videomakers(p)) != 0 {
 			t.Fatalf("%s makes MiniMax videos", p.ID)
 		}
+	}
+}
+
+// A MiniMax model the user marked Video is listed beside H3 and made at
+// MiniMax's video API as H3 is (Hank on Discord, the Token Plan's sibling).
+func TestMiniMaxMakesTheVideoModelTheUserMarks(t *testing.T) {
+	fresh(t)
+	up := newFakeMiniMax(t)
+	p := minimaxProvider(t, "minimax", "minimax", up)
+	if err := catalog.SaveLive("minimax", p.Chat, []catalog.Model{{ID: "MiniMax-M3"}, {ID: "MiniMax-H4"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelKind("minimax/MiniMax-H4", provider.KindVideo); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(Videomakers(p), func(m catalog.Model) bool { return m.ID == "MiniMax-H4" && m.Films }) {
+		t.Fatalf("videomakers %v", Videomakers(p))
+	}
+	code, _, raw, _ := request(t, New(), http.MethodPost, "/v1/videos", "application/json", `{"model":"minimax/MiniMax-H4","prompt":"a magpie lands on a branch"}`)
+	if code != 200 {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	paths, bodies, _ := up.seen()
+	if paths[0] != "POST /v2/video_generation" || !strings.Contains(bodies[0], `"model":"MiniMax-H4"`) {
+		t.Fatalf("paths %v body %s", paths, bodies[0])
 	}
 }
 

@@ -2194,7 +2194,15 @@ models it says give video, through its fetch on the account that started
 each (`keyMark`, `markedKey`; see [provider plugins](provider-plugins.md)). A model marked an image model is drawn
 with (`Drawers`) and leaves the video makers, and one marked a video model
 leaves the drawers; only a provider set up with a base URL can be marked
-(`MarksKinds`). Start, poll and content go to
+(`MarksKinds`). A preset plan's key, or a MiniMax key, takes the user's
+marks the same way over its own list (`withMarkedVideos`): a model marked
+Video is listed beside the plan's in the editor's Video models and in
+Settings › Models' video list, and is made at the plan's own video API
+(`planVideomaker`: DashScope's video-synthesis, Ark's tasks, MiniMax's
+`/v2/video_generation`); one marked something else leaves them (Hank on
+Discord: the Qwen Token Plan's happywan, marked Video, was listed
+nowhere; `TestTokenPlanMakesTheVideoModelTheUserMarks`). A custom
+provider's start, poll and content go to
 `videoBase` (its Chat base, else its Responses base) `+ /videos`, with
 the agent's User-Agent (magpie's when set `magpieUserAgent` or the agent sent none) and no caller headers. Its ids end with the key's
 fingerprint (`customVideoID`, `markedKey`), so a poll and its download go

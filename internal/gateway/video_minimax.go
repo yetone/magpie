@@ -90,9 +90,10 @@ func minimaxVideomakers(p provider.Provider) []catalog.Model {
 	return out
 }
 
-// makesMiniMaxVideo is whether model is one of p's H3 models.
+// makesMiniMaxVideo is whether model is one of p's H3 models, or one the
+// user said makes videos, made at the same API (withMarkedVideos).
 func makesMiniMaxVideo(p provider.Provider, model string) bool {
-	return filmsMiniMax(p) && slices.ContainsFunc(minimaxVideoModels, func(m catalog.Model) bool { return m.ID == model })
+	return filmsMiniMax(p) && slices.ContainsFunc(withMarkedVideos(p, minimaxVideomakers(p)), func(m catalog.Model) bool { return m.ID == model })
 }
 
 // minimaxVideoBody is f as MiniMax's video API takes it: the prompt and

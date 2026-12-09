@@ -85,10 +85,10 @@ func VideomakersOf(p provider.Provider, avail func() []catalog.Model) []catalog.
 		return out
 	}
 	if out := p.PlanVideos(); len(out) > 0 {
-		return out
+		return withMarkedVideos(p, out)
 	}
 	if filmsMiniMax(p) {
-		return minimaxVideomakers(p)
+		return withMarkedVideos(p, minimaxVideomakers(p))
 	}
 	if filmsWorkBuddy(p) {
 		return wbVideomakers(p)
@@ -101,6 +101,34 @@ func VideomakersOf(p provider.Provider, avail func() []catalog.Model) []catalog.
 		out[i].Provider = p.ID
 	}
 	return out
+}
+
+// withMarkedVideos is out, a plan's video models or a MiniMax key's, with
+// those of p's models the user said make videos (provider.SetModelKind) and
+// without those they said make something else, as customVideomakers takes
+// a relay's (Hank on Discord: the Qwen Token Plan's happywan, marked Video,
+// was in neither the editor's Video models nor Settings › Models' video
+// list, which took the plan's own list alone). Such a model is made at the
+// plan's own video API, as the plan's are (planVideomaker).
+func withMarkedVideos(p provider.Provider, out []catalog.Model) []catalog.Model {
+	for _, id := range p.KindModels(provider.KindVideo) {
+		if !slices.ContainsFunc(out, func(m catalog.Model) bool { return m.ID == id }) {
+			m := kindModel(p, id)
+			m.Films = true
+			out = append(out, m)
+		}
+	}
+	return slices.DeleteFunc(out, func(m catalog.Model) bool {
+		k := p.ModelKind(m.ID)
+		return k != "" && k != provider.KindVideo
+	})
+}
+
+// planVideomaker is whether model is one of p's plan's video models
+// (PlanVideos) or one the user said makes videos, made at the plan's own
+// video API (withMarkedVideos).
+func planVideomaker(p provider.Provider, model string) bool {
+	return slices.ContainsFunc(withMarkedVideos(p, p.PlanVideos()), func(m catalog.Model) bool { return m.ID == model })
 }
 
 // OfferedVideomakers are Videomakers less those the user unticked in p's
@@ -217,7 +245,7 @@ func arkFilms(p provider.Provider, model string) bool {
 	if p.IsRemoteMagpie() {
 		return false
 	}
-	if p.Preset == "volcengine" && slices.ContainsFunc(p.PlanVideos(), func(m catalog.Model) bool { return m.ID == model }) {
+	if p.Preset == "volcengine" && len(p.PlanVideos()) > 0 && planVideomaker(p, model) {
 		return true
 	}
 	return arkMedia(p) && filmsCustom(p, model)

@@ -389,6 +389,51 @@ func TestTokenPlanMakesVideos(t *testing.T) {
 	}
 }
 
+// A Token Plan model the user marked Video is one of its video models
+// (Hank on Discord: happywan, in the plan's fetched list and marked Video
+// in its editor, was in neither the editor's Video models nor Settings ›
+// Models' video list, which took the plan's own list alone), and is made at
+// the plan's video-synthesis API as the plan's own are; a plan video model
+// the user marked another kind leaves the list.
+func TestTokenPlanMakesTheVideoModelTheUserMarks(t *testing.T) {
+	up := newFakeDashScopeMedia(t)
+	p := tokenPlan(t, "qwen-token-plan", up)
+	if err := catalog.SaveLive("qwen", p.Chat, []catalog.Model{{ID: "decision-model"}, {ID: "happywan"}, {ID: "happyhorse-1.1-r2v"}}); err != nil {
+		t.Fatal(err)
+	}
+	for ref, kind := range map[string]string{"qwen/happywan": provider.KindVideo, "qwen/happyhorse-1.1-r2v": provider.KindImage} {
+		if err := provider.SetModelKind(ref, kind); err != nil {
+			t.Fatalf("%s: %v", ref, err)
+		}
+	}
+	var ids []string
+	for _, m := range Videomakers(p) {
+		if !m.Films || m.Provider != "qwen" {
+			t.Fatalf("%+v isn't a video model of qwen's", m)
+		}
+		ids = append(ids, m.ID)
+	}
+	if !slices.Contains(ids, "happywan") || slices.Contains(ids, "happyhorse-1.1-r2v") || !slices.Contains(ids, "wan3.0-video") || slices.Contains(ids, "decision-model") {
+		t.Fatalf("videomakers %v", ids)
+	}
+	if !makesDashScopeVideo(p, "happywan") || makesDashScopeVideo(p, "decision-model") {
+		t.Fatal("a marked video model isn't made at DashScope, or an unmarked chat model is")
+	}
+	s := New()
+	code, obj, raw, _ := request(t, s, http.MethodPost, "/v1/videos", "application/json", `{"model":"qwen/happywan","prompt":"一只喜鹊落在枝头"}`)
+	if code != 200 || obj["status"] != "queued" || obj["model"] != "qwen/happywan" {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	paths, bodies, async := up.seen()
+	var sent struct {
+		Model string `json:"model"`
+	}
+	json.Unmarshal([]byte(bodies[0]), &sent)
+	if paths[0] != "POST /api/v1/services/aigc/video-generation/video-synthesis" || async[0] != "enable" || sent.Model != "happywan" {
+		t.Fatalf("paths %v body %s", paths, bodies[0])
+	}
+}
+
 // The body as DashScope's video API takes it: an "a:b" size is the ratio,
 // first and last frames and references each with their type, and the
 // caller's own fields where DashScope reads them.

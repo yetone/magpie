@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -69,5 +70,47 @@ func TestVideoGenModelsListed(t *testing.T) {
 	s := settingsState()
 	if s.VideoGenMissing != "studio/kling-y" || s.VideoGenAuto != "studio/seedance-x" {
 		t.Fatalf("unmarked pick: missing %q, automatic %q", s.VideoGenMissing, s.VideoGenAuto)
+	}
+}
+
+// A Token Plan model the user marked Video (Hank on Discord: the Qwen
+// Token Plan's happywan, marked Video in its editor) is among the plan's
+// Video models in the editor and in Settings › Models' video list, beside
+// the plan's own.
+func TestTokenPlanVideoTheUserMarksListed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, err := provider.FromPreset("qwen-token-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ID, p.Key = "qwen", "sk-sp-key"
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("qwen", p.Chat, []catalog.Model{{ID: "decision-model"}, {ID: "happywan"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelKind("qwen/happywan", provider.KindVideo); err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, m := range settingsState().VideoGenModels {
+		if m.Provider == "qwen" {
+			listed = append(listed, m.ID)
+		}
+	}
+	if !slices.Contains(listed, "qwen/happywan") || !slices.Contains(listed, "qwen/wan3.0-video") {
+		t.Fatalf("Settings lists %v", listed)
+	}
+	q, err := provider.Find("qwen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := providerInfo(*q, nil)
+	if !slices.Contains(got.FilmIDs, "happywan") || !slices.Contains(got.FilmIDs, "wan3.0-video") || got.MediaKinds["happywan"] != provider.KindVideo {
+		t.Fatalf("editor: videos %v kinds %v", got.FilmIDs, got.MediaKinds)
 	}
 }

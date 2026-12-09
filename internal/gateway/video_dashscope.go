@@ -30,7 +30,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -41,9 +40,11 @@ func filmsDashScope(p provider.Provider) bool {
 	return p.Account == nil && !p.IsPlugin() && !p.IsRemoteMagpie() && dashScope(p) && len(p.PlanVideos()) > 0
 }
 
-// makesDashScopeVideo is whether model is one of p's plan's video models.
+// makesDashScopeVideo is whether model is one of p's plan's video models,
+// or one the user said makes videos (planVideomaker): the plan has one
+// video API for all of them.
 func makesDashScopeVideo(p provider.Provider, model string) bool {
-	return filmsDashScope(p) && slices.ContainsFunc(p.PlanVideos(), func(m catalog.Model) bool { return m.ID == model })
+	return filmsDashScope(p) && planVideomaker(p, model)
 }
 
 // dashScopeVideoRatios are the ratios DashScope's video API takes, besides
