@@ -642,3 +642,245 @@ func TestThinkingStreamsWithNoOneElse(t *testing.T) {
 		}
 	}
 }
+
+var geminiThoughtThenAnswered = sse(
+	`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"The user is asking","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+	`data: {"candidates":[{"content":{"role":"model","parts":[{"text":" about it.","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+	`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"from a"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5,"thoughtsTokenCount":8},"modelVersion":"gemini-4-neon"}`)
+
+var geminiThoughtThenRefused = sse(
+	`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"The user is asking","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+	`data: {"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":0,"thoughtsTokenCount":4},"modelVersion":"gemini-4-neon"}`)
+
+var geminiBackupAnswer = sse(
+	`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"from b"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2},"modelVersion":"gemini-4-neon"}`)
+
+const geminiStreamAsk = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+
+func saveGeminiProvider(t *testing.T, id string, models []string, h http.Handler) provider.Provider {
+	t.Helper()
+	up := httptest.NewServer(h)
+	t.Cleanup(up.Close)
+	p := provider.Provider{ID: id, Name: strings.ToUpper(id), Key: "k", Models: models, Gemini: up.URL + "/v1beta"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A Gemini member called over the native /v1beta stream protocol cannot hand
+// over a refusal after thinking (handsOver is false for provider.Gemini).
+// Once its thinking has gone on to an answer thoughtCleanMost times running,
+// its reasoning streams through as it comes (#9579), matching DeepSeek (#4512).
+func TestGeminiThinkingStreamsOnceTrusted(t *testing.T) {
+	fresh(t)
+	a := &scripted{replies: []reply{
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+	}}
+	pa := saveGeminiProvider(t, "a", []string{"gemini-4-neon"}, a)
+	saveGeminiProvider(t, "b", []string{"m"}, &scripted{replies: []reply{{200, "text/event-stream", geminiBackupAnswer}}})
+	refusalGroup(t, "a/gemini-4-neon", "b/m")
+	s := New()
+	if !s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+		t.Fatal("an untried Gemini member's reasoning isn't held")
+	}
+	const geminiPath = "/v1beta/models/group/g:streamGenerateContent?alt=sse"
+	for i := 0; i < thoughtCleanMost; i++ {
+		if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "from a") || strings.Contains(body, "from b") {
+			t.Fatalf("warm-up %d: %d %s (a %d)", i+1, code, body, a.n)
+		}
+	}
+	if s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+		t.Fatal("a trusted Gemini member's reasoning is still held without handover")
+	}
+
+	geminiSlow := []string{
+		`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"first thought","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+		`data: {"candidates":[{"content":{"role":"model","parts":[{"text":" second thought","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+		`data: {"candidates":[{"content":{"role":"model","parts":[{"text":" third thought","thought":true}]}}],"modelVersion":"gemini-4-neon"}`,
+		`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5,"thoughtsTokenCount":8},"modelVersion":"gemini-4-neon"}`,
+	}
+	up := &slowThinker{events: geminiSlow, gap: 200 * time.Millisecond, done: make(chan time.Time, 1)}
+	vendor := httptest.NewServer(up)
+	t.Cleanup(vendor.Close)
+	pa.Gemini = vendor.URL + "/v1beta"
+	if err := provider.Save(pa); err != nil {
+		t.Fatal(err)
+	}
+	gw := httptest.NewServer(s.Handler())
+	t.Cleanup(gw.Close)
+	res, err := http.Post(gw.URL+geminiPath, "application/json", strings.NewReader(geminiStreamAsk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var firstThought, firstText time.Time
+	rd := bufio.NewReader(res.Body)
+	for {
+		ln, err := rd.ReadString('\n')
+		if firstThought.IsZero() && strings.Contains(ln, `"thought":true`) {
+			firstThought = time.Now()
+		}
+		if firstText.IsZero() && strings.Contains(ln, `"text":"done"`) {
+			firstText = time.Now()
+		}
+		if err != nil {
+			break
+		}
+	}
+	select {
+	case <-up.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the vendor never finished")
+	}
+	if firstThought.IsZero() || firstText.IsZero() {
+		t.Fatal("no thinking or no text reached the client")
+	}
+	// three thoughts 200ms apart come before the text
+	if firstText.Sub(firstThought) < 300*time.Millisecond {
+		t.Fatalf("thinking held: first thought only %v before the text", firstText.Sub(firstThought))
+	}
+	if r := lastRoute(s); len(r.Tries) != 1 {
+		t.Fatalf("the trusted member's reply was asked again: %+v", r.Tries)
+	}
+}
+
+// A trusted Gemini member that refuses with SAFETY after streaming its
+// thinking loses its trust, so the next request holds thinking again and
+// fails over cleanly to the backup member (#9579).
+func TestGeminiRefusalHoldsATrustedMemberAgain(t *testing.T) {
+	fresh(t)
+	a := &scripted{replies: []reply{
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+		{200, "text/event-stream", geminiThoughtThenAnswered},
+		{200, "text/event-stream", geminiThoughtThenRefused},
+		{200, "text/event-stream", geminiThoughtThenRefused},
+	}}
+	pa := saveGeminiProvider(t, "a", []string{"gemini-4-neon"}, a)
+	b := &scripted{replies: []reply{{200, "text/event-stream", geminiBackupAnswer}}}
+	saveGeminiProvider(t, "b", []string{"m"}, b)
+	refusalGroup(t, "a/gemini-4-neon", "b/m")
+	s := New()
+	const geminiPath = "/v1beta/models/group/g:streamGenerateContent?alt=sse"
+	for i := 0; i < thoughtCleanMost; i++ {
+		if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "from a") || strings.Contains(body, "from b") {
+			t.Fatalf("warm-up %d: %d %s (a %d, b %d)", i+1, code, body, a.n, b.n)
+		}
+	}
+	// trusted: the refusal's thinking already streamed out, and SAFETY resets trust
+	if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "The user is asking") || !strings.Contains(body, "SAFETY") || a.n != thoughtCleanMost+1 || b.n != 0 {
+		t.Fatalf("trusted refusal: %d %s (a %d, b %d)", code, body, a.n, b.n)
+	}
+	if !s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+		t.Fatal("refusal did not reset trust on the Gemini member")
+	}
+	// held again: the next SAFETY refusal fails over to b with none of a's thinking shown
+	if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "The user is asking") || a.n != thoughtCleanMost+2 || b.n != 1 {
+		t.Fatalf("held again: %d %s (a %d, b %d)", code, body, a.n, b.n)
+	}
+	if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail != failRefused || r.Tries[1].Fail != "" {
+		t.Fatalf("tries: %+v", r.Tries)
+	}
+}
+
+// A Gemini member served from a Chat upstream (translated to /v1beta by
+// geminiEncoder, as plugins like agy-tui do) also builds trust after
+// thoughtCleanMost clean replies and streams its translated thought:true
+// chunks as they arrive (#9579).
+func TestGeminiTranslatedThinkingStreamsOnceTrusted(t *testing.T) {
+	fresh(t)
+	chatAnswered := sse(
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"The user is asking"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"reasoning_content":" about it."},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"content":"from a"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`,
+		`data: [DONE]`)
+	chatBackup := sse(
+		`data: {"id":"c2","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"from b"},"finish_reason":null}]}`,
+		`data: {"id":"c2","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`,
+		`data: [DONE]`)
+	a := &scripted{replies: []reply{
+		{200, "text/event-stream", chatAnswered},
+		{200, "text/event-stream", chatAnswered},
+		{200, "text/event-stream", chatAnswered},
+	}}
+	scriptedOn(t, "a", provider.Chat, a)
+	pa, err := provider.Find("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa.Models = []string{"gemini-4-neon"}
+	if err := provider.Save(*pa); err != nil {
+		t.Fatal(err)
+	}
+	scriptedOn(t, "b", provider.Chat, &scripted{replies: []reply{{200, "text/event-stream", chatBackup}}})
+	refusalGroup(t, "a/gemini-4-neon", "b/m")
+	s := New()
+	if !s.holdsThinking(candidate{p: *pa, model: "gemini-4-neon"}, false) {
+		t.Fatal("an untried translated Gemini member's reasoning isn't held")
+	}
+	const geminiPath = "/v1beta/models/group/g:streamGenerateContent?alt=sse"
+	for i := 0; i < thoughtCleanMost; i++ {
+		if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "from a") || strings.Contains(body, "from b") {
+			t.Fatalf("warm-up %d: %d %s (a %d)", i+1, code, body, a.n)
+		}
+	}
+	if s.holdsThinking(candidate{p: *pa, model: "gemini-4-neon"}, false) {
+		t.Fatal("a trusted translated Gemini member's reasoning is still held without handover")
+	}
+
+	chatSlow := []string{
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"first thought"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"reasoning_content":" second thought"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"reasoning_content":" third thought"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{"content":"done"},"finish_reason":null}]}`,
+		`data: {"id":"c1","object":"chat.completion.chunk","model":"gemini-4-neon","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`,
+		`data: [DONE]`,
+	}
+	up := &slowThinker{events: chatSlow, gap: 200 * time.Millisecond, done: make(chan time.Time, 1)}
+	vendor := httptest.NewServer(up)
+	t.Cleanup(vendor.Close)
+	pa.Chat = vendor.URL + "/v1"
+	if err := provider.Save(*pa); err != nil {
+		t.Fatal(err)
+	}
+	gw := httptest.NewServer(s.Handler())
+	t.Cleanup(gw.Close)
+	res, err := http.Post(gw.URL+geminiPath, "application/json", strings.NewReader(geminiStreamAsk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var firstThought, firstText time.Time
+	rd := bufio.NewReader(res.Body)
+	for {
+		ln, err := rd.ReadString('\n')
+		if firstThought.IsZero() && strings.Contains(ln, `"thought":true`) {
+			firstThought = time.Now()
+		}
+		if firstText.IsZero() && strings.Contains(ln, `"text":"done"`) {
+			firstText = time.Now()
+		}
+		if err != nil {
+			break
+		}
+	}
+	select {
+	case <-up.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the vendor never finished")
+	}
+	if firstThought.IsZero() || firstText.IsZero() {
+		t.Fatal("no thinking or no text reached the client")
+	}
+	// three thoughts 200ms apart come before the text
+	if firstText.Sub(firstThought) < 300*time.Millisecond {
+		t.Fatalf("thinking held: first thought only %v before the text", firstText.Sub(firstThought))
+	}
+	if r := lastRoute(s); len(r.Tries) != 1 {
+		t.Fatalf("the trusted translated member's reply was asked again: %+v", r.Tries)
+	}
+}

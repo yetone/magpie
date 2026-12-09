@@ -5291,12 +5291,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// kept and the next try's after it (streamTranslated, #667), so
 		// holding it kept Codex on a Gemini model with nothing at all,
 		// not even response.created, for the whole of its thinking
-		// (LuckymanJC on Discord). DeepSeek's goes as it comes there too
-		// once its member has gone on from its thinking to an answer
-		// thoughtCleanMost times running (holdsThinking, #4512): its
-		// filter refuses after thinking hardly ever, and held, the agent
-		// waited every request's whole thinking out.
-		// Claude's, GPT's and Gemini's go as they come the same way while
+		// (LuckymanJC on Discord). DeepSeek's and Gemini's (#9579) go as
+		// they come there too once their member has gone on from its
+		// thinking to an answer thoughtCleanMost times running
+		// (holdsThinking, #4512): their filter refuses after thinking
+		// hardly ever, and held, the agent waited every request's whole
+		// thinking out.
+		// Claude's and GPT's go as they come the same way while
 		// a refusal after them can still be handed over (hw.over): held,
 		// a group's Claude showed Claude Code its thinking only with its
 		// text, all at once, and never its "thinking with <effort>

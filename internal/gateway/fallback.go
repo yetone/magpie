@@ -3903,18 +3903,26 @@ func refusesAfterThinking(model string) bool {
 	if modelFamily(model) != "" {
 		return true
 	}
+	return geminiAfterThinking(model) || deepseekAfterThinking(model)
+}
+
+// geminiAfterThinking tells whether the model is Gemini's. Like DeepSeek
+// (#4512), a native Gemini /v1beta stream cannot hand over a refusal after
+// its thinking in the same stream (handsOver), so once a Gemini member has
+// gone on from its thinking to an answer thoughtCleanMost times running, its
+// reasoning streams through as it comes (#9579).
+func geminiAfterThinking(model string) bool {
 	m := strings.ToLower(model)
 	if i := strings.LastIndex(m, "/"); i >= 0 {
 		m = m[i+1:]
 	}
-	return strings.HasPrefix(m, "gemini") || deepseekAfterThinking(m)
+	return strings.HasPrefix(m, "gemini")
 }
 
-// deepseekAfterThinking tells whether the model is DeepSeek's, the one
-// vendor whose reasoning the refusal hold lets go once the member has
-// gone on from its thinking to an answer enough times running
-// (holdsThinking) whether or not a refusal after it can be handed over:
-// Claude's, GPT's and Gemini's only where it can (#248, #4166).
+// deepseekAfterThinking tells whether the model is DeepSeek's, a vendor
+// whose reasoning the refusal hold lets go once the member has gone on from
+// its thinking to an answer enough times running (holdsThinking) whether or
+// not a refusal after it can be handed over (#4512).
 func deepseekAfterThinking(model string) bool {
 	m := strings.ToLower(model)
 	if i := strings.LastIndex(m, "/"); i >= 0 {
@@ -3932,19 +3940,19 @@ func deepseekAfterThinking(model string) bool {
 const thoughtCleanMost = 3
 
 // holdsThinking tells whether the try's reasoning is held back for a
-// refusal after it while another candidate could answer. DeepSeek's is,
-// until the member's thinking has gone on to an answer thoughtCleanMost
-// times running; past that it goes through as it comes, GLM's way.
-// Claude's, GPT's and Gemini's is trusted the same way only where a
-// refusal after it is handed to the next candidate in the same stream
-// (handsOver, refusalHandover), and is held whatever the member answered
+// refusal after it while another candidate could answer. DeepSeek's and
+// Gemini's (#9579) are held until the member's thinking has gone on to an
+// answer thoughtCleanMost times running; past that they go through as they
+// come, GLM's way. Claude's and GPT's are trusted the same way only where a
+// refusal after them is handed to the next candidate in the same stream
+// (handsOver, refusalHandover), and are held whatever the member answered
 // lately where it isn't (#248): told to the agent, such a refusal would
 // end the turn with nothing said (#4166).
 func (s *Server) holdsThinking(c candidate, handsOver bool) bool {
 	if !refusesAfterThinking(c.model) {
 		return false
 	}
-	if !deepseekAfterThinking(c.model) && !handsOver {
+	if !deepseekAfterThinking(c.model) && !geminiAfterThinking(c.model) && !handsOver {
 		return true
 	}
 	s.thoughtMu.Lock()
