@@ -1169,18 +1169,57 @@ func withoutSearchCalls(body []byte) []byte {
 // interrupted, or failed with no answer — is the user's next turn, as a
 // message after a Chat tool message or an Anthropic tool_result message
 // is, and turnIn tells it so.
+//
+// Each run of messages it joins gets one slice of its parts' sum, and out
+// is made for the runs: grown an append at a time they were copied again
+// and again, ~670 KB of a long Codex turn's reading. A joined message's
+// parts are always a slice of their own, so nothing is written into one
+// of msgs'.
 func mergeTurns(msgs []Message) []Message {
-	var out []Message
-	for _, m := range msgs {
-		if n := len(out); n > 0 && out[n-1].Role == m.Role && (m.Role == "user" || m.Role == "assistant") {
-			at := len(out[n-1].Parts)
-			out[n-1].Parts = append(out[n-1].Parts, m.Parts...)
-			if m.Role == "user" && len(m.Parts) > 0 && !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(out[n-1].Parts[:at], isResult) {
-				out[n-1].Parts[at].opens = true
-			}
+	joins := func(i int) bool {
+		r := msgs[i].Role
+		return i > 0 && msgs[i-1].Role == r && (r == "user" || r == "assistant")
+	}
+	runs := 0
+	for i := range msgs {
+		if !joins(i) {
+			runs++
+		}
+	}
+	if runs == 0 {
+		return nil
+	}
+	out := make([]Message, 0, runs)
+	for i := 0; i < len(msgs); {
+		j := i + 1
+		for j < len(msgs) && joins(j) {
+			j++
+		}
+		if j == i+1 {
+			out = append(out, msgs[i])
+			i = j
 			continue
 		}
-		out = append(out, m)
+		n := 0
+		for _, m := range msgs[i:j] {
+			n += len(m.Parts)
+		}
+		if n == 0 {
+			// nothing to join: the first one's parts as they were, nil or not
+			out = append(out, msgs[i])
+			i = j
+			continue
+		}
+		parts := make([]Part, 0, n)
+		for k, m := range msgs[i:j] {
+			at := len(parts)
+			parts = append(parts, m.Parts...)
+			if k > 0 && m.Role == "user" && len(m.Parts) > 0 && !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(parts[:at], isResult) {
+				parts[at].opens = true
+			}
+		}
+		out = append(out, Message{Role: msgs[i].Role, Parts: parts})
+		i = j
 	}
 	return out
 }
