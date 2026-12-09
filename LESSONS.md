@@ -1281,6 +1281,17 @@ promised for after the push is not a run.**
   job was red at 930558481f until d7db4d6c9d. Neither body ran -race.
   The cause is not only a pool: -race allocates for itself, so every
   byte or allocation count needs its one -race run.
+- The same day, a third time: 948db44e76 read request bodies into pooled
+  chunks and added TestRequestBodyChunksCopiedOnce, a budget that needs
+  the pool warm, with no -race run; it was red in the race job. Its
+  body also said "the existing readSized tests pass unchanged" from a
+  `-run` subset on WSL. On CI the pool was empty after a shard's
+  earlier GCs, and TestRequestBodyNotCopiedForItsLastBytes went red on
+  all three gateway jobs (8.59 MB against 8.52). Every push for ~50
+  minutes went out on that red until 1c61ae20fa.
+- A budget whose number depends on a pool or cache holds with it empty,
+  or warms it inside the test. Check it with the pool empty, not only
+  in the order one `-run` happens to give.
 - Seen 1× (2026-12-09).
 
 **A deferred write keeps the destination it was armed for.**
