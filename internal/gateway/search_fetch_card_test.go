@@ -21,7 +21,8 @@ import (
 )
 
 // fetchCardScript is a Claude Code that, asked "fetch-page", reads
-// $TEST_FETCH_URL with magpie's web_fetch and says "Fetched answer ok.";
+// $TEST_FETCH_URL with magpie's web_fetch and says "Fetched answer ok."
+// ("fetch-piece": its piece at offset 2000, 1000 characters long);
 // asked "fetch-bad", asks web_fetch for a URL it doesn't take; asked
 // anything else, says "follow-ok". Every line it is sent is kept in
 // $TEST_STDIN_FILE, and each start leaves a file in $TEST_STARTS_DIR.
@@ -34,7 +35,7 @@ fetch() {
   echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__magpie__web_fetch"}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"'"$1"'\"}"}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
-  res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"'"$1"'"}}' "$cb")
+  res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"'"$1"'"'"$2"'}}' "$cb")
   printf '%s' "$res" > "$TEST_FETCH_RES_FILE"
   say "Fetched answer ok."
 }
@@ -54,6 +55,7 @@ while IFS= read -r line; do
   case "$line" in
     *fetch-page*) fetch "$TEST_FETCH_URL" ;;
     *fetch-bad*) fetch "ftp://files.example/x" ;;
+    *fetch-piece*) fetch "$TEST_FETCH_URL" ',"offset":2000,"max_chars":1000' ;;
     *)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
       say "follow-ok"
@@ -287,6 +289,34 @@ func TestClaudeSearchFetchCardStreams(t *testing.T) {
 	}
 }
 
+// A page read in pieces shows each piece's card with the offset and
+// max_chars that picked it, whole and streamed, so the cards of one long
+// page aren't one fetch shown again and again (ab18x on Discord).
+func TestClaudeSearchFetchCardShowsThePiece(t *testing.T) {
+	rig := startFetchCardRig(t, true)
+	ask := strings.Replace(fetchCardAsk, "fetch-page", "fetch-piece", 1)
+	want := `{"url":"` + rig.pageURL + `","offset":2000,"max_chars":1000}`
+
+	whole := rig.post(t, "/v1/messages", ask)
+	if mr := rig.fetched(t); mr.IsError {
+		t.Fatalf("the fetch failed: %+v", mr)
+	}
+	if !strings.Contains(whole, `"input":`+want) {
+		t.Errorf("the card's input isn't %s: %s", want, whole)
+	}
+	stream := rig.post(t, "/v1/messages", strings.Replace(ask, `"stream":false`, `"stream":true`, 1))
+	delta, _ := json.Marshal(want)
+	if !strings.Contains(stream, `"partial_json":`+string(delta)) {
+		t.Errorf("the streamed card's input isn't %s: %s", want, stream)
+	}
+
+	// a whole page's card is its URL alone, as before
+	plain := rig.post(t, "/v1/messages", fetchCardAsk)
+	if !strings.Contains(plain, `"input":{"url":"`+rig.pageURL+`"}`) {
+		t.Errorf("a whole page's card: %s", plain)
+	}
+}
+
 // A fetch that fails is shown as Anthropic's web_fetch shows one, with an
 // error_code and nothing of why.
 func TestClaudeSearchFetchCardOfAFailedFetch(t *testing.T) {
@@ -308,7 +338,7 @@ func TestClaudeSearchFetchCardOfAFailedFetch(t *testing.T) {
 		{"file:///etc/passwd", errors.New("web_fetch reads only http"), "invalid_tool_input"},
 		{"http://public.example/x", &budget.Refusal{}, "unavailable"},
 	} {
-		if got := fetchCardEvent(c.asked, "", c.err).Code; got != c.want {
+		if got := fetchCardEvent(fetchArgs{URL: c.asked}, "", c.err).Code; got != c.want {
 			t.Errorf("%s, %v: error_code %q, want %q", c.asked, c.err, got, c.want)
 		}
 	}

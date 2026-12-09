@@ -40,16 +40,30 @@ const fetchCardChars = 500
 // fetchCardID is a new web_fetch card's id.
 func fetchCardID() string { return fetchCardMark + newID() }
 
-// fetchCardEvent is the card of a web_fetch of the URL asked, which
-// answered got or failed with err.
-func fetchCardEvent(asked string, got string, err error) Event {
-	ev := Event{Kind: KFetch, Text: asked}
+// fetchCardEvent is the card of the web_fetch a asked, which answered got
+// or failed with err.
+func fetchCardEvent(a fetchArgs, got string, err error) Event {
+	ev := Event{Kind: KFetch, Text: fetchCardInput(a)}
 	if err != nil {
-		ev.Code = fetchErrorCode(asked, err)
+		ev.Code = fetchErrorCode(a.URL, err)
 		return ev
 	}
-	ev.Hits = []Hit{fetchCardHit(asked, got)}
+	ev.Hits = []Hit{fetchCardHit(a.URL, got)}
 	return ev
+}
+
+// fetchCardInput is the input a web_fetch card shows, as JSON: the URL,
+// and the offset and max_chars that picked the piece read when the model
+// gave them, so the cards of a long page read in pieces are told apart
+// (ab18x on Discord), not one fetch shown again and again.
+func fetchCardInput(a fetchArgs) string {
+	in := struct {
+		URL      string `json:"url"`
+		Offset   int    `json:"offset,omitempty"`
+		MaxChars int    `json:"max_chars,omitempty"`
+	}{a.URL, a.Offset, a.MaxChars}
+	b, _ := json.Marshal(in)
+	return string(b)
 }
 
 // fetchErrorCode is the error_code of Anthropic's web_fetch nearest to a
@@ -92,11 +106,13 @@ func fetchCardHit(asked, got string) Hit {
 	return h
 }
 
-// fetchCallBlock is the server_tool_use block of a web_fetch card.
-func fetchCallBlock(id, asked string, input bool) map[string]any {
-	in := map[string]any{}
-	if input {
-		in["url"] = asked
+// fetchCallBlock is the server_tool_use block of a web_fetch card: with
+// its input (fetchCardInput's JSON) when full, or {} for a stream, which
+// tells the input in an input_json_delta after it.
+func fetchCallBlock(id, input string, full bool) map[string]any {
+	var in any = map[string]any{}
+	if full && json.Valid([]byte(input)) {
+		in = json.RawMessage(input)
 	}
 	return map[string]any{"type": "server_tool_use", "id": id, "name": fetchMCPTool, "input": in}
 }

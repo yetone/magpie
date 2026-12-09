@@ -81,7 +81,8 @@ continues answering). The client is never handed magpie's call (no
 `tool_use` or separate fetch billing). An Anthropic-format client is shown
 each fetch that ran as Anthropic's own `web_fetch` shows one (ab18x on
 Discord; `search_fetch_card.go`, `KFetch`): a `server_tool_use` named
-`web_fetch` with `{"url"}`, then a `web_fetch_tool_result` holding a
+`web_fetch` with `{"url"}` (and the `offset` and `max_chars` of a piece
+of a long page, so its pieces' cards differ), then a `web_fetch_tool_result` holding a
 `web_fetch_result` (the URL read, the page's title, and its first 500
 characters as a text `document`, never the page) or a
 `web_fetch_tool_result_error` (`invalid_tool_input`, `url_not_accessible`,

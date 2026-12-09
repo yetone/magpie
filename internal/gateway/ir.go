@@ -34,8 +34,9 @@ const (
 	// error_code and nothing in Text
 	Advice Kind = "advisor"
 	// Fetch is a page magpie's web_fetch read for the model in a Claude
-	// subscription's search turn (search_fetch_card.go): Text the URL it
-	// was asked for, Hits the page read (its title, the URL it was read
+	// subscription's search turn (search_fetch_card.go): Text the call's
+	// input as JSON (the URL, and the offset and max_chars of a piece),
+	// Hits the page read (its title, the URL it was read
 	// from, the start of its text in Cited), or Name an error_code
 	Fetch Kind = "web_fetch"
 )
@@ -535,7 +536,8 @@ const (
 	// the call's, Text the advice, or Code its error_code
 	KAdvice
 	// KFetch: a page magpie's web_fetch read for the model
-	// (search_fetch_card.go), Text the URL asked for, Hits the page read,
+	// (search_fetch_card.go), Text the call's input as JSON (the URL, and
+	// the offset and max_chars of a piece), Hits the page read,
 	// or Code its error_code
 	KFetch
 )

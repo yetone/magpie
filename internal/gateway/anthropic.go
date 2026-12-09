@@ -2338,10 +2338,9 @@ func (e *anthropicEncoder) event(ev Event) {
 		// then the page read (search_fetch_card.go)
 		e.close()
 		id := fetchCardID()
-		in, _ := json.Marshal(map[string]string{"url": ev.Text})
 		e.w.event("content_block_start", map[string]any{"type": "content_block_start", "index": e.index,
 			"content_block": fetchCallBlock(id, ev.Text, false)})
-		e.delta(map[string]any{"type": "input_json_delta", "partial_json": string(in)})
+		e.delta(map[string]any{"type": "input_json_delta", "partial_json": ev.Text})
 		e.w.event("content_block_stop", map[string]any{"type": "content_block_stop", "index": e.index})
 		e.index++
 		e.w.event("content_block_start", map[string]any{"type": "content_block_start", "index": e.index,
