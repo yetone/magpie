@@ -11,6 +11,9 @@ import (
 // and copied once: once the pool has chunks, reading it allocates its own
 // size. io.ReadAll grew a slice to it, ~3 times a 2 MB body.
 func TestRequestBodyChunksCopiedOnce(t *testing.T) {
+	if raceOn {
+		t.Skip("-race drops some of what goes back to a sync.Pool, so the chunks are made again")
+	}
 	sent := bytes.Repeat([]byte("0123456789abcdef"), (2*sizedReadFirst+5_000)/16)
 	for _, declared := range []int64{-1, 0, int64(len(sent))} {
 		readSized(&chunked{sent, 32 << 10}, declared) // the pool fills

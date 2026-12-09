@@ -74,7 +74,12 @@ func TestRequestBodyReadOnceAtItsLength(t *testing.T) {
 // again for its last bytes: a Codex turn of 516 MB of generated images was
 // read into 1+2+…+512 MB and then all of it into 516 MB, 1.5 GB allocated
 // and copied outside the body's wait, and under -race on a loaded CI
-// machine the turn was answered 504 for magpie's own work (#5281).
+// machine the turn was answered 504 for magpie's own work (#5281). Such a
+// body is read in pooled chunks (readChunked): with the pool empty, as
+// after the GCs of a shard's earlier tests, the chunks are the body's size
+// again, one more to find its end: twice the body and a chunk, 8.59 MB
+// for this 4 MB + 64 KB body on CI. The bound gives it four chunks, as the
+// count is the whole process's; io.ReadAll allocates 10, the doubling 11.
 func TestRequestBodyNotCopiedForItsLastBytes(t *testing.T) {
 	sent := bytes.Repeat([]byte("0123456789abcdef"), (4*sizedReadFirst+64<<10)/16) // 4 MB + 64 KB
 	var got []byte
@@ -83,8 +88,8 @@ func TestRequestBodyNotCopiedForItsLastBytes(t *testing.T) {
 	if err != nil || !bytes.Equal(got, sent) || cap(got) != len(got) {
 		t.Fatalf("read %d bytes (cap %d), %v", len(got), cap(got), err)
 	}
-	if limit := uint64(len(sent)) * 2; read > limit {
-		t.Fatalf("a %d-byte body allocated %d bytes to read, over twice its size", len(sent), read)
+	if limit := uint64(len(sent))*2 + 4*bodyChunkSize; read > limit {
+		t.Fatalf("a %d-byte body allocated %d bytes to read, over twice its size and four chunks", len(sent), read)
 	}
 }
 
