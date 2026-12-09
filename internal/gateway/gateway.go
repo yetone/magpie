@@ -6229,7 +6229,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// left out: its writer's refusal goes back as it came (#1099)
 			if !ok && checkpoint == nil && !s.compactsNatively(c.p, c.model) {
 				resealed = 3
-				if b, ok = withoutCompaction(body); ok {
+				if b, ok = withoutRefusedCompaction(body); ok {
 					refused(stuck, c.vendor(), attemptBody, b)
 				}
 			}

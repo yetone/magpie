@@ -1588,9 +1588,13 @@ type sealedItem struct {
 // folded into (OpenAI's, when Codex compacts on its own models; magpie's
 // own is text by the time a request is sent). Refused, they go whole;
 // any other item loses its sealed copy alone (withoutItemSeal).
-var sealedKinds = map[string]bool{"reasoning": true, "compaction": true, "compaction_summary": true}
+var sealedKinds = map[string]bool{"reasoning": true, "compaction": true, "compaction_summary": true, "context_compaction": true}
 
 var compactionKinds = []string{"compaction", "compaction_summary"}
+
+// sealedCompactionKinds are the compactions Codex keeps a seal on
+// (keepsSeal), what withoutRefusedCompaction takes out.
+var sealedCompactionKinds = append(slices.Clone(compactionKinds), "context_compaction")
 
 // seals are what is sealed (encrypted_content) in a Responses request's
 // input, item by item (including sealed parts inside agent_message items).
@@ -1893,6 +1897,18 @@ func withoutItemSeal(it []byte) ([]byte, bool) {
 // encrypted_content" with the reasoning already gone). What the turns
 // since said and did stays; the summary of those before goes.
 func withoutCompaction(body []byte) ([]byte, bool) {
+	return withoutCompactionOf(body, compactionKinds)
+}
+
+// withoutRefusedCompaction is withoutCompaction for a request refused
+// for what it has sealed: a context_compaction goes too, which
+// withoutSeals leaves as a compaction (keepsSeal), so a conversation
+// holding one was refused to the end (#3934).
+func withoutRefusedCompaction(body []byte) ([]byte, bool) {
+	return withoutCompactionOf(body, sealedCompactionKinds)
+}
+
+func withoutCompactionOf(body []byte, kinds []string) ([]byte, bool) {
 	var q struct {
 		Input []sealedItem `json:"input"`
 	}
@@ -1900,8 +1916,8 @@ func withoutCompaction(body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	for _, it := range q.Input {
-		if slices.Contains(compactionKinds, it.Type) && it.Enc != "" {
-			return withoutKinds(body, compactionKinds...)
+		if slices.Contains(kinds, it.Type) && it.Enc != "" {
+			return withoutKinds(body, kinds...)
 		}
 	}
 	return nil, false
