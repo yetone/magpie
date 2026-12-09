@@ -723,31 +723,47 @@ func leadFirst(scope, parent string, cands []candidate, pl planned) ([]candidate
 
 // Only native sealed agent tasks need this guidance. Other encrypted_content
 // fields (including ordinary model history) keep their existing handling.
+//
+// It is asked of every Responses request, up to three times, and almost
+// none has an agent message. The input is walked in place (inputItems), not
+// listed, and an item is decoded only when its bytes could spell
+// agent_message: the type's letters and underscore are written as they
+// are or escaped as \uXXXX, so an item with neither can't have that type.
+// Decoding every item cost a long Codex request about 560 KB each time.
 func hasSealedAgentMessage(body []byte) bool {
-	var request map[string]json.RawMessage
-	if decodeJSONView(body, &request) != nil {
+	found := false
+	inputItems(body, func(raw []byte) bool {
+		found = mayBeAgentMessage(raw) && sealedAgentItem(raw)
+		return !found
+	})
+	return found
+}
+
+// mayBeAgentMessage says raw, an input item, holds agent_message as it is
+// or a \u escape that could write one of its characters.
+func mayBeAgentMessage(raw []byte) bool {
+	return bytes.Contains(raw, agentMessageBytes) || bytes.Contains(raw, unicodeEscape)
+}
+
+var agentMessageBytes, unicodeEscape = []byte("agent_message"), []byte(`\u`)
+
+// sealedAgentItem says raw, an input item, is an agent message with a
+// native sealed payload.
+func sealedAgentItem(raw []byte) bool {
+	var item struct {
+		Type    string          `json:"type"`
+		Content json.RawMessage `json:"content"`
+	}
+	if decodeJSONView(raw, &item) != nil || item.Type != "agent_message" {
 		return false
 	}
-	items, isList := inputList(request["input"])
-	if !isList {
-		return false
-	}
-	for _, raw := range items {
-		var item struct {
-			Type    string          `json:"type"`
-			Content json.RawMessage `json:"content"`
+	for _, content := range elementsOf(trimJSON(item.Content)) {
+		var part struct {
+			Type             string `json:"type"`
+			EncryptedContent string `json:"encrypted_content"`
 		}
-		if decodeJSONView(raw, &item) != nil || item.Type != "agent_message" {
-			continue
-		}
-		for _, content := range elementsOf(trimJSON(item.Content)) {
-			var part struct {
-				Type             string `json:"type"`
-				EncryptedContent string `json:"encrypted_content"`
-			}
-			if decodeJSON(content, &part) == nil && part.Type == "encrypted_content" && nativeSealedAgentPayload.MatchString(part.EncryptedContent) {
-				return true
-			}
+		if decodeJSON(content, &part) == nil && part.Type == "encrypted_content" && nativeSealedAgentPayload.MatchString(part.EncryptedContent) {
+			return true
 		}
 	}
 	return false
