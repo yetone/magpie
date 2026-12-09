@@ -181,6 +181,21 @@ func TestTextQuotaCell(t *testing.T) {
 	}
 }
 
+// #9605: a wallet window (a balance, no share) reads as its balance, or
+// the plugin's own words for it, with no meter and no share, where its
+// used 0 read "0% used" and "100% left"
+func TestWalletQuotaCell(t *testing.T) {
+	bal := 6291.0
+	for _, left := range []bool{false, true} {
+		for _, w := range []struct{ said, want string }{{"", "6,291 积分 left"}, {"6,291 points", "6,291 points"}} {
+			got := quotaCell(provider.QuotaWindow{Name: "积分", Balance: &bal, Unit: "积分", BalanceText: w.said}, left, time.Now())
+			if !strings.Contains(got, w.want) || strings.Contains(got, "%") || strings.Contains(got, "░") || strings.Contains(got, "█") {
+				t.Fatalf("wallet (left %v, balanceText %q): %q", left, w.said, got)
+			}
+		}
+	}
+}
+
 // plugins#1923: a kept window that has reset since its reading reads as
 // not read since, with no meter and no share, where its used 0 read
 // "100% left"

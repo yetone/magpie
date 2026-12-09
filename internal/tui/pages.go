@@ -1864,7 +1864,11 @@ func quotaCell(w provider.QuotaWindow, left bool, now time.Time) string {
 		pct = c + " · " + pct
 	}
 	c := sMuted.Render(w.Name) + " " + fill.Render(strings.Repeat("█", on)) + sFaint.Render(strings.Repeat("░", cells-on)) + " " + sText.Render(pct)
-	if w.Text {
+	if w.Balance != nil {
+		// a wallet tells what is left, never a share (#3950): its used 0
+		// read "0% used" (#9605)
+		c = sMuted.Render(w.Name) + " " + sText.Render(provider.WalletText(*w.Balance, w.Unit, w.BalanceText))
+	} else if w.Text {
 		// a row of text alone: no meter, no share to tell
 		c = sMuted.Render(w.Name) + " " + sText.Render(w.Display)
 	}
