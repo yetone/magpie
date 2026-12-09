@@ -8910,11 +8910,19 @@ function skelWatch() {
 skelWatch();
 // A form row whose control starts with a text field is set at its top,
 // its name on the field's first line (app.css, .at-top). Marked here: a
-// :has(+ …) rule held WebKit ~9s a layout on Codex's editor.
+// :has(+ …) rule held WebKit ~9s a layout on Codex's editor. An empty
+// list ahead of the field (.fbl, Fallback's with nothing added) draws
+// nothing, so the field is still first: taken for the control's start,
+// it left the row on its baseline, and Fallback's name sat 1.5-2.5px
+// off its 44px box on a phone (#6894).
 const ROW_GRIDS = ".editor, .modal .editor.framed > .ebody, .editor .more .inner, .connect";
 const TEXTY = "input:not([type=checkbox], [type=radio], [type=hidden], [type=range], [type=color], [type=file]), textarea";
 function textFirst(n) {
-  for (let i = 0; i < 4 && n; i++, n = n.firstElementChild) if (n.matches(TEXTY)) return true;
+  for (let i = 0; i < 4 && n; i++) {
+    if (n.matches(TEXTY)) return true;
+    n = n.firstElementChild;
+    while (n && n.matches(".fbl:empty")) n = n.nextElementSibling;
+  }
   return false;
 }
 function settleRows(recs) {
