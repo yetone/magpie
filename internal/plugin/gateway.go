@@ -266,20 +266,6 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 	checkList()
 	// Provider discovery may already be starting the shared host. Wait within
 	// the same hook budget rather than skipping recall on the first request.
-	if hostMu.LockCtx(start) != nil {
-		return nil
-	}
-	if start.Err() != nil {
-		hostMu.Unlock()
-		return nil
-	}
-	h, err := getLocked(start)
-	hostMu.Unlock()
-	if err != nil || start.Err() != nil {
-		return nil
-	}
-	total, cancel := context.WithTimeout(ctx, gatewayWait())
-	defer cancel()
 	var out struct {
 		ID        string          `json:"id"`
 		Token     string          `json:"token"`
@@ -291,9 +277,16 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		return nil
 	}
 	line, err := params.with(map[string]any{"operation": "begin", "context": info})
-	if err == nil {
-		err = h.call(total, "gatewayRequest", line, &out)
+	if err != nil {
+		return nil
 	}
+	var h *host
+	err = onHost(func() (*host, error) { return gatewayHost(start) }, func(got *host) error {
+		h = got
+		total, cancel := context.WithTimeout(ctx, gatewayWait())
+		defer cancel()
+		return h.call(total, "gatewayRequest", line, &out)
+	})
 	if err != nil || out.ID == "" || out.Token == "" {
 		return nil
 	}
@@ -397,16 +390,29 @@ func GatewaySignIn(ctx context.Context, ev SignInEvent) {
 		start, cancelStart := context.WithTimeout(ctx, gatewayStart)
 		defer cancelStart()
 		checkList()
-		if hostMu.LockCtx(start) != nil {
-			return
-		}
-		h, err := getLocked(start)
-		hostMu.Unlock()
-		if err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(ctx, total)
-		defer cancel()
-		_ = h.call(ctx, "gatewayRequest", map[string]any{"operation": "signIn", "event": ev}, nil)
+		_ = onHost(func() (*host, error) { return gatewayHost(start) }, func(h *host) error {
+			// the hooks' budget starts once the host has started (#7379)
+			ctx, cancel := context.WithTimeout(ctx, total)
+			defer cancel()
+			return h.call(ctx, "gatewayRequest", map[string]any{"operation": "signIn", "event": ev}, nil)
+		})
 	}()
+}
+
+// gatewayHost is the host a gateway hook goes to, started (or waited for,
+// when provider discovery is starting it) within start.
+func gatewayHost(start context.Context) (*host, error) {
+	if err := hostMu.LockCtx(start); err != nil {
+		return nil, err
+	}
+	if err := start.Err(); err != nil {
+		hostMu.Unlock()
+		return nil, err
+	}
+	h, err := getLocked(start)
+	hostMu.Unlock()
+	if err == nil {
+		err = start.Err()
+	}
+	return h, err
 }

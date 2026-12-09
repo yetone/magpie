@@ -215,7 +215,11 @@ var (
 	errTooManyCalls    = errors.New("too many plugin calls are in flight; try again shortly")
 	errProtocolOverrun = errors.New("the plugin sent more of a reply than the host credited; that request was given up on")
 	errHostGone        = errors.New("the plugin host is gone")
-	errLineTooLong     = errors.New("the plugin host sent a line longer than the host reads")
+	// errHostStopping is a call a host turned away because it was being
+	// stopped: retired while it answered nothing, or ended. Nothing of the
+	// call was written, so it goes to the host that took over (onHost).
+	errHostStopping = errors.New("the plugin host was being replaced when the call came")
+	errLineTooLong  = errors.New("the plugin host sent a line longer than the host reads")
 )
 
 // callLimit is the most calls (streaming, RPC or retiring) the host holds at
@@ -499,6 +503,10 @@ type host struct {
 	cancel context.CancelFunc
 	// maxLine overrides maxWireLine for this host; tests lower it.
 	maxLine int
+	// stopping is set, under mu, before the child's stdin is closed: admit
+	// takes no call after it. A caller handed the host just before it was
+	// retired idle had its call written to the closed stdin (#9495).
+	stopping bool
 	// failOnce makes the one failure that ends the host run once, whatever
 	// noticed it (the stdout reader or the stdin writer).
 	failOnce sync.Once
@@ -966,8 +974,7 @@ var retiring = map[*host]bool{}
 // retire stops h now when it answers no call, else once it has answered
 // them (retireWait at most), in the background.
 func (h *host) retire() {
-	if !h.busy() {
-		h.stop()
+	if h.stopIfIdle() {
 		return
 	}
 	hostMu.Lock()
@@ -980,7 +987,10 @@ func (h *host) retire() {
 			hostMu.Unlock()
 		}()
 		end := time.Now().Add(retireWait)
-		for h.busy() && time.Now().Before(end) {
+		for time.Now().Before(end) {
+			if h.stopIfIdle() {
+				return
+			}
 			select {
 			case <-h.dead:
 				return
@@ -991,10 +1001,21 @@ func (h *host) retire() {
 	}()
 }
 
-// busy is whether h is answering a call: a slot is held by every live or
-// retiring call, so this counts a call whose body is still draining too.
-func (h *host) busy() bool {
-	return len(h.slots) > 0
+// stopIfIdle stops h when it answers no call. A slot is held by every live
+// or retiring call, so a call whose body is still draining counts too. The
+// check and the stop are one step under h.mu, where admit takes a slot: a
+// call admitted after it was found idle is never written to a closed stdin.
+func (h *host) stopIfIdle() bool {
+	h.mu.Lock()
+	idle := len(h.slots) == 0
+	if idle {
+		h.stopping = true
+	}
+	h.mu.Unlock()
+	if idle {
+		h.stop()
+	}
+	return idle
 }
 
 // Running is whether a host is up.
@@ -1042,6 +1063,9 @@ var (
 )
 
 func (h *host) stop() {
+	h.mu.Lock()
+	h.stopping = true
+	h.mu.Unlock()
 	h.in.Close()
 	start := time.Now()
 	wait := time.NewTimer(stopWait)
@@ -2184,9 +2208,12 @@ func (h *host) beginStream(ctx context.Context) (int64, *call, error) {
 func (h *host) admit(stream bool) (int64, *call, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.alive() {
+	if h.stopping || !h.alive() {
 		if stream {
 			<-h.streams
+		}
+		if h.stopping {
+			return 0, nil, errHostStopping
 		}
 		return 0, nil, errHostGone
 	}
@@ -2290,19 +2317,41 @@ func callWithTimeout(ctx context.Context, method string, params, out any, timeou
 	if timeout > 0 {
 		startup = context.WithoutCancel(ctx)
 	}
-	h, err := get(startup)
-	if err != nil {
-		return err
+	return onHost(func() (*host, error) { return get(startup) }, func(h *host) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ctx := ctx
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+		return h.call(ctx, method, params, out)
+	})
+}
+
+// onHost runs do on the host get hands out, and on the next one get hands
+// out when that host was being stopped before do's call was admitted
+// (errHostStopping): a plugin update, a heavy host replaced (recycle) or a
+// moved proxy retires the host between get and the call, and nothing of
+// the call was sent, so the host that took over answers it. The same host
+// handed out again is not asked again.
+func onHost(get func() (*host, error), do func(*host) error) error {
+	var last *host
+	for {
+		h, err := get()
+		if err != nil {
+			return err
+		}
+		if h == last {
+			return errHostStopping
+		}
+		last = h
+		if err := do(h); !errors.Is(err, errHostStopping) {
+			return err
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	return h.call(ctx, method, params, out)
 }
 
 // Plugins is how each plugin fared when the host loaded it, starting the
@@ -2518,14 +2567,19 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 	if err := netproxy.Held(ctx); err != nil {
 		return nil, err
 	}
-	h, err := get(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if r.Proxy == "" {
 		r.Proxy = proxyOf(ctx)
 	}
-	id, c, err := h.beginStream(ctx)
+	var (
+		h  *host
+		id int64
+		c  *call
+	)
+	err := onHost(func() (*host, error) { return get(ctx) }, func(got *host) (err error) {
+		h = got
+		id, c, err = h.beginStream(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
