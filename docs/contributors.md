@@ -44,10 +44,22 @@ an issue. Whoever uses it credits it in the commit:
   are, authored by them. The look-for-harm check above applies to it
   first. What has to change goes in a commit of our own on top, and the
   issue says what changed and why.
-- A fix that uses the reporter's patch, test fixture, request body, error
-  text or root cause carries `Co-authored-by: <login> <email>` for them.
-  Use their noreply address, `<id>+<login>@users.noreply.github.com`
+- A fix built on a reporter's or contributor's patch, branch or code
+  carries `Co-authored-by: <login> <email>` for them, whether the patch
+  was ported as is or rewritten. So does a fix that uses their test
+  fixture, request body, error text or root cause. Use their noreply
+  address, `<id>+<login>@users.noreply.github.com`
   (`gh api users/<login> --jq .id`), when no other address is known.
+- Thanks in prose doesn't replace the trailer. GitHub counts only the
+  trailer, so naming them in the subject, the body or an issue comment
+  ("ported with credit") gives them nothing. Before pushing, check that
+  `git log -1 --format='%(trailers:key=Co-authored-by)'` shows them.
+  Between 12-03 and 12-07, 13 fixes built on ManTouMT's fix branches
+  thanked them in prose only, while ten of their other fixes in the
+  same weeks carried the trailer.
+- A pushed commit that missed the trailer is not rewritten. A later
+  commit names each one it makes up for (short sha, issue) and carries
+  the trailer.
 - A report that only says something is broken is named in the body
   (`#<n>, <login>`), with no trailer.
 
