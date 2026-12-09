@@ -79,12 +79,13 @@ func TestTranslatedErrorKeepsItsCode(t *testing.T) {
 				if first.Status != c.want || first.Fail != c.fail {
 					t.Errorf("first try booked %d %q, want %d %q (as relayed); body %q", first.Status, first.Fail, c.want, c.fail, body)
 				}
-				if cl.proto != c.up || c.fail != failRate {
-					// relayed, the last try after a rate limit's rests
-					// passes as it came and is booked 200: its own matter
-					if u := lastUsage(t); u.Status != c.want {
-						t.Errorf("usage booked %d, want %d", u.Status, c.want)
-					}
+				// the last try, after a rate limit's rests, passes as it
+				// came: relayed, it was booked 200 (#9464)
+				if last := tries[len(tries)-1]; last.Status != c.want || last.Fail != c.fail {
+					t.Errorf("last of %d tries booked %d %q, want %d %q; body %q", len(tries), last.Status, last.Fail, c.want, c.fail, body)
+				}
+				if u := lastUsage(t); u.Status != c.want {
+					t.Errorf("usage booked %d, want %d", u.Status, c.want)
 				}
 				if cl.proto == c.up {
 					return // relayed: the vendor's own words

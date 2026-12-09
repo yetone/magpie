@@ -7353,7 +7353,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// is booked at it, in the Routing and Usage views, though
 				// the agent's 200 went out before it
 				if named := failedNamed(hw.header, namedStatus([]byte(call.Error))); named >= 400 {
-					call.Status = named
+					// the try too, as a held try's failure is: the last
+					// one was booked 200 with its rests' 429 before it
+					// (#9464)
+					call.Status, try.Status = named, named
 				}
 			}
 		} else if call.Status < 400 {

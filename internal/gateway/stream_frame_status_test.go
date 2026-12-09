@@ -191,6 +191,53 @@ func TestRelayStreamErrorFrameNamesItsStatusInWords(t *testing.T) {
 	})
 }
 
+// A frame that names no status, relayed after the reply began, is booked
+// at the status its code stands for, as the same frame held or
+// translated is (#9464); one saying the request is too long names none,
+// as before (#4855). Only a rate limit or a server's failure is read so:
+// a server_error whose words read as a 4xx ("invalid") stays 200, and
+// its account still rests. Words magpie wrote name none, though a peer's
+// loop guard quotes looped text that says "rate limit".
+func TestRelayStreamErrorFrameReadByItsCode(t *testing.T) {
+	const began = `data: {"id":"c1","choices":[{"index":0,"delta":{"content":"partial text"}}]}`
+	for _, c := range []struct {
+		name  string
+		frame string
+		want  int  // the route's, and the usage row's
+		rests bool // checked when true: the last try rests its account
+	}{
+		{"overloaded", `data: {"error":{"code":"server_is_overloaded","message":"Waiting for an available slot."}}`, 529, false},
+		{"rate limit", `data: {"error":{"code":"rate_limit_exceeded","message":"Slow down."}}`, 429, false},
+		{"too long", `data: {"error":{"code":"context_length_exceeded","message":"This model's maximum context length is 128000 tokens."}}`, 200, false},
+		{"invalid words", `data: {"error":{"type":"server_error","message":"Invalid response from the model backend"}}`, 200, true},
+		{"peer loop guard", `data: {"error":{"message":"magpie ended this reply: the model's text was stuck in a loop, its last 400 characters the same over and over without a break (\"rate limit\"), and would have run on to its output limit","type":"api_error"}}`, 200, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := New()
+			w := relayAsks(t, s, sse(began, c.frame))
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "partial text") {
+				t.Fatalf("the frame was not relayed: %d %s", w.Code, w.Body)
+			}
+			state := s.Trace(context.Background(), 0, 0)
+			if len(state.Routes) != 1 || len(state.Routes[0].Tries) == 0 {
+				t.Fatalf("routes %+v", state.Routes)
+			}
+			route := state.Routes[0]
+			last := route.Tries[len(route.Tries)-1]
+			if route.Status != c.want || last.Status != c.want {
+				t.Fatalf("route booked %d, its try %d %q, want %d", route.Status, last.Status, last.Fail, c.want)
+			}
+			if c.rests && last.Rest == nil {
+				t.Fatalf("the last try, %d %q, rested nobody", last.Status, last.Fail)
+			}
+			rows := usage.Load(time.Time{})
+			if len(rows) != 1 || rows[0].Status != c.want {
+				t.Fatalf("usage %+v, want one row at %d", rows, c.want)
+			}
+		})
+	}
+}
+
 // What names a status, and what doesn't (#4855).
 func TestNamedStatusOf(t *testing.T) {
 	for raw, want := range map[string]int{

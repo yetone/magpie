@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -26,8 +27,9 @@ type usageSniffer struct {
 	// failed: what an explicit error event said; a terminal event can end
 	// the stream successfully or with a failure despite its HTTP 200.
 	failed string
-	// failedNamed: the status the error frame named for itself, when it
-	// named one (#4855); 0 when it didn't
+	// failedNamed: the status the error frame named for itself (#4855),
+	// else the one its code and words stand for (eventStatus, #9464)
+	// when that is a 429 or a 5xx; 0 for neither
 	failedNamed int
 	// tail: what a Chat stream's chunks say of its end (chatTail)
 	tail chatTail
@@ -161,6 +163,22 @@ func (s *usageSniffer) parse(b []byte) {
 			s.u.ErrType = provider.ErrorType(body)
 			if body != nil {
 				s.failedNamed = namedStatus(body)
+			}
+			if ev := string(b); s.failedNamed == 0 && !magpieSaid(ev) {
+				// else the status its code and words stand for, as the
+				// hold reads the frame held and a decoder reads it
+				// translated (eventStatus): a rate_limit_exceeded
+				// relayed on the last try was booked 200 (#9464). Only
+				// a rate limit or a server's failure, as textStatus
+				// reads words: a 4xx read from words ("invalid") would
+				// book a server_error as the request's fault, and its
+				// account would not rest; a request too long reads as
+				// one. Words magpie wrote name none, as namedStatusOf
+				// says (#4855): a peer's loop guard quotes the looped
+				// text, which may say "rate limit"
+				if st := eventStatus(ev); st == http.StatusTooManyRequests || st >= 500 {
+					s.failedNamed = st
+				}
 			}
 		}
 	}
