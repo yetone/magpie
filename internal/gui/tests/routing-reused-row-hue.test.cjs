@@ -8,6 +8,10 @@
 // account, then ZCode's weighing it and going to another, drew Codex's
 // trail in ZCode's colour, in the flows layer too, which copies it. Once
 // the row is off, its wire is left with no agent's colour at all.
+// Both requests go by one routing group, as a model two providers serve
+// does: a request's order holds two providers' seats only in a group, and
+// the stage keys a row by its route's way too (seatRow), so two requests
+// on two providers' ways would each have rows of their own.
 // English, Chinese (simplified and traditional), Japanese and German, at
 // 1100px and 420px; no backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -22,8 +26,9 @@ const order = [
   { id: "solo#s1", provider: "solo", name: "Solo", who: "solo-1", kind: "key", model: M },
   { id: "ag#a1", provider: "ag", name: "Other", who: "ag-1", kind: "key", model: M },
 ];
+const group = { id: "glm", ref: "group/glm", name: "GLM", routing: "order", members: ["solo/" + M, "ag/" + M] };
 const ago = (s) => new Date(Date.now() - s * 1e3).toISOString();
-const route = (id, agent, tries) => ({ id, seq: id, time: ago(3 - id), agent, model: M, provider: tries[0].id.split("#")[0],
+const route = (id, agent, tries) => ({ id, seq: id, time: ago(3 - id), agent, model: "group/glm", provider: tries[0].id.split("#")[0], group,
   done: tries.every((x) => x.done), status: 200, ms: 900, tokens: 1200, order, tries });
 const at = (seat, done) => ({ id: seat, model: M, start: ago(2), done, ...(done ? { status: 200, ms: 900 } : {}) });
 
