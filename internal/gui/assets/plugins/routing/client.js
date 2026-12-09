@@ -8876,8 +8876,10 @@ function routingPage(part) {
     const fig = el("span", "fig"), say = el("span", "say");
     // each part whole on its line when a narrow card wraps them
     if (est.whole) {
-      const part = el("span", "part left", quotaLeft ? t("≈ {n} / {whole} left", { n: fmtN(est.left), whole: fmtN(est.whole) })
-        : t("≈ {n} / {whole} used", { n: fmtN(est.whole - est.left), whole: fmtN(est.whole) }));
+      // what is left, as the bar and the plan rows over it say, whichever
+      // way Usage's meters read: "used 332K / 332K" beside an empty bar
+      // under rows saying "left" read as nothing used (the owner, 12-09)
+      const part = el("span", "part left", t("≈ {n} / {whole} left", { n: fmtN(est.left), whole: fmtN(est.whole) }));
       say.append(part);
       // accounts left out are not dropped without a word: a part of its
       // own, in the line's grey, so a narrow card wraps it whole

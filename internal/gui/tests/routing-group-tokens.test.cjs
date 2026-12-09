@@ -20,8 +20,9 @@
 // each one's reason, how each provider was reckoned, the different
 // lengths, the other groups on the same accounts, and that the 7 days are
 // not drawn from what is left. In each engine, every
-// language, at a window's width and at 420px, with bars of what is left
-// and of what is used. ARTIFACT_DIR=<dir> keeps a screenshot of each.
+// language, at a window's width and at 420px, with Usage's meters
+// reading left and used: the row says left either way.
+// ARTIFACT_DIR=<dir> keeps a screenshot of each.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -136,8 +137,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const n = (x) => page.evaluate((x) => fmtN(x), x);
 
           // 10M + 50M whole, 6M + 30M left; Kimi Code not reckoned
-          const want = quotaLeft ? await say("≈ {n} / {whole} left", { n: await n(36e6), whole: await n(60e6) })
-            : await say("≈ {n} / {whole} used", { n: await n(24e6), whole: await n(60e6) });
+          // left whichever way the meters read, as the bar and the plan
+          // rows over it say: "used" beside a bar of what is left read
+          // backwards
+          const want = await say("≈ {n} / {whole} left", { n: await n(36e6), whole: await n(60e6) });
           const text = await line.locator(".say").textContent();
           assert.ok(text.startsWith(want), `${lang}: "${text}" starts "${want}"`);
           assert.ok(text.includes(await say("{n} in 7 days", { n: await n(7e6) })), `${lang}: "${text}" says the 7 days`);
