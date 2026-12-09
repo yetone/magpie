@@ -788,16 +788,30 @@ func claudeProfileAccount() (map[string]any, bool) {
 	if settings.AccountDiscoveryOff() {
 		return nil, false
 	}
-	acct, err := filememo.Read("claude account", claudeProfilePath(), func(b []byte) (map[string]any, error) {
-		var m struct {
-			OAuthAccount map[string]any `json:"oauthAccount"`
-		}
-		d := json.NewDecoder(bytes.NewReader(b))
-		d.UseNumber()
-		err := d.Decode(&m)
-		return m.OAuthAccount, err
-	})
+	acct, err := filememo.Read("claude account", claudeProfilePath(), parseClaudeAccount)
 	return acct, err == nil && acct != nil
+}
+
+// parseClaudeAccount is the oauthAccount of a Claude Code state file,
+// numbers kept as written. The file runs to hundreds of KB and Claude
+// Code rewrites it all through a session: it is scanned in place, and
+// only the account (under 1 KB) is decoded, not the file copied into a
+// decoder's buffer first.
+func parseClaudeAccount(b []byte) (map[string]any, error) {
+	var m struct {
+		OAuthAccount json.RawMessage `json:"oauthAccount"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if len(m.OAuthAccount) == 0 {
+		return nil, nil
+	}
+	var acct map[string]any
+	d := json.NewDecoder(bytes.NewReader(m.OAuthAccount))
+	d.UseNumber()
+	err := d.Decode(&acct)
+	return acct, err
 }
 
 // ClaudeTrustedProjects are the projects keys of the folders the user
