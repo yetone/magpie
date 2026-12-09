@@ -269,7 +269,7 @@ func callsFor(since time.Time, session, agent string) []Call {
 		}
 		return files[i].path < files[j].path
 	})
-	seen := map[string]bool{}
+	seen := msgCalls{}
 	capacity := 0
 	callsMu.Lock()
 	for _, f := range files {
@@ -293,11 +293,8 @@ func callsFor(since time.Time, session, agent string) []Call {
 			if ran {
 				c.Agent = "cindy"
 			}
-			if c.Msg != "" {
-				if seen[c.Msg] {
-					continue
-				}
-				seen[c.Msg] = true
+			if c.Msg != "" && seen.seen(&c) {
+				continue
 			}
 			if (since.IsZero() || !c.Time.Before(since)) && (session == "" || c.Session == session) {
 				out = append(out, c)
@@ -306,6 +303,40 @@ func callsFor(since time.Time, session, agent string) []Call {
 	}
 	sortCalls(out)
 	return out
+}
+
+// msgCalls are the calls seen, by their Claude message id, with the
+// request ids each one's calls had. A call is one of them as claudeCall
+// tells within a file: a copy in a resumed session is one call, and two
+// requests that share a message id are two (ManTouMT, #9382). A call
+// without a request id is the message's one call, unless its calls had
+// two request ids and none was without; one with is the call of the same
+// id, or of none when the message had only that.
+type msgCalls map[string][]string
+
+func (s msgCalls) has(c *Call) bool {
+	reqs, ok := s[c.Msg]
+	switch {
+	case !ok:
+		return false
+	case c.RequestID == "":
+		return len(reqs) == 1 || slices.Contains(reqs, "")
+	}
+	return slices.Contains(reqs, c.RequestID) || len(reqs) == 1 && reqs[0] == ""
+}
+
+// seen says whether c is one of s, and adds it when it is not. A copy
+// without a request id that is followed by one with takes its id, as
+// claudeCall's does.
+func (s msgCalls) seen(c *Call) bool {
+	if !s.has(c) {
+		s[c.Msg] = append(s[c.Msg], c.RequestID)
+		return false
+	}
+	if reqs := s[c.Msg]; c.RequestID != "" && len(reqs) == 1 && reqs[0] == "" {
+		reqs[0] = c.RequestID
+	}
+	return true
 }
 
 // callFiles are the session files that hold calls: Claude Code's, Cowork's
