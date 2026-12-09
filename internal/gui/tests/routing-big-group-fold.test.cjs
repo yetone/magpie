@@ -46,7 +46,10 @@ function serve(lang, n, live) {
         live.pending.push(request);
         return;
       }
-      return json({ mine: true, now: now.toISOString(), seq: 2, totals: { requests: 2, rerouted: 0, errors: 0 }, routes: [route(n, 1, 0), route(n, 2, Math.min(8, n - 1))] });
+      const first = () => json({ mine: true, now: now.toISOString(), seq: 2, totals: { requests: 2, rerouted: 0, errors: 0 }, routes: [route(n, 1, 0), route(n, 2, Math.min(8, n - 1))] });
+      // held, the page has laid its stage out before the rows come
+      if (live.late) { live.late(first); return; }
+      return first();
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
@@ -58,7 +61,7 @@ function serve(lang, n, live) {
   };
 }
 
-async function open(t, engine, lang, n, width, height) {
+async function open(t, engine, lang, n, width, height, late = false) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
@@ -66,10 +69,22 @@ async function open(t, engine, lang, n, width, height) {
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const live = { pending: [], queued: [], seq: 2 };
+  const live = { pending: [], queued: [], seq: 2, late: null };
   await page.route("**/*", serve(lang, n, live));
   const ready = async () => {
+    let send;
+    if (late) live.late = (f) => send(f);
+    const held = late && new Promise((r) => { send = r; });
     await page.goto("http://magpie.test/?view=routing");
+    if (held) {
+      const reply = await held;
+      live.late = null;
+      // two frames after the page is in: its ResizeObserver has told the
+      // stage's width (storyW) before the rows come, as on a loaded
+      // machine whose trace answers late
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await reply();
+    }
     await page.locator(".rt-accts > li").first().waitFor();
     // the latest request's row (or the heading it flies to) lit
     await page.waitForFunction(() => document.querySelector(".rt-accts > li.on"));
@@ -156,7 +171,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: groups of 20 at 1440px and 420px fold; 13 in a window tall enough, 5, and 8 too tall for theirs keep their rows`, async (t) => {
       {
-        const { page, errors, head, names, foot } = await open(t, engine, lang, 20, 1440, 900);
+        const { page, errors, head, names, foot } = await open(t, engine, lang, 20, 1440, 900, true);
         assert.deepEqual(await names(), ["route:Big-"]);
         const [stageFoot, viewFoot] = await foot();
         assert.ok(stageFoot <= viewFoot, `the stage ends at ${stageFoot}, the window at ${viewFoot}`);

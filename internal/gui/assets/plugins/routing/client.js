@@ -3580,6 +3580,7 @@ function routingPage(part) {
     // a route gone from the stage took its rows with it: the list keeps its
     // room, read with the rows just read, before anything is moved (once
     // what it reads is there: storyW is declared further down)
+    const room = [listHold.key, listHold.hs];
     if (listHold.on) holdList();
     // each slides from there by its transform's transition (routing.css),
     // which says how far it has come (slid) without the page being laid
@@ -3611,7 +3612,7 @@ function routingPage(part) {
     header(cur, ags.length);
     layout();
     // a route the reader folded is measured once they open it
-    tallSoon = !openTo && [...byWay.keys()].some((w) => !tallOf.has(w) && (!ways || subs.get(w)?.open)) ? { rs, els, elWay } : null;
+    tallSoon = !openTo && [...byWay.keys()].some((w) => !tallOf.has(w) && (!ways || subs.get(w)?.open)) ? { rs, els, elWay, room } : null;
   }
   // after render has filled the rows in (a row is drawn empty first, and
   // its words decide its height): each route not measured yet and shown
@@ -3651,7 +3652,17 @@ function routingPage(part) {
       tallOf.set(w, tall);
       again ||= tall;
     }
-    if (again) { steady(() => rebuild(m.rs, false)); render(); }
+    // the room the list held is put back as it was before these rows,
+    // which are never painted: holdList read them open, and kept the
+    // stage that tall for a minute with the route folded (#9527: it
+    // reads them once the stage's width is known, which a trace
+    // answering late, on a loaded machine, lets come first)
+    if (again) {
+      listHold.hs = listHold.key === m.room[0] ? m.room[1] : [];
+      list.style.minHeight = "";
+      steady(() => rebuild(m.rs, false));
+      render();
+    }
   }
 
   // header tells of the route the log tells of: its provider or group,
