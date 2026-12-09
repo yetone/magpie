@@ -77,7 +77,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(cd).waitFor();
       await page.locator(`${cd} .ag-link`).click();
 
+      // the row opens once its settings and sheet modules are in (expandLink)
       const square = page.locator(`${cd} .ag-exp .field.extra[data-key="tiers"]`);
+      await square.waitFor();
       assert.equal(await square.count(), 1, "no tiers square");
       assert.ok((await square.getAttribute("aria-label")).startsWith(w.summary), await square.getAttribute("aria-label"));
       const y = await page.evaluate(() => scrollY);
