@@ -441,6 +441,9 @@
 }
 /* the toolbar's Hide plans: every group's quota lines folded */
 .rt-groups.rt-noplans .rt-gquota, .rt-groups.rt-noplans .rt-gtok { display: none; }
+/* every group's Tokens row put away by its Hide this line (Settings ›
+   General › Advanced brings it back), over the row's grid below */
+:root[data-group-tokens="off"] .rt-groups .rt-group .mem.rt-gplan.rt-gtok { display: none; }
 /* a group's members line: with the plans shown, only the members no bar
    stands for (rt-grest, planRest); hidden, the whole line (rt-gall) */
 .rt-groups.rt-noplans .rt-grest, .rt-groups:not(.rt-noplans) .rt-gall { display: none; }

@@ -1014,6 +1014,21 @@ same rule for drawing again. A group with neither line has none; Hide
 plans folds it with the bars. See `group_tokens_test.go` and
 `routing-group-tokens.test.cjs`.
 
+The rows also go on their own, the bars and the saving lines kept (chen
+on Discord, 12-09), as the saving lines do: a right-click on a Tokens
+row opens the app's menu (`openRowMenu`, `tokenLineMenu`) with Hide
+this line alone, which hides every group's row, saves `noGroupTokens`
+through `POST /api/settings/group-tokens` `{"on":false}`, puts
+`data-group-tokens` on the root (from boot.js too, so a reload never
+draws them) and says, for at least 5 seconds, that Settings › General
+› Advanced brings them back. That fold has its row, Tokens on group
+cards, Off while they are away (the fold opening by itself then), and
+On sends `{"on":true}`. Only that route sets it: a save of the
+Settings page keeps it (`settingsapi.Merge`), and Routing savings On
+leaves it. The row is still drawn and only hidden (routing.css), so
+`askTokens` asks as before. See `routing-group-tokens-hide.test.cjs`
+and `TestSettingsNoGroupTokens`.
+
 The same sum over every group is said in large type where magpie opens
 (`plugins/routing/saved.js`): a card at the top of the window sidebar's
 foot, over Settings, that opens the Routing groups page; a line at the

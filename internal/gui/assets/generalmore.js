@@ -80,8 +80,16 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/savings", { groups: on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
       .catch(settingsErr)));
+  // Tokens on group cards: every routing group's Tokens row (chen on
+  // Discord, 12-09); the row's right-click Hide this line turns it off
+  // and says to come here
+  const tokensOff = !!s.noGroupTokens && !featuresOff.has("routing") && !featuresOff.has("groups");
+  $("#groupTokensSegs").replaceChildren(segsOO(!tokensOff, (on) =>
+    writingPrefs(api("settings/group-tokens", { on }))
+      .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
+      .catch(settingsErr)));
   // the fallback font's row is in every mode, so the fold is too
   const fallback = drawFallbackFont(s);
   $("#generalMore").hidden = false;
-  if (((ids || first) && !gatewayMode) || fallback || groupsOff) $("#generalMore").open = true;
+  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff) $("#generalMore").open = true;
 };

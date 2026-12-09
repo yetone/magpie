@@ -308,6 +308,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.NoSavingsCard = true  // a small savings card's ×, settings/savings
 	was.NoSavingsPanel = true // the Routing groups page's panel's Hide, settings/savings
 	was.NoGroupSavings = true // a group's saving line's Hide this line, settings/savings
+	was.NoGroupTokens = true  // a group's Tokens row's Hide this line, settings/group-tokens
 	if err := settings.Save(was); err != nil {
 		t.Fatal(err)
 	}

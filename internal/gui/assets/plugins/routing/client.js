@@ -8898,7 +8898,33 @@ function routingPage(part) {
     if (daily && sum(daily) > 0) fig.append(tokenChart(daily.slice(-14), days.slice(-14)));
     line.append(name, bar, fig);
     line.title = tokenTip(g, est, week, prev);
+    line.oncontextmenu = tokenLineMenu;
     return line;
+  }
+  // tokenLineMenu: a Tokens row's right-click menu, Hide this line, puts
+  // every group's row away (settings.NoGroupTokens; chen on Discord,
+  // 12-09), the plan bars kept; the status line says where it comes
+  // back. Not the card's own menu: the row is what is pointed at
+  function tokenLineMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const again = agentMenu?.anchor === e.currentTarget;
+    closeAgentMenu();
+    if (again) return;
+    openRowMenu(e.currentTarget, [{ name: "Hide this line", icon: EYE_OFF, run: hideTokenLines }], { x: e.clientX, y: e.clientY });
+  }
+  async function hideTokenLines() {
+    const root = document.documentElement.dataset;
+    root.groupTokens = "off";
+    try {
+      prefs = await writingPrefs(api("settings/group-tokens", { on: false }));
+      state.settings = prefs;
+    } catch (err) {
+      delete root.groupTokens;
+      statusTErr(err);
+      return;
+    }
+    status(t("Tokens hidden; Tokens on group cards in Settings › General › Advanced brings them back"), "ok", 5000);
   }
   // tokenChart: a group's tokens a day, a bar each, the last 7 days
   // darker than the 7 before; each day's figure on hover

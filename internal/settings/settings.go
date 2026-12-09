@@ -112,6 +112,12 @@ type Settings struct {
 	// on its own; Routing savings Off hides the line too, and On clears
 	// it with the others: On shows everything Off hid (OnurBennm on X).
 	NoGroupSavings bool `json:"noGroupSavings,omitempty"`
+	// NoGroupTokens keeps the Tokens row of every routing group's card
+	// away, the plan bars kept: the row's right-click Hide this line, or
+	// Settings › General › Advanced (chen on Discord, 12-09). Set by
+	// /api/settings/group-tokens only; a save of the Settings page never
+	// changes it. Off means shown, as magpie opens.
+	NoGroupTokens bool `json:"noGroupTokens,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision
 	// (usrname1833 on Discord). "" follows the system's
