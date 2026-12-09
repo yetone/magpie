@@ -10,7 +10,8 @@ import (
 // serves, so an account signed in from the CLI or another magpie after
 // every list came is listed without a restart (#7945; kkkzbh's patch for
 // #1805). FetchNew's own rules hold: a list fetched is not asked again,
-// and one that failed waits newFetchRetry.
+// and one that failed waits newFetchWait, longer for each failure in a
+// row.
 func KeepNewListed(ctx context.Context) {
 	keepNewListed(ctx, NewListedEvery)
 }
@@ -34,7 +35,7 @@ func keepNewListed(ctx context.Context, every time.Duration) {
 		// on it would hold the gateway's stop behind it
 		if newFetches.TryLock() {
 			newRunning.Add(1)
-			fetchNewHeld(ctx, 20*time.Second)
+			fetchNewHeld(ctx, 20*time.Second, true)
 			newRunning.Add(-1)
 			newFetches.Unlock()
 		}
