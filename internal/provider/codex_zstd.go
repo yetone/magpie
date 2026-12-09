@@ -5,8 +5,10 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/yetone/magpie/internal/zstdidle"
 )
 
 // Codex's own client sends a ChatGPT account's turns to the backend
@@ -34,9 +36,10 @@ import (
 // default, and each keeps its history (4 MiB at a 2 MiB window) for the
 // life of the process: 74 MB of a live gateway's 288 MB heap on a 14-core
 // Mac. A 1 MiB turn encodes in about half a millisecond, so two coders in
-// low-memory mode keep up with dozens of agents and hold ~9 MB. Neither
-// option changes the bytes sent.
-var codexZstd = newCodexZstd()
+// low-memory mode keep up with dozens of agents and hold ~7 MB, and that
+// only while turns go: the encoder is let go a minute after the last
+// (zstdidle). Neither changes the bytes sent.
+var codexZstd = zstdidle.New(time.Minute, newCodexZstd)
 
 func newCodexZstd() *zstd.Encoder {
 	z, _ := zstd.NewWriter(nil,

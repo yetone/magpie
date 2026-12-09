@@ -29,6 +29,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/zstdidle"
 )
 
 const (
@@ -123,7 +124,8 @@ type kept struct {
 }
 
 var (
-	sentEnc = sync.OnceValue(func() *zstd.Encoder {
+	// sentEnc is let go a minute after the last record (zstdidle)
+	sentEnc = zstdidle.New(time.Minute, func() *zstd.Encoder {
 		e, _ := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderCRC(false),
 			zstd.WithWindowSize(1<<20), zstd.WithEncoderConcurrency(2), zstd.WithLowerEncoderMem(true))
 		return e
@@ -170,7 +172,7 @@ func Hold(r Record) (Record, func(provider, model string)) {
 	var body []byte
 	if r.Sent != "" && len(r.Sent) <= sentMax {
 		// the encoder may make room for all of Sent; keep what it wrote
-		body = bytes.Clone(sentEnc().EncodeAll([]byte(r.Sent), nil))
+		body = bytes.Clone(sentEnc.EncodeAll([]byte(r.Sent), nil))
 	}
 	r.Sent = ""
 	store.mu.Lock()

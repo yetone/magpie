@@ -19,6 +19,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/zstdidle"
 )
 
 // A magpie using another magpie in the cloud (a Remote magpie provider:
@@ -546,7 +547,8 @@ func sendDict(p provider.Provider, req *http.Request, body []byte) (*dictSend, i
 	return d, len(z)
 }
 
-var plainZstd = sync.OnceValue(func() *zstd.Encoder {
+// plainZstd is let go a minute after the last body (zstdidle).
+var plainZstd = zstdidle.New(time.Minute, func() *zstd.Encoder {
 	e, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedDefault))
 	if err != nil {
 		panic(err)
@@ -554,7 +556,7 @@ var plainZstd = sync.OnceValue(func() *zstd.Encoder {
 	return e
 })
 
-func zstdEncode(b []byte) []byte { return plainZstd().EncodeAll(b, make([]byte, 0, len(b)/4+64)) }
+func zstdEncode(b []byte) []byte { return plainZstd.EncodeAll(b, make([]byte, 0, len(b)/4+64)) }
 
 // after reads the other magpie's answer to the request: a body it
 // couldn't decode goes again whole, by again; a body it kept is kept
