@@ -21,6 +21,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/tuidrive"
 )
 
@@ -53,7 +54,17 @@ func TestMain(m *testing.M) {
 		fakeClaude(os.Args[1:])
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	// the tests run in a home of their own, never the user's: Bun, which
+	// TestTapPutsTheGuardFilesSafeguards runs, writes its transpiler cache
+	// under the home's .bun or $XDG_CACHE_HOME/bun
+	os.Exit(testenv.Run(m))
+}
+
+// The package's tests run in testenv's home, never the user's (#5248).
+func TestRunsInAHomeOfItsOwn(t *testing.T) {
+	if home := os.Getenv(testenv.Marker); home == "" || os.Getenv("HOME") != home {
+		t.Fatal("TestMain left the tests in the user's own home")
+	}
 }
 
 // trustScreen is how Claude Code 2.1.329 first draws its trust question,
