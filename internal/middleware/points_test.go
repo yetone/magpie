@@ -196,12 +196,21 @@ func TestStrategyFailsOpen(t *testing.T) {
 	};`)
 	use(t, e)
 	serve(t)
+	// Only the spin and the busy runtime wait for the limit, so only they
+	// are given a short one: the others end at once, and a full run's
+	// load must not cut them short.
+	was := strategyLimit
+	defer func() { strategyLimit = was }()
 	for _, name := range []string{"throws", "slow", "twice", "short", "fraction", "text", "nulls", "pending"} {
+		strategyLimit = was
+		if name == "slow" {
+			strategyLimit = 50 * time.Millisecond
+		}
 		start := time.Now()
 		if got := order(t, "x/"+name, 3); !slices.Equal(got, []int{0, 1, 2}) {
 			t.Fatal(name, got)
 		}
-		if d := time.Since(start); d > time.Second {
+		if d := time.Since(start); name == "slow" && d > time.Second {
 			t.Fatalf("%s held the request %v", name, d)
 		}
 	}
@@ -211,6 +220,7 @@ func TestStrategyFailsOpen(t *testing.T) {
 	}
 
 	// a busy runtime: onUsage or another request holds it
+	strategyLimit = 50 * time.Millisecond
 	m := current().list[0]
 	m.pt.take(0)
 	start := time.Now()

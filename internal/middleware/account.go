@@ -45,7 +45,7 @@ func (r *Run) Account(a gwmw.Account) (skip bool, by string) {
 	}
 	defer r.letGo()
 	for i, m := range r.set.list {
-		if !m.hasAcct {
+		if !m.hasAcct || r.out[i] {
 			continue
 		}
 		if a.Agent == "" {

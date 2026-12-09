@@ -31,11 +31,21 @@ import (
 )
 
 // How long a hook may run before it is stopped and its input kept as it
-// was: a request or a whole reply, and one event of a stream.
+// was: a request or a whole reply, and one event of a stream. They are
+// wall-clock, so they are far past what a hook takes: on a busy machine a
+// hook waits for a CPU as well as running, and one cut short sends the
+// request as the agent wrote it. A middleware that rewrites the prompt
+// then breaks the vendor's prompt cache for that turn, so every hook that
+// ran out under load was a cache miss (ZoeCats on Discord: plugins failing
+// under high CPU, cache hits to 0%). Measured on Windows (32 threads, 64
+// busy processes), history-trim on a 6 MB body took 118ms median and
+// 1.4s at most; idle, 74ms and 111ms. A hook that does run out sits out
+// the rest of its request (Run.out), so a stuck one costs a request one
+// limit, not one per event.
 var (
-	requestLimit = 250 * time.Millisecond
-	eventLimit   = 50 * time.Millisecond
-	loadLimit    = time.Second
+	requestLimit = 5 * time.Second
+	eventLimit   = time.Second
+	loadLimit    = 5 * time.Second
 )
 
 var errTimeout = errors.New("took too long")

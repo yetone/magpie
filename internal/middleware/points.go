@@ -44,10 +44,16 @@ import (
 
 var (
 	// strategyLimit is how long a strategy may take, waiting for the
-	// module's runtime included, before its pool is tried in listed order
-	strategyLimit = 20 * time.Millisecond
+	// module's runtime included, before its pool is tried in listed order.
+	// Wall-clock, like requestLimit, so far past what one takes: on
+	// Windows with every thread busy (64 busy processes, 32 threads), a
+	// strategy that sorts 8 seats in microseconds was held up to 762ms,
+	// and at 20ms 5 of 8000 orders were cut short, each sending the
+	// request to another account than the strategy chose, past the
+	// prompt cache it had there.
+	strategyLimit = 2 * time.Second
 	// usageLimit is how long onUsage may take with one row
-	usageLimit = 250 * time.Millisecond
+	usageLimit = time.Second
 	// usageQueue is how many rows wait for onUsage before more are dropped
 	usageQueue = 1024
 )
