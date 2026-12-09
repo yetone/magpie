@@ -232,6 +232,8 @@ func startClaudeSignIn(s *signInFlow) error {
 		if old := claudeTooOld(cli, tail); old != "" {
 			msg = old
 		}
+		// a proxy that failed the token exchange says which, and what to do
+		msg = claudeProxySaid(msg, s.proxy)
 		if err == nil {
 			l, lerr := claudeSignedIn(cli, dir, s.proxy)
 			if lerr == nil {

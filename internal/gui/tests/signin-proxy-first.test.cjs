@@ -11,7 +11,13 @@
 // says what it found under the link. A proxy that fails says the sign-in
 // won't go direct in its place, and to pick Direct for that. Sign in on
 // this computer then starts once, through the picked proxy, and the
-// waiting sheet with its link says the same proxy. Every language,
+// waiting sheet with its link says the same proxy. The Test names the
+// sign-in (agent, site), and a proxy that carries the trace page but not
+// the sign-in's host says which host it wouldn't carry (YaCo again: the
+// Test passed, and Claude Code's token exchange at platform.claude.com
+// ended "Proxy connection ended before receiving CONNECT response"). A
+// sign-in failed that way says, in the card, which proxy hung up on which
+// host and what to do, in the GUI's language. Every language,
 // Chromium and WebKit, 900 and 380 wide; nothing wider than the window.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -22,6 +28,9 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const TYPED = "http://127.0.0.1:8888";
+const WHY = "{addr} won't carry connections to {host}, which the sign-in needs: it may block that site, or need a login";
+const SAID = "Couldn't log in: Proxy connection ended before receiving CONNECT response";
+const HUNG = SAID + " — the proxy 美国 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy";
 const claude = {
   id: "claude", name: "Claude", icon: "claude-color", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "claude-opus-5", name: "Claude Opus 5", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
@@ -47,9 +56,10 @@ function serve(lang, seen) {
     if (url.pathname === "/api/proxies/test") {
       const b = route.request().postDataJSON();
       seen.tests.push(b);
-      // the global proxy is reached; the typed one isn't
+      // the global proxy is reached; the typed one carries the trace
+      // page, but not the sign-in's host (testChoice)
       if (b.choice === "") return json({ ok: true, ms: 42, ip: "203.0.113.9", loc: "JP", at: 1 });
-      return json({ ok: false, error: "proxyconnect tcp: dial tcp 127.0.0.1:8888: connect: connection refused", at: 1 });
+      return json({ ok: false, why: WHY, addr: "127.0.0.1:8888", host: "platform.claude.com", error: "proxyconnect tcp: EOF", at: 1 });
     }
     if (url.pathname === "/api/signin") {
       const b = route.request().postDataJSON();
@@ -61,6 +71,8 @@ function serve(lang, seen) {
     const m = url.pathname.match(/^\/api\/signin\/(s\d+)(\/cancel)?$/);
     if (m) {
       if (m[2]) flows[m[1]].state = "canceled";
+      // the sign-in fails once the test says so (provider.claudeProxySaid)
+      if (seen.fail && flows[m[1]].state === "waiting") Object.assign(flows[m[1]], { state: "failed", error: HUNG });
       return json(flows[m[1]]);
     }
     if (url.pathname === "/api/open") { seen.opened.push(route.request().postDataJSON()); return json({}); }
@@ -72,11 +84,11 @@ function serve(lang, seen) {
 }
 
 const W = {
-  en: { add: "Add another Claude account", via: "Proxy: {p}", global: "Global proxy", custom: "Custom…", use: "Use", test: "Test", here: "Sign in on this computer", reach: "Reachable, 42 ms", never: "The sign-in won't go direct in its place. Pick Direct to sign in without a proxy.", down: "Unreachable: " },
-  zh: { add: "添加另一个 Claude 账号", via: "代理：{p}", global: "全局代理", custom: "自定义…", use: "使用", test: "测试", here: "在这台电脑上登录", reach: "可连接，42 毫秒", never: "登录不会改为直连。不用代理登录请选「直连」。", down: "无法连接：" },
-  "zh-TW": { add: "新增另一個 Claude 帳號", via: "代理：{p}", global: "全域代理", custom: "自訂…", use: "使用", test: "測試", here: "在這台電腦上登入", reach: "可連線，42 毫秒", never: "登入不會改為直連。不用代理登入請選「直連」。", down: "無法連線：" },
-  ja: { add: "別の Claude アカウントを追加", via: "プロキシ：{p}", global: "グローバルプロキシ", custom: "カスタム…", use: "使用", test: "テスト", here: "このコンピュータでサインイン", reach: "接続できます、42 ms", never: "サインインが直接接続に切り替わることはありません。プロキシなしでサインインするには「直接接続」を選んでください。", down: "接続できません：" },
-  de: { add: "Weiteres Claude-Konto hinzufügen", via: "Proxy: {p}", global: "Globaler Proxy", custom: "Eigener…", use: "Verwenden", test: "Testen", here: "Auf diesem Computer anmelden", reach: "Erreichbar, 42 ms", never: "Die Anmeldung weicht nicht auf eine direkte Verbindung aus. Wähle „Direkt“, um ohne Proxy anzumelden.", down: "Nicht erreichbar: " },
+  en: { add: "Add another Claude account", via: "Proxy: {p}", global: "Global proxy", custom: "Custom…", use: "Use", test: "Test", here: "Sign in on this computer", reach: "Reachable, 42 ms", never: "The sign-in won't go direct in its place. Pick Direct to sign in without a proxy.", down: "Unreachable: ", host: "127.0.0.1:8888 won't carry connections to platform.claude.com, which the sign-in needs", failed: "Sign-in didn't finish", hung: "the proxy 美国 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy" },
+  zh: { add: "添加另一个 Claude 账号", via: "代理：{p}", global: "全局代理", custom: "自定义…", use: "使用", test: "测试", here: "在这台电脑上登录", reach: "可连接，42 毫秒", never: "登录不会改为直连。不用代理登录请选「直连」。", down: "无法连接：", host: "127.0.0.1:8888 连不上登录需要的 platform.claude.com", failed: "登录未完成", hung: "代理「美国」在连接 platform.claude.com 时直接断开了：它可能屏蔽了这个网站、需要登录，或者不是 HTTP 代理。点「测试」检查它，或换一个代理再登录" },
+  "zh-TW": { add: "新增另一個 Claude 帳號", via: "代理：{p}", global: "全域代理", custom: "自訂…", use: "使用", test: "測試", here: "在這台電腦上登入", reach: "可連線，42 毫秒", never: "登入不會改為直連。不用代理登入請選「直連」。", down: "無法連線：", host: "127.0.0.1:8888 連不上登入需要的 platform.claude.com", failed: "登入未完成", hung: "代理「美国」在連線 platform.claude.com 時直接中斷了：它可能封鎖了這個網站、需要登入，或者不是 HTTP 代理。點「測試」檢查它，或換一個代理再登入" },
+  ja: { add: "別の Claude アカウントを追加", via: "プロキシ：{p}", global: "グローバルプロキシ", custom: "カスタム…", use: "使用", test: "テスト", here: "このコンピュータでサインイン", reach: "接続できます、42 ms", never: "サインインが直接接続に切り替わることはありません。プロキシなしでサインインするには「直接接続」を選んでください。", down: "接続できません：", host: "127.0.0.1:8888 はサインインに必要な platform.claude.com への接続を通しません", failed: "サインインが完了しませんでした", hung: "プロキシ「美国」は platform.claude.com への接続を頼まれると切断しました。このサイトをブロックしているか、ログインが必要か、HTTP プロキシではない可能性があります。「テスト」で確認するか、別のプロキシでサインインしてください" },
+  de: { add: "Weiteres Claude-Konto hinzufügen", via: "Proxy: {p}", global: "Globaler Proxy", custom: "Eigener…", use: "Verwenden", test: "Testen", here: "Auf diesem Computer anmelden", reach: "Erreichbar, 42 ms", never: "Die Anmeldung weicht nicht auf eine direkte Verbindung aus. Wähle „Direkt“, um ohne Proxy anzumelden.", down: "Nicht erreichbar: ", host: "127.0.0.1:8888 leitet keine Verbindungen zu platform.claude.com weiter, das die Anmeldung braucht", failed: "Anmeldung nicht abgeschlossen", hung: "Der Proxy „美国“ hat aufgelegt, als er nach platform.claude.com gefragt wurde: Er sperrt die Seite vielleicht, braucht eine Anmeldung oder ist kein HTTP-Proxy. Teste ihn oder melde dich über einen anderen Proxy an" },
 };
 
 const sizes = [{ width: 900, height: 800 }, { width: 380, height: 760 }];
@@ -128,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await press(page, testBtn);
         const line = box.locator(".proxy-check");
         await line.waitFor();
-        assert.deepEqual(seen.tests, [{ choice: "" }]);
+        assert.deepEqual(seen.tests, [{ choice: "", agent: "claude", site: "" }]);
         assert((await line.textContent()).startsWith(w.reach), await line.textContent());
         assert.equal(await line.evaluate((e) => e.classList.contains("why")), false);
 
@@ -148,9 +160,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // its Test fails, and says the sign-in won't go direct instead
         await press(page, testBtn);
         await line.waitFor();
-        assert.deepEqual(seen.tests[1], { choice: TYPED });
+        assert.deepEqual(seen.tests[1], { choice: TYPED, agent: "claude", site: "" });
         const said = await line.textContent();
-        assert(said.startsWith(w.down), said);
+        assert(said.startsWith(w.down + w.host), said);
         assert(said.includes(w.never), said);
         assert.equal(await line.evaluate((e) => e.classList.contains("why")), true);
         assert.equal(await wide(), false, "nothing wider than the window");
@@ -162,6 +174,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(seen.starts, [{ agent: "claude", proxy: TYPED }]);
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", TYPED));
         assert.equal(await testBtn.count(), 1, "the waiting sheet tests its proxy too");
+        assert.equal(await wide(), false, "nothing wider than the window");
+
+        // the token exchange through it fails: the card says which proxy
+        // hung up on which host, and what to do, in the GUI's language
+        seen.fail = true;
+        const failed = box.locator(".tt .s:not(.proxy-check)", { hasText: "platform.claude.com" });
+        await failed.waitFor({ timeout: 15000 });
+        assert.equal((await failed.textContent()).trim(), SAID + " — " + w.hung);
+        assert((await box.textContent()).includes(w.failed), await box.textContent());
+        // the reason reads as lines, not a letter a line beside the buttons
+        const reasonW = (await failed.boundingBox()).width, boxW = (await box.boundingBox()).width;
+        assert(reasonW >= boxW * 0.4, `the reason is ${reasonW}px wide in a ${boxW}px card`);
         assert.equal(await wide(), false, "nothing wider than the window");
         assert.deepEqual(errors, []);
       });

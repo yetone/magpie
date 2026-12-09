@@ -286,7 +286,8 @@ function signTestBtn(sub) {
     let out;
     try {
       await import("./proxies.js");
-      out = await api("proxies/test", { choice: run.v });
+      // a built-in's sign-in hosts are asked through it too
+      out = await api("proxies/test", { choice: run.v, ...(sub.plugin ? {} : { agent: sub.agent, site: signing?.site || "" }) });
     } catch (err) { out = { ok: false, error: t(err.message) }; }
     if (signTest !== run) return;
     signTest = { agent: run.agent, v: run.v, out };

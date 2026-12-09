@@ -148,6 +148,18 @@ to use an http:// proxy. The `settings.json` env that magpie writes for the
 user's own Claude Code sessions leaves a SOCKS proxy out (see
 [Providers and accounts](providers-accounts.md)).
 
+The sign-in's token exchange is Claude Code's, through that proxy:
+after the browser comes back to its own listener, it trades the code at
+platform.claude.com and reads the account at api.anthropic.com. A proxy
+that hangs up on that CONNECT ends `auth login` with https-proxy-agent's
+"Proxy connection ended before receiving CONNECT response" (one that
+answers it with an error, "proxy refused the connection"), and the page in
+the browser says "canceled or failed" after the exchange, not before.
+magpie adds which proxy and host, and what to do, to that line
+(`claudeProxySaid`), and the sign-in's Test asks those hosts through the
+proxy (`provider.SignInHosts`), so a proxy that carries other sites but
+not Anthropic's fails the Test too (YaCo on Discord).
+
 A saved account added by a setup-token (see [Providers and accounts](providers-accounts.md)) has no sign-in in its config directory. `inClaudeDir`, which builds the env of every run in a saved account's directory (a turn's run, the warm-up, `askClaude`, `/usage`), drops any `CLAUDE_CODE_OAUTH_TOKEN` it was given and sets it to `provider.ClaudeDirToken(configDir)` when that directory is a token account's: the token reaches the real Claude Code there and nowhere else, never on its command line, never in a log, and never to Claude Code's own account. magpie asks Anthropic nothing with it; the entrypoint and everything else about the run are as for any account.
 
 The helper offers each of the client's tools under `bridgeToolName`

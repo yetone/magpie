@@ -17,7 +17,7 @@ const groupMode = (mode) => (mode === "latency" ? t("Lowest latency") : t("In or
 // a proxy's failure magpie explained (netproxy.Why) in the reader's
 // language, Go's words after it
 function proxyWhy(o) {
-  const s = t(o.why, { addr: o.addr, was: o.was, now: o.now }), d = o.detail ?? o.error;
+  const s = t(o.why, { addr: o.addr, was: o.was, now: o.now, host: o.host }), d = o.detail ?? o.error;
   return d ? s + " (" + d + ")" : s;
 }
 // a check's failure, said as magpie explained it when it could

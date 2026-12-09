@@ -74,6 +74,8 @@ while :; do
 done
 kill $reader 2>/dev/null
 rm -f '%[4]s' "$CLAUDE_CONFIG_DIR/.pasted"
+# the token exchange, through the proxy it was given, when a test puts one beside it
+if [ -x "${0%%/*}/exchange" ]; then "${0%%/*}/exchange" || exit 1; fi
 cat > "$CLAUDE_CONFIG_DIR/.credentials.json" <<EOF
 {"claudeAiOauth":{"accessToken":"sk-ant-oat01-x","refreshToken":"%s","expiresAt":%d,"scopes":["user:inference","user:profile"],"subscriptionType":"%s"}}
 EOF

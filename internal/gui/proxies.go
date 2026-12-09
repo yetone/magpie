@@ -69,7 +69,10 @@ type proxyTestJSON struct {
 	Addr  string `json:"addr,omitempty"`
 	Was   string `json:"was,omitempty"`
 	Now   string `json:"now,omitempty"`
-	At    int64  `json:"at"`
+	// Host is the sign-in's host the check couldn't reach through the
+	// choice, when the trace page passed (testChoice)
+	Host string `json:"host,omitempty"`
+	At   int64  `json:"at"`
 	// Direct is a choice's check whose request went through no proxy:
 	// it names none, or the global one is Auto and finds none (testChoice)
 	Direct bool `json:"direct,omitempty"`
@@ -156,6 +159,10 @@ type proxyIn struct {
 	// Choice is a proxy as a sign-in or a provider picks it, tested in
 	// place of a saved or typed one (testChoice)
 	Choice *string `json:"choice"`
+	// Agent and Site are the sign-in a Choice is tested for: the hosts
+	// it reaches are asked through the choice too (provider.SignInHosts)
+	Agent string `json:"agent"`
+	Site  string `json:"site"`
 	// Members makes it a failover group of these saved proxies, in
 	// order; Mode is how it picks one (settings.NamedProxy)
 	Members []string `json:"members"`
@@ -342,7 +349,7 @@ func handleProxyTest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Choice != nil {
-		writeJSON(rw, testChoice(r.Context(), strings.TrimSpace(*in.Choice)))
+		writeJSON(rw, testChoice(r.Context(), strings.TrimSpace(*in.Choice), provider.SignInHosts(in.Agent, in.Site)...))
 		return
 	}
 	cur := settings.Load().Proxies
@@ -396,13 +403,62 @@ func handleProxyTest(rw http.ResponseWriter, r *http.Request) {
 // global one, "direct" none, a saved proxy ("@id") or an address. A
 // choice that names a proxy is checked through it alone, as the sign-in
 // goes: a proxy that can't be reached fails here, as the sign-in would,
-// never passed by for a direct request.
-func testChoice(ctx context.Context, c string) proxyTestJSON {
+// never passed by for a direct request. hosts are the sign-in's own
+// (provider.SignInHosts), asked through the choice after the trace page
+// passed: a proxy that carries the trace page and closes the sign-in's
+// CONNECT failed Claude Code's token exchange while its Test passed (YaCo
+// on Discord).
+func testChoice(ctx context.Context, c string, hosts ...string) proxyTestJSON {
+	out := traceChoice(ctx, c)
+	if !out.OK || len(hosts) == 0 {
+		return out
+	}
+	errs := make([]error, len(hosts))
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		wg.Go(func() { errs[i] = reachHost(netproxy.With(ctx, c), h) })
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err == nil {
+			continue
+		}
+		out.OK, out.Host, out.Error, out.Why, out.Addr, out.Was, out.Now = false, hosts[i], redactProxyErr(err.Error()), "", "", "", ""
+		if name := provider.ProxyNamed(c); name != "" && !out.Direct {
+			out.Why, out.Addr = "{addr} won't carry connections to {host}, which the sign-in needs: it may block that site, or need a login", name
+		} else {
+			out.Why = "This computer can't reach {host}, which the sign-in needs"
+		}
+		break
+	}
+	return out
+}
+
+// reachHost asks https://host/ through the proxy ctx names: any answer,
+// a redirect or an error status too, says the proxy carries it.
+func reachHost(ctx context.Context, host string) error {
+	ctx, cancel := context.WithTimeout(ctx, proxyTraceTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+host+"/", nil)
+	if err != nil {
+		return err
+	}
+	c := *proxyTestClient
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// traceChoice is testChoice's check of the trace page alone.
+func traceChoice(ctx context.Context, c string) proxyTestJSON {
 	out := proxyTestJSON{At: time.Now().Unix()}
 	switch {
 	case c == "":
 		if g := strings.TrimSpace(settings.Load().Proxy); g != "" {
-			return testChoice(ctx, g)
+			return traceChoice(ctx, g)
 		}
 		// Auto: the environment's or the system's, else direct, as
 		// netproxy.For goes (a system proxy nothing listens on, "down",
@@ -410,7 +466,7 @@ func testChoice(ctx context.Context, c string) proxyTestJSON {
 		if _, src := netproxy.Describe(); src == "environment" || src == "system" {
 			return testProxy(ctx, "")
 		}
-		return testChoice(ctx, "direct")
+		return traceChoice(ctx, "direct")
 	case c == "direct":
 		leg := traceLeg(netproxy.With(ctx, "direct"), proxyTestClient)
 		out.Ms, out.IP, out.Loc, out.Direct = leg.Ms, leg.IP, leg.Loc, true
