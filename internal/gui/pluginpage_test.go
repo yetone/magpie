@@ -184,6 +184,20 @@ func TestPluginPageReadsWhatItDeclared(t *testing.T) {
 	if w := post("/api/plugin-pages/options", `{"spec":`+string(spec)+`,"options":{"hideCost":true}}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"hideCost":true`) {
 		t.Fatalf("options set: %d %s", w.Code, w.Body)
 	}
+	// the first set's time, moved an hour on: the second set is refused
+	// however long the first one took to answer on a busy machine
+	pageSets.Lock()
+	_, ok := pageSets.at[on]
+	pageSets.at[on] = time.Now().Add(time.Hour)
+	pageSets.Unlock()
+	t.Cleanup(func() {
+		pageSets.Lock()
+		delete(pageSets.at, on)
+		pageSets.Unlock()
+	})
+	if !ok {
+		t.Error("the first set left no time in the limiter")
+	}
 	if w := post("/api/plugin-pages/options", `{"spec":`+string(spec)+`,"options":{"hideCost":false}}`); w.Code != http.StatusTooManyRequests {
 		t.Errorf("a second set within the second: %d", w.Code)
 	}
@@ -194,9 +208,11 @@ func TestPluginPageReadsWhatItDeclared(t *testing.T) {
 		t.Errorf("another plugin's options set: %d", w.Code)
 	}
 	// a key of this run's own: the limiter is package state, and the
-	// last call leaves "now + 2s" in it for the next -count round
+	// last call leaves "t0 + 2s" in it for the next -count round. One
+	// held t0: two time.Now() calls can be a second apart under load
 	key := "x" + time.Now().String()
-	if !pageSetAllowed(key, time.Now()) || pageSetAllowed(key, time.Now()) || !pageSetAllowed(key, time.Now().Add(2*time.Second)) {
+	t0 := time.Now()
+	if !pageSetAllowed(key, t0) || pageSetAllowed(key, t0.Add(500*time.Millisecond)) || !pageSetAllowed(key, t0.Add(2*time.Second)) {
 		t.Error("pageSetAllowed")
 	}
 }
