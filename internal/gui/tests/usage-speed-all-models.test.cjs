@@ -75,7 +75,15 @@ function server(lang, answered) {
   };
 }
 
-const PERIOD_AT = { today: 0, "7d": 1, "30d": 2 };
+// a period's segment, by its name: the strip's order changes as periods
+// are added (24 hours went after Today) or pinned
+const PERIOD_NAME = {
+  en: { today: "Today", "7d": "7 days", "30d": "30 days" },
+  zh: { today: "今天", "7d": "7 天", "30d": "30 天" },
+  "zh-TW": { today: "今天", "7d": "7 天", "30d": "30 天" },
+  ja: { today: "今日", "7d": "7 日", "30d": "30 日" },
+  de: { today: "Heute", "7d": "7 Tage", "30d": "30 Tage" },
+};
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": the speed chart draws every model timed at a point", async (t) => {
@@ -103,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await p.locator(style === "lines" ? "#ledChart g.col.ln" : "#ledChart rect.col.mark").first().waitFor({ state: "attached" });
           }
           const asked = answered.length;
-          await p.locator("#period .opt").nth(PERIOD_AT[period]).evaluate((b) => b.click());
+          await p.locator("#period .opt", { hasText: new RegExp("^" + PERIOD_NAME[lang][period] + "$") }).evaluate((b) => b.click());
           for (let i = 0; i < 100 && !answered.slice(asked).includes(period); i++) await p.waitForTimeout(50);
           assert(answered.includes(period), "asked for " + period + ": " + where);
           await p.waitForTimeout(300);
