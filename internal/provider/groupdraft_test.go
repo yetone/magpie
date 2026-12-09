@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -281,5 +282,54 @@ func TestDraftGroupSaysANamedDeciderIsMissing(t *testing.T) {
 	}
 	if strings.Contains(f.asked[0], `say so in "unmet"`) {
 		t.Errorf("told a set-up decider is missing:\n%s", f.asked[0])
+	}
+}
+
+// A decision model the user names is shown to the draft and allowed as
+// its classifier past draftDecidersMost, and never said not to be set up
+// (#9571, ManTouMT's test). Two providers named past the cap each keep one.
+func TestDraftGroupKeepsNamedDeciderPastCap(t *testing.T) {
+	deepseekHome(t, "deepseek-v4-pro", "deepseek-v4-flash")
+	var ids []string
+	for i := 1; i <= draftDecidersMost; i++ {
+		ids = append(ids, fmt.Sprintf("rank-%02d", i))
+	}
+	for _, p := range []Provider{
+		{ID: "aa-ranker", Name: "AA Ranker", Key: "k", Decide: "http://127.0.0.1:1/v1", Models: ids},
+		{ID: "zz-ranker", Name: "ZZ Ranker", Key: "k", Decide: "http://127.0.0.1:1/v1", Models: []string{"judge"}},
+	} {
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all := OfferedDeciders(nil); len(all) <= draftDecidersMost || all[len(all)-1].ID != "zz-ranker/judge" {
+		t.Fatalf("offered deciders %d, want zz-ranker/judge past %d", len(all), draftDecidersMost)
+	}
+	const cl = "zz-ranker/judge"
+	answer := `{"name": "By task", "members": ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"], "routing": "order",
+		"rules": [{"use": "deepseek/deepseek-v4-flash", "intent": "an easy task"}], "classifier": "` + cl + `"}`
+	for _, text := range []string{"Use ZZ Ranker as the classifier", "Use AA Ranker or ZZ Ranker as the classifier", "用 zz-ranker 分流"} {
+		f := &fakeDrafter{answers: []string{answer}}
+		d, err := DraftGroup(context.Background(), DraftAsk{Text: text, Lang: "en"}, f.ask)
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		if d.Group.Classifier != cl {
+			t.Errorf("%q: classifier %q, want %q", text, d.Group.Classifier, cl)
+		}
+		if !strings.Contains(f.asked[0], cl) {
+			t.Errorf("%q: the draft isn't shown %s:\n%s", text, cl, f.asked[0])
+		}
+		if len(d.Unmet) != 0 || strings.Contains(f.asked[0], `say so in "unmet"`) {
+			t.Errorf("%q: unmet %q, or the draft told a set-up decider is missing", text, d.Unmet)
+		}
+	}
+	// named by nobody: the first draftDecidersMost, as offered
+	f := &fakeDrafter{answers: []string{strings.Replace(answer, cl, "aa-ranker/rank-01", 1)}}
+	if _, err := DraftGroup(context.Background(), DraftAsk{Text: "split by difficulty", Lang: "en"}, f.ask); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.asked[0], cl) || !strings.Contains(f.asked[0], "aa-ranker/rank-20") {
+		t.Errorf("unnamed: want the first %d offered:\n%s", draftDecidersMost, f.asked[0])
 	}
 }

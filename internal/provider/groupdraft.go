@@ -362,8 +362,10 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 		return Draft{}, ErrDraftNoModels
 	}
 	groups := Groups()
-	ds := draftDeciders()
-	missing := missingDeciders(ask.Text, ds)
+	offered := OfferedDeciders(nil)
+	ds := draftDeciders(offered, ask.Text)
+	// set up or not is of every one offered, not those the draft is shown
+	missing := missingDeciders(ask.Text, offered)
 	known, classifiers := map[string]bool{}, map[string]bool{}
 	for _, m := range ms {
 		known[m.e.ID] = true

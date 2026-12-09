@@ -21,10 +21,48 @@ import (
 const draftDecidersMost = 20
 
 // draftDeciders are the decision models a draft's classifier may be: the
-// user's offered ones, cut to draftDecidersMost.
-func draftDeciders() []Entry {
-	ds := OfferedDeciders(nil)
-	return ds[:min(len(ds), draftDecidersMost)]
+// user's offered ones, cut to draftDecidersMost, those text names first,
+// as draftModels keeps the models it names. Cut as offered, a 21st the
+// user named was neither shown nor allowed, and said not to be set up
+// (#9571, ManTouMT). Named past the cap, each named provider keeps one.
+func draftDeciders(offered []Entry, text string) []Entry {
+	if len(offered) <= draftDecidersMost {
+		return offered
+	}
+	text = strings.ToLower(text)
+	var said [][]string // the words of each decision provider text names
+	for _, n := range deciderNames() {
+		if slices.ContainsFunc(n.words, func(w string) bool { return hasWord(text, w) }) {
+			said = append(said, n.words)
+		}
+	}
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.' && r != '-'
+	})
+	named := func(e Entry) bool {
+		of := strings.ToLower(strings.Join([]string{e.ID, e.Name, e.Model, e.Provider.ID, e.Provider.Name}, " "))
+		for _, ws := range said {
+			if slices.ContainsFunc(ws, func(w string) bool { return strings.Contains(of, w) }) {
+				return true
+			}
+		}
+		id := strings.ToLower(e.ID + " " + e.Name)
+		return slices.ContainsFunc(words, func(w string) bool { return len(w) >= 3 && strings.Contains(id, w) })
+	}
+	var first, more, rest []Entry
+	providers := map[string]bool{}
+	for _, e := range offered {
+		switch {
+		case !named(e):
+			rest = append(rest, e)
+		case !providers[e.Provider.ID]:
+			providers[e.Provider.ID] = true
+			first = append(first, e)
+		default:
+			more = append(more, e)
+		}
+	}
+	return slices.Concat(first, more, rest)[:draftDecidersMost]
 }
 
 // deciderName is a decision provider a user may name, by the name it is
