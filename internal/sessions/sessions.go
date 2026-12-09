@@ -2177,9 +2177,19 @@ func pricer() func(string) *catalog.Price {
 }
 
 // Reset forgets the kept parses, in memory only, and closes the index of
-// what was said, so a test's HOME can go.
+// what was said, so a test's HOME can go. It is a change to what the
+// reads see, so it waits for the readings running and holds new ones off
+// (storeMu): most of what it forgets has a lock of its own, not mu, and a
+// Reset that came while a listing ran (gateway mode turned off, whose
+// forget also runs late, from ownTurned) emptied the folders and kept
+// reads under it, so that listing had none of this computer's sessions.
 func Reset() {
+	// these wait for reads that take storeMu themselves: the index's
+	// refresh (saidSessions) and readBehind
 	ForgetSaid()
+	forgetBehind()
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	desktopTitles.Lock()
 	desktopTitles.names, desktopTitles.last = nil, nil
 	desktopTitles.Unlock()
@@ -2197,7 +2207,6 @@ func Reset() {
 	forgetThere()
 	forgetPIDesktopTitles()
 	gatewayIdentityTitles.Clear()
-	forgetBehind()
 	mu.Lock()
 	defer mu.Unlock()
 	saved()
