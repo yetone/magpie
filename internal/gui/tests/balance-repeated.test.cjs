@@ -30,6 +30,10 @@ function fixtures() {
       windows: [{ name: "Premium requests", used: 20, amount: 300, limit: 1500, resetsAt: iso(month) }] },
     // other money beside the same group: kept
     { provider: "wallet", name: "Wallet", icon: "generic", readAt: iso(now), balance: "$20.00", balanceTrend: trend(24), windows: [group] },
+    // OpenRouter's $0.00 beside its free models' 50 of 50 requests a day
+    // (#4599): requests left are never money, so the balance is kept
+    { provider: "openrouter", name: "OpenRouter", icon: "generic", readAt: iso(now), balance: "$0.00",
+      windows: [{ name: "Free models", used: 100, amount: 50, limit: 50, unit: "requests", aside: true, period: 86400, resetsAt: iso(now + 5 * H) }] },
   ];
   const points = [];
   for (let h = 30; h >= 0; h -= 3) points.push({ at: iso(now - h * H), left: 80 + h / 3, start: iso(now - 21 * 24 * H), resetsAt: iso(month) });
@@ -101,6 +105,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal((await kept.locator("span").first().textContent()).trim(), balance);
           assert.equal((await kept.locator("b").textContent()).trim(), "$20.00");
           assert.equal(await card("wallet").locator(".balance-curve").count(), 1);
+          const or = card("openrouter");
+          assert.equal(await or.locator(BALANCE).count(), 1, "openrouter: its balance kept beside its requests");
+          assert.equal((await or.locator(BALANCE + " b").textContent()).trim(), "$0.00");
+          assert.equal(await or.locator(".quota").count(), 1, "openrouter: its free models' window shown");
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "nothing past the page's width");
           // the rule itself, as the Agents page's account line asks it, and
           // as the TUI's (provider.BalanceRepeated) has it
@@ -112,10 +120,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               wallet: on("300", [{ name: "Credits", balance: 300 }]), other: on("$20.00"), currency: on("¥87.50"),
               past: on("$87.52"), scaled: on("87.5K credits"), parts: on("$87.50", [month], { balanceParts: [{ text: "$87.50" }, { text: "¥3.00" }] }),
               percent: on("$60.00", [{ name: "5 hours", used: 40 }]), failed: on("$87.50", [month], { error: "401" }), none: on("$87.50", []),
+              requests: on("$0.00", [{ name: "Free models", amount: 50, limit: 50, unit: "requests" }]),
             };
           });
           assert.deepEqual(rule, { left: true, decimals: true, count: true, wallet: true, other: false, currency: false,
-            past: false, scaled: false, parts: false, percent: false, failed: false, none: false });
+            past: false, scaled: false, parts: false, percent: false, failed: false, none: false, requests: false });
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
             await page.locator("#subscriptionUsage").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-balance-repeated.png`) });
@@ -146,6 +155,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await card("wallet").locator(BALANCE).count(), 1);
         assert.equal((await card("wallet").locator(BALANCE + " b").textContent()).trim(), "$20.00");
         assert.ok((await card("wallet").getAttribute("title")).includes(balance + " $20.00"));
+        // at $0.00 with its free models used up it is behind the foot's
+        // button: opened, its balance is kept beside its requests
+        await page.locator("#panelQuota .pq-zero").click();
+        await card("openrouter").waitFor();
+        assert.equal(await card("openrouter").locator(BALANCE).count(), 1, "openrouter: its balance kept beside its requests");
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.locator("#panelQuota").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-panel-balance-repeated.png`) });

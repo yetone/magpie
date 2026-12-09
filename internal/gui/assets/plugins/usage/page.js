@@ -741,6 +741,8 @@ function balanceRepeated(q, ws = q.windows) {
   const n = Number(m[2].replace(/,/g, "") + "." + (m[3] || 0)), near = 0.5 / 10 ** (m[3]?.length || 0) + 1e-9;
   const cur = SIGN_UNIT[(m[1] + m[4]).trim()], money = Object.values(SIGN_UNIT);
   return (ws || []).some((w) => {
+    // requests left are never money (OpenRouter's free models, #4599)
+    if (cur && w.unit === "requests") return false;
     const left = w.balance ?? (w.limit > 0 && !w.text && !w.unlimited ? w.limit - (w.amount || 0) : NaN);
     return Math.abs(left - n) <= near && (!cur || !money.includes(w.unit) || w.unit === cur);
   });

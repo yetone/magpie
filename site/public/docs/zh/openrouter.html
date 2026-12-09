@@ -109,7 +109,7 @@
      "name": "magpie 能显示 OpenRouter 的余额吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。magpie 读取 OpenRouter 的 credits 接口，以美元显示购买的额度还剩多少，也就是购买总额减去总用量。OpenRouter 的 API 不提供赠送额度，所以不计入。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。"
+      "text": "能。magpie 读取 OpenRouter 的 credits 接口，以美元显示购买的额度还剩多少，也就是购买总额减去总用量。OpenRouter 的 API 不提供赠送额度，所以不计入。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。旁边还会显示今天免费模型已用的请求数和每日上限，UTC 时间 0 点重新计数。"
      }
     },
     {
@@ -269,6 +269,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>费用。</b>用量页按 models.dev 上 OpenRouter 的价格给每次调用计价；目录里没有的，按模型厂商的官方价格算。标价为 0 美元的模型，比如以 <code>:free</code> 结尾的，在 magpie 的模型选择器里会标上 <span class="ui">免费</span>。</li>
       <li><b>是哪家回答的。</b>OpenRouter 会说明每个回复由哪家服务商提供。magpie 会记下来，用量页里调用详情的 <span class="ui">上游</span> 就是它。</li>
       <li><b>余额。</b>OpenRouter 那一行会以美元显示购买的额度还剩多少，即购买总额减去总用量，读自 <code>/api/v1/credits</code>。OpenRouter 的 API 不提供赠送额度，所以账号获赠的额度不在这个数字里，卡片上也会注明。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。</li>
+      <li><b>每日免费模型请求。</b>余额旁边有一个<span class="ui">免费模型</span>窗口，显示今天对 ID 以 <code>:free</code> 结尾的模型发出的请求数和账号的每日上限（每天 50 次，购买满 10 个额度后为 1,000 次），读自 <code>/api/v1/key</code>。它在 UTC 时间 0 点重新计数。OpenRouter 没有返回时，只显示余额。</li>
     </ul>
 
     <h2 id="keys"><a class="anchor" href="#keys">多个 Key 与免费模型</a></h2>
@@ -311,7 +312,7 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h3>OpenRouter 的免费模型为什么返回 429？</h3>
     <p>OpenRouter 的免费模型每分钟只接受 20 个请求。运行 <code>magpie provider rpm openrouter 20</code>，magpie 就会把请求压在这个速度以内。如果 429 来自某个免费模型背后服务商的共享池，magpie 只让这个模型暂停，其他免费模型照常使用。</p>
     <h3>magpie 能显示 OpenRouter 的余额吗？</h3>
-    <p>能。magpie 读取 OpenRouter 的 credits 接口，以美元显示购买的额度还剩多少，也就是购买总额减去总用量。OpenRouter 的 API 不提供赠送额度，所以不计入。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。</p>
+    <p>能。magpie 读取 OpenRouter 的 credits 接口，以美元显示购买的额度还剩多少，也就是购买总额减去总用量。OpenRouter 的 API 不提供赠送额度，所以不计入。这是整个账号的数字，同一账号下的每个 Key 显示的都一样。旁边还会显示今天免费模型已用的请求数和每日上限，UTC 时间 0 点重新计数。</p>
     <h3>为什么 magpie 从 /api/v1 拉取 OpenRouter 的模型列表？</h3>
     <p>在 Anthropic 地址上拉列表，OpenRouter 返回的是挂在 <code>anthropic/</code> 前缀下的目录，里面的 id 它并不提供服务。magpie 从 Chat Completions 地址 <code>https://openrouter.ai/api/v1</code> 拉列表；只填了 OpenRouter Anthropic 地址的供应商，会提示你补上这个 Chat 地址。</p>
 

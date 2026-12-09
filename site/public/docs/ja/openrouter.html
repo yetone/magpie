@@ -109,7 +109,7 @@
      "name": "magpie で OpenRouter の残高は見られますか？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "見られます。magpie は OpenRouter の credits エンドポイントを読み、購入したクレジットの残りをドルで表示します。購入総額から使用総額を引いた額です。OpenRouter の API は付与クレジットを返さないため、含まれません。アカウント全体の数字なので、同じアカウントのキーはどれも同じ額になります。"
+      "text": "見られます。magpie は OpenRouter の credits エンドポイントを読み、購入したクレジットの残りをドルで表示します。購入総額から使用総額を引いた額です。OpenRouter の API は付与クレジットを返さないため、含まれません。アカウント全体の数字なので、同じアカウントのキーはどれも同じ額になります。その横に、無料モデルの今日のリクエスト数と1日の上限も表示され、UTC の 0 時にリセットされます。"
      }
     },
     {
@@ -269,6 +269,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>費用。</b>使用量タブは、models.dev にある OpenRouter の価格で呼び出しごとの費用を出します。カタログにない場合はモデルのメーカーの定価を使います。<code>:free</code> で終わるモデルなど 0 ドルのモデルには、magpie のモデル選択で <span class="ui">無料</span> と表示されます。</li>
       <li><b>どこが答えたか。</b>OpenRouter は返答ごとに、それを処理したプロバイダを示します。magpie はそれを記録し、使用量タブの呼び出しの詳細に <span class="ui">上流プロバイダー</span> として表示します。</li>
       <li><b>残高。</b>OpenRouter の行に、購入したクレジットの残りがドルで表示されます。<code>/api/v1/credits</code> から読んだ、購入総額から使用総額を引いた額です。OpenRouter の API は付与クレジットを返さないため、アカウントに付与されたクレジットはこの額に含まれず、カードにもそう表示されます。アカウント全体の数字なので、同じアカウントのキーはどれも同じ額になります。</li>
+      <li><b>無料モデルの1日のリクエスト。</b>残高の横に<span class="ui">無料モデル</span>のウィンドウがあり、ID が <code>:free</code> で終わるモデルへの今日のリクエスト数と、アカウントの1日の上限（1日50回、10クレジット以上購入すると1,000回）を表示します。<code>/api/v1/key</code> から読み、UTC の 0 時にリセットされます。OpenRouter が応答しないときは残高だけが表示されます。</li>
     </ul>
 
     <h2 id="keys"><a class="anchor" href="#keys">複数のキーと無料モデル</a></h2>
@@ -311,7 +312,7 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h3>OpenRouter の無料モデルが 429 を返すのはなぜ？</h3>
     <p>OpenRouter の無料モデルは 1 分あたり 20 リクエストまでです。<code>magpie provider rpm openrouter 20</code> を実行すると、magpie がリクエストをその速さに抑えます。429 が無料モデルを提供しているプロバイダの共有プールから来た場合、magpie はそのモデルだけを休ませ、ほかの無料モデルは使い続けます。</p>
     <h3>magpie で OpenRouter の残高は見られますか？</h3>
-    <p>見られます。magpie は OpenRouter の credits エンドポイントを読み、購入したクレジットの残りをドルで表示します。購入総額から使用総額を引いた額です。OpenRouter の API は付与クレジットを返さないため、含まれません。アカウント全体の数字なので、同じアカウントのキーはどれも同じ額になります。</p>
+    <p>見られます。magpie は OpenRouter の credits エンドポイントを読み、購入したクレジットの残りをドルで表示します。購入総額から使用総額を引いた額です。OpenRouter の API は付与クレジットを返さないため、含まれません。アカウント全体の数字なので、同じアカウントのキーはどれも同じ額になります。その横に、無料モデルの今日のリクエスト数と1日の上限も表示され、UTC の 0 時にリセットされます。</p>
     <h3>magpie が OpenRouter のモデル一覧を /api/v1 から取るのはなぜ？</h3>
     <p>Anthropic のベース URL で一覧を求めると、OpenRouter は <code>anthropic/</code> の下に並べたカタログを返しますが、その ID では提供していません。magpie は Chat Completions のベース URL <code>https://openrouter.ai/api/v1</code> から一覧を取り、OpenRouter の Anthropic のベース URL しかないプロバイダには、この Chat の URL を足すよう案内します。</p>
 

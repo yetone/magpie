@@ -952,6 +952,21 @@ balance*, which reads the account's balance at `/api/user/self`. Zero and
 the values beside the sentinel are balances.
 [`readAiHubMix`](../../internal/provider/balance.go), `TestReadAiHubMix`.
 
+An OpenRouter key's card is the account's dollar balance (`/api/v1/credits`,
+purchased credits less usage) and, once that is read, a *Free models*
+window from `/api/v1/key` asked with the same key
+(`free_model_daily_requests`: the requests to `:free` models today against
+the account's limit, 50 or 1000 a UTC day; #4599, leon38998 on Discord).
+It counts requests, runs a day, starts again at 00:00 UTC and is `Aside`:
+using it up stops the free models only, and routing doesn't read it
+(`readsKeyWindows`). A failed or unparsable `/key` leaves the balance with
+no window, never a zero. A balance in a currency is never taken for a
+window counted in requests (`BalanceRepeated`, `balanceRepeated` in
+plugins/usage/page.js): $0.00 beside 50 of 50 used stays on the card.
+[`readOpenRouterFreeDaily`, `balanceWindowsOf`](../../internal/provider/balance.go),
+`TestOpenRouterFreeModelsDailyWindow`, `TestReadOpenRouterFreeDaily`,
+[balance-repeated.test.cjs](../../internal/gui/tests/balance-repeated.test.cjs).
+
 Allowance readings are kept by provider, lowercased account and window in
 `quota-history.json` ([`quota_history.go`](../../internal/provider/quota_history.go)),
 for up to 45 days and 6000 points per window. Failed or stale readings add

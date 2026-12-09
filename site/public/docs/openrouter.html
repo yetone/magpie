@@ -109,7 +109,7 @@
      "name": "Does magpie show my OpenRouter credits?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes. magpie reads OpenRouter’s credits endpoint and shows what is left of the credits purchased, in dollars: total credits purchased less total usage. OpenRouter’s API doesn’t report grants, so they aren’t included. The figure is for the whole account, so every key of one account shows the same."
+      "text": "Yes. magpie reads OpenRouter’s credits endpoint and shows what is left of the credits purchased, in dollars: total credits purchased less total usage. OpenRouter’s API doesn’t report grants, so they aren’t included. The figure is for the whole account, so every key of one account shows the same. Beside it, the free models’ requests used today are shown against the daily limit, which starts again at 00:00 UTC."
      }
     },
     {
@@ -269,6 +269,7 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>Cost.</b> The Usage tab prices each call with OpenRouter’s prices from models.dev, or the model maker’s list price when the catalog has none. A model listed at $0, such as one ending in <code>:free</code>, shows <span class="ui">free</span> beside it in magpie’s pickers.</li>
       <li><b>Which provider answered.</b> OpenRouter names the provider that served each reply. magpie keeps it, and the call’s details in the Usage tab show it as <span class="ui">Upstream provider</span>.</li>
       <li><b>Credits.</b> The OpenRouter row shows what is left of the credits purchased, in dollars: total credits purchased less total usage, read from <code>/api/v1/credits</code>. OpenRouter’s API doesn’t report grants, so credits granted to the account aren’t in the figure, and the card says so. It’s the whole account’s figure, so each key of one account shows the same.</li>
+      <li><b>Free models a day.</b> Beside the balance, a <span class="ui">Free models</span> window counts the requests made today to models whose id ends in <code>:free</code> against the account’s daily limit (50 a day, 1,000 once 10 credits have been bought), read from <code>/api/v1/key</code>. It starts again at 00:00 UTC. When OpenRouter doesn’t answer, the balance is shown without it.</li>
     </ul>
 
     <h2 id="keys"><a class="anchor" href="#keys">Several keys and free models</a></h2>
@@ -311,7 +312,7 @@ magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude
     <h3>Why do OpenRouter’s free models answer 429?</h3>
     <p>OpenRouter’s free models take 20 requests a minute. Set <code>magpie provider rpm openrouter 20</code> and magpie holds requests back to that rate. When the 429 comes from the shared pool of the provider serving one free model, magpie rests only that model and keeps the other free models in use.</p>
     <h3>Does magpie show my OpenRouter credits?</h3>
-    <p>Yes. magpie reads OpenRouter’s credits endpoint and shows what is left of the credits purchased, in dollars: total credits purchased less total usage. OpenRouter’s API doesn’t report grants, so they aren’t included. The figure is for the whole account, so every key of one account shows the same.</p>
+    <p>Yes. magpie reads OpenRouter’s credits endpoint and shows what is left of the credits purchased, in dollars: total credits purchased less total usage. OpenRouter’s API doesn’t report grants, so they aren’t included. The figure is for the whole account, so every key of one account shows the same. Beside it, the free models’ requests used today are shown against the daily limit, which starts again at 00:00 UTC.</p>
     <h3>Why does magpie fetch OpenRouter’s model list from /api/v1?</h3>
     <p>Asked at the Anthropic base, OpenRouter answers with its catalog under <code>anthropic/</code> names it doesn’t serve. magpie fetches the list from the Chat Completions base, <code>https://openrouter.ai/api/v1</code>, and a provider given only OpenRouter’s Anthropic base is told to add that Chat base.</p>
 

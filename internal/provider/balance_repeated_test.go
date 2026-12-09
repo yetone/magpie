@@ -26,6 +26,8 @@ func TestBalanceRepeated(t *testing.T) {
 		{"a percentage", SubscriptionQuota{Balance: "$60.00", Windows: []QuotaWindow{{Name: "5 hours", Used: 40}}}, false},
 		{"failed", SubscriptionQuota{Balance: "$87.50", Error: "401", Windows: []QuotaWindow{month}}, false},
 		{"no windows", SubscriptionQuota{Balance: "$87.50"}, false},
+		// OpenRouter's $0.00 beside its free models' 50 of 50 (#4599)
+		{"requests left", SubscriptionQuota{Balance: "$0.00", Windows: []QuotaWindow{{Name: "Free models", Amount: 50, Limit: 50, Unit: "requests", Used: 100}}}, false},
 	} {
 		if got := BalanceRepeated(c.q); got != c.want {
 			t.Errorf("%s: BalanceRepeated(%q) = %v, want %v", c.name, c.q.Balance, got, c.want)
