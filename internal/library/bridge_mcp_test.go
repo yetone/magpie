@@ -492,6 +492,11 @@ func TestDeadOwnToolGivesWayToARemoteMagpies(t *testing.T) {
 	if res, err := hub.Call(ctx, "claude", "magpie-44", "magpie-web-search__web_search", json.RawMessage(`{}`)); err != nil || hubText(t, res) != "remote magpie-web-search__web_search" {
 		t.Fatalf("magpie-44's web_search: %s %v", res, err)
 	}
+	// the page is told, for the router's row to say web_search comes
+	// through it (#9478)
+	if got := viewDead(t); got != `["web_search"]` {
+		t.Errorf("the page's dead tools of %s: %s, want [\"web_search\"]", searchServerName, got)
+	}
 	// the user's own off for it holds for the router's copy too
 	ok(t)(ServerTools(searchServerName, []string{"web_search"}))
 	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-44/exa__a", "magpie-web-search/web_fetch"}) {
@@ -509,6 +514,9 @@ func TestDeadOwnToolGivesWayToARemoteMagpies(t *testing.T) {
 	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-44/exa__a", "magpie-web-search/web_fetch", "magpie-web-search/web_search"}) {
 		t.Fatalf("searching here, claude's tools %v", got)
 	}
+	if got := viewDead(t); got != "" {
+		t.Errorf("searching here, the page's dead tools: %s", got)
+	}
 	if err := provider.RemoveSearchAPI("tavily"); err != nil {
 		t.Fatal(err)
 	}
@@ -517,4 +525,35 @@ func TestDeadOwnToolGivesWayToARemoteMagpies(t *testing.T) {
 	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, []string{"magpie-web-search/web_fetch", "magpie-web-search/web_search"}) {
 		t.Fatalf("no router, claude's tools %v", got)
 	}
+	if got := viewDead(t); got != "" {
+		t.Errorf("no router, the page's dead tools: %s", got)
+	}
+}
+
+// viewDead is the "dead" the page's view gives Magpie Web Search, read
+// as the page reads it: "" when it has none.
+func viewDead(t *testing.T) string {
+	t.Helper()
+	v, err := Read(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(v.Servers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var servers []struct {
+		Name string          `json:"name"`
+		Dead json.RawMessage `json:"dead"`
+	}
+	if err := json.Unmarshal(b, &servers); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range servers {
+		if s.Name == searchServerName {
+			return string(s.Dead)
+		}
+	}
+	t.Fatalf("no %s in the view", searchServerName)
+	return ""
 }

@@ -5246,13 +5246,23 @@ magpie.plugin("library", (ctx) => {
   // and the hub's servers synced here keep their names: the router gives
   // an agent the Library's own and leaves the remote's copy out (twinTool
   // in bridge_mcp.go; starballl on X: every hub tool twice). The router's
-  // row names those it leaves out, once its tools are known.
+  // row names those it leaves out, once its tools are known. A tool of
+  // magpie's own that can only say how to set it up (the view's `dead`)
+  // is the exception: through the router, the router's copy is given in
+  // its place (deadOwn), unless the user turned it off there (#9478).
   const routerPrefix = (n) => n.replace(/[^A-Za-z0-9_-]+/g, "-") + "__";
   function twinsOf(name) {
     const s = lib.servers.find((x) => x.name === name), tools = toolList(name);
-    if (!s?.bridge || !lib.mcpHub || s.hub === "direct" || s.hidden || !tools.length) return [];
-    return lib.servers.filter((o) => !o.bridge && !o.hidden && (o.agents || []).some((a) => (s.agents || []).includes(a)) &&
-      tools.some((tl) => tl.name.startsWith(routerPrefix(o.name)))).map((o) => o.name);
+    const out = { twins: [], through: [] };
+    if (!s?.bridge || !lib.mcpHub || s.hub === "direct" || s.hidden || !tools.length) return out;
+    for (const o of lib.servers) {
+      if (o.bridge || o.hidden || !(o.agents || []).some((a) => (s.agents || []).includes(a))) continue;
+      const p = routerPrefix(o.name), mine = tools.filter((tl) => tl.name.startsWith(p)).map((tl) => tl.name.slice(p.length));
+      const dead = o.hub === "direct" ? [] : (o.dead || []).filter((d) => mine.includes(d) && !toolsOffOf(o.name).includes(d));
+      if (mine.some((n) => !dead.includes(n))) out.twins.push(o.name);
+      out.through.push(...dead);
+    }
+    return out;
   }
   function twinsEl(name) {
     const box = el("div", "sub lib-twins");
@@ -5261,10 +5271,13 @@ magpie.plugin("library", (ctx) => {
     return box;
   }
   function paintTwins(box) {
-    const name = box.dataset.server, twins = twinsOf(name);
-    box.hidden = !twins.length;
-    box.textContent = twins.length ? t("Agents get {servers} from this Library, not again through {name}", { servers: twins.join(", "), name }) : "";
-    box.title = twins.length ? t("{name} lists the same servers, run on the other magpie. Its copies are left out, and given only while this Library's own can't list its tools", { name }) : "";
+    const name = box.dataset.server, { twins, through } = twinsOf(name);
+    box.hidden = !twins.length && !through.length;
+    // a line each: what is left out, and what comes through it instead
+    box.replaceChildren(...[twins.length ? t("Agents get {servers} from this Library, not again through {name}", { servers: twins.join(", "), name }) : "",
+      through.length ? t("Agents get {tools} through {name}, as this Library's own can only explain the setup", { tools: through.join(", "), name }) : ""].filter(Boolean).map((x) => el("div", "", x)));
+    box.title = box.hidden ? "" : through.length ? t("{name} lists the same servers, run on the other magpie. Its copies are left out, and given while this Library's own can't list its tools, or for a tool of magpie's own that can only say how to set it up", { name })
+      : t("{name} lists the same servers, run on the other magpie. Its copies are left out, and given only while this Library's own can't list its tools", { name });
   }
 
   // Whether a server goes through the MCP router, on its row: a click

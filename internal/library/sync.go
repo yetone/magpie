@@ -650,6 +650,10 @@ type ServerView struct {
 	// SignIn is magpie's sign-in to a streamable HTTP server, which the
 	// agents then use (#615)
 	SignIn *mcpauth.Status `json:"signIn,omitempty"`
+	// Dead are its tools, one of magpie's own, that can only say how to
+	// set them up while a Remote magpie's router is in the Library: the
+	// router gives its copy of them (deadOwn), and its row says so
+	Dead []string `json:"dead,omitempty"`
 }
 
 // SkillView is a library skill as the page shows it.
@@ -1045,6 +1049,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 		}
 		return m
 	}
+	bridged := slices.ContainsFunc(l.MCP, func(s *Server) bool { return s.Bridge != "" })
 	for _, s := range l.MCP {
 		// one on no agent yet has none, not null, for the page to look in
 		if s.Agents == nil {
@@ -1053,6 +1058,9 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 			s = &c
 		}
 		sv := ServerView{Server: s, Icon: serverIcon(l, s), Problems: of("mcp:" + s.Name)}
+		if r := ownRoute(s); bridged && r != "" {
+			sv.Dead = gateway.OwnDeadTools(r)
+		}
 		if s.Transport == "http" {
 			st := mcpauth.StatusOf(s.Name, s.URL)
 			sv.SignIn = &st
