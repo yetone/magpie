@@ -162,8 +162,20 @@ type held struct {
 // finishes after the next one has started.
 type window struct {
 	key   string
-	start int64  // the window's start as Unix seconds
+	start int64 // the window's start as Unix seconds
+	// the limit's Since to the nanosecond, 0 for none: a limit set or
+	// reset again in the same second starts a window of its own, which
+	// a request in flight in the one before doesn't hold (#6082)
+	since int64
 	scope string // the limit's models (access.Limit.Scope), "" for the whole key
+}
+
+func windowOf(keyID string, start time.Time, l *access.Limit) window {
+	var since int64
+	if !l.Since.IsZero() {
+		since = l.Since.UnixNano()
+	}
+	return window{slot(keyID), start.Unix(), since, l.Scope()}
 }
 
 var state = struct {
@@ -503,7 +515,7 @@ func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]S
 			start, reset := l.Window(now)
 			resets[i] = append(resets[i], reset)
 			shares[i] = append(shares[i], shareOf(l, now))
-			w := window{slot(k.ID), start.Unix(), l.Scope()}
+			w := windowOf(k.ID, start, l)
 			x := seen[w]
 			if x == nil {
 				x = &want{w: w}
@@ -512,9 +524,9 @@ func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]S
 					x.prefix.models = scopeModels(l)
 				}
 				kept.Lock()
-				// window keys a start by its second: what was kept is
-				// another limit's when that one started in the same
-				// second (a 10-day limit made a 5-hour one at once)
+				// window keys a start by its second: what was kept can
+				// be of another start in that second (an account's
+				// window read again)
 				if e, ok := kept.of[w]; ok && e.prefix.start.Equal(start) {
 					x.prefix, x.cur = e.prefix, e.cur
 				}
@@ -830,7 +842,7 @@ func reserve(who access.Identity, body int64, model string, now time.Time) (rele
 	if len(ls) == 0 {
 		return func() {}, nil
 	}
-	heldAt := func(i int) *held { return state.held[window{slot(who.KeyID), starts[i].Unix(), ls[i].Scope()}] }
+	heldAt := func(i int) *held { return state.held[windowOf(who.KeyID, starts[i], ls[i])] }
 	// every limit is asked: of those with nothing left, the one that
 	// resets last is the one the client is told, as it is refused until then
 	for i, l := range ls {
@@ -859,7 +871,7 @@ func reserve(who access.Identity, body int64, model string, now time.Time) (rele
 	}
 	var holds []hold
 	for i, l := range ls {
-		k := window{slot(who.KeyID), starts[i].Unix(), l.Scope()}
+		k := windowOf(who.KeyID, starts[i], l)
 		j := slices.IndexFunc(holds, func(x hold) bool { return x.k == k })
 		if j < 0 {
 			s := ss[i]
@@ -968,7 +980,7 @@ func spentOf(who access.Identity, now time.Time) []access.SpentScope {
 	ls, starts, resets, shares, ss := windowsOf(who.KeyID, all, allStarts, allResets, allShares, (*access.Limit).Scoped)
 	var out []access.SpentScope
 	for i, l := range ls {
-		s, h := ss[i], state.held[window{slot(who.KeyID), starts[i].Unix(), l.Scope()}]
+		s, h := ss[i], state.held[windowOf(who.KeyID, starts[i], l)]
 		var ht int64
 		var hc float64
 		if h != nil {
