@@ -31,21 +31,35 @@ import (
 )
 
 // How long a hook may run before it is stopped and its input kept as it
-// was: a request or a whole reply, and one event of a stream. They are
-// wall-clock, so they are far past what a hook takes: on a busy machine a
-// hook waits for a CPU as well as running, and one cut short sends the
-// request as the agent wrote it. A middleware that rewrites the prompt
-// then breaks the vendor's prompt cache for that turn, so every hook that
-// ran out under load was a cache miss (ZoeCats on Discord: plugins failing
-// under high CPU, cache hits to 0%). Measured on Windows (32 threads, 64
-// busy processes), history-trim on a 6 MB body took 118ms median and
-// 1.4s at most; idle, 74ms and 111ms. A hook that does run out sits out
-// the rest of its request (Run.out), so a stuck one costs a request one
-// limit, not one per event.
+// was. They are wall-clock, so they are far past what a hook takes: on a
+// busy machine a hook waits for a CPU as well as running, and one cut
+// short sends the request as the agent wrote it. A middleware that
+// rewrites the prompt then breaks the vendor's prompt cache for that turn,
+// so every hook that ran out under load was a cache miss (ZoeCats on
+// Discord: plugins failing under high CPU, cache hits to 0%). Measured on
+// Windows (32 threads, 64 busy processes), history-trim on a 6 MB body
+// took 118ms median and 1.4s at most; idle, 74ms and 111ms. A hook that
+// does run out sits out the rest of its request (Run.out), so a stuck one
+// costs a request one limit, not one per try or event.
+//
+// requestLimit is for the hooks that decide what is sent and to whom:
+// onRequest and onProvider shape the body that goes upstream, and
+// onAccount which account it goes to. A request would rather wait than
+// miss the cache: one of these cut short changes the prompt's prefix or
+// the account whose cache it is (and an onAccount cut short also leaves
+// its middleware's onProvider out of the request), so a missed turn is
+// paid in full input tokens. loadLimit is as long, as a runtime is loaded
+// on the request's path whenever the middleware's pool has none ready
+// (concurrent requests, or a GC that emptied it), and a load cut short
+// fails those hooks open the same way. responseLimit (a whole reply) and
+// eventLimit (one event of a stream) change only what the agent is given
+// back, never the prefix the vendor has cached, and hold the reply while
+// they run.
 var (
-	requestLimit = 5 * time.Second
-	eventLimit   = time.Second
-	loadLimit    = 5 * time.Second
+	requestLimit  = 15 * time.Second
+	responseLimit = 5 * time.Second
+	eventLimit    = time.Second
+	loadLimit     = 15 * time.Second
 )
 
 var errTimeout = errors.New("took too long")

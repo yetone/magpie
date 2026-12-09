@@ -114,6 +114,12 @@ func (r *Run) acquire(i int) (*inst, moejs.Value, error) {
 	m := r.set.list[i]
 	in, err := m.get()
 	if err != nil {
+		if errors.Is(err, errTimeout) {
+			// a runtime whose load ran out: the middleware sits out the
+			// rest of the request, or each later hook and event would
+			// load one again and wait out loadLimit for it
+			r.out[i] = true
+		}
 		return nil, moejs.Undefined(), err
 	}
 	in.run = r
@@ -399,7 +405,7 @@ func (rw *writer) finish() {
 			if !m.hasResp || rw.run.out[i] {
 				continue
 			}
-			out, err := rw.run.apply(i, m.onResp, requestLimit, body, &rw.status)
+			out, err := rw.run.apply(i, m.onResp, responseLimit, body, &rw.status)
 			switch {
 			case errors.Is(err, errDropped):
 				m.fail("onResponse", errors.New("returned null; a whole reply can't be dropped"))

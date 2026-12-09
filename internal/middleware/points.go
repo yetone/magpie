@@ -50,8 +50,11 @@ var (
 	// strategy that sorts 8 seats in microseconds was held up to 762ms,
 	// and at 20ms 5 of 8000 orders were cut short, each sending the
 	// request to another account than the strategy chose, past the
-	// prompt cache it had there.
-	strategyLimit = 2 * time.Second
+	// prompt cache it had there. A request would rather wait than go to
+	// an account whose cache it doesn't have, so it has room past that
+	// too (ZoeCats asked for more after 2s): a stuck strategy costs each
+	// request this long, which the Plugins page's failures show.
+	strategyLimit = 5 * time.Second
 	// usageLimit is how long onUsage may take with one row
 	usageLimit = time.Second
 	// usageQueue is how many rows wait for onUsage before more are dropped

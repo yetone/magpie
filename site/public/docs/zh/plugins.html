@@ -924,12 +924,12 @@ magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}
 }</pre>
     </div>
     <h3>钩子出错时</h3>
-    <p>处理请求、一次供应商尝试或完整回复时，钩子有 5 秒；处理一个事件时有 1 秒；加载有 5 秒。这远多于钩子实际需要的时间，所以电脑很忙时也不会被中途打断。钩子抛出异常、超时或返回了别的东西，都当作它不存在：请求或事件按原样发送。超时的中间件在这个请求余下的部分不再被调用。设置 → 插件会显示每个中间件的钩子、调用次数、平均每次耗时和失败次数，以及最近一次错误。钩子看到的是 agent 发出和收到的原始内容：发出时在 magpie 脱敏之前，返回时在还原之后。magpie 自己的请求（会话标题、路由分类器，以及它为 agent 的请求做的网页搜索和图片描述）不经过中间件。</p>
+    <p>处理请求、一个账号或一次供应商尝试时，钩子有 15 秒；处理完整回复时有 5 秒；处理一个事件时有 1 秒；加载有 15 秒。这远多于钩子实际需要的时间，所以电脑很忙时也不会被中途打断：请求宁可多等一会儿，也不按原样发出而错过供应商的提示词缓存。钩子抛出异常、超时或返回了别的东西，都当作它不存在：请求或事件按原样发送。超时的中间件在这个请求余下的部分不再被调用。设置 → 插件会显示每个中间件的钩子、调用次数、平均每次耗时和失败次数，以及最近一次错误。钩子看到的是 agent 发出和收到的原始内容：发出时在 magpie 脱敏之前，返回时在还原之后。magpie 自己的请求（会话标题、路由分类器，以及它为 agent 的请求做的网页搜索和图片描述）不经过中间件。</p>
 
     <h3 id="gateway-points"><a class="anchor" href="#gateway-points">路由与用量记录</a></h3>
     <p>同一个模块还可以导出 <code>strategies</code> 和 <code>onUsage</code>。这样的文件可以命名为 <code>*.gateway.js</code>，包里也可以写 <code>"magpie": { "gateway": "./gw.js" }</code>。</p>
     <ul>
-      <li><b>路由。</b>每个 <code>strategies[name]</code> 是一个名为 <code>&lt;插件&gt;/&lt;name&gt;</code> 的路由（插件包的短名，或去掉 <code>.gateway.js</code> 的文件名），插件开着时，供应商、号池和分组的路由选择里都会列出它。它是函数 <code>(pool, seats, options)</code>，或带 <code>order</code> 的对象，返回尝试各个座位的顺序（下标）。每个座位有 <code>key</code>、<code>account</code>、<code>known</code>、<code>learns</code>、<code>used</code>、<code>soon</code>（额度窗口何时刷新，毫秒）、<code>pace</code>、<code>weight</code>、<code>resting</code> 和 <code>tokens</code>（最近发给它的量）。它有 2 秒；出错、超时或返回别的东西时，按列表顺序尝试。插件关掉后，用它的供应商或分组也按列表顺序。</li>
+      <li><b>路由。</b>每个 <code>strategies[name]</code> 是一个名为 <code>&lt;插件&gt;/&lt;name&gt;</code> 的路由（插件包的短名，或去掉 <code>.gateway.js</code> 的文件名），插件开着时，供应商、号池和分组的路由选择里都会列出它。它是函数 <code>(pool, seats, options)</code>，或带 <code>order</code> 的对象，返回尝试各个座位的顺序（下标）。每个座位有 <code>key</code>、<code>account</code>、<code>known</code>、<code>learns</code>、<code>used</code>、<code>soon</code>（额度窗口何时刷新，毫秒）、<code>pace</code>、<code>weight</code>、<code>resting</code> 和 <code>tokens</code>（最近发给它的量）。它有 5 秒；出错、超时或返回别的东西时，按列表顺序尝试。插件关掉后，用它的供应商或分组也按列表顺序。</li>
       <li><b>用量。</b><code>onUsage(row, options)</code> 在每个请求结束后拿到它的用量记录：供应商、账号和密钥、模型、token、<code>ms</code>、<code>ttftMs</code>、状态、错误类型和费用，不含请求体、提示词或错误文本。它单独运行，请求从不等它；它忙到队列满时到来的记录会被丢弃并计数。它有 1 秒。</li>
     </ul>
     <div class="code">

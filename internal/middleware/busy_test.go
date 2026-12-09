@@ -1,9 +1,12 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,4 +118,108 @@ func TestStuckOnEventCutOnce(t *testing.T) {
 	if st := States()[e.Spec]; st.Calls != 1 || st.Failures != 1 {
 		t.Fatalf("state %+v", st)
 	}
+}
+
+// The hooks that decide what is sent and to whom have room past the 5s
+// they had: one cut short sends the prompt as the agent wrote it, or to
+// an account the middleware passed over, and the vendor's prompt cache
+// misses that turn (ZoeCats: rather wait than miss it). A strategy has
+// room past its old 2s for the same reason. Each runs in a request of its
+// own at once, so the test takes one hook's time, not four. The spins
+// are past the old limits by at least a second whatever the load, and
+// leave 9s (hooks) and 2.5s (strategy) of room under the new ones.
+func TestPromptAndAccountHooksHaveRoom(t *testing.T) {
+	const hook, strat = 6000, 2500 // ms
+	e := file(t, fmt.Sprintf(`
+function work(ms) { const end = Date.now() + ms; while (Date.now() < end) {} }
+export function onRequest(body, ctx) {
+  ctx.state.slow = body.slow;
+  if (body.slow === "req") work(%[1]d);
+  body.req = true;
+  return body;
+}
+export function onAccount(a, ctx) { if (ctx.state.slow === "acct") { work(%[1]d); return {skip: true}; } }
+export function onProvider(body, ctx) { if (ctx.state.slow === "prov") work(%[1]d); body.prov = true; return body; }
+export const strategies = { slow: (p, s) => { work(%[2]d); return s.map((_, i) => s.length - 1 - i); } };`, hook, strat))
+	use(t, e)
+	serve(t)
+	acct := gwmw.Account{Agent: "codex", User: "me@example.com", Plan: "plus", ID: "codex", Name: "Codex", Model: "m"}
+	var wg sync.WaitGroup
+	errs := make([]string, 4)
+	for i, slow := range []string{"req", "acct", "prov"} {
+		wg.Go(func() {
+			r := Begin(info())
+			defer r.End()
+			body, rej := r.Request([]byte(`{"slow":"` + slow + `"}`))
+			if rej != nil || !strings.Contains(string(body), `"req":true`) {
+				errs[i] = fmt.Sprintf("onRequest: %s %v", body, rej)
+				return
+			}
+			skip, _ := r.Account(acct)
+			if skip != (slow == "acct") {
+				errs[i] = fmt.Sprintf("onAccount skip %v", skip)
+				return
+			}
+			if b := r.Tried(body, gwmw.To{ID: "p", Model: "m"}); !strings.Contains(string(b), `"prov":true`) {
+				errs[i] = fmt.Sprintf("onProvider: %s", b)
+			}
+		})
+	}
+	wg.Go(func() {
+		if got := order(t, "x/slow", 3); !slices.Equal(got, []int{2, 1, 0}) {
+			errs[3] = fmt.Sprintf("strategy: %v", got)
+		}
+	})
+	wg.Wait()
+	for i, s := range errs {
+		if s != "" {
+			t.Errorf("%d at %dms: %s", i, hook, s)
+		}
+	}
+	if st := States()[e.Spec]; st.Failures != 0 {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+// A runtime whose load runs out, made on the request's path when the
+// pool has none ready, has its middleware sit out the rest of the
+// request: a later hook or event doesn't load one again and wait out the
+// limit for it each time.
+func TestOutOfTimeLoadSitsOutTheRequest(t *testing.T) {
+	e := file(t, `
+const end = Date.now() + 200; while (Date.now() < end) {}
+export function onRequest(body) { body.req = true; return body; }
+export function onProvider(body) { body.prov = true; return body; }
+export function onEvent(ev) { ev.seen = true; return ev; }`)
+	use(t, e)
+	held := Begin(info()) // takes the runtime the load made
+	if body, _ := held.Request([]byte(`{}`)); !strings.Contains(string(body), `"req":true`) {
+		t.Fatalf("the first request: %s", body)
+	}
+	was := loadLimit
+	t.Cleanup(func() { loadLimit = was })
+	loadLimit = 50 * time.Millisecond
+
+	r := Begin(info())
+	if body, _ := r.Request([]byte(`{}`)); string(body) != `{}` {
+		t.Fatalf("onRequest with no runtime: %s", body)
+	}
+	if b := r.Tried([]byte(`{}`), gwmw.To{ID: "p", Model: "m"}); string(b) != `{}` {
+		t.Fatalf("onProvider after the load ran out: %s", b)
+	}
+	rec := httptest.NewRecorder()
+	w, done := r.Wrap(rec)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(200)
+	w.Write([]byte(sse))
+	done()
+	if got := rec.Body.String(); got != sse {
+		t.Fatalf("events after the load ran out: %q", got)
+	}
+	r.End()
+	if st := States()[e.Spec]; st.Failures != 1 || !strings.Contains(st.Last, "too long") {
+		t.Fatalf("state %+v", st)
+	}
+	loadLimit = was
+	held.End()
 }
