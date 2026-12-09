@@ -94,6 +94,11 @@ func TestTapStreamsBeforeWhole(t *testing.T) {
 // A message the transcript has before its stream begins waits for it: a
 // stream is open, and its message_start comes after.
 func TestTapMessageWaitsForItsStream(t *testing.T) {
+	// long, as a loaded runner can stall the stream's writer past a short
+	// one (#7370); the message is told as soon as its stream begins
+	old := tapWait
+	tapWait = 10 * time.Second
+	t.Cleanup(func() { tapWait = old })
 	l := &lines{}
 	tp, write := testTap(t, l)
 	tr := newTranslator(l)
@@ -122,8 +127,11 @@ func TestTapMessageWaitsForItsStream(t *testing.T) {
 // whole, and its stream, come late, says nothing.
 func TestTapMessageWithoutStream(t *testing.T) {
 	old := tapWait
-	tapWait = 200 * time.Millisecond
 	t.Cleanup(func() { tapWait = old })
+	// a message told at once takes no time of its own, and a loaded
+	// runner can stall it past a short tapWait's half (#7370): a long
+	// one tells "at once" from "waited out"
+	tapWait = 10 * time.Second
 	l := &lines{}
 	tp, write := testTap(t, l)
 	tr := newTranslator(l)
@@ -134,6 +142,8 @@ func TestTapMessageWithoutStream(t *testing.T) {
 	if took := time.Since(start); took > tapWait/2 {
 		t.Fatalf("a message with no stream open waited %s", took)
 	}
+	// one that waits waits all of tapWait, however loaded: a short one
+	tapWait = 200 * time.Millisecond
 	write(`{"s":1,"open":true}`)
 	start = time.Now()
 	tr.row(whole("msg_1"))
@@ -178,6 +188,10 @@ func TestTapCutStreamStops(t *testing.T) {
 // A Claude Code that isn't Bun, or doesn't load the tap, writes nothing
 // to it: its messages are told whole, at once.
 func TestTapNotLoaded(t *testing.T) {
+	// long, as a loaded runner can stall a message told at once (#7370)
+	old := tapWait
+	tapWait = 10 * time.Second
+	t.Cleanup(func() { tapWait = old })
 	for _, first := range []string{"", `{"tap":"none"}`} {
 		l := &lines{}
 		tp, write := testTap(t, l)
