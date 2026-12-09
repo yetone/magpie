@@ -49,6 +49,61 @@ func TestCreditsExhaustedIsOutOfCredit(t *testing.T) {
 // rests deepseek-v4-pro alone, and the account that refused it is still
 // the one fake-1 goes to.
 func TestOutOfCreditLeavesFreeModels(t *testing.T) {
+	creditLeavesFreeModels(t, wbExhaustedExplained)
+}
+
+// astronSpent is AStudio's refusal of an account whose points are spent,
+// in the words 煮酒 reported on Discord ("Astron points exhausted", on
+// DeepSeek, GLM-5.2 and Auto). The words are theirs; the JSON around
+// them, the shapes an OpenAI-style gateway gives an error, is not a
+// captured reply.
+var astronSpent = []string{
+	`Astron points exhausted`,
+	`{"error":{"message":"Astron points exhausted"}}`,
+	`{"error":{"message":"Astron points exhausted","type":"rate_limit_exceeded","code":"429"}}`,
+	`{"type":"error","error":{"type":"rate_limit_error","message":"429 Astron points exhausted"}}`,
+}
+
+// AStudio's "Astron points exhausted" is the account out of its points,
+// not a rate limit: read as one, the account was asked again in place,
+// the request held for the provider's patience, and the agent told it was
+// rate limited, while 煮酒's second account waited.
+// A rate limiter's own "points exhausted" (rate-limiter-flexible counts
+// requests as points) is still a rate limit.
+func TestAstronPointsExhaustedIsOutOfCredit(t *testing.T) {
+	for _, body := range astronSpent {
+		b := []byte(body)
+		if got := failure(429, b); got != failCredit {
+			t.Errorf("%s: %s, want %s", body, got, failCredit)
+		}
+		if busy(429, b) {
+			t.Errorf("%s: waited for as a passing failure", body)
+		}
+		if _, again := passing(429, http.Header{}, b, 0); again {
+			t.Errorf("%s: asked again of the same account", body)
+		}
+		if !moneySaid(b) {
+			t.Errorf("%s: not read as the account's money", body)
+		}
+	}
+	for _, body := range []string{
+		`{"error":{"message":"Too many requests: rate limit points exhausted, retry in 10s"}}`,
+		`points exhausted`,
+	} {
+		if got := failure(429, []byte(body)); got != failRate {
+			t.Errorf("%s: %s, want %s", body, got, failRate)
+		}
+	}
+}
+
+// Through the plugin host, as AStudio's requests go: the refusal rests
+// the model that spends the points alone, on that account, for credit,
+// and the free model beside it (Spark-X2.6-Lite's place) still goes to it.
+func TestAstronPointsLeaveFreeModels(t *testing.T) {
+	creditLeavesFreeModels(t, astronSpent[1])
+}
+
+func creditLeavesFreeModels(t *testing.T, refusal string) {
 	bun := testenv.Bun(t)
 	fresh(t)
 	t.Setenv("MAGPIE_BUN", bun)
@@ -69,7 +124,7 @@ func TestOutOfCreditLeavesFreeModels(t *testing.T) {
 		if q.Model == "deepseek-v4-pro" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(429)
-			io.WriteString(w, wbExhaustedExplained)
+			io.WriteString(w, refusal)
 			return
 		}
 		mu.Lock()

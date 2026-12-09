@@ -372,6 +372,17 @@ func creditBackoff(id string, header http.Header, body []byte, now time.Time) (d
 	return creditLadder[min(n, len(creditLadder))-1], "credit", n, true
 }
 
+// pointsSpent: AStudio's (iFlytek Astron Studio) 429 for an account
+// whose points are spent, "Astron points exhausted" (煮酒 on Discord: on
+// DeepSeek, GLM-5.2 and Auto, which spend 通用积分). It names no credit or
+// quota, so it read as a rate limit: the account was asked again and
+// again, the request held for the provider's patience, and the agent told
+// it was rate limited. Points are the account's money, as a wallet's
+// balance is (creditWords, brokeWords). Only Astron's words: "points
+// exhausted" alone is also a rate limiter's (rate-limiter-flexible counts
+// requests as points), which a moment does mend.
+const pointsSpent = `\bastron points exhausted\b`
+
 // allowanceSpent: words saying an allowance is used up, in either order
 // ("You've used this period's free allowance", "allowance exhausted"),
 // for usedUpWords and plannedWords. "Allowance" alone is no refusal: a
@@ -380,7 +391,7 @@ const allowanceSpent = `(?:used|exhausted|exceeded|reached|spent|run out of)\b[^
 
 var (
 	// creditWords: the account or key has no money left.
-	creditWords = lazyre.New(`(?i)insufficient.?(balance|credit|fund)|balance|credit|billing|payment|arrear|overdue|suspended|余额|欠费|充值|账户.*(不足|停)`)
+	creditWords = lazyre.New(`(?i)insufficient.?(balance|credit|fund)|balance|credit|billing|payment|arrear|overdue|suspended|` + pointsSpent + `|余额|欠费|充值|账户.*(不足|停)`)
 	// brokeWords: a 429 that says the balance itself is spent, as Zhipu
 	// answers a GLM Coding Plan's key at the pay-as-you-go endpoint (1113
 	// "余额不足或无可用资源包，请充值") — out of credit, not a rate limit;
@@ -389,8 +400,11 @@ var (
 	// OpenAI's 429 credit_balance_exhausted for an organization whose
 	// prepaid API credits are spent: its underscores kept "credits
 	// exhausted" from matching, so it read as a rate limit and the same
-	// key was asked again rather than the next account
-	brokeWords = lazyre.New(`(?i)insufficient.?(balance|credit|fund)|\bcredits? (are )?exhausted\b|credit.?balance.?exhausted|余额不足|欠费|请充值`)
+	// key was asked again rather than the next account. AStudio's model
+	// gateway (iFlytek) answers 429 "Astron points exhausted" for an
+	// account whose points (通用积分, or 星火积分 for Spark) are spent
+	// (pointsSpent)
+	brokeWords = lazyre.New(`(?i)insufficient.?(balance|credit|fund)|\bcredits? (are )?exhausted\b|credit.?balance.?exhausted|` + pointsSpent + `|余额不足|欠费|请充值`)
 	// quotaWords: it has used up what its plan allows for now. The budget's
 	// words needn't sit beside each other: LiteLLM's spent key answers 429
 	// "Budget has been exceeded! Key=… (sk-…), Current cost: …, Max budget:

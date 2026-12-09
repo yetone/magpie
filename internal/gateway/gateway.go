@@ -14125,8 +14125,9 @@ var busyWords = lazyre.New(`(?i)concurrency limit|too many (pending|concurrent|i
 
 // spentWords say an account is out of what it pays for, which no retry
 // clears: Pi's own deny-list keeps such a text from being asked again, and
-// magpie doesn't tell it otherwise.
-var spentWords = lazyre.New(`(?i)quota|insufficient|balance|credit|billing|budget|usage.?limit|余额|额度|欠费|套餐|用量`)
+// magpie doesn't tell it otherwise. AStudio's spent points (pointsSpent)
+// too.
+var spentWords = lazyre.New(`(?i)quota|insufficient|balance|credit|billing|budget|` + pointsSpent + `|usage.?limit|余额|额度|欠费|套餐|用量`)
 
 // saysBusy is msg, a request error's text (400, 409, 422), with "you can
 // retry your request" said in it when its words say only that the relay
