@@ -848,6 +848,9 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if zen != nil {
 				zen.end(enc.event)
 			}
+			if u.searches > 0 {
+				enc.event(Event{Kind: KUsage, Usage: Usage{searches: u.searches}})
+			}
 			enc.finish()
 			return 200, ""
 		}

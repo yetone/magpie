@@ -615,8 +615,9 @@ type Usage struct {
 	// (a plugin's magpie_cache_unknown), so a CacheRead of 0 is not a miss
 	cacheUnknown bool
 	// searches: the web searches the reply says its model ran with its
-	// provider's own tool (searchTally), for the request log's Web search
-	// rows; told nowhere else
+	// provider's own tool (searchTally, Claude Code's WebSearch), for the
+	// request log's Web search rows and Anthropic's server_tool_use
+	// (#5448, #9584)
 	searches int
 	// restart: the usage of a request that goes on with a reply another
 	// began (after): its prompt counts are the reply's from now on, a

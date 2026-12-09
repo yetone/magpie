@@ -1953,6 +1953,10 @@ type aUsage struct {
 	// reads from Claude Code. A vendor that leaves it out is told by its
 	// stream (hidesReasoning, #4545)
 	OutputTokensDetails *aOutputDetails `json:"output_tokens_details,omitempty"`
+	// ServerToolUse says how many web searches the reply ran with its
+	// provider's own tool, as Anthropic tells them (#5448, #9584); none
+	// run, no field
+	ServerToolUse *aServerToolUse `json:"server_tool_use,omitempty"`
 	// Iterations lists the reply's sampling steps when a server-side tool
 	// ran one of its own: Anthropic's advisor tool. The counts above are
 	// the executor's alone; an advisor_message entry is the advisor
@@ -2023,6 +2027,10 @@ type aOutputDetails struct {
 	ThinkingTokens int `json:"thinking_tokens"`
 }
 
+type aServerToolUse struct {
+	WebSearchRequests int `json:"web_search_requests"`
+}
+
 func (u aUsage) usage() Usage {
 	out := Usage{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens, cacheUnknown: u.CacheUnknown,
 		Counted: quotaModel(u.Quota)}
@@ -2034,6 +2042,9 @@ func (u aUsage) usage() Usage {
 	}
 	if d := u.OutputTokensDetails; d != nil {
 		out.Reasoning = d.ThinkingTokens
+	}
+	if u.ServerToolUse != nil && u.ServerToolUse.WebSearchRequests > 0 {
+		out.searches = u.ServerToolUse.WebSearchRequests
 	}
 	out.Estimated, out.Deferred = u.Estimated.usage(), u.Deferred.usage()
 	// the list is cumulative, so one with no advisor call in it says
@@ -2066,6 +2077,9 @@ func (u Usage) anthropic() aUsage {
 	}
 	if u.Reasoning > 0 {
 		out.OutputTokensDetails = &aOutputDetails{ThinkingTokens: u.Reasoning}
+	}
+	if u.searches > 0 {
+		out.ServerToolUse = &aServerToolUse{WebSearchRequests: u.searches}
 	}
 	return out
 }
