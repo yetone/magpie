@@ -202,3 +202,63 @@ func TestBiliLoopback(t *testing.T) {
 		}
 	}
 }
+
+// TestBiliInstanceOrigin: an instance file's origin is asked and linked
+// only as http://127.0.0.1, localhost or [::1] with a port, built again
+// from its parts (#9568).
+func TestBiliInstanceOrigin(t *testing.T) {
+	for origin, want := range map[string]string{
+		"http://127.0.0.1:18799":         "http://127.0.0.1:18799",
+		"http://127.0.0.1:18799/":        "http://127.0.0.1:18799",
+		"http://localhost:8787":          "http://localhost:8787",
+		"http://[::1]:8787/":             "http://[::1]:8787",
+		"http://127.0.0.2:8787":          "",
+		"http://[::ffff:127.0.0.1]:8787": "",
+		"http://192.0.2.7:8787":          "",
+		"https://127.0.0.1:8787":         "",
+		"javascript:alert(1)":            "",
+		"http://evil.localhost:8787":     "",
+		"http://LOCALHOST:8787":          "",
+		"http://127.0.0.1":               "",
+		"http://127.0.0.1:0":             "",
+		"http://127.0.0.1:65536":         "",
+		"http://me@127.0.0.1:8787":       "",
+		"http://evil.example@[::1]:8787": "",
+		"http://127.0.0.1:8787?next=x":   "",
+		"http://127.0.0.1:8787/?":        "",
+		"http://127.0.0.1:8787#x":        "",
+		"http://127.0.0.1:1/__bili/x":    "",
+		"http:127.0.0.1:8787":            "",
+		"":                               "",
+	} {
+		if got := biliInstanceOrigin(origin); got != want {
+			t.Errorf("biliInstanceOrigin(%q) = %q, want %q", origin, got, want)
+		}
+	}
+}
+
+// TestBiliPanelOnlyLoopback: the card's control panel is the bili that
+// answered, at its loopback origin and nothing more; a newer instance
+// file naming that bili with a user, a query or a fragment is passed over
+// rather than linked, and with no bili answering there is no link (#9568).
+func TestBiliPanelOnlyLoopback(t *testing.T) {
+	h := sandbox(t)
+	newFakeBili(t, h)
+	live := biliServeOverview(t, biliOverviewFixture(t))
+	host := strings.TrimPrefix(live.URL, "http://")
+	biliRegister(t, h, "live", live.URL+"/", 1)
+	biliRegister(t, h, "user", "http://evil.example@"+host, 2)
+	biliRegister(t, h, "query", live.URL+"?next=https://evil.example", 3)
+	biliRegister(t, h, "fragment", live.URL+"/#x", 4)
+
+	b, _ := json.Marshal(readBili(nil))
+	if !strings.Contains(string(b), `"panelUrl":"`+live.URL+`"`) {
+		t.Fatalf("the page gets no panelUrl of %s alone: %s", live.URL, b)
+	}
+
+	live.Close()
+	b, _ = json.Marshal(readBili(nil))
+	if !strings.Contains(string(b), `"saved":{`) || strings.Contains(string(b), `"panelUrl"`) {
+		t.Fatalf("with no bili answering the page gets %s", b)
+	}
+}

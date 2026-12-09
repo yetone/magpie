@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,8 +92,8 @@ func biliStateDir() string {
 
 func biliSavedFile() string { return filepath.Join(settings.Dir(), "bili-saved.json") }
 
-// biliLoopback is whether origin is http on this computer: the only
-// place magpie asks, as bili answers /__bili/ on loopback alone.
+// biliLoopback is whether origin is http on this computer: where magpie's
+// own recipe sends bili (biliOurs).
 func biliLoopback(origin string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "http" || u.Port() == "" || u.Path != "" && u.Path != "/" {
@@ -104,6 +105,27 @@ func biliLoopback(origin string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// biliInstanceOrigin is a registered bili's origin as magpie asks it, and
+// links it on the Library's card (#9568): http://127.0.0.1, localhost or
+// [::1] with a port, built again from its parts, or "" for anything else
+// an instance file says. The file is read, not trusted: no other host,
+// user, query or fragment reaches a request or the user's browser.
+func biliInstanceOrigin(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" && u.Path != "/" {
+		return ""
+	}
+	h := u.Hostname()
+	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+		return ""
+	}
+	p, err := strconv.Atoi(u.Port())
+	if err != nil || p < 1 || p > 65535 {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(h, strconv.Itoa(p))
 }
 
 // biliOrigins are the registered bilis to ask, newest first.
@@ -123,7 +145,10 @@ func biliOrigins() []string {
 			continue
 		}
 		var in biliInstance
-		if json.Unmarshal(b, &in) != nil || !biliLoopback(in.Origin) {
+		if json.Unmarshal(b, &in) != nil {
+			continue
+		}
+		if in.Origin = biliInstanceOrigin(in.Origin); in.Origin == "" {
 			continue
 		}
 		found = append(found, in)
@@ -131,9 +156,8 @@ func biliOrigins() []string {
 	sort.SliceStable(found, func(i, j int) bool { return found[i].StartedAt > found[j].StartedAt })
 	var out []string
 	for _, in := range found {
-		o := strings.TrimSuffix(in.Origin, "/")
-		if !slices.Contains(out, o) {
-			out = append(out, o)
+		if !slices.Contains(out, in.Origin) {
+			out = append(out, in.Origin)
 		}
 	}
 	return out

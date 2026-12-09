@@ -11,7 +11,9 @@
 // When npm has a newer billion-context (GET's latest), the card's head says
 // so with one Upgrade, which posts /api/library/bili/update and is held
 // while it runs; a latest that isn't newer, or isn't known, shows neither,
-// and a failed update says why on the card.
+// and a failed update says why on the card. A live bili's card opens its
+// own control panel (panelUrl, #9568) in the browser; a kept answer, or the
+// page seen from another computer, has no such link.
 // Every language, Chromium and WebKit, 1100 and 420 wide, nothing sideways.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -183,10 +185,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       live: SAVED,
       kept: { ...SAVED, live: false },
       unfolded: { ...SAVED, net: 0, gross: 0, hasFolds: false, folds: 0, requests: 3 },
+      // magpie web seen from another computer: bili's loopback would be the viewer's
+      remote: SAVED,
     };
     for (const lang of LANGS) for (const width of [1100, 420]) for (const [name, saved] of Object.entries(cases)) {
       await t.test(`${lang} ${width} ${name}`, async () => {
-        const st = { installed: true, installs: 0, on: { claude: false, pi: true }, posts: [], saved, panelUrl: name === "live" ? PANEL_URL : undefined };
+        const st = { installed: true, installs: 0, on: { claude: false, pi: true }, posts: [], saved, panelUrl: name === "live" || name === "remote" ? PANEL_URL : undefined };
         const ctx = await browser.newContext({ viewport: { width, height: 800 } });
         const page = await ctx.newPage();
         await page.addInitScript(() => { window.open = (url) => { window.__biliOpened = url; return null; }; });
@@ -194,7 +198,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, st));
-        await page.goto("http://magpie.test/");
+        // the panel is linked on a page on this computer alone
+        await page.goto(name === "live" ? "http://localhost/" : "http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
         await openBili(page);
@@ -228,7 +233,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await opened;
           assert.equal(await page.evaluate(() => window.__biliOpened), PANEL_URL);
         } else {
-          assert.equal(await panel.count(), 0, "a cached or unfolded view has no live panel URL");
+          assert.equal(await panel.count(), 0, "a cached or unfolded view, or a page from another computer, has no panel link");
         }
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert(sideways <= 0, `the page scrolls sideways by ${sideways}px`);

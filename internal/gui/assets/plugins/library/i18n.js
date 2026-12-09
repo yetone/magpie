@@ -4520,7 +4520,7 @@ magpie.strings({
     "updates / day": "回/日",
   },
   de: {
-    "Open control panel": "Systemsteuerung öffnen",
+    "Open control panel": "Bedienfeld öffnen",
     "Hide in panel": "Im Panel ausblenden",
     "Artifacts hidden; Settings › General brings them back": "Artifacts im Panel ausgeblendet; Einstellungen › Allgemein holt sie zurück",
     "Artifacts are back in the panel": "Artifacts sind wieder im Panel",
