@@ -50,6 +50,11 @@ type ocFile struct {
 	two      bool
 	discover bool // the OpenCode loads magpie's plugin (opencode_discover.go)
 	block    func() any
+	// OpenChamber's OpenCode reads it too (openCodeListOf), and chamber
+	// is magpie's block with OpenChamber's models where they aren't
+	// block's, else nil
+	shared  bool
+	chamber func() any
 }
 
 // sync brings magpie's provider in the file up to date, and writes it

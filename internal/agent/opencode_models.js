@@ -8,6 +8,12 @@
 const M = __MAGPIE__
 const ID = "magpie"
 
+// the app that started this OpenCode, where the config is OpenChamber's
+// too: OpenChamber runs its own with OPENCODE_CLIENT=openchamber, and is
+// listed the models picked for it in magpie
+const CLIENT = M.shared ? globalThis.process?.env?.OPENCODE_CLIENT || "opencode" : ""
+const FALLBACK = CLIENT === "openchamber" && M.chamber ? M.chamber : M
+
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 
 // over's fields over base's, objects merged alike
@@ -24,7 +30,8 @@ const fetchList = async (baseURL, apiKey, format) => {
   try {
     // the variants of the protocol magpie's provider is on
     const api = M.api ? "&api=" + encodeURIComponent(M.api) : ""
-    const res = await fetch(baseURL.replace(/\/+$/, "") + "/models?format=" + format + api, {
+    const client = CLIENT ? "&client=" + encodeURIComponent(CLIENT) : ""
+    const res = await fetch(baseURL.replace(/\/+$/, "") + "/models?format=" + format + api + client, {
       headers: apiKey ? { authorization: "Bearer " + apiKey } : {},
       signal: AbortSignal.timeout(3000),
     })
@@ -45,7 +52,7 @@ export default {
       const p = cfg?.provider?.[ID]
       if (!plain(p)) return
       const o = plain(p.options) ? p.options : {}
-      const list = (await fetchList(o.baseURL ?? M.baseURL, o.apiKey ?? M.apiKey, "opencode")) ?? M.v1
+      const list = (await fetchList(o.baseURL ?? M.baseURL, o.apiKey ?? M.apiKey, "opencode")) ?? FALLBACK.v1
       const mine = plain(p.models) ? p.models : {}
       const out = {}
       for (const { id, entry } of list) out[id] = id in mine ? merge(entry, mine[id]) : structuredClone(entry)
@@ -64,7 +71,7 @@ export default {
       const info = got?.data ?? got
       if (plain(info?.settings)) s = info.settings
     } catch {}
-    const list = (await fetchList(s.baseURL ?? M.baseURL, s.apiKey ?? M.apiKey, "opencode2")) ?? M.v2
+    const list = (await fetchList(s.baseURL ?? M.baseURL, s.apiKey ?? M.apiKey, "opencode2")) ?? FALLBACK.v2
     await models.transform((ed) => {
       if (ed.provider?.get && !ed.provider.get(ID)) return
       for (const { id, entry } of list)

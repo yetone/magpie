@@ -27,24 +27,33 @@ type OpenCodeModel struct {
 
 // OpenCodeModels is magpie's models for OpenCode, in OpenCode 2's words
 // when two, their variants for the protocol api (the provider's in
-// OpenCode's config, "" for Chat Completions); set by the agent package,
+// OpenCode's config, "" for Chat Completions), for the OpenCode the app
+// client started ("" when the plugin doesn't say): OpenChamber runs one on
+// OpenCode's config, and is listed the models picked for it (plugins#2239).
+// agent is the agent whose models they are. Set by the agent package,
 // which writes OpenCode's config.
-var OpenCodeModels func(two bool, api string) []OpenCodeModel
+var OpenCodeModels func(client string, two bool, api string) (agent string, models []OpenCodeModel)
 
 // openCodeModels answers /v1/models?format=opencode and =opencode2:
 // {"models": [{"id", "entry"}]}, a list so the order stays magpie's (a
 // JSON object's integer-like keys come first in JavaScript). Only the
 // models of OpenCode's catalog the key asking may use (keyListed). api
 // is the protocol the plugin's provider is on, its variants in that
-// protocol's words.
+// protocol's words; client the app that started the OpenCode asking
+// (OpenChamber's is "openchamber"), whose models they are where the agent
+// package says so, kept to that agent's catalog.
 func openCodeModels(w http.ResponseWriter, r *http.Request, two bool) {
-	list := []OpenCodeModel{}
+	agent, list := "opencode", []OpenCodeModel{}
 	if OpenCodeModels != nil {
-		list = OpenCodeModels(two, r.URL.Query().Get("api"))
+		q := r.URL.Query()
+		var a string
+		if a, list = OpenCodeModels(q.Get("client"), two, q.Get("api")); a != "" {
+			agent = a
+		}
 	}
-	shown, _ := provider.CatalogFor("opencode")
+	shown, _ := provider.CatalogFor(agent)
 	may := map[string]bool{}
-	for _, e := range keyListed(r, shown, provider.ModelOff("opencode")) {
+	for _, e := range keyListed(r, shown, provider.ModelOff(agent)) {
 		may[e.ID] = true
 	}
 	out := make([]OpenCodeModel, 0, len(list))

@@ -286,10 +286,10 @@ func TestOpenCodePluginAsksOnTheProtocol(t *testing.T) {
 		t.Fatalf("no %s", id)
 		return ""
 	}
-	if e := find(gateway.OpenCodeModels(true, "anthropic-messages"), "pr/gpt-6.1"); !strings.Contains(e, `"thinking":{"type":"disabled"}`) || strings.Contains(e, "fast") {
+	if e := find(openCodeServed(true, "anthropic-messages"), "pr/gpt-6.1"); !strings.Contains(e, `"thinking":{"type":"disabled"}`) || strings.Contains(e, "fast") {
 		t.Fatalf("Messages' gpt-6.1: %s", e)
 	}
-	if e := find(gateway.OpenCodeModels(true, "nonsense"), "pr/gpt-6.1"); !strings.Contains(e, `"reasoningEffort":"high"`) {
+	if e := find(openCodeServed(true, "nonsense"), "pr/gpt-6.1"); !strings.Contains(e, `"reasoningEffort":"high"`) {
 		t.Fatalf("an unknown api isn't Chat's: %s", e)
 	}
 }
@@ -415,7 +415,7 @@ func TestOpenCodeEachModelOnItsOwnAPI(t *testing.T) {
 		t.Fatalf("the plugin doesn't ask for each model's own: %.300s", src)
 	}
 	entry := func(two bool, id string) string {
-		for _, m := range gateway.OpenCodeModels(two, "each") {
+		for _, m := range openCodeServed(two, "each") {
 			if m.ID == id {
 				b, _ := json.Marshal(m.Entry)
 				return string(b)
@@ -473,4 +473,11 @@ func TestOpenCodePickedProtocolKept(t *testing.T) {
 	if pkg != "aisdk:@ai-sdk/openai" || own["anth/claude-opus-5"] != "" || oc.Field("protocol").Get() != "openai-responses" {
 		t.Fatalf("Responses picked before: %s %v", pkg, own)
 	}
+}
+
+// openCodeServed is the gateway's OpenCode list for a plugin that doesn't
+// say which app started its OpenCode.
+func openCodeServed(two bool, api string) []gateway.OpenCodeModel {
+	_, l := gateway.OpenCodeModels("", two, api)
+	return l
 }

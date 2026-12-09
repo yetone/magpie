@@ -131,15 +131,31 @@ func openCodeRowPick(at place) string {
 
 // openCodeBlockAt is magpie's provider block for the OpenCode config of
 // agent id at a place (magpieProviderJSONAt's "opencode" shape), on the
-// protocol picked for OpenCode's own.
+// protocol picked for OpenCode's own, listing the models of the agent
+// whose list the config carries (openCodeListAt).
 func openCodeBlockAt(at place, id string) func() any {
-	return func() any {
-		api := ""
-		if id == "opencode" {
-			api = openCodeProtocol(at)
-		}
-		return magpieProviderJSONOn("opencode", at.list(id), at.gw(), api)
+	return func() any { return openCodeBlockFor(at, id, openCodeListAt(at, id, "")) }
+}
+
+// openCodeBlockFor is openCodeBlockAt with agent list's models.
+func openCodeBlockFor(at place, id, list string) any {
+	api := ""
+	if id == "opencode" {
+		api = openCodeProtocol(at)
 	}
+	return magpieProviderJSONOn("opencode", at.list(list), at.gw(), api)
+}
+
+// openCodeListAt is the agent whose models magpie's provider lists in the
+// OpenCode config of agent id at a place, for an OpenCode started by
+// client ("" when not told): this machine's OpenCode config is
+// OpenChamber's too (openCodeListOf); elsewhere, and for a fork, the
+// agent's own.
+func openCodeListAt(at place, id, client string) string {
+	if id != "opencode" || at.spell != nil {
+		return id
+	}
+	return openCodeListOf(client)
 }
 
 // openCodeProtocolField is OpenCode's protocol row: shown for an OpenCode
