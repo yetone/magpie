@@ -2333,6 +2333,21 @@ func (e *anthropicEncoder) event(ev Event) {
 		e.cite.hits = append(e.cite.hits, ev.Hits...)
 		e.w.event("content_block_stop", map[string]any{"type": "content_block_stop", "index": e.index})
 		e.index++
+	case KFetch:
+		// as Anthropic's own web_fetch tells it: its call with the URL,
+		// then the page read (search_fetch_card.go)
+		e.close()
+		id := fetchCardID()
+		in, _ := json.Marshal(map[string]string{"url": ev.Text})
+		e.w.event("content_block_start", map[string]any{"type": "content_block_start", "index": e.index,
+			"content_block": fetchCallBlock(id, ev.Text, false)})
+		e.delta(map[string]any{"type": "input_json_delta", "partial_json": string(in)})
+		e.w.event("content_block_stop", map[string]any{"type": "content_block_stop", "index": e.index})
+		e.index++
+		e.w.event("content_block_start", map[string]any{"type": "content_block_start", "index": e.index,
+			"content_block": fetchResultBlock(id, ev.Hits, ev.Code)})
+		e.w.event("content_block_stop", map[string]any{"type": "content_block_stop", "index": e.index})
+		e.index++
 	case KAdvice:
 		// as Anthropic's own advisor tells it: its call, then its result
 		e.close()
@@ -2434,6 +2449,9 @@ func renderAnthropic(res Result, model string) []byte {
 				map[string]any{"type": "server_tool_use", "id": id, "name": "web_search", "input": map[string]any{"query": p.Text}},
 				searchResultBlock(id, p.Hits))
 			cite.hits = append(cite.hits, p.Hits...)
+		case Fetch:
+			id := fetchCardID()
+			content = append(content, fetchCallBlock(id, p.Text, true), fetchResultBlock(id, p.Hits, p.Name))
 		case Advice:
 			content = append(content,
 				map[string]any{"type": "server_tool_use", "id": p.ID, "name": advisorTool, "input": map[string]any{}},

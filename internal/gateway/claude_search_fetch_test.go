@@ -268,8 +268,11 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if code != 200 {
 		t.Fatalf("status=%d body=%s", code, clientBody)
 	}
-	if strings.Contains(clientBody, `"tool_use"`) || strings.Contains(clientBody, `web_fetch`) {
-		t.Fatalf("client saw hidden web_fetch tool call: %s", clientBody)
+	// the client is shown the read as Anthropic's web_fetch card
+	// (search_fetch_card_test.go), never magpie's own call
+	if strings.Contains(clientBody, `"tool_use"`) || strings.Contains(clientBody, "mcp__magpie") ||
+		!strings.Contains(clientBody, `"type":"web_fetch_tool_result"`) || !strings.Contains(clientBody, fetchCardMark) {
+		t.Fatalf("client saw magpie's web_fetch call, or no card of it: %s", clientBody)
 	}
 	if mr.IsError || len(mr.Content) == 0 || !strings.Contains(fmt.Sprint(mr.Content[0]["text"]), "Go 1.24 released February 2025") {
 		t.Fatalf("unexpected MCP fetch result: %+v", mr)
@@ -903,8 +906,14 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if resp.StatusCode != 200 || !strings.Contains(body, "budget-done") {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
 	}
-	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, `web_fetch`) {
-		t.Fatalf("client saw hidden web_fetch tool call: %s", body)
+	// the fetch within the budget shows its page, the one past it an
+	// error card telling nothing of the key or its limit
+	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, "mcp__magpie") ||
+		strings.Count(body, `"type":"web_fetch_tool_result"`) != 2 || !strings.Contains(body, `"error_code":"unavailable"`) {
+		t.Fatalf("client saw magpie's web_fetch call, or not its two cards: %s", body)
+	}
+	if strings.Contains(strings.ToLower(body), "capped") || strings.Contains(body, "500 of") || strings.Contains(strings.ToLower(body), "limit") {
+		t.Fatalf("the client was told of the key's limit: %s", body)
 	}
 
 	var mr1, mr2 mcpToolResult

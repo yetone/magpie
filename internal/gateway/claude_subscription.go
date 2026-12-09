@@ -7443,6 +7443,9 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(access.WithIdentity(r.Context(), asker), 55*time.Second)
 		defer cancel()
 		got, err := fetch(ctx, asker, fetchFor, a)
+		// the client is shown the page read, as Anthropic's web_fetch
+		// shows it, or that it couldn't be (search_fetch_card.go)
+		run.emit(fetchCardEvent(a.URL, got, err))
 		if err != nil {
 			msg := err.Error()
 			var refused *budget.Refusal

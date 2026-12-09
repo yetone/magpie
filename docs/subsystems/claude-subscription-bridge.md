@@ -77,8 +77,25 @@ or on (`web_search` + `web_fetch`). The call runs inside the gateway via
 `runWebFetch` within a 55-second tool timeout (`readPage` uses up to 20s
 for the configured `PageReader` plus up to 30s for `publicClient`, 50s at
 most; timeouts and refusals return an `isError` tool result so Claude Code
-continues answering). Fetches are hidden from the client (no `tool_use` or
-separate fetch billing), held to the caller gateway key's budget (not
+continues answering). The client is never handed magpie's call (no
+`tool_use` or separate fetch billing). An Anthropic-format client is shown
+each fetch that ran as Anthropic's own `web_fetch` shows one (ab18x on
+Discord; `search_fetch_card.go`, `KFetch`): a `server_tool_use` named
+`web_fetch` with `{"url"}`, then a `web_fetch_tool_result` holding a
+`web_fetch_result` (the URL read, the page's title, and its first 500
+characters as a text `document`, never the page) or a
+`web_fetch_tool_result_error` (`invalid_tool_input`, `url_not_accessible`,
+or `unavailable` for the key's budget, which says nothing of the key). A
+Chat or Responses client is shown nothing. The card's ids start
+`srvtoolu_magpiefetch_` (`fetchCardMark`). Sent back in a history, the
+cards are dropped where every server-tool block is (`readAdvised`), so the
+bridge and translated upstreams never see them; a Messages upstream given
+the client's body as it came (passthrough and `count_tokens`) has them cut
+out by `ownFetchCardsOut`, which leaves Anthropic's own `web_fetch` blocks
+alone (`TestFetchCardsNeverReachAnUpstream`). Claude Code's TUI draws no
+card for a `web_fetch` or `web_search` server block, and its `WebSearch`
+tool counts each `server_tool_use`, a fetch card too, as a search. Fetches
+are held to the caller gateway key's budget (not
 `access.Key.MCP`; when over budget, magpie logs the refusal locally and
 sends only the neutral unavailable message to the model), and refuse
 loopback (IPv4, IPv6, and names resolving to it), RFC1918/IPv6 ULA LAN,

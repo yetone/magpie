@@ -33,6 +33,11 @@ const (
 	// (advisor_serve.go): ID the call's, Text the advice, or Name an
 	// error_code and nothing in Text
 	Advice Kind = "advisor"
+	// Fetch is a page magpie's web_fetch read for the model in a Claude
+	// subscription's search turn (search_fetch_card.go): Text the URL it
+	// was asked for, Hits the page read (its title, the URL it was read
+	// from, the start of its text in Cited), or Name an error_code
+	Fetch Kind = "web_fetch"
 )
 
 // Part is one block of a message.
@@ -529,6 +534,10 @@ const (
 	// KAdvice: Claude Code's advisor run by magpie (advisor_serve.go), ID
 	// the call's, Text the advice, or Code its error_code
 	KAdvice
+	// KFetch: a page magpie's web_fetch read for the model
+	// (search_fetch_card.go), Text the URL asked for, Hits the page read,
+	// or Code its error_code
+	KFetch
 )
 
 // Event is one thing a streaming reply said.
@@ -989,6 +998,9 @@ func (c *collector) add(ev Event) {
 	case KAdvice:
 		c.closeTool()
 		c.res.Parts = append(c.res.Parts, Part{Kind: Advice, ID: ev.ID, Text: ev.Text, Name: ev.Code})
+	case KFetch:
+		c.closeTool()
+		c.res.Parts = append(c.res.Parts, Part{Kind: Fetch, Text: ev.Text, Hits: ev.Hits, Name: ev.Code})
 	}
 	switch ev.Kind {
 	case KStart, KUsage, KError, KAlive:
