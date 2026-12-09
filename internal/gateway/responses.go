@@ -86,6 +86,13 @@ type rTool struct {
 	// ExternalWebAccess is a web_search tool's mode: false is Codex's
 	// "cached", true its "live"
 	ExternalWebAccess json.RawMessage `json:"external_web_access,omitempty"`
+	// Filters / AllowedDomains / BlockedDomains scope a web_search tool by domain.
+	Filters *struct {
+		AllowedDomains []string `json:"allowed_domains,omitempty"`
+		BlockedDomains []string `json:"blocked_domains,omitempty"`
+	} `json:"filters,omitempty"`
+	AllowedDomains []string `json:"allowed_domains,omitempty"`
+	BlockedDomains []string `json:"blocked_domains,omitempty"`
 }
 
 // rFormat is what a custom (freeform) tool's input is: "text", or a
@@ -581,6 +588,10 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 			r.WebSearch = true
 			if len(t.ExternalWebAccess) > 0 {
 				r.WebAccess = t.ExternalWebAccess
+			}
+			if len(t.AllowedDomains) > 0 || len(t.BlockedDomains) > 0 ||
+				(t.Filters != nil && (len(t.Filters.AllowedDomains) > 0 || len(t.Filters.BlockedDomains) > 0)) {
+				r.WebSearchScoped = true
 			}
 		}
 		// a tool a search found is loaded where its result is

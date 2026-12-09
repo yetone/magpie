@@ -349,6 +349,9 @@ type Request struct {
 	ThinkOff  bool
 	Parallel  *bool // parallel tool calls allowed
 	WebSearch bool  // the client offered its provider's own web search
+	// WebSearchScoped is set when the client's web_search tool named
+	// allowed_domains or blocked_domains (search_deepseek.go).
+	WebSearchScoped bool
 	// GoogleTools are Gemini's own tools other than googleSearch (which
 	// is WebSearch) that the client offered, each one tool object as
 	// Google spells it — {"urlContext":{}}, {"codeExecution":{}},

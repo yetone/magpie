@@ -178,44 +178,20 @@ func ownCardCall(name, id string) bool {
 	return name != advisorTool && ownCardID(id)
 }
 
-// ownCardsOut is a Messages request, relayed as the client wrote it,
-// without the cards magpie gave it, which no upstream ran or was offered:
-// a server_tool_use (never the advisor's), web_search_tool_result or
-// web_fetch_tool_result block of an ownCardID id, and a card sent back as
-// a client call (ownCardCall) with the tool_result answering it. A body
-// with none comes back byte for byte, and a message with none as it came;
-// a message left with nothing goes.
-func ownCardsOut(body []byte) []byte {
+type srvBlock struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ToolUseID string `json:"tool_use_id"`
+}
+
+// dropSrvBlocks removes blocks selected by drop from an Anthropic Messages
+// body's messages array, dropping any message left empty. Fast-exits byte for
+// byte when body contains no srvtoolu_ prefix or no block matches, leaving
+// untouched messages and every other top-level field byte for byte as sent.
+func dropSrvBlocks(body []byte, drop func(srvBlock) bool) []byte {
 	if !bodyHas(body, srvtoolPrefix) {
 		return body
-	}
-	type block struct {
-		Type      string `json:"type"`
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		ToolUseID string `json:"tool_use_id"`
-	}
-	gone := map[string]bool{} // the cards sent back as calls
-	ours := func(b json.RawMessage) bool {
-		var bl block
-		if decodeJSONView(b, &bl) != nil {
-			return false
-		}
-		switch bl.Type {
-		case "server_tool_use", "tool_use":
-			if !ownCardCall(bl.Name, bl.ID) {
-				return false
-			}
-			if bl.Type == "tool_use" {
-				gone[bl.ID] = true
-			}
-			return true
-		case "web_search_tool_result", "web_fetch_tool_result":
-			return ownCardID(bl.ToolUseID)
-		case "tool_result":
-			return gone[bl.ToolUseID]
-		}
-		return false
 	}
 	var msgs []json.RawMessage
 	raw, found, ok := topMember(body, "messages")
@@ -235,9 +211,11 @@ func ownCardsOut(body []byte) []byte {
 		}
 		var kept []json.RawMessage
 		for _, b := range content {
-			if !ours(b) {
-				kept = append(kept, b)
+			var bl srvBlock
+			if decodeJSONView(b, &bl) == nil && drop(bl) {
+				continue
 			}
+			kept = append(kept, b)
 		}
 		if len(kept) == len(content) {
 			out = append(out, m)
@@ -247,16 +225,11 @@ func ownCardsOut(body []byte) []byte {
 		if len(kept) == 0 {
 			continue
 		}
-		var whole map[string]json.RawMessage
-		if decodeJSON(m, &whole) != nil {
-			return body
-		}
-		whole["content"], _ = marshalPlain(kept)
-		nm, err := marshalPlain(whole)
+		encKept, err := marshalPlain(kept)
 		if err != nil {
 			return body
 		}
-		out = append(out, nm)
+		out = append(out, withTopValue(m, "content", encKept))
 	}
 	if !changed {
 		return body
@@ -266,4 +239,32 @@ func ownCardsOut(body []byte) []byte {
 		return body
 	}
 	return withTopValue(body, "messages", arr)
+}
+
+// ownCardsOut is a Messages request, relayed as the client wrote it,
+// without the cards magpie gave it, which no upstream ran or was offered:
+// a server_tool_use (never the advisor's), web_search_tool_result or
+// web_fetch_tool_result block of an ownCardID id, and a card sent back as
+// a client call (ownCardCall) with the tool_result answering it. A body
+// with none comes back byte for byte, and a message with none as it came;
+// a message left with nothing goes.
+func ownCardsOut(body []byte) []byte {
+	gone := map[string]bool{} // the cards sent back as calls
+	return dropSrvBlocks(body, func(bl srvBlock) bool {
+		switch bl.Type {
+		case "server_tool_use", "tool_use":
+			if !ownCardCall(bl.Name, bl.ID) {
+				return false
+			}
+			if bl.Type == "tool_use" {
+				gone[bl.ID] = true
+			}
+			return true
+		case "web_search_tool_result", "web_fetch_tool_result":
+			return ownCardID(bl.ToolUseID)
+		case "tool_result":
+			return gone[bl.ToolUseID]
+		}
+		return false
+	})
 }

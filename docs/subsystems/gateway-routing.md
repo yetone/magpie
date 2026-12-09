@@ -3924,7 +3924,10 @@ the same way when its reply shows it (cybercaius on Discord: DeepSeek
 searched and Usage showed nothing). `searchTally` in
 [`search_native.go`](../../internal/gateway/search_native.go) counts
 Anthropic's `server_tool_use` blocks named `web_search` (DeepSeek's
-Anthropic API answers them too) and `usage.server_tool_use.web_search_requests`,
+Anthropic API answers them too) and `deepseek_web_search` when its action
+is `search` (never `open_page`, `find_in_page`, or `deepseek_read_url`,
+including delta-streamed inputs from `whole_stream.go`),
+`usage.server_tool_use.web_search_requests`,
 and the Responses API's `web_search_call` items: what a stream named as
 it went (a block's start, an item done, by id), what a whole reply or the
 stream's end listed, and what the usage said are counted apart, and the
@@ -4021,6 +4024,57 @@ page. `TestPageReaderReadsWhenChosen`,
 `TestPageReaderFallsBackToOwnFetch`, `TestPageReaderNeverGetsPrivateURL`,
 `TestPageReaderDefaultUnchanged`, `TestSettingsPageReaderSetOnItsOwn` and
 `page-reader.test.cjs`.
+
+Under the same `settings.SearchFetch` switch (`search_deepseek.go`), an
+eligible search turn routed to DeepSeek's own Anthropic API
+(`api.deepseek.com`, neither an account sign-in nor a plugin) for
+`deepseek-flash` or `deepseek-v4.1-flash*` (`deepseekWebToolsModel`;
+`deepseek-v4-pro` refuses DeepSeek's native web tools with 400) swaps its
+`web_search*` tool for both
+`{"type":"deepseek_web_search","name":"deepseek_web_search"}` and
+`{"type":"deepseek_read_url","name":"deepseek_read_url"}` (matching
+DeepSeek's official Messages example, never sent beside
+`web_search_20250305` or another server tool) via `withDeepSeekWebTools`,
+shared by `passthrough` and `forwardTranslated` (`buildAnthropic`). The
+swap runs after magpie's thinking adjustments and only when the request has
+no `allowed_domains`/`blocked_domains` (`Request.WebSearchScoped` on
+translated routes), `tool_choice` is omitted or `auto`, the client offered
+no fetch tool (`isClientFetchToolName`, including deferred `tool_addition`
+definitions promoted by `withoutDeferredTools`), it is not a searcher
+sub-request (`searching(ctx)`), and either thinking is enabled/adaptive or
+there are no client tools (DeepSeek rejects client tools beside
+`deepseek_web_search` when thinking is off). Only the swapped `tools` and
+`output_config` fields are spliced (`withTopValue` / `withoutTopMember`),
+leaving the rest of the body byte-for-byte untouched: when tools are
+swapped, `output_config.effort` is dropped (and `output_config` removed if
+left empty) because explicit `effort` makes DeepSeek's native web tools
+fail intermittently even though DeepSeek documents `high` as the default;
+unswapped turns keep `output_config.effort` unchanged. If DeepSeek rejects
+a swapped request with 400 naming `deepseek_web_search` or
+`deepseek_read_url` (`deepseekWebToolsRefusal`; generic `tools:` errors
+without those names are not matched), both `passthrough` and
+`forwardTranslated` retry once with the unswapped request and remember
+`deepseekWebToolsRefused(model)` in `unfit` when the retry succeeds.
+Independently of `settings.SearchFetch`, `deepseekReplayedCardsOut` drops
+client `tool_use` blocks (excluding `advisorTool`) whose id starts with
+`srvtoolu_`, their paired `tool_result` blocks, and any message left empty
+(sharing `dropSrvBlocks` with `ownCardsOut`) on requests sent to
+DeepSeek's own Anthropic API (`passthrough`, `countOn`, and
+`forwardTranslated`), leaving DeepSeek's native server blocks
+(`server_tool_use`, `web_search_tool_result`, `web_fetch_tool_result`)
+untouched: DeepSeek rejects `srvtoolu_` client ids with 400, and keeping
+renamed Kelivo `search_web`/`web_fetch` replays causes DeepSeek to emit
+calls to those undeclared tools when client tools are present. DeepSeek's
+`deepseek_*` and `web_fetch_tool_result` blocks pass through unchanged to
+Anthropic clients; `anthropicDecoder` decodes `deepseek_web_search` search
+actions (joining `queries[]` with `"; "`) as `KSearch` for translated
+clients. Covered by `TestDeepSeekWebToolsPassthroughSwap`,
+`TestDeepSeekWebToolsPassthroughGuardsByteForByte`,
+`TestDeepSeekWebToolsTranslatedPaths`,
+`TestDeepSeekWebToolsSearchTallyAndDecoder`, `TestDeepSeekWebToolsModel`,
+`TestDeepSeekWebToolsEffortAndSplice`, `TestDeepSeekReplayedCardsOut`,
+`TestDeepSeekWebToolsAnthropicTranslatedDomainScope` and
+`TestDeepSeekWebToolsRefusalFallback`.
 
 A POST's body is read by `readMCPBody`, up to 1 MiB here and 32 MiB for
 vision and for a signed-in server's `/mcp/{name}`. A longer body is refused

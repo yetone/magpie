@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -23,11 +24,18 @@ import (
 // once as it goes (a block's start, an item done) and may list them all
 // again at its end, so what it streamed, what it listed whole and what
 // its usage said are counted apart, and the most of them is the count.
+type pendingSearch struct {
+	id    string
+	kind  string
+	input strings.Builder
+}
+
 type searchTally struct {
-	ids    map[string]bool
-	anon   int // streamed blocks or items with no id
-	listed int // in a whole reply's content or output
-	said   int // what the reply's usage counted itself
+	ids     map[string]bool
+	anon    int // streamed blocks or items with no id
+	listed  int // in a whole reply's content or output
+	said    int // what the reply's usage counted itself
+	pending map[int]*pendingSearch
 }
 
 // see reads one event of a reply, or a whole reply, of proto. Only one
@@ -36,12 +44,40 @@ type searchTally struct {
 func (t *searchTally) see(proto provider.Protocol, b []byte) {
 	switch proto {
 	case provider.Anthropic:
-		if !bodyHas(b, "server_tool_use") {
+		if len(t.pending) == 0 && !bodyHas(b, "server_tool_use") {
 			return
 		}
 		v := gjson.ParseBytes(b)
-		if c := v.Get("content_block"); isSearchBlock(c) {
-			t.streamed(c.Get("id").String())
+		if len(t.pending) > 0 {
+			idx := int(v.Get("index").Int())
+			switch v.Get("type").String() {
+			case "content_block_start":
+				delete(t.pending, idx)
+			case "content_block_delta":
+				if ps := t.pending[idx]; ps != nil && v.Get("delta.type").String() == "input_json_delta" {
+					ps.input.WriteString(v.Get("delta.partial_json").String())
+				}
+			case "content_block_stop":
+				if ps := t.pending[idx]; ps != nil {
+					delete(t.pending, idx)
+					if isDeepSeekSearchInput(gjson.Parse(ps.input.String()), ps.kind) {
+						t.streamed(ps.id)
+					}
+				}
+			}
+		}
+		if c := v.Get("content_block"); c.Exists() {
+			if c.Get("type").String() == "server_tool_use" && c.Get("name").String() == "deepseek_web_search" && len(c.Get("input").Map()) == 0 {
+				if t.pending == nil {
+					t.pending = map[int]*pendingSearch{}
+				}
+				t.pending[int(v.Get("index").Int())] = &pendingSearch{
+					id:   c.Get("id").String(),
+					kind: c.Get("kind").String(),
+				}
+			} else if isSearchBlock(c) {
+				t.streamed(c.Get("id").String())
+			}
 		}
 		t.listed = max(t.listed, countOf(v.Get("content"), isSearchBlock))
 		for _, u := range []gjson.Result{v.Get("usage"), v.Get("message.usage")} {
@@ -60,7 +96,31 @@ func (t *searchTally) see(proto provider.Protocol, b []byte) {
 }
 
 func isSearchBlock(c gjson.Result) bool {
-	return c.Get("type").String() == "server_tool_use" && c.Get("name").String() == "web_search"
+	if c.Get("type").String() != "server_tool_use" {
+		return false
+	}
+	switch c.Get("name").String() {
+	case "web_search":
+		return true
+	case "deepseek_web_search":
+		// DeepSeek emits deepseek_web_search for three actions: "search"
+		// (queries[]), "open_page" (url), and "find_in_page" (url/pattern).
+		// Only the search action counts as a web search; open_page and
+		// find_in_page read pages.
+		return isDeepSeekSearchInput(c.Get("input"), c.Get("kind").String())
+	}
+	return false
+}
+
+func isDeepSeekSearchInput(in gjson.Result, kind string) bool {
+	switch in.Get("action").String() {
+	case "search":
+		return true
+	case "":
+		return len(in.Get("queries").Array()) > 0 || in.Get("query").String() != "" || kind == "search"
+	default:
+		return false
+	}
 }
 
 func isSearchItem(it gjson.Result) bool { return it.Get("type").String() == "web_search_call" }

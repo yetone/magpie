@@ -108,6 +108,9 @@ type aRequest struct {
 		DeferLoading bool            `json:"defer_loading,omitempty"`
 		// an advisor's (advisor_20260301): the model it runs on
 		Model string `json:"model,omitempty"`
+		// a web_search tool's domain restrictions
+		AllowedDomains []string `json:"allowed_domains,omitempty"`
+		BlockedDomains []string `json:"blocked_domains,omitempty"`
 	} `json:"tools,omitempty"`
 	ToolChoice *struct {
 		Type                   string `json:"type"`
@@ -526,6 +529,9 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 			// noted for those that can search by themselves
 			if strings.HasPrefix(t.Type, "web_search") {
 				r.WebSearch = true
+				if len(t.AllowedDomains) > 0 || len(t.BlockedDomains) > 0 {
+					r.WebSearchScoped = true
+				}
 			}
 			if strings.HasPrefix(t.Type, "advisor_") {
 				if advised {
@@ -1726,17 +1732,29 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 			d.server[ev.Index] = ev.ContentBlock.Type == "server_tool_use"
 			d.whole[ev.Index] = false
 			delete(d.searchInputs, ev.Index)
-			if b := ev.ContentBlock; b.Type == "server_tool_use" && b.Name == "web_search" && b.ID != "" {
-				if d.searches == nil {
-					d.searchInputs = map[int]*strings.Builder{}
-					d.searches = map[string]*strings.Builder{}
+			if b := ev.ContentBlock; b.Type == "server_tool_use" && (b.Name == "web_search" || b.Name == "deepseek_web_search") && b.ID != "" {
+				track := true
+				if b.Name == "deepseek_web_search" && fullInput(b.Input) {
+					if act := gjson.GetBytes(b.Input, "action").String(); act != "" && act != "search" {
+						track = false
+					}
 				}
-				input := &strings.Builder{}
-				if fullInput(b.Input) {
-					input.Write(b.Input)
-					d.whole[ev.Index] = true
+				if track {
+					if d.searches == nil {
+						d.searchInputs = map[int]*strings.Builder{}
+						d.searches = map[string]*strings.Builder{}
+					}
+					input := &strings.Builder{}
+					if fullInput(b.Input) {
+						input.Write(b.Input)
+						d.whole[ev.Index] = true
+					}
+					d.searchInputs[ev.Index], d.searches[b.ID] = input, input
 				}
-				d.searchInputs[ev.Index], d.searches[b.ID] = input, input
+			}
+			if b := ev.ContentBlock; b.Type == "web_fetch_tool_result" {
+				delete(d.searches, b.ToolUseID)
+				return nil
 			}
 			if b := ev.ContentBlock; b.Type == "web_search_tool_result" {
 				input := d.searches[b.ToolUseID]
@@ -1745,7 +1763,9 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 					return nil
 				}
 				var query struct {
-					Query string `json:"query"`
+					Action  string   `json:"action"`
+					Query   string   `json:"query"`
+					Queries []string `json:"queries"`
 				}
 				var results []struct {
 					Type string `json:"type"`
@@ -1754,13 +1774,20 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 				if decodeJSON([]byte(input.String()), &query) != nil || decodeJSON(b.Content, &results) != nil || results == nil {
 					return nil // an error result is no completed search
 				}
+				if query.Action != "" && query.Action != "search" {
+					return nil
+				}
+				q := query.Query
+				if q == "" && len(query.Queries) > 0 {
+					q = strings.Join(query.Queries, "; ")
+				}
 				hits := make([]Hit, 0, len(results))
 				for _, r := range results {
 					if r.Type == "web_search_result" && r.URL != "" {
 						hits = append(hits, r.Hit)
 					}
 				}
-				emit(Event{Kind: KSearch, Text: query.Query, Hits: hits})
+				emit(Event{Kind: KSearch, Text: q, Hits: hits})
 				return nil
 			}
 			if ev.ContentBlock.Type == "tool_use" && fullInput(ev.ContentBlock.Input) {
