@@ -437,8 +437,10 @@ func ctxCodexRead(a *agent.Agent) (markets, plugins map[string]any, err error) {
 		Marketplaces map[string]any `toml:"marketplaces"`
 		Plugins      map[string]any `toml:"plugins"`
 	}
-	// a failed parse (a file half written) is not kept: read again next time
-	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
+	// a failed parse (a file half written) is not kept: read again next
+	// time. The projects are cut first: thousands of tables, a sixth of a
+	// second to check against one another, none of them read here.
+	if err := edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &doc); err != nil {
 		return nil, nil, fmt.Errorf("config.toml: %w", err)
 	}
 	// kept only when changed a while ago: a file written again within its

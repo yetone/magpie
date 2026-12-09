@@ -23,6 +23,18 @@ func TOMLWithout(raw []byte, name string) []byte {
 	return rest
 }
 
+// TOMLUnder is raw's tables under the top-level key name, as
+// TOMLWithout cuts them: each [name."k"] table's text, with its
+// [name."k".…] tables, by k, and raw without them. ok is false when raw
+// has none, has a [name] table itself, or doesn't parse; the caller then
+// decodes raw whole. A reader that wants Codex's projects decodes them a
+// batch at a time, each batch's few siblings cheap to check, where the
+// whole file at once took a sixth of a second (see TOMLWithout).
+func TOMLUnder(raw []byte, name string) (rest []byte, tables map[string][]byte, ok bool) {
+	rest, tables, bare := tomlUnder(TrimBOM(raw), name, true)
+	return rest, tables, len(tables) > 0 && !bare
+}
+
 // UnmarshalTOML is toml.Unmarshal of an agent's or a tool's TOML file as
 // that tool reads it: through a UTF-8 byte order mark at its start, which
 // a Windows editor ("UTF-8 with BOM") or PowerShell 5.1's Set-Content
