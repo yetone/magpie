@@ -330,7 +330,38 @@ func parseProbe(distro, out string) (Tool, bool) {
 // "vEthernet (WSL)" or "vEthernet (WSL (Hyper-V firewall))", a bridged
 // switch's "vEthernet (WSL_Bridge_Switch)"), there while WSL's VM runs.
 // None off Windows. A var for the tests.
-var Nets = nets
+//
+// Read at most once a second (netsFresh): the gateway asks it on each
+// request from an address that isn't loopback, and each read listed every
+// adapter Windows has, with its addresses, again.
+var Nets = freshNets
+
+// netsFresh is how long a read of the WSL networks answers for: one an
+// adapter gains or loses, as WSL's VM starts or stops, is seen within it.
+const netsFresh = time.Second
+
+var (
+	readNets  = nets // the tests count the reads
+	netsClock = time.Now
+	netsRead  struct {
+		sync.Mutex
+		at  time.Time
+		out []*net.IPNet
+	}
+)
+
+// freshNets is nets as read at most netsFresh ago. The slice and its
+// networks are shared, never written.
+func freshNets() []*net.IPNet {
+	netsRead.Lock()
+	defer netsRead.Unlock()
+	now := netsClock()
+	if at := netsRead.at; !at.IsZero() && !now.Before(at) && now.Sub(at) < netsFresh {
+		return netsRead.out
+	}
+	netsRead.at, netsRead.out = now, slices.Clip(readNets())
+	return netsRead.out
+}
 
 func nets() []*net.IPNet {
 	if runtime.GOOS != "windows" {

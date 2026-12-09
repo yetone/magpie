@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -121,20 +122,7 @@ func peerAddr(r *http.Request) (netip.Addr, bool) {
 // ownAddr: a is one of this computer's own addresses, which a connection
 // comes from only when it was made here (an agent calling the address
 // MAGPIE_ADDR names, which isn't loopback).
-var ownAddr = func(a netip.Addr) bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, ia := range addrs {
-		if n, ok := ia.(*net.IPNet); ok {
-			if b, ok := netip.AddrFromSlice(n.IP); ok && b.Unmap() == a {
-				return true
-			}
-		}
-	}
-	return false
-}
+var ownAddr = func(a netip.Addr) bool { return slices.Contains(ownAddrs(), a) }
 
 // AllowedFrom: a request from a may reach magpie under the allow list —
 // there is none, a is this computer's, or a is in it.
