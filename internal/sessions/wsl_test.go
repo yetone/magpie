@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -400,10 +401,14 @@ func TestWSLNoneWithoutHomes(t *testing.T) {
 // another, ~10s in all. The reads wait wslFirstWait all told.
 func TestWSLFirstWaitIsWaitedOnce(t *testing.T) {
 	wslDistro(t)
-	release := make(chan struct{})
+	// one channel, closed once: a listing started in the loop below reads
+	// it, so the test never puts another in its place
+	hang := make(chan struct{})
+	var unhang sync.Once
+	release := func() { unhang.Do(func() { close(hang) }) }
 	homes := WSLHomes
-	WSLHomes = func() []WSLHome { <-release; return homes() } // wsl.exe hangs
-	t.Cleanup(func() { close(release); wslSettle() })
+	WSLHomes = func() []WSLHome { <-hang; return homes() } // wsl.exe hangs
+	t.Cleanup(func() { release(); wslSettle() })
 	was := wslFirstWait
 	wslFirstWait = 500 * time.Millisecond
 	t.Cleanup(func() { wslFirstWait = was })
@@ -417,8 +422,7 @@ func TestWSLFirstWaitIsWaitedOnce(t *testing.T) {
 		t.Fatalf("four reads took %v on a hung WSL", d)
 	}
 	// once the listing ends, what it found is read
-	close(release)
-	release = make(chan struct{})
+	release()
 	wslSettle()
 	if len(wslFiles("claude")) == 0 {
 		t.Fatal("the distro's sessions weren't read once listed")
