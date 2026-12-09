@@ -1273,6 +1273,14 @@ promised for after the push is not a run.**
   release". v0.1.5973's notes carry no run, and its own CI run was
   cancelled by the next push; it was first run whole by 5c0eff209d's
   CI, green by luck. Run it before the push, or write "not run".
+- Two hours after this lesson was written, ba0ab5f203 and 930558481f
+  added TestChatPromptSizesCopyNoTexts and
+  TestResponsesPromptSizesCopyNoTexts, TotalAlloc budgets of 3/4 the
+  body, with no pool in the path. Under -race the window took 2.2 to
+  2.9 MB against 0.4 and 0.9 (5 of 5 red alone on WSL), and the race
+  job was red at 930558481f until d7db4d6c9d. Neither body ran -race.
+  The cause is not only a pool: -race allocates for itself, so every
+  byte or allocation count needs its one -race run.
 - Seen 1× (2026-12-09).
 
 **A deferred write keeps the destination it was armed for.**
