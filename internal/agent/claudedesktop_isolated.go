@@ -399,6 +399,59 @@ func SetDesktopIsolated(home string, on bool) (string, error) {
 	return "", nil
 }
 
+// desktopIsoRemove is desktopiso.Remove; a var for tests.
+var desktopIsoRemove = desktopiso.Remove
+
+// desktopTwinLeave takes Claude Magpie away after the user disconnected
+// Claude Desktop (Agent.Left), as turning the Separate app off does:
+// Claude-Magpie-3p off magpie, the app removed (a Desktop running from its
+// copy quit first) and the choice saved off, so the row is Claude Desktop
+// again with Use Claude Magpie beside it. Before, the app stayed in
+// Applications, Spotlight and Launchpad, a Desktop on no gateway and
+// signed in to nothing (Armitage on Discord: "Claude Magpie是什么，如何从
+// Spotlight中删除"). Nothing of the user's own Desktop is put on magpie,
+// whichever Desktop the wiring came from. Claude-Magpie-3p, with its
+// chats, stays, for Use Claude Magpie to find again. The app goes before
+// the choice is saved: one that can't go (still running) leaves the
+// Separate app on, its switch there to try again.
+func desktopTwinLeave(home string) error {
+	iso, ok := desktopIsolatedSet(desktopdir.OS, home, os.Getenv)
+	if !ok || !desktopIsolatedOn() && desktopiso.Here(home) == "" {
+		return nil
+	}
+	if desktopWired(iso) {
+		if err := desktopOff(iso); err != nil {
+			return err
+		}
+	}
+	forget(desktopIsolatedFrom)
+	if _, err := desktopIsoRemove(home); err != nil {
+		return err
+	}
+	if desktopIsolatedOn() {
+		if err := saveDesktopIsolated(false); err != nil {
+			return err
+		}
+	}
+	desktopClaudeSync(home)
+	return nil
+}
+
+// LeaveClaudeMagpie takes Claude Magpie away as magpie is uninstalled,
+// connected or not (desktopTwinLeave): uninstalling disconnects only the
+// agents on magpie, and one turned on with Desktop off magpie stayed in
+// Applications. It says whether there was one.
+func LeaveClaudeMagpie() (bool, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || desktopdir.Isolated(desktopdir.OS, home) == "" {
+		return false, nil
+	}
+	if !desktopIsolatedOn() && desktopiso.Here(home) == "" {
+		return false, nil
+	}
+	return true, desktopTwinLeave(home)
+}
+
 // desktopInstance says whether a Claude.app process's command line is the
 // Desktop magpie wires: the isolated one's (--user-data-dir on
 // Claude-Magpie-3p) while it is on, else one on its own folders (no

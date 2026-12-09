@@ -223,6 +223,11 @@ type Agent struct {
 	// first write (beforeMagpie), puts them back as they were where what
 	// Disconnect left says the same. Disconnect runs it last.
 	Restore func() error
+	// Left, for an agent magpie made something for outside its config
+	// (Claude Desktop's Claude Magpie.app), takes that away once the user
+	// has disconnected it (Leave). A pause's or a quit's Disconnect, which
+	// connects it again after, leaves it.
+	Left func() error
 	// Join, for an agent that can have magpie's models in its own list
 	// while it stays on the model it was on (Codex signed in with ChatGPT),
 	// connects it so, its model left as its own last pick; false where it

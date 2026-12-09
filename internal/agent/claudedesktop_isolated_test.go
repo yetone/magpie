@@ -554,3 +554,86 @@ func TestClaudeMagpieRunsFromItsCopy(t *testing.T) {
 		t.Fatal("a current app was made again")
 	}
 }
+
+// Claude Magpie goes with the user's Disconnect (Armitage on Discord:
+// "Claude Magpie是什么，如何从Spotlight中删除"): off magpie it is a Desktop
+// on no gateway, and it stayed in Applications, Spotlight and Launchpad.
+// A pause's or a quit's Disconnect, which connects again after, keeps it.
+// Its chats in Claude-Magpie-3p stay, and nothing of the user's own
+// Desktop is put on magpie.
+func TestClaudeMagpieGoesWithDisconnect(t *testing.T) {
+	home, usual, iso, on := isolatedSandbox(t)
+	desktopWrite(t, usual.config, `{"mcpServers":{"fs":{"command":"npx"}}}`)
+	before := desktopTree(t, usual)
+	if _, err := SetDesktopIsolated(home, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if !desktopWired(iso) || desktopiso.Here(home) == "" {
+		t.Fatal("not on with its app")
+	}
+
+	// a pause or a quit
+	if err := claudeDesktop(home).Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if desktopiso.Here(home) == "" || !*on {
+		t.Fatalf("a plain Disconnect took the app: here %q, on %v", desktopiso.Here(home), *on)
+	}
+	if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+
+	a := claudeDesktop(home)
+	if err := a.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	if p := desktopiso.Path(home); !errorsIsNotExist(p) {
+		t.Fatalf("%s still there", p)
+	}
+	if *on {
+		t.Fatal("the Separate app still on")
+	}
+	if desktopWired(iso) || desktopWired(usual) {
+		t.Fatalf("wired after: isolated %v, the user's own %v", desktopWired(iso), desktopWired(usual))
+	}
+	if after := desktopTree(t, usual); !reflect.DeepEqual(after, before) {
+		t.Fatalf("the user's own Desktop:\n%v\nwas:\n%v", after, before)
+	}
+	if !isDir(iso.dir3p) {
+		t.Fatal("its chats' folder went too")
+	}
+	if a.Notice() != noticeClaudedesktopIsolatedGone.String() {
+		t.Fatalf("notice %q", a.Notice())
+	}
+	// and again, with nothing left: no error
+	if err := claudeDesktop(home).Leave(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One Desktop running from its copy that won't quit keeps the app and the
+// Separate app on, its switch there to try again, rather than an app
+// magpie no longer knows of.
+func TestClaudeMagpieLeaveKeepsItOnWhenStuck(t *testing.T) {
+	home, _, _, on := isolatedSandbox(t)
+	if _, err := SetDesktopIsolated(home, true); err != nil {
+		t.Fatal(err)
+	}
+	old := desktopIsoRemove
+	desktopIsoRemove = func(string) (string, error) { return "", errors.New("Claude Magpie is still running") }
+	t.Cleanup(func() { desktopIsoRemove = old })
+	if err := desktopTwinLeave(home); err == nil {
+		t.Fatal("no error")
+	}
+	if !*on || desktopiso.Here(home) == "" {
+		t.Fatalf("on %v, here %q", *on, desktopiso.Here(home))
+	}
+}
+
+func errorsIsNotExist(p string) bool {
+	_, err := os.Stat(p)
+	return errors.Is(err, os.ErrNotExist)
+}

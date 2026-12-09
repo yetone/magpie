@@ -1057,6 +1057,21 @@ func (a *Agent) Disconnect() (err error) {
 	return nil
 }
 
+// Leave is the user's own Disconnect: the Agents page's, the CLI's and
+// magpie's uninstall. After Disconnect, what magpie made for the agent
+// outside its config goes too (Left), as it no longer runs on magpie
+// (Armitage on Discord: Claude Magpie stayed in Spotlight). A pause or a
+// quit calls Disconnect alone, as it connects the agent again after.
+func (a *Agent) Leave() error {
+	if err := a.Disconnect(); err != nil {
+		return err
+	}
+	if a.Left != nil {
+		return a.Left()
+	}
+	return nil
+}
+
 // DisconnectOffline restores a native agent's saved files only after an
 // explicit offline choice. Legacy callers of Disconnect keep live semantics.
 func (a *Agent) DisconnectOffline() error {

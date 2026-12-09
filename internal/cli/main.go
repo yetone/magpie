@@ -1034,7 +1034,7 @@ func showField(a *agent.Agent, f *agent.Field) error {
 func disconnect(a *agent.Agent) error {
 	before := a.Values()
 	linked := agent.LinkedOf(a)
-	if err := a.Disconnect(); err != nil {
+	if err := a.Leave(); err != nil {
 		return err
 	}
 	now := a.Values()

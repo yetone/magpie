@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/desktopdir"
+	"github.com/yetone/magpie/internal/desktopiso"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -193,6 +194,10 @@ func claudeDesktop(home string) *Agent {
 		},
 		Notice: func() string {
 			if iso {
+				// taken away by the user's Disconnect (Left)
+				if !desktopIsolatedOn() && desktopiso.Here(home) == "" {
+					return noticeClaudedesktopIsolatedGone.String()
+				}
 				if desktopWiredAny(ps) {
 					return noticeClaudedesktopIsolated.String()
 				}
@@ -217,6 +222,9 @@ func claudeDesktop(home string) *Agent {
 			}
 			return ""
 		},
+		// Claude Magpie.app goes with the user's Disconnect: off magpie it
+		// is a Desktop signed in to nothing, left in Applications
+		Left:    func() error { return desktopTwinLeave(home) },
 		Gateway: desktopGateway,
 		Fields: append([]Field{{
 			Key: "provider", Label: "provider",
@@ -1260,4 +1268,6 @@ var (
 	// user's Claude.app stays signed in with Anthropic
 	noticeClaudedesktopIsolated    = newNotice("Open Claude Magpie from Applications to use Claude Desktop on magpie. Your own Claude Desktop stays signed in with Anthropic.")
 	noticeClaudedesktopIsolatedOff = newNotice("Quit Claude Magpie if it is open: it no longer runs on magpie.")
+	// Claude Magpie.app taken away with the user's Disconnect
+	noticeClaudedesktopIsolatedGone = newNotice("Claude Magpie is removed from Applications; its chats are kept.")
 )
