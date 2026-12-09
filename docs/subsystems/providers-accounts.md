@@ -967,6 +967,19 @@ plugins/usage/page.js): $0.00 beside 50 of 50 used stays on the card.
 `TestOpenRouterFreeModelsDailyWindow`, `TestReadOpenRouterFreeDaily`,
 [balance-repeated.test.cjs](../../internal/gui/tests/balance-repeated.test.cjs).
 
+A Vercel AI Gateway key's card is the team's AI Gateway credits left, in
+dollars, from `GET https://ai-gateway.vercel.sh/v1/credits` with the key
+as Bearer (leon38998 on Discord). Its amounts come as strings; a reply
+without a `balance` that reads as a number is an error, never $0. When the
+team has a Token Pass, its `token_pass.remaining` is told under the figure
+as *Token Pass*, since the balance leaves it out and Vercel spends the
+pass first; no pass, or a `remaining` Vercel couldn't read (null), adds
+nothing. It is the team's, so every key of one team shows the same
+(`balanceAccountWide`). Before, the preset being a relay's, its key was
+probed at relay balance paths and showed no card.
+[`readVercelCredits`, `readVercelSplit`](../../internal/provider/balance.go),
+`TestVercelAIGatewayBalance`, `TestReadVercelCredits`.
+
 Allowance readings are kept by provider, lowercased account and window in
 `quota-history.json` ([`quota_history.go`](../../internal/provider/quota_history.go)),
 for up to 45 days and 6000 points per window. Failed or stale readings add

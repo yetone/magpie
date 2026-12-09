@@ -196,7 +196,7 @@ magpie codex vercel/openai/gpt-5.5</pre></div>
     <p>Vercel の <code>/v1/models</code> は各行の種類を返し、magpie はそれで分けます。</p>
     <ul><li>チャットモデルはエージェントのモデル選択に出ます。コンテキスト長は Vercel の <code>context_window</code> から取ります。</li><li>画像・動画モデルは magpie の画像・動画生成に、埋め込み・リランクモデルは <code>/v1/embeddings</code> と <code>/v1/rerank</code> に、音声合成・文字起こしモデルは <code>/v1/audio</code> に使います。</li><li><code>typesafe-ai/jev</code> や <code>nace-ai/drex-max-v1.2</code> などの評価モデルは決定モデルとルーティング分類器の選択に表示されます。同じキーで <code>/v1/decisions</code> に <code>vercel/typesafe-ai/jev</code> または <code>vercel/nace-ai/drex-max-v1.2</code> を指定します。</li><li>リアルタイム音声と <code>-batch</code> ID は同期モデル一覧から外します。</li></ul>
     <h2 id="notes"><a class="anchor" href="#notes">補足</a></h2>
-    <ul><li>Vercel AI Gateway は中継です。OpenRouter や提供元自身のアカウントと一緒にルーティンググループに入れれば、1 つが失敗しても次のメンバーが答えます。</li><li>Vercel の課金とクレジットは Vercel ダッシュボードで確認します。magpie の使用量にはリクエストごとのトークンが記録されます。</li></ul>
+    <ul><li>Vercel AI Gateway は中継です。OpenRouter や提供元自身のアカウントと一緒にルーティンググループに入れれば、1 つが失敗しても次のメンバーが答えます。</li><li>Vercel の行に、チームの AI Gateway クレジットの残りがドルで表示されます。キーで <code>/v1/credits</code> から読んだ額です。チームに Token Pass があるときは、その残りも横に表示されます（残高には含まれません）。チーム全体の数字なので、同じチームのキーはどれも同じ額になります。magpie の使用量にはリクエストごとのトークンが記録されます。</li></ul>
 
     <h2 id="faq"><a class="anchor" href="#faq">よくある質問</a></h2>
     <h3>magpie は Vercel AI Gateway に対応していますか？</h3>

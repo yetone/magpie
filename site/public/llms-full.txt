@@ -9878,7 +9878,7 @@ Vercel's `/v1/models` says each row's type, and magpie sorts by it:
 ## Notes
 
 - Vercel AI Gateway is a relay: put it in a routing group beside OpenRouter or a maker's own account, and when one fails the group's next member answers.
-- Vercel's billing and credit are in the Vercel dashboard; magpie's Usage records each request's tokens.
+- The Vercel row shows the team's AI Gateway credits left, in dollars, read from `/v1/credits` with the key, and the Token Pass credit left beside it when the team has a pass (the balance doesn't include it). It's the team's figure, so every key of one team shows the same. magpie's Usage records each request's tokens.
 
 ## FAQ
 

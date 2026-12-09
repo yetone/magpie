@@ -2,7 +2,7 @@ package provider
 
 // What is left on an API key, as the vendor's own balance endpoint tells
 // it: DeepSeek, Kimi, OpenRouter, StepFun, Command Code, Ollama Cloud,
-// Xiaomi MiMo,
+// Xiaomi MiMo, Vercel AI Gateway,
 // AiHubMix and Zhipu/Z.ai pay-as-you-go keys are known by their hosts
 // (AiHubMix tells the whole account's to its access token, BalanceToken;
 // SiliconFlow's query is gone, siliconFlowRetired);
@@ -76,6 +76,8 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 			return balanceSource{"https://api.moonshot.ai/v1/users/me/balance", readMoonshot("$"), "", nil, nil, nil}, true
 		case "openrouter.ai":
 			return balanceSource{openRouterCredits, readOpenRouter, "", nil, readOpenRouterSplit, nil}, true
+		case "ai-gateway.vercel.sh":
+			return balanceSource{"https://ai-gateway.vercel.sh/v1/credits", readVercelCredits, "", nil, readVercelSplit, nil}, true
 		case "api.siliconflow.cn":
 			return balanceSource{"https://api.siliconflow.cn/v1/user/info", readSiliconFlow("¥"), "", siliconFlowGone("https://cloud.siliconflow.cn", " (余额充值 → 代金券)"), nil, nil}, true
 		case "api.siliconflow.com":
@@ -466,6 +468,9 @@ const (
 	// SplitGrants is a part the vendor's API doesn't tell: OpenRouter's
 	// grants (readOpenRouterSplit), with no amount and why as its Error
 	SplitGrants = "Grants not included"
+	// SplitTokenPass is Vercel's Token Pass credit, spent before the
+	// balance and not in it (readVercelSplit): a product's name, as is
+	SplitTokenPass = "Token Pass"
 )
 
 // SplitWords is a balance's split on one line, in English, for the TUI
@@ -645,6 +650,54 @@ func readOpenRouterFreeDaily(b []byte, now time.Time) (QuotaWindow, bool) {
 		ResetsAt: &reset,
 		Aside:    true,
 	}, true
+}
+
+// vercelCredits is Vercel AI Gateway's /v1/credits, asked with the key as
+// Bearer (vercel.com/docs/ai-gateway/sdks-and-apis/rest-api, Credits;
+// leon38998 on Discord): {"balance":"95.50","token_pass":{"remaining":
+// "12.34","resets_at":"2026-12-01T00:00:00.000Z"},"total_used":"4.50"},
+// its amounts in US dollars and as strings. balance is what is left of
+// the team's AI Gateway credits, Token Pass credit not in it; token_pass
+// is null with no pass, and its remaining null when Vercel can't read it.
+type vercelCredits struct {
+	Balance   any `json:"balance"`
+	TokenPass *struct {
+		Remaining any `json:"remaining"`
+	} `json:"token_pass"`
+}
+
+// readVercelCredits is the team's AI Gateway credits left, in dollars. A
+// reply without a balance that reads as a number is an error, never $0.
+func readVercelCredits(b []byte) (string, error) {
+	var r vercelCredits
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", err
+	}
+	v, ok := number(r.Balance)
+	if !ok || math.IsInf(v, 0) || math.IsNaN(v) {
+		return "", errors.New("no balance in the reply")
+	}
+	return money("$", v), nil
+}
+
+// readVercelSplit is the Token Pass credit left beside the balance, which
+// leaves it out: Vercel spends the pass first and the credits after it
+// (vercel.com/docs/ai-gateway/token-pass: when the pass's credit runs
+// out, requests "fall back to your AI Gateway credits"). No pass, or a
+// remaining Vercel couldn't read, adds nothing.
+func readVercelSplit(b []byte) []BalancePart {
+	if _, err := readVercelCredits(b); err != nil {
+		return nil
+	}
+	var r vercelCredits
+	if json.Unmarshal(b, &r) != nil || r.TokenPass == nil {
+		return nil
+	}
+	v, ok := number(r.TokenPass.Remaining)
+	if !ok || math.IsInf(v, 0) || math.IsNaN(v) {
+		return nil
+	}
+	return []BalancePart{{Label: SplitTokenPass, Text: money("$", v)}}
 }
 
 // openRouterNoGrants is why an OpenRouter balance leaves its grants out.
@@ -1995,7 +2048,8 @@ func balanceAsk(ctx context.Context, p Provider, src balanceSource, u, method st
 // It goes by what was asked, never the vendor's name: an account query
 // asked with its token; a vendor's own query magpie knows (DeepSeek's
 // /user/balance, Moonshot's /users/me/balance, OpenRouter's /credits,
-// SiliconFlow's, StepFun's, Command Code's and Ollama's), all but
+// SiliconFlow's, StepFun's, Command Code's, Ollama's and Vercel AI
+// Gateway's /v1/credits, the team's), all but
 // AiHubMix's /dashboard/billing/remain, which tells the key's own; and a
 // sub2api key's /v1/usage when the key has no quota or limits of its own
 // (mode "unrestricted"), which tells the user's wallet or the group's
