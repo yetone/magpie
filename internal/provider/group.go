@@ -1495,6 +1495,33 @@ func GroupsAfter(id string) []string {
 	return out
 }
 
+// GroupProviders is a group GroupsAfter has, and the provider of each of
+// its members, in the members' order.
+type GroupProviders struct {
+	ID        string
+	Providers []string
+}
+
+// GroupsAfterProviders is EachGroupAfter's groups for id with their
+// members' providers, kept across requests while the files stay the same
+// (keptOf, a minute at most), as GroupHasNative is. A masked request's
+// route wants only these ids, and finding every member of each group
+// (each a whole Provider) was ~60 KB of every request to a model in
+// groups of 20 members between them. Shared: only for reading.
+func GroupsAfterProviders(id string) []GroupProviders {
+	return keptOf("groups after providers "+id, func() []GroupProviders {
+		var out []GroupProviders
+		EachGroupAfter(id, func(gid string, ms []Member) {
+			ps := make([]string, len(ms))
+			for i, m := range ms {
+				ps[i] = m.Provider.ID
+			}
+			out = append(out, GroupProviders{gid, ps})
+		})
+		return out
+	})
+}
+
 // EachGroupAfter calls each with every group GroupsAfter has for id, in
 // its order, and the members FallbackGroup found it: a caller that wants
 // the members too asked FallbackGroup for each group a second time, a

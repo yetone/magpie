@@ -2017,7 +2017,15 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		at[m.ID] = i
 	}
 	pick := func(ids []string) []catalog.Model {
-		var unlisted []catalog.Model
+		missing := 0
+		for _, id := range ids {
+			if _, ok := at[id]; !ok {
+				missing++
+			}
+		}
+		// sized at once: grown by doubling, a provider's 20 picks the
+		// vendor doesn't list were copied five times over
+		unlisted := make([]catalog.Model, 0, missing)
 		for _, id := range ids {
 			if _, ok := at[id]; !ok {
 				// with the levels the gateway fits an effort to (Known),
@@ -2034,6 +2042,11 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		}
 		for i, m := range unlisted {
 			at[m.ID] = len(listed) + i
+		}
+		if len(unlisted) == len(ids) && len(at) == len(listed)+len(unlisted) {
+			// every pick unlisted, each once: unlisted is already them,
+			// in their order, and the copy below would be the same
+			return unlisted
 		}
 		out := make([]catalog.Model, 0, len(ids))
 		for _, id := range ids {

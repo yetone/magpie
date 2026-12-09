@@ -526,7 +526,19 @@ func maskedRoute(p provider.Provider, model string, isGroup bool, ms []provider.
 		// list was copied as it grew, ~75 KB of every request
 		ids = append(ids, p.ID)
 		add(provider.FallbackModels(p))
-		eachGroupAfter(p, model, add)
+		if model != "" {
+			// eachGroupAfter's groups, their providers kept across
+			// requests rather than each member found again
+			var fallbacks []string
+			for i, g := range provider.GroupsAfterProviders(p.ID + "/" + model) {
+				if i == 0 {
+					fallbacks = provider.Fallbacks(p)
+				}
+				if !slices.Contains(fallbacks, g.ID) {
+					ids = append(ids, g.Providers...)
+				}
+			}
+		}
 	} else {
 		add(ms)
 	}
