@@ -4618,6 +4618,7 @@ magpie codex deepseek/deepseek-chat   # any catalog model, through the gateway
 magpie claude moonshot/kimi-k2.5
 magpie claude haiku deepseek/deepseek-v4-flash   # one tier on its own model
 magpie claude haiku ""          # back to the main model
+magpie codex fast openai/gpt-6.1-sol on   # Codex's requests for it in the vendor's fast mode (off, ultra; the bolt in its model list); with no word, which it is
 magpie gemini auth api-key
 magpie opencode anthropic/claude-sonnet-5
 magpie oc small anthropic/claude-haiku-4-5
