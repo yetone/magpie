@@ -16,8 +16,9 @@ import (
 )
 
 // toolSandbox is a HOME of the test's own and a real gateway in front of
-// it, which magpie tool asks.
-func toolSandbox(t *testing.T) {
+// it, which magpie tool asks. It is what the gateway sent back, every
+// answer and event stream, for a test to read.
+func toolSandbox(t *testing.T) *sentBack {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -26,19 +27,56 @@ func toolSandbox(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("MAGPIE_PUBLIC_URL", "")
-	gw := httptest.NewServer(gateway.New().Handler())
+	sent := &sentBack{}
+	h := gateway.New().Handler()
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(&teeWriter{w, sent}, r)
+	}))
 	t.Cleanup(gw.Close)
 	t.Setenv("MAGPIE_GATEWAY", gw.URL)
+	return sent
 }
+
+// sentBack is every byte the gateway wrote back, from all its handlers.
+type sentBack struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (s *sentBack) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return string(s.b)
+}
+
+// teeWriter copies what a handler writes into sent, and flushes as the
+// writer it wraps does, so an event stream still goes out event by event.
+type teeWriter struct {
+	http.ResponseWriter
+	sent *sentBack
+}
+
+func (w *teeWriter) Write(b []byte) (int, error) {
+	w.sent.mu.Lock()
+	w.sent.b = append(w.sent.b, b...)
+	w.sent.mu.Unlock()
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *teeWriter) Flush() { http.NewResponseController(w.ResponseWriter).Flush() }
+
+func (w *teeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // magpie tool memory_search failed with "isn't JSON-RPC" and exit 1, and
 // memory_save said so after saving (#6049, #6392, Norethcy on X): the CLI
 // named no folder, so the memory server asked it for its roots on an event
 // stream, which the CLI read as one JSON body. It names the folder it runs
-// in now, so --scope project is this folder's project, and it answers at
-// once, without the server's wait for roots it never gave.
+// in now, so --scope project is this folder's project, and the server
+// asks it for no roots (an ask the server waits 3s on). The test looks
+// for the ask, not at the clock: a loaded box takes over 3s for two cold
+// calls with no ask at all (#8731).
 func TestToolMemoryThroughTheGateway(t *testing.T) {
-	toolSandbox(t)
+	sent := toolSandbox(t)
 	repo := filepath.Join(t.TempDir(), "proj")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -48,7 +86,6 @@ func TestToolMemoryThroughTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repo)
-	start := time.Now()
 	out, err := runOut(t, "tool", "memory_save", "Heavy tests run on mote", "--kind", "fact", "--scope", "project")
 	if err != nil || !strings.Contains(out, "Remembered") || !strings.Contains(out, "this project") {
 		t.Fatalf("memory_save: %v\n%s", err, out)
@@ -64,9 +101,8 @@ func TestToolMemoryThroughTheGateway(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil || res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].Text, "Heavy tests run on mote") {
 		t.Fatalf("memory_search --json printed %q (%v)", out, err)
 	}
-	// the server's wait for roots is 3s a call
-	if took := time.Since(start); took > 2500*time.Millisecond {
-		t.Fatalf("two calls took %s: the server waited for roots", took)
+	if strings.Contains(sent.String(), `"method":"roots/list"`) {
+		t.Fatal("the gateway asked magpie tool for its roots on a call's stream")
 	}
 }
 
