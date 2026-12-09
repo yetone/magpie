@@ -25,19 +25,27 @@ const prefLink = (name, en, where, says, open) => {
   return row;
 };
 // opened, the row it names is brought into sight and lit once drawn, and
-// again if the page draws it anew (the editor once the list is in)
-const lightWhen = (find) => {
-  let n = 0;
+// again if the page draws it anew within 2s (the editor once the list is
+// in). It is looked for on every change to the page while what opened it
+// is open (open), however late it is drawn: a loaded machine draws the
+// editor or the sheet after their modules come in, past a fixed count of
+// looks (#9151).
+const lightWhen = (find, open) => {
+  let until = 0;
   const look = () => {
+    if (until ? Date.now() > until : !open()) return void seen.disconnect();
     const r = find();
-    if (r && !r.classList.contains("flash")) {
+    if (!r) return;
+    until ||= Date.now() + 2000;
+    if (!r.classList.contains("flash")) {
       const fold = r.closest("details:not([open])");
       if (fold) fold.open = true;
       r.scrollIntoView({ block: "center" });
       r.classList.add("flash");
     }
-    if (++n < 40) setTimeout(look, 50);
   };
+  const seen = new MutationObserver(look);
+  seen.observe(document.body, { childList: true, subtree: true });
   look();
 };
 // an agent's sheet's own rows, by the class compactFill gives them
@@ -59,18 +67,22 @@ function sheetLinks(box) {
     box.append(prefLink(t(label), label, t("In {agent}'s settings, on the Agents page", { agent: agents.map((a) => a.name).join(", ") }), null, async () => {
       if (await show("agents") === false) return;
       await openAgentPrefs(agents[0]);
-      lightWhen(() => own ? [...document.querySelectorAll("#modal .own-fields .row")].find((r) => r.querySelector(".name")?.textContent === t(label)) : document.querySelectorAll("#modal " + sel)[i]);
+      const m = $("#modal"), sheet = m.querySelector(".agent-prefs");
+      lightWhen(() => own ? [...document.querySelectorAll("#modal .own-fields .row")].find((r) => r.querySelector(".name")?.textContent === t(label)) : document.querySelectorAll("#modal " + sel)[i], () => !m.hidden && !!sheet && m.contains(sheet));
     }));
   }
 }
-// opens the editor of the first provider of these agents, Advanced open
+// opens the editor of the first provider of these agents, Advanced open;
+// the list not in yet (Settings opened first, on a slow read), once it is
 async function openIn(agents, find) {
   if (!await show("providers")) return;
-  const p = providers?.providers.find((x) => agents.includes(x.account?.agent));
+  if (!providers) { try { await loadProviders(); } catch { return; } }
+  if (view !== "providers") return;
+  const p = providers.providers.find((x) => agents.includes(x.account?.agent));
   if (!p) return;
   advanced = { of: p.id, open: true };
   await openProvider(p.id);
-  lightWhen(find);
+  lightWhen(find, () => view === "providers" && editing === p.id);
 }
 // Settings' search: a hit under a folded Advanced is unfolded while the
 // search lasts (findSettings), and folded again when it ends
