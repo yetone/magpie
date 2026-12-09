@@ -144,7 +144,14 @@ var biliMu sync.Mutex
 // whose --version is bili's is taken (biliOwn).
 var biliPath = func() string {
 	unknown := ""
+	tried := map[string]bool{}
 	pick := func(p string) bool {
+		// FindTool's answer is among FindTools' too: a --version that
+		// failed isn't kept, so asking twice ran it twice
+		if tried[p] {
+			return false
+		}
+		tried[p] = true
 		own, known := biliOwn(p)
 		if !known && unknown == "" {
 			unknown = p
