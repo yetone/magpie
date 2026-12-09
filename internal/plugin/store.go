@@ -1051,8 +1051,62 @@ func Called(pkg, name string) bool {
 }
 
 // install puts an npm package into plugins/ with bun add, its scripts
-// left unrun as OpenCode leaves them.
+// left unrun as OpenCode leaves them. A download Bun's connection lost
+// is tried again, after installAgainAfter's waits: the add left nothing
+// of itself (Bun 1.4.2 writes neither package.json nor bun.lock, and the
+// copy installed stays), and the hourly update otherwise left the plugin
+// at the version before for another hour, its row saying the new one
+// "isn't installed" (plugins#2263, AlanOpsLab: "ConnectionClosed
+// downloading package manifest", five times in ten days). Between tries
+// installMu is free, and a ctx that ends gives the failure back.
 func install(ctx context.Context, spec string) error {
+	err := installOnce(ctx, spec)
+	for _, wait := range installAgainAfter {
+		if err == nil || !downloadCut(err) {
+			return err
+		}
+		log.Printf("plugins: %s: a download was cut, trying again in %s: %v", spec, wait, err)
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return err
+		case <-t.C:
+		}
+		err = installOnce(ctx, spec)
+	}
+	return err
+}
+
+// installAgainAfter are install's waits before it tries a cut download
+// again (tests shorten them).
+var installAgainAfter = []time.Duration{5 * time.Second, 20 * time.Second}
+
+// downloadCut is whether Bun said a download failed on the way, not with
+// an answer: "error: ConnectionClosed downloading package manifest <name>"
+// (Bun 1.4.2, a registry that closes the connection on it), a Timeout or
+// a connection refused or reset, for a manifest or a tarball. A registry's
+// answer (a 404, a 401) Bun says as "GET <url> - 404", and it isn't tried
+// again. Every bun run the error carries is read: the dist branch's add,
+// after npm's, wraps them both.
+func downloadCut(err error) bool {
+	if err == nil {
+		return false
+	}
+	if bunDownloadCut.MatchString(ansi.ReplaceAllString(err.Error(), "")) {
+		return true
+	}
+	cut := false
+	walkBunRuns(err, func(re *bunRunError) {
+		cut = cut || bunDownloadCut.MatchString(ansi.ReplaceAllString(re.out, ""))
+	})
+	return cut
+}
+
+var bunDownloadCut = lazyre.New(`(?m)^\s*error: [A-Za-z][A-Za-z0-9_]* downloading (?:package manifest|tarball) `)
+
+// installOnce is one try of install.
+func installOnce(ctx context.Context, spec string) error {
 	bun, err := Bun(ctx)
 	if err != nil {
 		return err

@@ -305,26 +305,29 @@ func (e *bunRunError) Unwrap() error { return e.err }
 // dist branch).
 func failedOf(err error) []string {
 	var names []string
-	var walk func(error)
-	walk = func(err error) {
-		switch e := err.(type) {
-		case nil:
-		case *bunRunError:
-			for _, n := range bunFailed(e.out) {
-				if !slices.Contains(names, n) {
-					names = append(names, n)
-				}
+	walkBunRuns(err, func(re *bunRunError) {
+		for _, n := range bunFailed(re.out) {
+			if !slices.Contains(names, n) {
+				names = append(names, n)
 			}
-		case interface{ Unwrap() []error }:
-			for _, w := range e.Unwrap() {
-				walk(w)
-			}
-		case interface{ Unwrap() error }:
-			walk(e.Unwrap())
 		}
-	}
-	walk(err)
+	})
 	return names
+}
+
+// walkBunRuns calls f with each bun run's failure in err's tree.
+func walkBunRuns(err error, f func(*bunRunError)) {
+	switch e := err.(type) {
+	case nil:
+	case *bunRunError:
+		f(e)
+	case interface{ Unwrap() []error }:
+		for _, w := range e.Unwrap() {
+			walkBunRuns(w, f)
+		}
+	case interface{ Unwrap() error }:
+		walkBunRuns(e.Unwrap(), f)
+	}
 }
 
 // depsState is plugins/package.json's dependencies and bun.lock before

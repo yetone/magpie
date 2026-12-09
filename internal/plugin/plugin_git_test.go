@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,22 @@ func fakeBun(args []string) error {
 		for n, s := range deps {
 			if s == spec && lock[n] != "" {
 				return nil // as bun: the lock's commit stays
+			}
+		}
+		// a manifest download the registry closed the connection on, as
+		// Bun 1.4.2 says it: nothing written ($MAGPIE_FAKE_BUN_CUT: a file
+		// holding how many adds of an npm package it cuts; plugins#2263)
+		if f := os.Getenv("MAGPIE_FAKE_BUN_CUT"); f != "" && !IsPath(spec) && !IsGit(spec) {
+			b, _ := os.ReadFile(f)
+			if n, _ := strconv.Atoi(strings.TrimSpace(string(b))); n > 0 {
+				if err := os.WriteFile(f, []byte(strconv.Itoa(n-1)), 0o644); err != nil {
+					return err
+				}
+				fmt.Println("bun add v1.4.2 (fake)")
+				fmt.Println("Resolving dependencies")
+				fmt.Println("Resolved, downloaded and extracted [6]")
+				fmt.Println("error: ConnectionClosed downloading package manifest " + Name(spec))
+				return errors.New("exit 1")
 			}
 		}
 		// a version npmmirror hasn't copied yet, asked of it, as Bun 1.4.5
