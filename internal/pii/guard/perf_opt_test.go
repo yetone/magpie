@@ -18,7 +18,7 @@ func BenchmarkTokenizerUnigram(b *testing.B) {
 	for i := range scores {
 		scores[i] = -float64(i%5 + 1)
 	}
-	tk := &tokenizer{pieces: pieces, scores: scores, unk: 0, unkCost: -20, maxLen: 18}
+	tk := &tokenizer{pieces: piecesOf(pieces), scores: scores, unk: 0, unkCost: -20, maxLen: 18}
 	sample := "▁internationaltokenizer中文测试性能优化internationaltokenizer中文测试性能优化"
 	var word []nchar
 	for i := 0; i < len(sample); {
@@ -43,7 +43,7 @@ func TestTokenizerUnigramMatchesReference(t *testing.T) {
 		"中": 7, "文": 8, "中文": 9, "inter": 10, "nation": 11, "al": 12,
 	}
 	scores := []float64{-20, -1, -2, -2, -3, -3.5, -4, -1.5, -1.5, -2.5, -1, -1, -1}
-	tk := &tokenizer{pieces: pieces, scores: scores, unk: 0, unkCost: -15, maxLen: 12}
+	tk := &tokenizer{pieces: piecesOf(pieces), scores: scores, unk: 0, unkCost: -15, maxLen: 12}
 
 	ref := func(word []nchar) []token {
 		var sb strings.Builder
@@ -76,7 +76,7 @@ func TestTokenizerUnigramMatchesReference(t *testing.T) {
 			mb := at[ci+1] - from
 			for cj := ci + 1; cj <= len(word) && at[cj]-from <= tk.maxLen; cj++ {
 				to := at[cj]
-				id, ok := tk.pieces[s[from:to]]
+				id, ok := pieces[s[from:to]]
 				if !ok {
 					continue
 				}

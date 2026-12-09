@@ -1,11 +1,14 @@
 package guard
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
+	"math/bits"
 	"os"
 	"strings"
 	"unicode"
@@ -25,7 +28,7 @@ import (
 const vocabSize = 40003
 
 type tokenizer struct {
-	pieces  map[string]int
+	pieces  pieceIndex
 	scores  []float64
 	maxLen  int // the longest piece, in bytes
 	unk     int
@@ -88,22 +91,35 @@ func loadTokenizer(path string, size int) (*tokenizer, error) {
 	if f.Model.Type != "Unigram" || len(f.Model.Vocab) != size {
 		return nil, fmt.Errorf("a %s model of %d pieces", f.Model.Type, len(f.Model.Vocab))
 	}
-	t := &tokenizer{pieces: make(map[string]int, size), scores: make([]float64, size), unk: f.Model.UnkID}
+	t := &tokenizer{scores: make([]float64, size), unk: f.Model.UnkID}
 	least := 0.0
+	room := 0
+	for _, v := range f.Model.Vocab {
+		room += max(len(v[0])-2, 0) // a JSON string's text is no longer than it
+	}
+	b = nil // f has copies of what is still needed of the file
+	var text strings.Builder
+	text.Grow(room)
+	starts := make([]uint32, 1, size+1)
 	for i, v := range f.Model.Vocab {
-		var p string
-		if err := json.Unmarshal(v[0], &p); err != nil {
-			return nil, err
+		raw := v[0]
+		if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' && !bytes.ContainsAny(raw[1:len(raw)-1], "\\\"") && utf8.Valid(raw) {
+			text.Write(raw[1 : len(raw)-1])
+		} else {
+			var p string
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+			text.WriteString(p)
 		}
+		starts = append(starts, uint32(text.Len()))
 		if err := json.Unmarshal(v[1], &t.scores[i]); err != nil {
 			return nil, err
 		}
-		if _, ok := t.pieces[p]; !ok {
-			t.pieces[p] = i
-		}
-		t.maxLen = max(t.maxLen, len(p))
+		t.maxLen = max(t.maxLen, int(starts[i+1]-starts[i]))
 		least = min(least, t.scores[i])
 	}
+	t.pieces = newPieceIndex(text.String(), starts)
 	t.unkCost = least - 10
 	for _, a := range f.AddedTokens {
 		if a.Special {
@@ -380,7 +396,7 @@ func (t *tokenizer) unigram(out []token, word []nchar) []token {
 		base := best[ci].score
 		single := false
 		for cj := ci + 1; cj <= n && at[cj]-from <= t.maxLen; cj++ {
-			id, ok := t.pieces[string(buf[from:at[cj]])]
+			id, ok := t.pieces.find(buf[from:at[cj]])
 			if !ok {
 				continue
 			}
@@ -415,4 +431,58 @@ func (t *tokenizer) unigram(out []token, word []nchar) []token {
 		out = append(out, tk)
 	}
 	return out
+}
+
+// pieceIndex is a tokenizer's pieces, each to its id: every piece's bytes
+// back to back in one string, where each starts, and an open-addressed
+// table of ids by a hash of the bytes. A piece that is there twice is the
+// first id, as the map it replaces kept. A map[string]int of the
+// embedder's 250,002 pieces held a string of its own for each and the
+// map's slots: the loaded tokenizer held 18.7 MB, and holds 7.7 MB with
+// this (BenchmarkTokenizerReal).
+type pieceIndex struct {
+	text   string
+	starts []uint32 // piece i is text[starts[i]:starts[i+1]]
+	slots  []uint32 // an id + 1; 0 is an empty slot
+	seed   maphash.Seed
+}
+
+func newPieceIndex(text string, starts []uint32) pieceIndex {
+	n := len(starts) - 1
+	x := pieceIndex{text: text, starts: starts, seed: maphash.MakeSeed()}
+	// at most three quarters full, so a miss ends after a few slots
+	x.slots = make([]uint32, 1<<bits.Len(uint(max(n+n/3, 1))))
+	mask := uint64(len(x.slots) - 1)
+	for id := range n {
+		p := text[starts[id]:starts[id+1]]
+		for i := maphash.String(x.seed, p) & mask; ; i = (i + 1) & mask {
+			if x.slots[i] == 0 {
+				x.slots[i] = uint32(id + 1)
+				break
+			}
+			if x.piece(int(x.slots[i]-1)) == p {
+				break // the first id stays
+			}
+		}
+	}
+	return x
+}
+
+func (x *pieceIndex) piece(id int) string { return x.text[x.starts[id]:x.starts[id+1]] }
+
+// find is the id of the piece whose bytes are b.
+func (x *pieceIndex) find(b []byte) (int, bool) {
+	if len(x.slots) == 0 {
+		return 0, false
+	}
+	mask := uint64(len(x.slots) - 1)
+	for i := maphash.Bytes(x.seed, b) & mask; ; i = (i + 1) & mask {
+		s := x.slots[i]
+		if s == 0 {
+			return 0, false
+		}
+		if x.piece(int(s-1)) == string(b) {
+			return int(s - 1), true
+		}
+	}
 }
