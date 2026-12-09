@@ -27,14 +27,17 @@ func unpastedHarness(t *testing.T) (*resumeHarness, string) {
 	return tuiThirdPartyHarness(t, "", "")
 }
 
+// imageParts is a user message's content: one PNG and a question.
+var imageParts = `[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` +
+	base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nred")) + `"}},{"type":"text","text":"what colour?"}]`
+
 // askImage asks h's Claude subscription a first turn with one PNG, or
 // with text alone.
 func askImage(t *testing.T, h *resumeHarness, image, stream bool) (int, string, string, Usage) {
 	t.Helper()
 	content := `"what is it?"`
 	if image {
-		content = `[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` +
-			base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nred")) + `"}},{"type":"text","text":"what colour?"}]`
+		content = imageParts
 	}
 	s := ""
 	if stream {
@@ -100,6 +103,100 @@ func TestClaudeTUIUnpastedImagesRunAsPrint(t *testing.T) {
 	askImage(t, h, false, false)
 	if n := helperStarts(started); n != 2 {
 		t.Fatalf("the interactive mode started %d times, want twice: text is still tried there", n)
+	}
+}
+
+// askRules asks h's Claude subscription msgs, a conversation under the
+// system prompt h.ask gives "rules", and fails t on anything but its "ok".
+func askRules(t *testing.T, h *resumeHarness, msgs string) {
+	t.Helper()
+	body := `{"model":"claude-sonnet-5","max_tokens":100,"system":"rules","tools":[{"name":"read","input_schema":{"type":"object"}}],"messages":[` + msgs + `]}`
+	rec := httptest.NewRecorder()
+	var u Usage
+	code, msg := h.s.serveClaudeSubscription(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u)
+	if code != 200 || !strings.Contains(rec.Body.String(), "ok") {
+		t.Fatalf("%d %.300s %.300s", code, msg, rec.Body.String())
+	}
+}
+
+// textOnlyHarness is tuiThirdPartyHarness whose interactive Claude Code
+// answers a turn of text and fails a turn with an image as one whose
+// image it didn't take, as a console that doesn't pass pasting through.
+func textOnlyHarness(t *testing.T) (*resumeHarness, string) {
+	t.Helper()
+	tuiThirdPartyText = strings.ReplaceAll(tuiUnpastedResult, "'", `'"'"'`)
+	t.Cleanup(func() { tuiThirdPartyText = tuiThirdPartyRefusal })
+	return tuiThirdPartyHarness(t, `case $line in *'"type":"image"'*) ;; *)
+      echo "told $line" >> $log
+      echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}}'
+      echo '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}}'
+      echo '{"type":"stream_event","event":{"type":"message_stop"}}'
+      echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+      continue ;;
+    esac`, "")
+}
+
+// Once this machine's interactive Claude Code didn't take an image, an
+// image turn of a conversation whose interactive run waits goes straight
+// to claude -p and is answered. Before, it went to that run, the paste
+// failed there, and, the request already marked unpasted, redoable never
+// asked it again as -p: the client had a 400 (#6814).
+func TestClaudeTUIUnpastedImageTurnSkipsTheWaitingRun(t *testing.T) {
+	h, started := textOnlyHarness(t)
+	h.ask("rules", "first turn")
+	if n := helperStarts(started); n != 1 {
+		t.Fatalf("the interactive mode started %d times, want once", n)
+	}
+	h.s.subscription.unpasted.Store(time.Now().UnixNano())
+	msgs := `{"role":"user","content":"first turn"},{"role":"assistant","content":"ok"},{"role":"user","content":` + imageParts + `}`
+	body := `{"model":"claude-sonnet-5","max_tokens":100,"system":"rules","tools":[{"name":"read","input_schema":{"type":"object"}}],"messages":[` + msgs + `]}`
+	rec := httptest.NewRecorder()
+	var u Usage
+	code, msg := h.s.serveClaudeSubscription(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u)
+	if code != 200 || !strings.Contains(rec.Body.String(), "ok") {
+		t.Fatalf("the image turn wasn't answered: %d %.300s %.300s", code, msg, rec.Body.String())
+	}
+	if n := helperStarts(started); n != 1 {
+		t.Fatalf("the interactive mode started %d times, want once", n)
+	}
+	runs := h.runs()
+	if len(runs) != 2 {
+		t.Fatalf("%d runs, want two: the interactive one, then claude -p for the image: %v", len(runs), runs)
+	}
+	sent := 0
+	for _, log := range runs {
+		if strings.Contains(log, `"type":"image"`) {
+			sent++
+			if strings.Count(log, "\ntold ") != 1 {
+				t.Fatalf("the image went to a run told more than its turn:\n%s", log)
+			}
+		}
+	}
+	if sent != 1 {
+		t.Fatalf("the image went to %d runs, want claude -p's alone: %v", sent, runs)
+	}
+}
+
+// A turn of text alone still goes on in the waiting interactive run, its
+// conversation's earlier image there already.
+func TestClaudeTUIUnpastedTextTurnKeepsTheWaitingRun(t *testing.T) {
+	h, started := tuiHelperHarness(t, "")
+	first := `{"role":"user","content":` + imageParts + `}`
+	askRules(t, h, first)
+	h.s.subscription.unpasted.Store(time.Now().UnixNano())
+	askRules(t, h, first+`,{"role":"assistant","content":"ok"},{"role":"user","content":"second turn"}`)
+	if n := helperStarts(started); n != 1 {
+		t.Fatalf("the interactive mode started %d times, want once", n)
+	}
+	runs := h.runs()
+	if len(runs) != 1 {
+		t.Fatalf("%d runs, want the interactive one alone: %v", len(runs), runs)
+	}
+	for _, log := range runs {
+		if n := strings.Count(log, "\ntold "); n != 2 {
+			t.Fatalf("the interactive run was told %d turns, want both:\n%s", n, log)
+		}
 	}
 }
 

@@ -2232,9 +2232,13 @@ func (b *subscriptionBridge) resume(req *Request, owner string) (*subscriptionRu
 		// prompt suggestion after (bbfatx on X).
 		req.branch = run.branchAt(at, atMsg, owner, since)
 	}
-	if run.tui && (back != "" || urlImages(since) > 0) {
+	if run.tui && (back != "" || urlImages(since) > 0 || req.unpasted && countImages(since) > 0) {
 		// the interactive mode can't be taken back, nor pasted an image
-		// it has no bytes of
+		// it has no bytes of, nor one of a turn that runs as -p for
+		// images (asUnpasted): this machine's didn't take one within
+		// unpastedFor, and there the turn failed, never asked again as
+		// -p, as it is marked unpasted (redoable) (#6814). A turn of
+		// text alone goes on.
 		run.abortFor("the interactive Claude Code can't go on with this turn")
 		return nil, nil
 	}
