@@ -2554,8 +2554,9 @@ turn after an unshelve is. The lead's session file stays the lead's, and
 the branch owns its copy, as an unshelved run owns its session.
 Calls it answered nothing for get a synthetic error result. There is no
 branch with a client's own cache marks, of a `-p` run under Interactive
-only, from a run that was rewound, closed or has no session (Windows and
-WSL keep none on disk), or when the conversation before the reply isn't
+only, from a run that was rewound, closed or has no session (one in WSL,
+or one whose work folder couldn't be made, keeps none on disk; Windows,
+macOS and Linux keep theirs), or when the conversation before the reply isn't
 the one the run answered. Then, and when the cut or the resume fails, the
 run is told the whole conversation as before.
 `TestClaudeCutSessionCopiesAsFarAsTheLine` and
