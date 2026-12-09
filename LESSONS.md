@@ -537,7 +537,12 @@ setting, and TestEveryAgentInLibrary (internal/library) every agent.
   check now also runs where agents are added: internal/agent's
   TestEveryAgentNamedForTheLibrary fails on an agent that targetOf's
   cases and noLibrary both leave unnamed.
-- Seen 3× (2026-11-11, 2026-11-15, 2026-11-17).
+- 12-09: 7e9e7d515a and 7ba8026897 added two QuotaSpan fields, ran
+  chosen internal/provider tests by name, and left that package's own
+  TestQuotaSpanCarriesEveryWindowField red on CI (#9617). Both bodies
+  carry the same run record word for word.
+- Seen 4× (2026-11-11, 2026-11-15, 2026-11-17, 2026-12-09). The rule is
+  acceptance criterion 3 in the code standards ("Run `./...`").
 
 **A byte-for-byte check of a stream allows what the protocol allows,
 and its failure message counts against what it compared.**

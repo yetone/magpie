@@ -85,6 +85,13 @@ listed as not run, never left out.
    and its new reader of Codex's config.toml called toml.Unmarshal.
    internal/edit's TestTOMLReadsGoThroughUnmarshalTOML turned main red on
    ubuntu and macOS until bd94579b3b.
+   Chosen tests inside a package miss that package's guards too. On
+   12-09 7e9e7d515a (#9532) and 7ba8026897 (#9314) added balanceText and
+   marker to QuotaSpan, ran "internal/provider balance, marker and
+   Checkin tests" by name, and pushed with the full suite "queued, not
+   finished". TestQuotaSpanCarriesEveryWindowField, in the same package,
+   reflects over every QuotaSpan field, and was red on ubuntu and macOS
+   CI from 721f0f4ff7 (#9617). A whole package is minutes; run it.
    A guard that keeps being missed gets a twin in the package the change
    runs: internal/gui's TestEveryRouteIsNamedForTheCLI for a new route,
    internal/agent's TestEveryAgentNamedForTheLibrary for a new agent
