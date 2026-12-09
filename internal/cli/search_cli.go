@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 // The web search APIs, from the terminal: magpie search (#419).
@@ -334,7 +335,7 @@ func quotaLine(q gateway.SearchKeyQuota) string {
 	var line string
 	switch {
 	case !q.Known:
-		line = amber.Render("unknown") + muted.Render(" · "+q.Err)
+		line = amber.Render("unknown") + muted.Render(" · "+termsafe.Text(q.Err))
 	case q.Unlimited:
 		line = fmt.Sprintf("%s used · no limit", thousands(q.Used))
 	default:

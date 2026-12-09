@@ -62,3 +62,28 @@ func TestCaptchaSaysThePluginsWhere(t *testing.T) {
 		}
 	}
 }
+
+// A relay's or vendor's check-in message is printed as text: its ESC
+// sequences (OSC 52 sets the clipboard, others the title or the screen)
+// never reach the terminal.
+func TestCheckinMessageCantDriveTheTerminal(t *testing.T) {
+	const evil = "Turnstile \x1b]52;c;cm0gLXJmIH4=\x07 \x1b]0;pwned\x1b\\ \x1b[2J\u009b2J"
+	old := checkinAll
+	t.Cleanup(func() { checkinAll = old })
+	checkinAll = func(context.Context) []provider.WorkBuddyCheckin {
+		return []provider.WorkBuddyCheckin{
+			{User: "ann", By: "relay:any", Outcome: provider.CheckinCaptcha, Msg: evil},
+			{User: "bo", By: "plugin:qoder", Vendor: "Qoder", Outcome: provider.CheckinInactive, Msg: evil},
+			{User: "cy", By: "trae", Outcome: provider.CheckinFailed, Msg: evil},
+		}
+	}
+	out, _ := stdoutOf(t, func() error { return checkinWorkBuddy(false) })
+	if strings.Count(out, "]52;") != 3 {
+		t.Fatalf("not every message was printed, so this tests nothing:\n%q", out)
+	}
+	for _, bad := range []string{"\x1b", "\x07", "\u009b"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("a check-in message put %q on the terminal:\n%q", bad, out)
+		}
+	}
+}

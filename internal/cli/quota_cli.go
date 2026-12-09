@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 const quotaUsage = `usage: magpie quota [<provider>…] [--json]
@@ -206,7 +207,7 @@ func printQuotas(qs []provider.Quota) {
 			line += "  " + actionsCell(q.Actions)
 		}
 		if q.Error != "" {
-			line += "  " + muted.Render(q.Error)
+			line += "  " + muted.Render(termsafe.Text(q.Error))
 		}
 		line += quotaReadingCell(q.AsOf, q.ReadAt, q.Windows)
 		fmt.Println(line)

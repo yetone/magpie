@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 // accountsCmd: `magpie accounts [agent] [--json]`, `magpie accounts add <agent>`,
@@ -349,7 +350,7 @@ func accountsCmd(args []string) error {
 		if r.Lapsed != "" {
 			line += "  " + muted.Render(r.Lapsed)
 		} else if r.Error != "" {
-			line += "  " + muted.Render(r.Error)
+			line += "  " + muted.Render(termsafe.Text(r.Error))
 		}
 		line += quotaReadingCell(r.AsOf, r.ReadAt, r.Windows)
 		fmt.Println(line)
@@ -934,7 +935,7 @@ func importAccounts(args []string) error {
 			}
 			fmt.Println(muted.Render("="), who, muted.Render("· "+why))
 		default:
-			fmt.Println(bold.Render("✗"), who+":", r.Error)
+			fmt.Println(bold.Render("✗"), who+":", termsafe.Text(r.Error))
 		}
 	}
 	if took == 0 {
@@ -1078,7 +1079,7 @@ func refreshAccounts(asJSON bool) error {
 		case r.Renewed:
 			fmt.Println(green.Render("✓"), r.Agent, shownAccount(r.Agent, r.User), muted.Render("renewed"))
 		default:
-			fmt.Println(muted.Render("✗"), r.Agent, shownAccount(r.Agent, r.User), muted.Render(r.Err))
+			fmt.Println(muted.Render("✗"), r.Agent, shownAccount(r.Agent, r.User), muted.Render(termsafe.Text(r.Err)))
 		}
 	}
 	if !asJSON && len(rs) == 0 {
@@ -1184,7 +1185,7 @@ func checkinWorkBuddy(asJSON bool) error {
 			}
 			fmt.Println(muted.Render("·"), r.User, muted.Render(name+" only gives check-in credits to its own app; check in in the "+name+" app"))
 		default:
-			fmt.Println(muted.Render("✗"), r.User, muted.Render(r.Msg))
+			fmt.Println(muted.Render("✗"), r.User, muted.Render(termsafe.Text(r.Msg)))
 		}
 	}
 	if !asJSON && len(rs) == 0 {
@@ -1211,7 +1212,7 @@ var checkinAll = func(ctx context.Context) []provider.WorkBuddyCheckin {
 // relay's is the site's refusal and follows the sentence.
 func captchaWords(r provider.WorkBuddyCheckin) string {
 	where := ": check in in its own app"
-	if strings.HasPrefix(r.By, "plugin:") && strings.TrimSpace(r.Msg) != "" {
+	if strings.HasPrefix(r.By, "plugin:") && checkinWhy(r.Msg) != "" {
 		where = ""
 	}
 	return "asks for a captcha" + where + checkinWhy(r.Msg)
@@ -1220,7 +1221,7 @@ func captchaWords(r provider.WorkBuddyCheckin) string {
 // checkinWhy is why a check-in had nothing to claim, in the vendor's or
 // plugin's own words, set after its label (plugins#304); empty without.
 func checkinWhy(msg string) string {
-	if msg = strings.TrimSpace(msg); msg != "" {
+	if msg = strings.TrimSpace(termsafe.Text(msg)); msg != "" {
 		return " · " + msg
 	}
 	return ""
