@@ -1558,9 +1558,14 @@ func (s *Server) quotas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ?kept=1: what was last read, no vendor asked (magpie statusline,
-	// run on every message, #1997)
-	if r.URL.Query().Get("kept") == "1" {
-		writeJSON(w, 200, map[string]any{"object": "list", "data": scope.quotas(provider.KeptQuotaReport(time.Now()))})
+	// run on every message, #1997); &holds=0 leaves out each window's
+	// whole, a pass over the usage log a status line never shows
+	if q := r.URL.Query(); q.Get("kept") == "1" {
+		report := provider.KeptQuotaReport
+		if q.Get("holds") == "0" {
+			report = provider.KeptQuotaLines
+		}
+		writeJSON(w, 200, map[string]any{"object": "list", "data": scope.quotas(report(time.Now()))})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)

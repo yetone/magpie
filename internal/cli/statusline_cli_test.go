@@ -54,6 +54,11 @@ func statuslineGateway(t *testing.T, now time.Time) *httptest.Server {
 			http.Error(w, "vendor read", 500)
 			return
 		}
+		// each window's whole is a pass over the usage log the line never
+		// shows, and a Codex status line asks every 5 s (EKvan)
+		if r.URL.Query().Get("holds") != "0" {
+			t.Errorf("statusline asked %s: without holds=0 the gateway reckons windows' wholes it never shows", r.URL)
+		}
 		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": quotas})
 	})
 	mux.HandleFunc("GET /v1/magpie/route", func(w http.ResponseWriter, r *http.Request) {

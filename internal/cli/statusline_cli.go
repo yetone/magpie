@@ -78,7 +78,7 @@ func statusline(stdin io.Reader, only []string, base string, now time.Time) stri
 	var quotas struct {
 		Data []provider.Quota `json:"data"`
 	}
-	if !getJSON(client, base+"/v1/magpie/quotas?kept=1", &quotas) {
+	if !getJSON(client, base+"/v1/magpie/quotas?kept=1&holds=0", &quotas) {
 		return ""
 	}
 	model := ""
