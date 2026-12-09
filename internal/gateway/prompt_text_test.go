@@ -118,7 +118,7 @@ func TestPromptTextKeepsOnlyTheLastBodies(t *testing.T) {
 	}
 	total := 0
 	for _, b := range tr.bodies {
-		total += len(b.body)
+		total += b.n
 	}
 	if _, _, ok := tr.keptBodyOf(203); !ok || total > promptBodiesMax {
 		t.Fatalf("kept %d bytes", total)

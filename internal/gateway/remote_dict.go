@@ -227,10 +227,15 @@ func dictMatches(body, dict []byte, at anchors) []dictRun {
 	return runs
 }
 
-// commonPrefix is how many bytes a and b start with alike.
+// commonPrefix is how many bytes a and b start with alike: a block at a
+// time first (bytes.Equal's vector compare), then the block they differ
+// in eight bytes at a time.
 func commonPrefix(a, b []byte) int {
 	n := min(len(a), len(b))
 	i := 0
+	for i+1024 <= n && bytes.Equal(a[i:i+1024], b[i:i+1024]) {
+		i += 1024
+	}
 	for ; i+8 <= n; i += 8 {
 		if x := binary.LittleEndian.Uint64(a[i:]) ^ binary.LittleEndian.Uint64(b[i:]); x != 0 {
 			return i + bits.TrailingZeros64(x)/8
