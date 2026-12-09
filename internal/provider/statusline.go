@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/termsafe"
 )
 
 // StatuslineText is the whole line: "→ model" when the session has one,
@@ -18,7 +20,7 @@ import (
 func StatuslineText(model string, qs []Quota, only []string, now time.Time) string {
 	var parts []string
 	if model != "" {
-		parts = append(parts, "→ "+model)
+		parts = append(parts, "→ "+termsafe.Text(model))
 	}
 	for _, q := range StatuslineCards(qs, only) {
 		parts = append(parts, StatuslineCard(q, now))
@@ -59,7 +61,10 @@ func StatuslineMatches(q Quota, only []string) bool {
 	return false
 }
 
-// StatuslineCard is one account: "claude a@x.com* 5h 62% 7d 41%".
+// StatuslineCard is one account: "claude a@x.com* 5h 62% 7d 41%". What
+// a vendor or plugin said in it (a window's name, its text, a balance's
+// words) is printed into the agent's terminal, so it can't hold a
+// control character (termsafe).
 func StatuslineCard(q Quota, now time.Time) string {
 	name := q.Provider
 	switch {
@@ -91,7 +96,7 @@ func StatuslineCard(q Quota, now time.Time) string {
 			cells = append(cells, fmt.Sprintf("%s %.0f%%", n, w.Used))
 		}
 	}
-	return strings.Join(cells, " ")
+	return termsafe.Text(strings.Join(cells, " "))
 }
 
 // CodexStatuslineCards are the accounts a Codex thread's footer shows
@@ -133,7 +138,7 @@ func CodexStatuslineCard(q Quota, now time.Time) string {
 		if q.Alias != "" {
 			name += " " + q.Alias
 		}
-		return name + " " + q.Balance
+		return termsafe.Text(name + " " + q.Balance)
 	}
 	q.Last = false // one account is shown: no star to tell it apart
 	return StatuslineCard(q, now)

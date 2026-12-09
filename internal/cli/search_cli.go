@@ -341,7 +341,7 @@ func quotaLine(q gateway.SearchKeyQuota) string {
 	default:
 		line = fmt.Sprintf("%s / %s used", thousands(q.Used), thousands(q.Limit))
 		if q.Of == "plan" && q.Plan != "" {
-			line += muted.Render(" (" + q.Plan + " plan)")
+			line += muted.Render(" (" + termsafe.Text(q.Plan) + " plan)")
 		} else if q.Of == "plan" {
 			line += muted.Render(" (plan)")
 		}

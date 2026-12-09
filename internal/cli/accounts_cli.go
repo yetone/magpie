@@ -353,7 +353,9 @@ func accountsCmd(args []string) error {
 			line += "  " + muted.Render(termsafe.Text(r.Error))
 		}
 		line += quotaReadingCell(r.AsOf, r.ReadAt, r.Windows)
-		fmt.Println(line)
+		// a vendor's or plugin's words (a plan, a window's name or text,
+		// a balance) can't drive the terminal; magpie's colours stay
+		fmt.Println(termsafe.Frame(line))
 	}
 	if agyLine != "" {
 		fmt.Println(agyLine)
