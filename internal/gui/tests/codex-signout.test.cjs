@@ -27,7 +27,7 @@ const claude = (logins) => ({
 const one = [{ user: "me@example.com", plan: "PLUS", active: true, on: true }];
 const two = [...one, { user: "work@example.com", plan: "PRO", on: true }];
 
-function serve(lang, logins, posts, refuse, of = codex) {
+function serve(lang, logins, posts, refuse, of = codex, usage) {
   const providers = { providers: [of(logins)], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -38,6 +38,7 @@ function serve(lang, logins, posts, refuse, of = codex) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json(providers);
+    if (url.pathname === "/api/login/usage" && usage) return json(await usage());
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/login/forget") {
@@ -61,7 +62,7 @@ const words = {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     const w = words[lang];
-    const open = async (t, logins, refuse = false, of = codex) => {
+    const open = async (t, logins, refuse = false, of = codex, usage) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 900, height: 760 }, reducedMotion: "reduce" })).newPage();
@@ -70,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       const posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", serve(lang, logins, posts, refuse, of));
+      await page.route("**/*", serve(lang, logins, posts, refuse, of, usage));
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: of === claude ? "Claude" : "Codex" }).first().click();
       await page.locator(".editor .acc").first().waitFor();
@@ -120,6 +121,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "{agent} is signed in to {user} now: sign it in to another of its accounts first (Use on that account), then remove this one",
       ].filter((k) => !I18N.zh[k] || !I18N.ja[k] || !I18N.de[k]));
       assert.deepEqual(missing, [], "every string has its zh, ja and de");
+      assert.deepEqual(errors, []);
+    });
+
+    // #3943: the editor reads its accounts' allowances as it opens
+    // (loginUsageOf), and the read's end drew the editor again
+    // (redrawAccounts, which finds no accounts list under the question and
+    // draws the whole page) over a Sign out asked meanwhile: the question
+    // was gone unanswered and the next Escape drew the editor once more.
+    // The read is held till the question is up, then answered.
+    test(`${engine} ${lang}: the allowances coming in leave the Sign out question up`, async (t) => {
+      let release;
+      const held = new Promise((r) => { release = r; });
+      const meters = { "me@example.com": { plan: "plus", windows: [{ name: "5 hours", used: 10, resetsAt: new Date(Date.now() + 2 * 36e5).toISOString() }] } };
+      const { page, errors, posts } = await open(t, one, false, codex, async () => { await held; return meters; });
+      const row = page.locator(".editor .acc", { hasText: "me@example.com" });
+      assert.ok(await row.locator(".aq .skeleton").count() > 0, "the allowances are still on their way");
+      await more(row);
+      await row.getByRole("button", { name: w.out, exact: true }).click();
+      const ask = page.locator("#modal .forget-ask");
+      await ask.waitFor();
+      const read = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/login/usage");
+      release();
+      await read;
+      await page.waitForFunction(() => loginUsage.codex && !loginUsage.codex.loading && loginUsage.codex.at > 0);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert.equal(await ask.count(), 1, "the question is still up after the allowances came in");
+      assert.equal(await page.locator("#modal .editor .accts").count(), 0, "the editor isn't drawn over the question");
+
+      // one Escape goes back to the editor, with the allowances read meanwhile
+      await page.keyboard.press("Escape");
+      await ask.waitFor({ state: "detached" });
+      await row.locator(".aq .aq-w").first().waitFor();
+      assert.equal(await row.locator(".aq .skeleton").count(), 0, "the allowances are drawn in");
+      assert.equal(await page.evaluate(() => confirmAsk), null, "nothing is left asking");
+
+      // asked again (the ⋯ stays open, as after Cancel above), Sign out
+      // still signs out
+      await row.getByRole("button", { name: w.out, exact: true }).click();
+      await ask.getByRole("button", { name: w.out, exact: true }).click();
+      await ask.waitFor({ state: "detached" });
+      assert.deepEqual(posts, [{ agent: "codex", user: "me@example.com" }]);
       assert.deepEqual(errors, []);
     });
 
