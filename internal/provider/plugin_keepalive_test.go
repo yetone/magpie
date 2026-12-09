@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -260,5 +261,38 @@ func TestKeptSignInsAreTheOnesSwitchedOn(t *testing.T) {
 	}
 	if got := kept(); len(got) != 0 {
 		t.Fatalf("a provider switched off: kept %v", got)
+	}
+}
+
+// A renewal the plugin failed on is logged once, by the host (a warning
+// that says it is tried again, an error only for a refusal), as every
+// renewal's is: the keeper adds no line of its own beside it. Its own
+// line is for a renewal it couldn't ask for at all, and says the sign-in
+// is kept and when it is tried again (plugins#2001: each connection reset
+// through the reporter's proxy was two lines, the keeper's reading as a
+// bug).
+func TestKeeperLogsOnlyWhatTheHostDidnt(t *testing.T) {
+	now := time.Date(2026, 12, 9, 13, 17, 37, 0, time.UTC)
+	due := now.Add(-time.Minute)
+	ins := []pluginSignIn{{ID: "kiro", Key: "kiro", At: due}, {ID: "orcaterm", Key: "orcaterm", At: due}}
+	fakeSignIns(t, &ins, func(s pluginSignIn) (plugin.KeptSignedIn, error) {
+		if s.ID == "kiro" {
+			return plugin.KeptSignedIn{Due: true, Err: "refreshing Kiro's sign-in: ECONNRESET"}, nil
+		}
+		return plugin.KeptSignedIn{}, errNoBun
+	})
+	logs := captureLog(t)
+	var k signInKeeper
+	k.look(context.Background(), now)
+	if len(k.held) != 2 {
+		t.Fatalf("held %v: both failed and are tried again", k.held)
+	}
+	out := logs.String()
+	if strings.Contains(out, "ECONNRESET") || strings.Contains(out, "kiro") {
+		t.Fatalf("the keeper logged a failure the host logs already:\n%s", out)
+	}
+	if n := strings.Count(out, "\n"); n != 1 || !strings.Contains(out, "orcaterm: ") || !strings.Contains(out, errNoBun.Error()) ||
+		!strings.Contains(out, "the sign-in is kept, tried again in 1m0s") {
+		t.Fatalf("a renewal the keeper couldn't ask for: want one line saying it is kept and tried again in 1m0s, got:\n%s", out)
 	}
 }

@@ -3748,6 +3748,14 @@ async function renew(provider, key, a) {
   }
 }
 
+// renewedWhose heads a renewal's line in the log: the plugin, and the
+// provider it renews for (one plugin serves several: qoder's serves
+// qwenwork too).
+function renewedWhose(provider) {
+  const spec = auths().get(provider)?.spec
+  return spec && spec !== provider ? `${spec}: auth.refresh (${provider})` : `${provider}: auth.refresh`
+}
+
 async function renewLocked(provider, key, a, was) {
   // read past authSeen: another host renewed it while this one waited,
   // and its token stands
@@ -3771,13 +3779,22 @@ async function renewLocked(provider, key, a, was) {
     // the token was spent by a host that didn't wait for this one's lock
     // (a magpie from before it) and saved what it got: not signed out
     if (changed(readAuthState().all[key], was)) {
-      send({ event: "log", level: "error", message: `${auths().get(provider)?.spec ?? provider}: auth.refresh: ${e?.message ?? e} (renewed elsewhere meanwhile)` })
+      send({ event: "log", level: "info", message: `${renewedWhose(provider)}: ${e?.message ?? e}; renewed by another magpie meanwhile, nothing is lost` })
       forgetAccount(key)
       return
     }
-    failedRenewal(key, was, e?.signIn === "expired", String(e?.message ?? e))
-    if (e?.signIn === "expired") send({ event: "signIn", provider, account: key, said: "expired" })
-    send({ event: "log", level: "error", message: `${auths().get(provider)?.spec ?? provider}: auth.refresh: ${e?.message ?? e}` })
+    const refused = e?.signIn === "expired"
+    failedRenewal(key, was, refused, String(e?.message ?? e))
+    if (refused) send({ event: "signIn", provider, account: key, said: "expired" })
+    // This is the one line a failed renewal gets, whoever asked for it (a
+    // request, a models or usage read, the background keep-alive, which
+    // logs nothing of its own for it: plugins#2001). Only a refusal is an
+    // error: anything else (a connection reset, a timeout, the vendor's
+    // 5xx) leaves the sign-in as it was, to be renewed on a later try,
+    // and said so it doesn't read as one.
+    send(refused
+      ? { event: "log", level: "error", message: `${renewedWhose(provider)}: ${e?.message ?? e}; refused by the vendor, the account is marked to sign in again` }
+      : { event: "log", level: "warn", message: `${renewedWhose(provider)}: ${e?.message ?? e}; not renewed this time, the sign-in is kept and renewed on a later try` })
     return
   }
   if (!got || typeof got !== "object") {
@@ -3806,7 +3823,7 @@ async function renewLocked(provider, key, a, was) {
     unsaved.set(key, { secret: secretOf(was), fields })
     const why = `saving the renewed sign-in: ${e?.message ?? e}`
     failedRenewal(key, was, false, why)
-    send({ event: "log", level: "error", message: `${auths().get(provider)?.spec ?? provider}: auth.refresh: ${why}` })
+    send({ event: "log", level: "error", message: `${renewedWhose(provider)}: ${why}` })
     return
   }
   unsaved.delete(key)

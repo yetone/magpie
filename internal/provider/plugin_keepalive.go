@@ -27,7 +27,14 @@ package provider
 // later and later (keepAliveBackoff), for that sign-in only, and never
 // marks the account: a renewal that couldn't reach its vendor says
 // nothing about the sign-in. Only the plugin saying the vendor turned it
-// away for good marks it, as a request's renewal does.
+// away for good marks it, as a request's renewal does. The host logs
+// what the plugin's renewal failed on, once, as it does for a request's
+// (a warning that says it is tried again, an error only for a refusal);
+// the keeper adds nothing to that, and logs only a renewal it couldn't
+// ask for (no Bun, a host that didn't answer). It logged its own line
+// beside the host's, "renewing a sign-in nothing used", and a connection
+// reset now and then through a user's proxy read as a bug twice over
+// (plugins#2001).
 
 import (
 	"context"
@@ -154,7 +161,10 @@ func (k *signInKeeper) look(ctx context.Context, now time.Time) time.Duration {
 		c, cancel := context.WithTimeout(ctx, keepAliveRenewWait)
 		r, err := keepPluginSignedIn(c, s)
 		cancel()
-		if err == nil && r.Err != "" {
+		// the plugin's own failure, which the host has logged already,
+		// once, as it logs every renewal's (plugins#2001)
+		told := err == nil && r.Err != ""
+		if told {
 			err = errors.New(r.Err)
 		}
 		hold := func(f keptFailure, d2 time.Duration) {
@@ -172,8 +182,8 @@ func (k *signInKeeper) look(ctx context.Context, now time.Time) time.Duration {
 			f := k.held[d]
 			f.n++
 			hold(f, keepAliveBackoff(f.n))
-			if err != nil && !r.Waiting {
-				log.Printf("%s: renewing a sign-in nothing used: %v (tried again in %s)", s.ID, err, keepAliveBackoff(f.n))
+			if err != nil && !r.Waiting && !told {
+				log.Printf("%s: couldn't renew an idle sign-in ahead of its expiry: %v; the sign-in is kept, tried again in %s", s.ID, err, keepAliveBackoff(f.n))
 			}
 		case !r.Due:
 			// the host reckons it otherwise (a plugin updated to another

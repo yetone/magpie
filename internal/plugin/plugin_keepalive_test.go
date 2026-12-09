@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -182,7 +183,12 @@ func TestKeepSignedInRenewsIdleSignIns(t *testing.T) {
 	}
 
 	// can't be reached: why, not marked, kept as it was, not tried again
-	// at once
+	// at once; logged once, as a warning that says it is kept and tried
+	// again, not as an error (plugins#2001)
+	logs := &syncBuf{}
+	oldLog := log.Writer()
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(oldLog) })
 	k := keep("renewco", down)
 	if !k.Due || k.Renewed || k.Gone || !strings.Contains(k.Err, "can't be reached") {
 		t.Fatalf("down: %+v", k)
@@ -193,6 +199,12 @@ func TestKeepSignedInRenewsIdleSignIns(t *testing.T) {
 	if a := stored(down); a["access"] != "old-down@renew" {
 		t.Fatalf("an account that couldn't renew was changed: %v", a)
 	}
+	const downSaid = "plugin [warn]: "
+	const downWhy = "auth.refresh (renewco): RenewCo can't be reached; not renewed this time, the sign-in is kept and renewed on a later try"
+	waitLogged(t, logs, downWhy)
+	if logs.count(downWhy) != 1 || logs.count(downSaid) != 1 || logs.count("[error]") != 0 {
+		t.Fatalf("a renewal that couldn't reach its vendor: want one warning, got:\n%s", logs.b.String())
+	}
 
 	// turned away for good: gone, and marked
 	if k := keep("renewco", gone); !k.Due || k.Renewed || !k.Gone {
@@ -200,6 +212,12 @@ func TestKeepSignedInRenewsIdleSignIns(t *testing.T) {
 	}
 	if s := waitSaid(t, said); s != "renewco "+gone+" expired" {
 		t.Fatalf("said %q", s)
+	}
+	// a refusal stays an error, and says what to do
+	const goneWhy = "auth.refresh (renewco): RenewCo turned the refresh token away; refused by the vendor, the account is marked to sign in again"
+	waitLogged(t, logs, goneWhy)
+	if logs.count(goneWhy) != 1 || logs.count("plugin [error]: ") != 1 {
+		t.Fatalf("a refused renewal: want one error, got:\n%s", logs.b.String())
 	}
 	select {
 	case s := <-said:
@@ -230,5 +248,14 @@ func TestExpiresOf(t *testing.T) {
 		if got != want || ok != (want > 0) {
 			t.Errorf("expiresOf(%s) = %d, %v; want %d", raw, got, ok, want)
 		}
+	}
+}
+
+// waitLogged waits for the host's log event saying want to be logged: it
+// comes on the host's stream, beside the call's answer.
+func waitLogged(t *testing.T, logs *syncBuf, want string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); logs.count(want) == 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
 	}
 }
