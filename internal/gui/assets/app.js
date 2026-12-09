@@ -18476,7 +18476,7 @@ function checkinRow(q, first, subs) {
         break;
       case "captcha":
         // the vendor wants a captcha, which magpie never solves
-        text = t("Asks for a captcha; check in in its own app") + msg;
+        text = captchaSaid(by, reason);
         break;
       case "own-app":
         // to be done in the vendor's own app, not tried again today;
@@ -22424,6 +22424,17 @@ function ciLines(rs) {
   return [...by].map(([k, us]) => k.replace("\0", us.join(t(", "))));
 }
 
+// captchaSaid: a captcha the vendor asks for, with user's name when given.
+// A plugin's message says where to answer it, and it stands for magpie's
+// "in its own app" (plugins#2220: raccoon names its client and web page
+// and the day's deadline; bailucode its portal). A relay's is the site's
+// own refusal, said after magpie's sentence; with none, the sentence alone.
+function captchaSaid(by, msg, user) {
+  const why = msg?.trim(), own = why && by?.startsWith("plugin:");
+  return t(user == null ? own ? "Asks for a captcha" : "Asks for a captcha; check in in its own app"
+    : own ? "{user} is asked for a captcha" : "{user} is asked for a captcha; check in in the app", { user }) + (why ? " · " + why : "");
+}
+
 // ciWho: a check-in's account by the name the user gave it (name, set by
 // the server as shownOf would), else as its vendor names it
 const ciWho = (r) => r.name || r.user;
@@ -22445,7 +22456,7 @@ function wbCheckinLine(r) {
     case "inactive":
       return t(r.outcome === "inactive" ? "{user}: no check-in event now" : "{user} is not eligible", { user: ciWho(r) }) + (r.msg ? " · " + r.msg : "");
     case "captcha":
-      return t("{user} is asked for a captcha; check in in the app", { user: ciWho(r) });
+      return captchaSaid(r.by, r.msg, ciWho(r));
     case "own-app":
       return r.by === "trae"
         ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: ciWho(r) })

@@ -685,10 +685,10 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>done</code></td><td>今日はチェックイン済み。受け取るものがなく 2xx を返すベンダーは <code>failed</code> ではなく <code>done</code> です。</td></tr>
       <tr><td><code>ineligible</code></td><td>このアカウントは参加できない。</td></tr>
       <tr><td><code>inactive</code></td><td>チェックインが実施されていない。</td></tr>
-      <tr><td><code>captcha</code></td><td>ベンダーが CAPTCHA を求めている。解かないでください：ユーザーがベンダー自身のアプリでチェックインします。</td></tr>
+      <tr><td><code>captcha</code></td><td>ベンダーが CAPTCHA を求めている。解かないでください：ユーザーが自分で答えます。どこで答えるか（アプリやページ、期限）を <code>message</code> に書くと、magpie は「公式アプリでチェックインしてください」の代わりにそれを表示します。</td></tr>
       <tr><td><code>failed</code></td><td>うまくいかなかった。magpie はその日のうちにもう一度試します。</td></tr>
     </table></div>
-    <p><code>streak</code> は連続日数、<code>message</code> はそのまま表示されます。例外を投げた hook や、上の表にない outcome を返したものは <code>failed</code> です。アカウントのスコープで実行されるので、<code>client.auth.set</code> で更新したトークンはそのアカウントに保存されます。</p>
+    <p><code>streak</code> は連続日数、<code>message</code> はプレーンテキストとして 300 文字までそのまま表示されます。例外を投げた hook や、上の表にない outcome を返したものは <code>failed</code> です。アカウントのスコープで実行されるので、<code>client.auth.set</code> で更新したトークンはそのアカウントに保存されます。</p>
 
     <h2 id="card-actions"><a class="anchor" href="#card-actions">カードのアクション</a></h2>
     <p>アカウントの使用量カードには、プラグイン独自のボタンを付けられます。たとえばベンダーの貯めたリセットを 1 回使う、ベンダーのチャージページを開く、などです。<code>auth.usage</code> が <code>actions</code> でそれを示し、magpie 独自の hook である <code>auth.action</code>（OpenCode は無視します）が、ユーザーのクリックでひとつを実行します。magpie はそれを自分のカードのボタンと同じ場所に表示します：使用量ページ、メニューバーのパネル、ターミナルの使用量ページ（<kbd>a</kbd>）、そして <code>magpie quota action &lt;provider&gt;[/&lt;account&gt;] [&lt;id&gt;]</code>。アクションはユーザーのクリックでだけ実行され、タイマーや使用量の読み取り、リクエストで実行されることはありません。</p>

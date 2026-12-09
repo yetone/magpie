@@ -1345,7 +1345,12 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 	case provider.CheckinInactive:
 		return who + ": " + tr("no check-in event now") + checkinWhy(r)
 	case provider.CheckinCaptcha:
-		return trf("%s asks for a captcha: check in in its own app", who)
+		// a plugin's message says where to answer it, in place of
+		// magpie's "in its own app" (plugins#2220); a relay's follows it
+		if pluginSaysWhere(r) {
+			return trf("%s asks for a captcha", who) + checkinWhy(r)
+		}
+		return trf("%s asks for a captcha: check in in its own app", who) + checkinWhy(r)
 	case provider.CheckinOwnApp:
 		return who + ": " + ownAppWords(r)
 	}
@@ -1358,10 +1363,11 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 
 // checkinWhy is why an inactive or ineligible check-in had nothing to
 // claim, in the vendor's or plugin's own words, set after its label: a
-// bare "no check-in event now" left the user guessing (plugins#304).
+// bare "no check-in event now" left the user guessing (plugins#304). A
+// captcha's says where to answer it (plugins#2220).
 func checkinWhy(r provider.WorkBuddyCheckin) string {
 	switch r.Outcome {
-	case provider.CheckinInactive, provider.CheckinIneligible:
+	case provider.CheckinInactive, provider.CheckinIneligible, provider.CheckinCaptcha:
 		if m := strings.TrimSpace(r.Msg); m != "" {
 			return " · " + m
 		}
@@ -1405,6 +1411,13 @@ func ownAppWords(r provider.WorkBuddyCheckin) string {
 	return trf("%[1]s only gives check-in credits to its own app; check in in the %[1]s app", name)
 }
 
+// pluginSaysWhere is a captcha whose plugin said where to answer it:
+// raccoon's daily claim names its client, its web page and the day's
+// deadline (plugins#2220). A relay's words are the site's refusal.
+func pluginSaysWhere(r provider.WorkBuddyCheckin) bool {
+	return r.Outcome == provider.CheckinCaptcha && strings.HasPrefix(r.By, "plugin:") && strings.TrimSpace(r.Msg) != ""
+}
+
 // whyHint points an inactive or ineligible check-in's line to c when its
 // answer says why: c asks again and says the reason.
 func whyHint(r provider.WorkBuddyCheckin) string {
@@ -1446,6 +1459,10 @@ func checkinCell(q provider.SubscriptionQuota, now time.Time) string {
 	case provider.CheckinInactive:
 		return sMuted.Render(tr("签到 no event now") + whyHint(*r))
 	case provider.CheckinCaptcha:
+		if pluginSaysWhere(*r) {
+			// where, in the plugin's words, is long: c says it
+			return sMuted.Render(tr("签到 needs a captcha") + whyHint(*r))
+		}
 		return sMuted.Render(tr("签到 needs a captcha · check in in its app"))
 	case provider.CheckinOwnApp:
 		if r.By == "trae" {

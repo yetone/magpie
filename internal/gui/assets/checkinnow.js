@@ -103,7 +103,7 @@ function checkinNowLine(r, who) {
     case "inactive":
       return { text: t("{user}: no check-in event now", { user: who }) + why };
     case "captcha":
-      return { text: t("{user} is asked for a captcha; check in in the app", { user: who }) };
+      return { text: captchaSaid(r.by, r.msg, who) };
     case "own-app":
       return { text: r.by === "trae"
         ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: who })

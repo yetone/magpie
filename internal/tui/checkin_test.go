@@ -201,7 +201,8 @@ func TestTUIChecksPluginsIn(t *testing.T) {
 	})
 	m := press(t, usagePage, "c")
 	wantFlash(t, m, true, "FakeCo a@x")
-	wantFlash(t, m, true, "FakeCo b@x asks for a captcha: check in in its own app")
+	// the plugin's message says where, in place of "in its own app" (plugins#2220)
+	wantFlash(t, m, true, "FakeCo b@x asks for a captcha · slide the puzzle")
 	if *calls != 1 {
 		t.Fatalf("checked in %d times", *calls)
 	}

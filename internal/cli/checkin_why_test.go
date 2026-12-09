@@ -41,3 +41,24 @@ func TestCheckinSaysWhyNoneWasOffered(t *testing.T) {
 		}
 	}
 }
+
+// plugins#2220: `magpie accounts checkin` says a captcha's plugin message
+// in place of "in its own app": raccoon's names its client, its web page
+// and the day's deadline. A relay's follows the sentence; none reads as
+// before.
+func TestCaptchaSaysThePluginsWhere(t *testing.T) {
+	const hint = "今日每日积分待领取：请在今天 24:00 前到小浣熊客户端或网页版（https://xiaohuanxiong.com/work）「资源用量 › 积分明细」点「每日积分领取」，完成验证后到账"
+	for _, c := range []struct {
+		r    provider.WorkBuddyCheckin
+		want string
+	}{
+		{provider.WorkBuddyCheckin{By: "plugin:raccoon", Outcome: provider.CheckinCaptcha, Msg: hint}, "asks for a captcha · " + hint},
+		{provider.WorkBuddyCheckin{By: "relay:any", Outcome: provider.CheckinCaptcha, Msg: "Turnstile token is empty"}, "asks for a captcha: check in in its own app · Turnstile token is empty"},
+		{provider.WorkBuddyCheckin{By: "plugin:raccoon", Outcome: provider.CheckinCaptcha}, "asks for a captcha: check in in its own app"},
+		{provider.WorkBuddyCheckin{By: "plugin:raccoon", Outcome: provider.CheckinCaptcha, Msg: " \n "}, "asks for a captcha: check in in its own app"},
+	} {
+		if got := captchaWords(c.r); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.r, got, c.want)
+		}
+	}
+}

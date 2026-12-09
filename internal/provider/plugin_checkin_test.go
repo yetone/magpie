@@ -922,3 +922,27 @@ func TestLoginCheckinsPressOneAccount(t *testing.T) {
 		t.Fatalf("codex: %+v", q)
 	}
 }
+
+// plugins#2220: a captcha's message is said beside the outcome, in place
+// of magpie's "in its own app", so the host holds it to an action
+// message's 300 characters, as plain text: a plugin can't fill the card.
+func TestPluginCheckinMessageHeldToAnActions(t *testing.T) {
+	pluginCheckinSandbox(t, "ck-captcha-long")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s := settings.Load()
+	s.PluginCheckins = map[string]bool{"fakeco": true}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, beijing)
+	loop := pluginCheckiner{now: func() time.Time { return now }, only: func(id string) bool { return PluginCheckinOn(settings.Load(), id) }}
+	rs := loop.checkinNow(ctx, false)
+	if len(rs) != 1 || rs[0].Outcome != CheckinCaptcha || rs[0].By != "plugin:fakeco" {
+		t.Fatalf("answers: %+v", rs)
+	}
+	want := strings.Repeat("claim it at https://example.test/claim ", 20)[:300]
+	if rs[0].Msg != want {
+		t.Fatalf("message (%d characters): %q, want its first 300", len(rs[0].Msg), rs[0].Msg)
+	}
+}

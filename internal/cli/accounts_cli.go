@@ -1170,7 +1170,7 @@ func checkinWorkBuddy(asJSON bool) error {
 		case provider.CheckinInactive:
 			fmt.Println(muted.Render("·"), r.User, muted.Render("no check-in event now"+checkinWhy(r.Msg)+later))
 		case provider.CheckinCaptcha:
-			fmt.Println(muted.Render("·"), r.User, muted.Render(strings.TrimSpace("asks for a captcha: check in in its own app "+r.Msg)))
+			fmt.Println(muted.Render("·"), r.User, muted.Render(captchaWords(r)))
 		case provider.CheckinOwnApp:
 			// Trae CN's 9074 (#808): Trae CN refused the claim (#1920);
 			// WorkBuddy's check-in answered 401 while the sign-in works
@@ -1203,6 +1203,18 @@ var checkinAll = func(ctx context.Context) []provider.WorkBuddyCheckin {
 	rs = append(rs, provider.CheckInMiniMax(ctx)...)
 	rs = append(rs, provider.CheckInQoder(ctx)...)
 	return append(rs, provider.CheckInPlugins(ctx)...)
+}
+
+// captchaWords is a captcha the vendor asks for. A plugin's message says
+// where to answer it and stands for "in its own app" (plugins#2220:
+// raccoon names its client, its web page and the day's deadline); a
+// relay's is the site's refusal and follows the sentence.
+func captchaWords(r provider.WorkBuddyCheckin) string {
+	where := ": check in in its own app"
+	if strings.HasPrefix(r.By, "plugin:") && strings.TrimSpace(r.Msg) != "" {
+		where = ""
+	}
+	return "asks for a captcha" + where + checkinWhy(r.Msg)
 }
 
 // checkinWhy is why a check-in had nothing to claim, in the vendor's or

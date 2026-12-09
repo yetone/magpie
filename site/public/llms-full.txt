@@ -11921,10 +11921,10 @@ It answers `{ outcome, credit?, streak?, message? }`:
 | `done` | Checked in already today. A vendor that answers 2xx with nothing left to claim is `done`, not `failed`. |
 | `ineligible` | The account can’t take part. |
 | `inactive` | No check-in is running. |
-| `captcha` | The vendor asks for a captcha. Never solve it: the user checks in in the vendor’s own app. |
+| `captcha` | The vendor asks for a captcha. Never solve it: the user answers it. Say where in `message` (the app or page, and by when); magpie shows it in place of “check in in its own app”. |
 | `failed` | It didn’t work. magpie asks again later that day. |
 
-`streak` is the days in a row, and `message` is shown as it is. A hook that throws, or answers no outcome above, is `failed`. It runs in the account’s scope, so a token it renews with `client.auth.set` is saved to that account.
+`streak` is the days in a row, and `message` is shown as it is, as plain text, up to 300 characters. A hook that throws, or answers no outcome above, is `failed`. It runs in the account’s scope, so a token it renews with `client.auth.set` is saved to that account.
 
 ## Card actions
 

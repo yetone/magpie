@@ -4078,7 +4078,9 @@ async function checkinOf(provider, account) {
   }
   if (["expired", "kept", "renewed"].includes(r.signIn)) send({ event: "signIn", provider, account: key, said: r.signIn })
   const num = (v) => (typeof v === "number" && isFinite(v) ? Math.max(0, v) : 0)
-  const message = typeof r.message === "string" ? r.message : ""
+  // shown to the user as plain text beside the outcome (a captcha's says
+  // where to answer it, plugins#2220), so held to an action's 300
+  const message = typeof r.message === "string" ? r.message.slice(0, 300) : ""
   // a time that doesn't read is not told
   const t = typeof r.until === "number" ? r.until : typeof r.until === "string" ? Date.parse(r.until) : NaN
   const until = Number.isFinite(t) && t > 0 ? new Date(t).toISOString() : ""

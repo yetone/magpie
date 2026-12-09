@@ -39,3 +39,34 @@ func TestCheckinSaysWhyNoneWasOffered(t *testing.T) {
 		t.Errorf("no reason cell: %q", c)
 	}
 }
+
+// plugins#2220: raccoon answers a daily claim behind a captcha with where
+// to take it (its client, its web page, by 24:00). c says the plugin's
+// words in place of magpie's "in its own app", and the account's line
+// points to c for them; a relay's words follow magpie's sentence, and a
+// captcha with none reads as before.
+func TestCaptchaSaysThePluginsWhere(t *testing.T) {
+	const hint = "今日每日积分待领取：请在今天 24:00 前到小浣熊客户端或网页版（https://xiaohuanxiong.com/work）「资源用量 › 积分明细」点「每日积分领取」，完成验证后到账"
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	day := provider.CheckinDay(now)
+	r := provider.WorkBuddyCheckin{User: "zey", By: "plugin:raccoon", Vendor: "Raccoon", Day: day, Outcome: provider.CheckinCaptcha, Msg: hint}
+	if w := checkinWords(r); w != "Raccoon zey asks for a captcha · "+hint {
+		t.Errorf("plugin's captcha: %q", w)
+	}
+	if c := checkinCell(provider.SubscriptionQuota{Checkins: true, Checkin: &r}, now); !strings.Contains(c, "needs a captcha · c says why") || strings.Contains(c, "its app") {
+		t.Errorf("plugin's captcha cell: %q", c)
+	}
+	relay := provider.WorkBuddyCheckin{User: "kim", By: "relay:any", Vendor: "AnyRelay", Day: day, Outcome: provider.CheckinCaptcha, Msg: "Turnstile token is empty"}
+	if w := checkinWords(relay); !strings.HasSuffix(w, "asks for a captcha: check in in its own app · Turnstile token is empty") {
+		t.Errorf("relay's captcha: %q", w)
+	}
+	for _, msg := range []string{"", " \n "} {
+		r.Msg = msg
+		if w := checkinWords(r); w != "Raccoon zey asks for a captcha: check in in its own app" {
+			t.Errorf("no message %q: %q", msg, w)
+		}
+		if c := checkinCell(provider.SubscriptionQuota{Checkins: true, Checkin: &r}, now); !strings.Contains(c, "needs a captcha · check in in its app") {
+			t.Errorf("no message %q cell: %q", msg, c)
+		}
+	}
+}

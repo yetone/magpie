@@ -75,7 +75,7 @@ function serve(lang, asked, more = [], gateway = false) {
   const settings = { theme: "light", lang, quotaLeft: false, currency: "usd", pluginCheckins: { fakeco: false }, web: true, gatewayOn: gateway,
     checkinPlugins: [{ id: "fakeco", name: "FakeCo", on: false, checkins: [
       { user: "ann", by: "plugin:fakeco", vendor: "FakeCo", day: today, outcome: "claimed", credit: 50, streak: 3 },
-      { user: "bob", by: "plugin:fakeco", vendor: "FakeCo", day: today, outcome: "captcha" },
+      { user: "bob", by: "plugin:fakeco", vendor: "FakeCo", day: today, outcome: "captcha", msg: "slide the puzzle" },
     ] }, ...more] };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -110,13 +110,44 @@ function serve(lang, asked, more = [], gateway = false) {
   };
 }
 
+// a captcha's plugin message says where to answer it, and stands for
+// magpie's "in its own app" on the card and in the editor (plugins#2220)
 const words = {
-  en: { done: "Checked in today +50 · 3-day streak", captcha: "Asks for a captcha; check in in its own app · slide the puzzle", auto: "Auto check-in", sub: /FakeCo plugin check each signed-in account.*bob is asked for a captcha/ },
-  zh: { done: "今日已签到 +50 · 连续 3 天", captcha: "需要验证码，请在它自己的 App 里签到 · slide the puzzle", auto: "自动签到", sub: /FakeCo 插件.*bob 需要验证码/ },
-  "zh-TW": { captcha: "需要驗證碼，請在它自己的 App 裡簽到 · slide the puzzle", sub: /FakeCo 外掛.*bob 需要驗證碼/ },
-  ja: { captcha: "CAPTCHA が必要です。公式アプリでチェックインしてください · slide the puzzle", sub: /FakeCo プラグイン.*bob は CAPTCHA が必要です/ },
-  de: { captcha: "Verlangt ein Captcha; in der eigenen App einchecken · slide the puzzle", sub: /FakeCo-Plugin.*bob soll ein Captcha lösen/ },
+  en: { done: "Checked in today +50 · 3-day streak", captcha: "Asks for a captcha · slide the puzzle", auto: "Auto check-in", sub: /FakeCo plugin check each signed-in account.*bob is asked for a captcha · slide the puzzle/ },
+  zh: { done: "今日已签到 +50 · 连续 3 天", captcha: "需要验证码 · slide the puzzle", auto: "自动签到", sub: /FakeCo 插件.*bob 需要验证码 · slide the puzzle/ },
+  "zh-TW": { captcha: "需要驗證碼 · slide the puzzle", sub: /FakeCo 外掛.*bob 需要驗證碼 · slide the puzzle/ },
+  ja: { captcha: "CAPTCHA が必要です · slide the puzzle", sub: /FakeCo プラグイン.*bob は CAPTCHA が必要です · slide the puzzle/ },
+  de: { captcha: "Verlangt ein Captcha · slide the puzzle", sub: /FakeCo-Plugin.*bob soll ein Captcha lösen · slide the puzzle/ },
 };
+
+// plugins#2220: raccoon answers a daily claim behind a captcha with where
+// to take it (its client, its web page, by 24:00). Every line that says a
+// captcha says the plugin's message in place of magpie's "in its own app":
+// the card, Settings' lines, and Check in now's answer; a relay's message
+// is the site's refusal and follows magpie's sentence; with none, magpie's
+// sentence alone.
+test("a captcha says the plugin's own message wherever it is said", async () => {
+  const app = await fs.readFile(path.join(assets, "app.js"), "utf8");
+  const now = await fs.readFile(path.join(assets, "checkinnow.js"), "utf8");
+  const fn = (src, name) => src.match(new RegExp(`\\nfunction ${name}\\([\\s\\S]*?\\n\\}`))[0];
+  const hint = "今日每日积分待领取：请在今天 24:00 前到小浣熊客户端或网页版（https://xiaohuanxiong.com/work）「资源用量 › 积分明细」点「每日积分领取」，完成验证后到账";
+  const t = (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v[n]);
+  const ctx = { t, checkinVendorName: (r) => r.vendor };
+  vm.runInNewContext([fn(app, "captchaSaid"), fn(now, "checkinNowLine"), "this.captchaSaid = captchaSaid; this.checkinNowLine = checkinNowLine;"].join("\n"), ctx);
+  const plugin = { outcome: "captcha", by: "plugin:raccoon", vendor: "Raccoon", msg: hint };
+  assert.equal(ctx.captchaSaid(plugin.by, plugin.msg), "Asks for a captcha · " + hint, "the card");
+  assert.equal(ctx.captchaSaid(plugin.by, plugin.msg, "ann"), "ann is asked for a captcha · " + hint, "Settings' line");
+  assert.equal(ctx.checkinNowLine(plugin, "ann").text, "ann is asked for a captcha · " + hint, "Check in now");
+  assert.equal(ctx.checkinNowLine(plugin, "ann").bad, undefined, "a captcha isn't a failure");
+  // no message, or only blanks: magpie's sentence
+  for (const msg of [undefined, "", "  \n"]) {
+    assert.equal(ctx.captchaSaid("plugin:raccoon", msg), "Asks for a captcha; check in in its own app");
+    assert.equal(ctx.checkinNowLine({ ...plugin, msg }, "ann").text, "ann is asked for a captcha; check in in the app");
+  }
+  // a relay's message follows magpie's sentence, as the card always said it
+  assert.equal(ctx.captchaSaid("relay:any", "Turnstile token is empty"), "Asks for a captcha; check in in its own app · Turnstile token is empty");
+  assert.equal(ctx.checkinNowLine({ outcome: "captcha", by: "relay:any", msg: "Turnstile token is empty" }, "ann").text, "ann is asked for a captcha; check in in the app · Turnstile token is empty");
+});
 
 const scrolls = (page) => page.evaluate(() => [scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)].join(","));
 

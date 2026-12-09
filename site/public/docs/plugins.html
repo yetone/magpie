@@ -685,10 +685,10 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>done</code></td><td>Checked in already today. A vendor that answers 2xx with nothing left to claim is <code>done</code>, not <code>failed</code>.</td></tr>
       <tr><td><code>ineligible</code></td><td>The account can’t take part.</td></tr>
       <tr><td><code>inactive</code></td><td>No check-in is running.</td></tr>
-      <tr><td><code>captcha</code></td><td>The vendor asks for a captcha. Never solve it: the user checks in in the vendor’s own app.</td></tr>
+      <tr><td><code>captcha</code></td><td>The vendor asks for a captcha. Never solve it: the user answers it. Say where in <code>message</code> (the app or page, and by when); magpie shows it in place of “check in in its own app”.</td></tr>
       <tr><td><code>failed</code></td><td>It didn’t work. magpie asks again later that day.</td></tr>
     </table></div>
-    <p><code>streak</code> is the days in a row, and <code>message</code> is shown as it is. A hook that throws, or answers no outcome above, is <code>failed</code>. It runs in the account’s scope, so a token it renews with <code>client.auth.set</code> is saved to that account.</p>
+    <p><code>streak</code> is the days in a row, and <code>message</code> is shown as it is, as plain text, up to 300 characters. A hook that throws, or answers no outcome above, is <code>failed</code>. It runs in the account’s scope, so a token it renews with <code>client.auth.set</code> is saved to that account.</p>
 
     <h2 id="card-actions"><a class="anchor" href="#card-actions">Card actions</a></h2>
     <p>An account’s usage card can carry buttons of the plugin’s own: use one of the vendor’s banked resets, say, or open the vendor’s top-up page. <code>auth.usage</code> names them in <code>actions</code>, and <code>auth.action</code>, magpie’s own hook (OpenCode ignores it), runs one when the user clicks it. magpie shows them where its own cards’ buttons are: on the Usage page, in the menu bar panel, on the terminal’s Usage page (<kbd>a</kbd>) and in <code>magpie quota action &lt;provider&gt;[/&lt;account&gt;] [&lt;id&gt;]</code>. An action runs only on the user’s click, never on a timer, a reading or a request.</p>

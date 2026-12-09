@@ -519,6 +519,8 @@ export const FakePlugin = async ({ client, magpie }) => ({
                 return { outcome: "done", credit: 50 }
               case "ck-captcha":
                 return { outcome: "captcha", message: "slide the puzzle" }
+              case "ck-captcha-long":
+                return { outcome: "captcha", message: "claim it at https://example.test/claim ".repeat(20) }
               case "ck-throw":
                 throw new Error("FakeCo's check-in is down")
               case "ck-expired":
