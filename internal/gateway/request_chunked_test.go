@@ -16,12 +16,21 @@ func TestRequestBodyChunksCopiedOnce(t *testing.T) {
 	}
 	sent := bytes.Repeat([]byte("0123456789abcdef"), (2*sizedReadFirst+5_000)/16)
 	for _, declared := range []int64{-1, 0, int64(len(sent))} {
-		readSized(&chunked{sent, 32 << 10}, declared) // the pool fills
-		var got []byte
-		var err error
-		n := allocated(func() { got, err = readSized(&chunked{sent, 32 << 10}, declared) })
-		if err != nil || !bytes.Equal(got, sent) || cap(got) != len(got) {
-			t.Fatalf("declared %d: read %d bytes (cap %d), %v", declared, len(got), cap(got), err)
+		// The least of three reads: a GC empties the pool into its victim
+		// cache and a second one empties that. allocated runs one, and the
+		// idle trims (FreeOSMemory) of the package's earlier tests can run
+		// another between the fill and the read, so the chunks are made
+		// again (Windows: 4,275,280 bytes for a 2,102,144-byte body). A read
+		// that copies more than once does it on every try.
+		n := uint64(1<<64 - 1)
+		for range 3 {
+			readSized(&chunked{sent, 32 << 10}, declared) // the pool fills
+			var got []byte
+			var err error
+			n = min(n, allocated(func() { got, err = readSized(&chunked{sent, 32 << 10}, declared) }))
+			if err != nil || !bytes.Equal(got, sent) || cap(got) != len(got) {
+				t.Fatalf("declared %d: read %d bytes (cap %d), %v", declared, len(got), cap(got), err)
+			}
 		}
 		if limit := uint64(len(sent))*11/10 + 64<<10; n > limit {
 			t.Fatalf("declared %d: a %d-byte body allocated %d bytes to read", declared, len(sent), n)
