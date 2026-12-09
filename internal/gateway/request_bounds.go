@@ -294,49 +294,78 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 // this, or twice what it sent.
 const sizedReadFirst = 1 << 20
 
-// readSized reads r to its end into a slice the size the client declared,
-// when it declared one (declared > 0): io.ReadAll reads into chunks and
-// copies them into a slice of their sum, two copies of every body, and an
-// agent sends its whole conversation, ~1 MB, on every turn (yg6888 on X:
-// ~1 GB). Content-Length is not trusted for the allocation: room grows by
-// doubling, from sizedReadFirst, up to what was declared, and straight to
-// it once that is within a quarter, so an honest body of 1 MB or less is
-// read into one slice of its own size, and a larger one into a final slice
-// of its own size, with at most 2.6 times the body allocated in all (a
-// doubling that fell just short of it made that 3). A body shorter than it
-// said is held in at most two and a half times what it sent. A body longer
-// than it said reads on, as io.ReadAll would. The error is io.ReadAll's: nil at io.EOF.
-func readSized(r io.Reader, declared int64) ([]byte, error) {
-	if declared <= 0 {
-		return io.ReadAll(r)
+// bodyChunkSize is the piece a body without a length it can be held to is
+// read in; bodyChunksKept of them a read goes back to bodyChunks, so a
+// rare huge body doesn't keep its size pooled.
+const (
+	bodyChunkSize  = 64 << 10
+	bodyChunksKept = 64
+)
+
+var bodyChunks = sync.Pool{New: func() any { b := make([]byte, bodyChunkSize); return &b }}
+
+// readChunked reads r to its end into pooled chunks, then copies them once
+// into a slice of what came.
+func readChunked(r io.Reader) ([]byte, error) {
+	var room [32]*[]byte
+	chunks := room[:0]
+	n := 0 // bytes in the last chunk
+	var err error
+	for err == nil {
+		c := bodyChunks.Get().(*[]byte)
+		chunks = append(chunks, c)
+		for n = 0; n < len(*c) && err == nil; {
+			var k int
+			k, err = r.Read((*c)[n:])
+			n += k
+		}
 	}
-	b := make([]byte, 0, min(declared, sizedReadFirst))
+	out := make([]byte, (len(chunks)-1)*bodyChunkSize+n)
+	at := 0
+	for i, c := range chunks {
+		at += copy(out[at:], *c)
+		if i < bodyChunksKept {
+			bodyChunks.Put(c)
+		}
+	}
+	if err == io.EOF {
+		err = nil
+	}
+	return out, err
+}
+
+// readSized reads r to its end into a slice of the body's own size: an
+// agent sends its whole conversation, ~1 MB or more, on every turn
+// (yg6888 on X: ~1 GB). A body declared at sizedReadFirst or less is read
+// into a slice the size it declared. Any other (larger, or with no length
+// it can be held to: Codex sends its turns zstd-encoded) is read into
+// pooled chunks, which go back to the pool, and copied once into a slice
+// of what came: io.ReadAll grew one slice and copied it at each step,
+// ~3 times a 2 MB body allocated, and a doubling up to a large declared
+// length 1.5 to 2.6 times. Content-Length is not trusted for the
+// allocation: a body shorter than it said is held at what it sent, and
+// one longer reads on, as io.ReadAll would. The error is io.ReadAll's:
+// nil at io.EOF.
+func readSized(r io.Reader, declared int64) ([]byte, error) {
+	if declared <= 0 || declared > sizedReadFirst {
+		return readChunked(r)
+	}
+	b := make([]byte, 0, declared)
 	for {
 		if len(b) == cap(b) {
-			if int64(len(b)) >= declared {
-				// all it said has come: look for its end before growing
-				var probe [512]byte
-				n, err := r.Read(probe[:])
-				if n > 0 {
-					b = append(b, probe[:n]...)
-				}
-				if err == io.EOF {
-					return b, nil
-				}
-				if err != nil {
-					return b, err
-				}
-				continue
+			// all it said has come: look for its end before growing
+			var probe [512]byte
+			n, err := r.Read(probe[:])
+			if n > 0 {
+				b = append(b, probe[:n]...)
 			}
-			next := min(int64(cap(b))*2, declared)
-			if declared-next < next/4 {
-				// within a quarter of what it said: a doubling that
-				// fell just short would copy the whole body again for
-				// its last few bytes (a 516 MB turn read into 512 MB,
-				// then all of it into 516 MB, #5281)
-				next = declared
+			if err == io.EOF {
+				return b, nil
 			}
-			b = append(make([]byte, 0, next), b...)
+			if err != nil {
+				return b, err
+			}
+			continue
 		}
 		n, err := r.Read(b[len(b):cap(b)])
 		b = b[:len(b)+n]
