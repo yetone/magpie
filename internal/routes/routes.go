@@ -81,7 +81,8 @@ type Seat struct {
 	// Credits: an account that goes on past its allowance on its credits:
 	// a Codex account let spend them, or a plugin's whose plugin says so
 	// (a Kiro trial's). All but used up, it goes before those used up with
-	// nothing to go on with.
+	// nothing to go on with, and at 100% after those still under it
+	// (spentFirst).
 	Credits bool
 	// Trial: its credits cost nothing to spend, a plugin's own trial
 	// credits (a Kiro month used up with a trial left), not bought ones a

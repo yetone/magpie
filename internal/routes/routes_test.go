@@ -242,21 +242,32 @@ func TestWeighted(t *testing.T) {
 	}
 }
 
-// Of those all but used up, one that goes on on its credits (a Codex
-// account holding them) goes before those with nothing left, though it
-// has used more, in Smart, Use before expiry and Least used alike; still after
-// every one with room or running low, its allowance spent before its
-// credits are.
+// Of those all but used up, one at 98-99% goes first: it still has
+// some of its allowance, which costs nothing more, while one at 100%
+// that goes on on its credits (a Codex account holding them) spends
+// them on every request (#8141). The one on its credits goes next,
+// before one at 100% with nothing left, in Smart, Use before expiry,
+// Least used and Free quota by expiry alike; all after every one with
+// room or running low. Of those under 100%, one holding credits goes
+// first, as before. One set to spend its credits before another account
+// (Seat.First) keeps its place ahead of one at 98% at 100% too, and so
+// ahead of another at 100% on its credits, whatever magpie sent each.
 func TestCreditsFirstOfTheSpent(t *testing.T) {
 	s := []Seat{
-		{Key: "spent", Used: 98},
+		{Key: "none", Used: 100},
 		{Key: "credits", Used: 100, Credits: true},
+		{Key: "edge", Used: 98},
+		{Key: "edge-credits", Used: 99, Credits: true},
 		{Key: "low", Used: 92, Credits: true},
 		{Key: "fine", Used: 20},
 	}
-	for name, st := range map[string]Strategy{"smart": Smart, "pace": Pace, "least used": LeastUsed} {
-		if got := keys(s, Apply(st, "p", s)); !slices.Equal(got, []string{"fine", "low", "credits", "spent"}) {
+	first := []Seat{{Key: "credits", Used: 100, Credits: true}, {Key: "edge", Used: 98}, {Key: "first", Used: 100, Credits: true, First: true, Tokens: 5}}
+	for name, st := range map[string]Strategy{"smart": Smart, "pace": Pace, "least used": LeastUsed, "free by expiry": FreeExpiring} {
+		if got := keys(s, Apply(st, "p", s)); !slices.Equal(got, []string{"fine", "low", "edge-credits", "edge", "credits", "none"}) {
 			t.Errorf("%s: %v", name, got)
+		}
+		if got := keys(first, Apply(st, "p", first)); !slices.Equal(got, []string{"first", "edge", "credits"}) {
+			t.Errorf("%s, set to spend credits first: %v", name, got)
 		}
 	}
 }
