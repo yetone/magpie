@@ -11,7 +11,8 @@ package agent
 // A provider of the user's own is an entry of models.providers
 // (src/config/zod-schema.core.ts, ModelProviderSchema): a baseUrl, an
 // apiKey, an api (openai-completions is OpenAI's chat completions) and its
-// models, each an id and a name, with input, reasoning and contextWindow
+// models, each an id and a name (shown beside the ref, openClawWant), with
+// input, reasoning and contextWindow
 // (ModelDefinitionSchema). The schema is strict: a key OpenClaw doesn't
 // know makes the file invalid, so magpie writes only those. A model is
 // named provider/model, split at the first slash
@@ -44,10 +45,12 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -233,8 +236,16 @@ type openClawEntry struct {
 
 // openClawWant is magpie's models as OpenClaw is told them, each laid over
 // the entry of the same id there was (raw), so the user's own keys in it
-// stay.
-func openClawWant(raw gjson.Result) []any {
+// stay. A model's name is its label in agents' lists (catalog.Model.Name,
+// provider.LabelsFor, what the gateway's /v1/models says as magpie_label
+// and WorkBuddy's picker shows: "DeepSeek V4.1 Flash · routing group"),
+// which OpenClaw's pickers show beside the ref; OpenClaw picks, allows and
+// defaults by the ref alone (provider/id), and reads a name equal to the
+// id as no name. A name the user wrote stays: one that is neither the id
+// (what magpie wrote before it named them, EKvan on Discord), nor what
+// magpie wrote last (wrote, by id), nor magpie's name now. named is what
+// magpie writes now, by id, for the next call's wrote.
+func openClawWant(raw gjson.Result, wrote map[string]string) (out []any, named map[string]string) {
 	was := map[string]map[string]any{}
 	for _, m := range raw.Array() {
 		var e map[string]any
@@ -244,13 +255,13 @@ func openClawWant(raw gjson.Result) []any {
 			}
 		}
 	}
-	out := []any{}
+	out, named = []any{}, map[string]string{}
 	for _, m := range sharedModels("openclaw") {
 		ctx := m.Context
 		if ctx <= 0 {
 			ctx = unknownWindow(openClawContext)
 		}
-		e := openClawEntry{ID: m.ID, Name: m.ID, Input: []string{"text"}, ContextWindow: ctx}
+		e := openClawEntry{ID: m.ID, Name: cmp.Or(strings.TrimSpace(m.Name), m.ID), Input: []string{"text"}, ContextWindow: ctx}
 		if m.Images {
 			e.Input = append(e.Input, "image")
 		}
@@ -259,6 +270,11 @@ func openClawWant(raw gjson.Result) []any {
 		b, _ := json.Marshal(e)
 		json.Unmarshal(b, &mine)
 		kept := was[m.ID]
+		if n, _ := kept["name"].(string); n != "" && n != m.ID && n != wrote[m.ID] && n != e.Name {
+			delete(mine, "name")
+		} else {
+			named[m.ID] = e.Name
+		}
 		if kept == nil {
 			out = append(out, mine)
 			continue
@@ -268,7 +284,7 @@ func openClawWant(raw gjson.Result) []any {
 		}
 		out = append(out, kept)
 	}
-	return out
+	return out, named
 }
 
 // openClawPrimary is the model a value of agents.defaults.model names: the
@@ -318,6 +334,9 @@ func openClaw(home string) *Agent { return openClawAt(here(home)) }
 func openClawAt(at place) *Agent {
 	dir, path := openClawPaths(at)
 	keyWas := at.key("openclaw:" + path + ":model")
+	// the names magpie wrote last in its model entries, as JSON {id: name}
+	// (openClawWant)
+	keyNames := at.key("openclaw:" + path + ":names")
 	read := func() gjson.Result {
 		s, _ := openClawLook(path)
 		return gjson.ParseBytes(s)
@@ -375,7 +394,13 @@ func openClawAt(at place) *Agent {
 				set = append(set, edit.KV{Path: openClawProvider + "." + k, Value: v})
 			}
 		}
-		want := openClawWant(p.Get("models"))
+		var wrote map[string]string
+		json.Unmarshal([]byte(stashShared()[keyNames]), &wrote)
+		want, named := openClawWant(p.Get("models"), wrote)
+		if !maps.Equal(wrote, named) {
+			b, _ := json.Marshal(named)
+			stash(map[string]string{keyNames: string(b)})
+		}
 		if !sameJSON(p.Get("models").Raw, want) {
 			set = append(set, edit.KV{Path: openClawProvider + ".models", Value: want})
 		}
@@ -418,6 +443,7 @@ func openClawAt(at place) *Agent {
 		c := gjson.ParseBytes(s)
 		var was openClawWas
 		json.Unmarshal([]byte(unstash(keyWas)), &was)
+		forget(keyNames)
 		var set []edit.KV
 		del := []string{openClawProvider}
 		m := c.Get(openClawModel)
@@ -530,7 +556,7 @@ func openClawAt(at place) *Agent {
 		return patch(set, del)
 	}
 	return atomic(&Agent{
-		ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Spelled: prefixed, NoNames: true,
+		ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Spelled: prefixed,
 		Bin: "openclaw", Dir: dir, Path: path,
 		Notice:   func() string { return noticeOpenClaw.String() },
 		ListOnly: true,

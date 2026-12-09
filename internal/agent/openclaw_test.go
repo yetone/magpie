@@ -212,7 +212,7 @@ func TestOpenClaw(t *testing.T) {
 	if len(models) != 2 || k2 == nil || vision == nil {
 		t.Fatalf("models: %v", models)
 	}
-	if k2["name"] != "kimi/k2" || k2["contextWindow"] != float64(262144) || k2["reasoning"] != true {
+	if k2["name"] != openClawLabel(t, "kimi/k2") || k2["contextWindow"] != float64(262144) || k2["reasoning"] != true {
 		t.Fatalf("k2: %v", k2)
 	}
 	if vision["contextWindow"] != float64(openClawContext) || !reflect.DeepEqual(vision["input"], []any{"text", "image"}) || vision["reasoning"] != false {
@@ -254,6 +254,123 @@ func TestOpenClaw(t *testing.T) {
 	}
 	if a.Wired() {
 		t.Fatal("still wired")
+	}
+}
+
+// openClawLabel is the name agents' lists give the model of that id as
+// OpenClaw is told them (provider.LabelsFor), the one the gateway's
+// /v1/models says as magpie_label, which must not be the id itself.
+func openClawLabel(t *testing.T, id string) string {
+	t.Helper()
+	for _, m := range sharedModels("openclaw") {
+		if m.ID == id {
+			if m.Name == "" || m.Name == id {
+				t.Fatalf("%s has no label of its own: %q", id, m.Name)
+			}
+			return m.Name
+		}
+	}
+	t.Fatalf("no %s in OpenClaw's list", id)
+	return ""
+}
+
+// openClawNames is the name of each of magpie's model entries in path, by
+// id.
+func openClawNames(t *testing.T, path string) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+	ms, _ := openClawAt_(openClawParse(t, path), "models", "providers", "magpie", "models").([]any)
+	for _, x := range ms {
+		e := x.(map[string]any)
+		out[e["id"].(string)] = e["name"]
+	}
+	return out
+}
+
+// openClawSetName writes name as the name of magpie's model entry of that
+// id in path, as a user (or another agent for them) edits it by hand.
+func openClawSetName(t *testing.T, path, id string, name any) {
+	t.Helper()
+	m := openClawParse(t, path)
+	for _, x := range openClawAt_(m, "models", "providers", "magpie", "models").([]any) {
+		if e := x.(map[string]any); e["id"] == id {
+			e["name"] = name
+		}
+	}
+	b, _ := json.MarshalIndent(m, "", "  ")
+	writeFile(t, path, string(b)+"\n")
+}
+
+// Each of magpie's models is named in OpenClaw as agents' lists name it
+// (EKvan on Discord: WorkBuddy showed "DeepSeek V4.1 Flash · routing
+// group", OpenClaw's picker the bare id). A name the user wrote stays
+// through a sync; the bare id magpie wrote before, and a label magpie
+// wrote that has changed since, follow magpie's.
+func TestOpenClawModelNames(t *testing.T) {
+	home, path := openClawHomeWith(t, openClawConfig)
+	a := openClaw(home)
+	if err := a.Pick("model", "magpie/kimi/k2"); err != nil {
+		t.Fatal(err)
+	}
+	k2, vision := openClawLabel(t, "kimi/k2"), openClawLabel(t, "kimi/k2.5-vision")
+	if got := openClawNames(t, path); !reflect.DeepEqual(got, map[string]any{"kimi/k2": k2, "kimi/k2.5-vision": vision}) {
+		t.Fatalf("names: %v", got)
+	}
+
+	// a file magpie wrote before it named them: the bare ids
+	openClawSetName(t, path, "kimi/k2", "kimi/k2")
+	openClawSetName(t, path, "kimi/k2.5-vision", "kimi/k2.5-vision")
+	forget(here(home).key("openclaw:" + path + ":names"))
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openClawNames(t, path); !reflect.DeepEqual(got, map[string]any{"kimi/k2": k2, "kimi/k2.5-vision": vision}) {
+		t.Fatalf("names after a sync over bare ids: %v", got)
+	}
+
+	// one named by hand, as EKvan had WorkBuddy name them, stays
+	mine := k2 + ":kimi/k2"
+	openClawSetName(t, path, "kimi/k2", mine)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openClawNames(t, path); got["kimi/k2"] != mine || got["kimi/k2.5-vision"] != vision {
+		t.Fatalf("names after a sync over the user's own: %v", got)
+	}
+
+	// the provider renamed in magpie: magpie's label follows, the user's
+	// stays
+	if err := provider.Save(provider.Provider{ID: "kimi", Name: "Moonshot", Key: "k",
+		Chat: "https://api.moonshot.cn/v1", Models: []string{"k2", "k2.5-vision"}}); err != nil {
+		t.Fatal(err)
+	}
+	renamed := openClawLabel(t, "kimi/k2.5-vision")
+	if renamed == vision {
+		t.Fatalf("the label didn't change with the provider's name: %q", renamed)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openClawNames(t, path); got["kimi/k2"] != mine || got["kimi/k2.5-vision"] != renamed {
+		t.Fatalf("names after the provider was renamed: %v", got)
+	}
+
+	// a sync with nothing new doesn't write
+	before, _ := os.Stat(path)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(path); !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("a sync with nothing to change wrote the file")
+	}
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if p := openClawAt_(openClawParse(t, path), "models", "providers", "magpie"); p != nil {
+		t.Fatalf("Disconnect left magpie's provider: %v", p)
+	}
+	if v := stashShared()[here(home).key("openclaw:"+path+":names")]; v != "" {
+		t.Fatalf("Disconnect left the names magpie wrote stashed: %s", v)
 	}
 }
 
