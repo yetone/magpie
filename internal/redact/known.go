@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"hash"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -333,7 +334,132 @@ const (
 
 var sentMemo struct {
 	sync.Mutex
-	cur, old map[[32]byte][]span
+	cur, old sentGen
+}
+
+// sentKey is the first half of a text's keyed hash. 128 bits keep the
+// texts remembered (2^18 at most) apart as well as 256 do, and a text is
+// held in 20 bytes of a map where it took 56: a live magpie's 51,928
+// texts held 5.8 MB, 1.9 MB this way (BenchmarkSentHeld).
+type sentKey [16]byte
+
+// sentPlace is a span as the memo keeps it: 24 bytes where a span is 64,
+// its kind and finder's name an index into sentNames.
+type sentPlace struct {
+	start, end uint32
+	score      float64
+	kind, by   uint16
+	bare       bool
+}
+
+// sentNames are the kinds and finders' names the memo's places name,
+// each once; held with sentMemo. They are few (magpie's kinds, the
+// user's own rules' and the finders), and never let go: a generation
+// kept anywhere names them by index.
+var sentNames struct {
+	list []string
+	at   map[string]uint16
+}
+
+// sentName is name's index in sentNames, false when it has no room left.
+func sentName(name string) (uint16, bool) {
+	if i, ok := sentNames.at[name]; ok {
+		return i, true
+	}
+	if len(sentNames.list) > math.MaxUint16 {
+		return 0, false
+	}
+	if sentNames.at == nil {
+		sentNames.at = make(map[string]uint16)
+	}
+	i := uint16(len(sentNames.list))
+	sentNames.list = append(sentNames.list, name)
+	sentNames.at[name] = i
+	return i, true
+}
+
+// sentGen is one generation of the memo. Nine texts in ten have nothing
+// masked in them; their value is 0. Text v's places are, else,
+// places[at[v-1]:at[v]], every text's in one slice: no slice of its own a
+// text, and no map value of a slice's 24 bytes.
+type sentGen struct {
+	texts  map[sentKey]uint32
+	at     []uint32
+	places []sentPlace
+}
+
+// get is k's places: false when k is not in g; none for a text with
+// nothing masked. They are g's own, not to be written.
+func (g *sentGen) get(k sentKey) ([]sentPlace, bool) {
+	v, ok := g.texts[k]
+	return g.placesOf(v), ok
+}
+
+// placesOf is the places of the text whose value is v.
+func (g *sentGen) placesOf(v uint32) []sentPlace {
+	if v == 0 {
+		return nil
+	}
+	return g.places[g.at[v-1]:g.at[v]]
+}
+
+// put remembers k's places, copied; false when g has no room for them.
+func (g *sentGen) put(k sentKey, pl []sentPlace) bool {
+	if g.texts == nil {
+		g.texts = make(map[sentKey]uint32)
+	}
+	if len(pl) == 0 {
+		g.texts[k] = 0
+		return true
+	}
+	if uint64(len(g.places))+uint64(len(pl)) > math.MaxUint32 || len(g.at) >= math.MaxUint32 {
+		return false
+	}
+	if len(g.at) == 0 {
+		g.at = append(g.at, 0)
+	}
+	g.places = append(g.places, pl...)
+	g.at = append(g.at, uint32(len(g.places)))
+	g.texts[k] = uint32(len(g.at) - 1)
+	return true
+}
+
+// sentPlaces is sp as the memo keeps it; false when a span can't be kept
+// so (a place past 4 GB, no room for a name), and the text isn't
+// remembered. Called with sentMemo held.
+func sentPlaces(sp []span) ([]sentPlace, bool) {
+	if len(sp) == 0 {
+		return nil, true
+	}
+	pl := make([]sentPlace, len(sp))
+	for i, s := range sp {
+		if s.start < 0 || s.end < s.start || uint64(s.end) > math.MaxUint32 {
+			return nil, false
+		}
+		kind, ok := sentName(s.kind)
+		if !ok {
+			return nil, false
+		}
+		by, ok := sentName(s.by)
+		if !ok {
+			return nil, false
+		}
+		pl[i] = sentPlace{start: uint32(s.start), end: uint32(s.end), score: s.score, kind: kind, by: by, bare: s.bare}
+	}
+	return pl, true
+}
+
+// sentSpansOf is pl as spans, a slice of the caller's own. Called with
+// sentMemo held.
+func sentSpansOf(pl []sentPlace) []span {
+	if len(pl) == 0 {
+		return nil
+	}
+	sp := make([]span, len(pl))
+	for i, p := range pl {
+		sp[i] = span{start: int(p.start), end: int(p.end), kind: sentNames.list[p.kind], by: sentNames.list[p.by], score: p.score, bare: p.bare}
+	}
+	return sp
 }
 
 // sentSpans is find()'s spans (modelSpans or knownSpans, as what says) for
@@ -413,39 +539,45 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 	var k [32]byte
 	ph.h.Sum(k[:0])
 	sentHMACPool.Put(ph)
+	sk := sentKey(k[:16])
 	sentMemo.Lock()
 	loadSent()
-	sp, ok := sentMemo.cur[k]
+	pl, ok := sentMemo.cur.get(sk)
 	if !ok {
-		if sp, ok = sentMemo.old[k]; ok {
-			sentAdd(k, sp) // still in use: kept past the next turnover
+		if pl, ok = sentMemo.old.get(sk); ok {
+			sentAdd(sk, pl) // still in use: kept past the next turnover
 		}
 	}
+	var sp []span
+	if ok {
+		sp = sentSpansOf(pl)
+	}
 	sentMemo.Unlock()
-	if ok && !slices.ContainsFunc(sp, func(x span) bool { return x.start < 0 || x.end > len(s) || x.start > x.end }) {
-		return slices.Clone(sp)
+	if ok && !slices.ContainsFunc(sp, func(x span) bool { return x.end > len(s) || x.start > x.end }) {
+		return sp
 	}
 	sp = find()
 	sentMemo.Lock()
-	sentAdd(k, slices.Clone(sp))
-	sentChanged() // a text new to the file, written for the next start
+	if pl, ok := sentPlaces(sp); ok && sentAdd(sk, pl) {
+		sentChanged() // a text new to the file, written for the next start
+	}
 	sentMemo.Unlock()
 	return sp
 }
 
 // sentAdd is called with sentMemo held. Two generations, as scrubMemo
 // keeps: when the newer is full it becomes the older.
-func sentAdd(k [32]byte, sp []span) {
-	if sentMemo.cur == nil || len(sentMemo.cur) >= sentEntries {
-		sentMemo.old, sentMemo.cur = sentMemo.cur, make(map[[32]byte][]span)
+func sentAdd(k sentKey, pl []sentPlace) bool {
+	if sentMemo.cur.texts == nil || len(sentMemo.cur.texts) >= sentEntries {
+		sentMemo.old, sentMemo.cur = sentMemo.cur, sentGen{texts: make(map[sentKey]uint32)}
 	}
-	sentMemo.cur[k] = sp
+	return sentMemo.cur.put(k, pl)
 }
 
 // resetSent forgets the texts sent (a test starts from nothing).
 func resetSent() {
 	sentMemo.Lock()
 	defer sentMemo.Unlock()
-	sentMemo.cur, sentMemo.old = nil, nil
+	sentMemo.cur, sentMemo.old = sentGen{}, sentGen{}
 	resetKept()
 }

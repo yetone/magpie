@@ -129,21 +129,21 @@ func TestSentMaskingOutlivesARestart(t *testing.T) {
 // A file cut short or not one of ours is not read: what it held is
 // unknown, and the texts are masked as with nothing remembered.
 func TestSentFileCutShortIsNotRead(t *testing.T) {
-	m := map[[32]byte][]span{{1}: {{start: 3, end: 9, kind: "SECRET", by: ByRule}}, {2}: nil}
+	m := map[sentKey][]span{{1}: {{start: 3, end: 9, kind: "SECRET", by: ByRule}}, {2}: nil}
 	b := encodeSent(m)
-	got, err := decodeSent(b)
-	if err != nil || len(got) != 2 || len(got[[32]byte{1}]) != 1 || got[[32]byte{1}][0].kind != "SECRET" {
+	got, err := decodeSpans(b)
+	if err != nil || len(got) != 2 || len(got[sentKey{1}]) != 1 || got[sentKey{1}][0].kind != "SECRET" {
 		t.Fatalf("whole: %v %v", got, err)
 	}
 	for n := len(sentMagic); n < len(b); n++ {
-		if got, err := decodeSent(b[:n]); err == nil {
+		if got, err := decodeSpans(b[:n]); err == nil {
 			t.Fatalf("cut at %d of %d read as %v", n, len(b), got)
 		}
 	}
-	if _, err := decodeSent(append(b, 0)); err == nil {
+	if _, err := decodeSpans(append(b, 0)); err == nil {
 		t.Error("a file with more after it was read")
 	}
-	if _, err := decodeSent([]byte("{}")); err == nil {
+	if _, err := decodeSpans([]byte("{}")); err == nil {
 		t.Error("another file was read")
 	}
 }

@@ -1,14 +1,13 @@
 package redact
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,7 +33,13 @@ import (
 // written, so that a turn's many texts are one write.
 const sentSaveAfter = 5 * time.Second
 
-const sentMagic = "magpie-sent 1\n"
+// sentMagic heads the file. A file of the first version, sentMagicV1,
+// keyed each text by its whole hash; it is read too, its keys cut to the
+// half the memo keeps, so an update goes on with what it remembered.
+const (
+	sentMagic   = "magpie-sent 2\n"
+	sentMagicV1 = "magpie-sent 1\n"
+)
 
 var sentFile struct {
 	sync.Mutex // held after sentMemo's, when both are
@@ -87,27 +92,28 @@ func loadSent() {
 	if err != nil {
 		return
 	}
-	m, err := decodeSent(b)
-	if err != nil || len(m) == 0 {
+	g, err := decodeSent(b)
+	if err != nil || len(g.texts) == 0 {
 		return
 	}
 	// the older generation: what is used again moves to the newer one
 	// (sentSpans), and what isn't goes at the next turnover
-	if sentMemo.old == nil {
-		sentMemo.old = make(map[[32]byte][]span, len(m))
+	if sentMemo.old.texts == nil && len(sentMemo.cur.texts) == 0 {
+		sentMemo.old = g // as read: nothing to merge it with
+	} else {
+		for k, v := range g.texts {
+			if _, ok := sentMemo.cur.texts[k]; ok {
+				continue
+			}
+			if _, ok := sentMemo.old.texts[k]; !ok {
+				sentMemo.old.put(k, g.placesOf(v))
+			}
+		}
 	}
-	if sentMemo.cur == nil {
+	if sentMemo.cur.texts == nil {
 		// a nil newer generation is a turnover at the next sentAdd, which
 		// would let go of what was just read
-		sentMemo.cur = make(map[[32]byte][]span)
-	}
-	for k, sp := range m {
-		if _, ok := sentMemo.cur[k]; ok {
-			continue
-		}
-		if _, ok := sentMemo.old[k]; !ok {
-			sentMemo.old[k] = sp
-		}
+		sentMemo.cur.texts = make(map[sentKey]uint32)
 	}
 }
 
@@ -147,7 +153,7 @@ func FlushSent() {
 	// doubling were ~8 MB of garbage a write of a 2 MB file, every 5s
 	// while requests came (2.5 GB of a live magpie's 10 hours)
 	sentMemo.Lock()
-	b := encodeSentGens(sentMemo.cur, sentMemo.old, sentSize)
+	b := encodeSentGens(&sentMemo.cur, &sentMemo.old, sentSize)
 	sentMemo.Unlock()
 	sentSize = len(b)
 	if err := writeSent(path, b); err != nil {
@@ -189,28 +195,27 @@ func writeSent(path string, b []byte) error {
 	return err
 }
 
-func encodeSent(m map[[32]byte][]span) []byte { return encodeSentGens(m, nil, 0) }
-
-// encodeSentGens encodes old and cur as one map, cur's entry winning for a
-// key in both, without making that map, in one walk of each: the entries
-// go after room for the file's head, and the head (magic, count) is put
-// at the end of that room once the count is known. size is what the last
-// write came to, the buffer's first guess.
-func encodeSentGens(cur, old map[[32]byte][]span, size int) []byte {
+// encodeSentGens encodes old and cur as one generation, cur's entry
+// winning for a key in both, without making it, in one walk of each: the
+// entries go after room for the file's head, and the head (magic, count)
+// is put at the end of that room once the count is known. size is what
+// the last write came to, the buffer's first guess. Called with sentMemo
+// held.
+func encodeSentGens(cur, old *sentGen, size int) []byte {
 	const room = len(sentMagic) + binary.MaxVarintLen64
 	if size < room {
-		size = room + 48*(len(cur)+len(old))
+		size = room + 20*(len(cur.texts)+len(old.texts)) + 40*(len(cur.places)+len(old.places))
 	}
 	b := make([]byte, room, size+size/16)
 	n := 0
-	for k, sp := range old {
-		if _, ok := cur[k]; !ok {
-			b = appendSentEntry(b, &k, sp)
+	for k, v := range old.texts {
+		if _, ok := cur.texts[k]; !ok {
+			b = appendSentEntry(b, &k, old.placesOf(v))
 			n++
 		}
 	}
-	for k, sp := range cur {
-		b = appendSentEntry(b, &k, sp)
+	for k, v := range cur.texts {
+		b = appendSentEntry(b, &k, cur.placesOf(v))
 		n++
 	}
 	start := room - len(sentMagic) - uvarintLen(uint64(n))
@@ -219,18 +224,19 @@ func encodeSentGens(cur, old map[[32]byte][]span, size int) []byte {
 	return b[start:]
 }
 
-func appendSentEntry(b []byte, k *[32]byte, sp []span) []byte {
+func appendSentEntry(b []byte, k *sentKey, pl []sentPlace) []byte {
 	b = append(b, k[:]...)
-	b = binary.AppendUvarint(b, uint64(len(sp)))
-	for _, s := range sp {
-		b = binary.AppendUvarint(b, uint64(s.start))
-		b = binary.AppendUvarint(b, uint64(s.end))
-		b = binary.AppendUvarint(b, uint64(len(s.kind)))
-		b = append(b, s.kind...)
-		b = binary.AppendUvarint(b, uint64(len(s.by)))
-		b = append(b, s.by...)
-		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(s.score))
-		if s.bare {
+	b = binary.AppendUvarint(b, uint64(len(pl)))
+	for _, p := range pl {
+		b = binary.AppendUvarint(b, uint64(p.start))
+		b = binary.AppendUvarint(b, uint64(p.end))
+		kind, by := sentNames.list[p.kind], sentNames.list[p.by]
+		b = binary.AppendUvarint(b, uint64(len(kind)))
+		b = append(b, kind...)
+		b = binary.AppendUvarint(b, uint64(len(by)))
+		b = append(b, by...)
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(p.score))
+		if p.bare {
 			b = append(b, 1)
 		} else {
 			b = append(b, 0)
@@ -255,85 +261,83 @@ var errSentFile = errors.New("redact: not a file of texts sent")
 // or finder's name is near it.
 const maxSentField = 1 << 30
 
-func decodeSent(b []byte) (map[[32]byte][]span, error) {
-	if !bytes.HasPrefix(b, []byte(sentMagic)) {
-		return nil, errSentFile
+// decodeSent reads a file of either version into a generation of its
+// own, read in place: no reader, and a name a place gives is looked up,
+// not made, unless it is new. A file that isn't whole is an error, and
+// nothing of it is kept. Called with sentMemo held (sentNames).
+func decodeSent(b []byte) (sentGen, error) {
+	keyLen := 16
+	switch {
+	case bytes.HasPrefix(b, []byte(sentMagic)):
+		b = b[len(sentMagic):]
+	case bytes.HasPrefix(b, []byte(sentMagicV1)):
+		b, keyLen = b[len(sentMagicV1):], 32
+	default:
+		return sentGen{}, errSentFile
 	}
-	r := bufio.NewReader(bytes.NewReader(b[len(sentMagic):]))
-	num := func() (int, error) {
-		n, err := binary.ReadUvarint(r)
-		if err != nil {
-			return 0, err
+	bad := false
+	num := func() int {
+		n, w := binary.Uvarint(b)
+		if w <= 0 || n > maxSentField {
+			bad = true
+			return 0
 		}
-		if n > maxSentField {
-			return 0, errSentFile
-		}
-		return int(n), nil
+		b = b[w:]
+		return int(n)
 	}
-	str := func() (string, error) {
-		n, err := num()
-		if err != nil {
-			return "", err
+	name := func() uint16 {
+		n := num()
+		if bad || n > len(b) {
+			bad = true
+			return 0
 		}
-		if n > len(b) {
-			return "", errSentFile
+		i, ok := sentNames.at[string(b[:n])]
+		if !ok {
+			if i, ok = sentName(string(b[:n])); !ok {
+				bad = true
+			}
 		}
-		s := make([]byte, n)
-		if _, err := io.ReadFull(r, s); err != nil {
-			return "", err
-		}
-		return string(s), nil
+		b = b[n:]
+		return i
 	}
-	n, err := num()
-	if err != nil {
-		return nil, err
+	n := num()
+	if bad || n > 2*sentEntries {
+		return sentGen{}, errSentFile
 	}
-	if n > 2*sentEntries {
-		return nil, errSentFile
-	}
-	m := make(map[[32]byte][]span, n)
+	g := sentGen{texts: make(map[sentKey]uint32, n)}
+	var pl []sentPlace
 	for range n {
-		var k [32]byte
-		if _, err := io.ReadFull(r, k[:]); err != nil {
-			return nil, err
+		if len(b) < keyLen {
+			return sentGen{}, errSentFile
 		}
-		c, err := num()
-		if err != nil {
-			return nil, err
+		k := sentKey(b[:16])
+		b = b[keyLen:]
+		c := num()
+		if bad || c > len(b) {
+			return sentGen{}, errSentFile
 		}
-		if c > len(b) {
-			return nil, errSentFile
-		}
-		sp := make([]span, 0, c)
+		pl = pl[:0]
 		for range c {
-			var s span
-			if s.start, err = num(); err != nil {
-				return nil, err
+			start, end := num(), num()
+			kind, by := name(), name()
+			if bad || end < start || end > math.MaxUint32 || len(b) < 9 {
+				return sentGen{}, errSentFile
 			}
-			if s.end, err = num(); err != nil {
-				return nil, err
-			}
-			if s.end < s.start {
-				return nil, errSentFile
-			}
-			if s.kind, err = str(); err != nil {
-				return nil, err
-			}
-			if s.by, err = str(); err != nil {
-				return nil, err
-			}
-			var f [9]byte
-			if _, err := io.ReadFull(r, f[:]); err != nil {
-				return nil, err
-			}
-			s.score = math.Float64frombits(binary.LittleEndian.Uint64(f[:8]))
-			s.bare = f[8] == 1
-			sp = append(sp, s)
+			pl = append(pl, sentPlace{start: uint32(start), end: uint32(end), kind: kind, by: by,
+				score: math.Float64frombits(binary.LittleEndian.Uint64(b)), bare: b[8] == 1})
+			b = b[9:]
 		}
-		m[k] = sp
+		if !g.put(k, pl) {
+			return sentGen{}, errSentFile
+		}
 	}
-	if _, err := r.ReadByte(); err != io.EOF {
-		return nil, errSentFile // more than it says: not whole
+	if len(b) != 0 {
+		return sentGen{}, errSentFile // more than it says: not whole
 	}
-	return m, nil
+	// grown by doubling as read: held at its size
+	if cap(g.places)-len(g.places) > len(g.places)/8 {
+		g.places = slices.Clone(g.places)
+		g.at = slices.Clone(g.at)
+	}
+	return g, nil
 }

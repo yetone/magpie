@@ -12,11 +12,11 @@ import (
 // sentGens is two generations of a memo as a busy magpie holds them:
 // n entries each, a quarter of the older's keys in the newer too, with
 // other spans there.
-func sentGens(n int) (cur, old map[[32]byte][]span) {
-	cur, old = make(map[[32]byte][]span, n), make(map[[32]byte][]span, n)
-	key := func(i int) (k [32]byte) {
+func sentGens(n int) (cur, old map[sentKey][]span) {
+	cur, old = make(map[sentKey][]span, n), make(map[sentKey][]span, n)
+	key := func(i int) (k sentKey) {
 		binary.LittleEndian.PutUint64(k[:], uint64(i))
-		k[31] = 7
+		k[15] = 7
 		return k
 	}
 	for i := range n {
@@ -37,18 +37,19 @@ func sentGens(n int) (cur, old map[[32]byte][]span) {
 // size.
 func TestSentGensAsMerged(t *testing.T) {
 	cur, old := sentGens(3000)
-	all := map[[32]byte][]span{}
+	gc, gold := sentGenOf(cur), sentGenOf(old)
+	all := map[sentKey][]span{}
 	for k, sp := range old {
 		all[k] = sp
 	}
 	for k, sp := range cur {
 		all[k] = sp
 	}
-	b := encodeSentGens(cur, old, 0)
-	if again := encodeSentGens(cur, old, len(b)); len(again) != len(b) || cap(again) > len(b)+len(b)/16 {
+	b := encodeSentGens(&gc, &gold, 0)
+	if again := encodeSentGens(&gc, &gold, len(b)); len(again) != len(b) || cap(again) > len(b)+len(b)/16 {
 		t.Errorf("encoded again at its size: %d bytes, first %d", len(again), len(b))
 	}
-	got, err := decodeSent(b)
+	got, err := decodeSpans(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func TestSentGensAsMerged(t *testing.T) {
 	if e := encodeSent(all); len(e) != len(b) {
 		t.Errorf("the merged map encodes to %d bytes, the generations to %d", len(e), len(b))
 	}
-	if got, err := decodeSent(encodeSentGens(nil, nil, 0)); err != nil || len(got) != 0 {
+	if got, err := decodeSpans(encodeSentGens(&sentGen{}, &sentGen{}, 0)); err != nil || len(got) != 0 {
 		t.Errorf("nothing remembered: %v %v", got, err)
 	}
 }
@@ -80,9 +81,10 @@ func TestSentGensAsMerged(t *testing.T) {
 func TestFlushSentAllocatesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "redact-sent")
 	cur, old := sentGens(40000)
+	gc, gold := sentGenOf(cur), sentGenOf(old)
 	sentMemo.Lock()
 	keepCur, keepOld := sentMemo.cur, sentMemo.old
-	sentMemo.cur, sentMemo.old = cur, old
+	sentMemo.cur, sentMemo.old = gc, gold
 	sentMemo.Unlock()
 	SetSentPath(path)
 	sentFile.Lock()
@@ -121,9 +123,10 @@ func TestFlushSentAllocatesTheFile(t *testing.T) {
 func BenchmarkFlushSent(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "redact-sent")
 	cur, old := sentGens(40000)
+	gc, gold := sentGenOf(cur), sentGenOf(old)
 	sentMemo.Lock()
 	keepCur, keepOld := sentMemo.cur, sentMemo.old
-	sentMemo.cur, sentMemo.old = cur, old
+	sentMemo.cur, sentMemo.old = gc, gold
 	sentMemo.Unlock()
 	SetSentPath(path)
 	sentFile.Lock()
@@ -149,7 +152,7 @@ func BenchmarkFlushSent(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			sentMemo.Lock()
-			encodeSentGens(sentMemo.cur, sentMemo.old, 4055042)
+			encodeSentGens(&sentMemo.cur, &sentMemo.old, 4055042)
 			sentMemo.Unlock()
 		}
 	})
@@ -157,7 +160,7 @@ func BenchmarkFlushSent(b *testing.B) {
 	b.Run("encode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			encodeSentGens(sentMemo.cur, sentMemo.old, 4055042)
+			encodeSentGens(&sentMemo.cur, &sentMemo.old, 4055042)
 		}
 	})
 }
