@@ -1,6 +1,9 @@
 // Full-window backdrop filtering made provider tests and sign-in dialogs
 // stutter in the Windows app. Check the computed effect, not a frame-rate
 // threshold: browser scheduling and the host GPU vary between test runners.
+// The Linux app draws without the blur too: where webkit_linux.go turns
+// accelerated compositing off, a blur is painted by the CPU every frame
+// (linux-no-backdrop-blur.test.cjs).
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -38,6 +41,9 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
           });
           if (platform === "Win32" && !web) {
             assert.equal(backdrop.filter, "none", "the Windows app must not filter the full-window backdrop");
+            assert.equal(confirm, "none", "nor the confirmation's");
+          } else if (platform.startsWith("Linux") && !web) {
+            assert.equal(backdrop.filter, "none", "the Linux app must not filter the full-window backdrop");
             assert.equal(confirm, "none", "nor the confirmation's");
           } else {
             assert.match(backdrop.filter, /blur\(8px\)/, "other surfaces keep their existing blur");
