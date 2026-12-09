@@ -1491,13 +1491,21 @@ func FallbackModels(p Provider) []Member {
 // (gateway's namedProvider, Anotiaww on X).
 func GroupsAfter(id string) []string {
 	var out []string
+	EachGroupAfter(id, func(gid string, _ []Member) { out = append(out, gid) })
+	return out
+}
+
+// EachGroupAfter calls each with every group GroupsAfter has for id, in
+// its order, and the members FallbackGroup found it: a caller that wants
+// the members too asked FallbackGroup for each group a second time, a
+// whole walk of its members on every request.
+func EachGroupAfter(id string, each func(gid string, ms []Member)) {
 	for _, gid := range MemberGroups()[id] {
 		g, ms, ok := FallbackGroup(gid)
 		if ok && !g.Auto && slices.ContainsFunc(ms, func(m Member) bool { return m.Provider.ID+"/"+m.Model != id }) {
-			out = append(out, gid)
+			each(gid, ms)
 		}
 	}
-	return out
 }
 
 // GroupFor is the group a model's id without a provider in it names, as

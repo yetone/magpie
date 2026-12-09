@@ -1437,8 +1437,12 @@ func EffortsOf(m catalog.Model) []string { return effortsOf(m) }
 // serves reports whether model is one of the provider's, listed or exposed:
 // a name given to a model it doesn't have would never be shown.
 func (p Provider) serves(model string) bool {
-	has := func(m catalog.Model) bool { return m.ID == model }
-	return slices.ContainsFunc(p.Available(), has) || slices.ContainsFunc(p.Exposed(), has)
+	avail := p.Available() // read once: Exposed would read it again
+	if _, ok := modelOf(avail, model); ok {
+		return true
+	}
+	_, ok := modelOf(p.ExposedOf(avail), model)
+	return ok
 }
 
 // ServesModel is whether the provider really serves model, listed or

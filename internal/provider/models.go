@@ -2007,14 +2007,19 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 	if p.ServesNone() || p.waitsForPicks() {
 		return nil
 	}
-	byID := make(map[string]catalog.Model, len(avail))
-	for _, m := range avail {
-		byID[m.ID] = m
+	// where each id's model is: its place in avail, or past avail's end
+	// its place in what pick adds. A map of the models themselves copied
+	// each one (a catalog.Model is several hundred bytes) and grew with
+	// them: ~70 KB of every request's look at a provider of 20 picks.
+	listed := avail
+	at := make(map[string]int, len(listed))
+	for i, m := range listed {
+		at[m.ID] = i
 	}
 	pick := func(ids []string) []catalog.Model {
 		var unlisted []catalog.Model
 		for _, id := range ids {
-			if _, ok := byID[id]; !ok {
+			if _, ok := at[id]; !ok {
 				// with the levels the gateway fits an effort to (Known),
 				// not the none effortsOf takes a vendor's word for: the
 				// vendor's list doesn't have it, so it gave no word (#597)
@@ -2025,14 +2030,21 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		if !p.IsAzure() {
 			// Available has already named the listed models. Reserve their
 			// names and ids without refilling ones it left as ids.
-			unlisted = catalog.NamedOwned(unlisted, avail...)
+			unlisted = catalog.NamedOwned(unlisted, listed...)
 		}
-		for _, m := range unlisted {
-			byID[m.ID] = m
+		for i, m := range unlisted {
+			at[m.ID] = len(listed) + i
 		}
 		out := make([]catalog.Model, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, byID[id])
+			switch i, ok := at[id]; {
+			case !ok:
+				out = append(out, catalog.Model{})
+			case i < len(listed):
+				out = append(out, listed[i])
+			default:
+				out = append(out, unlisted[i-len(listed)])
+			}
 		}
 		return out
 	}
@@ -2045,7 +2057,7 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		// too: a pick made while its list had gpt-5.5 stayed offered after
 		// the list dropped it, and the backend refused every request for
 		// it (#4772). It comes back when the list has it again.
-		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := byID[id]; return !ok })
+		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := at[id]; return !ok })
 	} else if p.Account != nil && p.Account.unusable != nil {
 		// with no list fetched, a pick the account can't be served (a
 		// ZCode Start Plan account's GLM-5.3) is left out all the same
@@ -4561,18 +4573,31 @@ func ServedEntryOf(id string) (Entry, bool) {
 		return Entry{}, false
 	}
 	p, err := Find(pid)
-	if err != nil || !p.serves(model) {
+	if err != nil {
 		return Entry{}, false
 	}
-	s := settings.Load()
-	for _, ms := range [][]catalog.Model{p.Available(), p.Exposed()} {
-		for _, m := range ms {
-			if m.ID == model {
-				return entryFor(*p, m, s), true
-			}
+	// the vendor's list, else what is exposed of it: what p.serves asks,
+	// read once. serves read both and this read both again, so a request
+	// built the exposed list twice.
+	avail := p.Available()
+	m, ok := modelOf(avail, model)
+	if !ok {
+		m, ok = modelOf(p.ExposedOf(avail), model)
+	}
+	if !ok {
+		return Entry{}, false
+	}
+	return entryFor(*p, m, settings.Load()), true
+}
+
+// modelOf is the first model of ms with id.
+func modelOf(ms []catalog.Model, id string) (catalog.Model, bool) {
+	for _, m := range ms {
+		if m.ID == id {
+			return m, true
 		}
 	}
-	return Entry{}, false
+	return catalog.Model{}, false
 }
 
 func entryIn(entries []Entry, id string) (Entry, bool) {

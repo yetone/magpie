@@ -469,16 +469,27 @@ func unredactedRoute(p provider.Provider, model string, isGroup bool, ms []provi
 // it.
 func afterMembers(p provider.Provider, model string) []provider.Member {
 	ms := provider.FallbackModels(p)
-	if model == "" {
-		return ms
-	}
-	for _, gid := range provider.GroupsAfter(p.ID + "/" + model) {
-		if !slices.Contains(provider.Fallbacks(p), gid) {
-			_, gms, _ := provider.FallbackGroup(gid)
-			ms = append(ms, gms...)
-		}
-	}
+	eachGroupAfter(p, model, func(gms []provider.Member) { ms = append(ms, gms...) })
 	return ms
+}
+
+// eachGroupAfter calls each with the members of every group afterMembers
+// adds after p's fallbacks: each group found once, and p's fallbacks read
+// once for all of them.
+func eachGroupAfter(p provider.Provider, model string, each func([]provider.Member)) {
+	if model == "" {
+		return
+	}
+	var fallbacks []string
+	read := false
+	provider.EachGroupAfter(p.ID+"/"+model, func(gid string, gms []provider.Member) {
+		if !read {
+			fallbacks, read = provider.Fallbacks(p), true
+		}
+		if !slices.Contains(fallbacks, gid) {
+			each(gms)
+		}
+	})
 }
 
 // unmaskedMembers says every model in ms, the ones a picture, a video, a
@@ -497,16 +508,30 @@ func unmaskedMembers(ms []provider.Member) bool {
 // so a prefix a vendor cached isn't rewritten by what was found in it
 // since; another route masks it afresh.
 func maskedFor(ctx context.Context, p provider.Provider, model string, isGroup bool, ms []provider.Member) context.Context {
+	return masking.WithRoute(ctx, maskedRoute(p, model, isGroup, ms))
+}
+
+// maskedRoute is the route maskedFor names: the ids of the providers the
+// request may go to, sorted, each once.
+func maskedRoute(p provider.Provider, model string, isGroup bool, ms []provider.Member) string {
 	var ids []string
-	if !isGroup {
-		ids = append(ids, p.ID)
-		ms = afterMembers(p, model)
+	add := func(ms []provider.Member) {
+		for _, m := range ms {
+			ids = append(ids, m.Provider.ID)
+		}
 	}
-	for _, m := range ms {
-		ids = append(ids, m.Provider.ID)
+	if !isGroup {
+		// the providers afterMembers' members are on, without joining
+		// those members into one list first: a Member is large, and the
+		// list was copied as it grew, ~75 KB of every request
+		ids = append(ids, p.ID)
+		add(provider.FallbackModels(p))
+		eachGroupAfter(p, model, add)
+	} else {
+		add(ms)
 	}
 	slices.Sort(ids)
-	return masking.WithRoute(ctx, strings.Join(slices.Compact(ids), "\x00"))
+	return strings.Join(slices.Compact(ids), "\x00")
 }
 
 // agentTurnKey marks a request an agent sent (serveAgent, count_tokens,
