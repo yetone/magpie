@@ -4663,6 +4663,9 @@ Nothing is disabled by default.
   nothing over a file it couldn't read.
 - Only requests through magpie are covered: an agent signed in to the vendor
   itself is not, which the Settings row says.
+- The Settings rows are drawn by `renderDisabledModels` in
+  `internal/gui/assets/disabledmodels.js`, imported the first time Settings
+  is drawn (`modDraw`), out of the core script.
 - Tests: `TestDisabled*` in `internal/gateway`, `internal/provider`,
   `TestModelDisableCmd`, `TestDisabledModelsSetting`, and
   `internal/gui/tests/disabled-models.test.cjs`.
