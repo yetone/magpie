@@ -1879,23 +1879,24 @@ async function gatewayBegin(p, signal) {
       // change to it reaches no other hook
       const ctx = { ...structuredClone(p.context), options: structuredClone(h.options), state: {}, signal: ownSignal, report }
       const result = await bounded(Promise.resolve().then(() => h.onRequest(structuredClone(body), ctx)), ownSignal)
-      let next = body
+      // A hook that returns undefined keeps the body it was given a copy
+      // of, so there is nothing of it to check or take.
       if (result !== undefined) {
         if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("invalid body")
         // Validate serialization before accepting a plugin's result.
-        next = JSON.parse(JSON.stringify(result))
+        const next = JSON.parse(JSON.stringify(result))
         if (!next || typeof next !== "object" || Array.isArray(next)) throw new Error("invalid serialized body")
         if (outcome === "skipped") outcome = "ready"
+        // Context hooks cannot register or change client tools or tool choice,
+        // nor the model or streaming: the gateway checked the caller's key
+        // against the model, and the client reads the reply it asked for.
+        for (const key of ["tools", "tool_choice", "function_call", "functions", "toolConfig", "model", "stream"]) {
+          if (JSON.stringify(next[key]) !== JSON.stringify(body[key])) throw new Error("context hook changed client tools, model or streaming")
+        }
+        if (JSON.stringify(next.config?.tools) !== JSON.stringify(body.config?.tools) || JSON.stringify(next.config?.toolConfig) !== JSON.stringify(body.config?.toolConfig)) throw new Error("context hook changed client tools")
+        rewritten = true
+        body = next
       }
-      // Context hooks cannot register or change client tools or tool choice,
-      // nor the model or streaming: the gateway checked the caller's key
-      // against the model, and the client reads the reply it asked for.
-      for (const key of ["tools", "tool_choice", "function_call", "functions", "toolConfig", "model", "stream"]) {
-        if (JSON.stringify(next[key]) !== JSON.stringify(body[key])) throw new Error("context hook changed client tools, model or streaming")
-      }
-      if (JSON.stringify(next.config?.tools) !== JSON.stringify(body.config?.tools) || JSON.stringify(next.config?.toolConfig) !== JSON.stringify(body.config?.toolConfig)) throw new Error("context hook changed client tools")
-      if (next !== body) rewritten = true
-      body = next
       run.plugins.push({ h, ctx })
     } catch {
       if (ownSignal.aborted) outcome = signal.aborted ? "cancelled" : "timeout"
@@ -1923,8 +1924,21 @@ async function gatewayBegin(p, signal) {
   // long for magpie to read (#5699), and isn't serialized again (#5168). A
   // rewritten one too long for a line fails this request only (lineFor),
   // which goes as it came.
-  if (!rewritten) return { id: run.id, token: run.token, unchanged: true }
-  return { id: run.id, token: run.token, body }
+  // quiet: no hook of the run reads the reply, so magpie neither keeps nor
+  // decodes the reply to send it here; it only closes the run when the
+  // request ends, as a finish would
+  const quiet = !run.plugins.some(({ h }) => typeof h.onResponse === "function")
+  if (!rewritten) return { id: run.id, token: run.token, unchanged: true, quiet }
+  return { id: run.id, token: run.token, body, quiet }
+}
+
+function lazyRequest(ctx, request) {
+  let value, made = false
+  Object.defineProperty(ctx, "request", {
+    configurable: true, enumerable: true,
+    get() { if (!made) { value = structuredClone(request); made = true } return value },
+    set(v) { value = v; made = true },
+  })
 }
 
 async function gatewayFinish(run, p, signal) {
@@ -1939,7 +1953,10 @@ async function gatewayFinish(run, p, signal) {
       const timer = setTimeout(() => ctl.abort(), gatewayTimeout(h))
       ctx.signal = AbortSignal.any([total, ctl.signal])
       ctx.success = p.success === true
-      if (p.request !== undefined) ctx.request = structuredClone(p.request)
+      // each hook's own copy of the request, made when it reads it: a hook
+      // that never does (most only read the reply) costs no clone of a
+      // body that can be megabytes
+      if (p.request !== undefined) lazyRequest(ctx, p.request)
       try {
         await bounded(Promise.resolve().then(() => h.onResponse(structuredClone(p.reply), ctx)), ctx.signal)
       } catch {

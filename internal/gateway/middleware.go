@@ -187,6 +187,11 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	if run == nil {
 		return w, body, func() {}
 	}
+	if run.Quiet {
+		// no hook reads the reply: it is neither kept nor decoded, and the
+		// run is closed when the request ends
+		return w, run.Body, func() { run.Finish(r.Context(), nil, false) }
+	}
 	w, done := gatewayResponse(w, r, from, run.Body, run)
 	return w, run.Body, func() { done(); run.Close() }
 }
