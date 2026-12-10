@@ -21,8 +21,8 @@ func countConversationHashes(t *testing.T) *atomic.Int64 {
 
 // The conversation's id hashes its first user message, pictures and
 // all. The account a conversation stays on is kept by it, so every
-// request derives it once; a request to a provider that never sends it
-// derives it no more than that, and one whose header names it, in the
+// request derives it once, and the turn's trace reads that one; a
+// request to a provider that never sends it derives it no more than that, and one whose header names it, in the
 // provider's headers or in the model's own, still gets the id derived
 // from the conversation, the same every turn.
 func TestConversationIDDerivedOnlyWhenSent(t *testing.T) {
@@ -60,8 +60,8 @@ func TestConversationIDDerivedOnlyWhenSent(t *testing.T) {
 		withHeaders(t, "fake", map[string]string{"X-Route": "fixed"})
 		n := countConversationHashes(t)
 		ask(t, f, "")
-		if got, sent := n.Load(), derived["provider"]; got >= sent {
-			t.Errorf("conversation id derived %d times for a provider that never sends it, %d for one that does", got, sent)
+		if got, sent := n.Load(), derived["provider"]; got != 1 || got >= sent {
+			t.Errorf("conversation id derived %d times for a provider that never sends it, %d for one that does; want once", got, sent)
 		}
 		if got := f.head.Get("X-Route"); got != "fixed" {
 			t.Errorf("X-Route %q", got)

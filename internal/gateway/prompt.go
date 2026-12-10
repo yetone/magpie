@@ -2388,11 +2388,16 @@ func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked [
 // body as the agent wrote it: a value masked in body has a placeholder
 // of its own on each request, where the session's file has the words.
 func convOf(h http.Header, agent string, plain, body []byte) string {
+	return convOfBy(h, agent, plain, func() string { return conversationID(h, body) })
+}
+
+// convOfBy is convOf with conv the request's conversationID.
+func convOfBy(h http.Header, agent string, plain []byte, conv func() string) string {
 	if sessionOf(h) != "" {
 		return ""
 	}
 	if c := dimConv(agent, plain); c != "" {
 		return c
 	}
-	return conversationID(h, body)
+	return conv()
 }
