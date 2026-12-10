@@ -2224,6 +2224,13 @@ each one.
     before its reply told it. Turns went past a 90% cap to 92-96% on
     ubuntu CI's race job (#9137). A caller that acts on "read again"
     asks whether the read failed.
+  - 12-10: 8eba3ccf41 moves one-computer sign-ins off in an export and
+    lists their tokens in plugin-auth.moved.json so nothing here spends
+    them. Both readers take a file that doesn't parse as an empty list.
+    host.js then lets the moved tokens through. readMoved has the next
+    move write the list over, so earlier moves are forgotten (#9744).
+    A guard list is read most strictly of all: on a parse failure, keep
+    the last good list, and fail the write.
 - **Nothing that can block runs under a lock its reader needs** (10-06,
   10-08, 10-11, 10-13). 7cba316b9's timer went red under -race
   (a2afc1828); a fake Codex appended from two goroutines (a75de4c21).
