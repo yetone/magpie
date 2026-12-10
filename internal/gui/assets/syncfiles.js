@@ -310,14 +310,22 @@ window.davForm = function (v) {
 // MCP servers each left out on its own (GenevaVelm7852 on X: Ubuntu and
 // Windows 11, each with servers of its own); one left out of an import
 // stays as it is here. Shown while the library is ticked.
-function libraryParts(lib) {
+// more is a tick of Export's shown while its own box is (more.on), in the
+// same fold.
+function libraryParts(lib, more) {
   const [skL, sk] = tick(t("Skills"), true);
   const [mcpL, mcp] = tick(t("MCP servers"), true);
   const [adv, inner] = advFold({ cls: "advanced sync-library-parts", editor: true, inner: "stack" });
   inner.append(skL, mcpL);
-  const show = () => { adv.hidden = !lib.checked; };
+  if (more) inner.append(more.label);
+  const show = () => {
+    skL.hidden = mcpL.hidden = !lib.checked;
+    if (more) more.label.hidden = !more.on.checked;
+    adv.hidden = !lib.checked && !more?.on.checked;
+  };
   show();
   lib.onchange = show;
+  more?.on.addEventListener("change", show);
   return [adv, sk, mcp];
 }
 
@@ -335,7 +343,11 @@ window.exportForm = function () {
   const [afL, af] = tick(t("With the agents' own settings: Claude Code, Codex and Pi"), false);
   const what = el("div", "stack");
   what.append(keysL, libL, memL, useL, siL, afL);
-  const [libAdv, sk, mcp] = libraryParts(lib);
+  // moving the sign-ins a copy can't carry: this computer lets them go
+  // once the file is written (EKvan on Discord)
+  const [mvL, mv] = tick(t("Move the sign-ins that work on one computer at a time into the file: this computer stops using them"), false);
+  mvL.classList.add("sync-move-signins");
+  const [libAdv, sk, mcp] = libraryParts(lib, { label: mvL, on: si });
   const passF = field(t("Passphrase"), p1, t("Needed to open the file. Subscriptions aren't in it: sign in to them on the other computer."));
   const passSay = passF[1].querySelector(".hint");
   si.onchange = () => {
@@ -352,8 +364,9 @@ window.exportForm = function () {
     if (p1.value !== p2.value) return say(t("The two passphrases differ"));
     go.classList.add("busy");
     try {
-      const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
+      const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, moveSignIns: si.checked && mv.checked, agentFiles: af.checked });
       ed.replaceChildren(el("div", "done", t("Saved to {path}", { path: r.path })));
+      if (r.signInsMoved?.length) ed.append(el("div", "done", t("Moved into the file: the sign-ins of {names}. This computer no longer uses them. Import the file on one computer only.", { names: r.signInsMoved.join(t(", ")) })));
       // a sign-in its vendor lets one computer use stays here (#5583)
       if (r.signInsStay?.length) ed.append(el("div", "done", t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: r.signInsStay.join(t(", ")) })));
     } catch (e) {

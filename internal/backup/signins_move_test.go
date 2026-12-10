@@ -1,0 +1,180 @@
+package backup
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// EKvan on Discord has dozens of WorkBuddy, Qoder CN, CodeArts and MiniMax
+// accounts, each signed in with someone else's SMS code. A copy can't
+// carry them (#5583), so an export can move them: the file takes them,
+// this computer lets them go, and the computer that imports it has them as
+// they were here.
+
+// longTokens gives staySignIns' rotating sign-ins tokens long enough to be
+// listed as moved, and gives back plugin-auth.json as written.
+func longTokens(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	all, err := plugin.AuthEntries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"workbuddy", "codearts", "minimax-code", "qoder"} {
+		all[id] = json.RawMessage(`{"type":"oauth","access":"at-` + id + `-0123456789abcdefghij","refresh":"rt-` + id + `-0123456789abcdefghij","expires":5000,"accountId":"` + id + `@x.com"}`)
+	}
+	b, _ := json.Marshal(all)
+	if err := os.WriteFile(plugin.AuthPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// sameSignIn: the same sign-in, however its JSON is laid out.
+func sameSignIn(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+func noPluginInstalls(t *testing.T) *[]string {
+	t.Helper()
+	var asked []string
+	old := addPlugins
+	t.Cleanup(func() { addPlugins = old })
+	addPlugins = func(_ context.Context, es []plugin.Entry) ([]string, map[string]error) {
+		for _, e := range es {
+			asked = append(asked, e.Spec)
+		}
+		return nil, nil
+	}
+	return &asked
+}
+
+func TestMovedSignInsGoWithTheFile(t *testing.T) {
+	home(t)
+	appdir.UseExecutable("")
+	staySignIns(t)
+	was := longTokens(t)
+	homeA := os.Getenv("HOME")
+	rotating := []string{"codearts", "minimax-code", "qoder", "workbuddy"}
+
+	export := func(move bool) ([]byte, []string) {
+		t.Helper()
+		b, err := Collect(true, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WithSignIns(&b); err != nil {
+			t.Fatal(err)
+		}
+		var mv *provider.SignInsMove
+		if move {
+			if mv, err = provider.MoveSignIns(b.SignIns); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sealed, err := Seal(b, "pass phrase")
+		if err != nil {
+			t.Fatal(err)
+		}
+		moved, err := mv.Done(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sealed, moved
+	}
+
+	sealed, moved := export(true)
+	if want := []string{"Huawei Cloud CodeArts", "MiniMax Code", "Qoder", "WorkBuddy"}; !slices.Equal(moved, want) {
+		t.Fatalf("moved %v, want %v", moved, want)
+	}
+	if v := sealedVersion(t, sealed); v != 3 {
+		t.Fatalf("a file with moved sign-ins is version %d: an older magpie would drop them unread", v)
+	}
+	here, _ := plugin.AuthEntries()
+	for _, id := range rotating {
+		if _, ok := here[id]; ok {
+			t.Fatalf("%s is still signed in on the computer it moved from", id)
+		}
+	}
+	for _, id := range []string{"zcode", "trae", "raccoon"} {
+		if _, ok := here[id]; !ok {
+			t.Fatalf("%s, which a copy carries, was taken from here", id)
+		}
+	}
+
+	// exported again: nothing left to move, and nothing named as left here
+	again, moved2 := export(true)
+	if len(moved2) != 0 || sealedVersion(t, again) != 1 {
+		t.Fatalf("the second export moved %v (version %d)", moved2, sealedVersion(t, again))
+	}
+	b2, err := Open(again, "pass phrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b2.SignIns.Stay) != 0 || len(b2.SignIns.Moved) != 0 {
+		t.Fatalf("the second file: stay %v, moved %v", b2.SignIns.Stay, b2.SignIns.Moved)
+	}
+
+	// the other computer: each sign-in as it was, where the plugin reads it,
+	// and the plugin asked to be installed
+	home(t)
+	appdir.UseExecutable("")
+	plugin.UseCached(nil)
+	asked := noPluginInstalls(t)
+	got, err := Open(sealed, "pass phrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Restore(got, All)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SignIns == nil || r.SignIns.Added != 7 || len(r.SignIns.Stay) != 0 {
+		t.Fatalf("restore: %+v", r.SignIns)
+	}
+	there, _ := plugin.AuthEntries()
+	for _, id := range rotating {
+		if !sameSignIn(there[id], was[id]) {
+			t.Fatalf("%s here is %s, was %s", id, there[id], was[id])
+		}
+	}
+	if !slices.Contains(*asked, "@magpie-community/opencode-workbuddy-auth") {
+		t.Fatalf("the plugins asked for: %v", *asked)
+	}
+	if _, err := os.Stat(plugin.MovedPath()); !os.IsNotExist(err) {
+		t.Fatal("the importing computer turns the sign-ins away")
+	}
+
+	// and back on the first: imported there again, they are its again
+	t.Setenv("HOME", homeA)
+	t.Setenv("USERPROFILE", homeA)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(homeA, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(homeA, ".cache"))
+	if _, err := os.Stat(plugin.MovedPath()); err != nil {
+		t.Fatalf("the moved tokens aren't listed: %v", err)
+	}
+	if _, err := Restore(got, All); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := plugin.AuthEntries()
+	for _, id := range rotating {
+		if !sameSignIn(back[id], was[id]) {
+			t.Fatalf("%s back is %s, was %s", id, back[id], was[id])
+		}
+	}
+	if _, err := os.Stat(plugin.MovedPath()); !os.IsNotExist(err) {
+		t.Fatal("the sign-ins put back are still turned away")
+	}
+}

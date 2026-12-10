@@ -339,7 +339,7 @@ func readAuto(path string) (AutoBackup, autoFile, error) {
 	if err := json.Unmarshal(data, &f); err != nil || f.Format != autoFormat {
 		return AutoBackup{}, f, ErrCorrupt
 	}
-	if f.Version < 1 || f.Version > 2 {
+	if f.Version < 1 || f.Version > maxSealVersion {
 		return AutoBackup{}, f, errNewer
 	}
 	s := sha256.Sum256(f.Bundle)

@@ -41,13 +41,13 @@ func TestBackupLeavesLibraryParts(t *testing.T) {
 	if v := sealedVersion(t, part); v != 2 {
 		t.Fatalf("the version of one without its servers: %d", v)
 	}
-	// an envelope newer than both is still refused
+	// an envelope newer than this magpie writes is still refused
 	var e map[string]any
 	json.Unmarshal(part, &e)
-	e["version"] = 3
+	e["version"] = maxSealVersion + 1
 	newer, _ := json.Marshal(e)
 	if _, err := Open(newer, "pw"); err == nil || !strings.Contains(err.Error(), "newer magpie") {
-		t.Fatalf("version 3: %v", err)
+		t.Fatalf("version %d: %v", maxSealVersion+1, err)
 	}
 
 	// another computer, with servers and a skill of its own

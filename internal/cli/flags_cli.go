@@ -30,7 +30,7 @@ func init() {
 		--follow --for --force --format --from --full --gateway --gone --help --home
 		--host --images --issuer --json --keep-data --keep-files --key --key-env --lan
 		--last --levels --limit --lines --local --max-chars --max-output --mirror
-		--model --models --multimodal --name --new --no-agent-settings --no-agents
+		--model --models --move-sign-ins --multimodal --name --new --no-agent-settings --no-agents
 		--no-backup --no-keys --no-library --no-mcp --no-open --no-provider-picks
 		--no-sign-ins --no-skills --no-tls --no-usage --no-web --off --only-picked
 		--out --output --over --owner --path --provider --provider-picks --proxy --quiet

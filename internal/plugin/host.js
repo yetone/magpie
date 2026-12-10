@@ -867,7 +867,78 @@ function whileSigningIn(input, init) {
   return [input, { ...init, signal: own ? AbortSignal.any([own, signal]) : signal }]
 }
 
+// Sign-ins moved off this computer (an export that moved them, Go's
+// plugin.Move) are the other computer's: their tokens are listed, as the
+// first characters, the length and a hash of each, in
+// plugin-auth.moved.json, and no request from here carries one again. A
+// request under way when they moved holds its sign-in in the plugin's
+// memory, and a plugin that renews inside it, finding no stored sign-in
+// under the renewal lock (WorkBuddy's), would spend the token the other
+// computer now holds; this is where that is stopped, whatever the plugin.
+let movedSeen = null // {mtimeMs, size, ino, list}
+
+function movedTokens() {
+  if (!authPath) return null
+  const p = path.join(path.dirname(authPath), "plugin-auth.moved.json")
+  let st
+  try {
+    st = fs.statSync(p)
+  } catch {
+    movedSeen = null
+    return null
+  }
+  const e = movedSeen
+  if (e && e.mtimeMs === st.mtimeMs && e.size === st.size && e.ino === st.ino) return e.list
+  let list = []
+  try {
+    const v = JSON.parse(fs.readFileSync(p, "utf8"))
+    list = (Array.isArray(v?.tokens) ? v.tokens : []).filter((t) => typeof t?.head === "string" && t.head && Number.isInteger(t.len) && t.len >= t.head.length && typeof t.sha === "string")
+  } catch {}
+  movedSeen = { mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, list }
+  return list
+}
+
+function carriesMoved(text, list) {
+  for (const t of list) {
+    for (let i = text.indexOf(t.head); i !== -1 && i + t.len <= text.length; i = text.indexOf(t.head, i + 1)) {
+      if (createHash("sha256").update(text.slice(i, i + t.len)).digest("hex") === t.sha) return true
+    }
+  }
+  return false
+}
+
+// movedIn says a request carries a moved token: in its URL, a header or a
+// body given whole (a string, form, or bytes up to 1 MiB).
+function movedIn(input, init) {
+  const list = movedTokens()
+  if (!list?.length) return false
+  const parts = [input instanceof Request ? input.url : String(input?.href ?? input)]
+  const add = (h) => {
+    if (!h) return
+    try {
+      for (const [, v] of new Headers(h)) parts.push(v)
+    } catch {}
+  }
+  if (input instanceof Request) add(input.headers)
+  add(init?.headers)
+  const b = init?.body
+  if (typeof b === "string") parts.push(b)
+  else if (b instanceof URLSearchParams) parts.push(b.toString())
+  else if (b instanceof ArrayBuffer && b.byteLength <= 1 << 20) parts.push(Buffer.from(b).toString("utf8"))
+  else if (ArrayBuffer.isView(b) && b.byteLength <= 1 << 20) parts.push(Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("utf8"))
+  for (const p of parts) {
+    if (carriesMoved(p, list)) return true
+    if (p.includes("%")) {
+      try {
+        if (carriesMoved(decodeURIComponent(p.replace(/\+/g, " ")), list)) return true
+      } catch {}
+    }
+  }
+  return false
+}
+
 globalThis.fetch = Object.assign(function fetch(input, init) {
+  if (movedIn(input, init)) return Promise.reject(new Error("this sign-in was moved to another computer and isn't used here any more"))
   ;[input, init] = unsaid(input, init)
   ;[input, init] = whileSigningIn(input, init)
   const r = reach.getStore()

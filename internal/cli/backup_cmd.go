@@ -15,14 +15,16 @@ import (
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // backupCmd writes every provider, setting, profile and agent model, and
 // the library, and the usage history, to one file sealed with a passphrase:
 // magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp]
-// [--no-usage] [--sign-ins] [--agent-settings] [file].
+// [--no-usage] [--sign-ins [--move-sign-ins]] [--agent-settings] [file].
 func backupCmd(args []string) error {
 	keys, lib, use, signIns, agentFiles, file := true, true, true, false, false, ""
+	move := false
 	skills, mcp := true, true
 	for _, a := range args {
 		switch {
@@ -38,14 +40,16 @@ func backupCmd(args []string) error {
 			use = false
 		case a == "--sign-ins":
 			signIns = true
+		case a == "--move-sign-ins":
+			signIns, move = true, true
 		case a == "--agent-settings":
 			agentFiles = true
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file])", a)
+			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins [--move-sign-ins]] [--agent-settings] [file])", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file]")
+			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins [--move-sign-ins]] [--agent-settings] [file]")
 		}
 	}
 	if file == "" {
@@ -76,14 +80,28 @@ func backupCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	var mv *provider.SignInsMove
+	if move {
+		if mv, err = provider.MoveSignIns(b.SignIns); err != nil {
+			return fmt.Errorf("no backup was made: %w", err)
+		}
+	}
 	data, err := backup.Seal(b, pass)
 	if err != nil {
+		mv.Done(false)
 		return err
 	}
 	if err := edit.WriteAtomic(file, data); err != nil {
+		mv.Done(false)
 		return err
 	}
 	os.Chmod(file, 0o600)
+	moved, err := mv.Done(true)
+	if err != nil {
+		// this computer still has them, so the file mustn't
+		os.Remove(file)
+		return fmt.Errorf("no backup was made: %w", err)
+	}
 	what := "with their keys"
 	if !keys {
 		what = "without keys"
@@ -132,8 +150,11 @@ func backupCmd(args []string) error {
 	fmt.Println()
 	if b.SignIns != nil {
 		fmt.Println(muted.Render("The subscriptions' and plugins' sign-ins are in it, sealed with the passphrase: anyone with the file and the passphrase can use those accounts. Keep the passphrase: without it the file can't be opened."))
+		if len(moved) > 0 {
+			fmt.Println(muted.Render("Moved into it: the sign-ins of " + strings.Join(moved, ", ") + ". This computer no longer uses them; import the file on one computer only."))
+		}
 		if stay := slices.Compact(slices.Sorted(maps.Values(b.SignIns.Stay))); len(stay) > 0 {
-			fmt.Println(muted.Render("Not in it: the sign-ins of " + strings.Join(stay, ", ") + ". Their sign-in works on one computer at a time, so sign in to them on the other machine."))
+			fmt.Println(muted.Render("Not in it: the sign-ins of " + strings.Join(stay, ", ") + ". Their sign-in works on one computer at a time, so sign in to them on the other machine, or move them with --move-sign-ins."))
 		}
 	} else {
 		fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine (or back up with --sign-ins). Keep the passphrase: without it the file can't be opened."))

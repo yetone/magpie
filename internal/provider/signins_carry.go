@@ -26,6 +26,8 @@ package provider
 //     no newer generation anywhere to come back from (#5583). It stays
 //     signed in on the computer that signed in, and one carried by a
 //     backup or a sync made before the plugin said so is left out here.
+//     An export can move it instead (MoveSignIns, signins_move.go): the
+//     file takes it, and this computer lets it go.
 
 import (
 	"bytes"
@@ -62,6 +64,12 @@ type SignIns struct {
 	// itself. The computer they are put back on says so, rather than
 	// leaving them to look lost (EKvan on Discord).
 	Stay map[string]string `json:"stay,omitempty"`
+	// Moved are the sign-ins of Stay's kind that the export moved instead
+	// (MoveSignIns), by plugin-auth.json key: the computer that made the
+	// file let them go once it was written, so the one that imports it is
+	// the only one holding their tokens. A sync never carries them
+	// (records leaves them out); an import puts them in as Plugins' are.
+	Moved map[string]json.RawMessage `json:"moved,omitempty"`
 }
 
 // SignInsResult says what putting sign-ins back did.
@@ -195,12 +203,33 @@ func (s *SignIns) records() map[string]signInRec {
 			if rotating[plugin.ProviderOf(k)] {
 				continue // a refresh token the vendor spends once (#5583)
 			}
-			var at time.Time
-			if ms := plugin.AuthExpires(raw); ms > 0 {
-				at = time.UnixMilli(ms)
-			}
-			add(signInRec{id: pluginRecID(k, raw), hash: credHash(raw), at: at, key: k, raw: raw})
+			add(pluginRec(k, raw))
 		}
+	}
+	return out
+}
+
+func pluginRec(k string, raw json.RawMessage) signInRec {
+	var at time.Time
+	if ms := plugin.AuthExpires(raw); ms > 0 {
+		at = time.UnixMilli(ms)
+	}
+	return signInRec{id: pluginRecID(k, raw), hash: credHash(raw), at: at, key: k, raw: raw}
+}
+
+// pluginRecords are plugin sign-ins by id, rotating or not, two of one id
+// left out both as records does.
+func pluginRecords(m map[string]json.RawMessage) map[string]signInRec {
+	out := map[string]signInRec{}
+	twice := map[string]bool{}
+	for k, raw := range m {
+		r := pluginRec(k, raw)
+		if _, ok := out[r.id]; ok || twice[r.id] {
+			delete(out, r.id)
+			twice[r.id] = true
+			continue
+		}
+		out[r.id] = r
 	}
 	return out
 }
@@ -506,6 +535,35 @@ func RestoreSignIns(s *SignIns) (SignInsResult, error) {
 			plan.put = append(plan.put, r)
 		case l.hash != r.hash:
 			kept++
+		}
+	}
+	// sign-ins moved here: put in as any other plugin's, against every
+	// sign-in here, the rotating ones too
+	if len(s.Moved) > 0 {
+		pl, err := plugin.AuthEntries()
+		if err != nil {
+			return SignInsResult{}, fmt.Errorf("the plugins' sign-ins can't be read: %w", err)
+		}
+		hr := pluginRecords(pl)
+		back := map[string]json.RawMessage{}
+		for id, r := range pluginRecords(s.Moved) {
+			l, ok := hr[id]
+			if ok {
+				plan.seen[id] = l.hash
+			}
+			switch {
+			case !ok, newer(r, l):
+				plan.put = append(plan.put, r)
+				back[r.key] = r.raw
+			case l.hash == r.hash:
+				back[l.key] = l.raw // here already, in use here
+			default:
+				kept++
+			}
+		}
+		// moved back to the computer they were moved from: used here again
+		if err := plugin.Unmoved(back); err != nil {
+			return SignInsResult{}, err
 		}
 	}
 	if c, ok := s.records()[s.Codex]; ok && c.login != nil {

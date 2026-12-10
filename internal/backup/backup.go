@@ -416,11 +416,16 @@ func withoutKeys(p provider.Provider) provider.Provider {
 	return p
 }
 
-// sealVersion is the envelope's version for b: 2 for a Library that
-// leaves its skills or servers out (library.Bundle.Without), which a
-// magpie before it would read as every one of them removed, so it is
-// told to update instead; 1, as before, for every other.
+// sealVersion is the envelope's version for b: 3 for sign-ins moved into
+// it (provider.SignIns.Moved), which a magpie before it would leave out
+// unread while the computer that made the file has let them go; 2 for a
+// Library that leaves its skills or servers out (library.Bundle.Without),
+// which a magpie before it would read as every one of them removed. Each
+// is told to update instead. 1, as before, for every other.
 func sealVersion(b Bundle) int {
+	if b.SignIns != nil && len(b.SignIns.Moved) > 0 {
+		return maxSealVersion
+	}
 	if b.Library != nil && len(b.Library.Without) > 0 {
 		return 2
 	}
@@ -439,6 +444,9 @@ func LibraryOff(skills, mcp *bool) []string {
 	}
 	return off
 }
+
+// maxSealVersion is the newest envelope this magpie writes and reads.
+const maxSealVersion = 3
 
 // Seal encrypts the bundle under the passphrase.
 func Seal(b Bundle, pass string) ([]byte, error) {
@@ -482,7 +490,7 @@ func Open(data []byte, pass string) (Bundle, error) {
 	if e.Format != format {
 		return Bundle{}, ErrNotBackup
 	}
-	if e.Version < 1 || e.Version > 2 || e.KDF != "pbkdf2-sha256" {
+	if e.Version < 1 || e.Version > maxSealVersion || e.KDF != "pbkdf2-sha256" {
 		return Bundle{}, errors.New("this backup was made by a newer magpie; update magpie to open it")
 	}
 	if e.Iterations < 100_000 || e.Iterations > 10_000_000 || len(e.Nonce) != 12 || len(e.Salt) < 16 {

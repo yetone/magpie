@@ -6,7 +6,9 @@
 // - Sync's form: the Sign-ins tick, off; ticked, the line under it shows,
 //   and Save posts signIns true. Opened again, it is ticked.
 // - Export: the tick, off; ticked, the passphrase's line says the file
-//   holds them, and Export posts signIns true.
+//   holds them, and Export posts signIns true. Under Advanced, shown only
+//   while it is ticked, moving the ones a copy can't carry: off, and
+//   picked, Export posts moveSignIns true and says which moved.
 // - Import: the tick, on (a file has them only when made with them); the
 //   result says how many were added, updated and kept as they are here.
 // - Back up by itself: Sign-ins in backups, Off; On with no passphrase set
@@ -65,7 +67,13 @@ function serve(lang, posts) {
       sync = { ...sync, signIns: !!b.signIns };
       return json(sync);
     }
-    if (pathname === "/api/backup/export") { post(); return json({ path: "/home/me/magpie.magpie-backup", signIns: 3, signInsStay: ["MiniMax Code", "Qoder"] }); }
+    if (pathname === "/api/backup/export") {
+      const b = post();
+      // moved: the sign-ins a copy can't carry go in the file, and this
+      // computer lets them go (EKvan on Discord)
+      if (b.moveSignIns) return json({ path: "/home/me/magpie-2.magpie-backup", signIns: 3, signInsMoved: ["MiniMax Code", "Qoder"] });
+      return json({ path: "/home/me/magpie.magpie-backup", signIns: 3, signInsStay: ["MiniMax Code", "Qoder"] });
+    }
     if (pathname === "/api/backup/import") { post(); return json({ Added: 1, Replaced: 0, Profiles: 0, Agents: 0, SignIns: signInsResult, Usage: 12 }); }
     if (pathname === "/api/autobackup") return json(auto);
     if (pathname.startsWith("/api/autobackup/")) {
@@ -172,11 +180,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p2.fill("correct horse");
         await noneWider(page);
         await click(form.locator("button.primary"));
-        assert.deepEqual(await waitPost("/api/backup/export"), { pass: "correct horse", keys: true, library: true, skills: true, mcp: true, signIns: true, memory: true, usage: true, agentFiles: false });
+        assert.deepEqual(await waitPost("/api/backup/export"), { pass: "correct horse", keys: true, library: true, skills: true, mcp: true, signIns: true, moveSignIns: false, memory: true, usage: true, agentFiles: false });
         await form.locator(".done").first().waitFor();
         const saved = await form.locator(".done").allTextContents();
         const stayEx = w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
         assert.ok(saved.includes(stayEx), `${stayEx} in ${saved.join(" | ")}`);
+        await noneWider(page);
+        await click(exportRow.locator("button"));
+
+        // Export, moving the sign-ins a copy can't carry: one tick under
+        // Advanced, off, there only while the sign-ins are ticked
+        await click(exportRow.locator("button"));
+        form = list.locator(".sync-form");
+        const adv = form.locator("details.sync-library-parts");
+        assert.equal(await adv.evaluate((d) => d.open), false, "Export's Advanced open");
+        await click(adv.locator("summary"));
+        const mvLabel = form.locator("label.tick.sync-move-signins");
+        assert.equal(await mvLabel.textContent(), w("Move the sign-ins that work on one computer at a time into the file: this computer stops using them"));
+        assert.equal(await mvLabel.isVisible(), false, "the move shows with the sign-ins unticked");
+        const libTick = form.locator("label.tick", { hasText: w("With the library: instructions, MCP servers, skills, hooks, subagents and Claude plugins") }).locator("input");
+        await click(form.locator("label.tick", { hasText: w("With the sign-ins: subscription accounts and plugin sign-ins") }).locator("input"));
+        await mvLabel.waitFor({ state: "visible" });
+        assert.equal(await mvLabel.locator("input").isChecked(), false, "the move on before picked");
+        // the fold stays for it with the library unticked
+        await click(libTick);
+        assert.equal(await adv.isVisible(), true, "Advanced gone with the sign-ins ticked");
+        assert.equal(await mvLabel.isVisible(), true);
+        await click(libTick);
+        await click(mvLabel.locator("input"));
+        await form.locator("input[type=password]").nth(0).fill("correct horse");
+        await form.locator("input[type=password]").nth(1).fill("correct horse");
+        await noneWider(page);
+        posts.length = 0;
+        await click(form.locator("button.primary"));
+        const movedPost = await waitPost("/api/backup/export");
+        assert.equal(movedPost?.signIns, true);
+        assert.equal(movedPost?.moveSignIns, true);
+        await form.locator(".done").first().waitFor();
+        const movedSaid = await form.locator(".done").allTextContents();
+        const movedLine = w("Moved into the file: the sign-ins of {names}. This computer no longer uses them. Import the file on one computer only.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
+        assert.ok(movedSaid.includes(movedLine), `${movedLine} in ${movedSaid.join(" | ")}`);
+        assert.equal(movedSaid.length, 2, `only where it was saved and what moved: ${movedSaid.join(" | ")}`);
         await noneWider(page);
         await click(exportRow.locator("button"));
 
