@@ -1561,7 +1561,9 @@ type cUsage struct {
 	MagpieCacheUnknown bool `json:"magpie_cache_unknown"`
 	// MagpieSearches: how many web searches a plugin's vendor ran inside
 	// this reply (the Cursor plugin's web_search_tool_call completions,
-	// #9584). Read into Usage.searches and searchTally; chat() leaves it out.
+	// #9584). Read into Usage.searches and searchTally, and told on every
+	// Chat reply under the same name (chat(); a relayed one as it came,
+	// toldSearches): for billing only, never context, left out at zero.
 	MagpieSearches int `json:"magpie_searches"`
 }
 
@@ -1632,6 +1634,13 @@ func (u Usage) chat() map[string]any {
 	if d := u.Deferred; d != nil && d.prompt()+d.Output > 0 {
 		out["magpie_deferred"] = map[string]any{"prompt_tokens": d.prompt(), "completion_tokens": d.Output,
 			"cached_tokens": d.CacheRead, "cache_write_tokens": d.CacheWrite}
+	}
+	// the web searches that ran in this reply (Usage.searches, page
+	// fetches not among them), which Chat has no field of its own for:
+	// told as magpie_searches, the name a plugin's relayed reply carries
+	// (#9584), for billing only, never context, left out at zero
+	if u.searches > 0 {
+		out["magpie_searches"] = u.searches
 	}
 	return out
 }

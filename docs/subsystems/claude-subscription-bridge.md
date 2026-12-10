@@ -601,8 +601,10 @@ for billing only and never counts toward context window size, while the
 standard input and cache fields remain the last message's context size
 (#9584; omitted when there is no `Deferred`). Claude Code's own
 `WebSearch` results also increment `Usage.searches`, reported on
-Anthropic replies as `usage.server_tool_use.web_search_requests` (magpie's
-free `web_fetch` cards do not). The translated route's tries (the empty
+Anthropic replies as `usage.server_tool_use.web_search_requests` and on
+Chat replies as `usage.magpie_searches` (billing only, never context,
+omitted at zero; #9584), while magpie's free `web_fetch` cards count as
+none. The translated route's tries (the empty
 reply asked again, a loop's re-ask, a cut reply's continuation) and web
 search rounds tell their `Deferred` the same way (#5115, #9584). A later message's prompt counts
 replace the earlier's, a zero too (`Usage.restart`), so a field the later

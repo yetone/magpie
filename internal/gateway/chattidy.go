@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -102,6 +103,13 @@ import (
 // without. An object it has, a null too, goes as it came, and a line
 // given one and nothing else keeps the rest of its bytes. Other
 // vendors' streams go byte for byte, as they came.
+//
+// And a usage's magpie_searches, the web searches a plugin's vendor ran
+// in the reply (#9584), is told as magpie counted it (toldSearches): a
+// positive whole number goes as it came, one that counts none (0, a
+// negative) is left out, as a translated reply leaves it out (Usage.chat),
+// and any other value is told as the number searchTally read from it, so
+// a client billing on it reads what magpie booked.
 //
 // Lines pass whole, as they came, unless one has any of them.
 type chatTidy struct {
@@ -209,8 +217,9 @@ func missingChatObject(b []byte) bool {
 }
 
 var (
-	usageField        = []byte(`"usage"`)
-	cachedTokensField = []byte(`"cached_tokens"`)
+	usageField          = []byte(`"usage"`)
+	magpieSearchesField = []byte(`"magpie_searches"`)
+	cachedTokensField   = []byte(`"cached_tokens"`)
 	// the names other than OpenAI's that cUsage reads a cache in
 	otherCacheFields = [][]byte{[]byte(`"prompt_cache_hit_tokens"`), []byte(`"num_cached_tokens"`),
 		[]byte(`"cache_read_input_tokens"`), []byte(`"cache_creation_input_tokens"`)}
@@ -219,11 +228,15 @@ var (
 // mayMendUsage reports whether b has a usage that may tell its cache in
 // names other than OpenAI's, which openAIUsage may have to tell again:
 // DeepSeek's, Mistral's or Anthropic's, or Moonshot's top-level cached_tokens beside
-// prompt_tokens_details' own. A usage in OpenAI's names alone, every
-// OpenAI reply, is left unread.
+// prompt_tokens_details' own; or a magpie_searches toldSearches may tell
+// again. A usage in OpenAI's names alone, every OpenAI reply, is left
+// unread.
 func mayMendUsage(b []byte) bool {
 	if !bodyHasBytes(b, usageField) {
 		return false
+	}
+	if bodyHasBytes(b, magpieSearchesField) {
+		return true // toldSearches
 	}
 	for _, f := range otherCacheFields {
 		if bodyHasBytes(b, f) {
@@ -231,6 +244,48 @@ func mayMendUsage(b []byte) bool {
 		}
 	}
 	return bytes.Count(b, cachedTokensField) > 1
+}
+
+// tidyUsage is a relayed Chat usage mended: its cache told in OpenAI's
+// names (openAIUsage) and its search count as magpie counted it
+// (toldSearches).
+func tidyUsage(raw json.RawMessage) (json.RawMessage, bool) {
+	out, mended := openAIUsage(raw)
+	out, told := toldSearches(out)
+	return out, mended || told
+}
+
+// toldSearches is a relayed Chat usage whose magpie_searches is told as
+// searchTally counts it (#9584): left as it came when it is a positive
+// whole number, the plugin's own count; left out when it counts none, as
+// Usage.chat leaves it out at zero; otherwise the number searchTally read
+// from it. It is never added to: the plugin's count is the reply's.
+func toldSearches(raw json.RawMessage) (json.RawMessage, bool) {
+	if !bodyHasBytes(raw, magpieSearchesField) {
+		return raw, false
+	}
+	v := gjson.GetBytes(raw, "magpie_searches")
+	if !v.Exists() {
+		return raw, false
+	}
+	n := v.Int() // as searchTally reads it
+	if n > 0 && v.Type == gjson.Number && v.Raw == strconv.FormatInt(n, 10) {
+		return raw, false
+	}
+	var m map[string]json.RawMessage
+	if decodeJSON(raw, &m) != nil || m == nil {
+		return raw, false
+	}
+	if n > 0 {
+		m["magpie_searches"], _ = marshalPlain(n)
+	} else {
+		delete(m, "magpie_searches")
+	}
+	out, err := marshalPlain(m)
+	if err != nil {
+		return raw, false
+	}
+	return out, true
 }
 
 // openAIUsage is a Chat usage whose cache cUsage reads in names other than
@@ -309,7 +364,7 @@ func (t *chatTidy) line(line []byte) []byte {
 	}
 	usageMended := false
 	if raw, ok := chunk["usage"]; ok {
-		chunk["usage"], usageMended = openAIUsage(raw)
+		chunk["usage"], usageMended = tidyUsage(raw)
 	}
 	var choices []map[string]json.RawMessage
 	if decodeJSON(chunk["choices"], &choices) != nil {
@@ -779,7 +834,7 @@ func (t *chatWhole) flush() []byte {
 	}
 	usageMended := false
 	if raw, ok := reply["usage"]; ok {
-		reply["usage"], usageMended = openAIUsage(raw)
+		reply["usage"], usageMended = tidyUsage(raw)
 	}
 	var choices []map[string]json.RawMessage
 	if decodeJSON(reply["choices"], &choices) != nil {

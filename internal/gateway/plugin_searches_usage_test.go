@@ -53,8 +53,8 @@ func besideFakePlugin(t *testing.T, id string, chatOnly bool, up http.Handler) s
 // inside the reply via usage.magpie_searches. magpie logs that many Web search
 // rows, reports usage.server_tool_use.web_search_requests on Anthropic, adds N
 // completed web_search_call items on Responses (keeping the answer's phase
-// final_answer and replayable as next-turn input), and adds no search field on
-// translated Chat replies. When magpie_searches is absent or zero, all three
+// final_answer and replayable as next-turn input), and keeps the plugin's
+// magpie_searches on relayed Chat replies. When magpie_searches is absent or zero, all three
 // formats match existing output and log zero search rows (#9584).
 func TestChatPluginMagpieSearchesToldAndLogged(t *testing.T) {
 	var searches atomic.Int32
@@ -242,7 +242,7 @@ func TestChatPluginMagpieSearchesToldAndLogged(t *testing.T) {
 
 // An Anthropic plugin model reporting usage.magpie_searches is also read by
 // aUsage and searchTally: translated Responses gets N completed web_search_call
-// items, translated Chat adds no search field, Usage.anthropic() turns it into
+// items, translated Chat tells it as magpie_searches, Usage.anthropic() turns it into
 // server_tool_use.web_search_requests without leaking magpie_searches, and
 // logNativeSearches logs N search rows (#9584).
 func TestAnthropicPluginMagpieSearchesToldAndLogged(t *testing.T) {
@@ -302,15 +302,16 @@ func TestAnthropicPluginMagpieSearchesToldAndLogged(t *testing.T) {
 	}
 
 	model := pid + "/fake-claude"
-	// Translated to Chat (whole and stream): logs 2 search rows, adds no search field in Chat usage.
+	// Translated to Chat (whole and stream): logs 2 search rows, tells
+	// magpie_searches and none of Anthropic's search fields.
 	for _, stream := range []bool{false, true} {
 		before := len(rowsNow())
 		raw := call("/v1/chat/completions", fmt.Sprintf(`{"model":%q,"stream":%t,"web_search_options":{},"messages":[{"role":"user","content":"search"}]}`, model, stream))
 		if got := len(rowsNow()) - before; got != 2 {
 			t.Fatalf("anthropic->chat stream=%t: search rows=%d, want 2", stream, got)
 		}
-		if strings.Contains(raw, "magpie_searches") || strings.Contains(raw, "server_tool_use") || strings.Contains(raw, "web_search_requests") {
-			t.Fatalf("translated chat reply added non-standard search field: %s", raw)
+		if !strings.Contains(raw, `"magpie_searches":2`) || strings.Contains(raw, "server_tool_use") || strings.Contains(raw, "web_search_requests") {
+			t.Fatalf("translated chat reply's search fields: %s", raw)
 		}
 	}
 	// Translated to Responses: 2 completed web_search_call items + 2 search rows.
