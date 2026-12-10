@@ -1881,7 +1881,7 @@ assets and the Latest mark are.**
   cec267f902 (11-10) for a month, and was commented "still red" on
   12-09. Taken, it took twenty minutes: macOS WebKit tabs past a
   checkbox, and account-eye, panel-quota-refresh and six more files
-  already pressed Option+Tab there (d4c1961f09). A new test that
+  already pressed Option+Tab there (1545d446ec). A new test that
   presses Tab reuses the suite's own pattern for its engine, or it is
   born red.
 - Seen 2× (2026-12-06, 2026-12-10).
