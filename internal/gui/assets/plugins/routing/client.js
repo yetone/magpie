@@ -2333,12 +2333,21 @@ function routingPage(part) {
   let capQ = [], capAt = -1e9, capLo = false, sliding = false;
   const capHold = { w: 0, h: 0, t: 0 }; // the caption's height held (show)
   // the frame loop's own state; see frame below
-  let seen = false, lastFrame = 0, ticking = 0;
-  // busy: something on the stage still moves — a flight, a caption waiting
-  // its turn, rows sliding to their new places. Only then does the loop
-  // ask for frames; an idle stage asks for none (#2827: a frame every
-  // vsync, nothing drawn, cost a renderer without a GPU a core and more)
-  const busy = () => trips.length > 0 || capQ.length > 0 || slides.size > 0 || sliding;
+  let seen = false, lastFrame = 0, ticking = 0, capTimer = 0;
+  // moving: something on the stage still moves — a flight, rows sliding to
+  // their new places. Only then does the loop ask for frames; an idle stage
+  // asks for none (#2827: a frame every vsync, nothing drawn, cost a
+  // renderer without a GPU a core and more). A caption waiting its turn
+  // (up to 1.7s, and three may wait) is not motion: a timer wakes the loop
+  // when it is due (capLater). Asking for a frame every vsync until then
+  // kept the Routing page busy with motion reduced, where nothing flies
+  // (氘氚 on Discord)
+  const moving = () => trips.length > 0 || slides.size > 0 || sliding;
+  const capGap = () => capLo && !capQ[0].lo ? 500 : 1700;
+  function capLater() {
+    clearTimeout(capTimer);
+    capTimer = setTimeout(() => { capTimer = 0; kick(); }, Math.max(0, capAt + capGap() - performance.now()) + 8);
+  }
   // kick wakes the loop for new motion. Waking from idle is not a gap in
   // the frames — the page was in sight and still — so the gap resume()
   // looks for counts from now
@@ -2655,33 +2664,30 @@ function routingPage(part) {
   // five requests in flight the Routing page took a quarter of a core and
   // more in WebView2 (chenxiang, #5467). The timer runs only while a wire
   // flows or a dot is held and in sight.
-  // With motion reduced (the system's or Settings')
-  // nothing moves, but what is in flight still shows: the flowing wires
-  // fade to .45 and back each 1.2s instead (the opacity of flows), and the
-  // held dot fades as it does with motion on. Standing still, a request
-  // in flight read as one over, and the Windows app's Routing page as
-  // having lost its animation (vantiboolean).
+  // With motion reduced (the system's or Settings') it doesn't run at all:
+  // a request in flight shows as it stands, its wire dashed in its agent's
+  // colour (one over is whole, or grey) and its dot held at the account
+  // answering, and its magpie fades in and out (bird). The wires and the
+  // dot fading in a loop instead (50eec4994, vantiboolean) kept the timer
+  // going 15 times a second with "Reduce motion" on: 氘氚 on Discord turned
+  // animations off and the Routing page still moved and kept the CPU busy.
   const SLOW_EVERY = 1000 / 15;
   let slowTimer = 0;
-  const slowNeeded = () => (flowing.size > 0 || holds.size > 0) && shown();
+  const slowNeeded = () => (flowing.size > 0 || holds.size > 0) && shown() && !still();
   function slowTick() {
     if (!slowNeeded()) {
       // stopped where it was, a dot held on would stay faded and still
       clearInterval(slowTimer); slowTimer = 0;
       flows.style.removeProperty("--rt-dash");
-      flows.style.removeProperty("opacity");
       heldG.style.removeProperty("opacity");
       return;
     }
     const now_ = performance.now(), fade = (1 - .55 * (1 - Math.cos(2 * Math.PI * (now_ % 1200) / 1200)) / 2).toFixed(3);
-    // a fade is the opacity of the one layer or group it fades: a custom
-    // property set on the layer is inherited, and Chromium worked out the
-    // style of every wire and dot under it again 15 times a second, a
-    // cost that grew with the requests in flight (9Unscientific on X)
-    if (flowing.size) {
-      if (still()) { flows.style.opacity = fade; flows.style.removeProperty("--rt-dash"); }
-      else { flows.style.setProperty("--rt-dash", (-(now_ % 700) / 700 * 8).toFixed(2) + "px"); flows.style.removeProperty("opacity"); }
-    }
+    // a fade is the opacity of the one group it fades: a custom property
+    // set on the layer is inherited, and Chromium worked out the style of
+    // every wire and dot under it again 15 times a second, a cost that
+    // grew with the requests in flight (9Unscientific on X)
+    if (flowing.size) flows.style.setProperty("--rt-dash", (-(now_ % 700) / 700 * 8).toFixed(2) + "px");
     if (holds.size) heldG.style.opacity = fade;
     else heldG.style.removeProperty("opacity");
   }
@@ -7323,13 +7329,17 @@ function routingPage(part) {
         sliding = true;
         layout(true);
       } else if (sliding) { sliding = false; layout(); }
-      if (capQ.length && ts - capAt > (capLo && !capQ[0].lo ? 500 : 1700)) show(capQ.shift());
+      if (capQ.length && ts - capAt > capGap()) show(capQ.shift());
     } else pause();
-    if (vis && busy() && !ticking) ticking = requestAnimationFrame(frame);
+    if (vis && !ticking) {
+      if (moving()) ticking = requestAnimationFrame(frame);
+      else if (capQ.length) capLater();
+    }
   }
   function pause() {
     if (ticking) cancelAnimationFrame(ticking);
     ticking = 0;
+    clearTimeout(capTimer); capTimer = 0;
     seen = false;
     endReplay(true);
     leftPick();

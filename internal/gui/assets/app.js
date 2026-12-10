@@ -8875,7 +8875,10 @@ function skelSeen() {
 // It looks every 250ms only while a skeleton is in the page: an observer
 // starts the look when one is added, the look stops itself once none is
 // left, and with the bird turned off neither runs (a 1-core server:
-// Yayoi_no_yume on X).
+// Yayoi_no_yume on X). With motion reduced the bird never comes, so the
+// look stops and only the observer waits: it went on 4 times a second for
+// a skeleton left in the page while "Reduce motion" was on (氘氚 on
+// Discord).
 let skelSince = 0, skelFlying = false, skelTick = 0;
 // Once come, the bird lands three times (~1.6s) before a read goes in (the
 // owner, 10-30). At most 3s: a hidden window draws no frames.
@@ -8895,11 +8898,11 @@ function skelWatch() {
     return skelAdded.disconnect();
   }
   if (skelTick) return;
-  if (!document.querySelector(SKEL)) return skelAdded.observe(document.body, { childList: true, subtree: true });
+  if (calm() || !document.querySelector(SKEL)) return skelAdded.observe(document.body, { childList: true, subtree: true });
   skelAdded.disconnect();
   skelTick = setInterval(() => {
-    if (!skelFlying && !document.querySelector(SKEL)) return (skelSince = 0, clearInterval(skelTick), skelTick = 0, skelWatch());
-    if (skelFlying || document.hidden || calm()) return (skelSince = 0);
+    if (calm() || !skelFlying && !document.querySelector(SKEL)) return (skelSince = 0, clearInterval(skelTick), skelTick = 0, skelWatch());
+    if (skelFlying || document.hidden) return (skelSince = 0);
     if (!skelSince) return (skelSince = Date.now());
     if (Date.now() - skelSince >= 450 && skelSeen().length) skelBird();
   }, 250);

@@ -2899,6 +2899,19 @@ the whole page's style again. With many accounts open and many requests
 at once the page stuttered and flickered under the wheel
 (@shittosurunano on X); `routing-busy-scroll.test.cjs`.
 
+The stage asks for frames only while something on it moves (`moving`:
+a flight, rows sliding); a caption waiting its turn is woken by a
+timer when it is due (`capLater`), not by a frame every vsync. The
+dashes of a wire in flight move by one 15-a-second timer (`slowTick`),
+which also fades the dot held at the account answering. With motion
+reduced (Settings' Reduce motion or the system's) that timer doesn't
+run: the wire stands dashed in its agent's colour and the dot stays
+whole, and only a magpie's one fade in and out plays. The loading
+bird's look for skeletons (`skelWatch` in app.js) stops too, and only
+its observer waits for a new skeleton. The looping fade kept the page
+busy with animations turned off (氘氚 on Discord); `routing-calm-still.test.cjs` counts every timer
+and frame of magpie's while a request answers and nothing new comes.
+
 An account card changes height with a request only by the last
 request's line (`.pick`), and no card jumps for it (unscientific-9 on
 Discord: WorkBuddy's eight accounts and WorkBuddy AI's eight in one

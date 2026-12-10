@@ -4,9 +4,11 @@
 // animation", every wire dotted and still while two accounts answered).
 // Reduced motion is the system's (Windows' "Animation effects" off, which
 // WebView2 reports as prefers-reduced-motion) or Settings' Reduce motion.
-// Nothing moves along a wire then (the magpie fades in and out, wings still), but the flowing wires fade and come
-// back, and so does the dot held at the account answering. Once the
-// request is over nothing fades. No backend, the API is faked here.
+// Nothing moves along a wire then: the magpie fades in and out, wings
+// still, and the flowing wires stand dashed in the agent's colour, whole,
+// with the dot held at the account answering. Nothing fades in a loop:
+// that kept a timer going with motion reduced (氘氚 on Discord,
+// routing-calm-still). No backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -51,7 +53,7 @@ function serve(lang, settingsCalm, live) {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const calm of ["system", "settings"]) {
     for (const width of [1100, 420]) {
-      test(`${engine} ${calm} reduced motion ${width}px: a request in flight fades, nothing moves`, async (t) => {
+      test(`${engine} ${calm} reduced motion ${width}px: a request in flight shows, nothing moves`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: calm === "system" ? "reduce" : "no-preference" });
@@ -94,22 +96,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const dashes = () => page.evaluate(() => [...document.querySelectorAll(".rt-flows path[d]")].map((p) => getComputedStyle(p).animationName + "|" + getComputedStyle(p).strokeDashoffset).join());
         const first = await dashes();
         assert.doesNotMatch(first, /rtflow/);
-        // but the layer they are on fades and comes back
+        // and the layer they are on is whole, and stays so
         const layer = () => page.evaluate(() => Number(getComputedStyle(document.querySelector(".rt-flows")).opacity));
         const seen = new Set();
-        for (let i = 0; i < 40 && seen.size < 3; i++) { seen.add((await layer()).toFixed(2)); await page.waitForTimeout(60); }
-        assert(seen.size >= 3, `the flowing wires fade: ${[...seen]}`);
-        assert(Math.min(...[...seen].map(Number)) < .95, `they fade below full: ${[...seen]}`);
+        for (let i = 0; i < 10; i++) { seen.add((await layer()).toFixed(2)); await page.waitForTimeout(60); }
+        assert.deepEqual([...seen], ["1.00"], "the flowing wires are whole and don't fade");
         assert.equal(await dashes(), first, "the dashes stood still");
-        // the dot held at each account fades too
+        // the dot held at each account is there, whole
         await page.waitForFunction(() => document.querySelector(".rt-sky .pkt.held"), null, { timeout: 15000 });
         const held = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
-        const heldWas = await held();
-        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, heldWas);
+        assert.equal(await held(), "1");
         // no bird is left on the stage once it has faded
         assert.equal(await page.locator(".rt-flier:not(.calm)").count(), 0);
 
-        // both are answered: nothing fades any more, the layer is whole
+        // both are answered: nothing is in flight, the layer is whole
         send(route(2, [at(1, true)]), route(3, [at(2, true)]));
         await page.waitForFunction(() => !document.querySelector(".rt-accts li.now"));
         await page.waitForFunction(() => !document.querySelector(".rt-flows path"));
@@ -121,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           o.observe(document.querySelector(".rt-flows"), { attributes: true, attributeFilter: ["style"] });
           o.observe(document.querySelector(".rt-sky"), { attributes: true, attributeFilter: ["style"], subtree: true });
           setTimeout(() => { o.disconnect(); res(n); }, 400);
-        })), 0, "the timer stopped");
+        })), 0, "nothing restyles the stage");
         assert.deepEqual(errors, []);
       });
     }
