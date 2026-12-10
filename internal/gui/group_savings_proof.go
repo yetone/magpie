@@ -99,10 +99,17 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 	if pr == nil {
 		pr = &savedProof{}
 	}
-	key := r.Provider + "/" + r.Model
-	i := slices.IndexFunc(pr.Members, func(m proofMember) bool { return m.Member == key })
+	// found by its parts: the week's every call made its "provider/model"
+	// again each minute the groups were summed
+	i := -1
+	for j := range pr.Members {
+		if memberIs(pr.Members[j].Member, r.Provider, r.Model) {
+			i = j
+			break
+		}
+	}
 	if i < 0 {
-		pr.Members = append(pr.Members, proofMember{Member: key})
+		pr.Members = append(pr.Members, proofMember{Member: r.Provider + "/" + r.Model})
 		i = len(pr.Members) - 1
 	}
 	m := &pr.Members[i]
@@ -119,26 +126,46 @@ func (pr *savedProof) add(r usage.Record, p *catalog.Price, cost, alone float64)
 		m.CacheWrite1h += w1h
 		m.Cost += cost
 		m.Alone += alone
-		if m.Price == nil || !r.Time.Before(m.last) {
+		if m.Price == nil {
 			pp := priceOf(*p)
 			m.Price, m.last = &pp, r.Time
+		} else if !r.Time.Before(m.last) {
+			// in its own place: a new one for every later call was the
+			// rest of what a week's calls made each minute; no one reads
+			// a proof until it is done
+			*m.Price, m.last = priceOf(*p), r.Time
 		}
 	}
-	pr.Recent = append(pr.Recent, proofCall{Time: r.Time, Agent: r.Agent, Member: key,
+	pr.Recent = append(pr.Recent, proofCall{Time: r.Time, Agent: r.Agent, Member: m.Member,
 		Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite,
 		CacheWrite1h: w1h, Priced: p != nil, Cost: cost, Alone: alone})
 	if len(pr.Recent) >= 4*proofRecent {
-		pr.latest() // keeps the slice small over a long period
+		// keeps the slice small over a long period, in the room it has:
+		// cut to its length alone, the next calls fill it again where
+		// latest's cut to its room made a new one each time
+		pr.newest()
+		pr.Recent = pr.Recent[:proofRecent]
 	}
 	return pr
 }
 
+// memberIs says member is provider + "/" + model.
+func memberIs(member, provider, model string) bool {
+	return len(member) == len(provider)+1+len(model) && member[len(provider)] == '/' &&
+		member[:len(provider)] == provider && member[len(provider)+1:] == model
+}
+
 // latest keeps the newest proofRecent of Recent, the newest first.
 func (pr *savedProof) latest() {
-	slices.SortStableFunc(pr.Recent, func(a, b proofCall) int { return b.Time.Compare(a.Time) })
+	pr.newest()
 	if len(pr.Recent) > proofRecent {
 		pr.Recent = pr.Recent[:proofRecent:proofRecent]
 	}
+}
+
+// newest puts the newest calls first.
+func (pr *savedProof) newest() {
+	slices.SortStableFunc(pr.Recent, func(a, b proofCall) int { return b.Time.Compare(a.Time) })
 }
 
 // done gives the proof its group's row: s is the group's sum, from the
