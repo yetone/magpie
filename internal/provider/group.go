@@ -218,6 +218,15 @@ type Group struct {
 	// last: a request still asking group/<old> is routed to it, until a
 	// group takes that id for its own (xinvxueyuan on Discord).
 	Former []string `json:"former,omitempty"`
+	// ListedAs is the id agents are given for it in place of its own
+	// (煮酒 on Discord, as a model's "Listed as" is): group/GLM-5.3-Flash
+	// for the group glm-5.3-flash, whose id is lowercase. The catalog,
+	// /v1/models and the lists written into agents name it so
+	// (Group.Ref); a request for group/<listed>, in any case, is the
+	// group's (CanonicalRef), and group/<id> stays it too. Empty: listed
+	// by its id. Never another group's id, former id or listed name, nor
+	// a found group's (cleanListedAs).
+	ListedAs string `json:"listedAs,omitempty"`
 	// Match are patterns its models are found by as well (#766): a glob
 	// over the "provider/model" id with * in it ("openrouter/*:free"), or
 	// a regular expression after "re:". Kept apart from Members, so the
@@ -1574,6 +1583,10 @@ func groupForIn(all []Group, id string) (string, bool) {
 			return GroupPrefix + g.ID, true
 		}
 	}
+	// the name the user listed a group as (Group.ListedAs)
+	if gid, ok := listedIn(all, id); ok {
+		return gid, true
+	}
 	return groupNamed(all, id)
 }
 
@@ -2448,12 +2461,28 @@ func saveGroup(g Group, whole bool) error {
 			if g.RoutedAt = f.Groups[i].RoutedAt; g.Routing != f.Groups[i].Routing {
 				g.RoutedAt = time.Now().UTC()
 			}
+			was := f.Groups[i].ListedAs
 			f.Groups[i] = g
-			return store(f)
+			if err := store(f); err != nil {
+				return err
+			}
+			return relistGroupPicks(g.ID, was, g.ListedAs)
 		}
 	}
 	f.Groups = append(f.Groups, g)
 	return store(f)
+}
+
+// relistGroupPicks moves what each agent's list says of group id from the
+// id it was listed by onto the one it is listed by now (Group.ListedAs),
+// as a rename does (renameGroupPicks): the lists name a group by its
+// catalog id, which its listed name is.
+func relistGroupPicks(id, was, now string) error {
+	from, to := ListedRef(id, was), ListedRef(id, now)
+	if from == to {
+		return nil
+	}
+	return renameGroupPicks(id, []string{GroupPrefix + id, from}, to)
 }
 
 // CheckGroup is g as SaveGroup would keep it, or the error SaveGroup
@@ -2484,6 +2513,16 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	}
 	if g.Name == "" {
 		g.Name = g.ID
+	}
+	// the id agents are given for it: no other group's, and none that
+	// another group is listed as
+	if err := listedTaken(g.ID, f.Groups); err != nil {
+		return Group{}, err
+	}
+	if l, err := cleanListedAs(g, f.Groups); err != nil {
+		return Group{}, err
+	} else {
+		g.ListedAs = l
 	}
 	g.Note = CleanNote(g.Note)
 	g.FirstToken = max(g.FirstToken, FirstTokenWait)
@@ -3077,11 +3116,17 @@ func RenameGroup(from, to string) error {
 		slices.ContainsFunc(f.Groups, func(o Group) bool { return o.ID == to }) {
 		return fmt.Errorf("there is a group %q already", to)
 	}
+	if err := listedTaken(to, slices.DeleteFunc(slices.Clone(f.Groups), func(o Group) bool { return o.ID == from })); err != nil {
+		return err
+	}
 	found := slices.ContainsFunc(foundGroups(providerEntries()), func(o Group) bool { return o.ID == from })
 	// what agents' lists know it by before: a found group's auto/<model>
 	// too, which the renamed group no longer answers to
 	refs := groupRefs(g)
 	g.ID, g.Auto, g.Hidden = to, false, false
+	if g.ListedAs == to {
+		g.ListedAs = "" // listed by its id now
+	}
 	g.Former = append(slices.DeleteFunc(slices.Clone(g.Former), func(id string) bool { return id == from || id == to }), from)
 	f.Groups = slices.DeleteFunc(f.Groups, func(o Group) bool { return o.ID == from })
 	dropFormer(f.Groups, to)
@@ -3147,7 +3192,9 @@ func RenameGroup(from, to string) error {
 	if err := store(f); err != nil {
 		return err
 	}
-	return renameGroupPicks(from, refs, now)
+	// the lists name it as the catalog does: by its listed name, which
+	// stays the group's, or else its new id
+	return renameGroupPicks(from, refs, ListedRef(to, g.ListedAs))
 }
 
 // groupRefs are the refs an agent's list names g by: group/<id>, and a

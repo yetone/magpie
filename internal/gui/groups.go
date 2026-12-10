@@ -154,7 +154,8 @@ type groupJSON struct {
 	// and by a group's classifier, never by an agent
 	Decides bool `json:"decides,omitempty"`
 	// Ref: the id agents pick it by (provider.Group.Ref): auto/<model> for
-	// a group magpie found, group/<id> for any other
+	// a group magpie found, group/<listed> for one the user listed by a
+	// name of their own (ListedAs), group/<id> for any other
 	Ref string `json:"ref"`
 	// ClassifierFailed: its classifier couldn't say the last time this
 	// group asked it, and why (gateway.GroupClassifierFailure), which its
@@ -819,8 +820,10 @@ func groupRoutes(mux *http.ServeMux) {
 			moved, err = agent.Reseat(func() error { return provider.SetAutoGroupSkip(body.Skip) })
 		case "save":
 			to := strings.ToLower(strings.TrimSpace(in.ID))
+			// the agents on it follow a change to the id it is listed by
+			// (agent.SaveGroup), as they do a new id
 			if body.From == "" || body.From == to {
-				err = provider.SaveGroup(in)
+				_, err = agent.SaveGroup(in)
 				break
 			}
 			if to == "" || to != provider.GroupSlug(to) {
@@ -828,7 +831,7 @@ func groupRoutes(mux *http.ServeMux) {
 				break
 			}
 			in.ID = body.From
-			if err = provider.SaveGroup(in); err == nil {
+			if _, err = agent.SaveGroup(in); err == nil {
 				// the agents on group/<from> move to group/<to>
 				_, err = agent.RenameGroup(body.From, to)
 			}
@@ -864,8 +867,9 @@ func groupRoutes(mux *http.ServeMux) {
 			// (jiezhengj on Discord: set once, not in each group)
 			err = settings.SetGroupDefaults(in.Sink, in.FirstToken, in.Patience)
 		case "restore":
-			// the group as a version of its history was, saved as a new one
-			err = provider.RestoreGroup(in.ID, body.Version)
+			// the group as a version of its history was, saved as a new one;
+			// one listed by another name moves the agents on it there
+			_, err = agent.RestoreGroup(in.ID, body.Version)
 		case "pick":
 			// a Manual group's member every request goes to, and nothing
 			// else of it (#2489: the tray panel switches it)

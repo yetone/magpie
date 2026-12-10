@@ -32,6 +32,7 @@ func CopyGroup(id, name string) (Group, error) {
 		return Group{}, err
 	}
 	g.Auto, g.Hidden, g.Disabled = false, false, false
+	g.ListedAs = "" // the name agents are given for the group it copies
 
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -69,6 +70,9 @@ func freeGroupName(all []Group, name, slug string) (string, string) {
 	names, ids := map[string]bool{}, map[string]bool{}
 	for _, o := range all {
 		ids[o.ID] = true
+		if o.ListedAs != "" {
+			ids[strings.ToLower(o.ListedAs)] = true // group/<listed> is that group's
+		}
 		if !o.Hidden {
 			names[strings.ToLower(o.Name)] = true
 		}

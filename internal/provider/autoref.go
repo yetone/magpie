@@ -63,12 +63,18 @@ func IsGroupRef(ref string) bool {
 }
 
 // CanonicalRef is ref as magpie keeps it: a found group's auto/<model> as
-// group/auto-<slug>, an effort after it (":high") and Claude Code's [1m]
-// mark kept; any other ref as it is. The gateway takes a request's model
+// group/auto-<slug>, and a group's listed name (Group.ListedAs) as
+// group/<id>, an effort after it (":high") and Claude Code's [1m] mark
+// kept; any other ref as it is. The gateway takes a request's model
 // back to it before key limits, routing and the usage log see it, so the
 // two ids of one group are one.
 func CanonicalRef(ref string) string {
-	if !strings.HasPrefix(strings.TrimSpace(ref), AutoPrefix) {
+	s := strings.TrimSpace(ref)
+	if strings.HasPrefix(s, GroupPrefix) {
+		// a group the user listed by a name of their own (Group.ListedAs)
+		return listedCanonical(ref)
+	}
+	if !strings.HasPrefix(s, AutoPrefix) {
 		return ref
 	}
 	return canonicalRef(ref, autoRefsOn())
@@ -128,22 +134,31 @@ func SameRef(a, b string) bool {
 
 // Ref is the id agents pick the group by: auto/<model> for a group magpie
 // found (one with an auto-… id whose members are that model), its model
-// spelt as a vendor spells it; group/<id> for any other, and for every
-// group while a provider of the user's is called auto.
+// spelt as a vendor spells it; group/<listed> for one the user listed by
+// a name of their own (ListedAs); group/<id> for any other, and for every
+// found group while a provider of the user's is called auto.
 func (g Group) Ref() string {
 	if g.Spelled != "" && autoRefsOn() {
 		return AutoPrefix + g.Spelled
 	}
+	if g.ListedAs != "" {
+		return GroupPrefix + g.ListedAs
+	}
 	return GroupPrefix + g.ID
 }
 
-// PublicRef is the id agents are given for ref: a found group's
-// group/auto-<slug>, or an auto/<model> spelt otherwise than it is listed
+// PublicRef is the id agents are given for ref: a group/<id> the user
+// listed by a name of their own as group/<listed> (Group.ListedAs); a
+// found group's group/auto-<slug>, or an auto/<model> spelt otherwise than it is listed
 // now (auto/glm-5-3-flash for auto/glm-5.3-flash), as its auto/<model>
 // (Group.Ref), its effort and [1m] mark kept; any other ref as it is, a
 // found group magpie has none of now too.
 func PublicRef(ref string) string {
 	s := strings.TrimSpace(ref)
+	if strings.HasPrefix(s, GroupPrefix) && !strings.HasPrefix(s, GroupPrefix+"auto-") {
+		// a group the user listed by a name of their own (Group.ListedAs)
+		return listedPublic(ref)
+	}
 	if !strings.HasPrefix(s, AutoPrefix) && !strings.HasPrefix(s, GroupPrefix+"auto-") {
 		return ref
 	}

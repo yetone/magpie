@@ -76,6 +76,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	g.Template = ""           // the picks as they are: made of this magpie's models
 	g.Seen = nil              // what this magpie found: another finds its own
 	g.Former = nil            // the ids it had here: another magpie's requests never asked them
+	g.ListedAs = ""           // the name this magpie's agents are given for it
 	g.RoutedAt = time.Time{}  // when the user here last changed its routing
 	g.Rules = slices.DeleteFunc(g.Rules, Rule.ByFolder)
 	return SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: g}, nil
