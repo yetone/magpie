@@ -69,7 +69,7 @@ func copilotFetchSaved(ctx context.Context, first string) {
 			continue
 		}
 		asked := copilotSavedAsked.m[strings.ToLower(c.User)]
-		_, at, ok := catalog.Live(accountModels("copilot", c.User))
+		_, at, ok := catalog.LiveShared(accountModels("copilot", c.User))
 		if !ok {
 			if now.Sub(asked) >= copilotSavedRetry {
 				fresh = append(fresh, due{c, at})

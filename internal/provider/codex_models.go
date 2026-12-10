@@ -439,7 +439,7 @@ func (a *Account) listLags(model string, listing []AccountOn) bool {
 		return false // their lists are of another kind (pluginLists, claudeLists)
 	}
 	key := accountModels(a.Agent, a.User)
-	_, fetched, ok := catalog.Live(key)
+	_, fetched, ok := catalog.LiveShared(key)
 	if !ok {
 		return false
 	}
@@ -639,7 +639,7 @@ func codexFetchSaved(ctx context.Context) {
 			continue
 		}
 		key := accountModels("codex", l.User)
-		_, at, ok := catalog.Live(key)
+		_, at, ok := catalog.LiveShared(key)
 		if !ok {
 			fresh = append(fresh, due{l.User, at})
 			continue

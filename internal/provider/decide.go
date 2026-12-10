@@ -388,7 +388,7 @@ func (p Provider) DecisionModels() []catalog.Model {
 // liveMarksDecisions reports whether p's fetched model list marks any of
 // its conversation provider's models as decision models.
 func (p Provider) liveMarksDecisions() bool {
-	live, _, ok := catalog.Live(p.ID)
+	live, _, ok := catalog.LiveShared(p.ID) // only read: no copy
 	return ok && slices.ContainsFunc(live, func(m catalog.Model) bool { return m.Decides })
 }
 
@@ -410,7 +410,8 @@ func (p Provider) decideListDue() bool {
 	} else {
 		return false
 	}
-	live, _, ok := catalog.Live(id)
+	// only read, every minute (KeepNewListed): the list as read, no copy
+	live, _, ok := catalog.LiveShared(id)
 	if p.serverMarksDecisions() {
 		// a server with no decision model loaded lists none, for good
 		return !ok
@@ -530,7 +531,7 @@ func (p Provider) Jev() string {
 	// (OpenCode Zen's jev-1.13): the one its list has, the free one where
 	// it is asked with no key of the user's
 	if !p.DecideOnly() {
-		if live, _, ok := catalog.Live(p.ID); ok {
+		if live, _, ok := catalog.LiveShared(p.ID); ok { // only read
 			var jevs []string
 			for _, m := range live {
 				if jevID(m.ID) {
