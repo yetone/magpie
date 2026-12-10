@@ -3,7 +3,6 @@ package provider
 import (
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -36,7 +35,10 @@ func TestFreeModelsKeptAcrossRequests(t *testing.T) {
 		}
 	}
 	list(0)
-	request := func(f func(Provider)) uint64 {
+	// counted, not measured: TotalAlloc is the whole process's, and in a
+	// whole-package run what earlier tests left running allocates in the
+	// same window (#9723)
+	request := func(f func(Provider)) int64 {
 		t.Helper()
 		defer Hold()()
 		defer filememo.Hold()()
@@ -44,34 +46,21 @@ func TestFreeModelsKeptAcrossRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var a, b runtime.MemStats
-		runtime.ReadMemStats(&a)
+		n := freeBuilt.Load()
 		f(*p)
-		runtime.ReadMemStats(&b)
-		return b.TotalAlloc - a.TotalAlloc
+		return freeBuilt.Load() - n
 	}
-	request(func(p Provider) {
+	if n := request(func(p Provider) {
 		if !p.FreeModel("m0") || p.FreeModel("M1") || !p.FreeModels()("M0") {
 			t.Fatal("M0 alone is free")
 		}
-	})
-	var built uint64
-	request(func(p Provider) {
-		var a, b runtime.MemStats
-		runtime.ReadMemStats(&a)
-		p.Available()
-		runtime.ReadMemStats(&b)
-		built = b.TotalAlloc - a.TotalAlloc
-	})
-	least := uint64(0)
-	for range 5 {
-		if d := request(func(p Provider) { p.FreeModel("M1"); p.FreeModels()("M2") }); least == 0 || d < least {
-			least = d
-		}
+	}); n != 1 {
+		t.Fatalf("the first request built the free list %d times, want once", n)
 	}
-	t.Logf("a list built %d B; a request's free looks after the first %d B", built, least)
-	if least > built/4 {
-		t.Fatalf("a request's free looks allocate %d B, the list is built again (%d B)", least, built)
+	for i := range 5 {
+		if n := request(func(p Provider) { p.FreeModel("M1"); p.FreeModels()("M2") }); n != 0 {
+			t.Fatalf("request %d after the first built the free list again (%d times)", i+2, n)
+		}
 	}
 	list(1)
 	request(func(p Provider) {

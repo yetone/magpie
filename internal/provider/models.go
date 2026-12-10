@@ -2518,6 +2518,7 @@ func (p Provider) keptFree() map[string]bool {
 		key += "\x00" + a.Agent + "\x00" + a.User
 	}
 	return keptOf(key, func() map[string]bool {
+		freeBuilt.Add(1)
 		ms := p.Available()
 		free := make(map[string]bool, len(ms))
 		for _, m := range ms {
@@ -2529,6 +2530,10 @@ func (p Provider) keptFree() map[string]bool {
 		return free
 	})
 }
+
+// freeBuilt counts the free words keptFree built from a provider's whole
+// list, for a test that counts them.
+var freeBuilt atomic.Int64
 
 // PricedFree says model is listed at $0 on p (ListPrice) on every count
 // and at every size: a free model a catalog prices at 0 there, as
