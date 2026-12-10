@@ -3,43 +3,80 @@ package gateway
 import (
 	"bytes"
 	"io"
+	"math"
+	"runtime"
+	"runtime/debug"
 	"testing"
 )
 
 // A body with no length it can be held to (Codex's turns come
 // zstd-encoded), or one past sizedReadFirst, is read into pooled chunks
-// and copied once: once the pool has chunks, reading it allocates its own
-// size. io.ReadAll grew a slice to it, ~3 times a 2 MB body.
+// and copied once: reading it allocates its own size besides its chunks,
+// and once the pool has chunks the read takes them. io.ReadAll grew a
+// slice to it, ~3 times a 2 MB body.
 func TestRequestBodyChunksCopiedOnce(t *testing.T) {
-	if raceOn {
-		t.Skip("-race drops some of what goes back to a sync.Pool, so the chunks are made again")
-	}
 	sent := bytes.Repeat([]byte("0123456789abcdef"), (2*sizedReadFirst+5_000)/16)
+	// Collections held, so the pool keeps what a read puts back between
+	// the fill and the read; bodyCopied counts the body's copies apart
+	// from the chunks made again either way.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	for _, declared := range []int64{-1, 0, int64(len(sent))} {
-		// The least of three reads: a GC empties the pool into its victim
-		// cache and a second one empties that. allocated runs one, and the
-		// idle trims (FreeOSMemory) of the package's earlier tests can run
-		// another between the fill and the read, so the chunks are made
-		// again (Windows: 4,275,280 bytes for a 2,102,144-byte body). A read
-		// that copies more than once does it on every try.
-		n := uint64(1<<64 - 1)
-		for range 3 {
-			readSized(&chunked{sent, 32 << 10}, declared) // the pool fills
-			var got []byte
-			var err error
-			n = min(n, allocated(func() { got, err = readSized(&chunked{sent, 32 << 10}, declared) }))
-			if err != nil || !bytes.Equal(got, sent) || cap(got) != len(got) {
-				t.Fatalf("declared %d: read %d bytes (cap %d), %v", declared, len(got), cap(got), err)
-			}
+		copied, made := bodyCopied(t, sent, 32<<10, declared)
+		if limit := uint64(len(sent))*11/10 + 64<<10; copied > limit {
+			t.Fatalf("declared %d: a %d-byte body allocated %d bytes to read, besides the chunks it made", declared, len(sent), copied)
 		}
-		if limit := uint64(len(sent))*11/10 + 64<<10; n > limit {
-			t.Fatalf("declared %d: a %d-byte body allocated %d bytes to read", declared, len(sent), n)
+		// -race drops some of what goes back to a sync.Pool. A chunk left
+		// in another P's private slot is out of a read's reach, so two
+		// may be made when the read runs on another P than the fill.
+		switch {
+		case raceOn:
+		case made == math.MaxUint64:
+			t.Logf("declared %d: a collection ran between the fill and the read on every try, so whether a read takes the pool's chunks is not judged", declared)
+		case made > 2:
+			t.Fatalf("declared %d: a read right after the pool's fill made %d of its chunks", declared, made)
 		}
 	}
 	// the measure tells the two apart
 	if all := allocated(func() { io.ReadAll(&chunked{sent, 32 << 10}) }); all < uint64(len(sent))*3/2 {
 		t.Fatalf("io.ReadAll allocated only %d for %d bytes: the check above shows nothing", all, len(sent))
 	}
+}
+
+// bodyCopied reads sent through readSized three times, in steps of step
+// with declared as its length, each right after a read that fills the
+// pool. copied is the least a read allocated besides the chunks
+// bodyChunks made for it: a collection empties a sync.Pool into its
+// victim cache and a second empties that, and on a loaded machine two
+// ran between the fill and the read on every try (mote at load ~45:
+// 4,273,104 bytes for a 2,102,144-byte body, every chunk made again,
+// #9746). What the pool made again is not the body's copies; the least
+// of three takes out another goroutine's burst. made is the least chunks
+// a read made over the tries no collection ended in, or math.MaxUint64
+// when one ended in every try: a second collection can't start before
+// the first ends, so a try with none ended had the pool's chunks within
+// reach.
+func bodyCopied(t *testing.T, sent []byte, step int, declared int64) (copied, made uint64) {
+	t.Helper()
+	copied, made = math.MaxUint64, math.MaxUint64
+	for range 3 {
+		var filled, before, after runtime.MemStats
+		runtime.ReadMemStats(&filled)
+		readSized(&chunked{sent, step}, declared) // the pool fills
+		runtime.ReadMemStats(&before)
+		chunks := bodyChunksMade.Load()
+		got, err := readSized(&chunked{sent, step}, declared)
+		chunks = bodyChunksMade.Load() - chunks
+		runtime.ReadMemStats(&after)
+		if err != nil || !bytes.Equal(got, sent) || cap(got) != len(got) {
+			t.Fatalf("declared %d: read %d bytes (cap %d), %v", declared, len(got), cap(got), err)
+		}
+		n := after.TotalAlloc - before.TotalAlloc
+		copied = min(copied, n-min(n, chunks*bodyChunkSize))
+		if after.NumGC == filled.NumGC {
+			made = min(made, chunks)
+		}
+	}
+	return copied, made
 }
 
 // Chunk edges: a body of exactly a chunk, one byte either side, nothing at

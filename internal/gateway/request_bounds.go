@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -302,7 +303,16 @@ const (
 	bodyChunksKept = 64
 )
 
-var bodyChunks = sync.Pool{New: func() any { b := make([]byte, bodyChunkSize); return &b }}
+var bodyChunks = sync.Pool{New: func() any {
+	bodyChunksMade.Add(1)
+	b := make([]byte, bodyChunkSize)
+	return &b
+}}
+
+// bodyChunksMade counts the chunks bodyChunks has made. A collection
+// empties the pool, and a read after it makes its chunks again: a test
+// tells those refills from the body's copies by it (#9746).
+var bodyChunksMade atomic.Uint64
 
 // readChunked reads r to its end into pooled chunks, then copies them once
 // into a slice of what came.
