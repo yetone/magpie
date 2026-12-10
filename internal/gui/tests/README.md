@@ -40,6 +40,14 @@ and side-by-side layouts still reach and stay at their foot (#1249), in
 all five languages on Chromium and WebKit. `MAGPIE_ASSETS` selects older
 assets to see the regression fail; `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`routing-accounts-wide.test.cjs` checks that Routing's "Accounts and keys"
+is not forced into a narrow side column on a wide window (#9175): the
+accounts take a third of a wide page, the requests keep their one-line
+width and the model that answered whole, no metric is cut, and a narrower
+window still puts the accounts under the requests across the page's width.
+In English and Chinese on Chromium and WebKit; `MAGPIE_ASSETS` selects
+older assets to see the regression fail, `BROWSER` and `LANGS` narrow a run.
+
 `usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
 tabs (iXerol on X: why are This month and Last month only presets under
 Custom?). The pin at the end of the Custom menu's spans, or a right-click

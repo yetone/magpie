@@ -510,10 +510,14 @@ body.side-nav #view-groups:not(.rt-gfrom) .rt-gback { display: none; }
    (#860, huoranxuanyuan). Where the page is 1150px wide or more and the
    requests, tried beside, keep their numbers on one line (sideFit in
    client.js: normalcoder_ on X saw a wider window put each request on two
-   lines where a narrower one kept it on one). Kept to
-   28%, no more than 360px: in a page kept to 1200px the accounts had room
-   to spare while the requests' models were cut (#1926, hibaliqya-yonma) */
-:where(.rt-more.min1150) .rt-cols { grid-template-columns: minmax(0, 1fr) clamp(260px, 28%, 360px); }
+   lines where a narrower one kept it on one). The accounts take 34%, no
+   more than 480px (#9175, bibibiu-84): a page kept to 1200px leaves the
+   requests ~776px, enough for their one-line rows and a whole answered
+   model (#1926), instead of ~850px while the accounts had 336px. Never
+   more than leaves the requests 764px (their 760px one-line floor plus
+   rounding room), so a page only just wide enough still sits beside them
+   rather than squeezing them onto three lines. */
+:where(.rt-more.min1150) .rt-cols { grid-template-columns: minmax(0, 1fr) minmax(260px, min(34%, 480px, calc(100% - 780px))); }
 :where(.rt-more.min1150) .rt-cols:not(.solo) .rt-col:last-child { display: flex; flex-direction: column; }
 :where(.rt-more.min1150) .rt-cols:not(.solo) .rt-acts { flex: 1 1 auto; height: 0; min-height: 216px; overflow-y: auto; overscroll-behavior: contain; }
 /* each column sized by its own width: a request's row lays itself out by
