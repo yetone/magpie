@@ -4079,53 +4079,82 @@ page. `TestPageReaderReadsWhenChosen`,
 `TestPageReaderDefaultUnchanged`, `TestSettingsPageReaderSetOnItsOwn` and
 `page-reader.test.cjs`.
 
-Under the same `settings.SearchFetch` switch (`search_deepseek.go`), an
-eligible search turn routed to DeepSeek's own Anthropic API
-(`api.deepseek.com`, neither an account sign-in nor a plugin) for
-`deepseek-flash` or `deepseek-v4.1-flash*` (`deepseekWebToolsModel`;
-`deepseek-v4-pro` refuses DeepSeek's native web tools with 400) swaps its
-`web_search*` tool for both
-`{"type":"deepseek_web_search","name":"deepseek_web_search"}` and
-`{"type":"deepseek_read_url","name":"deepseek_read_url"}` (matching
-DeepSeek's official Messages example, never sent beside
-`web_search_20250305`, another server tool, or any client tool) via
-`withDeepSeekWebTools`, shared by `passthrough` and `forwardTranslated`
-(`buildAnthropic`). The swap runs after magpie's thinking adjustments and
-only when the request has no `allowed_domains`/`blocked_domains`
-(`Request.WebSearchScoped` on translated routes), `tool_choice` is omitted
-or `auto`, it is not a searcher sub-request (`searching(ctx)`), and there
-are no client tools (including deferred `tool_addition` definitions
-promoted by `withoutDeferredTools`): DeepSeek's native web tools do not
-appear in the model's function list, so when any client tool is present
-the model reasons from its function list and mostly refuses to search,
-whereas standard `web_search_20250305` works alongside client tools. Only
-the top-level `tools` field is spliced (`withTopValue`), leaving
-`output_config` and the rest of the body byte-for-byte untouched on both
-swapped and unswapped turns. If DeepSeek rejects a swapped request with
-400 naming `deepseek_web_search` or `deepseek_read_url`
-(`deepseekWebToolsRefusal`; generic `tools:` errors without those names
-are not matched), both `passthrough` and `forwardTranslated` retry once with the unswapped request and remember
-`deepseekWebToolsRefused(model)` in `unfit` when the retry succeeds.
-Independently of `settings.SearchFetch`, `deepseekReplayedCardsOut` drops
-client `tool_use` blocks (excluding `advisorTool`) whose id starts with
-`srvtoolu_`, their paired `tool_result` blocks, and any message left empty
-(sharing `dropSrvBlocks` with `ownCardsOut`) on requests sent to
-DeepSeek's own Anthropic API (`passthrough`, `countOn`, and
-`forwardTranslated`), leaving DeepSeek's native server blocks
-(`server_tool_use`, `web_search_tool_result`, `web_fetch_tool_result`)
-untouched: DeepSeek rejects `srvtoolu_` client ids with 400, and keeping
-renamed Kelivo `search_web`/`web_fetch` replays causes DeepSeek to emit
-calls to those undeclared tools when client tools are present. DeepSeek's
-`deepseek_*` and `web_fetch_tool_result` blocks pass through unchanged to
-Anthropic clients; `anthropicDecoder` decodes `deepseek_web_search` search
-actions (joining `queries[]` with `"; "`) as `KSearch` for translated
-clients. Covered by `TestDeepSeekWebToolsPassthroughSwap`,
+Under the DeepSeek provider's own `NativeFetch` switch ("Web fetch in
+native search", default off, `magpie provider set <id> native-fetch=on`,
+independent of global `settings.SearchFetch`; `search_deepseek.go`),
+eligible search turns routed to DeepSeek's own Anthropic API
+(`api.deepseek.com`, neither an account sign-in nor a plugin;
+`Provider.TakesNativeFetch`) for `deepseek-flash` or
+`deepseek-v4.1-flash*` (`deepseekWebToolsModel`; `deepseek-v4-pro`
+refuses DeepSeek's native web tools with 400) read pages using
+DeepSeek's own capabilities:
+
+- **Client-tool-free turns with thinking enabled/adaptive** swap
+  `web_search*` for both
+  `{"type":"deepseek_web_search","name":"deepseek_web_search"}` and
+  `{"type":"deepseek_read_url","name":"deepseek_read_url"}` (matching
+  DeepSeek's official Messages example, never sent beside
+  `web_search_20250305`, another server tool, or any client tool) via
+  `withDeepSeekWebTools`, shared by `passthrough` and
+  `forwardTranslated` (`buildAnthropic`). Only the top-level `tools`
+  field is spliced (`withTopValue`), leaving `output_config` and the
+  rest of the body byte-for-byte untouched. If DeepSeek rejects a
+  swapped request with 400 naming `deepseek_web_search` or
+  `deepseek_read_url` (`deepseekWebToolsRefusal`; generic `tools:`
+  errors without those names are not matched), both `passthrough` and
+  `forwardTranslated` retry once with the unswapped request and remember
+  `deepseekWebToolsRefused(model)` in `unfit` when the retry succeeds.
+- **Turns with client tools (top-level or deferred `tool_addition`) or
+  with thinking off** keep standard `web_search_20250305` on DeepSeek's
+  side, leave relay (`deepseekFetchRelay` in `tryProvider`,
+  `deepseekFetches` in `translate`) when the client offered no fetch
+  tool (`clientOffersFetch`), no domain filters or non-`auto`
+  `tool_choice` are set, and `!searching(ctx)`, and run in `searchReply`
+  with `bridgeFetchTool` (`web_fetch`) backed solely by DeepSeek's Fetch
+  API (`POST /v1/tools/fetch` with the provider's own Bearer key,
+  `runDeepSeekFetch`). Only `publicPage` URLs are sent to DeepSeek;
+  errors and empty pages are returned directly as tool errors to the
+  model without falling back to magpie's own fetch or
+  `settings.PageReader`. Each Fetch API call writes a `kindWebFetch` row
+  in the request log (`logSearch` + `tapSearch`), Anthropic clients see
+  magpie's `web_fetch` card (`KFetch`, `srvtoolu_magpiefetch_…`), and
+  reply usage does not add `web_fetch_requests`. Raw upstream
+  `server_tool_use`, `web_search_tool_result` (including
+  `encrypted_content`), and `web_fetch_tool_result` (including
+  `signature`) blocks are carried verbatim across translated rounds and
+  DeepSeek Anthropic follow-ups via `ServerBlock` / `KServerBlock`.
+
+Independently of `NativeFetch`, `deepseekReplayedCardsOut` drops client
+`tool_use` blocks (excluding `advisorTool`) whose id starts with
+`srvtoolu_`, their paired `tool_result` blocks, and any message left
+empty (sharing `dropSrvBlocks` with `ownCardsOut`) on requests sent to
+DeepSeek's own Anthropic API (`passthrough`, `countOn`,
+`parseTranslated`, and `forwardTranslated`), leaving DeepSeek's native
+server blocks (`server_tool_use`, `web_search_tool_result`,
+`web_fetch_tool_result`) untouched: DeepSeek rejects `srvtoolu_` client
+ids with 400, and keeping renamed Kelivo `search_web`/`web_fetch`
+replays causes DeepSeek to emit calls to those undeclared tools when
+client tools are present. DeepSeek's `deepseek_*` and
+`web_fetch_tool_result` blocks pass through unchanged to Anthropic
+clients; `anthropicDecoder` decodes `deepseek_web_search` search actions
+(joining `queries[]` with `"; "`) as `KSearch` for translated clients.
+Covered by `TestDeepSeekWebToolsPassthroughSwap`,
 `TestDeepSeekWebToolsPassthroughGuardsByteForByte`,
 `TestDeepSeekWebToolsTranslatedPaths`,
 `TestDeepSeekWebToolsSearchTallyAndDecoder`, `TestDeepSeekWebToolsModel`,
 `TestDeepSeekWebToolsSplice`, `TestDeepSeekReplayedCardsOut`,
-`TestDeepSeekWebToolsAnthropicTranslatedDomainScope` and
-`TestDeepSeekWebToolsRefusalFallback`.
+`TestDeepSeekWebToolsAnthropicTranslatedDomainScope`,
+`TestDeepSeekWebToolsRefusalFallback`,
+`TestDeepSeekFetchTurnAndServerBlocksPreserved`,
+`TestDeepSeekFetchErrorsNeverFallbackToMagpieOrPageReader`,
+`TestDeepSeekFetchRejectsPrivateURLWithoutCallingDeepSeek`,
+`TestDeepSeekFetchPaginationAndBudget`,
+`TestDeepSeekFetchEligibilityAndSwitchIndependence`,
+`TestDeepSeekFetchClientToolTurnAndContinuation`,
+`TestDeepSeekFetchHistoryWithPriorNativeBlocks`,
+`TestTranslateWebSearchProtocolUnchangedForNonDeepSeek`,
+`TestProviderSaveNativeFetch`, `TestNativeFetchI18nComplete` and
+`TestProviderNativeFetchPair`.
 
 A POST's body is read by `readMCPBody`, up to 1 MiB here and 32 MiB for
 vision and for a signed-in server's `/mcp/{name}`. A longer body is refused

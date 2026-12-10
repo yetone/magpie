@@ -7787,6 +7787,12 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	if relay && advisedHere(r, p, from, from, model, body, wiresOf(r.Context())) {
 		relay, ownAPI = false, true
 	}
+	// DeepSeek's own Anthropic API search turns that can't swap to native web
+	// tools (client tools present or thinking off) leave relay so searchReply
+	// can offer web_fetch backed solely by DeepSeek's Fetch API (search_deepseek.go)
+	if relay && s.deepseekFetchRelay(r.Context(), p, from, model, provider.UpstreamNameIn(wiresOf(r.Context()), p.ID, model), body) {
+		relay, ownAPI = false, true
+	}
 	// Copilot seals an argument the tools mark "encrypted" (spawn_agent's
 	// message, MultiAgentV2) and then can't open what it sealed: the
 	// subagent's turn came back "Encrypted function output content could
@@ -9266,8 +9272,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// nor a system turn in Messages (xai_body.go, #3392)
 	body = xaiBody(p, proto, body)
 	// DeepSeek's own Anthropic API runs web_search_20250305 as a plain search
-	// without reading pages; swap in its own web tools when SearchFetch is on
-	// and the request has no client tools (search_deepseek.go)
+	// without reading pages; swap in its own web tools when NativeFetch is on,
+	// thinking is enabled, and the request has no client tools (search_deepseek.go)
 	preDeepSeek := body
 	deepseekSwapped := false
 	if s.fits(p.ID, deepseekWebToolsRefused(model), proto) && (upstream == model || s.fits(p.ID, deepseekWebToolsRefused(upstream), proto)) {
@@ -11125,7 +11131,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		// Drop client-replayed srvtoolu_ card pairs before sending to
 		// DeepSeek's Anthropic API (search_deepseek.go)
 		body = deepseekReplayedCardsOut(p, to, body)
-		// DeepSeek's own Anthropic API web tools when SearchFetch is on
+		// DeepSeek's own Anthropic API web tools when NativeFetch is on
 		// (search_deepseek.go), sharing the passthrough rule after thinking
 		// adjustments; skip if the client scoped web_search by domain
 		deepseekSwapped := false
@@ -12207,13 +12213,20 @@ func parseTranslated(p provider.Provider, from, to provider.Protocol, body []byt
 		// was refused 409 (#7264)
 		body = withoutSearchCalls(body)
 	}
+	keepServer := from == provider.Anthropic && isDeepSeekOwnAnthropic(p, to)
+	if keepServer {
+		body = deepseekReplayedCardsOut(p, to, body)
+		if hasDeferredTools(body) {
+			body = withoutDeferredTools(body)
+		}
+	}
 	if from == provider.Anthropic && to == provider.Anthropic && bodyHasBytes(body, cacheControlField) {
-		if req, err := readAdvised(body, true, false, advised); err == nil {
+		if req, err := readAnthropicOpts(body, true, false, advised, keepServer); err == nil {
 			return afterParse(from, body, req)
 		}
 	}
-	if advised && from == provider.Anthropic {
-		req, err := readAdvised(body, false, false, true)
+	if (advised || keepServer) && from == provider.Anthropic {
+		req, err := readAnthropicOpts(body, false, false, advised, keepServer)
 		if err != nil {
 			return nil, err
 		}
@@ -12244,22 +12257,36 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if request.Advisor != "" {
 		request.Advisor = advisorNamed(r, request.Advisor)
 	}
-	if request.WebSearch {
+	upstream := provider.UpstreamNameIn(wiresOf(r.Context()), p.ID, model)
+	if request.WebSearch && !magpieSearches(r.Context(), p) {
 		// an API on which the provider searches by itself comes first;
 		// without one, its model is given magpie's search. A searcher
 		// asked for another model goes there too: on its first API
 		// (DeepSeek's Chat) it had no search tool and answered from
-		// nothing (#669)
-		for _, t := range s.usable(p, model) {
-			if searchesFor(p, t, model, request) && !magpieSearches(r.Context(), p) {
-				if from == provider.Responses && (to == provider.Responses) != (t == provider.Responses) {
-					request, err = parseTranslated(p, from, t, body, advised)
-					if err != nil {
-						return writeError(w, from, 400, err.Error()), err.Error()
-					}
+		// nothing (#669). When DeepSeek's NativeFetch is on, prefer its
+		// Anthropic API if usable so both native web tools and DeepSeek
+		// Fetch API apply.
+		usable := s.usable(p, model)
+		if p.NativeFetch && slices.Contains(usable, provider.Anthropic) && deepseekWebToolsModel(p, provider.Anthropic, upstream) {
+			if from == provider.Responses && to == provider.Responses {
+				request, err = parseTranslated(p, from, provider.Anthropic, body, advised)
+				if err != nil {
+					return writeError(w, from, 400, err.Error()), err.Error()
 				}
-				to = t
-				break
+			}
+			to = provider.Anthropic
+		} else {
+			for _, t := range usable {
+				if searchesFor(p, t, model, request) {
+					if from == provider.Responses && (to == provider.Responses) != (t == provider.Responses) {
+						request, err = parseTranslated(p, from, t, body, advised)
+						if err != nil {
+							return writeError(w, from, 400, err.Error()), err.Error()
+						}
+					}
+					to = t
+					break
+				}
 			}
 		}
 	}
@@ -12291,7 +12318,14 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		request.openCodeOut = p.OpenCodeOutput(model)
 	}
 	search := request.WebSearch && !searching(r.Context()) && canSearchFor(p) && (!searchesFor(p, to, model, request) || magpieSearches(r.Context(), p))
-	if search || request.Advisor != "" {
+	var fetchFn fetchRoundFunc
+	if s.deepseekFetches(r.Context(), p, from, to, model, upstream, request, body, search) {
+		who := access.Caller(r.Context())
+		fetchFn = func(ctx context.Context, a fetchArgs) (string, error) {
+			return s.runDeepSeekFetch(ctx, p, who, a)
+		}
+	}
+	if search || fetchFn != nil || request.Advisor != "" {
 		ask := antigravityRound(w, p, s.askTranslated(p, to, model, r.Header, w.Header()))
 		if zen != nil {
 			ask = zenRound(zen.z, ask)
@@ -12300,7 +12334,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 			// a Kimi Code plan's own searches stay on it
 			r = r.WithContext(searchingOn(r.Context(), p))
 		}
-		return s.searchReply(w, r, from, p, request, u, ask, search)
+		return s.searchReplyWith(w, r, from, p, request, u, ask, search, fetchFn)
 	}
 	if msg := unportableVideo(to, request); msg != "" {
 		// told, not left out for the model to answer the words alone (#6135)
@@ -12640,6 +12674,8 @@ func shownTo(from provider.Protocol, ev Event) bool {
 		return from != provider.Chat && from != provider.Responses && from != provider.Gemini
 	case KImage:
 		return from == provider.Gemini
+	case KServerBlock:
+		return false
 	}
 	return true
 }
