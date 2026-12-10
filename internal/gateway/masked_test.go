@@ -125,10 +125,10 @@ func TestSnipSharedByNearValues(t *testing.T) {
 	}
 }
 
-// A body is copied for a masked record only when the record keeps it:
-// with nothing masked there is no record, and one over maskrec.SentMax
-// keeps none of it. Converting every chat body to a string for it copied
-// a 45 MiB Codex turn whole on each request (#4004).
+// A body is never copied for a masked record: with nothing masked there
+// is no record, one over maskrec.SentMax keeps none of it, and one the
+// record keeps is read in place. Converting every chat body to a string
+// for it copied a 45 MiB Codex turn whole on each request (#4004).
 func TestMaskedBodyCopiedOnlyWhenKept(t *testing.T) {
 	body := []byte(strings.Repeat("x", 2<<20))
 	if n := allocated(func() { _ = sentOf(maskHits{}, body) }); n > 64<<10 {
@@ -136,6 +136,9 @@ func TestMaskedBodyCopiedOnlyWhenKept(t *testing.T) {
 	}
 	if got := sentOf(maskHits{n: 1}, body); got != string(body) {
 		t.Fatal("a masked body under SentMax isn't kept as sent")
+	}
+	if n := allocated(func() { _ = sentOf(maskHits{n: 1}, body) }); n > 64<<10 {
+		t.Fatalf("kept: %d bytes allocated for a %d byte body", n, len(body))
 	}
 	big := []byte(strings.Repeat("y", maskrec.SentMax+1))
 	if n := allocated(func() { _ = sentOf(maskHits{n: 1}, big) }); n > 64<<10 {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
@@ -55,15 +56,19 @@ func (h *maskHits) add(o maskHits) {
 	h.unread += o.unread
 }
 
-// sentOf is a masked body as noteMasked takes it: copied only for a
-// record that keeps it. With nothing masked no record is made, and one
+// sentOf is a masked body as noteMasked takes it: body itself, read in
+// place, never copied. With nothing masked no record is made, and one
 // over maskrec.SentMax keeps none of it, so a 45 MiB Codex turn was
-// copied whole on every request for nothing (#4004).
+// copied whole on every request for nothing (#4004). A record that
+// keeps it reads it only while noteMasked runs: snipsOf clones each
+// snip, and maskrec.Hold keeps the body compressed, nothing of the
+// string. So nothing of body outlives the call, which
+// TestMaskedSentOutlivesNoBody holds.
 func sentOf(h maskHits, body []byte) string {
 	if h.n == 0 && len(h.hits) == 0 || len(body) > maskrec.SentMax {
 		return ""
 	}
-	return string(body)
+	return unsafe.String(unsafe.SliceData(body), len(body))
 }
 
 // noteMasked records what masking swapped in a request that went to a
