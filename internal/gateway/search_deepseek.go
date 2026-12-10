@@ -19,18 +19,30 @@ import (
 // own web tools (deepseek_web_search and deepseek_read_url), which search,
 // open pages, and read pasted links on DeepSeek's side. Both are declared
 // together matching DeepSeek's official Messages example (type + name), and
-// never alongside web_search_20250305 or other server tools (DeepSeek rejects
-// mixing them with 400).
+// never alongside web_search_20250305, other server tools (DeepSeek rejects
+// mixing them with 400), or any client tool.
 //
-// When tools are swapped, top-level output_config.effort is stripped (and
-// output_config removed if left empty): live testing on deepseek-flash with
-// thinking enabled and one client tool showed explicit output_config.effort
-// breaks DeepSeek's native web tools (omitted: 27/27 tool use; high: 7/18;
-// low: 9/9; max: 7/9; on failure the model claims it has no web tool, whereas
-// standard web_search_20250305 worked 6/6 at high). DeepSeek's docs state the
-// default effort is already high and its official web_tools Messages example
-// sends thinking enabled with no output_config. Unswapped turns keep effort
-// byte-for-byte unchanged.
+// Requests carrying any client tool (including deferred tool_addition
+// definitions promoted by withoutDeferredTools) must NOT swap: DeepSeek's
+// native web tools never appear in the model's function list. Asking
+// deepseek-flash directly to list its tools (3 runs each): native web tools
+// alone -> "no tools"; native + get_time -> only get_time; native + a Kelivo
+// assistant's 8 local tools -> only those 8; standard web_search_20250305 +
+// get_time -> web_search and get_time. Without client tools, DeepSeek runs
+// chat search mode and searches reliably (12/12 across 3 prompts; 20/20 with
+// page opens when thinking is on; 16/16 each across 4 prompts with
+// output_config.effort omitted, low, high, and max). With any client tool,
+// the model reasons from its function list and mostly refuses to search:
+// direct testing on api.deepseek.com (3 prompts x 4 = 12 runs each) showed
+// 0/12 baseline (+ get_time), 0/12 with thinking enabled without budget or
+// adaptive, 0/12 with tool_choice auto, English prompts, Chat Completions,
+// or Responses, 0/12 with client tools first or omitting name, 1/12 / 7/12 /
+// 5/12 / 9/12 with output_config.effort low/medium/high/max, and 7/12 (9/12
+// with the 8 Kelivo tools) even when a system prompt names the tools,
+// whereas standard web_search_20250305 + get_time searched 20/20 (5 prompts).
+//
+// Only top-level "tools" is spliced on swapped turns; output_config and
+// every other byte of the request stay untouched.
 //
 // See https://api-docs.deepseek.com/guides/web_tools/ and
 // https://api-docs.deepseek.com/guides/anthropic_api/.
@@ -78,13 +90,12 @@ func deepseekWebToolsRefusal(status int, errBody []byte) bool {
 
 // withDeepSeekWebTools swaps Anthropic's web_search* server tool in an
 // Anthropic Messages body for DeepSeek's deepseek_web_search and
-// deepseek_read_url when all conditions hold, also dropping output_config.effort
-// (and output_config if empty) on swapped turns. Only the changed top-level
-// fields ("tools" and, if present, "output_config") are spliced so every other
-// byte of body stays untouched. Returns (body, false) byte-for-byte unchanged
-// when no swap applies. Called after magpie's thinking adjustments on both
-// passthrough and translated (buildAnthropic) routes so thinking state is
-// final.
+// deepseek_read_url when all conditions hold (including no client tools, top-
+// level or deferred). Only the top-level "tools" field is spliced so every
+// other byte of body (including output_config) stays untouched. Returns
+// (body, false) byte-for-byte unchanged when no swap applies. Called after
+// magpie's thinking adjustments on both passthrough and translated
+// (buildAnthropic) routes.
 func withDeepSeekWebTools(ctx context.Context, p provider.Provider, to provider.Protocol, model string, body []byte) ([]byte, bool) {
 	if !settings.Shared().SearchFetch || searching(ctx) || !deepseekWebToolsModel(p, to, model) {
 		return body, false
@@ -113,13 +124,10 @@ func withDeepSeekWebTools(ctx context.Context, p provider.Provider, to provider.
 		return body, false
 	}
 
-	out := make([]json.RawMessage, 0, len(tools)+1)
 	hasWebSearch := false
-	hasClientTools := false
 	for _, raw := range tools {
 		var tl struct {
 			Type           string          `json:"type"`
-			Name           string          `json:"name"`
 			InputSchema    json.RawMessage `json:"input_schema"`
 			AllowedDomains []string        `json:"allowed_domains"`
 			BlockedDomains []string        `json:"blocked_domains"`
@@ -129,34 +137,28 @@ func withDeepSeekWebTools(ctx context.Context, p provider.Provider, to provider.
 		}
 		hasSchema := len(tl.InputSchema) > 0 && !isJSONNull(tl.InputSchema)
 		isServer := tl.Type != "" && tl.Type != "custom" && !hasSchema
-		if isServer {
-			if strings.HasPrefix(tl.Type, "web_search") {
-				if len(tl.AllowedDomains) > 0 || len(tl.BlockedDomains) > 0 {
-					return body, false
-				}
-				if !hasWebSearch {
-					out = append(out, deepseekWebSearchTool, deepseekReadURLTool)
-					hasWebSearch = true
-				}
-				continue
+		if !isServer {
+			// Any client tool breaks DeepSeek's native web tools (see package
+			// comment): stay on standard web_search_20250305.
+			return body, false
+		}
+		if strings.HasPrefix(tl.Type, "web_search") {
+			if len(tl.AllowedDomains) > 0 || len(tl.BlockedDomains) > 0 {
+				return body, false
 			}
-			// DeepSeek refuses mixing deepseek_web_search / deepseek_read_url
-			// with other server tools, and we must not duplicate existing ones.
-			return body, false
+			hasWebSearch = true
+			continue
 		}
-		if isClientFetchToolName(tl.Name) {
-			return body, false
-		}
-		hasClientTools = true
-		out = append(out, raw)
+		// DeepSeek refuses mixing deepseek_web_search / deepseek_read_url
+		// with other server tools, and we must not duplicate existing ones.
+		return body, false
 	}
 	if !hasWebSearch {
 		return body, false
 	}
 	// Deferred tool definitions carried inline in messages will be promoted
 	// into tools[] by withoutDeferredTools in forwardOnce for DeepSeek's
-	// Anthropic endpoint, so inspect them for client fetch tools and client
-	// tools as well.
+	// Anthropic endpoint; if any promoted entry is a client tool, do not swap.
 	if hasDeferredTools(body) {
 		for _, t := range gjson.GetBytes(withoutDeferredTools(body), "tools").Array() {
 			typ := t.Get("type").String()
@@ -164,47 +166,14 @@ func withDeepSeekWebTools(ctx context.Context, p provider.Provider, to provider.
 			if typ != "" && typ != "custom" && (!schema.Exists() || schema.Type == gjson.Null) {
 				continue
 			}
-			if isClientFetchToolName(t.Get("name").String()) {
-				return body, false
-			}
-			hasClientTools = true
+			return body, false
 		}
 	}
-	// DeepSeek rejects client tools alongside deepseek_web_search when
-	// thinking is off ("client tools can only be used together with
-	// deepseek_web_search in thinking mode").
-	thinkingOn := false
-	if rawThink, foundThink, ok := topMember(body, "thinking"); !ok {
-		return body, false
-	} else if foundThink && len(rawThink) > 0 && !isJSONNull(rawThink) {
-		var th struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(rawThink, &th) == nil && (th.Type == "enabled" || th.Type == "adaptive") {
-			thinkingOn = true
-		}
-	}
-	if !thinkingOn && hasClientTools {
-		return body, false
-	}
-	encTools, err := marshalPlain(out)
+	encTools, err := marshalPlain([]json.RawMessage{deepseekWebSearchTool, deepseekReadURLTool})
 	if err != nil {
 		return body, false
 	}
-	nb := withTopValue(body, "tools", encTools)
-	// Drop output_config.effort on swapped turns (see package comment above);
-	// remove output_config altogether if effort was its only field.
-	if rawOC, foundOC, ok := topMember(nb, "output_config"); ok && foundOC && len(rawOC) > 0 && !isJSONNull(rawOC) {
-		trimmed := withoutTopMember(rawOC, "effort")
-		if !bytes.Equal(trimmed, rawOC) {
-			if isEmptyJSONObject(trimmed) {
-				nb = withoutTopMember(nb, "output_config")
-			} else {
-				nb = withTopValue(nb, "output_config", trimmed)
-			}
-		}
-	}
-	return nb, true
+	return withTopValue(body, "tools", encTools), true
 }
 
 // deepseekReplayedCardsOut removes client tool_use blocks (excluding
@@ -250,12 +219,4 @@ func deepseekReplayedCardsOut(p provider.Provider, to provider.Protocol, body []
 
 func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
-}
-
-func isEmptyJSONObject(raw []byte) bool {
-	b := trimJSON(raw)
-	if len(b) < 2 || b[0] != '{' || b[len(b)-1] != '}' {
-		return false
-	}
-	return len(trimJSON(b[1:len(b)-1])) == 0
 }

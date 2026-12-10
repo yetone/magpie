@@ -9267,7 +9267,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	body = xaiBody(p, proto, body)
 	// DeepSeek's own Anthropic API runs web_search_20250305 as a plain search
 	// without reading pages; swap in its own web tools when SearchFetch is on
-	// and thinking / tool constraints allow (search_deepseek.go)
+	// and the request has no client tools (search_deepseek.go)
 	preDeepSeek := body
 	deepseekSwapped := false
 	if s.fits(p.ID, deepseekWebToolsRefused(model), proto) && (upstream == model || s.fits(p.ID, deepseekWebToolsRefused(upstream), proto)) {

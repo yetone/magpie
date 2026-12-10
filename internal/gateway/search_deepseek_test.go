@@ -89,7 +89,7 @@ func parseTools(t *testing.T, body []byte) []map[string]any {
 	return q.Tools
 }
 
-func assertSwappedDeepSeekTools(t *testing.T, body []byte, wantClientNames ...string) {
+func assertSwappedDeepSeekTools(t *testing.T, body []byte) {
 	t.Helper()
 	ts := parseTools(t, body)
 	var gotClient []string
@@ -124,8 +124,8 @@ func assertSwappedDeepSeekTools(t *testing.T, body []byte, wantClientNames ...st
 	if dws != 1 || dru != 1 {
 		t.Fatalf("want 1 deepseek_web_search + 1 deepseek_read_url, got dws=%d dru=%d in tools=%v", dws, dru, ts)
 	}
-	if !slices.Equal(gotClient, wantClientNames) {
-		t.Fatalf("client tools = %v, want %v (all tools=%v)", gotClient, wantClientNames, ts)
+	if len(gotClient) != 0 {
+		t.Fatalf("swapped request must carry no client tools, got %v (all tools=%v)", gotClient, ts)
 	}
 }
 
@@ -138,46 +138,38 @@ func TestDeepSeekWebToolsPassthroughSwap(t *testing.T) {
 	})
 	setSearchFetch(t, true)
 
-	const clientTool = `{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}`
 	const wsTool = `{"type":"web_search_20250305","name":"web_search","max_uses":5}`
 	const msgs = `"messages":[{"role":"user","content":"read https://example.com/page"}]`
 
 	cases := []struct {
-		name        string
-		body        string
-		wantClients []string
-		markThink   bool
+		name      string
+		body      string
+		markThink bool
 	}{
 		{
-			name:        "flash thinking enabled with client tool",
-			body:        `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":4096},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
-			wantClients: []string{"get_time"},
+			name: "flash thinking enabled without client tools",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":4096},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
-			name:        "v4.1-flash prefix with tool_choice auto and client tool",
-			body:        `{"model":"ds/deepseek-v4.1-flash-1017","max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":4096},"tool_choice":{"type":"auto"},"tools":[` + clientTool + `,` + wsTool + `],` + msgs + `}`,
-			wantClients: []string{"get_time"},
+			name: "v4.1-flash prefix with tool_choice auto without client tools",
+			body: `{"model":"ds/deepseek-v4.1-flash-1017","max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":4096},"tool_choice":{"type":"auto"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
-			name:        "flash thinking adaptive with client tool",
-			body:        `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"adaptive"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
-			wantClients: []string{"get_time"},
+			name: "flash thinking adaptive without client tools",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"adaptive"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
-			name:        "flash thinking disabled without client tools",
-			body:        `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"disabled"},"tools":[` + wsTool + `],` + msgs + `}`,
-			wantClients: nil,
+			name: "flash thinking disabled without client tools",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"disabled"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
-			name:        "flash thinking omitted without client tools",
-			body:        `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"tools":[` + wsTool + `],` + msgs + `}`,
-			wantClients: nil,
+			name: "flash thinking omitted without client tools",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
-			name:        "flash thinking enabled by magpie thinkingNeeded with client tool",
-			body:        `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"disabled"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
-			wantClients: []string{"get_time"},
-			markThink:   true,
+			name:      "flash thinking enabled by magpie thinkingNeeded without client tools",
+			body:      `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,"thinking":{"type":"disabled"},"tools":[` + wsTool + `],` + msgs + `}`,
+			markThink: true,
 		},
 	}
 
@@ -196,14 +188,7 @@ func TestDeepSeekWebToolsPassthroughSwap(t *testing.T) {
 			if code != 200 {
 				t.Fatalf("status=%d reply=%s", code, reply)
 			}
-			assertSwappedDeepSeekTools(t, f.got, c.wantClients...)
-			// Swapped requests must not send output_config.effort to DeepSeek.
-			if gjson.GetBytes(f.got, "output_config.effort").Exists() {
-				t.Fatalf("swapped request still carried output_config.effort: %s", f.got)
-			}
-			if gjson.GetBytes(f.got, "output_config").Exists() && len(gjson.GetBytes(f.got, "output_config").Map()) == 0 {
-				t.Fatalf("swapped request left empty output_config: %s", f.got)
-			}
+			assertSwappedDeepSeekTools(t, f.got)
 			// DeepSeek's server blocks must reach the Anthropic client unchanged.
 			for _, want := range []string{`"name":"deepseek_web_search"`, `"name":"deepseek_read_url"`, `"signature":"SEALED_PAGE_SIG"`, `"encrypted_content":"SEALED_HIT"`} {
 				if !strings.Contains(reply, want) {
@@ -255,7 +240,7 @@ func TestDeepSeekWebToolsPassthroughGuardsByteForByte(t *testing.T) {
 	// Switch off: even an otherwise fully eligible request must stay untouched.
 	t.Run("searchFetch off", func(t *testing.T) {
 		setSearchFetch(t, false)
-		body := `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`
+		body := `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"output_config":{"effort":"max"},"tools":[` + wsTool + `],` + msgs + `}`
 		got := send(context.Background(), body)
 		if bytes.Contains(got, []byte("deepseek_web_search")) || bytes.Contains(got, []byte("deepseek_read_url")) {
 			t.Fatalf("converted with SearchFetch off: %s", got)
@@ -276,11 +261,19 @@ func TestDeepSeekWebToolsPassthroughGuardsByteForByte(t *testing.T) {
 	}{
 		{
 			name: "deepseek-v4-pro",
-			body: `{"model":"ds/deepseek-v4-pro","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-v4-pro","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
 			name: "non-DeepSeek host",
-			body: `{"model":"relay/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"relay/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `],` + msgs + `}`,
+		},
+		{
+			name: "client tool with thinking enabled",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+		},
+		{
+			name: "deferred client tool only with thinking enabled",
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"output_config":{"effort":"high"},"tools":[` + wsTool + `],"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"get_time","description":"time","input_schema":{"type":"object"}}}},{"type":"text","text":"hi"}]}]}`,
 		},
 		{
 			name: "client brings fetch_url",
@@ -292,27 +285,27 @@ func TestDeepSeekWebToolsPassthroughGuardsByteForByte(t *testing.T) {
 		},
 		{
 			name: "client brings deferred WebFetch via tool_addition",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"WebFetch","description":"Fetch","input_schema":{"type":"object"}}}},{"type":"text","text":"hi"}]}]}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `],"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"WebFetch","description":"Fetch","input_schema":{"type":"object"}}}},{"type":"text","text":"hi"}]}]}`,
 		},
 		{
 			name: "allowed_domains set",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsAllowed + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsAllowed + `],` + msgs + `}`,
 		},
 		{
 			name: "blocked_domains set",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsBlocked + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsBlocked + `],` + msgs + `}`,
 		},
 		{
 			name: "tool_choice none",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"none"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"none"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
 			name: "tool_choice any",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"any"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"any"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
 			name: "tool_choice forced tool",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"tool","name":"get_time"},"tools":[` + wsTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tool_choice":{"type":"tool","name":"web_search"},"tools":[` + wsTool + `],` + msgs + `}`,
 		},
 		{
 			name: "magpie searcher sub-request",
@@ -333,7 +326,7 @@ func TestDeepSeekWebToolsPassthroughGuardsByteForByte(t *testing.T) {
 		},
 		{
 			name: "another server tool alongside web_search",
-			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `,` + otherServerTool + `,` + clientTool + `],` + msgs + `}`,
+			body: `{"model":"ds/deepseek-flash","max_tokens":4096,"stream":true,` + thinkOn + `,"tools":[` + wsTool + `,` + otherServerTool + `],` + msgs + `}`,
 		},
 		{
 			name: "client function named web_search without server web_search",
@@ -376,21 +369,39 @@ func TestDeepSeekWebToolsTranslatedPaths(t *testing.T) {
 	const respFn = `{"type":"function","name":"get_time","description":"Get time","parameters":{"type":"object","properties":{}}}`
 	const respFetch = `{"type":"function","name":"fetch_url","description":"Fetch","parameters":{"type":"object","properties":{"url":{"type":"string"}}}}`
 
-	t.Run("chat thinking on with client tool converts and logs search", func(t *testing.T) {
+	t.Run("chat thinking on without client tools converts and logs search", func(t *testing.T) {
 		setSearchFetch(t, true)
 		before := len(searchRowsNow(t))
 		f.got = nil
 		code, reply := postTo(t, s, "/v1/chat/completions",
-			`{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"tools":[`+chatFn+`],"messages":[{"role":"user","content":"search something"}]}`)
+			`{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"messages":[{"role":"user","content":"search something"}]}`)
 		if code != 200 {
 			t.Fatalf("status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, f.got, "get_time")
-		if gjson.GetBytes(f.got, "output_config").Exists() {
-			t.Fatalf("translated swapped Chat request still sent output_config: %s", f.got)
+		assertSwappedDeepSeekTools(t, f.got)
+		if got := gjson.GetBytes(f.got, "output_config.effort").String(); got != "high" {
+			t.Fatalf("translated swapped Chat request output_config.effort = %q, want high: %s", got, f.got)
 		}
 		if got := len(searchRowsNow(t)) - before; got != 1 {
 			t.Fatalf("search rows logged = %d, want 1", got)
+		}
+	})
+
+	t.Run("chat thinking on with client tool stays byte-for-byte unchanged", func(t *testing.T) {
+		body := `{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"tools":[` + chatFn + `],"messages":[{"role":"user","content":"search something"}]}`
+		setSearchFetch(t, false)
+		f.got = nil
+		if code, reply := postTo(t, s, "/v1/chat/completions", body); code != 200 {
+			t.Fatalf("baseline status=%d reply=%s", code, reply)
+		}
+		baseline := slices.Clone(f.got)
+		setSearchFetch(t, true)
+		f.got = nil
+		if code, reply := postTo(t, s, "/v1/chat/completions", body); code != 200 {
+			t.Fatalf("status=%d reply=%s", code, reply)
+		}
+		if !bytes.Equal(f.got, baseline) {
+			t.Fatalf("body changed:\nwant: %s\ngot:  %s", baseline, f.got)
 		}
 	})
 
@@ -441,17 +452,17 @@ func TestDeepSeekWebToolsTranslatedPaths(t *testing.T) {
 		}
 	})
 
-	t.Run("responses thinking on with client tool converts and emits web_search_call", func(t *testing.T) {
+	t.Run("responses thinking on without client tools converts and emits web_search_call", func(t *testing.T) {
 		setSearchFetch(t, true)
 		f.got = nil
 		code, reply := postTo(t, s, "/v1/responses",
-			`{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search"},`+respFn+`],"input":"search something"}`)
+			`{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search"}],"input":"search something"}`)
 		if code != 200 {
 			t.Fatalf("status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, f.got, "get_time")
-		if gjson.GetBytes(f.got, "output_config").Exists() {
-			t.Fatalf("translated swapped Responses request still sent output_config: %s", f.got)
+		assertSwappedDeepSeekTools(t, f.got)
+		if got := gjson.GetBytes(f.got, "output_config.effort").String(); got != "high" {
+			t.Fatalf("translated swapped Responses request output_config.effort = %q, want high: %s", got, f.got)
 		}
 		if !strings.Contains(reply, `"type":"web_search_call"`) || !strings.Contains(reply, `alpha query; beta query`) {
 			t.Fatalf("responses stream missing translated KSearch from deepseek_web_search:\n%s", reply)
@@ -472,6 +483,10 @@ func TestDeepSeekWebToolsTranslatedPaths(t *testing.T) {
 	t.Run("responses guards stay byte-for-byte unchanged", func(t *testing.T) {
 		for _, c := range []struct{ name, body string }{
 			{
+				name: "thinking on with client tool",
+				body: `{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search"},` + respFn + `],"input":"search"}`,
+			},
+			{
 				name: "thinking off with client tool",
 				body: `{"model":"ds/deepseek-flash","stream":true,"tools":[{"type":"web_search"},` + respFn + `],"input":"search"}`,
 			},
@@ -481,15 +496,15 @@ func TestDeepSeekWebToolsTranslatedPaths(t *testing.T) {
 			},
 			{
 				name: "allowed_domains in filters",
-				body: `{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search","filters":{"allowed_domains":["docs.python.org"]}},` + respFn + `],"input":"search"}`,
+				body: `{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search","filters":{"allowed_domains":["docs.python.org"]}}],"input":"search"}`,
 			},
 			{
 				name: "forced tool_choice required",
-				body: `{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tool_choice":"required","tools":[{"type":"web_search"},` + respFn + `],"input":"search"}`,
+				body: `{"model":"ds/deepseek-flash","stream":true,"reasoning":{"effort":"high"},"tool_choice":"required","tools":[{"type":"web_search"}],"input":"search"}`,
 			},
 			{
 				name: "v4-pro",
-				body: `{"model":"ds/deepseek-v4-pro","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search"},` + respFn + `],"input":"search"}`,
+				body: `{"model":"ds/deepseek-v4-pro","stream":true,"reasoning":{"effort":"high"},"tools":[{"type":"web_search"}],"input":"search"}`,
 			},
 		} {
 			t.Run(c.name, func(t *testing.T) {
@@ -711,7 +726,7 @@ func TestDeepSeekWebToolsModel(t *testing.T) {
 	}
 }
 
-func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
+func TestDeepSeekWebToolsSplice(t *testing.T) {
 	f := &fake{t: t, reply: deepSeekWebToolsStream}
 	s := newDeepSeekTestServer(t, f, provider.Provider{
 		ID: "ds", Preset: "deepseek", Name: "DeepSeek", Key: "k",
@@ -721,19 +736,29 @@ func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
 	const clientTool = `{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}`
 	const wsTool = `{"type":"web_search_20250305","name":"web_search","max_uses":5}`
 
-	t.Run("swapped drops magpie-added and explicit effort and removes empty output_config", func(t *testing.T) {
+	t.Run("swapped preserves output_config intact", func(t *testing.T) {
 		setSearchFetch(t, true)
 		for _, tc := range []struct {
-			name string
-			body string
+			name       string
+			body       string
+			wantEffort string
+			wantFormat bool
 		}{
 			{
-				name: "budget_tokens 8192 (withOutputEffort adds high)",
-				body: `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`,
+				name:       "budget_tokens 8192 (withOutputEffort adds high)",
+				body:       `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":[` + wsTool + `],"messages":[{"role":"user","content":"search"}]}`,
+				wantEffort: "high",
 			},
 			{
-				name: "explicit output_config effort max (Kelivo shape)",
-				body: `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`,
+				name:       "explicit output_config effort max",
+				body:       `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `],"messages":[{"role":"user","content":"search"}]}`,
+				wantEffort: "max",
+			},
+			{
+				name:       "output_config effort with format",
+				body:       `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}},"tools":[` + wsTool + `],"messages":[{"role":"user","content":"search"}]}`,
+				wantEffort: "high",
+				wantFormat: true,
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -741,9 +766,12 @@ func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
 				if code, reply := postTo(t, s, "/v1/messages", tc.body); code != 200 {
 					t.Fatalf("status=%d reply=%s", code, reply)
 				}
-				assertSwappedDeepSeekTools(t, f.got, "get_time")
-				if gjson.GetBytes(f.got, "output_config").Exists() {
-					t.Fatalf("expected output_config removed when only effort was present: %s", f.got)
+				assertSwappedDeepSeekTools(t, f.got)
+				if got := gjson.GetBytes(f.got, "output_config.effort").String(); got != tc.wantEffort {
+					t.Fatalf("swapped output_config.effort = %q, want %q (body=%s)", got, tc.wantEffort, f.got)
+				}
+				if tc.wantFormat && gjson.GetBytes(f.got, "output_config.format.type").String() != "json_schema" {
+					t.Fatalf("output_config.format lost: %s", f.got)
 				}
 				if got := gjson.GetBytes(f.got, "thinking.type").String(); got != "enabled" {
 					t.Fatalf("thinking.type = %q, want enabled", got)
@@ -752,31 +780,30 @@ func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
 		}
 	})
 
-	t.Run("swapped drops effort but keeps other output_config fields like format", func(t *testing.T) {
-		setSearchFetch(t, true)
-		f.got = nil
-		body := `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`
-		if code, reply := postTo(t, s, "/v1/messages", body); code != 200 {
-			t.Fatalf("status=%d reply=%s", code, reply)
-		}
-		assertSwappedDeepSeekTools(t, f.got, "get_time")
-		if gjson.GetBytes(f.got, "output_config.effort").Exists() {
-			t.Fatalf("effort not removed from output_config: %s", f.got)
-		}
-		if got := gjson.GetBytes(f.got, "output_config.format.type").String(); got != "json_schema" {
-			t.Fatalf("output_config.format lost: %s", f.got)
-		}
-	})
-
 	t.Run("unswapped keeps output_config effort intact", func(t *testing.T) {
 		setSearchFetch(t, true)
-		f.got = nil
-		body := `{"model":"ds/deepseek-v4-pro","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`
-		if code, reply := postTo(t, s, "/v1/messages", body); code != 200 {
-			t.Fatalf("status=%d reply=%s", code, reply)
-		}
-		if got := gjson.GetBytes(f.got, "output_config.effort").String(); got != "max" {
-			t.Fatalf("v4-pro unswapped effort = %q, want max (body=%s)", got, f.got)
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{
+				name: "v4-pro",
+				body: `{"model":"ds/deepseek-v4-pro","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `],"messages":[{"role":"user","content":"search"}]}`,
+			},
+			{
+				name: "flash with client tool",
+				body: `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f.got = nil
+				if code, reply := postTo(t, s, "/v1/messages", tc.body); code != 200 {
+					t.Fatalf("status=%d reply=%s", code, reply)
+				}
+				if got := gjson.GetBytes(f.got, "output_config.effort").String(); got != "max" {
+					t.Fatalf("%s unswapped effort = %q, want max (body=%s)", tc.name, got, f.got)
+				}
+			})
 		}
 	})
 
@@ -784,8 +811,9 @@ func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
 		setSearchFetch(t, true)
 		ds := provider.Provider{ID: "ds", Preset: "deepseek", Anthropic: "https://api.deepseek.com/anthropic"}
 		const rawSystem = `"Keep <b>exact</b> & whitespace  here"`
+		const rawOC = `{  "effort": "high"  }`
 		const rawMsgs = `[  {"role":"user","content":"check <a href=\"x\">&</a>"}  ]`
-		in := []byte(`{"model":"deepseek-flash","system":` + rawSystem + `,"tools":[` + wsTool + `,` + clientTool + `],"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"high"},"messages":` + rawMsgs + `}`)
+		in := []byte(`{"model":"deepseek-flash","system":` + rawSystem + `,"tools":[` + wsTool + `],"thinking":{"type":"enabled","budget_tokens":8192},"output_config":` + rawOC + `,"messages":` + rawMsgs + `}`)
 		orig := slices.Clone(in)
 		got, swapped := withDeepSeekWebTools(context.Background(), ds, provider.Anthropic, "deepseek-flash", in)
 		if !swapped {
@@ -797,20 +825,21 @@ func TestDeepSeekWebToolsEffortAndSplice(t *testing.T) {
 		if !bytes.Contains(got, []byte(`"system":`+rawSystem)) {
 			t.Fatalf("system bytes re-encoded: %s", got)
 		}
+		if !bytes.Contains(got, []byte(`"output_config":`+rawOC)) {
+			t.Fatalf("output_config bytes altered: %s", got)
+		}
 		if !bytes.Contains(got, []byte(`"messages":`+rawMsgs)) {
 			t.Fatalf("messages bytes re-encoded: %s", got)
 		}
-		// Original key order: model -> system -> tools -> thinking -> messages (not alphabetical)
+		// Original key order: model -> system -> tools -> thinking -> output_config -> messages (not alphabetical)
 		iModel := bytes.Index(got, []byte(`"model"`))
 		iSys := bytes.Index(got, []byte(`"system"`))
 		iTools := bytes.Index(got, []byte(`"tools"`))
 		iThink := bytes.Index(got, []byte(`"thinking"`))
+		iOC := bytes.Index(got, []byte(`"output_config"`))
 		iMsgs := bytes.Index(got, []byte(`"messages"`))
-		if !(iModel >= 0 && iModel < iSys && iSys < iTools && iTools < iThink && iThink < iMsgs) {
+		if !(iModel >= 0 && iModel < iSys && iSys < iTools && iTools < iThink && iThink < iOC && iOC < iMsgs) {
 			t.Fatalf("top-level key order altered (whole body re-encoded?): %s", got)
-		}
-		if gjson.GetBytes(got, "output_config").Exists() {
-			t.Fatalf("empty output_config not dropped: %s", got)
 		}
 	})
 }
@@ -908,32 +937,48 @@ func TestDeepSeekReplayedCardsOut(t *testing.T) {
 			t.Fatalf("message count = %d, want 2", n)
 		}
 
-		// Also verify end-to-end through /v1/messages passthrough with turn-1 user question prepended.
+		// Also verify end-to-end through /v1/messages passthrough with turn-1 user question prepended:
+		// without client tools it swaps; with client tools it keeps web_search_20250305;
+		// output_config stays intact and replayed pairs are dropped in both cases.
 		setSearchFetch(t, true)
-		f.got = nil
 		q1 := `{"role":"user","content":"DeepSeek API 文档 Web Tools 页面里 tool_choice 不能指定哪两个工具？"}`
-		httpBody := `{"model":"ds/deepseek-flash","max_tokens":8000,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":5},{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}],"messages":[` +
-			q1 + `,` +
-			`{"role":"assistant","content":[` + keep + `,` + replayedUses + `]},` +
-			`{"role":"user","content":[` + replayedResults + `]},` +
-			newQuestion + `]}`
-		if code, reply := postTo(t, s, "/v1/messages", httpBody); code != 200 {
-			t.Fatalf("status=%d reply=%s", code, reply)
-		}
-		assertSwappedDeepSeekTools(t, f.got, "get_time")
-		if gjson.GetBytes(f.got, "output_config").Exists() {
-			t.Fatalf("swapped turn-2 request still sent output_config: %s", f.got)
-		}
 		wantMsgs := `[` + q1 + `,{"role":"assistant","content":[` + keep + `]},` + newQuestion + `]`
-		var gotM, wantM any
-		if err := json.Unmarshal([]byte(gjson.GetBytes(f.got, "messages").Raw), &gotM); err != nil {
-			t.Fatalf("unmarshal got messages: %v", err)
-		}
+		var wantM any
 		if err := json.Unmarshal([]byte(wantMsgs), &wantM); err != nil {
 			t.Fatalf("unmarshal want messages: %v", err)
 		}
-		if !reflect.DeepEqual(gotM, wantM) {
-			t.Fatalf("passthrough turn-2 messages mismatch:\nwant: %s\ngot:  %s", wantMsgs, gjson.GetBytes(f.got, "messages").Raw)
+		for _, withClient := range []bool{false, true} {
+			f.got = nil
+			toolsJSON := `[{"type":"web_search_20250305","name":"web_search","max_uses":5}]`
+			if withClient {
+				toolsJSON = `[{"type":"web_search_20250305","name":"web_search","max_uses":5},{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}]`
+			}
+			httpBody := `{"model":"ds/deepseek-flash","max_tokens":8000,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":` + toolsJSON + `,"messages":[` +
+				q1 + `,` +
+				`{"role":"assistant","content":[` + keep + `,` + replayedUses + `]},` +
+				`{"role":"user","content":[` + replayedResults + `]},` +
+				newQuestion + `]}`
+			if code, reply := postTo(t, s, "/v1/messages", httpBody); code != 200 {
+				t.Fatalf("withClient=%v status=%d reply=%s", withClient, code, reply)
+			}
+			if withClient {
+				toolsRaw := gjson.GetBytes(f.got, "tools").Raw
+				if strings.Contains(toolsRaw, "deepseek_web_search") || strings.Contains(toolsRaw, "deepseek_read_url") || !strings.Contains(toolsRaw, "web_search_20250305") {
+					t.Fatalf("withClient=true should keep web_search_20250305 in tools: %s", toolsRaw)
+				}
+			} else {
+				assertSwappedDeepSeekTools(t, f.got)
+			}
+			if got := gjson.GetBytes(f.got, "output_config.effort").String(); got == "" {
+				t.Fatalf("withClient=%v lost output_config.effort: %s", withClient, f.got)
+			}
+			var gotM any
+			if err := json.Unmarshal([]byte(gjson.GetBytes(f.got, "messages").Raw), &gotM); err != nil {
+				t.Fatalf("withClient=%v unmarshal got messages: %v", withClient, err)
+			}
+			if !reflect.DeepEqual(gotM, wantM) {
+				t.Fatalf("withClient=%v passthrough turn-2 messages mismatch:\nwant: %s\ngot:  %s", withClient, wantMsgs, gjson.GetBytes(f.got, "messages").Raw)
+			}
 		}
 	})
 
@@ -1077,10 +1122,41 @@ func TestDeepSeekReplayedCardsOut(t *testing.T) {
 }
 
 func TestDeepSeekWebToolsAnthropicTranslatedDomainScope(t *testing.T) {
-	// An Anthropic inbound request with advisor_20260301 to DeepSeek leaves
-	// passthrough via advisedHere and runs through readAdvised -> searchReply ->
-	// forwardTranslated (buildAnthropic). Verify allowed_domains / blocked_domains
-	// parsed in readAdvised prevent swapping, while an unscoped web_search swaps.
+	// readAdvised records allowed_domains / blocked_domains into Request.WebSearchScoped.
+	for _, tc := range []struct {
+		name       string
+		wsTool     string
+		wantScoped bool
+	}{
+		{
+			name:       "allowed_domains sets WebSearchScoped",
+			wsTool:     `{"type":"web_search_20250305","name":"web_search","max_uses":5,"allowed_domains":["docs.python.org"]}`,
+			wantScoped: true,
+		},
+		{
+			name:       "blocked_domains sets WebSearchScoped",
+			wsTool:     `{"type":"web_search_20250305","name":"web_search","max_uses":5,"blocked_domains":["bad.example"]}`,
+			wantScoped: true,
+		},
+		{
+			name:       "unscoped leaves WebSearchScoped false",
+			wsTool:     `{"type":"web_search_20250305","name":"web_search","max_uses":5}`,
+			wantScoped: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := parseAnthropic([]byte(`{"model":"deepseek-flash","max_tokens":100,"tools":[` + tc.wsTool + `],"messages":[{"role":"user","content":"hi"}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !req.WebSearch || req.WebSearchScoped != tc.wantScoped {
+				t.Fatalf("WebSearch=%v WebSearchScoped=%v, want true/%v", req.WebSearch, req.WebSearchScoped, tc.wantScoped)
+			}
+		})
+	}
+
+	// An advisor-translated Anthropic turn carries the advisor client tool, so it
+	// keeps standard web_search_20250305 even without domain restrictions.
 	f := &fake{t: t, reply: deepSeekWebToolsStream}
 	s := newDeepSeekTestServer(t, f,
 		provider.Provider{
@@ -1095,57 +1171,24 @@ func TestDeepSeekWebToolsAnthropicTranslatedDomainScope(t *testing.T) {
 		},
 	)
 	setSearchFetch(t, true)
-	const advTool = `{"type":"advisor_20260301","name":"advisor","model":"adv/adv-pro"}`
-	const clientTool = `{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}`
-
-	for _, tc := range []struct {
-		name     string
-		wsTool   string
-		wantSwap bool
-	}{
-		{
-			name:     "allowed_domains skips swap",
-			wsTool:   `{"type":"web_search_20250305","name":"web_search","max_uses":5,"allowed_domains":["docs.python.org"]}`,
-			wantSwap: false,
-		},
-		{
-			name:     "blocked_domains skips swap",
-			wsTool:   `{"type":"web_search_20250305","name":"web_search","max_uses":5,"blocked_domains":["bad.example"]}`,
-			wantSwap: false,
-		},
-		{
-			name:     "unscoped web_search swaps",
-			wsTool:   `{"type":"web_search_20250305","name":"web_search","max_uses":5}`,
-			wantSwap: true,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f.got = nil
-			body := `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":[` + advTool + `,` + tc.wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search something"}]}`
-			if code, reply := postTo(t, s, "/v1/messages", body); code != 200 {
-				t.Fatalf("status=%d reply=%s", code, reply)
-			}
-			if tc.wantSwap {
-				assertSwappedDeepSeekTools(t, f.got, "get_time", "advisor")
-				if gjson.GetBytes(f.got, "output_config").Exists() {
-					t.Fatalf("swapped translated Anthropic request kept output_config: %s", f.got)
-				}
-			} else {
-				if bytes.Contains(f.got, []byte("deepseek_web_search")) || bytes.Contains(f.got, []byte("deepseek_read_url")) {
-					t.Fatalf("scoped Anthropic translated request was swapped: %s", f.got)
-				}
-				if !bytes.Contains(f.got, []byte("web_search_20250305")) {
-					t.Fatalf("scoped Anthropic translated request missing web_search_20250305: %s", f.got)
-				}
-			}
-		})
-	}
+	t.Run("advisor translated turn carries advisor client tool so skips swap", func(t *testing.T) {
+		f.got = nil
+		body := `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"tools":[{"type":"advisor_20260301","name":"advisor","model":"adv/adv-pro"},{"type":"web_search_20250305","name":"web_search","max_uses":5}],"messages":[{"role":"user","content":"search something"}]}`
+		if code, reply := postTo(t, s, "/v1/messages", body); code != 200 {
+			t.Fatalf("status=%d reply=%s", code, reply)
+		}
+		if bytes.Contains(f.got, []byte("deepseek_web_search")) || bytes.Contains(f.got, []byte("deepseek_read_url")) {
+			t.Fatalf("advisor translated turn should not swap: %s", f.got)
+		}
+		if !bytes.Contains(f.got, []byte("web_search_20250305")) {
+			t.Fatalf("advisor translated turn missing web_search_20250305: %s", f.got)
+		}
+	})
 }
 
 func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
-	const clientTool = `{"name":"get_time","description":"Get time","input_schema":{"type":"object","properties":{}}}`
 	const wsTool = `{"type":"web_search_20250305","name":"web_search","max_uses":5}`
-	const anthBody = `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `,` + clientTool + `],"messages":[{"role":"user","content":"search"}]}`
+	const anthBody = `{"model":"ds/deepseek-flash","max_tokens":16384,"stream":true,"thinking":{"type":"enabled","budget_tokens":8192},"output_config":{"effort":"max"},"tools":[` + wsTool + `],"messages":[{"role":"user","content":"search"}]}`
 
 	newStub := func(t *testing.T, handler http.HandlerFunc) *Server {
 		t.Helper()
@@ -1210,7 +1253,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 			if len(seen) != 2 {
 				t.Fatalf("req1 upstream calls = %d, want 2", len(seen))
 			}
-			assertSwappedDeepSeekTools(t, seen[0], "get_time")
+			assertSwappedDeepSeekTools(t, seen[0])
 			if bytes.Contains(seen[1], []byte("deepseek_web_search")) || !bytes.Contains(seen[1], []byte("web_search_20250305")) {
 				t.Fatalf("retry did not fall back to web_search_20250305: %s", seen[1])
 			}
@@ -1253,7 +1296,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 		if code, reply := postTo(t, s, "/v1/messages", anthBody); code != 200 {
 			t.Fatalf("req2 status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, seen[1], "get_time")
+		assertSwappedDeepSeekTools(t, seen[1])
 	})
 
 	t.Run("passthrough/generic tools: 400 without naming deepseek tools does not retry or markUnfit", func(t *testing.T) {
@@ -1279,7 +1322,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 		if code, reply := postTo(t, s, "/v1/messages", anthBody); code != 200 {
 			t.Fatalf("req2 status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, seen[1], "get_time")
+		assertSwappedDeepSeekTools(t, seen[1])
 	})
 
 	t.Run("passthrough/retry also 400 does not poison markUnfit", func(t *testing.T) {
@@ -1306,7 +1349,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 		if code, reply := postTo(t, s, "/v1/messages", anthBody); code != 200 {
 			t.Fatalf("req2 status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, seen[2], "get_time")
+		assertSwappedDeepSeekTools(t, seen[2])
 	})
 
 	t.Run("translated/chat generic tools: 400 does not retry or markUnfit", func(t *testing.T) {
@@ -1323,7 +1366,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, deepSeekWebToolsStream)
 		})
-		chatBody := `{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"tools":[{"type":"function","function":{"name":"get_time","description":"Get time","parameters":{"type":"object","properties":{}}}}],"messages":[{"role":"user","content":"search"}]}`
+		chatBody := `{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"messages":[{"role":"user","content":"search"}]}`
 		if code, _ := postTo(t, s, "/v1/chat/completions", chatBody); code != 400 {
 			t.Fatalf("req1 status=%d, want 400", code)
 		}
@@ -1333,7 +1376,7 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 		if code, reply := postTo(t, s, "/v1/chat/completions", chatBody); code != 200 {
 			t.Fatalf("req2 status=%d reply=%s", code, reply)
 		}
-		assertSwappedDeepSeekTools(t, seen[1], "get_time")
+		assertSwappedDeepSeekTools(t, seen[1])
 	})
 
 	t.Run("translated/chat refusal retries unswapped and remembers unfit", func(t *testing.T) {
@@ -1350,14 +1393,14 @@ func TestDeepSeekWebToolsRefusalFallback(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, deepSeekWebToolsStream)
 		})
-		chatBody := `{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"tools":[{"type":"function","function":{"name":"get_time","description":"Get time","parameters":{"type":"object","properties":{}}}}],"messages":[{"role":"user","content":"search"}]}`
+		chatBody := `{"model":"ds/deepseek-flash","stream":true,"reasoning_effort":"high","web_search_options":{},"messages":[{"role":"user","content":"search"}]}`
 		if code, reply := postTo(t, s, "/v1/chat/completions", chatBody); code != 200 {
 			t.Fatalf("req1 status=%d reply=%s", code, reply)
 		}
 		if len(seen) != 2 {
 			t.Fatalf("req1 upstream calls = %d, want 2", len(seen))
 		}
-		assertSwappedDeepSeekTools(t, seen[0], "get_time")
+		assertSwappedDeepSeekTools(t, seen[0])
 		if bytes.Contains(seen[1], []byte("deepseek_web_search")) || !bytes.Contains(seen[1], []byte("web_search_20250305")) {
 			t.Fatalf("translated retry did not fall back: %s", seen[1])
 		}

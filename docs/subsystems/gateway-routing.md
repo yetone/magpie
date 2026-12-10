@@ -4088,26 +4088,23 @@ eligible search turn routed to DeepSeek's own Anthropic API
 `{"type":"deepseek_web_search","name":"deepseek_web_search"}` and
 `{"type":"deepseek_read_url","name":"deepseek_read_url"}` (matching
 DeepSeek's official Messages example, never sent beside
-`web_search_20250305` or another server tool) via `withDeepSeekWebTools`,
-shared by `passthrough` and `forwardTranslated` (`buildAnthropic`). The
-swap runs after magpie's thinking adjustments and only when the request has
-no `allowed_domains`/`blocked_domains` (`Request.WebSearchScoped` on
-translated routes), `tool_choice` is omitted or `auto`, the client offered
-no fetch tool (`isClientFetchToolName`, including deferred `tool_addition`
-definitions promoted by `withoutDeferredTools`), it is not a searcher
-sub-request (`searching(ctx)`), and either thinking is enabled/adaptive or
-there are no client tools (DeepSeek rejects client tools beside
-`deepseek_web_search` when thinking is off). Only the swapped `tools` and
-`output_config` fields are spliced (`withTopValue` / `withoutTopMember`),
-leaving the rest of the body byte-for-byte untouched: when tools are
-swapped, `output_config.effort` is dropped (and `output_config` removed if
-left empty) because explicit `effort` makes DeepSeek's native web tools
-fail intermittently even though DeepSeek documents `high` as the default;
-unswapped turns keep `output_config.effort` unchanged. If DeepSeek rejects
-a swapped request with 400 naming `deepseek_web_search` or
-`deepseek_read_url` (`deepseekWebToolsRefusal`; generic `tools:` errors
-without those names are not matched), both `passthrough` and
-`forwardTranslated` retry once with the unswapped request and remember
+`web_search_20250305`, another server tool, or any client tool) via
+`withDeepSeekWebTools`, shared by `passthrough` and `forwardTranslated`
+(`buildAnthropic`). The swap runs after magpie's thinking adjustments and
+only when the request has no `allowed_domains`/`blocked_domains`
+(`Request.WebSearchScoped` on translated routes), `tool_choice` is omitted
+or `auto`, it is not a searcher sub-request (`searching(ctx)`), and there
+are no client tools (including deferred `tool_addition` definitions
+promoted by `withoutDeferredTools`): DeepSeek's native web tools do not
+appear in the model's function list, so when any client tool is present
+the model reasons from its function list and mostly refuses to search,
+whereas standard `web_search_20250305` works alongside client tools. Only
+the top-level `tools` field is spliced (`withTopValue`), leaving
+`output_config` and the rest of the body byte-for-byte untouched on both
+swapped and unswapped turns. If DeepSeek rejects a swapped request with
+400 naming `deepseek_web_search` or `deepseek_read_url`
+(`deepseekWebToolsRefusal`; generic `tools:` errors without those names
+are not matched), both `passthrough` and `forwardTranslated` retry once with the unswapped request and remember
 `deepseekWebToolsRefused(model)` in `unfit` when the retry succeeds.
 Independently of `settings.SearchFetch`, `deepseekReplayedCardsOut` drops
 client `tool_use` blocks (excluding `advisorTool`) whose id starts with
@@ -4126,7 +4123,7 @@ clients. Covered by `TestDeepSeekWebToolsPassthroughSwap`,
 `TestDeepSeekWebToolsPassthroughGuardsByteForByte`,
 `TestDeepSeekWebToolsTranslatedPaths`,
 `TestDeepSeekWebToolsSearchTallyAndDecoder`, `TestDeepSeekWebToolsModel`,
-`TestDeepSeekWebToolsEffortAndSplice`, `TestDeepSeekReplayedCardsOut`,
+`TestDeepSeekWebToolsSplice`, `TestDeepSeekReplayedCardsOut`,
 `TestDeepSeekWebToolsAnthropicTranslatedDomainScope` and
 `TestDeepSeekWebToolsRefusalFallback`.
 
