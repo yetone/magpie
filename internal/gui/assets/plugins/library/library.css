@@ -647,6 +647,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-like.on svg path { fill: currentColor; }
 .mk-sheet .mk-sheethead .lib-like { margin-left: auto; }
 .lib-mkttext { max-height: 340px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: var(--code-style, normal) var(--code-weight, 400) 12px/1.5 var(--code-font, var(--code)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-mktmd { font: inherit; font-size: 12.5px; line-height: 1.6; white-space: normal; user-select: text; -webkit-user-select: text; }
+.lib-mktmd > :last-child { margin-bottom: 0; }
 .lib-mktpaths { font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .lib-sharelink { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .lib-sharelink code { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }

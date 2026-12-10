@@ -8193,6 +8193,15 @@ magpie.plugin("library", (ctx) => {
     const text = el("pre", "lib-mkttext", "…");
     if (kind === "rules") ed.append(...field(t("Only for files"), paths));
     ed.append(...field(t(kind === "rules" ? "Rule" : "Instructions"), text));
+    // the text as it reads, its markdown drawn (headings, lists, bold), with
+    // anything that looks like HTML kept as words; as written where the
+    // renderer isn't loaded
+    const shown = (s) => {
+      if (!window.pluginMarkdown) { text.textContent = s; return; }
+      const md = window.mdRender(s, { literal: true });
+      md.classList.add("lib-mkttext", "lib-mktmd");
+      text.replaceWith(md);
+    };
     const src = el("div", "mk-hint");
     src.append(el("span", "", t("From")), extLink(c.url, c.url.replace(/^https?:\/\//, "")));
     ed.append(src);
@@ -8218,8 +8227,8 @@ magpie.plugin("library", (ctx) => {
         const r = p.item.rule;
         if (r.paths?.length) paths.textContent = r.paths.join("\n");
         else paths.replaceWith(el("span", "note", t("Every conversation")));
-        text.textContent = r.body;
-      } else text.textContent = p.item.instructions.text;
+        shown(r.body);
+      } else shown(p.item.instructions.text);
     } catch (e) { text.textContent = e.message; }
   }
 

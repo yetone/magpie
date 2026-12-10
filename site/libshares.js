@@ -39,6 +39,7 @@
 // likes in lib_likes, and each address's asks in the asks table groups.js
 // and shares.js keep too, under hashes of their own.
 
+import { mdHTML, mdPlain } from "./md.js";
 import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, SORTS } from "./groups.js";
 
 const SITE = "https://usemagpie.ai";
@@ -139,10 +140,14 @@ function words(v, max, name, need) {
   return { s };
 }
 
-// excerptOf is the start of a text, its whitespace runs one space
+// excerptOf is the start of a text read as words (its markdown's marks
+// gone), its whitespace runs one space
 function excerptOf(s) {
-  return [...s.replace(/\s+/g, " ").trim()].slice(0, EXCERPT).join("");
+  return [...mdPlain(s).replace(/\s+/g, " ").trim()].slice(0, EXCERPT).join("");
 }
+// HEAD is as much of a text as its excerpt is read from: enough for
+// EXCERPT characters of words under a lot of marks
+const HEAD = 4000;
 
 // textOf is a rule's body or instructions' text as kept, or an error
 function textOf(v, name) {
@@ -259,7 +264,7 @@ export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, 
   }
   const order = ORDER[sort] || ORDER.top;
   const { results } = await db
-    .prepare(`SELECT s.id, s.title, s.description, s.author, s.version, s.updated, s.created, s.name, s.paths, s.excerpt, s.chars, ${COUNTED}${sort === "hot" ? ", " + popular(now) : ""} FROM lib_shares s WHERE ${where} ORDER BY ${order} LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`)
+    .prepare(`SELECT s.id, s.title, s.description, s.author, s.version, s.updated, s.created, s.name, s.paths, substr(s.text, 1, ${HEAD}) AS head, s.chars, ${COUNTED}${sort === "hot" ? ", " + popular(now) : ""} FROM lib_shares s WHERE ${where} ORDER BY ${order} LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`)
     .bind(...args)
     .all();
   return {
@@ -273,7 +278,7 @@ export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, 
       updated: r.updated,
       name: r.name,
       ...(kind === "rules" ? { paths: pathsOf(r) } : {}),
-      excerpt: r.excerpt,
+      excerpt: excerptOf(r.head), // from the text, as excerpts kept before they were read as words weren't
       chars: r.chars,
       uses: r.uses,
       likes: r.likes,
@@ -515,10 +520,33 @@ dt { color: var(--ink3); }
 dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .m { display: inline-block; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin: 2px 4px 2px 0; color: var(--ink2); overflow-wrap: anywhere; }
 .sec { margin: 22px 0 0; }
-.sec h2 { font-size: 12.5px; font-weight: 600; color: var(--ink3); margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
-.sec h2 span { font-weight: 400; }
-.sec h2 .btn { margin-left: auto; height: 28px; font-size: 13px; padding: 0 12px; }
+.sec > h2 { font-size: 12.5px; font-weight: 600; color: var(--ink3); margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
+.sec > h2 span { font-weight: 400; }
+.sec > h2 .btn { margin-left: auto; height: 28px; font-size: 13px; padding: 0 12px; }
 pre { max-height: 520px; overflow: auto; font-size: 12.5px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md { max-height: 560px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; font-size: 14.5px; line-height: 1.7; color: var(--ink); overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md :is(h2, h3, h4, h5, h6) { margin: 18px 0 6px; line-height: 1.35; font-weight: 640; letter-spacing: -.01em; color: var(--ink); text-wrap: balance; }
+.md h2 { font-size: 17px; }
+.md h3 { font-size: 15.5px; }
+.md :is(h4, h5, h6) { font-size: 14.5px; }
+.md p { margin: 0 0 10px; }
+.md :is(ul, ol) { margin: 0 0 10px; padding-left: 22px; }
+.md li { margin: 2px 0; }
+.md li > :is(ul, ol) { margin: 2px 0 4px; }
+.md li::marker { color: var(--ink3); }
+.md strong { font-weight: 640; }
+.md code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+.md pre { max-height: none; background: var(--card); margin: 0 0 10px; }
+.md pre code { background: none; border: 0; padding: 0; }
+.md blockquote { margin: 0 0 10px; padding: 0 0 0 12px; border-left: 2px solid var(--line); color: var(--ink2); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+.md .md-table { overflow-x: auto; margin: 0 0 10px; }
+.md table { border-collapse: collapse; font-size: 13.5px; }
+.md :is(th, td) { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+.md th { font-weight: 620; }
+.md .md-url { color: var(--ink3); font-size: 13px; }
 .actions { display: grid; gap: 10px; margin-top: 24px; }
 .actions .btn { width: 100%; height: 44px; }
 @media (min-width: 640px) { .actions { grid-template-columns: 1fr 1fr; } }
@@ -657,7 +685,7 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   const r = await one(db, kind, id, now);
   if (!r) return gone(kind, lang);
   const paths = kind === "rules" ? pathsOf(r) : [];
-  const description = esc(fill(k.desc, [...r.excerpt].slice(0, 160).join("")));
+  const description = esc(fill(k.desc, [...excerptOf(r.text)].slice(0, 160).join("")));
   const report = `mailto:${REPORT_TO}?subject=${encodeURIComponent(`Report shared ${kind === "rules" ? "rule" : "instructions"}: ${id}`)}&body=${encodeURIComponent(itemURL(kind, id) + "\n\nWhat's wrong with it:\n")}`;
   const rows = [];
   if (r.name) rows.push(`<div><dt>${esc(t.name)}</dt><dd>${kind === "rules" ? `<span class="m">${esc(r.name)}</span>` : esc(r.name)}</dd></div>`);
@@ -666,7 +694,7 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   const body = `<div class="stage"><div class="card">
 ${MARK_TILE}
 <h1>${esc(r.title)}</h1>
-${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.description ? `<p class="desc">${esc(r.description)}</p>\n` : ""}${rows.length ? `<dl>${rows.join("")}</dl>\n` : ""}<section class="sec"><h2>${esc(k.word)}<span>${esc(fill(t.chars, Number(r.chars).toLocaleString("en")))}</span><button class="btn ghost" id="copy" type="button" data-done="${esc(t.copied)}">${esc(t.copy)}</button></h2><pre id="text">${esc(r.text)}</pre></section>
+${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.description ? `<p class="desc">${esc(r.description)}</p>\n` : ""}${rows.length ? `<dl>${rows.join("")}</dl>\n` : ""}<section class="sec"><h2>${esc(k.word)}<span>${esc(fill(t.chars, Number(r.chars).toLocaleString("en")))}</span><button class="btn ghost" id="copy" type="button" data-done="${esc(t.copied)}">${esc(t.copy)}</button></h2><div class="md">${mdHTML(r.text)}</div><pre id="text" hidden>${esc(r.text)}</pre></section>
 <div class="actions"><a class="btn" href="magpie://${SCHEME[kind]}?id=${id}"><img class="bird-inv" src="/img/magpie-small.svg" alt="">${esc(t.open)}</a><a class="btn ghost" href="/#get">${esc(t.download)}</a></div>
 <p class="counts">${counts}</p>
 <p class="fine">${esc(k.fine)} <a href="${esc(report)}">${esc(t.report)}</a></p>

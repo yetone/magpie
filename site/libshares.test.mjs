@@ -480,13 +480,16 @@ test("library: a rule's page shows its name, files and text, escaped, with Open 
   assert.ok(html.includes('<dt>Name</dt><dd><span class="m">testing</span></dd>'));
   assert.ok(html.includes('<dt>Only for files</dt><dd><span class="m">src/&lt;x&gt;/**</span></dd>'));
   // the text is the body as written, to read and to copy
-  assert.equal(unesc(html.match(/<pre id="text">([\s\S]*?)<\/pre>/)[1]), body);
+  assert.equal(unesc(html.match(/<pre id="text" hidden>([\s\S]*?)<\/pre>/)[1]), body);
   assert.ok(html.includes(`id="copy" type="button" data-done="Copied">Copy</button>`));
   assert.ok(html.includes(`<p class="counts"><span>0 using it</span><button class="like" id="like" type="button" aria-pressed="false" aria-label="Like" data-g="${got.id}"><svg`));
   assert.match(csp, /connect-src 'self'/);
   assert.ok(html.includes('fetch("/api/library/like"'));
   assert.ok(html.includes("navigator.clipboard.writeText"));
-  assert.match(html, /<meta property="og:description" content="A rule for magpie: # Rule &lt;script&gt;/);
+  assert.match(html, /<meta property="og:description" content="A rule for magpie: Rule &lt;script&gt;/);
+  // ...and drawn as markdown, its HTML words and its link no link
+  const md = html.match(/<div class="md">([\s\S]*?)<\/div><pre id="text"/)[1];
+  assert.equal(md, '<h2>Rule</h2><p>&lt;script&gt;alert(1)&lt;/script&gt; a link <span class="md-url">https://evil.example</span> &amp; &quot;quotes&quot;</p>');
   assert.match(html, new RegExp(`<meta property="og:url" content="https://usemagpie.ai/r/${got.id}">`));
   assert.match(html, /og:image" content="https:\/\/usemagpie.ai\/img\/og.png"/);
   assert.match(html, /mailto:yetoneful@gmail.com\?subject=Report%20shared%20rule%3A%20/);
@@ -506,7 +509,7 @@ test("library: instructions' page speaks the browser's language; an unlisted one
   assert.ok(html.includes(`href="magpie://instructions?id=${got.id}"`));
   assert.ok(html.includes("<dt>Name</dt><dd>Work</dd>"));
   assert.equal(html.includes("Only for files"), false);
-  assert.equal(unesc(html.match(/<pre id="text">([\s\S]*?)<\/pre>/)[1]), INSTR.instructions.text);
+  assert.equal(unesc(html.match(/<pre id="text" hidden>([\s\S]*?)<\/pre>/)[1]), INSTR.instructions.text);
   assert.match(html, /Instructions for magpie: Answer in short words\. Never guess\./);
   const zh = await (await page(req("GET", `/i/${got.id}`, { lang: "zh-CN,zh;q=0.9,en;q=0.8" }), s.env)).text();
   assert.match(zh, /在 magpie 中打开/);

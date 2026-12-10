@@ -2,12 +2,15 @@
 // window has started (plugins.js imports it) rather than with the core;
 // the Library's skill files read through it too (window.mdRender).
 // markdown: a README as text, links and code — no HTML of its own, no
-// pictures (a README's badges and screenshots come from anywhere)
-window.pluginMarkdown = function markdown(src) {
+// pictures (a README's badges and screenshots come from anywhere).
+// literal keeps what looks like HTML as the words it is: a shared rule's
+// or instructions' "<Button>" is part of what they say, not markup.
+window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   const root = el("div", "pm-md");
-  const lines = src.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/\[\s*!\[[^\]]*\]\([^)]*\)\s*\]\([^)]*\)/g, "") // a badge: a picture in a link
-    .split("\n");
+  let text = src.replace(/\r\n?/g, "\n");
+  if (!literal) text = text.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/\[\s*!\[[^\]]*\]\([^)]*\)\s*\]\([^)]*\)/g, ""); // a badge: a picture in a link
+  const lines = text.split("\n");
   // a link: to the web, opened outside; to a heading of the README
   // ("#-quick-start"), there, as the reader asked
   const link = (href, text, into) => {
@@ -30,6 +33,7 @@ window.pluginMarkdown = function markdown(src) {
       if (m[1]) into.append(el("code", "", m[1].slice(1, -1)));
       else if (m[2] || m[3]) { const b = el("strong"); inline(m[2] || m[3], b); into.append(b); }
       else if (m[4]) { const e = el("em"); inline(m[4], e); into.append(e); }
+      else if (literal && m[0][0] === "<" && !m[7]) into.append(m[0]);
       else if (m[5] || m[8]) {
         const href = m[6] || m[8], text = m[5] || m[9].replace(/<[^>]*>/g, "");
         if (/^https?:\/\//.test(href) || /^#./.test(href)) link(href, text, into);
@@ -111,7 +115,8 @@ window.pluginMarkdown = function markdown(src) {
     if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flush(); root.append(el("hr")); i++; continue; }
     if (!line.trim()) { flush(); i++; continue; }
     if (list && /^\s{2,}\S/.test(line)) { const last = list.lastElementChild; last.append(" "); inline(line.trim(), last); i++; continue; }
-    if (!para) { para = el("p"); root.append(para); list = null; } else para.append(" ");
+    // a line of its own stays one where what was written is kept (literal)
+    if (!para) { para = el("p"); root.append(para); list = null; } else para.append(literal ? el("br") : " ");
     inline(line.trim(), para);
     if (!para.textContent.trim() && !para.children.length) { para.remove(); para = null; }
     i++;
