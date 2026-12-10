@@ -2792,9 +2792,31 @@ Code request.
 
 Where the result ends is said by the message's parts alone. A tool whose
 output says "Do not use tools." has it told as its output, inside the
-result. The words of a message that holds images (pi-ai's "Attached
-image(s) from tool result:" over Chat, #1382) still go with the result
-before them, with the images.
+result.
+
+Images after the results are told apart by the words beside them
+(`toolsImages`). A message of images with no words, or with only pi-ai's
+"Attached image(s) from tool result:" heading (`piToolImages`, which pi-ai
+sends over Chat after the tool messages, #1382), holds a tool's images:
+`match` hands them over with the result before them, the heading added to
+its text. Gemini's inlineData beside its functionResponse and Codex's
+view_image message are of that shape too. A message with words of the
+user's and an image is the user's: `saidWithResults` takes the words,
+`imagesWithResults` the images, and `continueWith` writes both in one
+user message (`queue`), the images as image blocks after the words, which
+the interactive mode pastes as files. Before, any message with an image
+was read as the result's caption: iwinux on Discord stopped a bash call,
+then sent words and a screenshot, and the words were run into the
+aborted call's error text while the screenshot went with that error.
+`affinity.go`'s `turnBegun`, `withTaskNotices` and `withSkillBodies` read
+the same predicate.
+
+An MCP answer that is an error keeps only its text in Claude Code
+(2.1.316 throws it as `McpToolCallError`, its text items joined), so the
+images of a failed tool's result never reached the model. `mcpResult`
+answers such a result, when it has images, as no error, its text headed
+"[the tool call ended in an error]"; one of words alone is still an
+error.
 
 A request with words beside the results still takes the run waiting on
 the calls when it comes first (`claimResume`). An AgentSummary that does

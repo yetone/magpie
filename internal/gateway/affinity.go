@@ -492,9 +492,10 @@ func turnOf(from provider.Protocol, body []byte) (turn int, within bool) {
 // answer it carries the turn on, and right after the user's own message
 // it leaves that as it was.
 //
-// An image beside the turn's tool results is the result's, as the bridge
-// tells it (match): a client whose tool messages hold text only sends it
-// in a user message after (pi's "Attached image(s) from tool result:").
+// An image beside the turn's tool results, with no words of the user's,
+// is the result's, as the bridge tells it (match, toolsImages): a client
+// whose tool messages hold text only sends it in a user message after
+// (pi's "Attached image(s) from tool result:").
 // It carries the turn on, a turn of the user's own begun none (#5767):
 // counted one, the router re-decided the conversation's account at every
 // image result, and the bridge let the waiting run go under the other
@@ -528,9 +529,9 @@ func turnBegun(req *Request) (turn int, within bool, at turnAt) {
 		case result:
 			within = true
 			results = true
-		case results && withImages(m):
-			// the words beside the images are their caption, as match
-			// reads them; the user's words in a message of no images
+		case results && toolsImages(m):
+			// a tool's images, with no words but pi's heading, as match
+			// reads them; the user's words, with images or without,
 			// begin a turn (saidWithResults)
 			within = true
 		case said:

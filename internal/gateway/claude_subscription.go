@@ -6944,7 +6944,8 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 	}
 	var fresh, loose []Part
 	for _, m := range req.Messages[i:] {
-		captions := withImages(m)
+		captions := toolsImages(m)
+		theirs := m.Role == "user" && !captions
 		for _, p := range m.Parts {
 			switch {
 			case p.Kind == ToolResult:
@@ -6953,15 +6954,17 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 			case p.Kind == Text && len(fresh) > 0 && captions:
 				// the words of a message of the results' images, which go
 				// with the result before them: pi-ai's "Attached image(s)
-				// from tool result:" over Chat. The user's own words, in a
-				// message with no images, are not the tool's: continueWith
-				// tells them as a message of the user's (saidWithResults,
-				// #872, #1878).
+				// from tool result:" over Chat. The user's own words are
+				// not the tool's: continueWith tells them as a message of
+				// the user's (saidWithResults, #872, #1878).
 				last := &fresh[len(fresh)-1]
 				if last.Text != "" && p.Text != "" {
 					last.Text += "\n\n"
 				}
 				last.Text += p.Text
+			case p.Kind == Image && len(fresh) > 0 && theirs:
+				// the user's own, with their words: continueWith writes it
+				// in their message (imagesWithResults)
 			case p.Kind == Image && len(fresh) > 0:
 				last := &fresh[len(fresh)-1]
 				last.Images = append(last.Images, p)
@@ -7163,8 +7166,9 @@ func (r *subscriptionRun) untold(tools []Tool) (int, string) {
 // saidWithResults is the user's words after tool results in the messages
 // since the last reply: a message the user sent while a tool ran (#872),
 // or what a request forked from the conversation asks (Claude Code's
-// AgentSummary, #1878). The words of a message with images go with the
-// results (match), as before. "" when there are no results, or no words.
+// AgentSummary, #1878). pi-ai's heading for a tool's images goes with the
+// results (match, toolsImages); the user's own images go with their words
+// (imagesWithResults). "" when there are no results, or no words.
 //
 // What the client's agent put in beside the results is not the user's
 // (#2060): Claude Code's hooks' notices ("PreToolUse:Read hook additional
@@ -7184,7 +7188,7 @@ func saidWithResults(msgs []Message) string {
 	var said []string
 	results := false
 	for _, m := range msgs[i:] {
-		captions := withImages(m)
+		captions := toolsImages(m)
 		for _, p := range m.Parts {
 			// a background task's notification goes with the results
 			// (withTaskNotices), not as the user's
@@ -7241,7 +7245,7 @@ func withTaskNotices(results []Part, msgs []Message) []Part {
 	var notices []string
 	seen := false
 	for _, m := range msgs[i:] {
-		if withImages(m) {
+		if toolsImages(m) {
 			continue
 		}
 		for _, p := range m.Parts {
@@ -7310,7 +7314,7 @@ func withSkillBodies(results []Part, msgs []Message) []Part {
 	var out []Part
 	seen := false
 	for _, m := range msgs[i:] {
-		if withImages(m) {
+		if toolsImages(m) {
 			continue
 		}
 		var last string
@@ -7422,6 +7426,60 @@ func withImages(m Message) bool {
 	return slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Kind == Image })
 }
 
+// piToolImages heads the user message pi-ai sends a tool's images in over
+// Chat, whose tool messages hold text only: after the tool messages, the
+// words and then every image of their results.
+const piToolImages = "Attached image(s) from tool result:"
+
+// toolsImages says m, after tool results, holds images of theirs: it has
+// images, and no words but pi-ai's heading for them (piToolImages). An
+// image with no words is the tool's too: Gemini's inlineData beside its
+// functionResponse, Codex's view_image as a message of its own. A message
+// with words of its own and an image is the user's, as their words alone
+// are (saidWithResults): iwinux on Discord stopped a call, then sent
+// words and a screenshot, and read as the result's caption the words were
+// run into the call's error and the screenshot went with it, an MCP error
+// answer, whose images Claude Code drops.
+func toolsImages(m Message) bool {
+	if !withImages(m) {
+		return false
+	}
+	for _, p := range m.Parts {
+		if t := strings.TrimSpace(p.Text); p.Kind == Text && t != "" && t != piToolImages {
+			return false
+		}
+	}
+	return true
+}
+
+// imagesWithResults is the user's images after tool results in the
+// messages since the last reply, those of a message of the user's words
+// (not toolsImages): continueWith writes them with the words
+// (saidWithResults), as the user's message.
+func imagesWithResults(msgs []Message) []Part {
+	i := len(msgs)
+	for i > 0 && msgs[i-1].Role != "assistant" {
+		i--
+	}
+	var images []Part
+	results := false
+	for _, m := range msgs[i:] {
+		if m.Role != "user" {
+			continue
+		}
+		theirs := !toolsImages(m)
+		for _, p := range m.Parts {
+			switch {
+			case p.Kind == ToolResult:
+				results = true
+			case p.Kind == Image && results && theirs:
+				images = append(images, p)
+			}
+		}
+	}
+	return images
+}
+
 // queuedWait is how long continueWith waits for Claude Code to say it
 // queued the user's words before it hands over the results. One that never
 // says (a version without command_lifecycle) still has them on its input,
@@ -7439,13 +7497,14 @@ var queuedWait = 2 * time.Second
 // user sent ("The user sent a new message while you were working"), in the
 // turn it is in. Handed over as part of the MCP result, the words were the
 // tool's output to the model, which went on with the task instead of
-// doing what they asked (#1878).
-func (r *subscriptionRun) continueWith(results []Part, said string, tools []bridgeTool) (<-chan Event, error) {
+// doing what they asked (#1878). images, the user's images sent with
+// their words (imagesWithResults), go in that message after the words.
+func (r *subscriptionRun) continueWith(results []Part, said string, images []Part, tools []bridgeTool) (<-chan Event, error) {
 	if r.timer != nil {
 		r.endIn(runTimeout)
 	}
-	if said != "" {
-		if err := r.queue(said); err != nil {
+	if said != "" || len(images) > 0 {
+		if err := r.queue(said, images); err != nil {
 			return nil, err
 		}
 	}
@@ -7501,9 +7560,10 @@ func (r *subscriptionRun) continueWith(results []Part, said string, tools []brid
 	return ch, nil
 }
 
-// queue writes said to Claude Code's input as a user message and waits,
-// at most queuedWait, for Claude Code to say it queued it.
-func (r *subscriptionRun) queue(said string) error {
+// queue writes said, and images after it, to Claude Code's input as a
+// user message and waits, at most queuedWait, for Claude Code to say it
+// queued it.
+func (r *subscriptionRun) queue(said string, images []Part) error {
 	id := newUUID()
 	got := make(chan struct{})
 	r.mu.Lock()
@@ -7518,7 +7578,20 @@ func (r *subscriptionRun) queue(said string) error {
 		delete(r.queued, id)
 		r.mu.Unlock()
 	}()
-	line, _ := json.Marshal(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": []map[string]any{{"type": "text", "text": said}}}})
+	var content []map[string]any
+	if said != "" {
+		content = append(content, map[string]any{"type": "text", "text": said})
+	}
+	for _, im := range images {
+		switch {
+		case im.Data != "":
+			mediaType, data := claudeImage(imageMediaType(im), im.Data)
+			content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": mediaType, "data": data}})
+		case im.URL != "":
+			content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "url", "url": im.URL}})
+		}
+	}
+	line, _ := json.Marshal(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}})
 	if err := r.tell(line); err != nil {
 		return err
 	}
@@ -7535,8 +7608,18 @@ func (r *subscriptionRun) queue(said string) error {
 // the images the tool returned as MCP image content, which Claude Code hands
 // its model as image blocks. MCP carries an image's bytes only, so one known
 // by its URL alone is named in text.
+//
+// Claude Code keeps only the text of an answer that is an error (2.1.316
+// throws it as McpToolCallError, its text items joined), so a failed
+// tool's result with images is answered as no error, its text saying the
+// tool failed: as an error, the model never saw the images.
 func mcpResult(p Part) mcpToolResult {
-	content := []map[string]any{{"type": "text", "text": p.Text}}
+	text := p.Text
+	failed := p.IsError
+	if failed && len(p.Images) > 0 {
+		text, failed = "[the tool call ended in an error]\n"+text, false
+	}
+	content := []map[string]any{{"type": "text", "text": text}}
 	for _, im := range p.Images {
 		switch {
 		case im.Data != "":
@@ -7546,7 +7629,7 @@ func mcpResult(p Part) mcpToolResult {
 			content = append(content, map[string]any{"type": "text", "text": "[image: " + im.URL + "]"})
 		}
 	}
-	return mcpToolResult{Content: content, IsError: p.IsError}
+	return mcpToolResult{Content: content, IsError: failed}
 }
 
 // imageMediaType is an inline image's type, read from its bytes when the
@@ -8804,7 +8887,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			bindFetch(run)
 			run.mu.Unlock()
 			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
-			events, err = run.continueWith(withTaskNotices(withSkillBodies(results, req.Messages), req.Messages), saidWithResults(req.Messages), more)
+			events, err = run.continueWith(withTaskNotices(withSkillBodies(results, req.Messages), req.Messages), saidWithResults(req.Messages), imagesWithResults(req.Messages), more)
 		}
 		if err != nil {
 			// it ended while it waited, or can't take the results: a new
