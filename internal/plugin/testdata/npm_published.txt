@@ -1,0 +1,25 @@
+# Packages npm's own registry has published, each read with
+# `npm view <package> version --registry https://registry.npmjs.org`
+# (2026-12-11). Every package magpie names for anyone to install (its
+# built-in list, what to use instead of one withdrawn or held back, where a
+# retired built-in moves) must be here: one npm doesn't have fails to
+# install for whoever can't read the community repo's dist branch
+# (iGuangAI on X: agy-cli). Add a package here only after npm answers it.
+@magpie-community/middleware-model-map
+@magpie-community/middleware-param-override
+@magpie-community/middleware-system-prompt
+@magpie-community/middleware-think-tags
+@magpie-community/middleware-word-guard
+@magpie-community/opencode-agy-tui-auth
+@magpie-community/opencode-commandcode-auth
+@magpie-community/opencode-cursor-auth
+@magpie-community/opencode-devin-auth
+@magpie-community/opencode-factory-auth
+@magpie-community/opencode-grok-auth
+@magpie-community/opencode-kiro-auth
+@magpie-community/opencode-mimo-auth
+@magpie-community/opencode-qoder-auth
+@magpie-community/opencode-workbuddy-auth
+@magpie-community/opencode-zcode-auth
+@magpie-community/opencode-zed-auth
+@magpie-community/opencode-zen-free-auth

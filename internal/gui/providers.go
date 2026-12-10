@@ -1110,9 +1110,10 @@ type providersJSON struct {
 	// to nobody new, for the page to say the risk and what to use instead
 	Withdrawn []withdrawnJSON `json:"withdrawn,omitempty"`
 	// AgyMove are the withdrawn Antigravity plugin's accounts (by email)
-	// that Antigravity (local agy CLI) can take as they are, which it
-	// doesn't have yet (provider.MoveToAgy), and AgyMoved what moving
-	// them did, account by account
+	// that the user's own Antigravity (local agy CLI) can take as they
+	// are, which it doesn't have yet (provider.MoveToAgy; none without
+	// agy-cli installed), and AgyMoved what moving them did, account by
+	// account
 	AgyMove  []string                   `json:"agyMove,omitempty"`
 	AgyMoved []provider.ImportedAccount `json:"agyMoved,omitempty"`
 	// Moved is the agents the change moved off models it stopped serving
@@ -1959,8 +1960,9 @@ func providersState() providersJSON {
 	}
 	s.AgyMove = provider.AgyMoveUsers()
 	for _, c := range provider.MoveCandidates() {
-		// Antigravity's plugin is retired too: its accounts go to agy-cli
-		// (the one that can take them, auth.import), on AgyMove's line
+		// Antigravity's plugin is retired too: its accounts go to the
+		// user's agy-cli (the one that can take them, auth.import), on
+		// AgyMove's line
 		if c.ID == "antigravity" && len(s.AgyMove) > 0 {
 			continue
 		}

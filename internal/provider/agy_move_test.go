@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // standInAgy has MoveToAgy's installs and import answer here: the plugin
@@ -26,6 +28,7 @@ type agyStandIn struct {
 
 func standInAgy(t *testing.T, importable bool) *agyStandIn {
 	t.Helper()
+	listAgyCLI(t)
 	s := &agyStandIn{}
 	oldInstall, oldProviders, oldCLI, oldImport, oldMissing := installPlugin, pluginProviders, installAgy, importPlugin, agyCLIMissing
 	installPlugin = func(_ context.Context, pkg, min string) error {
@@ -54,6 +57,45 @@ func standInAgy(t *testing.T, importable bool) *agyStandIn {
 	return s
 }
 
+// listAgyCLI lists agy-cli in plugins.json: a user who has it.
+func listAgyCLI(t *testing.T) {
+	t.Helper()
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": agyCLIPackage + "@0.1.224"}}})
+	if err := os.WriteFile(plugin.ListPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without agy-cli installed, the withdrawn plugin's accounts aren't
+// offered to it, and a move asked for anyway installs nothing and names
+// agy-tui: agy-cli isn't on npm, and its install from the move failed
+// (iGuangAI on X). An agy-cli the user has, turned off too, takes them.
+func TestNoAgyMoveWithoutAgyCLI(t *testing.T) {
+	signIn(t)
+	writePluginAuth(t, map[string]any{"antigravity": map[string]any{"type": "oauth", "refresh": "1//a|p", "accountId": "a@x.com"}})
+	s := standInAgy(t, true)
+	if err := os.Remove(plugin.ListPath()); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyMoveUsers(); len(got) != 0 {
+		t.Fatalf("offered %v to an agy-cli that isn't installed", got)
+	}
+	_, err := MoveToAgy(context.Background())
+	if err == nil || !strings.Contains(err.Error(), AgyTUIPackage) || len(s.installed) != 0 || len(s.texts) != 0 {
+		t.Fatalf("MoveToAgy without agy-cli: %v, installed %v, imported %v", err, s.installed, s.texts)
+	}
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": agyCLIPackage + "@0.1.224", "off": true}}})
+	if err := os.WriteFile(plugin.ListPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyMoveUsers(); !slices.Equal(got, []string{"a@x.com"}) {
+		t.Fatalf("an agy-cli the user has (off) is offered %v", got)
+	}
+}
+
 // The retired Antigravity plugin's sign-ins are offered to agy-cli, which
 // signs in with the same Google client, in the plugin's order: its first
 // account first. One agy-cli has already (its email, in any case) and a
@@ -69,6 +111,7 @@ func TestAgyMoveUsersAreTheOldPluginsNotInAgyCLI(t *testing.T) {
 		"agy-cli":        map[string]any{"type": "success", "key": "agy:0123", "metadata": map[string]any{"email": "c@X.com", "agyHome": "0123"}},
 		"gemini":         map[string]any{"type": "oauth", "refresh": "1//g", "accountId": "g@x.com"},
 	})
+	listAgyCLI(t)
 	if got := AgyMoveUsers(); !slices.Equal(got, []string{"a@x.com", "b@x.com"}) {
 		t.Fatalf("offered %v", got)
 	}
@@ -103,7 +146,7 @@ func TestAgyHasEveryOldAccount(t *testing.T) {
 	}
 }
 
-// Move installs agy-cli at the version that takes the old plugin's
+// Move brings the user's agy-cli up to the version that takes the old plugin's
 // sign-ins, and hands it those sign-ins as the plugin keeps them, every one
 // at once; the old sign-ins stay where they are.
 func TestMoveToAgyImportsTheOldSignIns(t *testing.T) {

@@ -527,6 +527,9 @@ func pluginListings(ctx context.Context, wait bool) []pluginListingJSON {
 	if wait {
 		ls = plugin.MarketWait(ctx)
 	}
+	// a package magpie offers nobody new (agy-cli, not on npm) is left
+	// out unless it is installed here (iGuangAI on X)
+	ls = plugin.Offered(ls)
 	names := make([]string, 0, len(ls))
 	for _, l := range ls {
 		names = append(names, l.Package)
@@ -625,7 +628,7 @@ func pluginMarketState(ctx context.Context, w Windows) pluginMarketJSON {
 	var st pluginsJSON
 	done := make(chan struct{})
 	go func() { st = pluginsState(ctx, w); close(done) }()
-	ls = plugin.Market(ctx)
+	ls = plugin.Offered(plugin.Market(ctx))
 	names := []string{}
 	for _, l := range ls {
 		names = append(names, l.Package)

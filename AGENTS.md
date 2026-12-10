@@ -87,9 +87,17 @@ Two cases decide it:
   serves it, so it asks Google for nothing; the mover reads
   `googleSavedLogins`. The plugin (0.2.1, the mover's min) serves as
   before for whoever has it, and the Providers page tells them the risk
-  and points to Antigravity (local agy CLI),
-  `@magpie-community/opencode-agy-cli-auth`, which runs the user's own agy
-  over ACP (`withdrawn` in `/api/providers`). `plugin.Add` turns it away
+  and points to Antigravity (agy TUI),
+  `@magpie-community/opencode-agy-tui-auth`, the only plugin magpie
+  suggests for Antigravity (the owner, 12-11; `withdrawn` in
+  `/api/providers`). Antigravity (local agy CLI),
+  `@magpie-community/opencode-agy-cli-auth`, isn't on npm: it is held
+  back (`plugin.HeldBack`), so Discover lists it and Add installs it only
+  for a user who has it listed, and the withdrawn plugin's accounts move
+  into an agy-cli the user has, never one installed for the move
+  (`provider.MoveToAgy`). `internal/plugin/testdata/npm_published.txt`
+  lists the packages npm has, and the guard tests fail on a package
+  magpie names that isn't there. `plugin.Add` turns it away
   for anyone who doesn't have it listed (`plugin.RefuseWithdrawn`); the
   mover installs it for the user's own accounts under
   `plugin.KeepWithdrawn`, and it left the registry. Don't offer it to
