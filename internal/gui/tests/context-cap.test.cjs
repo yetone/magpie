@@ -85,9 +85,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await field.press("Enter");
       await page.getByText(w.bad).waitFor();
       assert.deepEqual(posted, []);
+      // A save draws the field anew once its post answers. Until then the
+      // old field reads "272k" too, and "off" typed into it is lost with it
+      // (#6514), so wait for the field drawn after the save.
+      await row.locator("input.context-cap").evaluate((f) => { f.dataset.beforeSave = "1"; });
       await row.locator("input.context-cap").fill("272k");
       await row.locator("input.context-cap").press("Enter");
-      await page.waitForFunction(() => document.querySelector("#contextCapRow input")?.value === "272k" && !document.querySelector("#contextCapRow input:focus"));
+      await page.waitForFunction(() => { const f = document.querySelector("#contextCapRow input"); return f && !f.dataset.beforeSave && f.value === "272k" && !f.matches(":focus"); });
       assert.deepEqual(posted, [["context-cap", { at: 272000 }]]);
       await row.locator("input.context-cap").fill("off");
       await row.locator("input.context-cap").press("Enter");
