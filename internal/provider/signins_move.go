@@ -15,7 +15,8 @@ type SignInsMove struct {
 }
 
 // MoveSignIns moves the sign-ins s leaves on this computer (a plugin whose
-// refresh token rotates, Stay) into s.Moved: each read under its renewal
+// refresh token rotates, Stay) into s.Moved, all but those taken from the
+// vendor's app here (Local), which renew only from it: each read under its renewal
 // lock, which is held until Done, so nothing here renews one between the
 // file taking it and this computer letting it go. Called after
 // CollectSignIns, before the file is written.
@@ -29,8 +30,10 @@ func MoveSignIns(s *SignIns) (*SignInsMove, error) {
 	}
 	rotating := rotatingPlugins()
 	var keys []string
-	for k := range all {
-		if rotating[plugin.ProviderOf(k)] {
+	for k, raw := range all {
+		// one taken from the vendor's app here renews only from it: it
+		// stays (CollectSignIns named it in Local)
+		if rotating[plugin.ProviderOf(k)] && !appBound(raw) {
 			keys = append(keys, k)
 		}
 	}

@@ -779,6 +779,20 @@ switch that anyone with the file and the passphrase can use those accounts.
   nothing left to move. Imported on two computers, the two race as a copy
   would, which the done line warns of. A sync and an automatic backup
   never move.
+- **Taken from the vendor's app: never moved.** A sign-in that CodeArts'
+  "Use the CodeArts Agent/Desktop on this machine" took from the vendor's
+  app here (its access names `source` `codearts-agent-ide` or
+  `codearts-desktop`, `appSources`) has no refresh token: the plugin
+  renews it by reading that app's store again. Moved, it worked on the
+  second computer until its access ran out, about two hours, and then
+  asked to be signed in to again, while the first had let it go (EKvan on
+  Discord: only CodeArts dropped, while WorkBuddy, Qoder and MiniMax moved
+  fine). `CollectSignIns` names its subscription in `SignIns.Local`
+  rather than `Stay`, `MoveSignIns` leaves it here, and the export's line
+  (`signInsLocal`) and the import's (`SignInsResult.Local`) say to sign in
+  on the other computer with the browser or that computer's app. One
+  moved by an older file is still put in, and named the same way
+  (`TestAppTakenSignInsStay`, `sync-signins.test.cjs`).
 - **Sealed:** a backup or export seals them with the rest of the file. An
   automatic backup, which has no passphrase on a schedule, seals them
   alone (`SealData`) with the passphrase asked for as they are turned on,

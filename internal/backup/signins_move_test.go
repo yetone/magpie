@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -176,5 +177,102 @@ func TestMovedSignInsGoWithTheFile(t *testing.T) {
 	}
 	if _, err := os.Stat(plugin.MovedPath()); !os.IsNotExist(err) {
 		t.Fatal("the sign-ins put back are still turned away")
+	}
+}
+
+// appTaken is a CodeArts sign-in taken from the CodeArts app on this
+// computer ("Use the CodeArts Desktop on this machine"): no refresh
+// token, renewed by reading the app's store again.
+func appTaken(source string) json.RawMessage {
+	cred, _ := json.Marshal(map[string]any{"access_key_id": "AK-app-0123456789abcdef", "secret_access_key": "SK-app-0123456789abcdef",
+		"security_token": "ST-app-0123456789abcdefghijklmnop", "domain_id": "dom-" + source, "source": source})
+	rec, _ := json.Marshal(map[string]any{"type": "oauth", "access": string(cred), "refresh": "", "expires": 5000, "accountId": "dom-" + source})
+	return rec
+}
+
+// EKvan on Discord moved his CodeArts accounts and they asked to be signed
+// in to again on the other computer, while WorkBuddy, Qoder and MiniMax
+// moved fine. A sign-in taken from the CodeArts app renews only by reading
+// that app, so on a computer without it it lapses within hours: it stays
+// where it works, and both computers say how to sign in instead.
+func TestAppTakenSignInsStay(t *testing.T) {
+	home(t)
+	appdir.UseExecutable("")
+	staySignIns(t)
+	was := longTokens(t)
+	was["codearts#desktop"] = appTaken("codearts-desktop")
+	was["codearts#agent"] = appTaken("codearts-agent-ide")
+	b, _ := json.Marshal(was)
+	if err := os.WriteFile(plugin.AuthPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	bk, err := Collect(true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WithSignIns(&bk); err != nil {
+		t.Fatal(err)
+	}
+	mv, err := provider.MoveSignIns(bk.SignIns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := Seal(bk, "pass phrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mv.Done(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"codearts#desktop", "codearts#agent"} {
+		if _, ok := bk.SignIns.Moved[k]; ok {
+			t.Fatalf("%s, taken from the CodeArts app here, went into the file", k)
+		}
+	}
+	if _, ok := bk.SignIns.Moved["codearts"]; !ok {
+		t.Fatalf("the browser's CodeArts sign-in didn't move: %v", slices.Collect(maps.Keys(bk.SignIns.Moved)))
+	}
+	if want := map[string]string{"codearts": "Huawei Cloud CodeArts"}; !maps.Equal(bk.SignIns.Local, want) {
+		t.Fatalf("the file names %v as left here, want %v", bk.SignIns.Local, want)
+	}
+	here, _ := plugin.AuthEntries()
+	for _, k := range []string{"codearts#desktop", "codearts#agent"} {
+		if !sameSignIn(here[k], was[k]) {
+			t.Fatalf("%s was taken from the computer whose app it renews from: %s", k, here[k])
+		}
+	}
+
+	// the other computer: told, by name, to sign in there
+	home(t)
+	appdir.UseExecutable("")
+	plugin.UseCached(nil)
+	noPluginInstalls(t)
+	got, err := Open(sealed, "pass phrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Restore(got, All)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SignIns == nil || !slices.Equal(r.SignIns.Local, []string{"Huawei Cloud CodeArts"}) {
+		t.Fatalf("restore: %+v", r.SignIns)
+	}
+	there, _ := plugin.AuthEntries()
+	if _, ok := there["codearts#desktop"]; ok {
+		t.Fatal("the app-taken sign-in reached the other computer")
+	}
+
+	// a file made before this moved them: put in, and named all the same
+	home(t)
+	appdir.UseExecutable("")
+	noPluginInstalls(t)
+	res, err := provider.RestoreSignIns(&provider.SignIns{Moved: map[string]json.RawMessage{"codearts": appTaken("codearts-desktop")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Added != 1 || !slices.Equal(res.Local, []string{"codearts"}) {
+		t.Fatalf("an older file's app-taken sign-in: %+v", res)
 	}
 }

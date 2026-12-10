@@ -111,7 +111,7 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		_ = w.OpenFolder(dir) // saved either way; the path is in the answer
-		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "signInsStay": signInsStay(b.SignIns), "signInsMoved": moved, "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles)})
+		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "signInsStay": signInsStay(b.SignIns), "signInsLocal": signInsLocal(b.SignIns), "signInsMoved": moved, "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles)})
 	})
 	mux.HandleFunc("POST /api/backup/import", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -456,6 +456,16 @@ func signInsStay(s *provider.SignIns) []string {
 		return nil
 	}
 	return slices.Compact(slices.Sorted(maps.Values(s.Stay)))
+}
+
+// signInsLocal are the names of the subscriptions with sign-ins taken
+// from the vendor's app here (provider.SignIns.Local): renewed only from
+// that app, they stay, and the other computer signs in by itself.
+func signInsLocal(s *provider.SignIns) []string {
+	if s == nil {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(maps.Values(s.Local)))
 }
 
 // usageCount is how many calls a backup's usage history holds.

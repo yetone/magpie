@@ -39,7 +39,9 @@ const backups = [{ name: "magpie-20261102-010000-auto.json", made: hourAgo, reas
 // stay: sign-ins their vendor lets one computer use, left where the file
 // was made (EKvan on Discord: WorkBuddy, Huawei Cloud, MiniMax and Qoder
 // looked lost after an import)
-const signInsResult = { added: 2, updated: 1, kept: 1, codex: true, stay: ["Qoder", "WorkBuddy"] };
+// local: sign-ins taken from the vendor's app there, renewed only from it
+// (EKvan on Discord: his CodeArts accounts lapsed after a move)
+const signInsResult = { added: 2, updated: 1, kept: 1, codex: true, stay: ["Qoder", "WorkBuddy"], local: ["Huawei Cloud CodeArts"] };
 
 function serve(lang, posts) {
   const settings = {
@@ -71,7 +73,7 @@ function serve(lang, posts) {
       const b = post();
       // moved: the sign-ins a copy can't carry go in the file, and this
       // computer lets them go (EKvan on Discord)
-      if (b.moveSignIns) return json({ path: "/home/me/magpie-2.magpie-backup", signIns: 3, signInsMoved: ["MiniMax Code", "Qoder"] });
+      if (b.moveSignIns) return json({ path: "/home/me/magpie-2.magpie-backup", signIns: 3, signInsMoved: ["MiniMax Code", "Qoder"], signInsLocal: ["Huawei Cloud CodeArts"] });
       return json({ path: "/home/me/magpie.magpie-backup", signIns: 3, signInsStay: ["MiniMax Code", "Qoder"] });
     }
     if (pathname === "/api/backup/import") { post(); return json({ Added: 1, Replaced: 0, Profiles: 0, Agents: 0, SignIns: signInsResult, Usage: 12 }); }
@@ -223,7 +225,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const movedSaid = await form.locator(".done").allTextContents();
         const movedLine = w("Moved into the file: the sign-ins of {names}. This computer no longer uses them. Import the file on one computer only.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
         assert.ok(movedSaid.includes(movedLine), `${movedLine} in ${movedSaid.join(" | ")}`);
-        assert.equal(movedSaid.length, 2, `only where it was saved and what moved: ${movedSaid.join(" | ")}`);
+        const localLine = w("{names}: the sign-ins taken from the vendor's app on this computer renew only from that app, so they stay here. On the other computer, sign in to them in Providers › Add a provider, with the browser or with the app there.", { names: "Huawei Cloud CodeArts" });
+        assert.ok(movedSaid.includes(localLine), `${localLine} in ${movedSaid.join(" | ")}`);
+        assert.equal(movedSaid.length, 3, `only where it was saved, what moved and what can't: ${movedSaid.join(" | ")}`);
         await noneWider(page);
         await click(exportRow.locator("button"));
 
@@ -247,6 +251,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           w("One kept as it is here was renewed later here, or is the account the agent itself is signed in with."),
           w("Codex is signed in with the backup's account."),
           w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so they are still signed in on the computer the file was made on. To use them here, export there with Advanced › Move the sign-ins ticked, or sign in to them in Providers › Add a provider.", { names: ["Qoder", "WorkBuddy"].join(w(", ")) }),
+          w("{names}: the sign-ins taken from the vendor's app on the computer the file was made on renew only from that app, so they don't last here. Sign in to them here in Providers › Add a provider, with the browser or with the app on this computer.", { names: "Huawei Cloud CodeArts" }),
           w("Usage history: {n} calls added", { n: 12 })]) assert.ok(lines.includes(l), `${l} in ${lines.join(" | ")}`);
         const stayIm = lines.find((l) => l.includes("Qoder") && l.includes("WorkBuddy"));
         assert.ok(stayIm?.includes(w("Advanced")), `${stayIm} names ${w("Advanced")}`);

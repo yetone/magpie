@@ -156,6 +156,9 @@ func backupCmd(args []string) error {
 		if stay := slices.Compact(slices.Sorted(maps.Values(b.SignIns.Stay))); len(stay) > 0 {
 			fmt.Println(muted.Render("Not in it: the sign-ins of " + strings.Join(stay, ", ") + ". Their sign-in works on one computer at a time, so sign in to them on the other machine, or move them with --move-sign-ins."))
 		}
+		if local := slices.Compact(slices.Sorted(maps.Values(b.SignIns.Local))); len(local) > 0 {
+			fmt.Println(muted.Render(strings.Join(local, ", ") + ": the sign-ins taken from the vendor's app on this computer renew only from that app, so they stay here. On the other machine, sign in to them with the browser or with the app there (magpie accounts add <plugin>)."))
+		}
 	} else {
 		fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine (or back up with --sign-ins). Keep the passphrase: without it the file can't be opened."))
 	}
@@ -246,6 +249,9 @@ func restoreCmd(args []string) error {
 	}
 	if s := r.SignIns; s != nil && len(s.Stay) > 0 {
 		fmt.Println(muted.Render("Not in the backup: the sign-ins of " + strings.Join(s.Stay, ", ") + ". Their sign-in works on one computer at a time, so they are still signed in on the computer the backup was made on. To use them here, back up there with --move-sign-ins, or sign in to them here (magpie accounts add <plugin>)."))
+	}
+	if s := r.SignIns; s != nil && len(s.Local) > 0 {
+		fmt.Println(muted.Render(strings.Join(s.Local, ", ") + ": the sign-ins taken from the vendor's app on the computer the backup was made on renew only from that app, so they don't last here. Sign in to them here with the browser or with the app on this computer (magpie accounts add <plugin>)."))
 	}
 	if len(r.SignIn) > 0 {
 		fmt.Println(muted.Render("The backup's settings use these, not signed in on this computer (a backup carries settings, not sign-ins; to use one here: magpie accounts add <id>): " + strings.Join(r.SignIn, ", ")))

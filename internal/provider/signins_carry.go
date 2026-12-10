@@ -70,6 +70,12 @@ type SignIns struct {
 	// the only one holding their tokens. A sync never carries them
 	// (records leaves them out); an import puts them in as Plugins' are.
 	Moved map[string]json.RawMessage `json:"moved,omitempty"`
+	// Local are the subscriptions (provider id → name) with sign-ins taken
+	// from the vendor's own app where these were collected (appBound):
+	// they renew by reading that app again, so they never go with a file,
+	// moved or not, and the computer they are put back on says how to sign
+	// in there instead (EKvan on Discord).
+	Local map[string]string `json:"local,omitempty"`
 }
 
 // SignInsResult says what putting sign-ins back did.
@@ -86,6 +92,11 @@ type SignInsResult struct {
 	// older file carried) and that aren't signed in here: each is to be
 	// signed in to here.
 	Stay []string `json:"stay,omitempty"`
+	// Local is the subscriptions, by name, with sign-ins taken from the
+	// vendor's app on the computer the backup came from (SignIns.Local,
+	// or one a file made before moved here): each is signed in to here
+	// with the browser, or taken from that app on this computer.
+	Local []string `json:"local,omitempty"`
 }
 
 // signInRec is one carried sign-in: an account or a plugin's.
@@ -370,14 +381,27 @@ func CollectSignIns() (*SignIns, error) {
 	if len(s.Plugins) > 0 {
 		rotating := rotatingPlugins()
 		var names map[string]string
-		for k := range s.Plugins {
-			if id := plugin.ProviderOf(k); rotating[id] {
-				delete(s.Plugins, k)
-				if s.Stay == nil {
-					s.Stay, names = map[string]string{}, pluginSubNames()
-				}
-				s.Stay[id] = subName(names, id)
+		for k, raw := range s.Plugins {
+			id := plugin.ProviderOf(k)
+			if !rotating[id] {
+				continue
 			}
+			delete(s.Plugins, k)
+			if names == nil {
+				names = pluginSubNames()
+			}
+			// one taken from the vendor's app here can't be moved either
+			if appBound(raw) {
+				if s.Local == nil {
+					s.Local = map[string]string{}
+				}
+				s.Local[id] = subName(names, id)
+				continue
+			}
+			if s.Stay == nil {
+				s.Stay = map[string]string{}
+			}
+			s.Stay[id] = subName(names, id)
 		}
 		if len(s.Plugins) == 0 {
 			s.Plugins = nil
@@ -528,6 +552,17 @@ func RestoreSignIns(s *SignIns) (SignInsResult, error) {
 	lr := here.records()
 	plan := SignInPlan{seen: here.Hashes()}
 	var kept int
+	var local []string
+	for _, name := range s.Local {
+		local = append(local, name)
+	}
+	var subNames map[string]string
+	names := func() map[string]string {
+		if subNames == nil {
+			subNames = pluginSubNames()
+		}
+		return subNames
+	}
 	for _, r := range s.records() {
 		l, ok := lr[r.id]
 		switch {
@@ -547,6 +582,12 @@ func RestoreSignIns(s *SignIns) (SignInsResult, error) {
 		hr := pluginRecords(pl)
 		back := map[string]json.RawMessage{}
 		for id, r := range pluginRecords(s.Moved) {
+			if appBound(r.raw) {
+				// moved by a file made before these stayed: put in all the
+				// same (the computer it came from let it go), and named,
+				// for it renews here only from the vendor's app here
+				local = append(local, subName(names(), plugin.ProviderOf(r.key)))
+			}
 			l, ok := hr[id]
 			if ok {
 				plan.seen[id] = l.hash
@@ -577,8 +618,37 @@ func RestoreSignIns(s *SignIns) (SignInsResult, error) {
 		// an unreadable file tells nothing: every one is named
 		pl, _ := plugin.AuthEntries()
 		res.Stay = s.staying(pl)
+		if len(local) > 0 {
+			slices.Sort(local)
+			res.Local = slices.Compact(local)
+		}
 	}
 	return res, err
+}
+
+// appSources are the sources a plugin's sign-in names when it was taken
+// from the vendor's own app on this computer rather than signed in to:
+// CodeArts' "Use the CodeArts Agent on this machine" (its IDE's
+// state.vscdb) and "… CodeArts Desktop …" (the Desktop's store).
+var appSources = []string{"codearts-agent-ide", "codearts-desktop"}
+
+// appBound says a plugin's sign-in was taken from the vendor's app on the
+// computer it was made on (appSources): it holds no refresh token and
+// renews by reading that app again, so on another computer it lapses
+// once its access runs out, within hours, and asks to be signed in to
+// again (EKvan on Discord). Moving one takes it from the computer it
+// works on and gives it to one where it can't.
+func appBound(raw json.RawMessage) bool {
+	var rec struct {
+		Access string `json:"access"`
+	}
+	if json.Unmarshal(raw, &rec) != nil || rec.Access == "" {
+		return false
+	}
+	var cred struct {
+		Source string `json:"source"`
+	}
+	return json.Unmarshal([]byte(rec.Access), &cred) == nil && slices.Contains(appSources, cred.Source)
 }
 
 // ApplySignIns does a plan here: under logins.json's lock, and
