@@ -852,7 +852,7 @@ func claudeIn(at place) *Agent {
 		if keepSignIn() {
 			return ""
 		}
-		return at.gwKey()
+		return at.claudeKey()
 	}
 	// the gateway address magpie last wrote as Claude Code's base URL
 	wroteAt := at.key("claude" + wiredAt)
@@ -862,7 +862,7 @@ func claudeIn(at place) *Agent {
 	// of the user's own is theirs, though magpie once kept the sign-in.
 	keyOurs := func() bool {
 		tok, has := edit.GetJSON(path, "env.ANTHROPIC_AUTH_TOKEN")
-		if ourKey(tok) {
+		if ourKey(tok) || tok == at.claudeKey() {
 			return true
 		}
 		st := stashLoad()
@@ -2935,6 +2935,16 @@ func claudeIn(at place) *Agent {
 			}
 			// connected before magpie marked the first run done
 			onboard()
+			// a config folder's Claude Code an older magpie wired with the
+			// plain key gets the folder's own, which the gateway holds to
+			// the account the folder is set to (claudeKey)
+			if k := wiredKey(); k != "" && k != at.gwKey() {
+				if v, _ := edit.GetJSON(path, "env.ANTHROPIC_AUTH_TOKEN"); v == at.gwKey() {
+					if err := edit.SetJSON(path, edit.KV{Path: "env.ANTHROPIC_AUTH_TOKEN", Value: k}); err != nil {
+						return err
+					}
+				}
+			}
 			// a switch turned on since, or left by an older magpie
 			if err := dropClouds(); err != nil {
 				return err
@@ -3072,7 +3082,13 @@ func claudeIn(at place) *Agent {
 				}
 				return where + " " + how + ", so Claude Code sends magpie its claude.ai sign-in, if it has one, not magpie's key — to keep it so, set its sign-in to claude.ai"
 			}
-			return wiringOff("Claude Code", path, getEnv, "ANTHROPIC_AUTH_TOKEN", at.gwKey())
+			// the plain key an older magpie wrote a config folder's Claude
+			// Code still reaches it; the next sync writes the folder's own
+			want := at.claudeKey()
+			if tok == at.gwKey() {
+				want = tok
+			}
+			return wiringOff("Claude Code", path, getEnv, "ANTHROPIC_AUTH_TOKEN", want)
 		},
 		// an administrator's base URL, which wins over the one magpie
 		// writes, or a provider switch in managed settings, .claude.json or
@@ -3655,6 +3671,21 @@ func claudeStandInAt(at place, path, model string) string {
 	return main
 }
 
+// claudeKey is the key magpie gives the Claude Code at a place: for a
+// config folder's row (claude#<name>, claude_dirs.go) the one naming the
+// row (agentKeyAt), so the gateway tells the folder apart and holds it to
+// the account the row is set to in a provider's Accounts by agent
+// (FremontDango on Discord: a Claude Code per folder, each on a Claude
+// subscription account of its own, was set so in vain: every folder sent
+// the plain key and was held as the claude row). The claude row, and
+// claude-magpie's launch folder, keep the plain key (gwKey).
+func (p place) claudeKey() string {
+	if !strings.HasPrefix(p.id, "claude#") || p.id == ClaudeLaunchID {
+		return p.gwKey()
+	}
+	return agentKeyAt(p.id, p.gw())
+}
+
 // claudeKeyed says what the Claude Code at a place (its settings at path)
 // sends is for magpie: a key the gateway takes (keyHolds, as Check asks of
 // it), or none where it keeps its claude.ai sign-in through magpie, which
@@ -3662,7 +3693,7 @@ func claudeStandInAt(at place, path, model string) string {
 // Disconnect forgets) where the gateway takes any key (signInHere).
 func claudeKeyed(at place, path string) bool {
 	if tok, _ := edit.GetJSON(path, "env.ANTHROPIC_AUTH_TOKEN"); tok != "" {
-		return keyHolds(tok, at.gwKey())
+		return keyHolds(tok, at.gwKey()) || keyHolds(tok, at.claudeKey())
 	}
 	st := stashLoad()
 	return at.gwKey() == gateway.Token && st[at.key("claude.login")] == "claudeai" && st[at.key("claude"+wiredAt)] != ""

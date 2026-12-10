@@ -59,13 +59,47 @@ const Token = "magpie"
 // go out as the AI SDK's ("ai-sdk/openai/…"), with nothing of Alma's own.
 func TokenFor(agent string) string { return Token + "-" + agent }
 
+// keyNamed is the agent r's key names (TokenFor), and whether it is one
+// naming an agent at all: a Claude Code config folder's (claudeFolderOf)
+// names none, being the plain token's but for the folder it tells apart,
+// so its requests are read as the plain token's are (its User-Agent's
+// agent, Claude Code's, its hook scripts' none).
+func keyNamed(r *http.Request) (string, bool) {
+	id, ok := strings.CutPrefix(callerKey(r), Token+"-")
+	if !ok || claudeFolderID(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// claudeFolderOf is the Claude Code config folder's row (claude#<name>,
+// beside the claude row: a Claude Code run with CLAUDE_CONFIG_DIR at
+// ~/.claude-<name>) r's key names, "" for any other key. magpie gives
+// each folder's Claude Code TokenFor(that row), so a request of it is
+// held to the accounts the row is set to (agentHeld); it is counted as
+// Claude Code's all the same (keyNamed).
+func claudeFolderOf(r *http.Request) string {
+	if id, ok := strings.CutPrefix(callerKey(r), Token+"-"); ok && claudeFolderID(id) {
+		return id
+	}
+	return ""
+}
+
+// claudeFolderID says id is a Claude Code config folder's row's:
+// claude#<name>, claude-magpie's launch folder (claude#launch, which
+// is wired with the plain token) aside.
+func claudeFolderID(id string) bool {
+	name, ok := strings.CutPrefix(id, "claude#")
+	return ok && name != "" && name != "launch"
+}
+
 // agentOf is the agent a request came from: the one its token names
 // (TokenFor), else the one its User-Agent does.
 func agentOf(r *http.Request) string {
 	if id := pathAgent(r); id != "" {
 		return id
 	}
-	if id, ok := strings.CutPrefix(callerKey(r), Token+"-"); ok && id != "" {
+	if id, ok := keyNamed(r); ok && id != "" {
 		if id == T3Key && fromClaudeCode(r.Header) {
 			// the Claude Code T3 Code runs as magpie's instance, given a
 			// key of its own only to be told apart (t3_thread.go): counted
@@ -152,7 +186,7 @@ func claudeCodeInside(r *http.Request, agent string) bool {
 	if pathAgent(r) != "" {
 		return true
 	}
-	id, ok := strings.CutPrefix(callerKey(r), Token+"-")
+	id, ok := keyNamed(r)
 	return ok && id != ""
 }
 
@@ -249,7 +283,7 @@ func startedByAgent(r *http.Request, agent string) bool {
 	if pathAgent(r) != "" {
 		return false
 	}
-	if _, ok := strings.CutPrefix(callerKey(r), Token+"-"); ok {
+	if _, ok := keyNamed(r); ok {
 		return false
 	}
 	return agent != "claude-desktop" && agent != "cursor-local" && agent != ScienceID && !usage.IsAgent(agent)

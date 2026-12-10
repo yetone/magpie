@@ -117,7 +117,7 @@ func withClone(r *http.Request, from provider.Protocol, body []byte) *http.Reque
 	if c.agent != usage.AgentOf(r.Header.Get("User-Agent")) || c.via != "" || pathAgent(r) != "" {
 		return r
 	}
-	if id, ok := strings.CutPrefix(callerKey(r), Token+"-"); ok && id != "" {
+	if id, ok := keyNamed(r); ok && id != "" {
 		return r
 	}
 	agent := cloneByPrompt(body)

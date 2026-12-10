@@ -12,7 +12,6 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // A gateway key may be held to some models (#882, access.Key.Models): it
@@ -802,7 +801,7 @@ func keyAccountsError(who access.Identity, model string) string {
 	if who.Agent != "" {
 		// the key's accounts and the agent's share none
 		also = fmt.Sprintf(" %s is set to use %s alone (the provider's settings in magpie, Advanced, Accounts by agent).",
-			usage.AgentName(who.Agent), access.AccountsShown(provider.AccountNames(), provider.AgentAccounts(who.Agent)))
+			agentShown(who.Agent), access.AccountsShown(provider.AccountNames(), agentAccounts(who.Agent)))
 	}
 	if who.Group != "" {
 		msg := fmt.Sprintf("The routing group %q is held to some accounts, and none of the accounts or keys behind %s is one of them; it may use %s. Change the group's accounts in magpie's Routing page",
@@ -847,7 +846,7 @@ func groupBarredError(who access.Identity, model string, left []Weighed) string 
 // key set for it is off, resting with no other to take its place, or
 // doesn't serve the model.
 func agentAccountsError(who access.Identity, model string) string {
-	set := usage.AgentName(who.Agent) + " is"
+	set := agentShown(who.Agent) + " is"
 	if who.Agent == OwnAgent {
 		set = "magpie's own requests are"
 	}

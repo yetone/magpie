@@ -124,7 +124,8 @@ func advisorNamed(r *http.Request, raw string) string {
 	if r != nil {
 		agent = agentOf(r)
 		ua := r.Header.Get("User-Agent")
-		if agent != "claude-desktop" && pathAgent(r) == "" && !strings.HasPrefix(callerKey(r), Token+"-") &&
+		_, keyed := keyNamed(r)
+		if agent != "claude-desktop" && pathAgent(r) == "" && !keyed &&
 			desktopCodeTab.MatchString(ua) {
 			agent = "claude-desktop"
 		}

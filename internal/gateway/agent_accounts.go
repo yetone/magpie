@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // agentHeld holds each request of an agent set to use one account or key
@@ -32,8 +34,8 @@ func agentHeld(next http.Handler) http.Handler {
 		// who the request is before its agent's hold or a group's, for
 		// magpie's own asks made while serving it (ownHeld)
 		ctx := context.WithValue(r.Context(), beforeAgentKey{}, access.Caller(r.Context()))
-		agent := holdAgent(callerOf(r).agent)
-		set := provider.AgentAccounts(agent)
+		agent := heldAs(r)
+		set := agentAccounts(agent)
 		if len(set) == 0 {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -74,6 +76,57 @@ func holdAgent(agent string) string {
 		return OwnAgent
 	}
 	return agent
+}
+
+// heldAs is the agent whose accounts hold r (holdAgent): Claude Code's
+// in a config folder of its own is held as the folder's row
+// (claudeFolderOf), which Accounts by agent sets apart (agentAccounts).
+func heldAs(r *http.Request) string {
+	agent := holdAgent(callerOf(r).agent)
+	if agent == "claude" {
+		if f := claudeFolderOf(r); f != "" {
+			return f
+		}
+	}
+	return agent
+}
+
+// agentAccounts is the accounts and keys agent is set to use
+// (provider.AgentAccounts). A Claude Code config folder's row
+// (claude#<name>) has its own, and Claude Code's on every provider it
+// sets none on: a folder no one set is held as Claude Code is, as it was
+// while every folder sent the plain token.
+func agentAccounts(agent string) []string {
+	own := provider.AgentAccounts(agent)
+	if !claudeFolderID(agent) {
+		return own
+	}
+	set := slices.Clone(own)
+	for _, a := range provider.AgentAccounts("claude") {
+		pid := entryProvider(a)
+		if !slices.ContainsFunc(own, func(o string) bool { return entryProvider(o) == pid }) {
+			set = append(set, a)
+		}
+	}
+	return set
+}
+
+// entryProvider is the provider of an AgentAccounts entry,
+// "<provider>/<ref>" (access's cutEntry).
+func entryProvider(a string) string {
+	if i := strings.LastIndex(a, "/"); i > 0 {
+		return a[:i]
+	}
+	return a
+}
+
+// agentShown is agent as a message names it: a Claude Code config
+// folder's row as the Agents page does, Claude Code · <name>.
+func agentShown(agent string) string {
+	if name, ok := strings.CutPrefix(agent, "claude#"); ok && claudeFolderID(agent) {
+		return usage.AgentName("claude") + " · " + name
+	}
+	return usage.AgentName(agent)
 }
 
 // beforeAgentKey keeps who a request is before agentHeld held it to its
@@ -136,7 +189,7 @@ func ownAccountOn(p provider.Provider) (provider.Provider, bool) {
 // nativeAgentAccount is p on the account or key r's agent is set to use
 // on it (agentHeld), p itself when none is set or p no longer has it.
 func nativeAgentAccount(r *http.Request, p provider.Provider) provider.Provider {
-	q, _ := agentAccountOn(holdAgent(callerOf(r).agent), p)
+	q, _ := agentAccountOn(heldAs(r), p)
 	return q
 }
 
@@ -168,7 +221,7 @@ func agentRef(agent, pid string) string {
 		return ""
 	}
 	ref := ""
-	for _, a := range provider.AgentAccounts(agent) {
+	for _, a := range agentAccounts(agent) {
 		if id, ok := strings.CutPrefix(a, pid+"/"); ok {
 			ref = id
 		}

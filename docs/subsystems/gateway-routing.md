@@ -1329,6 +1329,27 @@ every caller does.
   set to one, its account's menu ("All accounts" lets it go), and Add agent.
   The choices are written on Save, before the provider's own save,
   through `POST /api/provider/agentaccount` (`provider.SetAgentAccount`).
+- A Claude Code config folder's row (`claude#<name>`, see
+  [agent wiring](agent-wiring.md)) is an agent of its own here (FremontDango
+  on Discord: several Claude Code folders, each on a Claude account of its
+  own). Its Claude Code sends `TokenFor("claude#<name>")` (`claudeKey` in
+  the agent package), and the gateway reads it in `claudeFolderOf`
+  ([`gateway.go`](../../internal/gateway/gateway.go)). Everything else
+  reads the request as the plain token's: `keyNamed` names no agent for
+  it, so it is counted, bridged and checked as Claude Code's (`claude`, by
+  its User-Agent), and a hook's script sending it is its own User-Agent's.
+  Only the hold tells it apart: `heldAs` holds a request whose agent is
+  `claude` as the folder's row, and `agentAccounts` gives the row's own
+  accounts and Claude Code's on every provider the row sets none on, so a
+  folder no one set is held as Claude Code is. The native route
+  (`nativeAgentAccount`) reads the same, and the Claude subscription's
+  bridge runs the Claude Code of the account the hold leaves. It is no
+  gateway key (`managedKey` is false), so it gains and skips no key's
+  limits. Reasoning recall, scoped by the caller's key, keeps each folder's
+  apart. Not told apart, and held as Claude Code: a folder in Claude Code's
+  claude.ai sign-in mode (it sends no key), and a client on another
+  computer (it sends the LAN key). `TestClaudeFolderHeldToItsOwnAccount`,
+  `TestClaudeFolderOfKey`, `TestClaudeFolderHeldOnTheClaudeSubscription`.
 
 - `remoteHeld` in
   [`remote_magpie.go`](../../internal/gateway/remote_magpie.go), in the
