@@ -58,6 +58,7 @@ function serve(lang, picks) {
       pick = body.pick;
       return json(groupsOf(pick));
     }
+    if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, at the top of the panel (saved.js)
     if (url.pathname.startsWith("/api/groups/")) { picks.push({ wrong: url.pathname }); return json(groupsOf(pick)); }
     if (url.pathname === "/api/groups") return json(groupsOf(pick));
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true, window: true } });
