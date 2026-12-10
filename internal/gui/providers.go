@@ -4337,12 +4337,17 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// LinkOnly keeps this sign-in to its link: the page is not opened
 			// here, to be copied to a browser on another computer
 			LinkOnly bool
+			// Away: the page is magpie web on another computer, which
+			// opens the page itself (remotePage in app.js). Either way the
+			// browser isn't this computer's: Claude's sign-in gives its
+			// code page, which that computer can show (YaCo on Discord)
+			Away bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User})
+		st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User, Away: in.LinkOnly || in.Away})
 		if err != nil {
 			fail(rw, err)
 			return

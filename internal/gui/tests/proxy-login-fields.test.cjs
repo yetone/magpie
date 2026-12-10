@@ -258,7 +258,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await pass.inputValue(), LOGIN.pass);
       await form.locator("button", { hasText: w.typed }).click();
       for (const end = Date.now() + 30000; seen.starts.length < 2 && Date.now() < end;) await page.waitForTimeout(20);
-      assert.deepEqual(seen.starts.at(-1), { agent: "claude", user: "bob@example.com", proxy: JOINED });
+      // magpie web on another computer (magpie.test): Claude's code page (away)
+      assert.deepEqual(seen.starts.at(-1), { agent: "claude", user: "bob@example.com", proxy: JOINED, away: true });
       await page.waitForFunction((p) => document.querySelector(".editor .signing .acts .via")?.textContent.includes(p), BARE);
       const shown = (await via.textContent()).trim();
       assert(!shown.includes("p@ss") && !shown.includes("p%40ss"), "the link shows the login");

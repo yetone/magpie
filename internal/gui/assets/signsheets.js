@@ -189,7 +189,8 @@ function signInThrough(sub, v) {
     signing = { ...f, picked: v, proxy: v, askProxy: false };
     return renderProviders();
   }
-  const o = { user: f?.forUser, proxy: v };
+  // one for another computer stays one (YaCo on Discord)
+  const o = { user: f?.forUser, proxy: v, linkOnly: f?.linkAsked };
   if (!sub.plugin) return startSignIn(sub.agent, true, f?.site, o); // which ends this one
   if (f?.id && signingOpen()) api("signin/" + f.id + "/cancel", {}).catch(() => {});
   startPluginSignIn(sub, f?.method, f?.inputs || {}, o);

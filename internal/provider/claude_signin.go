@@ -35,6 +35,11 @@ type claudeCLISignIn struct {
 	mu   sync.Mutex
 	in   io.WriteCloser // where the code its page shows is typed
 	port string         // where it waits for the browser, from the link it opened
+	path string         // and the path it waits on there
+	// state is the one both its links carry: a pasted code is checked
+	// against it, and a code pasted on its own is given it, as Claude
+	// Code takes a code only as code#state
+	state string
 }
 
 // openedURLEnv names the file the browser Claude Code is given (magpie
@@ -232,6 +237,11 @@ func startClaudeSignIn(s *signInFlow) error {
 		if old := claudeTooOld(cli, tail); old != "" {
 			msg = old
 		}
+		// Claude Code's own words for a token exchange that failed, after
+		// the browser came back to it or a code was typed in: Claude's
+		// page was done by then, and the browser's own may say "signed
+		// in" (its listener sends it to the success page either way)
+		afterPage := claudeExchangeFailed(msg)
 		// a proxy that failed the token exchange says which, and what to do
 		msg = claudeProxySaid(msg, s.proxy)
 		if err == nil {
@@ -248,43 +258,98 @@ func startClaudeSignIn(s *signInFlow) error {
 		}
 		cleanup()
 		exited <- msg
-		s.finish(SignInState{State: "failed", Error: msg})
+		s.finish(SignInState{State: "failed", Error: msg, AfterPage: afterPage && err != nil})
 	}()
 
-	var link string
+	// Claude Code makes two links with one state: the one it opens, which
+	// sends the browser back to its listener on this machine, and the one
+	// it prints, whose page on platform.claude.com shows a code to type
+	// in. A sign-in for a browser on another computer (away) is given the
+	// printed one, as its page ends somewhere that computer can show
+	// (YaCo on Discord); any other, the opened one. Either way both are
+	// taken: the code or the address, whichever the user pastes.
+	var link, openedURL string
+	graceUp := false
 	grace := time.After(linkWait)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
+	show := func(u string, code bool) {
+		s.mu.Lock()
+		s.st.URL, s.st.PasteCallback, s.st.PasteCode = u, !code, code
+		s.mu.Unlock()
+	}
 	for {
-		if b, err := os.ReadFile(opened); err == nil && len(b) > 0 {
-			u := strings.TrimSpace(string(b))
-			cl.mu.Lock()
-			cl.port = claudeCallbackPort(u)
-			cl.mu.Unlock()
-			s.mu.Lock()
-			s.st.URL, s.st.PasteCallback, s.st.PasteCode = u, true, false
-			s.mu.Unlock()
+		if openedURL == "" {
+			if b, err := os.ReadFile(opened); err == nil && len(b) > 0 {
+				openedURL = strings.TrimSpace(string(b))
+				port, path := claudeCallback(openedURL)
+				cl.mu.Lock()
+				cl.port, cl.path = port, path
+				if cl.state == "" {
+					cl.state = linkState(openedURL)
+				}
+				cl.mu.Unlock()
+				if link == "" {
+					// the printed one is on its way
+					grace = time.After(3 * time.Second)
+				}
+			}
+		}
+		switch {
+		case !s.away && openedURL != "":
+			show(openedURL, false)
 			return nil
+		case link != "" && (graceUp || s.away && openedURL != ""):
+			show(link, true)
+			return nil
+		case graceUp && openedURL != "":
+			show(openedURL, false)
+			return nil
+		case graceUp:
+			cancel()
+			return claudeNoLink(cli, said.get())
 		}
 		select {
 		case u := <-printed:
-			// the page it opens, if it opens one, is on its way
 			link = u
-			grace = time.After(3 * time.Second)
+			cl.mu.Lock()
+			if cl.state == "" {
+				cl.state = linkState(u)
+			}
+			cl.mu.Unlock()
+			if openedURL == "" {
+				// the page it opens, if it opens one, is on its way
+				grace = time.After(3 * time.Second)
+			}
 		case msg := <-exited:
 			return errors.New(msg)
 		case <-grace:
-			if link == "" {
-				cancel()
-				return claudeNoLink(cli, said.get())
-			}
-			s.mu.Lock()
-			s.st.URL, s.st.PasteCode = link, true
-			s.mu.Unlock()
-			return nil
+			graceUp = true
 		case <-tick.C:
 		}
 	}
+}
+
+// claudeExchangeFailed says whether a line is Claude Code's end of `auth
+// login` when trading the code for the account failed: "Login failed: …"
+// (2.1.316, as a run of it through a dead proxy said it) or "Couldn't log
+// in: …" (2.1.337, as YaCo's card said it).
+func claudeExchangeFailed(line string) bool {
+	for _, p := range []string{"Login failed:", "Couldn't log in:", "Couldn’t log in:"} {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// linkState is the state a sign-in link carries.
+func linkState(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("state")
 }
 
 // claudeLogins counts the runs of `claude auth login` still going on,
@@ -319,18 +384,18 @@ func claudeNoLink(cli claudeCLI, last string) error {
 	return fmt.Errorf("claude auth login gave no link to open: %s printed nothing in %s; run `%s auth login` in a terminal to see what it does", cli.path, linkWait, cli.path)
 }
 
-// claudeCallbackPort is the port a Claude sign-in page sends the browser
-// back to on this machine, "" when it sends it elsewhere.
-func claudeCallbackPort(link string) string {
+// claudeCallback is the port and path a Claude sign-in page sends the
+// browser back to on this machine, "" when it sends it elsewhere.
+func claudeCallback(link string) (port, path string) {
 	u, err := url.Parse(link)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	r, err := url.Parse(u.Query().Get("redirect_uri"))
 	if err != nil || !isLoopback(r.Hostname()) {
-		return ""
+		return "", ""
 	}
-	return r.Port()
+	return r.Port(), r.Path
 }
 
 func isLoopback(host string) bool {
@@ -386,10 +451,14 @@ func claudeSignedIn(cli claudeCLI, dir, proxy string) (savedLogin, error) {
 	return claudeLogin(c, acct)
 }
 
-// claudePaste finishes a Claude sign-in from what its page left: the code
-// Claude's page shows, typed into `claude auth login` as one types it, or
-// the address a browser that couldn't reach this machine ended on, handed
-// to the `claude auth login` waiting for it.
+// claudePaste finishes a Claude sign-in from what its page left, in any
+// of the shapes a user copies it: the address a browser that couldn't
+// reach this machine ended on (with or without its http://), handed to
+// the `claude auth login` waiting for it there; or the code Claude's page
+// shows, as code#state, on its own, or in the platform.claude.com
+// address that page has, typed into `claude auth login` as one types it.
+// A code on its own goes where the link the sign-in gave sends it: to the
+// listener for the opened link's, typed in for the printed one's.
 func (s *signInFlow) claudePaste(raw string) error {
 	raw = strings.TrimSpace(raw)
 	s.mu.Lock()
@@ -399,15 +468,50 @@ func (s *signInFlow) claudePaste(raw string) error {
 		return errors.New("this sign-in is over; start it again")
 	}
 	cl.mu.Lock()
-	port, in := cl.port, cl.in
+	port, path, state, in := cl.port, cl.path, cl.state, cl.in
 	cl.mu.Unlock()
-	if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		if port == "" || u.Port() != port || !isLoopback(u.Hostname()) || u.Query().Get("code") == "" {
-			return errors.New("that address isn't from this sign-in: paste the one its browser tab ended on")
+	notOurs := errors.New("that isn't from this sign-in: paste the code its page shows, or the address its browser tab ended on")
+	var back url.Values // for the listener
+	var typed string    // for its prompt
+	if u, ok := pastedAddress(raw); ok {
+		q := u.Query()
+		switch {
+		case isLoopback(u.Hostname()):
+			if port == "" || u.Port() != port || q.Get("code") == "" || state != "" && q.Get("state") != state {
+				return notOurs
+			}
+			back = q
+		case strings.EqualFold(u.Hostname(), claudeTokenHost) && u.Path == "/oauth/code/callback" && codeLike(q.Get("code")):
+			if state != "" && q.Get("state") != state {
+				return notOurs
+			}
+			typed = q.Get("code") + "#" + q.Get("state")
+		default:
+			return notOurs
+		}
+	} else if code, got, hash := strings.Cut(raw, "#"); codeLike(code) && (!hash || codeLike(got)) {
+		switch {
+		case hash && state != "" && got != state:
+			return notOurs
+		case hash:
+			typed = raw
+		case state == "":
+			return errors.New("paste the code with the part after its #, as Claude's page shows it")
+		case st.PasteCallback && port != "":
+			back = url.Values{"code": {code}, "state": {state}}
+		default:
+			typed = code + "#" + state
+		}
+	} else {
+		return errors.New("paste the code Claude's page shows, or the whole address the browser ended on")
+	}
+	if back != nil {
+		if path == "" {
+			path = "/callback"
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:"+port+u.RequestURI(), nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:"+port+path+"?"+back.Encode(), nil)
 		if err != nil {
 			return err
 		}
@@ -417,12 +521,8 @@ func (s *signInFlow) claudePaste(raw string) error {
 			return errors.New("Claude Code didn't take that address: " + err.Error())
 		}
 		res.Body.Close()
-	} else if code, state, ok := strings.Cut(raw, "#"); ok && code != "" && state != "" && !strings.ContainsAny(raw, " \n") {
-		if _, err := io.WriteString(in, raw+"\n"); err != nil {
-			return errors.New("the sign-in is over; start it again")
-		}
-	} else {
-		return errors.New("paste the code Claude's page shows, or the whole address the browser ended on")
+	} else if _, err := io.WriteString(in, typed+"\n"); err != nil {
+		return errors.New("the sign-in is over; start it again")
 	}
 	select {
 	case <-s.done:
@@ -436,6 +536,44 @@ func (s *signInFlow) claudePaste(raw string) error {
 		return errors.New(st.Error)
 	}
 	return errors.New("the sign-in was canceled")
+}
+
+// pastedAddress is a pasted sign-in address: an http(s) one, or one to
+// this machine copied without its scheme ("localhost:54545/callback?…",
+// as some address bars give it).
+func pastedAddress(raw string) (*url.URL, bool) {
+	if strings.ContainsAny(raw, " \t\n") {
+		return nil, false
+	}
+	lo := strings.ToLower(raw)
+	for _, h := range []string{"localhost:", "127.0.0.1:", "[::1]:"} {
+		if strings.HasPrefix(lo, h) {
+			raw = "http://" + raw
+			break
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, false
+	}
+	return u, true
+}
+
+// codeLike says whether s could be an OAuth code or state: the URL-safe
+// characters they are made of, and nothing else (a sentence pasted by
+// mistake isn't typed into a sign-in).
+func codeLike(s string) bool {
+	if s == "" || len(s) > 4096 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("-._~", r):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // claudeTooOld is what a sign-in says when the Claude Code it ran doesn't

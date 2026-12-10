@@ -93,6 +93,12 @@ type SignInState struct {
 	// without it, finished by the address its page ends on, pasted (#1782).
 	CallbackBlocked string `json:"callbackBlocked,omitempty"`
 	CallbackPort    int    `json:"callbackPort,omitempty"`
+	// AfterPage is a sign-in that failed after the vendor's page was done:
+	// the user signed in there and its code came back, and trading it for
+	// the account didn't work. The browser may say "signed in" (Claude
+	// Code sends it to Claude's success page either way), so the window
+	// says which step failed (YaCo on Discord).
+	AfterPage bool `json:"afterPage,omitempty"`
 	// Proxy is the one the sign-in goes through ("" the global one,
 	// "direct" none): the one the account's requests will (#1663)
 	Proxy string `json:"proxy,omitempty"`
@@ -141,6 +147,8 @@ type signInFlow struct {
 	chosen bool
 	// user is the account signed in to again, "" for a new one
 	user string
+	// away is a sign-in for a browser on another computer (SignInOptions)
+	away bool
 }
 
 // SignInOptions are a sign-in's choices beyond its subscription.
@@ -153,6 +161,11 @@ type SignInOptions struct {
 	Proxy *string
 	// User is the account signed in to again, for the proxy it goes through
 	User string
+	// Away is a sign-in whose page is opened on another computer: a Claude
+	// one is given the link whose page shows a code to paste back, not the
+	// one that ends on this machine's listener, which that computer can't
+	// reach
+	Away bool
 }
 
 // via is ctx for the sign-in's requests: through its proxy, so the vendor
@@ -253,7 +266,7 @@ func StartSignInWith(agent string, o SignInOptions) (SignInState, error) {
 	if PluginServes(agent) {
 		return SignInState{}, fmt.Errorf("%s runs on its plugin: sign in through the plugin (magpie plugin login %s)", agent, agent)
 	}
-	s := &signInFlow{verifier: randomToken(48), state: randomToken(24), done: make(chan struct{}), site: site}
+	s := &signInFlow{verifier: randomToken(48), state: randomToken(24), done: make(chan struct{}), site: site, away: o.Away}
 	if err := s.pickProxy(agent, o); err != nil {
 		return SignInState{}, err
 	}
@@ -523,12 +536,9 @@ func (s *signInFlow) pastedCallback(raw string) error {
 	if st.State != "waiting" {
 		return errors.New("this sign-in is over; start it again")
 	}
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "http" || u.RawQuery == "" {
-		return errors.New("paste the whole address the browser ended on, starting with http://")
-	}
-	if !s.ownCallback(u, redirect) {
-		return errors.New("that address isn't from this sign-in: paste the one its browser tab ended on")
+	u, err := s.pastedBack(strings.TrimSpace(raw), redirect)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -560,6 +570,36 @@ func (s *signInFlow) pastedCallback(raw string) error {
 		return errors.New(st.Error)
 	}
 	return errors.New("the sign-in was canceled")
+}
+
+// pastedBack is the address a pasted callback stands for, in any of the
+// shapes a user copies it: the whole address (with or without its
+// http://), or the code in it, on its own or as code#state, which is
+// this sign-in's address with that code.
+func (s *signInFlow) pastedBack(raw, redirect string) (*url.URL, error) {
+	notOurs := errors.New("that address isn't from this sign-in: paste the one its browser tab ended on")
+	if u, ok := pastedAddress(raw); ok {
+		if u.Scheme != "http" || u.RawQuery == "" {
+			return nil, errors.New("paste the whole address the browser ended on, starting with http://")
+		}
+		if !s.ownCallback(u, redirect) {
+			return nil, notOurs
+		}
+		return u, nil
+	}
+	code, state, hash := strings.Cut(raw, "#")
+	if !codeLike(code) || hash && !codeLike(state) {
+		return nil, errors.New("paste the whole address the browser ended on, or the code in it")
+	}
+	if hash && state != s.state {
+		return nil, notOurs
+	}
+	u, err := url.Parse(redirect)
+	if err != nil {
+		return nil, err
+	}
+	u.RawQuery = url.Values{"code": {code}, "state": {s.state}}.Encode()
+	return u, nil
 }
 
 // ownCallback says whether a pasted address is where this sign-in's page
@@ -725,6 +765,7 @@ func (s *signInFlow) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l, err := s.exchange(ctx, q.Get("code"))
+	traded := err == nil
 	if err == nil {
 		var using bool
 		if err = keepLogin(ctx, func() (err error) { using, err = addLoginNamed(&l); return err }); err == nil {
@@ -732,8 +773,10 @@ func (s *signInFlow) callback(w http.ResponseWriter, r *http.Request) {
 			signInPage(w, true, "You're signed in", fmt.Sprintf("%s is added to magpie. You can close this tab.", l.User))
 			return
 		}
+	} else {
+		err = reachSaid(err, s.proxy)
 	}
-	s.finish(SignInState{State: "failed", Error: err.Error()})
+	s.finish(SignInState{State: "failed", Error: err.Error(), AfterPage: !traded})
 	signInPage(w, false, "Sign-in didn't finish", err.Error())
 }
 
@@ -741,11 +784,14 @@ func (s *signInFlow) callback(w http.ResponseWriter, r *http.Request) {
 // kept beside the others, in use at once.
 func (s *signInFlow) googleDone(ctx context.Context, w http.ResponseWriter, app googleApp, code string) {
 	g, plan, err := googleExchange(ctx, app, code, s.verifier, s.redirect)
+	traded := err == nil
 	if err == nil {
 		err = keepLogin(ctx, func() error { return addGoogleLogin(app.agent, g.user, plan, g.auth) })
+	} else {
+		err = reachSaid(err, s.proxy)
 	}
 	if err != nil {
-		s.finish(SignInState{State: "failed", Error: err.Error()})
+		s.finish(SignInState{State: "failed", Error: err.Error(), AfterPage: !traded})
 		signInPage(w, false, "Sign-in didn't finish", err.Error())
 		return
 	}

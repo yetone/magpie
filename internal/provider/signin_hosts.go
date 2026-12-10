@@ -1,6 +1,10 @@
 package provider
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/yetone/magpie/internal/netproxy"
@@ -103,4 +107,24 @@ func ProxyNamed(choice string) string {
 	}
 	p, _ := netproxy.Describe() // without its login
 	return p
+}
+
+// reachSaid is a sign-in's request that got no answer at all, said as
+// what it is: magpie couldn't reach the host it went to, and through
+// which proxy, rather than Go's `Post "https://…": proxyconnect tcp: …`.
+// An answer (a refusal) or anything else is as it was.
+func reachSaid(err error, choice string) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	host := HostOf(ue.URL)
+	if host == "" {
+		return err
+	}
+	via := ""
+	if name := ProxyNamed(choice); name != "" {
+		via = " through the proxy " + name
+	}
+	return fmt.Errorf("magpie couldn't reach %s%s: %w", host, via, ue.Err)
 }
