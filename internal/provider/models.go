@@ -4707,6 +4707,28 @@ func entryIn(entries []Entry, id string) (Entry, bool) {
 // provider's, served by none while it takes no request (resolveIn).
 // A group's id resolves to its first member.
 func Resolve(id string) (Provider, string, bool) {
+	return ownResolved(resolveRef(id))
+}
+
+// ownResolved is a resolved provider as Resolve and resolveIn give it: one
+// of the user's own providers (All's) a copy of its own, the caller's to
+// change; an entry's as the entry holds it.
+func ownResolved(p *Provider, model string, own, ok bool) (Provider, string, bool) {
+	switch {
+	case !ok:
+		return Provider{}, "", false
+	case own:
+		return p.clone(), model, true
+	}
+	return *p, model, true
+}
+
+// resolveRef is Resolve without its copy, only for reading: own says p is
+// one of the providers the request holds (sharedAll's), which Resolve
+// copies. IsDecider asked it of each member of each group on every load
+// of the Routing page, and the copy of the provider's keys, headers and
+// maps was all it allocated.
+func resolveRef(id string) (p *Provider, model string, own, ok bool) {
 	// Claude Code's mark for a model with a 1M window; it drops it before
 	// asking, but a value in its settings still has it
 	id = ThroughSelf(strings.TrimSuffix(strings.TrimSpace(id), "[1m]"))
@@ -4716,30 +4738,35 @@ func Resolve(id string) (Provider, string, bool) {
 		// poll, every 15s)
 		entries := providerEntries()
 		if e, ok := entryIn(groupEntries(entries), id); ok {
-			return *e.Provider, e.Model, true
+			return e.Provider, e.Model, false, true
 		}
 		if e, ok := entryIn(Catalog(), id); ok {
-			return *e.Provider, e.Model, true
+			return e.Provider, e.Model, false, true
 		}
 		// a group renamed from it (Former) answers for it, as routing does
 		if gid, ok := GroupIDOf(id); ok {
 			if g, ok := routedGroupOf(sharedGroupsIn(entries), gid); ok && g.ID != gid {
 				if e, ok := entryIn(groupEntries(entries), "group/"+g.ID); ok {
-					return *e.Provider, e.Model, true
+					return e.Provider, e.Model, false, true
 				}
 			}
 		}
-		return Provider{}, "", false
+		return nil, "", false, false
 	}
-	return resolveIn(providerEntries(), id)
+	return resolveInRef(providerEntries(), id)
 }
 
 func resolveIn(entries []Entry, id string) (Provider, string, bool) {
+	return ownResolved(resolveInRef(entries, id))
+}
+
+// resolveInRef is resolveIn without its copy (resolveRef's).
+func resolveInRef(entries []Entry, id string) (p *Provider, model string, own, ok bool) {
 	// by index: an Entry, its Provider in it, is large, and a copy of each
 	// one looked past was most of a group's members resolved (membersIn)
 	for i := range entries {
 		if e := &entries[i]; e.ID == id {
-			return *e.Provider, e.Model, true
+			return e.Provider, e.Model, false, true
 		}
 	}
 	if pid, model, ok := strings.Cut(id, "/"); ok {
@@ -4747,7 +4774,7 @@ func resolveIn(entries []Entry, id string) (Provider, string, bool) {
 		// model not listed lands here
 		if p := lookIn(sharedAll(), pid); p != nil {
 			if p.On() && !p.ServesNone() {
-				return p.clone(), model, true
+				return p, model, true, true
 			}
 			// it names one of the user's providers, which takes no
 			// request now: that provider's model, served by none. Read
@@ -4758,28 +4785,29 @@ func resolveIn(entries []Entry, id string) (Provider, string, bool) {
 			// so off it is no other vendor's either; an id whose first
 			// part names no provider of the user's is still looked up
 			// whole below.
-			return Provider{}, "", false
+			return nil, "", false, false
 		}
 	}
 	for i := range entries {
 		if e := &entries[i]; e.Model == id {
-			return *e.Provider, e.Model, true // the first that serves it
+			return e.Provider, e.Model, false, true // the first that serves it
 		}
 	}
 	// not exposed, but some provider lists it
-	var found []Provider
+	var found *Provider
+	n := 0
 	// kept across requests, as the catalog is: built again for each model
 	// value no entry has (an agent's bare "gpt-5.5"), every provider's whole
 	// list was 835 MB of a live magpie's 33 GB in 53 minutes
 	for _, p := range heldOf("listed", func() map[string][]*Provider { return keptOf("listed", listedBy) })[id] {
 		if !p.OnlyDecides(id) {
-			found = append(found, *p)
+			found, n = p, n+1
 		}
 	}
-	if len(found) == 1 {
-		return found[0], id, true
+	if n == 1 {
+		return found, id, false, true
 	}
-	return Provider{}, "", false
+	return nil, "", false, false
 }
 
 // listedBy is the providers on that list each model, in order, each once.

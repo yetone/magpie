@@ -29,8 +29,10 @@ func decidingMember(id string) bool {
 	if !ok || model == "" {
 		return false
 	}
-	p, err := Find(pid)
-	return err == nil && p.DecidesModel(model)
+	// only read: the provider as All gives it, not Find's copy of it, made
+	// for each member of each group on every load of the Routing page
+	p := lookIn(sharedAll(), pid)
+	return p != nil && p.DecidesModel(model)
 }
 
 // chattingMember reports whether a group's member names a decision model
@@ -43,8 +45,8 @@ func chattingMember(id string) bool {
 	if !ok || model == "" {
 		return false
 	}
-	p, err := Find(pid)
-	return err == nil && p.ChatsToo(model)
+	p := lookIn(sharedAll(), pid) // only read, as decidingMember's
+	return p != nil && p.ChatsToo(model)
 }
 
 // Decides reports whether g is a decision group: every model it names is
