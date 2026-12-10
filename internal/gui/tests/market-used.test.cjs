@@ -86,7 +86,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         await page.goto("http://magpie.test/?view=library");
         const box = page.locator('#view-library .mk[data-market="mcp"]');
-        await box.locator(".mk-card").first().waitFor();
+        // the list itself, not the six placeholder cards drawn while it loads
+        await box.locator(".mk-card:not(.mk-skel)").first().waitFor();
         const ids = () => box.locator(".mk-card").evaluateAll((cs) => cs.map((c) => c.dataset.id));
         const curated = servers.map((x) => x.id);
         if (name === "used") {
