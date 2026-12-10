@@ -25,7 +25,7 @@ var ending = endDropped
 func endDropped(dropped []*Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, s := range unused(dropped, Targets()) {
+	for _, s := range toEnd(dropped) {
 		n, err := proc.EndTrees(ctx, launchedBy(s))
 		if err != nil {
 			log.Printf("library: ending %s's processes: %v", s.Name, err)
@@ -33,6 +33,21 @@ func endDropped(dropped []*Server) {
 			log.Printf("library: ended %d process trees of %s, taken out of every agent", n, s.Name)
 		}
 	}
+}
+
+// toEnd are the dropped servers whose processes are ended: those no
+// agent's config runs any more, and none while an agent's look hasn't
+// answered (#8245). Such an agent is left out of Targets for the pass,
+// so a server its config still runs would read as taken out of every
+// agent, and its processes, which that agent may be using, ended.
+// Unknown is never dropped: they are left running, as before #3885.
+func toEnd(dropped []*Server) []*Server {
+	all, unknown := knownTargets()
+	if len(unknown) > 0 {
+		log.Printf("library: not ending the processes of %d servers taken out: can't tell yet whether %s are here", len(dropped), strings.Join(unknown, ", "))
+		return nil
+	}
+	return unused(dropped, all)
 }
 
 // unused are the dropped stdio servers no agent's config runs any more, by

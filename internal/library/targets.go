@@ -1290,8 +1290,37 @@ func targetsAsleep(gone bool) (out []*Target, asleep []*agent.Agent) {
 }
 
 func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
+	out, asleep, _ := targetsLooked(gone)
+	return out, asleep
+}
+
+// knownTargets is Targets, and the names of the agents left out of it only
+// because a look at whether they are here hasn't answered (agent's
+// detectWait): such an agent may be here, with a config nothing read.
+func knownTargets() (out []*Target, unknown []string) {
+	proc.Steady(func() { out, _, unknown = targetsLooked(false) })
+	return out, unknown
+}
+
+// here is whether a is here or its shared folder is (Detected or
+// SharedHere), and whether that is known: a "no" is known only when
+// both looks answered.
+func here(a *agent.Agent) (ok, known bool) {
+	d, dk := a.DetectedAnswer()
+	if d {
+		return true, true
+	}
+	sh, sk := a.SharedHereAnswer()
+	if sh {
+		return true, true
+	}
+	return false, dk && sk
+}
+
+func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 	var out []*Target
 	var asleep []*agent.Agent
+	var unknown []string
 	own := map[string]bool{}
 	for _, a := range apps() {
 		own[a.ID] = true
@@ -1300,7 +1329,10 @@ func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
 		// the agents here, and a folder an agent shares with its vendor's
 		// other app when only that app is here: the Cursor editor reads
 		// ~/.cursor's mcp.json and skills with no cursor-agent installed
-		if !a.Detected() && !a.SharedHere() {
+		if ok, known := here(a); !ok {
+			if !known {
+				unknown = append(unknown, a.Name)
+			}
 			continue
 		}
 		// an app magpie also sets up as an agent (Claude Desktop) keeps its
@@ -1314,8 +1346,13 @@ func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
 		// unless an app of its vendor's reads the folder too: VS Code's
 		// Copilot reads ~/.copilot's copilot-instructions.md with no
 		// Copilot CLI here
-		if !gone && a.CLIMissing() && !a.SharedRead() {
-			continue
+		if !gone && a.CLIMissing() {
+			if read, known := a.SharedReadAnswer(); !read {
+				if !known {
+					unknown = append(unknown, a.Name)
+				}
+				continue
+			}
 		}
 		if isAsleep(a) {
 			asleep = append(asleep, a)
@@ -1327,7 +1364,10 @@ func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
 		}
 	}
 	for _, a := range apps() {
-		if !a.Detected() && !a.SharedHere() {
+		if ok, known := here(a); !ok {
+			if !known {
+				unknown = append(unknown, a.Name)
+			}
 			continue
 		}
 		if t := targetOf(a); t != nil && t.open() {
@@ -1342,7 +1382,7 @@ func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
 			keepShape(t)
 		}
 	}
-	return out, asleep
+	return out, asleep, unknown
 }
 
 // held are the agents not among have (Targets) — uninstalled, or gone for

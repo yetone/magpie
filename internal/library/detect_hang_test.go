@@ -106,3 +106,56 @@ func letFIFOGo(t *testing.T, p string, done func() bool) {
 		}
 	}
 }
+
+// While an agent's look hasn't answered, that agent is left out of
+// Targets for the pass, so a server its config still runs reads as taken
+// out of every agent. Unknown is not dropped: nothing is ended until
+// every look has answered, and then a server no agent runs is (#8245,
+// mcp_reap's endDropped).
+func TestNoServerEndedWhileAnAgentLookHasNotAnswered(t *testing.T) {
+	h := sandbox(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	byok := filepath.Join(h, ".config", "github-copilot", "byok.json")
+	if err := os.MkdirAll(filepath.Dir(byok), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(byok, 0o600); err != nil {
+		t.Skipf("no FIFO here: %v", err)
+	}
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		released = true
+		copilotJBPlugin(t, h)
+		letFIFOGo(t, byok, copilotJBFound)
+	}
+	t.Cleanup(func() {
+		release()
+		os.Remove(byok)
+	})
+	dropped := []*Server{{Name: "notes", Command: "notes-mcp", Args: []string{"--stdio"}}}
+	got := make(chan []*Server, 1)
+	go func() { got <- toEnd(dropped) }()
+	select {
+	case s := <-got:
+		if len(s) > 0 {
+			t.Fatalf("with Copilot (JetBrains)'s look unanswered, %d servers taken out were to be ended (%s): an agent not known to be gone may run them", len(s), s[0].Name)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("toEnd still waiting after 30s on byok.json, whose open never returns")
+	}
+	// every look answered: a server no agent's config runs is ended, as
+	// before. A look a loaded runner keeps past its wait is unknown for
+	// that pass, so a pass is asked again until all have answered.
+	release()
+	for end := time.Now().Add(30 * time.Second); ; {
+		if s := toEnd(dropped); len(s) == 1 && s[0].Name == "notes" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("a server no agent runs not to be ended 30s after every look could answer")
+		}
+	}
+}

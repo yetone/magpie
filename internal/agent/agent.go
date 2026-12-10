@@ -574,15 +574,21 @@ func (a *Agent) SharedName() string {
 // linked there, made Codex a target with no Codex, Codex app or Cindy
 // here (TomXPRIME, #7994).
 func (a *Agent) SharedHere() bool {
+	ok, _ := a.SharedHereAnswer()
+	return ok
+}
+
+// SharedHereAnswer is SharedHere, and whether that is known: false when
+// its look hasn't answered and none has before (answer).
+func (a *Agent) SharedHereAnswer() (ok, known bool) {
 	if a.shared == "" || a.WSL != "" || a.Dir == "" {
-		return false
+		return false, true
 	}
 	// SharedRead's check runs inside this look, not in a look of its own
 	// (detectwait.go)
-	ok, _ := a.answer("shared here", func() bool {
+	return a.answer("shared here", func() bool {
 		return !Taken(a.Dir) && (agentDirBut(a.Dir, a.notSign) || a.sharedRead())
 	})
-	return ok
 }
 
 // SharedRead reports whether an app of the agent's vendor that reads its
@@ -590,11 +596,16 @@ func (a *Agent) SharedHere() bool {
 // plugin, for Copilot CLI's ~/.copilot. A folder left by the CLI's
 // uninstall is then no leftover: that app still reads it.
 func (a *Agent) SharedRead() bool {
-	if a.shared == "" || a.WSL != "" || a.Dir == "" || a.sharedApp == nil {
-		return false
-	}
-	ok, _ := a.answer("shared read", a.sharedRead)
+	ok, _ := a.SharedReadAnswer()
 	return ok
+}
+
+// SharedReadAnswer is SharedRead, and whether that is known (answer).
+func (a *Agent) SharedReadAnswer() (ok, known bool) {
+	if a.shared == "" || a.WSL != "" || a.Dir == "" || a.sharedApp == nil {
+		return false, true
+	}
+	return a.answer("shared read", a.sharedRead)
 }
 
 func (a *Agent) sharedRead() bool {
@@ -605,8 +616,16 @@ func (a *Agent) sharedRead() bool {
 // A look that hasn't answered in detectWait gives the last answer, or
 // false with none (answer; DetectedKnown tells that case apart).
 func (a *Agent) Detected() bool {
-	ok, _ := a.answer("detected", a.detected)
+	ok, _ := a.DetectedAnswer()
 	return ok
+}
+
+// DetectedAnswer is Detected, and whether that is known: false when its
+// look hasn't answered in detectWait and none has before. Not found and
+// unknown then read the same in Detected; what acts on an agent being
+// gone (mcp_reap's ending of a dropped server) tells them apart here.
+func (a *Agent) DetectedAnswer() (ok, known bool) {
+	return a.answer("detected", a.detected)
 }
 
 func (a *Agent) detected() bool {

@@ -120,7 +120,7 @@ func DetectedKnown() ([]*Agent, error) {
 	var out []*Agent
 	var unknown []string
 	for _, a := range All() {
-		ok, known := a.answer("detected", a.detected)
+		ok, known := a.DetectedAnswer()
 		if !known {
 			unknown = append(unknown, a.Name)
 			continue
