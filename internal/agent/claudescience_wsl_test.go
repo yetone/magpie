@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -245,5 +246,39 @@ func TestClaudeScienceInWSLFirewall(t *testing.T) {
 	reachForget()
 	if dr := driftSettled(t, a); dr != nil {
 		t.Errorf("WSL gets through: %+v", dr)
+	}
+}
+
+// Where there is no WSL (a Mac, Linux), the keeper's look for distros to
+// keep, every scienceTick, reads nothing: not the config folder for the
+// marks only Windows writes, a mark left there included.
+func TestClaudeScienceWSLLookReadsNothingWithoutWSL(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	dir := filepath.Dir(scienceWSLMark("Ubuntu"))
+	if !strings.HasPrefix(dir, cfg) {
+		t.Fatalf("config folder %s is outside the test's %s", dir, cfg)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%03d.json", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(scienceWSLMark("Ubuntu"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, oldRun := wslOn, wslRun
+	t.Cleanup(func() { wslOn, wslRun = old, oldRun })
+	wslOn = false
+	wslRun = func(time.Duration, ...string) ([]byte, error) { panic("wsl.exe run") }
+	if n := testing.AllocsPerRun(50, func() {
+		if hs := wslScienceHosts(); hs != nil {
+			t.Fatalf("hosts %v", hs)
+		}
+	}); n != 0 {
+		t.Fatalf("a look without WSL made %.0f allocations; want 0 (the config folder was read)", n)
 	}
 }

@@ -190,6 +190,11 @@ func scienceIn(p place) *Agent {
 // wslScienceHosts are the Claude Sciences of the running distros magpie
 // connected: none, and no wsl.exe run, while it connected none.
 func wslScienceHosts() []*scienceHost {
+	// no WSL, no distro to keep: the config folder isn't read every
+	// scienceTick on a Mac or Linux for marks only Windows writes
+	if !wslLooks() {
+		return nil
+	}
 	marks, _ := filepath.Glob(filepath.Join(appdir.Config(), "claude-science-wsl-*.json"))
 	if len(marks) == 0 {
 		return nil
