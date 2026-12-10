@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -27,10 +29,13 @@ func TestImageWalkChecksNoPartAgain(t *testing.T) {
 		} else {
 			body = bytes.Clone(imageConversation(proto, "fake/m1", 3))
 		}
+		// a Responses body with a picture at detail original, for
+		// originalAsHigh's walk
+		orig := bytes.Replace(body, []byte(`"input_image"`), []byte(`"input_image","detail":"original"`), 1)
 		var mu sync.Mutex
 		var parts []int
 		seen := func(data []byte) {
-			if len(data) != len(body) {
+			if len(data) != len(body) && len(data) != len(orig) {
 				mu.Lock()
 				parts = append(parts, len(data))
 				mu.Unlock()
@@ -41,8 +46,16 @@ func TestImageWalkChecksNoPartAgain(t *testing.T) {
 		n := 0
 		walkImages(proto, body, func(im imageAt) (json.RawMessage, error) {
 			n += len(im.Src)
+			if proto != provider.Gemini {
+				dsInlineImage(proto, im) // reads the block's detail
+			}
 			return nil, nil
 		})
+		if proto == provider.Responses {
+			if out := originalAsHigh(orig); !bytes.Contains(out, []byte(`"detail":"high"`)) {
+				t.Errorf("responses: original not sent as high")
+			}
+		}
 		validScanned.Store(nil)
 		validHashed.Store(nil)
 		if n < 3_000_000 {
@@ -77,6 +90,46 @@ func TestDecodePartAsDecodeJSON(t *testing.T) {
 					t.Errorf("%q into %T: %v %v, want %v %v", raw, a, a, ea, b, eb)
 				}
 			}
+		}
+	}
+}
+
+// withDeepSeekFiles hashes each picture once a try and gives each block
+// its own picture's file: one sent twice gets the same file both times,
+// one at detail low is skipped by both walks and stays inline, and the
+// one after it still gets its own.
+func TestDeepSeekFilesEachBlockItsOwn(t *testing.T) {
+	s, u := dsSetup(t)
+	png3 := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nthird image"))
+	block := func(img, detail string) string {
+		return `{"type":"image_url","image_url":{"url":"data:image/png;base64,` + img + `"` + detail + `}}`
+	}
+	body := `{"model":"deepseek/deepseek-flash","stream":false,"messages":[{"role":"user","content":[` +
+		block(dsPNG1, "") + `,` + block(dsPNG2, `,"detail":"low"`) + `,` + block(png3, "") + `,` + block(dsPNG1, "") + `]}]}`
+	for turn := range 2 {
+		if code, reply := postTo(t, s, "/v1/chat/completions", body); code != 200 {
+			t.Fatalf("turn %d: %d %s", turn, code, reply)
+		}
+		var sent struct {
+			Messages []struct {
+				Content []map[string]json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		got := u.last("/v1/chat/completions")
+		if err := json.Unmarshal([]byte(got), &sent); err != nil || len(sent.Messages) != 1 || len(sent.Messages[0].Content) != 4 {
+			t.Fatalf("turn %d: sent %s (%v)", turn, got, err)
+		}
+		c := sent.Messages[0].Content
+		file := func(i int) string {
+			var id string
+			json.Unmarshal(c[i]["file_id"], &id)
+			return id
+		}
+		if file(0) == "" || file(0) != file(3) || file(2) == "" || file(2) == file(0) {
+			t.Errorf("turn %d: files %q %q %q: %s", turn, file(0), file(2), file(3), got)
+		}
+		if !strings.Contains(string(c[1]["image_url"]), dsPNG2) {
+			t.Errorf("turn %d: the low picture not inline: %s", turn, c[1]["image_url"])
 		}
 	}
 }

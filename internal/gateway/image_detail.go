@@ -33,7 +33,7 @@ func originalAsHigh(body []byte) []byte {
 	}
 	out, err := walkImages(provider.Responses, body, func(im imageAt) (json.RawMessage, error) {
 		var block map[string]json.RawMessage
-		if decodeJSON(im.Block, &block) != nil {
+		if decodePart(im.Block, &block, shareRaw) != nil {
 			return nil, nil
 		}
 		var d string
