@@ -247,8 +247,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await frames(page);
       }
       assert.equal(await page.evaluate(() => window.marks), 0, "the column grew taller and its rows were measured again");
-      // a new width is measured (the column's own: the page's is capped)
-      await page.evaluate(() => { const c = document.querySelector(".rt-reqs").parentElement; c.style.width = c.clientWidth - 40 + "px"; });
+      // a new width is measured (the column's own: the page's is capped),
+      // kept over 760px: at 760 and under its numbers go under unmeasured
+      // (max760), and beside the accounts it is ~776px wide (#9175)
+      const [was, now] = await page.evaluate(() => {
+        const c = document.querySelector(".rt-reqs").parentElement, was = c.clientWidth;
+        c.style.width = Math.max(was - 40, 770) + "px";
+        return [was, c.clientWidth];
+      });
+      assert(now < was && now > 760, `the column went from ${was}px to ${now}px`);
       await frames(page, 6);
       assert(await page.evaluate(() => window.marks) > 0, "a new width was not measured");
       assert.deepEqual(errors, []);
