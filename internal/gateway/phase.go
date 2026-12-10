@@ -99,10 +99,69 @@ func phaseOutput(output []any, done bool) bool {
 // output_item.done waits, with what comes after it, until the next item
 // that isn't reasoning (commentary) or the reply's end (final answer); a
 // reply that isn't a stream is held whole and gone through at the end.
+// An item can be added before the message before it is done (Grok adds a
+// call while its message still streams, and ends the call first), so a
+// message is commentary at once when an item after it was added already.
 type phaseTidy struct {
 	sse  bool
 	buf  []byte   // a stream's part of an event, or a whole reply
 	held [][]byte // events waiting on the first's message's phase
+	// heldAt is where the held message is in the reply
+	heldAt place
+	// added is every item added so far that isn't reasoning, in order
+	added []place
+}
+
+// place is where an output item is in a reply: its output_index (-1
+// when its event gave none) and its id.
+type place struct {
+	index int64
+	id    string
+}
+
+func placeOf(data []byte) place {
+	at := place{index: -1, id: topGet(data, "item").Get("id").String()}
+	if i := topGet(data, "output_index"); i.Type == gjson.Number {
+		at.index = i.Int()
+	}
+	return at
+}
+
+// before reports whether the item at a comes before the item at b in the
+// reply: by output_index where both have one, else by which was added
+// first. ok is false when neither says.
+func (t *phaseTidy) before(a, b place) (yes, ok bool) {
+	if a.index >= 0 && b.index >= 0 {
+		return a.index < b.index, true
+	}
+	ai, bi := -1, -1
+	for i, at := range t.added {
+		if a.id != "" && at.id == a.id && ai < 0 {
+			ai = i
+		}
+		if b.id != "" && at.id == b.id && bi < 0 {
+			bi = i
+		}
+	}
+	if ai < 0 || bi < 0 {
+		return false, false
+	}
+	return ai < bi, true
+}
+
+// addedAfter reports whether an item that isn't reasoning, after the
+// message at msg in the reply, was added already: the message is then
+// commentary, whatever comes after its done.
+func (t *phaseTidy) addedAfter(msg place) bool {
+	for _, at := range t.added {
+		if msg.id != "" && at.id == msg.id {
+			continue
+		}
+		if yes, ok := t.before(msg, at); ok && yes {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *phaseTidy) write(b []byte) []byte {
@@ -211,6 +270,20 @@ func (t *phaseTidy) event(ev []byte) []byte {
 				return t.hold(ev)
 			}
 			return append(t.release(phaseCommentary), t.event(ev)...)
+		case "response.output_item.done":
+			if !unphasedDone(data) {
+				break
+			}
+			// another message, added before the held one was done
+			at := placeOf(data)
+			if yes, ok := t.before(t.heldAt, at); ok && yes {
+				return append(t.release(phaseCommentary), t.event(ev)...)
+			}
+			if yes, ok := t.before(at, t.heldAt); ok && yes {
+				if nb, ok := phasedEvent(data, phaseCommentary); ok {
+					ev = withData(ev, nb)
+				}
+			}
 		case "response.completed":
 			return append(t.release(phaseFinal), t.ended(ev, data, true)...)
 		case "response.incomplete", "response.failed", "error":
@@ -219,10 +292,20 @@ func (t *phaseTidy) event(ev []byte) []byte {
 		return t.hold(ev)
 	}
 	switch typ {
+	case "response.output_item.added":
+		if topGet(data, "item").Get("type").String() != "reasoning" {
+			t.added = append(t.added, placeOf(data))
+		}
 	case "response.output_item.done":
-		it := topGet(data, "item")
-		if it.Get("type").String() == "message" && it.Get("role").String() != "user" && it.Get("phase").String() == "" {
-			t.held = [][]byte{append([]byte(nil), ev...)}
+		if unphasedDone(data) {
+			at := placeOf(data)
+			if t.addedAfter(at) {
+				if nb, ok := phasedEvent(data, phaseCommentary); ok {
+					return withData(ev, nb)
+				}
+				return ev
+			}
+			t.held, t.heldAt = [][]byte{append([]byte(nil), ev...)}, at
 			return nil
 		}
 	case "response.completed":
@@ -231,6 +314,13 @@ func (t *phaseTidy) event(ev []byte) []byte {
 		return t.ended(ev, data, false)
 	}
 	return ev
+}
+
+// unphasedDone reports whether an output_item.done event's item is a
+// message with no phase of its own.
+func unphasedDone(data []byte) bool {
+	it := topGet(data, "item")
+	return it.Get("type").String() == "message" && it.Get("role").String() != "user" && it.Get("phase").String() == ""
 }
 
 func (t *phaseTidy) hold(ev []byte) []byte {

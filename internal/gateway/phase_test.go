@@ -2,9 +2,11 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -222,6 +224,103 @@ func TestRelayedStreamSaysPhase(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := codexPostTo(New(), `{"model":"relay/gpt-5.4","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`)
+	if streamed, ended := phases(rec.Body.String()); rec.Code != 200 || strings.Join(streamed, ",") != "commentary" || strings.Join(ended, ",") != "commentary" {
+		t.Fatalf("%d streamed %q ended %q\n%s", rec.Code, streamed, ended, rec.Body)
+	}
+}
+
+// A call added while the message before it still streams, and done before
+// the message is (Grok's order: message added at 1, call added at 2, call
+// done, message done, completed): the message is commentary at its done,
+// not held until the end and called the answer (nb5p on Discord: Codex
+// showed Copy and Read aloud under the progress line before the call ran).
+func TestInterleavedCallMakesCommentary(t *testing.T) {
+	reply, err := os.ReadFile(grokReasonedCallFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := tidied(t, true, string(reply))
+	streamed, ended := phases(body)
+	if strings.Join(streamed, ",") != "commentary" || strings.Join(ended, ",") != "commentary" {
+		t.Fatalf("streamed %q ended %q\n%s", streamed, ended, body)
+	}
+}
+
+// The same with no output_index, as an upstream may leave it out: the
+// order the items were added in says where the message is.
+func TestInterleavedCallWithoutIndexes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		chunks []string
+		want   string
+	}{
+		{"call added after the message", []string{sse(
+			`data: {"type":"response.output_item.added","item":{"type":"message","id":"m1","role":"assistant","content":[]}}`,
+			`data: {"type":"response.output_item.added","item":{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":""}}`,
+			`data: {"type":"response.output_item.done","item":{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":"{}"}}`,
+			`data: {"type":"response.output_item.done","item":{"type":"message","id":"m1","role":"assistant","content":[]}}`,
+			evDone)}, "commentary"},
+		{"call added before the message", []string{sse(
+			`data: {"type":"response.output_item.added","item":{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":""}}`,
+			`data: {"type":"response.output_item.added","item":{"type":"message","id":"m1","role":"assistant","content":[]}}`,
+			`data: {"type":"response.output_item.done","item":{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":"{}"}}`,
+			`data: {"type":"response.output_item.done","item":{"type":"message","id":"m1","role":"assistant","content":[]}}`,
+			evDone)}, "final_answer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := tidied(t, true, tc.chunks...)
+			if streamed, _ := phases(body); strings.Join(streamed, ",") != tc.want {
+				t.Fatalf("streamed %q, want %q\n%s", streamed, tc.want, body)
+			}
+		})
+	}
+}
+
+// Two messages added before either is done: each gets its phase by where
+// it is in the reply, whichever is done first.
+func TestInterleavedMessages(t *testing.T) {
+	add := func(i int, id string) string {
+		return fmt.Sprintf(`data: {"type":"response.output_item.added","output_index":%d,"item":{"type":"message","id":%q,"role":"assistant","content":[]}}`, i, id)
+	}
+	done := func(i int, id string) string {
+		return fmt.Sprintf(`data: {"type":"response.output_item.done","output_index":%d,"item":{"type":"message","id":%q,"role":"assistant","content":[{"type":"output_text","text":%q}]}}`, i, id, id)
+	}
+	for _, tc := range []struct {
+		name   string
+		chunks []string
+		want   string // phases in the order the dones came
+	}{
+		{"first done first", []string{sse(add(0, "a"), add(1, "b"), done(0, "a"), done(1, "b"), evDone)}, "commentary,final_answer"},
+		{"last done first", []string{sse(add(0, "a"), add(1, "b"), done(1, "b"), done(0, "a"), evDone)}, "final_answer,commentary"},
+		{"last done first, no adds seen", []string{sse(done(1, "b"), done(0, "a"), evDone)}, "final_answer,commentary"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := tidied(t, true, tc.chunks...)
+			if streamed, _ := phases(body); strings.Join(streamed, ",") != tc.want {
+				t.Fatalf("streamed %q, want %q\n%s", streamed, tc.want, body)
+			}
+		})
+	}
+}
+
+// Through the gateway, as Codex gets it: Grok's real reply relayed from a
+// Responses provider.
+func TestRelayedInterleavedCallSaysCommentary(t *testing.T) {
+	fresh(t)
+	reply, err := os.ReadFile(grokReasonedCallFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write(reply)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"grok-4.6-build"}, Responses: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	rec := codexPostTo(New(), `{"model":"relay/grok-4.6-build","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`)
 	if streamed, ended := phases(rec.Body.String()); rec.Code != 200 || strings.Join(streamed, ",") != "commentary" || strings.Join(ended, ",") != "commentary" {
 		t.Fatalf("%d streamed %q ended %q\n%s", rec.Code, streamed, ended, rec.Body)
 	}
