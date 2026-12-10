@@ -11,7 +11,14 @@ package agent
 //	                                 models, kept as given, are the ones Alma offers; a model's
 //	                                 capabilityOverrides, when sent, take the place of the ones it had
 //	GET  /api/settings, PUT it back  the whole settings; chat.defaultModel is "<providerId>:<model>",
-//	                                 imageGen.model the same ("" for Auto)
+//	                                 imageGen.model the same ("" for Auto), memory.embeddingModel
+//	                                 too ("" or none for Alma's own); keys left out keep their value
+//	GET  /api/providers/:id/models   {"models":[{"id","name","capabilities"},…]}: every one of
+//	                                 availableModels, with its capabilityOverrides laid over; Settings ›
+//	                                 Memory's embedding model picker lists those whose capabilities say
+//	                                 "embedding": true (or whose id reads as one), and an openai
+//	                                 provider with none of them OpenAI's three names in their place
+//	                                 (EmbeddingModelSelector.tsx; settings_memory_embed.go natively)
 //
 // magpie is one provider there, named magpie, of type openai at the
 // gateway's /v1, under the id of Alma's own Magpie preset (almaPresetID);
@@ -346,7 +353,26 @@ func almaModels() (ids []string, known []map[string]any) {
 			known = append(known, map[string]any{"id": d, "name": name, "capabilityOverrides": map[string]any{"imageOutput": true}})
 		}
 	}
-	return ids, known
+	return ids, append(known, almaEmbedders(ids, known)...)
+}
+
+// almaEmbedders are the embedding models magpie serves on /v1/embeddings
+// (gateway.EmbeddingModelsFor), as Alma's provider lists them: in
+// availableModels alone, said to embed, so Settings › Memory offers them
+// and no chat picker does. Alma's picker found none on magpie's provider
+// and offered OpenAI's three names in their place, which magpie doesn't
+// serve (南京最清纯 on Discord). Alma sends the model picked to the
+// provider's baseURL + /embeddings, the gateway's. One already listed
+// (ids or known) isn't listed twice.
+func almaEmbedders(ids []string, known []map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, m := range gateway.EmbeddingModelsFor("alma") {
+		if slices.Contains(ids, m.ID) || slices.ContainsFunc(known, func(k map[string]any) bool { return k["id"] == m.ID }) {
+			continue
+		}
+		out = append(out, map[string]any{"id": m.ID, "name": m.Name, "capabilityOverrides": map[string]any{"embedding": true}})
+	}
+	return out
 }
 
 // almaLevels are the reasoning levels Alma knows, in its order: its own
@@ -401,9 +427,9 @@ func almaCaps(m catalog.Model) map[string]any {
 
 // almaUserFirst are the overrides whose value a model already has in Alma
 // is kept over magpie's: magpie never wrote them before saying so, so one
-// there is the user's own (Model Options › Tool Calling), and magpie only
-// fills it in where it is missing.
-var almaUserFirst = []string{"functionCalling"}
+// there is the user's own (Model Options › Tool Calling, Embedding), and
+// magpie only fills it in where it is missing.
+var almaUserFirst = []string{"functionCalling", "embedding"}
 
 // almaWithOverrides is known with each model's overrides laid over the ones
 // it has in Alma: the overrides sent take the place of a model's, so one
@@ -713,6 +739,30 @@ func almaSetImage(pid string, fill bool) error {
 	return almaPutImage(s, want)
 }
 
+// almaEmbed is Alma's memory embedding model, "" for Alma's own.
+func almaEmbed(s map[string]any) string {
+	mem, _ := s["memory"].(map[string]any)
+	v, _ := mem["embeddingModel"].(string)
+	return v
+}
+
+// almaUnsetEmbed puts Alma's memory embedding model back to its own when
+// it is one of provider pid's, the rest of the settings as they were.
+// "" is how Alma's own picker says its default (saveEmbeddingModel); a
+// key left out of the PUT keeps its value there. With the provider gone
+// or off, Alma would send the model's id to another provider of its own.
+func almaUnsetEmbed(pid string) error {
+	s, err := almaSettings()
+	if err != nil {
+		return err
+	}
+	if p, _, _ := strings.Cut(almaEmbed(s), ":"); p != pid {
+		return nil
+	}
+	s["memory"].(map[string]any)["embeddingModel"] = ""
+	return almaDo("PUT", "/api/settings", s, nil)
+}
+
 // almaPutImage sets imageGen.model to v, the rest of the settings put
 // back as they were.
 func almaPutImage(s map[string]any, v string) error {
@@ -797,14 +847,22 @@ func almaSet(v string) (err error) {
 		if !almaMade(p) {
 			// the user's own Magpie in Alma (its preset, set up there
 			// first): Alma no longer starts on it, and it stays, as it
-			// was before magpie used it
+			// was before magpie used it, with an embedding model on it
+			// left as the user picked it while it stays on
 			if stashShared()[almaWasOff] == p.ID {
+				if err := almaUnsetEmbed(p.ID); err != nil {
+					return err
+				}
 				if err := almaDo("PUT", "/api/providers/"+p.ID, map[string]any{"enabled": false}, nil); err != nil {
 					return err
 				}
 				forget(almaWasOff)
 			}
 			return nil
+		}
+		// a memory embedding model of magpie's goes back to Alma's own
+		if err := almaUnsetEmbed(p.ID); err != nil {
+			return err
 		}
 		return almaDo("DELETE", "/api/providers/"+p.ID, nil, nil)
 	}

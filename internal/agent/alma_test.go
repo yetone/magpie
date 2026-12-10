@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,8 +60,11 @@ func (f *fakeAlma) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/settings" && r.Method == "GET":
 		reply(200, f.settings)
 	case r.URL.Path == "/api/settings" && r.Method == "PUT":
-		f.settings = body
-		reply(200, body)
+		// as Alma (deepMerge in its server.ts): a key left out keeps its
+		// value, so a setting is cleared by a value, never by leaving it
+		// out
+		f.settings = almaDeepMerge(f.settings, body)
+		reply(200, f.settings)
 	case r.URL.Path == "/api/models":
 		var out []map[string]any
 		for _, p := range f.providers {
@@ -136,6 +142,25 @@ func (f *fakeAlma) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// almaDeepMerge is Alma's settings merge: an object in both is merged,
+// anything else in source takes target's place.
+func almaDeepMerge(target, source map[string]any) map[string]any {
+	out := maps.Clone(target)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for k, v := range source {
+		sv, sok := v.(map[string]any)
+		tv, tok := out[k].(map[string]any)
+		if sok && tok && sv != nil && tv != nil {
+			out[k] = almaDeepMerge(tv, sv)
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // startAlma serves a fake Alma, with a provider of the user's and settings
@@ -912,5 +937,123 @@ func TestAlmaMagpieOnAServer(t *testing.T) {
 	}
 	if p := almaMagpie([]almaProvider{{ID: "x", Name: magpieID, Type: "openai", BaseURL: "http://127.0.0.1:1/v1"}}); p == nil {
 		t.Fatal("magpie's own provider at an old local port not found, to be pointed back")
+	}
+}
+
+// 南京最清纯 on Discord: Alma's embedding model picker (Settings ›
+// Memory) offered OpenAI's three names on magpie's provider, which magpie
+// doesn't serve, and none of the Qwen (China) embedding models magpie
+// does. Wired, magpie's provider lists each embedding model /v1/embeddings
+// serves among its availableModels, said to embed, and none in its chat
+// models; one unticked in its editor is left out; an embedding override
+// the user set in Alma stays theirs; and switched off, an embedding model
+// of magpie's picked in Alma goes back to Alma's own.
+func TestAlmaEmbeddingModels(t *testing.T) {
+	syncHome(t)
+	// DashScope's compatible-mode /models with the reporter's ids
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"object":"list","data":[`+
+			`{"id":"qwen3.7-max","object":"model"},`+
+			`{"id":"text-embedding-v4","object":"model"},`+
+			`{"id":"qwen3.7-text-embedding-flash","object":"model"}]}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "qw", Name: "Qwen (China)", Key: "k", Chat: up.URL + "/v1", Models: []string{"qwen3.7-max"},
+		HiddenAPIModels: []string{"qwen3.7-text-embedding-flash"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := provider.Find("qw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	const embed, unticked = "qw/text-embedding-v4", "qw/qwen3.7-text-embedding-flash"
+
+	f := startAlma(t)
+	a := alma()
+	if err := os.MkdirAll(a.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("model", "magpie/qw/qwen3.7-max"); err != nil {
+		t.Fatal(err)
+	}
+	mine := func() map[string]any {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, q := range f.providers {
+			if q["name"] == "magpie" {
+				return q
+			}
+		}
+		t.Fatalf("no magpie in Alma: %v", f.providers)
+		return nil
+	}
+	listed := func(id string) map[string]any {
+		for _, m := range mine()["availableModels"].([]any) {
+			if o := m.(map[string]any); o["id"] == id {
+				return o
+			}
+		}
+		return nil
+	}
+	p0 := mine()
+	pid := p0["id"].(string)
+	o := listed(embed)
+	if c, _ := o["capabilityOverrides"].(map[string]any); o == nil || c["embedding"] != true || o["name"] == "" {
+		t.Fatalf("%s on magpie's provider: %v (availableModels %v)", embed, o, p0["availableModels"])
+	}
+	if slices.Contains(p0["models"].([]any), any(embed)) {
+		t.Fatalf("an embedding model among Alma's chat models: %v", p0["models"])
+	}
+	if o := listed(unticked); o != nil {
+		t.Fatalf("an unticked embedding model listed: %v", o)
+	}
+
+	// the user said in Alma it doesn't embed: theirs, kept by a Sync
+	o = listed(embed)
+	f.mu.Lock()
+	o["capabilityOverrides"] = map[string]any{"embedding": false}
+	p0["models"] = []any{"few"} // so the Sync writes the list again
+	f.mu.Unlock()
+	f.takeWrites()
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.takeWrites(); !slices.Contains(w, "PUT /api/providers/"+pid+"/models") {
+		t.Fatalf("sync wrote %v", w)
+	}
+	if c, _ := listed(embed)["capabilityOverrides"].(map[string]any); c["embedding"] != false {
+		t.Fatalf("the user's own embedding override written over: %v", listed(embed))
+	}
+
+	// picked for Alma's memory, then magpie switched off: back to Alma's
+	// own, the rest of memory's settings as they were
+	f.mu.Lock()
+	f.settings["memory"].(map[string]any)["embeddingModel"] = pid + ":" + embed
+	f.mu.Unlock()
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	mem := f.settings["memory"].(map[string]any)
+	if mem["embeddingModel"] != "" || mem["enabled"] != true {
+		t.Fatalf("memory after off: %v", mem)
+	}
+
+	// one of the user's own providers stays picked
+	if err := a.Apply("model", "magpie/qw/qwen3.7-max"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	mem["embeddingModel"] = "own:text-embedding-3-small"
+	f.settings["memory"] = mem
+	f.mu.Unlock()
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.settings["memory"].(map[string]any)["embeddingModel"]; v != "own:text-embedding-3-small" {
+		t.Fatalf("the user's own embedding model after off: %v", v)
 	}
 }

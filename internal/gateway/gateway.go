@@ -2212,10 +2212,7 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
-		for _, m := range servedModels(p, kind) {
-			if _, off := modelOff(p, m.ID, p.ID+"/"+m.ID); off || p.APIModelHidden(m.ID) {
-				continue
-			}
+		for _, m := range apiListed(p, kind) {
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {
 				continue
 			}
@@ -2253,6 +2250,58 @@ func servedModels(p provider.Provider, kind string) []catalog.Model {
 		if m.Serves == kind {
 			out = append(out, m)
 		}
+	}
+	return out
+}
+
+// apiListed are p's models of kind's API that lists of them show
+// (servedModels): less those disabled in magpie and those unticked in
+// p's editor (provider.HiddenAPIModels), which are still served when
+// named.
+func apiListed(p provider.Provider, kind string) []catalog.Model {
+	return slices.DeleteFunc(servedModels(p, kind), func(m catalog.Model) bool {
+		_, off := modelOff(p, m.ID, p.ID+"/"+m.ID)
+		return off || p.APIModelHidden(m.ID)
+	})
+}
+
+// EmbeddingModel is one of the embedding models magpie serves, as an
+// agent's config is given it.
+type EmbeddingModel struct {
+	ID   string // provider/model, what /v1/embeddings takes as model
+	Name string // as the agent's list names its chat models (provider.LabelsFor)
+}
+
+// EmbeddingModelsFor are the embedding models /v1/models?kind=embedding
+// lists (apiListed of every provider switched on), each named as the
+// agent of that id's list names a chat model: "text-embedding-v4 · Qwen
+// (China)", the name the user gave it, or with Model IDs as names its id.
+func EmbeddingModelsFor(agent string) []EmbeddingModel {
+	names := provider.HeldSettings().ModelNames
+	var es []provider.Entry
+	for _, p := range provider.All() {
+		if !p.On() || p.DecideOnly() {
+			continue
+		}
+		for _, m := range apiListed(p, catalog.ServesEmbedding) {
+			ref := p.ID + "/" + m.ID
+			if slices.ContainsFunc(es, func(e provider.Entry) bool { return e.ID == ref }) {
+				continue
+			}
+			e := provider.Entry{ID: ref, Model: m.ID, Name: cmp.Or(m.Name, m.ID), Plain: m.Plain, By: m.By, Provider: &p}
+			if n, ok := names[ref]; ok && n != "" {
+				e.Name, e.Default = n, e.Name
+			}
+			es = append(es, e)
+		}
+	}
+	if len(es) == 0 {
+		return nil
+	}
+	labels := provider.LabelsFor(agent, es)
+	out := make([]EmbeddingModel, len(es))
+	for i, e := range es {
+		out[i] = EmbeddingModel{ID: e.ID, Name: labels[i]}
 	}
 	return out
 }
