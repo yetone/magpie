@@ -820,6 +820,57 @@ func TestRouterRulesLibraryFolder(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.336 has built-in skills a command can't shadow (ship,
+// as ship-local too, steward, computer-use) and drops a command file of
+// such a name with a warning at every start (#8902). The router keeps
+// those skills listed, and writes no stub Claude Code won't load.
+func TestSkillRouterSkipsClaudeBuiltinCommands(t *testing.T) {
+	h := sandbox(t)
+	src := filepath.Join(h, "src")
+	names := []string{"pdf", "ship", "steward", "ship-local", "computer-use"}
+	for _, n := range names {
+		skill(t, filepath.Join(src, n), n, "Use the "+n+" skill")
+	}
+	ok(t)(InstallSkills(src, names, []string{"claude"}))
+	ok(t)(SetSkillRouter(true))
+	cmds := filepath.Join(h, ".claude", "commands")
+	for _, n := range names[1:] {
+		if _, err := os.Stat(filepath.Join(cmds, n+".md")); !os.IsNotExist(err) {
+			t.Errorf("Claude Code's built-in /%s has a router command stub", n)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cmds, "pdf.md")); err != nil {
+		t.Errorf("an ordinary routed skill has no command stub: %v", err)
+	}
+	md := read(t, filepath.Join(h, ".claude", "skills", RouterSkill, "SKILL.md"))
+	for _, n := range names {
+		if !strings.Contains(md, "## "+n) {
+			t.Errorf("the router no longer lists %s:\n%s", n, md)
+		}
+	}
+
+	// A stub written before this guard is taken out on the next sync,
+	// rather than kept on magpie's record and written back.
+	old := filepath.Join(cmds, "ship.md")
+	body := []byte("old magpie stub\n")
+	write(t, old, string(body))
+	l := loaded(t)
+	l.Applied["claude"].RouterCommands = append(l.Applied["claude"].RouterCommands,
+		SubagentFile{Name: "ship", Path: old, Hash: subagentHash(body)})
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+	ok(t)(Sync())
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old built-in-name stub stayed after sync: %v", err)
+	}
+	for _, f := range loaded(t).Applied["claude"].RouterCommands {
+		if f.Path == old {
+			t.Error("the old built-in-name stub is still on magpie's record")
+		}
+	}
+}
+
 // With the router on, a skill it lists is still a /name of Claude Code's
 // (RoyShen on X): a slash command in its commands folder that reads the
 // skill's SKILL.md, said disable-model-invocation so it stays out of the

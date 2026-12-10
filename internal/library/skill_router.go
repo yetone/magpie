@@ -604,6 +604,13 @@ func routedAt(dir, skills, name, n string) string {
 	return skillDir(n)
 }
 
+// claudeReserved are the names of Claude Code's built-in skills that a
+// command can't shadow (cannotBeShadowed in 2.1.337's source): ship
+// (registered as ship-local), steward, and computer-use where it is set
+// up. A command file of one of those names is dropped, and Claude Code
+// warns of it at every start (#8902).
+var claudeReserved = map[string]bool{"ship": true, "ship-local": true, "steward": true, "computer-use": true}
+
 // routerCommands keeps each routed skill a /name of Claude Code's (RoyShen
 // on X: with the router on, / no longer picked a skill). For each one it
 // writes a slash command, <claude dir>/commands/<name>.md, that has the
@@ -616,7 +623,9 @@ func routedAt(dir, skills, name, n string) string {
 // Kimi Code read too, and which would give them every description again.
 // What magpie wrote is recorded as a command's is (Applied.RouterCommands,
 // syncOwnFiles); a library command or a file of the user's by that name
-// stays, and that skill gets none. Other agents: none.
+// stays, and that skill gets none. A name Claude Code keeps for its own
+// (claudeReserved) gets none either, and that skill stays in the router
+// without a stub (#8902). Other agents: none.
 func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, res *Result) {
 	if len(routed) == 0 && len(a.RouterCommands) == 0 {
 		return
@@ -634,6 +643,9 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 		rdir := routerDir(t.Skills)
 		for _, n := range slices.Sorted(maps.Keys(routed)) {
 			if strings.ContainsAny(n, `:/\`) {
+				continue
+			}
+			if claudeReserved[strings.ToLower(n)] {
 				continue
 			}
 			if c := l.command(n); c != nil && slices.Contains(c.Agents, t.Agent.ID) {
