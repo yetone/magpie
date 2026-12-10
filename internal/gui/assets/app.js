@@ -9288,11 +9288,15 @@ function openModal(content, quiet) {
   // Keep focus through a redraw of an open editor.
   const active = d.contains(document.activeElement) ? document.activeElement : null;
   const focusID = active?.id;
-  const focusLabel = active?.getAttribute("aria-label");
-  const focusIndex = active ? [...d.querySelectorAll("input, textarea, select, button")].indexOf(active) : -1;
-  // several alike (each account's Refresh this card): the same one of them
-  const labelled = (n) => [...n.querySelectorAll("[aria-label]")].filter((element) => element.getAttribute("aria-label") === focusLabel);
-  const focusNth = focusLabel ? labelled(d).indexOf(active) : -1;
+  // found again by what it is and says, its aria-label or its label's
+  // words: the same one of several alike (each account's Refresh this
+  // card); by its place among the controls only when none is, since a
+  // block gone above it moves that place (the tick under switch-only gave
+  // the focus and the hold to Import accounts below it, #6645)
+  const ctl = "input, textarea, select, button";
+  const said = (n) => n.tagName + n.type + (n.getAttribute("aria-label") ?? (n.closest("label") || n).textContent);
+  const me = active && said(active), alike = (n) => [...n.querySelectorAll(ctl + ", [aria-label]")].filter((c) => said(c) == me);
+  const focusIndex = active ? [...d.querySelectorAll(ctl)].indexOf(active) : -1, focusNth = alike(d).indexOf(active);
   const held = !fresh && d.contains(modalHold.at) ? modalHold.at : null;
   if (fresh) modalReturnFocus = document.activeElement;
   d.replaceChildren(content);
@@ -9306,8 +9310,8 @@ function openModal(content, quiet) {
   if (fresh) modalBackground(true);
   if (fresh) markModalSaved();
   const focus = focusID && content.querySelector("#" + CSS.escape(focusID))
-    || focusLabel && labelled(content)[Math.max(0, focusNth)]
-    || focusIndex >= 0 && content.querySelectorAll("input, textarea, select, button")[focusIndex];
+    || alike(content)[focusNth]
+    || content.querySelectorAll(ctl)[focusIndex];
   // the focus given back is not a press: what was pressed stays held, by
   // the element a redraw put back or by the focused copy of it
   const copy = held && (content.contains(held) ? held : held === active && focus) || null;

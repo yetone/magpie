@@ -4,8 +4,8 @@
 // them. It shows with one account too: what it stops is magpie serving
 // them, not a switch between them. Ticking it posts provider/switchonly,
 // and the redraw keeps it ticked; unticking posts it off. The page doesn't
-// move. In English, Chinese, Japanese and German, Chromium and WebKit, at
-// 1100 and 420 wide.
+// move, and the focus stays on the tick (#6645). In English, Chinese,
+// Japanese and German, Chromium and WebKit, at 1100 and 420 wide.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -97,10 +97,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(box.x >= 0 && box.x + box.width <= width, `the tick fits across ${width}`);
         const scrollers = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop).concat(document.scrollingElement.scrollTop));
         const before = await scrollers();
+        // what has the focus: the tick, or a control by its class and words
+        // (WebKit doesn't focus a box it ticks, so the focus stays put)
+        const focused = () => page.evaluate(() => { const a = document.activeElement; return a.closest(".switch-only") ? "tick" : a.tagName + "." + a.className + " " + (a.getAttribute("aria-label") || a.textContent.trim()); });
+        const focused0 = await focused();
         await only.locator("input").click();
         await page.waitForFunction(() => document.querySelector(".editor .accts .switch-only input")?.checked === true);
         assert.deepEqual(posts, [{ id: "claude", switchOnly: true }]);
+        // the tick takes "Claude Code runs as" away above it: the redraw
+        // gives the focus back to the tick, not to the control that now
+        // sits at its old place among them (Import accounts…), and holds
+        // nothing else where the tick was (#6645); after the frames a hold
+        // may wait for
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         assert.deepEqual(await scrollers(), before, "the page doesn't move");
+        assert.ok([focused0, "tick"].includes(await focused()), `the focus stays where it was (${focused0}) or on the tick, not on ${await focused()}`);
         await page.locator(".editor .accts .switch-only input").click();
         await page.waitForFunction(() => document.querySelector(".editor .accts .switch-only input")?.checked === false);
         assert.deepEqual(posts, [{ id: "claude", switchOnly: true }, { id: "claude", switchOnly: false }]);
