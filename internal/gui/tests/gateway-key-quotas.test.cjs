@@ -31,15 +31,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#gatewayKeys .acc[data-key]").last().waitFor();
         const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
         const badge = (id) => row(id).getByRole("button", { name: w.label, exact: true });
+        // The list is drawn again after its rows are up (the page's
+        // settings come in later and draw the page again), and a locator's
+        // evaluate or boundingBox finds the badge first and reads it
+        // second: one drawn away in between reads opacity '' and no box
+        // (#9625). What is read of the layout is read in one step.
+        const look = (id) => page.evaluate((id) => {
+          const r = document.querySelector(`#gatewayKeys .acc[data-key="${id}"]`), b = r?.querySelector(".key-quotas");
+          const box = (e) => { const { x, width } = e.getBoundingClientRect(); return { x, width }; };
+          return b && { opacity: getComputedStyle(b).opacity, box: box(b), row: box(r) };
+        }, id);
         // on: said always, not only on hover
         await page.mouse.move(0, 0);
         assert.equal((await badge("server").textContent()).trim(), w.on);
         assert.equal(await badge("server").getAttribute("aria-pressed"), "true");
-        assert.equal(await badge("server").evaluate((b) => getComputedStyle(b).opacity), "1");
-        assert.ok((await badge("server").boundingBox()).width > 0, "an on badge is hidden");
+        const on = await look("server");
+        assert.equal(on.opacity, "1");
+        assert.ok(on.box.width > 0, "an on badge is hidden");
         // off: on hover only
         assert.equal(await badge("work").getAttribute("aria-pressed"), "false");
-        assert.equal(await badge("work").evaluate((b) => getComputedStyle(b).opacity), "0");
+        assert.equal((await look("work")).opacity, "0");
         const view = page.locator("#view-gateway");
         const scrolled = async () => [await view.evaluate((v) => v.scrollTop), await page.evaluate(() => window.scrollY)];
         const before = await scrolled();
@@ -57,11 +68,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the row still fits: nothing runs past the window's edge
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert.ok(over <= 0, `the page scrolls sideways by ${over}px`);
-        const rowBox = await row("server").boundingBox(), b = await badge("server").boundingBox();
+        const { box: b, row: rowBox } = await look("server");
         await row("server").hover();
         assert.ok(b.x >= rowBox.x && b.x + b.width <= rowBox.x + rowBox.width + 1, "the badge runs out of its row");
         assert.equal(await page.locator("select").count(), 0, "no native select");
-        const lefts = await page.locator("#gatewayKeys .key-quotas").evaluateAll((els) => els.map((e) => getComputedStyle(e).borderLeftStyle));
+        const lefts = await page.evaluate(() => [...document.querySelectorAll("#gatewayKeys .key-quotas")].map((e) => getComputedStyle(e).borderLeftStyle));
         assert(lefts.every((s) => s === "none"), "a coloured left border");
         assert.deepEqual(errors, []);
       });
