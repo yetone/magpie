@@ -52,28 +52,45 @@ func KeepCurrent(ctx context.Context) {
 
 // keepOnce updates magpie's download when a newer release is out, and says
 // what it did ("" for nothing). The version an earlier look replaced goes
-// first: no run has been started on it since then.
+// first: no run has been started on it since then. A download that doesn't
+// load the helper's tap (preload.go: Claude Code 2.1.339 and later, #9445)
+// is listed and replaced by the newest that does, and a newer release that
+// doesn't is listed, removed and never downloaded again.
 func keepOnce(ctx context.Context) (string, error) {
 	path, v := Downloaded()
 	if path == "" || keep.own() != "" || os.Getenv("DISABLE_AUTOUPDATER") != "" {
 		return "", nil
 	}
 	prune(v)
+	bad := false
+	if loads, known := loadsPreload(path); known && !loads {
+		refuse(v)
+		bad = true
+	}
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	r, err := keep.latest(lctx)
 	cancel()
 	if err != nil {
 		return "", err
 	}
-	if !newer(r.Version, v) {
+	if r.Version == v || !bad && !newer(r.Version, v) {
 		return "", nil
 	}
 	// no bound on the whole: a slow download still moving finishes, and
 	// one that stops sending is ended by downloadStall (#5572). The old
 	// version stays until the next look: a run being started now may have
 	// been handed its path
-	if _, err := install(ctx, r, nil); err != nil {
+	if _, err := installLoading(ctx, r, nil); err != nil {
 		return "", fmt.Errorf("Claude Code %s: %w", r.Version, err)
+	}
+	_, now := Downloaded()
+	switch {
+	case bad && now == v:
+		return fmt.Sprintf("Claude Code: magpie's download %s doesn't load magpie's tap (#9445), and no release that does could be had, so its replies come whole", v), nil
+	case bad:
+		return fmt.Sprintf("Claude Code: magpie's download %s doesn't load magpie's tap (#9445), so its replies came whole and safeguards weren't set; it was replaced by %s", v, now), nil
+	case now != r.Version:
+		return fmt.Sprintf("Claude Code: %s doesn't load magpie's tap (#9445), so magpie's download stays at %s", r.Version, now), nil
 	}
 	return fmt.Sprintf("Claude Code: magpie's download updated from %s to %s", v, r.Version), nil
 }

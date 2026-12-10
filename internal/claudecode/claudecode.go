@@ -10,7 +10,8 @@
 // ~/.claude for an uninstall's leftover while it is here (agent's
 // cliHeld). While magpie serves, it
 // keeps that download at the newest release (KeepCurrent), as Claude
-// Code's own updater would, which magpie's runs turn off.
+// Code's own updater would, which magpie's runs turn off, passing over a
+// release that doesn't load the helper's tap (preload.go).
 package claudecode
 
 import (
@@ -21,11 +22,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,12 +58,16 @@ func exeName(goos string) string {
 var versionRe = lazyre.New(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 
 // Downloaded is the Claude Code magpie downloaded and its version, or ""
-// when there is none: the newest of Root's versions that has the binary.
+// when there is none: the newest of Root's versions that has the binary,
+// passing over one that doesn't load the helper's tap (preload.go) while
+// one that does is here.
 func Downloaded() (path, version string) {
 	ents, err := os.ReadDir(Root())
 	if err != nil {
 		return "", ""
 	}
+	no := refused()
+	var anyPath, anyVersion string
 	for _, e := range ents {
 		v := e.Name()
 		if !e.IsDir() || !versionRe.MatchString(v) {
@@ -70,9 +77,19 @@ func Downloaded() (path, version string) {
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
 			continue
 		}
+		if anyVersion == "" || newer(v, anyVersion) {
+			anyPath, anyVersion = p, v
+		}
+		if slices.Contains(no, v) {
+			continue
+		}
 		if version == "" || newer(v, version) {
 			path, version = p, v
 		}
+	}
+	if path == "" {
+		// none loads it: replies are told whole, but they are told
+		return anyPath, anyVersion
 	}
 	return path, version
 }
@@ -137,7 +154,9 @@ type Release struct {
 }
 
 // Latest asks for the newest release (the "latest" channel, Claude Code's
-// own default) and its build for this machine.
+// own default) and its build for this machine. A release found not to load
+// the helper's tap (preload.go) gives way to lastLoading, the newest known
+// to.
 func Latest(ctx context.Context) (Release, error) {
 	return latest(ctx, runtime.GOOS, runtime.GOARCH, libc.Musl())
 }
@@ -156,7 +175,15 @@ func latest(ctx context.Context, goos, goarch string, musl bool) (Release, error
 		// an HTML page in its place: a region downloads.claude.ai doesn't serve
 		return Release{}, fmt.Errorf("%s/latest didn't name a version (got %q): downloads.claude.ai may not be reachable from here", Base, short(v))
 	}
-	b, err = get(ctx, Base+"/"+v+"/manifest.json", 1<<20)
+	if no := refused(); slices.Contains(no, v) && !slices.Contains(no, lastLoading) && newer(v, lastLoading) {
+		v = lastLoading
+	}
+	return releaseOf(ctx, v, platform, goos)
+}
+
+// releaseOf is release v's build for platform, as its manifest names it.
+func releaseOf(ctx context.Context, v, platform, goos string) (Release, error) {
+	b, err := get(ctx, Base+"/"+v+"/manifest.json", 1<<20)
 	if err != nil {
 		return Release{}, err
 	}
@@ -220,13 +247,54 @@ func get(ctx context.Context, url string, limit int64) ([]byte, error) {
 // Install downloads r into Root, checks its size and SHA-256 against the
 // manifest's, and keeps it as the Claude Code magpie runs when the machine
 // has none of its own; the versions downloaded before are removed. progress,
-// when set, is told the bytes so far. It returns the binary's path.
+// when set, is told the bytes so far. It returns the binary's path: of
+// lastLoading's in r's place when r doesn't load the helper's tap
+// (installLoading).
 func Install(ctx context.Context, r Release, progress func(done int64)) (string, error) {
-	exe, err := install(ctx, r, progress)
+	exe, err := installLoading(ctx, r, progress)
 	if err == nil {
-		prune(r.Version)
+		prune(filepath.Base(filepath.Dir(exe)))
 	}
 	return exe, err
+}
+
+// installLoading is install, then asks the build whether it loads the
+// helper's tap (preload.go). One that doesn't is listed, and Latest's
+// release, which is then lastLoading, is installed in its place and r's
+// removed. Where that can't be had, r's stays: it runs, its replies told
+// whole.
+func installLoading(ctx context.Context, r Release, progress func(done int64)) (string, error) {
+	exe, err := install(ctx, r, progress)
+	if err != nil {
+		return "", err
+	}
+	if loads, known := loadsPreload(exe); loads || !known {
+		return exe, nil
+	}
+	refuse(r.Version)
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	b, err := keep.latest(lctx)
+	cancel()
+	if err != nil {
+		log.Printf("Claude Code %s doesn't load magpie's tap (#9445), so its replies are told whole; the release before it couldn't be found: %v", r.Version, err)
+		return exe, nil
+	}
+	if b.Version == r.Version {
+		return exe, nil
+	}
+	held := filepath.Join(Root(), b.Version, exeName(runtime.GOOS))
+	if st, err := os.Stat(held); err != nil || st.IsDir() {
+		if held, err = install(ctx, b, progress); err != nil {
+			log.Printf("Claude Code %s doesn't load magpie's tap (#9445), so its replies are told whole; %s couldn't be downloaded in its place: %v", r.Version, b.Version, err)
+			return exe, nil
+		}
+	}
+	if loads, known := loadsPreload(held); known && !loads {
+		refuse(b.Version)
+		return exe, nil
+	}
+	_ = os.RemoveAll(filepath.Dir(exe))
+	return held, nil
 }
 
 // install is Install without removing the versions before it.

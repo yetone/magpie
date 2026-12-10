@@ -32,6 +32,25 @@ magpie downloaded none, when the machine has its own `claude`, or when
 download stayed at its first version across image updates). A failed look
 keeps the download as it is and is logged.
 
+Each build magpie downloads is asked whether it loads the helper's tap
+(`internal/claudecode/preload.go`): it is run with `--version` and
+`BUN_OPTIONS=--preload <script>`, the script printing a word of its own
+and exiting, so a build that loads it never starts. Claude Code 2.1.339
+to 2.1.341 ignore `BUN_OPTIONS` (#9445), so with them every reply was
+told whole once it ended (a remote user's first token went from 3.2s to
+7.7s at the median and 20.1s at p90, the whole reply at once) and the
+safeguards weren't set. A build that doesn't load it is listed in
+`<cache>/claude-code/no-preload`, and `lastLoading` (2.1.337, the newest
+that does) is downloaded in its place: by `KeepCurrent`, for a download
+already on such a build or a newer release that is one, and by `Install`
+(`magpie claude-code install`, the sign-in's offer). `Latest` names
+`lastLoading` while the latest release is listed, so a listed release is
+downloaded once, and `Downloaded` passes over a listed version while one
+that loads the tap is there. A later release that loads it again is
+taken as before. A probe that couldn't run, or took over 30s, changes
+nothing. The machine's own Claude Code is not held back: it updates
+itself, and one on 2.1.339 or later still tells replies whole (#9445).
+
 When the machine has more than one `claude` (`proc.FindTools`: every
 folder of PATH, then where installers put it), `claudecode.Own` runs the
 newest: an old npm install first on PATH and the one `claude update`
@@ -538,8 +557,9 @@ reply told this way has no words or thinking: the model's text before
 its call is lost to the client.
 
 Such a reply is told before anything in the transcript says what its
-message cost, and with no tap (Claude Code 2.1.339 and later ignore
-`--preload`, #9445) nothing else did: it went out with no usage, so the
+message cost, and with no tap (Claude Code 2.1.339 to 2.1.341 ignore
+`--preload`, #9445; magpie's own download is held at 2.1.337 for it,
+see "Which Claude Code runs") nothing else did: it went out with no usage, so the
 Requests list showed no tokens, cache or cost, New-API counted the
 prompt itself, and the message's counts came a reply later as that
 reply's `Deferred` (ZoeCats on Discord). Claude Code's status line says

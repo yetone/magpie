@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -350,6 +351,12 @@ func installClaudeCode(yes bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("downloading Claude Code %s: %w", r.Version, err)
+	}
+	if got := filepath.Base(filepath.Dir(path)); got != r.Version {
+		// it doesn't load magpie's tap, so its replies would come whole
+		// (claudecode's preload.go): the release before it is kept
+		fmt.Println(amber.Render("!"), "Claude Code", r.Version, "doesn't load magpie's tap, so its replies would come whole and safeguards wouldn't be set (#9445): kept", got, "in its place")
+		r.Version = got
 	}
 	fmt.Println(green.Render("✓"), "Claude Code", r.Version, "downloaded and checked", muted.Render("("+path+")"))
 	fmt.Println(muted.Render("  add a Claude account: magpie accounts add claude"))

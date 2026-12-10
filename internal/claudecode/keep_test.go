@@ -19,7 +19,7 @@ import (
 // asked: the latest version, and the build's download.
 func keepRelease(t *testing.T, latestV string) (asked, downloads *atomic.Int32) {
 	t.Helper()
-	const body = "#!/bin/sh\necho 2.1.287 '(Claude Code)'\n"
+	body := loadingBuild("2.1.287")
 	platform := thisPlatform(t)
 	asked, downloads = new(atomic.Int32), new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
