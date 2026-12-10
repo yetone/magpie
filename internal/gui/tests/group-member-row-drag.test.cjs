@@ -86,17 +86,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the list dragged in, in the middle of the page, as the reader
         // would have it: the editor is taller than a narrow window, and a
         // toolbar that wraps pushes its rows under the Save bar. A wheel,
-        // since the page undoes a scroll no reader asked for
-        const off = await list.evaluate((l) => {
-          const v = document.querySelector("#view-groups").getBoundingClientRect(), r = l.getBoundingClientRect();
-          return Math.round(r.top + r.height / 2 - (v.top + v.height / 2));
+        // since the page undoes a scroll no reader asked for. WebKit plays
+        // a wheel's scroll out over a few frames, and on a busy machine it
+        // was a pixel short after a fixed 200ms (#9378), so the page is
+        // read once the scroll has come to where the wheel sends it
+        const { off, to } = await list.evaluate((l) => {
+          const view = document.querySelector("#view-groups"), v = view.getBoundingClientRect(), r = l.getBoundingClientRect();
+          const off = Math.round(r.top + r.height / 2 - (v.top + v.height / 2));
+          return { off, to: Math.min(view.scrollTop + off, view.scrollHeight - view.clientHeight) };
         });
         await page.mouse.move(width / 2, 400);
         if (off > 0) {
           await page.mouse.wheel(0, off);
-          await page.waitForFunction(() => document.querySelector("#view-groups").scrollTop > 0);
+          await page.waitForFunction((to) => Math.abs(document.querySelector("#view-groups").scrollTop - to) < 1, to);
         }
-        await page.waitForTimeout(200);
         const at = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e.id || e.className, e.scrollTop]).join(";") + "|" + Math.round(document.querySelector(".rt-gedit").getBoundingClientRect().top));
         const before = await at();
         // a press at (x, y) dragged to the top of the row named `over`
