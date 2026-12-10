@@ -2480,15 +2480,7 @@ func (p Provider) FreeModel(model string) bool {
 	if p.CountFree {
 		return true
 	}
-	for _, m := range p.Available() {
-		if strings.EqualFold(m.ID, model) {
-			if m.Free {
-				return true
-			}
-			break
-		}
-	}
-	return p.listedAtZero(model)
+	return p.keptFree()[strings.ToLower(model)] || p.listedAtZero(model)
 }
 
 // listedAtZero is FreeModel's word for a model the vendor's list doesn't
@@ -2508,18 +2500,34 @@ func (p Provider) FreeModels() func(model string) bool {
 	var free map[string]bool
 	return func(model string) bool {
 		if free == nil {
-			// the first of an id, as FreeModel's loop finds it
-			ms := p.Available()
-			free = make(map[string]bool, len(ms))
-			for _, m := range ms {
-				id := strings.ToLower(m.ID)
-				if _, ok := free[id]; !ok {
-					free[id] = m.Free
-				}
-			}
+			free = p.keptFree()
 		}
 		return free[strings.ToLower(model)] || p.listedAtZero(model)
 	}
+}
+
+// keptFree is each of p's models' free word by its lowercased id, the
+// first of an id as FreeModel's loop finds it, kept across requests with
+// the catalog (keptOf) for p as the catalog gives it: a load of the
+// Routing page built p's whole list for it twice, for its groups and
+// for their savings (/api/groups/savings), and again on the next load.
+// What it gives is shared, so read only.
+func (p Provider) keptFree() map[string]bool {
+	key := "free\x00" + p.ID + "\x00" + p.Key
+	if a := p.Account; a != nil {
+		key += "\x00" + a.Agent + "\x00" + a.User
+	}
+	return keptOf(key, func() map[string]bool {
+		ms := p.Available()
+		free := make(map[string]bool, len(ms))
+		for _, m := range ms {
+			id := strings.ToLower(m.ID)
+			if _, ok := free[id]; !ok {
+				free[id] = m.Free
+			}
+		}
+		return free
+	})
 }
 
 // PricedFree says model is listed at $0 on p (ListPrice) on every count
