@@ -128,10 +128,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Escape");
         await page.locator(".proto-menu").waitFor({ state: "detached" });
 
-        // dragged by the row: Home goes first
+        // dragged by the row: Home goes first. The press is a raw mouse
+        // event and goes to whatever is on top at that point: at 420px the
+        // rows can sit under the header, which then takes it. So the rows
+        // are brought into view, and hover finds row 1 on top first.
+        await steady(members.nth(0));
         const box = async (i) => members.nth(i).boundingBox();
+        await members.nth(1).hover({ position: { x: 40, y: (await box(1)).height / 2 } });
         const from = await box(1), to = await box(0);
-        await page.mouse.move(from.x + 40, from.y + from.height / 2);
         await page.mouse.down();
         for (let s = 1; s <= 8; s++) await page.mouse.move(from.x + 40, from.y + from.height / 2 - (from.y - to.y + 6) * s / 8);
         await page.mouse.up();
