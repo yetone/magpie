@@ -1094,7 +1094,15 @@ starts, not after the call that started it returns.**
 - For each field a goroutine reads, ask which goroutine writes it and
   whether the reader can run first. "Green 30 of 30 locally" is no
   answer; inject the delay.
-- Seen 1× (2026-11-17).
+- 12-11: b69d71ccb2's TestInstalledAppNamesItsCalls set the package's
+  appOfPid hook after processServer had started its server. The
+  request came from curl, another process, so nothing in Go ordered
+  the write before the handler's read. -race saw it only when the two
+  goroutines shared no lock in between: green on b69d71ccb2's own run,
+  red on the next one's (61933dfb62), 1 of 30 on mote. 83fbe2d7e5
+  hands the lookup to the helper, which sets it before Start. A server
+  or a process in another binary is a reader that has already started.
+- Seen 2× (2026-11-17, 2026-12-11).
 
 **A helper that gives a test a new HOME also stops what an earlier test
 started under the old one.**
