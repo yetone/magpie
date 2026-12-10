@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -730,12 +731,16 @@ func withThinkingOnToolTurns(body []byte) []byte {
 	if !bodyHas(body, `"tool_use"`) && !bodyHas(body, `"redacted_thinking"`) {
 		return body
 	}
+	// every decode shares body's bytes, and every write is marshalRaw's,
+	// json.Marshal's bytes without its reflection: a Claude Code turn of
+	// a few hundred KB was copied whole four times over and written
+	// twice by encoding/json, on each try of the request
 	var q map[string]json.RawMessage
 	var msgs []json.RawMessage
-	if decodeJSON(body, &q) != nil || decodeJSON(q["messages"], &msgs) != nil {
+	if decodeJSONView(body, &q) != nil || decodeJSONView(q["messages"], &msgs) != nil {
 		return body
 	}
-	space, _ := json.Marshal(aBlock{Type: "thinking", Thinking: noReasoning})
+	space := noReasoningBlock()
 	changed := false
 	// afterTool: the message before is the user's tool results alone
 	afterTool := false
@@ -743,23 +748,23 @@ func withThinkingOnToolTurns(body []byte) []byte {
 		var m map[string]json.RawMessage
 		var role string
 		var blocks []json.RawMessage
-		if decodeJSON(raw, &m) != nil || decodeJSON(m["role"], &role) != nil {
+		if decodeJSONView(raw, &m) != nil || decodeJSONView(m["role"], &role) != nil {
 			afterTool = false
 			continue
 		}
 		if role != "assistant" {
-			afterTool = decodeJSON(m["content"], &blocks) == nil && len(blocks) > 0 &&
+			afterTool = decodeJSONView(m["content"], &blocks) == nil && len(blocks) > 0 &&
 				!slices.ContainsFunc(blocks, func(b json.RawMessage) bool {
 					var t struct {
 						Type string `json:"type"`
 					}
-					return decodeJSON(b, &t) != nil || t.Type != "tool_result"
+					return decodeJSONView(b, &t) != nil || t.Type != "tool_result"
 				})
 			continue
 		}
 		after := afterTool
 		afterTool = false
-		if decodeJSON(m["content"], &blocks) != nil {
+		if decodeJSONView(m["content"], &blocks) != nil {
 			continue
 		}
 		var out []json.RawMessage
@@ -768,7 +773,7 @@ func withThinkingOnToolTurns(body []byte) []byte {
 			var t struct {
 				Type string `json:"type"`
 			}
-			decodeJSON(b, &t)
+			decodeJSONView(b, &t)
 			switch t.Type {
 			case "thinking":
 				thought = true
@@ -790,21 +795,98 @@ func withThinkingOnToolTurns(body []byte) []byte {
 		if !edited {
 			continue
 		}
-		m["content"], _ = json.Marshal(out)
-		if nb, err := json.Marshal(m); err == nil {
-			msgs[i], changed = nb, true
-		}
+		// written as it is: the request's one write below compacts it
+		m["content"] = rawList(out)
+		msgs[i], changed = sortedRawObject(m), true
 	}
 	if !changed {
 		return body
 	}
-	q["messages"], _ = json.Marshal(msgs)
+	if nb, ok := writeWithMessages(q, msgs); ok {
+		return nb
+	}
+	q["messages"], _ = marshalJSON(msgs)
 	nb, err := marshalJSON(q)
 	if err != nil {
 		return body
 	}
 	return nb
 }
+
+// sortedRawObject is m's members in key order, its keys quoted as
+// encoding/json quotes them, each value as it is.
+func sortedRawObject(m map[string]json.RawMessage) json.RawMessage {
+	keys := make([]string, 0, len(m))
+	n := 2
+	for k, v := range m {
+		keys = append(keys, k)
+		n += len(k) + len(v) + 4
+	}
+	slices.Sort(keys)
+	out := make([]byte, 0, n)
+	out = append(out, '{')
+	for i, k := range keys {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out, _ = appendJSONKey(out, k, true) // a string always quotes
+		out = append(out, ':')
+		out = append(out, m[k]...)
+	}
+	return append(out, '}')
+}
+
+// writeWithMessages is marshalJSON(q) with msgs, json.Marshal's bytes,
+// as its messages, in one write: each message compacted where it goes.
+func writeWithMessages(q map[string]json.RawMessage, msgs []json.RawMessage) (_ []byte, ok bool) {
+	keys := make([]string, 0, len(q))
+	n := 2
+	for k, v := range q {
+		keys = append(keys, k)
+		if n += len(k) + 4; k != "messages" {
+			n += len(v)
+		}
+	}
+	for _, m := range msgs {
+		n += len(m) + 1
+	}
+	slices.Sort(keys)
+	dst := make([]byte, 0, n)
+	dst = append(dst, '{')
+	for i, k := range keys {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		if dst, ok = appendJSONKey(dst, k, true); !ok {
+			return nil, false
+		}
+		dst = append(dst, ':')
+		if k != "messages" {
+			if dst, ok = appendRawJSON(dst, q[k], true); !ok {
+				return nil, false
+			}
+			continue
+		}
+		dst = append(dst, '[')
+		for j, m := range msgs {
+			if j > 0 {
+				dst = append(dst, ',')
+			}
+			if dst, ok = appendRawJSON(dst, m, true); !ok {
+				return nil, false
+			}
+		}
+		dst = append(dst, ']')
+	}
+	return append(dst, '}'), true
+}
+
+// noReasoningBlock is the thinking block withThinkingOnToolTurns gives a
+// tool turn that has none.
+var noReasoningBlock = sync.OnceValue(func() json.RawMessage {
+	b, _ := json.Marshal(aBlock{Type: "thinking", Thinking: noReasoning})
+	return b
+})
 
 // anthropicModel is one of Anthropic's own models, which think only when asked,
 // so a request for one is left as the agent sent it.
