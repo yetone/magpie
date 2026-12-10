@@ -5944,12 +5944,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		outgrew := false // a failure that didn't say so was the request's length
 		if !hw.passing && !hw.refused && hw.code() >= 400 {
-			if req, err := parse(from, attemptBody); err == nil {
-				if msg, ok := tooLongUnsaid(c.p, c.model, estimate(req), s.heldOf(c.p.ID, c.model), hw.code(), hw.errBody()); ok {
-					// told as an overflow: not asked again, of this one or
-					// another, and nobody rests
-					hw.failure, hw.failMsg, outgrew = http.StatusBadRequest, msg, true
+			size := func() int {
+				req, err := parse(from, attemptBody)
+				if err != nil {
+					return -1
 				}
+				return estimate(req)
+			}
+			if msg, ok := tooLongUnsaidOf(c.p, c.model, size, s.heldOf(c.p.ID, c.model), hw.code(), hw.errBody()); ok {
+				// told as an overflow: not asked again, of this one or
+				// another, and nobody rests
+				hw.failure, hw.failMsg, outgrew = http.StatusBadRequest, msg, true
 			}
 		}
 		reviewedAs := ""

@@ -2716,6 +2716,14 @@ func copilotGeminiBare(p provider.Provider, model string, status int, body []byt
 // window is never less than it, nor than the most the provider's list
 // says the model may be asked for (windowMost).
 func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, body []byte) (string, bool) {
+	return tooLongUnsaidOf(p, model, func() int { return tokens }, held, status, body)
+}
+
+// tooLongUnsaidOf is tooLongUnsaid with the request's size counted only
+// once the answer could be about length: serve's failed tries, a 429 or a
+// 5xx most of them, then never read the whole request again. A count
+// below zero is a request that can't be read, never too long.
+func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held, status int, body []byte) (string, bool) {
 	unsaid := unsaidOverflows(p, status)
 	if !unsaid && status != 400 && status != 422 {
 		return "", false
@@ -2747,12 +2755,13 @@ func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, 
 	case bare && !unsaid:
 		margin = copilotGeminiMargin
 	}
-	if float64(tokens) < float64(window)*margin {
+	est := tokens()
+	if est < 0 || float64(est) < float64(window)*margin {
 		return "", false
 	}
-	msg := fmt.Sprintf("prompt is too long: about %d tokens, more than %s's context window of %d", tokens, model, window)
-	if float64(tokens) < float64(window) {
-		msg = fmt.Sprintf("prompt is too long: about %d tokens, more than %s takes here, though its context window is %d", tokens, model, window)
+	msg := fmt.Sprintf("prompt is too long: about %d tokens, more than %s's context window of %d", est, model, window)
+	if float64(est) < float64(window) {
+		msg = fmt.Sprintf("prompt is too long: about %d tokens, more than %s takes here, though its context window is %d", est, model, window)
 	}
 	said := strings.TrimSpace(vendorMessage(body))
 	if len(said) > 200 {
