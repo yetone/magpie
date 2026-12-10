@@ -20,12 +20,20 @@ func TestWatchOpensOnlyWhatItFollows(t *testing.T) {
 	}
 	settings, made := filepath.Join(dir, "settings.json"), filepath.Join(dir, "plugins.yml")
 	os.WriteFile(settings, []byte("{}"), 0o600)
+	// names only: os.ReadDir lstats each entry, and on CI's macOS a
+	// descriptor /dev/fd lists can't be stat'd there ("fstatat /dev/fd:
+	// bad file descriptor")
 	open := func() int {
-		fds, err := os.ReadDir("/dev/fd")
+		d, err := os.Open("/dev/fd")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(fds)
+		defer d.Close()
+		names, err := d.Readdirnames(-1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(names)
 	}
 	before := open()
 	ctx, cancel := context.WithCancel(context.Background())
