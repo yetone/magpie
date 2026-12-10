@@ -6,9 +6,10 @@ import (
 )
 
 // Each cache retains at most eight files and 8192 index entries.
-// Recent sources take priority over idle windows, then compete by reparse
-// cost (source size). Cold-only historical Claude sources keep no window;
-// an already retained idle window can use spare capacity. Codex still expires.
+// Recent sources take priority over idle windows, then compete by expected
+// reparse cost (reparseCost). Cold-only historical Claude sources keep no
+// window; an already retained idle window can use spare capacity. Codex
+// still expires.
 //
 // A Codex window lives an hour past its file's last change, as a working
 // Claude one does. At five minutes, the turn after any longer pause read
@@ -36,6 +37,25 @@ const revisionActiveEntries = 16 * revisionEntries
 // behind tiny subagent logs. After an hour, recent work takes priority; idle
 // Claude windows are not discarded unless that capacity is actually needed.
 const revisionWorking = time.Hour
+
+// revisionHot is the youngest age reparseCost counts: a file written in
+// the last minute is as likely to be written again as one written now.
+const revisionHot = time.Minute
+
+// reparseCost is what losing c's window is expected to cost: its size, as
+// a lost window reads the file again from its first line on its next
+// change, over its age, as how soon that change is likely. Size alone
+// ranked eight larger sessions idle for twenty minutes ahead of the one
+// being written: with fifteen Claude Code sessions open, a 109 MB one
+// lost its window and was read whole again on every line it got (62 ms
+// a line; parses were a fifth of magpie's CPU while it ran).
+func (c revisionCandidate) reparseCost(now time.Time) float64 {
+	age := now.UnixNano() - c.mod
+	if age < int64(revisionHot) {
+		age = int64(revisionHot)
+	}
+	return float64(c.size) / float64(age)
+}
 
 func workingRevision(mod int64, now time.Time) bool {
 	return mod >= now.Add(-revisionWorking).UnixNano()
@@ -145,8 +165,8 @@ func retainedRevisions(candidates []revisionCandidate, now time.Time) map[string
 		if recentI != recentJ {
 			return recentI
 		}
-		if candidates[i].size != candidates[j].size {
-			return candidates[i].size > candidates[j].size
+		if ci, cj := candidates[i].reparseCost(now), candidates[j].reparseCost(now); ci != cj {
+			return ci > cj
 		}
 		if candidates[i].mod != candidates[j].mod {
 			return candidates[i].mod > candidates[j].mod
