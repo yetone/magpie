@@ -39,7 +39,10 @@ type RemotePicks struct {
 func pickedMagpies() []Provider {
 	var out []Provider
 	for _, p := range storedFile().Providers {
-		if strings.TrimSpace(p.Anthropic) == "" {
+		// a Remote magpie's preset is as saved (normalize never makes
+		// one), so every other provider is passed by before normalize,
+		// which built each one's maps again on every look
+		if p.Preset != RemoteMagpiePreset || strings.TrimSpace(p.Anthropic) == "" {
 			continue
 		}
 		if p = normalize(p); !hasEndpoint(p) {
