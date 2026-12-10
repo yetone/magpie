@@ -4290,3 +4290,36 @@ func dshKeepRound(dir, list string, key dshRoundKey) {
 	os.MkdirAll(filepath.Dir(p), 0o700)
 	edit.WriteAtomic(p, b)
 }
+
+// DshDesktopCLI is the dsh command DeepSeek Harness Desktop carries, and
+// the app's version, the dsh it runs; "" when the official app isn't
+// installed here or carries none. It is the one dsh that may change the
+// app's own profile, profiles/desktop: the npm CLI refuses `--profile
+// desktop` ("managed exclusively by the Electron application", apps/cli's
+// rejectElectronProfile), while this one runs the CLI as the app's carrier
+// (manageDesktopProfile, with the app's own pnpm: runDesktopCli in
+// apps/desktop-host/src/cli.ts). The app ships it as
+// runtime/cli/bin/dsh in its resources, dsh.cmd on Windows
+// (apps/desktop/scripts/prepare-cli.ts, since 0.2.1). The community's
+// shells (DSH NEXT, DSH Desktop) carry none.
+func DshDesktopCLI() (bin, version string) {
+	app := desktopApps["dsh"]
+	for _, bundle := range macBundles(app) {
+		info, ok := bundleInfo(bundle)
+		if !ok || info.id != app.id || info.version == "" {
+			continue
+		}
+		if p := filepath.Join(bundle, "Contents", "Resources", "runtime", "cli", "bin", "dsh"); isFile(p) {
+			return p, info.version
+		}
+	}
+	// on Windows, beside the exe its installer registered with the version
+	dir, v := app.registered()
+	if dir == "" || v == "" {
+		return "", ""
+	}
+	if p := filepath.Join(dir, "resources", "runtime", "cli", "bin", "dsh.cmd"); isFile(p) {
+		return p, v
+	}
+	return "", ""
+}

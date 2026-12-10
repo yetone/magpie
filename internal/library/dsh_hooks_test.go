@@ -12,25 +12,37 @@ import (
 )
 
 // fakeDshPlugins stands in for `dsh plugin add`: it lays the two packages
-// down in the profile as pnpm would, at version ver, and counts the runs.
+// down in the profile as pnpm would, at the version asked for, and counts
+// the runs. The CLI, "dsh" at version ver, refuses the desktop profile as
+// the npm CLI does; no DeepSeek Harness Desktop is installed.
 func fakeDshPlugins(t *testing.T, ver string, fail error) *[][]string {
 	t.Helper()
 	var runs [][]string
-	was, wasRun := dshTool, dshPluginRun
+	was, wasRun, wasApp := dshTool, dshPluginRun, dshDesktopTool
 	dshTool = func(*agent.Agent) (string, string) { return ver, "dsh" }
+	dshDesktopTool = func() (string, string) { return "", "" }
 	dshPluginRun = func(bin, dir, cwd string, args ...string) (string, error) {
 		runs = append(runs, append([]string{cwd}, args...))
 		if fail != nil {
 			return "", fail
 		}
+		if bin == "dsh" && strings.Contains(strings.Join(args, " "), "--profile desktop ") {
+			return "", errors.New(`dsh plugin --profile desktop add: error: profile "desktop" is managed exclusively by the Electron application`)
+		}
+		at := ver
+		for _, a := range args {
+			if v, ok := strings.CutPrefix(a, dshHooksPkg+"@"); ok {
+				at = v
+			}
+		}
 		for _, pkg := range []string{dshHooksPkg, dshHooksProtocol} {
-			b, _ := json.Marshal(map[string]string{"name": pkg, "version": ver})
+			b, _ := json.Marshal(map[string]string{"name": pkg, "version": at})
 			write(t, filepath.Join(cwd, "node_modules", filepath.FromSlash(pkg), "package.json"), string(b))
 		}
 		return "", nil
 	}
 	t.Cleanup(func() {
-		dshTool, dshPluginRun = was, wasRun
+		dshTool, dshPluginRun, dshDesktopTool = was, wasRun, wasApp
 		dshInstallMu.Lock()
 		clear(dshInstallFailed)
 		dshInstallMu.Unlock()
@@ -207,5 +219,101 @@ func TestHooksDshRemovedPluginLeavesNoRow(t *testing.T) {
 	}
 	if s := read(t, web); strings.Contains(s, "id: magpie-hooks\n") || !strings.Contains(s, "some-plugin") {
 		t.Fatalf("a row left pointing at a plugin that isn't there:\n%s", s)
+	}
+}
+
+// eiyuuzaki2333 on X: a hook given to dsh never ran in DeepSeek Harness
+// Desktop. magpie installed the plugin that runs hooks with the npm CLI,
+// which answers `plugin --profile desktop` with "managed exclusively by
+// the Electron application", so the app's profile got neither the plugin
+// nor the row, and only magpie-hooks.json was written. The app's profile
+// now takes the plugin from the dsh the app carries, at the app's version,
+// and its row once that is there; the CLI's profile keeps the CLI's.
+func TestHooksDshDesktopProfileTakesTheAppsDsh(t *testing.T) {
+	h := sandbox(t)
+	web := filepath.Join(h, ".dsh/profiles/web/cordis.patch.yml")
+	desktop := filepath.Join(h, ".dsh/profiles/desktop/cordis.patch.yml")
+	write(t, web, "[]\n")
+	write(t, desktop, "[]\n")
+	runs := fakeDshPlugins(t, "0.2.2-rc.5", nil)
+	carrier := "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+	dshDesktopTool = func() (string, string) { return carrier, "0.2.3-alpha.4" }
+	fake := dshPluginRun
+	bins := map[string]string{}
+	dshPluginRun = func(bin, dir, cwd string, args ...string) (string, error) {
+		bins[filepath.Base(cwd)] = bin
+		return fake(bin, dir, cwd, args...)
+	}
+
+	res := ok(t)(SaveHook("", Hook{Name: "guard", Event: "before-tool", Matcher: "shell", Command: "echo nope >&2; exit 2", Agents: []string{"dsh"}}))
+	if len(res.Problems) != 0 {
+		t.Fatalf("problems: %+v", res.Problems)
+	}
+	if bins["desktop"] != carrier || bins["web"] != "dsh" {
+		t.Fatalf("installed by %v", bins)
+	}
+	if v := dshInstalled(filepath.Dir(desktop), dshHooksPkg); v != "0.2.3-alpha.4" {
+		t.Fatalf("the app's profile has the plugin at %q, not the app's dsh's", v)
+	}
+	if v := dshInstalled(filepath.Dir(web), dshHooksPkg); v != "0.2.2-rc.5" {
+		t.Fatalf("the CLI's profile has the plugin at %q", v)
+	}
+	for _, p := range []string{web, desktop} {
+		if s := read(t, p); strings.Count(s, "id: magpie-hooks\n") != 1 {
+			t.Fatalf("%s:\n%s", p, s)
+		}
+	}
+	if len(*runs) != 2 {
+		t.Fatalf("runs: %v", *runs)
+	}
+}
+
+// With no app that carries a dsh (a community shell's profile, or the app
+// gone), the app's profile can't take the plugin: that is said, no row
+// points at a plugin that isn't there, and the CLI's profile is wired. A
+// plugin already there keeps its row. With no CLI, the app's dsh installs
+// into the other profiles too.
+func TestHooksDshDesktopProfileWithoutTheApp(t *testing.T) {
+	h := sandbox(t)
+	web := filepath.Join(h, ".dsh/profiles/web/cordis.patch.yml")
+	desktop := filepath.Join(h, ".dsh/profiles/desktop/cordis.patch.yml")
+	write(t, web, "[]\n")
+	write(t, desktop, "[]\n")
+	fakeDshPlugins(t, "0.2.2-rc.5", nil)
+
+	res, err := SaveHook("", Hook{Name: "guard", Event: "before-tool", Command: "check.sh", Agents: []string{"dsh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) != 1 || !strings.Contains(res.Problems[0].Error, "profile desktop: this is DeepSeek Harness Desktop's profile") {
+		t.Fatalf("problems: %+v", res.Problems)
+	}
+	if s := read(t, desktop); strings.Contains(s, "id: magpie-hooks\n") {
+		t.Fatalf("a row for a plugin that isn't there:\n%s", s)
+	}
+	if s := read(t, web); !strings.Contains(s, "id: magpie-hooks\n") {
+		t.Fatalf("the CLI's profile not wired:\n%s", s)
+	}
+
+	// the plugin added there before (by the app's dsh): its row is kept
+	for _, pkg := range []string{dshHooksPkg, dshHooksProtocol} {
+		write(t, filepath.Join(filepath.Dir(desktop), "node_modules", filepath.FromSlash(pkg), "package.json"), `{"version":"0.2.3-alpha.4"}`)
+	}
+	res = ok(t)(SaveHook("guard", Hook{Name: "guard", Event: "before-tool", Command: "check2.sh", Agents: []string{"dsh"}}))
+	if len(res.Problems) != 0 || !strings.Contains(read(t, desktop), "id: magpie-hooks\n") {
+		t.Fatalf("problems %+v\n%s", res.Problems, read(t, desktop))
+	}
+
+	// the app alone, no CLI: its dsh installs everywhere, at its version
+	if err := os.RemoveAll(filepath.Join(h, ".dsh/profiles/web/node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	dshTool = func(*agent.Agent) (string, string) { return "", "" }
+	dshDesktopTool = func() (string, string) {
+		return "/Apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh", "0.2.3-alpha.4"
+	}
+	res = ok(t)(SaveHook("guard", Hook{Name: "guard", Event: "before-tool", Command: "check3.sh", Agents: []string{"dsh"}}))
+	if len(res.Problems) != 0 || dshInstalled(filepath.Dir(web), dshHooksPkg) != "0.2.3-alpha.4" || !strings.Contains(read(t, web), "id: magpie-hooks\n") {
+		t.Fatalf("problems %+v, web at %q\n%s", res.Problems, dshInstalled(filepath.Dir(web), dshHooksPkg), read(t, web))
 	}
 }

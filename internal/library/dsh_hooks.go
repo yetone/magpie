@@ -19,6 +19,9 @@ package library
 // with `dsh plugin --profile <name> add` first and writes the row only once
 // it is there: a row for a plugin that isn't installed is one dsh warns of
 // and leaves out, and a deny hook would then allow what it was set to stop.
+// DeepSeek Harness Desktop's own profile, profiles/desktop, is one the npm
+// CLI refuses to change; the dsh the app carries installs there, at the
+// app's version (dshCarrier).
 
 import (
 	"context"
@@ -81,6 +84,40 @@ func dshInstalled(profile, pkg string) string {
 // dshTool is the version and command of the dsh a; a var for tests.
 var dshTool = func(a *agent.Agent) (string, string) { return a.InstalledVersion(), a.BinPath() }
 
+// dshDesktopTool is the command DeepSeek Harness Desktop carries and the
+// app's version (agent.DshDesktopCLI); a var for tests.
+var dshDesktopTool = func() (bin, ver string) { return agent.DshDesktopCLI() }
+
+// dshCarrier is the dsh that installs the hooks plugin into a's profile
+// name, and the version it runs, which the plugin's must be. The app's
+// profile, desktop, takes it only from the dsh the app carries: the npm
+// CLI answers `plugin --profile desktop` with "profile "desktop" is
+// managed exclusively by the Electron application", so a hook given to
+// dsh before ran only in the CLI's profiles, never in the app (eiyuuzaki2333
+// on X). Another profile takes the CLI's, or the app's where there is no
+// CLI: the app links its carrier as the dsh command when asked, and runs
+// it with its own pnpm.
+func dshCarrier(a *agent.Agent, name string) (ver, bin string, err error) {
+	var appBin, appVer string
+	if a.WSL == "" {
+		appBin, appVer = dshDesktopTool()
+	}
+	if name == "desktop" {
+		if appBin == "" {
+			return "", "", errors.New("this is DeepSeek Harness Desktop's profile, and only the dsh the app carries can add a plugin to it; no DeepSeek Harness Desktop with one is installed here (DSH NEXT and DSH Desktop carry none), so the hooks plugin can't be added and hooks don't run there")
+		}
+		return appVer, appBin, nil
+	}
+	ver, bin = dshTool(a)
+	if ver == "" || bin == "" {
+		if appBin != "" {
+			return appVer, appBin, nil
+		}
+		return "", "", errors.New("DeepSeek Harness's version or command isn't known, so its hooks plugin can't be installed")
+	}
+	return ver, bin, nil
+}
+
 // dshPluginRun runs `dsh <args>` in cwd, a profile's folder, under
 // DSH_HOME dir; a var for tests.
 var dshPluginRun = func(bin, dir, cwd string, args ...string) (string, error) {
@@ -121,13 +158,6 @@ const dshInstallRetry = 10 * time.Minute
 // in the error, the others done.
 func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) error) error {
 	dir := t.Agent.Dir
-	var ver, bin string
-	if want {
-		ver, bin = dshTool(t.Agent)
-		if ver == "" || bin == "" {
-			return errors.New("DeepSeek Harness's version or command isn't known, so its hooks plugin can't be installed")
-		}
-	}
 	var errs []error
 	for _, patch := range agent.DshPatchFiles(dir) {
 		if filepath.Base(patch) != "cordis.patch.yml" {
@@ -138,6 +168,23 @@ func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) er
 		if !want {
 			if err := dshDelHooksRow(patch, file, keep); err != nil {
 				errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
+			}
+			continue
+		}
+		ver, bin, err := dshCarrier(t.Agent, name)
+		if err != nil && dshInstalled(profile, dshHooksPkg) != "" && dshInstalled(profile, dshHooksProtocol) != "" {
+			// installed already (by the user, or by magpie while its
+			// carrier was here): the row is all it needs
+			if err := dshPutHooksRow(patch, file, keep); err != nil {
+				errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
+			}
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
+			// nothing can load the plugin there, so no row of magpie's points at it
+			if derr := dshDelHooksRow(patch, file, keep); derr != nil {
+				errs = append(errs, fmt.Errorf("profile %s: %w", name, derr))
 			}
 			continue
 		}
