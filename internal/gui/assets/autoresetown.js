@@ -2,7 +2,8 @@
 // and, under them, how early a reset about to expire is used. app.js
 // imports this when renderSettings draws them (renderAutoResetOwn), so it weighs
 // nothing on the core. Each ChatGPT account's own warm-up time is drawn here too
-// (warmAtOwnPaint), moved out of app.js for its budget.
+// (warmAtOwnPaint), and the daily warm-up rows (renderWarmAt), moved out of
+// app.js for its budget.
 
 // renderAutoResetOwn lists each ChatGPT account under
 // "Codex: auto-use resets", with its switch, the same say as on the
@@ -11,13 +12,56 @@
 // window's Settings. The row shows while a Codex
 // account is signed in, or one is still on.
 // nextWarmTime: the time a daily warm-up's + adds, 5 hours after the last
-// (app.js's renderWarmAt imports this for it)
 window.nextWarmTime = function (ats) {
   const [h, m] = (ats[ats.length - 1] || "06:00").split(":").map(Number);
   const pad = (n) => String(n).padStart(2, "0");
   let at = pad((h + 5) % 24) + ":" + pad(m);
   for (let i = 0; ats.includes(at) && i < 24; i++) at = pad(i) + ":00";
   return at;
+};
+
+// renderWarmAt draws a daily warm-up's row for app.js's renderSettings
+// (modDraw): Off, or its times of day (#1260), On at 06:00, + a time a
+// window after the last, × one away; save gets the list
+window.renderWarmAt = function (box, sub, ats, onReset, via, save) {
+  // the purpose on the line; the fine print, too long for it, in the
+  // title: what is left be, and how it goes with the warm-up on reset
+  const what = ats.length > 1 ? t("Starts each account's 5-hour window at each of these times every day")
+    : t("Starts each account's 5-hour window at this time every day");
+  sub.textContent = what;
+  sub.title = [what, t("06:00 gives three by 21:00."), via, t("One tiny request, sent only to an account whose 5-hour window isn't running then."),
+    t("A computer asleep then sends it on waking, up to an hour late; later than that, the day is left be."),
+    onReset === "all" ? t("With Weekly and 5-hour on, a window that would still be running then isn't started on its reset: the windows follow one another from this time.") : ""].filter(Boolean).join("\n");
+  box.replaceChildren();
+  box.classList.toggle("times", ats.length > 0);
+  // the times wrap in a group of their own, + and Off/On kept beside its
+  // first line: a time added or taken away never moves the button pressed
+  const list = el("span", "warm-times");
+  ats.forEach((at, n) => {
+    const one = el("span", "warm-time");
+    const i = input(at, "06:00", "time");
+    i.className = "at";
+    i.setAttribute("aria-label", t("Time of day"));
+    blurOnEnter(i);
+    i.onchange = () => { if (i.value && i.value !== at) save(ats.map((a, k) => (k === n ? i.value : a))); };
+    one.append(i);
+    if (ats.length > 1) {
+      const rm = el("button", "text quiet warm-rm", "×");
+      rm.title = t("Remove {at}", { at });
+      rm.setAttribute("aria-label", rm.title);
+      rm.onclick = () => save(ats.filter((_, k) => k !== n));
+      one.append(rm);
+    }
+    list.append(one);
+  });
+  if (ats.length) {
+    const add = el("button", "text warm-add", "+");
+    add.title = t("Add a time");
+    add.setAttribute("aria-label", add.title);
+    add.onclick = () => save([...ats, nextWarmTime(ats)]);
+    box.append(list, add);
+  }
+  box.append(segs([["off", t("Off")], ["on", t("On")]], ats.length ? "on" : "off", (v) => save(v === "on" ? (ats.length ? ats : ["06:00"]) : [])));
 };
 
 window.autoResetOwnPaint = function (s) {
