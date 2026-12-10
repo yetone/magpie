@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -636,4 +638,56 @@ func TestClaudeMagpieLeaveKeepsItOnWhenStuck(t *testing.T) {
 func errorsIsNotExist(p string) bool {
 	_, err := os.Stat(p)
 	return errors.Is(err, os.ErrNotExist)
+}
+
+// Armitage on Discord: after a while Claude Magpie quit, started again and
+// showed Desktop's "Get Started". The copy of Claude.app it runs from
+// installed an update of its own through Squirrel, whose relaunch drops
+// --user-data-dir, so Desktop came back on the user's own folder. Claude
+// Magpie's profile turns Desktop's updater off (disableAutoUpdates), once,
+// on the switch and for a twin made before from Sync; the user's own
+// Desktop's profile gets nothing, and the user's own value stays theirs.
+func TestClaudeMagpieBlocksDesktopUpdates(t *testing.T) {
+	home, usual, iso, _ := isolatedSandbox(t)
+	a := claudeDesktop(home)
+	if err := a.Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := desktopJSON(t, usual.prof)["disableAutoUpdates"]; has {
+		t.Fatal("the user's own Desktop on magpie: updates blocked")
+	}
+	if _, err := SetDesktopIsolated(home, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, iso.prof)["disableAutoUpdates"]; got != true {
+		t.Fatalf("Claude Magpie: disableAutoUpdates %v", got)
+	}
+
+	// a Claude Magpie made before this change: none, no mark
+	prof := desktopJSON(t, iso.prof)
+	delete(prof, "disableAutoUpdates")
+	b, _ := json.Marshal(prof)
+	desktopWrite(t, iso.prof, string(b))
+	forget(desktopNoUpd + iso.key)
+	if err := claudeDesktop(home).Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, iso.prof)["disableAutoUpdates"]; got != true {
+		t.Fatalf("Sync: disableAutoUpdates %v", got)
+	}
+
+	// the user's own false, seen first: kept
+	if err := edit.SetJSON(iso.prof, edit.KV{Path: "disableAutoUpdates", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	forget(desktopNoUpd + iso.key)
+	if err := claudeDesktop(home).Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopJSON(t, iso.prof)["disableAutoUpdates"]; got != false {
+		t.Fatalf("the user's disableAutoUpdates: %v", got)
+	}
+	if b, _ := os.ReadFile(usual.prof); strings.Contains(string(b), "disableAutoUpdates") {
+		t.Fatalf("the user's own Desktop's profile written: %s", b)
+	}
 }

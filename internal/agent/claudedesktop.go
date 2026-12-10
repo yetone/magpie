@@ -242,7 +242,7 @@ func claudeDesktop(home string) *Agent {
 		}, desktopGatewayField(ps, func() error { return desktopApply(home, ps, magpieID) })}, append(desktopTierFields(home, ps), desktopSubagentField(ps), desktopSubagentEffortField(ps))...),
 		// a Desktop already on magpie gets the import and tool search
 		// policies too (desktopSeedImport, desktopSeedToolSearch,
-		// desktopSeedPrefer1M), and a
+		// desktopSeedPrefer1M, Claude Magpie's desktopSeedNoUpdates), and a
 		// profile for magpie's gateway it applies a key the gateway takes
 		// (desktopKeyApplied)
 		Sync: func() error {
@@ -256,6 +256,9 @@ func claudeDesktop(home string) *Agent {
 						errs = append(errs, err)
 					}
 					if err := desktopSeedPrefer1M(p); err != nil {
+						errs = append(errs, err)
+					}
+					if err := desktopSeedNoUpdates(p); err != nil {
 						errs = append(errs, err)
 					}
 					if err := desktopKeyApplied(p); err != nil {
@@ -671,12 +674,13 @@ const (
 	desktopImport  = "claude-desktop.import"
 	desktopSearch  = "claude-desktop.tool-search"
 	desktopLong    = "claude-desktop.prefer-1m"
+	desktopNoUpd   = "claude-desktop.no-updates"
 	desktopSSH     = "claude-desktop.ssh-hosts"
 	desktopMCP     = "claude-desktop.mcp"
 	desktopMCPSeen = "claude-desktop.mcp-seen"
 )
 
-var desktopStashKeys = []string{desktopStashed, desktopMode, desktopMode3p, desktopApplied, desktopMade, desktopProfile, desktopLocale, desktopImport, desktopSearch, desktopLong, desktopSSH, desktopMCP, desktopMCPSeen, desktopModelsMark, desktopDiscoveryMark}
+var desktopStashKeys = []string{desktopStashed, desktopMode, desktopMode3p, desktopApplied, desktopMade, desktopProfile, desktopLocale, desktopImport, desktopSearch, desktopLong, desktopNoUpd, desktopSSH, desktopMCP, desktopMCPSeen, desktopModelsMark, desktopDiscoveryMark}
 
 // desktopAdoptStash moves the stash a packaged Desktop's folders got
 // before they had keys of their own (when magpie wrote only one set) onto
@@ -777,6 +781,9 @@ func desktopOn(p desktopPaths) error {
 		return err
 	}
 	if err := desktopSeedPrefer1M(p); err != nil {
+		return err
+	}
+	if err := desktopSeedNoUpdates(p); err != nil {
 		return err
 	}
 	// pointed at an address of this computer's for SSH remote sessions,
@@ -896,6 +903,34 @@ func desktopSeedToolSearch(p desktopPaths) error {
 // away since, stays theirs.
 func desktopSeedPrefer1M(p desktopPaths) error {
 	return desktopSeedOnce(p, desktopLong, "modelPrefer1mContext", true)
+}
+
+// desktopSeedNoUpdates turns Desktop's own updater off (disableAutoUpdates,
+// "Block auto-updates", 3p and 1p) in Claude Magpie's profile, the
+// isolated set's alone (Armitage on Discord: after a while Claude Magpie
+// quit, started again and showed Desktop's "Get Started"). Claude Magpie
+// runs Desktop from its copy of Claude.app with --user-data-dir set
+// (desktopiso.Script), and that copy's updater downloads an update and
+// installs it unasked: when the app is left idle (its "stealth relaunch")
+// or 72 hours on (autoUpdaterEnforcementHours), through Squirrel's
+// quitAndInstall (Hin and gA in Desktop 2.7032's app.asar). Squirrel's
+// ShipIt opens the updated bundle again with no arguments, so Desktop came
+// back on its default userData, ~/Library/Application Support/Claude,
+// the user's own Desktop's, signed in to nothing for one who uses only
+// Claude Magpie. With the policy in place at start the updater never
+// starts. The twin keeps up with Claude.app all the same: its script
+// clones Claude.app again whenever Claude.app's Info.plist differs from the
+// copy's, as it did after the copy updated itself (and went back to
+// Claude.app's version then). The user's own Desktop runs from Claude.app
+// on its default userData, where a relaunch with no arguments is right, so
+// its profile gets nothing. Seeded once, as toolSearchEnabled is: the
+// user's own value, false too, or their taking it away since, stays
+// theirs.
+func desktopSeedNoUpdates(p desktopPaths) error {
+	if p.key != desktopIsolatedKey {
+		return nil
+	}
+	return desktopSeedOnce(p, desktopNoUpd, "disableAutoUpdates", true)
 }
 
 // desktopSeedOnce writes key in magpie's profile once, where the profile
