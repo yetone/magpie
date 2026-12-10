@@ -225,6 +225,21 @@ for each pair of entry kinds; never try one entry on the other's text.**
   not use. When containment can't be shown, refuse it.
 - Seen 1× (2026-11-11).
 
+**A parser of text anyone can submit is timed on hostile shapes before
+it ships: long runs, deep nesting and openers never closed.**
+- 690a9a0fe3 (12-10) drew shared rules and instructions with a new
+  site/md.js on every view of usemagpie.ai's /i/ and /r/ pages, and in
+  the app through pluginmd.js. Its tests were ordinary markdown. "# a"
+  then 30K spaces ran past 2 minutes in the heading's regex, 100K ">"
+  overflowed the stack, and 50K "![" took 3.8s, so one share could hold
+  the Worker's CPU on each view and freeze the app's window. a0ee1b3f45
+  bounded it 45 minutes later.
+- Before it lands, time each pattern and each recursion on its largest
+  input built to backtrack: a run of the character after a lazy group,
+  an opener repeated with no closer, nesting as deep as the size limit
+  allows. Keep a test that fails over a time bar.
+- Seen 1× (2026-12-10).
+
 **A security gap a doc names is an open bug, not a description.**
 - docs/subsystems/gateway-routing.md said "There is no `Host` check, so a
   page whose own name resolves to 127.0.0.1 (DNS rebinding) counts as
