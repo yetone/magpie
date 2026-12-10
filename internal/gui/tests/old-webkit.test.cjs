@@ -158,7 +158,7 @@ test("compat.js is the first of the page's own scripts", async () => {
   // provider editor draws a key's row, syncfiles.js when Sync's server form,
   // Export or Import opens, agentcompact.js when an agent sheet holds Long
   // conversations, balfound.js when the editor draws a relay's balance
-  // with no Balance URL, passerrors.js when it draws a key provider's
+  // with no Balance URL or a custom one's Account balance, passerrors.js when it draws a key provider's
   // Errors, tlscerts.js when it draws the certificate rows,
   // keybalance.js when it draws a key whose vendor tells no
   // balance, modellimits.js when it draws a model's row, notices.js when

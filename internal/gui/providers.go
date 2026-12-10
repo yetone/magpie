@@ -369,6 +369,10 @@ type providerJSON struct {
 	// Balance URL, and its field (provider.BalanceFound)
 	BalanceFound      string `json:"balanceFound,omitempty"`
 	BalanceFoundField string `json:"balanceFoundField,omitempty"`
+	// BalanceQuery: a relay's or partner's preset, whose editor has the
+	// Balance URL and field under Advanced, as a custom provider's does,
+	// to name a query or put right the one found (#9603)
+	BalanceQuery bool `json:"balanceQuery,omitempty"`
 	// whether magpie looks for a balance query for it at all (the switch
 	// aside), and whether it looked and found none
 	BalanceProbe      bool `json:"balanceProbe,omitempty"`
@@ -1287,6 +1291,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			}
 		}
 	}
+	out.BalanceQuery = provider.TakesBalanceQuery(p)
 	if p.BalanceURL == "" {
 		out.BalanceFound, out.BalanceFoundField, _ = provider.BalanceFound(p)
 		out.BalanceProbe, out.BalanceUndetected = provider.BalanceProbeState(p)
@@ -2472,6 +2477,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// ClearBalanceToken drops the saved balance token, which a
 			// blank one in the form otherwise keeps
 			ClearBalanceToken bool `json:"clearBalanceToken"`
+			// PresetBalance: a preset's editor drew its Balance URL and
+			// field, so they are saved as sent, an emptied one cleared;
+			// a save without it keeps what the CLI set
+			PresetBalance bool `json:"presetBalance"`
 			// AccessKeyID is a Volcengine access key's ID or a Tencent
 			// Cloud SecretId, "" for none; a save that leaves it out keeps
 			// it. Its Secret (SecretAccessKey, a Tencent SecretKey) is kept
@@ -3343,9 +3352,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					in.Website = cmp.Or(in.Website, old.Website)
 					in.KeysURL = cmp.Or(in.KeysURL, old.KeysURL)
 					if provider.Preset(in.Preset) != nil {
-						in.BalanceURL = cmp.Or(in.BalanceURL, old.BalanceURL)
-						in.BalancePath = cmp.Or(in.BalancePath, old.BalancePath)
-						in.BalanceMethod = cmp.Or(in.BalanceMethod, old.BalanceMethod)
+						if !req.PresetBalance || !provider.TakesBalanceQuery(*old) {
+							in.BalanceURL = cmp.Or(in.BalanceURL, old.BalanceURL)
+							in.BalancePath = cmp.Or(in.BalancePath, old.BalancePath)
+							in.BalanceMethod = cmp.Or(in.BalanceMethod, old.BalanceMethod)
+						}
 						in.ModelsURL = cmp.Or(in.ModelsURL, old.ModelsURL)
 					}
 					if req.MediaURL == nil {
