@@ -309,7 +309,9 @@ func codexSocketMessage(req *http.Request) ([]byte, bool) {
 	defer rc.Close()
 	plain := rc
 	if enc := req.Header.Get("Content-Encoding"); enc != "" {
-		if !strings.EqualFold(enc, "zstd") {
+		switch strings.ToLower(strings.TrimSpace(enc)) {
+		case "zstd", "gzip", "x-gzip":
+		default:
 			return nil, false
 		}
 		d := &http.Request{Header: http.Header{"Content-Encoding": {enc}}, Body: rc}
