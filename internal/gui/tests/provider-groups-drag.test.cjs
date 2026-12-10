@@ -303,12 +303,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().close();
         page = await open("no-preference");
         // Relays and New are under Ungrouped's rows, below the fold: the
-        // wheel brings them up (a scroll no reader made is put back)
+        // wheel brings them up (a scroll no reader made is put back).
+        // WebKit glides a wheel's scroll over 10 to 14 frames (Chromium
+        // lands it in one), so each is waited out, the view still for 5
+        // frames, before a row is measured: a box read mid-glide is 20 to
+        // 50px off, and the press missed spare-0's logo (#9405).
+        const still = () => page.evaluate(() => new Promise((ok, no) => {
+          const v = document.querySelector("#view-providers"), end = performance.now() + 4000;
+          let was = v.scrollTop, n = 0;
+          const look = () => {
+            if (v.scrollTop !== was) { was = v.scrollTop; n = 0; } else if (++n >= 5) return ok();
+            if (performance.now() > end) return no(new Error("the view kept scrolling: " + v.scrollTop));
+            requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }));
         for (let b; (b = await page.locator('.pv-glist > .row[data-id="spare-0"]').boundingBox()).y + b.height > page.viewportSize().height - 20;) {
           const was = await page.evaluate(() => document.querySelector("#view-providers").scrollTop);
           await page.mouse.move(width / 2, page.viewportSize().height / 2);
           await page.mouse.wheel(0, b.y + b.height - page.viewportSize().height / 2);
           await page.waitForFunction((w) => document.querySelector("#view-providers").scrollTop !== w, was);
+          await still();
         }
         from = await box('.pv-glist > .row[data-id="spare-0"] .pv-handle');
         to = await box('.pv-glist > .row[data-id="relay-c"]');
