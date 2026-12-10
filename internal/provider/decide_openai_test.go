@@ -83,7 +83,7 @@ func TestOpenAIDecisionsWire(t *testing.T) {
 	}
 	// the API reference's example answer
 	ans := `{"model":"gpt-6-luna","answers":[{"type":"predicate","name":"damaged","probability":0.95}],"usage":{"input_tokens":42,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":42}}`
-	code, b := DecideResult(ViaOpenAI, 200, []byte(ans))
+	code, b := DecideResult(ViaOpenAI, "gpt-6-luna", 200, []byte(ans))
 	var out struct {
 		Answers map[string]map[string]any `json:"answers"`
 		Usage   map[string]int            `json:"usage"`
@@ -96,7 +96,7 @@ func TestOpenAIDecisionsWire(t *testing.T) {
 		`{"type":"choice","name":"intent","choice":"refund","confidence":0.8,"probabilities":[{"value":"refund","probability":0.9},{"value":"none of these","probability":0.1}]},` +
 		`{"type":"score","name":"effort","score":0.7,"confidence":0.4,"probabilities":[{"label":"little","value":0,"probability":0.3},{"label":"much","value":1,"probability":0.7}]},` +
 		`{"type":"refusal","name":"damaged"}],"usage":{"input_tokens":50,"output_tokens":0,"total_tokens":50}}`
-	_, b = DecideResult(ViaOpenAI, 200, []byte(ans))
+	_, b = DecideResult(ViaOpenAI, "gpt-6-luna", 200, []byte(ans))
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestOpenAIDecisionsWire(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 	// an error passes as OpenAI gave it
-	if code, b := DecideResult(ViaOpenAI, 401, []byte(`{"error":{"message":"Incorrect API key provided"}}`)); code != 401 || string(b) != `{"error":{"message":"Incorrect API key provided"}}` {
+	if code, b := DecideResult(ViaOpenAI, "gpt-6-luna", 401, []byte(`{"error":{"message":"Incorrect API key provided"}}`)); code != 401 || string(b) != `{"error":{"message":"Incorrect API key provided"}}` {
 		t.Fatalf("%d %s", code, b)
 	}
 }

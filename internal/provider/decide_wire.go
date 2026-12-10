@@ -59,8 +59,9 @@ func DecideAsk(via, model string, body []byte) []byte {
 // Cloudflare's envelope, or, from Vercel's evaluation models (its TypeSafe
 // API answers as System One does), a boolean's probability as a
 // noul, a confidence from the probabilities where there is none, and its
-// usage named as System One names it.
-func DecideAnswer(via string, b []byte) []byte {
+// usage named as System One names it. model is the routed model, used when
+// Google's native Decisions API names none in its answer.
+func DecideAnswer(via, model string, b []byte) []byte {
 	switch via {
 	case ViaOpenAI:
 		// a list of typed answers, each named as its question was
@@ -93,6 +94,10 @@ func DecideAnswer(via string, b []byte) []byte {
 			"usage": map[string]int{"input_tokens": g.Usage.Input, "output_tokens": g.Usage.Output}}
 		if g.Model != "" {
 			out["model"] = g.Model
+		} else if model != "" {
+			// Google's native Decisions API names no model in its answer,
+			// and a System One client wants one (#9499)
+			out["model"] = model
 		}
 		b, _ := json.Marshal(out)
 		return b
@@ -247,7 +252,7 @@ func audioExt(u string) string {
 // from Google, an input its filters blocked (prompt_feedback.block_reason,
 // "no decisions were evaluated, and answers is empty") as the 400 Google
 // answers a blocked input with otherwise, its reason in the message.
-func DecideResult(via string, status int, b []byte) (int, []byte) {
+func DecideResult(via, model string, status int, b []byte) (int, []byte) {
 	if status >= 300 {
 		return status, b
 	}
@@ -268,7 +273,7 @@ func DecideResult(via string, status int, b []byte) (int, []byte) {
 			return http.StatusBadRequest, out
 		}
 	}
-	return status, DecideAnswer(via, b)
+	return status, DecideAnswer(via, model, b)
 }
 
 // Confidence is how sure a set of probabilities is of its likeliest, as

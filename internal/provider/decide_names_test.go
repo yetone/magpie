@@ -63,7 +63,7 @@ func TestDecideNamesGoogleLongOptions(t *testing.T) {
 		"level": map[string]any{"type": "choice", "choice": ids["level"][talk], "confidence": 0.8,
 			"probabilities": map[string]any{ids["level"][code]: 0.1, ids["level"][talk]: 0.9}},
 	}, "usage": map[string]int{"total_input_tokens": 9}})
-	_, b := DecideResult(ViaGoogle, 200, answer)
+	_, b := DecideResult(ViaGoogle, GoogleDecision, 200, answer)
 	var a struct {
 		Answers map[string]struct {
 			Choice        string             `json:"choice"`

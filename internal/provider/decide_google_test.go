@@ -71,19 +71,19 @@ func TestGoogleDecideWire(t *testing.T) {
 	sameJSON(t, "object state", DecideAsk(ViaGoogle, GoogleDecision, []byte(obj)),
 		`{"model":"gemini-decision-1","input":[{"type":"text","text":"{\"message\":\"fix the build\",\"previous_message_kind\":\"coding\"}"},{"type":"image","data":"iVBORw0KGgo=","mime_type":"image/png"},{"type":"image","uri":"https://example.com/a.jpg"}],"questions":{"intent":{"type":"choice","instructions":"Which?","criteria":{"coding":"","chat":"small talk"}}}}`)
 
-	status, b := DecideResult(ViaGoogle, 200, []byte(googleNoulAnswer))
+	status, b := DecideResult(ViaGoogle, GoogleDecision, 200, []byte(googleNoulAnswer))
 	if status != 200 {
 		t.Fatalf("status %d", status)
 	}
-	sameJSON(t, "answer", b, `{"answers":{"needs_billing_refund":{"type":"noul","confidence":0.97,"noul":0.97}},"usage":{"input_tokens":152,"output_tokens":0}}`)
+	sameJSON(t, "answer", b, `{"model":"gemini-decision-1","answers":{"needs_billing_refund":{"type":"noul","confidence":0.97,"noul":0.97}},"usage":{"input_tokens":152,"output_tokens":0}}`)
 
 	// an input its filters blocked answers nothing: a 400 that says why
-	status, b = DecideResult(ViaGoogle, 200, []byte(`{"answers":{},"prompt_feedback":{"block_reason":"safety","block_reason_message":"Harmful content."}}`))
+	status, b = DecideResult(ViaGoogle, GoogleDecision, 200, []byte(`{"answers":{},"prompt_feedback":{"block_reason":"safety","block_reason_message":"Harmful content."}}`))
 	if status != 400 || APIError(b, "") != "Google blocked the input (safety): Harmful content." {
 		t.Fatalf("blocked: %d %s", status, b)
 	}
 	// a refusal is passed on as Google gave it
-	if status, b = DecideResult(ViaGoogle, 400, []byte(googleNoType)); status != 400 || string(b) != googleNoType {
+	if status, b = DecideResult(ViaGoogle, GoogleDecision, 400, []byte(googleNoType)); status != 400 || string(b) != googleNoType {
 		t.Fatalf("refusal: %d %s", status, b)
 	}
 	// and nothing changes for any other way of asking
@@ -91,7 +91,7 @@ func TestGoogleDecideWire(t *testing.T) {
 		if got := DecideAsk(via, "jev-latest", []byte(obj)); string(got) != obj {
 			t.Fatalf("%s: %s", via, got)
 		}
-		if status, got := DecideResult(via, 200, []byte(googleNoulAnswer)); status != 200 || string(got) != googleNoulAnswer {
+		if status, got := DecideResult(via, "jev-latest", 200, []byte(googleNoulAnswer)); status != 200 || string(got) != googleNoulAnswer {
 			t.Fatalf("%s answer: %d %s", via, status, got)
 		}
 	}

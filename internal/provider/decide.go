@@ -1291,7 +1291,7 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	status, b := DecideResult(via, res.StatusCode, b)
+	status, b := DecideResult(via, model, res.StatusCode, b)
 	if status < 300 {
 		b = names.Answer(b)
 	}
