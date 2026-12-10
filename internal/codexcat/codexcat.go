@@ -418,6 +418,9 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 			// else the account's list's — not the cache's, which is what
 			// magpie last handed Codex (#674)
 			Window(e, m.Context, 0)
+			// and where the user has Codex compact it, at the percent
+			// picked for Codex, as the entries magpie makes say it
+			Compacts(e, settings.AtPercent(m.Compact, work.CompactPercent("codex")), true)
 			if v1 {
 				Stamp(e)
 			}
@@ -1489,6 +1492,28 @@ func Window(e map[string]any, n, most int) {
 		e["max_context_window"] = n
 	} else if cur, ok := e["max_context_window"].(int); ok && cur < n {
 		e["max_context_window"] = n
+	}
+}
+
+// Compacts has one of Codex's own entries compact at n tokens
+// (auto_compact_token_limit), the threshold the user set for it
+// (provider.CodexNativeCompact): Codex reads no threshold for these from
+// anywhere else, and compacts at its own share of the window, past 744K
+// on a 1M one. One at or past the window, or none, leaves the entry's own;
+// cached, an entry from Codex's cache, which keeps what magpie handed it
+// last, loses the one magpie handed it there.
+func Compacts(e map[string]any, n int, cached bool) {
+	c := 0
+	switch v := e["context_window"].(type) {
+	case float64:
+		c = int(v)
+	case int:
+		c = v
+	}
+	if n > 0 && (c <= 0 || n < c) {
+		e["auto_compact_token_limit"] = n
+	} else if cached {
+		delete(e, "auto_compact_token_limit")
 	}
 }
 

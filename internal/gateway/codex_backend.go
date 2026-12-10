@@ -2928,6 +2928,9 @@ func codexMerged(own []any, cached bool) []any {
 	// them (#674); a cached entry, which keeps what magpie handed Codex
 	// last, takes the account's own list's back when none is set
 	window, capAt := provider.CodexNativeWindow(cached), settings.Shared().ContextCap
+	// and the thresholds the user set there, which Codex compacts at
+	// within that window
+	compact := provider.CodexNativeCompact()
 	for _, m := range own {
 		if o, ok := m.(map[string]any); ok {
 			slug, _ := o["slug"].(string)
@@ -2940,6 +2943,7 @@ func codexMerged(own []any, cached bool) []any {
 				// holds (settings.ContextCap)
 				codexcat.Cap(o, capAt)
 			}
+			codexcat.Compacts(o, compact(slug), cached)
 		}
 	}
 	// The backend lists every model the ChatGPT account can reach. When the
