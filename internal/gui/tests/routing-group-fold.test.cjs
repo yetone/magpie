@@ -16,7 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const now = new Date();
@@ -76,7 +76,7 @@ async function open(t, engine, lang, width = 1100) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  recordNavigationErrors(page, engine, errors);
   const live = { pending: [], queued: [], seq: 1 };
   await page.route("**/*", serve(lang, live));
   const ready = async () => {
