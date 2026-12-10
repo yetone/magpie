@@ -1,8 +1,10 @@
 package library
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -273,5 +275,110 @@ func TestNoTwinOnAnotherComputerReadingItsOwn(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("%d instructions rows, want 2", n)
+	}
+}
+
+// 孙笑川 on Discord: the shared instructions were switched on for some
+// agents, and the AGENTS.md they read was empty. Agents' files linked to
+// one file (~/.claude/CLAUDE.md, ~/.codex/AGENTS.md and the rest linked to
+// ~/.agents/AGENTS.md, as many keep them) are one file: the agent switched
+// on writes its part there, and one switched off after it in the same sync
+// took it out again. Through a link, a link to a file not made yet, a link
+// to another agent's file and a hard link, the part stays, the links stay
+// links, and the agents are one row.
+func TestInstrLinkedFilesKeepThePartOn(t *testing.T) {
+	type layout struct {
+		name   string
+		shared string   // the one file, under HOME
+		links  []string // agents' files made links to it, under HOME
+		hard   bool     // hard links instead
+		made   bool     // the shared file is there before the first write
+	}
+	for _, c := range []layout{
+		{name: "linked to ~/.agents/AGENTS.md", shared: ".agents/AGENTS.md", links: []string{".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md"}, made: true},
+		{name: "linked to a file not made yet", shared: ".agents/AGENTS.md", links: []string{".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md", ".config/opencode/AGENTS.md"}},
+		{name: "Codex's linked to Claude Code's", shared: ".claude/CLAUDE.md", links: []string{".codex/AGENTS.md", ".gemini/GEMINI.md"}, made: true},
+		{name: "hard links", shared: ".agents/AGENTS.md", links: []string{".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md"}, hard: true, made: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sandbox(t)
+			for _, d := range []string{".claude", ".codex", ".gemini", ".config/opencode"} {
+				if err := os.MkdirAll(filepath.Join(h, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			shared := filepath.Join(h, c.shared)
+			if c.made {
+				write(t, shared, "")
+			} else if err := os.MkdirAll(filepath.Dir(shared), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range c.links {
+				link := filepath.Join(h, rel)
+				var err error
+				if c.hard {
+					err = os.Link(shared, link)
+				} else {
+					err = os.Symlink(shared, link)
+				}
+				if err != nil {
+					t.Skipf("no link here: %v", err)
+				}
+			}
+			isLinked := func() {
+				t.Helper()
+				if c.hard {
+					return
+				}
+				for _, rel := range c.links {
+					if st, err := os.Lstat(filepath.Join(h, rel)); err != nil || st.Mode()&os.ModeSymlink == 0 {
+						t.Fatalf("%s is no longer a link: %v %v", rel, st, err)
+					}
+				}
+			}
+			text := "- 用简体中文回答\n- 先写测试"
+			want := mpart(text)
+			ok(t)(SaveInstructions(InstructionsChange{Texts: map[string]*string{defaultSet: &text}}))
+			// Codex alone switched on, as the page does
+			ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"codex"}}))
+			if s := read(t, shared); s != want {
+				t.Fatalf("Codex switched on, its file holds %q", s)
+			}
+			isLinked()
+			if res := ok(t)(Sync()); len(res.Problems) > 0 {
+				t.Fatalf("sync: %+v", res.Problems)
+			}
+			if s := read(t, shared); s != want {
+				t.Fatalf("after a sync, Codex's file holds %q", s)
+			}
+			// the page shows one row for the one file, on and not edited
+			v, err := ReadInstructions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var row *AgentInstructions
+			for i, a := range v.Agents {
+				if a.Agent == "codex" || slices.Contains(a.Same, "codex") {
+					row = &v.Agents[i]
+				}
+				if a.Agent == "claude" && !slices.Contains(a.Same, "codex") {
+					t.Errorf("Claude Code is a row of its own: %+v", a)
+				}
+			}
+			if row == nil || !row.On || row.Edited || row.Agent != "codex" {
+				t.Fatalf("Codex's row: %+v", row)
+			}
+			// another switched on beside it: still the one part
+			ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"claude", "codex"}}))
+			if s := read(t, shared); s != want {
+				t.Fatalf("both on, the file holds %q", s)
+			}
+			// all switched off: the part goes, the links stay
+			ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
+			if s := read(t, shared); strings.Contains(s, blockBegin) {
+				t.Fatalf("switched off, the file holds %q", s)
+			}
+			isLinked()
+		})
 	}
 }

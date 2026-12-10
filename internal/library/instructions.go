@@ -641,15 +641,57 @@ func (l *Library) syncInstructions(t *Target, all []*Target, b *backups, res *Re
 // holds when it is also the file of other agents in all: the first of
 // them switched on, "" when none is. Antigravity's app and agy both read
 // ~/.gemini/config/GEMINI.md; one switched off takes nothing out of the
-// file the other is switched on for.
+// file the other is switched on for. A file is the same one through a
+// link too (instrFile): ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md linked
+// to one ~/.agents/AGENTS.md had Codex, switched on, write its part and
+// Claude Code, switched off, take it out in the same sync, so the file
+// Codex reads was empty (孙笑川 on Discord).
 func (l *Library) instrOwner(t *Target, all []*Target) string {
-	p := filepath.Clean(t.Instructions)
+	p := l.instrFile(t.Instructions)
 	for _, o := range all {
-		if o.Instructions != "" && o.Field == t.Field && filepath.Clean(o.Instructions) == p && slices.Contains(l.Instructions.Agents, o.Agent.ID) {
+		if o.Instructions != "" && o.Field == t.Field && slices.Contains(l.Instructions.Agents, o.Agent.ID) && l.instrFile(o.Instructions) == p {
 			return o.Agent.ID
 		}
 	}
 	return ""
+}
+
+// instrFile is a key of the file an instructions path is, the same for
+// every path that reaches it: a link to it, a hard link, or a link to a
+// file not made yet. Looked up once a change, as every
+// agent's owner is asked for in each sync; an agent's file in WSL is a
+// round trip to the distro.
+func (l *Library) instrFile(p string) string {
+	p = filepath.Clean(p)
+	if k, ok := l.instrFiles[p]; ok {
+		return k
+	}
+	if l.instrFiles == nil {
+		l.instrFiles = map[string]string{}
+	}
+	// links followed, a link to a file not there yet too, so a key found
+	// before a write made the file is the one found after it
+	r, err := edit.Target(p)
+	if err != nil {
+		r = p
+	}
+	k := realBelow(r)
+	if st, err := os.Stat(p); err == nil {
+		i := slices.IndexFunc(l.instrStats, func(s instrStat) bool { return os.SameFile(s.info, st) })
+		if i >= 0 {
+			k = l.instrStats[i].key // a hard link
+		} else {
+			l.instrStats = append(l.instrStats, instrStat{st, k})
+		}
+	}
+	l.instrFiles[p] = k
+	return k
+}
+
+// instrStat is a file instrFile found there, and its key.
+type instrStat struct {
+	info os.FileInfo
+	key  string
 }
 
 // wantedIn is what the file t's instructions are in is to hold: the part
@@ -733,7 +775,7 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 		if t.Instructions == "" {
 			continue
 		}
-		keys = append(keys, filepath.Clean(t.Instructions)+"\x00"+t.Field)
+		keys = append(keys, l.instrFile(t.Instructions)+"\x00"+t.Field)
 		keyOf[t.Agent.ID] = keys[len(keys)-1]
 		id := t.Agent.ID
 		ai := AgentInstructions{Agent: id, Name: t.Agent.Name, Icon: t.Agent.Icon, Path: t.Instructions,
