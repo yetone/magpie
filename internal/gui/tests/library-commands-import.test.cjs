@@ -100,6 +100,13 @@ const press = async (page, loc) => {
   await page.waitForFunction(() => !document.querySelector("#view-library").getAnimations({ subtree: true }).some((a) => a.effect?.getComputedTiming().endTime !== Infinity));
   const b = await loc.boundingBox();
   const sel = String(loc);
+  // what a press at that point reaches: a row the list has scrolled out of
+  // view is under what follows the list
+  const hit = await loc.evaluate((e, [x, y]) => {
+    const at = document.elementFromPoint(x, y);
+    return !at || e.contains(at) ? "" : at.tagName.toLowerCase() + "." + at.className;
+  }, [b.x + b.width / 2, b.y + b.height / 2]);
+  assert.equal(hit, "", `${sel} is under ${hit} where it would be pressed`);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await page.waitForTimeout(250);
   if (!(await loc.count())) return;
@@ -179,10 +186,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal((await card.locator(".lib-left").textContent()).trim(), w("{path} left out: {error}", { path: "~/.claude/commands/Fix.md", error: LEFT[0].error }));
           assert.deepEqual(await sideways(page), [], `sideways scroll with what was found at ${width}`);
 
-          // the other review instead: the first is unticked
+          // the other review instead: the first is unticked. The list
+          // scrolls past 300px, and where its rows are taller (ja at 420) the
+          // fifth is below its end: the reader's own scroll to it
+          await row(4).scrollIntoViewIfNeeded();
           await press(page, row(4).locator("input"));
           assert.deepEqual(await checked(), [true, true, true, false, true, false, false]);
-          // the list scrolls past 300px: the reader's own scroll to it
           await row(5).scrollIntoViewIfNeeded();
           await press(page, row(5).locator("input"));
           assert.deepEqual(await checked(), [true, true, true, false, true, true, false]);
