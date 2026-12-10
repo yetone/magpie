@@ -56,7 +56,14 @@ function send(live, routes) {
 
 // counts the page's own box reads in each animation frame, and after each
 // frame's callbacks looks at where every sliding row is and where its wire
-// ends (that look is the test's, and not counted)
+// ends (that look is the test's, and not counted). Where a row is in the
+// frame is its slide's own: its place in the layout (its box less its
+// transform, both read in the look) plus what its slide has left, the
+// transition's first keyframe times (1 - progress). Its box alone is
+// checked in Chromium only: WebKit moves a sliding row's box and
+// transform on within a frame while the animation's time stays at the
+// frame's, so a look 5ms into a frame read the row ~10px on from where
+// its animation's time puts it (#9291)
 function watch() {
   // a row's own slide: a transition of its transform, or an animation of it
   const moves = window.__moves = (a) => a.transitionProperty === "transform" || (!a.animationName && !a.transitionProperty && a.effect?.getKeyframes?.().some((k) => k.transform));
@@ -69,7 +76,7 @@ function watch() {
   };
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => raf((t) => {
-    if (w.on && !w.frames.has(t)) w.frames.set(t, { reads: 0, sliding: 0, off: 0 });
+    if (w.on && !w.frames.has(t)) w.frames.set(t, { reads: 0, sliding: 0, off: 0, box: 0 });
     ts = t; left++;
     try { cb(t); } finally {
       left--;
@@ -77,16 +84,20 @@ function watch() {
         // the last look of a frame stands: an earlier callback ran before the wires were drawn
         w.mine = true;
         const f = w.frames.get(t), stage = document.querySelector("#view-routing .rt-stage").getBoundingClientRect();
-        let sliding = 0, off = 0;
+        let sliding = 0, off = 0, box = 0;
         for (const li of document.querySelectorAll(".rt-accts li")) {
-          if (!li.getAnimations().some((a) => a.playState === "running" && a.currentTime > 0 && moves(a))) continue;
+          const a = li.getAnimations().find((x) => x.playState === "running" && x.currentTime > 0 && moves(x));
+          if (!a) continue;
           const wire = [...document.querySelectorAll("#view-routing .rt-wires path[d]")].find((p) => p.__row === li);
           sliding++;
           if (!wire) continue;
           const n = wire.getAttribute("d").match(/-?[\d.]+(?:e-?\d+)?/g).map(Number), x = li.getBoundingClientRect();
-          off = Math.max(off, Math.abs(n[n.length - 1] - ((x.top + x.bottom) / 2 - stage.top)));
+          const mid = (x.top + x.bottom) / 2 - stage.top, moved = new DOMMatrix(getComputedStyle(li).transform).m42;
+          const from = String(a.effect.getKeyframes()[0].transform).match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number).pop() || 0;
+          off = Math.max(off, Math.abs(n[n.length - 1] - (mid - moved + from * (1 - a.effect.getComputedTiming().progress))));
+          box = Math.max(box, Math.abs(n[n.length - 1] - mid));
         }
-        f.sliding = sliding; f.off = off;
+        f.sliding = sliding; f.off = off; f.box = box;
         w.mine = false;
       }
       if (!left) ts = -1;
@@ -134,16 +145,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const frames = await page.evaluate(() => { window.__w.on = false; return [...window.__w.frames.values()]; });
     const sliding = frames.filter((f) => f.sliding);
     const reading = sliding.filter((f) => f.reads);
-    const off = Math.max(...sliding.map((f) => f.off));
-    console.log(`${engine}:`, JSON.stringify({ frames: frames.length, sliding: sliding.length, readingFrames: reading.length, reads: reading.map((f) => f.reads), off: +off.toFixed(2) }));
+    const off = Math.max(...sliding.map((f) => f.off)), box = Math.max(...sliding.map((f) => f.box));
+    console.log(`${engine}:`, JSON.stringify({ frames: frames.length, sliding: sliding.length, readingFrames: reading.length, reads: reading.map((f) => f.reads), off: +off.toFixed(2), box: +box.toFixed(2) }));
     assert.ok(sliding.length >= 8, `the rows slide over frames (${sliding.length})`);
     // the first frame may lay out what the new request changed; the rest move by the animations alone
     assert.ok(reading.length <= 2, `${reading.length} of ${sliding.length} frames of the slide read boxes`);
-    // WebKit's clock moves a millisecond or two within a frame, between the
-    // wires drawn and this look at the rows, which at a slide's fastest is
-    // a pixel or three; a row read where it was going, or where it set
-    // off, would be its whole slide off
+    // a row drawn where it was going, or where it set off, would be its
+    // whole slide off
     assert.ok(off <= 4, `each wire ends at its row's middle in every frame (${off.toFixed(2)}px off at most)`);
+    // and at the row's box as Chromium reads it in the frame; WebKit's
+    // box has moved on by then (above)
+    if (engine === "chromium") assert.ok(box <= 4, `each wire ends at its row's box in every frame (${box.toFixed(2)}px off at most)`);
     assert.deepEqual(errors, []);
   });
 }
