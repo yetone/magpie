@@ -283,7 +283,7 @@ func BalanceFound(p Provider) (u, field string, looked bool) {
 	}
 	if u = probedBalanceURL(p); u != "" {
 		p.BalanceURL = u
-		field = balancePathOf(p)
+		field = balanceFieldRead(p, balancePathOf(p))
 	}
 	return u, field, true
 }
