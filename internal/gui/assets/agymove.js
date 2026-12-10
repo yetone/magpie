@@ -47,16 +47,18 @@ window.agyMoveLine = function () {
     agySaid?.why || [t("{users} move as they are.", { users: named.length ? named.join(t(", ")) : t("{n} accounts", { n: users.length }) }), hasLogins("agy-cli") ? "" : t(AGY_RISK)].filter(Boolean).join(/^(zh|ja)/.test(locale) ? "" : " "), hide, go);
 };
 
-// withdrawnLine: a withdrawn plugin still on. Beside the plugin to use
-// instead, which has every account it has (the owner's screenshot, 11-21:
-// agy-cli signed in, still told to use it), its requests still go out
-// through the withdrawn one, so the line says so and turns it off; off,
-// it is kept with its sign-ins and can be turned on again from Plugins.
-// Otherwise it says the risk and leads to the plugin to use instead.
+// withdrawnLine: a withdrawn plugin still on. Beside agy-cli (w.holder),
+// which its accounts moved to and which has every one (the owner's
+// screenshot, 11-21: agy-cli signed in, still told to use it), its
+// requests still go out through the withdrawn one, so the line says so and
+// turns it off; off, it is kept with its sign-ins and can be turned on
+// again from Plugins. Otherwise it says the risk and leads to the plugin
+// to use instead, agy-tui (the owner, 12-11: 只建议用 agy-tui), found on
+// Plugins by its id.
 window.withdrawnLine = function (w) {
   if (!w.beside) {
     const go = el("button", "text action", t("Use {name}", { name: w.instead }));
-    go.onclick = () => openPlugins("agy");
+    go.onclick = () => openPlugins(w.insteadId);
     return depLine("withdrawn", t("{name}'s plugin can get your account suspended", { name: w.name }), t("{name} runs your own agy, but Google may still suspend an account it sees used from another agent.", { name: w.instead }), go);
   }
   const go = el("button", "text action", t("Turn off {name}'s plugin", { name: w.name }));
@@ -71,6 +73,7 @@ window.withdrawnLine = function (w) {
       status(e.message, "err");
     }
   };
-  return depLine("withdrawn", t("{name}'s plugin is still on beside {instead}", { name: w.name, instead: w.instead }),
-    t("{instead} has your accounts now, so {name}'s plugin can be turned off.", { name: w.name, instead: w.instead }), go);
+  const holder = w.holder || w.instead;
+  return depLine("withdrawn", t("{name}'s plugin is still on beside {instead}", { name: w.name, instead: holder }),
+    t("{instead} has your accounts now, so {name}'s plugin can be turned off.", { name: w.name, instead: holder }), go);
 };

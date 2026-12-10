@@ -590,7 +590,7 @@ func untilShort(d time.Duration) string {
 // signInRisks are what is said before a sign-in to a subscription whose
 // vendor may suspend an account used from another agent, as the window's
 // risk step says it.
-var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk,
+var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk, "agy-tui": provider.AntigravityRisk,
 	"claude": provider.ClaudeRisk, "workbuddy": provider.WorkBuddyRisk, "workbuddy-ai": provider.WorkBuddyRisk}
 
 // askRisk says id's risk, if it has one, and asks before signing in.
@@ -609,15 +609,15 @@ func askRisk(id string) error {
 	return nil
 }
 
-// agyCLI adds agy-cli's plugin and signs in to it; tests stand in for it.
-var agyCLI = struct {
+// agyTUI adds agy-tui's plugin and signs in to it; tests stand in for it.
+var agyTUI = struct {
 	installed func() bool
 	add       func(ctx context.Context) error
 	login     func(ctx context.Context, id, method string) error
 }{
 	installed: func() bool {
 		for _, e := range plugin.Load().Plugins {
-			if plugin.Name(e.Spec) == provider.AgyCLIPackage {
+			if plugin.Name(e.Spec) == provider.AgyTUIPackage {
 				return true
 			}
 		}
@@ -627,7 +627,7 @@ var agyCLI = struct {
 		if !plugin.HasBun() {
 			fmt.Println(muted.Render("Downloading Bun " + plugin.BunInUse() + ", which plugins run on…"))
 		}
-		if _, err := provider.AddPlugin(ctx, provider.AgyCLIPackage); err != nil {
+		if _, err := provider.AddPlugin(ctx, provider.AgyTUIPackage); err != nil {
 			return err
 		}
 		provider.HandOver(ctx, false)
@@ -636,19 +636,20 @@ var agyCLI = struct {
 	login: pluginLogin,
 }
 
-// addAntigravity signs in to Antigravity through agy-cli's plugin, the one
-// that serves it now that the built-in and the plugin before agy-cli are
-// withdrawn, adding the plugin first when it isn't here (#7828: the
+// addAntigravity signs in to Antigravity through agy-tui's plugin, the
+// only one magpie suggests for it now that the built-in and the plugin
+// before are withdrawn and agy-cli isn't on npm (the owner, 12-11: 只建议
+// 用 agy-tui), adding the plugin first when it isn't here (#7828: the
 // account card sent a personal Google account here, and the sign-in looked
-// for a plugin of the old id).
+// for a plugin of the old id). agy-cli's accounts are left as they are.
 func addAntigravity(ctx context.Context) error {
-	if !agyCLI.installed() {
-		fmt.Println(muted.Render("Adding " + provider.AgyCLIPackage + ", which Antigravity is signed in to through…"))
-		if err := agyCLI.add(ctx); err != nil {
-			return fmt.Errorf("adding %s: %w", provider.AgyCLIPackage, err)
+	if !agyTUI.installed() {
+		fmt.Println(muted.Render("Adding " + provider.AgyTUIPackage + ", which Antigravity is signed in to through…"))
+		if err := agyTUI.add(ctx); err != nil {
+			return fmt.Errorf("adding %s: %w", provider.AgyTUIPackage, err)
 		}
 	}
-	return agyCLI.login(ctx, provider.AgyCLIID, "")
+	return agyTUI.login(ctx, provider.AgyTUIID, "")
 }
 
 // addAccount signs in to one more subscription in the browser, the way the

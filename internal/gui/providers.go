@@ -1959,8 +1959,8 @@ func providersState() providersJSON {
 	}
 	s.AgyMove = provider.AgyMoveUsers()
 	for _, c := range provider.MoveCandidates() {
-		// Antigravity's plugin is retired too: its accounts go to agy-cli,
-		// on AgyMove's line
+		// Antigravity's plugin is retired too: its accounts go to agy-cli
+		// (the one that can take them, auth.import), on AgyMove's line
 		if c.ID == "antigravity" && len(s.AgyMove) > 0 {
 			continue
 		}
@@ -5111,13 +5111,17 @@ func fetchedCount(p provider.Provider, ids int) int {
 }
 
 // withdrawnJSON is a withdrawn plugin the page names. Beside is set when
-// the plugin to use instead is on and signed in with every account the
-// withdrawn one has: nothing is left to move, so the page offers to turn
-// the withdrawn one off rather than to use what is in use already (a
-// user signed in to agy-cli was still told to use it).
+// agy-cli, where its accounts move (provider.MoveToAgy), is on and signed
+// in with every account the withdrawn one has: nothing is left to move,
+// so the page offers to turn the withdrawn one off rather than to use
+// another plugin (a user signed in to agy-cli was still told to use it).
+// Holder names agy-cli then: Instead is agy-tui, the plugin new sign-ins
+// are pointed to (the owner, 12-11: 只建议用 agy-tui), which doesn't hold
+// the moved accounts.
 type withdrawnJSON struct {
 	plugin.Withdrawal
-	Beside bool `json:"beside,omitempty"`
+	Beside bool   `json:"beside,omitempty"`
+	Holder string `json:"holder,omitempty"`
 }
 
 // withdrawnLines are the withdrawn plugins still on. One turned off
@@ -5129,9 +5133,13 @@ func withdrawnLines() []withdrawnJSON {
 		if w.Off {
 			continue
 		}
-		// the plugin to use instead (w.Package), on
-		insteadOn := slices.ContainsFunc(list, func(e plugin.Entry) bool { return !e.Off && plugin.PackageName(e.Spec) == w.Package })
-		out = append(out, withdrawnJSON{Withdrawal: w, Beside: insteadOn && w.ID == "antigravity" && provider.AgyHasEvery()})
+		line := withdrawnJSON{Withdrawal: w}
+		// agy-cli, which the accounts were moved to, on
+		agyOn := slices.ContainsFunc(list, func(e plugin.Entry) bool { return !e.Off && plugin.PackageName(e.Spec) == provider.AgyCLIPackage })
+		if agyOn && w.ID == "antigravity" && provider.AgyHasEvery() {
+			line.Beside, line.Holder = true, "Antigravity (local agy CLI)"
+		}
+		out = append(out, line)
 	}
 	return out
 }

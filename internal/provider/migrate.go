@@ -335,7 +335,7 @@ var retiredBuiltins = map[string]bool{
 	// Google bans accounts it sees on Code Assist through Antigravity's
 	// own client (the owner, 11-15): the built-in asks Google nothing, and
 	// its plugin serves the users who have it, withdrawn for anyone new
-	// (plugin.WithdrawnOf), who are pointed to Antigravity (local agy CLI)
+	// (plugin.WithdrawnOf), who are pointed to Antigravity (agy TUI)
 	"antigravity": true,
 }
 

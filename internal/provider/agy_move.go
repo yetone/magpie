@@ -102,12 +102,23 @@ const (
 	agyCLIMin = "0.1.224"
 )
 
-// AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to
-// through: `magpie accounts add antigravity` adds it when it isn't here
-// (#7828).
+// AgyCLIID and AgyCLIPackage are agy-cli's plugin: the withdrawn
+// plugin's accounts move onto it (its auth.import), and its users keep
+// it. New sign-ins don't go there (it isn't on npm).
 const (
 	AgyCLIID      = agyCLIID
 	AgyCLIPackage = agyCLIPackage
+)
+
+// AgyTUIID and AgyTUIPackage are the plugin new Antigravity sign-ins go
+// through, the only one magpie suggests for Antigravity (the owner,
+// 12-11: 只建议用 agy-tui): `magpie accounts add antigravity` adds it
+// when it isn't here (#7828), and the withdrawn plugin's line points to
+// it.
+const (
+	AgyTUIID      = agyTUIID
+	AgyTUIPackage = "@magpie-community/opencode-agy-tui-auth"
+	AgyTUIName    = "Antigravity (agy TUI)"
 )
 
 // agyMoving are the Antigravity accounts agy-cli doesn't have yet, as the

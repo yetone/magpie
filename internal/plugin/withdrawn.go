@@ -28,8 +28,13 @@ type Withdrawal struct {
 var withdrawn = map[string]Withdrawal{
 	// Google suspends accounts it sees calling Code Assist through
 	// Antigravity's own client, as this plugin does (the owner, 11-15:
-	// 正在使用的继续正常，加个提示，新用户不让下载)
-	"@magpie-community/opencode-antigravity-auth": {ID: "antigravity", Name: "Antigravity", Instead: "Antigravity (local agy CLI)", InsteadID: "agy-cli", Package: "@magpie-community/opencode-agy-cli-auth"},
+	// 正在使用的继续正常，加个提示，新用户不让下载). What to use instead is
+	// agy-tui, the only plugin magpie suggests for Antigravity (the
+	// owner, 12-11: 只建议用 agy-tui); agy-cli, which it pointed to before,
+	// isn't on npm. Its accounts still move to agy-cli (provider.MoveToAgy:
+	// agy-tui has no import), and the page names agy-cli as the one that
+	// holds them then (gui's withdrawnLines).
+	"@magpie-community/opencode-antigravity-auth": {ID: "antigravity", Name: "Antigravity", Instead: "Antigravity (agy TUI)", InsteadID: "agy-tui", Package: "@magpie-community/opencode-agy-tui-auth"},
 }
 
 // WithdrawnOf is the withdrawal of the package name, if it is withdrawn.

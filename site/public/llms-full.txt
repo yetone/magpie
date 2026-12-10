@@ -740,7 +740,7 @@ magpie runs a gateway on your computer, at `127.0.0.1:3425`. It speaks the OpenA
 - **Claude..** Requests on a Claude subscription run through the Claude Code installed on your computer, so keep it installed.
 - **Copilot..** Copilot gives you a code to enter on GitHub’s page. For GitHub Enterprise on its own domain: `magpie accounts add copilot --host <name>.ghe.com`.
 - **Gemini..** This is Gemini CLI’s Google sign-in. Google answers it only for a Code Assist Standard or Enterprise account with a Google Cloud project of its own; `magpie accounts project gemini <email> <project>` names the project.
-- **Antigravity..** Install Antigravity (local agy CLI) from Plugins (`magpie plugin add @magpie-community/opencode-agy-cli-auth`). It runs the agy CLI you installed and signed in to, so Google sees agy’s own requests. Signing in to Antigravity in magpie directly is retired: Google bans accounts used that way. If you already have the old Antigravity plugin, it keeps working, and the Providers page tells you the risk; it is no longer installed for anyone new.
+- **Antigravity..** Install Antigravity (agy TUI) from Plugins and sign in with Google (`magpie accounts add antigravity` does both). It runs the agy CLI you installed, in its own interface, so Google sees agy’s own requests. Signing in to Antigravity in magpie directly is retired: Google bans accounts used that way. If you already have the old Antigravity plugin, it keeps working, and the Providers page tells you the risk; it is no longer installed for anyone new.
 
 Other subscriptions are added as plugins, from magpie’s Plugins page; see [Plugins](https://usemagpie.ai/docs/plugins).
 
@@ -4719,7 +4719,7 @@ The catalog lists a model at each of its reasoning levels, so the app’s own pi
 
 On a gateway, Antigravity uses no Google sign-in and its backend asks Google for nothing. What Google turns on for your account, its experiments and commands such as `/boost`, `/teamwork`, `/plugin` and `/generative_ui`, is gone while it is on magpie. Taking the row off magpie gives it back.
 
-The models your own sign-in gave the app leave its picker too. To have them back beside magpie’s, install Antigravity (local agy CLI) from Plugins (`magpie plugin add @magpie-community/opencode-agy-cli-auth`). It runs the agy you installed and signed in to, so your account’s models are in the app’s list next to every other model in magpie, and Google sees agy’s own requests. Signing a Google account in to magpie’s Antigravity subscription is retired: Google bans accounts used that way ([Subscriptions](https://usemagpie.ai/docs/subscriptions)).
+The models your own sign-in gave the app leave its picker too. To have them back beside magpie’s, install Antigravity (agy TUI) from Plugins and sign in with Google (`magpie accounts add antigravity` does both). It runs the agy you installed, so your account’s models are in the app’s list next to every other model in magpie, and Google sees agy’s own requests. Signing a Google account in to magpie’s Antigravity subscription is retired: Google bans accounts used that way ([Subscriptions](https://usemagpie.ai/docs/subscriptions)).
 
 ## The agy CLI
 

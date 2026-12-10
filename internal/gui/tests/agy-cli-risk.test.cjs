@@ -5,7 +5,9 @@
 // sheet's tile and from the Plugins page's Sign in (pluginSignIn), stops at
 // the risk step and asks nothing of the plugin until "Sign in anyway"; with
 // an agy-cli account signed in already it asks at once, and the move line
-// over the list says no risk. In every language and both engines; the API is
+// over the list says no risk. agy-tui, the plugin new Antigravity sign-ins
+// are pointed to (the owner, 12-11), says the same before its first. In
+// every language and both engines; the API is
 // faked here. MAGPIE_ASSETS points at older assets to see it red.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -17,7 +19,8 @@ const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, ".
 const plugin = { id: "agy-cli", pid: "agy-cli", name: "Antigravity (local agy CLI)", icon: "antigravity-color", spec: "@magpie-community/opencode-agy-cli-auth@0.1.153", models: 4, methods: [{ type: "oauth", label: "agy" }] };
 const agyRow = { id: "agy-cli", name: "Antigravity (local agy CLI)", icon: "antigravity-color", chat: "plugin://agy-cli/v1", models: [{ id: "m", name: "M", on: true }], agents: [], fallback: [], headers: {}, keyList: [], key: {},
   account: { agent: "agy-cli", agentName: "Antigravity (local agy CLI)", user: "ada@g", logins: [{ user: "ada@g", active: true, on: true }] } };
-const withdrawn = [{ id: "antigravity", name: "Antigravity", instead: "Antigravity (local agy CLI)", package: "@magpie-community/opencode-agy-cli-auth" }];
+const tui = { id: "agy-tui", pid: "agy-tui", name: "Antigravity (agy TUI)", icon: "antigravity-color", spec: "@magpie-community/opencode-agy-tui-auth@0.1.55", models: 4, methods: [{ type: "oauth", label: "Sign in with Google" }] };
+const withdrawn = [{ id: "antigravity", name: "Antigravity", instead: "Antigravity (agy TUI)", insteadId: "agy-tui", package: "@magpie-community/opencode-agy-tui-auth" }];
 
 function serve(lang, asked, signedIn) {
   return async (route) => {
@@ -28,7 +31,7 @@ function serve(lang, asked, signedIn) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") {
       return json({ providers: signedIn ? [agyRow] : [], presets: [], excluded: [], gateway: { running: true, window: true },
-        plugins: [{ ...plugin, signedIn: !!signedIn }], withdrawn, agyMove: ["b@x.com"] });
+        plugins: [{ ...plugin, signedIn: !!signedIn }, tui], withdrawn, agyMove: ["b@x.com"] });
     }
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/plugin-signin/prompt") { asked.push(route.request().postDataJSON().provider); return json({}); }
@@ -100,6 +103,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await box.locator("button", { hasText: await tr(page, "Cancel") }).click();
       await box.waitFor({ state: "detached" });
 
+      // agy-tui's first sign-in, the one magpie suggests, stops at the same step
+      await page.evaluate(() => pluginSignIn("agy-tui"));
+      box = page.locator("#addSheet .signing");
+      await box.waitFor();
+      assert.equal((await box.locator(".n").textContent()).trim(), await tr(page, "{name} accounts can be suspended", { name: tui.name }));
+      assert.ok((await box.textContent()).includes(w.risk), `agy-tui's sign-in skips the risk: ${await box.textContent()}`);
+      assert.deepEqual(asked, [], "agy-tui was asked before the risk was said");
+      await box.locator("button", { hasText: await tr(page, "Cancel") }).click();
+      await box.waitFor({ state: "detached" });
+
       // from the Plugins page's Sign in, which opens the same sheet
       await page.evaluate(() => pluginSignIn("agy-cli"));
       box = page.locator("#addSheet .signing");
@@ -112,6 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (let i = 0; i < 300 && !asked.length; i++) await page.waitForTimeout(50);
       assert.deepEqual(asked, ["agy-cli"]);
       if (w.anyway) assert.equal(await tr(page, "Sign in anyway"), w.anyway);
+
       assert.deepEqual(errors, []);
     });
   }

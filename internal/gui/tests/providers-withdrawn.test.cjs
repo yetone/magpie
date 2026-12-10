@@ -2,10 +2,12 @@
 // Antigravity's plugin is withdrawn (the owner, 11-15: 正在使用的继续正常，
 // 加个提示，新用户不让下载): it keeps working for whoever has it, and a
 // line over the Providers list tells them Google can suspend the account
-// and leads to Antigravity (local agy CLI) on the Plugins page. Without it
-// installed, no line. On beside agy-cli signed in with its accounts, the
-// line says so and turns it off, not "Use agy-cli" (the owner's
-// screenshot, 11-21: agy-cli in use and still told to use it). Every language, Chromium and WebKit, at 1100 and 420
+// and leads to Antigravity (agy TUI) on the Plugins page, the only plugin
+// magpie suggests for it (the owner, 12-11: 只建议用 agy-tui), and not to
+// agy-cli. Without it installed, no line. On beside agy-cli signed in with
+// its accounts (they moved there), the line names agy-cli and turns it
+// off, not "Use …" (the owner's screenshot, 11-21: agy-cli in use and
+// still told to use it). Every language, Chromium and WebKit, at 1100 and 420
 // wide, nothing past the window's edge.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -19,8 +21,8 @@ const assets = path.resolve(__dirname, "../assets");
 function serve(lang, kept, offs = []) {
   const settings = { lang, theme: "light", lanURLs: [], fx: { rate: 7.2, at: new Date().toISOString() } };
   const full = settings;
-  const w = { id: "antigravity", name: "Antigravity", instead: "Antigravity (local agy CLI)", insteadId: "agy-cli", package: "@magpie-community/opencode-agy-cli-auth", spec: "@magpie-community/opencode-antigravity-auth@latest" };
-  const withdrawn = () => (kept === "beside" ? (offs.length ? undefined : [{ ...w, beside: true }]) : kept ? [w] : undefined);
+  const w = { id: "antigravity", name: "Antigravity", instead: "Antigravity (agy TUI)", insteadId: "agy-tui", package: "@magpie-community/opencode-agy-tui-auth", spec: "@magpie-community/opencode-antigravity-auth@latest" };
+  const withdrawn = () => (kept === "beside" ? (offs.length ? undefined : [{ ...w, beside: true, holder: "Antigravity (local agy CLI)" }]) : kept ? [w] : undefined);
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -29,7 +31,7 @@ function serve(lang, kept, offs = []) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings });
     if (url.pathname === "/api/settings") return json(full);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/plugins/listings") return json({ listings: [{ name: "Antigravity (local agy CLI)", package: "@magpie-community/opencode-agy-cli-auth", providers: ["agy-cli"], community: true, summary: "Your own agy CLI" }] });
+    if (url.pathname === "/api/plugins/listings") return json({ listings: [{ name: "Antigravity (local agy CLI)", package: "@magpie-community/opencode-agy-cli-auth", providers: ["agy-cli"], community: true, summary: "Your own agy CLI" }, { name: "Antigravity (agy TUI)", package: "@magpie-community/opencode-agy-tui-auth", providers: ["agy-tui"], community: true, summary: "agy's own TUI" }] });
     if (url.pathname === "/api/plugins/search") return json({ hits: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/plugins/off") { offs.push(JSON.parse(req.postData())); return json({ plugins: [] }); }
@@ -68,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator("#movable .withdrawn").count(), 0, "no line");
         assert.deepEqual(page.errors, []);
 
-        // with it: the risk, translated, and the way to agy-cli
+        // with it: the risk, translated, and the way to agy-tui
         page = await open(true);
         const line = page.locator("#movable .withdrawn");
         await line.waitFor();
@@ -76,16 +78,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const head = await tr(page, "{name}'s plugin can get your account suspended", { name: "Antigravity" });
         assert.equal((await line.locator(".dep-head").textContent()).trim(), head);
         if (lang !== "en") assert.notEqual(head, "Antigravity's plugin can get your account suspended", "translated");
-        assert.equal((await line.locator(".dep-why").textContent()).trim(), await tr(page, "{name} runs your own agy, but Google may still suspend an account it sees used from another agent.", { name: "Antigravity (local agy CLI)" }));
-        // agy-cli is not said to be out of Google's reach (WdBlink_ on X)
+        assert.equal((await line.locator(".dep-why").textContent()).trim(), await tr(page, "{name} runs your own agy, but Google may still suspend an account it sees used from another agent.", { name: "Antigravity (agy TUI)" }));
+        assert.doesNotMatch(await line.textContent(), /agy CLI/, "agy-cli isn't suggested");
+        // agy is not said to be out of Google's reach (WdBlink_ on X)
         assert.match(await line.locator(".dep-why").textContent(), /Google/);
         assert(await fits(page), "fits");
         const go = line.locator("button.action");
-        assert.equal((await go.textContent()).trim(), await tr(page, "Use {name}", { name: "Antigravity (local agy CLI)" }));
+        assert.equal((await go.textContent()).trim(), await tr(page, "Use {name}", { name: "Antigravity (agy TUI)" }));
         const gb = await go.boundingBox(), lb = await line.boundingBox();
         assert(gb.x >= lb.x - 1 && gb.x + gb.width <= lb.x + lb.width + 1, "inside the line");
         await go.click();
-        await page.waitForFunction(() => [...document.querySelectorAll("#view-plugins input[type=search]")].some((q) => q.value === "agy"));
+        await page.waitForFunction(() => [...document.querySelectorAll("#view-plugins input[type=search]")].some((q) => q.value === "agy-tui"));
+        // agy-tui's listing is found, agy-cli's isn't
+        await page.locator("#view-plugins", { hasText: "Antigravity (agy TUI)" }).waitFor();
+        assert.equal(await page.locator("#view-plugins").getByText("Antigravity (local agy CLI)").count(), 0, "agy-cli listed for the search");
         assert.deepEqual(page.errors, []);
 
         // on beside agy-cli, which has its accounts: said so, and turned off

@@ -12,7 +12,8 @@ import (
 // The withdrawn Antigravity plugin, on beside agy-cli signed in with its
 // one Google account (the owner's screenshot, 11-21), is named beside it,
 // so the page offers to turn it off and not to use agy-cli; without
-// agy-cli's account it is the plain withdrawn line; turned off, no line.
+// agy-cli's account it is the plain withdrawn line, pointing to agy-tui,
+// the one plugin magpie suggests (the owner, 12-11); turned off, no line.
 func TestWithdrawnBesideAgyCLI(t *testing.T) {
 	cfg := pluginsSandbox(t)
 	if err := os.MkdirAll(cfg, 0o700); err != nil {
@@ -43,14 +44,14 @@ func TestWithdrawnBesideAgyCLI(t *testing.T) {
 	list(false)
 	auths(map[string]any{"antigravity": old})
 	got := withdrawnLines()
-	if len(got) != 1 || got[0].Beside || got[0].Spec != "@magpie-community/opencode-antigravity-auth@latest" {
-		t.Fatalf("without agy-cli's account: %+v, want the plain line with its spec", got)
+	if len(got) != 1 || got[0].Beside || got[0].Spec != "@magpie-community/opencode-antigravity-auth@latest" || got[0].InsteadID != "agy-tui" {
+		t.Fatalf("without agy-cli's account: %+v, want the plain line with its spec, pointing to agy-tui", got)
 	}
 
 	auths(map[string]any{"antigravity": old, "agy-cli": map[string]any{"type": "success", "key": "agy:0123", "metadata": map[string]any{"email": "A@x.com"}}})
 	got = withdrawnLines()
-	if len(got) != 1 || !got[0].Beside {
-		t.Fatalf("agy-cli with the same account: %+v, want it named beside", got)
+	if len(got) != 1 || !got[0].Beside || got[0].Holder != "Antigravity (local agy CLI)" {
+		t.Fatalf("agy-cli with the same account: %+v, want it named beside, as the one holding the accounts", got)
 	}
 
 	list(true)
