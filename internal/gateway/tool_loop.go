@@ -2,9 +2,10 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
+	"hash/maphash"
 	"log"
 	"net/http"
 	"slices"
@@ -194,17 +195,32 @@ type toolLoop struct {
 
 // toolLoopOf is the loop msgs end in, when their last toolLoopRepeats
 // turns are one exchange: the same calls answered with the same results.
+// The turns are summed newest first and only back to the first that
+// differs from the newest: a conversation in no loop has two summed, not
+// every turn of its tail, each call's arguments decoded and written again
+// and each result copied into a key (a Claude Code turn of 370 KB spent
+// ~0.6 MB a request summing turns it never compared).
 func toolLoopOf(msgs []Message) (toolLoop, bool) {
-	turns := exchanges(msgs)
-	if len(turns) < toolLoopRepeats {
-		return toolLoop{}, false
-	}
-	last := turns[len(turns)-1]
-	if allWaits(last.calls) {
-		return toolLoop{}, false
-	}
+	runs := turnRuns(msgs)
+	var last exchange
 	n := 0
-	for i := len(turns) - 1; i >= 0 && turns[i].sum == last.sum; i-- {
+	for i := len(runs) - 1; i >= 1; i -= 2 {
+		said, asked := runs[i], runs[i-1]
+		if said.role != "user" || asked.role != "assistant" {
+			break
+		}
+		e, ok := exchangeOf(asked.parts, said.parts)
+		if !ok {
+			break
+		}
+		if n == 0 {
+			if allWaits(e.calls) {
+				return toolLoop{}, false
+			}
+			last = e
+		} else if e.sum != last.sum {
+			break
+		}
 		n++
 	}
 	if n < toolLoopRepeats {
@@ -290,19 +306,24 @@ type exchange struct {
 	calls []Part
 }
 
-// exchanges are the turns of tool use msgs end in, oldest first, back to
-// the newest turn that wasn't one: an assistant turn with no call, or a
-// user turn with no result. Consecutive messages of one role are one turn
-// (a Responses reasoning item and its call, a call's several outputs).
-// Text-only system/developer notes after results belong to that exchange
-// for this scan: Claude Desktop adds a style reminder there every turn.
-// Their text is summed too, so a changed instruction starts the count anew.
-func exchanges(msgs []Message) []exchange {
-	type run struct {
-		role  string
-		parts []Part
-	}
-	var runs []run
+// turnRun is one turn of a conversation: consecutive messages of one role.
+type turnRun struct {
+	role  string
+	parts []Part
+}
+
+// turnRuns are msgs' turns, oldest first, for toolLoopOf to read the
+// turns of tool use the conversation ends in, back to the newest turn that
+// wasn't one: an assistant turn with no call, or a user turn with no
+// result. Consecutive messages of one role are one turn (a Responses
+// reasoning item and its call, a call's several outputs). Text-only
+// system/developer notes after results belong to that exchange for this
+// scan: Claude Desktop adds a style reminder there every turn. Their text
+// is summed too, so a changed instruction starts the count anew. A turn
+// of one message shares its parts, capped, so a later message of its
+// role is appended to a copy.
+func turnRuns(msgs []Message) []turnRun {
+	runs := make([]turnRun, 0, len(msgs))
 	for _, m := range msgs {
 		if m.Role == "system" || m.Role == "developer" {
 			if len(m.Parts) == 0 {
@@ -320,27 +341,21 @@ func exchanges(msgs []Message) []exchange {
 			runs[n-1].parts = append(runs[n-1].parts, m.Parts...)
 			continue
 		}
-		runs = append(runs, run{m.Role, append([]Part(nil), m.Parts...)})
+		runs = append(runs, turnRun{m.Role, slices.Clip(m.Parts)})
 	}
-	var out []exchange
-	for i := len(runs) - 1; i >= 1; i -= 2 {
-		said, asked := runs[i], runs[i-1]
-		if said.role != "user" || asked.role != "assistant" {
-			break
-		}
-		e, ok := exchangeOf(asked.parts, said.parts)
-		if !ok {
-			break
-		}
-		out = append(out, e)
-	}
-	slices.Reverse(out)
-	return out
+	return runs
 }
+
+// loopSeed seeds the sums of exchanges, which are compared only with
+// each other, within one request.
+var loopSeed = maphash.MakeSeed()
 
 // exchangeOf sums one turn: each call by its name and arguments, with the
 // result the agent gave it, and anything else the user's side said beside
 // the results (a reminder an agent adds to each, a word of the user's).
+// The calls are summed apart and their sums sorted, so their order doesn't
+// count; what else was said is summed in order. Nothing is copied to be
+// summed: each part is written into the hash where it is.
 func exchangeOf(asked, said []Part) (exchange, bool) {
 	var calls []Part
 	for _, p := range asked {
@@ -348,41 +363,82 @@ func exchangeOf(asked, said []Part) (exchange, bool) {
 			calls = append(calls, p)
 		}
 	}
-	results := map[string][]string{}
-	var rest []string
-	hasResult := false
+	if len(calls) == 0 || !slices.ContainsFunc(said, func(p Part) bool { return p.Kind == ToolResult }) {
+		return exchange{}, false
+	}
+	var h maphash.Hash
+	h.SetSeed(loopSeed)
+	// each call with its results, in the order they came; then the
+	// results of no call here, grouped by the id they answer
+	keys := make([]uint64, 0, len(calls)+1)
+	answered := make([]bool, len(said))
+	for _, c := range calls {
+		h.Reset()
+		h.WriteString(c.Name)
+		h.WriteByte(0)
+		h.WriteString(steadyArgs(c.Args))
+		h.WriteByte(0)
+		first := true
+		for j, p := range said {
+			if p.Kind != ToolResult || p.CallID != c.ID || answered[j] {
+				continue
+			}
+			answered[j] = true
+			if !first {
+				h.WriteByte(1)
+			}
+			first = false
+			writeResultSum(&h, p)
+		}
+		keys = append(keys, h.Sum64())
+	}
+	var orphans []string // the ids of results of no call, as they came
+	for j, p := range said {
+		if p.Kind == ToolResult && !answered[j] && !slices.Contains(orphans, p.CallID) {
+			orphans = append(orphans, p.CallID)
+		}
+	}
+	for _, id := range orphans {
+		h.Reset()
+		h.WriteByte(0)
+		h.WriteByte(0)
+		first := true
+		for j, p := range said {
+			if p.Kind != ToolResult || answered[j] || p.CallID != id {
+				continue
+			}
+			if !first {
+				h.WriteByte(1)
+			}
+			first = false
+			writeResultSum(&h, p)
+		}
+		keys = append(keys, h.Sum64())
+	}
+	slices.Sort(keys)
+	h.Reset()
+	var n [8]byte
+	for _, k := range keys {
+		binary.LittleEndian.PutUint64(n[:], k)
+		h.Write(n[:])
+		h.WriteByte(0xff)
+	}
 	for _, p := range said {
 		switch p.Kind {
 		case ToolResult:
-			hasResult = true
-			results[p.CallID] = append(results[p.CallID], resultSum(p))
+			continue
 		case Text:
-			rest = append(rest, "text\x00"+p.Text)
+			h.WriteString("text")
+			h.WriteByte(0)
+			h.WriteString(p.Text)
 		default:
-			rest = append(rest, string(p.Kind)+"\x00"+p.Text+p.Data+p.URL)
+			h.WriteString(string(p.Kind))
+			h.WriteByte(0)
+			h.WriteString(p.Text)
+			h.WriteString(p.Data)
+			h.WriteString(p.URL)
 		}
-	}
-	if len(calls) == 0 || !hasResult {
-		return exchange{}, false
-	}
-	keys := make([]string, 0, len(calls)+1)
-	for _, c := range calls {
-		got := results[c.ID]
-		delete(results, c.ID)
-		keys = append(keys, c.Name+"\x00"+steadyArgs(c.Args)+"\x00"+strings.Join(got, "\x01"))
-	}
-	for _, got := range results { // results of no call here
-		keys = append(keys, "\x00\x00"+strings.Join(got, "\x01"))
-	}
-	slices.Sort(keys)
-	h := fnv.New64a()
-	for _, k := range keys {
-		h.Write([]byte(k))
-		h.Write([]byte{0xff})
-	}
-	for _, k := range rest {
-		h.Write([]byte(k))
-		h.Write([]byte{0xfe})
+		h.WriteByte(0xfe)
 	}
 	return exchange{sum: h.Sum64(), calls: calls}, true
 }
@@ -401,19 +457,23 @@ func steadyArgs(raw json.RawMessage) string {
 	return string(b)
 }
 
-// resultSum is a result as told apart from another: its text without what
-// an agent writes of the run itself rather than of what it found, and its
-// images.
-func resultSum(p Part) string {
-	var b strings.Builder
+// writeResultSum writes a result as told apart from another into h: its
+// text without what an agent writes of the run itself rather than of what
+// it found, and its images.
+func writeResultSum(h *maphash.Hash, p Part) {
 	if p.IsError {
-		b.WriteString("error\x00")
+		h.WriteString("error")
+		h.WriteByte(0)
 	}
-	b.WriteString(steadyResult(p.Text))
-	for _, im := range append(slices.Clone(p.Images), p.Audio...) {
-		b.WriteString("\x00" + im.MediaType + im.Data + im.URL)
+	h.WriteString(steadyResult(p.Text))
+	for _, ims := range [2][]Part{p.Images, p.Audio} {
+		for _, im := range ims {
+			h.WriteByte(0)
+			h.WriteString(im.MediaType)
+			h.WriteString(im.Data)
+			h.WriteString(im.URL)
+		}
 	}
-	return b.String()
 }
 
 // runNoise is what an agent's result says of the run, which differs every
