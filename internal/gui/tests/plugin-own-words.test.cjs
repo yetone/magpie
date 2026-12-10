@@ -68,7 +68,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=plugins");
         const [own, tip] = await page.evaluate(([l, a, b]) => l === "en" ? [a, b] : [I18N[l][a], I18N[l][b]], [lang, OWN, TIP]);
         assert.ok(own && tip, "both words are translated");
-        const card = (repo) => page.locator(`#view-plugins .pm-card[data-pkg="github:someone/${repo}"]`).first();
+        const cardSel = (repo) => `#view-plugins .pm-card[data-pkg="github:someone/${repo}"]`;
+        const card = (repo) => page.locator(cardSel(repo)).first();
 
         const office = card("magpie-officeace");
         await office.waitFor();
@@ -79,8 +80,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await chip.getAttribute("title"), tip);
         // the package's own words are never the community's: no badge
         assert.equal(await office.locator(".pm-verified").count(), 0);
-        const box = await office.boundingBox();
-        assert.ok(box.x >= 0 && box.x + box.width <= width, `the card fits: ${JSON.stringify(box)}`);
+        // read in one look at the card as drawn last: Discover draws its
+        // cards anew as each part of the page comes in (drawBody), and
+        // boundingBox can find the card just replaced and read null (#8723)
+        const box = await page.evaluate((sel) => {
+          const r = document.querySelector(sel)?.getBoundingClientRect();
+          return r && { x: r.x, width: r.width };
+        }, cardSel("magpie-officeace"));
+        assert.ok(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width, `the card fits: ${JSON.stringify(box)}`);
 
         // a package that says nothing of itself keeps the card it had
         const plain = card("magpie-plain");
