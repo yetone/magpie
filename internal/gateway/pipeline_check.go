@@ -64,9 +64,16 @@ type SearchCheck struct {
 // Providers order, as provider/model, which the gateway resolves to that
 // provider; "" when none does. It is what Settings › Models › Speech's
 // Automatic takes (audioModel). A model the user disabled is passed over.
+//
+// One unticked in its provider's editor (provider.HiddenAPIModels) is
+// passed over too, as Images' Automatic passes over a hidden image model.
 func FirstServing(kind string) string {
 	ref := ""
 	servingEach(kind, func(r string) bool {
+		pid, id, _ := strings.Cut(r, "/")
+		if p, err := provider.Find(pid); err == nil && p.APIModelHidden(id) {
+			return true
+		}
 		ref = r
 		return false
 	})

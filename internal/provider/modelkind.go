@@ -177,3 +177,11 @@ func (p Provider) DrawerHidden(model string) bool {
 func (p Provider) VideomakerHidden(model string) bool {
 	return slices.Contains(p.HiddenVideomakers, model)
 }
+
+// APIModelHidden is whether the user unticked p's embedding, rerank or
+// audio model in its editor (HiddenAPIModels): it is left out of the
+// lists such a model is picked from and of Speech's Automatic, and is
+// still served when named.
+func (p Provider) APIModelHidden(model string) bool {
+	return slices.Contains(p.HiddenAPIModels, model)
+}

@@ -2191,7 +2191,9 @@ func videomakerObjects(r *http.Request) []map[string]any {
 // Studio's new-api provider reads the model's kind from (listModels.ts
 // ENDPOINT_TYPE_ALIASES: "embeddings", "jina-rerank"); an audio model's
 // has no such word, and says none. Models disabled in magpie are left
-// out, and a gateway key held to some models or accounts is told of those
+// out, and so are those unticked in their provider's editor
+// (provider.HiddenAPIModels; a request that names one is still served),
+// and a gateway key held to some models or accounts is told of those
 // alone, as its chat list is (#2579).
 func retrievalObjects(r *http.Request, kind string) []map[string]any {
 	who, held := keyListHolds(r)
@@ -2211,7 +2213,7 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 			continue
 		}
 		for _, m := range servedModels(p, kind) {
-			if _, off := modelOff(p, m.ID, p.ID+"/"+m.ID); off {
+			if _, off := modelOff(p, m.ID, p.ID+"/"+m.ID); off || p.APIModelHidden(m.ID) {
 				continue
 			}
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {

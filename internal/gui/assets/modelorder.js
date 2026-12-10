@@ -275,7 +275,7 @@ window.modelProxyTag = function (c, p, id) {
 
 // mediaChips: a provider editor's image or video models (drawIds,
 // filmIds), each ticked to be offered, a click unticking it into
-// draft[key] (hiddenDrawers, hiddenVideomakers). Here rather than in the
+// draft[key] (hiddenDrawers, hiddenVideomakers, hiddenApiModels). Here rather than in the
 // core: the editor waits for this file (advMod), as for its models' order.
 window.mediaChips = function (cls, ids, key, p, names) {
   const chips = el("div", cls);
@@ -324,6 +324,11 @@ window.mediaChips = function (cls, ids, key, p, names) {
   box.append(bulk, chips);
   return box;
 };
+
+// mediaHidden: what an editor's Save sends of the models unticked in
+// mediaChips, each kind as the draft holds it. Here, with mediaChips,
+// rather than spelled out in each of the core's two save bodies
+window.mediaHidden = (d) => ({ hiddenDrawers: d.hiddenDrawers, hiddenVideomakers: d.hiddenVideomakers, hiddenApiModels: d.hiddenApiModels });
 
 // the status said once a kind is staged (kindAct)
 const KIND_SAVED = { image: "{model} draws images once saved", video: "{model} makes videos once saved", speech: "{model} speaks once saved", transcription: "{model} transcribes once saved" };

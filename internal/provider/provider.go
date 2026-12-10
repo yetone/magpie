@@ -877,6 +877,15 @@ type Provider struct {
 	// magpie's, /v1/models' ?kind=video) and of Automatic's choice. A
 	// request that names one still makes its video.
 	HiddenVideomakers []string `json:"hiddenVideomakers,omitempty"`
+	// HiddenAPIModels are its embedding, rerank, speech-to-text and
+	// text-to-speech models unticked in its editor, as HiddenDrawers are
+	// its image models (南京最清纯 on Discord: Qwen (China)'s embedding
+	// models looked unticked and couldn't be ticked): left out of what
+	// lists them to pick from (/v1/models' ?kind=embedding, rerank,
+	// speech and transcription, another magpie's, Settings › Models ›
+	// Speech) and of Speech's Automatic. A request that names one is
+	// still served. One list for the four kinds: a model id is of one.
+	HiddenAPIModels []string `json:"hiddenApiModels,omitempty"`
 	// Off switches the provider off without removing it: its keys and
 	// settings stay, but agents aren't given its models, no request,
 	// routing group or fallback goes to it, and its balance isn't asked,
@@ -1251,6 +1260,7 @@ func (p Provider) clone() Provider {
 	p.Addresses = slices.Clone(p.Addresses)
 	p.HiddenDrawers = slices.Clone(p.HiddenDrawers)
 	p.HiddenVideomakers = slices.Clone(p.HiddenVideomakers)
+	p.HiddenAPIModels = slices.Clone(p.HiddenAPIModels)
 	if p.Resolve != nil {
 		m := make(map[string][]string, len(p.Resolve))
 		for k, v := range p.Resolve {
@@ -1438,6 +1448,7 @@ func accountSettings(a, pk Provider) Provider {
 	// the image models unticked in its editor (HiddenDrawers)
 	a.HiddenDrawers = pk.HiddenDrawers
 	a.HiddenVideomakers = pk.HiddenVideomakers
+	a.HiddenAPIModels = pk.HiddenAPIModels
 	// and the headers of its replies passed on (#4145)
 	a.ReplyHeaders = pk.ReplyHeaders
 	// and the headers of the agent's requests passed on
@@ -2039,6 +2050,9 @@ func AddCopy(p Provider, from string) (string, error) {
 	}
 	if p.HiddenVideomakers == nil {
 		p.HiddenVideomakers = slices.Clone(src.HiddenVideomakers)
+	}
+	if p.HiddenAPIModels == nil {
+		p.HiddenAPIModels = slices.Clone(src.HiddenAPIModels)
 	}
 	p.Searches = p.Searches || src.Searches
 	p.Unredacted = p.Unredacted || src.Unredacted

@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A provider the user added that lists chat models and embedding and
 // rerank models too (@rfiacne on X, 11-20): its editor lists the embedding
-// and rerank ones apart, read only, as they need no pick; before, they
+// and rerank ones apart, each ticked as an image model is
+// (provider-api-model-ticks); before, they
 // were nowhere to be seen once the provider had a chat model. A provider
 // without them shows neither row. Every language, both engines, wide and
 // narrow; no backend, the API is faked here.
@@ -42,7 +43,7 @@ test("each language names both rows", () => {
 // the chips under the label named label, in the open editor
 const chipsUnder = (page, label) => page.evaluate((label) => {
   const l = [...document.querySelectorAll(".editor label")].find((e) => e.textContent === label);
-  const box = l?.nextElementSibling?.querySelector(".mchips.still") ?? l?.nextElementSibling;
+  const box = l?.nextElementSibling?.querySelector(".mchips.apimodels") ?? l?.nextElementSibling;
   return l ? [...(box?.querySelectorAll(".mchip") ?? [])].map((c) => c.textContent) : null;
 }, label);
 
@@ -64,13 +65,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".editor .ehead b", { hasText: "Silicon Relay" }).waitFor();
         // retrievalrows.js is imported when the editor opens, so its rows
         // come after the editor's head
-        await page.locator(".editor .mchips.still .mchip").first().waitFor();
+        await page.locator(".editor .mchips.apimodels .mchip").first().waitFor();
         assert.deepEqual(await chipsUnder(page, say(lang, EMBED)), ["BAAI/bge-m3", "Qwen/Qwen3-Embedding-8B"]);
         assert.deepEqual(await chipsUnder(page, say(lang, RERANK)), ["BAAI/bge-reranker-v2-m3"]);
         // the chips stay inside the editor at a narrow width
         const over = await page.evaluate(() => {
           const ed = document.querySelector(".editor").getBoundingClientRect();
-          return [...document.querySelectorAll(".editor .mchips.still .mchip")].filter((c) => c.getBoundingClientRect().right > ed.right + 1).map((c) => c.textContent);
+          return [...document.querySelectorAll(".editor .mchips.apimodels .mchip")].filter((c) => c.getBoundingClientRect().right > ed.right + 1).map((c) => c.textContent);
         });
         assert.deepEqual(over, []);
 

@@ -74,9 +74,10 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
           assert.equal((await content.locator(".mchip").textContent()).trim(), name);
           assert.match(await content.textContent(), new RegExp(api));
           assert.match(await content.textContent(), new RegExp("relay/" + id));
-          assert.equal(await content.locator("button").count(), 0, "audio rows must not pretend to change chat picks");
+          // ticked as an image model is (provider-api-model-ticks), not a chat pick
+          assert.equal(await content.locator(".mchips.apimodels button.mchip").getAttribute("aria-pressed"), "true");
         }
-        assert.equal(await page.locator(".editor .mchips:not(.still) .mchip", { hasText: "whisper-1" }).count(), 0);
+        assert.equal(await page.locator(".editor .mchips:not(.still):not(.apimodels) .mchip", { hasText: "whisper-1" }).count(), 0);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         assert.equal(overflow, false);
         await page.locator(".editor:not(.new) > .bar .ed-cancel").click();

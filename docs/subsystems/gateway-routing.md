@@ -4634,6 +4634,20 @@ hidden ones, read by `AutoVideomaker`, `videomakerObjects` and
 `mediaModels(true)`. A hidden one still makes its video when named:
 `bareVideomaker`, `videosCreate` and `arkFilms` read `Videomakers`.
 
+Embedding, rerank, speech-to-text and text-to-speech models are ticked
+the same way, in their own rows of the editor (`retrievalrows.js` through
+`mediaChips`; 南京最清纯 on Discord: Qwen (China)'s embedding models
+looked like unticked image models and a click did nothing). Every one
+starts ticked, as each is served with nothing set. An unticked one is
+saved in `provider.HiddenAPIModels` (`APIModelHidden`), kept and cleared
+as `hiddenDrawers` is, and is left out of `/v1/models?kind=`
+(`retrievalObjects`), Speech's Automatic (`FirstServing`) and Settings ›
+Models › Speech's choices (`audioRefs`, which keeps the one picked). A
+request that names it is still served (`serveRetrieval`, the audio
+routes). The add form's Fetch models only lists them
+(`.mchips.still`, no pointer). `TestUntickedAPIModelsLeaveTheListsOnly`,
+`TestAPIModelsHidden`, `provider-api-model-ticks.test.cjs`.
+
 Settings › Models › Images › Video generation (`#videoGenRow`, under
 Image generation, gone while that is Off) picks the model a video
 request that names none is made with, the Magpie Image MCP's

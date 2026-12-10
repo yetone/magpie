@@ -93,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(all.includes(want), `no ${JSON.stringify(want)} among ${JSON.stringify(all)}`);
         assert(!all.includes(not), "also " + not);
         // each kind's row: its ids, the path, and a model id to send there
-        const rows = await page.evaluate(() => [...document.querySelectorAll(".editor label")].filter((l) => l.nextElementSibling?.querySelector(".mchips.still")).map((l) => [l.textContent, [...l.nextElementSibling.querySelectorAll(".mchip")].map((c) => c.textContent), l.nextElementSibling.querySelector(".hint")?.textContent]));
+        const rows = await page.evaluate(() => [...document.querySelectorAll(".editor label")].filter((l) => l.nextElementSibling?.querySelector(".mchips.apimodels")).map((l) => [l.textContent, [...l.nextElementSibling.querySelectorAll(".mchip")].map((c) => c.textContent), l.nextElementSibling.querySelector(".hint")?.textContent]));
         assert.deepEqual(rows, retrieval ? [
           [say(lang, EMBED), EMBED_IDS, say(lang, ON_AS, { path: "/v1/embeddings", model: "relay/voyage-4-large" })],
           [say(lang, RERANK), RERANK_IDS, say(lang, ON_AS, { path: "/v1/rerank", model: "relay/rerank-2.5" })],
