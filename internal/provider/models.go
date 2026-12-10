@@ -836,7 +836,7 @@ func fetchNewGo(timeout time.Duration) {
 		run(func() { fetchNew(timeout, true) })
 		return
 	}
-	ps := All()
+	ps := sharedAll()
 	due, _ := newDueWaiting(ps, true)
 	relist := pluginListDue(ps)
 	if len(due) == 0 && !relist {
@@ -894,7 +894,7 @@ func fetchNew(timeout time.Duration, patient bool) (missing bool) {
 
 // fetchNewHeld is FetchNew with newFetches held.
 func fetchNewHeld(ctx context.Context, timeout time.Duration, patient bool) (missing bool) {
-	due, skipped := newDueWaiting(All(), patient)
+	due, skipped := newDueWaiting(sharedAll(), patient)
 	if fetchDue(ctx, due, timeout) {
 		missing = true
 	}
@@ -940,7 +940,7 @@ func waitPluginLists(ctx context.Context, timeout time.Duration) bool {
 func PluginListsComing() bool {
 	// first: All may ask Cached, which begins the listing when none is
 	// under way
-	return pluginListDue(All()) && plugin.Relisting()
+	return pluginListDue(sharedAll()) && plugin.Relisting()
 }
 
 // newFetch is a provider FetchNew asks for its list, and whether for its
@@ -954,7 +954,11 @@ type newFetch struct {
 // skipped as they failed less than newFetchRetry ago; newFetches held.
 func newDue(ps []Provider) (due, skipped []newFetch) { return newDueWaiting(ps, false) }
 
-// newDueWaiting is newDue, an account that failed left newFetchWait.
+// newDueWaiting is newDue, an account that failed left newFetchWait. ps
+// may be sharedAll's, only read: a due one is fetched from a copy of its
+// own (clone), and every other is passed over uncopied. All copied every
+// provider, each model list, key and header, for the minute's look that
+// fetches none (~1.3 MB a look on an idle magpie with its accounts).
 func newDueWaiting(ps []Provider, patient bool) (due, skipped []newFetch) {
 	for _, p := range ps {
 		// a list of decision models fetched before magpie kept their
@@ -981,7 +985,7 @@ func newDueWaiting(ps []Provider, patient bool) (due, skipped []newFetch) {
 			skipped = append(skipped, newFetch{p, decide})
 			continue
 		}
-		due = append(due, newFetch{p, decide})
+		due = append(due, newFetch{p.clone(), decide})
 	}
 	return due, skipped
 }

@@ -317,10 +317,12 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 	// the user's own providers alone, as All lists them: only those keep a
 	// list on a schedule (ownList), and All asks every agent for its
 	// sign-in, the Claude keychain's `security` among them, each minute
-	// of an idle magpie (#3185)
-	f := load()
-	own, _ := ownOf(f)
-	for _, p := range ordered(own, f.Order) {
+	// of an idle magpie (#3185). ownStored's, parsed once until
+	// providers.json changes, not the file parsed again each minute; it is
+	// shared, so ordered sorts a copy of the list, and one fetched is
+	// fetched from a copy of its own (clone)
+	own := ownStored()
+	for _, p := range ordered(slices.Clone(own.own), own.order) {
 		every := p.RefreshInterval()
 		// a list saved before lists kept the models made for other APIs
 		// (embeddings, rerank, speech, transcriptions), or one saved by
@@ -354,6 +356,7 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 			return asked
 		}
 		asked = append(asked, p.ID)
+		p := p.clone()
 		fctx, cancel := context.WithTimeout(ctx, time.Minute)
 		ms, dropped, taken, err := p.RefetchTaking(fctx)
 		cancel()
