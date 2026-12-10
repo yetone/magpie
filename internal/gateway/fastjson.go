@@ -83,6 +83,29 @@ func decodeJSONIn(data []byte, dst any, share jsonShare) error {
 	} else if !jsonCheck(data) {
 		return json.Unmarshal(data, dst)
 	}
+	return decodeValid(data, dst, v, members, share)
+}
+
+// decodePart is decodeJSON, or decodeJSONView with shareRaw, of a value
+// that a decode of a larger one gave as a json.RawMessage: valid JSON by
+// how it was got, since a decode gives a raw value only of JSON it found
+// valid (its own check, or encoding/json's), so it isn't checked again.
+// The image walk decodes a request's turn, its content, each block and
+// the block's image_url or source one inside another, and each decode
+// checked and hashed every byte of the pictures in it again: ~1 MB of
+// base64 a picture, four times a walk, and the walk runs several times a
+// try. Anything that is not such a value goes to decodeJSONIn.
+func decodePart(data json.RawMessage, dst any, share jsonShare) error {
+	v := reflect.ValueOf(dst)
+	if skipJSONSpace(data, 0) >= len(data) || v.Kind() != reflect.Pointer || v.IsNil() || !v.Elem().IsZero() {
+		return decodeJSONIn(data, dst, share)
+	}
+	return decodeValid(data, dst, v, nil, share)
+}
+
+// decodeValid is decodeJSONIn of data known valid; members, when not nil,
+// are its top level's (longBody).
+func decodeValid(data []byte, dst any, v reflect.Value, members []memberSpan, share jsonShare) error {
 	start := skipJSONSpace(data, 0)
 	elemType := v.Type().Elem()
 	if close := misfit(data[start], elemType); close != 0 {
