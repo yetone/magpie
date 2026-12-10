@@ -16,7 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn, openPart, reach } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, openPart, reach, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_WRAP_ASSETS || path.join(__dirname, "../assets"));
 
@@ -94,7 +94,7 @@ for (const engine of engines) {
       page.setDefaultTimeout(8000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      recordNavigationErrors(page, engine, errors);
       await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }));
       await page.route("**/*", serve(lang));
       await watchSettingsReads(page);
