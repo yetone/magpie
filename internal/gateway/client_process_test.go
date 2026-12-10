@@ -26,6 +26,30 @@ import (
 // its pid: "App <pid>", or nothing for the pids in none.
 func processServer(t *testing.T, none func(int) bool) (url string, looked func() []int) {
 	t.Helper()
+	var mu sync.Mutex
+	var pids []int
+	url = processServerOf(t, func(pid int) (clientapp.App, bool) {
+		mu.Lock()
+		pids = append(pids, pid)
+		mu.Unlock()
+		if none != nil && none(pid) {
+			return clientapp.App{}, false
+		}
+		return clientapp.App{Name: fmt.Sprintf("App %d", pid)}, true
+	})
+	return url, func() []int {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(pids)
+	}
+}
+
+// processServerOf is processServer naming a process with of. The hooks
+// are set before the server starts: a handler reads them on a goroutine
+// the server starts, and a caller in another process (curl) gives Go no
+// order between a write after Start and that read (a race on CI, 61933dfb62).
+func processServerOf(t *testing.T, of func(int) (clientapp.App, bool)) string {
+	t.Helper()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
@@ -34,29 +58,15 @@ func processServer(t *testing.T, none func(int) bool) (url string, looked func()
 	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "upstream-secret", Chat: up.URL + "/v1", Models: []string{"m1"}}); err != nil {
 		t.Fatal(err)
 	}
-	var mu sync.Mutex
-	var pids []int
 	oldConn, oldPid := appOfConn, appOfPid
 	appOfConn = lookUpConn
-	appOfPid = func(pid int) (clientapp.App, bool) {
-		mu.Lock()
-		pids = append(pids, pid)
-		mu.Unlock()
-		if none != nil && none(pid) {
-			return clientapp.App{}, false
-		}
-		return clientapp.App{Name: fmt.Sprintf("App %d", pid)}, true
-	}
+	appOfPid = of
 	t.Cleanup(func() { appOfConn, appOfPid = oldConn, oldPid })
 	srv := httptest.NewUnstartedServer(New().Handler())
 	srv.Config.ConnContext = callerConn
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return srv.URL, func() []int {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(pids)
-	}
+	return srv.URL
 }
 
 // curl runs curl, a process of its own, posting a chat request to each

@@ -75,8 +75,7 @@ func writeAt(t *testing.T, p, s string) {
 func TestInstalledAppNamesItsCalls(t *testing.T) {
 	fresh(t)
 	exe := installed(t)
-	url, _ := processServer(t, nil)
-	appOfPid = clientapp.Of // the real app, not the test's
+	url := processServerOf(t, clientapp.Of) // the real app, not the test's
 	out, err := exec.Command(exe, "-sS", "--noproxy", "*", "-o", nullDev(), "-w", "%{http_code}",
 		"-H", "Authorization: Bearer "+Token, "-H", "Content-Type: application/json", "-H", "User-Agent: python-httpx/0.28.1",
 		"--data", chatReq, url+"/v1/chat/completions").Output()
