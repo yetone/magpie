@@ -64,15 +64,25 @@ func TestDecidesModelCopiesNoList(t *testing.T) {
 }
 
 // bytesPer is what one call of f allocates, in bytes, over 20 calls.
+//
+// TotalAlloc is the whole process's: in a whole-package run what earlier
+// tests left running allocates in the same window (#9723). The least of
+// five batches of 20 leaves out a batch such work fell into.
 func bytesPer(f func()) uint64 {
 	f()
-	var a, b runtime.MemStats
-	runtime.ReadMemStats(&a)
-	for range 20 {
-		f()
+	var least uint64
+	for range 5 {
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		for range 20 {
+			f()
+		}
+		runtime.ReadMemStats(&b)
+		if d := (b.TotalAlloc - a.TotalAlloc) / 20; least == 0 || d < least {
+			least = d
+		}
 	}
-	runtime.ReadMemStats(&b)
-	return (b.TotalAlloc - a.TotalAlloc) / 20
+	return least
 }
 
 // fetchedEarlier dates f an hour back, as a list fetched earlier is: a file
