@@ -541,6 +541,10 @@ func refetchCmd(id string) tea.Cmd {
 		defer cancel()
 		before, had := p.ListedIDs()
 		ms, dropped, err := p.Refetch(ctx)
+		if h := provider.RemoteReachHint(*p, err); h != "" {
+			// a Remote magpie not connected to: what to check there
+			return flashMsg{text: p.Name + ": " + trf("no model list · %s · m asks again", h)}
+		}
 		if err != nil {
 			return flashMsg{text: p.Name + ": " + fetchNote(err)}
 		}
@@ -974,6 +978,11 @@ func addCmd(p provider.Provider) tea.Cmd {
 		if err != nil && saved.DecideOnly() {
 			// a System One API: its list isn't what it is for
 			return flashMsg{text: text, ok: true}
+		}
+		if h := provider.RemoteReachHint(*saved, err); h != "" {
+			// a Remote magpie not connected to: what to check on its
+			// computer, not Go's words cut short (remote_reach.go)
+			return flashMsg{text: text + " · " + h}
 		}
 		if err != nil {
 			return flashMsg{text: text + " · " + fetchNote(err)}

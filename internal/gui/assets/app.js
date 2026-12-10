@@ -15825,7 +15825,11 @@ async function providerAction(action, body, okMsg, base = "provider/") {
     renderAgents();
     // a provider saved at the region its key is of (providers.placed, the
     // region's name): Sidrune AI's China key typed in at Global
-    saidMoved(providers.placed ? t("Saved at {region}: the key is that region's", { region: t(providers.placed) }) : okMsg);
+    // a Remote magpie saved that this computer couldn't connect to
+    // (providers.unreached, remote_reach.go): what to check on its computer
+    const u = providers.unreached;
+    if (u) saidMoved(remoteUnreachedMsg(u), undefined, true);
+    else saidMoved(providers.placed ? t("Saved at {region}: the key is that region's", { region: t(providers.placed) }) : okMsg);
     return true;
   } catch (e) {
     // a Remove may have gone through before what failed: the list as it is
@@ -15863,13 +15867,22 @@ function doneSaving(b) {
   if (b.dataset.label !== undefined) { b.textContent = b.dataset.label; delete b.dataset.label; }
 }
 
+// what to check on the computer of a Remote magpie that this one couldn't
+// connect to, by how it failed (provider.RemoteReach; EKvan on Discord)
+function remoteUnreachedMsg(u) {
+  const at = { host: u.host, port: u.port };
+  if (u.kind === "refused") return t("Saved, but nothing on {host} takes connections on port {port}: check that magpie is running there with Share on local network on", at);
+  if (u.kind === "name") return t("Saved, but this computer couldn't find {host}: use that computer's IP address, as Share on local network's Address row there shows it", at);
+  return t("Saved, but {host} didn't answer on port {port}: that computer may be off or asleep, at another address, or its firewall blocks the port. Share on local network must be on there too", at);
+}
+
 // saidMoved says what was done, and which agents it moved off models it
 // took away (a provider switched off or removed, the last account signed
 // out: #200), each to the same model elsewhere or back to its default.
-function saidMoved(okMsg, list = providers?.moved) {
+function saidMoved(okMsg, list = providers?.moved, warn = false) {
   // one magpie couldn't move (its file unwritable) is still on the model
   // gone, and the change made all the same
-  let stuck = false;
+  let stuck = warn;
   const moved = (list || []).map((m) => {
     const who = m.field === "model" ? m.agent : m.agent + " " + m.field;
     if (m.error) { stuck = true; return t("{agent} is still on {model}, which magpie no longer serves: {error}", { agent: who, model: m.from, error: m.error }); }

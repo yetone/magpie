@@ -119,7 +119,7 @@ func readRemoteAccounts(ctx context.Context, p Provider) remoteAccountsRead {
 	p.signRemote(req, p.Key)
 	res, err := p.Do(http.DefaultClient, req)
 	if err != nil {
-		out.err = fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), err)
+		out.err = fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), WithRemoteReachHint(p, err))
 		return out
 	}
 	defer res.Body.Close()

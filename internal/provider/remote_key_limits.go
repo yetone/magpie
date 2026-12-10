@@ -276,7 +276,7 @@ func askRemoteKeyLimit(ctx context.Context, p Provider, key string) (*remoteKeyA
 	p.signRemote(req, key)
 	res, err := p.Do(http.DefaultClient, req)
 	if err != nil {
-		return nil, fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), err)
+		return nil, fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), WithRemoteReachHint(p, err))
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))

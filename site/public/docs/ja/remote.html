@@ -183,7 +183,7 @@ magpie provider refresh office   <span class="c"># 一覧を再取得</span></pr
     <h2 id="models"><a class="anchor" href="#models">使えるもの</a></h2>
     <ul>
       <li><b>そのモデル</b>。向こうのエージェントに見えるとおりです：<code>office/relay-a/claude-sonnet-5</code>、ラベルは <code>Claude Sonnet 5 · Relay A · office</code>。ID は ID のままで、名前はラベルにだけ付きます。ほかのモデルと同じようにエージェントに選べます。</li>
-      <li><b>そのルーティンググループ</b>。<code>office/group/…</code> として現れます。振り分けは共有する magpie 上で、そのアカウントを使って決まります。</li>
+      <li><b>そのルーティンググループ</b>。<code>office/group/…</code> として現れ、自動で見つけたグループは <code>office/auto/…</code> として現れます。振り分けは共有する magpie 上で、そのアカウントとそのグループの設定で決まります。このコンピューターで作ったルーティンググループは関係しません。</li>
       <li><b>すべての API。</b>リクエストはエージェントが使った API のまま転送されます（Anthropic Messages とトークン計数、Responses、Chat Completions）。共有側のプロバイダが別の API でしか提供しないモデルは、変換が 1 回だけ行われ、両方のコンピューターで変換されることはありません。Responses は WebSocket ではなく HTTP（SSE を含む）で送られます。</li>
       <li><b>画像と動画。</b>画像・動画モデルは自動で見つかり、向こうの画像生成・編集・動画 API を通して使えます。</li>
       <li><b>System One。</b>決定モデル（Jev、Clef、自分で名前を付けたモデル）は向こうの <code>/v1/systemone</code> につながり、チャットモデルではなく決定モデルとして現れます。新しいものはプロバイダの一覧を更新すると見つかります。<code>office</code> だけを指定すると一覧の最初の決定モデルに問い合わせます。</li>
@@ -301,6 +301,8 @@ curl -s http://127.0.0.1:3425/v1/magpie/concurrency</pre>
       <tr><td>「remote magpie didn’t take this key」（401）</td><td>向こうの有効なゲートウェイキーを使う：向こうの <span class="ui">ゲートウェイ</span> → <span class="ui">ゲートウェイキー</span></td></tr>
       <tr><td>モデルで 403</td><td>そのキーは一部のモデルしか使えない可能性があります。向こうで <code>magpie gateway-key models &lt;id&gt;</code> を実行すると確認・変更できます。<code>office</code> だけだとキーの許可に関係なく System One の最初の決定モデルに問い合わせます。完全な <code>office/provider/model</code> ID を使ってください</td></tr>
       <tr><td>「couldn’t reach the remote magpie」</td><td>アドレス、向こうで magpie が共有オンで動いているか、ファイアウォールがポートを通すかを確認する</td></tr>
+      <tr><td>「dial tcp …: connection refused」または「nothing on … takes connections on port …」</td><td>そのコンピューターは応答したが、そのポートを受け付けるものがない：向こうで magpie が動いていない、<span class="ui">ローカルネットワークで共有</span> がオフ（オフの間、magpie はそのコンピューター自身でしか待ち受けません）、またはこのプロバイダーのアドレスのポートが違う</td></tr>
+      <tr><td>「dial tcp …: i/o timeout」または「… didn’t answer on port …」</td><td>まったく応答がない：そのコンピューターがオフかスリープ中、アドレスが変わった（向こうの <span class="ui">ローカルネットワークで共有</span> の <span class="ui">アドレス</span> 行に今のアドレスが出ます）、別のネットワークにいる、またはファイアウォールがポートを遮断している。Windows ではプライベートネットワークで magpie を許可し、ネットワークを「プライベート」にしてください。macOS ではファイアウォールのオプションで magpie の受信接続を許可してください。向こうでも <span class="ui">ローカルネットワークで共有</span> をオンにする必要があります</td></tr>
       <tr><td>System One のモデルがない、または「doesn’t share its quotas」</td><td>向こうの magpie を更新し、こちらで一覧を更新する</td></tr>
     </table></div>
     <div class="callout"><b>外出先からは</b>、Tailscale や WireGuard などの VPN 越しに、VPN 上のアドレスで共有する magpie に届くようにしてください。ポートをインターネットに開けないでください。</div>

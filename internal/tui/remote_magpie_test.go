@@ -43,8 +43,10 @@ func TestTUIAddsARemoteMagpieWithItsAddress(t *testing.T) {
 	}
 	m = typeIn(m, "sk-magpie-test")
 	m = press(t, m, "enter")
-	// nothing answers there: added, and said why it has no models
-	wantFlash(t, m, false, "added Remote magpie · no model list")
+	// nothing takes the port there: added, and said what to check on that
+	// computer (remote_reach.go; EKvan on Discord)
+	wantFlash(t, m, false, "added Remote magpie · nothing on 127.0.0.1 takes connections on port 1")
+	wantFlash(t, m, false, "Share on local network")
 	p, err := provider.Find("remote-magpie")
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +74,11 @@ func TestTUIAddsARemoteMagpieWithItsAddress(t *testing.T) {
 	if p.Chat != "http://127.0.0.1:2/v1" || p.Anthropic != "http://127.0.0.1:2" || p.Key != "sk-magpie-test" {
 		t.Fatalf("after w: %q %q key %q", p.Chat, p.Anthropic, p.Key)
 	}
+	// m fetches its list again: nothing there still, and said what to
+	// check on that computer
+	m = press(t, m, "m")
+	wantFlash(t, m, false, "Remote magpie: no model list · nothing on 127.0.0.1 takes connections on port 2")
+	wantFlash(t, m, false, "m asks again")
 
 	// a vendor of its own address has none to change (a provider of the
 	// user's own does: TestTUIEditsACustomProvidersBaseURL)

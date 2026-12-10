@@ -51,6 +51,7 @@ func keepProviders(s providersJSON) {
 func keptProviders(s providersJSON) providersFile {
 	s.Gateway.Calls, s.Gateway.Lanes = nil, nil
 	s.Moved, s.Added, s.Had, s.Removed, s.Fetching = nil, 0, 0, 0, false
+	s.Unreached = nil // told the one save that found it
 	ps := make([]providerJSON, len(s.Providers))
 	for i, p := range s.Providers {
 		ps[i] = keptProvider(p)

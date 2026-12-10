@@ -10765,7 +10765,7 @@ magpie provider refresh office   # fetch its list again
 ## What you get
 
 - **Its models.** , as its own agents are shown them: `office/relay-a/claude-sonnet-5`, labelled `Claude Sonnet 5 · Relay A · office`. The ids stay ids; only the labels carry the names. Pick them for an agent here like any other model.
-- **Its routing groups.** , as `office/group/…`. The group decides on the shared magpie, with its accounts.
+- **Its routing groups.** , as `office/group/…`, and the groups it found by itself, as `office/auto/…`. The group decides on the shared magpie, with its accounts and its settings for that group; the routing groups made on this computer play no part in it.
 - **Every API..** A request goes on in the API the agent spoke (Anthropic Messages and token counting, Responses, Chat Completions). A model that the shared magpie’s provider serves on another API only is turned into that API once, never on both computers. Responses go over HTTP, SSE included, not WebSocket.
 - **Images and video..** Its image and video models are found by themselves and served through its image generation and edit, and video, APIs.
 - **System One..** Its decision models (Jev, Clef, and models with names of your own) are set up at its `/v1/systemone` and appear as decision models, not chat models. Refresh the provider’s list to find new ones. A bare `office` asks the first decision model listed.
@@ -10891,6 +10891,8 @@ curl -s http://127.0.0.1:3425/v1/magpie/concurrency
 | “remote magpie didn’t take this key” (401) | use one of its enabled gateway keys: Gateway → Gateway keys there |
 | 403 for a model | that key may use only some models: `magpie gateway-key models <id>` on that computer shows or changes them. A bare `office` asks System One’s first decision model, whatever the key allows; use the full `office/provider/model` id |
 | “couldn’t reach the remote magpie” | check the address, that magpie is running there with sharing on, and that its firewall lets the port in |
+| “dial tcp …: connection refused”, or “nothing on … takes connections on port …” | that computer answered, but nothing there takes the port: magpie isn’t running there, Share on local network is off there (while it is off, magpie listens on that computer only), or the port in this provider’s address is another one |
+| “dial tcp …: i/o timeout”, or “… didn’t answer on port …” | nothing answered at all: that computer is off or asleep, has another address now (the Address row under Share on local network there shows the current one), is on another network, or its firewall drops the port. On Windows, allow magpie on private networks and set the network to Private; on macOS, let magpie take incoming connections in the firewall’s options. Share on local network must be on there too |
 | no System One models, or “doesn’t share its quotas” | update magpie on that computer, then refresh the list here |
 
 > **Away from home**, reach the shared magpie over a VPN such as Tailscale or WireGuard, with its address there. Don’t open its port to the internet.

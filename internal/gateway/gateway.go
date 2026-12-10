@@ -8045,6 +8045,10 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 				p = q
 				res, err = s.forwardAsSent(ctx, p, to, path, body, in)
 			}
+			if err != nil && ctx.Err() == nil {
+				// what to check on the other magpie's computer (remote_reach.go)
+				err = provider.WithRemoteReachHint(p, err)
+			}
 		}
 		return res, err
 	}
@@ -8079,6 +8083,10 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 			// nobody took the connection: a group passes it over on
 			// this network until it is reachable again (lan_reach.go)
 			noteReach(p, false)
+			// and a Remote magpie's failure says what to check on its
+			// computer, after Go's words (provider's remote_reach.go;
+			// EKvan on Discord)
+			err = provider.WithRemoteReachHint(p, err)
 		}
 	}
 	if err == nil && res.StatusCode >= 400 {

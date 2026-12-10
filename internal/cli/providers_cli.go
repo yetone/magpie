@@ -945,7 +945,8 @@ func providerCmd(args []string) error {
 		before, had := p.ListedIDs()
 		ms, dropped, taken, err := p.RefetchTaking(ctx)
 		if err != nil {
-			return err
+			// a Remote magpie not connected to: what to check there
+			return provider.WithRemoteReachHint(*p, err)
 		}
 		// and how the list differs from the one before (chen on Discord)
 		said := []any{green.Render("✓"), len(ms), "models from", fetchedFrom(*p)}
@@ -1090,8 +1091,10 @@ func announce(id string) error {
 	} else if ms, err := saved.Fetch(ctx); err == nil {
 		fmt.Println(green.Render("✓"), len(ms), "models from", fetchedFrom(*saved))
 	} else if !saved.DecideOnly() {
-		// the URLs asked and what they said; the base stays as given
-		fmt.Println(amber.Render("!"), muted.Render(err.Error()))
+		// the URLs asked and what they said; the base stays as given,
+		// and a Remote magpie not connected to says what to check on
+		// its computer (provider's remote_reach.go)
+		fmt.Println(amber.Render("!"), muted.Render(provider.WithRemoteReachHint(*saved, err).Error()))
 	}
 	if saved.IsRemoteMagpie() {
 		addedRemote(saved.ID)

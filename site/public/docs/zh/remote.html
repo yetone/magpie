@@ -183,7 +183,7 @@ magpie provider refresh office   <span class="c"># 重新获取列表</span></pr
     <h2 id="models"><a class="anchor" href="#models">能用到什么</a></h2>
     <ul>
       <li><b>它的模型</b>，和它自己的 Agent 看到的一样：<code>office/relay-a/claude-sonnet-5</code>，标签是 <code>Claude Sonnet 5 · Relay A · office</code>。id 不变，名字只出现在标签里。在本机像其他模型一样为 Agent 选用。</li>
-      <li><b>它的路由组</b>，以 <code>office/group/…</code> 出现。路由在共享的 magpie 上用它的账号决定。</li>
+      <li><b>它的路由组</b>，以 <code>office/group/…</code> 出现；它自动发现的组以 <code>office/auto/…</code> 出现。路由在共享的 magpie 上，用它的账号和它为这个组做的设置决定；本机建的路由组跟它无关。</li>
       <li><b>所有 API。</b>请求按 Agent 使用的 API 原样转发（Anthropic Messages 和 token 计数、Responses、Chat Completions）。共享 magpie 的供应商只用另一种 API 提供的模型，只转换一次，不会在两台电脑上各转一次。Responses 走 HTTP（包括 SSE），不走 WebSocket。</li>
       <li><b>图像和视频。</b>它的图像和视频模型会被自动识别，经由它的图像生成、编辑和视频 API 提供。</li>
       <li><b>System One。</b>它的决策模型（Jev、Clef，以及你自己命名的模型）接到它的 <code>/v1/systemone</code>，作为决策模型而不是对话模型出现。刷新供应商列表可以发现新的。只写 <code>office</code> 时使用列表里的第一个决策模型。</li>
@@ -301,6 +301,8 @@ curl -s http://127.0.0.1:3425/v1/magpie/concurrency</pre>
       <tr><td>“remote magpie didn’t take this key”（401）</td><td>用它的一个已启用的网关密钥：那边的 <span class="ui">网关</span> → <span class="ui">网关密钥</span></td></tr>
       <tr><td>某个模型 403</td><td>这个密钥可能只能用部分模型：在那台电脑上用 <code>magpie gateway-key models &lt;id&gt;</code> 查看或修改。只写 <code>office</code> 会请求 System One 的第一个决策模型，不管密钥允许什么；请用完整的 <code>office/provider/model</code> id</td></tr>
       <tr><td>“couldn’t reach the remote magpie”</td><td>检查地址、那边的 magpie 是否在运行并打开了共享、防火墙是否放行该端口</td></tr>
+      <tr><td>“dial tcp …: connection refused” 或 “nothing on … takes connections on port …”</td><td>那台电脑有回应，但没有程序接受这个端口：那边的 magpie 没在运行，或没打开 <span class="ui">局域网共享</span>（关闭时 magpie 只在那台电脑本机监听），或这个服务商地址里的端口不对</td></tr>
+      <tr><td>“dial tcp …: i/o timeout” 或 “… didn’t answer on port …”</td><td>完全没有回应：那台电脑关机或休眠了、换了地址（那边 <span class="ui">局域网共享</span> 下的 <span class="ui">地址</span> 一行显示当前地址）、在另一个网络里，或者防火墙拦掉了这个端口。Windows 上请允许 magpie 通过“专用网络”，并把网络设为“专用”；macOS 上请在防火墙选项里允许 magpie 接受传入连接。那边也必须打开 <span class="ui">局域网共享</span></td></tr>
       <tr><td>没有 System One 模型，或 “doesn’t share its quotas”</td><td>更新那台电脑上的 magpie，再在本机刷新列表</td></tr>
     </table></div>
     <div class="callout"><b>不在家时</b>，通过 Tailscale 或 WireGuard 等 VPN、用它在 VPN 里的地址访问共享的 magpie。不要把它的端口开放到互联网。</div>
