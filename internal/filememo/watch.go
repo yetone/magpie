@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 )
 
 // OthersEvery is how often a loop that follows magpie's files (Written)
@@ -31,9 +29,6 @@ const (
 
 // watching is whether a Watch is told of the files' changes.
 var watching atomic.Bool
-
-// watchAdd adds a folder to a watcher (a test's stands in).
-var watchAdd = (*fsnotify.Watcher).Add
 
 // A folder's watch is tried again watchTries times, watchRetry apart,
 // while it fails on a file gone: on macOS (kqueue) adding a folder lists
@@ -59,11 +54,11 @@ func Watch(ctx context.Context, paths ...string) {
 		ours[p] = true
 		dirs[filepath.Dir(p)] = true
 	}
-	var w *fsnotify.Watcher
+	var w *watcher
 	for try := 1; ; try++ {
 		var d string
 		var err error
-		w, d, err = watchDirs(dirs)
+		w, d, err = watchDirs(dirs, ours)
 		if err == nil {
 			break
 		}
@@ -88,43 +83,5 @@ func Watch(ctx context.Context, paths ...string) {
 	wake()
 	watching.Store(true)
 	defer watching.Store(false)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case e, ok := <-w.Events:
-			if !ok {
-				return
-			}
-			if p := filepath.Clean(e.Name); ours[p] {
-				Look(p)
-				wake()
-			}
-		case err, ok := <-w.Errors:
-			if !ok {
-				return
-			}
-			// a change may be lost (the queue overflowed): looked for at
-			// once, and every few seconds again from here
-			log.Printf("filememo: watching for changes: %v", err)
-			wake()
-			return
-		}
-	}
-}
-
-// watchDirs is a watcher of dirs, or the folder it couldn't watch ("" for
-// none: no watcher) and why.
-func watchDirs(dirs map[string]bool) (*fsnotify.Watcher, string, error) {
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, "", err
-	}
-	for d := range dirs {
-		if err := watchAdd(w, d); err != nil {
-			w.Close()
-			return nil, d, err
-		}
-	}
-	return w, "", nil
+	w.run(ctx)
 }
