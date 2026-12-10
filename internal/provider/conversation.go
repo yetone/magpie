@@ -116,6 +116,23 @@ func (p Provider) AsksThread(ctx context.Context) bool {
 	return false
 }
 
+// NamesConversation says a request on p can put the conversation's ids
+// anywhere: a header the model ctx says is asked has a placeholder, or p
+// has an extraBody, whose values are only read when it is merged in. The
+// gateway derives the conversation's id, a hash of its first user
+// message with any pictures in it, only then.
+func (p Provider) NamesConversation(ctx context.Context) bool {
+	if len(p.ExtraBody) > 0 {
+		return true
+	}
+	for _, v := range p.headersFor(p.modelOf(ctx)) {
+		if placeheld(v) {
+			return true
+		}
+	}
+	return false
+}
+
 // SentHeaders are p's Headers, with those the user gave the model ctx
 // says is asked after them (WithModel, headersFor), as they go out on a
 // request of ctx's conversation (conversationOf): the placeholders in

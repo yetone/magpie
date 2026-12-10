@@ -8284,7 +8284,15 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// user's own fields and headers for the provider (conversation.go);
 	// its Subagent is the request's Claude Code subagent, for
 	// ${subagentId} in an extra body value (yetone/magpie#2937)
-	conv := provider.Conversation{Session: cmp.Or(sessionOf(in), conversationID(in, body)), Subagent: subOf(in)}
+	// the id derived from the conversation hashes its first user message,
+	// screenshots and all (~3 ms of a request with three), so it is
+	// derived only for a provider that sends it: Mistral's affinity, or a
+	// header or extraBody value naming it. Elsewhere nothing reads it: an
+	// empty Session expands nowhere (provider.SentHeaders)
+	conv := provider.Conversation{Session: sessionOf(in), Subagent: subOf(in)}
+	if conv.Session == "" && (isMistral(p) || p.NamesConversation(ctx)) {
+		conv.Session = conversationID(in, body)
+	}
 	if p.AsksThread(ctx) {
 		conv.Thread = threadOf(in, body)
 	}
@@ -13429,14 +13437,6 @@ func nativeSessionOf(in http.Header) string {
 	return ""
 }
 
-// conversationID is a stable id for the conversation a request belongs to.
-// It is the agent's own session id when it sends one; otherwise it is derived
-// from how the conversation opens, which every later turn repeats: its first
-// user message, or, when the agent wrote that one alone, the user messages
-// from it through the first that holds anything of the user's own
-// (conversationOpening). One message is hashed as the request has it, as
-// it always was; several are hashed as writeOpening reads them, so the
-// cache mark an agent moves on from turn to turn doesn't move the id.
 // affinityID is the conversation a turn's account is kept for: an agent's
 // own session (conversationID), else the caller's X-Magpie-Session, else
 // the conversation's hash. Two callers that send the same opening with
@@ -13455,6 +13455,18 @@ func affinityID(in http.Header, body []byte) string {
 	return conversationID(in, body)
 }
 
+// conversationHashed, when set (tests), is told of each body
+// conversationID derives an id from.
+var conversationHashed atomic.Pointer[func(body []byte)]
+
+// conversationID is a stable id for the conversation a request belongs to.
+// It is the agent's own session id when it sends one; otherwise it is derived
+// from how the conversation opens, which every later turn repeats: its first
+// user message, or, when the agent wrote that one alone, the user messages
+// from it through the first that holds anything of the user's own
+// (conversationOpening). One message is hashed as the request has it, as
+// it always was; several are hashed as writeOpening reads them, so the
+// cache mark an agent moves on from turn to turn doesn't move the id.
 func conversationID(in http.Header, body []byte) string {
 	for _, h := range sessionHeaders {
 		if v := sessionIn(in, h); v != "" {
@@ -13480,6 +13492,9 @@ func conversationID(in http.Header, body []byte) string {
 		list, geminiContents = m.Contents, true
 	case hasElements(m.Input):
 		list = m.Input
+	}
+	if f := conversationHashed.Load(); f != nil {
+		(*f)(body)
 	}
 	opening, first := conversationOpening(list, geminiContents)
 	if opening == nil {
