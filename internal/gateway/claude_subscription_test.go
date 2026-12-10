@@ -137,6 +137,25 @@ func TestCleanClaudeEnvRemovesGatewayOverrides(t *testing.T) {
 	}
 }
 
+// A shell-level MCP_TOOL_TIMEOUT set for the user's own MCP servers must not
+// carry into a bridge run, whose only MCP server (--strict-mcp-config) is
+// magpie's internal callback helper for client tools, advisor, and search.
+func TestCleanClaudeEnvRemovesMCPToolTimeout(t *testing.T) {
+	in := []string{"PATH=/bin", "MCP_TOOL_TIMEOUT=30000", "KEEP=yes"}
+	for name, got := range map[string][]string{
+		"one-off": cleanClaudeEnv(in),
+		"turn":    claudeRunEnv(in, "1h"),
+	} {
+		joined := strings.Join(got, "\n")
+		if strings.Contains(joined, "MCP_TOOL_TIMEOUT=") {
+			t.Fatalf("%s kept MCP_TOOL_TIMEOUT in %q", name, joined)
+		}
+		if !strings.Contains(joined, "KEEP=yes") {
+			t.Fatalf("%s lost KEEP=yes in %q", name, joined)
+		}
+	}
+}
+
 // A run has no Artifact tool, but Claude Code's interactive mode can still
 // name its scratchpad to the model unless Artifact is disabled (#8651).
 func TestClaudeRunsDisableArtifact(t *testing.T) {

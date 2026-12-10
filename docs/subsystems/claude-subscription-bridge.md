@@ -218,12 +218,28 @@ back as the model's call and its result (`adviceApart`). The run is
 offered `advisorToolDef` beside magpie's tools, and `adviseOn` gives the
 run, for this request, `adviceRound`. A call of it is answered in
 `mcpCall`, as web search is: the advisor model is asked with what the
-reply said before the call (`adviceSaid`), within 55 seconds, and three
-calls a reply (`max_uses_exceeded` after). `toolStart` keeps the call
-from the client, which is told `KAdvice`'s `server_tool_use` and
-`advisor_tool_result` as on a translation. Claude Desktop, and an
-advisor model magpie doesn't serve, go as before.
-`TestBridgeRequestKeepsTheAdvisor`, `TestClaudeTUIAdvisorAnsweredHere`.
+reply said before the call (`adviceSaid`), under `sideDeadline`
+(`bridgeAdvisorTimeout` 5m per try, `bridgeAdvisorWaitMost` 10m total, so
+reasoning and interactive Claude Code advisor models are not cut off at
+55s and a genuine timeout logs magpie's own deadline rather than "the
+agent canceled the request"), and three calls a reply
+(`max_uses_exceeded` after). `mcpCall`'s web search uses
+`bridgeSearchTimeout` (`searchWaitMost`, 5m) so it no longer cuts off
+`modelSearch`'s 2m/5m `sideDeadline` at 55s either. The advisor, the
+search and `web_fetch` also end as the turn they serve is taken back
+(`letGo`) or the run ends (`sideCalls`, `endSideCalls`): Claude Code's MCP
+helper keeps its call open through a rewind, and an advisor given minutes
+went on spending the client's key for a reply no one read. `web_fetch`
+stays at 55s, past `readPage`'s own 20s and 30s. `toolStart` keeps the
+call from the client, which is told `KAdvice`'s `server_tool_use` and
+`advisor_tool_result` as on a translation. Claude Desktop, and an advisor
+model magpie doesn't serve, go as before.
+`TestBridgeRequestKeepsTheAdvisor`, `TestClaudeTUIAdvisorAnsweredHere`,
+`TestClaudeTUIAdvisorBudgetExceedsOneMinute`,
+`TestClaudeTUIAdvisorTimeoutUsesSideDeadline`,
+`TestClaudeRunSearchBudgetExceedsOneMinute`,
+`TestClaudeAdvisorEndsWithATurnTakenBack`,
+`TestClaudeRunSearchEndsWithTheRun`.
 
 The advisor model is resolved with the original caller in `bridgeRequest`
 and `advisedInBridge`, including Desktop aliases and a Desktop Code tab's
@@ -1075,7 +1091,15 @@ starts, right before the turn's own. `TestClaudeRunReadsItsFlags` holds it.
 
 A turn's run also waits on magpie's MCP calls for as long as the caller's
 tool takes (`claudeToolWaitVars`): `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`
-and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`. The caller runs the tools and
+and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`, and `cleanClaudeEnvTTL` strips
+any inherited `MCP_TOOL_TIMEOUT` so a shell-level timeout meant for the
+user's own MCP servers does not cut off magpie's `--strict-mcp-config`
+bridge helper (verified on Claude Code 2.1.340: with `MCP_TOOL_TIMEOUT`
+unset and no per-server `"timeout"` in `--mcp-config`, a 65s stdio MCP call
+completes; `MCP_TOOL_TIMEOUT` or a per-server `"timeout"` in milliseconds
+imposes a hard wall-clock limit per call while `"toolTimeoutMs"` is
+ignored; `TestCleanClaudeEnvRemovesMCPToolTimeout`). The caller runs the
+tools and
 has its own timeouts. Interactive Claude Code 2.1.322 otherwise moves a call
 still running after 120s to the background ("is still running after 120s.
 It was moved to the background as task …") and its model goes on without

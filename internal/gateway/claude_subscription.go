@@ -399,6 +399,13 @@ type subscriptionRun struct {
 	askerSession adviseFor
 	adviceSaid   []string
 	advised      int
+	// sideCtx is what the run's own calls for a turn (advisor, web search,
+	// web_fetch) end with besides their own limits: sideStop ends it as
+	// the turn is taken back (letGo) or the run ends, since Claude Code
+	// waits for them no longer while its helper's call to mcpCall stays
+	// open. Made again for the next turn (sideCalls). Under mu.
+	sideCtx  context.Context
+	sideStop context.CancelFunc
 	// answerName is the interactive mode's answer tool for a request with
 	// a JSON schema (claude_tui_schema.go), its calls checked against
 	// answerSchema, and answerArgs the input of the one that fit, until the
@@ -4094,6 +4101,8 @@ func (r *subscriptionRun) letGo() {
 		r.abortFor("the client went away during a turn it can't take back")
 		return
 	}
+	// what the turn asked of magpie itself is for no one now
+	r.endSideCalls()
 	defer func() {
 		r.mu.Lock()
 		r.rewinding = nil
@@ -4648,6 +4657,13 @@ func cleanClaudeEnvTTL(env []string, ttl string) []string {
 		"CLAUDECODE": true, "CLAUDE_CODE_ENTRYPOINT": true, "CLAUDE_CODE_SSE_PORT": true,
 		"CLAUDE_CODE_OAUTH_TOKEN": true, "CLAUDE_CODE_PROMPT_CACHE_TTL": true, "FORCE_PROMPT_CACHING_5M": true,
 		"CLAUDE_CODE_EXTRA_BODY": true, "ANTHROPIC_BETAS": true, "CLAUDE_CODE_DISABLE_ARTIFACT": true,
+		// a bridge run talks only to magpie's own --strict-mcp-config helper
+		// (client tools, advisor, web_search, web_fetch); a shell-level
+		// MCP_TOOL_TIMEOUT set for the user's own MCP servers would cut off
+		// bridge calls before magpie's own timeouts (#7559). Unlike
+		// claudeToolWaitVars, a value the user set goes too: it is for
+		// their own Claude Code's servers, which these runs never load.
+		"MCP_TOOL_TIMEOUT": true,
 	}
 	// magpie's routing names, never Anthropic's (claudeModelEnv)
 	for _, k := range claudeModelEnv {
@@ -4845,6 +4861,35 @@ func (r *subscriptionRun) adviseOn(ctx context.Context, req *Request, advice fun
 	r.askerSession, _ = ctx.Value(adviseForKey{}).(adviseFor)
 	if req.Advisor != "" {
 		r.advice, r.adviceReq = advice, req
+	}
+}
+
+// sideCalls is the context the turn's advisor, web search and web_fetch
+// calls end with when the turn is taken back or the run ends
+// (endSideCalls).
+func (r *subscriptionRun) sideCalls() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sideCtx == nil {
+		r.sideCtx, r.sideStop = context.WithCancel(context.Background())
+		if r.closed {
+			r.sideStop() // the run has ended: nothing waits for the call
+		}
+	}
+	return r.sideCtx
+}
+
+// endSideCalls ends the calls sideCalls gave a context to. A call is
+// bounded by sideDeadline for minutes (#7559), and a turn taken back
+// leaves Claude Code's MCP helper waiting on it all the same: the
+// advisor went on spending the client's key for no one.
+func (r *subscriptionRun) endSideCalls() {
+	r.mu.Lock()
+	stop := r.sideStop
+	r.sideCtx, r.sideStop = nil, nil
+	r.mu.Unlock()
+	if stop != nil {
+		stop()
 	}
 }
 
@@ -7501,6 +7546,23 @@ func callIDs(parts []Part) string {
 	return strings.Join(ids, ", ")
 }
 
+// bridgeAdvisorTimeout is how long an advisor model's provider has to
+// answer a bridge run's advisor call from when each try goes out, and
+// bridgeAdvisorWaitMost how long the whole consultation may take, waits
+// for a slot, a rest or an interactive Claude Code start included
+// (sideDeadline). Claude Code's MCP client has no 60s default cutoff
+// (claudeToolWaitVars, cleanClaudeEnvTTL), and reasoning or interactive
+// advisor models routinely take past a minute. The whole stays within
+// the ~10 minutes Claude Code waits on a stream that carries only
+// keepBridgeHeard's pings.
+var bridgeAdvisorTimeout, bridgeAdvisorWaitMost = 5 * time.Minute, 10 * time.Minute
+
+// bridgeSearchTimeout bounds a bridge run's magpie web_search call:
+// modelSearch sets its own sideDeadline (searchTimeout per try,
+// searchWaitMost total), so this matches searchWaitMost instead of
+// cutting slower searchers off at 55s.
+var bridgeSearchTimeout = searchWaitMost
+
 func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	b.mu.Lock()
@@ -7549,11 +7611,12 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		q, n, who, in := run.adviceReq, run.advised, run.asker, run.askerSession
 		said := []Part{{Kind: Text, Text: strings.Join(run.adviceSaid, "")}}
 		run.mu.Unlock()
-		// within the minute its MCP client waits for a call; asked as the
-		// client's request, held to its key, not as this call from the
-		// run's own Claude Code, which carries none
-		ctx, cancel := context.WithTimeout(context.WithValue(access.WithIdentity(r.Context(), who), adviseForKey{}, in), 55*time.Second)
+		// asked as the client's request, held to its key, not as this call
+		// from the run's own Claude Code, which carries none
+		base := context.WithValue(access.WithIdentity(r.Context(), who), adviseForKey{}, in)
+		ctx, cancel := sideDeadline(base, "advisor", bridgeAdvisorTimeout, bridgeAdvisorWaitMost)
 		defer cancel()
+		defer context.AfterFunc(run.sideCalls(), cancel)()
 		res, ev := advice(ctx, q, said, Part{Kind: ToolCall, ID: call.ToolCallID, Name: advisorTool}, n)
 		run.emit(ev)
 		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": res.Text}}, IsError: res.IsError})
@@ -7564,10 +7627,11 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 			Query string `json:"query"`
 		}
 		_ = json.Unmarshal(call.Arguments, &a)
-		// within the minute its MCP client waits for a call; asked as the
-		// client's request, its key's limits holding the searcher's spend
-		ctx, cancel := context.WithTimeout(access.WithIdentity(r.Context(), asker), 55*time.Second)
+		// asked as the client's request, its key's limits holding the
+		// searcher's spend; modelSearch sets its own sideDeadline too
+		ctx, cancel := sideDeadline(access.WithIdentity(r.Context(), asker), "search", searchTimeout, bridgeSearchTimeout)
 		defer cancel()
+		defer context.AfterFunc(run.sideCalls(), cancel)()
 		found, hits, err := search(ctx, a.Query)
 		if err != nil {
 			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": "search failed: " + err.Error()}}, IsError: true})
@@ -7584,10 +7648,10 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		}
 		var a fetchArgs
 		_ = json.Unmarshal(call.Arguments, &a)
-		// within the minute Claude Code's MCP client waits for a call
-		// (readPage uses at most 20s for PageReader + 30s for fetchPage = 50s)
+		// readPage uses at most 20s for PageReader + 30s for fetchPage = 50s
 		ctx, cancel := context.WithTimeout(access.WithIdentity(r.Context(), asker), 55*time.Second)
 		defer cancel()
+		defer context.AfterFunc(run.sideCalls(), cancel)()
 		got, err := fetch(ctx, asker, fetchFor, a)
 		// the client is shown the page read, as Anthropic's web_fetch
 		// shows it, or that it couldn't be (search_fetch_card.go)
@@ -7719,6 +7783,7 @@ func (r *subscriptionRun) finish() {
 	for _, waiter := range controls {
 		close(waiter)
 	}
+	r.endSideCalls()
 	if ch != nil {
 		r.closeSegment(ch)
 	}

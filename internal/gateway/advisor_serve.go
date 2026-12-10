@@ -405,7 +405,7 @@ func (s *Server) advise(ctx context.Context, q *Request, said []Part, model stri
 		what := fmt.Sprintf("%d %s", w.Code, msg)
 		switch {
 		case ctx.Err() != nil:
-			what = ctx.Err().Error() + ", the ask cut short (" + what + ")"
+			what = context.Cause(ctx).Error() + ", the ask cut short (" + what + ")"
 		case err != nil:
 			what = "its reply didn't parse (" + what + ")"
 		}
