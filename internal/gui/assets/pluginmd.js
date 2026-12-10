@@ -7,9 +7,14 @@
 // or instructions' "<Button>" is part of what they say, not markup.
 window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   const root = el("div", "pm-md");
+  // The text is anyone's (a README, a shared rule), so no pattern here
+  // looks further than a bounded way from where it starts: unbounded, a
+  // heading of "# a" and 30K spaces held the window for minutes, and a
+  // line of "**a " or "<a " for seconds. A span (bold, a link's HTML) is
+  // at most 1000 long, a link's parts stop at a bracket, and what is cut
+  // (comments, scripts) is found with indexOf, once.
   let text = src.replace(/\r\n?/g, "\n");
-  if (!literal) text = text.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/\[\s*!\[[^\]]*\]\([^)]*\)\s*\]\([^)]*\)/g, ""); // a badge: a picture in a link
+  if (!literal) text = cut(text).replace(/\[\s*!\[[^[\]]*\]\([^()[\]]*\)\s*\]\([^()[\]]*\)/g, ""); // a badge: a picture in a link
   const lines = text.split("\n");
   // a link: to the web, opened outside; to a heading of the README
   // ("#-quick-start"), there, as the reader asked
@@ -26,7 +31,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
     into.append(a);
   };
   const inline = (text, into) => {
-    const re = /(`[^`]+`)|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s][^*]*)\*|!\[[^\]]*\]\([^)]*\)|\[([^\]]+)\]\(([^)\s]+)[^)]*\)|<(https?:\/\/[^>\s]+)>|<a\s[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>|<\/?[a-zA-Z][^>]*>/g;
+    const re = /(`[^`]+`)|\*\*(.{1,1000}?)\*\*|__(.{1,1000}?)__|\*([^*\s][^*]*)\*|!\[[^[\]]*\]\([^()[\]]*\)|\[([^[\]]+)\]\(([^()[\]\s]+)[^()[\]]*\)|<(https?:\/\/[^<>\s]+)>|<a\s[^<>]*?href\s*=\s*["']([^"'<>]+)["'][^<>]*>([\s\S]{0,1000}?)<\/a\s*>|<\/?[a-zA-Z][^<>]*>/g;
     let at = 0, m;
     while ((m = re.exec(text))) {
       if (m.index > at) into.append(text.slice(at, m.index));
@@ -62,17 +67,17 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
       root.append(pre);
       continue;
     }
-    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const h = line.match(/^(#{1,6})\s+(.*)$/s);
     if (h) {
       flush();
       const e = el("h" + Math.min(6, h[1].length + 2));
-      inline(h[2], e);
+      inline(closing(h[2]), e);
       e.dataset.slug = slug(e.textContent);
       if (e.textContent.trim()) root.append(e);
       i++;
       continue;
     }
-    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
+    if (/^\s*\|.*\|\s*$/s.test(line) && /^\|?\s*:?-{2,}/.test((lines[i + 1] || "").trimStart())) {
       flush();
       const cells = (s) => s.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
       const wrap = el("div", "pm-table");
@@ -81,7 +86,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
       for (const c of cells(line)) { const th = el("th"); inline(c, th); tr.append(th); }
       table.append(tr);
       i += 2;
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+      while (i < lines.length && /^\s*\|.*\|\s*$/s.test(lines[i])) {
         const r = el("tr");
         for (const c of cells(lines[i])) { const td = el("td"); inline(c, td); r.append(td); }
         table.append(r);
@@ -91,7 +96,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
       root.append(wrap);
       continue;
     }
-    const li = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+    const li = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/s);
     if (li) {
       para = null;
       const ordered = /\d/.test(li[1]);
@@ -102,7 +107,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
       i++;
       continue;
     }
-    const q = line.match(/^\s*>\s?(.*)$/);
+    const q = line.match(/^\s*>\s?(.*)$/s);
     if (q) {
       flush();
       const bq = el("blockquote");
@@ -124,3 +129,41 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   for (const p of root.querySelectorAll("p")) if (!p.textContent.trim()) p.remove();
   return root;
 };
+
+// cut is text without its HTML comments, scripts and styles; one left
+// open stays, as written
+function cut(text) {
+  let out = "", at = 0;
+  for (;;) {
+    const a = text.indexOf("<!--", at);
+    if (a < 0) break;
+    const b = text.indexOf("-->", a + 4);
+    if (b < 0) break;
+    out += text.slice(at, a);
+    at = b + 3;
+  }
+  text = out + text.slice(at);
+  const open = /<(script|style)\b/gi, shut = {};
+  out = "";
+  at = 0;
+  let m;
+  while ((m = open.exec(text))) {
+    const tag = m[1].toLowerCase();
+    if (shut[tag]) continue;
+    const close = new RegExp(`</${tag}\\s*>`, "gi");
+    close.lastIndex = m.index;
+    const c = close.exec(text);
+    if (!c) { shut[tag] = true; continue; } // none after here, so none after any later one
+    out += text.slice(at, m.index);
+    at = open.lastIndex = c.index + c[0].length;
+  }
+  return out + text.slice(at);
+}
+
+// closing is a heading's words without the #s and spaces that close it
+// ("A ##" is "A"), read from the end once
+function closing(s) {
+  let t = s.trimEnd(), e = t.length;
+  while (e > 0 && t[e - 1] === "#") e--;
+  return t.slice(0, e).trimEnd();
+}

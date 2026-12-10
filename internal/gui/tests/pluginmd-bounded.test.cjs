@@ -1,0 +1,87 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// pluginmd.js draws text that is anyone's: a plugin's README from npm, a
+// rule or instructions shared on usemagpie.ai (the Library market's sheet,
+// literal). Each pattern looks a bounded way ahead from where it starts, so
+// no such text holds the window: a heading of "# a" over 30K spaces ran
+// for minutes, and a line of "**a ", "<a " or "![" for seconds. Each case
+// here, drawn both ways, must finish in 2s on Chromium and WebKit (a few
+// ms now). MAGPIE_ASSETS selects older assets to see it fail, BROWSER
+// narrows a run. No words of the UI are drawn, so one language.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
+const engines = { chromium, webkit };
+const BAR = 2000;
+
+const sp = " ".repeat(99000);
+const cases = {
+  "heading over spaces": "# a" + sp + "x",
+  "table divider over spaces": "|a|\n" + sp + "x",
+  "heading over U+2028": "# " + sp + "a b",
+  "item over U+2028": "- " + sp + "a b",
+  "bold left open": "**a ".repeat(24990),
+  "underlined bold left open": "__a ".repeat(24990),
+  "pictures left open": "![".repeat(49990),
+  "links left open": "[a](".repeat(24990),
+  "HTML links left open": "<a href='x'>".repeat(8000),
+  "tags left open": "<a ".repeat(33000),
+  "web links left open": "<http://".repeat(12000),
+  "comments left open": "<!--".repeat(24990),
+  "scripts left open": "<script>".repeat(12000),
+  "badges left open": "[![".repeat(33000),
+};
+
+for (const [name, launcher] of Object.entries(engines)) {
+  if (process.env.BROWSER && process.env.BROWSER !== name) continue;
+  test(`pluginmd draws anyone's markdown in bounded time (${name})`, { timeout: 600000 }, async () => {
+    const src = await fs.readFile(path.join(assets, "pluginmd.js"), "utf8");
+    const browser = await launcher.launch();
+    try {
+      for (const [what, text] of Object.entries(cases)) {
+        for (const literal of [false, true]) {
+          // a page each: a held one is closed with its browser, not reused
+          const page = await browser.newPage();
+          await page.setContent("<!doctype html><body></body>");
+          await page.addScriptTag({ content: `function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; } window.api = () => Promise.resolve();` });
+          await page.addScriptTag({ content: src });
+          const ran = page.evaluate(([t, l]) => {
+            const at = performance.now();
+            const root = window.pluginMarkdown(t, { literal: l });
+            return { ms: performance.now() - at, kids: root.childNodes.length };
+          }, [text, literal]);
+          let timer;
+          const out = await Promise.race([ran, new Promise((r) => { timer = setTimeout(() => r(null), BAR * 5); })]);
+          clearTimeout(timer);
+          assert.ok(out, `${what}${literal ? " (literal)" : ""} still running after ${BAR * 5}ms`);
+          assert.ok(out.ms < BAR, `${what}${literal ? " (literal)" : ""} took ${out.ms.toFixed(0)}ms`);
+          ran.catch(() => {});
+          await page.close();
+        }
+      }
+      // still drawn as markdown under the bounds
+      const page = await browser.newPage();
+      await page.setContent("<!doctype html><body></body>");
+      await page.addScriptTag({ content: `function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; } window.api = () => Promise.resolve();` });
+      await page.addScriptTag({ content: src });
+      const html = await page.evaluate(() => [
+        window.pluginMarkdown("# A ##\n**b** [c](https://d) <!-- e --> f").innerHTML,
+        window.pluginMarkdown("<script>x</script>g<style>y</STYLE>h").innerHTML,
+        window.pluginMarkdown("|a|\n  |---|\n|1|").innerHTML,
+        window.pluginMarkdown("keep <Button> as written", { literal: true }).innerHTML,
+        window.pluginMarkdown("İİ<script>x</script>yz").innerHTML,
+      ]);
+      assert.equal(html[0], '<h3 data-slug="a">A</h3><p><strong>b</strong> <a href="https://d">c</a>  f</p>');
+      assert.equal(html[1], "<p>gh</p>");
+      assert.match(html[2], /<table><tr><th>a<\/th><\/tr><tr><td>1<\/td><\/tr><\/table>/);
+      assert.equal(html[3], "<p>keep &lt;Button&gt; as written</p>");
+      // a letter whose lower case is longer doesn't move what is cut
+      assert.equal(html[4], "<p>İİyz</p>");
+    } finally {
+      await browser.close();
+    }
+  });
+}
