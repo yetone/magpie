@@ -77,6 +77,23 @@ function server(lang, state, posts) {
 // the posts are the test's, not the page's: waited on here, up to 5s
 const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 25)); assert.ok(f(), "nothing was posted"); };
 const scrolled = (page) => page.evaluate(() => [window.scrollX, window.scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop || e.scrollLeft).map((e) => `${e.className}:${e.scrollTop},${e.scrollLeft}`)].join(" "));
+// A row's chips sit stacked like a hand of cards and fan out under the
+// pointer, Claude Code's sliding furthest. Measured stacked, its middle is
+// another chip's once the hand has fanned, so a press that comes late (a
+// loaded runner) missed it and no sheet came (#9181). As a reader's hand
+// does: the pointer comes to the chip, the hand fans out until nothing
+// moves and the chip is the one under its own middle, and it is pressed
+// there.
+const press = async (page, chip) => {
+  const a = await chip.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.waitForFunction((x) => {
+    const r = x.getBoundingClientRect();
+    return !x.getAnimations().length && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".lib-ag") === x;
+  }, await chip.elementHandle());
+  const b = await chip.boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+};
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -165,7 +182,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.doesNotMatch(await chip.getAttribute("class"), /\bon\b/);
           await chip.scrollIntoViewIfNeeded();
           const before = await scrolled(page);
-          await chip.click({ force: true });
+          await press(page, chip);
           const sheet = page.locator("#modal .lib-ownask");
           await sheet.waitFor();
           assert.equal(await sheet.locator(".ehead b").textContent(), tr(lang, "{agents} has its own {name}", { agents: "Claude Code", name: "aside-browser" }));
