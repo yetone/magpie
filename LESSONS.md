@@ -1375,6 +1375,15 @@ promised for after the push is not a run.**
   -race Drawers took 138768 B against the plain run's 73232, past the
   budget's 126400, 20 of 20 red on mote, and CI's Race step runs every
   gateway test. 6ab44ac858 gates the budget on raceOn.
+- Done right on 12-11: TestRequestBodyChunksCopiedOnce went red again
+  in a loaded full gateway run (4.27 MB for a 2.1 MB body), because two
+  collections between fill and read emptied the pool. 9b5082f62f
+  counts the chunks the pool makes and subtracts them, so the budget
+  bounds the body's copies whatever the collector did. It also checks
+  pool reuse apart, with collections held. The red was reproduced by a
+  goroutine calling runtime.GC() in a loop, and three wrong copies were
+  put back by hand to show the new test goes red. Count what a budget
+  is about; don't raise it, and don't take the least of N.
 - Seen 2× (2026-12-09, 2026-12-10).
 
 **A deferred write keeps the destination it was armed for.**
