@@ -6907,11 +6907,18 @@ function accountPlan(a) {
 // shows the text to copy by hand.
 async function copy(text, what, btn, message) {
   const done = () => { status(message || t("{what} copied", { what }), "ok"); flashCopied(btn); };
-  const res = await fetch("api/copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => null);
-  if (res && res.ok) return done();
-  try { await navigator.clipboard.writeText(text); return done(); } catch {}
-  if (copyByCommand(text)) return done();
+  if (await copyQuietly(text) || copyByCommand(text)) return done();
   status(t("Couldn't copy. Select it here and copy it yourself: {text}", { text }), "err");
+}
+
+// copyQuietly: magpie's clipboard, else the page's API; true when one took
+// it. Neither needs a click: magpie's is the app's own, and the page's,
+// refused without one in WebKit, just says no.
+async function copyQuietly(text) {
+  const res = await fetch("api/copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => null);
+  if (res && res.ok) return true;
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  return false;
 }
 
 // copyByCommand copies text with the page's copy command, through a
@@ -6939,14 +6946,16 @@ function copyByCommand(text) {
 // the button takes a green breath, then it reverts on its own. The footer
 // toast says what was copied; this says it landed. Clicking again restarts
 // the pop and re-arms the timer.
-function flashCopied(b) {
+// A held one keeps its tick (a device code copied on its own).
+function flashCopied(b, held) {
   if (!b) return;
-  b.classList.remove("done");
+  b.classList.remove("done", "held");
   void b.offsetWidth; // restart the animation when clicked again
   b.classList.add("done");
   b.title = t("Copied");
   b.replaceChildren(svg(CHECK, 12, 1.7));
   clearTimeout(b.copiedT);
+  if (held) return;
   b.copiedT = setTimeout(() => {
     b.classList.remove("done");
     b.title = t("Copy");
@@ -12923,6 +12932,29 @@ let signing = null;
 // stopSignIn tells the server the sign-in under way is given up
 const stopSignIn = () => { if (signing?.id) api("signin/" + signing.id + "/cancel", {}).catch(() => {}); };
 const signingOpen = () => signing?.state === "waiting" || signing?.state === "installing";
+// A sign-in's device code is copied on its own when it first shows (孙悟元
+// on Discord), once a sign-in: Open again, a poll or a code that changes
+// leave the clipboard alone. One that can't be copied stays quiet; the
+// code's Copy is there. ok: copied, the button of that code holds its
+// tick; popped: the tick has had its pop.
+let codeCopied = { id: "", code: "", ok: false, popped: false };
+function copyCodeOnce() {
+  const flow = signing;
+  if (!flow?.id || !flow.code || flow.state !== "waiting" || codeCopied.id === flow.id) return;
+  codeCopied = { id: flow.id, code: flow.code, ok: false, popped: false };
+  copyQuietly(flow.code).then((ok) => {
+    if (!ok || codeCopied.id !== flow.id) return;
+    codeCopied.ok = true;
+    if (signing?.id !== flow.id || signing.code !== flow.code) return;
+    // tick the button in place: drawing the sign-in again could take a
+    // field, or a button under the pointer, from under the user
+    for (const c of document.querySelectorAll(".devcode")) {
+      if (c.querySelector("code")?.textContent !== flow.code) continue;
+      flashCopied(c.querySelector("button.copy"), true);
+      codeCopied.popped = true;
+    }
+  });
+}
 let justAdded = ""; // the account that just came in, to greet it
 const accountToolsOpen = new Set(); // rows whose ⋯ is open
 
@@ -12968,6 +13000,7 @@ async function startSignIn(agent, risky, site, o = {}) {
     signing = { ...(await api("signin", body)), ...keep };
     if (web && signing.url && !signing.linkOnly) signInPage(signing.url);
     renderProviders();
+    copyCodeOnce();
     followSignIn(signing.id);
   } catch (e) {
     signing = { agent, ...keep, proxy: o.proxy ?? signInProxyOf(agent, o.user), state: "failed", error: e.message };
@@ -13012,7 +13045,7 @@ async function followSignIn(id) {
       if (signing.state === "installing" && st.state === "waiting" && st.url && !st.opened && !signing.linkOnly) {
         signInPage(st.url, id);
       }
-      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code) { signing = { ...st, ...signingKept() }; renderProviders(); }
+      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code) { signing = { ...st, ...signingKept() }; renderProviders(); copyCodeOnce(); }
       continue;
     }
     if (st.state === "done") return signedIn(st);
@@ -13096,6 +13129,7 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
     // opened: the plugin's own CLI opened the page already (Grok Build's)
     if (web && signing.url && !signing.opened && !signing.linkOnly) signInPage(signing.url);
     renderProviders();
+    copyCodeOnce();
     followSignIn(signing.id);
   } catch (e) {
     if (signing?.agent !== sub.agent) return;
@@ -13430,7 +13464,14 @@ function renderSigning(sub) {
   }
   if (signing.code) {
     const code = el("span", "devcode");
-    code.append(el("code", "", signing.code), copyBtn(signing.code, t("Code")));
+    const cp = copyBtn(signing.code, t("Code"));
+    // copied on its own (copyCodeOnce): the tick pops once, then holds
+    if (codeCopied.ok && codeCopied.id === signing.id && codeCopied.code === signing.code) {
+      flashCopied(cp, true);
+      if (codeCopied.popped) cp.classList.add("held");
+      codeCopied.popped = true;
+    }
+    code.append(el("code", "", signing.code), cp);
     tt.append(code);
   }
   box.append(tt);

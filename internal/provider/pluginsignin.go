@@ -197,8 +197,9 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 }
 
 // deviceCode is the code a device sign-in's instructions ask to check on
-// the vendor's page ("Confirm the code ABCD-EFGH on Factory's page").
-var deviceCode = lazyre.New(`(?i:\bcode):?\s+([A-Z0-9]+(?:-[A-Z0-9]+)+|[A-Z0-9]{6,})\b`)
+// the vendor's page ("Confirm the code ABCD-EFGH on Factory's page", Cline's
+// "the code is ABCD-1234").
+var deviceCode = lazyre.New(`(?i:\bcode(?:\s+is)?):?\s+([A-Z0-9]+(?:-[A-Z0-9]+)+|[A-Z0-9]{6,})\b`)
 
 // codeIn is that code, shown to copy as the built-in's was.
 func codeIn(instructions string) string {
