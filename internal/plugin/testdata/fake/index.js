@@ -221,6 +221,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // $FAKE_CHAT_SEARCHES: a chat-only plugin that sets searches only when
     // magpie says it honours searches on chat-only plugins (magpie.chatSearches)
     if (process.env.FAKE_CHAT_SEARCHES && magpie?.chatSearches === true) cfg.provider[ID].searches = true
+    // $FAKE_SEARCH_CARDS: a chat-only plugin that sets searches only when
+    // magpie also says it reads magpie_search cards (magpie.searchCards)
+    if (process.env.FAKE_SEARCH_CARDS && magpie?.searchCards === true) cfg.provider[ID].searches = true
     // $FAKE_SEARCH_TOOL: the models (by id, comma-separated) whose upstream
     // runs the web search tool, the rest not, as Command Code's plan marks
     // its searching models (#1836)

@@ -1706,7 +1706,10 @@ async function loadPlugins(list) {
     // its search: agy-cli says its searches only then (tmr11235 on X).
     // chatSearches says this magpie honours searches: true on a plugin
     // whose only API is chat completions, passing a client's web search on
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true },
+    // (#9027). searchCards says this magpie decodes top-level magpie_search
+    // chunks from a Chat plugin into search cards on translated replies and
+    // strips them on Chat relay.
+    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi

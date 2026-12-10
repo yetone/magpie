@@ -1898,7 +1898,11 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 			} `json:"delta"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
-		Usage *cUsage `json:"usage"`
+		Usage        *cUsage `json:"usage"`
+		MagpieSearch *struct {
+			Query string `json:"query"`
+			Hits  []Hit  `json:"hits"`
+		} `json:"magpie_search"`
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -1932,6 +1936,19 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 			prompt = Usage{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Estimated: u.Estimated}
 		}
 		emit(Event{Kind: KStart, MsgID: ch.ID, Model: ch.Model, Usage: prompt})
+	}
+	if ch.MagpieSearch != nil {
+		var hits []Hit
+		for _, h := range ch.MagpieSearch.Hits {
+			if h.URL != "" {
+				hits = append(hits, h)
+			}
+		}
+		q := strings.TrimSpace(ch.MagpieSearch.Query)
+		if q != "" || len(hits) > 0 {
+			d.end(emit)
+			emit(Event{Kind: KSearch, Text: q, Hits: hits})
+		}
 	}
 	for _, c := range ch.Choices {
 		// Translation has one reply: lock onto the first readable choice

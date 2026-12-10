@@ -19,7 +19,8 @@ import (
 // Anthropic API answers with them too, #669) and its usage's
 // server_tool_use.web_search_requests, DeepSeek's deepseek_web_search
 // blocks whose action is a search, the Responses API's web_search_call
-// items, and a plugin's usage.magpie_searches (#9584). A model searching
+// items, and a plugin's usage.magpie_searches (#9584) or Chat stream
+// magpie_search cards. A model searching
 // with its own provider's tool was in no row of the request log
 // (cybercaius on Discord: DeepSeek searched and Usage showed nothing of
 // it). A stream names each search once as it goes (a block's start, an
@@ -102,6 +103,24 @@ func (t *searchTally) see(proto provider.Protocol, b []byte) {
 			t.streamed(it.Get("id").String())
 		}
 		t.listed = max(t.listed, countOf(v.Get("output"), isSearchItem), countOf(v.Get("response.output"), isSearchItem))
+	case provider.Chat:
+		if !bodyHas(b, `"magpie_search"`) {
+			return
+		}
+		ms := gjson.GetBytes(b, "magpie_search")
+		if !ms.IsObject() {
+			return
+		}
+		if strings.TrimSpace(ms.Get("query").String()) != "" {
+			t.streamed("")
+			return
+		}
+		for _, h := range ms.Get("hits").Array() {
+			if h.Get("url").String() != "" {
+				t.streamed("")
+				return
+			}
+		}
 	}
 }
 

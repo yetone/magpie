@@ -111,16 +111,24 @@ import (
 // and any other value is told as the number searchTally read from it, so
 // a client billing on it reads what magpie booked.
 //
+// And a Chat plugin's top-level magpie_search card chunk (advertised via
+// magpie.searchCards) is stripped on Chat relay: a chunk carrying only
+// magpie_search (empty choices, no usage or error) is dropped together with
+// its trailing SSE blank separator line so the relayed stream has no stray
+// blank lines; one also carrying choices, usage, or error drops only the
+// magpie_search key.
+//
 // Lines pass whole, as they came, unless one has any of them.
 type chatTidy struct {
-	buf     []byte
-	ids     streamCallIDs
-	indexes streamCallIndexes
-	called  map[int]bool    // the choices that made a call
-	named   map[int]bool    // the choices with a call whose name a client reads
-	seen    map[[2]int]bool // the streamed calls, to know a first fragment
-	bad     map[[2]int]bool // the calls naming no function, with their later fragments
-	object  bool            // a chunk with no object is given one: Copilot's stream
+	buf       []byte
+	ids       streamCallIDs
+	indexes   streamCallIndexes
+	called    map[int]bool    // the choices that made a call
+	named     map[int]bool    // the choices with a call whose name a client reads
+	seen      map[[2]int]bool // the streamed calls, to know a first fragment
+	bad       map[[2]int]bool // the calls naming no function, with their later fragments
+	object    bool            // a chunk with no object is given one: Copilot's stream
+	dropBlank bool            // drop the SSE blank separator line after a dropped magpie_search-only chunk
 }
 
 var (
@@ -132,6 +140,7 @@ var (
 	contentPartsSpace = []byte(`"content": [`)
 	toolCallsField    = []byte(`"tool_calls"`)
 	functionCallField = []byte(`"function_call":{`)
+	magpieSearchField = []byte(`"magpie_search"`)
 )
 
 // write takes what was read and gives back what to send on: every line
@@ -181,15 +190,17 @@ func needsTidy(line []byte) bool {
 		bodyHasBytes(line, contentParts) ||
 		bodyHasBytes(line, contentPartsSpace) ||
 		bodyHasBytes(line, toolCallsField) ||
-		bodyHasBytes(line, functionCallField)
+		bodyHasBytes(line, functionCallField) ||
+		bodyHasBytes(line, magpieSearchField)
 }
 
-// needs is needsTidy, a finish_reason once a choice made a call, a
+// needs is needsTidy, a pending blank-line drop after a stripped
+// magpie_search-only chunk, a finish_reason once a choice made a call, a
 // usage that may tell its cache in names OpenAI's clients don't read, and
 // on Copilot's stream a chunk with no object, read last as it parses each
 // line.
 func (t *chatTidy) needs(b []byte) bool {
-	return needsTidy(b) || len(t.called) > 0 && bodyHasBytes(b, finishReasonField) || mayMendUsage(b) || t.object && missingChatObject(b)
+	return t.dropBlank || needsTidy(b) || len(t.called) > 0 && bodyHasBytes(b, finishReasonField) || mayMendUsage(b) || t.object && missingChatObject(b)
 }
 
 var choicesField = []byte(`"choices"`)
@@ -343,6 +354,12 @@ var finishReasonField = []byte(`"finish_reason"`)
 func tidyLine(line []byte) []byte { return (&chatTidy{}).line(line) }
 
 func (t *chatTidy) line(line []byte) []byte {
+	if t.dropBlank {
+		t.dropBlank = false
+		if len(bytes.TrimRight(line, "\r\n")) == 0 {
+			return nil
+		}
+	}
 	if !t.needs(line) {
 		return line
 	}
@@ -355,6 +372,11 @@ func (t *chatTidy) line(line []byte) []byte {
 	var chunk map[string]json.RawMessage
 	if decodeJSON(data, &chunk) != nil || chunk == nil {
 		return line
+	}
+	searchMended := false
+	if _, ok := chunk["magpie_search"]; ok {
+		delete(chunk, "magpie_search")
+		searchMended = true
 	}
 	objectMended := false
 	if _, ok := chunk["object"]; !ok && t.object {
@@ -369,9 +391,13 @@ func (t *chatTidy) line(line []byte) []byte {
 	var choices []map[string]json.RawMessage
 	if decodeJSON(chunk["choices"], &choices) != nil {
 		choices = nil
-		if !usageMended && !objectMended {
+		if !usageMended && !objectMended && !searchMended {
 			return line
 		}
+	}
+	if searchMended && len(choices) == 0 && !nonNullMember(chunk, "usage") && !nonNullMember(chunk, "error") {
+		t.dropBlank = true
+		return nil
 	}
 	changed := false
 	for k, c := range choices {
@@ -465,7 +491,7 @@ func (t *chatTidy) line(line []byte) []byte {
 			}
 		}
 	}
-	if !changed && !usageMended {
+	if !changed && !usageMended && !searchMended {
 		if objectMended {
 			// the object goes in first, the rest of the line as it came
 			i := bytes.IndexByte(line, '{')
@@ -481,6 +507,15 @@ func (t *chatTidy) line(line []byte) []byte {
 		return line
 	}
 	return append(append([]byte("data: "), nb...), end...)
+}
+
+func nonNullMember(m map[string]json.RawMessage, k string) bool {
+	raw, ok := m[k]
+	if !ok {
+		return false
+	}
+	s := bytes.TrimSpace(raw)
+	return len(s) > 0 && !bytes.Equal(s, []byte("null"))
 }
 
 // emptyFunctionCall reports whether raw is a legacy function_call
@@ -825,12 +860,17 @@ func (t *chatWhole) flush() []byte {
 	b := t.buf
 	t.buf = nil
 	parts := bodyHasBytes(b, contentParts) || bodyHasBytes(b, contentPartsSpace)
-	if !parts && !mayWriteCalls(b, t.names) && !bodyHasBytes(b, toolCallsField) && !mayMendUsage(b) {
+	if !parts && !mayWriteCalls(b, t.names) && !bodyHasBytes(b, toolCallsField) && !mayMendUsage(b) && !bodyHasBytes(b, magpieSearchField) {
 		return b
 	}
 	var reply map[string]json.RawMessage
 	if decodeJSON(b, &reply) != nil || reply == nil {
 		return b
+	}
+	searchMended := false
+	if _, ok := reply["magpie_search"]; ok {
+		delete(reply, "magpie_search")
+		searchMended = true
 	}
 	usageMended := false
 	if raw, ok := reply["usage"]; ok {
@@ -839,7 +879,7 @@ func (t *chatWhole) flush() []byte {
 	var choices []map[string]json.RawMessage
 	if decodeJSON(reply["choices"], &choices) != nil {
 		choices = nil
-		if !usageMended {
+		if !usageMended && !searchMended {
 			return b
 		}
 	}
@@ -880,7 +920,7 @@ func (t *chatWhole) flush() []byte {
 		c["message"], _ = marshalPlain(msg)
 		changed = true
 	}
-	if !changed && !usageMended {
+	if !changed && !usageMended && !searchMended {
 		return b
 	}
 	if changed {
