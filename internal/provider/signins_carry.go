@@ -29,6 +29,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -55,6 +56,12 @@ type SignIns struct {
 	// Codex is the record (SignInID) of the account Codex was signed in to
 	// where these were collected: put back where Codex is signed out.
 	Codex string `json:"codex,omitempty"`
+	// Stay are the subscriptions (provider id → name) signed in where
+	// these were collected whose sign-ins were left out there: their
+	// refresh tokens rotate (#5583), so each computer signs in to them
+	// itself. The computer they are put back on says so, rather than
+	// leaving them to look lost (EKvan on Discord).
+	Stay map[string]string `json:"stay,omitempty"`
 }
 
 // SignInsResult says what putting sign-ins back did.
@@ -66,6 +73,11 @@ type SignInsResult struct {
 	Kept int `json:"kept,omitempty"`
 	// Codex: Codex was signed out here, and is signed in now.
 	Codex bool `json:"codex,omitempty"`
+	// Stay is the subscriptions, by name, whose sign-ins were left on the
+	// computer the backup came from (SignIns.Stay, or a rotating one an
+	// older file carried) and that aren't signed in here: each is to be
+	// signed in to here.
+	Stay []string `json:"stay,omitempty"`
 }
 
 // signInRec is one carried sign-in: an account or a plugin's.
@@ -207,6 +219,59 @@ var rotatesKnown = []string{
 	"officeace", "qoder", "qoder-cn", "sensenova-token-plan", "workbuddy", "workbuddy-ai",
 }
 
+// pluginSubNames are what the plugins listed here call their providers,
+// by id; subName names one, the id itself when no plugin says.
+func pluginSubNames() map[string]string {
+	out := map[string]string{}
+	for _, p := range plugin.Cached() {
+		if n := strings.TrimSpace(p.Name); n != "" {
+			out[p.ID] = n
+		}
+	}
+	return out
+}
+
+func subName(names map[string]string, id string) string { return cmp.Or(names[id], id) }
+
+// staying are the names of the subscriptions whose sign-ins s left where
+// it came from (Stay), and of those an older file carried and records
+// leaves out for rotating, that have no sign-in in here (plugin-auth.json's
+// entries): what is to be signed in to on this computer.
+func (s *SignIns) staying(here map[string]json.RawMessage) []string {
+	if s == nil {
+		return nil
+	}
+	want := map[string]string{}
+	for id, name := range s.Stay {
+		if id != "" {
+			want[id] = cmp.Or(strings.TrimSpace(name), id)
+		}
+	}
+	if len(s.Plugins) > 0 {
+		rotating := rotatingPlugins()
+		var names map[string]string
+		for k := range s.Plugins {
+			if id := plugin.ProviderOf(k); rotating[id] && want[id] == "" {
+				if names == nil {
+					names = pluginSubNames()
+				}
+				want[id] = subName(names, id)
+			}
+		}
+	}
+	for k := range here {
+		delete(want, plugin.ProviderOf(k))
+	}
+	var out []string
+	for _, name := range want {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // rotatingPlugins are the ids of the plugins whose auth hook says their
 // refresh tokens rotate (Rotating): a sign-in of theirs is never carried,
 // so no computer holds a copy of a token the vendor lets be spent once
@@ -275,9 +340,14 @@ func CollectSignIns() (*SignIns, error) {
 	// computer's alone, never a backup's or a sync's to copy (#5583)
 	if len(s.Plugins) > 0 {
 		rotating := rotatingPlugins()
+		var names map[string]string
 		for k := range s.Plugins {
-			if rotating[plugin.ProviderOf(k)] {
+			if id := plugin.ProviderOf(k); rotating[id] {
 				delete(s.Plugins, k)
+				if s.Stay == nil {
+					s.Stay, names = map[string]string{}, pluginSubNames()
+				}
+				s.Stay[id] = subName(names, id)
 			}
 		}
 		if len(s.Plugins) == 0 {
@@ -443,6 +513,13 @@ func RestoreSignIns(s *SignIns) (SignInsResult, error) {
 	}
 	res, err := ApplySignIns(plan)
 	res.Kept += kept
+	if err == nil {
+		// what wasn't brought, and why: read after the plan went in, and
+		// read whole, the rotating ones too (CollectSignIns leaves them out)
+		// an unreadable file tells nothing: every one is named
+		pl, _ := plugin.AuthEntries()
+		res.Stay = s.staying(pl)
+	}
 	return res, err
 }
 

@@ -354,6 +354,8 @@ window.exportForm = function () {
     try {
       const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
       ed.replaceChildren(el("div", "done", t("Saved to {path}", { path: r.path })));
+      // a sign-in its vendor lets one computer use stays here (#5583)
+      if (r.signInsStay?.length) ed.append(el("div", "done", t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: r.signInsStay.join(t(", ")) })));
     } catch (e) {
       go.classList.remove("busy");
       say(e.message);
@@ -367,6 +369,9 @@ window.signInsSaid = function (r) {
   const lines = [t("Sign-ins: {added} added, {updated} updated, {kept} kept as they are here", { added: r.added || 0, updated: r.updated || 0, kept: r.kept || 0 })];
   if (r.kept) lines.push(t("One kept as it is here was renewed later here, or is the account the agent itself is signed in with."));
   if (r.codex) lines.push(t("Codex is signed in with the backup's account."));
+  // left on the computer the file came from: their vendor lets one
+  // computer use a sign-in (#5583), so they are signed in to here
+  if (r.stay?.length) lines.push(t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them here in Providers › Add a provider.", { names: r.stay.join(t(", ")) }));
   return lines;
 };
 

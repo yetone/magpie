@@ -132,6 +132,9 @@ func backupCmd(args []string) error {
 	fmt.Println()
 	if b.SignIns != nil {
 		fmt.Println(muted.Render("The subscriptions' and plugins' sign-ins are in it, sealed with the passphrase: anyone with the file and the passphrase can use those accounts. Keep the passphrase: without it the file can't be opened."))
+		if stay := slices.Compact(slices.Sorted(maps.Values(b.SignIns.Stay))); len(stay) > 0 {
+			fmt.Println(muted.Render("Not in it: the sign-ins of " + strings.Join(stay, ", ") + ". Their sign-in works on one computer at a time, so sign in to them on the other machine."))
+		}
 	} else {
 		fmt.Println(muted.Render("Subscriptions are not in it: sign in to them on the other machine (or back up with --sign-ins). Keep the passphrase: without it the file can't be opened."))
 	}
@@ -219,6 +222,9 @@ func restoreCmd(args []string) error {
 	}
 	if len(r.NeedKey) > 0 {
 		fmt.Println(muted.Render("Needs a key (magpie provider key <id>): " + strings.Join(r.NeedKey, ", ")))
+	}
+	if s := r.SignIns; s != nil && len(s.Stay) > 0 {
+		fmt.Println(muted.Render("Not in the backup: the sign-ins of " + strings.Join(s.Stay, ", ") + ". Their sign-in works on one computer at a time, so sign in to them here (magpie accounts add <plugin>)."))
 	}
 	if len(r.SignIn) > 0 {
 		fmt.Println(muted.Render("The backup's settings use these, not signed in on this computer (a backup carries settings, not sign-ins; to use one here: magpie accounts add <id>): " + strings.Join(r.SignIn, ", ")))

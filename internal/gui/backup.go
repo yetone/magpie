@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -89,7 +91,7 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		}
 		os.Chmod(name, 0o600)
 		_ = w.OpenFolder(dir) // saved either way; the path is in the answer
-		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles)})
+		writeJSON(rw, map[string]any{"path": tilde(name), "providers": len(b.Providers), "profiles": len(b.Profiles), "agents": len(b.Agents), "library": b.Library != nil, "signIns": signInCount(b.SignIns), "signInsStay": signInsStay(b.SignIns), "usage": usageCount(b.Usage), "agentFiles": agentFileCount(b.AgentFiles)})
 	})
 	mux.HandleFunc("POST /api/backup/import", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -424,6 +426,16 @@ func signInCount(s *provider.SignIns) int {
 		return 0
 	}
 	return len(s.Logins) + len(s.Plugins)
+}
+
+// signInsStay are the names of the subscriptions whose sign-ins a backup
+// leaves on this computer (provider.SignIns.Stay): each is signed in to
+// again where it is opened.
+func signInsStay(s *provider.SignIns) []string {
+	if s == nil {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(maps.Values(s.Stay)))
 }
 
 // usageCount is how many calls a backup's usage history holds.

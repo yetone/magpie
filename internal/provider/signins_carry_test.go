@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -449,5 +450,33 @@ func TestKnownRotatingSignInsStayWithNoPluginListed(t *testing.T) {
 	}
 	if _, ok := s.Plugins["kiro"]; !ok {
 		t.Fatal("a plain sign-in stopped being carried")
+	}
+}
+
+// A file made before Stay, carrying a rotating sign-in a Restore leaves
+// out, names it too, unless it is signed in here (EKvan on Discord).
+func TestRestoreSignInsNamesARotatingSignInItLeftOut(t *testing.T) {
+	signIn(t)
+	declaresRotating(t)
+	s := &SignIns{Plugins: map[string]json.RawMessage{
+		"minimax-code": json.RawMessage(`{"type":"oauth","access":"m","refresh":"r2","expires":5000,"accountId":"k@x.com"}`),
+		"kiro":         json.RawMessage(`{"type":"oauth","access":"k","refresh":"r","expires":5000,"accountId":"k2@x.com"}`),
+	}, Stay: map[string]string{"qoder": "Qoder"}}
+	r, err := RestoreSignIns(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Qoder", "minimax-code"}; !slices.Equal(r.Stay, want) {
+		t.Fatalf("Stay = %v, want %v", r.Stay, want)
+	}
+	writePluginAuth(t, map[string]any{
+		"minimax-code#2": map[string]any{"type": "oauth", "access": "m", "refresh": "r9", "expires": 3000, "accountId": "k@x.com"},
+		"qoder":          map[string]any{"type": "oauth", "access": "q", "refresh": "rq", "expires": 3000, "accountId": "q@x.com"},
+	})
+	if r, err = RestoreSignIns(s); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Stay) != 0 {
+		t.Fatalf("signed in here, still named to sign in to: %v", r.Stay)
 	}
 }

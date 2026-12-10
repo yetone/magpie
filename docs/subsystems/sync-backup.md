@@ -729,7 +729,16 @@ switch that anyone with the file and the passphrase can use those accounts.
   out one an older file carried, so a sync neither sends nor takes one
   and a Restore writes none. Each computer signs in to them itself
   (`TestCollectSignInsLeavesARotatingSignInOut`,
-  `TestKnownRotatingSignInsStayWithNoPluginListed`).
+  `TestKnownRotatingSignInsStayWithNoPluginListed`). The file names them
+  (`SignIns.Stay`, id → the plugin's name), and both ends say so:
+  Export's answer (`signInsStay`) and `magpie backup` list them, and
+  `RestoreSignIns` lists those not signed in here (`SignInsResult.Stay`,
+  a rotating one an older file carried included) for Import, Back up by
+  itself's restore and `magpie restore`. Before, a subscription served by
+  a plugin only showed up again once signed in, so they looked lost
+  (EKvan on Discord: WorkBuddy, Huawei Cloud, MiniMax and Qoder;
+  `TestImportNamesTheSignInsLeftOnTheOtherComputer`,
+  `TestRestoreSignInsNamesARotatingSignInItLeftOut`, `sync-signins.test.cjs`).
 - **Sealed:** a backup or export seals them with the rest of the file. An
   automatic backup, which has no passphrase on a schedule, seals them
   alone (`SealData`) with the passphrase asked for as they are turned on,

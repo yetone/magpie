@@ -34,7 +34,10 @@ const tr = (lang, k, vars = {}) => {
 const hourAgo = new Date(Date.now() - 3600e3).toISOString();
 const base = { on: true, kind: "webdav", url: "https://dav.example.invalid/dav/", user: "me", passwordSet: true, passphraseSet: true, keys: true, agents: true, library: true, last: new Date(Date.now() - 60000).toISOString() };
 const backups = [{ name: "magpie-20261102-010000-auto.json", made: hourAgo, reason: "auto", providers: 3, size: 900, signIns: true }];
-const signInsResult = { added: 2, updated: 1, kept: 1, codex: true };
+// stay: sign-ins their vendor lets one computer use, left where the file
+// was made (EKvan on Discord: WorkBuddy, Huawei Cloud, MiniMax and Qoder
+// looked lost after an import)
+const signInsResult = { added: 2, updated: 1, kept: 1, codex: true, stay: ["Qoder", "WorkBuddy"] };
 
 function serve(lang, posts) {
   const settings = {
@@ -62,7 +65,7 @@ function serve(lang, posts) {
       sync = { ...sync, signIns: !!b.signIns };
       return json(sync);
     }
-    if (pathname === "/api/backup/export") { post(); return json({ path: "/home/me/magpie.magpie-backup", signIns: 3 }); }
+    if (pathname === "/api/backup/export") { post(); return json({ path: "/home/me/magpie.magpie-backup", signIns: 3, signInsStay: ["MiniMax Code", "Qoder"] }); }
     if (pathname === "/api/backup/import") { post(); return json({ Added: 1, Replaced: 0, Profiles: 0, Agents: 0, SignIns: signInsResult, Usage: 12 }); }
     if (pathname === "/api/autobackup") return json(auto);
     if (pathname.startsWith("/api/autobackup/")) {
@@ -170,7 +173,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await noneWider(page);
         await click(form.locator("button.primary"));
         assert.deepEqual(await waitPost("/api/backup/export"), { pass: "correct horse", keys: true, library: true, skills: true, mcp: true, signIns: true, memory: true, usage: true, agentFiles: false });
-        await form.locator(".done").waitFor();
+        await form.locator(".done").first().waitFor();
+        const saved = await form.locator(".done").allTextContents();
+        const stayEx = w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
+        assert.ok(saved.includes(stayEx), `${stayEx} in ${saved.join(" | ")}`);
+        await noneWider(page);
         await click(exportRow.locator("button"));
 
         // Import
@@ -192,6 +199,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const l of [w("Sign-ins: {added} added, {updated} updated, {kept} kept as they are here", { added: 2, updated: 1, kept: 1 }),
           w("One kept as it is here was renewed later here, or is the account the agent itself is signed in with."),
           w("Codex is signed in with the backup's account."),
+          w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them here in Providers › Add a provider.", { names: ["Qoder", "WorkBuddy"].join(w(", ")) }),
           w("Usage history: {n} calls added", { n: 12 })]) assert.ok(lines.includes(l), `${l} in ${lines.join(" | ")}`);
         await noneWider(page);
         await click(rowNamed(w("Import")).locator("button"));
