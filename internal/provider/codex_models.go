@@ -942,14 +942,19 @@ func CodexNativePicked() (map[string]bool, bool) {
 // — unless restore, for an entry not fresh from the backend: Codex's
 // models_cache.json keeps what magpie last handed it, a window since taken
 // away among it, so such an entry takes the account's own list's again.
-func CodexNativeWindow(restore bool) func(slug string, backendWindow int) (n, most int, ok bool) {
+// Under Full window (settings.FullWindowChosen) a model the user set none
+// for is handed the most its entry says it takes, backendMost (the
+// backend's max_context_window, 872K over GPT-6.2 Astra's 272K), as
+// magpie's own entries are (withFullWindows).
+func CodexNativeWindow(restore bool) func(slug string, backendWindow, backendMost int) (n, most int, ok bool) {
 	p, _ := find(All(), "codex")
 	live, _, _ := catalog.Live("codex")
 	capped := settings.Shared()
-	return func(slug string, backendWindow int) (int, int, bool) {
-		n, most, ok := 0, 0, false
+	full := capped.FullWindowChosen("codex")
+	return func(slug string, backendWindow, backendMost int) (int, int, bool) {
+		n, most, ok, typed := 0, 0, false, false
 		if own := p.ContextOf(slug); own > 0 {
-			n, ok = capped.CappedOwn(own), true
+			n, ok, typed = capped.CappedOwn(own), true, true
 		} else if restore {
 			for _, m := range live {
 				if m.ID == slug && m.Context > 0 {
@@ -957,6 +962,10 @@ func CodexNativeWindow(restore bool) func(slug string, backendWindow int) (n, mo
 					// it) leaves the cache's own; Window still raises it
 					// to the window when it's below
 					n, most, ok = capped.Capped(m.Context), capped.Capped(m.MaxContext), true
+					// what Codex's cache has is what magpie handed it,
+					// the raised window among it: the list's own max is
+					// the one Full window goes by
+					backendMost = m.MaxContext
 					break
 				}
 			}
@@ -964,9 +973,14 @@ func CodexNativeWindow(restore bool) func(slug string, backendWindow int) (n, mo
 		if ok {
 			backendWindow = n
 		}
-		e := Entry{Provider: &p, ID: "codex/" + slug, Model: slug, Context: backendWindow}
+		e := Entry{Provider: &p, ID: "codex/" + slug, Model: slug, Context: backendWindow, MaxContext: backendMost}
 		if override, set := agentWindow(capped.AgentContexts["codex"], e); set {
 			return capped.CappedOwn(override), 0, true
+		}
+		if full && !typed && backendWindow > 0 {
+			if w := capped.Capped(backendMost); w > backendWindow {
+				return w, most, true
+			}
 		}
 		return n, most, ok
 	}

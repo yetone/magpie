@@ -44,10 +44,45 @@ func agentWindow(own map[string]int, e Entry) (int, bool) {
 			return n, true
 		}
 	}
+	// known as the most the model takes, its list's max_context_window
+	// above the window where it says one (MaxContext), as a provider's
+	// "*" is (Provider.WindowOf): "*" at 1M told GPT-6.2 Astra 272K
 	if n := own["*"]; n > 0 && e.Context > 0 {
-		return min(n, e.Context), true
+		return min(n, max(e.Context, e.MaxContext)), true
 	}
 	return 0, false
+}
+
+// withFullWindows gives the entries agent is told under Full window the
+// most their lists say they take (Entry.MaxContext), where that is above
+// the window they are listed at and the user set none for them: Codex's
+// max_context_window of 872K above GPT-6.2 Astra's 272K, a Copilot
+// model's long tier. Full window tells an agent a model's whole window,
+// and these were told the window their vendor serves by default, as with
+// Full window off (Mahiro on Discord). A window the user typed for the
+// model (Entry.WindowSet) stays theirs, and the longest context for every
+// model (settings.ContextCap) still holds.
+func withFullWindows(s settings.Settings, agent string, es []Entry) []Entry {
+	if !s.FullWindowChosen(agentKey(agent)) {
+		return es
+	}
+	cloned := false
+	for i := range es {
+		e := es[i]
+		if e.WindowSet || e.Context <= 0 || e.MaxContext <= e.Context {
+			continue
+		}
+		n := s.Capped(e.MaxContext)
+		if n <= e.Context {
+			continue
+		}
+		if !cloned {
+			// the list may be the catalog's own, which other agents read
+			es, cloned = slices.Clone(es), true
+		}
+		es[i].Context = n
+	}
+	return es
 }
 
 // WindowTypedFor is WindowTyped for agent: the window the user typed for

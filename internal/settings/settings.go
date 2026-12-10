@@ -2327,6 +2327,26 @@ func (s Settings) GrokOwnCompact() bool {
 	return !own && s.CompactAt == 0 && !s.FullContext
 }
 
+// FullWindowChosen says the user turned Full window on for the agent whose
+// lists go by kind (Agent.ListsFor): its own Long conversations, else the
+// one for every agent. Only the agents Full window speaks to count: Codex,
+// Claude Code and Claude Desktop's Code tab, which runs Claude Code under
+// Claude Code's, Grok Build and Kigi. Grok Build and Kigi running to the
+// whole window by magpie's default (ForAgent) is not the user's choice.
+func (s Settings) FullWindowChosen(kind string) bool {
+	switch kind {
+	case "claude-desktop":
+		kind = "claude"
+	case "codex", "claude", "grok", "kigi":
+	default:
+		return false
+	}
+	if c, own := s.AgentCompacts[kind]; own {
+		return c.Full
+	}
+	return s.FullContext
+}
+
 // Compact is where a conversation on a longer window is compacted when
 // neither its model nor its provider says (ModelCompacts): CompactAt,
 // else WorkingWindow, and 0 under FullContext, the model's whole window.

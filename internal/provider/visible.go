@@ -102,6 +102,8 @@ func catalogFor(agent string) (shown, hidden []Entry) {
 	}
 	// the windows the user set for this agent alone (settings.AgentContexts)
 	shown = withAgentWindows(heldSettings(), agent, shown)
+	// and, under Full window, the most each model takes
+	shown = withFullWindows(heldSettings(), agent, shown)
 	return shown, hidden
 }
 
