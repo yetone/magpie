@@ -366,11 +366,48 @@ func (p Provider) openRouterVariant(model string) bool {
 	if openRouterDecisions(p.Decide) == "" {
 		return false
 	}
+	base, ok := variantBase(model)
+	return ok && len(catalog.LiveByIDShared(decisionsID(p.ID), base)) > 0
+}
+
+// variantBase is the model a variant of OpenRouter's names
+// (openRouterVariant): inception/mercury-decide for …:free.
+func variantBase(model string) (string, bool) {
 	i := strings.LastIndexByte(model, ':')
 	if i <= 0 || i == len(model)-1 || strings.Contains(model[i:], "/") {
-		return false
+		return "", false
 	}
-	return len(catalog.LiveByID(decisionsID(p.ID), model[:i])) > 0
+	return model[:i], true
+}
+
+// decisionTest is isDecision for every model of a list of p's: what
+// DecidesModel reads again for each model, the user's settings and the
+// decision list (three reads of it for one of OpenRouter's :free ids),
+// is read once. A provider that keeps no decision list beside its chat
+// models is asked as before.
+func (p Provider) decisionTest() func(m catalog.Model) bool {
+	if !p.Decides() || p.IsRemoteMagpie() || p.IsPlugin() || p.DecideOnly() || p.bailianApart() || !p.listsDecisions() {
+		return p.isDecision
+	}
+	byID := catalog.LiveByIDs(decisionsID(p.ID))
+	if len(byID) == 0 {
+		return p.isDecision
+	}
+	var set map[string]bool
+	for _, m := range p.decideSetModels() {
+		if set == nil {
+			set = map[string]bool{}
+		}
+		set[m.ID] = true
+	}
+	variants := openRouterDecisions(p.Decide) != ""
+	return func(m catalog.Model) bool {
+		if set[m.ID] || len(byID[m.ID]) > 0 {
+			return true
+		}
+		base, ok := variantBase(m.ID)
+		return variants && ok && len(byID[base]) > 0
+	}
 }
 
 // decisionsID is where a provider that serves conversations too keeps the
@@ -611,7 +648,9 @@ func decideFactOf(id string) (decideFact, bool) {
 // withDecideFacts fills in the window and images of the decision models
 // it knows that a list left unsaid; what a list said is kept.
 func withDecideFacts(ms []catalog.Model) []catalog.Model {
-	ms = slices.Clone(ms)
+	// in place: each caller hands it a list of its own (decideListed's are
+	// built or copied for the call), and a copy of it was a third of what
+	// the deciders cost each load of the Routing page
 	for i, m := range ms {
 		f, ok := decideFactOf(m.ID)
 		if !ok {
@@ -898,7 +937,7 @@ func deciders(keep func(id string) bool) []Entry {
 			// list to pick from: its chat models picked, it is offered
 			// still, as nothing in the picks says it isn't wanted
 			if keep != nil && len(p.Models) > 0 && !p.bailianApart() {
-				ms = slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool {
+				ms = slices.DeleteFunc(ms, func(m catalog.Model) bool { // decideModels' own list
 					return !slices.Contains(p.Models, m.ID) && !keep(p.ID+"/"+m.ID)
 				})
 			}

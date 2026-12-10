@@ -196,6 +196,16 @@ func LiveByIDShared(provider, model string) []Model {
 	return slices.Clip(f.byID[model])
 }
 
+// LiveByIDs is LiveByIDShared for many models of one provider: its list
+// read once, not for each model asked about. Only for reading.
+func LiveByIDs(provider string) map[string][]Model {
+	f, err := readLive(provider)
+	if err != nil {
+		return nil
+	}
+	return f.byID
+}
+
 // LiveListed is whether Live lists any model, without the list copied.
 func LiveListed(provider string) bool {
 	f, err := readLive(provider)

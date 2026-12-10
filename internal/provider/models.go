@@ -39,10 +39,16 @@ func (p Provider) Available() []catalog.Model {
 	// by the ids the user lists them by (SetModelID)
 	ms := p.ids().list(p.available())
 	if p.Decides() {
-		// a gateway's Jev among its chat models, with its window and input
-		ms = slices.Clone(ms)
+		// a gateway's Jev among its chat models, with its window and input,
+		// in a copy made only when there is one: the whole list was
+		// copied for each provider that decides, a Jev among it or not
+		cloned := false
+		isDecision := p.decisionTest()
 		for i, m := range ms {
-			if p.isDecision(m) && !p.ChatsToo(m.ID) {
+			if isDecision(m) && !p.ChatsToo(m.ID) {
+				if !cloned {
+					ms, cloned = slices.Clone(ms), true
+				}
 				ms[i] = withDecideFacts([]catalog.Model{m})[0]
 			}
 		}
@@ -4490,11 +4496,12 @@ func entriesOf(of func(Provider) bool, off func(pid, model string) bool) []Entry
 		if !of(p) || p.DecideOnly() { // a dedicated decision API only routes
 			continue
 		}
+		isDecision := p.decisionTest()
 		for _, m := range p.Exposed() {
 			if off(p.ID, m.ID) { // the user turned it off (#1867)
 				continue
 			}
-			if (!p.isDecision(m) || p.ChatsToo(m.ID)) && !gone[p.ID+"/"+m.ID] {
+			if (!isDecision(m) || p.ChatsToo(m.ID)) && !gone[p.ID+"/"+m.ID] {
 				out = append(out, sharedEntry(&p, m, s))
 			}
 		}
