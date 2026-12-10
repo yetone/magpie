@@ -216,25 +216,73 @@ func hasWord(s string, set map[string]bool) bool {
 // namesOnly says s is nothing but capitalized words, the ands and ors
 // between them and markup: "Cicada, Mimi, Phosphor, Parakeet, Muesli",
 // "Muesli", "Cicada 和 Mimi".
+//
+// It reads s's words in place and stops at the first that isn't a name.
+// s is the whole text a name was found in, and it was asked once for each
+// name: replacing the six joins and splitting the whole text into words,
+// each time, was 3.1 of the 118.7 GB a user's gateway allocated in 12.7
+// hours.
 func namesOnly(s string) bool {
-	t := s
-	for _, c := range []string{"和", "或", "、", "，", "与", "跟"} {
-		t = strings.ReplaceAll(t, c, " ")
-	}
-	n := 0
-	for _, w := range strings.FieldsFunc(t, func(r rune) bool {
-		return r < utf8.RuneSelf && !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
-	}) {
-		if listJoins[strings.ToLower(w)] {
+	n, start := 0, -1
+	for i, r := range s {
+		if !nameSep(r) {
+			if start < 0 {
+				start = i
+			}
 			continue
 		}
-		r, _ := utf8.DecodeRuneInString(w)
-		if !isASCII(w) || !unicode.IsUpper(r) {
-			return false
+		if start >= 0 {
+			if !nameOrJoin(s[start:i], &n) {
+				return false
+			}
+			start = -1
 		}
-		n++
 	}
-	return n >= 2 && n <= 20
+	if start >= 0 && !nameOrJoin(s[start:], &n) {
+		return false
+	}
+	return n >= 2
+}
+
+// nameSep says r is between namesOnly's words: ASCII that is neither a
+// letter, a digit nor an apostrophe, or a Chinese and, or or list comma.
+func nameSep(r rune) bool {
+	if r < utf8.RuneSelf {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	}
+	switch r {
+	case '和', '或', '、', '，', '与', '跟':
+		return true
+	}
+	return false
+}
+
+// nameOrJoin says w is a join (listJoins, any case) or a capitalized
+// ASCII word, which it counts in n, and that n is 20 or fewer. A word
+// that isn't ASCII is no join either: no letter lowers into one.
+func nameOrJoin(w string, n *int) bool {
+	if !isASCII(w) {
+		return false
+	}
+	switch len(w) {
+	case 2, 3, 6:
+		var low [6]byte
+		for i := 0; i < len(w); i++ {
+			c := w[i]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			low[i] = c
+		}
+		if listJoins[string(low[:len(w)])] {
+			return true
+		}
+	}
+	if w[0] < 'A' || w[0] > 'Z' {
+		return false
+	}
+	*n++
+	return *n <= 20
 }
 
 func wordSet(ws ...string) map[string]bool {
