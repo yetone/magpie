@@ -16,7 +16,7 @@ func init() {
 	for _, w := range []*wbSite{wbCN, wbAI} {
 		movers[w.id] = &mover{
 			pkg:    "@magpie-community/opencode-workbuddy-auth",
-			min:    "0.2.63", // 0.2.63: a renewal a request makes is made under magpie's renewal lock (client.auth.lock), so two plugin hosts no longer spend one refresh token and get the sign-in revoked (12153; plugins#332, plugins#2156, #8763); the reasons for earlier mins are in this line's git history
+			min:    "0.2.66", // 0.2.66: chats carry the current desktop apps' client headers (WorkBuddy 5.12.3, WorkBuddy AI 5.12.4, CLI 2.181.0, openai 7.39.0), read from the vendor's own builds (plugins#2312); 0.2.63: a renewal a request makes is made under magpie's renewal lock (client.auth.lock), so two plugin hosts no longer spend one refresh token and get the sign-in revoked (12153; plugins#332, plugins#2156, #8763); the reasons for earlier mins are in this line's git history
 			agents: []string{w.id},
 			out: func() ([]Moving, error) {
 				var out []Moving
