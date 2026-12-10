@@ -507,14 +507,21 @@ func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
 		if due || pending {
 			// between full looks, only once agy has ended: then the look
 			// is made again, the user's own switch since included
-			// (agy's idle ACP servers alone are ended for it)
-			if running, lerr := agyRunningNow(c); !due && (lerr != nil || !running.none() && !agyAcpOnlyHolds(running)) {
-				waiting = true
-				if lerr == nil {
+			// (agy's idle ACP servers alone are ended for it). A full
+			// look lists no processes here: it lists them only if it has
+			// a switch to make, and every 5 minutes a list of every
+			// process (ps -A) was made for nothing, agy or no agy.
+			held := false
+			if !due {
+				running, lerr := agyRunningNow(c)
+				if held = lerr != nil || !running.none() && !agyAcpOnlyHolds(running); held && lerr == nil {
 					agyPending.Lock()
 					agyPending.running = running
 					agyPending.Unlock()
 				}
+			}
+			if held {
+				waiting = true
 			} else {
 				if due {
 					full = time.Now().Add(loginSwitchEvery)
