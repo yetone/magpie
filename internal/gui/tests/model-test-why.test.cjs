@@ -66,11 +66,11 @@ function serve(lang, tests) {
 
 const words = {
   en: {
-    item: "Test this model", all: "Test models", ok: "gpt-6-mini answered in 321 ms",
+    item: "Test this model", copy: "Copy model ID", all: "Test models", ok: "gpt-6-mini answered in 321 ms",
     own: "Kiro is reached through its own API, which magpie translates each agent request for, so a test request can't be sent to it on its own. Ask the model from an agent to try it.",
   },
   zh: {
-    item: "测试此模型", all: "测试模型", ok: "gpt-6-mini 在 321 毫秒内响应",
+    item: "测试此模型", copy: "复制模型 ID", all: "测试模型", ok: "gpt-6-mini 在 321 毫秒内响应",
     own: "Kiro 使用自有接口，由 magpie 转换 Agent 的请求，无法单独发测试请求。请在 Agent 中使用该模型测试。",
   },
 };
@@ -144,11 +144,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await rclick(c);
       const menu = page.locator(".pop.row-menu");
       await menu.waitFor();
-      // Test this model, off, then Copy model ID and image input, which are on
-      const items = menu.locator(".rm-item");
-      assert.equal(await items.count(), 3);
-      assert(await items.nth(1).isEnabled(), "its id can still be copied");
-      const item = items.first();
+      // Test this model first, off; Copy model ID on. The menu's other
+      // items (image input, Proxy and the rest) aren't this test's
+      const item = menu.locator(".rm-item").first();
+      assert((await item.textContent()).trim().startsWith(w.item), "Test this model comes first");
+      assert.equal(await menu.getByRole("menuitem", { name: w.item }).count(), 1, "one Test this model");
+      assert(await menu.getByRole("menuitem", { name: w.copy }).isEnabled(), "its id can still be copied");
       assert(await item.isDisabled(), "Test this model is off");
       assert.equal(await item.getAttribute("title"), w.own);
       assert.equal(await item.locator(".rm-why").textContent(), w.own, "the reason is said in the menu");
