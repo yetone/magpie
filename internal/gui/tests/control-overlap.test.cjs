@@ -35,13 +35,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.route("**/*", server(lang));
           const bad = new Set();
           let count = 0, folds = 0;
-          await visitPages(page, async (view) => {
+          const look = async (view) => {
             const r = await page.evaluate(`(${controlClashes.toString()})(document.body)`);
             count += r.count;
             if (view.startsWith("usage")) folds += await page.locator("#subscriptionUsage .subscription-head .quota-more").count();
             for (const c of r.crossed) bad.add(`${view}: ${c.a} and ${c.b} cross by ${c.w.toFixed(1)}×${c.h.toFixed(1)}px`);
             for (const c of r.covered) bad.add(`${view}: ${c.a} has ${c.by} over its middle`);
+          };
+          let advanced = 0;
+          await visitPages(page, async (view) => {
+            await look(view);
+            // a closed fold's switches are passed over (control-room.cjs),
+            // so General's Advanced is opened and they are looked at drawn
+            if (view !== "settings") return;
+            await page.locator("#generalMore > summary").click();
+            await page.locator("#generalMore[open]").waitFor();
+            await page.mouse.move(0, 0);
+            await page.waitForTimeout(50);
+            advanced = await page.locator("#generalMore .segs .opt").count();
+            await look("settings:advanced");
           });
+          assert.ok(advanced >= 2, "General's Advanced fold showed no switch");
           assert.ok(folds >= 2, "the Usage cards' folds were never drawn");
           assert.ok(count >= 100, `only ${count} controls were found`);
           assert.deepEqual([...bad], [], `${bad.size} controls over another`);

@@ -44,8 +44,15 @@ function controlClashes(root) {
     if (e.closest("[inert], [aria-hidden=true]") || e.disabled) continue;
     const cs = getComputedStyle(e);
     if (cs.pointerEvents === "none" || cs.visibility !== "visible") continue;
+    // nor one in a closed <details> past its summary: both engines keep
+    // its display and its box, and a pointer at its middle reaches the
+    // page under it (Settings › General › Advanced's switches, #8899)
     let gone = false;
-    for (let n = e; n && !gone; n = n.parentElement) if (getComputedStyle(n).display === "none") gone = true;
+    for (let n = e; n && !gone; n = n.parentElement) {
+      const d = n.parentElement;
+      if (getComputedStyle(n).display === "none") gone = true;
+      else if (d?.tagName === "DETAILS" && !d.open && n !== d.querySelector(":scope > summary")) gone = true;
+    }
     if (gone) continue;
     // a control inside another (a field's clear button) is its own part
     const s = seen(e);
