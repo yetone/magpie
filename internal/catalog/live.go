@@ -61,6 +61,11 @@ type liveFile struct {
 	// the list each time cost 2,500 models' /v1/models seconds (K.Liu on
 	// Discord)
 	byID map[string][]Model
+	// chat is Chat(Models), made once a read, for the readers that only
+	// read it (LiveShared): Models itself, clipped, when no model of the
+	// list is left out, so a list with none to leave out holds nothing
+	// more
+	chat []Model
 	// key names what the file holds but for when it was fetched (LiveKey)
 	key string
 }
@@ -80,8 +85,9 @@ func readLive(provider string) (liveFile, error) {
 			f.Sides[b] = Unique(side)
 			mendKinds(f.Sides[b], f.Base)
 		}
+		f.chat = chatOf(f.Models)
 		f.byID = map[string][]Model{}
-		for _, m := range Chat(f.Models) {
+		for _, m := range f.chat {
 			f.byID[m.ID] = append(f.byID[m.ID], m)
 		}
 		return f, nil
@@ -194,11 +200,22 @@ func Live(provider string) (models []Model, fetched time.Time, ok bool) {
 	if err != nil {
 		return nil, time.Time{}, false
 	}
-	ms := Chat(f.Models)
-	if len(ms) == 0 {
+	if len(f.chat) == 0 {
 		return nil, time.Time{}, false
 	}
-	return ms, f.Fetched, true
+	return slices.Clone(f.chat), f.Fetched, true
+}
+
+// LiveShared is Live without the copy, for a caller that only reads it:
+// the list read, shared by every caller until the file changes. A
+// provider's models were built from a copy of its whole fetched list
+// each time, ~5 MB of what a working magpie allocated in two minutes.
+func LiveShared(provider string) (models []Model, fetched time.Time, ok bool) {
+	f, err := readLive(provider)
+	if err != nil || len(f.chat) == 0 {
+		return nil, time.Time{}, false
+	}
+	return f.chat, f.Fetched, true
 }
 
 // LiveAll is the whole model list last fetched from the provider, the
@@ -311,6 +328,15 @@ func Chat(ms []Model) []Model {
 		}
 	}
 	return out
+}
+
+// chatOf is Chat(ms), clipped so an append to it copies it, never writes
+// into the room Chat leaves; ms itself when it has no model to leave out.
+func chatOf(ms []Model) []Model {
+	if !slices.ContainsFunc(ms, func(m Model) bool { return m.Draws || m.Films || m.Serves != "" }) {
+		return slices.Clip(ms)
+	}
+	return slices.Clip(Chat(ms))
 }
 
 // Unique is ms with each model id once (#6582: some APIs list a model
