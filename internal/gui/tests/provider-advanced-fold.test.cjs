@@ -132,24 +132,55 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const inner = fold(page).locator(":scope > .inner");
       const arrow = () => fold(page).locator(":scope > summary").evaluate((s) => getComputedStyle(s, "::after").transform);
       const y = await page.evaluate(() => scrollY);
+      // the plays are counted as they are made, ahead of each click (as
+      // sidebar's unroll, #2950): on a busy machine a whole play can be
+      // over before one sample after the click lands, and a finished
+      // animation is out of getAnimations(). Each play keeps its frames,
+      // and whether its fold was still open as it ended.
+      await page.evaluate(() => {
+        window.foldPlays = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          const a = animate.call(this, frames, options);
+          const d = this.closest("details");
+          const play = { el: this, frames };
+          window.foldPlays.push(play);
+          a.finished.then(() => { play.openAtEnd = d?.open; }, () => {});
+          return a;
+        };
+      });
+      // what the plays made since the last look did: the dialog's, the
+      // rows', and the fold's height from and to, with its open at the end
+      const played = () => page.evaluate(() => {
+        const box = document.querySelector(".modal .dialog");
+        const inner = document.querySelector(".editor details.advanced > .inner");
+        const plays = window.foldPlays.splice(0);
+        const grow = plays.find((p) => p.el === inner && p.frames.some((f) => "height" in f));
+        return {
+          box: plays.some((p) => p.el === box),
+          rows: plays.some((p) => p.el.parentElement === inner),
+          from: grow && parseFloat(grow.frames[0].height),
+          to: grow && parseFloat(grow.frames[grow.frames.length - 1].height),
+          openAtEnd: grow?.openAtEnd,
+        };
+      });
       await fold(page).locator(":scope > summary").click();
       assert.equal(await isOpen(page), true, "open from the click on");
-      const boxMoves = () => page.evaluate(() => document.querySelector(".modal .dialog").getAnimations().length > 0);
-      // a window tall enough that the dialog isn't already as tall as it goes
-      assert(await boxMoves(), "the dialog grows with it");
-      assert(await inner.evaluate((x) => [...x.children].some((r) => r.getAnimations().length)), "its rows come in");
-      const mid = await inner.evaluate((x) => x.getBoundingClientRect().height);
-      await page.waitForFunction(() => !document.querySelector(".editor details.advanced > .inner").getAnimations().length);
-      const full = await inner.evaluate((x) => x.getBoundingClientRect().height);
-      assert(mid < full, `it grows (${mid} then ${full})`);
       await page.waitForFunction(() => !document.getAnimations().length);
+      const opened = await played();
+      // a window tall enough that the dialog isn't already as tall as it goes
+      assert(opened.box, "the dialog grows with it");
+      assert(opened.rows, "its rows come in");
+      assert(opened.from < opened.to, `it grows (${opened.from} then ${opened.to})`);
       assert.equal(await arrow(), "matrix(0, 1, -1, 0, 0, 0)", "the arrow turned");
       assert.equal(await page.evaluate(() => scrollY), y, "the click moves no page");
 
       await fold(page).locator(":scope > summary").click();
-      assert.equal(await isOpen(page), true, "shown while it shrinks");
-      assert(await inner.evaluate((x) => x.getAnimations().length) > 0, "it shrinks");
-      assert(await boxMoves(), "and the dialog with it");
+      await page.waitForFunction(() => !document.getAnimations().length);
+      const shut = await played();
+      assert.equal(shut.openAtEnd, true, "shown while it shrinks");
+      assert(shut.from > 0 && shut.to === 0, `it shrinks (${shut.from} then ${shut.to})`);
+      assert(shut.box, "and the dialog with it");
       await page.waitForFunction(() => !document.querySelector(".editor details.advanced").open);
       await page.waitForFunction(() => !document.getAnimations().length);
       assert.equal(await arrow(), "none", "the arrow turned back");
