@@ -72,10 +72,13 @@ function serve(lang, posts) {
       const b = body();
       drafting = b;
       posts.push(["draft", b]);
-      // held while the test looks at the busy box (and the first ask of
-      // a text long enough for Stop to land under load)
+      // held while the test looks at the busy box. A draft whose busy
+      // box the test clicks or reads is held until the test lets it go
+      // (posts.release), not for a time: on a loaded runner it landed
+      // first, and the box had drawn the draft in Stop's place
       const first = posts.filter((p) => p[0] === "draft" && p[1].text === b.text).length === 1;
-      await new Promise((res) => setTimeout(res, /slow|again/.test(b.text) || (first && /^big for code/.test(b.text)) ? 3000 : 400));
+      if (/slow|again/.test(b.text) || (first && b.text === "big for code, small for quick questions")) await new Promise((res) => { posts.release = res; });
+      else await new Promise((res) => setTimeout(res, 400));
       if (drafting === b) drafting = null;
       (posts.landed ||= []).push(b);
       if (b.text === "fail") return json({ error: "the model's group was refused 3 times" }, 500);
@@ -160,6 +163,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator(".rt-gsmart-busy").waitFor({ state: "detached" });
         assert.equal(await text.inputValue(), "big for code, small for quick questions");
         // the stopped reply lands, and is dropped
+        posts.release();
         while (!posts.landed?.length) await page.waitForTimeout(50);
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         assert.equal(await box.locator(".rt-gf").count(), 0, "a stopped draft was shown");
@@ -284,11 +288,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await busy.locator(".sec", { hasText: await say("{n}s", { n: 2 }) }).waitFor();
     await box.locator("button", { hasText: await say("Stop") }).click();
     await busy.waitFor({ state: "detached" });
+    posts.release();
     assert.equal(await box.locator(".rt-gsmart-skel").count(), 0);
     // asked again: the box says so
     await text.fill("again");
     await text.press("Enter");
     await busy.locator("span", { hasText: await say("{m}'s answer didn't pass magpie's checks; asking it again…", { m: "A · Small" }) }).waitFor();
+    posts.release();
     // the draft: one key from here, Allow and create has the focus
     const ok = box.locator(".rt-gsmart-ok");
     await ok.waitFor({ timeout: 8000 });
