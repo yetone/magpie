@@ -17,6 +17,19 @@ func resetChecked() {
 	checked.days, checked.dirty, checked.timer, checked.pruned = nil, nil, nil, time.Time{}
 }
 
+// flushNow writes the counts as the timer would, and stops the timer
+// Checked armed: flushChecked forgets it without stopping it, so a test
+// that flushed by hand left it to fire seconds later, in another test's
+// sandbox or, between two, in the real config folder.
+func flushNow() {
+	checked.mu.Lock()
+	if checked.timer != nil {
+		checked.timer.Stop()
+	}
+	checked.mu.Unlock()
+	flushChecked()
+}
+
 // An agent's turns are counted while masking is on, nothing masked or
 // not: the summary says each agent's turns looked over, those masking
 // changed and those sent as written, over the days asked for, after a
@@ -47,7 +60,7 @@ func TestCheckedCountsEachAgent(t *testing.T) {
 	}
 	check("in memory", Sum(7))
 
-	flushChecked()
+	flushNow()
 	path := filepath.Join(dir, "checked-2026-11-14.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -79,7 +92,7 @@ func TestCheckedCountsEachAgent(t *testing.T) {
 	}
 
 	Checked("pi", true, false)
-	flushChecked()
+	flushNow()
 	if err := Clear(); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +115,7 @@ func TestCheckedPruned(t *testing.T) {
 	kept := filepath.Join(dir, "checked-2026-11-01.json")
 	os.WriteFile(kept, []byte(`{"pi":{"looked":2}}`), 0o600)
 	Checked("pi", true, false)
-	flushChecked()
+	flushNow()
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatalf("%s kept: %v", old, err)
 	}
@@ -125,7 +138,7 @@ func TestRulesAloneCounted(t *testing.T) {
 	if got := Sum(1).Checked; len(got) != 1 || got[0] != want {
 		t.Fatalf("in memory: %+v", got)
 	}
-	flushChecked()
+	flushNow()
 	resetChecked()
 	if got := Sum(1).Checked; len(got) != 1 || got[0] != want {
 		t.Fatalf("read again: %+v", got)
