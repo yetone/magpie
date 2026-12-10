@@ -3389,7 +3389,6 @@ function closeAgentModels() {
   popGhost(m.box);
   m.box.remove();
   document.removeEventListener("mousedown", m.outside, true);
-  document.removeEventListener("keydown", m.keys, true);
   document.removeEventListener("scroll", m.scrolled, true);
   removeEventListener("resize", m.resized);
   if (!m.changed) return;
@@ -3945,19 +3944,11 @@ async function openAgentModels(a, anchor, ev) {
   stand();
   anchor.classList.add("open");
   me.outside = (e) => { if (!box.contains(e.target) && !me.anchor.contains(e.target)) closeAgentModels(); };
-  me.keys = (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeAgentModels();
-    me.anchor.focus(NO_SCROLL);
-  };
   // on a touch screen a resize, or the window scrolled, is a keyboard
   // coming or going (holdMenu): the list stays, placed again
   me.scrolled = (e) => keyboardMoved(e) ? me.anchor.isConnected && stand() : scrollCloses(box, e) && closeAgentModels();
   me.resized = () => touchScreen() && me.anchor.isConnected ? (place(), stand()) : closeAgentModels();
   document.addEventListener("mousedown", me.outside, true);
-  document.addEventListener("keydown", me.keys, true);
   document.addEventListener("scroll", me.scrolled, true);
   addEventListener("resize", me.resized);
   if (typeFirst()) q.focus(NO_SCROLL);
@@ -4049,8 +4040,7 @@ function openRowMenu(anchor, acts, at) {
   const scroll = (e) => { if (scrollCloses(box, e)) closeAgentMenu(); };
   const keys = (e) => {
     const k = items.indexOf(document.activeElement);
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeAgentMenu(); anchor.focus(NO_SCROLL); }
-    else if (e.key === "Tab") closeAgentMenu();
+    if (e.key === "Tab") closeAgentMenu();
     else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
       stepFocus(e, items, k);
     }
@@ -5333,9 +5323,6 @@ function renderEffortPicker() {
       effortSaid(opened.agent, opened.field, option);
     }).catch(statusErr);
   };
-  range.onkeydown = (ev) => {
-    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePicker(); }
-  };
   update();
 }
 
@@ -6059,7 +6046,6 @@ $("#q").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) { e.preventDefault(); move(1); }
   else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) { e.preventDefault(); move(-1); }
   else if (e.key === "Enter") { e.preventDefault(); if (pick?.items[pick.cursor]?.fold) toggleFold(); else commit(pick?.items[pick.cursor]?.value); }
-  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePicker(); }
 });
 document.addEventListener("mousedown", (e) => {
     if (pick && !$("#pop").contains(e.target) && !pick.anchor.contains(e.target)) closePicker();
@@ -9405,6 +9391,7 @@ function frame(ed) {
 function closeModal() {
   const m = $("#modal"), d = m.firstElementChild;
   if (m.hidden) return Promise.resolve();
+  closeMenus();
   if (m.classList.contains("out")) return modalDone || Promise.resolve();
   m.classList.add("out");
   modalBackground(false);
@@ -15562,13 +15549,14 @@ const touchScreen = () => matchMedia("(pointer: coarse)").matches, typeFirst = (
 // reader can't make (the page scrolls in its .views): a phone's keyboard
 // showing the field it is up for, or going down
 const keyboardMoved = (e) => e.target === document && touchScreen();
-// holdMenu makes box the app menu: Escape, a click outside it, a resize
-// or the scroll it is given closes it, and done runs once it is closed.
+// holdMenu makes box the app menu: Escape (menuEscape), a click outside
+// it, a resize or the scroll it is given closes it, and done runs once it
+// is closed.
 // On a touch screen a resize, or the window scrolled, is a keyboard
 // coming or going, the menu's own field's often: the menu is placed again
 // (box.placed, from placeMenu).
 function holdMenu(box, anchor, own, scroll, done) {
-  const keys = (e) => { if (e.key !== "Escape") return own(e); e.preventDefault(); e.stopPropagation(); closeProtoMenu(); anchor.focus(); };
+  const keys = own;
   const outside = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) closeProtoMenu(); };
   const resize = () => touchScreen() && anchor.isConnected ? box.placed?.() : closeProtoMenu();
   const scrolled = (e) => keyboardMoved(e) ? anchor.isConnected && box.placed?.() : scroll(e);
@@ -15591,6 +15579,23 @@ function closeProtoMenu() {
   protoMenu = null;
   done?.();
 }
+// menuEscape: an open menu or popover takes Escape first, wherever it was
+// pressed, and the next one goes to what is under it (a dialog's own
+// Escape: the Library's, a confirmation's), as on the Mac. On the window
+// in capture, so it comes before every listener on the document, whichever
+// was added first (zhangwj9991 on X: the Library's dialog closed on Escape
+// and left its open menu on the screen).
+addEventListener("keydown", (e) => {
+  const [close, at] = e.key !== "Escape" ? [] : pick ? [closePicker, pick.anchor] : protoMenu ? [closeProtoMenu, protoMenu.anchor]
+    : agentMenu ? [closeAgentMenu, agentMenu.anchor] : agentModels ? [closeAgentModels, agentModels.anchor] : [];
+  if (!close) return;
+  e.preventDefault();
+  e.stopPropagation();
+  close();
+  at.focus(NO_SCROLL);
+}, true);
+// closeMenus: what a dialog going away (closeModal) leaves open over it
+const closeMenus = () => { closePicker(); closeProtoMenu(); closeAgentMenu(); closeAgentModels(); };
 // scrollCloses: only the reader's scroll outside box closes the menu; any
 // other is put back by the click guard (guardUntil)
 function scrollCloses(box, e) {
