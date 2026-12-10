@@ -1877,7 +1877,14 @@ assets and the Latest mark are.**
 - Check `Formula/magpie.rb` on magpie-releases' main names the Latest
   version, and read a red release run's failed step even when the
   release itself is published.
-- Seen 1× (2026-12-06).
+- 12-10: #6156 (editor-hints, webkit, every language) was red from
+  cec267f902 (11-10) for a month, and was commented "still red" on
+  12-09. Taken, it took twenty minutes: macOS WebKit tabs past a
+  checkbox, and account-eye, panel-quota-refresh and six more files
+  already pressed Option+Tab there (d4c1961f09). A new test that
+  presses Tab reuses the suite's own pattern for its engine, or it is
+  born red.
+- Seen 2× (2026-12-06, 2026-12-10).
 
 **A GUI suite with hundreds of known reds is not a baseline.** "The same
 files fail at base" passes any change while main carries that many.
