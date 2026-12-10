@@ -176,7 +176,7 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 		return w, body, func() {}
 	}
 	info := plugin.GatewayContext{Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context()), Key: hookKey(r)}
-	if f := parsedOf(from, body, true); f.ok {
+	if f := parsedOf(from, body, true, false); f.ok {
 		info.Cwd, info.Query = f.cwd, f.query
 	}
 	// the plugin host, started for it if need be: a wait magpie knows of

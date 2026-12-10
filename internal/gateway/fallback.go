@@ -3117,7 +3117,7 @@ func roomy(cs []candidate, pl planned, from provider.Protocol, body []byte) (out
 	if len(windows) < 2 || least == 0 || len(body)/4 < least {
 		return cs, pl, nil, nil
 	}
-	f := parsedOf(from, body, false)
+	f := parsedOf(from, body, false, true)
 	if !f.ok {
 		return cs, pl, nil, nil
 	}

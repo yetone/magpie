@@ -141,9 +141,18 @@ var factsParsed atomic.Pointer[func(body []byte)]
 // size in tokens as estimated (roomy) and, for the gateway hooks
 // (gatewayHooks), its work folder and the user's last words. ok is
 // whether the body parsed at all.
+//
+// Only the size needs the whole conversation read (estimate counts the
+// assistant's words and the tools' outputs). The rest is read from a
+// parse for facts (parseIn), which leaves those out and decodes no string
+// it can share: the video, search and hooks readers each parsed it all,
+// and as a hook gives back a body of its own they seldom found the
+// last one's, 6.7 of the 118.7 GB a user's gateway allocated in 12.7
+// hours.
 type parsedFacts struct {
 	ok, video, search bool
 	tokens            int
+	sized             bool // tokens were read
 	hooked            bool // cwd and query were read
 	cwd, query        string
 }
@@ -175,27 +184,39 @@ const parsedMemoMin = 4 << 10
 
 var parsedSeed = maphash.MakeSeed()
 
-// parsedRead, when set (tests), is told of each body parsedOf parses.
-var parsedRead atomic.Pointer[func(body []byte)]
+func isFile(p Part) bool { return p.Kind == File }
+
+// parsedRead, when set (tests), is told of each body parsedOf parses, and
+// whether it was parsed whole (sized).
+var parsedRead atomic.Pointer[func(body []byte, sized bool)]
 
 // parsedOf is body's parsedFacts in protocol proto, parsed once for all
-// of their readers; hooked asks for cwd and query too.
-func parsedOf(proto provider.Protocol, body []byte, hooked bool) parsedFacts {
+// of their readers; hooked asks for cwd and query too, sized for tokens.
+func parsedOf(proto provider.Protocol, body []byte, hooked, sized bool) parsedFacts {
 	if len(body) < parsedMemoMin {
-		return readParsed(proto, body, hooked)
+		return readParsed(proto, body, hooked, sized)
 	}
 	n, sum := len(body), maphash.Bytes(parsedSeed, body)
 	same := func(e parsedEntry) bool { return e.n == n && e.sum == sum && e.proto == proto }
 	parsedMemo.Lock()
-	if i := slices.IndexFunc(parsedMemo.ring[:], same); i >= 0 && (parsedMemo.ring[i].f.hooked || !hooked) {
+	if i := slices.IndexFunc(parsedMemo.ring[:], same); i >= 0 && (parsedMemo.ring[i].f.hooked || !hooked) && (parsedMemo.ring[i].f.sized || !sized) {
 		f := parsedMemo.ring[i].f
 		parsedMemo.Unlock()
 		return f
 	}
 	parsedMemo.Unlock()
-	f := readParsed(proto, body, hooked)
+	f := readParsed(proto, body, hooked, sized)
 	parsedMemo.Lock()
 	if i := slices.IndexFunc(parsedMemo.ring[:], same); i >= 0 {
+		// what an earlier read had and this one didn't ask for stays
+		if had := parsedMemo.ring[i].f; had.ok && f.ok {
+			if had.sized && !f.sized {
+				f.tokens, f.sized = had.tokens, true
+			}
+			if had.hooked && !f.hooked {
+				f.cwd, f.query, f.hooked = had.cwd, had.query, true
+			}
+		}
 		parsedMemo.ring[i].f = f
 	} else {
 		parsedMemo.ring[parsedMemo.next] = parsedEntry{n: n, sum: sum, proto: proto, f: f}
@@ -206,15 +227,29 @@ func parsedOf(proto provider.Protocol, body []byte, hooked bool) parsedFacts {
 }
 
 // readParsed parses body for its parsedFacts.
-func readParsed(proto provider.Protocol, body []byte, hooked bool) parsedFacts {
+func readParsed(proto provider.Protocol, body []byte, hooked, sized bool) parsedFacts {
 	if f := parsedRead.Load(); f != nil {
-		(*f)(body)
+		(*f)(body, sized)
 	}
-	req, err := parse(proto, body)
+	req, err := parseIn(proto, body, !sized)
 	if err != nil {
 		return parsedFacts{}
 	}
-	f := parsedFacts{ok: true, video: currentVideo(req), search: req.WebSearch, tokens: estimate(req), hooked: hooked}
+	if !sized && slices.ContainsFunc(req.Messages, func(m Message) bool { return slices.ContainsFunc(m.Parts, isFile) }) {
+		// a parse for facts keeps a file but not its media type, which
+		// says whether it is a video: one with a file is parsed whole
+		if f := parsedRead.Load(); f != nil {
+			(*f)(body, true)
+		}
+		if req, err = parse(proto, body); err != nil {
+			return parsedFacts{}
+		}
+		sized = true
+	}
+	f := parsedFacts{ok: true, video: currentVideo(req), search: req.WebSearch, sized: sized, hooked: hooked}
+	if sized {
+		f.tokens = estimate(req)
+	}
 	if hooked {
 		// kept past the parse: their own, not a view of the body
 		f.cwd = strings.Clone(workDir(req))

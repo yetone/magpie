@@ -350,7 +350,7 @@ func searchAsked(proto provider.Protocol, body []byte) bool {
 	if !bodyHas(body, "web_search") && !bodyHas(body, "oogle_search") && !bodyHas(body, "googleSearch") {
 		return false
 	}
-	f := parsedOf(proto, body, false)
+	f := parsedOf(proto, body, false, false)
 	return f.ok && f.search
 }
 
