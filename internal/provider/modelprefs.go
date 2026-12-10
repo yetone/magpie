@@ -1396,13 +1396,26 @@ func SetCodexAsyncCompact(on bool, percent int) error {
 }
 
 // SetFullContext turns settings.FullContext on or off: Codex and Claude
-// Code are told a model's whole window, or the working one, again.
+// Code are told a model's whole window, or the working one, again. Either
+// way Default window (settings.DefaultWindow) is off.
 func SetFullContext(on bool) error {
+	return setWholeWindow(on, false)
+}
+
+// SetDefaultWindow has Codex, Claude Code and Grok Build told each model
+// the window its list gives by default, with no working window over it and
+// not the most it takes (settings.DefaultWindow): Long conversations'
+// Default window.
+func SetDefaultWindow() error {
+	return setWholeWindow(true, true)
+}
+
+func setWholeWindow(on, listed bool) error {
 	s := settings.Load()
-	if s.FullContext == on {
+	if s.FullContext == on && s.DefaultWindow == listed {
 		return nil
 	}
-	s.FullContext = on
+	s.FullContext, s.DefaultWindow = on, listed
 	if err := settings.Save(s); err != nil {
 		return err
 	}

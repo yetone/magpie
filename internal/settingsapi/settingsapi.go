@@ -477,6 +477,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.BusyLoad = cur.BusyLoad // and so is this (busy-load)
 	in.CodexAgentsV1 = cur.CodexAgentsV1
 	in.FullContext = cur.FullContext     // set on its own (full-context)
+	in.DefaultWindow = cur.DefaultWindow // and so is Default window
 	in.CompactAt = cur.CompactAt         // and so is the threshold
 	in.AgentCompacts = cur.AgentCompacts // and each agent's own (agent-compact)
 	// and where in its window each compacts (agent-compact-pct)

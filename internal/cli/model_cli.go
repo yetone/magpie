@@ -108,10 +108,11 @@ const modelUsage = `usage:
                                                  "openai/sol", a name you gave as you wrote it; first, the
                                                  provider before the name, "OpenAI · Sol", so a picker sorting
                                                  by name keeps each provider's together
-  magpie model compact [on|off|<size>]           whether Codex, Claude Code and Grok Build compact a long
+  magpie model compact [on|off|window|<size>]    whether Codex, Claude Code and Grok Build compact a long
                                                  conversation at 272K: on, as by default, for a model of a
                                                  longer window (in Claude Code, a Claude model runs to its
-                                                 own); off, at the model's whole window, 1M for a [1m] one; a
+                                                 own); off, at the model's whole window, 1M for a [1m] one;
+                                                 window, at the window each model's list gives by default; a
                                                  size such as 500k compacts there instead. The app's Long
                                                  conversations, in Codex's, Claude Code's and Grok Build's
                                                  settings on the Agents page,
@@ -135,9 +136,10 @@ const modelUsage = `usage:
                                                  same window): <model> is provider/model, group/<id>,
                                                  provider/*, a bare model id or * (which only shortens);
                                                  off takes them away. No pairs shows them
-  magpie model compact <agent> [every|off|<size>] codex, claude or grok's own Long conversations: every
-                                                 follows the one above; off runs to the whole window; a
-                                                 size compacts there
+  magpie model compact <agent> [every|off|window|<size>]
+                                                 codex, claude or grok's own Long conversations: every
+                                                 follows the one above; off runs to the whole window;
+                                                 window to each model's default one; a size compacts there
 
   Each is looked for in this order: this model, then <provider id>/*, then the provider's own
   list, then models.dev. --reset removes only the first, and says so when a <provider id>/* value
@@ -853,13 +855,16 @@ func agentSuffix(a *agent.Agent, args []string) error {
 // modelCompact says whether long conversations are compacted at the
 // working window (settings.WorkingWindow) or the size the user gave, or
 // sets it: off is the app's Full window, every model run to its whole
-// window; a size is compacting there (#876).
+// window; window is its Default window, each model's listed one
+// (settings.DefaultWindow); a size is compacting there (#876).
 func modelCompact(args []string) error {
 	if len(args) > 0 && slices.Contains(settings.CompactAgents, args[0]) {
 		return agentCompact(args[0], args[1:])
 	}
 	if len(args) == 0 {
-		if s := settings.Load(); s.FullContext {
+		if s := settings.Load(); s.FullContext && s.DefaultWindow {
+			fmt.Println("window", muted.Render("· Codex, Claude Code and Grok Build are told each model's default window · magpie model compact on|off"))
+		} else if s.FullContext {
 			fmt.Println("off", muted.Render("· Codex, Claude Code and Grok Build run a conversation to the model's whole window · magpie model compact on"))
 		} else {
 			fmt.Println("on", muted.Render(fmt.Sprintf("· Codex, Claude Code and Grok Build compact at %dK on a longer window; in Claude Code a Claude model runs to its own · magpie model compact off", s.Compact()/1000)))
@@ -872,10 +877,17 @@ func modelCompact(args []string) error {
 	case "on", "yes", "true":
 	case "off", "no", "false", "full":
 		full = true
+	case "window", "default-window":
+		if err := provider.SetDefaultWindow(); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), "Codex, Claude Code and Grok Build are told each model's default window")
+		ownCompacts()
+		return nil
 	default:
 		n, err := provider.ParseTokens(args[0])
 		if err != nil || n <= 0 {
-			return fmt.Errorf("magpie model compact on|off|<size such as 500k>, not %q", args[0])
+			return fmt.Errorf("magpie model compact on|off|window|<size such as 500k>, not %q", args[0])
 		}
 		if err := provider.SetCompactAt(n); err != nil {
 			return err
@@ -966,6 +978,8 @@ func agentCompact(agent string, args []string) error {
 			fmt.Println("every", muted.Render(fmt.Sprintf("· %s, as every agent's is magpie's default · magpie model compact %s <size>|off", grokOwnWords, agent)))
 		case !has:
 			fmt.Println("every", muted.Render(fmt.Sprintf("· %s follows every agent's (%s) · magpie model compact %s <size>|off", agent, compactWords(a), agent)))
+		case own.Full && own.Default:
+			fmt.Println("window", muted.Render(fmt.Sprintf("· %s is told each model's default window · magpie model compact %s every", agent, agent)))
 		case own.Full:
 			fmt.Println("off", muted.Render(fmt.Sprintf("· %s runs a conversation to the model's whole window · magpie model compact %s every", agent, agent)))
 		default:
@@ -978,10 +992,12 @@ func agentCompact(agent string, args []string) error {
 	case "every", "all", "default":
 	case "off", "no", "false", "full":
 		c = &settings.AgentCompact{Full: true}
+	case "window", "default-window":
+		c = &settings.AgentCompact{Full: true, Default: true}
 	default:
 		n, err := provider.ParseTokens(args[0])
 		if err != nil || n <= 0 {
-			return fmt.Errorf("magpie model compact %s every|off|<size such as 500k>, not %q", agent, args[0])
+			return fmt.Errorf("magpie model compact %s every|off|window|<size such as 500k>, not %q", agent, args[0])
 		}
 		c = &settings.AgentCompact{At: n}
 	}
@@ -1085,6 +1101,9 @@ func modelAgentWindow(args []string) error {
 }
 
 func compactWords(s settings.Settings) string {
+	if s.FullContext && s.DefaultWindow {
+		return "each model's default window"
+	}
 	if s.FullContext {
 		return "the model's whole window"
 	}

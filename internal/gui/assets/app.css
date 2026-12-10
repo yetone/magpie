@@ -6390,6 +6390,11 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
 :is(.ag-prefs, .agent-prefs) .row.pref { flex-wrap: wrap; row-gap: 8px; }
 :is(.ag-prefs, .agent-prefs) .row.pref .who { flex: 1 1 240px; min-width: 0; }
 :is(.ag-prefs, .agent-prefs) .compact-at { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 6px; }
+/* Long conversations' size goes under its options, so they are as wide
+   with it as without and don't move when it comes and goes; narrow, the
+   three options wrap */
+:is(.ag-prefs, .agent-prefs) .compact-at.window-at { display: grid; justify-items: start; }
+:is(.ag-prefs, .agent-prefs) .compact-at.window-at .segs { max-width: 100%; flex-wrap: wrap; }
 /* a subscription's warm-ups, check-in and resets (PROV_PREFS): fields of
    its provider's editor under Advanced, drawn as the editor's own rows
    (a name, its line as a hint, the control at the end), not Settings'

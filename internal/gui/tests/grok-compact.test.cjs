@@ -1,8 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Grok Build's Long conversations with no size typed for it or for every
-// agent shows Full window: Grok Build then compacts at its own 85% of the
-// window (settings.ForAgent; @taktoshilite on X, magpie's 272K had a 1M
-// model compact at 27%), and the row says so. Claude Code's row still
+// agent shows Default window: Grok Build is told each model's listed
+// window and compacts at its own 85% of it (settings.ForAgent;
+// @taktoshilite on X, magpie's 272K had a 1M model compact at 27%), not
+// the most a model takes (Full window, FullWindowChosen), and the row says
+// so. Claude Code's row still
 // shows 272K, a size typed for every agent shows on Grok Build's too, and
 // Compact at sends Grok Build's own 272K. Every language, Chromium and
 // WebKit, wide and narrow; no backend, the API is faked here.
@@ -87,9 +89,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await openAgentSettings(page, "grok");
         const row = page.locator('.agent-compact[data-agent="grok"]');
         await row.waitFor();
-        await page.waitForFunction(() => document.querySelector('.agent-compact[data-agent="grok"] .segs button[data-seg="full"]')?.getAttribute("aria-pressed") === "true");
+        await page.waitForFunction(() => document.querySelector('.agent-compact[data-agent="grok"] .segs button[data-seg="default"]')?.getAttribute("aria-pressed") === "true");
         assert.equal(await pressed(row, "at"), "false");
-        assert(await row.locator("input.compact-num").isHidden(), "the size field shows under Full window");
+        assert.equal(await pressed(row, "full"), "false");
+        assert(await row.locator("input.compact-num").isHidden(), "the size field shows under Default window");
         assert((await row.locator(".sub").textContent()).includes(subs[lang]), await row.locator(".sub").textContent());
         // Compact at is Grok Build's own 272K
         await row.locator('.segs button[data-seg="at"]').click();

@@ -74,6 +74,7 @@ const tuneLongKey = "tune.long.compact"
 type tuneLong struct {
 	CompactAt int  `json:"compactAt"`
 	Full      bool `json:"full"`
+	Default   bool `json:"default,omitempty"` // Default window, with Full
 	Set       int  `json:"set"`
 }
 
@@ -120,7 +121,7 @@ func longApply(agent string, n int) error {
 	key, a := longKey(s, agent), s.ForAgent(agent)
 	st, ok := tuneLongStashed(key)
 	if !ok {
-		st = tuneLong{CompactAt: a.CompactAt, Full: a.FullContext}
+		st = tuneLong{CompactAt: a.CompactAt, Full: a.FullContext, Default: a.FullContext && a.DefaultWindow}
 	}
 	st.Set = n
 	b, _ := json.Marshal(st)
@@ -145,7 +146,10 @@ func longUndo(agent string) error {
 		return nil
 	}
 	if key != tuneLongKey {
-		return provider.SetAgentCompact(agent, &settings.AgentCompact{At: st.CompactAt, Full: st.Full})
+		return provider.SetAgentCompact(agent, &settings.AgentCompact{At: st.CompactAt, Full: st.Full, Default: st.Default})
+	}
+	if st.Default {
+		return provider.SetDefaultWindow()
 	}
 	if st.Full {
 		return provider.SetFullContext(true)

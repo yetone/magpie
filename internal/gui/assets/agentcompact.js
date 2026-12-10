@@ -27,16 +27,20 @@ const compactFill = function (list, a) {
     // the opened row is built before the settings are read; drawn again then,
     // and only when its values changed, so the page under it holds still
     const s = prefs || {}, own = (s.agentCompacts || {})[kind];
-    const key = JSON.stringify([own, s.compactAt, s.fullContext]);
+    const key = JSON.stringify([own, s.compactAt, s.fullContext, s.defaultWindow]);
     if (key === drawn) return;
     drawn = key;
-    const full = own ? !!own.full : !!s.fullContext || (kind === "grok" && !s.compactAt);
+    // Grok Build by magpie's default runs each model's listed window
+    // (settings.ForAgent), not the most it takes (FullWindowChosen)
+    const mode = own ? (own.full ? (own.default ? "default" : "full") : "at")
+      : s.fullContext ? (s.defaultWindow ? "default" : "full") : kind === "grok" && !s.compactAt ? "default" : "at";
+    const full = mode !== "at";
     const at = own ? own.at || 0 : s.compactAt || 0;
     const set = (body) => writingPrefs(api("settings/agent-compact", { agent: kind, own: true, ...body }))
       .then((ns) => { prefs = ns; renderSettings(); if (row.isConnected) draw(); }).catch(settingsErr);
     const size = contextsText({ "*": at || 272000 });
-    const sg = segs([["at", t("Compact at {n}", { n: size.toUpperCase() })], ["full", t("Full window")]], full ? "full" : "at",
-      (v) => set({ full: v === "full", at }));
+    const sg = segs([["at", t("Compact at {n}", { n: size.toUpperCase() })], ["default", t("Default window")], ["full", t("Full window")]], mode,
+      (v) => set({ full: v !== "at", at, ...(v === "default" ? { default: true } : {}) }));
     const num = input(at ? size : "", "272k");
     num.className = "words compact-num";
     num.hidden = full;
@@ -47,7 +51,7 @@ const compactFill = function (list, a) {
       if (r.error || Object.keys(r.map).some((k) => k !== "*")) return status(t("Compact at: {v} is not a number of tokens like 272k", { v: num.value.trim() }), "err");
       set({ full: false, at: r.map["*"] || 0 });
     };
-    const line = el("div", "compact-at");
+    const line = el("div", "compact-at window-at");
     line.append(sg, num);
     box.replaceChildren(line, held);
   };
@@ -382,7 +386,7 @@ window.compactOwnLines = function (box, s) {
   for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build"]]) {
     const own = (s.agentCompacts || {})[kind];
     if (!own) continue;
-    const what = own.full ? t("Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });
+    const what = own.full ? t(own.default ? "Default window" : "Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });
     const line = box.appendChild(el("div", "compact-own", t("{agent} has its own: {what}", { agent: name, what })));
     line.dataset.agent = kind;
     const go = line.appendChild(el("button", "text", t("Follow this one")));

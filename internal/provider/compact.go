@@ -254,6 +254,10 @@ func SetAgentCompact(agent string, c *settings.AgentCompact) error {
 		if n.At == settings.WorkingWindow {
 			n.At = 0
 		}
+		// Default window is a whole window, the one each list gives
+		if n.Default {
+			n.Full = true
+		}
 		if had && cur == n {
 			return nil
 		}
@@ -314,10 +318,10 @@ func SetCompactAt(n int) error {
 	if n == settings.WorkingWindow {
 		n = 0
 	}
-	if s.CompactAt == n && !s.FullContext {
+	if s.CompactAt == n && !s.FullContext && !s.DefaultWindow {
 		return nil
 	}
-	s.CompactAt, s.FullContext = n, false
+	s.CompactAt, s.FullContext, s.DefaultWindow = n, false, false
 	if err := settings.Save(s); err != nil {
 		return err
 	}

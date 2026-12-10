@@ -27,6 +27,23 @@ func TestModelCompactCmd(t *testing.T) {
 	if err := modelCmd([]string{"compact", "on"}); err != nil || settings.Load().FullContext {
 		t.Fatal(err, settings.Load().FullContext)
 	}
+	// window: each model's default window (Mahiro on Discord); on and off
+	// leave it again
+	if err := modelCmd([]string{"compact", "window"}); err != nil || !settings.Load().FullContext || !settings.Load().DefaultWindow {
+		t.Fatal(err, settings.Load().FullContext, settings.Load().DefaultWindow)
+	}
+	if err := modelCmd([]string{"compact"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := modelCmd([]string{"compact", "off"}); err != nil || !settings.Load().FullContext || settings.Load().DefaultWindow {
+		t.Fatal(err, settings.Load().FullContext, settings.Load().DefaultWindow)
+	}
+	if err := modelCmd([]string{"compact", "window"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := modelCmd([]string{"compact", "on"}); err != nil || settings.Load().FullContext || settings.Load().DefaultWindow {
+		t.Fatal(err, settings.Load().FullContext, settings.Load().DefaultWindow)
+	}
 	if err := modelCmd([]string{"full-context", "full"}); err != nil || !settings.Load().FullContext {
 		t.Fatal(err, settings.Load().FullContext)
 	}
@@ -50,6 +67,12 @@ func TestModelCompactAgentCmd(t *testing.T) {
 	}
 	if err := modelCmd([]string{"compact", "grok", "off"}); err != nil || !settings.Load().ForAgent("grok").FullContext || settings.Load().FullContext {
 		t.Fatal(err, settings.Load().AgentCompacts)
+	}
+	if err := modelCmd([]string{"compact", "codex", "window"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); !s.AgentCompacts["codex"].Default || !s.ForAgent("codex").DefaultWindow || s.FullWindowChosen("codex") || s.DefaultWindow {
+		t.Fatal("codex window:", s.AgentCompacts, s.DefaultWindow)
 	}
 	if err := modelCmd([]string{"compact", "codex"}); err != nil {
 		t.Fatal(err)

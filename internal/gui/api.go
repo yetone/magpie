@@ -2607,15 +2607,22 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	mux.HandleFunc("POST /api/settings/full-context", func(rw http.ResponseWriter, r *http.Request) {
 		// At, when given, is a threshold to compact at instead, in
 		// tokens: 0 is the working window again (#876)
+		// Default, with On, is Default window: each model's listed one
+		// (settings.DefaultWindow)
 		var in struct {
-			On bool
-			At *int
+			On, Default bool
+			At          *int
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		err := provider.SetFullContext(in.On)
+		var err error
+		if in.On && in.Default {
+			err = provider.SetDefaultWindow()
+		} else {
+			err = provider.SetFullContext(in.On)
+		}
 		if err == nil && !in.On && in.At != nil {
 			err = provider.SetCompactAt(*in.At)
 		}
@@ -2657,9 +2664,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// false follows the one for every agent again
 	mux.HandleFunc("POST /api/settings/agent-compact", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Agent     string
-			Own, Full bool
-			At        int
+			Agent              string
+			Own, Full, Default bool
+			At                 int
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -2667,7 +2674,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		var c *settings.AgentCompact
 		if in.Own {
-			c = &settings.AgentCompact{At: in.At, Full: in.Full}
+			c = &settings.AgentCompact{At: in.At, Full: in.Full, Default: in.Default}
 		}
 		if err := provider.SetAgentCompact(in.Agent, c); err != nil {
 			fail(rw, err)

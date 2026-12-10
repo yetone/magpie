@@ -55,7 +55,7 @@ function server(lang, { gateway = false, none = false, posts = [] } = {}) {
     if (url.pathname === "/api/settings/full-context") {
       const body = route.request().postDataJSON();
       posts.push(body);
-      settings = { ...settings, fullContext: body.on, ...(body.at !== undefined ? { compactAt: body.at } : {}) };
+      settings = { ...settings, fullContext: body.on, defaultWindow: !!body.default, ...(body.at !== undefined ? { compactAt: body.at } : {}) };
       return json(settings);
     }
     if (url.pathname === "/api/settings") return json(settings);
@@ -250,6 +250,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await num.blur();
       await page.waitForFunction(() => document.querySelector("#fullContextSegs .opt.on")?.textContent.includes("150"));
       assert.deepEqual(posts.at(-1), { on: false, at: 150000 });
+      // Default window: each model's listed window (Mahiro on Discord)
+      await segs.getByText("Default window", { exact: true }).click();
+      await page.waitForFunction(() => document.querySelector("#fullContextSegs .opt.on")?.dataset.seg === "default" && document.querySelector("#fullContextSegs input.compact-num")?.hidden);
+      assert.deepEqual(posts.at(-1), { on: true, default: true });
+      await segs.getByText("Full window", { exact: true }).click();
+      await page.waitForFunction(() => document.querySelector("#fullContextSegs .opt.on")?.dataset.seg === "on");
+      assert.deepEqual(posts.at(-1), { on: true });
       assert.deepEqual(errors, []);
     });
   }

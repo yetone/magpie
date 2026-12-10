@@ -4,7 +4,7 @@
 // 11-12: two rows for the same thing read as a duplicate). Claude Code's
 // and Codex's sheets show one "Long conversations" row, in place of every
 // agent's, with this agent's value (its own, else every agent's): Compact
-// at a size or Full window, each posting settings/agent-compact for that
+// at a size, Default window or Full window, each posting settings/agent-compact for that
 // agent alone. Every agent's row is not shown in the sheet. Its label
 // follows every agent's size until the agent has its own, no click or
 // typing scrolls the page, there is no native select.
@@ -33,7 +33,7 @@ function serve(lang, posts) {
       const body = req.postDataJSON();
       posts.push({ path: url.pathname, body });
       const own = { ...(settings.agentCompacts || {}) };
-      if (body.own) own[body.agent] = { ...(body.at && body.at !== 272000 ? { at: body.at } : {}), ...(body.full ? { full: true } : {}) };
+      if (body.own) own[body.agent] = { ...(body.at && body.at !== 272000 ? { at: body.at } : {}), ...(body.full ? { full: true } : {}), ...(body.default ? { default: true } : {}) };
       else delete own[body.agent];
       settings = { ...settings, agentCompacts: own };
       return json(settings);
@@ -61,8 +61,8 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { name: "Long conversations", at: (n) => `Compact at ${n}`, full: "Full window", bad: "Compact at: lots is not a number of tokens like 272k" },
-  zh: { name: "长对话", at: (n) => `${n} 时压缩`, full: "完整窗口", bad: "压缩阈值：lots 不是 272k 这样的 token 数" },
+  en: { name: "Long conversations", at: (n) => `Compact at ${n}`, full: "Full window", dflt: "Default window", bad: "Compact at: lots is not a number of tokens like 272k" },
+  zh: { name: "长对话", at: (n) => `${n} 时压缩`, full: "完整窗口", dflt: "默认窗口", bad: "压缩阈值：lots 不是 272k 这样的 token 数" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -101,6 +101,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await seg(w.full).click();
         await page.waitForFunction(() => document.querySelector(".agent-compact input.compact-num")?.hidden);
         assert.deepEqual(posts.map((p) => [p.path, p.body]), [["/api/settings/agent-compact", { agent: "claude", own: true, full: true, at: 400000 }]]);
+        // Default window: each model's listed window, not the most it takes
+        await seg(w.dflt).click();
+        await page.waitForFunction(() => document.querySelector('.agent-compact .segs button[data-seg="default"]')?.getAttribute("aria-pressed") === "true");
+        assert(await num.isHidden(), "the size field shows under Default window");
+        assert.deepEqual(posts.at(-1).body, { agent: "claude", own: true, full: true, at: 400000, default: true });
+        assert(!(await on(w.full)), "Full window still picked");
         await seg(w.at("400K")).click();
         await page.waitForFunction(() => document.querySelector(".agent-compact input.compact-num")?.hidden === false);
         assert.deepEqual(posts.at(-1).body, { agent: "claude", own: true, full: false, at: 400000 });

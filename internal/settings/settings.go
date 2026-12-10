@@ -1267,6 +1267,12 @@ type Settings struct {
 	// what OpenAI does with its own models, 272K though they can take
 	// more, and Anthropic with its, 200K unless a [1m] one is picked.
 	FullContext bool `json:"fullContext,omitempty"`
+	// DefaultWindow, with FullContext, tells each model the window its
+	// list gives by default (Entry.Context: GPT-6.2 Astra's 272K), not the
+	// most it takes (Entry.MaxContext, 872K), with no working window over
+	// it either: Long conversations' Default window (Mahiro on Discord,
+	// between Compact at 272K and Full window). See FullWindowChosen.
+	DefaultWindow bool `json:"defaultWindow,omitempty"`
 	// DesktopLongest has Claude Desktop list a model of 1M tokens or more
 	// once, as its 1M entry (its id with Claude Code's "[1m]"), instead of
 	// twice (#1272): Desktop adds a "1M context window" entry beside any
@@ -2267,10 +2273,12 @@ func (s Settings) Working(n int) int {
 }
 
 // AgentCompact is one agent's Long conversations: Full its FullContext,
-// At its CompactAt (0 is WorkingWindow).
+// Default its DefaultWindow (with Full), At its CompactAt (0 is
+// WorkingWindow).
 type AgentCompact struct {
-	At   int  `json:"at,omitempty"`
-	Full bool `json:"full,omitempty"`
+	At      int  `json:"at,omitempty"`
+	Full    bool `json:"full,omitempty"`
+	Default bool `json:"default,omitempty"`
 }
 
 // CompactAgents are the agents whose configs magpie writes a compaction
@@ -2322,7 +2330,7 @@ func AtPercent(n, p int) int {
 // same 85% of its own and is told the same way.
 func (s Settings) ForAgent(kind string) Settings {
 	if c, ok := s.AgentCompacts[kind]; ok {
-		s.CompactAt, s.FullContext = c.At, c.Full
+		s.CompactAt, s.FullContext, s.DefaultWindow = c.At, c.Full, c.Full && c.Default
 	} else if (kind == "grok" || kind == "kigi") && s.CompactAt == 0 {
 		s.FullContext = true
 	}
@@ -2344,7 +2352,8 @@ func (s Settings) GrokOwnCompact() bool {
 // one for every agent. Only the agents Full window speaks to count: Codex,
 // Claude Code and Claude Desktop's Code tab, which runs Claude Code under
 // Claude Code's, Grok Build and Kigi. Grok Build and Kigi running to the
-// whole window by magpie's default (ForAgent) is not the user's choice.
+// whole window by magpie's default (ForAgent) is not the user's choice,
+// and neither is Default window (DefaultWindow): each model's own.
 func (s Settings) FullWindowChosen(kind string) bool {
 	switch kind {
 	case "claude-desktop":
@@ -2354,9 +2363,9 @@ func (s Settings) FullWindowChosen(kind string) bool {
 		return false
 	}
 	if c, own := s.AgentCompacts[kind]; own {
-		return c.Full
+		return c.Full && !c.Default
 	}
-	return s.FullContext
+	return s.FullContext && !s.DefaultWindow
 }
 
 // Compact is where a conversation on a longer window is compacted when
