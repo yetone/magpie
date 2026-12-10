@@ -27,7 +27,10 @@ var keptList struct {
 	// it changes when agy is wired to magpie's gateway or let go of
 	agy      bool
 	agyStart string
-	made     int // listings assembled: ListUnless's number for the one kept
+	// orca is the generation of Orca's names the listing was made with
+	// (orcaNamesGen): a chat renamed in Orca changes none of its files
+	orca uint64
+	made int // listings assembled: ListUnless's number for the one kept
 }
 
 // listKeptFor is how long a kept listing stands at most. What a row shows
@@ -43,7 +46,8 @@ var listKeptFor = time.Minute
 func keptListing(files []file, limit int, price func(string) *catalog.Price, titles func(string) string) ([]Session, bool) {
 	k := &keptList
 	if k.out == nil || k.gen != cacheGeneration || k.limit != limit || time.Since(k.at) >= listKeptFor ||
-		!keptStill(k.files, files, k.prices, &k.titles, k.desktop, price, titles) || k.agy && agyStart() != k.agyStart {
+		!keptStill(k.files, files, k.prices, &k.titles, k.desktop, price, titles) || k.agy && agyStart() != k.agyStart ||
+		k.orca != orcaNamesGen() {
 		forgetKeptList()
 		return nil, false
 	}
@@ -55,7 +59,7 @@ func keptListing(files []file, limit int, price func(string) *catalog.Price, tit
 func keepListing(files []file, limit int, price func(string) *catalog.Price, titles func(string) string) (func(string) *catalog.Price, func(string) string) {
 	k := &keptList
 	k.made++
-	k.files, k.gen, k.limit, k.at = make([]keptFile, len(files)), cacheGeneration, limit, time.Now()
+	k.files, k.gen, k.limit, k.at, k.orca = make([]keptFile, len(files)), cacheGeneration, limit, time.Now(), orcaNamesGen()
 	for i, f := range files {
 		k.files[i] = keptFileOf(f)
 	}

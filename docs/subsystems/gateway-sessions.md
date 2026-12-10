@@ -394,6 +394,71 @@ capabilities to a gateway row. Verification: `TestDesktopSessionTitles`,
 `TestDesktopSessionTitleInStats`, `TestDesktopTitlesReadOncePerList`,
 `TestDesktopSessionTitlesOnPages`.
 
+Orca (stablyai/orca, read at v1.4.304) runs the user's own Claude Code and
+Codex CLIs, but keeps its own record of every chat. The name the user sees
+there is the row's `conversationName` in `agent-session-domain.db`, at the
+root of Orca's Electron userData folder: appData's `orca`, in lower case,
+since its package.json is named `orca` and sets no productName
+(`%APPDATA%\orca` on Windows, `~/Library/Application Support/orca` on
+macOS, `$XDG_CONFIG_HOME/orca` or `~/.config/orca` elsewhere; Orca's CLI's
+`getPlatformUserDataPath` says the same). [`orcaTitlesFor`](../../internal/sessions/orca_titles.go)
+reads that store: `agent_session_records.record_json` holds the whole chat
+record, and its generated `adopted_native_id` is the last provider
+handle's native id, so a row is found by the Claude Code session UUID or
+Codex thread id the client sent. A chat the user forgot in Orca (a
+`journal.forgotten-chat:<session_id>` key in `agent_session_store_meta`)
+is left out, as Orca's own reader leaves it out.
+
+Which name wins (`orcaName.over`): a name the user gave in Orca
+(`conversationNameSource: "user"`) comes first; then a name the user gave
+the session in the CLI (Claude Code's custom-title, Codex's
+`session_index.jsonl` thread name); then a name Orca made; then the CLI's
+own title and the first prompt. Orca sends its user's renames to the CLI
+too (a Claude Code `/rename` becomes Orca's user name; an Orca rename goes
+to Codex as `thread/name/set`), and its generated names never replace a
+user's, so a name Orca made never hides one the user gave. Between two rows
+for one native id, a user name wins, else the newer `updatedAt`
+(milliseconds). The name is normalized as Orca normalizes it (unrenderable
+runs one space, blank names none, cut at 200 UTF-16 code units).
+
+The store is opened through [`sqlitedb.OpenReadOnly`](../../internal/sqlitedb/readonly.go):
+immutable with no write-ahead log, read-only in place while Orca runs (so
+its log is read too, as any reader of the app's does), or from a private
+copy when a log has no index. Nothing is written in Orca's folder. The
+names stand for two seconds (`orcaTitlesHeld`) and are read again only when
+the store's or its log's size and time changed: two stats a poll, and a
+read of about 90 ms for 5,000 records of 4 KB each on mote under load. A
+store that can't be read leaves the last names standing (unknown, not
+untitled), one gone takes its names with it, and one without
+`agent_session_records` yet names none. Another path never inherits a
+store's names.
+
+The read is behind the same session consent as the CLIs: each lookup
+asks `Reads` for Claude Code and Codex now, the store is read for the
+allowed ones only, and the names of an agent turned off are dropped at
+once, even while the store can't be read. Native rows take the name in
+`assembleListed`, so the Sessions page, stats summaries and `Get`/`Find`
+show it. A rename in Orca changes none of the session's files, so the
+kept listing (`keptList`) and kept ranges (`keptStats`) hold the
+generation of Orca's names (`orcaNamesGen`), which moves only when a name
+does: a turn Orca writes to its journal reads the store again but keeps
+both. Gateway-only rows take the name in `desktopExternalTitles`
+([`external.go`](../../internal/sessions/external.go)), before the
+recorded first prompt. Routing's `/api/gateway/session-titles` (`Titles`)
+names a chat whose CLI transcript is gone. [`CodexNames`](../../internal/sessions/codex_titles.go)
+is Codex's thread names with Orca's put in by the same order, and reads no
+session file: Routing's trace payload, its name refresh, the name-only API
+and the Usage Context page use it where they used `CodexTitles`. None of
+these grants resume or transcript capabilities. Verification:
+`TestOrcaTitlesNameItsChats`, `TestOrcaNameOver`,
+`TestOrcaTitlesReadARunningStore`, `TestOrcaTitlesWithoutAStore`,
+`TestOrcaTitleName`, `TestOrcaTitleNamesTheSessions`,
+`TestOrcaTitleWithoutTheCLIFile`, `TestOrcaTitlesRespectTheAgentRead`,
+`TestOrcaTitlesPathIsolationAndLastGood`, `TestOrcaTitlesNameGatewaySessions`,
+`TestCodexNamesWithOrca`, `TestOrcaTitleDBPath`; the API's two Codex name
+paths are held by `TestSessionTitlesPreferOrcaForCodex` in
+[`session_names_test.go`](../../internal/gui/session_names_test.go).
+
 A ZCode request names its session without the `sess_` prefix ZCode's
 database gives it, so `Titles` looks a `zcode:` key up under both and
 answers under the id asked for (#5195). Verification:
@@ -624,7 +689,9 @@ that take a session already listed (`TranscriptOf`, `ContentOf`,
 return `ErrNotRead`, so a cache from before a switch was turned off is
 read no further. So the Sessions page and list, stats, the overview, the
 call and trace indexes, Usage's agent-file calls and the Codex and Pi
-title readers all go through it.
+title readers all go through it. Orca's names are behind the same
+consent: each lookup asks it for Claude Code and Codex, and drops the
+names of one turned off.
 
 `SettleReads` decides once, for an install with no `SessionReads`: one
 that kept a sessions cache (`sessions.json`) or a call cache

@@ -247,6 +247,27 @@ func CodexTitles(ids []string) map[string]string {
 	}
 	return codexTitlesAt(codexTitleIndexPath(), ids)
 }
+
+// CodexNames are the names Codex threads go by, of those that have one in
+// Codex's index or Orca's store: the name the user gave a thread in Orca,
+// else Codex's thread name, else the one Orca made (orcaName.over). Like
+// CodexTitles, it reads no session file: the Routing page asks on every
+// trace.
+func CodexNames(ids []string) map[string]string {
+	out := CodexTitles(ids)
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			keys = append(keys, "codex:"+id)
+		}
+	}
+	for k, n := range orcaTitlesFor(keys) {
+		id := strings.TrimPrefix(k, "codex:")
+		out[id] = n.over(out[id])
+	}
+	return out
+}
+
 func codexTitlesAt(path string, ids []string) map[string]string {
 	out := make(map[string]string)
 	if len(ids) == 0 {

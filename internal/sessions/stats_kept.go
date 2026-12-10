@@ -30,6 +30,9 @@ var keptStats struct {
 	prices  map[string]*catalog.Price
 	titles  titleAnswers
 	desktop map[string]string
+	// orca is the generation of Orca's names the ranges were read with
+	// (orcaNamesGen): a chat renamed in Orca changes none of its files
+	orca uint64
 }
 
 // titleAnswers are the answers a titles func gave, to be asked again
@@ -94,11 +97,12 @@ func keptFileOf(f file) keptFile {
 // they weren't, what was kept is let go.
 func keptFor(files []file, today time.Time, names string, price func(string) *catalog.Price, titles func(string) string) bool {
 	k := &keptStats
-	same := k.ranges != nil && k.gen == cacheGeneration && k.today.Equal(today) && k.names == names &&
+	orca := orcaNamesGen()
+	same := k.ranges != nil && k.gen == cacheGeneration && k.today.Equal(today) && k.names == names && k.orca == orca &&
 		keptStill(k.files, files, k.prices, &k.titles, k.desktop, price, titles)
 	if !same {
 		forgetKeptStats()
-		k.files, k.today, k.gen, k.names = make([]keptFile, len(files)), today, cacheGeneration, names
+		k.files, k.today, k.gen, k.names, k.orca = make([]keptFile, len(files)), today, cacheGeneration, names, orca
 		for i, f := range files {
 			k.files[i] = keptFileOf(f)
 		}
