@@ -58,9 +58,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const sheet = page.locator("#addSheet");
         await sheet.locator(".kind b", { hasText: w.section }).waitFor();
         const row = sheet.locator('.tile[data-pick="Lemon"]');
-        // the plugin's own picture
-        const img = row.locator('.ic img[src="/api/icons/0123456789abcdef.svg"]');
+        // the plugin's own picture; src is relative since #8015, so the
+        // resolved address is compared
+        const img = row.locator(".ic img");
         await img.waitFor();
+        assert.equal(await img.evaluate((i) => i.src.slice(location.origin.length)), "/api/icons/0123456789abcdef.svg");
         await page.waitForFunction((e) => e.complete && e.naturalWidth > 0, await img.elementHandle());
 
         await row.click();
