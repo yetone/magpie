@@ -398,3 +398,30 @@ window.agentCompactFill = function (list, a, ids) {
   ownFieldsFold(list, a);
   if (a.fields.length) import("./agentwindow.js").then(() => agentWindowFill(list, a), () => {});
 };
+
+// drawCodexAsync: Codex's background compaction (#2490), Settings' row
+// and Codex's sheet's: [features.async_compaction] and its threshold,
+// written where magpie routes Codex (codex_async.go). app.js imports this
+// when it draws the row, out of the core script.
+window.drawCodexAsync = function (s) {
+  const setAsync = (body) => prefWrite(api("settings/codex-async-compact", body));
+  const asyncSegs = segs([["off", t("Off")], ["on", t("On")]], s.codexAsyncCompact ? "on" : "off", (v) => setAsync({ on: v === "on" }));
+  const asyncNum = input(s.codexAsyncCompactPercent ? s.codexAsyncCompactPercent + "%" : "", "65%");
+  asyncNum.className = "words compact-num";
+  asyncNum.hidden = !s.codexAsyncCompact;
+  asyncNum.title = t("Background compaction at");
+  asyncNum.setAttribute("aria-label", t("Background compaction at"));
+  asyncNum.onchange = () => {
+    const v = asyncNum.value.trim().replace(/\s*%$/, "");
+    const n = v === "" ? 0 : Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 100) return status(t("Background compaction at: {v} is not a percent from 1 to 100", { v: asyncNum.value.trim() }), "err");
+    setAsync({ on: true, percent: n });
+  };
+  const asyncRow = el("div", "compact-at");
+  asyncRow.append(asyncSegs, asyncNum);
+  // a Codex here before 0.163, or of no known version (codexAsyncHeld)
+  const held = s.codexAsyncCompact && s.codexAsyncHeld || [], box = el("div");
+  box.append(asyncRow);
+  if (held.length) box.append(el("div", "hint codex-async-held", codexHeld(held)));
+  $("#codexAsyncSegs").replaceChildren(box);
+};
