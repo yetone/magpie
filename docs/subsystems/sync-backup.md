@@ -758,7 +758,15 @@ switch that anyone with the file and the passphrase can use those accounts.
   memory, and a plugin that renews inside it with nothing stored (WorkBuddy
   under `client.auth.lock`) would spend it
   (`TestMovedSignInNeverRenewedHere`, `TestMoveWaitsForRenewal`,
-  `TestMoveNotWritten`). The file is envelope version 3, so a magpie before
+  `TestMoveNotWritten`). The list is written twice, then
+  `plugin-auth.moved.copy.json`, and a list that is there but doesn't
+  read is never taken for an empty one: `readMoved` reads the copy and,
+  with neither readable, fails the edit instead of writing over every
+  earlier move; host.js `movedTokens` reads the copy, then the last list
+  it read, and with none of them refuses every request until it reads
+  again. Only the list's absence means nothing moved (#9744,
+  `TestMovedListUnreadableIsNotEmpty`,
+  `TestMovedSignInTurnedAwayWhenListUnreadable`). The file is envelope version 3, so a magpie before
   it says to update rather than drop them unread. `RestoreSignIns` puts
   `Moved` in as any plugin sign-in, one renewed later here kept, and takes
   their tokens off the moved list, so the file imported on the computer it

@@ -875,25 +875,45 @@ function whileSigningIn(input, init) {
 // memory, and a plugin that renews inside it, finding no stored sign-in
 // under the renewal lock (WorkBuddy's), would spend the token the other
 // computer now holds; this is where that is stopped, whatever the plugin.
+//
+// A list that is there but doesn't read (damaged, edited by hand) is
+// never read as empty, which would let those tokens out (#9744): its copy
+// (plugin-auth.moved.copy.json, written after it) is read instead, then the
+// last list read here, and with none of them every request is refused
+// until it reads again. Only the list's absence means nothing moved.
 let movedSeen = null // {mtimeMs, size, ino, list}
+
+const movedUnknown = Symbol("moved list unreadable")
+
+function movedListAt(p) {
+  try {
+    const v = JSON.parse(fs.readFileSync(p, "utf8"))
+    if (!Array.isArray(v?.tokens)) return null
+    const ok = (t) => typeof t?.head === "string" && t.head && Number.isInteger(t.len) && t.len >= t.head.length && typeof t.sha === "string" && /^[0-9a-f]{64}$/.test(t.sha)
+    return v.tokens.every(ok) ? v.tokens : null
+  } catch {
+    return null
+  }
+}
 
 function movedTokens() {
   if (!authPath) return null
-  const p = path.join(path.dirname(authPath), "plugin-auth.moved.json")
+  const dir = path.dirname(authPath)
+  const p = path.join(dir, "plugin-auth.moved.json")
   let st
   try {
     st = fs.statSync(p)
-  } catch {
-    movedSeen = null
-    return null
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      movedSeen = null
+      return null
+    }
+    return movedSeen?.list ?? movedUnknown
   }
   const e = movedSeen
   if (e && e.mtimeMs === st.mtimeMs && e.size === st.size && e.ino === st.ino) return e.list
-  let list = []
-  try {
-    const v = JSON.parse(fs.readFileSync(p, "utf8"))
-    list = (Array.isArray(v?.tokens) ? v.tokens : []).filter((t) => typeof t?.head === "string" && t.head && Number.isInteger(t.len) && t.len >= t.head.length && typeof t.sha === "string")
-  } catch {}
+  const list = movedListAt(p) ?? movedListAt(path.join(dir, "plugin-auth.moved.copy.json"))
+  if (!list) return movedSeen?.list ?? movedUnknown
   movedSeen = { mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, list }
   return list
 }
@@ -911,6 +931,7 @@ function carriesMoved(text, list) {
 // body given whole (a string, form, or bytes up to 1 MiB).
 function movedIn(input, init) {
   const list = movedTokens()
+  if (list === movedUnknown) return list
   if (!list?.length) return false
   const parts = [input instanceof Request ? input.url : String(input?.href ?? input)]
   const add = (h) => {
@@ -938,7 +959,9 @@ function movedIn(input, init) {
 }
 
 globalThis.fetch = Object.assign(function fetch(input, init) {
-  if (movedIn(input, init)) return Promise.reject(new Error("this sign-in was moved to another computer and isn't used here any more"))
+  const moved = movedIn(input, init)
+  if (moved === movedUnknown) return Promise.reject(new Error("plugin-auth.moved.json, the list of sign-ins moved to another computer, can't be read, so no request is sent until it can: a moved sign-in used here would be lost on both computers"))
+  if (moved) return Promise.reject(new Error("this sign-in was moved to another computer and isn't used here any more"))
   ;[input, init] = unsaid(input, init)
   ;[input, init] = whileSigningIn(input, init)
   const r = reach.getStore()

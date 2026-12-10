@@ -425,6 +425,15 @@ func secretField(name string) bool {
 // this computer, which no request from here carries again.
 func MovedPath() string { return filepath.Join(filepath.Dir(AuthPath()), "plugin-auth.moved.json") }
 
+// movedCopyPath is a second copy of the moved list, written after it and
+// removed before it. A list that is there but doesn't read (damaged on
+// disk, edited by hand) is read from here, by readMoved and host.js
+// movedTokens alike, since reading it as empty would let a moved token be
+// spent here (#9744). Only the list's absence means nothing moved.
+func movedCopyPath() string {
+	return filepath.Join(filepath.Dir(AuthPath()), "plugin-auth.moved.copy.json")
+}
+
 // movedToken is one token, as host.js movedTokens finds it in a request:
 // its first characters, its length and its hash. The token itself isn't
 // kept: it is the other computer's now.
@@ -450,34 +459,63 @@ func movedOf(tok string) movedToken {
 	return movedToken{Head: tok[:min(movedHead, len(tok))], Len: len(tok), Sha: hex.EncodeToString(s[:])}
 }
 
+// readMoved reads the moved list. Not there is nothing moved; there but
+// not readable is its copy, and with neither readable an error, never an
+// empty list: an edit written over it would forget every earlier move.
 func readMoved() (movedFile, error) {
-	var f movedFile
-	b, err := os.ReadFile(MovedPath())
+	f, err := readMovedAt(MovedPath())
 	if errors.Is(err, fs.ErrNotExist) {
+		return movedFile{}, nil
+	}
+	if err == nil {
 		return f, nil
 	}
+	if c, cerr := readMovedAt(movedCopyPath()); cerr == nil {
+		return c, nil
+	}
+	return movedFile{}, fmt.Errorf("the list of sign-ins moved off this computer (%s) can't be read: %w", MovedPath(), err)
+}
+
+func readMovedAt(p string) (movedFile, error) {
+	b, err := os.ReadFile(p)
 	if err != nil {
-		return f, err
+		return movedFile{}, err
+	}
+	var f struct {
+		Tokens *[]movedToken `json:"tokens"`
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
-		return movedFile{}, nil // a file that doesn't read is written again
+		return movedFile{}, err
 	}
-	return f, nil
+	if f.Tokens == nil {
+		return movedFile{}, errors.New("no tokens list")
+	}
+	for _, t := range *f.Tokens {
+		if t.Head == "" || t.Len < len(t.Head) || len(t.Sha) != sha256.Size*2 {
+			return movedFile{}, errors.New("a token that isn't whole")
+		}
+	}
+	return movedFile{Tokens: *f.Tokens}, nil
 }
 
 func writeMoved(f movedFile) error {
 	if len(f.Tokens) == 0 {
-		err := os.Remove(MovedPath())
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		for _, p := range []string{movedCopyPath(), MovedPath()} {
+			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 		}
-		return err
+		return nil
 	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeWhole(MovedPath(), append(b, '\n'))
+	b = append(b, '\n')
+	if err := writeWhole(MovedPath(), b); err != nil {
+		return err
+	}
+	return writeWhole(movedCopyPath(), b)
 }
 
 // editMoved changes plugin-auth.moved.json under plugin-auth.json's lock.
