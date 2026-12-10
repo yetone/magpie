@@ -64,15 +64,16 @@ func inlineImageSize(src []byte) (w, h int, ok bool) {
 	if bytes.IndexByte(b64, '\\') >= 0 {
 		r = unescaped{r} // a JSON encoder's \/
 	}
+	r = base64.NewDecoder(base64.StdEncoding, r)
 	if ref, isRef := bytes.CutPrefix(b64, []byte(imageRef)); isRef {
-		// a picture a lean body kept apart (leanImages)
-		data, found := keptImageOf(string(ref))
+		// a picture a lean body kept apart (leanImages), as its bytes
+		data, found := keptImageBytes(string(ref))
 		if !found {
 			return 0, 0, false
 		}
-		r = strings.NewReader(data)
+		r = bytes.NewReader(data)
 	}
-	cfg, _, err := image.DecodeConfig(base64.NewDecoder(base64.StdEncoding, r))
+	cfg, _, err := image.DecodeConfig(r)
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return 0, 0, false
 	}

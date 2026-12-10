@@ -2,9 +2,9 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"hash/maphash"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -194,8 +194,8 @@ func TestKeptImagesGoWithTheirBodies(t *testing.T) {
 	kept := func(im string) bool {
 		keptImages.Lock()
 		defer keptImages.Unlock()
-		_, ok := keptImages.bySum[sha256.Sum256([]byte(im))]
-		return ok
+		e, ok := keptImages.bySum[maphash.Bytes(keptSeed, []byte(im))]
+		return ok && e.Value.(*keptImage).same([]byte(im))
 	}
 
 	var tr trace
