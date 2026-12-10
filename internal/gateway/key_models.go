@@ -797,12 +797,7 @@ func keyAccountsError(who access.Identity, model string) string {
 	if who.AgentOnly() {
 		return agentAccountsError(who, model)
 	}
-	also := ""
-	if who.Agent != "" {
-		// the key's accounts and the agent's share none
-		also = fmt.Sprintf(" %s is set to use %s alone (the provider's settings in magpie, Advanced, Accounts by agent).",
-			agentShown(who.Agent), access.AccountsShown(provider.AccountNames(), agentAccounts(who.Agent)))
-	}
+	also := keyAgentAlso(who)
 	if who.Group != "" {
 		msg := fmt.Sprintf("The routing group %q is held to some accounts, and none of the accounts or keys behind %s is one of them; it may use %s. Change the group's accounts in magpie's Routing page",
 			who.Group, model, keyAccountNames(who))
@@ -813,6 +808,86 @@ func keyAccountsError(who access.Identity, model string) string {
 	}
 	return fmt.Sprintf("The gateway key %q is not allowed to use the accounts behind %s: no account or key behind it is one the key may use; it may use %s. Change the key's accounts in magpie's Gateway page, or use an account it has.",
 		who.KeyName, model, keyAccountNames(who)) + also
+}
+
+// keyAgentAlso is what a key's 403 adds when the request's agent is set
+// to use some accounts alone too: the key's accounts and the agent's
+// share none.
+func keyAgentAlso(who access.Identity) string {
+	if who.Agent == "" {
+		return ""
+	}
+	return fmt.Sprintf(" %s is set to use %s alone (the provider's settings in magpie, Advanced, Accounts by agent).",
+		agentShown(who.Agent), access.AccountsShown(provider.AccountNames(), agentAccounts(who.Agent)))
+}
+
+// keyListsError is keyAccountsError when some of the accounts the key
+// (or its routing group, who.Group) may use are behind the model, left
+// out only as they don't serve it: the vendor's list for the account's
+// plan leaves it out, or the vendor refused it there lately (pl.unlisted
+// the hold kept), or the account's own list in magpie does
+// (Weighed.Barred). The accounts serving it are outside the key's, so
+// the 403 said no account behind the model was one the key may use, and
+// "it may use copilot/<account>" read as a contradiction: the account
+// was behind the model, its plan was what left the model out (#9749,
+// moooyo: a key held to one of two Copilot accounts, a model only the
+// other's plan lists). With none so, it is keyAccountsError
+// (groupBarredError for a group).
+func keyListsError(who access.Identity, model string, pl planned) string {
+	if who.AgentOnly() {
+		return agentAccountsError(who, model)
+	}
+	add := func(to []string, w Weighed) []string {
+		if name := strings.TrimSpace(w.Name + " " + w.shown()); !slices.Contains(to, name) {
+			to = append(to, name)
+		}
+		return to
+	}
+	var unlisted, barred, serving []string
+	pid := ""
+	for i := range pl.unlisted {
+		// the ones allowedCandidates kept: the key's, its group's members
+		if i < len(pl.unlistedW) {
+			unlisted = add(unlisted, pl.unlistedW[i])
+		}
+	}
+	for _, w := range pl.left {
+		switch {
+		case w.Held && w.HeldBy == who.Group:
+			serving = add(serving, w) // held by allowedCandidates
+		case w.Barred && who.AllowsAccount(w.barredAccount[0], w.barredAccount[1]):
+			barred = add(barred, w)
+			pid = cmp.Or(pid, w.Provider)
+		}
+	}
+	if len(unlisted) == 0 {
+		if who.Group != "" {
+			return groupBarredError(who, model, pl.left)
+		}
+		if len(barred) == 0 {
+			return keyAccountsError(who, model)
+		}
+	}
+	var why []string
+	if len(unlisted) > 0 {
+		why = append(why, fmt.Sprintf("%s doesn't serve %s on its plan: its provider's list of models for the account leaves it out, or the provider refused it there lately",
+			strings.Join(unlisted, ", "), model))
+	}
+	if len(barred) > 0 {
+		why = append(why, fmt.Sprintf("%s has its own list of models in magpie, which leaves out %s (add it in Providers → the account's Models, or with magpie provider account-models %s)",
+			strings.Join(barred, ", "), model, pid))
+	}
+	held := fmt.Sprintf("The gateway key %q is held to some accounts (%s)", who.KeyName, keyAccountNames(who))
+	change := "Change the key's accounts in magpie's Gateway page"
+	if who.Group != "" {
+		held = fmt.Sprintf("The routing group %q is held to some accounts (%s)", who.Group, keyAccountNames(who))
+		change = "Change the group's accounts in magpie's Routing page"
+	}
+	msg := held + ". Of those, " + strings.Join(why, "; and ") + "."
+	if len(serving) > 0 {
+		msg += fmt.Sprintf(" %s serves it, and isn't one of them.", strings.Join(serving, ", "))
+	}
+	return msg + " " + change + ", or use a model its accounts serve." + keyAgentAlso(who)
 }
 
 // groupBarredError is keyAccountsError for a routing group held to some

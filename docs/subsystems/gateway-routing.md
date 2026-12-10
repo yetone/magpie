@@ -1202,6 +1202,19 @@ used only on the accounts it names, one it doesn't name on every account.
   `groupMay`, set on a Barred row that passed the hold in `planLevel`;
   #8603, fobenshidao86). A Barred account outside the group isn't named.
   `TestGroupAccountModelListRefusal`, `TestGroupAccountOutsideListNotNamed`.
+- A plain gateway key's 403 names its accounts' lists too
+  (`keyListsError`, which every held 403 of `serve` goes through): an
+  account the key may use that is behind the model but whose own list
+  leaves the model out, the vendor's for its plan (an Unlisted row the
+  hold kept, `pl.unlistedW`) or the user's in magpie (Barred), and the
+  accounts that serve it (the Held rows `allowedCandidates` made). Before,
+  a key held to one of two Copilot accounts, asking a model only the
+  other's plan lists, read "no account or key behind it is one the key may
+  use; it may use copilot/<account>", which named the very account that
+  was behind the model (#9749, moooyo). With no such row the 403 is
+  `keyAccountsError`'s, or `groupBarredError`'s for a group.
+  `TestKeyHeldAwayFromTheModelsAccountNamesItsPlan`,
+  `TestKeyHeldToAnAccountWhoseMagpieListLeavesTheModelOut`.
 - `provider.SaveGroup` resolves each entry (`cleanGroupAccounts`,
   `provider.ResolveAccount`): an account named by the name it is shown by is
   kept as its stable id, duplicates collapse, and a new unknown provider or

@@ -106,7 +106,11 @@ func TestGatewayKeyAccountsHoldAKey(t *testing.T) {
 	}
 	json.Unmarshal([]byte(body), &e)
 	if code != 403 || e.Error.Type != "permission_error" || !strings.Contains(e.Error.Message, `"Held"`) ||
-		!strings.Contains(e.Error.Message, "is not allowed to use the accounts behind") || !strings.Contains(e.Error.Message, "codex/me@example.com") {
+		!strings.Contains(e.Error.Message, "codex/me@example.com") ||
+		// me is behind the model, barred by its own list: that list is
+		// named, and spare as the account serving it (#9749)
+		!strings.Contains(e.Error.Message, "me@example.com has its own list of models in magpie, which leaves out codex/gpt-5.5") ||
+		!strings.Contains(e.Error.Message, "spare@example.com serves it") {
 		t.Fatalf("every account held out: %d %s", code, body)
 	}
 	if len(*heads) != 0 {
