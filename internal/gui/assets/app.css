@@ -6505,3 +6505,8 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 :where(html[data-fonts]) .relay-line.mono { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .relay-line.err, .relay-part.err { color: var(--red); }
 .relay-wait { font-size: 12px; }
+/* Add another Claude Code: the name after the folder's fixed start (claudefolder.js) */
+.claude-folder-ask .lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); }
+.claude-folder-name { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.claude-folder-name > input { flex: 1; min-width: 0; }
+.claude-folder-name > span { flex: none; font: 12px var(--code-font, var(--code)); color: var(--muted); }

@@ -514,6 +514,9 @@ type Agent struct {
 	// copilot launcher, #3269), which detection and the CLI's lookup are
 	// not to take for the agent.
 	binNot func(bin string) bool
+	// claudeFolder, for a Claude Code config folder's row, is its folder
+	// and the claude program it starts with (ClaudeFolder).
+	claudeFolder func() (dir, bin string)
 }
 
 // ownBin is where the agent's own command is: the first of Bin's

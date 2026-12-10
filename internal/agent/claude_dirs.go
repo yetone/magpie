@@ -10,6 +10,7 @@ package agent
 // was found.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,8 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/desktopiso"
 	"github.com/yetone/magpie/internal/dirent"
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // claudeDirName is the part of a folder's name after ".claude" as a row's
@@ -69,8 +72,23 @@ func claudeDirAgents(home string) []*Agent {
 			a.Name = "Claude Code · " + desktopiso.Name
 		}
 		// the claude row keeps the command, the names and the requests
+		bin, not := a.Bin, a.binNot
 		a.Aliases, a.UA, a.Bin = nil, nil, ""
 		a.detect = func() bool { return claudeDirIsClaude(dir) }
+		// started as the claude row's program on this folder; the isolated
+		// Desktop's folder is its app's to run
+		if dir != desktopIsolatedClaudeDir(home) {
+			a.claudeFolder = func() (string, string) {
+				found := binPast(binAt(bin), bin, not)
+				if found == "" {
+					return "", ""
+				}
+				if p, err := proc.LookPath(bin); err == nil && p == found {
+					found = bin
+				}
+				return dir, found
+			}
+		}
 		out = append(out, a)
 	}
 	return out
@@ -105,4 +123,96 @@ func claudeDirsIn(home string) ([]string, map[string]string) {
 	}
 	sort.Strings(names)
 	return names, byName
+}
+
+// ClaudeFolder is how a Claude Code config folder's row (claude#<name>)
+// starts: its folder, for CLAUDE_CONFIG_DIR, and the claude program the
+// claude row runs, "claude" when that is the one PATH finds. Both "" for
+// every other row (the claude row, the isolated Claude Desktop's folder,
+// which its app runs) and with no claude found.
+func (a *Agent) ClaudeFolder() (dir, bin string) {
+	if a.claudeFolder == nil || a.WSL != "" {
+		return "", ""
+	}
+	return a.claudeFolder()
+}
+
+// The answers NewClaudeFolder refuses a name with, in words the window
+// translates.
+var (
+	ErrClaudeFolderName      = errors.New("Use lowercase letters, digits, - and _")
+	ErrClaudeFolderTaken     = errors.New("That name is taken")
+	ErrClaudeFolderNotClaude = errors.New("That folder is already there and isn't Claude Code's")
+)
+
+// claudeFolderName is a name NewClaudeFolder takes: what claudeDirName
+// reads back from ~/.claude-<name> unchanged.
+var claudeFolderName = lazyre.New(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// NewClaudeFolder makes another Claude Code config folder, ~/.claude-<name>
+// (FremontDango on Discord: several Claude Code instances from magpie), so
+// its row, claude#<name>, is listed at once: the folder and an empty
+// settings.json, the file claudeDirIsClaude knows it by. Nothing of the
+// user's ~/.claude is copied or linked: a folder's sign-in, settings and
+// key are its own, and a linked settings.json would be the claude row's
+// file, written for both. It answers the row's id, and created false when
+// the folder is a Claude Code's already (its row is there). A name that
+// is no row's name, a row magpie keeps for itself, or a folder of another
+// program's is refused.
+func NewClaudeFolder(name string) (id string, created bool, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false, err
+	}
+	return newClaudeFolderIn(home, name)
+}
+
+func newClaudeFolderIn(home, name string) (string, bool, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	base := ".claude-" + name
+	dir := filepath.Join(home, base)
+	// default is ~/.claude's row while CLAUDE_CONFIG_DIR names another,
+	// launch is claude-magpie's, and the isolated Desktop's folder is its
+	// app's
+	if name == "default" || name == "launch" || dir == desktopIsolatedClaudeDir(home) {
+		return "", false, ErrClaudeFolderTaken
+	}
+	if !claudeFolderName.MatchString(name) || claudeDirName(base) != name {
+		return "", false, ErrClaudeFolderName
+	}
+	if filepath.Clean(appdir.ClaudeDirIn(home)) == dir {
+		return "claude", false, nil
+	}
+	// a folder already read as this row, by this spelling or another
+	// (.claude_work is claude#work too)
+	if _, byName := claudeDirsIn(home); byName[name] != "" {
+		return "claude#" + name, false, nil
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		if claudeDirIsClaude(dir) {
+			// another spelling's row has the name (.claude_work beside it)
+			return "", false, ErrClaudeFolderTaken
+		}
+		return "", false, ErrClaudeFolderNotClaude
+	} else if !os.IsNotExist(err) {
+		return "", false, err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		if os.IsExist(err) {
+			return "", false, ErrClaudeFolderNotClaude
+		}
+		return "", false, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "settings.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, err = f.WriteString("{}\n")
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", false, err
+	}
+	return "claude#" + name, true, nil
 }

@@ -1422,6 +1422,10 @@ func agentLine(a *agent.Agent, launch, goos string) string {
 	if launch != "" {
 		return launch
 	}
+	if dir, bin := a.ClaudeFolder(); dir != "" {
+		home, _ := os.UserHomeDir()
+		return claudeFolderLine(dir, bin, home, goos)
+	}
 	if bin := a.BinPath(); bin != "" {
 		if goos == "windows" {
 			return "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
@@ -1430,6 +1434,45 @@ func agentLine(a *agent.Agent, launch, goos string) string {
 	}
 	return ""
 }
+
+// claudeFolderLine starts claude, bin, on the Claude Code config folder
+// dir, as the user would type it in goos's terminal: the folder under
+// the home folder by ~ (POSIX) or $HOME (PowerShell), any other quoted,
+// and bin as it is when it is a plain name.
+func claudeFolderLine(dir, bin, home, goos string) string {
+	if goos == "windows" {
+		at := "'" + strings.ReplaceAll(dir, "'", "''") + "'"
+		if rel, ok := underHome(dir, home, `\`); ok {
+			at = `"$HOME\` + rel + `"`
+		}
+		run := bin
+		if !plainBin.MatchString(bin) {
+			run = "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
+		}
+		return "$env:CLAUDE_CONFIG_DIR=" + at + "; " + run
+	}
+	at := shellQuote(dir)
+	if rel, ok := underHome(dir, home, "/"); ok {
+		at = "~/" + rel
+	}
+	if !plainBin.MatchString(bin) {
+		bin = shellQuote(bin)
+	}
+	return "CLAUDE_CONFIG_DIR=" + at + " " + bin
+}
+
+// underHome is dir's name in home when dir is a folder right in it whose
+// name needs no quoting, sep the system's separator.
+func underHome(dir, home, sep string) (string, bool) {
+	if home == "" || !strings.HasPrefix(dir, strings.TrimSuffix(home, sep)+sep) {
+		return "", false
+	}
+	rel := dir[len(strings.TrimSuffix(home, sep)+sep):]
+	return rel, plainName.MatchString(rel)
+}
+
+// plainName is a file name every shell takes unquoted, after ~/ too.
+var plainName = lazyre.New(`^[A-Za-z0-9._-]+$`)
 
 // plainBin is a program name a distro's shell takes as it is.
 var plainBin = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)

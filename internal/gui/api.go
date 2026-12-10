@@ -385,6 +385,8 @@ type stateJSON struct {
 	// Connected is how the 「接入」 switch chose the model the agent starts
 	// on, in the answer to agents/connect (agent.Connection)
 	Connected *agent.Connection `json:"connected,omitempty"`
+	// Added is the row agents/claude-folder made or found, to show
+	Added string `json:"added,omitempty"`
 	// CLIBehind is the terminal's magpie command, told to the user when
 	// it's a copied file rather than the installer's link: a copy can't
 	// follow updates (#531's lesson). "" when it's the link or absent, or
@@ -1943,6 +1945,42 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		writeJSON(rw, state())
+	})
+	// another Claude Code: a config folder of its own, ~/.claude-<name>,
+	// listed as its own row (claude#<name>). A new one is connected as the
+	// claude row is, so it starts on magpie as Claude Code does here; one
+	// already there is left as the user has it.
+	mux.HandleFunc("POST /api/agents/claude-folder", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Name string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		id, created, err := agent.NewClaudeFolder(in.Name)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		var how *agent.Connection
+		if created {
+			a, err := agent.Find(id)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if main, err := agent.Find("claude"); err == nil && main.Wired() {
+				c, err := a.ConnectHow()
+				if err != nil {
+					fail(rw, err)
+					return
+				}
+				how = &c
+				resumeOnWire(a)
+			}
+		}
+		s := state()
+		s.Connected, s.Added = how, id
+		writeJSON(rw, s)
 	})
 	mux.HandleFunc("POST /api/agents/{action}/{id}", func(rw http.ResponseWriter, r *http.Request) {
 		a, err := agent.Find(r.PathValue("id"))
