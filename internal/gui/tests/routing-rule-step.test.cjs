@@ -352,6 +352,7 @@ async function open(t, engine, lang, width, route) {
 }
 
 const text = (page) => page.evaluate(() => document.documentElement.innerText);
+const LINE_WAIT = 30000;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const kind of Object.keys(routes)) {
@@ -360,9 +361,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         test(`${engine} ${lang} ${width}px: ${kind} says why`, async (t) => {
           const { page, errors } = await open(t, engine, lang, width, routes[kind]());
           const want = words[kind][lang];
-          await page.waitForFunction((ws) => ws.every((s) => document.documentElement.innerText.includes(s)), want).catch(() => {});
+          // the line comes after the trace, the app's state and a frame: on a
+          // loaded machine that took past the page's 5s (#9292), so the wait
+          // has its own room, and a line still missing says it was waited for
+          const late = await page.waitForFunction((ws) => ws.every((s) => document.documentElement.innerText.includes(s)), want, { timeout: LINE_WAIT })
+            .then(() => "", () => ` after ${LINE_WAIT / 1000}s`);
           const said = await text(page);
-          for (const w of want) assert(said.includes(w), `${JSON.stringify(w)} not told: ${said.slice(0, 3000)}`);
+          for (const w of want) assert(said.includes(w), `${JSON.stringify(w)} not told${late}: ${said.slice(0, 3000)}`);
           const no = absent[kind]?.[lang];
           if (no) assert(!said.includes(no), `${JSON.stringify(no)} told: ${said.slice(0, 3000)}`);
           assert(!/\{(turn|from|why|depth|n|m|use|when|who|stay|move|steps|group)\}/.test(said), "no placeholder left");
