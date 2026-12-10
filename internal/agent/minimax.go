@@ -129,8 +129,7 @@ func miniMaxAt(at place, dir string) *Agent {
 	// page leaves it connected, as Kimi Code (yingxianyu on X: a pick of
 	// the user's own turned Kimi Code's switch off by itself)
 	joined := func() bool {
-		_, ok := edit.GetYAMLText(path, mcodeEntry)
-		return ok && get(mcodeEntry+".enabled") != "false"
+		return edit.HasYAML(path, mcodeEntry) && get(mcodeEntry+".enabled") != "false"
 	}
 	return atomic(&Agent{
 		ID: "minimax-code", Name: "MiniMax Code", Icon: "minimax-color", Aliases: []string{"mcode"}, Spelled: prefixed,
@@ -147,7 +146,7 @@ func miniMaxAt(at place, dir string) *Agent {
 			return dropEntry()
 		},
 		Sync: func() error {
-			if _, ok := edit.GetYAMLText(path, mcodeEntry); !ok {
+			if !edit.HasYAML(path, mcodeEntry) {
 				return nil
 			}
 			return writeMiniMaxEntry(path)
@@ -174,7 +173,7 @@ func miniMaxAt(at place, dir string) *Agent {
 			if !onMagpie() {
 				return ""
 			}
-			if _, ok := edit.GetYAMLText(path, mcodeEntry); !ok {
+			if !edit.HasYAML(path, mcodeEntry) {
 				return "MiniMax Code's " + mcodeEntry + " (config.yaml) is gone, so it no longer reaches magpie"
 			}
 			if get(mcodeEntry+".enabled") == "false" {

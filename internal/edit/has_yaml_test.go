@@ -1,0 +1,72 @@
+package edit
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// ompModels is a models.yml like omp's with magpie's entry: a live one
+// was 164 KB with 437 models.
+func ompModels(n int) string {
+	var b strings.Builder
+	b.WriteString("# omp models\nproviders:\n  magpie:\n    baseUrl: http://127.0.0.1:3425/v1\n    api: openai-responses\n    apiKey: magpie\n    models:\n")
+	for i := range n {
+		fmt.Fprintf(&b, "      - id: vendor-%d/some-model-name-%d\n        name: Some Model Name %d\n        api: openai-completions\n        reasoning: true\n        thinking:\n          levels: [low, medium, high]\n        contextWindow: 200000\n        maxTokens: 64000\n        input: [text, image]\n        cost: {input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75}\n", i, i, i)
+	}
+	b.WriteString("  other:\n    baseUrl: https://example.invalid\n    list: [a, b]\n")
+	return b.String()
+}
+
+// HasYAML answers as GetYAMLText's ok does, for every kind of path and
+// file, and writes nothing out to answer.
+func TestHasYAMLAsGetYAMLText(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"omp":     ompModels(437),
+		"empty":   "",
+		"list":    "- a\n- b\n",
+		"broken":  "a: [\n",
+		"scalars": "a: 1\nb: ~\nc: \"\"\nd: {}\ne: []\n",
+	}
+	paths := []string{"providers", "providers.magpie", "providers.magpie.models", "providers.magpie.api",
+		"providers.magpie.nope", "providers.other.list", "providers.nope", "nope", "", "a", "b", "c", "d", "e",
+		"a.x", "providers.magpie.models.0", "providers..magpie"}
+	for name, text := range files {
+		p := filepath.Join(dir, name+".yml")
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range paths {
+			_, want := GetYAMLText(p, k)
+			if got := HasYAML(p, k); got != want {
+				t.Errorf("%s: HasYAML(%q) = %v, GetYAMLText's ok %v", name, k, got, want)
+			}
+		}
+	}
+	for _, k := range paths {
+		missing := filepath.Join(dir, "missing.yml")
+		if _, want := GetYAMLText(missing, k); HasYAML(missing, k) != want {
+			t.Errorf("missing file: HasYAML(%q) != GetYAMLText's ok", k)
+		}
+	}
+	p := filepath.Join(dir, "omp.yml")
+	if !HasYAML(p, "providers.magpie") || HasYAML(p, "providers.magpi") {
+		t.Fatal("magpie's entry not told apart")
+	}
+	text, _ := GetYAMLText(p, "providers.magpie")
+	allocs := testing.AllocsPerRun(20, func() { HasYAML(p, "providers.magpie") })
+	got := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			HasYAML(p, "providers.magpie")
+		}
+	})
+	t.Logf("magpie's entry is %d B as YAML; HasYAML: %.0f allocations, %d B", len(text), allocs, got.AllocedBytesPerOp())
+	// the key path's split and the file's look, never the entry written out
+	if got.AllocedBytesPerOp() > 4<<10 {
+		t.Errorf("HasYAML allocated %d B for an entry of %d B: written out", got.AllocedBytesPerOp(), len(text))
+	}
+}

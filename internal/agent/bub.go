@@ -93,7 +93,7 @@ func bubAt(at place) *Agent {
 	keyEntry := at.key("bub:" + path + ":entry")
 	key := func() string { return agentKeyAt(bubID, at.gw()) }
 	get := func(k string) string { v, _ := edit.GetYAML(path, k); return v }
-	entry := func() bool { _, ok := edit.GetYAMLText(path, bubEntry); return ok }
+	entry := func() bool { return edit.HasYAML(path, bubEntry) }
 	// ours: Bub runs a model through magpie's entry
 	ours := func() bool {
 		_, ok := bubRef(get("model"))

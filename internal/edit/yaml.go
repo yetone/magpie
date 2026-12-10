@@ -88,6 +88,18 @@ func GetYAMLText(path, keyPath string) (string, bool) {
 	return strings.TrimSuffix(string(b), "\n"), true
 }
 
+// HasYAML says whether a key path is in a YAML file, as GetYAMLText's ok
+// says it, without writing the value out: a look for whether magpie's
+// entry is there wrote omp's whole models.yml (164 KB, 437 models) as
+// YAML again on every poll.
+func HasYAML(path, keyPath string) bool {
+	root, err := filememo.Read("yaml text root", path, parseYAMLRoot)
+	if err != nil || root == nil {
+		return false
+	}
+	return lookupYAML(root, strings.Split(keyPath, ".")) != nil
+}
+
 // YAMLText, as a KV's value, is set as the YAML it reads as rather than as
 // a string: a list read with GetYAMLText goes back written as it was.
 type YAMLText string

@@ -1015,7 +1015,7 @@ func hermesKept(at place, path, name string, e hermesProviderEntry) any {
 	e.APIKey = hermesKeptKey(at, path, name, e.APIKey)
 	// Default a missing discovery setting only, keeping the user's value
 	// through yamlKept, including Hermes's string spellings
-	if _, ok := edit.GetYAMLText(path, "providers."+name+".discover_models"); ok {
+	if edit.HasYAML(path, "providers."+name+".discover_models") {
 		e.DiscoverModels = nil
 	}
 	if n, ok := edit.GetYAML(path, "providers."+name+".name"); ok && strings.TrimSpace(n) != "" {
