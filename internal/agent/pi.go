@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Pi's enabledModels (settings.json) is its Ctrl+P cycle and /scoped-models
@@ -129,14 +131,25 @@ func piOffered(agentID, model string) []string {
 var builtOffered stampedLists[string]
 
 // piOfferedNow is piOffered built afresh, for ref, the model's id without
-// magpie's provider.
+// magpie's provider: from its own entry alone, with the levels, APIs and
+// whether it thinks that its entry in the agent's list has (buildModels),
+// which is all piSupported reads. The whole list it was found in was built
+// for it, every model's name, price and Vision's ranking: 74 MB of the 452
+// MB a live magpie allocated in five minutes of the window's polls.
 func piOfferedNow(agentID, ref string) []string {
-	for _, m := range sharedModels(agentID) {
-		if m.ID == ref {
-			return piSupported(piModelJSON(piAsked(agentID, m), "", true))
-		}
+	defer provider.Hold()()
+	e, ok := provider.ShownEntry(agentID, ref)
+	if !ok {
+		return nil
 	}
-	return nil
+	find := provider.FoundOnce(provider.GroupFinder())
+	members := func(id string) []provider.Member {
+		_, ms, _ := find(id)
+		return ms
+	}
+	m := catalog.Model{ID: e.ID, Efforts: entryEfforts(agentID, e), Reasoning: e.Thinks()}
+	m.APIs, _ = entryAPIs(agentID, e, members)
+	return piSupported(piModelJSON(piAsked(agentID, m), "", true))
 }
 
 // piSupported are the thinking levels Pi offers for a models.json entry, as

@@ -418,12 +418,7 @@ func buildModels(agent string) []catalog.Model {
 	// one heading, keyed by the first of them (Kanade_01022 on X)
 	headingKey := map[string]string{}
 	for i, e := range shown {
-		efforts := e.Efforts
-		if agent == "codex" {
-			// the levels Codex's picker offers, a model magpie has no
-			// word on included (provider.CodexEfforts)
-			efforts = provider.CodexEfforts(e)
-		}
+		efforts := entryEfforts(agent, e)
 		// the kinds the model's source listed (a video, say), which an
 		// agent that can send them is told of (zcodeInputs, #5098)
 		inputs, outputs := e.Modalities()
@@ -464,22 +459,8 @@ func buildModels(agent string) []catalog.Model {
 			m.ImageInput = &yes
 		}
 		// APIs is the preferred client protocol, preserving the vendor's
-		// own content where possible. A group's members may differ, so a
-		// group has Responses when one member is best there and every
-		// other takes it as it is too (provider.GroupAPI; #1594,
-		// ObsidianArch02): Pi, omp, droid and dsh then ask it there, and a
-		// GPT group's tool-call arguments stream as the member sends them
-		// instead of being held for a Chat answer
-		if e.Group == "" {
-			m.APIs = modelAPIs(e.Provider, e.Model)
-		} else if api := provider.GroupAPI(members(e.ID)); api != "" {
-			m.APIs = []string{string(api)}
-		} else if agent == "dsh" || agent == dsbotID {
-			// dsh has a route per API, so a group every member of which
-			// is best on Messages or Gemini's goes on that route, as
-			// each member alone would (01huadalang on Discord)
-			m.APIs, m.AsksAdaptively = dshGroupAPIs(members(e.ID))
-		}
+		// own content where possible (entryAPIs)
+		m.APIs, m.AsksAdaptively = entryAPIs(agent, e, members)
 		// the service tiers Codex is offered on it, as the gateway's own
 		// lists offer them: Fast in the Codex CLI magpie writes
 		// magpie-models.json for (#1530)
@@ -513,6 +494,38 @@ func buildModels(agent string) []catalog.Model {
 		out = append(out, m)
 	}
 	return out
+}
+
+// entryEfforts are e's levels in agent's list.
+func entryEfforts(agent string, e provider.Entry) []string {
+	if agent == "codex" {
+		// the levels Codex's picker offers, a model magpie has no word
+		// on included (provider.CodexEfforts)
+		return provider.CodexEfforts(e)
+	}
+	return e.Efforts
+}
+
+// entryAPIs are e's APIs in agent's list (catalog.Model.APIs), and for
+// dsh whether it asks adaptively. A group's members may differ, so a
+// group has Responses when one member is best there and every other takes
+// it as it is too (provider.GroupAPI; #1594, ObsidianArch02): Pi, omp,
+// droid and dsh then ask it there, and a GPT group's tool-call arguments
+// stream as the member sends them instead of being held for a Chat answer.
+func entryAPIs(agent string, e provider.Entry, members func(string) []provider.Member) ([]string, bool) {
+	if e.Group == "" {
+		return modelAPIs(e.Provider, e.Model), false
+	}
+	if api := provider.GroupAPI(members(e.ID)); api != "" {
+		return []string{string(api)}, false
+	}
+	if agent == "dsh" || agent == dsbotID {
+		// dsh has a route per API, so a group every member of which is
+		// best on Messages or Gemini's goes on that route, as each member
+		// alone would (01huadalang on Discord)
+		return dshGroupAPIs(members(e.ID))
+	}
+	return nil, false
 }
 
 // modelAPIs are a model's APIs in an agent's list (catalog.Model.APIs):
