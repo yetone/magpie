@@ -156,13 +156,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ring = await pcards.first().locator(".pq-ring").nth(1).getAttribute("title");
       assert(ring.includes("Claude Opus 4.6 (Thinking)") && ring.includes("Claude Sonnet 4.6"), "the ring's tooltip lists its models: " + ring);
 
-      // the provider's accounts: Gemini and Claude on each row
+      // the provider's accounts: every family on each row, as the row draws
+      // every window
       const prov = await open("accounts", "http://magpie.test/?view=providers", { width: 900, height: 700 });
       await prov.locator(".row.provider", { hasText: "Antigravity" }).click();
       await prov.locator(".accts .acc .aq-w").first().waitFor();
       for (const user of ["ada@example.com", "bob@example.com"]) {
         const row = prov.locator(".accts .acc", { hasText: user });
-        assert.deepEqual(await row.locator(".aq-n").allTextContents(), ["Gemini", "Claude"], user);
+        assert.deepEqual(await row.locator(".aq-n").allTextContents(), ["Gemini", "Claude", "GPT-OSS"], user);
       }
       const aq = await prov.locator(".accts .acc", { hasText: "bob@example.com" }).locator(".aq-w").nth(1).getAttribute("title");
       assert(aq.includes("Claude Opus 4.6 (Thinking)"), "the meter's tooltip lists its models: " + aq);
