@@ -14475,7 +14475,7 @@ function addRow(say, go, glyph = PLUS) {
 }
 function accountCapOf(p, user) { return p?.accountCaps?.[String(user).toLowerCase()] || 0; }
 // A window's own cap (provider.AccountWindowCaps, willz on Discord), by
-// capId: 1–99, 100 for none, 0 when it follows the account's.
+// capId: 0.1–99.9, 100 for none, 0 when it follows the account's.
 function windowOwnCapOf(p, user, w) {
   return (w?.capId && p?.accountWindowCaps?.[String(user).toLowerCase()]?.[w.capId]) || 0;
 }
@@ -14492,6 +14492,9 @@ function windowCapOf(p, user, w) {
   if (own) return own >= 100 ? 0 : own;
   return w?.ownCap ? 0 : accountCapOf(p, user);
 }
+// capNum: a cap as shown, its one decimal kept (99.9, dzxx on Discord); one
+// an amount makes (a third of a window) whole, rounded up if up
+const capNum = (v, up) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9 ? Math.round(v * 10) / 10 : up ? Math.ceil(v) : Math.round(v);
 // capHeldOf: the fullest window at its cap, its cap and renewal, or null
 function capHeldOf(q, capFor) {
   if (!q || q.error || !q.windows?.length) return null;
@@ -14511,7 +14514,7 @@ function capHeldOf(q, capFor) {
     if (!r) h.unknown = true; else h.back = Math.max(h.back, r);
   }
   const h = all.n ? all : some.n ? some : null;
-  return h && { used: h.used, cap: Math.ceil(h.cap), back: h.unknown ? 0 : h.back, all: h === all, some: some.names };
+  return h && { used: h.used, cap: capNum(h.cap, 1), back: h.unknown ? 0 : h.back, all: h === all, some: some.names };
 }
 // directNote: why the cap can't stop an agent signed in itself
 function directNote(agent) {
@@ -14545,17 +14548,18 @@ function capHeldNote(held, cap, several, direct, fallsBack) {
 function capMark(track, w, cap) {
   if (!cap || !w.capped) return;
   const mk = el("span", "aq-cap");
-  mk.style.left = (quotaLeft ? 100 - cap : cap) + "%";
-  mk.title = t("Usage cap {n}%", { n: Math.round(cap) });
+  mk.style.left = (quotaLeft ? capNum(100 - cap) : cap) + "%";
+  mk.title = t("Usage cap {n}%", { n: capNum(cap) });
   track.classList.add("capped");
   track.append(mk);
 }
-// a number typed in a pill: Enter or blur saves, Escape keeps
-const capOf = (v) => { v = parseInt(v.replace("%", ""), 10); return v >= 1 && v <= 99 ? v : null; };
+// a number typed in a pill: Enter or blur saves, Escape keeps. A cap is
+// 0.1–99.9, one decimal place at most, "," taken for "."
+const capOf = (v) => /^(\d+(\.\d)?|\.\d)$/.test(v = v.replace(/[\s%]/g, "").replace(",", ".")) && v >= 0.1 && v <= 99.9 ? +v : null;
 function pillNumber(at, val, ph, cls, label, parse, bad, own, set) {
   const i = input(val, ph, "text");
   i.className = "rename-in " + cls;
-  i.inputMode = "numeric";
+  i.inputMode = "decimal";
   i.setAttribute("aria-label", label);
   let done = false;
   const finish = (save) => {
@@ -14597,7 +14601,7 @@ function windowCapMeter(m, p, user, w) {
     v === 0 && !w.ownCap ? t("{window} of {who} follows the account's cap", { window: name, who: refShown(p, user) })
       : !(v % 100) ? t("{window} of {who} has no cap", { window: name, who: refShown(p, user) })
       : t("{who} stops at {n}% of {window}", { who: refShown(p, user), n: v, window: name }));
-  const other = () => pillNumber(b, own && own < 100 ? String(own) : "", "1–99", "acap-in", t("Cap for {window}, in percent", { window: name }), capOf, t("A cap is a share from 1% to 99%"), own, set);
+  const other = () => pillNumber(b, own && own < 100 ? String(own) : "", "0.1–99.9", "acap-in", t("Cap for {window}, in percent", { window: name }), capOf, t("A cap is a share from 0.1% to 99.9%, one decimal place at most"), own, set);
   const setAmount = (v) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, amount: v },
     t("{who} stops at {n} of {window}", { who: refShown(p, user), n: amountText(v), window: name }));
   const amountOf = (v) => { v = Number(v.replace(/[\s,]/g, "")); return v > 0 && Number.isFinite(v) ? v : null; };
@@ -14612,7 +14616,7 @@ function windowCapMeter(m, p, user, w) {
       { v: w.ownCap ? 0 : 100, name: "No cap on this window", note: "Use this window to 100%" },
     ];
     for (const n of shares) opts.push({ v: n, name: n + "%", note: "", literalName: true });
-    opts.push({ v: -1, name: "Other…", note: "A share of your own, 1–99%" });
+    opts.push({ v: -1, name: "Other…", note: "A share of your own, 0.1–99.9%" });
     if (unit) opts.push({ v: -2, name: t("Amount…"), note: amount ? amountText(amount) : t("At most this much {unit}", { unit }), literalName: true });
     openProtoMenu(b, opts, amount ? -2 : w.ownCap ? own % 100 : own, (v) => {
       if (v === -1) return other();
@@ -14638,14 +14642,14 @@ function accountCapPill(p, user, cap, direct, forKey, claudeCode) {
   const set = (v) => accountAction("provider/accountcap", { id: p.id, account: user, cap: v },
     v ? t("{who} stops at {n}% of each window", { who: refShown(p, user), n: v }) : t("{who} has no usage cap", { who: refShown(p, user) }));
   // a share of the user's own, typed where the pill was
-  const other = () => pillNumber(pill, cap ? String(cap) : "", "1–99", "acap-in", t("Usage cap, in percent"), capOf, t("A cap is a share from 1% to 99%"), cap, set);
+  const other = () => pillNumber(pill, cap ? String(cap) : "", "0.1–99.9", "acap-in", t("Usage cap, in percent"), capOf, t("A cap is a share from 0.1% to 99.9%, one decimal place at most"), cap, set);
   pill.onclick = (e) => {
     e.stopPropagation();
     if (pill.classList.contains("open")) return closeProtoMenu();
     const shares = CAP_SHARES.includes(cap) || !cap ? CAP_SHARES : [...CAP_SHARES, cap].sort((a, b) => a - b);
     const opts = [{ v: 0, name: "No cap", note: "Use each window to 100%" }];
     for (const n of shares) opts.push({ v: n, name: n + "%", note: "", literalName: true });
-    opts.push({ v: -1, name: "Other…", note: "A share of your own, 1–99%" });
+    opts.push({ v: -1, name: "Other…", note: "A share of your own, 0.1–99.9%" });
     openProtoMenu(pill, opts, cap, (v) => {
       if (v === -1) return other();
       if (v !== cap) set(v);

@@ -105,7 +105,7 @@ type KeySpend struct {
 // counts, still go to the key (xzhih on X, #7773).
 type KeyCapState struct {
 	Used float64   `json:"used"`
-	Cap  int       `json:"cap"`
+	Cap  float64   `json:"cap"`
 	Back time.Time `json:"back,omitzero"`
 	Free []string  `json:"free,omitempty"`
 }
@@ -844,6 +844,8 @@ func ReplaceKey(id, keyRef, key string) (was, now string, err error) {
 	moveKeyed(p.KeySpendCaps, keyRef, now)
 	moveKeyed(p.AccountCaps, keyRef, now)
 	moveKeyed(p.AccountWindowCaps, keyRef, now)
+	moveKeyed(p.AccountCapsPermille, keyRef, now)
+	moveKeyed(p.AccountWindowCapsPermille, keyRef, now)
 	moveKeyed(p.AccountWindowAmounts, keyRef, now)
 	moveKeyed(p.KeyOwnBalances, keyRef, now)
 	moveKeyed(p.KeyPriceRates, keyRef, now)

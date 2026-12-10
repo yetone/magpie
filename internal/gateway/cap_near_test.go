@@ -108,7 +108,7 @@ func (b *nearCapBackend) sent() []string {
 // spares) and the fake backend up, routes them in order, caps me at capAt
 // and reads every one from the backend, waiting for me's reading to be
 // want.
-func nearCapAccounts(t *testing.T, capAt int, want float64, spares ...string) {
+func nearCapAccounts(t *testing.T, capAt float64, want float64, spares ...string) {
 	t.Helper()
 	old := allowances
 	allowances = provider.Allowances

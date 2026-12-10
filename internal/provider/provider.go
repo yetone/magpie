@@ -646,13 +646,24 @@ type Provider struct {
 	// windows each account the user capped is used to at most, by its name
 	// in lower case: past it, routing takes the account for used up until
 	// the window renews (see account_caps.go). One not in it has no cap.
+	// A share with a decimal keeps its whole percent here, rounded down,
+	// and itself in AccountCapsPermille: read them by AccountCap.
 	AccountCaps map[string]int `json:"accountCaps,omitempty"`
+	// AccountCapsPermille is, by account as AccountCaps, a cap with a
+	// decimal (99.9) in tenths of a percent (999), only where it has one
+	// (dzxx on Discord). An older magpie leaves it out and reads the whole
+	// percent beside it (account_caps.go).
+	AccountCapsPermille map[string]int `json:"accountCapsPermille,omitempty"`
 	// AccountWindowCaps is, for a subscription, the share of each usage
 	// window an account is used to at most where the user set one for that
 	// window apart (willz on Discord), by the account's name in lower case
 	// and then the window's WindowCapID: 1–99, or 100 for none on it. A
-	// window not in it takes the account's AccountCaps.
+	// window not in it takes the account's AccountCaps. A share with a
+	// decimal is kept as AccountCaps keeps one.
 	AccountWindowCaps map[string]map[string]int `json:"accountWindowCaps,omitempty"`
+	// AccountWindowCapsPermille is AccountCapsPermille of the windows' own
+	// shares, by account and window as AccountWindowCaps.
+	AccountWindowCapsPermille map[string]map[string]int `json:"accountWindowCapsPermille,omitempty"`
 	// AccountWindowAmounts is, for a subscription, the fixed amount of a
 	// window's own unit (credits, requests, tokens) an account is used to
 	// at most where the user set one in place of a share (9won_25273 on
@@ -1215,6 +1226,7 @@ func (p Provider) clone() Provider {
 	p.PassHeaders = slices.Clone(p.PassHeaders)
 	p.AccountProxies = maps.Clone(p.AccountProxies)
 	p.AccountCaps = maps.Clone(p.AccountCaps)
+	p.AccountCapsPermille = maps.Clone(p.AccountCapsPermille)
 	p.AccountNames = maps.Clone(p.AccountNames)
 	p.KeySpendCaps = maps.Clone(p.KeySpendCaps)
 	p.Budgets = slices.Clone(p.Budgets)
@@ -1227,11 +1239,10 @@ func (p Provider) clone() Provider {
 	p.QuotaGroups = cloneQuotaGroups(p.QuotaGroups)
 	p.AgentAccounts = maps.Clone(p.AgentAccounts)
 	if p.AccountWindowCaps != nil {
-		m := make(map[string]map[string]int, len(p.AccountWindowCaps))
-		for k, v := range p.AccountWindowCaps {
-			m[k] = maps.Clone(v)
-		}
-		p.AccountWindowCaps = m
+		p.AccountWindowCaps = cloneNested(p.AccountWindowCaps)
+	}
+	if p.AccountWindowCapsPermille != nil {
+		p.AccountWindowCapsPermille = cloneNested(p.AccountWindowCapsPermille)
 	}
 	if p.AccountWindowAmounts != nil {
 		m := make(map[string]map[string]float64, len(p.AccountWindowAmounts))
@@ -1416,6 +1427,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.Unredacted = pk.Unredacted
 	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
 	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
+	a.AccountCapsPermille, a.AccountWindowCapsPermille = pk.AccountCapsPermille, pk.AccountWindowCapsPermille
 	a.CapStop, a.CapCareful = pk.CapStop, pk.CapCareful
 	a.UseFirst = pk.UseFirst
 	a.NoStandIn = pk.NoStandIn
@@ -2428,6 +2440,8 @@ func normalize(p Provider) Provider {
 	p.AccountModelsSeen = normalModelsSeen(p.AccountModelsSeen, p.AccountModels)
 	p.AccountCaps = normalAccountCaps(p.AccountCaps)
 	p.AccountWindowCaps = normalWindowCaps(p.AccountWindowCaps)
+	p.AccountCapsPermille = normalCapsPermille(p.AccountCapsPermille, p.AccountCaps)
+	p.AccountWindowCapsPermille = normalWindowCapsPermille(p.AccountWindowCapsPermille, p.AccountWindowCaps)
 	p.AccountWindowAmounts = normalWindowAmounts(p.AccountWindowAmounts)
 	p.AccountNames = normalAccountNames(p.AccountNames)
 	p.KeySpendCaps = normalKeySpendCaps(p.KeySpendCaps)

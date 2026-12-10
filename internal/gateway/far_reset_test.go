@@ -69,7 +69,7 @@ func TestEveryAccountCappedEndsCodexTurn(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
 	b := newResetBackend(t)
 	capUsage(t, map[string]float64{"me@example.com": 75, "spare@example.com": 92})
-	for user, cap := range map[string]int{"me@example.com": 70, "spare@example.com": 90} {
+	for user, cap := range map[string]float64{"me@example.com": 70, "spare@example.com": 90} {
 		if err := provider.SetAccountCap("codex", user, cap); err != nil {
 			t.Fatal(err)
 		}

@@ -98,7 +98,7 @@ func TestAccountsAliasPicksTheAccount(t *testing.T) {
 		t.Fatalf("account-cap by its name: %v", err)
 	}
 	if got := provider.AccountCapsOf("copilot", "hubot").All; got != 50 {
-		t.Fatalf("account-cap by its name: hubot's cap is %d", got)
+		t.Fatalf("account-cap by its name: hubot's cap is %v", got)
 	}
 	if _, err := said(t, func() error { return poolCmd([]string{"copilot", "--accounts", "spare"}) }); err == nil {
 		t.Fatal("pool --accounts took a name of two accounts")

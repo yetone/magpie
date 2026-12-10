@@ -84,7 +84,7 @@ func TestAccountCapEveryAccount(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
 	b := newResetBackend(t)
 	capUsage(t, map[string]float64{"me@example.com": 75, "spare@example.com": 92})
-	for user, cap := range map[string]int{"me@example.com": 70, "spare@example.com": 90} {
+	for user, cap := range map[string]float64{"me@example.com": 70, "spare@example.com": 90} {
 		if err := provider.SetAccountCap("codex", user, cap); err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestWindowCapsHoldTheAccount(t *testing.T) {
 	if err := provider.SetRouting("codex", provider.Ordered); err != nil {
 		t.Fatal(err)
 	}
-	for w, c := range map[string]int{"5 hours": 50, "Weekly": 40} {
+	for w, c := range map[string]float64{"5 hours": 50, "Weekly": 40} {
 		if err := provider.SetWindowCap("codex", "me@example.com", w, c); err != nil {
 			t.Fatal(err)
 		}
@@ -297,5 +297,83 @@ func TestAccountCapHoldsAutoReviewOnAFreePlan(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if tried, _ := b.seen(); rec.Code != 429 || !strings.Contains(rec.Body.String(), "usage cap reached") || tried != "" {
 		t.Errorf("free plan: %d %s tried %q", rec.Code, rec.Body.String(), tried)
+	}
+}
+
+// A cap with a decimal (dzxx on Discord, 99.9): the account at 99.5% of
+// its five hours under a 99.9% cap still takes the request, at 99.95% it
+// is held and the next one takes it, and with every account held the
+// client is told the cap as set, "99.9%", not "99%".
+func TestDecimalAccountCap(t *testing.T) {
+	codexSignedIn(t, "spare@example.com")
+	b := newResetBackend(t)
+	if err := provider.SetRouting("codex", provider.Ordered); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAccountCap("codex", "me@example.com", 99.9); err != nil {
+		t.Fatal(err)
+	}
+	capUsage(t, map[string]float64{"me@example.com": 99.5, "spare@example.com": 20})
+	code, body := resetPost(t, New())
+	if tried, _ := b.seen(); code != 200 || tried != "acct-1" {
+		t.Fatalf("99.5%% of a 99.9%% cap: %d %s tried %s", code, body, tried)
+	}
+
+	b.mu.Lock()
+	b.tried = nil
+	b.mu.Unlock()
+	capUsage(t, map[string]float64{"me@example.com": 99.95, "spare@example.com": 20})
+	srv := New()
+	code, body = resetPost(t, srv)
+	if tried, _ := b.seen(); code != 200 || tried != "acct-2" {
+		t.Fatalf("99.95%% of a 99.9%% cap: %d %s tried %s", code, body, tried)
+	}
+	var left []string
+	for _, r := range srv.Trace(t.Context(), 0, 0).Routes {
+		for _, w := range r.Left {
+			if w.Capped > 0 && !w.Barred {
+				left = append(left, fmt.Sprintf("%s %d %g", w.Who, w.Capped, w.CapShare))
+			}
+		}
+	}
+	if len(left) != 1 || left[0] != "me@example.com 99 99.9" {
+		t.Fatalf("traced as capped: %v", left)
+	}
+
+	b.mu.Lock()
+	b.tried = nil
+	b.mu.Unlock()
+	if err := provider.SetAccountCap("codex", "spare@example.com", 50); err != nil {
+		t.Fatal(err)
+	}
+	capUsage(t, map[string]float64{"me@example.com": 99.95, "spare@example.com": 60})
+	code, body = resetPost(t, New())
+	if tried, _ := b.seen(); code != 429 || tried != "" {
+		t.Fatalf("every account at its cap: %d tried %q", code, tried)
+	}
+	for _, want := range []string{"(me@example.com) is at 99.9% of a usage window, past its 99.9% cap", "(spare@example.com) is at 60% of a usage window, past its 50% cap"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in %s", want, body)
+		}
+	}
+}
+
+func TestTraceCap(t *testing.T) {
+	for share, want := range map[float64][2]float64{0: {0, 0}, 70: {70, 0}, 99.9: {99, 99.9}, 0.5: {1, 0.5}, 100: {100, 0}} {
+		whole, fine := traceCap(share)
+		if float64(whole) != want[0] || fine != want[1] {
+			t.Errorf("traceCap(%v) = %d %v", share, whole, fine)
+		}
+		if share > 0 && (Weighed{Capped: whole, CapShare: fine}).capShare() != share {
+			t.Errorf("capShare of %v", share)
+		}
+	}
+	for _, c := range []struct {
+		used, cap float64
+		want      string
+	}{{75, 70, "75"}, {99.95, 99.9, "99.9"}, {99.99, 99.9, "99.9"}, {60.4, 50, "60"}, {0.57, 0.5, "0.5"}} {
+		if got := capUsedText(c.used, c.cap); got != c.want {
+			t.Errorf("capUsedText(%v, %v) = %q", c.used, c.cap, got)
+		}
 	}
 }

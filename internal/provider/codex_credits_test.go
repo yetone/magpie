@@ -81,7 +81,7 @@ func TestCodexCreditsSwitch(t *testing.T) {
 	p := Provider{ID: "codex", AccountCaps: map[string]int{"capped@example.com": 70}}
 	for _, c := range []struct {
 		agent, user string
-		share       int
+		share       float64
 		noCredits   bool
 	}{
 		{"codex", "me@example.com", 100, true},
@@ -90,7 +90,7 @@ func TestCodexCreditsSwitch(t *testing.T) {
 		{"codex", "capped@example.com", 70, false},
 	} {
 		if share, no := HoldCaps(p, c.agent, c.user).Of("5 hours"); share != c.share || no != c.noCredits {
-			t.Errorf("%s %s: held at %d (credits %v)", c.agent, c.user, share, no)
+			t.Errorf("%s %s: held at %v (credits %v)", c.agent, c.user, share, no)
 		}
 	}
 	if err := SetCodexCredits("me@example.com", true); err != nil {
@@ -120,7 +120,7 @@ func TestCodexCreditsLastMode(t *testing.T) {
 		t.Fatal("read back wrong")
 	}
 	if share, _ := HoldCaps(Provider{ID: "codex"}, "codex", "me@example.com").Of("5 hours"); share != 0 {
-		t.Fatalf("held at %d: last still spends them", share)
+		t.Fatalf("held at %v: last still spends them", share)
 	}
 	if err := SetCodexCreditsMode("me@example.com", "sometimes"); err == nil || !CodexCreditsLast("me@example.com") {
 		t.Fatalf("a mode not known: %v", err)

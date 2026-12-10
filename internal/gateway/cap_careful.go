@@ -147,13 +147,13 @@ func anyCareful(ps []provider.Provider) bool {
 
 // capShare is the cap caps hold an account at, for saying so: its own,
 // else the lowest a window of it has, else 100 (credits not spent).
-func capShare(caps provider.WindowCaps) int {
+func capShare(caps provider.WindowCaps) float64 {
 	if caps.All >= provider.MinCap && caps.All <= provider.MaxCap {
 		return caps.All
 	}
-	share := 100
-	for _, v := range caps.Windows {
-		if v >= provider.MinCap && v < share {
+	share := 100.0
+	for id := range caps.Windows {
+		if v := caps.Window(id); v >= provider.MinCap && v < share {
 			share = v
 		}
 	}

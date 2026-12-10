@@ -59,7 +59,7 @@ func TestClaudeNoExtraUsageHoldsAtThePlan(t *testing.T) {
 	}
 	caps := HoldCaps(p, "claude", "c@example.com")
 	if share, credits := caps.Of("5 hours"); share != 100 || !credits {
-		t.Fatalf("held at %d (credits %v)", share, credits)
+		t.Fatalf("held at %v (credits %v)", share, credits)
 	}
 	h := full.CapHeld("claude-sonnet-5", caps, now)
 	if h == nil || h.Cap != 100 || !h.Credits || h.Back.Before(now.Add(time.Hour)) {
@@ -75,7 +75,7 @@ func TestClaudeNoExtraUsageHoldsAtThePlan(t *testing.T) {
 	}
 	// Codex's credits are their own switch
 	if share, credits := HoldCaps(Provider{ID: "codex"}, "codex", "x@example.com").Of("5 hours"); share != 0 || credits {
-		t.Fatalf("a Codex account held at %d (credits %v)", share, credits)
+		t.Fatalf("a Codex account held at %v (credits %v)", share, credits)
 	}
 }
 
@@ -104,7 +104,7 @@ func TestClaudeExtraUsageCapHoldsAtThePlan(t *testing.T) {
 			continue
 		}
 		if h != nil && (h.Cap != 100 || !h.Credits) {
-			t.Errorf("%s: held at %d (credits %v), want 100%% of the plan", c.name, h.Cap, h.Credits)
+			t.Errorf("%s: held at %v (credits %v), want 100%% of the plan", c.name, h.Cap, h.Credits)
 		}
 	}
 }

@@ -446,8 +446,13 @@ type Weighed struct {
 	// Capped: left out as held at the usage cap the user set on the
 	// account, this cap in percent; Used is then its fullest window's
 	// share, CapBack when the last window at or past it renews
-	Capped  int        `json:"capped,omitempty"`
-	CapBack *time.Time `json:"capBack,omitempty"`
+	Capped int `json:"capped,omitempty"`
+	// CapShare: Capped with its decimal, where the cap has one (99.9,
+	// dzxx on Discord); Capped is then its whole percent, rounded down
+	// and never below 1, as routing history an older magpie reads keeps
+	// it a whole number (traceCap)
+	CapShare float64    `json:"capShare,omitempty"`
+	CapBack  *time.Time `json:"capBack,omitempty"`
 	// CapTurn: held short of Capped, as its next turn is taken to spend
 	// this many points (nearCapHeld)
 	CapTurn float64 `json:"capTurn,omitempty"`
@@ -1378,4 +1383,35 @@ func routeUsage(id, model, keyID string, u Usage, tier, served string) []RouteUs
 	return append(out, RouteUsage{Provider: id, ProviderKeyID: keyID, Model: model, Input: u.Input, Output: u.Output,
 		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning,
 		CacheUnknown: u.cacheNotCounted(), Credits: u.Credits, Tier: tier, TierServed: served})
+}
+
+// traceCap is a cap as Weighed keeps it: its whole percent (Capped), and
+// itself where it has a decimal (CapShare).
+func traceCap(share float64) (int, float64) {
+	if share <= 0 {
+		return 0, 0
+	}
+	whole := max(int(share), 1)
+	if float64(whole) == share {
+		return whole, 0
+	}
+	return whole, share
+}
+
+// capShare is the cap w was held at, in percent, with its decimal.
+func (w Weighed) capShare() float64 {
+	if w.CapShare > 0 {
+		return w.CapShare
+	}
+	return float64(w.Capped)
+}
+
+// capUsedText is a share used as said beside a cap: whole, unless the cap
+// has a decimal, when it is cut to a tenth, never rounded past what was
+// used (99.95 of a 99.9 cap is "99.9", not "100").
+func capUsedText(used, cap float64) string {
+	if cap == math.Trunc(cap) {
+		return strconv.FormatFloat(used, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(math.Floor(used*10)/10, 'f', -1, 64)
 }

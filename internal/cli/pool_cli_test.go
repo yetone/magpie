@@ -53,7 +53,7 @@ func TestPoolCmd(t *testing.T) {
 	}
 	p, _ := provider.Find("codex")
 	if c := provider.AccountCapOf("codex", "me@example.com"); c != 85 || !p.CapStop || !p.CapCareful {
-		t.Fatalf("cap %d stop %v careful %v", c, p.CapStop, p.CapCareful)
+		t.Fatalf("cap %v stop %v careful %v", c, p.CapStop, p.CapCareful)
 	}
 	for _, bad := range [][]string{
 		{"provider", "pool", "codex", "--stop", "maybe"},
@@ -71,14 +71,14 @@ func TestPoolCmd(t *testing.T) {
 	}
 	p, _ = provider.Find("codex")
 	if c := provider.AccountCapOf("codex", "me@example.com"); c != 85 || !p.CapStop || !p.CapCareful {
-		t.Fatalf("a refused command changed it: cap %d stop %v careful %v", c, p.CapStop, p.CapCareful)
+		t.Fatalf("a refused command changed it: cap %v stop %v careful %v", c, p.CapStop, p.CapCareful)
 	}
 	if err := providerCmd([]string{"provider", "pool", "codex", "--accounts", "Me@Example.com", "--cap", "off", "--stop", "off"}); err != nil {
 		t.Fatal(err)
 	}
 	p, _ = provider.Find("codex")
 	if c := provider.AccountCapOf("codex", "me@example.com"); c != 0 || p.CapStop || !p.CapCareful {
-		t.Fatalf("cap %d stop %v careful %v", c, p.CapStop, p.CapCareful)
+		t.Fatalf("cap %v stop %v careful %v", c, p.CapStop, p.CapCareful)
 	}
 }
 

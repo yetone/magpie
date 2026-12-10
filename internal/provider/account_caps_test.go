@@ -20,7 +20,7 @@ func TestCapHeld(t *testing.T) {
 		{Used: 40, Resets: week, Span: 7 * 24 * time.Hour},
 		{Used: 95, Resets: week, Span: 7 * 24 * time.Hour, Model: "opus"},
 	}
-	all := func(n int) WindowCaps { return WindowCaps{All: n} }
+	all := func(n float64) WindowCaps { return WindowCaps{All: n} }
 	if h := a.CapHeld("gpt-6", all(70), now); h == nil || h.Used != 75 || h.Cap != 70 || !h.Back.Equal(five) || h.Credits {
 		t.Fatalf("at 75%% of 70%%: %+v", h)
 	}
@@ -153,7 +153,7 @@ func TestWindowCapHeld(t *testing.T) {
 	}
 	// the window's name is matched in any case
 	if c, _ := (WindowCaps{Windows: map[string]int{"weekly": 40}}).Of(" WEEKLY "); c != 40 {
-		t.Fatalf("named in another case: %d", c)
+		t.Fatalf("named in another case: %v", c)
 	}
 	// capReached, for the agent signed in, goes by each window's own too
 	ws := []QuotaWindow{{Name: "5 hours", Used: 60, ResetsAt: &five}, {Name: "Weekly", Used: 30, ResetsAt: &week}}
@@ -179,7 +179,7 @@ func TestSetWindowCap(t *testing.T) {
 		t.Fatalf("an old cap read as %+v", c)
 	}
 	if s, _ := c.Of("Weekly"); s != 70 {
-		t.Fatalf("the week with the account's cap: %d", s)
+		t.Fatalf("the week with the account's cap: %v", s)
 	}
 	if err := SetWindowCap("codex", "ME@example.com", "Weekly", 40); err != nil {
 		t.Fatal(err)
@@ -189,11 +189,11 @@ func TestSetWindowCap(t *testing.T) {
 		t.Fatalf("the week's own: %+v", c)
 	}
 	if s, _ := c.Of("5 hours"); s != 70 {
-		t.Fatalf("the five hours not following the account's cap: %d", s)
+		t.Fatalf("the five hours not following the account's cap: %v", s)
 	}
-	for _, bad := range []int{-1, 101} {
+	for _, bad := range []float64{-1, 101, 0.05, 99.95, 100.5} {
 		if err := SetWindowCap("codex", "me@example.com", "Weekly", bad); err == nil {
-			t.Errorf("%d taken", bad)
+			t.Errorf("%v taken", bad)
 		}
 	}
 	if err := SetWindowCap("codex", "me@example.com", "", 40); err == nil {
@@ -211,12 +211,13 @@ func TestSetWindowCap(t *testing.T) {
 }
 
 func TestParseCap(t *testing.T) {
-	for in, want := range map[string]int{"70": 70, "70%": 70, " 5 % ": 5, "off": 0, "none": 0, "0": 0, "100": 0, "-": 0} {
+	for in, want := range map[string]float64{"70": 70, "70%": 70, " 5 % ": 5, "off": 0, "none": 0, "0": 0, "100": 0, "-": 0,
+		"99.9": 99.9, "99.9%": 99.9, "99,5": 99.5, "0.1": 0.1, ".5": 0.5, "70.0": 70} {
 		if got, err := ParseCap(in); err != nil || got != want {
-			t.Errorf("%q: %d %v", in, got, err)
+			t.Errorf("%q: %v %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"", "abc", "150", "-5", "0.5"} {
+	for _, in := range []string{"", "abc", "150", "-5", "0.05", "99.95", "99.99", "100.0", "1e1", "0.0", "1.", "99.9.9"} {
 		if _, err := ParseCap(in); err == nil {
 			t.Errorf("%q taken", in)
 		}
@@ -292,7 +293,7 @@ func TestCodexSwitchedAtCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c := AccountCapOf("codex", "new@example.com"); c != 70 {
-		t.Fatalf("cap kept as %d", c)
+		t.Fatalf("cap kept as %v", c)
 	}
 	if to := switched(); to != "me@example.com" {
 		t.Fatalf("at its cap, switched to %q", to)
@@ -306,7 +307,7 @@ func TestCodexSwitchedAtCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c := AccountCapOf("codex", "new@example.com"); c != 0 {
-		t.Fatalf("cap lifted, kept as %d", c)
+		t.Fatalf("cap lifted, kept as %v", c)
 	}
 	if to := switched(); to != "new@example.com" {
 		t.Fatalf("cap lifted, switched to %q", to)

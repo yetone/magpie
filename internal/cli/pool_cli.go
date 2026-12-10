@@ -31,7 +31,7 @@ func poolCmd(rest []string) error {
 	var id string
 	var accounts []string
 	accountsSet, capSet := false, false
-	capN := 0
+	capN := 0.0
 	var offFor time.Duration
 	var stop, careful *bool
 	onOff := func(v string) (*bool, error) {
@@ -226,7 +226,7 @@ func printPool(p provider.Provider, ls []provider.Login) {
 		capText := muted.Render("no cap: used to 100%")
 		switch {
 		case caps.All > 0:
-			capText = "capped at " + strconv.Itoa(caps.All) + "%"
+			capText = "capped at " + provider.FormatCap(caps.All) + "%"
 		case len(caps.Windows) > 0:
 			capText = "capped on some windows"
 		default:
