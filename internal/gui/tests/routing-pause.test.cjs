@@ -169,8 +169,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // not saved without hours, days or agents
       const saveBtn = ed.locator("button.primary", { hasText: w.save });
       await press(page, saveBtn);
-      await page.waitForFunction(() => document.querySelector("#status").textContent).catch(() => {});
-      assert.equal(await page.locator("#status").textContent(), w.bare, JSON.stringify(posts));
+      // the refusal itself is waited for: a wait that times out says so, and
+      // never leaves an empty line to compare. The line goes after a few
+      // seconds, its title stays: the two tell a line gone by from none said
+      await page.waitForFunction((s) => document.querySelector("#status").textContent === s, w.bare).catch(async (e) => {
+        const s = await page.locator("#status").evaluate((el) => ({ text: el.textContent, title: el.title }));
+        assert.fail(`#status never read the refusal: ${JSON.stringify(s)}, posts ${JSON.stringify(posts)}: ${e.message}`);
+      });
       assert.equal(posts.filter((p) => p.path === "/api/groups/save").length, 0);
 
       // its hours typed: saved as pause:true, the tokens it had gone
