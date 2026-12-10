@@ -368,7 +368,7 @@ window.exportForm = function () {
       ed.replaceChildren(el("div", "done", t("Saved to {path}", { path: r.path })));
       if (r.signInsMoved?.length) ed.append(el("div", "done", t("Moved into the file: the sign-ins of {names}. This computer no longer uses them. Import the file on one computer only.", { names: r.signInsMoved.join(t(", ")) })));
       // a sign-in its vendor lets one computer use stays here (#5583)
-      if (r.signInsStay?.length) ed.append(el("div", "done", t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: r.signInsStay.join(t(", ")) })));
+      if (r.signInsStay?.length) ed.append(el("div", "done", t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so they stay signed in here. To take them along, export with Advanced › Move the sign-ins ticked.", { names: r.signInsStay.join(t(", ")) })));
     } catch (e) {
       go.classList.remove("busy");
       say(e.message);
@@ -384,7 +384,7 @@ window.signInsSaid = function (r) {
   if (r.codex) lines.push(t("Codex is signed in with the backup's account."));
   // left on the computer the file came from: their vendor lets one
   // computer use a sign-in (#5583), so they are signed in to here
-  if (r.stay?.length) lines.push(t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them here in Providers › Add a provider.", { names: r.stay.join(t(", ")) }));
+  if (r.stay?.length) lines.push(t("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so they are still signed in on the computer the file was made on. To use them here, export there with Advanced › Move the sign-ins ticked, or sign in to them in Providers › Add a provider.", { names: r.stay.join(t(", ")) }));
   return lines;
 };
 

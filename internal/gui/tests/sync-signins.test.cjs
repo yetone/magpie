@@ -183,8 +183,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await waitPost("/api/backup/export"), { pass: "correct horse", keys: true, library: true, skills: true, mcp: true, signIns: true, moveSignIns: false, memory: true, usage: true, agentFiles: false });
         await form.locator(".done").first().waitFor();
         const saved = await form.locator(".done").allTextContents();
-        const stayEx = w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them on the other computer.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
+        const stayEx = w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so they stay signed in here. To take them along, export with Advanced › Move the sign-ins ticked.", { names: ["MiniMax Code", "Qoder"].join(w(", ")) });
         assert.ok(saved.includes(stayEx), `${stayEx} in ${saved.join(" | ")}`);
+        // the line points at the move, in the fold's own name: asked to sign
+        // in again, EKvan (Discord) read an import as having signed him out
+        assert.ok(stayEx.includes(w("Advanced")), `${stayEx} names ${w("Advanced")}`);
         await noneWider(page);
         await click(exportRow.locator("button"));
 
@@ -243,8 +246,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const l of [w("Sign-ins: {added} added, {updated} updated, {kept} kept as they are here", { added: 2, updated: 1, kept: 1 }),
           w("One kept as it is here was renewed later here, or is the account the agent itself is signed in with."),
           w("Codex is signed in with the backup's account."),
-          w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so sign in to them here in Providers › Add a provider.", { names: ["Qoder", "WorkBuddy"].join(w(", ")) }),
+          w("Not in the file: the sign-ins of {names}. Each works on one computer at a time, so they are still signed in on the computer the file was made on. To use them here, export there with Advanced › Move the sign-ins ticked, or sign in to them in Providers › Add a provider.", { names: ["Qoder", "WorkBuddy"].join(w(", ")) }),
           w("Usage history: {n} calls added", { n: 12 })]) assert.ok(lines.includes(l), `${l} in ${lines.join(" | ")}`);
+        const stayIm = lines.find((l) => l.includes("Qoder") && l.includes("WorkBuddy"));
+        assert.ok(stayIm?.includes(w("Advanced")), `${stayIm} names ${w("Advanced")}`);
         await noneWider(page);
         await click(rowNamed(w("Import")).locator("button"));
 

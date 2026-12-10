@@ -739,6 +739,10 @@ switch that anyone with the file and the passphrase can use those accounts.
   (EKvan on Discord: WorkBuddy, Huawei Cloud, MiniMax and Qoder;
   `TestImportNamesTheSignInsLeftOnTheOtherComputer`,
   `TestRestoreSignInsNamesARotatingSignInItLeftOut`, `sync-signins.test.cjs`).
+  The lines say they are still signed in where the file was made and name
+  the move below as the way to bring them: the import's line used to ask
+  to sign in "again" (再登录一次), which EKvan read as the import having
+  signed those accounts out on the second computer.
 - **Moved, when picked:** Export's Advanced (shown while the sign-ins are
   ticked, off by default), `moveSignIns` on `/api/backup/export` and
   `magpie backup --move-sign-ins` move those sign-ins instead: the file
