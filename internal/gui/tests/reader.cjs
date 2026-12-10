@@ -271,6 +271,21 @@ async function settled(page) {
   await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime)));
 }
 
+// scrollStill waits for a view's scroll to stop: ten frames with no
+// change, or about five seconds. WebKit on Linux works a wheel off over
+// several frames, and wheels sent meanwhile add up, so a box read before
+// then is where the page was on its way, not where it lands (#9272).
+async function scrollStill(view) {
+  await view.evaluate((v) => new Promise((done) => {
+    let last = v.scrollTop, still = 0, n = 0;
+    const look = () => {
+      if (v.scrollTop !== last) { last = v.scrollTop; still = 0; } else still++;
+      if (still >= 10 || ++n > 300) done(); else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }));
+}
+
 // pickItem presses an item of an open picker where the reader sees it.
 // A model picker is drawn again when its first read of /api/model-speeds
 // answers (readSpeeds, once a minute and after every load), so an item
@@ -419,4 +434,4 @@ function recordNavigationErrors(page, engine, errors, onError = (e) => errors.pu
   });
 }
 
-module.exports = { openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors };
+module.exports = { openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors };
