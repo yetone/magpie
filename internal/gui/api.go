@@ -4949,16 +4949,18 @@ func countClient(m map[string]string, client, as string) (map[string]string, err
 
 // lookClient is ClientLooks with client given name and icon, or with its
 // look taken away for an empty name. A client magpie names itself (a
-// known agent, magpie, "other", which is every unnamed caller at once)
-// takes no look, so a name the user gave can never stand over a real
-// agent's. The name is cut at 48 characters; the icon is a picture magpie
-// keeps (provider.StoreIcon's "file:…") or none.
+// known agent, magpie) takes no look, so a name the user gave can never
+// stand over a real agent's. "other" takes one: it is every caller magpie
+// couldn't tell apart, and a user whose only such caller is one app of
+// theirs names it by that (TJHHHH on Discord); its records stay "other".
+// The name is cut at 48 characters; the icon is a picture magpie keeps
+// (provider.StoreIcon's "file:…") or none.
 func lookClient(m map[string]settings.ClientLook, client, name, icon string) (map[string]settings.ClientLook, error) {
 	client, name, icon = strings.TrimSpace(client), strings.Join(strings.Fields(name), " "), strings.TrimSpace(icon)
 	if client == "" {
 		return nil, fmt.Errorf("no client to name")
 	}
-	if usage.IsAgent(client) || usage.IsAgent(strings.ToLower(client)) || strings.EqualFold(client, "other") || usage.AgentOf(client) == "magpie" || strings.HasPrefix(strings.ToLower(client), "magpie") {
+	if usage.IsAgent(client) || usage.IsAgent(strings.ToLower(client)) || usage.AgentOf(client) == "magpie" || strings.HasPrefix(strings.ToLower(client), "magpie") {
 		return nil, fmt.Errorf("%s is named by magpie", client)
 	}
 	out := maps.Clone(m)

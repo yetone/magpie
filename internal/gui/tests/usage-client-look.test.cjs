@@ -7,7 +7,9 @@
 // Save or Enter keep them (POST /api/usage/arrange, look), and the details
 // and the rows are drawn by them. Escape leaves the name as it was and the
 // details open. A request from an agent magpie knows (Codex) has no
-// Rename…. Every language, a wide window and a narrow one, Chromium and
+// Rename…. "other", every caller magpie couldn't tell apart, has one too
+// (TJHHHH again: a local app's calls were still "other"), and is drawn by
+// the name given while its records keep "other". Every language, a wide window and a narrow one, Chromium and
 // WebKit; no backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -17,7 +19,7 @@ const { chromium, webkit } = require("playwright");
 const reader = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
-const EXT = "extension-bpoadfkc", NAME = "Immersive Translate", PIC = "file:0123456789abcdef.svg";
+const EXT = "extension-bpoadfkc", NAME = "Immersive Translate", OTHER = "My desktop app", PIC = "file:0123456789abcdef.svg";
 const CLIENTS = [{ id: "codex", name: "Codex", icon: "codex-color" }, { id: "magpie", name: "magpie", icon: "magpie" }];
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#888"/></svg>';
 
@@ -32,10 +34,11 @@ const L = {
 function rows(looks) {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString();
   const base = { provider: "relay", providerName: "Relay", req: "gpt-6", model: "gpt-6", served: "gpt-6", in: 300, out: 40, ms: 900, status: 200, cost: 0.01, priced: true };
-  const look = looks[EXT];
+  const look = looks[EXT], other = looks.other;
   return [
     { ...base, t: t(60), agent: EXT, agentName: look?.name || EXT, icon: look?.icon || "generic", client_ip: "127.0.0.1" },
     { ...base, t: t(120), agent: "codex", agentName: "Codex", icon: "codex-color", client_ip: "127.0.0.1" },
+    { ...base, t: t(180), agent: "other", agentName: other?.name || "other", icon: other?.icon || "generic", client_ip: "127.0.0.1" },
   ];
 }
 
@@ -67,7 +70,8 @@ function serve(lang, saved, posts) {
     if (url.pathname === "/api/usage/requests") {
       const rs = rows(saved.looks);
       return json({ period: url.searchParams.get("period"), rows: rs, offset: 0, total: rs.length, calls: rs.length, errors: 0, input: 600, output: 80, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0.02, unpriced: 0,
-        agents: [{ id: EXT, name: saved.looks[EXT]?.name || EXT, icon: saved.looks[EXT]?.icon || "generic" }, { id: "codex", name: "Codex", icon: "codex-color" }] });
+        agents: [{ id: EXT, name: saved.looks[EXT]?.name || EXT, icon: saved.looks[EXT]?.icon || "generic" }, { id: "codex", name: "Codex", icon: "codex-color" },
+          { id: "other", name: saved.looks.other?.name || "other", icon: saved.looks.other?.icon || "generic" }] });
     }
     if (url.pathname === "/api/usage") return json({ calls: 2, errors: 0, input: 600, output: 80, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0, cost: 0.02, bucket: "day", series: [], agents: [], models: [], path: "~/.config/magpie/usage.jsonl" });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], models: [], gateway: { running: true, window: true } });
@@ -101,7 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await p.locator('[data-view="usage"]').first().click();
           await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
           const list = p.locator("#ledWrap .led tbody tr.led-row");
-          await list.nth(1).waitFor();
+          await list.nth(2).waitFor();
           const rowOf = (name) => list.filter({ hasText: name }).first();
           const agentDD = (d) => d.locator("dd:has(> .who), dd:has(> .who-edit)").first();
 
@@ -157,6 +161,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await reader.closeRequest(p);
           await rowOf(NAME).waitFor();
           assert.equal(await list.filter({ hasText: EXT }).count(), 0, "a row still says the extension's id");
+
+          // "other" takes a name too, kept by Save, with no icon of its own
+          d = await reader.openRequest(p, rowOf("other"));
+          dd = agentDD(d);
+          assert.equal((await dd.locator(".who").textContent()).trim(), "other");
+          await dd.locator(".led-name", { hasText: w.rename }).click();
+          await dd.locator(".who-edit input.words").fill(OTHER);
+          assert.equal(await dd.locator(".who-edit input.words").getAttribute("placeholder"), "other");
+          await dd.locator(".who-edit button.action").click();
+          await p.waitForFunction((n) => [...document.querySelectorAll("#ledReqPane dd .who")].some((e) => e.textContent.trim() === n), OTHER);
+          assert.deepEqual(posts.filter((x) => x.look).at(-1), { look: { client: "other", name: OTHER, icon: "" } });
+          await reader.closeRequest(p);
+          await rowOf(OTHER).waitFor();
           assert.deepEqual(errors, []);
           await ctx.close();
         });

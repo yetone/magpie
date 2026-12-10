@@ -1639,9 +1639,10 @@ function countable(id) {
   return !!id && id !== "other" && !/^magpie/i.test(id) && !(state.clients || []).some((a) => a.id === id);
 }
 // nameable is whether a request's caller can be given a name and an icon
-// (settings.clientLooks): a client magpie doesn't know, not one counted
+// (settings.clientLooks): a client magpie doesn't know, "other" too (every
+// caller magpie couldn't tell apart, TJHHHH on Discord), not one counted
 // as an agent (r.client), whose agent's name stands
-const nameable = (r) => !r.client && r.source !== "log" && countable(r.agent);
+const nameable = (r) => !r.client && r.source !== "log" && (r.agent === "other" || countable(r.agent));
 // lookEditor is the Agent row of a request's details while its caller is
 // named: its icon, which opens the ways to pick one, its name, and Save.
 // An empty name gives the caller back its own; Escape leaves it as it was.

@@ -1,12 +1,15 @@
 package gateway
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -31,6 +34,7 @@ func TestUnnamedClientNamed(t *testing.T) {
 	key := func(name string) access.Identity { return access.Identity{KeyID: "k1", KeyName: name} }
 	for _, c := range []struct {
 		name, auth, ua, origin string
+		hdr                    map[string]string
 		who                    access.Identity
 		want                   string
 	}{
@@ -77,6 +81,33 @@ func TestUnnamedClientNamed(t *testing.T) {
 		{name: "an app's scheme", ua: chromeUA, origin: "app://obsidian.md", want: "other"},
 		{name: "a webview under .localhost", ua: chromeUA, origin: "http://tauri.localhost", want: "other"},
 		{name: "a page named as magpie", ua: chromeUA, origin: "https://magpie.example.com", want: "other"},
+
+		// an app's name in OpenRouter's attribution headers (TJHHHH on
+		// Discord: a local app's calls were still "other")
+		{name: "an app's title, no User-Agent", hdr: map[string]string{"X-Title": "Local Chat"}, want: "Local-Chat"},
+		{name: "an SDK's User-Agent keeps the library's name", ua: "OpenAI/JS 4.104.0", hdr: map[string]string{"X-Title": "Local Chat"}, want: "OpenAI"},
+		{name: "httpx keeps the library's name", ua: "python-httpx/0.27.0", hdr: map[string]string{"X-Title": "Local Chat", "HTTP-Referer": "https://notes.example.com"}, want: "python-httpx"},
+		{name: "an app's title in its web view", ua: chromeUA, origin: "tauri://localhost", hdr: map[string]string{"X-OpenRouter-Title": "Notes Pro"}, want: "Notes-Pro"},
+		{name: "a title a web view sent encoded", ua: chromeUA, hdr: map[string]string{"X-Title": "%E6%88%91%E7%9A%84%E5%8A%A9%E6%89%8B"}, want: "我的助手"},
+		{name: "a title over the Electron app", ua: electronUA, hdr: map[string]string{"X-Title": "Local Chat"}, want: "Local-Chat"},
+		{name: "a title over an extension", ua: chromeUA, origin: "chrome-extension://bpoadfkcbjbfhfodiogcnhhhpibjhbnh", hdr: map[string]string{"X-Title": "Local Chat"}, want: "Local-Chat"},
+		{name: "an app's site", ua: chromeUA, hdr: map[string]string{"HTTP-Referer": "https://notes.example.com/app"}, want: "notes.example.com"},
+		{name: "an app's bare site", hdr: map[string]string{"HTTP-Referer": "notes.example.com"}, want: "notes.example.com"},
+		{name: "an app's site on this computer", hdr: map[string]string{"HTTP-Referer": "http://localhost:5173/"}, want: "localhost:5173"},
+		{name: "the title over the site", hdr: map[string]string{"X-Title": "Local Chat", "HTTP-Referer": "https://notes.example.com"}, want: "Local-Chat"},
+		{name: "a title naming nothing, then the site", hdr: map[string]string{"X-Title": " ", "HTTP-Referer": "https://notes.example.com"}, want: "notes.example.com"},
+		{name: "the key's name over the title", who: key("Work"), hdr: map[string]string{"X-Title": "Local Chat"}, want: "Work"},
+		{name: "an agent's User-Agent over the title", ua: "codex_cli_rs/0.40.0", hdr: map[string]string{"X-Title": "Local Chat"}, want: "codex"},
+		{name: "an app's own User-Agent over the title", ua: "LocalChat/1.2 (Macintosh)", hdr: map[string]string{"X-Title": "Other Name"}, want: "LocalChat"},
+		{name: "a title naming a known agent", hdr: map[string]string{"X-Title": "Codex"}, want: "other"},
+		{name: "a title naming magpie", hdr: map[string]string{"X-Title": "magpie"}, want: "other"},
+		{name: "a title naming a library", hdr: map[string]string{"X-Title": "curl"}, want: "other"},
+		{name: "a title of other", hdr: map[string]string{"X-Title": "other"}, want: "other"},
+		{name: "a title that isn't text", hdr: map[string]string{"X-Title": "%ff%fe"}, want: "other"},
+		{name: "a site of magpie's own address", hdr: map[string]string{"HTTP-Referer": "http://127.0.0.1:3425/"}, want: "other"},
+		{name: "a site of a webview's name", hdr: map[string]string{"HTTP-Referer": "http://tauri.localhost/"}, want: "other"},
+		{name: "a site that isn't one", hdr: map[string]string{"HTTP-Referer": "file:///Applications/App.app"}, want: "other"},
+		{name: "an SDK in a web view, naming no app", ua: chromeUA, hdr: map[string]string{"X-Stainless-Lang": "js", "X-Stainless-Runtime": "browser:chrome", "X-Stainless-Package-Version": "4.104.0"}, want: "other"},
 	} {
 		r := httptest.NewRequest("POST", "http://127.0.0.1:3425/v1/chat/completions", nil)
 		if c.auth != "" {
@@ -87,6 +118,9 @@ func TestUnnamedClientNamed(t *testing.T) {
 		}
 		if c.origin != "" {
 			r.Header.Set("Origin", c.origin)
+		}
+		for k, v := range c.hdr {
+			r.Header.Set(k, v)
 		}
 		if c.who.KeyID != "" {
 			r = r.WithContext(access.WithIdentity(r.Context(), c.who))
@@ -145,5 +179,46 @@ func TestKeyNamesItsCaller(t *testing.T) {
 		if w.Code != 200 || agent != c.want {
 			t.Errorf("%q %q: %d %q, want %q", c.ua, c.auth[:12], w.Code, agent, c.want)
 		}
+	}
+}
+
+// Through the gateway's own handler, as a local app calls it from its web
+// view: a request with no key whose User-Agent is only the browser's, and
+// whose app names itself in X-Title, is recorded under the app's name;
+// one that says nothing of itself is still recorded as "other".
+func TestAppTitleNamesItsRecord(t *testing.T) {
+	fresh(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "upstream-secret", Chat: up.URL + "/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	for _, hdr := range []map[string]string{
+		{"User-Agent": chromeUA, "Origin": "tauri://localhost", "X-Title": "Local Chat", "HTTP-Referer": "https://localchat.example"},
+		{"User-Agent": chromeUA, "Origin": "tauri://localhost"},
+	} {
+		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatReq))
+		r.RemoteAddr = "127.0.0.1:5000"
+		r.Header.Set("Authorization", "Bearer "+Token)
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%v: %d %s", hdr, w.Code, w.Body)
+		}
+	}
+	recs := usage.Load(time.Time{})
+	if len(recs) != 2 || recs[0].Agent != "Local-Chat" || recs[1].Agent != "other" {
+		var got []string
+		for _, r := range recs {
+			got = append(got, r.Agent)
+		}
+		t.Fatalf("recorded as %q, want [Local-Chat other]", got)
 	}
 }
