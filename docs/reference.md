@@ -2756,6 +2756,12 @@ Claude Code, so no turn runs through Claude Code's SDK mode, which
 spends more of the allowance than Claude Code used on its own (myduso on
 Discord). Their usage is still read and shown.
 
+With either of those ticked, *Switch Codex's account automatically* or
+*Switch Claude Code's account automatically* (or `magpie accounts
+auto-switch <codex|claude> off`) turns magpie's own move off: the agent
+stays on the account you sign it in to, even once that is used up, till
+you pick another (xiaoyumuxi on Discord). It is on till you turn it off.
+
 *Only switch agy's sign-in* under Providers › Antigravity CLI (or
 `magpie accounts switch-only agy-cli on`) does the same for agy (#1908):
 magpie serves no request on those accounts, and using one signs agy in

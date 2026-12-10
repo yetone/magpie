@@ -5,11 +5,14 @@
 // ("这个轮换做成一个开关"). On, a line under it says what magpie does, as
 // the server tells it (signInMoves): moved on at 98% or once used up, back
 // to the first or not, or left alone while its requests go through the
-// gateway. Off, the account it stays on. Switch-only holds it on. Nothing
-// with one account. Beside the switch, a mark whose hover card says how
+// gateway. Off, the account it stays on. Under switch-only it turns
+// magpie's own switching on and off, as Codex's does (#8542): it was held
+// on there, so xiaoyumuxi on Discord, wanting one account used up first,
+// had magpie move Claude Code to the next anyway. Nothing with one account. Beside the switch, a mark whose hover card says how
 // the switch works and why it is Claude Code's own use of the account
 // ("提示这个原理是啥，以及它为什么不会让你的账号被封禁"), only where the
-// sign-in moves. English and Chinese, Chromium and WebKit.
+// sign-in moves. English and Chinese, Chromium and WebKit; the switch-only
+// switch in every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -17,8 +20,8 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const claude = ({ signInMoves = { mode: "moves", share: 98 }, keepLogin = false, keepLoginAs = "", switchOnly = false, spare = true, one = false } = {}) => ({
-  id: "claude", name: "Claude Code", icon: "claude-color", chat: "", responses: "", anthropic: "", catalog: "", routing: "", keepLogin, keepLoginAs, switchOnly, signInMoves,
+const claude = ({ signInMoves = { mode: "moves", share: 98 }, keepLogin = false, keepLoginAs = "", switchOnly = false, autoSwitch = true, spare = true, one = false } = {}) => ({
+  id: "claude", name: "Claude Code", icon: "claude-color", chat: "", responses: "", anthropic: "", catalog: "", routing: "", keepLogin, keepLoginAs, switchOnly, autoSwitch, signInMoves,
   models: [{ id: "claude-opus-5-5", name: "Claude Opus 5.5", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
   account: {
     agent: "claude", agentName: "Claude Code", user: "a@example.com", plan: "MAX",
@@ -45,6 +48,14 @@ function serve(lang, first, posts) {
       // the server says what the switch now does (provider.SignInMovesOf)
       const signInMoves = body.keepLogin ? { mode: "kept" } : { mode: "moves", share: 98 };
       list = [{ ...list[0], keepLogin: body.keepLogin, keepLoginAs: as, signInMoves, account: { ...list[0].account, logins } }];
+      return json(providers());
+    }
+    if (url.pathname === "/api/provider/autoswitch") {
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      // switch-only: the server leaves the sign-in where it is while off
+      const signInMoves = body.autoSwitch ? { mode: "moves", share: 98 } : { mode: "off" };
+      list = [{ ...list[0], autoSwitch: body.autoSwitch, signInMoves }];
       return json(providers());
     }
     if (url.pathname === "/api/provider/arrange") {
@@ -199,19 +210,52 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
     });
 
-    test(`${engine} ${lang}: switch-only holds it on; nothing with one account, no line when off in magpie`, async (t) => {
-      const only = await open(t, { switchOnly: true, keepLogin: true });
-      assert.equal(await sw(only.page).getAttribute("aria-checked"), "true");
-      assert.equal(await sw(only.page).isDisabled(), true);
-      assert.ok(await sw(only.page).getAttribute("title"), "it says why");
-      await lineIs(only.page, w.at98);
-      assert.deepEqual(only.errors, []);
+    test(`${engine} ${lang}: nothing with one account, no line when off in magpie`, async (t) => {
       const one = await open(t, { one: true });
       assert.equal(await one.page.locator(".editor .accts .auto-switch").count(), 0);
       assert.deepEqual(one.errors, []);
       const off = await open(t, { signInMoves: { mode: "off" } });
       assert.equal(await line(off.page).count(), 0);
       assert.deepEqual(off.errors, []);
+    });
+  }
+
+  // switch-only: the switch is magpie's own switching, on till turned off,
+  // and off leaves Claude Code on its account with no account to pick here
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    const w = words[lang];
+    test(`${engine} ${lang}: under switch-only the switch turns Claude Code's automatic switch off and on`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 900, height: 760 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [], posts = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      // keepLogin left over from before switch-only: the switch is not it
+      await page.route("**/*", serve(lang, claude({ switchOnly: true, keepLogin: true }), posts));
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator(".row.provider", { hasText: "Claude Code" }).first().click();
+      await page.locator(".editor .acc").first().waitFor();
+      const sw = page.locator(".editor .accts .auto-switch [role=switch]");
+      const line = page.locator(".editor .accts .auto-switch .sign-in-moves");
+      const checked = (v) => page.waitForFunction((v) => document.querySelector(".editor .accts .auto-switch [role=switch]")?.getAttribute("aria-checked") === v, v);
+      assert.equal(await sw.getAttribute("aria-checked"), "true");
+      assert.equal(await sw.isDisabled(), false, "it can be turned off");
+      if (w) assert.equal((await line.textContent()).trim(), w.at98);
+      else assert.ok((await line.textContent()).trim().length > 0);
+      await sw.click();
+      await checked("false");
+      assert.deepEqual(posts, [{ id: "claude", autoSwitch: false }]);
+      assert.equal(await line.count(), 0);
+      assert.equal(await page.locator(".editor .accts .auto-switch .keep-as").count(), 0, "switch-only has no account to stay on here");
+      assert.equal(await sw.isDisabled(), false);
+      await sw.click();
+      await checked("true");
+      assert.deepEqual(posts[1], { id: "claude", autoSwitch: true });
+      assert.equal(posts.length, 2, "one post a click");
+      assert.ok((await line.textContent()).trim().length > 0);
+      assert.deepEqual(errors, []);
     });
   }
 }

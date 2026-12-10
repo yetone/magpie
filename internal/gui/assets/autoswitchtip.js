@@ -45,18 +45,16 @@ function signInMovesLine(p, agent) {
 // autoSwitchBox is Switch {agent}'s account automatically for a's accounts
 // ls on provider p, kept the account the agent stays signed in to while it
 // is off: the switch, the line on how the sign-in moves, or the account to
-// stay on. Under Only switch its sign-in, Codex's switch turns its
-// automatic switching on and off instead (#8542).
+// stay on. Under Only switch its sign-in, the switch turns its automatic
+// switching on and off instead: Codex's (#8542), and Claude Code's, which
+// was held on there, so a user who wanted one account used up first was
+// moved to the next anyway (xiaoyumuxi on Discord).
 window.autoSwitchBox = function (a, p, ls, kept) {
-  const autoOnly = a.agent === "codex" && p.switchOnly;
-  const box = el("div", "auto-switch"), on = autoOnly ? p.autoSwitch !== false : !!p.switchOnly || !p.keepLogin;
+  const autoOnly = !!p.switchOnly;
+  const box = el("div", "auto-switch"), on = autoOnly ? p.autoSwitch !== false : !p.keepLogin;
   const head = el("label", "as-head");
   const name = el("span", "as-name", t("Switch {agent}'s account automatically", { agent: a.agentName }));
   const sw = libSwitch("use-credits", on, name.textContent);
-  if (p.switchOnly && !autoOnly) {
-    sw.disabled = true;
-    sw.title = t("Always on while magpie only switches {agent}'s sign-in", { agent: a.agentName });
-  }
   head.append(name, sw);
   box.append(head);
   let keepAs = kept;

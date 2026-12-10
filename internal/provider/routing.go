@@ -253,40 +253,44 @@ func SetSwitchOnly(id string, on bool) error {
 	return Save(*p)
 }
 
-// AutoSwitchOn reports the automatic switch in force. Codex configurations
-// saved before #8542 had no explicit choice and keep #1907's automatic
-// switch. agy keeps its off-by-default choice (#1908).
+// AutoSwitchOn reports the automatic switch in force. Codex and Claude
+// Code configurations saved before the choice existed (#8542; Claude's,
+// xiaoyumuxi on Discord) had none, and keep #1907's automatic switch.
+// agy keeps its off-by-default choice (#1908).
 func (p Provider) AutoSwitchOn() bool {
-	if p.ID == "codex" {
+	if slices.Contains(switchedAgents, p.ID) {
 		return !p.AutoSwitchSet || p.AutoSwitch
 	}
 	return p.AutoSwitch
 }
 
-// codexAutoSwitchOn reports the automatic switch when Codex is in
-// SwitchOnly. Outside SwitchOnly, the ordinary failover and sign-in rules
-// are unchanged.
-func codexAutoSwitchOn() bool {
+// autoSwitchOn says whether magpie moves agent's own sign-in (Codex's or
+// Claude Code's) to another account by itself. Only under SwitchOnly can
+// the user turn it off here; outside it the switch is KeepLogin, and the
+// ordinary failover and sign-in rules are unchanged.
+func autoSwitchOn(agent string) bool {
 	for _, p := range storedFile().Providers {
-		if p.ID == "codex" {
+		if p.ID == agent {
 			return !p.SwitchOnly || p.AutoSwitchOn()
 		}
 	}
 	return true
 }
 
-// SetAutoSwitch has magpie move Codex's sign-in, or sign agy in, to the
-// next account with room by itself. Codex's explicit choice also works as
-// an off switch under Only switch, while its account rows remain the
-// manual pick. agy keeps its #1908 off-by-default choice.
+// SetAutoSwitch has magpie move Codex's or Claude Code's sign-in, or sign
+// agy in, to the next account with room by itself. Codex's and Claude
+// Code's explicit choice also works as an off switch under Only switch,
+// while their account rows remain the manual pick: a user who wants one
+// account used up before another is never moved off it (xiaoyumuxi on
+// Discord). agy keeps its #1908 off-by-default choice.
 func SetAutoSwitch(id string, on bool) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
 	}
-	if p.ID == "codex" && p.Account != nil && p.Account.Agent == p.ID {
+	if slices.Contains(switchedAgents, p.ID) && p.Account != nil && p.Account.Agent == p.ID {
 		if on && !p.SwitchOnly {
-			return fmt.Errorf("turn on \"Only switch Codex's sign-in\" first: magpie switches Codex's account by itself only then")
+			return fmt.Errorf("turn on \"Only switch %s's sign-in\" first: magpie switches %s's account by itself only then", loginAgentName(p.ID), loginAgentName(p.ID))
 		}
 		p.AutoSwitch, p.AutoSwitchSet = on, true
 		return Save(*p)

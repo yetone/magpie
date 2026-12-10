@@ -12,8 +12,8 @@ type SignInMoves struct {
 	// "gateway" (Claude Code sends its requests to magpie's gateway,
 	// which moves each to an account with room, its sign-in left
 	// where the user put it), "off" (the subscription is off or hidden,
-	// or Codex's automatic switch is explicitly off: magpie leaves the
-	// sign-in alone) or "moves" (moved on once spent).
+	// or Codex's or Claude Code's automatic switch is turned off under
+	// SwitchOnly: magpie leaves the sign-in alone) or "moves" (moved on once spent).
 	Mode string `json:"mode"`
 	// Share: the share of a window at which the account it is on counts
 	// spent and is moved off (SpentShareOf); 100 is used up. Only "moves".
@@ -41,7 +41,7 @@ func SignInMovesOf(agent string) *SignInMoves {
 	if leftAlone(agent) {
 		return &SignInMoves{Mode: "off"}
 	}
-	if agent == "codex" && SwitchOnly(agent) && !codexAutoSwitchOn() {
+	if !autoSwitchOn(agent) {
 		return &SignInMoves{Mode: "off"}
 	}
 	share, keep := loginSwitching(agent)

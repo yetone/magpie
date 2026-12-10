@@ -509,8 +509,8 @@ type providerJSON struct {
 	// RestartApp: magpie restarts the Codex app's app-server for an
 	// account change it makes by itself (provider.Provider.RestartApp)
 	RestartApp bool `json:"restartApp,omitempty"`
-	// AutoSwitch: under SwitchOnly, magpie moves Codex's sign-in or signs
-	// agy in to the next account with room by itself
+	// AutoSwitch: under SwitchOnly, magpie moves Codex's or Claude Code's
+	// sign-in, or signs agy in, to the next account with room by itself
 	// (provider.Provider.AutoSwitchOn)
 	AutoSwitch bool `json:"autoSwitch"`
 	// AgyWait: the switch AutoSwitch waits to make until agy and the
@@ -3692,8 +3692,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 		case "autoswitch":
-			// Codex moved to the next account by itself, or left to the
-			// manual pick (#8542); agy keeps its off-by-default switch (#1908)
+			// Codex or Claude Code moved to the next account by itself, or
+			// left to the manual pick (#8542); agy keeps its off-by-default
+			// switch (#1908)
 			if err := provider.SetAutoSwitch(in.ID, in.AutoSwitch); err != nil {
 				fail(rw, err)
 				return

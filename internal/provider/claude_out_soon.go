@@ -518,7 +518,8 @@ func keepClaudeRefusal(user string, since, now time.Time) {
 // (StaleAllowance), so the look reads it even with allowances read only
 // when asked.
 func claudeLookDue() bool {
-	if leftAlone("claude") {
+	// nothing to move it to while the user keeps it where it is
+	if leftAlone("claude") || !autoSwitchOn("claude") {
 		return false
 	}
 	var active string
