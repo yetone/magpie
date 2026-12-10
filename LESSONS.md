@@ -1370,7 +1370,12 @@ promised for after the push is not a run.**
 - A budget whose number depends on a pool or cache holds with it empty,
   or warms it inside the test. Check it with the pool empty, not only
   in the order one `-run` happens to give.
-- Seen 1× (2026-12-09).
+- 12-10: 9430d7a180 added TestDrawersCopyTheListOnce, a TotalAlloc
+  budget of two lists, run on Windows and mote without -race. Under
+  -race Drawers took 138768 B against the plain run's 73232, past the
+  budget's 126400, 20 of 20 red on mote, and CI's Race step runs every
+  gateway test. 6ab44ac858 gates the budget on raceOn.
+- Seen 2× (2026-12-09, 2026-12-10).
 
 **A deferred write keeps the destination it was armed for.**
 - redact's redact-sent save waits 5s on a timer and wrote wherever the
