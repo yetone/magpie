@@ -11,6 +11,7 @@
 package zstdidle
 
 import (
+	"bytes"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ type Encoder struct {
 
 	mu    sync.Mutex
 	z     *zstd.Encoder
+	room  []byte    // EncodeAllCopy's, kept with z
 	busy  int       // EncodeAlls running
 	last  time.Time // when the latest ended
 	armed bool      // a check is due
@@ -53,6 +55,37 @@ func (e *Encoder) EncodeAll(src, dst []byte) []byte {
 	e.mu.Unlock()
 	defer e.done()
 	return z.EncodeAll(src, dst)
+}
+
+// roomKept is the most room EncodeAllCopy keeps between calls.
+const roomKept = 256 << 10
+
+// EncodeAllCopy is EncodeAll(src, nil) in a slice of the frame's own
+// size. The frame is written into room the encoder keeps for the next
+// call, and copied out: with no dst, EncodeAll grew one from nothing
+// (an encoder WithLowerEncoderMem makes none the size of src), twice
+// the frame or more in garbage on every call, and as much again for a
+// block that doesn't compress (a screenshot's base64). The room goes
+// with the encoder once it is idle; a call that finds it taken (one
+// running at once) makes its own.
+func (e *Encoder) EncodeAllCopy(src []byte) []byte {
+	e.mu.Lock()
+	if e.z == nil {
+		e.z = e.make()
+	}
+	z, room := e.z, e.room
+	e.room = nil
+	e.busy++
+	e.mu.Unlock()
+	room = z.EncodeAll(src, room[:0])
+	out := bytes.Clone(room)
+	e.mu.Lock()
+	if e.room == nil && e.z == z && cap(room) <= roomKept {
+		e.room = room
+	}
+	e.mu.Unlock()
+	e.done()
+	return out
 }
 
 func (e *Encoder) done() {
@@ -81,7 +114,7 @@ func (e *Encoder) check() {
 	}
 	e.armed = false
 	if e.z != nil {
-		e.z, e.drops = nil, e.drops+1
+		e.z, e.room, e.drops = nil, nil, e.drops+1
 	}
 }
 

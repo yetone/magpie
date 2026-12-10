@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func sandbox(t *testing.T, now time.Time) string {
+func sandbox(t testing.TB, now time.Time) string {
 	t.Helper()
 	dir := t.TempDir()
 	oldDir, oldClock, oldOwn := Dir, clock, ownTest

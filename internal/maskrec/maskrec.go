@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/appdir"
@@ -186,7 +187,7 @@ func keepSentLocked(key int64, body []byte, keys []sentKey, z map[int][]byte, ta
 			if !ok {
 				// let go by another request since it looked: rare, so
 				// compressed here, under the lock
-				b = bytes.Clone(sentEnc.EncodeAll(body[i*sentBlock:(i+1)*sentBlock], nil))
+				b = sentEnc.EncodeAllCopy(body[i*sentBlock : (i+1)*sentBlock])
 			}
 			c = &sentChunk{key: sk, z: b}
 			store.chunks[sk] = c
@@ -264,7 +265,9 @@ func Hold(r Record) (Record, func(provider, model string)) {
 	var keys []sentKey
 	var blocks map[int][]byte
 	if r.Sent != "" && len(r.Sent) <= sentMax {
-		body = []byte(r.Sent)
+		// read in place: only hashed and compressed here, never kept or
+		// written, so the string's bytes needn't be copied first
+		body = unsafe.Slice(unsafe.StringData(r.Sent), len(r.Sent))
 		keys = sentKeys(body)
 		// only the blocks not kept yet are compressed: a conversation's
 		// next request is mostly the one before
@@ -278,11 +281,10 @@ func Hold(r Record) (Record, func(provider, model string)) {
 			}
 		}
 		store.mu.Unlock()
-		// the encoder may make room for all it is given; keep what it wrote
 		for i := range blocks {
-			blocks[i] = bytes.Clone(sentEnc.EncodeAll(body[i*sentBlock:(i+1)*sentBlock], nil))
+			blocks[i] = sentEnc.EncodeAllCopy(body[i*sentBlock : (i+1)*sentBlock])
 		}
-		tail = bytes.Clone(sentEnc.EncodeAll(body[len(keys)*sentBlock:], nil))
+		tail = sentEnc.EncodeAllCopy(body[len(keys)*sentBlock:])
 	}
 	r.Sent = ""
 	store.mu.Lock()

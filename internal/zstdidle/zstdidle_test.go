@@ -209,3 +209,61 @@ func BenchmarkFresh(b *testing.B) {
 		b.ReportMetric(mb, "held-MB")
 	})
 }
+
+// EncodeAllCopy writes what EncodeAll writes, in a slice of the frame's
+// own size, for frames of every size one after another and at once. Its
+// room goes with the encoder, and a frame too big for it isn't kept.
+func TestEncodeAllCopy(t *testing.T) {
+	e, c := held(time.Minute)
+	z := level3()
+	for _, n := range []int{0, 100, 32 << 10, 300 << 10, 5 << 10, 1 << 20} {
+		b := body(n)[:n]
+		want := z.EncodeAll(b, nil)
+		got := e.EncodeAllCopy(b)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("%d bytes: not the frame EncodeAll writes", n)
+		}
+		if cap(got) > len(got)+len(got)/8+16 { // a size class above it at most
+			t.Fatalf("%d bytes: a %d-byte frame in %d of room", n, len(got), cap(got))
+		}
+		if cap(e.room) > roomKept {
+			t.Fatalf("after %d bytes, %d of room kept", n, cap(e.room))
+		}
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b := body(20<<10 + i*1000)
+			if !bytes.Equal(e.EncodeAllCopy(b), z.EncodeAll(b, nil)) {
+				t.Error("at once: not the frame EncodeAll writes")
+			}
+		}()
+	}
+	wg.Wait()
+	if e.room == nil {
+		t.Fatal("no room kept for the next")
+	}
+	c.move(time.Minute)
+	if e.Held() || e.room != nil {
+		t.Fatal("the room stayed once the encoder was let go")
+	}
+}
+
+// One after another, a 32 KiB block's frame allocates only itself.
+func TestEncodeAllCopyAllocatesTheFrame(t *testing.T) {
+	e, _ := held(time.Minute)
+	b := body(32 << 10)[:32<<10]
+	e.EncodeAllCopy(b)
+	n := len(e.EncodeAllCopy(b))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range 20 {
+		e.EncodeAllCopy(b)
+	}
+	runtime.ReadMemStats(&after)
+	if per := (after.TotalAlloc - before.TotalAlloc) / 20; per > uint64(n)+4096 {
+		t.Fatalf("%d bytes allocated for a %d-byte frame", per, n)
+	}
+}
