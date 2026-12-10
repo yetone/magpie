@@ -67,21 +67,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#view-plugins button", { hasText: card[lang] }).first().waitFor();
         if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-move-overflow-${engine}-${lang}-${width}.png`) });
 
-        const cards = await page.locator("#view-plugins .pm-card").evaluateAll((cs) => cs.map((c) => {
-          const box = c.getBoundingClientRect();
-          const out = [...c.querySelectorAll(".pm-top *")].filter((e) => {
-            const r = e.getBoundingClientRect();
-            return r.width && (r.left < box.left || r.right > box.right);
-          }).map((e) => e.className || e.tagName);
-          const cut = [...c.querySelectorAll(".pm-name b, .pm-by, .pm-by > span")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent);
-          return { name: c.querySelector(".pm-name b")?.textContent, out, cut };
-        }));
+        // every read in one task: the page draws Discover again as each
+        // part of the market answers, and a locator's evaluateAll finds its
+        // nodes in one step and measures them in another, so it could
+        // measure cards a later draw had taken out of the page (no box: a
+        // move button 0px high, nothing past a card's edge or cut, one
+        // column) (#8726)
+        const { cards, moves, lefts } = await page.evaluate(() => {
+          const cs = [...document.querySelectorAll("#view-plugins .pm-card")];
+          return {
+            cards: cs.map((c) => {
+              const box = c.getBoundingClientRect();
+              const out = [...c.querySelectorAll(".pm-top *")].filter((e) => {
+                const r = e.getBoundingClientRect();
+                return r.width && (r.left < box.left || r.right > box.right);
+              }).map((e) => e.className || e.tagName);
+              const cut = [...c.querySelectorAll(".pm-name b, .pm-by, .pm-by > span")].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent);
+              return { name: c.querySelector(".pm-name b")?.textContent, out, cut };
+            }),
+            moves: cs.flatMap((c) => [...c.querySelectorAll(".pm-act.move")]).map((b) => [b.parentElement.className, Math.round(b.getBoundingClientRect().height)]),
+            lefts: new Set(cs.map((c) => Math.round(c.getBoundingClientRect().left))).size,
+          };
+        });
         assert.ok(cards.length >= listings.length, "the market's cards aren't there");
         // the move is one line, in the card's top row
-        const moves = await page.locator("#view-plugins .pm-card .pm-act.move").evaluateAll((bs) => bs.map((b) => [b.parentElement.className, Math.round(b.getBoundingClientRect().height)]));
         assert.ok(moves.length >= 1);
         for (const [row, h] of moves) { assert.equal(row, "pm-top"); assert.equal(h, 26, "one line"); }
-        const lefts = await page.locator("#view-plugins .pm-card").evaluateAll((cs) => new Set(cs.map((c) => Math.round(c.getBoundingClientRect().left))).size);
         assert.equal(lefts, cols, `not ${cols} columns at ${width}px`);
         const wrong = cards.flatMap((c) => [...(c.out.length ? [`${c.name}: runs past its card`] : []), ...c.cut.map((x) => `${c.name}: "${x}" is cut`)]);
         assert.deepEqual(wrong, []);
