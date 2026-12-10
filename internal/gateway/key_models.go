@@ -812,13 +812,15 @@ func keyAccountsError(who access.Identity, model string) string {
 
 // keyAgentAlso is what a key's 403 adds when the request's agent is set
 // to use some accounts alone too: the key's accounts and the agent's
-// share none.
+// share none. The agent's are not named: none is the key's, and the
+// key's holder may be someone the key was shared with, who is told only
+// the accounts the key may use (keyAccountNames).
 func keyAgentAlso(who access.Identity) string {
 	if who.Agent == "" {
 		return ""
 	}
-	return fmt.Sprintf(" %s is set to use %s alone (the provider's settings in magpie, Advanced, Accounts by agent).",
-		agentShown(who.Agent), access.AccountsShown(provider.AccountNames(), agentAccounts(who.Agent)))
+	return fmt.Sprintf(" %s is set to use other accounts alone (the provider's settings in magpie, Advanced, Accounts by agent).",
+		agentShown(who.Agent))
 }
 
 // keyListsError is keyAccountsError when some of the accounts the key
@@ -843,7 +845,8 @@ func keyListsError(who access.Identity, model string, pl planned) string {
 		}
 		return to
 	}
-	var unlisted, barred, serving []string
+	var unlisted, barred []string
+	serving := false
 	pid := ""
 	for i := range pl.unlisted {
 		// the ones allowedCandidates kept: the key's, its group's members
@@ -854,7 +857,11 @@ func keyListsError(who access.Identity, model string, pl planned) string {
 	for _, w := range pl.left {
 		switch {
 		case w.Held && w.HeldBy == who.Group:
-			serving = add(serving, w) // held by allowedCandidates
+			// held by allowedCandidates: an account the key may not use,
+			// so it is never named to the key's holder, who may be a
+			// friend the key was shared with; the user's own trace and
+			// the Requests page name it
+			serving = true
 		case w.Barred && who.AllowsAccount(w.barredAccount[0], w.barredAccount[1]):
 			barred = add(barred, w)
 			pid = cmp.Or(pid, w.Provider)
@@ -884,8 +891,8 @@ func keyListsError(who access.Identity, model string, pl planned) string {
 		change = "Change the group's accounts in magpie's Routing page"
 	}
 	msg := held + ". Of those, " + strings.Join(why, "; and ") + "."
-	if len(serving) > 0 {
-		msg += fmt.Sprintf(" %s serves it, and isn't one of them.", strings.Join(serving, ", "))
+	if serving {
+		msg += " An account outside them serves it."
 	}
 	return msg + " " + change + ", or use a model its accounts serve." + keyAgentAlso(who)
 }

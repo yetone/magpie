@@ -94,7 +94,9 @@ func TestKeyHeldToACopilotAccountServesItsModels(t *testing.T) {
 
 // A model only the other account's plan lists: a 403 on every route,
 // sent to no account, naming the key's account as the one whose plan
-// leaves it out and the account that serves it.
+// leaves it out, and saying an account outside the key's serves it
+// without naming it: the key's holder may be a friend it was shared
+// with, who is never told the user's other accounts.
 func TestKeyHeldAwayFromTheModelsAccountNamesItsPlan(t *testing.T) {
 	tried := copilotTwoPlans(t)
 	post := heldCopilotKey(t, "octocat")
@@ -107,10 +109,13 @@ func TestKeyHeldAwayFromTheModelsAccountNamesItsPlan(t *testing.T) {
 		if code != 403 {
 			t.Fatalf("%s: %d %s, want 403", path, code, body)
 		}
-		for _, want := range []string{"octocat doesn't serve copilot/gemini-9-pro on its plan", "hubot serves it", "copilot/octocat"} {
+		for _, want := range []string{"octocat doesn't serve copilot/gemini-9-pro on its plan", "An account outside them serves it", "copilot/octocat"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s: the 403 doesn't say %q: %s", path, want, body)
 			}
+		}
+		if strings.Contains(body, "hubot") {
+			t.Fatalf("%s: the 403 names hubot, an account the key may not use: %s", path, body)
 		}
 		if strings.Contains(body, "no account or key behind it is one the key may use") {
 			t.Fatalf("%s: the 403 says no account behind the model is the key's: %s", path, body)
@@ -155,9 +160,12 @@ func TestKeyHeldToAnAccountWhoseMagpieListLeavesTheModelOut(t *testing.T) {
 	if got := tried(); got != "" || code != 403 {
 		t.Fatalf("gpt-4.1, left out of octocat's list in magpie: %d %s (sent %s)", code, body, got)
 	}
-	for _, want := range []string{"octocat has its own list of models in magpie, which leaves out copilot/gpt-4.1", "magpie provider account-models copilot", "hubot serves it"} {
+	for _, want := range []string{"octocat has its own list of models in magpie, which leaves out copilot/gpt-4.1", "magpie provider account-models copilot", "An account outside them serves it"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the 403 doesn't say %q: %s", want, body)
 		}
+	}
+	if strings.Contains(body, "hubot") {
+		t.Fatalf("the 403 names hubot, an account the key may not use: %s", body)
 	}
 }

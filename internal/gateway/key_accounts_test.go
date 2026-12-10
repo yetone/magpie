@@ -108,9 +108,10 @@ func TestGatewayKeyAccountsHoldAKey(t *testing.T) {
 	if code != 403 || e.Error.Type != "permission_error" || !strings.Contains(e.Error.Message, `"Held"`) ||
 		!strings.Contains(e.Error.Message, "codex/me@example.com") ||
 		// me is behind the model, barred by its own list: that list is
-		// named, and spare as the account serving it (#9749)
+		// named, and an account outside the key's said to serve it, never
+		// named: spare is not the key's to know of (#9749)
 		!strings.Contains(e.Error.Message, "me@example.com has its own list of models in magpie, which leaves out codex/gpt-5.5") ||
-		!strings.Contains(e.Error.Message, "spare@example.com serves it") {
+		!strings.Contains(e.Error.Message, "An account outside them serves it") || strings.Contains(e.Error.Message, "spare@") {
 		t.Fatalf("every account held out: %d %s", code, body)
 	}
 	if len(*heads) != 0 {
