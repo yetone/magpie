@@ -81,9 +81,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return { context, page };
       };
       const scrolls = (page) => page.evaluate(() => [...document.querySelectorAll(".view, html, body")].map((e) => e.scrollTop).join(","));
-      const noLeftBorder = (loc) => loc.evaluate((e) => parseFloat(getComputedStyle(e).borderLeftWidth) === 0);
-      // a border all round, as a button's: no stripe down its left side
-      const noLeftAccent = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return s.borderLeftWidth === s.borderRightWidth && s.borderLeftColor === s.borderRightColor; });
+      // Styles are read in the one evaluate that finds the element. The
+      // card is drawn again once the settings are in (renderGatewayOwn),
+      // and a locator's evaluate finds the element and reads it in two
+      // steps: a draw between them left it reading a button no longer in
+      // the page, every style empty (#5942).
+      const styleOf = (page, sel, read) => page.evaluate(([sel, read]) => {
+        const e = document.querySelector(sel);
+        if (!e) throw new Error(`no ${sel}`);
+        const s = getComputedStyle(e);
+        if (read === "left") return parseFloat(s.borderLeftWidth) === 0;
+        // a border all round, as a button's: no stripe down its left side
+        if (read === "accent") return s.borderLeftWidth === s.borderRightWidth && s.borderLeftColor === s.borderRightColor;
+        const card = getComputedStyle(e.closest(".gw") || document.body);
+        return { top: parseFloat(s.borderTopWidth), left: parseFloat(s.borderLeftWidth), color: s.borderTopColor, bg: s.backgroundColor, card: card.backgroundColor };
+      }, [sel, read]);
 
       // a program that isn't magpie holds the port: said, by its path and pid
       {
@@ -94,13 +106,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { context, page } = await open(world);
         const fix = page.locator("#gateway .gw-fix");
         assert.equal((await fix.textContent()).trim(), w.quit);
-        assert(await noLeftAccent(fix), "the button has a left border");
+        assert(await styleOf(page, "#gateway .gw-fix", "accent"), "the button has a left border");
         const before = await scrolls(page);
         await fix.click();
         await page.locator("#gateway .sub.err").waitFor();
         assert.deepEqual(world.posts, ["/api/gateway/take-over"]);
         assert.match(await page.locator("#gateway .sub.err").textContent(), w.notMagpie);
-        assert(await noLeftBorder(page.locator("#gateway .sub.err")), "the error has a left border");
+        assert(await styleOf(page, "#gateway .sub.err", "left"), "the error has a left border");
         assert.equal(await scrolls(page), before, "the click scrolled the page");
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page scrolls sideways");
         await context.close();
@@ -116,10 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { context, page } = await open(world, "dark");
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
         const fix = page.locator("#gateway .gw-fix");
-        const look = await fix.evaluate((b) => {
-          const s = getComputedStyle(b), card = getComputedStyle(b.closest(".gw") || document.body);
-          return { top: parseFloat(s.borderTopWidth), left: parseFloat(s.borderLeftWidth), color: s.borderTopColor, bg: s.backgroundColor, card: card.backgroundColor };
-        });
+        const look = await styleOf(page, "#gateway .gw-fix", "look");
         assert(look.top >= 1 && look.left >= 1, `the button has no border in dark mode: ${JSON.stringify(look)}`);
         assert.notEqual(look.color, look.card, "the border is the card's colour");
         const before = await scrolls(page);
