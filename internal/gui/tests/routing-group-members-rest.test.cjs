@@ -102,9 +102,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           all: { lines: [], bars: ["og", "wb"] },
           bare: { lines: [["sf/max"].map(member)], bars: [] },
         });
-        // the line stays where the members' line was: under the name, over the bars
-        const order = await view.locator('.rt-group[data-id="mix"] .main').evaluate((m) => [...m.children].filter((c) => c.offsetParent).map((c) => c.classList.contains("rt-gquota") ? "bar" : c.classList.contains("mem") ? "mem" : c.className));
-        assert.deepEqual(order.slice(-4), ["mem", "bar", "bar", "bar"]);
+        // the line stays where the members' line was: under the name, over
+        // the bars. The Tokens row under the bars (tokenLine, a .mem too)
+        // is not a members line
+        const order = await view.locator('.rt-group[data-id="mix"] .main').evaluate((m) => [...m.children].filter((c) => c.offsetParent).map((c) => c.classList.contains("rt-gtok") ? "tok" : c.classList.contains("rt-gquota") ? "bar" : c.classList.contains("mem") ? "mem" : c.className));
+        assert.deepEqual(order.filter((c) => c !== "tok").slice(-4), ["mem", "bar", "bar", "bar"]);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(over <= 0, `no sideways scroll (${over}px)`);
 
