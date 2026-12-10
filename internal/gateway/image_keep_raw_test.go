@@ -156,3 +156,26 @@ func TestKeptImagesKeptAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A lean body is kept a while (keepBody), so it holds no room past its
+// own bytes: three 1 MB screenshots out of a 4 MB request leave a few
+// KB of text, not a buffer sized to the request.
+func TestLeanBodyHoldsNoSpareRoom(t *testing.T) {
+	text := strings.Repeat("what is on this screen? ", 200)
+	var b strings.Builder
+	b.WriteString(`{"messages":[{"role":"user","content":[{"type":"text","text":"` + text + `"}`)
+	for i := range 3 {
+		b.WriteString(`,{"type":"image_url","image_url":{"url":"data:image/png;base64,` + dsBigPNG(1<<20, "spare-"+strconv.Itoa(i)) + `"}}`)
+	}
+	b.WriteString(`]}]}`)
+	for _, keep := range []bool{false, true} {
+		lean, kept := leanImages([]byte(b.String()), keep)
+		letGoImages(kept)
+		if len(lean) > 8<<10 {
+			t.Fatalf("keep %v: lean body %d B: pictures not taken out", keep, len(lean))
+		}
+		if cap(lean) != len(lean) {
+			t.Errorf("keep %v: lean body of %d B holds %d B", keep, len(lean), cap(lean))
+		}
+	}
+}

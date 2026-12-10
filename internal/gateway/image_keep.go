@@ -382,8 +382,15 @@ func imagePayload(s []byte) (int, bool) {
 // the body's shape is never changed. kept is the ids the lean body holds,
 // one a ref, for whoever keeps it to let go of (letGoImages).
 func leanImages(body []byte, keep bool) (lean []byte, kept []int64) {
-	var out []byte
-	last := 0
+	// the pieces kept and the refs between them, joined once their size
+	// is known: the lean body is kept a while (keepBody), so it holds
+	// no room past its own bytes
+	type cut struct {
+		to, from int // body[last:to] goes, then ref; body resumes at from
+		ref      string
+	}
+	var room [8]cut // on the stack: a request seldom has more pictures
+	cuts := room[:0]
 	for i := 0; i < len(body); {
 		q := bytes.IndexByte(body[i:], '"')
 		if q < 0 {
@@ -420,26 +427,31 @@ func leanImages(body []byte, keep bool) (lean []byte, kept []int64) {
 			case 'd', 'i', '/', 'R', 'U':
 				if bytes.IndexByte(s, '\\') < 0 {
 					if at, ok := imagePayload(s); ok {
-						if out == nil {
-							out = make([]byte, 0, len(body)/8)
-						}
 						ref := imageRef
 						if keep {
 							id := keepImage(s[at:])
 							kept = append(kept, id)
 							ref += strconv.FormatInt(id, 10)
 						}
-						out = append(out, body[last:i+1+at]...)
-						out = append(out, ref...)
-						last = j
+						cuts = append(cuts, cut{i + 1 + at, j, ref})
 					}
 				}
 			}
 		}
 		i = j + 1
 	}
-	if out == nil {
+	if len(cuts) == 0 {
 		return body, kept
+	}
+	n, last := len(body), 0
+	for _, c := range cuts {
+		n -= c.from - c.to - len(c.ref)
+	}
+	out := make([]byte, 0, n)
+	for _, c := range cuts {
+		out = append(out, body[last:c.to]...)
+		out = append(out, c.ref...)
+		last = c.from
 	}
 	return append(out, body[last:]...), kept
 }
