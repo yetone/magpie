@@ -18,3 +18,10 @@ window.vendorRows = function rows(at, d, p) {
     at.before(...field(t("Service tier"), tk));
   }
 };
+
+// vendorBody puts those rows' values in the editor's Save, for a provider
+// that takes them; one that doesn't is sent none.
+window.vendorBody = function body(b, d, p) {
+  if (p?.takesImageFiles) b.imageFilesOff = !!d.imageFilesOff;
+  if (p?.takesFlex) b.flex = !!d.flex;
+};
