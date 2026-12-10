@@ -19,6 +19,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const shots = process.env.ARTIFACT_DIR;
@@ -97,14 +98,14 @@ const STRINGS = ["Get started", "Add a model source", "Connect an agent", "Set u
   "A subscription you already pay for, a provider, or an API key", "magpie found these on this computer. Click one to connect it:",
   "A routing group sends each request to the right model, and to the next one when a model fails", "+{n} more below", "{n} of {m} done", "{n} models ready to use", "Add “{name}”"];
 
-async function open(browser, layout, lang, w, posts) {
+async function open(browser, engine, layout, lang, w, posts) {
   const context = await browser.newContext({ viewport: layout.viewport, reducedMotion: "reduce" });
   await context.addInitScript(() => { try { localStorage.setItem("magpie.panelTab", "agents"); } catch {} });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   page.errors = [];
-  page.on("pageerror", (e) => page.errors.push(e.message));
+  recordNavigationErrors(page, engine, page.errors); // a goto in WebKit can cut off a fetch (#9392)
   await page.route("**/*", server(lang, w, posts));
   await page.goto("http://magpie.test" + layout.url);
   // folded under Get started, the rows are there but out of view
@@ -130,7 +131,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const w = newWorld(), posts = [];
-        const { page } = await open(browser, layout, lang, w, posts);
+        const { page } = await open(browser, engine, layout, lang, w, posts);
         const tr = (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v]);
         if (lang !== "en") {
           for (const s of STRINGS) assert.notEqual(await tr(s), s, `${lang} has "${s}"`);
@@ -217,7 +218,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const w = newWorld(), posts = [];
-        const first = await open(browser, layout, lang, w, posts);
+        const first = await open(browser, engine, layout, lang, w, posts);
         const page = first.page;
         await page.locator("#agentsLead .guide").waitFor();
         const top = await tops(page);
@@ -234,7 +235,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a fresh browser storage (the other window, a reinstall's webview):
         // still away, though no step is done
-        const again = await open(browser, layout, lang, w, posts);
+        const again = await open(browser, engine, layout, lang, w, posts);
         await again.page.waitForTimeout(150);
         assert.equal(await again.page.locator(".guide").count(), 0);
         assert.equal(await again.page.evaluate(() => { try { return Object.keys(localStorage).filter((k) => /guide/i.test(k)).length; } catch { return 0; } }), 0, "nothing kept in localStorage");
