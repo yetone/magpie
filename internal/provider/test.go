@@ -564,7 +564,7 @@ func (p Provider) drawsOnImages(model string) bool {
 		return false
 	}
 	if p.Account != nil {
-		return p.Account.Agent == "copilot" && slices.ContainsFunc(catalog.LiveDrawers(p.ID), func(m catalog.Model) bool { return m.ID == model })
+		return p.Account.Agent == "copilot" && slices.ContainsFunc(catalog.LiveDrawersShared(p.ID), func(m catalog.Model) bool { return m.ID == model })
 	}
 	return catalog.ImagesAPI(model)
 }

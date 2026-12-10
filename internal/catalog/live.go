@@ -66,6 +66,9 @@ type liveFile struct {
 	// list is left out, so a list with none to leave out holds nothing
 	// more
 	chat []Model
+	// drawers is the models that make images, made once a read
+	// (LiveDrawersShared)
+	drawers []Model
 	// key names what the file holds but for when it was fetched (LiveKey)
 	key string
 }
@@ -86,6 +89,12 @@ func readLive(provider string) (liveFile, error) {
 			mendKinds(f.Sides[b], f.Base)
 		}
 		f.chat = chatOf(f.Models)
+		for _, m := range f.Models {
+			if m.Draws {
+				f.drawers = append(f.drawers, m)
+			}
+		}
+		f.drawers = slices.Clip(f.drawers)
 		f.byID = map[string][]Model{}
 		for _, m := range f.chat {
 			f.byID[m.ID] = append(f.byID[m.ID], m)
@@ -246,17 +255,18 @@ func LiveSplit(provider string) (sides map[string][]Model, all []Model, ok bool)
 // LiveDrawers are the models in the provider's fetched list that make
 // images, in the list's order.
 func LiveDrawers(provider string) []Model {
+	return slices.Clone(LiveDrawersShared(provider))
+}
+
+// LiveDrawersShared is LiveDrawers as read once and shared, read only:
+// the Routing page and each Providers poll copied the image models out
+// one by one for every provider, to copy them again.
+func LiveDrawersShared(provider string) []Model {
 	f, err := readLive(provider)
 	if err != nil {
 		return nil
 	}
-	var out []Model
-	for _, m := range f.Models {
-		if m.Draws {
-			out = append(out, m)
-		}
-	}
-	return out
+	return f.drawers
 }
 
 // LiveVideomakers are the models in the provider's fetched list that make
