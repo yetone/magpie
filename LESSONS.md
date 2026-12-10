@@ -695,7 +695,14 @@ that system's code the day before the red first came.
   0 off. 0522bf84f dropped the flag.
 - A system flag that watches more than it needs is a cost: WatchRoot's
   one job (word of a root renamed) is an os.SameFile on the next Watch.
-- Seen 1× (2026-11-16).
+- 12-10: 3273233ae5's new TestWatchOpensOnlyWhatItFollows counted
+  descriptors with os.ReadDir("/dev/fd") and passed on mote (macOS 27).
+  CI runs macOS 26, where a kqueue's /dev/fd entry can't be lstat'd, so
+  it was red on the next two main runs. A 15-line probe on HQ (macOS
+  26.2) showed it at once; fc5470a032 counts names only. A test that
+  reads a system folder (/dev/fd, /proc, devfs) is tried on CI's OS
+  version before it lands, or names that version as not tried.
+- Seen 2× (2026-11-16, 2026-12-10).
 
 **A CI cache change is judged on the second run after it, by its
 post step, not on the first run's save.**
