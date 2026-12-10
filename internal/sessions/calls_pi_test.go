@@ -225,3 +225,77 @@ func TestPiCallsReadOnlyWhatWasAppended(t *testing.T) {
 	}
 	read("written over", 0, 8, 9, 10)
 }
+
+// #7193: a provider the user added to Pi's or Step Code's models.json by
+// hand, pointed at this magpie's gateway, is the gateway's as "magpie" is,
+// and so is a model of another provider given the gateway's base URL of
+// its own. Their calls were read as the agent's own beside the gateway's
+// rows for the same calls. A provider elsewhere, or on this machine at
+// another port, keeps its calls, and a models.json that can't be read
+// leaves every call but magpie's counted, as before. Raft's agents on Pi
+// go by Pi's models.json; those on its built-in runtime don't.
+func TestPiHandAddedGatewayProvider(t *testing.T) {
+	setup(t)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3499")
+	t.Setenv("STEP_CODING_AGENT_DIR", filepath.Join(os.Getenv("HOME"), ".stepcode", "agent"))
+	const models = `{"providers":{
+		"mine":{"baseUrl":"http://127.0.0.1:3499/v1","api":"openai-completions","apiKey":"k","models":[{"id":"deepseek-v4"}]},
+		"ollama":{"baseUrl":"http://127.0.0.1:11434/v1","api":"openai-completions","apiKey":"k","models":[
+			{"id":"qwen3"},
+			{"id":"via-magpie","baseUrl":"http://localhost:3499/v1"}]}}}`
+	calls := []struct{ provider, model string }{
+		{"mine", "deepseek-v4"}, {"ollama", "via-magpie"}, {"ollama", "qwen3"}, {"magpie", "deepseek-v4"},
+	}
+	all := []string{"mine/deepseek-v4", "ollama/qwen3", "ollama/via-magpie"}
+	raft := filepath.Join(SlockDir(), "agents", "a1")
+	for n, k := range []struct {
+		agent, dir, folder string
+		want               []string // with models.json there
+	}{
+		{"pi", PiDir(), filepath.Join(PiDir(), "sessions", "--work-own--"), []string{"ollama/qwen3"}},
+		{"stepcode", StepCodeDir(), filepath.Join(StepCodeDir(), "sessions", "--work-own--"), []string{"ollama/qwen3"}},
+		// Raft's agents on Pi read the user's Pi folder; its built-in
+		// runtime has an agent folder of its own
+		{"raft", PiDir(), filepath.Join(raft, ".pi-sessions"), []string{"ollama/qwen3"}},
+		{"raft", PiDir(), filepath.Join(raft, ".builtin-sessions"), all},
+	} {
+		agent, dir, folder := k.agent, k.dir, k.folder
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// session writes a session of id's with calls, and reads what
+		// Calls lists of it
+		session := func(id string) []string {
+			t.Helper()
+			b := `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-10-13T08:00:00.000Z","cwd":"/work/own"}` + "\n"
+			for i, c := range calls {
+				at := time.Date(2026, 10, 13, 8, 0, i+1, 0, time.UTC).Format("2006-01-02T15:04:05.000Z")
+				b += `{"type":"message","id":"` + id[9:13] + id[len(id)-4:] + strconv.Itoa(i) + `","timestamp":"` + at + `","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"` + c.provider + `","model":"` + c.model + `","usage":{"input":20,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":22},"stopReason":"stop","durationMs":100}}` + "\n"
+			}
+			if err := os.WriteFile(filepath.Join(folder, "2026-10-13T08-00-00-000Z_"+id+".jsonl"), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			Reset()
+			var got []string
+			for _, c := range Calls(time.Time{}) {
+				if c.Agent == agent && c.Session == id {
+					got = append(got, c.Upstream+"/"+c.Model)
+				}
+			}
+			sort.Strings(got)
+			return got
+		}
+		if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(models), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := session("01a1343b-000" + strconv.Itoa(n) + "-7000-8000-000000007193"); !slices.Equal(got, k.want) {
+			t.Errorf("%s in %s: calls %v, want %v: a call to a provider or model at the gateway's address was read as a local session's", agent, filepath.Base(folder), got, k.want)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(`{not json`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := session("01a1343b-000" + strconv.Itoa(n) + "-7000-8000-000000007194"); !slices.Equal(got, all) {
+			t.Errorf("%s in %s: with models.json unreadable, calls %v", agent, filepath.Base(folder), got)
+		}
+	}
+}

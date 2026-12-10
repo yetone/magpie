@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tidwall/jsonc"
+	"github.com/yetone/magpie/internal/filememo"
 )
 
 // Pi's and omp's calls (#1951, Elenoxe: Pi in WSL on its own provider
@@ -41,6 +45,14 @@ import (
 // GLM-5.3 in Cindy listed once as a gateway request and once as a local
 // session).
 //
+// A provider the user added to Pi's models.json by hand, pointed at this
+// magpie's gateway, has a name of the user's own, and a model of another
+// provider can be given the gateway's base URL of its own. Their calls are
+// the gateway's too, by the address (piGatewayCall, #7193). Raft's agents
+// on Pi read the user's Pi folder, and Step Code's models.json is in Pi's
+// form. Like zcodeGateway this reads the configuration as it is when the
+// session is read.
+//
 // A fork (pi --fork, /fork) starts with a copy of its parent's entries, ids
 // and times kept: they are the parent's calls, left out of the fork as
 // Sessions leaves them (written before its header), and a call is keyed by
@@ -61,6 +73,100 @@ func piGateway(agent, provider string) bool {
 		return true
 	}
 	return agent == "cindy" && cindyGatewayProvider(provider)
+}
+
+// piGatewayCall is piGateway for a call of the read st is in, and also
+// whether its provider, or its model with a base URL of its own, is at
+// the gateway's address in the agent's models.json. That file is read
+// once a read (piCarry.gateway).
+func piGatewayCall(st *callFile, agent, provider, model string) bool {
+	if piGateway(agent, provider) {
+		return true
+	}
+	p := st.Pi
+	if p == nil {
+		return false
+	}
+	if p.gateway == nil {
+		p.gateway = piModelsGateway(piModelsDir(st))
+	}
+	if at, ok := p.gateway.models[provider+"\x00"+model]; ok {
+		return at
+	}
+	return p.gateway.providers[provider]
+}
+
+// piModelsDir is the folder of the models.json st's agent reads: Pi's for
+// Pi and for Raft's agents on Pi (.pi-sessions), Step Code's for Step
+// Code, "" for any other (Raft's built-in runtime has an agent folder of
+// its own) and for a file in WSL, whose agent reads one in its distro.
+func piModelsDir(st *callFile) string {
+	if inWSL(st.Path) {
+		return ""
+	}
+	switch st.Agent {
+	case "pi":
+		return PiDir()
+	case "raft":
+		if filepath.Base(filepath.Dir(st.Path)) == ".pi-sessions" {
+			return PiDir()
+		}
+	case "stepcode":
+		return StepCodeDir()
+	}
+	return ""
+}
+
+// piGateways is which of a models.json's providers, and of its models
+// that have a base URL of their own (by provider and model), are at the
+// gateway's address.
+type piGateways struct{ providers, models map[string]bool }
+
+// piModelsGateway reads the models.json in dir through filememo, which
+// reads a file written just now again (#8273). None when dir is "" or the
+// file is not there or can't be read.
+func piModelsGateway(dir string) *piGateways {
+	out := &piGateways{map[string]bool{}, map[string]bool{}}
+	if dir == "" {
+		return out
+	}
+	bases, err := filememo.Read("sessions pi models", filepath.Join(dir, "models.json"), func(b []byte) (map[string]string, error) {
+		var m struct {
+			Providers map[string]struct {
+				BaseURL string `json:"baseUrl"`
+				Models  []struct {
+					ID      string `json:"id"`
+					BaseURL string `json:"baseUrl"`
+				} `json:"models"`
+			} `json:"providers"`
+		}
+		if err := json.Unmarshal(jsonc.ToJSON(b), &m); err != nil {
+			return nil, err
+		}
+		// a provider's base URL under its id, a model's own under
+		// provider NUL model
+		bases := map[string]string{}
+		for id, p := range m.Providers {
+			bases[id] = p.BaseURL
+			for _, e := range p.Models {
+				if e.BaseURL != "" {
+					bases[id+"\x00"+e.ID] = e.BaseURL
+				}
+			}
+		}
+		return bases, nil
+	})
+	if err != nil {
+		return out
+	}
+	for k, base := range bases {
+		if strings.Contains(k, "\x00") {
+			out.models[k] = gatewayBase(base)
+		} else {
+			out.providers[k] = gatewayBase(base)
+		}
+	}
+	return out
 }
 
 // cindyGatewayProvider is whether a provider id is the one Cindy gives
@@ -116,6 +222,9 @@ type piCarry struct {
 	// StepTimes: a Step Code file read since its calls take their time
 	// from step.usage_provenance (stepcodeTimed)
 	StepTimes bool
+	// gateway: the base URLs one read of the file takes from models.json
+	// (piGatewayCall). Not kept on disk, and a clone starts without it.
+	gateway *piGateways
 }
 
 // piCallsBegin starts a session file read from its start.
@@ -198,7 +307,7 @@ func piCall(st *callFile, agent string, l piCallLine, provider, model string) (C
 	default:
 		return Call{}, false
 	}
-	if u == nil || model == "" || piGateway(agent, provider) {
+	if u == nil || model == "" || piGatewayCall(st, agent, provider, model) {
 		return Call{}, false
 	}
 	if u.Input < 0 || u.Output < 0 || u.CacheRead < 0 || u.CacheWrite < 0 {

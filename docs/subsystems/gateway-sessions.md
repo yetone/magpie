@@ -1567,7 +1567,18 @@ too ("usage" and omp's "model_usage" entries, a compaction's, a branch
 summary's and a tool result's usage, on the model and provider in use);
 the provider `magpie` (or `dial`) is magpie's entry, a failed call has no
 usage, and a fork's copy of its parent's entries (written before its
-header) is the parent's. A Codex fork (/fork, a spawn_agent with the
+header) is the parent's. For Pi, Step Code and Raft's agents on Pi
+(`.pi-sessions`), a provider the user added by hand whose `baseUrl` in
+models.json is this machine's gateway, or a model whose own `baseUrl` is,
+is the gateway's too, and its calls are left out (`piGatewayCall`,
+`piModelsGateway`, `gatewayBase`; #7193): Pi's models.json for Pi and
+Raft on Pi, Step Code's for Step Code, read once for a session's read.
+The parse versions of pi, raft and stepcode were not raised for it,
+since that re-keys usage's requests-v1.bin for every user: calls already
+read keep what was read then, and calls written later are read by this
+rule.
+Raft's built-in runtime, a file in WSL, Cindy's Pi and omp read none.
+Verification: `TestPiHandAddedGatewayProvider`. A Codex fork (/fork, a spawn_agent with the
 parent's context) writes every line of its parent's rollout into its own
 first, token_count events included, stamped at the fork's time; its
 session_meta names the parent (`forked_from_id`), and a checkpoint the

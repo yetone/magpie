@@ -503,6 +503,7 @@ func (st *callFile) cloneState() *callFile {
 	}
 	if st.Pi != nil {
 		p := *st.Pi
+		p.gateway = nil // read again for the next read (piCarry)
 		c.Pi = &p
 	}
 	if st.Dsh != nil {
