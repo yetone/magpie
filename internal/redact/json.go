@@ -135,11 +135,51 @@ var defKeySet = map[string]bool{
 	"client_metadata": true,
 }
 
-func hasScanMark(body []byte) bool {
+// The scanMarks by where a quote sits in them, so hasScanMark reads the
+// body once instead of once a mark (27 passes over a 4 MB body of
+// screenshots that has none of them): markAt are those starting with a
+// quote, by the byte after it; markEnd those ending at one without
+// starting there; markElse the rest, looked for whole.
+var markAt, markEnd, markElse = func() (at [256][][]byte, end, rest [][]byte) {
 	for _, m := range scanMarks {
+		switch {
+		case len(m) > 1 && m[0] == '"':
+			at[m[1]] = append(at[m[1]], m)
+		case m[len(m)-1] == '"':
+			end = append(end, m)
+		default:
+			rest = append(rest, m)
+		}
+	}
+	return
+}()
+
+// hasScanMark reports whether body holds any of scanMarks: every mark
+// with a quote in it is looked for at each quote, the others whole.
+func hasScanMark(body []byte) bool {
+	for _, m := range markElse {
 		if bytes.Contains(body, m) {
 			return true
 		}
+	}
+	for i := bytes.IndexByte(body, '"'); i >= 0; {
+		if i+1 < len(body) {
+			for _, m := range markAt[body[i+1]] {
+				if bytes.HasPrefix(body[i:], m) {
+					return true
+				}
+			}
+		}
+		for _, m := range markEnd {
+			if bytes.HasSuffix(body[:i+1], m) {
+				return true
+			}
+		}
+		j := bytes.IndexByte(body[i+1:], '"')
+		if j < 0 {
+			break
+		}
+		i += 1 + j
 	}
 	return false
 }
