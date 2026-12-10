@@ -197,12 +197,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Usage is under the form's Advanced, folded while nothing in it is set
         const adv = form.locator("details.sync-advanced");
         assert.equal(await adv.evaluate((d) => d.open), false, "Advanced open with nothing in it set");
-        await adv.locator("summary").evaluate((e) => e.scrollIntoView({ block: "center" }));
+        // brought into sight by the wheel, as a reader does: with both
+        // scrolled there by scrollIntoView, WebKit left the tick's foot
+        // 0.94px under the view's, and Playwright's click scrolled the
+        // rest (#5155)
+        await reader.reach(p, adv.locator("summary"));
         await adv.locator("summary").click();
         const tick = form.locator("label.tick", { hasText: w.tick });
-        // Back up by itself's rows under the form put the tick, at the
-        // page's end, under Settings' held tabs: bring it into the open
-        await tick.evaluate((e) => e.scrollIntoView({ block: "center" }));
+        await reader.reach(p, tick);
         assert.equal(await tick.locator("input").isChecked(), false, "off unless picked");
         const top = () => p.locator("#view-settings").evaluate((v) => v.scrollTop);
         // the fold just opened: measure once the page has stopped moving
