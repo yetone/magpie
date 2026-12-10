@@ -2874,8 +2874,9 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// counted as the HEIC photos in it will be sent (heic.go), their
-	// base64 read as it will be sent (base64_input.go)
-	body = heicAsJPEG(provider.Anthropic, stdBase64Body(provider.Anthropic, body))
+	// base64 read as it will be sent (base64_input.go), an image cut short
+	// as the text that goes in its place (broken_image.go)
+	body = brokenImagesOut(provider.Anthropic, heicAsJPEG(provider.Anthropic, stdBase64Body(provider.Anthropic, body)))
 	var err error
 	var model string
 	body, model, err = requestModel(body)
@@ -3370,6 +3371,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// a HEIC photo goes as JPEG (or PNG), which every vendor takes, on
 	// every route below (heic.go)
 	body = heicAsJPEG(from, body)
+	// an image whose bytes end early or don't hold together goes as a
+	// line of text saying so, on every route below: one such image broke
+	// every turn of its conversation (broken_image.go)
+	body = brokenImagesOut(from, body)
 	// the upstream names in force for this request, read once here rather
 	// than once per place a name is looked up below
 	r = withWires(r)
