@@ -234,10 +234,15 @@ func btoi(b bool) int {
 
 // Templates are every template as the user's models make it now.
 func Templates() []Template {
-	ms, ds := templateModels(), OfferedDeciders(nil)
+	return templatesOf(templateModels(), OfferedDeciders(nil))
+}
+
+// templatesOf are every template made of ms, ds.
+func templatesOf(ms []rated, ds []Entry) []Template {
+	r := rankTemplates(ms, ds)
 	out := make([]Template, 0, len(TemplateKinds))
 	for _, k := range TemplateKinds {
-		out = append(out, templateOf(k, ms, ds))
+		out = append(out, r.of(k))
 	}
 	return out
 }
@@ -273,8 +278,36 @@ var TemplateIDs = map[string]string{TemplateSmart: "smart-split", TemplateThrift
 // templateOf is the template kind made of ms, its classifier a decider of
 // ds when there is one.
 func templateOf(kind string, ms []rated, ds []Entry) Template {
+	return rankTemplates(ms, ds).of(kind)
+}
+
+// templateRanks are the models templates are made of, ranked once for
+// all of them: each of the six sorted the whole list again (strongest,
+// cheapest), ~1 MB of every load of the Routing page.
+type templateRanks struct {
+	ms, strong []rated
+	ds         []Entry
+	cheap      []rated
+	cheaped    bool
+}
+
+func rankTemplates(ms []rated, ds []Entry) *templateRanks {
+	return &templateRanks{ms: ms, ds: ds, strong: strongest(ms)}
+}
+
+// cheapest is cheapest(ms, best), best being every template's strong[0].
+func (r *templateRanks) cheapest(best rated) []rated {
+	if !r.cheaped {
+		r.cheap, r.cheaped = cheapest(r.ms, best), true
+	}
+	return r.cheap
+}
+
+// of is templateOf of the ranked models.
+func (r *templateRanks) of(kind string) Template {
+	ms, ds := r.ms, r.ds
 	t := Template{Kind: kind, Group: Group{Name: TemplateNames[kind], ID: TemplateIDs[kind], Routing: Ordered}}
-	strong := strongest(ms)
+	strong := r.strong
 	if len(strong) == 0 {
 		t.Why, t.Need = "no model to make it of: add a provider first", NeedProvider
 		return t
@@ -327,7 +360,7 @@ func templateOf(kind string, ms []rated, ds []Entry) Template {
 		t.Group.Routing = Rotate
 		return t
 	}
-	cheap := cheapest(ms, best)
+	cheap := r.cheapest(best)
 	if len(cheap) == 0 {
 		t.Why, t.Need, t.Of = "no model cheap beside "+cmp.Or(best.e.Name, best.e.Model)+" to send the easy turns to", NeedCheap, cmp.Or(best.e.Name, best.e.Model)
 		return t
