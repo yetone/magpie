@@ -62,7 +62,7 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 	if !geminiNamed(topGet(body, "model").String()) {
 		return body
 	}
-	body = geminiSchemaShapes(body)
+	body = geminiTypeLists(geminiSchemaShapes(body))
 	tools := topGet(body, "tools")
 	if !tools.IsArray() || tools.Index <= 0 {
 		return body
@@ -79,14 +79,16 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 	return withTypes(body, ins)
 }
 
-// geminiNamed is whether a model id names a Gemini model: gemini-…, or
-// a relay's or router's vendor/gemini-… (google/gemini-3.8-flash,
-// vertex_ai/gemini-…).
+// geminiNamed is whether a model id names a Gemini model: gemini-…, a
+// relay's or router's vendor/gemini-… (google/gemini-3.8-flash,
+// vertex_ai/gemini-…), or one in a dotted namespace: Databricks AI
+// Gateway serves system.ai.gemini-4-neon (#9460).
 func geminiNamed(id string) bool {
 	if i := strings.LastIndexByte(id, '/'); i >= 0 {
 		id = id[i+1:]
 	}
-	return strings.HasPrefix(strings.ToLower(id), "gemini")
+	id = strings.ToLower(id)
+	return strings.HasPrefix(id, "gemini") || strings.Contains(id, ".gemini-")
 }
 
 // collectGeminiUntyped adds, for node and each schema under it that has no
