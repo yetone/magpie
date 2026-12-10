@@ -1243,7 +1243,15 @@ func foundFrom(entries, idle []Entry) []Entry {
 	for _, e := range entries {
 		have[e.ID] = true
 	}
-	idle = slices.DeleteFunc(slices.Clone(idle), func(e Entry) bool { return have[e.ID] })
+	// idle's models entries lacks, in a list of their own only when there
+	// are any: most often there are none
+	var lack []Entry
+	for _, e := range idle {
+		if !have[e.ID] {
+			lack = append(lack, e)
+		}
+	}
+	idle = lack
 	if len(idle) == 0 {
 		return entries
 	}
@@ -1257,7 +1265,7 @@ func foundFrom(entries, idle []Entry) []Entry {
 		}
 		return len(at)
 	}
-	out := append(slices.Clone(entries), idle...)
+	out := append(append(make([]Entry, 0, len(entries)+len(idle)), entries...), idle...)
 	slices.SortStableFunc(out, func(a, b Entry) int { return cmp.Compare(pos(a), pos(b)) })
 	return out
 }

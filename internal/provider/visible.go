@@ -72,9 +72,14 @@ func described() bool { return Described != nil && Described() }
 // catalog was ~140 MB of what twenty polls allocated. Each caller gets
 // its own copy of the lists.
 func CatalogFor(agent string) (shown, hidden []Entry) {
+	catalogsCopied.Add(1)
 	c := catalogKept(agent)
 	return slices.Clone(c.shown), slices.Clone(c.hidden)
 }
+
+// catalogsCopied counts the copies CatalogFor gave its callers, for a test
+// that counts them.
+var catalogsCopied atomic.Int64
 
 // catalogKept is CatalogFor's lists as kept, only for reading.
 func catalogKept(agent string) catalogLists {

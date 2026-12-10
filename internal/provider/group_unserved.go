@@ -58,7 +58,8 @@ func UnservedGroups(agent string) []UnservedGroup {
 	if !slices.ContainsFunc(all, func(g Group) bool { return !g.Auto && !g.Hidden }) {
 		return nil
 	}
-	shown, hidden := CatalogFor(agent)
+	c := catalogKept(agent) // only read: no copy of the lists
+	shown, hidden := c.shown, c.hidden
 	in := func(list []Entry, gid string) (Entry, bool) {
 		i := slices.IndexFunc(list, func(e Entry) bool { return e.Group == gid })
 		if i < 0 {
