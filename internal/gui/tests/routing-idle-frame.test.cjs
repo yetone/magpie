@@ -24,6 +24,10 @@ const engines = process.env.BROWSER ? [process.env.BROWSER] : ["webkit"];
 
 const assets = path.resolve(process.env.MAGPIE_ROUTING_ASSETS || path.join(__dirname, "../assets"));
 const routing = path.join(assets, "plugins/routing/client.js");
+// the page's first draw is part of loading it: app.js, the Routing plugin
+// and the first trace poll can take well over the 5s an action gets on a
+// busy machine (14s seen on Linux at load 36), so it gets the navigation's room
+const BOOT = 60000;
 const iso = (ms) => new Date(ms).toISOString();
 const acct = (n) => ({ id: `acct-${n}`, provider: `prov${n}`, name: `Provider ${n}`, who: `user${n}@example.com`, kind: "account", model: `model-${n}`, known: true, used: 10 * n, plan: "Pro" });
 const agentsOf = ["codex", "claude", "opencode", "kimi"];
@@ -145,9 +149,9 @@ for (const engine of engines) for (const lang of ["en", "zh"]) {
       await browser.close();
     });
     await page.goto("http://magpie.test/?view=routing");
-    await page.locator(".rt-req").first().waitFor();
+    await page.locator(".rt-req").first().waitFor({ timeout: BOOT });
     // Routing in sight: the loop ran, and it is this loop we count
-    await page.waitForFunction(() => window.__seenFrame, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__seenFrame, null, { timeout: BOOT });
     // nothing under way: once the first caption is shown the loop rests,
     // and so does the live dot
     const still = await page.evaluate(() => window.__settle(400));
@@ -157,9 +161,15 @@ for (const engine of engines) for (const lang of ["en", "zh"]) {
     assert.equal(await page.evaluate(() => window.__pulses()), 0, "the live dot pulsed with no request under way");
     // a request comes in, still being answered: it flies, and the dot pulses
     next.push(live(2));
+    // runs: the loop draws frame after frame. Waited for, not counted in a
+    // set time: a busy machine draws fewer than 10 frames in 600ms (9 seen
+    // in WebKit on Linux at load 48), and that says nothing of the loop
+    const runs = async (why) => {
+      const ran = await page.waitForFunction(() => window.__frames > 10, null, { timeout: 30000 }).then(() => true, () => false);
+      assert(ran, `${why} (${await page.evaluate(() => window.__frames)} frames in 30s)`);
+    };
     await page.evaluate(() => window.__mark());
-    const flying = await page.evaluate(() => window.__count(600));
-    assert(flying > 10, `a request coming in must wake the loop (${flying} frames in 600ms)`);
+    await runs("a request coming in must wake the loop");
     await page.waitForFunction(() => window.__pulses() > 0);
     assert(errors.length === 0, errors.join("\n"));
 
@@ -178,8 +188,7 @@ for (const engine of engines) for (const lang of ["en", "zh"]) {
     // Routing picked again: the loop resumes, and the page is drawn
     await page.locator('#nav button[data-view="routing"]').click();
     await page.evaluate(() => window.__mark());
-    const again = await page.evaluate(() => window.__count(600));
-    assert(again > 10, `picking Routing again must resume the loop, and fly the request under way (${again} frames in 600ms)`);
+    await runs("picking Routing again must resume the loop, and fly the request under way");
     assert.equal(await page.evaluate(() => document.querySelectorAll(".rt-req").length >= 1), true, "the page is drawn again");
     assert(errors.length === 0, errors.join("\n"));
     // A document visibility event must stop the loop even when the engine
@@ -189,7 +198,7 @@ for (const engine of engines) for (const lang of ["en", "zh"]) {
     assert.equal(await page.evaluate(() => window.__count(600)), 0);
     await page.evaluate(() => window.__visibility(false));
     await page.evaluate(() => window.__mark());
-    assert(await page.evaluate(() => window.__count(600)) > 10);
+    await runs("the page in sight again must resume the loop");
     // the request answered: the stage settles, the loop and the dot rest
     const done = req(2);
     done.seq = 3;
@@ -225,8 +234,8 @@ async function routingPage(t, engine, lang, feed, view = "routing") {
   await page.goto(`http://magpie.test/?view=${view}`);
   // out of sight the list isn't drawn (routing-hidden-stage.test.cjs): the
   // trace is in once the live dot says a request is under way
-  if (view === "routing") await page.waitForFunction(() => document.querySelectorAll(".rt-req").length > 0);
-  else await page.waitForFunction(() => document.querySelector(".rt-livedot.on"));
+  if (view === "routing") await page.waitForFunction(() => document.querySelectorAll(".rt-req").length > 0, null, { timeout: BOOT });
+  else await page.waitForFunction(() => document.querySelector(".rt-livedot.on"), null, { timeout: BOOT });
   return { page, errors };
 }
 
