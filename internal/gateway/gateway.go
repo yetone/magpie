@@ -12815,6 +12815,11 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		c.audioOn = true
 		r = &c
 	}
+	if proto == provider.Anthropic && !r.serverBlocks && isDeepSeekOwnAnthropic(p, proto) && anyPart(r, isServerBlock) {
+		c := *r
+		c.serverBlocks = true
+		r = &c
+	}
 	if proto == provider.Chat && r.signer != p.ID {
 		c := *r
 		c.signer = p.ID

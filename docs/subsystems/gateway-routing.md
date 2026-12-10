@@ -4122,7 +4122,14 @@ DeepSeek's own capabilities:
   `server_tool_use`, `web_search_tool_result` (including
   `encrypted_content`), and `web_fetch_tool_result` (including
   `signature`) blocks are carried verbatim across translated rounds and
-  DeepSeek Anthropic follow-ups via `ServerBlock` / `KServerBlock`.
+  DeepSeek Anthropic follow-ups via `ServerBlock` / `KServerBlock`, to
+  DeepSeek's own Anthropic API only: `buildFor` sets
+  `Request.serverBlocks` for it (`isDeepSeekOwnAnthropic`), and
+  `anthropicBody` leaves `ServerBlock` parts out for any other vendor or
+  relay speaking Messages, Anthropic's own API included, whose next round
+  is the request it was before #9689 (`TestServerBlocksGoBackToDeepSeekOnly`).
+  No encoder draws a `KServerBlock` (`shownTo`,
+  `TestShownToIsWhatEncodersDraw`).
 
 Independently of `NativeFetch`, `deepseekReplayedCardsOut` drops client
 `tool_use` blocks (excluding `advisorTool`) whose id starts with

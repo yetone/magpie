@@ -1432,7 +1432,8 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 					rest = append(rest, aBlock{Type: "thinking", Thinking: p.Text})
 				}
 			case ServerBlock:
-				if p.SealedBy == sealAnthropic && len(p.Sealed) > 0 {
+				// DeepSeek's own API alone gets them back (serverBlocks)
+				if r.serverBlocks && p.SealedBy == sealAnthropic && len(p.Sealed) > 0 {
 					rest = append(rest, aBlock{Type: gjson.GetBytes(p.Sealed, "type").String(), sealed: p.Sealed})
 				}
 			}

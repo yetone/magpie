@@ -299,6 +299,13 @@ type Request struct {
 	// relay speaking Messages may turn one away, so to any other it is
 	// told of in words.
 	audioOn bool
+	// serverBlocks is set on a request built for DeepSeek's own Anthropic
+	// API (isDeepSeekOwnAnthropic): the search and fetch blocks its server
+	// tools wrote in an earlier round (ServerBlock) go back to it as they
+	// came. Nothing says another vendor or relay speaking Messages takes
+	// blocks of a tool it didn't run, so to any other they are left out, as
+	// they were before #9689.
+	serverBlocks bool
 	// signer, on a request built for chat completions, is the provider
 	// it goes to: a tool call's Gemini signature that provider gave goes
 	// back to it in extra_content, whatever its host (buildChat)

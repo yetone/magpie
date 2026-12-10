@@ -80,6 +80,9 @@ func TestShownToIsWhatEncodersDraw(t *testing.T) {
 		fetchCardEvent(fetchArgs{URL: "https://example.test/docs"}, "the page", nil),
 		{Kind: KAdvice, ID: "srvtoolu_advice", Text: "check the tests first"},
 		{Kind: KImage, Name: "image/png", Text: "iVBORw0KGgo="},
+		// a block an upstream's server tool wrote, kept for its next
+		// round (#9689): drawn by none
+		{Kind: KServerBlock, Name: sealAnthropic, Text: `{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}`},
 	}
 	for _, proto := range []provider.Protocol{provider.Anthropic, provider.Chat, provider.Responses, provider.Gemini, provider.CodeAssist} {
 		for _, ev := range cards {

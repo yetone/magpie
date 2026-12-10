@@ -77,6 +77,11 @@ func isDeepSeekOwnAnthropic(p provider.Provider, to provider.Protocol) bool {
 	return to == provider.Anthropic && p.DeepSeekOwnAnthropic()
 }
 
+// isServerBlock is a block an upstream's own server tool wrote
+// (ServerBlock): only DeepSeek's own Anthropic API gets one back
+// (Request.serverBlocks).
+func isServerBlock(p Part) bool { return p.Kind == ServerBlock }
+
 // deepseekWebToolsModel reports whether p serves model on DeepSeek's own
 // Anthropic API with DeepSeek's native web tools (deepseek_web_search and
 // deepseek_read_url). Only deepseek-flash and deepseek-v4.1-flash* support
