@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/clientapp"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -52,17 +53,35 @@ func init() {
 }
 
 // namedClients are the clients the user named from a request's details
-// (settings.ClientLooks), as agent looks: a client magpie knows as an
-// agent is left out, so its own name stands. One with no icon of its own
-// is drawn by the generic one.
+// (settings.ClientLooks), and the apps found holding a caller's
+// connection (clientapp.Found), as agent looks: a client magpie knows as
+// an agent is left out, so its own name stands. What the user gave wins,
+// name and icon each: a found app's name or icon is the client's only
+// where the user gave none. One with no icon at all is drawn by the
+// generic one.
 func namedClients() []agent.Look {
 	m := settings.ClientLooksNow()
-	if len(m) == 0 {
+	found := clientapp.Found()
+	if len(m) == 0 && len(found) == 0 {
 		return nil
 	}
-	out := make([]agent.Look, 0, len(m))
+	looks := make(map[string]settings.ClientLook, len(m)+len(found))
+	for id, f := range found {
+		looks[id] = settings.ClientLook{Name: f.Name, Icon: f.Icon}
+	}
 	for id, l := range m {
-		if usage.IsAgent(id) || usage.IsAgent(strings.ToLower(id)) {
+		f := looks[id]
+		if l.Name == "" {
+			l.Name = f.Name
+		}
+		if l.Icon == "" {
+			l.Icon = f.Icon
+		}
+		looks[id] = l
+	}
+	out := make([]agent.Look, 0, len(looks))
+	for id, l := range looks {
+		if usage.IsAgent(id) || usage.IsAgent(strings.ToLower(id)) || l.Name == "" {
 			continue
 		}
 		if l.Icon == "" {

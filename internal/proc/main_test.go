@@ -24,6 +24,9 @@ import (
 // With MAGPIE_PROC_LISTEN set to an address, it listens there first, says
 // "listening" and then runs the same way (holder_test.go).
 //
+// With MAGPIE_PROC_DIAL set to an address, it connects there, says its
+// end of the connection and then runs the same way (conn_test.go).
+//
 // With MAGPIE_PROC_HOLD set to a number of MiB, it holds that much
 // resident until it is killed (rss_unix_test.go).
 //
@@ -55,6 +58,17 @@ func TestMain(m *testing.M) {
 		}
 		defer ln.Close()
 		fmt.Println("listening")
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}
+	if addr := os.Getenv("MAGPIE_PROC_DIAL"); addr != "" {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			fmt.Println("error", err)
+			os.Exit(1)
+		}
+		defer c.Close()
+		fmt.Println(c.LocalAddr())
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	}

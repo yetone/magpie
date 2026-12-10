@@ -45,6 +45,9 @@ func TestMain(m *testing.M) {
 	// a test never reaches the network: a request from a LAN address
 	// (RemoteAddr 192.168.…) asks no DNS or computer for its name
 	clientNames.look = func(context.Context, netip.Addr) string { return "" }
+	// nor names a caller by the test's own processes, or the apps the
+	// machine running it has (client_process_test.go turns it on)
+	appOfConn = func(netip.AddrPort, netip.AddrPort) string { return "" }
 	code, err := isolatedTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

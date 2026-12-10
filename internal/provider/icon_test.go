@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/clientapp"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -400,5 +401,44 @@ func TestPruneIconsKeepsClientIcons(t *testing.T) {
 	}
 	if _, err := os.Stat(at(stray)); err == nil {
 		t.Error("an icon nothing shows was kept")
+	}
+
+	// an app's icon found holding a caller's connection is the client's
+	// until the user gives one (clientapp.Found)
+	var found string
+	clientapp.Remember("Cherry-Studio", clientapp.App{Name: "Cherry Studio", Icon: []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-found")}, func(b []byte) (string, error) {
+		ref, err := StoreIcon(b)
+		found = ref
+		return ref, err
+	})
+	if found == "" || clientapp.Found()["Cherry-Studio"].Icon != found {
+		t.Fatalf("found app's icon not kept: %q, %v", found, clientapp.Found())
+	}
+	os.Chtimes(at(found), old, old)
+	pruneIcons(file{})
+	if _, err := os.Stat(at(found)); err != nil {
+		t.Errorf("a found app's icon was removed: %v", err)
+	}
+
+	// found apps that can't be read: nothing is known to be unused
+	apps := filepath.Join(filepath.Dir(settings.Path()), "client-apps.json")
+	kept, err := os.ReadFile(apps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(apps, kept[:len(kept)/2], 0o600); err != nil { // half-written
+		t.Fatal(err)
+	}
+	stray, err = StoreIcon([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-stray"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Chtimes(at(found), old, old)
+	os.Chtimes(at(stray), old, old)
+	pruneIcons(file{})
+	for _, ref := range []string{found, stray} {
+		if _, err := os.Stat(at(ref)); err != nil {
+			t.Errorf("%s removed while the found apps couldn't be read", ref)
+		}
 	}
 }

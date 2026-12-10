@@ -435,6 +435,23 @@ func Icon(claudeApp string) ([]byte, error) {
 	return res, nil
 }
 
+// IcnsPNG is the largest picture an .icns holds as a PNG of size pixels
+// across, for an app's icon shown at a small size (clientapp).
+func IcnsPNG(b []byte, size int) ([]byte, error) {
+	img, err := largestPNG(b)
+	if err != nil {
+		return nil, err
+	}
+	if s := img.Bounds().Size(); s.X > size || s.Y > size {
+		img = scaled(img, size)
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 // largestPNG is the largest PNG picture an .icns holds.
 func largestPNG(b []byte) (image.Image, error) {
 	if len(b) < 8 || string(b[:4]) != "icns" {

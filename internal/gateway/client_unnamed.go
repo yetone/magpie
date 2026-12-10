@@ -41,7 +41,17 @@ import (
 //     (extensionOf): an extension sends its browser's own User-Agent, so
 //     nothing else tells two extensions apart (TJHHHH on Discord: an
 //     Edge extension's calls were "other"). The user names it on the
-//     Requests page (settings.ClientLooks).
+//     Requests page (settings.ClientLooks);
+//   - last, for a call from this computer, the app whose process holds
+//     the connection (processApp), by the name the system registered it
+//     under when it was installed: a Mac app's bundle, a Linux desktop
+//     entry, a Windows Start menu shortcut or the program's version
+//     information (TJHHHH on Discord). A runtime's or a script's call is
+//     the app that started it; one from a terminal or a browser is none.
+//     For a library's User-Agent ("node", "python-httpx", the OpenAI
+//     SDK's) too, which says nothing of the app, unless the user named
+//     the library in a setting or a routing rule (userNames), which would
+//     stop matching.
 //
 // "" when none says anything: the request keeps as. A name that
 // usage.AgentOf would read as someone else's (an agent magpie knows, an
@@ -54,6 +64,9 @@ func unnamedClient(r *http.Request, as string) string {
 		}
 	}
 	if as != "other" {
+		if usage.IsLibrary(as) {
+			return processAppOver(r, as)
+		}
 		return ""
 	}
 	if n := appHeaderOf(r); n != "" {
@@ -65,7 +78,10 @@ func unnamedClient(r *http.Request, as string) string {
 	if n := pageSiteOf(r, r.Header.Get("Origin")); n != "" {
 		return n
 	}
-	return extensionOf(r.Header.Get("Origin"))
+	if n := extensionOf(r.Header.Get("Origin")); n != "" {
+		return n
+	}
+	return processApp(r)
 }
 
 // appHeaderOf is the app r names itself as for OpenRouter's app
