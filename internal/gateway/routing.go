@@ -565,6 +565,10 @@ const (
 	// asked again with the request's images described (refuseSight), or
 	// with a tool's or an earlier turn's omitted, or the next is asked
 	failSight = "sight"
+	// failToolImages: the model turned away an image in a tool's output
+	// (toolImageRefused), and is asked again with the tool's images in a
+	// user turn after it (refuseToolImages)
+	failToolImages = "toolimages"
 	// failUpdate: the upstream turned away the configuration_update items
 	// a changed effort went as (#617), and the request is sent again
 	// without them

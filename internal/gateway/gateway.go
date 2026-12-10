@@ -811,6 +811,11 @@ type Server struct {
 	// ran, by "<provider>/<model>" (refuseSight): kept for the run alone,
 	// so a vendor that adds sight is asked again after a restart
 	blind sync.Map
+	// toolBlind are the models that turned away an image in a tool's
+	// output while this server ran, by "<provider>/<model>"
+	// (refuseToolImages): each is sent a tool's images in a user turn
+	// after its output (tool_images.go), kept for the run as blind is
+	toolBlind sync.Map
 	// the requests out at each key or account with a MaxConcurrency, and
 	// those waiting their turn (concurrency.go)
 	lanes lanes
@@ -5368,6 +5373,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// stays, for it to turn away and the next to be asked
 			attemptBody, _ = textOnlyBody(from, attemptBody)
 		}
+		// sightBody is the try's images where the client put them, before
+		// a tool's are moved into a user turn: a moved one is the tool's
+		// still, not an image of the user's to be turned away for
+		sightBody := attemptBody
+		if s.toolImagesRefused(c.p.ID, c.model) {
+			// a model that took a tool's image only as text ("Only text
+			// tool outputs are supported", xiaoyumuxi on Discord) is sent
+			// it in a user turn after the output, where it sees it
+			// (tool_images.go)
+			attemptBody = toolImagesAsUserTurn(from, attemptBody)
+		}
 		// a middleware's onProvider changes what this provider is sent
 		attemptBody = triedOn(r.Context(), c.p, c.model, attemptBody)
 		// the system prompt the user gave this model goes after the
@@ -6320,6 +6336,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if plainFor == c.who()+"|"+c.model && call.Status > 0 && call.Status < 400 {
 			effortUpdatesRefused(c.who(), c.model)
 		}
+		if !hw.passing && !s.toolImagesRefused(c.p.ID, c.model) && toolImageRefused(hw.code(), hw.errBody()) && hasToolImage(from, sightBody) {
+			// the model takes an image from the user but not in a tool's
+			// output (xiaoyumuxi on Discord, Codex and pi to a DeepSeek
+			// provider: "Only text tool outputs are supported"): it is
+			// asked again at once with the tool's images in a user turn
+			// after it, as every later request to it is, keeping its
+			// place, and doesn't rest
+			s.refuseToolImages(c.p.ID, c.model)
+			try.Fail = failToolImages
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			i--
+			continue
+		}
 		if !hw.passing && !s.sightRefused(c.p.ID, c.model) && imageRefused(hw.code(), hw.errBody()) && hasImage(from, attemptBody) {
 			// the model turned the image away, its list or models.dev
 			// having said it sees: it is text-only from now on (blindTo),
@@ -6345,7 +6374,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					i--
 					continue
 				}
-			} else if _, current := textOnlyBody(from, attemptBody); !current {
+			} else if _, current := textOnlyBody(from, sightBody); !current {
 				// nothing describes them, and the images are a tool's or
 				// an earlier turn's: it is asked again with them omitted
 				// (sightRefused above), keeping its place (aaron0x10 on X)

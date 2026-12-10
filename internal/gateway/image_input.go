@@ -119,7 +119,7 @@ func walkImagesIn(proto provider.Protocol, body []byte, src bool, swap func(imag
 		var kind string
 		if proto == provider.Responses {
 			decodeJSON(turn["type"], &kind)
-			if kind == "function_call_output" {
+			if kind == "function_call_output" || kind == "custom_tool_call_output" {
 				key, tool = "output", true
 			}
 		}

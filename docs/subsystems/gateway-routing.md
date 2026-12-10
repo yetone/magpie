@@ -4202,6 +4202,43 @@ and with no describer by `TestGroupMemberThatRefusesAnImageGoesToTheNext`,
 `TestCatPawRefusalIsAnImageRefused`
 ([`vision_member_test.go`](../../internal/gateway/vision_member_test.go)).
 
+### A model that sees, but not in a tool's output
+
+A model can take an image the user gives it and still take a tool's
+output as text alone. xiaoyumuxi (Discord) had Codex and pi send a
+screenshot a tool returned to a provider named "Deepseek 2", whose model
+its list says sees: the vendor answered 400 unsupported_input_content
+"Only text tool outputs are supported". Nothing omitted the image (the
+model sees), and the words aren't `imageRefused`'s, so the 400 ended the
+turn, and every later turn too, the screenshot being in the history.
+
+A 400, 415 or 422 whose words say a tool's output takes text alone
+(`toolImageRefused`: those words, OpenCode Go's Gemini "Requests ending
+with a model turn are not supported" (#5820) and its validator's
+"input/N/output: must be string" (#9361)), on a try whose body held a
+tool's image (`hasToolImage`), marks the provider's model for the
+server's run (`refuseToolImages`, `Server.toolBlind`), and the same
+candidate is asked again at once (`failToolImages`, "toolimages" on the
+Routing page) with each tool's images moved out of its output into a user
+turn after it, in the client's own API (`toolImagesAsUserTurn`: Responses'
+`function_call_output` and `custom_tool_call_output`, Messages'
+`tool_result`, Gemini's `functionResponse.parts`); the output says in
+text that they follow, and the user turn heads them with the tool's name
+and call id. Later requests to that model are moved up front. It doesn't
+rest. A model that then turns the image away in the user turn too is one
+that takes no image: `imageRefused` reads it, and since the images are
+still a tool's (judged on the body before the move), it is given them
+omitted. A relayed Chat request had this move already
+(`toolImagesFollowToolMessages`, above).
+
+Covered by `TestTextToolOutputsGetTheImageInAUserTurn` (Responses, Chat
+and Messages clients, each to a Responses, Chat and Messages provider),
+`TestTextToolOutputsRefusalNeedsAToolImage`,
+`TestTextToolOutputsThenNoImageAtAllOmitted`,
+`TestToolImageRefusedInOtherWords` and `TestToolImagesAsUserTurn`
+([`text_tool_outputs_test.go`](../../internal/gateway/text_tool_outputs_test.go)),
+and the routing-toolimages GUI test.
+
 ## A video the client gives the model
 
 A video is a `File` part whose media type is `video/*` (`isVideo` in
