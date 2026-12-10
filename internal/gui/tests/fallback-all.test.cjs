@@ -12,7 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach, pickItem } = require("./reader.cjs");
+const { reach, pickItem, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -90,7 +90,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.errors = [];
       page.on("pageerror", (e) => page.errors.push(e.message));
       await page.route("**/*", server(lang, cur, posted));
+      // opening Settings reads them twice and the second draw replaces
+      // the row: a press on Add before it lands on a button that is gone
+      // by the release, and #pop stays shut (#9283)
+      await watchSettingsReads(page);
       await page.goto("http://magpie.test/?view=settings&tab=models");
+      await settingsDrawn(page);
       await page.locator("#routeList #fallbackAllRow").waitFor({ state: "attached" });
       return page;
     };
