@@ -204,16 +204,20 @@ export function sameLook(a, b) {
   return !!tag(a) && tag(a) === tag(b);
 }
 
-// one drawing per picture at a time in this isolate
+// one drawing per picture at a time in this isolate. The request that
+// starts one keeps it going (waitUntil) until it is done: Workers drop a
+// promise settled after the request that made it has ended, so a drawing
+// its reader hung up on would never settle or leave this map, and every
+// later ask for the picture would get og.png.
 const drawing = new Map();
-async function ensure(env, url, id, { key, look }, lang, shoot) {
+async function ensure(env, ctx, url, id, { key, look }, lang, shoot) {
   if (!look) throw new Error("unknown card.js version");
   const at = `og/${key}.jpg`;
   const have = await env.CARDS.get(at);
   if (have) return have.body;
   if (!env.BROWSER && shoot === browserShot) throw new Error("no browser");
   if (!drawing.has(at)) {
-    drawing.set(at, (async () => {
+    const p = (async () => {
       try {
         const shot = await shoot(env, `${url.origin}/c/${encodeURIComponent(id)}?og=1&lang=${lang}`);
         // the card.js the browser drew with is the one the key names
@@ -225,7 +229,9 @@ async function ensure(env, url, id, { key, look }, lang, shoot) {
         await env.CARDS.put(at, bytes, { httpMetadata: { contentType: "image/jpeg" } });
         return bytes;
       } finally { drawing.delete(at); }
-    })());
+    })();
+    drawing.set(at, p);
+    ctx?.waitUntil(p.catch(() => {}));
   }
   return drawing.get(at);
 }
@@ -243,7 +249,7 @@ export async function ogImage(req, env, ctx, shoot = browserShot) {
   if (!got) return new Response("no such card", { status: 404, headers: { "Cache-Control": "public, max-age=60" } });
   let body;
   try {
-    body = await ensure(env, url, id, await ogKey(env, url, got.text, lang), lang, shoot);
+    body = await ensure(env, ctx, url, id, await ogKey(env, url, got.text, lang), lang, shoot);
   } catch (e) {
     console.log(`card picture for ${id} not drawn: ${e && e.message}`);
     return new Response(null, { status: 302, headers: { Location: `${SITE}/img/og.png`, "Cache-Control": "no-store" } });
@@ -289,7 +295,7 @@ export async function page(req, env, ctx, shoot = browserShot) {
   // own load of this page)
   const preview = await ogKey(env, url, got.text, lang);
   if (req.method === "GET" && !url.searchParams.has("og") && env.CARDS && ctx && ctx.waitUntil) {
-    ctx.waitUntil(ensure(env, url, card.id, preview, lang, shoot).catch((e) => console.log(`card picture for ${card.id} not drawn: ${e && e.message}`)));
+    ctx.waitUntil(ensure(env, ctx, url, card.id, preview, lang, shoot).catch((e) => console.log(`card picture for ${card.id} not drawn: ${e && e.message}`)));
   }
   const pic = `${SITE}/c/${encodeURIComponent(card.id)}/og.jpg?lang=${lang}&amp;v=${preview.key.slice(0, 12)}`;
   const og = `<meta property="og:image" content="${pic}">

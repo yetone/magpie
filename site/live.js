@@ -63,6 +63,7 @@
 //   {t: "error", ref?, code, message}
 
 import { LEVEL, parseRules, canRead, Store } from "./livedb.js";
+import { madeOnce } from "./groups.js";
 import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE } from "./shares.js";
 
 export const TOKEN_TTL = 12 * 36e5;
@@ -105,20 +106,11 @@ const LIVE_SCHEMA = [
   // and how many tries it has had
   "CREATE TABLE IF NOT EXISTS mailcodes (id TEXT PRIMARY KEY, subject TEXT NOT NULL, code TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)",
 ];
-const made = new WeakMap();
-function liveSchema(db) {
-  if (!made.has(db))
-    made.set(
-      db,
-      schema(db)
-        .then(() => db.batch(LIVE_SCHEMA.map((s) => db.prepare(s))))
-        .catch((e) => {
-          made.delete(db);
-          throw e;
-        }),
-    );
-  return made.get(db);
-}
+const made = new WeakSet();
+const liveSchema = (db) => madeOnce(made, db, async () => {
+  await schema(db);
+  await db.batch(LIVE_SCHEMA.map((s) => db.prepare(s)));
+});
 
 const enc = (s) => new TextEncoder().encode(s);
 function b64u(bytes) {
@@ -135,12 +127,16 @@ function viewerID() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => a[b & 31]).join("");
 }
 
+// the key is kept once imported, never its import while it runs (madeOnce)
 const keys = new Map();
-function hmac(env) {
+async function hmac(env) {
   if (!env.LIVE_KEY) throw new Error("LIVE_KEY isn't set");
-  if (!keys.has(env.LIVE_KEY))
-    keys.set(env.LIVE_KEY, crypto.subtle.importKey("raw", enc(env.LIVE_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]));
-  return keys.get(env.LIVE_KEY);
+  let k = keys.get(env.LIVE_KEY);
+  if (!k) {
+    k = await crypto.subtle.importKey("raw", enc(env.LIVE_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+    keys.set(env.LIVE_KEY, k);
+  }
+  return k;
 }
 
 // mint signs a viewer's claims: s the share, v their id ("" for nobody

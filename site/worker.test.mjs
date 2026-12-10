@@ -1078,9 +1078,13 @@ test("contributor card: the link preview shows the card itself, drawn once and k
   assert.match(res.headers.get("Cache-Control"), /max-age=86400/);
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), jpeg);
   assert.equal(shots.length, 1);
-  // another language is another picture, drawn when first asked for
+  // another language is another picture, drawn when first asked for, and
+  // the request that draws it keeps the drawing going till it is done: a
+  // drawing settled after its request ended would never leave the isolate
+  waits.length = 0;
   res = await ogImage(new Request("https://usemagpie.ai/c/ADA/og.jpg?lang=ja"), env, ctx, shoot);
   assert.equal(res.status, 200);
+  assert.equal(waits.length, 1, "the drawing is handed to waitUntil");
   assert.deepEqual(shots.slice(1), ["https://usemagpie.ai/c/ada?og=1&lang=ja"]);
   // the same again, asked twice at once, is drawn once
   await Promise.all([1, 2].map(() => ogImage(new Request("https://usemagpie.ai/c/ada/og.jpg?lang=en"), env, ctx, shoot)));

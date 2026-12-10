@@ -35,6 +35,7 @@
 // after, so a viewer never meets half a version.
 
 import * as Live from "./live.js";
+import { madeOnce } from "./groups.js";
 
 export const SITE = "https://usemagpie.ai";
 export const CONTENT = "a.usemagpie.ai";
@@ -100,18 +101,8 @@ async function migrate(db) {
     }
   }
 }
-const made = new WeakMap();
-export function schema(db) {
-  if (!made.has(db))
-    made.set(
-      db,
-      migrate(db).catch((e) => {
-        made.delete(db);
-        throw e;
-      }),
-    );
-  return made.get(db);
-}
+const made = new WeakSet();
+export const schema = (db) => madeOnce(made, db, () => migrate(db));
 
 const TYPES = {
   html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", css: "text/css; charset=utf-8",

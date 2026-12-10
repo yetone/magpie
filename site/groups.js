@@ -98,22 +98,24 @@ export async function addColumns(db, cols) {
     }
   }
 }
-// the tables are made once an isolate, for each database it is given
-const made = new WeakMap();
-function schema(db) {
-  if (!made.has(db))
-    made.set(
-      db,
-      db
-        .batch(SCHEMA.map((s) => db.prepare(s)))
-        .then(() => addColumns(db, COLUMNS))
-        .catch((e) => {
-          made.delete(db);
-          throw e;
-        }),
-    );
-  return made.get(db);
+// madeOnce runs make for db until one run of it has finished, then never
+// again in this isolate. A run still going is never handed to a later
+// request: Workers drop a promise that settles after the request that made
+// it has ended (its reader hung up mid-setup), and every request awaiting
+// it then fails with error 1101, for as long as the isolate lives. Runs at
+// the same time are safe, since make only adds what isn't there.
+export async function madeOnce(done, db, make) {
+  if (done.has(db)) return;
+  await make();
+  done.add(db);
 }
+
+// the tables are made once an isolate, for each database it is given
+const made = new WeakSet();
+const schema = (db) => madeOnce(made, db, async () => {
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  await addColumns(db, COLUMNS);
+});
 
 export function json(body, status = 200, cache = "no-store") {
   return new Response(JSON.stringify(body), {

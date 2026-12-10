@@ -16,6 +16,8 @@
 // D1 (wrangler.jsonc's PLUGINS) holds three tables; the quarter-hour
 // cron prunes what is old.
 
+import { madeOnce } from "./groups.js";
+
 const ID = /^[0-9a-f]{32}$/;
 const NPM = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 const GIT = /^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -33,18 +35,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS asks (who TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (who, hour))",
 ];
 // the tables are made once an isolate, for each database it is given
-const made = new WeakMap();
-function schema(db) {
-  if (!made.has(db))
-    made.set(
-      db,
-      db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => {
-        made.delete(db);
-        throw e;
-      }),
-    );
-  return made.get(db);
-}
+const made = new WeakSet();
+const schema = (db) => madeOnce(made, db, () => db.batch(SCHEMA.map((s) => db.prepare(s))));
 
 export function validName(n) {
   return typeof n === "string" && n.length <= 214 && (NPM.test(n) || GIT.test(n));

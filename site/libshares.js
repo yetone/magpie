@@ -40,7 +40,7 @@
 // and shares.js keep too, under hashes of their own.
 
 import { mdHTML, mdPlain } from "./md.js";
-import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, SORTS } from "./groups.js";
+import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, madeOnce, SORTS } from "./groups.js";
 
 const SITE = "https://usemagpie.ai";
 export const KINDS = ["rules", "instructions"];
@@ -95,21 +95,11 @@ const COLUMNS = [
   ["lib_likes", "day", "TEXT"],
 ];
 // the tables are made once an isolate, for each database it is given
-const made = new WeakMap();
-function schema(db) {
-  if (!made.has(db))
-    made.set(
-      db,
-      db
-        .batch(SCHEMA.map((s) => db.prepare(s)))
-        .then(() => addColumns(db, COLUMNS))
-        .catch((e) => {
-          made.delete(db);
-          throw e;
-        }),
-    );
-  return made.get(db);
-}
+const made = new WeakSet();
+const schema = (db) => madeOnce(made, db, async () => {
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  await addColumns(db, COLUMNS);
+});
 
 const heldShare = (db, req, now) => held(db, req, now, "magpie-lib:", RATE);
 const heldAsk = (db, req, now) => held(db, req, now, "magpie-lib-asks:", ASK_RATE);
