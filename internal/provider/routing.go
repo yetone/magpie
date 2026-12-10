@@ -636,12 +636,20 @@ func (a Allowance) For(model string, now time.Time) (used float64, renews []time
 // again, while what a week has left is lost at its reset, so a week at
 // 90% renewing today is spent first, not kept for last
 // (ysicing_01858 on Discord). A window whose reset has passed is empty.
+// Credits with no reset and no span that tell when they expire
+// (Limit.RunsOut) are a budget too, not a rate cap: what is left is lost
+// as they expire, so an account at 93% of them whose daily credits end
+// this week is spent first, not kept behind one with a third left that
+// keeps for months (bitssly, plugins#2298: 小浣熊's daily pool).
 func (a Allowance) CapUsed(model string, now time.Time) float64 {
 	model = strings.ToLower(model)
 	used := 0.0
 	for _, l := range a {
 		if !l.applies(model) || l.Span >= budgetSpan {
 			continue
+		}
+		if l.Span == 0 && l.Resets.IsZero() && !l.RunsOut.IsZero() {
+			continue // credits that expire on their own days: a budget
 		}
 		if !l.Resets.IsZero() && !l.Resets.After(now) {
 			continue
