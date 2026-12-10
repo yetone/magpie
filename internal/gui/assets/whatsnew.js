@@ -184,14 +184,17 @@ async function showWhatsNew(releases, auto, more = {}) {
 }
 
 // noteBlocks draws a release's markdown as text: headings (tHeading),
-// bullets, paragraphs, inline bold, code and links, never as HTML; #123
-// links the issue.
+// bullets, paragraphs, tables (noteTable), inline bold, code and links,
+// never as HTML; #123 links the issue.
 function noteBlocks(md) {
   const box = el("div", "wn-notes");
+  const lines = String(md || "").split(/\r?\n/);
   let list = null;
-  for (const line of String(md || "").split(/\r?\n/)) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
     const li = /^\s*[-*+]\s+(.*)$/.exec(line);
+    let tb;
     if (h) {
       list = null;
       box.append(inlineMD(el("div", "wn-h wn-h" + Math.min(h[1].length, 4)), tHeading(h[2])));
@@ -202,12 +205,77 @@ function noteBlocks(md) {
       list = null;
     } else if (list && /^\s{2,}\S/.test(line)) {
       inlineMD(list.lastElementChild, " " + line.trim());
+    } else if ((tb = tableAt(lines, i))) {
+      list = null;
+      box.append(noteTable(tb));
+      i = tb.end - 1;
     } else {
       list = null;
       box.append(inlineMD(el("p"), line.trim()));
     }
   }
   return box;
+}
+
+// tableAt reads a GitHub table starting at lines[i] (Dark_Modest on
+// Discord: the performance releases' before/after numbers came as raw
+// "| a | b |" lines): a header row, a delimiter row of as many cells
+// (---, :--, --: or :-:), then rows up to a blank line or another block.
+// Without a delimiter row that fits, it is null and the lines stay text.
+// end: the first line after the table.
+function tableAt(lines, i) {
+  const head = lines[i], delim = lines[i + 1];
+  if (delim === undefined || !head.includes("|") || !delim.includes("|")) return null;
+  const cols = tableCells(head), marks = tableCells(delim);
+  if (cols.length !== marks.length || !marks.every((c) => /^:?-+:?$/.test(c))) return null;
+  const align = marks.map((c) => c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : "");
+  const rows = [];
+  let end = i + 2;
+  for (; end < lines.length; end++) {
+    const l = lines[end];
+    if (!l.trim() || /^\s{0,3}(#{1,6}\s|[-*+]\s|>|```|~~~)/.test(l)) break;
+    const cells = tableCells(l).slice(0, cols.length);
+    while (cells.length < cols.length) cells.push("");
+    rows.push(cells);
+  }
+  return { cols, align, rows, end };
+}
+
+// tableCells is a table row's cells, trimmed: split at each "|" not
+// escaped, the row's outer pipes dropped, "\|" read as a "|" in its cell.
+function tableCells(line) {
+  const s = line.trim(), cells = [];
+  let c = "";
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === "\\" && s[k + 1] === "|") c += s[++k];
+    else if (s[k] !== "|") c += s[k];
+    else if (k > 0) { cells.push(c.trim()); c = ""; }
+  }
+  if (c.trim() || !s.endsWith("|") || s.endsWith("\\|")) cells.push(c.trim());
+  return cells;
+}
+
+// noteTable draws tableAt's table, each cell through inlineMD, aligned as
+// its delimiter says, in a box that scrolls sideways when it is wider
+// than the dialog.
+function noteTable(tb) {
+  const wrap = el("div", "wn-tbl");
+  const table = el("table");
+  const row = (cells, tag) => {
+    const tr = el("tr");
+    cells.forEach((c, k) => {
+      const td = inlineMD(el(tag), c);
+      if (tb.align[k]) td.classList.add("wn-al-" + tb.align[k]);
+      tr.append(td);
+    });
+    return tr;
+  };
+  const thead = el("thead"), tbody = el("tbody");
+  thead.append(row(tb.cols, "th"));
+  tbody.append(...tb.rows.map((r) => row(r, "td")));
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
 }
 
 // NOTE_ORDER: the merged notes' sections, what's new first
@@ -231,16 +299,25 @@ function mergedNotes(releases, total = 0) {
       li = sec.some((b) => b.text === text) ? null : { text, v: r.version };
       if (li) sec.push(li);
     };
-    for (const line of String(r.notes || "").split(/\r?\n/)) {
+    const lines = String(r.notes || "").split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       const h = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
       const b = /^\s*[-*+]\s+(.*)$/.exec(line);
+      let tb;
       if (h) {
         sec = of(tHeading(h[1]));
         li = null;
       } else if (b) put(b[1]);
       else if (!line.trim()) li = null;
       else if (li && /^\s{2,}\S/.test(line)) li.text += " " + line.trim();
-      else put(line.trim());
+      else if ((tb = tableAt(lines, i))) {
+        // a table is a line of its own, kept whole
+        put(lines.slice(i, tb.end).join("\n"));
+        if (li) li.table = tb;
+        li = null;
+        i = tb.end - 1;
+      } else put(line.trim());
     }
   }
   const rank = (k) => { const i = NOTE_ORDER.findIndex((o) => t(o) === k); return i < 0 ? NOTE_ORDER.length : i; };
@@ -255,7 +332,8 @@ function mergedNotes(releases, total = 0) {
     h.append(k, el("span", "wn-n", String(items.length)));
     const list = el("ul");
     for (const it of items) {
-      const e = inlineMD(el("li"), it.text);
+      const e = it.table ? el("li", "wn-tli") : inlineMD(el("li"), it.text);
+      if (it.table) e.append(noteTable(it.table));
       e.append(el("span", "wn-v", "v" + it.v));
       list.append(e);
     }

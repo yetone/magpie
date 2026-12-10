@@ -5457,6 +5457,20 @@ body.window.mac .modal-grip { top: calc(-1 * var(--grip-h)); }
 .whatsnew .wn-notes ul { margin: 2px 0; padding-left: 18px; }
 .whatsnew .wn-notes li + li { margin-top: 2px; }
 .whatsnew .wn-notes p { margin: 4px 0; }
+/* a table in the notes: hairlines between rows, aligned as its delimiter
+   row says, a value never broken across lines (the first column wraps),
+   scrolled sideways inside the dialog when wider than it */
+.whatsnew .wn-tbl { max-width: 100%; margin: 6px 0 8px; overflow-x: auto; overscroll-behavior-x: contain; }
+.whatsnew .wn-tbl table { border-collapse: collapse; font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: normal; word-break: normal; }
+.whatsnew .wn-tbl :is(th, td) { padding: 4px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-2); }
+.whatsnew .wn-tbl :is(th, td):first-child { padding-left: 0; min-width: 9em; }
+.whatsnew .wn-tbl :is(th, td):not(:first-child) { white-space: nowrap; }
+.whatsnew .wn-tbl :is(th, td):last-child { padding-right: 0; }
+.whatsnew .wn-tbl th { font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); border-bottom-color: var(--line); }
+.whatsnew .wn-tbl tbody tr:last-child > td { border-bottom: 0; }
+.whatsnew .wn-tbl .wn-al-right { text-align: right; }
+.whatsnew .wn-tbl .wn-al-center { text-align: center; }
+.whatsnew .wn-merged li.wn-tli { list-style: none; }
 .whatsnew .wn-span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .whatsnew .wn-merged .wn-h { display: flex; align-items: baseline; gap: 6px; margin-top: 14px; }
 .whatsnew .wn-merged .wn-n { font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); font-variant-numeric: tabular-nums; }
