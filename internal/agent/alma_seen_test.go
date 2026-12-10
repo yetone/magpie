@@ -16,7 +16,7 @@ import (
 // after a change) is decoded anew.
 func TestAlmaProvidersSeenDecodeOnce(t *testing.T) {
 	var mu sync.Mutex
-	gets, model := 0, "gpt-5.4"
+	gets, base := 0, "http://x/v1"
 	asked := func() int { mu.Lock(); defer mu.Unlock(); return gets }
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
@@ -24,10 +24,10 @@ func TestAlmaProvidersSeenDecodeOnce(t *testing.T) {
 		}
 		mu.Lock()
 		gets++
-		m := model
+		u := base
 		mu.Unlock()
 		var b strings.Builder
-		b.WriteString(`[{"id":"mg","name":"magpie","type":"openai","baseURL":"http://x/v1","enabled":true,"models":["` + m + `"],"availableModels":[`)
+		b.WriteString(`[{"id":"mg","name":"magpie","type":"openai","baseURL":"` + u + `","enabled":true,"models":["gpt-5.4"],"availableModels":[`)
 		for i := range 400 {
 			if i > 0 {
 				b.WriteString(",")
@@ -43,7 +43,7 @@ func TestAlmaProvidersSeenDecodeOnce(t *testing.T) {
 	t.Cleanup(func() { almaAPI, almaReadFor = oldAPI, oldFor })
 
 	ps, err := almaProvidersSeen()
-	if err != nil || len(ps) != 1 || ps[0].Name != "magpie" || len(ps[0].Known) != 400 || ps[0].Models[0] != "gpt-5.4" {
+	if err != nil || len(ps) != 1 || ps[0].Name != "magpie" || ps[0].BaseURL != "http://x/v1" || !ps[0].Enabled {
 		t.Fatalf("first look: %v %+v", err, ps)
 	}
 	if n := leastAllocs(20, func() {
@@ -74,12 +74,12 @@ func TestAlmaProvidersSeenDecodeOnce(t *testing.T) {
 	gets = 1
 	mu.Unlock()
 	mu.Lock()
-	model = "gpt-5.5"
+	base = "http://y/v1"
 	mu.Unlock()
 	if err := almaDo("PUT", "/api/providers/mg", map[string]any{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if ps, err := almaProvidersSeen(); err != nil || ps[0].Models[0] != "gpt-5.5" || asked() != 2 {
+	if ps, err := almaProvidersSeen(); err != nil || ps[0].BaseURL != "http://y/v1" || asked() != 2 {
 		t.Fatalf("after a change: %v, %v, %d asks", err, ps, asked())
 	}
 	// one that can't be read is an error, not the last good one

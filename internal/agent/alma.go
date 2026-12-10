@@ -223,7 +223,7 @@ func almaSend(method, path string, body any, recent bool) ([]byte, error) {
 		return nil, errAlmaDown
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	b := almaBody(resp)
 	if resp.StatusCode/100 != 2 {
 		msg := strings.TrimSpace(string(b))
 		var e struct {
@@ -247,6 +247,20 @@ func almaSend(method, path string, body any, recent bool) ([]byte, error) {
 	return b, nil
 }
 
+// almaBody is an answer's body, up to 16 MB, read into one buffer of the
+// length Alma says it is: io.ReadAll grew its buffer a dozen times over
+// for the 311 KB of providers, and copied it at each.
+func almaBody(resp *http.Response) []byte {
+	r := io.LimitReader(resp.Body, 16<<20)
+	if n := resp.ContentLength; n > 0 && n <= 16<<20 {
+		b := make([]byte, n)
+		got, _ := io.ReadFull(r, b)
+		return b[:got]
+	}
+	b, _ := io.ReadAll(r)
+	return b
+}
+
 // almaProviders lists Alma's providers; seen, as almaLook has them.
 func almaProviders() ([]almaProvider, error) {
 	var ps []almaProvider
@@ -258,7 +272,9 @@ func almaProviders() ([]almaProvider, error) {
 // per answer: the answer is kept 5s (almaReadFor), and the Agents page's
 // model field, its check and the options each decoded it again, all of
 // Alma's providers with their models, 390MB in 37 minutes of a live
-// magpie. What it gives is shared, only for reading.
+// magpie. What it gives is shared, only for reading, and holds each
+// provider's id, name, type, baseURL and enabled only: no models and no
+// key, which almaProviders reads for a change.
 func almaProvidersSeen() ([]almaProvider, error) {
 	if almaAPI == "" {
 		return nil, errAlmaDown
@@ -275,14 +291,32 @@ func almaProvidersSeen() ([]almaProvider, error) {
 	if len(b) > 0 && len(b) == len(almaSeen.body) && (&b[0] == &almaSeen.body[0] || bytes.Equal(b, almaSeen.body)) {
 		return almaSeen.ps, nil
 	}
-	var ps []almaProvider
+	// only what a look reads: Alma's answer changes every few seconds
+	// (its plugin providers' timestamps), and decoding each provider's
+	// models and availableModels with it was 37 MB of a live magpie's 452 MB
+	// in five minutes, from a 311 KB answer
+	var seen []almaSeenProvider
 	if len(bytes.TrimSpace(b)) > 0 {
-		if err := json.Unmarshal(b, &ps); err != nil {
+		if err := json.Unmarshal(b, &seen); err != nil {
 			return nil, err
 		}
 	}
+	ps := make([]almaProvider, len(seen))
+	for i, p := range seen {
+		ps[i] = almaProvider{ID: p.ID, Name: p.Name, Type: p.Type, BaseURL: p.BaseURL, Enabled: p.Enabled}
+	}
 	almaSeen.body, almaSeen.ps = b, ps
 	return ps, nil
+}
+
+// almaSeenProvider is what a look at Alma's providers reads of each
+// (almaMagpie, its check): never its models, its key or what it offers.
+type almaSeenProvider struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	BaseURL string `json:"baseURL"`
+	Enabled bool   `json:"enabled"`
 }
 
 // almaSeen is the answer almaProvidersSeen decoded last, by its bytes.
