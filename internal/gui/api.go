@@ -3408,7 +3408,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// (CardsHidden), a client it counts as one of the agents (Count,
 	// #1958; As "" counts it on its own again), and a provider whose cards
 	// it shows inside another's (Bound; To "" shows them on their own
-	// again), in magpie's settings; one not sent stays as it is
+	// again), and a name and icon for a client magpie doesn't know (Look,
+	// from a request's details; Name "" takes them away), in magpie's
+	// settings; one not sent stays as it is
 	mux.HandleFunc("POST /api/usage/arrange", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Order         *[]string
@@ -3418,6 +3420,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			WindowsHidden *[]string
 			Count         *struct{ Client, As string }
 			Bound         *struct{ From, To string }
+			Look          *struct{ Client, Name, Icon string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -3431,6 +3434,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 				return
 			}
 			s.ClientAgents = m
+		}
+		if in.Look != nil {
+			m, err := lookClient(s.ClientLooks, in.Look.Client, in.Look.Name, in.Look.Icon)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			s.ClientLooks = m
 		}
 		if in.Bound != nil {
 			m, err := bindUsage(s.UsageBound, in.Bound.From, in.Bound.To)
@@ -4926,6 +4937,44 @@ func countClient(m map[string]string, client, as string) (map[string]string, err
 		return nil, fmt.Errorf("%s is not an agent magpie knows", as)
 	}
 	out[strings.ToLower(client)] = as
+	return out, nil
+}
+
+// lookClient is ClientLooks with client given name and icon, or with its
+// look taken away for an empty name. A client magpie names itself (a
+// known agent, magpie, "other", which is every unnamed caller at once)
+// takes no look, so a name the user gave can never stand over a real
+// agent's. The name is cut at 48 characters; the icon is a picture magpie
+// keeps (provider.StoreIcon's "file:…") or none.
+func lookClient(m map[string]settings.ClientLook, client, name, icon string) (map[string]settings.ClientLook, error) {
+	client, name, icon = strings.TrimSpace(client), strings.Join(strings.Fields(name), " "), strings.TrimSpace(icon)
+	if client == "" {
+		return nil, fmt.Errorf("no client to name")
+	}
+	if usage.IsAgent(client) || usage.IsAgent(strings.ToLower(client)) || strings.EqualFold(client, "other") || usage.AgentOf(client) == "magpie" || strings.HasPrefix(strings.ToLower(client), "magpie") {
+		return nil, fmt.Errorf("%s is named by magpie", client)
+	}
+	out := maps.Clone(m)
+	if out == nil {
+		out = map[string]settings.ClientLook{}
+	}
+	if name == "" {
+		delete(out, client)
+		return out, nil
+	}
+	if r := []rune(name); len(r) > 48 {
+		name = strings.TrimSpace(string(r[:48]))
+	}
+	if icon != "" {
+		f := ""
+		if name, ok := strings.CutPrefix(icon, "file:"); ok {
+			f = provider.IconFile(name)
+		}
+		if _, err := os.Stat(f); f == "" || err != nil {
+			return nil, fmt.Errorf("not an icon magpie keeps: %s", icon)
+		}
+	}
+	out[client] = settings.ClientLook{Name: name, Icon: icon}
 	return out, nil
 }
 

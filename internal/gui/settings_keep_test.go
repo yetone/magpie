@@ -189,6 +189,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		UsageCardsHidden:        []string{"stepfun|balance"},
 		UsageWindowsHidden:      []string{"antigravity|Claude & GPT"},
 		ClientAgents:            map[string]string{"hermes-codex-thread-bridge": "codex"},
+		ClientLooks:             map[string]settings.ClientLook{"extension-bpoadfkc": {Name: "Translator"}},
 		UsageBound:              map[string]string{"relay-quota": "relay"},
 		PlainNames:              true,
 		PlainOwnNames:           true,

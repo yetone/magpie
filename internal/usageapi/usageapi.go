@@ -23,18 +23,23 @@ import (
 // Client is an agent as the usage JSON names it.
 type Client struct{ ID, Name, Icon string }
 
-// Clients are the agents magpie knows, for their names and logos: set by
-// the GUI (internal/agent imports the gateway, which imports this). Unset,
-// an agent is named by its id.
+// Clients are the agents magpie knows, for their names and logos, then
+// the clients the user named (settings.ClientLooks): set by the GUI
+// (internal/agent imports the gateway, which imports this). Unset, an
+// agent is named by its id.
 var Clients func() []Client
 
+// clients are Clients by id. The first of an id is kept, so a name the
+// user gave never stands over an agent magpie knows.
 func clients() map[string]*Named {
 	out := map[string]*Named{}
 	if Clients == nil {
 		return out
 	}
 	for _, c := range Clients() {
-		out[c.ID] = &Named{ID: c.ID, Name: c.Name, Icon: c.Icon}
+		if out[c.ID] == nil {
+			out[c.ID] = &Named{ID: c.ID, Name: c.Name, Icon: c.Icon}
+		}
 	}
 	return out
 }

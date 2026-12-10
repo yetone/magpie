@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -26,7 +27,12 @@ import (
 //     ("Mozilla/5.0 (…) AppleWebKit/537.36 (KHTML, like Gecko)
 //     MyApp/1.2.0 Chrome/… Electron/… Safari/537.36");
 //   - for "other" only, the web page's site, from its Origin (http or
-//     https, not magpie's own address).
+//     https, not magpie's own address);
+//   - for "other" only, the browser extension its Origin names
+//     (extensionOf): an extension sends its browser's own User-Agent, so
+//     nothing else tells two extensions apart (TJHHHH on Discord: an
+//     Edge extension's calls were "other"). The user names it on the
+//     Requests page (settings.ClientLooks).
 //
 // "" when none says anything: the request keeps as. A name that
 // usage.AgentOf would read as someone else's (an agent magpie knows, an
@@ -44,7 +50,38 @@ func unnamedClient(r *http.Request, as string) string {
 	if n := webAppOf(r.Header.Get("User-Agent")); n != "" {
 		return n
 	}
-	return pageSiteOf(r, r.Header.Get("Origin"))
+	if n := pageSiteOf(r, r.Header.Get("Origin")); n != "" {
+		return n
+	}
+	return extensionOf(r.Header.Get("Origin"))
+}
+
+// extensionOf names the browser extension origin is, by the start of its
+// id: "extension-" and the id's first 8 characters, which the browser's
+// extensions page shows at the head of the id (Chrome's and Edge's
+// chrome-extension://<32 letters>, Firefox's moz-extension://<uuid>,
+// Safari's safari-web-extension://<uuid>). The id is the same for every
+// call of one extension, and one extension's apart from another's. ""
+// for an origin of no extension, and for magpie's own (browserext.ID),
+// whose calls are magpie's.
+func extensionOf(origin string) string {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "extension" && !strings.HasSuffix(scheme, "-extension") {
+		return ""
+	}
+	id := strings.ToLower(u.Hostname())
+	if id == browserext.ID || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return ""
+	}
+	id = strings.ReplaceAll(id, "-", "")
+	if len(id) < 8 {
+		return ""
+	}
+	return clientWord("extension-" + id[:8])
 }
 
 // clientWord is s as a client's name a record can keep: one word, as

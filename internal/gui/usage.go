@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,11 +44,34 @@ var (
 func init() {
 	usageapi.Clients = func() []usageapi.Client {
 		var out []usageapi.Client
-		for _, a := range agent.Looks() {
+		for _, a := range slices.Concat(agent.Looks(), namedClients()) {
 			out = append(out, usageapi.Client{ID: a.ID, Name: a.Name, Icon: a.Icon})
 		}
 		return out
 	}
+}
+
+// namedClients are the clients the user named from a request's details
+// (settings.ClientLooks), as agent looks: a client magpie knows as an
+// agent is left out, so its own name stands. One with no icon of its own
+// is drawn by the generic one.
+func namedClients() []agent.Look {
+	m := settings.ClientLooksNow()
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]agent.Look, 0, len(m))
+	for id, l := range m {
+		if usage.IsAgent(id) || usage.IsAgent(strings.ToLower(id)) {
+			continue
+		}
+		if l.Icon == "" {
+			l.Icon = "generic"
+		}
+		out = append(out, agent.Look{ID: id, Name: l.Name, Shared: l.Name, Icon: l.Icon})
+	}
+	slices.SortFunc(out, func(a, b agent.Look) int { return strings.Compare(a.ID, b.ID) })
+	return out
 }
 
 // csvStamp names the selected day, or, when no day is selected, the period

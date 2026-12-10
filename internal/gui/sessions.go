@@ -110,7 +110,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		agents := map[string]agent.Look{}
 		// what a row is named and drawn as, beside the list, for listTag
 		var drawn strings.Builder
-		for _, a := range agent.Looks() {
+		for _, a := range looksAll() {
 			agents[a.ID] = a
 			drawn.WriteString(a.ID + "\x00" + a.Shared + "\x00" + a.Icon + "\x00")
 		}
@@ -211,7 +211,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("days"))
 		st, gen := statsForGen(n)
 		names := map[string]string{}
-		for _, a := range agent.Looks() {
+		for _, a := range looksAll() {
 			names[a.ID] = a.Shared
 		}
 		agents := map[string]string{}
@@ -281,7 +281,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			addCodexModelEffort(&s, usage.CodexModelEffort(usage.All))
 		}
 		j := sessionJSON{Session: s, Name: s.Agent, Icon: "generic"}
-		for _, a := range agent.Looks() {
+		for _, a := range looksAll() {
 			if a.ID == cmp.Or(s.App, s.Agent) {
 				j.Name, j.Icon = a.Shared, a.Icon
 			}
@@ -566,7 +566,7 @@ func sessionMarkdown(agentID, id string, keep sessions.Kept) (stem string, md []
 		s = gatewaySession(g)
 	}
 	name := s.Agent
-	for _, a := range agent.Looks() {
+	for _, a := range looksAll() {
 		if a.ID == s.Agent {
 			name = a.Shared
 		}

@@ -2129,6 +2129,11 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-dl dd.said { color: var(--fg); white-space: pre-wrap; }
 .led-dl dd.muted { color: var(--muted); }
 .led-dl .led-route-link { padding: 0; font: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.led-dl .led-name { margin-left: 6px; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.led-dl .who-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.led-dl .who-edit .who-face { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--card); }
+.led-dl .who-edit .who-face .ic { width: 16px; height: 16px; }
+.led-dl .who-edit input.words { flex: 1 1 160px; width: auto; min-width: 0; }
 /* what was said in a request, in its details */
 .led-cx { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-2); }
 .cx-sec + .cx-sec { margin-top: 10px; }

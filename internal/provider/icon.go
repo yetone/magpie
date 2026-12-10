@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/iconproxy"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netguard"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // A provider's own picture lives in the icons folder beside providers.json,
@@ -308,11 +309,22 @@ func iconExt(b []byte) string {
 }
 
 // pruneIcons removes pictures no provider points at any more, nor a plugin
-// gave its provider (PluginIcon), nor a partner listed now shows. One
-// picked in the editor is stored before its provider is saved, so a fresh
-// one stays.
+// gave its provider (PluginIcon), nor a partner listed now shows, nor a
+// client the user named shows (settings.ClientLooks). One picked in the
+// editor is stored before its provider is saved, so a fresh one stays.
+// Settings that can't be read are unknown, not without clients' icons:
+// nothing is removed then.
 func pruneIcons(f file) {
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return
+	}
 	used := map[string]bool{}
+	for _, l := range s.ClientLooks {
+		if name, ok := strings.CutPrefix(l.Icon, iconPrefix); ok {
+			used[name] = true
+		}
+	}
 	for _, p := range f.Providers {
 		if name, ok := strings.CutPrefix(p.Icon, iconPrefix); ok {
 			used[name] = true

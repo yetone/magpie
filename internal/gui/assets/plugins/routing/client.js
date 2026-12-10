@@ -886,7 +886,10 @@ function routingPage(part) {
   const KEYS_SMART = "Quota first: keys that suit the request go first — one made for the model's own API — then in their order. One resting after a failure goes last.";
   const LONE = "Only one account or key is on for this, so routing has nothing to choose between. Turn on a second in the provider's editor, and how it routes is set under Several accounts or keys below.";
 
-  const agentOf = (id) => (state.clients || state.agents).find((a) => a.id === id);
+  // a client the user named on the Requests page (settings.clientLooks)
+  // after the agents magpie knows, which it never stands over
+  const agentOf = (id) => (state.clients || state.agents).find((a) => a.id === id)
+    || (state.settings?.clientLooks?.[id] && { id, name: state.settings.clientLooks[id].name, icon: state.settings.clientLooks[id].icon || "generic" });
   // uaName is a client as the gateway names one it doesn't know
   // (usage.AgentOf): its User-Agent's product name, before the first / or
   // space, in lower case as a rule keeps it. "SillyTavern/1.12" is

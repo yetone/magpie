@@ -1638,6 +1638,93 @@ const COUNT_AS = "M3 3v3.5A3.5 3.5 0 0 0 6.5 10H13M10 7l3 3-3 3";
 function countable(id) {
   return !!id && id !== "other" && !/^magpie/i.test(id) && !(state.clients || []).some((a) => a.id === id);
 }
+// nameable is whether a request's caller can be given a name and an icon
+// (settings.clientLooks): a client magpie doesn't know, not one counted
+// as an agent (r.client), whose agent's name stands
+const nameable = (r) => !r.client && r.source !== "log" && countable(r.agent);
+// lookEditor is the Agent row of a request's details while its caller is
+// named: its icon, which opens the ways to pick one, its name, and Save.
+// An empty name gives the caller back its own; Escape leaves it as it was.
+function lookEditor(r, done) {
+  const look = state.settings?.clientLooks?.[r.agent] || {};
+  let pic = look.icon || "";
+  const box = el("span", "who-edit");
+  const face = el("button", "who-face");
+  face.type = "button";
+  face.title = t("Icon");
+  face.setAttribute("aria-label", t("Icon"));
+  const draw = () => face.replaceChildren(icon(pic || "generic"));
+  draw();
+  const name = el("input", "words");
+  name.value = look.name || "";
+  name.placeholder = r.agent;
+  name.maxLength = 48;
+  name.setAttribute("aria-label", t("Name"));
+  const file = el("input");
+  file.type = "file";
+  file.accept = "image/png,image/jpeg,image/gif,image/webp,image/x-icon,image/svg+xml,.ico,.svg";
+  file.hidden = true;
+  file.onchange = async () => {
+    const f = file.files[0];
+    if (!f) return;
+    try {
+      // as base64 in JSON: the app's web view drops a File sent as the body
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      pic = (await api("icons", { data: btoa(bin) })).icon;
+      draw();
+    } catch (e) {
+      status(e.message, "err");
+    }
+  };
+  face.onclick = (e) => {
+    e.stopPropagation();
+    openProtoMenu(face, [
+      { v: "letter", name: "Letter icon", note: "The name's first letters on a coloured tile" },
+      { v: "file", name: "Choose a picture…", note: "" },
+      { v: "", name: "Default", note: "" },
+    ], pic ? "\x01" : "", async (v) => {
+      if (v === "file") return file.click();
+      if (v !== "letter") return (pic = "", draw());
+      try {
+        pic = (await api("icons/url", { url: "", name: name.value.trim() || r.agent, base: "" })).icon;
+        draw();
+      } catch (err) {
+        status(err.message, "err");
+      }
+    }, "Icon");
+  };
+  const save = el("button", "text action", t("Save"));
+  save.type = "button";
+  save.onclick = async (e) => {
+    e?.stopPropagation();
+    save.disabled = true;
+    try {
+      const s = await api("usage/arrange", { look: { client: r.agent, name: name.value, icon: pic } });
+      state.settings = { ...state.settings, clientLooks: s.clientLooks || {} };
+      const now = s.clientLooks?.[r.agent];
+      r.agentName = now?.name || r.agent;
+      r.icon = now?.icon || "generic";
+      renderLedReq();
+      loadUsage();
+    } catch (err) {
+      save.disabled = false;
+      status(err.message, "err");
+    }
+  };
+  name.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) save.onclick(e);
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      done();
+    }
+  };
+  box.append(face, name, save, file);
+  requestAnimationFrame(() => name.focus());
+  return box;
+}
 // pickCountAs opens the agents a client can be counted as, under its menu
 // button.
 function pickCountAs(anchor, g) {
@@ -2810,6 +2897,19 @@ function ledDetail(r) {
     const who = el("span", "who");
     who.append(icon(r.icon || "generic"), callerLine(r, at));
     add("Agent", who);
+    // a caller magpie doesn't know is given a name and an icon here
+    // (TJHHHH on Discord: an Edge extension's and an app's calls were
+    // "other"), which Usage, Requests, Sessions and Routing then show
+    if (nameable(r)) {
+      const dd = dl.lastElementChild;
+      const go = el("button", "text led-name", t("Rename…"));
+      go.type = "button";
+      go.onclick = (e) => {
+        e.stopPropagation();
+        dd.replaceChildren(lookEditor(r, () => dd.replaceChildren(who, " ", go)));
+      };
+      dd.append(" ", go);
+    }
   }
   // where it came from: kept by the gateway since this version; a row from
   // before, or one read from a session file or reported, has none

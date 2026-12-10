@@ -76,8 +76,26 @@ type trashedJSON struct {
 
 func agentLooks() map[string]agent.Look {
 	out := map[string]agent.Look{}
-	for _, a := range agent.Looks() {
+	for _, a := range looksAll() {
 		out[a.ID] = a
+	}
+	return out
+}
+
+// looksAll are agent.Looks, then the clients the user named
+// (namedClients) that no agent there is: what Sessions draws a session's
+// agent by.
+func looksAll() []agent.Look {
+	known := agent.Looks()
+	named := namedClients()
+	if len(named) == 0 {
+		return known
+	}
+	out := slices.Clone(known)
+	for _, n := range named {
+		if !slices.ContainsFunc(known, func(a agent.Look) bool { return a.ID == n.ID }) {
+			out = append(out, n)
+		}
 	}
 	return out
 }
