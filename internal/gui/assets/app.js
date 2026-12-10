@@ -19817,17 +19817,6 @@ function applyPrefs(s, rate) {
   return was !== locale;
 }
 
-// Omarchy's bar: magpie's icon there as a widget of its own (Settings → Bar
-// icon), offered only in the app on Omarchy
-let barIcon = null;
-function renderBarIcon() {
-  $("#barIconRow").hidden = !barIcon?.available || gatewayMode; // the desktop's, not a gateway's
-  if ($("#barIconRow").hidden) return;
-  $("#barIconSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], barIcon.on ? "on" : "off", (v) =>
-    api("omarchy/widget", { on: v === "on" }).then((b) => { barIcon = b; renderBarIcon(); })
-      .catch((e) => { statusTErr(e); renderBarIcon(); })));
-}
-
 // setGatewayPaused pauses the gateway or resumes it, from Settings or the
 // Gateway page, and says which agent stood in the way; the pages are read
 // again either way, the agents' rows with them
@@ -19841,7 +19830,6 @@ async function setGatewayPaused(on) {
 async function loadSettings() {
   const since = prefsWrites;
   if (fontList === null && !fontListError) loadFonts();
-  if (window.bootPrefs?.omarchy && !barIcon) api("omarchy/widget").then((b) => { barIcon = b; renderBarIcon(); }).catch(() => {});
   const s = await api("settings");
   if (!prefsSettled(since) && prefs) return; // the save draws the page when it's in
   // the state's copy too, which the other pages draw from (#1433)
@@ -20224,7 +20212,8 @@ function renderSettings() {
   $("#wslAgentsSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], s.noWSLAgents ? "off" : "on",
     (v) => savePrefs({ ...keep, noWSLAgents: v === "off" })));
   renderSessionTerminal(s, keep);
-  renderBarIcon();
+  // Omarchy's Bar icon row, drawn by baricon.js on Omarchy alone
+  if (window.bootPrefs?.omarchy) modDraw("renderBarIcon", () => import("./baricon.js"), () => renderBarIcon());
   // what it does in its tooltip (#2120), and where the Mac lists it
   $("#loginRow .who").title = t(document.body.classList.contains("mac")
     ? "Opens in the menu bar with no window. System Settings › General › Login Items lists it under App Background Activity, not Open at Login"
