@@ -4130,6 +4130,16 @@ DeepSeek's own capabilities:
   is the request it was before #9689 (`TestServerBlocksGoBackToDeepSeekOnly`).
   No encoder draws a `KServerBlock` (`shownTo`,
   `TestShownToIsWhatEncodersDraw`).
+- **Upgrading.** Before the switch, `settings.SearchFetch` was what turned
+  DeepSeek's native web tools on (#9610). `provider.CarryNativeFetch`,
+  run once in the CLI's `startUp`, turns `NativeFetch` on for each
+  provider that takes it when `settings.SearchFetch` is on, on a
+  providers.json no magpie with the switch has written: `store` sets
+  `NativeFetchCarried` on every write, so a switch the user set, or a
+  provider added, after the upgrade is never carried over. It writes only
+  when it turns one on (a sync reads providers.json's time as an edit),
+  and settings that can't be read carry nothing until the next start
+  (`TestCarryNativeFetchOnce`).
 
 Independently of `NativeFetch`, `deepseekReplayedCardsOut` drops client
 `tool_use` blocks (excluding `advisorTool`) whose id starts with
