@@ -738,9 +738,15 @@ type smallCand struct {
 // subscription, what magpie wrote into its agent, is magpie's own shape
 // whatever the user said of it, and stays out.
 func smallCands(p provider.Provider, keep func(catalog.Model) bool) []smallCand {
+	return smallCandsOf(p, p.Exposed(), keep)
+}
+
+// smallCandsOf is smallCands of exposed, p.Exposed() as the caller read
+// it.
+func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalog.Model) bool) []smallCand {
 	var ms []catalog.Model
 	s := settings.Shared()
-	for _, m := range p.Exposed() {
+	for _, m := range exposed {
 		if keep != nil && !keep(m) {
 			continue
 		}
@@ -792,7 +798,8 @@ func keptSmallCands(p provider.Provider, kind string, keep func(catalog.Model) b
 	if a := p.Account; a != nil {
 		k.agent, k.user, k.plan, k.home = a.Agent, a.User, a.Plan, a.Home
 	}
-	return smallKept.get(k, func() []smallCand { return smallCands(p, keep) })
+	// p is All's: its list as the catalog's entries read it this minute
+	return smallKept.get(k, func() []smallCand { return smallCandsOf(p, p.KeptExposed(), keep) })
 }
 
 // smallWords name a vendor's small tier: GPT-6's is Luna, the list has
