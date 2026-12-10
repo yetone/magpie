@@ -2196,7 +2196,6 @@ func videomakerObjects(r *http.Request) []map[string]any {
 // and a gateway key held to some models or accounts is told of those
 // alone, as its chat list is (#2579).
 func retrievalObjects(r *http.Request, kind string) []map[string]any {
-	who, held := keyListHolds(r)
 	named := mediaNamer(r)
 	path, ends := "/v1/embeddings", []string{"embeddings"}
 	switch kind {
@@ -2208,6 +2207,36 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 		path, ends = "/v1/audio/transcriptions", nil
 	}
 	var out []map[string]any
+	for _, l := range retrievalListed(r, kind) {
+		p, m := l.p, l.m
+		name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
+		o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": kind, "created": 0,
+			"owned_by": p.ID, "display_name": name, "magpie_label": label,
+			"native_endpoints": []string{path},
+			"magpie_via":       catalog.ViaHere(m.Via)}
+		if ends != nil {
+			o["supported_endpoint_types"] = ends
+		}
+		if m.Context > 0 {
+			o["context_window"] = m.Context
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// listedModel is a model of a provider's.
+type listedModel struct {
+	p provider.Provider
+	m catalog.Model
+}
+
+// retrievalListed are the models of kind's API /v1/models?kind= lists
+// for r (retrievalObjects): apiListed of every provider switched on,
+// those a gateway key held to some models may use alone.
+func retrievalListed(r *http.Request, kind string) []listedModel {
+	who, held := keyListHolds(r)
+	var out []listedModel
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
@@ -2216,18 +2245,7 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {
 				continue
 			}
-			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
-			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": kind, "created": 0,
-				"owned_by": p.ID, "display_name": name, "magpie_label": label,
-				"native_endpoints": []string{path},
-				"magpie_via":       catalog.ViaHere(m.Via)}
-			if ends != nil {
-				o["supported_endpoint_types"] = ends
-			}
-			if m.Context > 0 {
-				o["context_window"] = m.Context
-			}
-			out = append(out, o)
+			out = append(out, listedModel{p, m})
 		}
 	}
 	return out

@@ -4666,6 +4666,19 @@ routes). The add form's Fetch models only lists them
 (`.mchips.still`, no pointer). `TestUntickedAPIModelsLeaveTheListsOnly`,
 `TestAPIModelsHidden`, `provider-api-model-ticks.test.cjs`.
 
+Every embedding or rerank model such a list shows is served by the id it
+gives, a provider set to Select none included: Select none serves no
+chat model, but its embedding and rerank models are listed and handed to
+agents (`gateway.EmbeddingModelsFor`, Alma's Memory picker), so
+`resolveRetrievalModel` takes a `provider/model` or bare id one of
+`servedModels` shows, as `resolveDrawing` takes an image model of such a
+key. A model the route can't place is told the models of that API to
+pick in its place (`unknownRetrieval`, as `/v1/models?kind=` lists them
+for the caller), not the chat models (南京最清纯 on Discord: Alma's Memory
+asked for `qwen-cn/<embedding model>` and was offered custom/qwen4-max).
+`TestEveryListedRetrievalModelIsServed`,
+`TestNoEmbeddingModelSaysHowToGetOne`.
+
 Settings › Models › Images › Video generation (`#videoGenRow`, under
 Image generation, gone while that is Off) picks the model a video
 request that names none is made with, the Magpie Image MCP's
