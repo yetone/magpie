@@ -40,6 +40,12 @@ func TestDrawersCopyTheListOnce(t *testing.T) {
 	if again := catalog.LiveDrawersShared("relay"); again[0].Name != "" || again[0].Provider != "" {
 		t.Fatalf("Drawers' list wrote into the one read: %+v", again[0])
 	}
+	// the budget is checked off -race: there Drawers allocates 64 KiB more
+	// on every call (138768 B against the plain run's 73232), past two
+	// lists' 126400, as a second copy of the list would in the plain run
+	if raceOn {
+		return
+	}
 	least := uint64(0)
 	for range 5 {
 		func() {
