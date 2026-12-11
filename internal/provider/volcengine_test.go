@@ -169,11 +169,12 @@ func TestVolcengineModelLists(t *testing.T) {
 }
 
 // The plans' models are their docs' (套餐概览 1925114 and 2366394, read
-// 12-04): kimi-k3.1-pro and deepseek-v4.1-flash-economy came and
+// 12-11): kimi-k3.1-pro and deepseek-v4.1-flash-economy came and
 // doubao-seed-2.1-turbo and kimi-k2.7-code went (10-29), glm-5.4 came and
-// minimax-m3 went (12-04, XYenon), kimi-k3 stays until it goes offline,
-// and the Agent Plan draws with Seedream 5.0 Flash too. A user's own pick
-// of a model the plan dropped is still theirs.
+// minimax-m3 went (12-04, XYenon), minimax-m4 came to the Agent Plan
+// only (12-10, XYenon), kimi-k3 stays until it goes offline, and the
+// Agent Plan draws with Seedream 5.0 Flash too. A user's own pick of a
+// model the plan dropped is still theirs.
 func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 	pr := Preset("volcengine")
 	coding, agent := pr.Regions[0], pr.Regions[1]
@@ -188,6 +189,12 @@ func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 				t.Errorf("%s: %s is offline but listed", r.ID, id)
 			}
 		}
+	}
+	if !slices.Contains(agent.Models, "minimax-m4") {
+		t.Errorf("agent: minimax-m4 missing from %v", agent.Models)
+	}
+	if slices.Contains(coding.Models, "minimax-m4") {
+		t.Errorf("coding: minimax-m4 listed, but only the Agent Plan's page names it: %v", coding.Models)
 	}
 	// The Agent Plan's image and video models, as its 套餐概览 lists them
 	// (read 11-22; doubao-seedream-5.5 reported by yuushabu_buyinn on X).
@@ -211,49 +218,68 @@ func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 	}
 }
 
-// What Ark's list says of a plan model's images names a model of the
-// plan, and reaches the plan's models (tongzhenbao on X).
+// What Ark's list says of a plan model's images names a model of a
+// plan, and reaches each plan's models (tongzhenbao on X).
 func TestArkPlanImagesAreThePlans(t *testing.T) {
 	for id := range arkPlanImages {
-		if !slices.Contains(arkPlanModels, id) {
+		if !slices.Contains(arkPlanModels, id) && !slices.Contains(arkAgentPlanModels, id) {
 			t.Errorf("arkPlanImages names %q, which isn't a plan model", id)
 		}
 	}
-	p, err := FromPreset("volcengine")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range p.planModels(nil) {
-		want, ok := arkPlanImages[m.ID]
-		switch {
-		case !ok && m.ImageInput != nil:
-			t.Errorf("%s: Ark's list doesn't name it, but it is marked %v", m.ID, *m.ImageInput)
-		case ok && (m.ImageInput == nil || *m.ImageInput != want || m.Images != want):
-			t.Errorf("%s: images %v (%v), want %v", m.ID, m.Images, m.ImageInput, want)
+	for _, region := range []string{"coding", "agent"} {
+		p := arkPlanProvider(t, region)
+		for _, m := range p.planModels(nil) {
+			want, ok := arkPlanImages[m.ID]
+			switch {
+			case !ok && m.ImageInput != nil:
+				t.Errorf("%s %s: Ark's list doesn't name it, but it is marked %v", region, m.ID, *m.ImageInput)
+			case ok && (m.ImageInput == nil || *m.ImageInput != want || m.Images != want):
+				t.Errorf("%s %s: images %v (%v), want %v", region, m.ID, m.Images, m.ImageInput, want)
+			}
 		}
 	}
 }
 
-// XYenon: Ark's plan docs say glm-5.3-flash, deepseek-v4.1-flash,
-// -economy and kimi-k3 take images, so each is sent the image itself, not
-// marked text-only from the plans' /models (#1216: not the plans' list).
-func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
+// arkPlanProvider is a Volcengine provider at one of its plans' addresses.
+func arkPlanProvider(t *testing.T, region string) Provider {
+	t.Helper()
 	p, err := FromPreset("volcengine")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ms := map[string]catalog.Model{}
-	for _, m := range p.planModels(nil) {
-		ms[m.ID] = m
-	}
-	for _, id := range []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "kimi-k3", "kimi-k2.8-preview"} {
-		m, ok := ms[id]
-		if !ok {
-			t.Errorf("%s isn't a plan model", id)
-			continue
+	for _, r := range Preset("volcengine").Regions {
+		if r.ID == region {
+			p.Chat, p.Responses, p.Anthropic = r.Chat, r.Responses, r.Anthropic
+			return p
 		}
-		if m.ImageInput == nil || !*m.ImageInput || !m.Images {
-			t.Errorf("%s: the docs say it takes images, marked %v (%v)", id, m.Images, m.ImageInput)
+	}
+	t.Fatalf("no region %s", region)
+	return p
+}
+
+// XYenon: Ark's plan docs say glm-5.3-flash, deepseek-v4.1-flash,
+// -economy and kimi-k3 take images, and the Agent Plan's minimax-m4 (12-10)
+// too, so each is sent the image itself, not marked text-only from the
+// plans' /models (#1216: not the plans' list).
+func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
+	sees := []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "kimi-k3", "kimi-k2.8-preview"}
+	for _, c := range []struct {
+		region string
+		sees   []string
+	}{{"coding", sees}, {"agent", append(slices.Clone(sees), "minimax-m4")}} {
+		ms := map[string]catalog.Model{}
+		for _, m := range arkPlanProvider(t, c.region).planModels(nil) {
+			ms[m.ID] = m
+		}
+		for _, id := range c.sees {
+			m, ok := ms[id]
+			if !ok {
+				t.Errorf("%s: %s isn't a plan model", c.region, id)
+				continue
+			}
+			if m.ImageInput == nil || !*m.ImageInput || !m.Images {
+				t.Errorf("%s: %s: the docs say it takes images, marked %v (%v)", c.region, id, m.Images, m.ImageInput)
+			}
 		}
 	}
 }

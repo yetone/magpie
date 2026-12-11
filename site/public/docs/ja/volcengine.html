@@ -206,7 +206,7 @@ magpie opencode volcengine/glm-5.3</pre></div>
     <p>Agent Plan と従量課金を併用するには、同じプロバイダーに両方のキーを追加し、各キーの行にあるプラン名をクリックして、一方に <span class="ui">Agent Plan</span>、もう一方に <span class="ui">従量課金</span> を選びます。各キーはそのプランのモデルにだけ使われます。</p>
 
     <h2 id="models"><a class="anchor" href="#models">プランのモデル</a></h2>
-    <p>2 つのプランのモデルは同じです。プランの <code>/models</code> はプランのモデルを返さない（Coding Plan は Ark の一般カタログ、Agent Plan は 404）ため、magpie は Ark のプラン資料にあるテキストモデルを使います。先頭は ark-code-latest で、ark-code-latest, doubao-seed-evolving, doubao-seed-2.1-pro, doubao-seed-2.1-lite, doubao-seed-2.0-mini, glm-5.3, deepseek-v4-pro, deepseek-v4.1-flash, kimi-k3 and kimi-k3.1-pro などです。画像を受け付けるモデルも資料どおりで、glm-5.3-flash と deepseek-v4.1-flash は画像をそのまま受け取ります。従量課金キーは Ark 自身のモデル一覧を読みます。</p>
+    <p>2 つのプランのモデルは同じですが、Agent Plan には minimax-m4 もあります。プランの <code>/models</code> はプランのモデルを返さない（Coding Plan は Ark の一般カタログ、Agent Plan は 404）ため、magpie は Ark のプラン資料にあるテキストモデルを使います。先頭は ark-code-latest で、ark-code-latest, doubao-seed-evolving, doubao-seed-2.1-pro, doubao-seed-2.1-lite, doubao-seed-2.0-mini, glm-5.3, deepseek-v4-pro, deepseek-v4.1-flash, kimi-k3 and kimi-k3.1-pro などです。画像を受け付けるモデルも資料どおりで、glm-5.3-flash と deepseek-v4.1-flash は画像をそのまま受け取ります。従量課金キーは Ark 自身のモデル一覧を読みます。</p>
 
     <h2 id="agents"><a class="anchor" href="#agents">各エージェントで</a></h2>
     <ul>
