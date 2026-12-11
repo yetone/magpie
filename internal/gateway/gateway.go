@@ -10816,7 +10816,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		// the user said it takes no reasoning ask: built with none, not
 		// even reasoning turned off (yuexian7 on Discord)
 		r := *req
-		r.Effort, r.ThinkOff, r.Thinking, req = "", false, false, &r
+		r.Effort, r.ThinkOff, r.Thinking, r.OutputEffort, req = "", false, false, "", &r
 	}
 	if req.Effort != "" {
 		if e := fitFor(p, model, req.Effort); e != req.Effort {
@@ -10917,6 +10917,11 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// at a level the vendor said the model takes (effortClamp)
 			r := *req
 			r.Effort, req = e, &r
+		}
+		if e := s.fitTaken(p, model, req.OutputEffort); e != req.OutputEffort {
+			// and the effort sent beside no thinking (#6621)
+			r := *req
+			r.OutputEffort, req = e, &r
 		}
 		if to == provider.Anthropic && req.ThinkOff && !s.fits(p.ID, offRefused(model), to) {
 			req = thinkingBackOn(p, model, req)
@@ -11411,7 +11416,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			continue
 		}
 		if !effortClamped {
-			if _, ok := s.effortClamp(p, model, req.Effort, res.StatusCode, b); ok {
+			if _, ok := s.effortClamp(p, model, cmp.Or(req.Effort, req.OutputEffort), res.StatusCode, b); ok {
 				// a level the vendor doesn't take on the model, turned
 				// away with the ones it does: asked again once at the
 				// nearest of those (fitTaken, above), and so from then on

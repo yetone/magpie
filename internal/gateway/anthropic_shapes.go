@@ -411,6 +411,48 @@ func withoutTurnEffort(body []byte) []byte {
 	return withFields(body, map[string]any{"messages": out})
 }
 
+// withTurnEffortAs is body with every effort its messages' output_config
+// names (Claude Code's {role: "system"} message) set to level: a level
+// magpie asks in place of the agent's, which a turn's own effort would
+// otherwise win over, read after the request's (turnEffort) and by
+// Anthropic for that turn (#7389). The rest of each message goes as sent.
+func withTurnEffortAs(body []byte, level string) []byte {
+	if level == "" || !hasTurnEffort(body) {
+		return body
+	}
+	var v struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	if json.Unmarshal(body, &v) != nil {
+		return body
+	}
+	want, _ := json.Marshal(level)
+	changed := false
+	for i, raw := range v.Messages {
+		if e := topGet(raw, "output_config").Get("effort"); !e.Exists() || e.String() == level {
+			continue
+		}
+		var m, oc map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) != nil || json.Unmarshal(m["output_config"], &oc) != nil || oc == nil {
+			continue
+		}
+		oc["effort"] = want
+		b, err := marshalPlain(oc)
+		if err != nil {
+			return body
+		}
+		m["output_config"] = b
+		if b, err = marshalPlain(m); err != nil {
+			return body
+		}
+		v.Messages[i], changed = b, true
+	}
+	if !changed {
+		return body
+	}
+	return withFields(body, map[string]any{"messages": v.Messages})
+}
+
 // withSystemOnTop is body with no system message inside messages: the text
 // of each goes, in order, at the end of the top-level system, and one with
 // none (a turn's effort alone) is left out. The other messages stay as they

@@ -362,6 +362,13 @@ type Request struct {
 	ThinkOff  bool
 	Parallel  *bool // parallel tool calls allowed
 	WebSearch bool  // the client offered its provider's own web search
+	// OutputEffort is an Anthropic request's output_config.effort sent
+	// beside no thinking, or thinking off: how much the model spends on
+	// its whole reply, which a Claude that takes it reads with or without
+	// thinking (claudeTakesEffort). It doesn't ask the model to reason, so
+	// it is not Effort, which would turn thinking on, and it goes on to a
+	// Claude that takes it alone (#6621).
+	OutputEffort string
 	// WebSearchScoped is set when the client's web_search tool named
 	// allowed_domains or blocked_domains (search_deepseek.go).
 	WebSearchScoped bool
