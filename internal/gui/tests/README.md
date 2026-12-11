@@ -1157,6 +1157,16 @@ panel-routing.test.cjs's requests at 380, 440 and 520px; the window's
 agent is still 2px from its stage's edge. Chromium and WebKit, in every
 language; `MAGPIE_ASSETS` selects older assets to see it fail.
 
+`panel-routing-hover.test.cjs` checks that the tray panel's Routing tab
+holds still under the pointer while a request is under way (windy on
+Discord: hovering the requests flickered). The trace answers every 120ms
+with the request's numbers moved, and then answered: the row under a still
+pointer, the list, the stage's places, the head and Open Routing stay the
+same nodes, the row stays hovered in every frame, and once answered that
+row says where it went and a click opens it. Chromium and WebKit, in
+English and Chinese; `MAGPIE_ASSETS` selects older assets to see it fail,
+`BROWSER` and `LANGS` narrow a run.
+
 `panel-routing-balance.test.cjs` checks that the tray panel's Routing
 stage gives its agents a column as wide as its widest agent, with magpie
 one gap past it as the providers are one gap past magpie (Will on Discord:
