@@ -28,16 +28,17 @@ func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 	fresh(t)
 	resetClassified(t)
 	was := classifyUnit
-	classifyUnit = 40 * time.Millisecond // 25 seconds are 1s, the 60 together 2.4s
+	classifyUnit = 80 * time.Millisecond // 25 seconds are 2s, the 60 together 4.8s
 	t.Cleanup(func() { classifyUnit = was })
 	st := settings.Load()
 	st.ClassifyTimeout = 25
 	if err := settings.Save(st); err != nil {
 		t.Fatal(err)
 	}
-	// three whole waits are 3s, held past 2.8s; within the 60 together
-	// the turn routes at ~2.4s, the inner cut short
-	unroutedLimits(t, 50*time.Millisecond, 2800*time.Millisecond)
+	// three whole waits are 6s, held past 5.8s; within the 60 together
+	// the turn routes at ~4.8s, the inner cut short: a second of room for
+	// a loaded runner (macOS CI took 2.88s against 2.4s, at 36452ae8cc)
+	unroutedLimits(t, 50*time.Millisecond, 5800*time.Millisecond)
 	unknownLimit(t, 30*time.Second)
 
 	a := &keyed{}
@@ -81,7 +82,7 @@ func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 		t.Fatalf("after %s: %d %s", took, code, body)
 	}
 	r := lastRoute(s)
-	if r.Rule == nil || r.Rule.Classified == nil || !strings.Contains(r.Rule.Classified.Error, "no answer in 1s") {
+	if r.Rule == nil || r.Rule.Classified == nil || !strings.Contains(r.Rule.Classified.Error, "no answer in 2s") {
 		t.Fatalf("the outer group's classifier: %+v", r.Rule)
 	}
 	if len(r.Nested) != 2 {
@@ -90,7 +91,7 @@ func TestNestedGroupsShareTheClassifierWait(t *testing.T) {
 	for _, n := range r.Nested {
 		want := "spent" // inner: given what was left of the 60 together
 		if n.Group == "mid" {
-			want = "no answer in 1s" // its whole wait, as the outer's
+			want = "no answer in 2s" // its whole wait, as the outer's
 		}
 		if n.Rule == nil || n.Rule.Classified == nil || !strings.Contains(n.Rule.Classified.Error, want) {
 			t.Fatalf("%s's classifier: want %q: %+v", n.Group, want, n.Rule.Classified)
