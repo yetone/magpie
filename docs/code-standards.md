@@ -92,6 +92,10 @@ listed as not run, never left out.
    finished". TestQuotaSpanCarriesEveryWindowField, in the same package,
    reflects over every QuotaSpan field, and was red on ubuntu and macOS
    CI from 721f0f4ff7 (#9617). A whole package is minutes; run it.
+   On 12-11 fcd590f9de added Provider.OffUntil and ran internal/provider
+   with -run 'TimedOff|OffByHand|OffTime'; TestProviderFieldsSortedForSync
+   was red on ubuntu and macOS CI from 36452ae8cc, and the field it named
+   was a real sync bug (fixed in 0519686e6b).
    A guard that keeps being missed gets a twin in the package the change
    runs: internal/gui's TestEveryRouteIsNamedForTheCLI for a new route,
    internal/agent's TestEveryAgentNamedForTheLibrary for a new agent
