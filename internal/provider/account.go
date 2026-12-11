@@ -460,10 +460,18 @@ const claudeKeptFor = 10 * time.Minute
 // claudeSourceStamp is the time and size of each file a Claude sign-in is
 // read from: the keychains in ~/Library/Keychains, which `security`
 // writes when an item changes (a read leaves them as they are), and
-// .credentials.json, with the item's service. It is "" when there is no
-// keychain file to go by, a file can't be looked at, or one was written
-// in the last two seconds, a time a file system may not tell apart from
-// the read's own: the sign-in is then read again.
+// .credentials.json, with the item's service. It is "" when a file can't
+// be looked at, or one was written in the last two seconds, a time a file
+// system may not tell apart from the read's own: the sign-in is then read
+// again.
+//
+// A HOME with no keychain in it (magpie run under a HOME of its own) is
+// stamped as such, not "": `security` searches only the keychains its
+// HOME's search list names, the system's alone in an empty one, and an
+// item in a keychain it names elsewhere is what claudeKeptFor is the
+// backstop for.
+// Read again on every claudeCacheTTL, the item was asked for every 10s
+// for as long as magpie ran (#9859: 406 reads in 66 minutes).
 func claudeSourceStamp() string {
 	var b strings.Builder
 	b.WriteString(claudeHomeService())
@@ -486,7 +494,7 @@ func claudeSourceStamp() string {
 		}
 		names, _ := filepath.Glob(filepath.Join(home, "Library", "Keychains", "*.keychain*"))
 		if len(names) == 0 {
-			return ""
+			b.WriteString("|no keychain")
 		}
 		for _, n := range names {
 			if !add(n) {
