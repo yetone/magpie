@@ -504,6 +504,10 @@ func run(ctx context.Context, st State, model, effort string, complete Complete,
 			continue
 		}
 		proj := memory.ProjectOf(s.Cwd)
+		// who said what is all keep needs of the transcript: taken now,
+		// the parts (megabytes for a long session) aren't held through
+		// the model call
+		w := said(tr)
 		reply, err := complete(ctx, model, effort, prompt, request(text, known(proj), proj))
 		if err != nil {
 			r.left++ // read again next time
@@ -514,7 +518,7 @@ func run(ctx context.Context, st State, model, effort string, complete Complete,
 		}
 		r.Read++
 		r.done[key(s)] = s.Last
-		r.Added += keep(parse(reply), s, proj, said(tr), st.Keep)
+		r.Added += keep(parse(reply), s, proj, w, st.Keep)
 	}
 	return r, nil
 }
