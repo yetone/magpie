@@ -57,6 +57,21 @@ func claudeDirService(dir string) string {
 // ran on it.
 var errClaudeKeychainUnread = errors.New("the keychain holding this Claude account's sign-in couldn't be read (out of reach from this session, or locked); nothing was changed")
 
+// errClaudeKeychainLeft is errClaudeKeychainUnread for a keychain left
+// alone on purpose (MAGPIE_NO_KEYCHAIN): unknown the same way, said as
+// what it is.
+var errClaudeKeychainLeft error = claudeKeychainLeft{}
+
+type claudeKeychainLeft struct{}
+
+func (claudeKeychainLeft) Error() string {
+	return "this Claude sign-in may be in the keychain, which magpie leaves alone while MAGPIE_NO_KEYCHAIN is set; nothing was changed"
+}
+
+func (claudeKeychainLeft) Is(target error) bool {
+	return target == errClaudeKeychainUnread || target == errKeychainOff
+}
+
 // readClaudeDir is the sign-in Claude Code keeps in config directory dir,
 // where it looks first: the keychain on a Mac, then the file. A keychain
 // that couldn't be read is unknown, not empty (readClaudeDirErr).
@@ -85,6 +100,15 @@ func readClaudeDirErr(dir string) (claudeCredentials, bool, error) {
 			// the item there is the sign-in, emptied or not: Claude
 			// Code reads no file beside it
 			return c, ok, nil
+		} else if errors.Is(err, errKeychainOff) {
+			// the keychain left alone (MAGPIE_NO_KEYCHAIN): a sign-in in
+			// the file is the one there is, and none is unknown, as
+			// Claude Code may keep it in the item unread
+			b, _ := readAccountFile(filepath.Join(dir, ".credentials.json"))
+			if c, ok := parseClaudeCredentials(b); ok {
+				return c, true, nil
+			}
+			return claudeCredentials{}, false, errClaudeKeychainLeft
 		} else if !keychainItemMissing(err) {
 			return claudeCredentials{}, false, errClaudeKeychainUnread
 		}

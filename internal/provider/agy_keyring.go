@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // agy keeps its own Google sign-in where go-keyring puts it: one entry,
@@ -67,6 +68,9 @@ func agySystemKeyring() (agyKeyring, error) {
 		if os.Getenv(k) != "" {
 			return nil, fmt.Errorf("agy signs in with %s here, not with an account in the keyring", k)
 		}
+	}
+	if settings.KeychainOff() && (runtime.GOOS != "linux" || !agyLinuxUsesFile()) {
+		return nil, errKeychainOff
 	}
 	switch runtime.GOOS {
 	case "darwin":

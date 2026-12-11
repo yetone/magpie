@@ -780,6 +780,9 @@ func readClaudeCredentialErr() (claudeCredentials, claudeCredentialLocation, boo
 		}
 		if err != nil {
 			unread = errClaudeKeychainUnread
+			if errors.Is(err, errKeychainOff) {
+				unread = errClaudeKeychainLeft
+			}
 			if errors.Is(err, errKeychainNoAnswer) || errors.Is(err, errKeychainWaiting) {
 				// no answer yet (a locked screen, a prompt up): Claude Code
 				// waits on the same keychain, and goes by no file meanwhile
@@ -1112,6 +1115,11 @@ func claudeIdentity() (user, plan string, signedOut bool) {
 // askClaudeStatus runs `claude auth status`; ok is false when it gave no answer.
 func askClaudeStatus() (user, plan string, signedOut, ok bool) {
 	if settings.AccountDiscoveryOff() {
+		return "", "", false, false
+	}
+	if claudeKeychain && settings.KeychainOff() {
+		// `claude auth status` reads Claude Code's keychain item itself:
+		// with the keychain left alone (MAGPIE_NO_KEYCHAIN) it isn't run
 		return "", "", false, false
 	}
 	path := claudeExecutable()

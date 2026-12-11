@@ -76,7 +76,7 @@ magpie tool generate_image "一只喜鹊，水彩" -o hero.png   # 直接调用 
 magpie tui                                      # 全部功能，在终端里
 ```
 
-magpie 通过读取智能体的登录信息（Claude Code 和 Codex 的文件、钥匙串）找到它们登录的订阅。不想让它读取，可以在 设置 → 隐私 里关闭「订阅账号」，或运行 `magpie accounts discovery off`（`on` 重新开启）。`MAGPIE_NO_ACCOUNTS=1` 只对这一次运行关闭，不改动保存的设置。API Key 服务商不受影响。
+magpie 通过读取智能体的登录信息（Claude Code 和 Codex 的文件、钥匙串）找到它们登录的订阅。不想让它读取，可以在 设置 → 隐私 里关闭「订阅账号」，或运行 `magpie accounts discovery off`（`on` 重新开启）。`MAGPIE_NO_ACCOUNTS=1` 只对这一次运行关闭，不改动保存的设置。API Key 服务商不受影响。`MAGPIE_NO_KEYCHAIN=1` 只让这一次运行不碰系统钥匙串（macOS 钥匙串、Linux 的 Secret Service、Windows 凭据管理器）：不读、不写、不删任何条目，保存在文件里的登录（比如 Codex 的 `auth.json`）照常读取。
 
 ## 支持的 Agent
 

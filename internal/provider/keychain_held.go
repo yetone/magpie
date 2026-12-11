@@ -20,7 +20,13 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/settings"
 )
+
+// errKeychainOff is a keychain item left alone because MAGPIE_NO_KEYCHAIN
+// is set (settings.KeychainOff): neither read nor written, so what it
+// holds is unknown, never "not there".
+var errKeychainOff = errors.New("MAGPIE_NO_KEYCHAIN is set: magpie leaves the system keychain alone")
 
 // securityRun runs macOS' `security` with args, ended after wait. A run
 // stopped so is errKeychainNoAnswer, wrapping what the run itself came
@@ -28,6 +34,9 @@ import (
 // Neither its output nor its arguments go into the error: both can hold
 // a credential.
 func securityRun(wait time.Duration, combined bool, args ...string) ([]byte, error) {
+	if settings.KeychainOff() {
+		return nil, errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, "security", args...)
@@ -80,6 +89,9 @@ func (r *keychainRun) over() bool {
 // a prompt nobody answered) is not started again for keychainDeniedTTL:
 // each would wait as long, and put the prompt up again.
 func keychainHeld(wait time.Duration, args ...string) ([]byte, error) {
+	if settings.KeychainOff() {
+		return nil, errKeychainOff
+	}
 	key := strings.Join(args, "\x00")
 	keychainRuns.Lock()
 	r := keychainRuns.m[key]

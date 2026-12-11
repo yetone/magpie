@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // An agent can sign in to a remote MCP server itself: Claude Code's /mcp
@@ -206,6 +207,9 @@ var keychainHere = runtime.GOOS == "darwin"
 // whatever its account: nil when there is none, an error when it couldn't
 // be read (its prompt turned down).
 var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
+	if settings.KeychainOff() {
+		return nil, errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
 	defer cancel()
 	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w").Output()
@@ -218,6 +222,9 @@ var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
 // keychainHas says whether there is a generic password item of service
 // and account: its attributes, without -w, which asks nobody.
 var keychainHas = func(ctx context.Context, service, account string) (bool, error) {
+	if settings.KeychainOff() {
+		return false, errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
 	defer cancel()
 	err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Run()
@@ -226,6 +233,10 @@ var keychainHas = func(ctx context.Context, service, account string) (bool, erro
 	}
 	return true, nil
 }
+
+// errKeychainOff is an item left unread while MAGPIE_NO_KEYCHAIN is set
+// (settings.KeychainOff): unknown, not missing.
+var errKeychainOff = errors.New("MAGPIE_NO_KEYCHAIN is set: magpie leaves the system keychain alone")
 
 // keychainMissing is nil for security's "no such item" (exit 44), and err
 // for anything else, which says nothing of whether there is one.

@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 const codexKeychainService = "Codex Auth"
@@ -92,6 +93,9 @@ var (
 type securityKeychain struct{}
 
 func (securityKeychain) Find(service, account string) ([]byte, error) {
+	if settings.KeychainOff() {
+		return nil, errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainAsk)
 	defer cancel()
 	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account, "-w").Output()
@@ -106,6 +110,9 @@ func (securityKeychain) Find(service, account string) ([]byte, error) {
 // macOS doesn't ask. Its "mdat" line is the modification date, to the
 // second.
 func (securityKeychain) Stat(service, account string) (string, error) {
+	if settings.KeychainOff() {
+		return "", errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
 	defer cancel()
 	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Output()
@@ -128,6 +135,9 @@ func keychainMdat(out []byte) (string, error) {
 }
 
 func (securityKeychain) Put(service, account string, secret []byte) error {
+	if settings.KeychainOff() {
+		return errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
 	defer cancel()
 	if err := proc.CommandContext(ctx, "security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", string(secret)).Run(); err != nil {
@@ -137,6 +147,9 @@ func (securityKeychain) Put(service, account string, secret []byte) error {
 }
 
 func (securityKeychain) Remove(service, account string) error {
+	if settings.KeychainOff() {
+		return errKeychainOff
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
 	defer cancel()
 	if err := proc.CommandContext(ctx, "security", "delete-generic-password", "-s", service, "-a", account).Run(); err != nil && !keychainItemMissing(err) {
