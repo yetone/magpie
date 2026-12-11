@@ -151,6 +151,11 @@ var catalogsBuilt atomic.Int64
 func catalogFor(agent string) (shown, hidden []Entry) {
 	listed, hidden := ListedFor(agent)
 	off := ModelOff(agent)
+	// listed is this call's own (catalogOf copies the catalog), so what is
+	// shown is kept in place, ahead of where it is read: appended to a
+	// new list, grown from nothing, it was about twice the catalog an agent
+	// a poll, for every agent the Providers and Agents pages list
+	shown = listed[:0]
 	for _, e := range listed {
 		if off(e.ID) {
 			hidden = append(hidden, e)
