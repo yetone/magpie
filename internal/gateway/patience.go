@@ -74,7 +74,7 @@ func busy(status int, body []byte) bool {
 			!bodyHas(body, didNotStream) &&
 			!bodyHas(body, cutVoidWords) &&
 			!queued(body)
-	case status == 429:
+	case status == 429 || concurrentLimit(status, body):
 		return failure(status, body) == failRate && !moneySaid(body) && !walled(body)
 	case demandRefused(status, wordsOf(body)):
 		// the vendor too busy for anyone just now under another status,

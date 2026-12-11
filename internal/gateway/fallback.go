@@ -3110,11 +3110,14 @@ func passing(status int, header http.Header, body []byte, again int) (time.Durat
 			return wait, again < 1
 		}
 		return wait, again < lastRetries
-	case status == 429:
+	case status == 429 || concurrentLimit(status, body):
 		// a relay's 429 often says nothing of when (#503: "负载已饱和，请稍
-		// 后再试"); a plan used up or no money left won't clear in seconds,
-		// nor an account's token wall (walled); billing advice beside a
-		// limit per minute is not money spent (moneySaid, #7274)
+		// 后再试"), and a concurrency limit (such as Kimi Code's 403
+		// "You've reached your concurrent request limit") clears as soon as
+		// an in-flight request finishes; a plan used up or no money left
+		// won't clear in seconds, nor an account's token wall (walled);
+		// billing advice beside a limit per minute is not money spent
+		// (moneySaid, #7274)
 		return wait, again < rateRetries && failure(status, body) == failRate && !moneySaid(body) && !walled(body)
 	case regionRefused(status, wordsOf(body)):
 		// refused at the edge the connection reached, which a new
