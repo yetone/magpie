@@ -759,19 +759,27 @@ func ClaudeDirs() []string { return appdir.ClaudeHomes() }
 // copied to the other) is counted under the first.
 func claudeFiles() []file {
 	dirs := ClaudeDirs()
-	switch len(dirs) {
-	case 0:
+	// and Orca's own account folders' after them, read only
+	orcaDirs, orca := orcaClaudeFiles(dirs)
+	switch {
+	case len(dirs)+len(orca) == 0:
 		return nil
-	case 1:
+	case len(dirs) == 1 && len(orca) == 0:
 		return ccFiles("claude", dirs[0])
 	}
 	// listed first, so the answer is made at its size: grown file by file
 	// it was ~1 MB a pass with a few folders, a pass every 10 s while the
 	// Sessions page is open
-	lists, n := make([][]file, len(dirs)), 0
+	dirs = slices.Clip(dirs)
+	lists, n := make([][]file, len(dirs), len(dirs)+len(orca)), 0
 	for i, d := range dirs {
 		lists[i] = ccFiles("claude", d)
 		n += len(lists[i])
+	}
+	for i, l := range orca {
+		lists = append(lists, l)
+		n += len(l)
+		dirs = append(dirs, orcaDirs[i])
 	}
 	// and the answer is the last one when it is the same
 	out := sameFiles{last: keptFiles("claude"), hint: n}
@@ -1287,6 +1295,13 @@ func Dirs() []string {
 			out = append(out, d)
 		}
 	}
+	// and the Codex and Claude Code homes of Orca's accounts
+	codex, claude := orcaFolders()
+	for _, f := range append(codex, claude...) {
+		if d := filepath.Dir(f); !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
 	out = append(out, HermesDirs()...)
 	out = append(out, wslDirs()...)
 	return out
@@ -1351,6 +1366,9 @@ func listCodexFiles() []file {
 	// one folder's listing is the whole of it: copied, it was ~65 MB of
 	// what eight Sessions polls allocated
 	cindy := cindyCodexFiles()
+	// Orca's own homes' after the user's own, and Cindy's
+	orca := orcaCodexFiles(dirs, lists)
+	cindy = append(cindy, orca...)
 	if len(cindy) == 0 {
 		return distinctPaths(concatKept("codex", lists...))
 	}

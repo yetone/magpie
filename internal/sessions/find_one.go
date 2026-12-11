@@ -106,7 +106,11 @@ func findOne(agent, id string) (Session, bool) {
 func claudeOwnFiles(id string) (mains, own []file) {
 	key := "claude:" + id
 	owner := map[string]bool{} // the keys a folder before has
-	for _, dir := range ClaudeDirs() {
+	dirs := ClaudeDirs()
+	theirs := len(dirs)
+	// and Orca's own account folders', read only, as claudeFiles has them
+	for i, dir := range append(slices.Clip(dirs), orcaClaudeOwnDirs(dirs)...) {
+		orcas := i >= theirs
 		projects := filepath.Join(dir, "projects")
 		var here, mine []file
 		for _, project := range readDirectory(projects) {
@@ -123,7 +127,7 @@ func claudeOwnFiles(id string) (mains, own []file) {
 				if bridged("claude", sid) {
 					continue
 				}
-				f := file{agent: "claude", key: "claude:" + sid, path: filepath.Join(root, name), main: true}
+				f := file{agent: "claude", key: "claude:" + sid, path: filepath.Join(root, name), main: true, readOnly: orcas}
 				here = append(here, f)
 				if sid == id {
 					mine = append(mine, f)

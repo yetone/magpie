@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,11 +79,11 @@ var orcaTitlesHeld = 2 * time.Second
 // and $XDG_CONFIG_HOME/orca or ~/.config/orca elsewhere. "" when the home
 // folder isn't known.
 func OrcaTitleDBPath() string {
-	home, err := appdir.Home()
-	if err != nil {
+	data := orcaUserData()
+	if data == "" {
 		return ""
 	}
-	return filepath.Join(orcaAppData(runtime.GOOS, home), "orca", "agent-session-domain.db")
+	return filepath.Join(data, "agent-session-domain.db")
 }
 
 // orcaAppData is Electron's appData folder on goos, which Orca's userData

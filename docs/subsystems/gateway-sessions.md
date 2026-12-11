@@ -459,6 +459,35 @@ these grants resume or transcript capabilities. Verification:
 paths are held by `TestSessionTitlesPreferOrcaForCodex` in
 [`session_names_test.go`](../../internal/gui/session_names_test.go).
 
+Orca's own CLI homes are a source of sessions too
+([`orca_homes.go`](../../internal/sessions/orca_homes.go), Orca read at
+e7394f64; lyj1115 on X asked for Orca's bot chats that never went through
+the gateway). On the system's account Orca's chats and its Slack, Linear
+and GitHub bots (cwd `~/.orca/bots/<folder>`) write in `~/.codex` and
+`~/.claude`, read already. On an account signed in in Orca they write in
+its userData folder: Codex in `codex-accounts/<account>/home` and the
+mirror Orca makes of the selected one, `codex-runtime-home/home`; Claude
+Code in `claude-profiles/<account>/home`. `listCodexFiles` takes those
+homes' rollouts after the user's own and Cindy's, and `claudeFiles`,
+`claudeOwnFiles` (`FindOne`) and `traceLineFiles` take the profiles'
+transcripts after the user's folders. With history shared across accounts
+(Orca's default) an account home's `sessions`, `archived_sessions` and
+`projects` are links to the user's own folders; `orcaOwnFolder` skips a
+folder that `os.SameFile` finds is one of them, so nothing is read twice.
+The mirror holds a hard link of every rollout the user has
+(`linkCodexSessionFile`); `orcaCopies` drops one whose name, size and time
+match a listed rollout of the user's, from the listing alone, with no stat
+or read per file, and leaves a copy that differs to `distinctCodexFiles`.
+Each home's list is kept by `sameAsKept`, so an unchanged home costs its
+walk and no parse. The sessions stay Codex's and Claude Code's (no `App`),
+as the gateway counts Orca's Codex turns as Codex's (`codexForHost`), take
+Orca's names as above, and are read only: no delete, and no resume, which
+would need Orca's home. They follow the same consent as each CLI, and
+their folders are in `Found` and `Dirs`. Nothing is written in Orca's
+folder. Not read: Orca's own journal (`agent-session-journal.db`), which
+holds a chat that never got a CLI transcript. Verification:
+`TestOrcaHomesSessions`, `TestOrcaHomesFollowConsent`.
+
 A ZCode request names its session without the `sess_` prefix ZCode's
 database gives it, so `Titles` looks a `zcode:` key up under both and
 answers under the id asked for (#5195). Verification:

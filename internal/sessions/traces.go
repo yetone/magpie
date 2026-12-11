@@ -95,6 +95,9 @@ func traceLineFiles() []file {
 	for _, d := range ClaudeDirs() {
 		claude("claude", d)
 	}
+	for _, d := range orcaClaudeOwnDirs(ClaudeDirs()) {
+		claude("claude", d)
+	}
 	for _, dir := range desktopReadDirs() {
 		homes, _ := SessionGlob(filepath.Join(dir, "local-agent-mode-sessions", "*", "*", "local_*", ".claude"))
 		for _, home := range homes {
