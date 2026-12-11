@@ -178,13 +178,17 @@ func TestClaudeDesktopContextWindow(t *testing.T) {
 	if v, _ := edit.GetJSON(path, "autoCompactWindow"); v != "500000" || window() != "1000000" || budget("v/grok") != "256000" || budget("v/gpt") != "272000" || budget("v/glm") != "" {
 		t.Fatalf("the user's top-level: %q window %q grok %q gpt %q glm %q", v, window(), budget("v/grok"), budget("v/gpt"), budget("v/glm"))
 	}
-	// Desktop off: Claude Code's own model's window again, magpie's
-	// entries gone, the user's kept
+	// Desktop off: Claude Code's own models, the user's entries kept.
+	// /model offers grok, 256K, below gpt's 272K, and told gpt's it ran
+	// past its own when picked there (#4509), so Claude Code keeps a plan
+	// of each model's own: Desktop's mythos-magpie ids gone, the ids
+	// Claude Code is handed in their place
 	if err := edit.SetJSON(path, edit.KV{Path: "modelSettings.mine.autoCompactWindow", Value: 90000}); err != nil {
 		t.Fatal(err)
 	}
 	desktop("")
-	if window() != "272000" || budget("v/grok") != "" || budget("v/gpt") != "" {
+	if window() != "1000000" || budget("v/grok") != "" || budget("v/gpt") != "" ||
+		claudeRunsAt(path, "v/grok") != "256000" || claudeRunsAt(path, "v/gpt") != "272000" {
 		t.Fatalf("Desktop off, main gpt: %q: %s", window(), readFile(path))
 	}
 	if v, _ := edit.GetJSON(path, "autoCompactWindow"); v != "500000" {

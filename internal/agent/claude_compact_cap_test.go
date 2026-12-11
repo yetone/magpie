@@ -73,8 +73,8 @@ func TestClaudeCompactHeldToClaudeMax(t *testing.T) {
 	if err := a.Field("model").Set("ollama/deepseek-v4.1-flash"); err != nil {
 		t.Fatal(err)
 	}
-	if v := claudeHeld(path); v != "1000000" {
-		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW: %q; want 1000000: %s", v, readFile(path))
+	if v := claudeRunsAt(path, "ollama/deepseek-v4.1-flash[1m]"); v != "1000000" {
+		t.Fatalf("the DeepSeek compacts at %q; want 1000000: %s", v, readFile(path))
 	}
 
 	// Codex is not held: a threshold at the model's window runs it to its

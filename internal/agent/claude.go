@@ -1802,6 +1802,48 @@ func claudeIn(at place) *Agent {
 		}
 		return false
 	}
+	// pickerBelow says a model Claude Code may run on through magpie, on a
+	// tier or offered in /model (pickerRefs), has a known window below the
+	// one Claude Code is told for the main: the main's, or 1M for a main
+	// marked [1m] beside no tier that isn't. One value serves every model
+	// Claude Code doesn't know, so a 200K model picked in /model beside a
+	// [1m] GLM, or a 256K one beside a 1M main, ran to the main's window
+	// and compacted past its own (#4509, xiaodankasi's codefuse aliases).
+	// Each then gets its own window through desktopPlan, the largest told
+	// (claudePlan). A model marked [1m], or known to Claude Code as
+	// Claude's, runs to its own already.
+	pickerBelow := func(main string, tiers map[string]string) bool {
+		if main == "" {
+			return false
+		}
+		told := claudeWindow(main, tiers)
+		if told == 0 && claudeLongMain(main) {
+			told = claudeLong
+		}
+		if told <= 0 {
+			return false
+		}
+		window := map[string]int{}
+		for _, m := range sharedModels("claude") {
+			window[m.ID] = m.Context
+		}
+		refs := pickerRefs()
+		for _, t := range claudeTiers {
+			refs = append(refs, tiers[t])
+		}
+		for _, v := range refs {
+			m, _ := tierAt(v)
+			if m == "" || strings.HasSuffix(m, "[1m]") || claudeModel(m) || provider.ClaudeGroup(m) {
+				continue
+			}
+			// one too small for any Claude Code turn (claudeDesktopWindow)
+			// is no reason to
+			if w := window[m]; w >= claudeCompactMin && w < told {
+				return true
+			}
+		}
+		return false
+	}
 	// claudeBeside says the main model isn't one of Claude's own, magpie
 	// holds it to Long conversations' window (writeCompact's variable,
 	// which Claude Code takes for every model it runs on), and a Claude
@@ -1877,7 +1919,7 @@ func claudeIn(at place) *Agent {
 			forget(windowKey)
 			return dropBudgets()
 		}
-		if (desktopOn() || claudeLongMain(main) && claudeWindow(main, tiers) > 0 || pickerApart(main, tiers)) && (env(claudeCompactEnv) == "" || compactOurs()) {
+		if (desktopOn() || claudeLongMain(main) && claudeWindow(main, tiers) > 0 || pickerApart(main, tiers) || pickerBelow(main, tiers)) && (env(claudeCompactEnv) == "" || compactOurs()) {
 			top, def, entries := desktopPlan(main, tiers, false)
 			if top <= 0 {
 				return dropWindow()

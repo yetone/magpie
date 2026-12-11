@@ -45,9 +45,13 @@ func TestClaudeContextWindow(t *testing.T) {
 	if window() != "128000" {
 		t.Fatalf("small: %q", window())
 	}
+	// /model offers small (128K), below mid's 400K: told mid's, small
+	// ran past its own when picked there (#4509), so Claude Code is told
+	// the largest and small is held to its own
+	budget := func(id string) string { v, _ := edit.GetJSON(path, budgetPath(id)); return v }
 	set("model", "v/mid")
-	if window() != "400000" {
-		t.Fatalf("switched to mid: %q", window())
+	if window() != "1000000" || budget("v/small") != "128000" {
+		t.Fatalf("switched to mid: %q, small %q", window(), budget("v/small"))
 	}
 	set("model", "v/plain")
 	if window() != "" {
@@ -57,11 +61,12 @@ func TestClaudeContextWindow(t *testing.T) {
 	// the window says; beside a tier that isn't, the window told is the
 	// main's own, and the tier compacts by its own (多喝热水 on Discord:
 	// the tier's read as the main's), under Full window and without it
+	// and below a [1m] main, which Claude Code is told no window for,
+	// small and mid ran at 1M when picked in /model (#4509)
 	set("model", "v/big[1m]")
-	if window() != "" {
-		t.Fatalf("[1m]: %q", window())
+	if window() != "1000000" || budget("v/small") != "128000" {
+		t.Fatalf("[1m]: %q, small %q", window(), budget("v/small"))
 	}
-	budget := func(id string) string { v, _ := edit.GetJSON(path, budgetPath(id)); return v }
 	compact := func() (env, top string) {
 		env, _ = edit.GetJSON(path, "env."+claudeCompactEnv)
 		top, _ = edit.GetJSON(path, "autoCompactWindow")
@@ -84,13 +89,14 @@ func TestClaudeContextWindow(t *testing.T) {
 	if err := settings.Save(settings.Settings{}); err != nil {
 		t.Fatal(err)
 	}
+	// the tier gone: /model still offers small below the [1m] main
 	set("haiku", "")
-	if e, top := compact(); window() != "" || budget("v/small") != "" || e != "272000" || top != "" {
+	if e, top := compact(); window() != "1000000" || budget("v/small") != "128000" || e != "" || top != "272000" {
 		t.Fatalf("the tier gone: window %q, small %q, compact env %q, top-level %q", window(), budget("v/small"), e, top)
 	}
 	set("model", "v/mid")
-	if window() != "400000" {
-		t.Fatalf("the main model's window wins: %q", window())
+	if window() != "1000000" || budget("v/small") != "128000" {
+		t.Fatalf("mid again: %q, small %q", window(), budget("v/small"))
 	}
 	// back to Claude's own model, and to Claude Code as installed
 	set("model", "claude-opus-4-8")

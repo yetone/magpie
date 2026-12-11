@@ -89,16 +89,19 @@ func TestTypedWindowReachesCodexAndClaudeCode(t *testing.T) {
 	writeFile(t, path, `{}`)
 	a := claude(home)
 	env := func(k string) string { v, _ := edit.GetJSON(path, "env."+k); return v }
+	// /model offers ds/pro, 400K, below the group's 500K, so Claude Code
+	// is told the largest and each runs to its own there (#4509)
 	must(a.Field("model").Set("group/flash"))
-	if c, w := env(claudeCompactEnv), env(claudeContextEnv); c != "" || w != "500000" {
-		t.Errorf("Claude Code on the group: compact %q, window %q; want none and 500000", c, w)
+	if c, w := claudeRunsAt(path, "group/flash"), env(claudeContextEnv); c != "500000" || w != "1000000" {
+		t.Errorf("Claude Code on the group: compact %q, window %q; want 500000 and 1000000", c, w)
 	}
+	// beside syncHome's 200K relay models in /model, the same
 	must(a.Field("model").Set("ds/pro"))
-	if c, w := env(claudeCompactEnv), env(claudeContextEnv); c != "" || w != "400000" {
-		t.Errorf("Claude Code on ds/pro: compact %q, window %q; want none and 400000", c, w)
+	if c, w := claudeRunsAt(path, "ds/pro"), env(claudeContextEnv); c != "400000" || w != "1000000" {
+		t.Errorf("Claude Code on ds/pro: compact %q, window %q; want 400000 and 1000000", c, w)
 	}
 	must(a.Field("model").Set("ds/flash"))
-	if c := env(claudeCompactEnv); c != "272000" {
+	if c := claudeRunsAt(path, "ds/flash"); c != "272000" {
 		t.Errorf("Claude Code on ds/flash: compact %q; want the default 272000", c)
 	}
 
@@ -110,7 +113,7 @@ func TestTypedWindowReachesCodexAndClaudeCode(t *testing.T) {
 		"ds/pro":      {400000, 300000},
 	}, map[string]int{"group/flash": 0, "ds/pro": 0})
 	must(a.Field("model").Set("group/flash"))
-	if c := env(claudeCompactEnv); c != "300000" {
+	if c := claudeRunsAt(path, "group/flash"); c != "300000" {
 		t.Errorf("Claude Code on the group with Compact at 300K: %q", c)
 	}
 }
@@ -213,12 +216,13 @@ func TestLargestMemberTypedWindow(t *testing.T) {
 	cpath := filepath.Join(home, ".claude", "settings.json")
 	a := claude(home)
 	env := func(k string) string { v, _ := edit.GetJSON(cpath, "env."+k); return v }
+	// beside gpt's 272K in /model: the largest told, each its own (#4509)
 	must(a.Field("model").Set("group/ultra"))
-	if c, w := env(claudeCompactEnv), env(claudeContextEnv); c != "" || w != "872000" {
-		t.Errorf("Claude Code on the group: compact %q, window %q; want none and 872000", c, w)
+	if c, w := claudeRunsAt(cpath, "group/ultra"), env(claudeContextEnv); c != "872000" || w != "1000000" {
+		t.Errorf("Claude Code on the group: compact %q, window %q; want 872000 and 1000000", c, w)
 	}
 	must(a.Field("model").Set("group/loose"))
-	if c := claudeHeld(cpath); c != "272000" {
+	if c := claudeRunsAt(cpath, "group/loose"); c != "272000" {
 		t.Errorf("Claude Code on the loose group: compact %q; want the default 272000", c)
 	}
 
