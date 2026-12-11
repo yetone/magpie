@@ -8168,8 +8168,11 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 	if err == nil && s.refuseThinkingBack(p, to, body, res) {
 		// DeepSeek's model behind a name that doesn't say so, asking for
 		// a tool turn's thinking another model's turn didn't leave
-		// (thinking_back.go): asked once more with it filled in
+		// (thinking_back.go): asked once more with it filled in, the
+		// thinking remembered for its calls first (a conversation moved
+		// to a sibling model, K3.1 Pro to Highspeed, #9211)
 		res.Body.Close()
+		body = s.recalledReasoning(ctx, p, to, model, body)
 		res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	}
 	if err == nil && (res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusBadRequest) && p.Retries() {
