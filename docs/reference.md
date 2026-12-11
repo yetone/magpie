@@ -3918,6 +3918,21 @@ restart. A newer one is downloaded first when it is marked urgent, or when
 the one downloaded was the newest three days ago or more. Every release is on
 [yetone/magpie-releases](https://github.com/yetone/magpie-releases/releases).
 
+A magpie that uses another magpie (a Remote magpie provider, switched on)
+asks it for the file first, at `GET /v1/magpie/update/<sha256>` with its
+key, and downloads it as usual when that one hasn't it, can't be reached in
+10 seconds, stops sending, or sends other bytes. So on a slow network one
+computer downloads a version and the others take it from there. The other
+magpie only gives bytes: the release, its signed `SHA256SUMS` and the
+attestation are still checked as below, and the bytes are held to the
+signed checksum before anything is done with them. It gives only a file of
+its own with that hash: the update it holds for its next restart (the
+macOS app's zip is kept until then), and on Windows and Linux the program
+it runs. Another computer gets it only while magpie is shared on the local
+network and the request carries a gateway key. A Remote magpie reached
+with a client certificate or through magpie's own HTTPS certificate isn't
+asked this way; the update downloads as usual.
+
 
 ### Plugin links
 

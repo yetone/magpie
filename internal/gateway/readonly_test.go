@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // readOnlyRefused is every route a read-only key is refused, by the pattern
@@ -21,6 +22,9 @@ import (
 var readOnlyRefused = []string{
 	// the Library's skills and prompts: a held key is a display, not a client
 	"GET /v1/magpie/library", "GET " + SkillsArchivePath, "GET " + SkillsPullPath,
+	// a release's file for another magpie's update: a client's, not a
+	// display's (update_files.go)
+	"GET " + update.UpstreamPath + "{sum}",
 	// the models this computer's agents are on: a client's picks to follow
 	"GET /v1/magpie/agent-models",
 	// an agent's files for another computer: a client's setup, not a display's

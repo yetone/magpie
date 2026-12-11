@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // keySurfaceNeither is every route that is neither a model's nor an MCP
@@ -24,6 +25,8 @@ var keySurfaceNeither = []string{
 	"GET /v1/magpie/usage", "GET /v1/magpie/usage/requests", "POST /v1/magpie/usage/requests",
 	"GET /v1/magpie/limit", "GET /v1/magpie/concurrency", "GET /v1/magpie/library",
 	"GET " + SkillsArchivePath, "GET " + SkillsPullPath,
+	// a release's file for another magpie's update (update_files.go)
+	"GET " + update.UpstreamPath + "{sum}",
 	// pages and files answered without a key, joins and proofs
 	"GET " + KeyPagePath, "GET " + keyPageData, "GET " + ChatPagePath, "GET " + ChatPagePath + "/{path...}",
 	"GET " + JoinPagePath, "GET " + joinData, "POST " + joinData, "GET " + CAPath,

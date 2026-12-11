@@ -2744,6 +2744,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/concurrency` | requests in flight per account |
 | `POST`/`GET /v1/magpie/keys`, `DELETE /v1/magpie/keys/{id}` | short-lived keys, above |
 | `POST /v1/magpie/keys/oidc` | an OIDC token traded for a short-lived key, above |
+| `GET /v1/magpie/update/{sum}` | a release's file this magpie has, by its SHA-256, for a magpie that uses it as a Remote magpie and asks here before downloading its update (`update_files.go`, `update.Offered`: the staged update, on macOS the app's zip kept until install, and on Windows and Linux the program it runs; 404 for anything else). The asker holds the bytes to the release's signed checksum (`internal/update/upstream.go`), so nothing here is trusted. `TestUpdateFileOnlyOwnAndWithAKey`, `TestUpdateFromUpstreamTamperedRefused` |
 | `/v1/magpie/admin/…` | the management API: the app's provider, account, gateway-key, account-group and routing-group handlers for a key with `Key.Admin`, below |
 
 ### The management API
