@@ -38,6 +38,14 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(serveMemoryChild())
 	}
+	// With MAGPIE_CLI_TEST_SOFT_LIMIT set, it is `magpie serve` or
+	// `magpie web` setting its memory limit (softlimit_test.go).
+	if which := os.Getenv(softLimitEnv); which != "" {
+		if os.Getenv(testenv.Marker) == "" {
+			os.Exit(2)
+		}
+		os.Exit(softLimitChild(which))
+	}
 	// With MAGPIE_CLI_TEST_HOST_EXIT set, it starts a plugin host and
 	// ends as magpie does (plugin_host_exit_cli_test.go).
 	if how := os.Getenv(hostExitEnv); how != "" {
