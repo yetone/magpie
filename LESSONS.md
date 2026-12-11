@@ -957,6 +957,20 @@ the tests run each order it can pick.**
   -count=N on a random path only shows that a common outcome passed.
 - Seen 1× (2026-12-07).
 
+**What a child process says is kept by the reader that reads it, not by
+a loop that may already have returned.**
+- 531153f250 (12-11) kept the state of Claude Code's printed link in
+  the loop that waits for a sign-in's link. A sign-in that isn't away
+  leaves that loop once it has the opened link, so a printed line read
+  after it was never kept, and a code#state with another sign-in's
+  state was typed into Claude Code instead of refused. Its record ran
+  the package on macOS, where the printed line came first; ubuntu CI
+  went red at 4049a5359e. dc0802b650 keeps it in the output reader.
+- For two lines a process prints, inject a delay before each in turn
+  (a sleep in the reader) and run the tests both ways. A wait that
+  returns on the first of two things leaves the second to someone.
+- Seen 1× (2026-12-11).
+
 **A test leaves process-wide state as it found it, and a red that comes
 only in a shuffled whole-package run is found by that run's seed.**
 - CI's provider run (-shuffle, -count=2) went red on three tests from
