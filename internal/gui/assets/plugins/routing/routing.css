@@ -700,6 +700,13 @@ button.rt-session { cursor: pointer; }
 .rt-open { cursor: pointer; border-radius: 4px; }
 @media (hover: hover) and (pointer: fine) { .rt-open:hover { text-decoration: underline; text-underline-offset: 2px; } }
 .rt-open:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+/* its provider switched off for a while: shown on the heading's hover */
+.rt-prov > .rt-off { font-size: 11px; padding: 0 4px; min-height: 0; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  .rt-prov > .rt-off { opacity: 0; transition: opacity .15s ease; }
+  .rt-prov:hover > .rt-off, .rt-prov > .rt-off.open { opacity: 1; }
+}
+.rt-prov > .rt-off:focus-visible { opacity: 1; }
 .rt-prov > span:last-child { margin-left: auto; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
 /* a provider's heading and rows, one box (.rt-pgrp); one to a line, a
    line between providers; in columns a gap instead, a line standing over

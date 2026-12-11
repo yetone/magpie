@@ -5,8 +5,9 @@
 // provider its editor on Providers, a provider's own row's model that
 // editor with the model's chip lit. The chip is moved into sight only
 // because the reader's click asked (scrollOnPurpose): a click the page
-// makes itself lights it where it is. Both engines, every language, wide
-// and narrow.
+// makes itself lights it where it is. A heading's Switch off asks how long
+// (provider-offfor.test.cjs). Both engines, every language, wide and
+// narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -160,6 +161,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#view-groups .rt-gedit").waitFor();
         assert.equal(await page.locator("#view-groups").isVisible(), true);
         assert.equal(await page.locator("#view-groups .rt-gedit input").first().inputValue(), "Fast lane");
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}px: a heading's Switch off asks how long`, async (t) => {
+        const { page, errors, posts } = await open(engine, lang, "provider", width, t);
+        const head = page.locator(".rt-prov", { has: page.locator("b.rt-open") }).first();
+        await head.waitFor();
+        await head.hover();
+        const off = head.locator(".rt-off");
+        assert.equal((await off.textContent()).trim(), await tr(page, lang, "Switch off"));
+        // what is posted to a provider (the page posts other things of its own)
+        const sent = () => posts.filter((p) => p.action.startsWith("provider/"));
+        await off.click();
+        const menu = page.locator(".proto-menu.off-for");
+        await menu.waitFor();
+        assert.equal(await menu.locator(".pm-head").textContent(), await tr(page, lang, "Stop using this provider"));
+        const box = await menu.boundingBox();
+        assert(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 700, JSON.stringify(box));
+        assert.deepEqual(sent(), [], "posted before a pick");
+        await menu.locator(".pm-item").nth(1).click();
+        for (let i = 0; i < 50 && !sent().length; i++) await page.waitForTimeout(50);
+        assert.deepEqual(sent(), [{ action: "provider/off", body: { id: "relay", hours: 1 } }]);
         assert.deepEqual(errors, []);
       });
     }

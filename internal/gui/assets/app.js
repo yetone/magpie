@@ -6415,7 +6415,8 @@ function renderProviders(quiet) {
     const who = el("div", "who");
     const name = el("div", "name", p.name);
     if (p.sponsored) name.append(el("span", "badge", t("sponsored")));
-    if (p.off) name.append(el("span", "badge off", t("Switched off")));
+    // off for a while: when it is on again by itself (offfor.js)
+    if (p.off) name.append(el("span", "badge off", p.offUntil ? t("Back at {time}", { time: restBack(p.offUntil) }) : t("Switched off")));
     if (p.self) name.append(Object.assign(el("span", "badge" + (p.keepSelf ? "" : " off"), t("This magpie")), { title: selfNote(p) }));
     if (p.move && p.move.state !== "plugin") name.append(deprecatedBadge());
     // its vendor may suspend the account (riskmark.js, MichaelRyanWX on X)
@@ -6670,16 +6671,24 @@ function providerSwitch(p) {
   const on = !p.off;
   const s = libSwitch("pswitch", on, t("Use {name}", { name: p.name }));
   s.title = on ? t("On · switch it off and agents no longer get its models; its keys and settings are kept") : t("Off · switch it on and agents get its models again");
-  s.onclick = (e) => { e.stopPropagation(); switchProvider(p, !on, s); };
+  // off asks for how long first (offfor.js; KaCli Core H on Discord)
+  s.onclick = (e) => { e.stopPropagation(); on ? providerOffFor(e, s, p) : switchProvider(p, true, s); };
   return s;
 }
 
+// providerOffFor opens the how-long menu on at (offfor.js), which
+// switches p off for what is picked
+function providerOffFor(e, at, p) {
+  e.stopPropagation();
+  import("./offfor.js").then(() => providerOffForMenu(e, at, p), () => {});
+}
+
 // switchProvider saves it on or off at once, leaving an editor open as it
-// was; the agents' own model lists follow.
-async function switchProvider(p, on, s) {
+// was; the agents' own model lists follow. hours: off for that long.
+async function switchProvider(p, on, s, hours) {
   s?.classList.toggle("on", on);
   try {
-    providers = await api("provider/" + (on ? "on" : "off"), { id: p.id });
+    providers = await api("provider/" + (on ? "on" : "off"), hours > 0 && !on ? { id: p.id, hours } : { id: p.id });
     renderProviders();
     state = await api("state");
     renderAgents();

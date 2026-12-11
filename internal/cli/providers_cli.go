@@ -211,6 +211,7 @@ const providerUsage = `usage:
                                           yes: kept on this computer; sync neither sends it out nor lets
                                           another computer's copy replace or remove it
   magpie provider off|on <id>             switch it off (kept, but no agent or request uses it), or on again
+  magpie provider off <id> --for 1h       switch it off for a while (1h, 1d, 7d, 30d), then on again by itself
   magpie provider test <id> [--as codex|claude-code] [model…]
                                           send a tiny request through each endpoint, or to each model;
                                           --as asks it as that agent does, for a relay that serves only it
@@ -886,20 +887,41 @@ func providerCmd(args []string) error {
 		return nil
 	case "off", "on":
 		// off: kept with its keys, but agents are given none of its
-		// models and no request goes to it
-		if len(rest) != 1 {
-			return fmt.Errorf("magpie provider %s <id>", verb)
+		// models and no request goes to it; with --for, for that long,
+		// then on again by itself (KaCli Core H on Discord)
+		const offUsage = "magpie provider off <id> [--for 1h|1d|7d|30d], or magpie provider on <id>"
+		var offFor time.Duration
+		var err error
+		switch {
+		case len(rest) == 1:
+		case verb == "off" && len(rest) == 3 && rest[1] == "--for":
+			if offFor, err = parseOffFor(rest[2], offUsage); err != nil {
+				return err
+			}
+		case verb == "off" && len(rest) == 2 && strings.HasPrefix(rest[1], "--for="):
+			if offFor, err = parseOffFor(strings.TrimPrefix(rest[1], "--for="), offUsage); err != nil {
+				return err
+			}
+		default:
+			return errors.New(offUsage)
 		}
 		p, err := provider.Find(rest[0])
 		if err != nil {
 			return err
 		}
-		moved, err := agent.Reseat(func() error { return provider.SetOff(p.ID, verb == "off") })
+		moved, err := agent.Reseat(func() error {
+			if offFor > 0 {
+				return provider.SetOffFor(p.ID, time.Now().Add(offFor))
+			}
+			return provider.SetOff(p.ID, verb == "off")
+		})
 		if err != nil {
 			return err
 		}
 		defer printMoved(moved)
-		if verb == "off" {
+		if offFor > 0 {
+			fmt.Println(green.Render("✓"), p.Name, muted.Render("is switched off until "+time.Now().Add(offFor).Format("Jan 2 15:04")+", then on again by itself"))
+		} else if verb == "off" {
 			fmt.Println(green.Render("✓"), p.Name, muted.Render("is switched off: agents are given none of its models"))
 		} else {
 			fmt.Println(green.Render("✓"), p.Name, muted.Render("is switched on"))

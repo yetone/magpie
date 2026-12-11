@@ -101,8 +101,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator("#foldOff").getAttribute("aria-expanded"), "true", "the fold is remembered");
       assert.deepEqual(await ids(page, "#offProviders"), ["p1", "p5", "p9"]);
 
-      // a provider switched off moves under it
+      // a provider switched off moves under it (its switch asks how long
+      // first, provider-offfor.test.cjs: until turned on again)
       await page.locator('#providers .row.provider[data-id="p3"] .pswitch').click();
+      await page.locator(".proto-menu.off-for .pm-item").first().click();
       await page.waitForFunction(() => document.querySelector('#offProviders .row.provider[data-id="p3"]'));
       assert.equal((await page.locator("#offCount").textContent()).trim(), "4");
       assert.equal(await page.locator('#providers .row.provider[data-id="p3"]').count(), 0);

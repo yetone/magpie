@@ -134,12 +134,12 @@ func TestPoolCmdOffFor(t *testing.T) {
 
 func TestParseOffFor(t *testing.T) {
 	for in, want := range map[string]time.Duration{"1h": time.Hour, "1d": 24 * time.Hour, "7D": 7 * 24 * time.Hour, " 30d ": 30 * 24 * time.Hour, "90m": 90 * time.Minute} {
-		if got, err := parseOffFor(in); err != nil || got != want {
+		if got, err := parseOffFor(in, poolUsage); err != nil || got != want {
 			t.Errorf("%q: %v %v, want %v", in, got, err, want)
 		}
 	}
 	for _, bad := range []string{"", "0d", "-1h", "d", "soon", "1.5d"} {
-		if _, err := parseOffFor(bad); err == nil {
+		if _, err := parseOffFor(bad, poolUsage); err == nil {
 			t.Errorf("%q taken", bad)
 		}
 	}

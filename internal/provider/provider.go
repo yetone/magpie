@@ -919,6 +919,11 @@ type Provider struct {
 	// routing group or fallback goes to it, and its balance isn't asked,
 	// until it is switched on again (#163) — for a key out of quota.
 	Off bool `json:"off,omitempty"`
+	// OffUntil is when a provider switched off for a while is on again by
+	// itself (RFC 3339, provider_off_until.go; KaCli Core H on Discord), as
+	// a key's or an account's timed stop: "" while it is on, or off until
+	// switched on by hand.
+	OffUntil string `json:"offUntil,omitempty"`
 	// Contexts is how long a request the user says a model takes, in
 	// tokens, over what the vendor or models.dev says: by model id, "*"
 	// for all the provider's models. Agents are told it.
@@ -1358,6 +1363,11 @@ func allProviders() []Provider {
 		a = withFormerPicks(a)
 		out = append(out, a)
 	}
+	if own.timed {
+		// and a provider's, its own or a signed-in account's picks
+		// (provider_off_until.go)
+		wakeProvidersDue(out, offClock())
+	}
 	return ordered(out, own.order)
 }
 
@@ -1367,8 +1377,8 @@ type ownFile struct {
 	own   []Provider
 	picks map[string]Provider
 	order []string
-	// timed: a key of own is off for a while (keysTimed), so a build
-	// looks for one whose time is up
+	// timed: a key of own, or a provider, is off for a while (keysTimed,
+	// providersTimed), so a build looks for one whose time is up
 	timed bool
 }
 
@@ -1384,7 +1394,7 @@ func ownStored() ownFile {
 	if err != nil {
 		f := load()
 		own, picks := ownOf(f)
-		return ownFile{own, picks, f.Order, keysTimed(own)}
+		return ownFile{own, picks, f.Order, keysTimed(own) || providersTimed(own, picks)}
 	}
 	return f
 }
@@ -1395,7 +1405,7 @@ func parseOwn(b []byte) (ownFile, error) {
 		return ownFile{}, err
 	}
 	own, picks := ownOf(f)
-	return ownFile{own, picks, f.Order, keysTimed(own)}, nil
+	return ownFile{own, picks, f.Order, keysTimed(own) || providersTimed(own, picks)}, nil
 }
 
 // ownOf is f's providers of the user's own, and the model picks it keeps
@@ -1434,6 +1444,7 @@ func withPicks(a, pk Provider) Provider {
 func accountSettings(a, pk Provider) Provider {
 	a.PickedFrom, a.Delisted, a.DelistedAt = pk.PickedFrom, pk.Delisted, pk.DelistedAt
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
+	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
 	a.Isolated = pk.Isolated
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
@@ -1696,6 +1707,9 @@ func save(p Provider, picked bool) error {
 	}
 	p = normalize(p)
 	p.IconURL = "" // import-only: never stored
+	if !p.Off {
+		p.OffUntil = "" // a time is only an off provider's
+	}
 	// where a picture came from goes only with that picture
 	if p.IconFrom = strings.TrimSpace(p.IconFrom); !strings.HasPrefix(p.Icon, iconPrefix) {
 		p.IconFrom = ""
@@ -3342,7 +3356,8 @@ func SetOff(id string, off bool) error {
 	if err != nil {
 		return err
 	}
-	p.Off = off
+	// by hand: on, or off until switched on again, keeps no time
+	p.Off, p.OffUntil = off, ""
 	return Save(*p)
 }
 

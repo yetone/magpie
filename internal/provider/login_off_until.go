@@ -153,17 +153,18 @@ func wakeTimedOff() bool {
 	return writeLogins(readLogins()) == nil
 }
 
-// KeepTimedOffWoken writes each account and API key whose timed stop is
-// over as on, within a minute of its time, and then calls woke: an agent
-// goes through magpie again once more of its accounts are on, and the
-// catalog is built with this one's models.
+// KeepTimedOffWoken writes each account, API key and provider whose
+// timed stop is over as on, within a minute of its time, and then calls
+// woke: an agent goes through magpie again once more of its accounts are
+// on, and the catalog is built with this one's models.
 func KeepTimedOffWoken(ctx context.Context, woke func()) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
 		accounts := wakeTimedOff()
 		keys := wakeTimedOffKeys()
-		if (accounts || keys) && woke != nil {
+		providers := wakeTimedOffProviders()
+		if (accounts || keys || providers) && woke != nil {
 			woke()
 		}
 		select {

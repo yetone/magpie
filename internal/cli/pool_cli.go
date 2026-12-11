@@ -75,7 +75,7 @@ func poolCmd(rest []string) error {
 				return fmt.Errorf("--accounts names at least one account\n%s", poolUsage)
 			}
 		case "--for":
-			offFor, err = parseOffFor(val)
+			offFor, err = parseOffFor(val, poolUsage)
 		case "--cap":
 			capSet = true
 			if capN, err = provider.ParseCap(val); err != nil {
@@ -259,7 +259,7 @@ func printPool(p provider.Provider, ls []provider.Login) {
 
 // parseOffFor reads how long --for keeps an account off: a Go duration
 // (90m, 12h) or whole days (7d).
-func parseOffFor(v string) (time.Duration, error) {
+func parseOffFor(v, usage string) (time.Duration, error) {
 	v = strings.TrimSpace(strings.ToLower(v))
 	if n, ok := strings.CutSuffix(v, "d"); ok {
 		if d, err := strconv.Atoi(n); err == nil && d > 0 {
@@ -268,5 +268,5 @@ func parseOffFor(v string) (time.Duration, error) {
 	} else if d, err := time.ParseDuration(v); err == nil && d > 0 {
 		return d, nil
 	}
-	return 0, fmt.Errorf("--for %q: a time like 1h, 1d, 7d or 30d\n%s", v, poolUsage)
+	return 0, fmt.Errorf("--for %q: a time like 1h, 1d, 7d or 30d\n%s", v, usage)
 }

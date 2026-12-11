@@ -438,7 +438,9 @@ Codex's own sign-in under `codex` as `signInAgain` has it), and a model
 its provider's editor with its chip lit (`find-lit`), the model filter
 set to it when the chip isn't drawn. The page moves to it only when
 `scrollOnPurpose` says the click asked; otherwise it is lit where it is.
-A name is a way only while its provider is in `/api/providers`. See
+A name is a way only while its provider is in `/api/providers`. Beside a
+heading's name, a Switch off shown on hover opens the same how-long menu
+as the Providers page's switch (`providerOffFor`, `offfor.js`). See
 `routing-open-names.test.cjs`.
 
 ### Routing group editor's member logos

@@ -6532,8 +6532,9 @@ function routingPage(part) {
         // for its icon again whether or not patch keeps the old one, five
         // icons a second over the app's asset server, each a new SVG
         // document in the webview (freefcw on X, 11-09)
-        // its name opens its editor (KaCli Core H on Discord): once its
-        // provider is in the list, so it is never a way to nothing
+        // its name opens its editor, and it can be switched off for a
+        // while from here (KaCli Core H on Discord): once its provider is
+        // in the list, so neither is a way to nothing
         const own = ownOf(w), has = !!providers?.providers?.some((x) => x.id === own);
         const key = [ic, nm, mode, has].join("\u0000");
         let h = provHeads.get(prov)?.key === key ? provHeads.get(prov).h : null;
@@ -6541,7 +6542,17 @@ function routingPage(part) {
           h = el("div", "rt-prov");
           const b = el("b", "", nm);
           h.append(icon(ic), b);
-          if (has) opens(b, "provider", own, t("Open {name} in Providers", { name: nm }));
+          if (has) {
+            opens(b, "provider", own, t("Open {name} in Providers", { name: nm }));
+            const off = el("button", "text quiet rt-off", t("Switch off"));
+            off.type = "button";
+            off.title = t("Stop using this provider");
+            off.onclick = (e) => {
+              const p = providers?.providers?.find((x) => x.id === own);
+              if (p && !p.off) providerOffFor(e, off, p);
+            };
+            h.append(off);
+          }
           if (mode !== null) {
             const s = el("span", "", mode);
             goTo(s, "pool:" + prov, nm);
