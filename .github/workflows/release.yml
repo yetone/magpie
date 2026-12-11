@@ -163,8 +163,12 @@ jobs:
             echo "$top is newer: $REF is copied without the Latest mark"
           fi
           if gh release view "$REF" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit "$REF" -R "$GITHUB_REPOSITORY" --notes-file notes.md --latest="$latest"
+            # A create that failed part way (HTTP 500, v0.1.6156) leaves a
+            # draft: gh makes one, uploads, then publishes it. Its assets
+            # go up first and the draft is published after, so no one is
+            # offered a release that is still missing files.
             gh release upload "$REF" dist/* -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$REF" -R "$GITHUB_REPOSITORY" --notes-file notes.md --draft=false --latest="$latest"
           else
             gh release create "$REF" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "magpie $REF" --notes-file notes.md --latest="$latest"
           fi
