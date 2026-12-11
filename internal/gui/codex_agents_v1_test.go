@@ -18,7 +18,7 @@ import (
 // on, the answer says so and leaves the key alone; off has nothing of the
 // setting's to say. magpie writes nothing here — the user turns the key off.
 func TestCodexAgentsV1SettingNotice(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))

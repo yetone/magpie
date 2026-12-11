@@ -15,7 +15,7 @@ import (
 // whole catalog in its own model list — the model it was on, served by
 // magpie, when magpie has it — and switching it off puts back what it had.
 func TestAgentConnectAPI(t *testing.T) {
-	home := t.TempDir()
+	home := tempHome(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
