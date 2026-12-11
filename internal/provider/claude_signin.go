@@ -36,10 +36,19 @@ type claudeCLISignIn struct {
 	in   io.WriteCloser // where the code its page shows is typed
 	port string         // where it waits for the browser, from the link it opened
 	path string         // and the path it waits on there
-	// state is the one both its links carry: a pasted code is checked
-	// against it, and a code pasted on its own is given it, as Claude
-	// Code takes a code only as code#state
+	// state is the opened link's: its listener takes only that one, so a
+	// pasted address is checked against it, and a code on its own sent
+	// there is given it
 	state string
+	// codeState is the printed link's, which Claude's code page puts after
+	// a code's #: a pasted code#state is checked against it, and a code on
+	// its own typed in is given it, as Claude Code takes a code only as
+	// code#state. "" when the printed link carries none: from 2.1.341 it
+	// is claude.ai/oauth/authorize?z-<challenge>, printed before Claude
+	// Code asks anything of Anthropic, so the state that page shows is one
+	// magpie never saw, and Claude Code types in whatever comes after the
+	// # (altcome on Discord)
+	codeState string
 }
 
 // openedURLEnv names the file the browser Claude Code is given (magpie
@@ -261,10 +270,10 @@ func startClaudeSignIn(s *signInFlow) error {
 		s.finish(SignInState{State: "failed", Error: msg, AfterPage: afterPage && err != nil})
 	}()
 
-	// Claude Code makes two links with one state: the one it opens, which
-	// sends the browser back to its listener on this machine, and the one
-	// it prints, whose page on platform.claude.com shows a code to type
-	// in. A sign-in for a browser on another computer (away) is given the
+	// Claude Code makes two links: the one it opens, which sends the
+	// browser back to its listener on this machine, and the one it prints,
+	// whose page shows a code to type in. Up to 2.1.340 both carried one
+	// state; 2.1.341's printed link carries none (codeState). A sign-in for a browser on another computer (away) is given the
 	// printed one, as its page ends somewhere that computer can show
 	// (YaCo on Discord); any other, the opened one. Either way both are
 	// taken: the code or the address, whichever the user pastes.
@@ -284,10 +293,7 @@ func startClaudeSignIn(s *signInFlow) error {
 				openedURL = strings.TrimSpace(string(b))
 				port, path := claudeCallback(openedURL)
 				cl.mu.Lock()
-				cl.port, cl.path = port, path
-				if cl.state == "" {
-					cl.state = linkState(openedURL)
-				}
+				cl.port, cl.path, cl.state = port, path, linkState(openedURL)
 				cl.mu.Unlock()
 				if link == "" {
 					// the printed one is on its way
@@ -313,9 +319,7 @@ func startClaudeSignIn(s *signInFlow) error {
 		case u := <-printed:
 			link = u
 			cl.mu.Lock()
-			if cl.state == "" {
-				cl.state = linkState(u)
-			}
+			cl.codeState = linkState(u)
 			cl.mu.Unlock()
 			if openedURL == "" {
 				// the page it opens, if it opens one, is on its way
@@ -459,6 +463,9 @@ func claudeSignedIn(cli claudeCLI, dir, proxy string) (savedLogin, error) {
 // address that page has, typed into `claude auth login` as one types it.
 // A code on its own goes where the link the sign-in gave sends it: to the
 // listener for the opened link's, typed in for the printed one's.
+// A code is held to the printed link's state only when that link carries
+// one (codeState): Claude Code itself types in whatever follows the #, and
+// Anthropic's token exchange is what refuses another sign-in's code.
 func (s *signInFlow) claudePaste(raw string) error {
 	raw = strings.TrimSpace(raw)
 	s.mu.Lock()
@@ -468,9 +475,12 @@ func (s *signInFlow) claudePaste(raw string) error {
 		return errors.New("this sign-in is over; start it again")
 	}
 	cl.mu.Lock()
-	port, path, state, in := cl.port, cl.path, cl.state, cl.in
+	port, path, state, codeState, in := cl.port, cl.path, cl.state, cl.codeState, cl.in
 	cl.mu.Unlock()
-	notOurs := errors.New("that isn't from this sign-in: paste the code its page shows, or the address its browser tab ended on")
+	// what another `claude auth login` gave: an earlier try, another tab,
+	// or another sign-in card
+	notOurs := errors.New("that is from another Claude sign-in, not the link on this card: start the sign-in again and open only the link this card shows")
+	noHash := errors.New("paste the whole code Claude's page shows, with the part after its #")
 	var back url.Values // for the listener
 	var typed string    // for its prompt
 	if u, ok := pastedAddress(raw); ok {
@@ -482,25 +492,31 @@ func (s *signInFlow) claudePaste(raw string) error {
 			}
 			back = q
 		case strings.EqualFold(u.Hostname(), claudeTokenHost) && u.Path == "/oauth/code/callback" && codeLike(q.Get("code")):
-			if state != "" && q.Get("state") != state {
+			got := q.Get("state")
+			switch {
+			case got == "" && codeState == "":
+				return noHash
+			case got == "":
+				got = codeState
+			case codeState != "" && got != codeState:
 				return notOurs
 			}
-			typed = q.Get("code") + "#" + q.Get("state")
+			typed = q.Get("code") + "#" + got
 		default:
-			return notOurs
+			return errors.New("that address is neither Claude's code page nor the one this computer's sign-in ends on: paste the code Claude's page shows")
 		}
 	} else if code, got, hash := strings.Cut(raw, "#"); codeLike(code) && (!hash || codeLike(got)) {
 		switch {
-		case hash && state != "" && got != state:
+		case hash && codeState != "" && got != codeState:
 			return notOurs
 		case hash:
 			typed = raw
-		case state == "":
-			return errors.New("paste the code with the part after its #, as Claude's page shows it")
-		case st.PasteCallback && port != "":
+		case st.PasteCallback && port != "" && state != "":
 			back = url.Values{"code": {code}, "state": {state}}
+		case codeState == "":
+			return noHash
 		default:
-			typed = code + "#" + state
+			typed = code + "#" + codeState
 		}
 	} else {
 		return errors.New("paste the code Claude's page shows, or the whole address the browser ended on")

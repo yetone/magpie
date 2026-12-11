@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -248,5 +249,68 @@ func TestCodexUnreachableExchangeSaysSo(t *testing.T) {
 	}
 	if b, _ := json.Marshal(st); !strings.Contains(string(b), `"afterPage":true`) {
 		t.Fatalf("not said to be after the page: %s", b)
+	}
+}
+
+// shortLinkClaude makes the fake `claude auth login` print what Claude
+// Code 2.1.341 prints (run in a sandbox HOME, nothing signed in): the code
+// page's link as claude.ai/oauth/authorize?z-<challenge>, with no state,
+// before it asks Anthropic anything. Anthropic's page can't know the state
+// of the link Claude Code opened, so the code it shows carries another
+// after its #; Claude Code types in whatever it is given (2.1.341 sent a
+// code with its own state and one with another alike to the token
+// exchange), and finishes here on the page's.
+func shortLinkClaude(t *testing.T, exe string) {
+	t.Helper()
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := "https://claude.com/cai/oauth/authorize?code=true&" + url.Values{"redirect_uri": {"https://platform.claude.com/oauth/code/callback"}, "state": {"st"}}.Encode()
+	script := string(b)
+	for old, now := range map[string]string{
+		"visit: " + printed: "visit:\"\necho \"https://claude.ai/oauth/authorize?z-the-challenge",
+		"'the-code#st'":     "'the-code#page-state'",
+	} {
+		if !strings.Contains(script, old) {
+			t.Fatalf("the fake has no %q", old)
+		}
+		script = strings.Replace(script, old, now, 1)
+	}
+	testenv.Program(t, exe, script)
+}
+
+// altcome on Discord (12-11), magpie on a VPS seen from their own
+// browser: every code Claude's page gave was refused as "isn't from this
+// sign-in", as it was held to the state of the link Claude Code opened.
+// It is typed in as given, as Claude Code itself does; a code alone, whose
+// state no one here knows, asks for the part after its #.
+func TestClaudeShortLinkCodeIsTaken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		paste string
+	}{
+		{"code#state", "the-code#page-state"},
+		{"the code page's address", "https://platform.claude.com/oauth/code/callback?code=the-code&state=page-state"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			claudeHome(t)
+			noAnthropic(t)
+			shortLinkClaude(t, fakeClaudeLogin(t, fakeClaudeAccount{email: "vps@example.com", plan: "max", refresh: "sk-ant-ort01-vps"}, "", true))
+			st, err := StartSignInWith("claude", SignInOptions{Away: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !st.PasteCode || st.URL != "https://claude.ai/oauth/authorize?z-the-challenge" {
+				t.Fatalf("state %+v", st)
+			}
+			refusedAtOnce(t, st.ID, "the-code")
+			if err := SubmitSignInCallback(st.ID, c.paste); err != nil {
+				t.Fatal(err)
+			}
+			if st = waitDone(t, st.ID); st.State != "done" || st.User != "vps@example.com" {
+				t.Fatalf("state %+v", st)
+			}
+		})
 	}
 }
