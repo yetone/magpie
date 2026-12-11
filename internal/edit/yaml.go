@@ -91,13 +91,16 @@ func GetYAMLText(path, keyPath string) (string, bool) {
 // HasYAML says whether a key path is in a YAML file, as GetYAMLText's ok
 // says it, without writing the value out: a look for whether magpie's
 // entry is there wrote omp's whole models.yml (164 KB, 437 models) as
-// YAML again on every poll.
+// YAML again on every poll. It reads the looks' tree, which GetYAML
+// keeps for the file already: the yaml.Node tree GetYAMLText needs was
+// parsed and kept beside it for this answer alone, 3.5 MB of a live
+// heap for omp's models.yml.
 func HasYAML(path, keyPath string) bool {
-	root, err := filememo.Read("yaml text root", path, parseYAMLRoot)
+	root, err := loadYAML(path)
 	if err != nil || root == nil {
 		return false
 	}
-	return lookupYAML(root, strings.Split(keyPath, ".")) != nil
+	return root.lookup(strings.Split(keyPath, ".")) != nil
 }
 
 // YAMLText, as a KV's value, is set as the YAML it reads as rather than as
