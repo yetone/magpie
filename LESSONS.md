@@ -654,6 +654,16 @@ fail on before it lands.**
   red; that found the caller in one run.
 - Seen 1× (2026-12-02).
 
+**An alloc budget's rounds each start from the state the bug needs.**
+- f80fd4585a measured one HasYAML call's TotalAlloc. The code standards
+  ask for the least of several rounds, but repeating the call on one file
+  hides the bug: the old code parsed a second tree on a file's first
+  HasYAML and kept it, so rounds after the first cost 352 B on old and
+  new code alike. 67a22164dc gives each round its own file; the old
+  yaml.go is red at 3.6 MB.
+- Break it by hand with the rounds in place, not only with one round.
+- Seen 1× (2026-12-11).
+
 **A suite's log is kept whole until its reds are named.**
 - 5b12407e8 (10-17) piped a full run through tail, lost which
   internal/gateway test failed at 2559s, and shipped with an unnamed red.
