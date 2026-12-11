@@ -5,6 +5,16 @@
 // this when the editor draws a relay's balance with no Balance URL, and
 // for a custom provider's Account balance warning (balanceFix).
 let balFoundAt = null;
+// the User ID typed for a new-api relay, as New-Api-User's row of the
+// headers (app.js's nauRow and digitRow): its only writer
+function setNewAPIUser(rows, id) {
+  for (let i = rows.length; i--;) if (digitRow(rows[i])) rows.splice(i, 1);
+  let row = rows.find(nauRow);
+  if (!row && !id) return;
+  if (!row) row = rows.find((r) => !(r[0] || "").trim() && !(r[1] || "").trim()) || (rows.push(["", "", false]), rows.at(-1));
+  row[0] = row[0] || "New-Api-User";
+  row[1] = id;
+}
 window.balFound = function (box, p, draft, bal, pathOf) {
   const line = el("div", "bal-found");
   line.hidden = true;

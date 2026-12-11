@@ -8611,14 +8611,6 @@ function newAPIUserOf(rows, typed = true) {
   const r = (rows || []).find((r) => nauRow(r) && (r[1] || "").trim()) || (typed && (rows || []).find(digitRow));
   return r ? (r[1] || r[0]).trim() : "";
 }
-function setNewAPIUser(rows, id) {
-  for (let i = rows.length; i--;) if (digitRow(rows[i])) rows.splice(i, 1);
-  let row = rows.find(nauRow);
-  if (!row && !id) return;
-  if (!row) row = rows.find((r) => !(r[0] || "").trim() && !(r[1] || "").trim()) || (rows.push(["", "", false]), rows.at(-1));
-  row[0] = row[0] || "New-Api-User";
-  row[1] = id;
-}
 
 // extra body fields (#1604): provider.ExtraBodyReserved's are refused
 const EXTRA_BODY_RESERVED = ["model", "stream", "messages", "input", "contents", "system", "systemInstruction", "system_instruction", "instructions", "tools"];
