@@ -1084,7 +1084,9 @@ func managedKey(r *http.Request) bool {
 // refusedKey says why a caller's key was turned away: none came, or the
 // one that came (its last four characters, and only of a long one) is no enabled
 // gateway key, so a client that drops its key is told apart from a wrong
-// key (#545).
+// key (#545). It says where the keys are: a magpie sending this one's key
+// as a remote-magpie provider shows the text to its user, who has to find
+// them on this computer (EKvan on Discord, after a backup imported here).
 func refusedKey(key string) string {
 	if key == "" {
 		return "no API key was sent: send a magpie gateway key as Authorization: Bearer <key> (or x-api-key)"
@@ -1093,7 +1095,7 @@ func refusedKey(key string) string {
 	if len(key) >= 12 { // a short one isn't named, so as not to give most of it away
 		which = "the API key ending in " + key[len(key)-4:]
 	}
-	return which + " is not an enabled magpie gateway key: it is disabled, removed or mistyped"
+	return which + " is not an enabled magpie gateway key: it is disabled, removed or mistyped (the magpie answering lists its keys under Gateway → Gateway keys)"
 }
 
 // local is a request from this computer: one that reached the gateway on
