@@ -411,6 +411,7 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 			w.RunsOutAt, w.RunsOut = &t, x.RunsOut
 		}
 		w.Outlasts = max(0, x.Outlasts)
+		w.Free = x.Free
 		w.matches, w.models, w.notModels = windowMatches(x.Models, x.NotModels)
 		q.Windows = append(q.Windows, w)
 	}

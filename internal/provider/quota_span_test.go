@@ -97,7 +97,7 @@ func TestQuotaSpanCarriesEveryWindowField(t *testing.T) {
 	at := time.Date(2026, 10, 30, 17, 0, 0, 0, time.UTC)
 	bal, mark := 6291.0, 25.0
 	full := QuotaWindow{Balance: &bal, BalanceText: "6,291 points left", Marker: &mark, Unlimited: true, Name: "Credits", Used: 40, ResetsAt: &at, Display: "1 / 2", Text: true, Amount: 1, Limit: 2, Unit: "credits",
-		RunsOutAt: &at, RunsOut: 3, Outlasts: 4, Pool: "P", Lane: "images", Holds: &WindowHolds{}, HoldsWhy: "x", Spend: &WindowSpend{}, SpendWhy: "x", Spent: &bal, SpentSince: &at, Aside: true, Credits: true, Group: true, NotReadSince: &at}
+		RunsOutAt: &at, RunsOut: 3, Outlasts: 4, Pool: "P", Lane: "images", Holds: &WindowHolds{}, HoldsWhy: "x", Spend: &WindowSpend{}, SpendWhy: "x", Spent: &bal, SpentSince: &at, Aside: true, Credits: true, Group: true, Free: true, NotReadSince: &at}
 	got := quotaReport([]SubscriptionQuota{{Provider: "p", Windows: []QuotaWindow{full}}}, nil, nil, at)
 	b, _ := json.Marshal(got[0].Windows[0])
 	var m map[string]any

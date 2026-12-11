@@ -168,6 +168,8 @@ type QuotaSpan struct {
 	// Outlasts is how much of what is left outlasts the reset
 	// (QuotaWindow.Outlasts)
 	Outlasts float64 `json:"outlasts,omitempty"`
+	// Free: what is left was given for nothing (QuotaWindow.Free)
+	Free bool `json:"free,omitempty"`
 	// Balance is how much is left in Unit, a prepaid wallet's reading
 	// (QuotaWindow.Balance, #3950): Used and Remaining are then no share.
 	Balance *float64 `json:"balance,omitempty"`
@@ -269,7 +271,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {
 				s := QuotaSpan{Unlimited: w.Unlimited, Name: w.Name, Used: w.Used, Remaining: max(0, 100-w.Used), ResetsAt: w.ResetsAt, NotReadSince: w.NotReadSince, Display: w.Display, Text: w.Text, Lane: w.Lane,
-					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance, BalanceText: w.BalanceText, Marker: w.Marker,
+					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Free: w.Free, Balance: w.Balance, BalanceText: w.BalanceText, Marker: w.Marker,
 					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Spend: w.Spend, SpendWhy: w.SpendWhy, Aside: w.Aside, Credits: w.Credits, Group: w.Group}
 				if s.ResetsAt == nil && w.ResetSecs > 0 {
 					t := now.Add(time.Duration(w.ResetSecs) * time.Second)

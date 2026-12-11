@@ -89,6 +89,11 @@ func TestPluginUsage(t *testing.T) {
 		if extra.Outlasts != 7 || week.Outlasts != 0 {
 			t.Fatalf("%s: outlasts %v, %v", agent, extra.Outlasts, week.Outlasts)
 		}
+		// given for nothing, through the host (Jiabubu on Discord); none
+		// told is paid
+		if !extra.Free || week.Free || w.Free {
+			t.Fatalf("%s: free %v, %v, %v", agent, extra.Free, week.Free, w.Free)
+		}
 		if e := u["API key"].Error; e != "an API key has no plan" {
 			t.Fatalf("%s: the key's usage error = %q (%v)", agent, e, u)
 		}

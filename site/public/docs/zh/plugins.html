@@ -654,6 +654,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     aside: false,               <span class="c">// true：用完也不影响账号使用</span>
     runsOutAt: <span class="s">"2026-10-05T00:00:00Z"</span>, runsOut: 120, <span class="c">// 剩余额度中最早作废的一笔何时作废、作废多少</span>
     outlasts: 80,               <span class="c">// 剩余额度中有多少（以 unit 计）在重置后仍然保留（随套餐重置的总额度里的加量包积分）</span>
+    free: false,                <span class="c">// true：剩余额度是免费送的（签到或每月赠送的积分）；免费额度优先的分组会把该账号算作免费</span>
     balance: 6291,              <span class="c">// 预付钱包：剩余多少（按 unit 计），不写 used 和 limit</span>
     balanceText: <span class="s">"6,291"</span>,        <span class="c">// 和 balance 一起：显示这句话，代替“剩余 6,291 积分”</span>
     marker: 28.2,               <span class="c">// 一个已用比例（0–100），在额度条上画一条线：供应商标出的某个位置</span>

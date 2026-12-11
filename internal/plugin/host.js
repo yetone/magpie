@@ -4110,7 +4110,10 @@ async function load({ provider, account, proxy }) {
 //       (used up, the account goes on past it on credits it holds, which
 //       its vendor spends after it, as a Kiro trial's: routing asks the
 //       provider's other accounts first; sent with aside, which a magpie
-//       that doesn't know it goes by), balance?
+//       that doesn't know it goes by), free? (what is left in it was
+//       given for nothing, a daily check-in's credits or a monthly free
+//       grant, on whatever plan: a group spending free quota first counts
+//       the account free while any is left), balance?
 //       (how much is left, in unit, of a prepaid wallet with no total:
 //       sent without used, it is no share, yet routing knows the account
 //       and puts the one with the most left first among the provider's
@@ -4209,6 +4212,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
       runsOut: Math.max(0, num(w?.runsOut)),
       outlasts: Math.max(0, num(w?.outlasts)),
       credits: !!w?.credits,
+      free: !!w?.free,
       balance: typeof w?.balance === "number" && isFinite(w.balance) ? Math.max(0, w.balance) : null, // null: not said
       balanceText: text(w?.balanceText),
       marker: typeof w?.marker === "number" && isFinite(w.marker) ? Math.max(0, Math.min(100, w.marker)) : null, // null: none

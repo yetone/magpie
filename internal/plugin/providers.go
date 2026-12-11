@@ -2038,6 +2038,11 @@ type UsageWindow struct {
 	// window's (a Kiro trial's). Sent with Aside, which a magpie that
 	// doesn't know it goes by (provider.QuotaWindow.Credits).
 	Credits bool `json:"credits"`
+	// Free: what is left in the window was given for nothing (a daily
+	// check-in's credits, a monthly free grant), whatever the account's
+	// plan. A group that spends free quota first counts an account with
+	// any of it left as free (provider.QuotaWindow.Free).
+	Free bool `json:"free"`
 	// Balance is how much is left in Unit, a prepaid wallet's reading,
 	// with no share to tell (#3950); nil when the plugin didn't say.
 	Balance *float64 `json:"balance"`

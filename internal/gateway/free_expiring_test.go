@@ -122,3 +122,76 @@ func TestGroupPassesAnAccountThatLosesNothingAtTheReset(t *testing.T) {
 		t.Errorf("a losing 50 at the reset: %s, want a,b,c", got)
 	}
 }
+
+// Jiabubu on Discord: a group routed Free quota by expiry, with Trae CN,
+// Qoder CN and MiniMax accounts on paid plans whose daily check-in or
+// monthly free credits are lost on their own day, beside a WorkBuddy free
+// account. The free credits weren't counted: only a plan named free was,
+// so those accounts went with the paid one. A plugin marks a window whose
+// credits were given for nothing (free), set aside or not, and an account
+// with any of it left is spent with the free ones; once it is used up the
+// account is paid again.
+func TestGroupCountsFreeCreditsOnAPaidPlan(t *testing.T) {
+	old := allowances
+	defer func() { allowances = old }()
+	now := time.Now()
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	usage := func(windows string) provider.Allowance {
+		a := provider.PluginAllowanceForTest([]byte(`{"windows":[`+windows+`]}`), now)
+		if a == nil {
+			t.Fatalf("no allowance from %s", windows)
+		}
+		return a
+	}
+	share := map[string]provider.Allowance{
+		// paid, its plan renewing soonest: Smart's first
+		"pro": usage(`{"name":"Credits","used":10,"resetsAt":"` + at(2*time.Hour) + `"}`),
+		// Trae CN Pro: its packs charged 0 (the monthly grant, check-in
+		// rewards) counted in its one window
+		"trae": usage(`{"name":"Credits","used":40,"amount":400,"limit":1000,"unit":"credits","free":true,"runsOutAt":"` + at(30*time.Hour) + `","runsOut":60}`),
+		// MiniMax M Plan: the plan spent first, its check-in credits aside
+		"mm": usage(`{"name":"5 hours","used":10,"resetsAt":"` + at(4*time.Hour) + `"},{"name":"Credits","used":20,"aside":true,"free":true,"runsOutAt":"` + at(72*time.Hour) + `","runsOut":30}`),
+		// Qoder CN Pro: its daily credits in the add-on pool, aside beside
+		// the total
+		"qoder": usage(`{"name":"Total credits","used":30,"resetsAt":"` + at(20*24*time.Hour) + `"},{"name":"Credits","used":30,"aside":true},{"name":"Add-on credits","used":30,"aside":true,"free":true}`),
+		"wb":    usage(`{"name":"Credits","used":30,"resetsAt":"` + at(10*24*time.Hour) + `"}`),
+	}
+	allowances = func(string) map[string]provider.Allowance { return share }
+	acct := func(agent, user, plan string) candidate {
+		return candidate{p: provider.Provider{ID: agent, Account: &provider.Account{Agent: agent, User: user, Plan: plan}}, model: "m", rest: agent + "#" + user}
+	}
+	g := provider.Provider{ID: provider.GroupPrefix + "checkins", Routing: provider.FreeExpiring}
+	order := func() ([]string, []candidate, weighing) {
+		cs := []candidate{acct("paid", "pro", "Pro"), acct("trae-cn", "trae", "Pro"), acct("minimax-code", "mm", "M Plan Plus"),
+			acct("qoder-cn", "qoder", "personal_professional"), acct("workbuddy", "wb", "Free plan")}
+		got, wg := weigh(g, cs, "m", provider.Chat)
+		var s []string
+		for _, c := range got {
+			s = append(s, c.p.Account.User)
+		}
+		return s, got, wg
+	}
+	got, cs, wg := order()
+	// MiniMax's plan renews in 4 hours, Trae's credits are lost in 30,
+	// WorkBuddy's renew in 10 days, Qoder's in 20; the paid one last
+	if s := strings.Join(got, ","); s != "mm,trae,wb,qoder,pro" {
+		t.Fatalf("free credits by expiry: %s, want mm,trae,wb,qoder,pro", s)
+	}
+	for i, c := range cs[:4] {
+		b, _ := json.Marshal(weighed(c, g, wg, false, provider.Chat))
+		var row map[string]any
+		_ = json.Unmarshal(b, &row)
+		if row["free"] != true {
+			t.Errorf("row %d (%s) not told free: %s", i, got[i], b)
+		}
+	}
+
+	// their free credits used up, they are paid accounts again: the
+	// free one first
+	share["trae"] = usage(`{"name":"Credits","used":100,"free":true}`)
+	share["mm"] = usage(`{"name":"5 hours","used":10,"resetsAt":"` + at(4*time.Hour) + `"},{"name":"Credits","used":100,"aside":true,"free":true}`)
+	share["qoder"] = usage(`{"name":"Total credits","used":30,"resetsAt":"` + at(20*24*time.Hour) + `"},{"name":"Credits","used":30,"aside":true},{"name":"Add-on credits","used":100,"aside":true,"free":true}`)
+	if got, _, _ := order(); got[0] != "wb" {
+		t.Errorf("free credits used up: %v, want the free plan alone first", got)
+	}
+}

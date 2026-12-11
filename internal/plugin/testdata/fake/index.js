@@ -450,8 +450,8 @@ export const FakePlugin = async ({ client, magpie }) => ({
           { name: "Week", used: 10, resetsAt: Math.floor(born / 1000) + 86400, span: 7 * 86400, amount: 120, limit: 1200, unit: "credits",
             runsOutAt: Math.floor(born / 1000) + 2 * 86400, runsOut: 80 },
           // a run-out the host can't read is not told; what outlasts the
-          // reset is passed on (plugins#1731)
-          { name: "Extra", used: 250, display: "$2.50", aside: true, runsOutAt: "not a date", runsOut: "12", outlasts: 7 },
+          // reset is passed on (plugins#1731), and that it was given free
+          { name: "Extra", used: 250, display: "$2.50", aside: true, runsOutAt: "not a date", runsOut: "12", outlasts: 7, free: true },
         ],
       }
     },

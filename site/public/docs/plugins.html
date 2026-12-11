@@ -654,6 +654,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     aside: false,               <span class="c">// true: using it up doesn't stop the account</span>
     runsOutAt: <span class="s">"2026-10-05T00:00:00Z"</span>, runsOut: 120, <span class="c">// when the soonest credits left are lost, and how many</span>
     outlasts: 80,               <span class="c">// how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)</span>
+    free: false,                <span class="c">// true: what is left was given for nothing (check-in or monthly free credits); a group spending free quota first counts the account free</span>
     balance: 6291,              <span class="c">// a prepaid wallet: what is left, in unit; no used or limit</span>
     balanceText: <span class="s">"6,291"</span>,        <span class="c">// with balance: the words shown in place of “6,291 points left”</span>
     marker: 28.2,               <span class="c">// a share used (0–100) where the meter draws a line: a point the vendor names on the allowance</span>

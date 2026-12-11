@@ -76,6 +76,12 @@ type QuotaWindow struct {
 	// (Allowance.Pace, Renewal; yegetables, plugins#1731). Zero when all
 	// of it is lost there.
 	Outlasts float64 `json:"outlasts,omitempty"`
+	// Free: what is left in the window was given for nothing, a daily
+	// check-in's credits or a monthly free grant, on whatever plan the
+	// account is (Trae CN's packs charged 0, MiniMax's check-in batches).
+	// Routing that spends free quota first counts an account with any of
+	// it left as free (Allowance.FreeLeft), as it counts a free plan.
+	Free bool `json:"free,omitempty"`
 	// Balance is how much is left of the window in Unit, when the vendor
 	// tells only that: a prepaid wallet, with no total to take a share of
 	// (SuperMagic's points, #3950). Used is then no reading (0); the GUI
