@@ -460,7 +460,7 @@ func piParse(s *state, b []byte, main bool) {
 				}
 			}
 			// a tool that did model work of its own, on the model in use
-			if !copied && m.Usage != nil && s.Model != "" && !piSubagentsRead(s.Agent, piLeadID(s.parsePath), m.Details) {
+			if !copied && m.Usage != nil && s.Model != "" && !piSubagentsRead(s.Agent, piLeadID(s.pathRead()), m.Details) {
 				s.useAt(at, s.Model, m.Usage.tokens())
 			}
 		}

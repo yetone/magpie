@@ -219,9 +219,12 @@ const All = 5000
 // state is what one file's parse has come to, enough to read on from Off.
 type state struct {
 	// the agent whose file it is, for its parseVersions
-	Agent     string            `json:"agent,omitempty"`
-	Codex     *codexUsageState  `json:"-"`
-	parsePath string            // the file read: a Codex fork's parent, a Pi subagent's lead (piLeadID)
+	Agent string           `json:"agent,omitempty"`
+	Codex *codexUsageState `json:"-"`
+	// the file parseRead reads, while it reads it (pathRead): a Codex
+	// fork's parent, a Pi subagent's lead (piLeadID). A pointer, nil past
+	// the read, for the 8 bytes that take a state to the 320-byte size class.
+	parsePath *string
 	Claude    *claudeUsageState `json:"claude,omitempty"`
 	Head      digest            `json:"head,omitzero"`
 	// int32 beside CdRead: the head is headLen bytes at most, and the 8 bytes
@@ -247,15 +250,10 @@ type state struct {
 	// Claude Code: the entrypoint its first line naming one says, which
 	// tells a session Claude Desktop's Code tab ran (desktopEntrypoint)
 	Entry string `json:"entry,omitempty"`
-	// Claude Code: the message last counted, whose later lines repeat it,
-	// and the day it was counted on
-	Msg      string `json:"msg,omitempty"`
-	MsgModel string `json:"msg_model,omitempty"`
-	MsgUse   Tokens `json:"msg_use"`
-	MsgDay   string `json:"msg_day,omitempty"`
-	// Codex: the model in use, and its running total (input with cache) last seen
-	Model string  `json:"model,omitempty"`
-	Total *Tokens `json:"total,omitempty"`
+	// what only one agent's files have (AgentOnly), nil for the rest
+	*AgentOnly
+	// Codex: the model in use
+	Model string `json:"model,omitempty"`
 	// Codex: the model_provider its session_meta names (codex_provider.go)
 	Provider string `json:"provider,omitempty"`
 	// what few files have, nil for a file with none of it (StateMore)
@@ -279,13 +277,6 @@ type StateMore struct {
 	Custom                string            `json:"custom,omitempty"` // the name the user gave it
 	First                 string            `json:"first,omitempty"`  // the first message, when no prompt looked typed
 	Convs                 []string          `json:"convs,omitempty"`  // the gateway's ids for its requests (dshConvs)
-	// Claude Code subagent: what it was asked (its first user line, as
-	// ccTask reads it), and the agent-<id>.meta.json beside it. Kept with
-	// the file's state, so a restart opens neither again for each of
-	// thousands of subagent files (shangyuan0818 on X).
-	Task     string     `json:"task,omitempty"`
-	TaskRead bool       `json:"task_read,omitempty"`
-	SubMeta  *ccSubMeta `json:"sub_meta,omitempty"`
 	// Claude Code: before a fork subagent's first prompt, where its
 	// assistant messages copy the parent's reply (fork-context-ref)
 	ForkHead bool `json:"fork_head,omitempty"`
@@ -337,6 +328,86 @@ type StateMore struct {
 	AntigravityCalls []agAppUsage `json:"antigravity_calls,omitempty"`
 }
 
+// AgentOnly is what only one agent's files have. A history's every file
+// keeps its state, and these sat in it or in StateMore for all of them:
+// WorkBuddy's 88 bytes of BuddyMsg in every state (416 bytes, now 320:
+// TestStateFitsItsSizeClass), and a Claude Code subagent's three fields,
+// for which ~10k of a long history's ~12k StateMores were made, 448
+// bytes each, holding nothing else. Embedded, so the cache's JSON keeps
+// its keys; read through only, written through ownOnly.
+type AgentOnly struct {
+	// Claude Code subagent: what it was asked (its first user line, as
+	// ccTask reads it), and the agent-<id>.meta.json beside it. Kept with
+	// the file's state, so a restart opens neither again for each of
+	// thousands of subagent files (shangyuan0818 on X).
+	Task     string     `json:"task,omitempty"`
+	TaskRead bool       `json:"task_read,omitempty"`
+	SubMeta  *ccSubMeta `json:"sub_meta,omitempty"`
+	// WorkBuddy: the message last counted, read through lastMsg
+	*BuddyMsg
+}
+
+// none: o holds nothing (TestAgentOnlyNoneKnowsEveryField).
+func (o *AgentOnly) none() bool {
+	return o == nil || o.Task == "" && !o.TaskRead && o.SubMeta == nil && o.BuddyMsg == nil
+}
+
+// noOnly is what only gives for a state with none: read, never written.
+var noOnly AgentOnly
+
+// only is s's AgentOnly to read: an empty one when s has none.
+func (s *state) only() *AgentOnly {
+	if s.AgentOnly != nil {
+		return s.AgentOnly
+	}
+	return &noOnly
+}
+
+// ownOnly is s's AgentOnly to write, made when s has none.
+func (s *state) ownOnly() *AgentOnly {
+	if s.AgentOnly == nil {
+		s.AgentOnly = &AgentOnly{}
+	}
+	return s.AgentOnly
+}
+
+// BuddyMsg is a WorkBuddy file's message last counted, whose later lines
+// repeat it, and the day it was counted on; written through ownMsg.
+type BuddyMsg struct {
+	Msg      string `json:"msg,omitempty"`
+	MsgModel string `json:"msg_model,omitempty"`
+	MsgUse   Tokens `json:"msg_use"`
+	MsgDay   string `json:"msg_day,omitempty"`
+}
+
+// noMsg is what lastMsg gives for a state with none: read, never written.
+var noMsg BuddyMsg
+
+// lastMsg is s's BuddyMsg to read: an empty one when s has none.
+func (s *state) lastMsg() *BuddyMsg {
+	if s.AgentOnly != nil && s.AgentOnly.BuddyMsg != nil {
+		return s.AgentOnly.BuddyMsg
+	}
+	return &noMsg
+}
+
+// ownMsg is s's BuddyMsg to write, made when s has none.
+func (s *state) ownMsg() *BuddyMsg {
+	o := s.ownOnly()
+	if o.BuddyMsg == nil {
+		o.BuddyMsg = &BuddyMsg{}
+	}
+	return o.BuddyMsg
+}
+
+// msgOf is m to embed in a state: nil when it holds nothing.
+func msgOf(m BuddyMsg) *BuddyMsg {
+	if m == (BuddyMsg{}) {
+		return nil
+	}
+	return &m
+}
+
 // noMore is what more gives for a state with none: read, never written.
 var noMore StateMore
 
@@ -368,7 +439,7 @@ func moreOf(m StateMore) *StateMore {
 func (m *StateMore) zero() bool {
 	return m == nil || m.DBRevision == "" && !m.CodexIdentityConflict && m.CodexNickname == "" &&
 		len(m.CodexSpawnNames) == 0 && len(m.CodexSpawnConflicts) == 0 && len(m.CodexAgentIDs) == 0 &&
-		len(m.CodexAgentConflicts) == 0 && m.Named == "" && m.Custom == "" && m.First == "" && m.Task == "" && !m.TaskRead && m.SubMeta == nil && !m.ForkHead &&
+		len(m.CodexAgentConflicts) == 0 && m.Named == "" && m.Custom == "" && m.First == "" && !m.ForkHead &&
 		len(m.Convs) == 0 && len(m.ResponseIDs) == 0 && len(m.SeedConvs) == 0 && len(m.TurnConvs) == 0 &&
 		m.Root == "" && m.Leaf == "" && len(m.Compacts) == 0 && m.Since.IsZero() &&
 		m.Grok == nil && m.Droid == nil && m.Kimi == nil && m.Agy == nil && m.Dsh == nil && m.Cline == nil && m.MsgAt.IsZero() &&
@@ -587,9 +658,13 @@ func (s *state) clone() *state {
 	c.Codex = s.Codex.clone()
 	c.Claude = s.Claude.clone()
 	c.Models = slices.Clone(s.Models)
-	if s.Total != nil {
-		t := *s.Total
-		c.Total = &t
+	if o := s.AgentOnly; o != nil {
+		co := *o
+		if o.BuddyMsg != nil {
+			m := *o.BuddyMsg
+			co.BuddyMsg = &m
+		}
+		c.AgentOnly = &co
 	}
 	// its own StateMore: c := *s shares s's
 	if m := s.StateMore; m != nil {
@@ -2643,7 +2718,8 @@ func parseRead(f file, old *state, calls *callsRide) *state {
 	s.CdRead = parser.claude
 	s.ContentHash = prefixHash(f.path, f.size)
 	var head func([]byte) bool
-	s.Agent, s.parsePath = f.agent, f.path
+	path := f.path
+	s.Agent, s.parsePath = f.agent, &path
 	if f.agent == "codex" {
 		head = func(b []byte) bool { return codexHead(s, b, f.main) }
 	}
@@ -2674,17 +2750,26 @@ func parseRead(f file, old *state, calls *callsRide) *state {
 	}
 	if parser.claude && !f.main && err == nil && SubagentOf(f.path) != "" {
 		// read: found or not, so the parse is not read again for it
-		s.own().TaskRead = true
-		if s.more().SubMeta == nil {
+		s.ownOnly().TaskRead = true
+		if s.only().SubMeta == nil {
 			if m, ok := readCCMeta(f.path); ok {
-				s.own().SubMeta = &m
+				s.ownOnly().SubMeta = &m
 			}
 		}
 	}
 	if isBuddy(f.agent) && s.Cwd == "" {
 		workbuddyMeta(s, f.path)
 	}
+	s.parsePath = nil
 	return s
+}
+
+// pathRead is the file s is read from while parseRead reads it, else "".
+func (s *state) pathRead() string {
+	if s.parsePath == nil {
+		return ""
+	}
+	return *s.parsePath
 }
 
 // maxLine is the longest line looked at; a longer one (an image pasted

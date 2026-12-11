@@ -56,8 +56,8 @@ func subagentsOf(s Session, fs []file) []Subagent {
 				continue
 			}
 			var m ccSubMeta
-			if st.more().SubMeta != nil {
-				m = *st.more().SubMeta
+			if st.only().SubMeta != nil {
+				m = *st.only().SubMeta
 			} else {
 				m = ccMeta(f.path)
 			}
@@ -65,7 +65,7 @@ func subagentsOf(s Session, fs []file) []Subagent {
 			// the file only when the meta names no task: cmp.Or read
 			// every Claude Code subagent's file for a title it threw away
 			if sa.Title = m.Description; sa.Title == "" {
-				if sa.Title = st.more().Task; sa.Title == "" {
+				if sa.Title = st.only().Task; sa.Title == "" {
 					sa.Title = ccTask(f.path)
 				}
 			}

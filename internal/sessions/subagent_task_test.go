@@ -197,11 +197,11 @@ func TestSubagentParseWithoutItsTaskIsReadOnce(t *testing.T) {
 	List(0)
 	f := file{agent: "claude", path: sub}
 	st := parsed(sub)
-	if st == nil || !st.more().TaskRead || ccStale(f, st) {
+	if st == nil || !st.only().TaskRead || ccStale(f, st) {
 		t.Fatalf("a parse of a subagent with no task is read again at each start: %+v", st)
 	}
 	old := *st
-	old.StateMore = nil // as a magpie before this kept it
+	old.AgentOnly = nil // as a magpie before this kept it
 	if !ccStale(f, &old) {
 		t.Fatal("a subagent's parse made before its task was kept is not read again")
 	}

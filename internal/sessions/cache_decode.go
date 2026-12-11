@@ -114,10 +114,21 @@ func (st *state) share() {
 	if st.StateMore.zero() {
 		st.StateMore = nil // an old cache's, or one Unmarshal made for an empty value
 	}
-	for _, s := range []*string{&st.Title, &st.Cwd, &st.Model, &st.Provider, &st.MsgModel, &st.MsgDay} {
+	if o := st.AgentOnly; o != nil {
+		if o.BuddyMsg != nil && *o.BuddyMsg == (BuddyMsg{}) {
+			o.BuddyMsg = nil // an old cache's msg_use, kept for every file
+		}
+		if o.none() {
+			st.AgentOnly = nil
+		}
+	}
+	for _, s := range []*string{&st.Title, &st.Cwd, &st.Model, &st.Provider} {
 		if *s != "" {
 			*s = unique.Make(*s).Value()
 		}
+	}
+	if m := st.lastMsg(); m != &noMsg {
+		m.MsgModel, m.MsgDay = unique.Make(m.MsgModel).Value(), unique.Make(m.MsgDay).Value()
 	}
 	if m := st.StateMore; m != nil {
 		for _, s := range []*string{&m.First, &m.Named, &m.CodexNickname} {

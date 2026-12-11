@@ -142,7 +142,7 @@ func claudeLine(s *state, b []byte, main bool) {
 		if s.more().ForkHead {
 			s.own().ForkHead = false
 		}
-		if (main || !s.more().TaskRead) && !ccToolResult(msg) {
+		if (main || !s.only().TaskRead) && !ccToolResult(msg) {
 			// a prompt, or something Claude Code put in: read whole
 			claudeFull(s, b, main)
 			return
@@ -264,7 +264,7 @@ func ccRelocated(s *state, b []byte, main bool) {
 // parse names the folder it left. Read again once, the parse is current.
 // The same for a subagent's parse made before its task was kept.
 func ccStale(f file, s *state) bool {
-	if f.agent == "claude" && !f.main && s != nil && !s.more().TaskRead && SubagentOf(f.path) != "" {
+	if f.agent == "claude" && !f.main && s != nil && !s.only().TaskRead && SubagentOf(f.path) != "" {
 		// a subagent's parse from before its task and meta were kept with
 		// it: read again once, so a start no longer opens each of them
 		return true
@@ -631,7 +631,7 @@ func claudeFull(s *state, b []byte, main bool) {
 	s.saw(at, main)
 	want := s.more().ForkHead || bytes.Contains(b, ccAssistant) ||
 		main && bytes.Contains(b, ccUser) ||
-		!main && !s.more().TaskRead && bytes.Contains(b, ccUser) ||
+		!main && !s.only().TaskRead && bytes.Contains(b, ccUser) ||
 		main && (bytes.Contains(b, ccTitle) || bytes.Contains(b, ccCustom) || bytes.Contains(b, ccSummary)) ||
 		s.Cwd == "" && bytes.Contains(b, ccCwd) || bytes.Contains(b, ccFork)
 	if !want {
@@ -679,9 +679,9 @@ func claudeFull(s *state, b []byte, main bool) {
 		if s.more().ForkHead {
 			s.own().ForkHead = false
 		}
-		if !main && !l.IsMeta && !s.more().TaskRead {
+		if !main && !l.IsMeta && !s.only().TaskRead {
 			// the subagent's task, as ccTask reads it
-			s.own().Task, s.own().TaskRead = untagged(ccText(l.Message.Content)), true
+			s.ownOnly().Task, s.ownOnly().TaskRead = untagged(ccText(l.Message.Content)), true
 		}
 		if main && !l.IsMeta && !l.IsSidechain {
 			p := ccPrompt(l.Message.Content)

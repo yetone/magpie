@@ -227,15 +227,15 @@ func workbuddyLine(s *state, b []byte, main bool) {
 	t := Tokens{Input: max(0, in-read-write), Output: out, CacheRead: read, CacheWrite: write}
 	model := cmp.Or(p.Model, p.RequestModel, s.Model, "auto")
 	id := p.MessageID
-	if id != "" && id == s.Msg {
+	if last := s.lastMsg(); id != "" && id == last.Msg {
 		// another line of the reply counted: its usage stands for the whole
 		if was := s.more().MsgAt; !was.IsZero() {
-			s.unuseAt(was, s.MsgModel, s.MsgUse)
+			s.unuseAt(was, last.MsgModel, last.MsgUse)
 		} else {
-			s.unuse(s.MsgDay, s.MsgModel, s.MsgUse)
+			s.unuse(last.MsgDay, last.MsgModel, last.MsgUse)
 		}
 	}
-	s.Msg, s.MsgModel, s.MsgUse, s.MsgDay = id, model, t, dateOf(at)
+	*s.ownMsg() = BuddyMsg{id, model, t, dateOf(at)}
 	// kept for a model billed by the hour alone, whose share in peak hours
 	// it takes back
 	if provider.HourBilled(model) {
