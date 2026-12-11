@@ -75,6 +75,9 @@ var projectMCPFiles = map[string]struct {
 	// one file for both, as their user-wide one is
 	"agy":         {".agents/mcp_config.json", fmtAntigravity},
 	"antigravity": {".agents/mcp_config.json", fmtAntigravity},
+	// a stdio server there starts once the user trusts it in Juggler
+	// (loadMergedConfig and trust.go in cmd/juggler/mcp, v0.8.5)
+	"juggler": {".juggler/mcp.json", fmtJuggler},
 }
 
 // ProjectMCPFile is the file, in a project, an agent reads the project's

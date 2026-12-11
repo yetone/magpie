@@ -222,7 +222,9 @@ func (f *mcpFile) refsOf() envSyntax {
 	// Alma
 	// 0.4.164 JSON.parses mcp.json and hands a command its env and a url
 	// its headers as written (out/main/index.js createStdioTransport,
-	// connectRemoteServer). OpenClaw expands ${NAME} anywhere in
+	// connectRemoteServer). Juggler hands a command its own environment
+	// and env as written, and a url its headers (cmd/juggler/mcp
+	// manager.go, v0.8.5: no ${...} expanded). OpenClaw expands ${NAME} anywhere in
 	// openclaw.json as it loads it, but an unset or empty one fails the
 	// whole file, every setting with it (docs/gateway/configuration.md),
 	// so a server that references one isn't written there. Devin's docs name ${env:NAME} for OAuth

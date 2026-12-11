@@ -783,6 +783,22 @@ func targetOf(a *agent.Agent) *Target {
 		t.Instructions = filepath.Join(d, "steering", "AGENTS.md")
 		t.MCP = &mcpFile{Path: filepath.Join(d, "settings", "mcp.json"), Format: fmtKiro}
 		t.Skills = filepath.Join(d, "skills")
+	case "juggler":
+		// Juggler reads its MCP servers from mcp.json in its config folder
+		// (agent.jugglerDir: JUGGLER_CONFIG_DIR, else ~/.juggler on macOS
+		// and Windows, $XDG_CONFIG_HOME/juggler on Linux), again each time
+		// its MCP manager lists, starts or calls one, and writes it back
+		// keeping every key it doesn't know (cmd/juggler/mcp config.go,
+		// manager.go reconcile, juggler-ai/juggler v0.8.5). Its skills are
+		// the folders in skills there and in ~/.agents/skills, but its scan
+		// keeps an entry only when os.ReadDir says it is a folder
+		// (discoverSkills in cmd/juggler/core/skills.go), so a link to the
+		// library's skill is skipped: it gets copies (takesCopies), and
+		// isn't a reader of ~/.agents/skills here, where magpie's entries
+		// are links
+		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, "mcp.json"), Format: fmtJuggler}
+		t.Skills = filepath.Join(a.Dir, "skills")
+		t.Copy = takesCopies(a.ID)
 	case "trae-cn":
 		// TRAE CN 2.3.105403 reads its skills from <home>/<dataFolderName>/
 		// skills, ~/.trae-cn/skills (docs.trae.cn/ide_skills), and the
@@ -1460,8 +1476,8 @@ func projectCopies(id string) bool {
 // own folder and a project's, on every system: TRAE CN's skills are read
 // by its Rust agent (modules/ai-agent, 2.3.105403), which can't be seen
 // to follow a link, so it gets real folders rather than links it may
-// skip.
-func takesCopies(id string) bool { return id == "trae-cn" }
+// skip. Juggler skips one (targetOf's juggler).
+func takesCopies(id string) bool { return id == "trae-cn" || id == "juggler" }
 
 // readsShared are the agents that read ~/.agents/skills as well as their
 // own folder (each one's docs or source): Kimi Code's own is

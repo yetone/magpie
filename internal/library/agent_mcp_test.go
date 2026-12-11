@@ -167,6 +167,16 @@ func TestAgentMCPFiles(t *testing.T) {
 			},
 		},
 		{
+			// as Juggler's own MCP settings write them, in its config folder
+			// (#5897): transport for a url alone, and its user's server kept
+			// with the keys only Juggler reads
+			id: "juggler", file: "jg/mcp.json", env: map[string]string{"JUGGLER_CONFIG_DIR": "jg"},
+			user: `{"mcpServers": {"mine": {"command": "uvx", "args": ["mine"], "enabled": false, "autoApprove": true}}}`,
+			fs:   entry{"command": "npx", "args": []any{"-y", "@mcp/fs"}, "env": entry{"K": "V"}},
+			web:  entry{"url": "https://example.com/mcp", "transport": "http", "headers": entry{"Authorization": "Bearer x"}},
+			sse:  entry{"url": "https://example.com/sse", "transport": "sse"},
+		},
+		{
 			id: "grok", file: ".grok/config.toml", toml: true,
 			user:  "# mine\n[models]\ndefault = \"grok-4\"\n\n[mcp_servers.mine]\ncommand = \"uvx\"\nargs = [\"mine\"]\nenabled = true\n\n[mcp_servers.mine.env]\nA = \"b\"\n",
 			fs:    entry{"command": "npx", "args": []any{"-y", "@mcp/fs"}, "env": entry{"K": "V"}},
@@ -301,7 +311,7 @@ func TestAgentMCPFiles(t *testing.T) {
 			if len(got) != 1 || got["mine"] == nil {
 				t.Errorf("after removing:\n%s", read(t, p))
 			}
-			for _, keep := range []string{`"$schema"`, "timeout", "disabled", "enabled", "trust", `"qwen3-coder-plus"`, "# mine", `default = "grok-4"`, `default = "deepseek"`, `model = "grok/grok-4.7"`, "A = "} {
+			for _, keep := range []string{`"$schema"`, "timeout", "disabled", "enabled", "autoApprove", "trust", `"qwen3-coder-plus"`, "# mine", `default = "grok-4"`, `default = "deepseek"`, `model = "grok/grok-4.7"`, "A = "} {
 				if strings.Contains(c.user, keep) && !strings.Contains(read(t, p), keep) {
 					t.Errorf("lost %s:\n%s", keep, read(t, p))
 				}

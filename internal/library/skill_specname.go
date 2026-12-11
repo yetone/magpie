@@ -184,6 +184,14 @@ func (l *Library) nameFor(id, name string) string {
 			(!crushNameOK(m.Name) || !strings.EqualFold(m.Name, crushFolder(name))) {
 			return crushFolder(name)
 		}
+	case "juggler":
+		// a name line that isn't its folder's is a skill Juggler lists with
+		// an error and won't load (jugglerFolder): it names the folder
+		m, ok := readMeta(skillDir(name))
+		if ok && m.FrontmatterError == "" && m.Name != "" && m.Name != jugglerFolder(name) &&
+			hasFront(filepath.Join(skillDir(name), "SKILL.md")) {
+			return jugglerFolder(name)
+		}
 	case "gemini", "kimi", "qwen", "goose", "alma":
 		m, ok := readMeta(skillDir(name))
 		if ok && m.Name == "" && m.FrontmatterError == "" && hasFront(filepath.Join(skillDir(name), "SKILL.md")) {
@@ -209,12 +217,27 @@ func crushFolder(name string) string {
 	return taggedName(specName(name), name)
 }
 
+// Juggler lists a skill whose folder's name isn't the spec's, or whose
+// SKILL.md names it otherwise, with an error and won't load it
+// (discoverSkills and ValidSkillName in cmd/juggler/core/skills.go,
+// juggler-ai/juggler v0.8.5): a library name the spec doesn't take gets a
+// folder that it does, tagged as Crush's is.
+func jugglerFolder(name string) string {
+	if specOK(name) {
+		return name
+	}
+	return taggedName(specName(name), name)
+}
+
 // skillPath is the agent's entry for the library name, including Crush's
-// matching folder, and Hermes's in a category folder (skill_nested.go).
-// Applied keeps the library name for edits and removal.
+// and Juggler's matching folder, and Hermes's in a category folder
+// (skill_nested.go). Applied keeps the library name for edits and removal.
 func skillPath(t *Target, name string) string {
-	if baseID(t) == "crush" {
+	switch baseID(t) {
+	case "crush":
 		name = crushFolder(name)
+	case "juggler":
+		name = jugglerFolder(name)
 	}
 	return skillEntry(t, name)
 }

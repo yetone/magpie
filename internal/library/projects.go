@@ -125,7 +125,9 @@ type Project struct {
 // (getProjectSkillsDir, @tencent-ai/codebuddy-code 2.164.0) and Command
 // Code .commandcode/skills (commandcode.ai/docs/skills), TRAE CN
 // .trae/skills (its workbench's joinPath(workspace, ".trae", "skills"),
-// 2.3.105403; docs.trae.cn/ide_skills), Qwen Code .qwen/skills
+// 2.3.105403; docs.trae.cn/ide_skills), Juggler .juggler/skills, before
+// .agents/skills (SkillRoots in cmd/juggler/core/skills.go, v0.8.5; it
+// skips a link in either, so its own takes copies), Qwen Code .qwen/skills
 // (getSkillsBaseDirs in packages/core/src/skills/skill-manager.ts, QwenLM/
 // qwen-code 0011d3aa, with .agents/skills; createProjectResourcePaths in
 // v1.0.0-preview.2, whose .agents/skills a setting turns on). DeepSeek
@@ -167,6 +169,7 @@ var projectSkillsDirs = map[string]string{
 	"codebuddy":   ".codebuddy/skills",
 	"commandcode": ".commandcode/skills",
 	"trae-cn":     ".trae/skills",
+	"juggler":     ".juggler/skills",
 	"qwen":        ".qwen/skills",
 }
 
