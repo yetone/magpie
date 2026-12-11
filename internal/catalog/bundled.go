@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -49,11 +49,19 @@ func bundled() []byte {
 	if err != nil {
 		return nil
 	}
-	b, err := io.ReadAll(r)
-	if err != nil {
+	// gzip's trailer holds the unpacked size (mod 4 GiB): one buffer of
+	// it, where ReadAll grew by doubling and allocated ~15 MB for the
+	// 6.7 MB copy, on every first start after an update (Seed)
+	var buf bytes.Buffer
+	if n := len(bundledGz); n >= 4 {
+		if size := binary.LittleEndian.Uint32(bundledGz[n-4:]); size < 1<<30 {
+			buf.Grow(int(size) + bytes.MinRead)
+		}
+	}
+	if _, err := buf.ReadFrom(r); err != nil {
 		return nil
 	}
-	return b
+	return buf.Bytes()
 }
 
 // bundledUnpacks counts bundled's unpacks, for a test.
