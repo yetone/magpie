@@ -8084,6 +8084,11 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		}
 		return res, err
 	}
+	if to == provider.Anthropic {
+		// the thinking each try sent, for a refusal to be read against
+		// (thinking_bound.go)
+		ctx = withThinkingSent(ctx)
+	}
 	if p.ImageFilesAt(to) {
 		// which images a try named by file (deepseek_files.go)
 		ctx = context.WithValue(ctx, dsSentKey{}, &dsSent{})
@@ -8204,7 +8209,7 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		sent := s.withoutRefusedShapes(p, body)
 		betas := len(s.refuseBetas(p, b)) > 0
 		shapes := s.refuseShapes(p, b, body)
-		bound := s.refuseBoundThinking(p, b, sent)
+		bound := s.refuseBoundThinking(ctx, p, b, sent)
 		// thinking "enabled" turned away for a model that thinks
 		// adaptively alone (thinking_needed.go)
 		if adaptive := s.refuseEnabledThinking(p, b, body); !betas && !shapes && !bound && !adaptive {
@@ -8288,6 +8293,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		body = s.withoutRefusedThinking(p, body)
 		// and those another vendor signed, to Claude (thinking_bound.go)
 		body = s.withoutForeignThinking(p, body)
+		// what this try sent, for a refusal's place to be read against
+		// it (refuseBoundThinking)
+		noteThinkingSent(ctx, body)
 		if deferredOutUpFront(p, to, body) {
 			// Claude Code's deferred-tool blocks, for which Kimi's
 			// Anthropic endpoint turns the whole request away with a 400
