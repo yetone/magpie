@@ -3491,6 +3491,28 @@ older assets folder, where the wheel leaves the page at 0.
 node --test internal/gui/tests/view-slow-frames.test.cjs
 ```
 
+## Labels keep their glyphs whole
+
+`label-ink.test.cjs` covers CattenLinger's KDE report on X: the words sat
+high in their lines, and every one-line label cut short with an ellipsis
+lost its top strokes, since `overflow: hidden` clips up and down. Such
+labels now clip only at their sides (`--line-clip` in app.css). The test
+font, `fixtures/line-mid.otf`, is Noto Sans CJK TC's Latin (SIL OFL 1.1)
+with its ascent and descent made equal, which puts the baseline at the
+line's middle as on KDE. Every page and Settings tab, both navigation
+layouts, at 100% and 110%, every language, Chromium and WebKit: no line of
+words loses more than 0.5px of its ink to a box around it
+(`ink-clip.cjs`). Boxes cut to N lines with line-clamp are left out
+(#9891). Its last test reads every style sheet for a one-line rule
+(`text-overflow: ellipsis` or `white-space: nowrap`) with a bare
+`overflow: hidden` and no height of its own. `LANGS` and `BROWSER` narrow
+the run, `MAGPIE_ASSETS` points the style sheet test at older assets, and
+`INK_LOG=1` prints every measurement. The API is faked.
+
+```sh
+node --test internal/gui/tests/label-ink.test.cjs
+```
+
 ## Controls laid out whole
 
 `button-text-center.test.cjs` walks Plugins, Library, Usage (its cards

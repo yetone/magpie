@@ -56,7 +56,7 @@
 .mo-node:disabled .ic { visibility: hidden; }
 .mo-node:not(:disabled):hover { background: var(--pill); }
 .mo-node:disabled { color: var(--muted); }
-.mo-node .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.mo-node .nm { max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .mo-node .ct { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mo-col.provider .ct { color: var(--accent); }
 .mo-mid { position: relative; min-width: 0; }
@@ -116,11 +116,11 @@
 .msk-row:hover { background: var(--pill); }
 .msk-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
 .msk-time { flex: none; width: 40px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.msk-route { flex: 0 1 auto; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.msk-route { flex: 0 1 auto; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: var(--line-clip, hidden); white-space: nowrap; }
 .msk-route .ic, .msk-who .ic { flex: none; width: 14px; height: 14px; }
-.msk-route .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.msk-route .who { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .msk-route .arrow, .msk-who .arrow { flex: none; color: var(--faint); }
-.msk-model { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.msk-model { flex: 1 1 0; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .msk-kinds { flex: none; display: flex; gap: 4px; }
 .msk-kind { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 99px; border: 1px solid var(--line); background: var(--card-2); font-size: 11px; color: var(--fg-2); white-space: nowrap; }
 .msk-kind b { font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -161,10 +161,10 @@
 .msk-vrow + .msk-vrow { border-top: 1px solid var(--line); }
 .msk-vrow:hover, .msk-vrow:focus-visible { background: var(--pill); }
 .msk-vrow .i { flex: none; width: 16px; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.msk-vrow .sh { flex: 0 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 12px; }
+.msk-vrow .sh { flex: 0 1 150px; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 12px; }
 :where(html[data-fonts]) .msk-vrow .sh { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
-.msk-vrow .k { flex: 0 1 130px; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--fg-2); }
-.msk-vrow .by { flex: none; width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+.msk-vrow .k { flex: 0 1 130px; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: var(--line-clip, hidden); white-space: nowrap; color: var(--fg-2); }
+.msk-vrow .by { flex: none; width: 76px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
 .msk-vrow .bar { flex: 1; min-width: 12px; display: flex; }
 .msk-vrow .bar i { height: 1px; background: color-mix(in srgb, var(--fg) 24%, transparent); }
 .msk-vrow:hover .bar i { background: var(--accent); }
@@ -215,7 +215,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .msk-msg { border-radius: 10px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
 .msk-mhead { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 11.5px; }
 .msk-role { font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); }
-.msk-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--faint); }
+.msk-path { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--faint); }
 :where(html[data-fonts]) .msk-path { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .msk-count { flex: none; color: var(--muted); }
 .msk-mbody { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -254,11 +254,11 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .msk-vmid { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-family: var(--code-font, var(--code)); font-size: 11.5px; min-width: 0; }
 :where(html[data-fonts]) .msk-vmid { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .msk-vmid svg { flex: none; color: var(--faint); }
-.msk-vshown, .msk-vph { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msk-vshown, .msk-vph { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .msk-vph { color: var(--accent); }
 .msk-vmeta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 8px 0 0; font-size: 11px; }
 .msk-vmeta dt { color: var(--faint); }
-.msk-vmeta dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.msk-vmeta dd { margin: 0; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
 .msk-note { margin: 2px 0 0; font-size: 11px; line-height: 1.5; color: var(--faint); }
 
 @container (max-width: 760px) {
@@ -295,7 +295,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .md-thumb { flex: none; width: 32px; height: 32px; border-radius: 9px; background: url(xq_light.jpg) -33px -5px / 98px auto no-repeat var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
 .md-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .md-name { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
-.md-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .md-len { flex: none; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .md-chev { flex: none; color: var(--faint); transition: transform .2s; }
 .md-row[aria-expanded="true"] .md-chev { transform: rotate(90deg); }
@@ -329,7 +329,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .xq-stage [data-k="ledger"] { left: 16px; top: 148px; width: 220px; height: 126px; }
 .xq-llist { margin: 6px 11px 0; display: flex; flex-direction: column; gap: 5px; }
 .xq-lrow { position: relative; margin: 0 -5px; padding: 0 5px; display: flex; flex-direction: column; gap: 2px; border-radius: 7px; opacity: 0; transition: background-color .2s, box-shadow .2s; }
-.xq-lv { padding-left: 1px; font-family: var(--code-font, var(--code)); font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.xq-lv { padding-left: 1px; font-family: var(--code-font, var(--code)); font-size: 11px; line-height: 14px; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; color: var(--fg); }
 :where(html[data-fonts]) .xq-lv { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .xq-lc { align-self: flex-start; }
 .xq-lrow.hot { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -350,7 +350,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .xq-paper { position: absolute; left: 360px; top: 274px; width: 300px; height: 118px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--xq-paper); box-shadow: var(--xq-shadow); transform-origin: 50% 50%; visibility: hidden; }
 .xq-ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 10.5px; white-space: nowrap; color: var(--muted); }
 .xq-ln { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12px; white-space: nowrap; color: var(--fg-2); }
-.xq-k { flex: none; width: 60px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
+.xq-k { flex: none; width: 60px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
 .xq-fn { font-family: var(--code-font, var(--code)); font-size: 11.5px; font-weight: calc(600 + var(--code-shift, 0)); color: var(--fg); }
 :where(html[data-fonts]) .xq-fn { font-style: var(--code-style, inherit); font-stretch: var(--code-stretch, 100%); }
 .xq-arg { font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--muted); }
@@ -432,7 +432,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .rule-import-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
 .rule-import-line { display: flex; gap: 8px; min-width: 0; }
 .rule-import-line b { flex: none; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); }
-.rule-import-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.rule-import-line code { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .word-import-count.err { color: var(--red); overflow-wrap: anywhere; }
 .rule-import .word-import-bar .segs { margin-left: 0; }
 /* All masking settings (maskSetRow in settings.js): the box across the

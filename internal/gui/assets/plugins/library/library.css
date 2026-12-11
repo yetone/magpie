@@ -87,12 +87,12 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 /* one line, cut where it runs out: a check ending adds its tools to it in
    place, and the router sits over the list, so a line more would move
    every server row under the pointer (the whole count is its title) */
-.lib-hub .lib-hubstats { margin-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-hub .lib-hubstats { margin-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 /* the address any other app connects at, under the switch */
 .lib-list .row.lib-hubat { flex-wrap: nowrap; align-items: center; }
 .lib-hubat > .lib-glyph { align-self: center; margin-top: 0; }
 .lib-hubat .who { min-width: 0; }
-.lib-hubat .lib-hubURL { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.lib-hubat .lib-hubURL { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .lib-hubat .lib-hubconnect { flex: none; }
 .lib-list .row.lib-hubnoterow { flex-wrap: nowrap; align-items: center; }
 .lib-hubnoterow > .lib-glyph { align-self: center; margin-top: 0; }
@@ -153,7 +153,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hubnone { margin: 16px 0; text-align: center; color: var(--muted); }
 /* other apps */
 .lib-hubaddr { display: flex; align-items: center; gap: 6px; min-width: 0; height: 36px; padding: 0 6px 0 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
-.lib-hubaddr code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-2); user-select: all; }
+.lib-hubaddr code { flex: 1; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-2); user-select: all; }
 .lib-hubcap { margin: -10px 12px 0; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .lib-hubapp .sub { white-space: normal; text-wrap: pretty; }
 .lib-hubpill { flex: none; height: 24px; padding: 0 11px; border: 0; border-radius: 12px; background: var(--pill); color: var(--fg); font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
@@ -231,7 +231,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-server.off > .lib-glyph, .lib-server.off > .lib-logo, .lib-server.off .name, .lib-server.off .sub { opacity: .55; }
 .lib-server > .lib-switch { align-self: center; margin-left: 8px; }
 .lib-hereline { display: flex; margin-top: 3px; min-width: 0; }
-.lib-hereline > .lib-tag.lib-offhere { cursor: pointer; margin-left: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.lib-hereline > .lib-tag.lib-offhere { cursor: pointer; margin-left: 0; flex: 0 1 auto; max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-tag.lib-offhere:hover { color: var(--fg); }
 .lib-icon.lib-here.on { color: var(--accent); }
 .lib-icon.lib-routedirect.on { color: var(--accent); }
@@ -241,7 +241,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
    them and the row, a fixed height in a long list, lost its name (#257) */
 .lib-src > span { flex: none; white-space: nowrap; }
 .lib-src > .lib-path, .lib-src > .lib-srclink { flex: 0 1 auto; min-width: 0; }
-.lib-srclink { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-srclink { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); text-decoration: none; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-srclink:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 /* kept in ~/.agents/skills: moved into the library on a click (tnt1223) */
 .lib-src > .lib-handover { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: auto; border: 0; background: none; font-size: 11px; color: var(--accent); padding: 0 2px; margin-left: 4px; border-radius: 3px; white-space: nowrap; }
@@ -252,7 +252,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-confirm.lib-muted { color: var(--muted); }
 
 /* a path: shown in the file manager on a click */
-.lib-path { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); padding: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; border-radius: 3px; }
+.lib-path { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); padding: 0; max-width: 100%; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; text-align: left; border-radius: 3px; }
 .lib-path:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 
 /* tags beside a name */
@@ -295,7 +295,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-editor input.lib-startup { max-width: 140px; }
 .lib-signin-err { margin-top: 6px; font-size: 12px; color: var(--red); line-height: 1.45; overflow-wrap: anywhere; }
 .lib-signin-link { display: flex; align-items: center; gap: 4px; margin-top: 5px; min-width: 0; }
-.lib-signin-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px/1.3 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); user-select: all; -webkit-user-select: all; cursor: text; }
+.lib-signin-link code { flex: 1; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px/1.3 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); user-select: all; -webkit-user-select: all; cursor: text; }
 .lib-signin > .note { margin-top: 6px; font-size: 12px; color: var(--fg-2); line-height: 1.45; }
 .lib-signin-callback { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .lib-signin-callback input { flex: 1 1 14em; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12px; }
@@ -514,9 +514,9 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 /* a found skill's or server's tag beside its buttons gives way first, cut
    short (its title says it whole), so Bring in and the trash stay in the
    row at every width (#9015; Hank on Discord) */
-.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+.lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; max-width: 45%; overflow: var(--line-clip, hidden); text-overflow: ellipsis; line-height: 20px; }
 .lib-list > .row:is(.lib-found, .lib-foundserver) > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
-.lib-pick > .lib-tag { flex: 0 1 auto; min-width: 0; max-width: 45%; display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
+.lib-pick > .lib-tag { flex: 0 1 auto; min-width: 0; max-width: 45%; display: block; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-probefoot { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid var(--line-2); flex-wrap: wrap; }
 .lib-probefoot .note { font-size: 12px; color: var(--muted); }
 
@@ -615,7 +615,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-skillbody > :is(.lib-mdview, .lib-md, .lib-text.lib-skilltext) { flex: 1; width: 100%; min-width: 0; height: 100%; max-height: none; min-height: 0; overscroll-behavior: contain; resize: none; }
 .lib-skillfile .ehead { min-width: 0; }
 .lib-filepick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; cursor: pointer; }
-.lib-filepick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-filepick span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-filepick:hover { color: var(--fg); border-color: var(--line-2); }
 .lib-mdview { max-height: min(60vh, 520px); overflow: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); user-select: text; -webkit-user-select: text; }
 .lib-fm { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--line-2); font-size: 12px; line-height: 1.5; }
@@ -640,7 +640,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* a list's heading: its label, and a quiet line of what it does */
 #view-library .row-head { height: auto; min-height: 26px; margin: 18px 0 6px; padding: 0 2px; gap: 12px; }
-#view-library .row-head .note { min-width: 0; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-library .row-head .note { min-width: 0; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 #view-library .row-head .lib-updall { height: 24px; padding: 0 9px; font-size: 12px; }
 /* every skill out of the library at once (#449): red from the start */
 #view-library .row-head .lib-everyrm { color: var(--red); }
@@ -653,7 +653,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-tomarket.on { color: var(--fg); background: var(--pill); }
 .lib-mkthead { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 10px; }
 .lib-mktback { flex: none; white-space: nowrap; }
-.lib-mkttitle { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mkttitle { min-width: 0; font-size: 14px; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-mkthead .pm-pop { flex: none; }
 .lib-mkthead .pm-pop + .pm-pop { margin-left: -4px; }
 .proto-menu.lib-sharemenu .pm-note:empty { display: none; }
@@ -711,20 +711,20 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-icon:not(.mono):not(.skeleton) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); } }
 .mk-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .mk-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); line-height: 1.2; }
-.mk-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-title { min-width: 0; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .mk-name.big { font-size: 15px; }
 .mk-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
-.mk-pub { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-pub { min-width: 0; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .mk-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 6px; border-radius: 5px; background: var(--pill); color: var(--fg-2); font-size: 10.5px; font-family: var(--code-font, var(--code)); }
 :where(html[data-fonts]) .mk-badge { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mk-badge.mk-needs { width: 17px; padding: 0; justify-content: center; }
 /* one of magpie's own whose model or search isn't set up (matrix0487): the badge gives way before the row runs wide */
-.mk-badge.mk-unready { flex: 0 1 auto; min-width: 0; display: block; line-height: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mk-badge.mk-unready { flex: 0 1 auto; min-width: 0; display: block; line-height: 17px; overflow: var(--line-clip, hidden); white-space: nowrap; text-overflow: ellipsis; }
 .mk-official { flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: var(--fg); color: var(--card); }
 .mk-desc { margin: 0; min-height: 2.9em; font-size: 12px; line-height: 1.45; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-desc.wait { background: linear-gradient(90deg, var(--pill) 25%, var(--pill-hover) 45%, var(--pill) 65%); background-size: 240% 100%; animation: skeleton-shift 1.4s ease-in-out infinite; border-radius: 5px; min-height: 0; height: 8px; margin: 6px 20% 10px 0; }
 .mk-foot { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-top: auto; }
-.mk-id { min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-id { min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--faint); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .mk-installs { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mk-add { flex: none; height: 26px; }
 .mk-add.busy { color: var(--muted); }
@@ -740,7 +740,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 @media (hover: hover) and (pointer: fine) { .lib-dl-x:hover { background: var(--pill); color: var(--fg); } }
 .lib-dl-x[hidden] { display: none; }
 .lib-dl.failed { gap: 4px; }
-.lib-dl-err { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-dl-err { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--red); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-dl-again { flex: none; height: 24px; }
 .mk-addslot { flex: none; display: flex; justify-content: flex-end; min-width: 0; }
 .mk-addslot[data-dl="run"] { flex: 0 1 120px; }
@@ -827,7 +827,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-srvwho > :not(.name):not(.lib-health) { grid-column: 1 / -1; }
 .lib-health { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 5px; max-width: 220px; height: 17px; margin-left: 7px; padding: 0 6px; border-radius: 6px;
   font: var(--ui-style, normal) calc(400 + var(--ui-shift, 0)) 11px var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--muted); white-space: nowrap; transition: background .14s var(--ease); }
-.lib-health > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lib-health > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-health[hidden] { display: none; }
 .lib-health:hover { background: var(--pill); }
 .lib-health::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
@@ -867,7 +867,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-projopts .note { font-size: 11px; color: var(--faint); line-height: 1.45; min-width: 0; flex: 1 1 220px; }
 .lib-projopts .lib-projpick { height: 26px; color: var(--fg); }
 .lib-projopts .lib-projinstr-with { max-width: 100%; }
-.lib-projinstr-with > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-projinstr-with > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-projcopy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); cursor: default; }
 .lib-project .lib-projskill { border-top: 1px solid var(--line-2); }
 .lib-projfoot { margin: 0; padding: 8px 12px 10px 49px; border-top: 1px solid var(--line-2); }
@@ -927,7 +927,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .pop.proto-menu.lib-agentmenu { width: min(260px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; }
 .lib-agentmenu .pm-item { align-items: center; }
 .lib-agentmenu .pm-words { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; }
-.lib-agentmenu .pm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-agentmenu .pm-name { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .lib-agentmenu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 /* a project's skills out of view are neither laid out nor painted until they near it */
 .lib-projskill { content-visibility: auto; contain-intrinsic-size: auto 76px; }
@@ -984,7 +984,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pickn.none { font-weight: calc(400 + var(--ui-shift, 0)); color: var(--faint); white-space: normal; }
 .lib-pickbar .lib-updall { height: 24px; padding: 0 9px; font-size: 12px; flex: none; }
 /* one the bar's Remove left (#1852): why, in its line's place */
-.lib-row .sub.lib-pickerr { color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-row .sub.lib-pickerr { color: var(--red); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-subhead > .lib-agents { margin-left: auto; }
 /* One column of chips down the skills (YujunT46308 on X: each row's All
    at another x, the headings' further left). Each hand is as wide as the
@@ -1056,7 +1056,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pldetail .lib-plgroup .lib-plnames { margin-top: 4px; font-size: 12px; }
 .lib-pldetail .lib-plnames, .lib-pldetail .lib-plsource { white-space: normal; overflow-wrap: anywhere; }
 .lib-subagentedit .lib-menu { max-width: 100%; height: 28px; color: var(--fg); }
-.lib-subagentedit .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-subagentedit .lib-menu > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-subagentedit .lib-subagentdescin, .lib-subagentedit .lib-subagentprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
 .lib-subagentedit .lib-subagentprompt { max-height: 40vh; overflow-y: auto; }
 /* its front matter: whose words, then the YAML as written, in code type */
@@ -1172,18 +1172,18 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-memstats { margin-bottom: 12px; }
 .lib-memstats.wait .ms-tiles { opacity: .55; }
 .lib-memstats .ms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 2px 16px; }
-.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-memstats .ms-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 4px 6px 6px; transition: opacity .15s ease; }
 .lib-memstats .ms-tile { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px 10px 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 @media (hover: hover) and (pointer: fine) { .lib-memstats .ms-tile:hover { background: var(--pill); } }
 .lib-memstats .ms-tile:active { transform: scale(.97); }
 .lib-memstats .ms-tile.on { background: var(--accent-soft); }
 .lib-memstats .ms-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.lib-memstats .ms-name { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-name { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-memstats .ms-value { display: flex; align-items: baseline; gap: 3px; margin-top: 3px; color: var(--fg); white-space: nowrap; }
 .lib-memstats .ms-value span { font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; line-height: 1.15; }
 .lib-memstats .ms-value small { font-size: 12px; color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
-.lib-memstats .ms-sub { margin-top: 1px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-sub { margin-top: 1px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-memstats .ms-spark { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 9px; box-shadow: inset 0 -1px 0 var(--line-2); }
 .lib-memstats .ms-spark span { flex: 1 1 0; min-width: 1px; height: 100%; display: flex; align-items: flex-end; }
 .lib-memstats .ms-spark i { display: block; width: 100%; max-width: 10px; margin: 0 auto; border-radius: 1.5px 1.5px 0 0; background: var(--faint); opacity: .55; }
@@ -1238,10 +1238,10 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
 .lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
 .lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
-.lib-membar .lib-menu > span:first-child, .lib-memline .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-membar .lib-menu > span:first-child, .lib-memline .lib-menu > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-mems .lib-mem > .who .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: calc(400 + var(--ui-shift, 0)); }
 .lib-mems .lib-mem.open > .who .name { -webkit-line-clamp: unset; white-space: pre-wrap; }
-.lib-mems .lib-mem > .who .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-mems .lib-mem > .who .sub { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-memdetail { padding-left: 12px; }
 /* Select: a box on each memory, the ones picked tinted, the bar under the list */
 .lib-mems.picking .lib-mem > .chev { display: none; }
@@ -1265,7 +1265,7 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-acct.on { border-color: var(--accent); background: var(--accent-soft); }
 .lib-acct-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .lib-acct.on .lib-acct-pick { cursor: default; }
-.lib-acct-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-acct-name { flex: 1; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .lib-acct-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; transition: background-color .12s ease, border-color .12s ease; }
 .lib-acct.on .lib-acct-dot { background: var(--accent); border-color: var(--accent); }
 .lib-acct .lib-x { margin-right: 4px; }
@@ -1288,7 +1288,7 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-bili-set .lib-bili-growth { width: 96px; font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
 .lib-bili-set .lib-bili-growth:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-bili-set .lib-bili-model { max-width: 40%; }
-.lib-bili-set .lib-bili-model > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-bili-set .lib-bili-model > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-bili-phil { flex-direction: column; align-items: stretch; gap: 6px; }
 .lib-bili-phil .lib-rtk-note { margin: 0; }
 .lib-bili-phil .lib-acts { justify-content: flex-end; }
@@ -1363,14 +1363,14 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-mcpfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line-2); }
 .lib-mcpfig { min-width: 0; padding: 13px 16px 14px; }
 .lib-mcpfig + .lib-mcpfig { box-shadow: inset 1px 0 0 var(--line-2); }
-.lib-mcpfl { font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfl { font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
+.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-mcpfig.bad .lib-mcpfv { color: var(--red); }
-.lib-mcpff { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpff { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 /* the chart: a readout, the bars, three dates under them */
 .lib-mcpchart { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px 12px; }
 .lib-mcpread { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 18px; font-size: 12px; }
-.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-mcpwhat { flex: none; display: inline-flex; gap: 10px; color: var(--fg-2); }
 .lib-mcpwhat .bad { color: var(--red); }
 .lib-mcpplot { position: relative; display: flex; align-items: stretch; gap: 4px; height: 132px; padding-top: 14px; border-bottom: 1px solid var(--line); }
@@ -1418,7 +1418,7 @@ button.row.lib-mcpsrv:focus-visible { outline: 2px solid var(--accent); outline-
 .lib-mcpcalls .lib-mcptools .row.lib-mcptool { min-height: 40px; padding-left: 46px; align-items: flex-start; }
 .lib-mcptool > .lib-mcpc { padding-top: 2px; }
 .lib-mcptool .name { font-size: 12.5px; }
-.lib-mcperr { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--red) 85%, var(--fg)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.lib-mcperr { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--red) 85%, var(--fg)); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; user-select: text; }
 /* what failed: a line a tool and message, its count and when; opened,
    the message in full and the calls that met it */
 button.row.lib-mcpfailrow { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: default; align-items: flex-start; transition: background .14s ease; }
@@ -1468,7 +1468,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 /* skills found in the agents since: one line to take them over (newFoundPart) */
 .lib-list.lib-newfound { margin-bottom: 16px; }
 .lib-list .row.lib-newfound-row { flex-wrap: nowrap; align-items: center; }
-.lib-newfound-row .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-newfound-row .sub { white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-newfound-row > button { flex: none; }
 
 /* The tray panel's newest artifacts (panelart.js), its Artifacts tab:
@@ -1500,7 +1500,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-scankind { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .lib-scanitem.warn .lib-scankind { color: var(--amber); }
 .lib-scanitem.warn .lib-scankind::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.lib-scanat { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); color: var(--muted); background: none; border: 0; padding: 0; text-align: start; }
+.lib-scanat { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); color: var(--muted); background: none; border: 0; padding: 0; text-align: start; }
 button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 @media (hover: hover) and (pointer: fine) { button.lib-scanat:hover { color: var(--fg); text-decoration: underline; } }
 .lib-scantext { display: block; min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.45 var(--code-font, var(--code)); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }

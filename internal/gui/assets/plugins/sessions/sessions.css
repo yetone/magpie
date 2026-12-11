@@ -14,7 +14,7 @@
 .pop.proto-menu.sm-agent-menu { width: min(280px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; background: var(--card); }
 .sm-agent-menu .pm-item { align-items: center; }
 .sm-agent-menu .pm-words { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; }
-.sm-agent-menu .pm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-agent-menu .pm-name { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .sm-agent-menu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 .sm-filter { width: 200px; flex: 0 1 200px; min-width: 110px; }
 .sm-trash-btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
@@ -36,7 +36,7 @@ button.sub.sm-hit { display: block; width: 100%; height: auto; margin: 1px 0 0; 
 button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .sm-else-row > svg, .sm-else-row > img { flex: none; width: 16px; height: 16px; }
 .sm-else-row .who { display: flex; flex-direction: column; min-width: 0; }
-.sm-else-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-else-row .name { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 /* the message a search opened the conversation at, and its words */
 .sess-talk .sess-found { border-radius: 8px; box-shadow: 0 0 0 1px var(--accent-soft); }
 ::highlight(sess-found) { background: var(--accent-soft); color: var(--fg); }
@@ -62,9 +62,9 @@ button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: point
 .row.sm-folder:hover, .row.sm-others-row:hover { background: color-mix(in srgb, var(--pill) 40%, transparent); }
 .sm-fwords { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .sm-fline { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
-.row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
-.sm-latest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
+.row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
+.sm-latest { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .sm-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .sm-when .sm-ago { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .row.sm-folder .note, .row.sm-others-row .note { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -96,7 +96,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 .sess-talk { max-height: min(560px, 70vh); overflow-y: auto; margin-top: 4px; padding: 8px 10px 4px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg); }
 .sm-restore { display: inline-flex; align-items: center; gap: 5px; }
 .sm-ask-list { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--fg); line-height: 1.6; }
-.sm-ask-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-ask-list li { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .sm-ask-list li.more { color: var(--muted); }
 .sm-ask-small { grid-column: 1 / -1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted); }
 /* a field in a session dialog (#1991): its label above it, both across the
@@ -152,7 +152,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 .sm-prov { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--pill); color: var(--muted); font-family: var(--code-font, var(--code)); font-size: 10.5px; line-height: 16px; }
 :where(html[data-fonts]) .sm-prov { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .sm-provider-list li label { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
-.sm-provider-list li .name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-provider-list li .name { min-width: 0; flex: 1; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .sm-provider-list li .note { flex: none; font-size: 11px; color: var(--faint); }
 .sm-provider-list { max-height: min(300px, 45vh); overflow-y: auto; }
 .sm-provider-pick { grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
@@ -204,7 +204,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 .sm-consent-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .sm-consent-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 999px; }
 .sm-consent-row > svg, .sm-consent-row > img { flex: none; width: 14px; height: 14px; }
-.sm-consent-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); }
+.sm-consent-name { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); }
 /* the first ask reads as a question: its words, its agents across the
    whole card, and the buttons under them at its right, so in German or
    Japanese the buttons don't push an agent onto a second line */
@@ -254,7 +254,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 /* a conversation in a sheet of its own: the turns, top and bottom in its head */
 .modal .editor.sess-sheet { height: min(760px, calc(100vh - 80px)); }
 .modal .editor.sess-sheet > .ehead { gap: 4px; }
-.modal .editor.sess-sheet > .ehead b { min-width: 0; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal .editor.sess-sheet > .ehead b { min-width: 0; margin-right: 4px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .modal .editor.sess-sheet > .ebody { display: block; outline: none; }
 .sess-sheet .sess-talk { max-height: none; overflow: visible; margin: 0; padding: 0; border: 0; background: none; }
 /* a turn (usrname1833 on Discord): what the user said and the agent's

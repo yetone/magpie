@@ -74,7 +74,7 @@ const measure = (p) => p.locator("table.led tbody td.where").evaluateAll((tds) =
     const cut = node.scrollWidth > node.clientWidth + 1;
     // an inline-flex box's words are in an anonymous flex item, which
     // text-overflow doesn't reach: no ellipsis is drawn there
-    const ellipsis = ns.textOverflow === "ellipsis" && ns.overflowX === "hidden" && ns.whiteSpace === "nowrap" && !/flex|grid/.test(ns.display);
+    const ellipsis = ns.textOverflow === "ellipsis" && /^(hidden|clip)$/.test(ns.overflowX) && ns.whiteSpace === "nowrap" && !/flex|grid/.test(ns.display);
     // the room the words have, in ems: a letter and the ellipsis need two
     const room = node.clientWidth / parseFloat(ns.fontSize);
     return { text: b.textContent, title: b.title, left: r.left, right: r.right, height: r.height, cut, ellipsis, room };

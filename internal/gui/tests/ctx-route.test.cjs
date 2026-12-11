@@ -59,7 +59,7 @@ const look = (page) => page.evaluate(() => {
   const shown = (e) => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
   const head = q("") || document.querySelector(".rt-ctx .ctx-head"), card = document.querySelector(".rt-ctx .ctx-card");
   const hr = head.getBoundingClientRect(), cr = card.getBoundingClientRect();
-  const past = [...head.querySelectorAll("*")].filter((e) => shown(e) && getComputedStyle(e).overflow !== "hidden" && e.getBoundingClientRect().right > hr.right + 0.5).map((e) => e.className);
+  const past = [...head.querySelectorAll("*")].filter((e) => shown(e) && !/^(hidden|clip)$/.test(getComputedStyle(e).overflowX) && e.getBoundingClientRect().right > hr.right + 0.5).map((e) => e.className);
   return {
     name: q(".ctx-who-n")?.textContent, nameShown: shown(q(".ctx-who-n")), sepShown: shown(q(".ctx-sep")),
     agentIcon: q(".ctx-who .ic")?.dataset.icon, agentIconShown: shown(q(".ctx-who .ic")), agentIconW: q(".ctx-who .ic")?.getBoundingClientRect().width,
