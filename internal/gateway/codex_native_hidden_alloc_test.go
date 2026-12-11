@@ -43,17 +43,21 @@ func TestCodexNativeHiddenCopiesNoCatalog(t *testing.T) {
 		t.Fatalf("Codex's own taken out: %v (want gpt-5-codex alone)", off)
 	}
 	list := uint64(len(provider.Catalog())) * uint64(unsafe.Sizeof(provider.Entry{}))
-	var all uint64
-	const runs = 10
-	for range runs {
+	// TotalAlloc counts every goroutine, and the gateway's tests leave
+	// some running; the least of the rounds is the call's own cost, and
+	// a copied catalog is in every round.
+	var per uint64
+	for i := range 10 {
 		var m0, m1 runtime.MemStats
 		runtime.ReadMemStats(&m0)
 		provider.CodexNativeHidden()
 		runtime.ReadMemStats(&m1)
-		all += m1.TotalAlloc - m0.TotalAlloc
+		if d := m1.TotalAlloc - m0.TotalAlloc; i == 0 || d < per {
+			per = d
+		}
 	}
-	t.Logf("a catalog of %d B: %d B allocated a call", list, all/runs)
-	if per := all / runs; per > list/4 {
+	t.Logf("a catalog of %d B: %d B allocated a call", list, per)
+	if per > list/4 {
 		t.Fatalf("Codex's own taken out of a %d B catalog allocated %d B a call: the catalog is copied", list, per)
 	}
 }
