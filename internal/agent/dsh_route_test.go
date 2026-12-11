@@ -14,6 +14,15 @@ import (
 
 func dshRouteHome(t *testing.T) (home, dir, web string) {
 	t.Helper()
+	home, dir, web = dshHandHome(t)
+	// set up by magpie: its rounds keep only a dsh it set up
+	record("dsh", "model", magpieID+"/deepseek/flash")
+	return home, dir, web
+}
+
+// dshHandHome is dshRouteHome with dsh never set up by magpie.
+func dshHandHome(t *testing.T) (home, dir, web string) {
+	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

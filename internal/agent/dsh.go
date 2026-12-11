@@ -3653,6 +3653,12 @@ func (r *dshRounds) once() string {
 	if r.done && key == r.last {
 		return ""
 	}
+	if dshHandWired(list) {
+		// nothing here is magpie's to keep: kept as read, the round is
+		// done again once a file changes (a Connect writes them)
+		r.last, r.done = key, true
+		return ""
+	}
 	if models == nil {
 		models = dshAsked(dir, magpieModels(list))
 	}
@@ -3665,6 +3671,23 @@ func (r *dshRounds) once() string {
 		dshKeepRound(dir, list, key)
 	}
 	return trouble
+}
+
+// dshHandWired reports whether the agent whose dsh home a round keeps
+// (dsh, or DS Bot by its list) is one magpie never set up (handWired), as
+// the catalog sync asks before it writes there. A provider the user added
+// by hand in dsh's Models page and named magpie reads as magpie's route,
+// and the round wrote magpie's over it every 30 seconds: its models
+// replaced with magpie's whole list, and its apiKeyEnv, MAGPIE_API_KEY
+// as dsh names the key typed for that route, with magpie's own key name
+// (Howard on Discord: 获取模型列表之后 cordis.patch.yml 会被修改).
+func dshHandWired(list string) bool {
+	home, _ := homes()
+	a := dsh(home)
+	if list == dsbotID {
+		a = dsbot(home)
+	}
+	return a.handWired()
 }
 
 // dshWiredWith is a round's work, with the models it writes the route from.
