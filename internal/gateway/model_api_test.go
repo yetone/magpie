@@ -177,8 +177,9 @@ data: {"type":"response.completed","response":{"id":"r","object":"response","sta
 // 详细配置里还是只能限定 chat 和 anthropic): with Gemini picked for a model,
 // a chat, a Messages and a Gemini client's request for it each go to
 // models/{model}:streamGenerateContent under the Gemini URL, with the key
-// in x-goog-api-key, and chat completions and Messages are never tried;
-// the provider's other model stays on chat.
+// in x-goog-api-key and, the URL being a relay's, the model in the body
+// too (#9764), and chat completions and Messages are never tried; the
+// provider's other model stays on chat.
 func TestModelAPIGemini(t *testing.T) {
 	var mu sync.Mutex
 	var hits []string
@@ -219,7 +220,7 @@ func TestModelAPIGemini(t *testing.T) {
 	}
 	gw := httptest.NewServer(New().Handler())
 	defer gw.Close()
-	const toGemini = "/v1beta/models/gm:streamGenerateContent?alt=sse  k-1"
+	const toGemini = "/v1beta/models/gm:streamGenerateContent?alt=sse gm k-1"
 	for _, c := range []struct{ path, body, want, hit string }{
 		{"/v1/chat/completions", `{"model":"relay/gm","stream":true,"messages":[{"role":"user","content":"hi there"}]}`, "gemini", toGemini},
 		{"/v1/chat/completions", `{"model":"relay/gm","messages":[{"role":"user","content":"hi there"}]}`, "from gemini", toGemini},

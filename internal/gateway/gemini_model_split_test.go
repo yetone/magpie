@@ -15,13 +15,16 @@ import (
 // splitRelay is a gateway that lists its models as "<provider>/<model>"
 // but serves its Gemini API at /models/<model> alone, the provider named
 // in X-Model-Provider-Id; asked by the whole name it answers 401
-// (bestforestdz on X). It records each request's URI and header.
+// (bestforestdz on X). It records each request's URI and header. A 401
+// to the key in x-goog-api-key is asked once more with it as a Bearer
+// token (#9764), which this relay refuses too; that ask isn't recorded.
 type splitRelay struct {
-	mu    sync.Mutex
-	uris  []string
-	provs []string
-	has   []bool
-	srv   *httptest.Server
+	mu     sync.Mutex
+	uris   []string
+	provs  []string
+	has    []bool
+	bearer []string // the URIs asked again as a Bearer token
+	srv    *httptest.Server
 }
 
 func newSplitRelay(t *testing.T, want string) *splitRelay {
@@ -32,6 +35,13 @@ func newSplitRelay(t *testing.T, want string) *splitRelay {
 	sr.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		_, has := r.Header["X-Model-Provider-Id"]
+		if r.Header.Get("Authorization") != "" {
+			sr.mu.Lock()
+			sr.bearer = append(sr.bearer, r.RequestURI)
+			sr.mu.Unlock()
+			http.Error(w, `{"error":{"code":401,"message":"model not found for this key"}}`, http.StatusUnauthorized)
+			return
+		}
 		sr.mu.Lock()
 		sr.uris = append(sr.uris, r.RequestURI)
 		sr.provs = append(sr.provs, r.Header.Get("X-Model-Provider-Id"))
@@ -110,6 +120,11 @@ func TestGeminiModelSplitByAModelsHeader(t *testing.T) {
 	}
 	if provs[0] != "google" || has[1] {
 		t.Errorf("X-Model-Provider-Id %q, sent on the other model %v", provs, has)
+	}
+	sr.mu.Lock()
+	defer sr.mu.Unlock()
+	if len(sr.bearer) != 1 || sr.bearer[0] != want[1] {
+		t.Errorf("asked again as a Bearer token %v, want the refused %s alone", sr.bearer, want[1])
 	}
 }
 

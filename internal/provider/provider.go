@@ -112,7 +112,9 @@ type Provider struct {
 	// Gemini is the base of Google's Gemini API, or of one that answers as
 	// it does (…/v1beta): models/{model}:streamGenerateContent is asked
 	// under it, with the key in x-goog-api-key, and models under it lists
-	// them (#1346).
+	// them (#1346). A relay's, at a host that isn't Google's, is given the
+	// model in the body too and the key as a Bearer token when it refuses
+	// x-goog-api-key (GeminiRelay, gemini_relay.go, #9764).
 	Gemini string `json:"gemini,omitempty"`
 	// GeminiFilled is that magpie filled Gemini in once, for a provider
 	// at AI Studio's OpenAI-compatible URL (aiStudioNative): a Gemini URL

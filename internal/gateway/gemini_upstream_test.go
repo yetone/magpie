@@ -14,8 +14,9 @@ import (
 // A custom provider's Gemini API (#1346, NagaseMinato), behind a relay's
 // path prefix: each client's request, streamed or not, goes to
 // models/{model}:streamGenerateContent?alt=sse under the base, with the
-// key in x-goog-api-key and no model in the body, and the client is
-// answered in its own API.
+// key in x-goog-api-key (which this relay takes) and the model in the
+// body too, as a relay's is given it (#9764), and the client is answered
+// in its own API.
 func TestCustomGeminiUpstream(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -53,7 +54,7 @@ func TestCustomGeminiUpstream(t *testing.T) {
 		if g.key != "AIza-test" || g.auth != "" {
 			t.Errorf("%s: signed key=%q auth=%q", what, g.key, g.auth)
 		}
-		if gjson.GetBytes(g.body, "model").Exists() || gjson.GetBytes(g.body, "stream").Exists() {
+		if gjson.GetBytes(g.body, "model").String() != "gemini-2.5-pro" || gjson.GetBytes(g.body, "stream").Exists() {
 			t.Errorf("%s: body %s", what, g.body)
 		}
 		if !strings.Contains(gjson.GetBytes(g.body, "contents").Raw, "hi there") {

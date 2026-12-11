@@ -477,6 +477,11 @@ func tinyBody(q Provider, proto Protocol, model string) (url, body string) {
 			// Factory's generate route. droid sends no stream field.
 			return q.Base(Gemini) + "/generate", fmt.Sprintf(`{"model":%q,"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model)
 		}
+		if q.GeminiRelay() {
+			// a relay's, which may need the model in the body too, as the
+			// gateway sends it (gemini_relay.go, #9764)
+			return q.Base(Gemini) + GeminiPath(model, false), fmt.Sprintf(`{"model":%q,"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":16}}`, model)
+		}
 		return q.Base(Gemini) + GeminiPath(model, false), `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":16}}`
 	}
 	return "", ""
@@ -1426,6 +1431,11 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	if err == nil && proto == Anthropic {
 		// a vendor that takes one of the two key headers alone
 		res, err = RetryOneAuth(p, req, res, send)
+	}
+	if err == nil && proto == Gemini {
+		// a relay's Gemini API that takes the key as a Bearer token alone
+		// (gemini_relay.go, #9764)
+		res, err = RetryGeminiBearer(p, req, res, send)
 	}
 	if err == nil && proto == Chat {
 		// a GLM Coding Plan's key at Zhipu's pay-as-you-go endpoint

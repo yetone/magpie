@@ -265,6 +265,12 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	for k, v := range AuthHeaders(p, proto) {
 		req.Header.Set(k, v)
 	}
+	if proto == Gemini && p.Key != "" && p.geminiBearerAt(req.URL) {
+		// a relay's Gemini API that took the key as a Bearer token alone
+		// after refusing it in x-goog-api-key (gemini_relay.go, #9764)
+		req.Header.Del("x-goog-api-key")
+		req.Header.Set("Authorization", "Bearer "+p.Key)
+	}
 	// The user's own headers ride on plain key+URL providers, after auth so
 	// they can override a default when a gateway insists on a private scheme.
 	// Written with the name as the user typed it — some gateways match

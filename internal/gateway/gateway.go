@@ -8271,7 +8271,14 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// (#3172); before the user's own fields, which may name one
 		body = withoutAccessPrograms(body)
 	}
-	if to == provider.Gemini && !p.FactoryGemini() {
+	if to == provider.Gemini && p.GeminiRelay() {
+		// a relay's Gemini API is given the model the path names in the
+		// body too: GMI's answered a body naming none "400 Missing model"
+		// (provider/gemini_relay.go, #9764)
+		if m := provider.GeminiPathModel(path); m != "" {
+			body = withFields(body, map[string]any{"model": m})
+		}
+	} else if to == provider.Gemini && !p.FactoryGemini() {
 		// the model is in a Gemini API's and Vertex AI's path
 		// (upstreamPath), as Google's own SDK asks it; Factory's generate
 		// route reads it from the body
@@ -8678,6 +8685,12 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// a vendor that takes the key in x-api-key or Authorization
 		// alone, refusing both (Aloha on Discord): asked again with one
 		res, err = provider.RetryOneAuth(p, req, res, again)
+	}
+	if err == nil && to == provider.Gemini {
+		// a relay's Gemini API that refuses the key in x-goog-api-key
+		// and takes it as a Bearer token (GMI's "401 missing_token",
+		// #9764): asked again with that
+		res, err = provider.RetryGeminiBearer(p, req, res, again)
 	}
 	if err == nil && to == provider.Chat {
 		// a GLM Coding Plan's key at Zhipu's or Z.ai's pay-as-you-go

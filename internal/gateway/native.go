@@ -456,6 +456,11 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		return
 	}
 	res, err := p.Do(s.client, req)
+	if err == nil && proto == provider.Gemini {
+		// a relay's Gemini API that takes the key as a Bearer token alone
+		// (provider/gemini_relay.go, #9764)
+		res, err = provider.RetryGeminiBearer(p, req, res, func(q *http.Request) (*http.Response, error) { return p.Do(s.client, q) })
+	}
 	if err != nil {
 		fail(http.StatusBadGateway, fmt.Sprintf("%s didn't answer: %v", p.Name, err))
 		return
