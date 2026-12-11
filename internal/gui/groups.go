@@ -557,14 +557,19 @@ func groupsState() groupsJSON {
 	// Drawers less those unticked in its editor, but one a group names
 	// already, so its card still reads it. draws: every one, an unticked
 	// one included, which draws all the same
-	draws := map[string]provider.Provider{}
-	for _, p := range provider.All() {
+	// draws holds each provider by address: held by value, a provider was
+	// copied to the heap for each of its image models, 5 MB of what 16 GUI
+	// polls allocated in a sandbox
+	draws := map[string]*provider.Provider{}
+	ps := provider.All()
+	for i := range ps {
+		p := ps[i]
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
 		for _, m := range gateway.Drawers(p) {
 			ref := p.ID + "/" + m.ID
-			draws[ref] = p
+			draws[ref] = &ps[i]
 			if chat[ref] || p.DrawerHidden(m.ID) && !named[ref] {
 				continue
 			}
@@ -678,7 +683,8 @@ func groupsState() groupsJSON {
 				}
 				m.Makes = provider.MakesOnly(p, model, outputs)
 				gj.Ready = gj.Ready || !g.IsOff(id)
-			} else if p, ok := draws[of]; ok && effort == "" {
+			} else if drawn, ok := draws[of]; ok && effort == "" {
+				p := *drawn
 				// an image model its provider's picks leave out: the group
 				// draws on it (gateway.drawingMembers)
 				_, who := onOf(p)

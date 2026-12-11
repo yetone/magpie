@@ -23,6 +23,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
@@ -1544,17 +1546,37 @@ func lookIn(all []Provider, id string) *Provider {
 	if i := slices.IndexFunc(all, func(p Provider) bool { return p.ID == q }); i >= 0 {
 		return &all[i]
 	}
-	for _, p := range all {
-		if strings.ToLower(p.Name) == q {
+	// by index, and copied only when found: ranged by value and returned
+	// by address, every provider looked at was copied to the heap, some
+	// 8 MB of what 16 GUI polls allocated in a sandbox
+	for i := range all {
+		if lowerIs(all[i].Name, q) {
+			p := all[i]
 			return &p
 		}
 	}
-	for _, p := range all {
-		if slices.Contains(p.Was, q) {
+	for i := range all {
+		if slices.Contains(all[i].Was, q) {
+			p := all[i]
 			return &p
 		}
 	}
 	return nil
+}
+
+// lowerIs is strings.ToLower(s) == lower without making the lowered
+// string, which lookIn made for every provider it looked at by name. Each
+// of s's runes lowered as ToLower lowers it (an invalid byte read as
+// U+FFFD, as ToLower writes it) is the next rune of lower.
+func lowerIs(s, lower string) bool {
+	for _, r := range s {
+		got, n := utf8.DecodeRuneInString(lower)
+		if n == 0 || got == utf8.RuneError && n == 1 || got != unicode.ToLower(r) {
+			return false
+		}
+		lower = lower[n:]
+	}
+	return lower == ""
 }
 
 // readElsewhere says, for a provider not found, that this magpie reads its
