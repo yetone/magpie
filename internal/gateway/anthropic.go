@@ -45,8 +45,8 @@ type aBlock struct {
 	Signature string `json:"signature,omitempty"`
 	// a prompt-cache breakpoint: the prompt up to here is cached
 	CacheControl map[string]string `json:"cache_control,omitempty"`
-	// sealed: a redacted_thinking block as Anthropic wrote it, which goes
-	// back as it came (Part.Sealed, #1445)
+	// sealed: a redacted_thinking or ServerBlock as the upstream wrote it,
+	// which goes back as it came (Part.Sealed, #1445, #9689)
 	sealed json.RawMessage
 }
 
@@ -1772,9 +1772,15 @@ func pairToolBlocks(msgs []aMessage) []aMessage {
 }
 
 // blocksCallsLast is callsLast for a built message's blocks: the ones
-// after its first call that are neither a call nor thinking go before
-// that call, an empty text block left out; blocks with none such come
-// back as they are.
+// after its first call that are neither a call, thinking, nor a sealed
+// server block (ServerBlock) go before that call, an empty text block
+// left out; blocks with none such come back as they are. Keeping sealed
+// server blocks in place preserves DeepSeek's parallel search+tool_use
+// segment order (e.g. [thinking, text, server_tool_use, tool_use,
+// web_search_tool_result]) so DeepSeek does not treat a tool_use after
+// web_search_tool_result as a new segment missing thinking (#9689). Only
+// DeepSeek's own Anthropic API sets Request.serverBlocks, so other
+// upstreams never carry sealed non-thinking blocks and stay unchanged.
 func blocksCallsLast(blocks []aBlock) []aBlock {
 	var head, calls []aBlock
 	called, moved := false, false
@@ -1785,7 +1791,7 @@ func blocksCallsLast(blocks []aBlock) []aBlock {
 			calls = append(calls, b)
 		case !called:
 			head = append(head, b)
-		case b.Type == "thinking" || b.Type == "redacted_thinking":
+		case b.Type == "thinking" || b.Type == "redacted_thinking" || len(b.sealed) > 0:
 			calls = append(calls, b)
 		default:
 			moved = true

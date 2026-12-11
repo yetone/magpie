@@ -4129,6 +4129,13 @@ DeepSeek's own capabilities:
   `anthropicBody` leaves `ServerBlock` parts out for any other vendor or
   relay speaking Messages, Anthropic's own API included, whose next round
   is the request it was before #9689 (`TestServerBlocksGoBackToDeepSeekOnly`).
+  `blocksCallsLast` keeps sealed `ServerBlock` items in place alongside
+  `thinking` so DeepSeek's parallel `server_tool_use` + `tool_use` +
+  `web_search_tool_result` segments stay in order instead of moving the
+  server result ahead of `tool_use` (which DeepSeek refuses with 400
+  missing thinking on round 2), while still moving trailing `text` before
+  `tool_use` (`TestDeepSeekFetchParallelServerBlockOrder`,
+  `TestBlocksCallsLastServerBlocksAndOtherUpstreams`).
   No encoder draws a `KServerBlock` (`shownTo`,
   `TestShownToIsWhatEncodersDraw`).
 - **Upgrading.** Before the switch, `settings.SearchFetch` was what turned
