@@ -1018,10 +1018,11 @@ func parallel(n, per int, one func(i int)) {
 }
 
 // ccFiles are the session files of an agent that keeps them as Claude Code
-// does, under its folder's projects/: a session's own <id>.jsonl in its
-// project's folder, its subagents' in <id>/subagents/, and the agents of
-// its workflows (ultracode) in <id>/subagents/workflows/<run>/agent-*.jsonl
-// — beside each run's journal.jsonl, which isn't a transcript.
+// does, under its folder's projects/, at any depth (eachCCFile): a
+// session's own <id>.jsonl, its subagents' in <id>/subagents/, and the
+// agents filed deeper there, as its workflows' (ultracode) in
+// <id>/subagents/workflows/<run>/agent-*.jsonl — beside each run's
+// journal.jsonl, which isn't a transcript.
 func ccFiles(agent, dir string) []file {
 	if !Reads(agent) {
 		return nil
@@ -1127,45 +1128,13 @@ func listCCFiles(agent, dir string) []file {
 			ccListed.Store(dir, names.names())
 		}
 	}()
+	each := func(dir, name, sid string, main bool) {
+		path, key := names.of(dir, name, agent, sid)
+		out = append(out, file{agent: agent, key: key, path: path, main: main})
+	}
 	for _, project := range readDirectory(projects) {
-		if !dirent.IsFolder(projects, project) {
-			continue
-		}
-		root := filepath.Join(projects, project.Name())
-		for _, e := range readDirectory(root) {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
-				if bridged(agent, strings.TrimSuffix(e.Name(), ".jsonl")) {
-					continue
-				}
-				path, key := names.of(root, e.Name(), agent, strings.TrimSuffix(e.Name(), ".jsonl"))
-				f := file{agent: agent, key: key, path: path, main: true}
-				out = append(out, f)
-			} else if dirent.IsFolder(root, e) && !bridged(agent, e.Name()) {
-				path := filepath.Join(root, e.Name())
-				subs := filepath.Join(path, "subagents")
-				for _, sub := range readDirectory(subs) {
-					if sub.IsDir() || !strings.HasSuffix(sub.Name(), ".jsonl") {
-						continue
-					}
-					path, key := names.of(subs, sub.Name(), agent, e.Name())
-					f := file{agent: agent, key: key, path: path}
-					out = append(out, f)
-				}
-				for _, run := range readDirectory(filepath.Join(subs, "workflows")) {
-					if !dirent.IsFolder(filepath.Join(subs, "workflows"), run) {
-						continue
-					}
-					dir := filepath.Join(subs, "workflows", run.Name())
-					for _, sub := range readDirectory(dir) {
-						if sub.IsDir() || !strings.HasPrefix(sub.Name(), "agent-") || !strings.HasSuffix(sub.Name(), ".jsonl") {
-							continue
-						}
-						path, key := names.of(dir, sub.Name(), agent, e.Name())
-						f := file{agent: agent, key: key, path: path}
-						out = append(out, f)
-					}
-				}
-			}
+		if dirent.IsFolder(projects, project) {
+			eachCCFile(agent, filepath.Join(projects, project.Name()), everySession, each)
 		}
 	}
 	same := sameFiles{last: keptFiles(key)}

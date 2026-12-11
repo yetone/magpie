@@ -3,7 +3,6 @@ package sessions
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/provider"
@@ -113,28 +112,19 @@ func claudeOwnFiles(id string) (mains, own []file) {
 		orcas := i >= theirs
 		projects := filepath.Join(dir, "projects")
 		var here, mine []file
-		for _, project := range readDirectory(projects) {
-			if !dirent.IsFolder(projects, project) {
-				continue
-			}
-			root := filepath.Join(projects, project.Name())
-			for _, e := range readDirectory(root) {
-				name := e.Name()
-				if e.IsDir() || !strings.HasSuffix(name, ".jsonl") {
-					continue
-				}
-				sid := strings.TrimSuffix(name, ".jsonl")
-				if bridged("claude", sid) {
-					continue
-				}
-				f := file{agent: "claude", key: "claude:" + sid, path: filepath.Join(root, name), main: true, readOnly: orcas}
+		subs := func(sid string) bool { return len(own) == 0 && sid == id }
+		each := func(dir, name, sid string, main bool) {
+			f := file{agent: "claude", key: "claude:" + sid, path: filepath.Join(dir, name), main: main, readOnly: main && orcas}
+			if main {
 				here = append(here, f)
-				if sid == id {
-					mine = append(mine, f)
-				}
 			}
-			if len(own) == 0 {
-				mine = append(mine, ccSubagentFiles(root, id)...)
+			if sid == id {
+				mine = append(mine, f)
+			}
+		}
+		for _, project := range readDirectory(projects) {
+			if dirent.IsFolder(projects, project) {
+				eachCCFile("claude", filepath.Join(projects, project.Name()), subs, each)
 			}
 		}
 		here = statFiles(here, true)
@@ -152,33 +142,4 @@ func claudeOwnFiles(id string) (mains, own []file) {
 		}
 	}
 	return mains, own
-}
-
-// ccSubagentFiles are the subagents' files of session id in the project
-// folder root, as listCCFiles lists them: <id>/subagents/*.jsonl, and its
-// workflows' agents, <id>/subagents/workflows/<run>/agent-*.jsonl.
-func ccSubagentFiles(root, id string) []file {
-	key := "claude:" + id
-	subs := filepath.Join(root, id, "subagents")
-	var out []file
-	for _, sub := range readDirectory(subs) {
-		if sub.IsDir() || !strings.HasSuffix(sub.Name(), ".jsonl") {
-			continue
-		}
-		out = append(out, file{agent: "claude", key: key, path: filepath.Join(subs, sub.Name())})
-	}
-	flows := filepath.Join(subs, "workflows")
-	for _, run := range readDirectory(flows) {
-		if !dirent.IsFolder(flows, run) {
-			continue
-		}
-		dir := filepath.Join(flows, run.Name())
-		for _, sub := range readDirectory(dir) {
-			if sub.IsDir() || !strings.HasPrefix(sub.Name(), "agent-") || !strings.HasSuffix(sub.Name(), ".jsonl") {
-				continue
-			}
-			out = append(out, file{agent: "claude", key: key, path: filepath.Join(dir, sub.Name())})
-		}
-	}
-	return out
 }

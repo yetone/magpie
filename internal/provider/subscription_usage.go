@@ -1024,24 +1024,76 @@ var claudeUsageWait = func() time.Duration {
 }
 
 // claudeUsedSince says whether Claude Code was used since t: one of its
-// sessions (a .jsonl in a project's folder under its projects/) was written
-// to since. A var so tests can say.
+// sessions (a .jsonl in a project's folder under its projects/, or in a
+// folder of the user's below it, or a subagent's of a session written to
+// lately) was written to since. A var so tests can say.
 var claudeUsedSince = func(t time.Time) bool {
 	projects := filepath.Join(filepath.Dir(claudeCredentialsPath()), "projects")
 	dirs, _ := os.ReadDir(projects)
 	for _, d := range dirs {
-		root := filepath.Join(projects, d.Name())
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			continue
+		if claudeFolder(projects, d) && claudeWrittenSince(filepath.Join(projects, d.Name()), t, 0) {
+			return true
 		}
-		files, _ := os.ReadDir(root)
-		for _, f := range files {
-			if !strings.HasSuffix(f.Name(), ".jsonl") {
+	}
+	return false
+}
+
+// claudeWrittenSince says whether a session in dir, a project's folder or
+// one below it, or a subagent of a session there written to lately, was
+// written to since t.
+func claudeWrittenSince(dir string, t time.Time, depth int) bool {
+	files, _ := os.ReadDir(dir)
+	var folders []os.DirEntry
+	mod := map[string]time.Time{}
+	for _, f := range files {
+		name := f.Name()
+		if strings.HasSuffix(name, ".jsonl") && !f.IsDir() {
+			fi, err := f.Info()
+			if err != nil {
+				continue
+			}
+			if fi.ModTime().After(t) {
+				return true
+			}
+			mod[strings.TrimSuffix(name, ".jsonl")] = fi.ModTime()
+		} else if name != "tool-results" && claudeFolder(dir, f) {
+			folders = append(folders, f)
+		}
+	}
+	recent := t.Add(-claudeSubagentsRecent)
+	for _, f := range folders {
+		name, path := f.Name(), filepath.Join(dir, f.Name())
+		if m, ok := mod[name]; ok || claudeSessionID(name) {
+			if ok && m.After(recent) && claudeSubagentWrittenSince(filepath.Join(path, "subagents"), t, 0) {
+				return true
+			}
+		} else if name == "subagents" && depth > 0 {
+			if claudeSubagentWrittenSince(path, t, 0) {
+				return true
+			}
+		} else if depth < claudeTreeDepth && claudeWrittenSince(path, t, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeSubagentWrittenSince says whether a subagent's file in dir, a
+// session's subagents/ (depth 0) or a folder below it, was written to
+// since t.
+func claudeSubagentWrittenSince(dir string, t time.Time, depth int) bool {
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		name := f.Name()
+		if !f.IsDir() && strings.HasSuffix(name, ".jsonl") {
+			if depth > 0 && !strings.HasPrefix(name, "agent-") {
 				continue
 			}
 			if fi, err := f.Info(); err == nil && fi.ModTime().After(t) {
 				return true
 			}
+		} else if depth < claudeTreeDepth && claudeFolder(dir, f) && claudeSubagentWrittenSince(filepath.Join(dir, name), t, depth+1) {
+			return true
 		}
 	}
 	return false

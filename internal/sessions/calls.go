@@ -641,27 +641,23 @@ func cxMarksOf(b []byte) (m cxMarks) {
 }
 
 // sessionOfPath is the session a Claude Code file belongs to by its name:
-// <id>.jsonl, <id>/subagents/<agent>.jsonl, or a workflow's
-// <id>/subagents/workflows/<run>/<agent>.jsonl.
+// <id>.jsonl, or a subagent's file at any depth in <id>/subagents/, as a
+// workflow's <id>/subagents/workflows/<run>/<agent>.jsonl.
 func sessionOfPath(p string) string {
-	d := filepath.Dir(p)
-	if w := filepath.Dir(d); filepath.Base(w) == "workflows" && filepath.Base(filepath.Dir(w)) == "subagents" {
-		return filepath.Base(filepath.Dir(filepath.Dir(w)))
-	}
-	if filepath.Base(d) == "subagents" {
-		return filepath.Base(filepath.Dir(d))
+	if sid, ok := ccSubagentSession(p); ok {
+		return sid
 	}
 	return strings.TrimSuffix(filepath.Base(p), ".jsonl")
 }
 
 // SubagentOf is the subagent a Claude Code file is the conversation of, by
-// its name: <agent> of <id>/subagents/agent-<agent>.jsonl or a workflow's
-// <id>/subagents/workflows/<run>/agent-<agent>.jsonl — the agentId its
-// lines carry, and the x-claude-code-agent-id Claude Code sends the
-// gateway for it. "" for a session's own file, and any other agent's.
+// its name: <agent> of <id>/subagents/agent-<agent>.jsonl, at any depth in
+// subagents/ (a workflow's <id>/subagents/workflows/<run>/agent-<agent>.jsonl)
+// — the agentId its lines carry, and the x-claude-code-agent-id Claude Code
+// sends the gateway for it. "" for a session's own file, and any other
+// agent's.
 func SubagentOf(p string) string {
-	d := filepath.Dir(p)
-	if filepath.Base(d) != "subagents" && (filepath.Base(filepath.Dir(d)) != "workflows" || filepath.Base(filepath.Dir(filepath.Dir(d))) != "subagents") {
+	if _, ok := ccSubagentSession(p); !ok {
 		return ""
 	}
 	name := strings.TrimSuffix(filepath.Base(p), ".jsonl")

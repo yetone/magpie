@@ -85,13 +85,61 @@ var claudeTranscripts struct {
 	off     map[string]*claudeSessionAt // by session path
 	path    []byte                      // room for the path of the session looked up
 	line    []byte                      // room for a line longer than the reader's
+	folders []string                    // room for the folders of the projects being read
+	scanned int64                       // when the last scan began, unix nanoseconds
 }
 
-// claudeSessionAt is how far a session was read, and the scan that last found
-// it.
+// claudeSessionAt is how far a session was read, when it was last written
+// to (unix nanoseconds), and the scan that last found it.
 type claudeSessionAt struct {
 	at  int64
+	mod int64
 	gen uint32
+}
+
+// claudeSubagentsRecent is how lately a session must have been written to
+// for the scan to read its subagents: an agent runs while its session
+// waits on it, the session's file not written to.
+const claudeSubagentsRecent = 12 * time.Hour
+
+// claudeTreeDepth is how many folders deep a project's folder, and a
+// session's subagents/, are read: a folder linked into itself is read no
+// deeper.
+const claudeTreeDepth = 8
+
+// claudeSessionID says whether s is shaped as Claude Code's session ids
+// are: a UUID, 8-4-4-4-12 hex digits.
+func claudeSessionID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// claudeFolder says whether e, an entry of dir, is a folder or a link to
+// one.
+func claudeFolder(dir string, e os.DirEntry) bool {
+	if e.IsDir() {
+		return true
+	}
+	if e.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && fi.IsDir()
 }
 
 // claudeScanTail is the most of one session read by one scan: a refusal is
@@ -104,7 +152,8 @@ const claudeScanTail = 1 << 20
 const claudeLineKept = 64 << 10
 
 // scanClaudeLimits reads what Claude Code wrote to its sessions (each
-// project's *.jsonl) since the last scan and keeps the time of the latest
+// project's *.jsonl, those in folders of the user's below it, and the
+// subagents' of a session written to lately) since the last scan and keeps the time of the latest
 // rate_limit refusal in claudeLimitHit. The first scan only marks where the
 // sessions end: what was refused before magpie looked is the startup
 // read's to tell. Its cost is a listing of each project and a read of what
@@ -121,18 +170,27 @@ func scanClaudeLimits() {
 		c.off = map[string]*claudeSessionAt{}
 	}
 	c.gen++
+	now := time.Now().UnixNano()
 	found := 0
-	session := func(root, name string, size int64) {
+	// below is a file found below a project's own sessions (a subagent's,
+	// a session in a folder of the user's): one not written since the last
+	// scan, when found first, is read from its end, as the first scan's
+	// are, as a session gone quiet the subagents of are no longer looked
+	// for and are found again when it is written to.
+	session := func(root, name string, size, mod int64, below bool) {
 		c.path = append(append(append(c.path[:0], root...), filepath.Separator), name...)
 		r := c.off[string(c.path)]
 		if r == nil {
 			r = &claudeSessionAt{at: -1}
+			if below && mod <= c.scanned {
+				r.at = size
+			}
 			c.off[string(c.path)] = r
 		}
 		if r.gen == c.gen {
 			return // found again, read again after a listing that failed
 		}
-		r.gen = c.gen
+		r.gen, r.mod = c.gen, mod
 		found++
 		switch {
 		case !c.started:
@@ -142,9 +200,58 @@ func scanClaudeLimits() {
 			r.at = scanClaudeSession(string(c.path), max(r.at, 0), size, &c.line)
 		}
 	}
-	project := func(root string) {
-		if dirent.Each(root, func(name string, s dirent.Stat) bool {
-			if s.Mode&fs.ModeDir != 0 || !strings.HasSuffix(name, ".jsonl") {
+	// subagents reads a session's subagents/ folder dir (depth 0) and the
+	// folders below it, as sessions.eachCCFile lists them: any .jsonl in
+	// it, an agent's agent-*.jsonl below.
+	var subagents func(dir string, depth int)
+	subagents = func(dir string, depth int) {
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			name := f.Name()
+			if !f.IsDir() && strings.HasSuffix(name, ".jsonl") {
+				if depth == 0 || strings.HasPrefix(name, "agent-") {
+					if fi, err := f.Info(); err == nil {
+						session(dir, name, fi.Size(), fi.ModTime().UnixNano(), true)
+					}
+				}
+			} else if depth < claudeTreeDepth && claudeFolder(dir, f) {
+				subagents(filepath.Join(dir, name), depth+1)
+			}
+		}
+	}
+	// a folder in a project's is a session's (its subagents and tool
+	// results), read only while the session is written to, or one of the
+	// user's own, read as a project is. Which, is told after the listing:
+	// the names of the folders that may need reading are kept in folders,
+	// a session's alone when it was written to lately, so a scan of
+	// sessions gone quiet makes nothing for them.
+	recent := time.Now().Add(-claudeSubagentsRecent).UnixNano()
+	var project func(root string, depth int)
+	project = func(root string, depth int) {
+		mark := len(c.folders)
+		folder := func(name string) {
+			if name == "tool-results" {
+				return
+			}
+			if claudeSessionID(name) {
+				c.path = append(append(append(append(c.path[:0], root...), filepath.Separator), name...), ".jsonl"...)
+				if r := c.off[string(c.path)]; r == nil || r.mod < recent {
+					return
+				}
+			}
+			c.folders = append(c.folders, strings.Clone(name)) // name is the listing's
+		}
+		if !dirent.Each(root, func(name string, s dirent.Stat) bool {
+			if s.Mode&fs.ModeDir != 0 {
+				folder(name)
+				return true
+			}
+			if !strings.HasSuffix(name, ".jsonl") {
+				if s.Mode&fs.ModeSymlink != 0 {
+					if fi, err := os.Stat(filepath.Join(root, name)); err == nil && fi.IsDir() {
+						folder(name)
+					}
+				}
 				return true
 			}
 			size := s.Size
@@ -155,20 +262,37 @@ func scanClaudeLimits() {
 				}
 				size = fi.Size()
 			}
-			session(root, name, size)
+			session(root, name, size, s.Mod, depth > 0)
 			return true
 		}) {
-			return
-		}
-		files, _ := os.ReadDir(root)
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
-				continue
+			c.folders = c.folders[:mark]
+			files, _ := os.ReadDir(root)
+			for _, f := range files {
+				if !f.IsDir() && strings.HasSuffix(f.Name(), ".jsonl") {
+					if fi, err := f.Info(); err == nil {
+						session(root, f.Name(), fi.Size(), fi.ModTime().UnixNano(), depth > 0)
+					}
+				} else if claudeFolder(root, f) {
+					folder(f.Name())
+				}
 			}
-			if fi, err := f.Info(); err == nil {
-				session(root, f.Name(), fi.Size())
+		}
+		for _, name := range c.folders[mark:] {
+			dir := filepath.Join(root, name)
+			c.path = append(append(append(append(c.path[:0], root...), filepath.Separator), name...), ".jsonl"...)
+			r := c.off[string(c.path)]
+			switch {
+			case name == "subagents" && depth > 0:
+				subagents(dir, 0) // a session's whose own file is elsewhere
+			case claudeSessionID(name) || r != nil:
+				if r != nil && r.mod >= recent {
+					subagents(filepath.Join(dir, "subagents"), 0)
+				}
+			case depth < claudeTreeDepth:
+				project(dir, depth+1)
 			}
 		}
+		c.folders = c.folders[:mark]
 	}
 	projects := filepath.Join(filepath.Dir(claudeCredentialsPath()), "projects")
 	listed := dirent.Each(projects, func(name string, s dirent.Stat) bool {
@@ -178,7 +302,7 @@ func scanClaudeLimits() {
 				return true
 			}
 		}
-		project(root)
+		project(root, 0)
 		return true
 	})
 	if !listed {
@@ -190,7 +314,7 @@ func scanClaudeLimits() {
 					continue
 				}
 			}
-			project(root)
+			project(root, 0)
 		}
 	}
 	if found < len(c.off) {
@@ -203,7 +327,7 @@ func scanClaudeLimits() {
 	if cap(c.line) > claudeLineKept {
 		c.line = nil
 	}
-	c.started = true
+	c.started, c.scanned = true, now
 }
 
 // scanClaudeSession reads path from from to size for rate_limit refusals,
