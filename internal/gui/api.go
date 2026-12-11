@@ -1381,15 +1381,28 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 			return a.sum, a.page, true
 		}
 	}
-	b, err := fs.ReadFile(staticFS(), name)
-	if err != nil {
-		return sum, nil, false
-	}
 	if root {
-		b = versionedPage(b)
-		page = b
+		b, err := fs.ReadFile(staticFS(), name)
+		if err != nil {
+			return sum, nil, false
+		}
+		page = versionedPage(b)
+		sum = sha256.Sum256(page)
+	} else {
+		// hashed as it is read: ReadFile copied each file whole, ~10 MB
+		// of the UI's files on a launch's first page load
+		f, err := staticFS().Open(name)
+		if err != nil {
+			return sum, nil, false
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return sum, nil, false
+		}
+		h.Sum(sum[:0])
 	}
-	sum = sha256.Sum256(b)
 	if staticFixed {
 		staticSums.Store(key, staticFile{sum, page})
 	}
