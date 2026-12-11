@@ -92,7 +92,7 @@ var moreRules = []rule{
 		fold: []string{"passport", "reisepass", "护照", "護照", "パスポート"}, back: 8, ahead: 80},
 
 	// an IBAN, as one word or printed in groups of four, by its checksum
-	{kind: "IBAN", cat: "iban", re: lazyre.New(`[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)`), bound: alnum, fix: ibanAt},
+	{kind: "IBAN", cat: "iban", re: lazyre.New(`[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)`), bound: alnum, may: ibanStart, fix: ibanAt},
 
 	// a date after the words that say it is a birthday; a date alone is not
 	{kind: "BIRTHDAY", cat: "birthday", bound: digits, ok: dateOK,
@@ -104,7 +104,7 @@ var moreRules = []rule{
 
 	// a MAC address, aa:bb:cc:dd:ee:ff or aa-bb-cc-dd-ee-ff; not a piece of
 	// an IPv6 address or a certificate's fingerprint
-	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", ok: macOK},
+	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", may: macSeps, ok: macOK},
 
 	// a serial number after S/N, Serial or 序列号, and a separator; not
 	// "serial port" or Serial.println
@@ -616,3 +616,19 @@ func bucketOK(v string) bool {
 	l := strings.ToLower(v)
 	return len(l) >= 3 && !notBuckets[l] && strings.Trim(l, digits) != ""
 }
+
+// ibanStart is true of a text with two capitals and two digits in a row,
+// as an IBAN starts (digitRun).
+func ibanStart(s string) bool {
+	for i := 0; i+3 < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' && s[i+1] >= 'A' && s[i+1] <= 'Z' &&
+			s[i+2] >= '0' && s[i+2] <= '9' && s[i+3] >= '0' && s[i+3] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+// macSeps is true of a text with five colons or five dashes, as a MAC
+// address has between its six parts (digitRun).
+func macSeps(s string) bool { return strings.Count(s, ":") >= 5 || strings.Count(s, "-") >= 5 }
