@@ -160,14 +160,56 @@ var npmAsking = map[string]chan struct{}{}
 func npmCacheFile() string { return filepath.Join(filepath.Dir(marketCache()), "plugin-npm.json") }
 
 // npmCached is npmCache, read from disk the first time; npmMu held.
+// Each use keeps it a while longer (dropNPM).
 func npmCached() map[string]npmEntry {
 	if npmCache == nil {
 		npmCache = map[string]npmEntry{}
 		if b, err := os.ReadFile(npmCacheFile()); err == nil {
 			_ = json.Unmarshal(b, &npmCache)
 		}
+		// what is in memory is what the file holds, or there is none
+		npmSaved = true
+	}
+	npmUsed = time.Now()
+	if !npmDropArmed {
+		npmDropArmed = true
+		time.AfterFunc(npmDropAfter, dropNPM)
 	}
 	return npmCache
+}
+
+var (
+	// npmSaved is whether plugin-npm.json holds npmCache as it is, so
+	// it can be let go and read back from there; npmUsed is when it was
+	// last used, and npmDropArmed whether a dropNPM is waiting. npmMu held.
+	npmSaved     bool
+	npmUsed      time.Time
+	npmDropArmed bool
+	// npmDropAfter is how long npmCache is kept after its last use;
+	// moved by tests
+	npmDropAfter = 5 * time.Minute
+)
+
+// dropNPM lets npmCache go once it has gone unused for npmDropAfter and
+// the file holds it: the next ask reads it back from there, as after a
+// restart. It is the file as parsed, ~0.8MB with every package's icon
+// (most of them data URIs), and once the Plugins page or the hourly
+// update look had read it, it stayed for as long as magpie ran.
+func dropNPM() {
+	npmMu.Lock()
+	defer npmMu.Unlock()
+	if npmCache == nil {
+		npmDropArmed = false
+		return
+	}
+	if left := npmDropAfter - time.Since(npmUsed); left > 0 {
+		time.AfterFunc(left, dropNPM)
+		return
+	}
+	npmDropArmed = false
+	if npmSaved {
+		npmCache = nil
+	}
 }
 
 // ReloadInfo forgets what npm said, as kept in memory: the next ask reads
@@ -180,6 +222,7 @@ func ReloadInfo() {
 
 // saveNPM writes npmCache to disk; npmMu held.
 func saveNPM() {
+	npmSaved = false
 	b, err := json.Marshal(npmCache)
 	if err != nil {
 		return
@@ -187,7 +230,7 @@ func saveNPM() {
 	_ = os.MkdirAll(filepath.Dir(npmCacheFile()), 0o755)
 	tmp := npmCacheFile() + ".tmp"
 	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, npmCacheFile())
+		npmSaved = os.Rename(tmp, npmCacheFile()) == nil
 	}
 }
 
