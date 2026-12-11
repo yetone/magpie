@@ -512,7 +512,7 @@ The viewer shell:
   place). A pin shows while its anchor is in the frame, dropped or moved
   to stay inside it at an edge (`drawPins`). A card replies, resolves, reopens and deletes (asking once);
   the list holds Open and Resolved and a composer for the whole page.
-  ⌘↩ posts, ⌘⇧↩ sends to the agent.
+  ⌘↩ posts, ⌘⇧↩ sends to the agent picked.
 - `<page>/_api/shell?t=<shell token>` is its stream: `{"comments":true}`
   when threads change, in this process or another, and `{"version":n}`
   when one is published, so a shell on the newest loads it.
@@ -557,6 +557,20 @@ Sending to the agent:
   CLI) when its command is installed, else the first installed of
   Claude Code, Codex, OpenCode, Pi, dsh, agy. With none, `canSendToClaude` is `no_session` and a send
   is `claude_unavailable`, with nothing posted.
+- The viewer may send to another (shenggxhz on X: Pi rather than the
+  page's own). `list`'s `agent.agents` are every one installed here,
+  the page's own first; with two or more, a menu beside the Send button
+  (「选择 agent」, "Choose an agent") picks which, and the button names
+  it (「发给 Pi」). Picking sends nothing; the pick is kept in
+  localStorage (`magpie.artifact.<id>.agent`), and a card's reply box
+  starts at the agent its thread went to. create, reply and send carry
+  `agent` (`commentSendAgent`): one not installed here, or not one of
+  the six, is `claude_unavailable`, with nothing posted. Without one, a
+  send goes to the thread's last run's agent (Try again goes where the
+  failed run went) while it is installed, else the page's own. The
+  queue carries the agent to its run (`sendJob`). Another agent than the
+  publisher's has no session of the publisher's to resume, so it starts
+  a new one in the publisher's folder.
 - The publisher's session is found among the agent's sessions, in its
   folder, active when it published, with the artifact's id in its file,
   and resumed without a window: `claude -p --resume` (acceptEdits, the
