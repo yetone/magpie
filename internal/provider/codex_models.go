@@ -736,7 +736,11 @@ func CodexNativeHidden() map[string]bool {
 	}
 	off := ModelOff("codex")
 	out := map[string]bool{}
-	for _, e := range catalogOf("codex") {
+	// read where catalogOf("codex") copies them from: it keeps every one
+	// of the accounts' own (CodexOwn) and no group is one, and its copy of
+	// the whole catalog was 9 MB of what 16 GUI polls allocated in a
+	// sandbox, and on every Codex request for its models
+	for _, e := range providerEntries() {
 		if CodexOwn(e) && off(e.ID) {
 			out[e.Model] = true
 		}
