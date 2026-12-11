@@ -971,7 +971,8 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 	}()
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
-	if l.Agent == "claude" {
+	apart := claudeApart(l.Agent)
+	if l.Agent == "claude" && !apart {
 		// the sign-in Claude Code has is read, kept and maybe written
 		// over below: not while it refreshes it (#4532)
 		release, err := claudeRefreshLocks()
@@ -985,7 +986,9 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 	live, signedIn := liveLogin(l.Agent)
 	ls := readLogins()
 	l.User = codexName(ls, l)
-	using = !signedIn || sameLogin(live, l)
+	// kept apart from Claude Code, the first account too is magpie's
+	// alone, in its own directory (claude_isolated.go)
+	using = !apart && (!signedIn || sameLogin(live, l))
 	var had *savedLogin
 	if i := slices.IndexFunc(ls, func(x savedLogin) bool { return sameLogin(x, l) }); update && i >= 0 {
 		had = &savedLogin{On: ls[i].On, Paused: ls[i].Paused, OffUntil: ls[i].OffUntil}
@@ -1008,7 +1011,7 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 		}
 		using = false
 	}
-	if first := claudeStandIn(ls); !signedIn && l.Agent == "claude" && first != "" {
+	if first := claudeStandIn(ls); !signedIn && !apart && l.Agent == "claude" && first != "" {
 		// logged out of Claude Code with accounts in magpie: it stays so,
 		// as the user left it (a claude.ai sign-in beside magpie's token
 		// has Claude Code warn), and the account is magpie's alone. The

@@ -297,6 +297,9 @@ func claudeSavedDir(user string) (string, error) {
 	if i < 0 {
 		return "", fmt.Errorf("no saved claude account %q", user)
 	}
+	if ls[i].Held && ClaudeIsolated() {
+		return "", errors.New(claudeIsolatedLapse)
+	}
 	if ls[i].Held {
 		// Claude Code's own, though a read just now found it signed in to
 		// none (claudeSignInUnsure): put here too, a second Claude Code
@@ -595,8 +598,12 @@ func claudeDirAccount(dir string) map[string]any {
 func claudeStandIn(ls []savedLogin) string {
 	user, best := "", -1
 	var seen time.Time
+	// kept apart from Claude Code (claude_isolated.go) the order says which
+	// account is first, the earlier of two alike; the account Claude Code
+	// held is one more signed out
+	apart := ClaudeIsolated()
 	for _, l := range ls {
-		if l.Agent != "claude" || l.Held || l.Lapsed != "" && l.Refused == "" {
+		if l.Agent != "claude" || l.Held && !apart || l.Lapsed != "" && l.Refused == "" && !(apart && l.Held) {
 			continue
 		}
 		rank := 0
@@ -606,7 +613,7 @@ func claudeStandIn(ls []savedLogin) string {
 				rank++
 			}
 		}
-		if rank > best || rank == best && l.Seen.After(seen) {
+		if rank > best || rank == best && !apart && l.Seen.After(seen) {
 			user, seen, best = l.User, l.Seen, rank
 		}
 	}
@@ -629,8 +636,9 @@ func claudeListed(ls []savedLogin) string {
 	}
 	user := ""
 	var seen time.Time
+	apart := ClaudeIsolated()
 	for _, l := range ls {
-		if l.Agent == "claude" && !l.Held && claudeSignedOut(l) != "" && (user == "" || l.Seen.After(seen)) {
+		if l.Agent == "claude" && (!l.Held || apart) && claudeSignedOut(l) != "" && (user == "" || l.Seen.After(seen)) {
 			user, seen = l.User, l.Seen
 		}
 	}
@@ -674,7 +682,7 @@ var claudeUnsure struct {
 // lapsed (claudeLoggedOut) nor run elsewhere (claudeSavedDir). A sign-in in
 // the Mac's keychain is read whole or not at all, and is left as it was.
 func claudeSignInUnsure() bool {
-	if settings.AccountDiscoveryOff() || claudeKeychain {
+	if settings.AccountDiscoveryOff() || claudeKeychain || ClaudeIsolated() {
 		return false
 	}
 	unread := claudeSignInUnread()
@@ -765,6 +773,9 @@ func claudeLoggedOut(ls []savedLogin) bool {
 // (claudeLoggedOut), or Anthropic refused the credential it has now
 // (claude_auth.go) — a refusal of an earlier one says nothing of it.
 func claudeSignedOut(l savedLogin) string {
+	if l.Held && ClaudeIsolated() {
+		return claudeIsolatedLapse
+	}
 	if l.Lapsed != "" && (l.Refused == "" || l.Refused == claudeLoginVersion(l)) {
 		if l.Lapsed == legacyClaudeLogoutLapse {
 			return claudeLogoutLapse

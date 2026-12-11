@@ -882,7 +882,9 @@ func keychainText(out []byte) ([]byte, bool) {
 }
 
 func claudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
-	if settings.AccountDiscoveryOff() {
+	// kept apart from Claude Code, its sign-in is none of magpie's to read
+	// (claude_isolated.go)
+	if settings.AccountDiscoveryOff() || ClaudeIsolated() {
 		return claudeCredentials{}, claudeCredentialLocation{}, false
 	}
 	claudeCacheMu.Lock()

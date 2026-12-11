@@ -1147,7 +1147,9 @@ func rememberLogins(force bool) {
 	now := time.Now().UTC().Truncate(time.Second)
 	changed := false
 	for _, agent := range loginAgents {
-		if accountRemoved(agent) {
+		// kept apart from Claude Code: the account it held is neither
+		// lapsed nor held anew (claude_isolated.go)
+		if accountRemoved(agent) || claudeApart(agent) {
 			continue
 		}
 		l, ok := liveLogin(agent)
@@ -1566,6 +1568,9 @@ func switchLogin(agent, user string) error { return switchLoginBy(agent, user, f
 // itself (SwitchWhenSpent) rather than the user: the Codex app is then
 // restarted to follow it only when the user asked for that (RestartApp).
 func switchLoginBy(agent, user string, byMagpie bool) error {
+	if claudeApart(agent) {
+		return errClaudeIsolated
+	}
 	if pp, ok := pluginOfAgent(agent); ok {
 		return switchPluginLogin(pp, user)
 	}

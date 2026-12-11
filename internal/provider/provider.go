@@ -207,6 +207,11 @@ type Provider struct {
 	// Code's own sign-in, which magpie still moves: the gateway serves no
 	// request on them (KeptToAgent; myduso on Discord).
 	SwitchOnly bool `json:"switchOnly,omitempty"`
+	// Isolated, on Claude's subscription, keeps every account in magpie's
+	// own config directories and Claude Code's own sign-in out of magpie's
+	// reach: never read, written or switched (claude_isolated.go, #9811).
+	// It is this computer's own, as SwitchOnly is.
+	Isolated bool `json:"isolated,omitempty"`
 	// RestartApp, on Codex's subscription, has magpie restart the Codex
 	// app's own app-server for a change it makes by itself that the app
 	// works without: the switch back once the account it moved off has
@@ -1430,6 +1435,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.PickedFrom, a.Delisted, a.DelistedAt = pk.PickedFrom, pk.Delisted, pk.DelistedAt
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
+	a.Isolated = pk.Isolated
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
 	a.NativeCompaction = pk.NativeCompaction
 	// ChatGPT's socket=, and a Copilot account's socket=off (#9074)

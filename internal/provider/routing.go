@@ -208,6 +208,9 @@ func SetKeepLogin(id string, keep bool) error {
 	if keep && p.SwitchOnly {
 		return errSwitchOnly(*p)
 	}
+	if keep && claudeApart(p.ID) {
+		return errClaudeIsolated
+	}
 	chosen := p.keepsLogin() && p.KeepLoginAs != ""
 	p.KeepLogin, p.KeepLoginAs = keep, ""
 	if err := Save(*p); err != nil {
@@ -235,6 +238,9 @@ func SetSwitchOnly(id string, on bool) error {
 	agy := p.ID == agyCLIID && p.IsPlugin()
 	if !agy && (p.Account == nil || p.Account.Agent != p.ID || p.ID != "codex" && p.ID != "claude") {
 		return fmt.Errorf("magpie doesn't route %s's own requests for account failover", p.Name)
+	}
+	if on && p.ID == "claude" && p.Isolated {
+		return errClaudeIsolated
 	}
 	p.SwitchOnly = on
 	if on {
@@ -355,7 +361,7 @@ func SwitchOnly(agent string) bool {
 	}
 	for _, p := range f.Providers {
 		if p.ID == agent {
-			return p.SwitchOnly
+			return p.SwitchOnly && !(p.ID == "claude" && p.Isolated)
 		}
 	}
 	return false

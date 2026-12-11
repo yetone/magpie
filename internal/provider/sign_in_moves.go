@@ -35,8 +35,8 @@ type SignInMoves struct {
 // SignInMovesOf is SignInMoves for agent; nil for one whose sign-in magpie
 // never moves.
 func SignInMovesOf(agent string) *SignInMoves {
-	if !slices.Contains(switchedAgents, agent) {
-		return nil
+	if !slices.Contains(switchedAgents, agent) || claudeApart(agent) {
+		return nil // kept apart, nothing moves Claude Code's sign-in
 	}
 	if leftAlone(agent) {
 		return &SignInMoves{Mode: "off"}

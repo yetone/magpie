@@ -75,6 +75,16 @@ func setLoginOn(agent, user string, on bool) error {
 		if !on && !slices.ContainsFunc(ls, func(l savedLogin) bool { return l.Agent == agent && l.On && !strings.EqualFold(l.User, user) }) {
 			return fmt.Errorf("%s is the only %s account in use; turn another on first to pause it", user, agent)
 		}
+		if claudeApart(agent) {
+			// no account is Claude Code's own: off is off, and the next on
+			// in the order is first (claudeStandIn)
+			for i := range ls {
+				if ls[i].Agent == agent && strings.EqualFold(ls[i].User, user) {
+					ls[i].On, ls[i].Paused = on, false
+					return writeLogins(ls)
+				}
+			}
+		}
 		for i := range ls {
 			if ls[i].Agent == agent && strings.EqualFold(ls[i].User, user) {
 				ls[i].Paused = !on

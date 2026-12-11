@@ -35,7 +35,7 @@ func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
+	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts apart claude [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
@@ -133,6 +133,9 @@ func accountsCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "auto-switch" {
 		return autoSwitchCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "apart" {
+		return apartCmd(args[2:])
 	}
 	if len(args) > 1 && args[1] == "signin" {
 		return appSignInCmd(args[2:])
@@ -1332,6 +1335,43 @@ func accessOnlyCmd(args []string) error {
 		fmt.Println(green.Render("✓"), who, "is kept access token only: magpie never renews its sign-in, and stops using it once its access token runs out")
 	} else {
 		fmt.Println(green.Render("✓"), "magpie renews", who+"'s sign-in again; the place it came from is signed out of it at the next renewal")
+	}
+	return nil
+}
+
+// apartCmd is `magpie accounts apart claude [on|off]`: the Claude accounts
+// kept apart from Claude Code's own sign-in, each in a directory of
+// magpie's, ~/.claude never read, written or switched (#9811). With no on
+// or off it says which it is.
+func apartCmd(args []string) error {
+	const usage = "usage: magpie accounts apart claude [on|off]"
+	if len(args) < 1 || len(args) > 2 || strings.ToLower(args[0]) != "claude" {
+		return fmt.Errorf("%s", usage)
+	}
+	if len(args) == 1 {
+		if provider.ClaudeIsolated() {
+			fmt.Println("on · every Claude account is magpie's own; Claude Code's sign-in on this computer is never read or switched")
+		} else {
+			fmt.Println("off · magpie reads Claude Code's sign-in and can switch it")
+		}
+		return nil
+	}
+	var on bool
+	switch strings.ToLower(args[1]) {
+	case "on":
+		on = true
+	case "off":
+	default:
+		return fmt.Errorf("%s", usage)
+	}
+	if err := provider.SetClaudeIsolated("claude", on); err != nil {
+		return err
+	}
+	agent.SyncCatalog()
+	if on {
+		fmt.Println(green.Render("✓"), "every Claude account is magpie's own now; Claude Code's sign-in on this computer is left alone. The account it is signed in to needs signing in again in magpie: magpie accounts add claude")
+	} else {
+		fmt.Println(green.Render("✓"), "magpie reads Claude Code's sign-in again; the accounts signed in meanwhile stay")
 	}
 	return nil
 }

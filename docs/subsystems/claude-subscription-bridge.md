@@ -32,6 +32,15 @@ magpie downloaded none, when the machine has its own `claude`, or when
 download stayed at its first version across image updates). A failed look
 keeps the download as it is and is logged.
 
+With Claude's accounts kept apart from Claude Code (`provider.ClaudeIsolated`,
+#9811), no run is in the user's own `~/.claude`: every account, the first
+in the order too, is run in its own `claude-accounts/<hash>` config
+directory, as a saved account always is, and no `CLAUDE_CODE_OAUTH_TOKEN`
+or proxy is taken from Claude Code's `settings.json`. The run settings the
+bridge reads from that file (cache TTL, env) are still read
+([providers and accounts](providers-accounts.md), *Accounts kept apart from
+Claude Code*).
+
 Each build magpie downloads is asked whether it loads the helper's tap
 (`internal/claudecode/preload.go`): it is run with `--version` and
 `BUN_OPTIONS=--preload <script>`, the script printing a word of its own

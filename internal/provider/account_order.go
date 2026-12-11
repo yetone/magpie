@@ -208,7 +208,7 @@ func arrangeLoginsAs(agent, stored string, order []string) error {
 	// kept signed in to an account of the user's choosing, or Claude Code
 	// on the gateway, the order is the gateway's alone: the sign-in stays
 	// (#524, claudeOnGateway)
-	if err != nil || first.Active || keptAs(agent) != "" || claudeOnGateway(agent) {
+	if err != nil || first.Active || keptAs(agent) != "" || claudeOnGateway(agent) || claudeApart(agent) {
 		return err
 	}
 	if err = SwitchLogin(agent, order[0]); err == nil {

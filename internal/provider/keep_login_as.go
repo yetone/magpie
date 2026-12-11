@@ -18,7 +18,7 @@ import (
 // keptAs is the account agent is kept signed in to in place of the first
 // (Provider.KeepLoginAs), "" when there is none or it is no longer saved.
 func keptAs(agent string) string {
-	if !slices.Contains(switchedAgents, agent) {
+	if !slices.Contains(switchedAgents, agent) || claudeApart(agent) {
 		return ""
 	}
 	for _, p := range storedFile().Providers {
@@ -101,6 +101,9 @@ func SetKeepLoginAs(id, user string) error {
 	if p.SwitchOnly {
 		return errSwitchOnly(*p)
 	}
+	if claudeApart(p.ID) {
+		return errClaudeIsolated
+	}
 	ls := Logins(p.ID)
 	i := slices.IndexFunc(ls, func(l Login) bool { return strings.EqualFold(l.User, user) })
 	if i < 0 {
@@ -151,7 +154,9 @@ func SetKeepLoginAs(id, user string) error {
 // request fail over through the gateway (#1907: both ticked, Codex stayed
 // on an account at 0% left). The choice is kept, and holds again once
 // switch-only is unticked.
-func (p Provider) keepsLogin() bool { return p.KeepLogin && !p.SwitchOnly }
+func (p Provider) keepsLogin() bool {
+	return p.KeepLogin && !p.SwitchOnly && !(p.ID == "claude" && p.Isolated)
+}
 
 // errSwitchOnly refuses to keep p's agent on one account while magpie only
 // switches its sign-in (keepsLogin).
@@ -180,7 +185,7 @@ func rankLogins(agent string, order []string) error {
 // choosing, the one signed in to is the first again. Not Claude Code on the
 // gateway, whose sign-in stays where it is (claudeOnGateway).
 func signInToFirst(agent string) error {
-	if claudeOnGateway(agent) {
+	if claudeOnGateway(agent) || claudeApart(agent) {
 		return nil
 	}
 	for _, l := range Logins(agent) {

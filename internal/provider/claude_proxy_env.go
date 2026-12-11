@@ -233,6 +233,9 @@ func setClaudeProxyEnv(want string) (string, error) {
 // is signed in to now, for a change the switch didn't make: the user's own
 // sign-in in Claude Code, or a proxy picked in the editor.
 func syncClaudeProxyEnvNow() {
+	if ClaudeIsolated() {
+		return // Claude Code itself is on none of magpie's accounts (claude_isolated.go)
+	}
 	if s, _ := storedPicks("claude"); len(s.AccountProxies) == 0 {
 		if rec, err := readClaudeProxyRecord(); err == nil && len(rec) == 0 {
 			return // none to write, none written

@@ -324,7 +324,7 @@ func usedPast(q SubscriptionQuota, share float64, now time.Time) bool {
 // not read yet is read then (readSpare). ok is false when the agent should
 // stay.
 func NextLogin(ctx context.Context, agent string) (from, to string, back, ok bool) {
-	if leftAlone(agent) {
+	if leftAlone(agent) || claudeApart(agent) {
 		return "", "", false, false // magpie has no say in its sign-in, or was told to leave it be
 	}
 	if !autoSwitchOn(agent) {
@@ -649,6 +649,9 @@ func readSpare(ctx context.Context, l Login) (SubscriptionQuota, bool) {
 // (NextLogin), and answers the account it signed it in to, "" when it
 // stayed.
 func SwitchWhenSpent(ctx context.Context, agent string) (string, error) {
+	if claudeApart(agent) {
+		return "", nil // no sign-in of Claude Code's to move (claude_isolated.go)
+	}
 	// a sign-in the user made since the last look is theirs (noteSignIn)
 	noteSignIn(agent)
 	from, to, back, ok := NextLogin(ctx, agent)
