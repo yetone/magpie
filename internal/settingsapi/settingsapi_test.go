@@ -540,3 +540,34 @@ func TestSpeechPicksChecked(t *testing.T) {
 		}
 	}
 }
+
+// How long a held stream waits before its 200 (#1421, LoneFireBlossom): a
+// save from a page that doesn't send keepHeldAfter (the tray panel, or a
+// page from before it) keeps the user's value, null sets it back to
+// magpie's own, and -1 (never) is kept as sent.
+func TestKeepHeldAfterKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	n := 30
+	cur.KeepHeldAfter = &n
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.KeepHeldAfter == nil || *in.KeepHeldAfter != 30 {
+		t.Errorf("a save that didn't send keepHeldAfter set it to %v", in.KeepHeldAfter)
+	}
+	in, err = Merge([]byte(`{"theme":"dark","keepHeldAfter":null}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.KeepHeldAfter != nil {
+		t.Errorf("keepHeldAfter sent null kept %d", *in.KeepHeldAfter)
+	}
+	in, err = Merge([]byte(`{"theme":"dark","keepHeldAfter":-1}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.KeepHeldAfter == nil || *in.KeepHeldAfter != -1 {
+		t.Errorf("keepHeldAfter sent -1 saved %v", in.KeepHeldAfter)
+	}
+}

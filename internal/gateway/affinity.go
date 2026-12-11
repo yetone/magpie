@@ -2082,7 +2082,7 @@ func withoutKinds(body []byte, kinds ...string) ([]byte, bool) {
 // first sealed; a moment's wait costs far less. Strict needs none of it:
 // its one is the last left, asked again as the last one is.
 func keptAgain(aff *Affinity, c candidate, hw *holdWriter, asked bool) (time.Duration, bool) {
-	if asked || aff == nil || !aff.Kept || aff.Why == "strict" || c.rest != aff.Last {
+	if asked || aff == nil || !aff.Kept || aff.Why == "strict" || c.rest != aff.Last || c.p.RetryInPlaceOff {
 		return 0, false
 	}
 	if !hw.failed() || hw.turnedAway || hw.refused || hw.code() == http.StatusTooManyRequests || !busy(hw.code(), hw.errBody()) {

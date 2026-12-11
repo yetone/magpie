@@ -328,6 +328,22 @@ type Provider struct {
 	// upstreams, and a rest of half an hour held every request back until
 	// magpie restarted). Off by default: such a refusal rests it as ever.
 	LimitRestOff bool `json:"limitRestOff,omitempty"`
+	// LimitRestCap is the most, in minutes, one of its keys or accounts
+	// sits out once the vendor says it is out of quota or credit or rate
+	// limited, a time the vendor names included: a relay's "resets in 7
+	// days" on a key it serves again within the hour (#1421,
+	// LoneFireBlossom). 0, the default, leaves it to what the vendor says
+	// and magpie's own guesses (quotaRest, creditRest, longestQuota,
+	// longestRateRest), as before. RestCap is the most for a key that
+	// keeps failing; LimitRestOff no rest for a limit at all.
+	LimitRestCap int `json:"limitRestCap,omitempty"`
+	// RetryInPlaceOff: a key or account of it that fails in a way that
+	// may pass a moment later (a 429, a busy vendor, a dropped
+	// connection) while nothing else is left to ask isn't asked again in
+	// place after a pause (passing), nor in the rounds of a patience
+	// (noteBusy): the agent is told, or the group's other members are
+	// asked (#1421). Off, the default, it is asked again as before.
+	RetryInPlaceOff bool `json:"retryInPlaceOff,omitempty"`
 
 	// PriceRate is what the provider charges against the official price
 	// (ITea312, #819): a relay that bills 0.8× or 1.5× of it. It scales the
@@ -1482,6 +1498,9 @@ func accountSettings(a, pk Provider) Provider {
 	// how long its accounts rest out of quota, and the most they rest
 	// while they keep failing (#2008); or not at all for a limit
 	a.QuotaRest, a.QuotaResetAt, a.RestCap, a.LimitRestOff = pk.QuotaRest, pk.QuotaResetAt, pk.RestCap, pk.LimitRestOff
+	// and the most they rest for a limit, and whether one is asked again
+	// in place (#1421)
+	a.LimitRestCap, a.RetryInPlaceOff = pk.LimitRestCap, pk.RetryInPlaceOff
 	// what it bills against the official price (#819): an account's editor
 	// sets it as a key provider's does (PaulT on Discord, Codex)
 	a.PriceRate = pk.PriceRate
@@ -2666,6 +2685,7 @@ func normalize(p Provider) Provider {
 	if p.RestCap != RestCapOff {
 		p.RestCap = min(max(p.RestCap, 0), MaxQuotaRest)
 	}
+	p.LimitRestCap = min(max(p.LimitRestCap, 0), MaxQuotaRest)
 	if _, err := ParseResetAt(p.QuotaResetAt); err != nil {
 		p.QuotaResetAt = ""
 	}

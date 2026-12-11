@@ -2688,7 +2688,15 @@ pool whose unknown errors come now and then: a key or account of it that
 fails without saying why (a 5xx, a dropped connection) doesn't rest at all,
 and the next request asks it again. A refused key (401, 403), a model it
 doesn't serve, being out of quota or credit, or a rate limit still rests
-it as above.
+it as above. `magpie provider limit-rest-cap <id> 30m` bounds those last
+ones, out of quota or credit or rate limited, a reset time the vendor names
+included, so a key told it is back in five hours is asked again after
+half an hour (5 minutes up to 8 days; `default`, as long as the vendor
+says). The last key or account left is asked again in place after a 429, a
+busy moment or a dropped connection before its error reaches the agent;
+`magpie provider retry-in-place <id> no` sends the agent that error at once,
+for an agent that retries and fails over by itself. A provider you added
+has both in its editor's Advanced fold (#1421).
 
 **When the safety filter refuses.** A reply the vendor's safety filter
 refuses before any of it is said rests nobody: it is about what was asked,
@@ -2701,6 +2709,15 @@ vendor said it, `stop_reason` `refusal` with its category, which Claude Code
 answers by switching to its own fallback model, as it does on Anthropic's
 API. Codex and Chat clients get a 400 saying the model refused the request,
 which they don't ask again for. Any other 400 is never asked again.
+
+**A held stream.** A streamed request that may still go to another account
+is held while magpie tries. After 3 seconds the agent is sent the stream's
+start and kept alive, so a proxy in front doesn't hang up on it; from then
+a failure reaches the agent inside the stream, not as an error status.
+Settings › Models › Routing › Advanced › *Start a held stream after* sets
+the wait: 10 or 30 seconds, or *Never*, for an agent that reads a
+failure's status to retry or fail over by itself (`keepHeldAfter` in
+settings.json, in seconds, -1 for never; #1421).
 
 **Through the gateway, or on its own.** Everything above is the gateway's,
 for requests sent through magpie. Claude Code or Codex used on its own

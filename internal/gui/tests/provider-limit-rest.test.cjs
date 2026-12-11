@@ -13,6 +13,12 @@
 // has the row too, with the same note, and saves it the
 // same way; a subscription signed in in magpie still has none, never
 // asks for limitrest.js (the row's script), and its Save sends none.
+// #1421 (LoneFireBlossom): beside it, "Longest rest for a limit" (the
+// vendor's time pressed by default, shown only while it rests for a limit)
+// saves limitRestCap in minutes, and "Ask again in place", ticked by
+// default, saves retryInPlaceOff unticked. One saved with either opens
+// Advanced with them as saved, a cap set by hand offered beside the others;
+// a preset's and a subscription's Save sends neither.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -26,7 +32,7 @@ const base = {
   key: { set: true, masked: "sk-…agg" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "", searches: false,
 };
 const agg = { ...base, id: "agg", name: "Local Aggregator", chat: "http://127.0.0.1:8317/v1", limitRestOff: false };
-const kept = { ...base, id: "kept", name: "Kept Relay", chat: "http://127.0.0.1:8318/v1", limitRestOff: true };
+const kept = { ...base, id: "kept", name: "Kept Relay", chat: "http://127.0.0.1:8318/v1", limitRestOff: true, limitRestCap: 45, retryInPlaceOff: true };
 const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1" };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
@@ -78,6 +84,10 @@ function serve(lang, posts, got) {
 const strings = [
   "Rests", "Set it aside when out of quota or rate limited",
   "Off: a 429 or an out-of-quota refusal rests nothing, and the next request goes to it as usual.",
+  "Longest rest for a limit", "Vendor's time",
+  "The most it sits out after a 429 or an out-of-quota refusal, a reset time the vendor names included.",
+  "Retries", "Ask again in place",
+  "Off: when it is the last one left, a 429, a busy moment or a dropped connection goes to the agent at once, with no pause and no second try.",
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -119,6 +129,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       };
       const row = (page, w) => page.locator(".editor label.tick", { hasText: w["Set it aside when out of quota or rate limited"] });
       const box = (page, w) => row(page, w).locator("input[type=checkbox]");
+      const caps = (page) => page.locator(".editor .segs.limit-rest-cap");
+      const cap = (page, name) => caps(page).getByRole("button", { name, exact: true });
+      const again = (page, w) => page.locator(".editor label.tick.retry-in-place", { hasText: w["Ask again in place"] }).locator("input[type=checkbox]");
+      const n = (page, k, v) => page.evaluate(([k, v]) => t(k, { n: v }), [k, v]);
       const save = async (page, posts, w) => {
         const n = posts.length;
         await page.locator(".editor .bar").getByRole("button", { name: w.Save, exact: true }).click();
@@ -143,11 +157,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(r.width > 60 && r.x >= 0 && r.x + r.width <= width, `the row fits: ${JSON.stringify(r)}`);
         assert.ok(await page.locator(".editor", { hasText: w[strings[2]] }).count() > 0, "the note is shown");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+        // the longest rest: the vendor's time at first, then 30 min
+        assert.deepEqual(await caps(page).getByRole("button").allTextContents(),
+          [w["Vendor's time"], await n(page, "{n} min", 5), await n(page, "{n} min", 30), await n(page, "{n} h", 2)]);
+        assert.equal(await cap(page, w["Vendor's time"]).getAttribute("aria-pressed"), "true", "the vendor's time by default");
+        await cap(page, await n(page, "{n} min", 30)).scrollIntoViewIfNeeded();
+        await cap(page, await n(page, "{n} min", 30)).click();
+        const cr = await caps(page).boundingBox();
+        assert.ok(cr.x >= 0 && cr.x + cr.width <= width, `the cap's options fit: ${JSON.stringify(cr)}`);
+        // asked again in place by default; unticked
+        assert.equal(await again(page, w).isChecked(), true, "asked again in place by default");
+        await again(page, w).scrollIntoViewIfNeeded();
+        await again(page, w).uncheck();
+        // not resting for a limit at all: no longest rest to set (Save
+        // closes the editor, so one Save holds all three)
+        await box(page, w).scrollIntoViewIfNeeded();
         await box(page, w).uncheck();
+        assert.equal(await caps(page).isVisible(), false, "the longest rest is hidden while it rests for none");
+        assert.equal(await again(page, w).isVisible(), true, "asking again is apart from resting");
         const saved = await save(page, posts, w);
         assert.equal(saved.action, "save");
         assert.equal(saved.body.id, "agg");
         assert.equal(saved.body.limitRestOff, true);
+        assert.equal(saved.body.limitRestCap, 30, "the cap set is kept while it rests for none");
+        assert.equal(saved.body.retryInPlaceOff, true);
         assert.deepEqual(errors, []);
       });
 
@@ -155,11 +188,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { page, errors, posts, w } = await open(t, "Kept Relay");
         assert.equal(await adv(page).evaluate((d) => d.open), true, "Advanced opens with it set");
         assert.equal(await box(page, w).isChecked(), false);
+        assert.equal(await again(page, w).isChecked(), false, "not asked again in place, as saved");
         await box(page, w).scrollIntoViewIfNeeded();
         await box(page, w).check();
+        // its cap, set by hand, offered and pressed
+        await caps(page).waitFor();
+        assert.equal(await cap(page, await n(page, "{n} min", 45)).getAttribute("aria-pressed"), "true", "the cap as saved");
+        await again(page, w).scrollIntoViewIfNeeded();
+        await again(page, w).check();
         const saved = await save(page, posts, w);
         assert.equal(saved.body.id, "kept");
         assert.equal(saved.body.limitRestOff, false);
+        assert.equal(saved.body.limitRestCap, 45, "the cap kept as it was");
+        assert.equal(saved.body.retryInPlaceOff, false);
         assert.deepEqual(errors, []);
       });
 
@@ -170,14 +211,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await noRow();
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");
-          assert.equal("limitRestOff" in saved.body, false, `a preset's Save sends none: ${JSON.stringify(saved.body)}`);
+          for (const k of ["limitRestOff", "limitRestCap", "retryInPlaceOff"]) assert.equal(k in saved.body, false, `a preset's Save sends no ${k}: ${JSON.stringify(saved.body)}`);
           assert.deepEqual(errors, []);
         }
         const { page, errors, posts, w, noRow } = await open(t, "Codex");
         await unfold(page);
         await noRow();
         const saved = await save(page, posts, w);
-        assert.equal("limitRestOff" in saved.body, false, `a subscription's Save sends none: ${JSON.stringify(saved.body)}`);
+        for (const k of ["limitRestOff", "limitRestCap", "retryInPlaceOff"]) assert.equal(k in saved.body, false, `a subscription's Save sends no ${k}: ${JSON.stringify(saved.body)}`);
         assert.deepEqual(errors, []);
       });
 

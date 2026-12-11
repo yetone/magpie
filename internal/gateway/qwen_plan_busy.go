@@ -43,8 +43,13 @@ func jittered(d time.Duration) time.Duration {
 // passingFor is passing for c's failure: the Qwen Token Plan's
 // concurrency 429 (qwenPlanBusy) passes as a rate limit does, for up to
 // rateRetries tries again after jittered pauses of about 1, 2 and 4s, or
-// what Retry-After says; any other failure is passing's.
+// what Retry-After says; any other failure is passing's. None passes on
+// a provider set never to be asked again in place
+// (provider.RetryInPlaceOff, #1421).
 func passingFor(c candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
+	if c.p.RetryInPlaceOff {
+		return 0, false
+	}
 	if !qwenPlanBusy(c.p, status, body) || routedThere(header) {
 		return passing(status, header, body, again)
 	}

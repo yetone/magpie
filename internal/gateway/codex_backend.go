@@ -1754,7 +1754,15 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			res.Body = io.NopCloser(bytes.NewReader(msg))
 			// its credits and resets looked at above, a 429 that names
 			// when the account is back holds it till then (codexHolds)
-			noteCodexHold(holdKey, res.StatusCode, res.Header, msg, relayOnCredits(on))
+			// (the most the user set a limit rests it: its account's, or
+			// the Codex subscription's for Codex's own sign-in, #1421)
+			var most time.Duration
+			if on != nil {
+				most = on.LimitRestMost()
+			} else if p, err := provider.Find("codex"); err == nil {
+				most = p.LimitRestMost()
+			}
+			noteCodexHold(holdKey, res.StatusCode, res.Header, msg, relayOnCredits(on), most)
 			if codexBusy(res.StatusCode, msg) {
 				restOver(res.StatusCode, res.Header, msg)
 			}

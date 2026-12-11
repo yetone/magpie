@@ -136,8 +136,13 @@ func busyStatus(status int) bool {
 }
 
 // noteBusy adds c to the members to ask again, once, with when its vendor
-// said it may be asked, or its rest for an overload ends.
+// said it may be asked, or its rest for an overload ends. One whose
+// provider is never asked again in place (RetryInPlaceOff) isn't.
 func noteBusy(list []busyTry, c candidate, header http.Header) []busyTry {
+	if c.p.RetryInPlaceOff {
+		// never asked again: its failure is the agent's (#1421)
+		return list
+	}
 	if slices.ContainsFunc(list, func(b busyTry) bool { return b.c.restKey() == c.restKey() && b.c.effort == c.effort }) {
 		return list
 	}
@@ -299,7 +304,7 @@ func pauseAlive(ctx context.Context, w http.ResponseWriter, kept *keptAlive, str
 	tick := time.NewTicker(min(watchEvery, max(d, time.Millisecond)))
 	defer tick.Stop()
 	for {
-		if hw != nil && time.Since(start) >= keepHeldAfter {
+		if hw != nil && time.Since(start) >= hw.heldAfter() {
 			hw.keepAlive()
 		}
 		select {

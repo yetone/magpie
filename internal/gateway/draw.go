@@ -1457,6 +1457,9 @@ func restDrawer(c candidate, code int, msg string) {
 		// as the reply's headers told it, not quotaRest's guess
 		d, r.By = min(heard.Resets.Sub(now), longestQuota), "resets"
 	}
+	if most := c.p.LimitRestMost(); most > 0 {
+		d = min(d, most) // the most the user set a limit rests it (#1421)
+	}
 	r.Until = onWall(now.Add(d))
 	restingUntil.Lock()
 	restingUntil.m[r.Key] = r.Until

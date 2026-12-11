@@ -206,6 +206,13 @@ const providerUsage = `usage:
                                           off: one that fails without saying why (a relay's 5xx) doesn't
                                           rest at all, while out of quota, its key refused or rate limited
                                           still rests it
+  magpie provider limit-rest-cap <id> [5m|30m|2h|1d|default]
+                                          the most a key or account sits out once the vendor says it is out of
+                                          quota or credit or rate limited, a reset time it names included
+                                          (default: as long as the vendor says)
+  magpie provider retry-in-place <id> yes|no
+                                          no: the last one left isn't asked again after a 429, a busy moment
+                                          or a dropped connection; the agent is told at once (default: yes)
   magpie provider listed <id> yes|no      no: its models serve only through routing groups, not in the list
   magpie provider this-device <id> yes|no
                                           yes: kept on this computer; sync neither sends it out nor lets
@@ -850,6 +857,28 @@ func providerCmd(args []string) error {
 		return quotaRestCmd(rest)
 	case "rest-cap":
 		return restCapCmd(rest)
+	case "limit-rest-cap":
+		return limitRestCapCmd(rest)
+	case "retry-in-place":
+		// no: the last one left isn't asked again after a 429, a busy
+		// moment or a dropped connection (provider.RetryInPlaceOff, #1421)
+		if len(rest) != 2 || (rest[1] != "yes" && rest[1] != "no") {
+			return fmt.Errorf("magpie provider retry-in-place <id> yes|no")
+		}
+		p, err := provider.Find(rest[0])
+		if err != nil {
+			return err
+		}
+		p.RetryInPlaceOff = rest[1] == "no"
+		if err := provider.Save(*p); err != nil {
+			return err
+		}
+		if p.RetryInPlaceOff {
+			fmt.Printf("%s · the last one left isn't asked again in place: a 429, a busy moment or a dropped connection goes to the agent at once\n", p.Name)
+		} else {
+			fmt.Printf("%s · the last one left is asked again in place after a 429, a busy moment or a dropped connection (magpie's own)\n", p.Name)
+		}
+		return nil
 	case "listed":
 		// no: the provider's models leave the list agents see and serve
 		// only through the routing groups they are in
@@ -2981,6 +3010,36 @@ func restCapCmd(rest []string) error {
 		fmt.Printf("%s · a key or account that keeps failing sits out at most %s\n", p.Name, restWords(time.Duration(p.RestCap)*time.Minute))
 	} else {
 		fmt.Printf("%s · a key or account that keeps failing sits out at most 10 minutes, 30 when rate limited (magpie's own)\n", p.Name)
+	}
+	return nil
+}
+
+// limitRestCapCmd sets or shows the most a provider's keys and accounts
+// sit out for a limit, a time the vendor names included (#1421).
+func limitRestCapCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("magpie provider limit-rest-cap <id> [5m|30m|2h|1d|default]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		minutes, err := restMinutes(rest[1])
+		if err != nil {
+			return err
+		}
+		if err := provider.SetLimitRestCap(p.ID, minutes); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if p.LimitRestCap > 0 {
+		fmt.Printf("%s · a key or account out of quota or credit, or rate limited, sits out at most %s, a time the vendor names included\n", p.Name, restWords(time.Duration(p.LimitRestCap)*time.Minute))
+	} else {
+		fmt.Printf("%s · a key or account out of quota or credit, or rate limited, sits out as long as the vendor says (magpie's own)\n", p.Name)
 	}
 	return nil
 }

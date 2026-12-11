@@ -742,6 +742,14 @@ type Settings struct {
 	// chain of its own waited that long before it moved on. The account
 	// rests as long either way. Unset, the wait goes out as it is.
 	RetryAfterCap *int `json:"retryAfterCap,omitempty"`
+	// KeepHeldAfter is how many seconds a streamed request magpie holds
+	// back (a try that may still fail over, a wait for a slot or the
+	// minute) waits before its agent is sent the stream's 200 and kept
+	// alive with comments (#1421, LoneFireBlossom). Unset or 0 is
+	// magpie's 3s; -1 never sends them early, so a failure always
+	// reaches the agent as a status. Past it a failure reaches the agent
+	// as the stream's error.
+	KeepHeldAfter *int `json:"keepHeldAfter,omitempty"`
 	// NoAccountDiscovery leaves every agent's sign-in unread (#1535,
 	// MaxHaiCom): no credential file, Keychain item or agent CLI is asked
 	// who is signed in, and no subscription is offered; API-key providers

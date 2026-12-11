@@ -64,7 +64,9 @@ func codexHoldKey(base string, on *provider.Provider) string {
 // (relayOnCredits), so one refused as out of it is held only a moment, as
 // the accounts loop rests one (fallbackCooldown, "credits"), not until
 // the window renews with its credits unspent.
-func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits bool) {
+// most, when not 0, is the most the user set a limit rests the account
+// (provider.LimitRestCap, #1421).
+func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits bool, most time.Duration) {
 	if who == "" || status != http.StatusTooManyRequests || !vendorSaidWhen(header, body) {
 		return
 	}
@@ -77,6 +79,9 @@ func noteCodexHold(who string, status int, header http.Header, body []byte, onCr
 	d = max(d, min(resetsNoted(header, now), longestQuota), min(resetsAt(body, now), longestQuota))
 	if onCredits && why == failQuota {
 		d = min(d, fallbackCooldown)
+	}
+	if most > 0 {
+		d = min(d, most)
 	}
 	if d <= 0 {
 		return

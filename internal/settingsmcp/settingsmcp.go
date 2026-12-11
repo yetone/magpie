@@ -52,6 +52,7 @@ var Hidden = []string{"proxy", "pluginProxy", "updateProxy", "otel", "redactWord
 var Writable = map[string]string{
 	"replyModel":      "how a reply names the model that wrote it",
 	"retryAfterCap":   "the most seconds a Retry-After passed on to an agent says, unset to pass it as it is",
+	"keepHeldAfter":   "seconds a held stream waits before its agent is sent the stream's 200 and kept alive, -1 never, unset for 3",
 	"vision":          "the model that describes an image to a model that can't see: a model id, \"off\", or empty for magpie's pick",
 	"visionEffort":    "how hard the image recognition model thinks, empty for thinking off where the model can go without",
 	"translate":       "the model the Plugins page's and the Library's listings are translated with: a model id, \"off\" to show them as written, or empty for magpie's pick",
