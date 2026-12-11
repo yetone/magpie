@@ -34,6 +34,10 @@ var keySurfaceNeither = []string{
 	"GET /v1/magpie/omarchy", "OPTIONS /v1/magpie/omarchy",
 	// Try now from a magpie window beside this one (unrestAsked)
 	"POST " + UnrestPath,
+	// a reading's word told by a magpie beside this one, which lets a
+	// rest go as a lifted one does (toldAsked)
+	"GET " + ToldPath,
+	"POST " + ToldPath,
 	// the Claude bridge's own helper, by a token of its own, not a key
 	"POST " + claudeMCPPath + "{token}",
 	// artifacts' pages and the Magpie Browser extension

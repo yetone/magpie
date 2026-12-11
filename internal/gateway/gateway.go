@@ -1065,6 +1065,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	s.lnMu.Unlock()
 	recordListening(ln.Addr())
 	defer forgetListening()
+	// a reading made in this process is told here, not relayed to
+	// another magpie (told_owner.go)
+	servingHere.Add(1)
+	defer servingHere.Add(-1)
 	// the keys out of credit a magpie before this one rested go on
 	// resting, and climb on from their rung (rest_store.go)
 	loadRests()
@@ -1379,6 +1383,9 @@ func (s *Server) routes() *routeMux {
 	// a rest lifted from a magpie here that doesn't serve the gateway
 	// (unrest_owner.go)
 	mux.HandleFunc("POST "+UnrestPath, s.unrestAsked)
+	// and a reading's word on an account, made there (told_owner.go)
+	mux.HandleFunc("GET "+ToldPath, s.toldAsked)
+	mux.HandleFunc("POST "+ToldPath, s.toldAsked)
 	mux.HandleFunc("GET "+routeSnapshotPath, s.routeSnapshot)
 	mux.HandleFunc("GET "+routeEventsPath, s.routeEvents)
 	mux.HandleFunc("GET /v1/magpie/concurrency", s.concurrency)

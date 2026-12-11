@@ -40,6 +40,10 @@ var keySlotFree = []string{
 	// Try now from a magpie window beside this one: a program on this
 	// computer alone, never with a gateway key (unrestAsked)
 	"POST " + UnrestPath,
+	// a reading's word told by a magpie beside this one, which lets a
+	// rest go as a lifted one does (toldAsked)
+	"GET " + ToldPath,
+	"POST " + ToldPath,
 	// the chat page's files are kept in magpie, never sent to a model
 	"POST " + ChatPagePath + "/anthropic/v1/files", "DELETE " + ChatPagePath + "/anthropic/v1/files/{id}",
 }

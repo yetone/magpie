@@ -52,6 +52,10 @@ var readOnlyRefused = []string{
 	"GET /v1/magpie/omarchy", "OPTIONS /v1/magpie/omarchy",
 	// a rest lifted, which spends the account's next request (unrestAsked)
 	"POST " + UnrestPath,
+	// a reading's word told by a magpie beside this one, which lets a
+	// rest go as a lifted one does (toldAsked)
+	"GET " + ToldPath,
+	"POST " + ToldPath,
 	// models, a WebSocket's upgrade and count_tokens among them
 	"POST /v1/chat/completions", "POST /chat/completions",
 	"POST /v1/responses", "POST /responses", "GET /v1/responses", "GET /responses",

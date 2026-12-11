@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gatewaymode"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/profile"
@@ -174,6 +175,9 @@ func Run(ready func()) error {
 		ready()
 	}
 	ctx, stop := context.WithCancel(context.Background())
+	// a reading made here while another magpie serves is told to that
+	// one, where its rests are (gateway.ToldPath)
+	gateway.TellOwner()
 	wait := serveGateway(ctx)
 	halt := func() { stop(); wait() }
 	serving.Store(&halt)

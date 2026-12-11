@@ -48,6 +48,9 @@ func StopServing() { stopServing() }
 // model lists kept warm.
 func startBackend() (gw *gateway.Server) {
 	gateway.Window = true // the routing this process serves is shown on its page
+	// a reading made here while another magpie serves (a Usage refresh
+	// beside `magpie serve`) is told to that one, where its rests are
+	gateway.TellOwner()
 	gw = serveGateway()
 	go watchGateway(backendCtx, gatewayWatch)
 	// Claude's way out looked up in this process, for its editor, the

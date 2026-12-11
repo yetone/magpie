@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -113,6 +114,11 @@ const quotaUsage = `usage: magpie quota [<provider>…] [--json]
 
 // quotaCmd: magpie quota [<provider>…] [--json]
 func quotaCmd(args []string) error {
+	// what a reading here finds (a refresh, a reset spent) is told to the
+	// magpie serving the gateway, where the account's rests are, before
+	// the command ends (gateway.ToldPath)
+	gateway.TellOwner()
+	defer gateway.ToldOwner(10 * time.Second)
 	if len(args) > 1 && args[1] == "reset" {
 		return quotaResetCmd(args[2:])
 	}

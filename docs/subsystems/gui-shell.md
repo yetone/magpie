@@ -1919,6 +1919,15 @@ on loopback, or the serving magpie's own refusal. See
 `TestUnrestReachesTheServingMagpie` in
 [`unrest_owner_test.go`](../../internal/gui/unrest_owner_test.go).
 
+So is what its readings find. A Usage refresh in such a magpie (an agy
+plan upgraded and read again, a key's limit raised, a window started
+again) is told to the serving one (`gateway.TellOwner` in `startBackend`,
+[`told_owner.go`](../../internal/gateway/told_owner.go)), which asks again
+or lifts the rests the reading would have there. Before, the window showed
+the new room while `magpie serve` answered the old refusal till it was
+restarted (mayne_wong on X). See `TestReadingBesideServeAsksItsRestAgain`
+in [`told_owner_test.go`](../../internal/gateway/told_owner_test.go).
+
 ### A Quit asks while agents go through magpie
 
 Quitting magpie ends the gateway, and each agent wired to it fails until
