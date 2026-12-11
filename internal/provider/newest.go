@@ -29,8 +29,10 @@ func (e Entry) ReleaseDate() string {
 // first stands, and the routing groups keep their own order. Only the
 // order a picker draws: what an agent is handed is es as it is.
 func NewestFirst(es []Entry) []Entry {
+	// a row is where its entry stands, not the entry: sorting rows that
+	// held each Entry (some 40 fields) moved and copied every one of them,
+	// for every agent's picker each minute
 	type row struct {
-		e          Entry
 		run, at    int
 		day, named string
 		group      bool
@@ -49,7 +51,7 @@ func NewestFirst(es []Entry) []Entry {
 			r = len(runs)
 			runs[k] = r
 		}
-		rows[i] = row{e: e, run: r, at: i, group: e.Group != ""}
+		rows[i] = row{run: r, at: i, group: e.Group != ""}
 		if !rows[i].group {
 			rows[i].day, rows[i].named = e.ReleaseDate(), strings.ToLower(cmp.Or(e.Name, e.ID))
 		}
@@ -71,7 +73,7 @@ func NewestFirst(es []Entry) []Entry {
 	})
 	out := make([]Entry, len(rows))
 	for i, r := range rows {
-		out[i] = r.e
+		out[i] = es[r.at]
 	}
 	return out
 }

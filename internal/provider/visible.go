@@ -77,6 +77,12 @@ func CatalogFor(agent string) (shown, hidden []Entry) {
 	return slices.Clone(c.shown), slices.Clone(c.hidden)
 }
 
+// ShownFor is CatalogFor's shown list as kept, for a caller that only
+// reads it: the agents' pickers (agent.buildVia, buildModels) build from
+// it once a minute for each agent, and a copy of the whole list for each
+// was ~8 MB of what sixteen window polls allocated.
+func ShownFor(agent string) []Entry { return catalogKept(agent).shown }
+
 // ShownEntry is the model id as CatalogFor's shown list for agent has it,
 // found without that list: Pi's thinking levels for the one model its row
 // has picked (agent.piOffered) built the list, each of its entries copied,

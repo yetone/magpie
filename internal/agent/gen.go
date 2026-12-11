@@ -194,13 +194,13 @@ func genBase(agent string) string {
 
 // catalogShown is provider.CatalogFor's shown list for the agent a model
 // list is asked for, and that agent: a generation's list holds the run's
-// models only.
+// models only. Read only: it is the list kept (provider.ShownFor).
 func catalogShown(agent string) (string, []provider.Entry) {
 	base, tok, marked := strings.Cut(agent, genListMark)
-	shown, _ := provider.CatalogFor(base)
 	if !marked {
-		return base, shown
+		return base, provider.ShownFor(base)
 	}
+	shown, _ := provider.CatalogFor(base)
 	if r := genActive.Load(); r != nil && r.tok == tok && r.models != nil {
 		shown = slices.DeleteFunc(shown, func(e provider.Entry) bool { return !slices.Contains(r.models, e.ID) })
 	}
