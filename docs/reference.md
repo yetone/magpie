@@ -3912,9 +3912,10 @@ answer of Don't Allow stays until it is turned on there, or until
 Every build keeps itself current: the app
 downloads a new version in the background and installs it when you restart
 (*Restart to Update* in the menu) or quit; `magpie update` does the same from
-a terminal. A restart first asks for a release newer than the one
-downloaded, and downloads that one before it restarts, so you land on the
-newest (unless downloads wait for a click). Every release is on
+a terminal. A restart goes into the version already downloaded, even with
+a newer one out, so a slow network doesn't download again before every
+restart. A newer one is downloaded first when it is marked urgent, or when
+the one downloaded was the newest three days ago or more. Every release is on
 [yetone/magpie-releases](https://github.com/yetone/magpie-releases/releases).
 
 
@@ -4018,9 +4019,12 @@ many times a day, so with *Download updates automatically* on, magpie
 downloads one by itself at most once a day: the newest out when the day
 since the last download is over. A check in between only shows that a
 newer version is out, with its size, in the Version row and the header's
-Update. A release marked urgent is downloaded at once. *Check* in the
-Version row, *Download update*, *Restart to update*, and changing the
-update channel or the proxy download at once too. The time of the last
+Update. A version downloaded and waiting for a restart stays until it was
+the newest three days ago, then a newer one takes its place. A release
+marked urgent is downloaded at once. *Check* in the Version row,
+*Download update*, and changing the update channel or the proxy download
+at once too. A download under way is never started over for a newer one;
+it finishes first. The time of the last
 download is kept in `update-fetched.json` beside settings.json, so a
 restart into the new version doesn't start the day over. With the switch
 off, nothing is downloaded until you click.
