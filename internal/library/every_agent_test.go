@@ -55,6 +55,7 @@ var noLibrary = map[string]string{
 	"kun":               "not looked at (#5897)",
 	"nowledge-mem":      "a memory app: its own AI only, no skills or MCP servers of an agent's",
 	"open-code-review":  "a review CLI with its own fixed tools, not a coding agent; whether it reads skills or MCP not looked at",
+	"infinitary":        "with its Global instructions and skills switch on, reads ~/.agents/skills, ~/.claude/skills and ~/AGENTS.md, ~/.claude/CLAUDE.md or ~/.codex/AGENTS.md (its docs/personal-resources.md), which the Library's own rows write",
 }
 
 func TestEveryAgentInLibrary(t *testing.T) {

@@ -55,6 +55,8 @@ type modelCountJSON struct {
 var agentMenus = map[string]func() int{
 	"codex":       func() int { return 100 },
 	"antigravity": gateway.AntigravityMenuModels,
+	// Infinitary's connection file refuses a connection of more (infinitary.go)
+	"infinitary": func() int { return agent.InfinitaryMaxModels },
 }
 
 // agentMenu is how many models agent id's app's menu takes, 0 for every

@@ -317,6 +317,12 @@ type Agent struct {
 	// as the app's own config says; false where that can't be read. The
 	// Agents page says where the models went (BoYanZh, #9088).
 	MenuIn func() (name string, off bool)
+	// ChosenIn, for an app that reads the file magpie writes (Path) only
+	// once the user chooses it in the app and approves it there, typing
+	// the key in the app (Infinitary's connection file), is where in the
+	// app the file is chosen and the key to type. The Agents page says so,
+	// with the path and the key to copy.
+	ChosenIn func() (where, key string)
 	// MenuOf is the id of the agent MenuIn names (Paseo's: claude). The
 	// app passes each model to that agent here, which serves it only
 	// while it is on magpie itself (MenuNotOn; BoYanZh on Discord).

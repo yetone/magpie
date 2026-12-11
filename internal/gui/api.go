@@ -234,6 +234,15 @@ type unservedJSON struct {
 	Pick bool `json:"pick,omitempty"`
 }
 
+// chosenInJSON is agent.Agent.ChosenIn: where in the app its file is
+// chosen, the file's whole path (Path is shortened with ~, which a file
+// picker on Windows doesn't read), and the key typed there.
+type chosenInJSON struct {
+	Where string `json:"where"`
+	Path  string `json:"path"`
+	Key   string `json:"key"`
+}
+
 type agentJSON struct {
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
@@ -325,6 +334,10 @@ type agentJSON struct {
 	// itself (agent.MenuNotOn), so its models answer /login until it is;
 	// the row says so and connects it (BoYanZh on Discord)
 	MenuConnect string `json:"menuConnect,omitempty"`
+	// ChosenIn: where in the app the user chooses the file magpie writes,
+	// and the key they type there (agent.Agent.ChosenIn: Infinitary's
+	// connection file), for the row to say so with both to copy
+	ChosenIn *chosenInJSON `json:"chosenIn,omitempty"`
 	// CLIMissing: its settings are here, its CLI isn't (#843), which
 	// the row says with none of its settings offered (#2177), and Install
 	// another agent offers it again where magpie knows how
@@ -4388,6 +4401,10 @@ func state() stateJSON {
 				st.Error = err.Error()
 			}
 			aj.Telemetry = &st
+		}
+		if a.ChosenIn != nil {
+			where, key := a.ChosenIn()
+			aj.ChosenIn = &chosenInJSON{Where: where, Path: a.Path, Key: key}
 		}
 		if a.Import != nil {
 			aj.Import = a.Import()
