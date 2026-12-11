@@ -7711,6 +7711,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		// given (nameless_calls.go, #7565)
 		body = namelessChatCallsOut(body)
 	}
+	if from == provider.Gemini {
+		// a functionResponse with no name, which Google turns the
+		// whole request away for (#9765)
+		body = geminiResultNamesOut(body)
+	}
 	// a response the request named that magpie doesn't hold goes only to
 	// a provider it is relayed to as written (prev_response.go): Claude's
 	// and the ChatGPT backend's accounts drop it, as a translation does

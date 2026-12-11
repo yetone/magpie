@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 )
@@ -528,4 +529,70 @@ func contentHolds(raw json.RawMessage) bool {
 		return len(parts) > 0
 	}
 	return len(raw) > 0 && string(raw) != "null"
+}
+
+// geminiResultNamesOut is a Gemini request, relayed as the client wrote
+// it, with each functionResponse whose name is "" or null named as the
+// functionCall it answers by id, else unnamedTool: Google turns a
+// response with no name away, and the whole request with it ("contents[2].
+// parts[0].function_response.name: Name cannot be empty", #9765). An
+// Interactions function_result may leave its name out, and comes this
+// way. A body with none comes back byte for byte.
+func geminiResultNamesOut(body []byte) []byte {
+	if !emptyName(body) || !bodyHas(body, `functionResponse"`) && !bodyHas(body, `function_response"`) {
+		return body
+	}
+	raw, found, ok := topMember(body, "contents")
+	var contents []map[string]json.RawMessage
+	if !ok || !found || decodeJSONView(raw, &contents) != nil {
+		return body
+	}
+	type fn struct {
+		ID   string          `json:"id"`
+		Name json.RawMessage `json:"name"`
+	}
+	responseKeys := []string{"functionResponse", "function_response"}
+	called := map[string]string{}
+	parts := make([][]map[string]json.RawMessage, len(contents))
+	changed := false
+	for i, c := range contents {
+		if decodeJSONView(c["parts"], &parts[i]) != nil {
+			parts[i] = nil
+			continue
+		}
+		for _, p := range parts[i] {
+			for _, k := range []string{"functionCall", "function_call"} {
+				var f fn
+				var name string
+				if len(p[k]) > 0 && decodeJSONView(p[k], &f) == nil && decodeJSON(f.Name, &name) == nil && f.ID != "" && name != "" {
+					called[f.ID] = name
+				}
+			}
+			for _, k := range responseKeys {
+				var f fn
+				if len(p[k]) > 0 && decodeJSONView(p[k], &f) == nil && namesNothing(f.Name) {
+					p[k] = withMember(p[k], "name", cmp.Or(called[f.ID], unnamedTool))
+					changed = true
+				}
+			}
+		}
+	}
+	if !changed {
+		return body
+	}
+	for i := range contents {
+		if parts[i] == nil {
+			continue
+		}
+		ps, err := marshalPlain(parts[i])
+		if err != nil {
+			return body
+		}
+		contents[i]["parts"] = ps
+	}
+	arr, err := marshalPlain(contents)
+	if err != nil {
+		return body
+	}
+	return withTopValue(body, "contents", arr)
 }
