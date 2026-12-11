@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -52,7 +53,13 @@ func TestSaveRemoteMagpieUnreachedSaysHow(t *testing.T) {
 	}
 
 	w = do("/api/provider/models", `{"id":"mini"}`)
-	if w.Code == 200 || !strings.Contains(w.Body.String(), "connection refused") || !strings.Contains(w.Body.String(), "nothing on 127.0.0.1 takes connections on port 1") {
+	// the refusal is Go's to word: "connection refused" on macOS and Linux,
+	// "connectex: … actively refused it" on Windows (#9756). What magpie
+	// adds is the same on both.
+	if w.Code == 200 || !strings.Contains(w.Body.String(), "nothing on 127.0.0.1 takes connections on port 1") {
 		t.Fatalf("Fetch models: %d %s", w.Code, w.Body)
+	}
+	if provider.RemoteUnreach(errors.New(w.Body.String())) != provider.UnreachRefused {
+		t.Fatalf("Fetch models doesn't say the connection was refused: %s", w.Body)
 	}
 }

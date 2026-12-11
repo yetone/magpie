@@ -37,14 +37,28 @@ func TestRemoteMagpieUnreachedSaysWhatToCheck(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status %d: %s", rec.Code, body)
 	}
-	for _, w := range []string{`Post \"http://127.0.0.1:1/v1/chat/completions\"`, "connection refused", "nothing on 127.0.0.1 takes connections on port 1", "Share on local network"} {
+	// Go's own words for a refusal differ by system: "connection refused"
+	// on macOS and Linux, "connectex: … actively refused it" on Windows
+	// (#9781). The hint above it is what the agent acts on, and it is told
+	// either way.
+	for _, w := range []string{`Post \"http://127.0.0.1:1/v1/chat/completions\"`, "nothing on 127.0.0.1 takes connections on port 1", "Share on local network"} {
 		if !strings.Contains(body, w) {
 			t.Errorf("the agent isn't told %q: %s", w, body)
 		}
 	}
+	if !unreachedRefused(body) {
+		t.Errorf("the reply doesn't say the connection was refused: %s", body)
+	}
 	if !noReply(rec.Code, rec.Body.Bytes()) {
 		t.Errorf("noReply no longer reads it: %s", body)
 	}
+}
+
+// unreachedRefused is whether body carries a refused connection in either
+// system's words, read as RemoteUnreach reads it: "connection refused" on
+// macOS and Linux, "connectex: … actively refused it" on Windows (#9781).
+func unreachedRefused(body string) bool {
+	return provider.RemoteUnreach(errors.New(body)) == provider.UnreachRefused
 }
 
 // A connection that timed out, in Go's words with the hint after them, is
