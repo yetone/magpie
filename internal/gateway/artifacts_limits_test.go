@@ -53,16 +53,24 @@ func TestArtifactsPublishBigFileByPath(t *testing.T) {
 		t.Fatalf("version size %d", a.Latest().Size)
 	}
 
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	w := pageGet(h, ArtifactPagePath+id+"/v.mp4", "Origin", "null", "Sec-Fetch-Mode", "cors", "Range", "bytes=-4")
-	runtime.ReadMemStats(&after)
-	if w.Code != http.StatusPartialContent || w.Body.String() != "END!" || w.Header().Get("Content-Range") != "bytes 67108861-67108864/67108865" {
-		t.Fatalf("a range of the video: %d %v %q", w.Code, w.Header(), w.Body.String())
+	// the file was read whole before: 64 MiB for every range a video
+	// asks. TotalAlloc counts every goroutine, so the least of three
+	// requests is the request's own cost.
+	var used uint64
+	for i := range 3 {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		w := pageGet(h, ArtifactPagePath+id+"/v.mp4", "Origin", "null", "Sec-Fetch-Mode", "cors", "Range", "bytes=-4")
+		runtime.ReadMemStats(&after)
+		if w.Code != http.StatusPartialContent || w.Body.String() != "END!" || w.Header().Get("Content-Range") != "bytes 67108861-67108864/67108865" {
+			t.Fatalf("a range of the video: %d %v %q", w.Code, w.Header(), w.Body.String())
+		}
+		if d := after.TotalAlloc - before.TotalAlloc; i == 0 || d < used {
+			used = d
+		}
 	}
-	// the file was read whole before: 64 MiB for every range a video asks
-	if used := after.TotalAlloc - before.TotalAlloc; used > 16<<20 {
+	if used > 16<<20 {
 		t.Errorf("a 4-byte range allocated %d MiB", used>>20)
 	}
 
