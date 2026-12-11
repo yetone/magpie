@@ -76,15 +76,73 @@ func iconImage(b []byte) (m image.Image, asJPEG bool) {
 		if !fewPixels(gif.DecodeConfig(bytes.NewReader(b))) {
 			return nil, false
 		}
-		g, err := gif.DecodeAll(bytes.NewReader(b))
-		if err != nil || len(g.Image) != 1 {
-			return nil, false // an animated one would stop moving
+		// an animated one would stop moving; counted from its blocks, since
+		// DecodeAll would hold every frame at once
+		if gifFrames(b) != 1 {
+			return nil, false
 		}
-		return g.Image[0], false
+		m, err := gif.Decode(bytes.NewReader(b))
+		if err != nil {
+			return nil, false
+		}
+		return m, false
 	case "image/x-icon", "image/vnd.microsoft.icon":
 		return icoImage(b), false
 	}
 	return nil, false
+}
+
+// gifFrames is how many pictures a GIF holds, counted from its blocks
+// without decoding one, or -1 when they don't read as a GIF's. A frame can
+// be as big as the GIF's screen, so DecodeAll of a 1MB file of a few dozen
+// frames of one colour, each 64M pixels, would hold gigabytes; the count
+// stops at the second frame.
+func gifFrames(b []byte) int {
+	if len(b) < 13 {
+		return -1
+	}
+	i := 13
+	if b[10]&0x80 != 0 { // the global colour table
+		i += 3 << (b[10]&7 + 1)
+	}
+	n := 0
+	for i < len(b) {
+		switch b[i] {
+		case 0x3b: // the trailer
+			return n
+		case 0x21: // an extension: its label, then its sub-blocks
+			i += 2
+		case 0x2c: // a picture: its descriptor, colours, code size, data
+			if n++; n > 1 {
+				return n
+			}
+			if i+10 > len(b) {
+				return -1
+			}
+			flags := b[i+9]
+			i += 10
+			if flags&0x80 != 0 {
+				i += 3 << (flags&7 + 1)
+			}
+			i++
+		default:
+			return -1
+		}
+		for { // sub-blocks, to the empty one
+			if i >= len(b) {
+				return -1
+			}
+			size := int(b[i])
+			i += 1 + size
+			if size == 0 {
+				break
+			}
+		}
+	}
+	if i == len(b) {
+		return n // no trailer, as some writers leave it
+	}
+	return -1
 }
 
 // fewPixels is whether a picture of cfg is small enough to decode: a

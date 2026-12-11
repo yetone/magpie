@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -232,5 +234,61 @@ func TestFetchedIconKeptSmall(t *testing.T) {
 	}
 	if !bytes.Equal(read(icon), big) {
 		t.Error("the user's own picture was written again")
+	}
+}
+
+// A GIF's frames can each be as big as its screen, and a frame of one
+// colour packs to a few KB: a 1MB file can hold dozens of 64M-pixel
+// frames. An animated GIF is left as it is, so its frames are counted
+// from its blocks, never all decoded at once.
+func TestShrinkIconAnimatedGIFNotDecoded(t *testing.T) {
+	const side = 2048 // 4M pixels a frame
+	var one bytes.Buffer
+	pal := color.Palette{color.Black, color.White}
+	if err := gif.Encode(&one, image.NewPaletted(image.Rect(0, 0, side, side), pal), nil); err != nil {
+		t.Fatal(err)
+	}
+	b := one.Bytes()
+	head := 13 + 3<<(b[10]&7+1)
+	frame := b[head : len(b)-1] // the picture, between the colours and the trailer
+	if frame[0] != 0x2c {
+		t.Fatalf("the frame starts with %#x, want an image descriptor", frame[0])
+	}
+	const frames = 60
+	bomb := slices.Clone(b[:head])
+	for range frames {
+		bomb = append(bomb, frame...)
+	}
+	bomb = append(bomb, 0x3b)
+	if len(bomb) <= iconShrinkOver || len(bomb) > MaxIcon {
+		t.Fatalf("the fixture is %d bytes: want one over iconShrinkOver under MaxIcon", len(bomb))
+	}
+	if g, err := gif.DecodeConfig(bytes.NewReader(bomb)); err != nil || g.Width != side {
+		t.Fatalf("the fixture doesn't read as a %dpx GIF: %v", side, err)
+	}
+	if n := gifFrames(bomb); n != 2 {
+		t.Errorf("gifFrames = %d, want 2 (it stops at the second)", n)
+	}
+	if n := gifFrames(b); n != 1 {
+		t.Errorf("gifFrames of one frame = %d, want 1", n)
+	}
+	if n := gifFrames(b[:len(b)-1]); n != 1 {
+		t.Errorf("gifFrames with no trailer = %d, want 1", n)
+	}
+	if n := gifFrames(b[:len(b)-5]); n != -1 {
+		t.Errorf("gifFrames of a cut file = %d, want -1", n)
+	}
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	out := shrinkIcon(bomb)
+	runtime.ReadMemStats(&after)
+	if !bytes.Equal(out, bomb) {
+		t.Errorf("an animated GIF was written again (%d bytes)", len(out))
+	}
+	// all its frames decoded would be frames × 4MB
+	if got := after.TotalAlloc - before.TotalAlloc; got > 3*side*side {
+		t.Errorf("shrinkIcon of a %d-byte animated GIF allocated %d MB", len(bomb), got>>20)
 	}
 }
