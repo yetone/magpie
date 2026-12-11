@@ -73,10 +73,11 @@ function serve(lang, log, gateway) {
       const q = url.searchParams.get("q");
       log.said.push(q);
       const hit = { role: "user", kind: "text", before: "where is the ", match: "Zanzibar", after: " key kept" };
-      const hits = q === "zanzibar" ? [
+      // as the server does, the agent shown (not=) left out
+      const hits = (q === "zanzibar" ? [
         { agent: "pi", id: "p-1", title: "Rename foo", last: at(5), transcript: true, hit },
         { agent: "claude", id: "c-1", title: "Keys in the vault", cwd: "/work/vault", last: at(60), transcript: true, hit },
-      ] : [];
+      ] : []).filter((h) => h.agent !== url.searchParams.get("not"));
       // the first answer while the sessions are still being listed, the
       // next while the index reads them, then all read
       if (log.said.length === 1) return json({ hits: [], indexed: 0, total: 0, listing: true });

@@ -324,13 +324,15 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		q := r.URL.Query()
 		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), searchBudget))
 	})
-	// said is the sessions of every agent (or ?agent='s) whose
-	// conversation says ?q=, from the index of what was said in them
-	// (sessions.SearchSaid): the Sessions page's hits in other agents.
+	// said is the sessions of every agent (or ?agent='s, or every agent
+	// but ?not='s) whose conversation says ?q=, from the index of what was
+	// said in them (sessions.SearchSaid): the Sessions page's hits in
+	// other agents, asked with not= the agent shown, so that its own hits
+	// don't fill the limit (cryingLiu on X).
 	mux.HandleFunc("GET /api/sessions/said", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		found, err := sessions.SearchSaid(r.Context(), sessions.NeedleOf(q.Get("q")), q.Get("agent"), min(max(limit, 1), 100))
+		found, err := sessions.SearchSaid(r.Context(), sessions.NeedleOf(q.Get("q")), q.Get("agent"), q.Get("not"), min(max(limit, 1), 100))
 		if err != nil && !errors.Is(err, sessions.ErrNoWords) {
 			fail(rw, err)
 			return

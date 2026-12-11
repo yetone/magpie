@@ -1371,9 +1371,14 @@ mode) is left out of every answer at once and out of the index on its next
 update; turning gateway mode on or off closes the index (`Reset` →
 `ForgetSaid`, which stops a refresh running at the next session).
 
-- `GET /api/sessions/said?q=&agent=&limit=` is the Sessions page's: under
-  the agent's own list, the sessions of other agents that said the words
-  (Other agents), asked again every 3 s while the index is still reading.
+- `GET /api/sessions/said?q=&agent=&not=&limit=` is the Sessions page's:
+  under the agent's own list, the sessions of other agents that said the
+  words (Other agents), asked again every 3 s while the index is still
+  reading. The page asks with `not=` the agent shown, whose sessions the
+  search leaves out before `limit` counts. The page used to ask for every
+  agent's and leave the shown agent's out of the answer, so 30 newer Codex
+  hits took the whole limit and the Codex page showed no older Claude Code
+  session (cryingLiu on X).
   The page asks nothing in gateway mode.
 - `GET /api/sessions/transcript?…&find=` reads the conversation from a few
   messages before the first part that says the words (`TranscriptAt`,
@@ -1405,13 +1410,15 @@ Implementation: [`internal/sessions/said_index.go`](../../internal/sessions/said
 `TranscriptAt` in [`transcript.go`](../../internal/sessions/transcript.go),
 the `said` route in [`sessions_manage.go`](../../internal/gui/sessions_manage.go).
 Verification: `TestSearchSaid*` (`TestSearchSaidReadsAGrownFileFromWhereItEnded`,
-`TestSearchSaidLeavesOutAgentsNotRead`), `TestSaidWords`, `TestSaidTerms`,
+`TestSearchSaidLeavesOutAgentsNotRead`, `TestSearchSaidLeavesOutNotBeforeTheLimit`),
+`TestSaidRouteLeavesOutNotBeforeTheLimit`, `TestSaidWords`, `TestSaidTerms`,
 `TestSearchFindsWordsInsideURLEscapes`, `TestSaidIndexTakesTheOldOneAway`,
 `TestTranscriptAtStartsBeforeTheHit`, `TestSessionsMCP*`
 (`TestSessionsMCPFindsWhatCodexSaidAndRan`, a Codex rollout with Windows'
 line ends), `TestReadFind*`, `TestAgentOf`, `TestSaidTextAtTheMost`,
 `TestSessionsServerInDiscover`, `TestGatewayModeListsNoOwnSessions`;
-browser `sessions-said.test.cjs`, `library-sessions-mcp.test.cjs`.
+browser `sessions-said.test.cjs`, `sessions-said-others.test.cjs`,
+`library-sessions-mcp.test.cjs`.
 
 Verification: `TestGatewayConversation*` (`TestGatewayConversationNeedsTheClientsSession`
 and `TestGatewayConversationClientRequestPrefixedSession` for the two rules above), `TestGatewaySessionHistoryAndCalendar`,

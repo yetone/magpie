@@ -30,8 +30,12 @@ magpie.plugin("sessions", (ctx) => {
   let searchCtl = null;
   let searchT = 0;
   // elsewhere is the same words in every other agent's sessions, from
-  // magpie's index of what was said (cryingLiu on X): { needle, hits,
-  // indexed, total, busy }, read again while the index is still being made
+  // magpie's index of what was said (cryingLiu on X): { needle, agent,
+  // hits, indexed, total, busy }, read again while the index is still
+  // being made. The server leaves agent's own out before it counts the
+  // limit: cut first, 30 newer Codex sessions took every hit, and the one
+  // older Claude Code session wasn't shown on the Codex page (cryingLiu
+  // on X).
   let elsewhere = null;
   let elseCtl = null;
   let elseT = 0;
@@ -339,36 +343,37 @@ magpie.plugin("sessions", (ctx) => {
       elsewhere = null;
       return;
     }
-    if (!again && elsewhere?.needle === needle && !elsewhere.error) return;
+    const shown = data?.agent || "";
+    if (!again && elsewhere?.needle === needle && elsewhere.agent === shown && !elsewhere.error) return;
     elseCtl?.abort();
     elseCtl = null;
-    const mine = elsewhere = again ? elsewhere : { needle, hits: [], busy: true };
+    const mine = elsewhere = again ? elsewhere : { needle, agent: shown, hits: [], busy: true };
     elseT = setTimeout(async () => {
       const ctl = elseCtl = new AbortController();
       try {
-        const r = await api(`sessions/said?q=${encodeURIComponent(needle)}&limit=${ELSE_MORE + 10}`, undefined, undefined, ctl.signal);
+        const r = await api(`sessions/said?q=${encodeURIComponent(needle)}&not=${encodeURIComponent(mine.agent)}&limit=${ELSE_MORE}`, undefined, undefined, ctl.signal);
         if (elsewhere !== mine) return;
-        elsewhere = { needle, busy: false, hits: r?.hits || [], indexed: r?.indexed || 0, total: r?.total || 0, listing: !!r?.listing };
+        elsewhere = { needle, agent: mine.agent, busy: false, hits: r?.hits || [], indexed: r?.indexed || 0, total: r?.total || 0, listing: !!r?.listing };
         if ((elsewhere.listing || elsewhere.indexed < elsewhere.total) && again < 40) {
           const now = elsewhere;
           elseT = setTimeout(() => { if (elsewhere === now) { elsewhere = { ...now }; elseSoon(needle, again + 1); } }, 3000);
         }
       } catch (e) {
         if (ctl.signal.aborted || elsewhere !== mine) return;
-        elsewhere = { needle, busy: false, hits: [], error: e.message };
+        elsewhere = { needle, agent: mine.agent, busy: false, hits: [], error: e.message };
       }
       if (elseCtl === ctl) elseCtl = null;
       if (view === "sessions" && !trashOn) redrawList();
     }, again || now ? 0 : SEARCH_WAIT);
   }
-  // the hits elsewhere shown with the agent shown: those of other agents
-  const elseHits = () => elsewhere && elsewhere.needle === needleOf(query) && data ? elsewhere.hits.filter((h) => h.agent !== data.agent).slice(0, ELSE_MORE) : [];
+  // the search elsewhere of the words and agent shown
+  const elseOf = () => elsewhere && data && elsewhere.needle === needleOf(query) && elsewhere.agent === data.agent ? elsewhere : null;
 
   // elseBox is the sessions of other agents that said what was searched
   // for; a click shows the conversation at the words
   function elseBox() {
-    const f = elsewhere && elsewhere.needle === needleOf(query) ? elsewhere : null;
-    const hits = elseHits();
+    const f = elseOf();
+    const hits = f ? f.hits.slice(0, ELSE_MORE) : [];
     const still = f && !f.busy && (f.listing || f.indexed < f.total);
     if (!f || (!hits.length && !still)) return null;
     const box = el("div", "list sm-else");
