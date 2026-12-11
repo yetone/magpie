@@ -36,6 +36,34 @@ func callbackPortOf(t *testing.T, link string) string {
 	return back.Port()
 }
 
+// printedRead waits until the sign-in has read the link Claude Code
+// printed and kept its state.
+func printedRead(t *testing.T, id, state string) {
+	t.Helper()
+	signIns.Lock()
+	s := signIns.m[id]
+	signIns.Unlock()
+	if s == nil {
+		t.Fatalf("no sign-in %s", id)
+	}
+	s.mu.Lock()
+	cl := s.claude
+	s.mu.Unlock()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		cl.mu.Lock()
+		got := cl.codeState
+		cl.mu.Unlock()
+		if got == state {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the printed link's state is %q, not %q: it was never read", got, state)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // refusedAtOnce pastes raw and wants it refused, without waiting on a
 // sign-in it can't finish.
 func refusedAtOnce(t *testing.T, id, raw string) {
@@ -104,6 +132,9 @@ func TestClaudePasteRefusesAnotherSignIns(t *testing.T) {
 	}
 	defer CancelSignIn(st.ID)
 	port := callbackPortOf(t, st.URL)
+	// the card shows the opened link as soon as it is read; the printed
+	// one, whose state a code#state is held to, comes a moment after
+	printedRead(t, st.ID, "st")
 	for _, bad := range []string{
 		"the-code#another",
 		"https://platform.claude.com/oauth/code/callback?code=the-code&state=another",

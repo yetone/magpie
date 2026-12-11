@@ -222,9 +222,20 @@ func startClaudeSignIn(s *signInFlow) error {
 		defer claudeLogins.Done()
 		sc := bufio.NewScanner(out)
 		var tail []string
+		seen := false
 		for sc.Scan() {
 			line := strings.TrimSpace(ansi.ReplaceAllString(sc.Text(), ""))
 			if u := cursorLoginURL.FindString(line); u != "" {
+				// its state is kept here, as it is read, and not by the
+				// loop that waits for a link: that loop is gone once the
+				// opened link is shown, and a printed link read after it
+				// would never be held to (CI, 4049a5359e)
+				if !seen {
+					seen = true
+					cl.mu.Lock()
+					cl.codeState = linkState(u)
+					cl.mu.Unlock()
+				}
 				select {
 				case printed <- u:
 				default:
@@ -318,9 +329,6 @@ func startClaudeSignIn(s *signInFlow) error {
 		select {
 		case u := <-printed:
 			link = u
-			cl.mu.Lock()
-			cl.codeState = linkState(u)
-			cl.mu.Unlock()
 			if openedURL == "" {
 				// the page it opens, if it opens one, is on its way
 				grace = time.After(3 * time.Second)
