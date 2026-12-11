@@ -74,6 +74,11 @@ type Library struct {
 	// git repository has changed (0xYaCo on X, skill_autoupdate.go). This
 	// computer's own: Collect doesn't carry it
 	AutoUpdateSkills bool `json:"autoUpdateSkills,omitempty"`
+	// SkillOwnWay is how an agent's own skill by a library skill's name
+	// is settled: OwnKeep, OwnLibrary, or OwnAsk ("" until the user
+	// chooses; #9872, skill_ownway.go). This computer's own: Collect
+	// doesn't carry it
+	SkillOwnWay string `json:"skillOwnWay,omitempty"`
 	// MCPHub gives each agent that can reach it magpie's one MCP server,
 	// which hands each call on to the library's servers ticked for it, in
 	// place of their own entries (#2679, mcp_hub.go)

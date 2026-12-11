@@ -771,6 +771,9 @@ type View struct {
 	// AutoUpdateSkills: the skills from GitHub and git repositories are
 	// updated by themselves (skill_autoupdate.go)
 	AutoUpdateSkills bool `json:"autoUpdateSkills"`
+	// SkillOwnWay: how an agent's own skill by a library skill's name is
+	// settled, "" until the user chooses (skill_ownway.go)
+	SkillOwnWay string `json:"skillOwnWay"`
 	// MCPHub: the agents are given magpie's one MCP server in place of
 	// the library's (#2679), at HubPath<agent> on the gateway
 	MCPHub  bool   `json:"mcpHub"`
@@ -941,7 +944,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	// the agents are found once for the whole read: finding them looks
 	// through every agent's folders, in WSL too (#1624)
 	targets, asleep := targetsAsleep(false)
-	v := &View{Agents: []AgentView{}, Servers: []ServerView{}, Skills: []SkillView{}, FoundSkills: []FoundSkill{}, Dir: Dir(), Backups: BackupDir(), CopySkills: l.CopySkills, SharedSkills: l.SharedSkills, SharedDir: sharedSkillsDir(), AutoUpdateSkills: l.AutoUpdateSkills, MCPHub: l.MCPHub, SkillRouter: l.SkillRouter, SkillRouterName: l.routerName(), SkillRouterNamed: l.SkillRouterName != "", HubPath: gateway.HubMCPPath, HubNote: settings.Shared().RouterNote, HubName: gateway.HostName(), HubAllTools: settings.Shared().RouterAllTools, HubCode: !settings.Shared().RouterNoCode, MCPNoTrack: !settings.Shared().MCPTelemetry, HubFindsItself: hubFindsItself(), HubOnDemandOver: gateway.HubOnDemandOver, HubOnDemandQuery: gateway.HubOnDemandQuery, Partial: kind == readGlance}
+	v := &View{Agents: []AgentView{}, Servers: []ServerView{}, Skills: []SkillView{}, FoundSkills: []FoundSkill{}, Dir: Dir(), Backups: BackupDir(), CopySkills: l.CopySkills, SharedSkills: l.SharedSkills, SharedDir: sharedSkillsDir(), AutoUpdateSkills: l.AutoUpdateSkills, SkillOwnWay: l.SkillOwnWay, MCPHub: l.MCPHub, SkillRouter: l.SkillRouter, SkillRouterName: l.routerName(), SkillRouterNamed: l.SkillRouterName != "", HubPath: gateway.HubMCPPath, HubNote: settings.Shared().RouterNote, HubName: gateway.HostName(), HubAllTools: settings.Shared().RouterAllTools, HubCode: !settings.Shared().RouterNoCode, MCPNoTrack: !settings.Shared().MCPTelemetry, HubFindsItself: hubFindsItself(), HubOnDemandOver: gateway.HubOnDemandOver, HubOnDemandQuery: gateway.HubOnDemandQuery, Partial: kind == readGlance}
 	if kind != readMCP {
 		v.Instructions = l.instructionsView(targets, asleep)
 	}

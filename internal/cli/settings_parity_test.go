@@ -223,6 +223,7 @@ var cliForRoute = map[string]string{
 	"GET /api/library":                     "magpie library",
 	"GET /api/library/native":              "magpie library native",
 	"POST /api/library/{what}/{action}":    "magpie library",
+	"POST /api/library/skills/diff":        "magpie library skill diff",
 	"GET /api/plugins":                     "magpie plugin",
 	"POST /api/plugins/{op}":               "magpie plugin",
 	"GET /api/login/usage":                 "magpie quota",

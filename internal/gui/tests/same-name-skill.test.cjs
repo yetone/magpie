@@ -122,7 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
     for (const lang of langs) for (const width of [980, 420]) {
-      const own = tr(lang, "Keep {agent}'s", { agent: "Claude Code" }), use = tr(lang, "Use the library's");
+      const own = tr(lang, "Keep {agent}'s", { agent: "Claude Code" }), use = tr(lang, "Use the library's"), cmp = tr(lang, "Compare");
       const used = tr(lang, "{agent} has the library's {name} now; its own is kept with the backups", { agent: "Claude Code", name: "aside-browser" });
 
       await t.test(`${lang} ${width}: Claude Code picked lists its own, and Use the library's sets it aside`, async () => {
@@ -144,8 +144,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row.locator(".who > .sub").textContent(), "Mine");
         assert.equal(await row.locator(".lib-tag").textContent(), tr(lang, "not the library's"));
         assert.match(await row.locator(".lib-src").textContent(), /aside-browser/);
-        // not given the library's: nothing to keep it from, only Use
-        assert.deepEqual(await row.locator("button.action").allTextContents(), [use]);
+        // not given the library's: nothing to keep it from, only Use (and
+        // Compare, #9872)
+        assert.deepEqual(await row.locator("button.action").allTextContents(), [cmp, use]);
         assert.equal(await v.locator(".lib-foundhead .label").textContent(), tr(lang, "In your agents"));
         assert.ok((await wide(page)) <= 0, "the page runs off sideways");
         assert.equal(await v.locator(".lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) }).count(), 0, "the library's isn't Claude Code's");
@@ -163,13 +164,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await open(lang, width, state, posts);
         const row = page.locator("#view-library .lib-samename");
         await row.waitFor();
-        assert.deepEqual(await row.locator("button.action").allTextContents(), [use, own]);
+        assert.deepEqual(await row.locator("button.action").allTextContents(), [cmp, use, own]);
         await row.getByRole("button", { name: own, exact: true }).click();
         await page.locator("#status").filter({ hasText: tr(lang, "{agent} keeps its own {name}", { agent: "Claude Code", name: "aside-browser" }) }).waitFor();
         assert.deepEqual(posts, [{ what: "skills/keep-own-all", body: { own: { claude: ["aside-browser"] } } }]);
         // still listed, its own, now with Use alone
         await row.locator("button.action", { hasText: own }).waitFor({ state: "detached" });
-        assert.deepEqual(await row.locator("button.action").allTextContents(), [use]);
+        assert.deepEqual(await row.locator("button.action").allTextContents(), [cmp, use]);
         await page.context().close();
       });
 

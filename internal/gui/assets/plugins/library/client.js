@@ -10934,9 +10934,9 @@ magpie.plugin("library", (ctx) => {
   // once shown, as the user left it, so switching one back doesn't fold it
   // away from under the pointer.
   function skillMorePart() {
-    const changed = !!(lib.copySkills || lib.sharedSkills || lib.autoUpdateSkills || skillAgents().some((a) => a.howOwn));
+    const changed = !!(lib.copySkills || lib.sharedSkills || lib.autoUpdateSkills || lib.skillOwnWay && lib.skillOwnWay !== "ask" || skillAgents().some((a) => a.howOwn));
     const [more] = advFold({ cls: "lib-skillmore", open: skillMore ?? changed, keep: (o) => { skillMore = o; }, inner: false });
-    more.append(skillHowBar(), skillWhereBar(), ...skillAutoPart());
+    more.append(skillHowBar(), skillWhereBar(), ownWayBar(), ...skillAutoPart());
     return more;
   }
 
@@ -10987,6 +10987,97 @@ magpie.plugin("library", (ctx) => {
     return up.length === 1 ? t("{name} is updated", { name: up[0] }) : up.length ? t("updated: {names}", { names: up.join(", ") }) : "";
   }
 
+  // How an agent's own skill by a library skill's name is settled, kept
+  // (#9872, IceCodeNew; skill_ownway.go): the agent's own kept, the
+  // library's in its place (the agent's with the backups), or asked each
+  // time, as it was before a way was chosen
+  const ownWays = () => [["keep", t("Keep the agent's own")], ["library", t("Use the library's")], ["ask", t("Ask each time")]];
+  // the agents' own skills that the library's is ticked for: what an
+  // update meets
+  const ownInWay = () => (lib.sameNameSkills || []).filter((f) => !f.same && f.given?.length);
+  function waySaid(way) {
+    return way === "keep" ? t("Agents keep their own skills by the library's names")
+      : way === "library" ? t("Agents get the library's skills in place of their own; theirs are kept with the backups")
+      : t("The Library asks about each agent's own skill by a library skill's name");
+  }
+  function ownWayBar() {
+    const bar = el("div", "lib-skillhow lib-ownway");
+    const way = lib.skillOwnWay || "ask";
+    const ways = ownWays();
+    const b = menuButton(ways.find(([v]) => v === way)[1], "lib-ownwaypick", () => openProtoMenu(b,
+      ways.map(([v, name]) => ({ v, name, literalName: true, note: "" })), way, (v) => {
+        if (v === way) return;
+        // the library's put over agents' own asks first, saying whose
+        if (v === "library" && ownInWay().length) askOwnWay(null, "library");
+        else change("skills/own-way", { how: v }, waySaid(v));
+      }, "When an agent has its own by the same name"));
+    bar.append(el("span", "label", t("When an agent has its own by the same name")), b);
+    return bar;
+  }
+  // when a copy last changed, as the reader's language writes it
+  function changedOn(s) {
+    const d = new Date(s || "");
+    return isNaN(d) ? "" : d.toLocaleString(intlLang(), { dateStyle: "medium", timeStyle: "short" });
+  }
+  // a copy's place, and when it last changed
+  function copySrc(p, at, link, who) {
+    const src = el("div", "lib-src");
+    if (who) src.append(el("span", "lib-copywho", who));
+    if (link) src.append(el("span", "", t("linked from")));
+    src.append(pathLink(link || p));
+    const when = changedOn(at);
+    if (when) src.append(el("span", "lib-when", when));
+    return src;
+  }
+  // Each skill in an agent's way, the library's and the agent's with their
+  // places and times, and the three ways: the one picked is kept for every
+  // one from now on, then(), if any, runs. only, a way picked from the
+  // menu, is the one offered beside Cancel.
+  function askOwnWay(then, only) {
+    const list = ownInWay();
+    const names = [...new Set(list.map((f) => f.name))];
+    const agents = [...new Set(list.flatMap((f) => f.given))].map(nameOf).join(", ");
+    const ed = el("div", "editor lib-editor lib-ownask lib-ownwayask");
+    const head = el("div", "ehead");
+    head.append(glyph(GLYPH.skills), el("b", "", names.length === 1 ? t("{agents} has its own {name}", { agents, name: names[0] }) : t("{n} skills of the library's are in your agents as their own", { n: names.length })));
+    ed.append(head);
+    const box = el("div", "lib-owncopies");
+    for (const name of names) {
+      const fs = list.filter((f) => f.name === name);
+      const g = el("div", "lib-owncopy");
+      g.append(el("b", "", name), copySrc(fs[0].libPath, fs[0].libChanged, "", t("Library")));
+      for (const f of fs) g.append(copySrc(f.path, f.changed, f.link, f.given.map(nameOf).join(", ")));
+      box.append(g);
+    }
+    ed.append(box);
+    const says = {
+      keep: t("Keep the agent's own: it stays as it is and isn't given the library's. It's listed under In your agents, marked when the library's is newer."),
+      library: t("Use the library's: the agent's own is moved to magpie's backups, where you can get it back, and the library's goes in its place, at each update too."),
+      ask: t("Ask each time: the Library asks about each one."),
+    };
+    for (const [v] of ownWays()) if (!only || v === only) ed.append(el("p", "lib-confirm", says[v]));
+    const bar = el("div", "bar");
+    const pick = (v) => async () => {
+      if (!(await change("skills/own-way", { how: v }, then ? "" : waySaid(v)))) return;
+      closeLibModal(true);
+      if (then) await then();
+    };
+    bar.append(el("span", "grow"));
+    let safe;
+    if (only) {
+      safe = button(t("Cancel"), "", () => closeLibModal(true));
+      bar.append(safe, button(ownWays().find(([v]) => v === only)[1], "primary", pick(only)));
+    } else {
+      // the safe one first in reach: nothing the user made moves
+      const [keep, use, ask] = ownWays().map(([v, name]) => button(name, v === "keep" ? "primary" : "", pick(v)));
+      bar.append(ask, use, keep);
+      safe = keep;
+    }
+    ed.append(bar);
+    modal = { save: () => safe.click() };
+    openLib(ed);
+  }
+
   function skillAutoPart() {
     const list = el("div", "list lib-list lib-hublist lib-skillauto");
     const row = el("div", "row lib-row lib-hub");
@@ -10994,8 +11085,11 @@ magpie.plugin("library", (ctx) => {
     who.append(el("div", "name", t("Update by themselves")));
     who.append(el("div", "sub wraps", t("Fetch skills from GitHub and git again when they change there. One you changed here stays as it is.")));
     // switched on, it looks at once: what that updated is said first
+    const auto = (on) => change("skills/auto-update", { on }, on ? (res) => [updatedSaid(res), t("Skills update by themselves now")].filter(Boolean).join(" · ") : t("Skills wait for you to update them now"));
+    // the first time on, with agents' own skills in the library's way,
+    // the user says how they're settled, then it's on (#9872)
     row.append(glyph(GLYPH.down), who, toggle(!!lib.autoUpdateSkills, t("Update by themselves"), (on) =>
-      change("skills/auto-update", { on }, on ? (res) => [updatedSaid(res), t("Skills update by themselves now")].filter(Boolean).join(" · ") : t("Skills wait for you to update them now"))));
+      on && !lib.skillOwnWay && ownInWay().length ? askOwnWay(() => auto(true)) : auto(on)));
     list.append(row);
     return [list];
   }
@@ -12411,17 +12505,22 @@ magpie.plugin("library", (ctx) => {
     const sub = el("div", "sub", skillProblem(f) || f.description || "");
     sub.title = skillProblem(f) || f.description || "";
     who.append(sub);
-    const src = el("div", "lib-src");
-    if (f.link) src.append(el("span", "", t("linked from")));
-    src.append(pathLink(f.link || f.path));
-    who.append(src);
+    who.append(copySrc(f.path, f.changed, f.link));
     const have = el("div", "lib-have");
     haveIcons(have, f.agents, "sameSkills");
     const agents = f.agents.map(nameOf).join(", ");
     row.append(glyph(GLYPH.skills), who, have);
+    // kept, an update doesn't reach it: said when the library's is newer
+    const newer = !f.same && f.changed && f.libChanged && f.libChanged > f.changed;
     row.append(f.same
       ? tag(t("same as the library's"), "", t("{agents} has a copy of the library's {name}, the very same files", { agents, name: f.name }))
+      : newer ? tag(t("the library's is newer"), "warn", t("The library's {name} changed after {agents}'s own", { agents, name: f.name }))
       : tag(t("not the library's"), "warn", t("The library has another skill called {name}; this one is {agents}'s own", { agents, name: f.name })));
+    if (!f.same) {
+      const cmp = button(t("Compare"), "action lib-compare", () => openCopies(f.name));
+      cmp.title = t("The library's and each agent's copy of {name}, what differs, and which one to keep", { name: f.name });
+      row.append(cmp);
+    }
     const own = (ids) => Object.fromEntries(ids.map((id) => [id, [f.name]]));
     const use = button(t("Use the library's"), "action", () => change("skills/use-library-all", { own: own(f.agents) },
       t("{agent} has the library's {name} now; its own is kept with the backups", { agent: agents, name: f.name })));
@@ -12444,6 +12543,8 @@ magpie.plugin("library", (ctx) => {
   function ownFirst(name, go) {
     const differs = (id) => (lib.sameNameSkills || []).some((f) => f.name === name && !f.same && f.agents.includes(id));
     const w = (next, c) => {
+      // a way chosen settles it without asking (#9872)
+      if (lib.skillOwnWay === "keep" || lib.skillOwnWay === "library") return go(next, c);
       const lit = litOf(c.parentElement);
       const ask = next.filter((id) => !lit.includes(id) && differs(id));
       if (!ask.length) return go(next, c);
@@ -12468,14 +12569,9 @@ magpie.plugin("library", (ctx) => {
     const head = el("div", "ehead");
     head.append(glyph(GLYPH.skills), el("b", "", t("{agents} has its own {name}", { agents, name })));
     ed.append(head);
-    for (const id of ids) {
-      const f = (lib.sameNameSkills || []).find((x) => x.name === name && x.agents.includes(id));
-      if (!f) continue;
-      const src = el("div", "lib-src");
-      if (f.link) src.append(el("span", "", t("linked from")));
-      src.append(pathLink(f.link || f.path));
-      ed.append(src);
-    }
+    const fs = ids.map((id) => (lib.sameNameSkills || []).find((x) => x.name === name && x.agents.includes(id))).filter(Boolean);
+    if (fs[0]?.libPath) ed.append(copySrc(fs[0].libPath, fs[0].libChanged, "", t("Library")));
+    for (const f of new Set(fs)) ed.append(copySrc(f.path, f.changed, f.link, ids.length > 1 ? f.agents.filter((id) => ids.includes(id)).map(nameOf).join(", ") : ""));
     ed.append(el("p", "lib-confirm", t("Keep: {agents} goes on with its own, and isn't given the library's.", { agents })));
     ed.append(el("p", "lib-confirm", t("Use the library's: its own is moved to magpie's backups, where you can get it back, and the library's goes in its place.")));
     const bar = el("div", "bar");
@@ -12485,6 +12581,70 @@ magpie.plugin("library", (ctx) => {
     ed.append(bar);
     modal = { save: () => k.click() }; // the safe one: nothing the user made moves
     openLib(ed);
+  }
+
+  // The library's skill and each agent's own copy by its name that
+  // differs, with its place and time (#9872): what differs from the
+  // library's is shown for each copy, and the one used is the library's
+  // and every agent's; each other is kept with the backups.
+  function openCopies(name) {
+    const copies = (lib.sameNameSkills || []).filter((f) => f.name === name && !f.same);
+    if (!copies.length) return;
+    const ed = el("div", "editor lib-editor lib-copies");
+    const head = el("div", "ehead");
+    head.append(glyph(GLYPH.skills), el("b", "", name));
+    ed.append(head);
+    const pick = (from, said) => async () => { if (await change("skills/pick-copy", { name, path: from }, said)) closeLibModal(true); };
+    const line = (who, p, at, link, from) => {
+      const r = el("div", "lib-copy");
+      const w = el("div", "who");
+      w.append(el("div", "name", who), copySrc(p, at, link));
+      r.append(w);
+      if (from) {
+        const wrap = el("div", "ag-diff-wrap lib-diffwrap");
+        wrap.hidden = true;
+        const d = button(t("Differences"), "action lib-diffbtn", () => {
+          wrap.hidden = !wrap.hidden;
+          d.setAttribute("aria-expanded", String(!wrap.hidden));
+          if (!wrap.hidden && !wrap.childElementCount) showDiff(wrap, name, from, who);
+        });
+        d.setAttribute("aria-expanded", "false");
+        r.append(d);
+        r.append(button(t("Use this one"), "action lib-usecopy", pick(from, t("{agent}'s {name} is the library's now; the others are kept with the backups", { agent: who, name }))));
+        return [r, wrap];
+      }
+      r.append(button(t("Use this one"), "action lib-usecopy", pick("", t("Every agent has the library's {name} now; their own are kept with the backups", { name }))));
+      return [r];
+    };
+    ed.append(...line(t("Library"), copies[0].libPath, copies[0].libChanged, ""));
+    for (const f of copies) ed.append(...line(f.agents.map(nameOf).join(", "), f.path, f.changed, f.link, f.path));
+    ed.append(el("p", "lib-confirm", t("The one you use goes to every agent here; each other copy is moved to magpie's backups, where you can get it back.")));
+    modal = { save: () => {} };
+    openLib(ed);
+  }
+  async function showDiff(wrap, name, path, who) {
+    wrap.append(el("div", "ag-diff-loading", t("Comparing…")));
+    let files;
+    try { files = await api("library/skills/diff", { name, path }); } catch (e) { wrap.replaceChildren(el("div", "ag-diff-loading", e.message)); return; }
+    const out = el("div", "ag-diff");
+    out.append(el("div", "lib-diffkey", t("− the library's · + {agent}'s", { agent: who })));
+    for (const f of files || []) {
+      const file = el("div", "ag-diff-file");
+      file.append(el("div", "ag-diff-path", f.path));
+      const row = (op, text, cls) => {
+        const l = el("div", "ag-diff-line" + (cls ? " " + cls : ""));
+        const c = el("code");
+        c.textContent = text;
+        l.append(el("span", "op", op), c);
+        return l;
+      };
+      if (f.binary) file.append(row("", t("Not text; it differs"), "lib-diffnote"));
+      for (const d of f.lines || []) file.append(d.op === "…" ? row("⋯", "", "lib-diffgap") : row(d.op === " " ? "" : d.op === "-" ? "−" : "+", d.text, d.op === "-" ? "del" : d.op === "+" ? "add" : ""));
+      if (f.cut) file.append(row("", t("More differs than is shown"), "lib-diffnote"));
+      out.append(file);
+    }
+    if (!files?.length) out.append(el("div", "ag-diff-loading", t("The same files")));
+    wrap.replaceChildren(out);
   }
 
   // ---------- some found skills, picked, out of the agents at once ----------

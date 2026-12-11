@@ -60,6 +60,11 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill auto-update on|off      fetch each skill from GitHub or git again by itself when it changes there (one changed here stays)
   magpie library skill use-library <name> <agent>   an agent's own skill by that name is in the way: set it aside, link the library's
   magpie library skill keep-own <name> <agent>      …or keep the agent's, and take the agent off the library's
+  magpie library skill own-way keep|library|ask     from now on, an agent's own skill by a library skill's name is kept (the library's
+                                     not put over it, and unsaid), set aside for the library's, or asked about each time
+  magpie library skill diff <name> <path>           what differs between the library's skill and an agent's own copy at <path>
+  magpie library skill pick <name> library|<path>   the library's wins, or the agent's copy at <path> becomes the library's
+                                     (the library's kept with the backups); every agent's own copy goes to the backups
   magpie library plugin [list]       the library's plugins (Library › Claude plugins): magpie library plugin help
   magpie library plugin import <folder | owner/repo | git address> [plugin…] [agents=a,b…|none]   put a source's plugins in the library, as Library › Claude plugins does
   magpie library plugin update|on|off|rm <plugin>, agents <plugin> a,b…|none   fetch it again, switch it, set its agents, remove it
@@ -268,6 +273,16 @@ func libraryCmd(args []string) error {
 			res, err = library.UseLibrarySkill(rest[1], rest[2])
 		case len(rest) == 3 && rest[0] == "keep-own":
 			res, err = library.KeepAgentSkill(rest[1], rest[2])
+		case len(rest) == 2 && rest[0] == "own-way":
+			res, err = library.SetSkillOwnWay(rest[1])
+		case len(rest) == 3 && rest[0] == "pick":
+			from := ""
+			if rest[2] != "library" {
+				from = copyPath(rest[2])
+			}
+			res, err = library.PickSkillCopy(rest[1], from)
+		case len(rest) == 3 && rest[0] == "diff":
+			return printSkillDiff(rest[1], copyPath(rest[2]))
 		case (len(rest) == 2 || len(rest) == 3 && rest[2] == "--replace-edits") && rest[0] == "update" && !strings.HasPrefix(rest[1], "-"):
 			// a skill changed here is updated only when asked to be, its
 			// changed version kept with the backups (#1449)
@@ -848,4 +863,55 @@ func handOverSkills(args []string) (*library.Result, error) {
 		fmt.Println(amber.Render("!"), strings.TrimPrefix(p.What, "skill:"), "stays where it was:", p.Error)
 	}
 	return res, nil
+}
+
+// copyPath is an agent's copy's path as the library lists it: absolute,
+// "~/" the home folder.
+func copyPath(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		if h, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(h, rest)
+		}
+	}
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
+}
+
+// printSkillDiff prints what differs between the library's skill and an
+// agent's own copy of it, file by file (#9872): "-" the library's, "+"
+// the copy's.
+func printSkillDiff(name, path string) error {
+	ds, err := library.SkillCopyDiff(name, path)
+	if err != nil {
+		return err
+	}
+	if len(ds) == 0 {
+		fmt.Println(green.Render("✓"), "the same files")
+		return nil
+	}
+	for _, d := range ds {
+		fmt.Println(muted.Render("── " + d.Path))
+		if d.Binary {
+			fmt.Println("  (not text: the two differ)")
+			continue
+		}
+		for _, l := range d.Lines {
+			switch l.Op {
+			case "-":
+				fmt.Println(amber.Render("- " + l.Text))
+			case "+":
+				fmt.Println(green.Render("+ " + l.Text))
+			case "…":
+				fmt.Println(muted.Render("  …"))
+			default:
+				fmt.Println("  " + l.Text)
+			}
+		}
+		if d.Cut {
+			fmt.Println(muted.Render("  … (too long to show whole)"))
+		}
+	}
+	return nil
 }

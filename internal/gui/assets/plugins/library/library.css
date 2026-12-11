@@ -565,6 +565,23 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-editor .lib-picks { grid-column: 1 / -1; max-height: 320px; }
 .lib-editor .lib-keep { grid-column: 1 / -1; margin: 0 -6px; }
 .lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--fg-2); }
+/* an agent's own skill by a library skill's name: the library's and each
+   copy with its place and when it changed, and what differs (#9872) */
+.lib-ownask > .lib-src { grid-column: 1 / -1; margin-top: 0; }
+.lib-src > .lib-copywho { color: var(--fg-2); }
+.lib-src > .lib-when { color: var(--faint); }
+.lib-editor .lib-owncopies { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; max-height: min(40vh, 320px); overflow: auto; }
+.lib-owncopy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lib-owncopy > b { font-size: 12.5px; overflow-wrap: anywhere; }
+.lib-owncopy > .lib-src { flex-wrap: wrap; row-gap: 0; }
+.lib-editor .lib-copy { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.lib-editor .ehead + .lib-copy { border-top: 0; padding-top: 0; }
+.lib-copy .who { flex: 1 1 220px; min-width: 0; }
+.lib-copy .name { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.lib-copy .action { flex: none; }
+.lib-editor .lib-diffwrap { grid-column: 1 / -1; max-height: min(46vh, 380px); overflow: auto; }
+.lib-diffkey { font-size: 11px; color: var(--muted); }
+.ag-diff-line.lib-diffgap .op, .ag-diff-line.lib-diffnote code { color: var(--faint); }
 /* the skills a Clean up takes out, by name; one changed here says so */
 .lib-gonelist { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 .lib-gonelist li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
