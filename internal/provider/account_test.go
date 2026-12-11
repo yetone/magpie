@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,6 +99,9 @@ func isolate(t testing.TB) {
 	oldAgyKeyring := agyKeyringHere
 	agyKeyringHere = func() (agyKeyring, error) { return nil, errors.New("no system keyring in tests") }
 	t.Cleanup(func() { agyKeyringHere = oldAgyKeyring })
+	// nor a keychain read another test made, or what it read (#9846)
+	endKeychainRuns(t)
+	t.Cleanup(func() { endKeychainRuns(t) })
 	forgetClaudeCredential()
 	forgetClaudeStatus()
 	devinStatus.forget()
@@ -140,6 +144,31 @@ func isolate(t testing.TB) {
 		forgetClaudeStatus()
 		devinStatus.forget()
 	})
+}
+
+// endKeychainRuns waits for the keychain reads run apart from their
+// callers (keychainHeld) to end, a minute at most, and drops them and
+// what Claude Code's sign-in was last read as: a test that starts one
+// that waits (a fake `security` that hangs) lets it go first.
+func endKeychainRuns(t testing.TB) {
+	t.Helper()
+	keychainRuns.Lock()
+	runs := slices.Collect(maps.Values(keychainRuns.m))
+	keychainRuns.Unlock()
+	for _, r := range runs {
+		select {
+		case <-r.done:
+		case <-time.After(time.Minute):
+			t.Errorf("a keychain read still ran a minute on")
+		}
+	}
+	keychainRuns.Lock()
+	clear(keychainRuns.m)
+	keychainRuns.Unlock()
+	claudeCacheMu.Lock()
+	claudeCacheC, claudeCacheLoc, claudeCacheOK = claudeCredentials{}, claudeCredentialLocation{}, false
+	claudeCacheMu.Unlock()
+	claudeKeychainUnread.Store(false)
 }
 
 func TestAccountsAreProviders(t *testing.T) {

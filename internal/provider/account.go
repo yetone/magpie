@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -739,28 +740,53 @@ func claudeCredentialsPath() string {
 }
 
 func readClaudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
+	c, loc, ok, _ := readClaudeCredentialErr()
+	return c, loc, ok
+}
+
+// readClaudeCredentialErr is readClaudeCredential, with
+// errClaudeKeychainUnread when the item under the account couldn't be read
+// and nothing was read in its place: what Claude Code is signed in to is
+// unknown then, not none (#9846).
+func readClaudeCredentialErr() (claudeCredentials, claudeCredentialLocation, bool, error) {
 	if settings.AccountDiscoveryOff() {
-		return claudeCredentials{}, claudeCredentialLocation{}, false
+		return claudeCredentials{}, claudeCredentialLocation{}, false, nil
 	}
 	var mine claudeKeychainItem
+	var unread error
 	if claudeKeychain {
 		// the item under the account ($USER) is the sign-in Claude Code goes
 		// by, emptied or not: it reads no file beside it, so an emptied item
 		// is a sign-out even where an older file still parses, and a sign-in
 		// made in magpie is put in the item, not beside it (#1742)
-		mine = readClaudeKeychainItem(claudeKeychainAccount())
+		var err error
+		mine, err = readClaudeKeychainItem(claudeKeychainAccount())
 		if mine.found && !mine.hex {
-			return mine.c, mine.loc, mine.ok
+			return mine.c, mine.loc, mine.ok, nil
+		}
+		if err != nil {
+			unread = errClaudeKeychainUnread
+			if errors.Is(err, errKeychainNoAnswer) || errors.Is(err, errKeychainWaiting) {
+				// no answer yet (a locked screen, a prompt up): Claude Code
+				// waits on the same keychain, and goes by no file meanwhile
+				return claudeCredentials{}, claudeCredentialLocation{}, false, unread
+			}
 		}
 	}
 	path := claudeCredentialsPath()
 	if b, err := readAccountFile(path); err == nil {
+		// as Claude Code reads it, after a keychain it couldn't read too
 		if c, ok := parseClaudeCredentials(b); ok {
-			return c, claudeCredentialLocation{path: path}, true
+			return c, claudeCredentialLocation{path: path}, true, nil
 		}
 	}
 	if !claudeKeychain {
-		return claudeCredentials{}, claudeCredentialLocation{}, false
+		return claudeCredentials{}, claudeCredentialLocation{}, false, nil
+	}
+	if unread != nil {
+		// not by service alone either: it asks the keychain that couldn't
+		// be read just now again, and would wait as long (#9846)
+		return claudeCredentials{}, claudeCredentialLocation{}, false, unread
 	}
 	// neither the account's item, as Claude Code reads it, nor the file
 	// holds a sign-in. Left: the account's item as magpie wrote it before,
@@ -770,10 +796,13 @@ func readClaudeCredential() (claudeCredentials, claudeCredentialLocation, bool) 
 	// left from an earlier sign-in, that Claude Code never reads (58b67666)
 	i := mine
 	if !i.ok {
-		i = readClaudeKeychainItem("")
+		var err error
+		if i, err = readClaudeKeychainItem(""); err != nil {
+			return claudeCredentials{}, claudeCredentialLocation{}, false, errClaudeKeychainUnread
+		}
 	}
 	if !i.ok {
-		return claudeCredentials{}, claudeCredentialLocation{}, false
+		return claudeCredentials{}, claudeCredentialLocation{}, false, nil
 	}
 	if i.hex {
 		// not through saveClaudeCredential: claudeCredential reads under
@@ -781,7 +810,7 @@ func readClaudeCredential() (claudeCredentials, claudeCredentialLocation, bool) 
 		// this returns itself
 		writeClaudeCredential(i.loc, i.c)
 	}
-	return i.c, i.loc, true
+	return i.c, i.loc, true, nil
 }
 
 // claudeKeychainItem is what `security` reads of the "Claude Code-credentials"
@@ -808,30 +837,37 @@ func keychainDenied(err error) bool {
 
 // readClaudeKeychainItem reads the item for a keychain account, or by
 // service alone when the account is "". Either way it is the one under
-// $USER that a sign-in is written back to.
-func readClaudeKeychainItem(account string) claudeKeychainItem {
+// $USER that a sign-in is written back to. err is a read that failed
+// other than for the item not being there: what it holds is unknown. The
+// read is run apart from the caller (keychainHeld), which waits for it a
+// moment at most: on a locked screen `security` waits for an answer
+// nobody can give (#9846).
+func readClaudeKeychainItem(account string) (claudeKeychainItem, error) {
 	args := []string{"find-generic-password", "-s", claudeHomeService(), "-w"}
 	if account != "" {
 		args = append(args, "-a", account)
 	}
-	out, err := proc.Command("security", args...).Output()
+	out, err := keychainHeld(keychainAsk, args...)
 	if err != nil {
 		if keychainDenied(err) {
 			claudeAskMu.Lock()
 			claudeAskAt = time.Now()
 			claudeAskMu.Unlock()
 		}
-		return claudeKeychainItem{}
+		if keychainItemMissing(err) {
+			return claudeKeychainItem{}, nil
+		}
+		return claudeKeychainItem{}, err
 	}
 	b, wasHex := keychainText(bytes.TrimSpace(out))
 	c, ok := parseClaudeCredentials(b)
 	if c.raw == nil {
-		return claudeKeychainItem{}
+		return claudeKeychainItem{}, nil
 	}
 	return claudeKeychainItem{
 		c: c, ok: ok, found: true, hex: wasHex,
 		loc: claudeCredentialLocation{keychain: true, account: claudeKeychainAccount()},
-	}
+	}, nil
 }
 
 // ClaudeKeychainService is the keychain item this computer's Claude Code
@@ -890,7 +926,7 @@ func claudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
 	claudeCacheMu.Lock()
 	defer claudeCacheMu.Unlock()
 	ttl := claudeCacheTTL
-	if !claudeCacheOK {
+	if !claudeCacheOK || claudeKeychainUnread.Load() {
 		claudeAskMu.Lock()
 		ask := claudeAskAt
 		claudeAskMu.Unlock()
@@ -907,15 +943,37 @@ func claudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
 		claudeCacheAt = time.Now()
 		return claudeCacheC, claudeCacheLoc, claudeCacheOK
 	}
-	c, loc, ok := readClaudeCredential()
+	c, loc, ok, err := readClaudeCredentialErr()
 	now := time.Now()
+	if err != nil && !ok {
+		// unknown, not signed out: what was read before stands, and the
+		// keychain is asked again once the TTL is past, after
+		// keychainDeniedTTL when it may have put up a prompt (#9846)
+		claudeKeychainUnread.Store(true)
+		claudeCacheAt, claudeCacheStamp = now, ""
+		return claudeCacheC, claudeCacheLoc, claudeCacheOK
+	}
+	claudeKeychainUnread.Store(false)
 	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt, claudeCacheReadAt, claudeCacheStamp = c, loc, ok, now, now, stamp
 	return c, loc, ok
+}
+
+// claudeKeychainUnread says the last read of Claude Code's sign-in
+// couldn't read the keychain item it is kept in, and read nothing in its
+// place: whether Claude Code is signed in, and to whom, is unknown. claudeCredential
+// goes by the read before it meanwhile, and the account Claude Code held
+// is neither lapsed nor saved again (rememberLogins).
+var claudeKeychainUnread atomic.Bool
+
+// claudeKeychainUnknown is claudeKeychainUnread on a Mac.
+func claudeKeychainUnknown() bool {
+	return claudeKeychain && claudeKeychainUnread.Load() && !settings.AccountDiscoveryOff()
 }
 
 func cacheClaudeCredential(c claudeCredentials, loc claudeCredentialLocation) {
 	claudeCacheMu.Lock()
 	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt = c, loc, true, time.Now()
+	claudeKeychainUnread.Store(false)
 	claudeCacheStamp = "" // its own write: read again once the TTL is past
 	claudeCacheMu.Unlock()
 }
@@ -929,6 +987,7 @@ func forgetClaudeCredential() {
 	claudeAskMu.Lock()
 	claudeAskAt = time.Time{}
 	claudeAskMu.Unlock()
+	forgetKeychainRuns()
 }
 
 func saveClaudeCredential(loc claudeCredentialLocation, c claudeCredentials) error {
@@ -971,9 +1030,12 @@ func writeClaudeCredential(loc claudeCredentialLocation, c claudeCredentials) er
 			args = append(args, "-a", loc.account)
 		}
 		args = append(args, "-w", string(b))
-		if out, err := proc.Command("security", args...).CombinedOutput(); err != nil {
+		if out, err := securityRun(keychainWait, true, args...); err != nil {
 			return fmt.Errorf("save Claude Code credentials: %v: %s", err, strings.TrimSpace(string(out)))
 		}
+		// a read of the item answered before, and not taken yet, is not
+		// handed out after
+		forgetKeychainRuns()
 	}
 	return nil
 }

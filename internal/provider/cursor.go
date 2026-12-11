@@ -251,13 +251,21 @@ func cursorKeychainToken(fresh bool) string {
 	if !fresh && time.Since(cursorTok.at) < ttl {
 		return cursorTok.tok
 	}
-	out, err := proc.Command("security", "find-generic-password", "-s", "cursor-access-token", "-a", "cursor-user", "-w").Output()
-	cursorTok.tok, cursorTok.at = "", time.Now()
+	// apart from the caller, ended after keychainAsk (#9846)
+	out, err := keychainHeld(keychainAsk, "find-generic-password", "-s", "cursor-access-token", "-a", "cursor-user", "-w")
+	if errors.Is(err, errKeychainWaiting) {
+		return cursorTok.tok
+	}
+	cursorTok.at = time.Now()
 	switch {
 	case err == nil:
 		cursorTok.tok = strings.TrimSpace(string(out))
 		cursorTok.ask = time.Time{}
+	case keychainItemMissing(err):
+		cursorTok.tok = ""
+		cursorTok.ask = time.Time{}
 	case keychainDenied(err):
+		// unread, not signed out: what was read before stands
 		cursorTok.ask = cursorTok.at
 	default:
 		cursorTok.ask = time.Time{}

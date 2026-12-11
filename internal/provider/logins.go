@@ -1135,6 +1135,13 @@ func rememberLogins(force bool) {
 	if !force && !loginsLookDue() {
 		return
 	}
+	// Claude Code's sign-in is read before the lock, which every request
+	// takes (Accounts): on a Mac it is a keychain read, which waits for a
+	// prompt's answer (keychainHold) when one is up. liveLogin below has
+	// it from claudeCredential's cache then (#9846).
+	if !accountRemoved("claude") && !claudeApart("claude") {
+		claudeCredential()
+	}
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	// another ask may have looked while this one waited for the lock
@@ -1153,6 +1160,13 @@ func rememberLogins(force bool) {
 			continue
 		}
 		l, ok := liveLogin(agent)
+		if agent == "claude" && claudeKeychainUnknown() {
+			// the keychain Claude Code keeps its sign-in in couldn't be
+			// read: who it is signed in to is unknown, so the account it
+			// held is neither lapsed nor written over with the read
+			// before (#9846)
+			continue
+		}
 		if agent == "codex" {
 			// Codex's other folders' accounts (phantom3792 on X: only the
 			// default profile's account read a quota)

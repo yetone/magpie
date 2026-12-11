@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/proc"
@@ -192,6 +193,11 @@ func (o ownSignIns) readCodex(agent, p string) {
 // name, which reads no secret and asks nobody: it is there while codex
 // holds a sign-in (codex-rs deletes it on logout).
 
+// keychainAsk bounds one keychain read: with the screen locked, `security`
+// waits for an answer to its prompt nobody can give (#9846). It is the
+// time to answer one the user can.
+const keychainAsk = 2 * time.Minute
+
 // keychainHere is whether this computer has the keychain the agents keep
 // their sign-ins in.
 var keychainHere = runtime.GOOS == "darwin"
@@ -200,6 +206,8 @@ var keychainHere = runtime.GOOS == "darwin"
 // whatever its account: nil when there is none, an error when it couldn't
 // be read (its prompt turned down).
 var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
+	defer cancel()
 	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w").Output()
 	if err != nil {
 		return nil, keychainMissing(err)
@@ -210,6 +218,8 @@ var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
 // keychainHas says whether there is a generic password item of service
 // and account: its attributes, without -w, which asks nobody.
 var keychainHas = func(ctx context.Context, service, account string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, keychainAsk)
+	defer cancel()
 	err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Run()
 	if err != nil {
 		return false, keychainMissing(err)
