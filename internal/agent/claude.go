@@ -1388,6 +1388,68 @@ func claudeIn(at place) *Agent {
 		}
 		return at.id == "" && desktopWiredAny(desktopSets(desktopdir.OS, at.home, os.Getenv))
 	}
+	// reclaimBudgets takes back the modelSettings windows magpie wrote for
+	// Claude Desktop's ids whose record (budgetsKey) is gone: lost to a
+	// write of stash.json by another magpie before it was locked across
+	// processes, or a cleared stash. Read as the user's, they were never
+	// written again nor taken out, and held a 1M model Desktop lists to
+	// 272000 with Full window on (#4574). Only a row nobody else writes
+	// is taken back: one under an id magpie makes for Desktop
+	// (gateway.MagpieAlias) whose value is one magpie writes whatever its
+	// settings, its working window or Long conversations' value as
+	// written, as reclaim takes the auto-compact window back. A row with
+	// a record, any other value (an /autocompact the user ran under that
+	// id), and every row when the stash can't be read for sure, are left
+	// as they are.
+	reclaimBudgets := func() {
+		raw, ok := edit.GetJSON(path, "modelSettings")
+		if !ok {
+			return
+		}
+		long := claudeCompactCap(settings.Load().ForAgent("claude").Compact())
+		ours := func(v string) bool {
+			return v == strconv.Itoa(settings.WorkingWindow) || long > 0 && v == strconv.Itoa(long)
+		}
+		marked := budgetsOurs()
+		pending := false
+		for k, v := range budgetsRead(raw) {
+			if _, has := marked[k]; !has && ours(v) && gateway.MagpieAlias(k) {
+				pending = true
+				break
+			}
+		}
+		if !pending {
+			return
+		}
+		// the stash read again, for sure: one that can't be read is no
+		// proof a record is gone
+		m, err := stashLoadChecked()
+		if err != nil {
+			return
+		}
+		var rec map[string]int
+		if s := m[budgetsKey]; s != "" && json.Unmarshal([]byte(s), &rec) != nil {
+			return
+		}
+		if rec == nil {
+			rec = map[string]int{}
+		}
+		took := false
+		for k, v := range budgetsRead(raw) {
+			if _, has := rec[k]; has || !ours(v) || !gateway.MagpieAlias(k) {
+				continue
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				continue
+			}
+			rec[k], took = n, true
+		}
+		if took {
+			b, _ := json.Marshal(rec)
+			stash(map[string]string{budgetsKey: string(b)})
+		}
+	}
 	// reclaim takes back the window and the auto-compact window an older
 	// magpie wrote whose record its stash lost (written before the stash
 	// was locked, 270b52573a, or by a magpie whose stash.json was cleared):
@@ -1406,7 +1468,11 @@ func claudeIn(at place) *Agent {
 		sh := stashShared()
 		_, hc := sh[compactKey]
 		_, hw := sh[windowKey]
-		if (cv == "" || hc) && (wv == "" || hw) || !routed() && !desktopOn() {
+		if !routed() && !desktopOn() {
+			return
+		}
+		reclaimBudgets()
+		if (cv == "" || hc) && (wv == "" || hw) {
 			return
 		}
 		// the stash read again, for sure: one that can't be read is no

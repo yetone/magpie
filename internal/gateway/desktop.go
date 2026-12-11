@@ -581,6 +581,11 @@ func magpieAliasAsked(id string) bool {
 	return len(n) == 10 && strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }
 
+// MagpieAlias says id is one of the alias ids magpie makes for Claude
+// Desktop or Claude Science (magpieAliasAsked): a key nobody but magpie
+// and the sessions it hands that id to writes under.
+func MagpieAlias(id string) bool { return magpieAliasAsked(id) }
+
 // desktopOwnName says asked is a model by a name Claude Desktop, the Claude
 // Code in its Code tab or Claude Science give on their own, not one magpie
 // listed them: a Claude model's id (Claude Code's

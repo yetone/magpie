@@ -7,6 +7,9 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/filelock"
 )
 
 func stashHome(t *testing.T) {
@@ -87,5 +90,48 @@ func TestUnreadStashArrayKeptAside(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(bad[0]); string(b) != `[]` {
 		t.Fatalf("kept aside as %q", b)
+	}
+}
+
+// The gateway that runs all day and a magpie run from a terminal each
+// change stash.json, and stashMu was only this process's: the later
+// whole-file write went out with what it read before the other's change,
+// so claude.model_budgets went while Claude Code's modelSettings rows
+// stayed, read as the user's ever after (#4574). A change now waits for
+// the file's lock and reads what the other magpie wrote before it.
+func TestStashKeepsWhatAnotherMagpieWroteMeanwhile(t *testing.T) {
+	stashHome(t)
+	stash(map[string]string{"claude.context_tokens": "1048576"})
+	unlock, held := filelock.Lock(stashPath()+".lock", filelock.Wait)
+	if !held {
+		t.Skip("this file system holds no locks")
+	}
+	defer unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		stash(map[string]string{"codex.was": "theirs"})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-done:
+		t.Fatal("stash went on while another magpie held stash.json's lock")
+	default:
+	}
+	// the other magpie's change lands meanwhile: Claude Code's per-model
+	// windows it wrote, and their record
+	other := stashLoad()
+	other["claude.model_budgets"] = `{"mythos-magpie-2113000649":272000}`
+	if err := stashWrite(other); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	<-done
+	got := stashLoad()
+	if got["claude.model_budgets"] == "" {
+		t.Errorf("the record the other magpie wrote meanwhile went: %v", got)
+	}
+	if got["codex.was"] != "theirs" || got["claude.context_tokens"] != "1048576" {
+		t.Errorf("stash after both changes: %v", got)
 	}
 }

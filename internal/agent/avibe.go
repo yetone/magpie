@@ -152,8 +152,6 @@ func avibeWire(c *avibeClient, dir string, src avibeSource, there bool) error {
 
 // avibeStashed is the id of the source magpie added to the Avibe at dir.
 func avibeStashed(dir string) string {
-	stashMu.Lock()
-	defer stashMu.Unlock()
 	return stashShared()[avibeStash(dir)]
 }
 

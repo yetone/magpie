@@ -504,8 +504,6 @@ func qwenpawAt(at place, work string, p qwenpawProfile) *Agent {
 
 // unstashPeek is a stashed value, left in the stash.
 func unstashPeek(k string) string {
-	stashMu.Lock()
-	defer stashMu.Unlock()
 	return stashShared()[k]
 }
 

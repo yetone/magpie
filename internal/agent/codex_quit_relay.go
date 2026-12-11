@@ -94,9 +94,7 @@ func RelayOpenCodex() error {
 	if err != nil || addr == "" {
 		return err
 	}
-	stashMu.Lock()
 	m, err := stashLoadChecked()
-	stashMu.Unlock()
 	if err != nil {
 		return err
 	}
