@@ -127,7 +127,7 @@ func handOver(l *Library, found *[]FoundSkill, ts []*Target, name string) (left 
 		if t.Skills == "" || t.indexed() || realDir(t.Skills) == sh {
 			continue
 		}
-		q := filepath.Join(t.Skills, name)
+		q := skillEntry(t, name)
 		if linked(q) && !ours(q, name) && realDir(q) == r {
 			strays = append(strays, q)
 			agents = append(agents, t.Agent.ID)

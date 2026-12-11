@@ -134,7 +134,7 @@ func (l *Library) checkRouterName(name string, targets []*Target) error {
 		if t.Skills == "" || t.Gone {
 			continue
 		}
-		p := filepath.Join(t.Skills, name)
+		p := skillEntry(t, name)
 		if _, err := os.Lstat(p); err == nil && !routerEntry(p) {
 			return fmt.Errorf("skill router name %q: %s has a skill called that (%s)", name, t.Agent.Name, p)
 		}

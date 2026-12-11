@@ -210,12 +210,13 @@ func crushFolder(name string) string {
 }
 
 // skillPath is the agent's entry for the library name, including Crush's
-// matching folder. Applied keeps the library name for edits and removal.
+// matching folder, and Hermes's in a category folder (skill_nested.go).
+// Applied keeps the library name for edits and removal.
 func skillPath(t *Target, name string) string {
 	if baseID(t) == "crush" {
 		name = crushFolder(name)
 	}
-	return filepath.Join(t.Skills, name)
+	return skillEntry(t, name)
 }
 
 // hasFront is whether the SKILL.md at p opens with front matter.
