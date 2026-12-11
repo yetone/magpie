@@ -1467,7 +1467,7 @@ function routingPage(part) {
         of(x, t("{who} has used up its allowance and goes on on its credits, which it is set to spend only after everything else: it is tried after every other account, key and fallback.", { who: who(x) }));
         continue;
       }
-      const by = !x.rest && !x.sunk && f0 ? memberSplit(r, f0, x) : null;
+      const by = !x.rest && !x.sunk && !x.planPeak && f0 ? memberSplit(r, f0, x) : null;
       if (by && smart(x) && (x.known ? group(x) === "low" : someKnown(x))) {
         if (!told.has(by.member)) {
           told.add(by.member);
@@ -1477,7 +1477,10 @@ function routingPage(part) {
         }
         continue;
       }
-      if (x.sunk && !x.rest) of(x, t("{who} was rate limited at {time} while it had quota left, so it went to the back: it comes round again once those ahead of it are rate limited in turn.", { who: who(x), time: clock(x.sunk) }));
+      // in its plan's peak hours, behind the same model on another plan
+      // (gateway's peak.go)
+      if (x.planPeak && !x.rest && !x.sunk) of(x, t("{who} is in its plan's peak hours until {time}, when each call uses more of its allowance, so the same model on another plan goes first.", { who: who(x), time: clock(x.planPeak) }));
+      else if (x.sunk && !x.rest) of(x, t("{who} was rate limited at {time} while it had quota left, so it went to the back: it comes round again once those ahead of it are rate limited in turn.", { who: who(x), time: clock(x.sunk) }));
       else if (x.rest) of(x, t("{who} is resting — {why}, {when} — so it waits at the back.", { who: who(x), why: `${x.rest.status} · ${failWord(x.rest.why, x.rest)}`, when: restWhen(x.rest, at(r.time)) }));
       else if (smart(x) && x.known && group(x) === "spent" && x.credits) of(x, t("{who} is at {n} of its allowance but goes on on its credits — ahead of those used up with nothing to go on with, after those with allowance left.", { who: who(x), n: pct(x.used) }));
       else if (smart(x) && x.known && group(x) === "spent" && weighedWith(r, x).length > 1) of(x, t("{who} is at {n} — all but used up, it answers only when nothing else can.", { who: who(x), n: pct(x.used) }));
@@ -4025,6 +4028,8 @@ function routingPage(part) {
       else if (w.noURL) s = noURLWord(w);
       else if (w.reserve) s = t("in reserve · {n} at once", { n: w.reserve });
       else if (sunkNow) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
+      // in its plan's peak hours, behind the same model on another plan
+      else if (w.planPeak && !p) s = w.known ? (figure = v, quota(v, "{n} used · peak hours till {time}", "{n} left · peak hours till {time}", { time: clock(w.planPeak) })) : t("peak hours till {time} · after the others", { time: clock(w.planPeak) });
       // the row smart routing's intent put first says the intent instead
       else if (!p && said) s = said;
       // a model its vendor serves at no cost is no share of the account's

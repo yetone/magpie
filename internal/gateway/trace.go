@@ -550,6 +550,11 @@ type Weighed struct {
 	// back of an order that sinks (sink.go); nil when it didn't, or the
 	// order doesn't sink
 	Sunk *time.Time `json:"sunk,omitempty"`
+	// PlanPeak: when the peak hours of its plan end, in which a call
+	// counts against its allowance at a higher rate, sending it behind the
+	// group's members of the same model on another plan (peak.go); nil when
+	// it isn't in them or wasn't moved
+	PlanPeak *time.Time `json:"planPeak,omitempty"`
 	// AccountID is the stable account or key id a group member can pin,
 	// kept apart from Who's current name so same-model members stay distinct.
 	AccountID string `json:"accountId,omitempty"`
