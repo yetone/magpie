@@ -932,6 +932,19 @@ with them (`Parts.AgentFiles`). Back up by itself doesn't carry them.
   the list at the head named and the new backup doesn't use, in the same
   commit, so going back to one file leaves no part behind. Backups up to
   16 MiB stay one file, as before.
+- A blob's name is git's: `blob <size>\0` and the bytes, hashed in the
+  repository's object format (`gitBlobSHA`). GitHub's create-repository
+  form offers SHA-1 (the default) or SHA-256 (a preview, fixed when the
+  repository is made; jack on Discord). A SHA-256 repository names every
+  blob, tree and commit by 64 hex digits, so a write learns the format
+  before naming a blob (`objectFormat`): from GET
+  `/repos/{owner}/{repo}/hash-algorithm` (`hash_algorithm`: `sha1` or
+  `sha256`), else from the branch head's length (40 or 64 hex). A rate
+  limit there, or neither answered, writes nothing. A list of parts names
+  them all in one format, and a read checks each part with the hash its
+  name's length says. Before this, every Git Data API write to a SHA-256
+  repository failed with "GitHub stored a different blob than the one
+  sent".
 - A magpie from before parts opens the list as a backup with version 2
   and no key derivation, and stops with "made by a newer magpie; update
   magpie" — not `ErrCorrupt` or `ErrNotBackup`, so it neither rebuilds
@@ -1156,6 +1169,11 @@ an older magpie as a newer magpie's backup; `TestGitHubPartsDamaged`,
 head (each blob sent once) and an empty repository;
 `TestGitHubSyncLargeLibrary` syncs a library that seals past one request
 to a second computer.
+`TestGitHubSHA256Repository` and `TestGitHubSHA256Sync` run the same
+writes, parts, usage files and a second computer against a SHA-256
+fixture; `TestGitHubObjectFormatFromHead` covers a server without the
+hash-algorithm endpoint, a rate limit on it and an unknown format, and
+`TestGitHubPartsListFormats` a list in each format, mixed or malformed.
 `TestGitHubNotBackup` covers backend-specific recovery
 advice when the repository holds an empty or foreign file.
 `TestGitHubCommitsAs` checks the author and committer of the Contents

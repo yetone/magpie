@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/url"
@@ -108,7 +110,9 @@ func parseParts(b []byte) (*githubParts, error) {
 	}
 	total := int64(0)
 	for _, p := range m.Parts {
-		if len(p.SHA) != 40 || p.Size <= 0 || p.Size > githubPart {
+		// Every part is named in the repository's one object format: 40
+		// hex digits in a SHA-1 repository, 64 in a SHA-256 one.
+		if gitFormatOf(p.SHA) == "" || len(p.SHA) != len(m.Parts[0].SHA) || p.Size <= 0 || p.Size > githubPart {
 			return nil, errors.New("the GitHub backup's list of parts is damaged")
 		}
 		total += p.Size
@@ -126,6 +130,10 @@ type github struct {
 	client                      *http.Client
 	// who is every commit's author and committer (commitAs)
 	who map[string]string
+	// format is the repository's object format, "sha1" or "sha256", the
+	// hash a blob's name is made with; empty until a write needs it
+	// (objectFormat).
+	format string
 }
 
 // newGitHub accepts github://owner/repo/prefix. Only GitHub's API receives
@@ -395,7 +403,9 @@ func (g *github) get(ctx context.Context, have version) ([]byte, version, error)
 		if err != nil {
 			return nil, v, fmt.Errorf("reading part %d of the GitHub backup: %w", i+1, err)
 		}
-		if gitBlobSHA(b) != p.SHA {
+		// The part's name says how it was hashed: the list was written in
+		// the repository's object format.
+		if gitBlobSHA(gitFormatOf(p.SHA), b) != p.SHA {
 			return nil, v, fmt.Errorf("GitHub returned a different part %d of the backup than its list names", i+1)
 		}
 		whole = append(whole, b...)
@@ -432,26 +442,11 @@ func (g *github) commit(ctx context.Context, name string, data []byte, sha strin
 	if err := g.prepare(ctx); err != nil {
 		return version{}, err
 	}
-	var writes []githubWrite
-	if !remove && name == file && len(data) > githubPart {
-		m := githubParts{Format: "magpie-backup", Version: 2, Split: githubSplit, Size: int64(len(data))}
-		for i, off := 0, 0; off < len(data); i, off = i+1, off+githubPart {
-			p := data[off:min(off+githubPart, len(data))]
-			writes = append(writes, githubWrite{g.at(partName(i)), gitBlobSHA(p), p})
-			m.Parts = append(m.Parts, githubPartRef{gitBlobSHA(p), int64(len(p))})
-		}
-		list, err := json.Marshal(m)
-		if err != nil {
-			return version{}, err
-		}
-		writes = append(writes, githubWrite{g.at(name), gitBlobSHA(list), list})
-	} else if !remove {
-		writes = []githubWrite{{g.at(name), gitBlobSHA(data), data}}
-	}
+	split := !remove && name == file && len(data) > githubPart
 	if g.empty {
 		// One file is tried through the Contents API first; parts can't go
 		// that way, so they start on a first commit of the note's.
-		if len(writes) <= 1 {
+		if !split {
 			v, err := g.contents(ctx, name, data, sha, remove)
 			if !errors.Is(err, errTooLarge) {
 				return v, err
@@ -462,6 +457,30 @@ func (g *github) commit(ctx context.Context, name string, data []byte, sha strin
 		if err := g.initialize(ctx); err != nil {
 			return version{}, err
 		}
+	}
+	// Each blob is named the way GitHub will name it, in the repository's
+	// object format, so the name it answers checks what it stored and the
+	// list of parts names parts GitHub can find.
+	format, err := g.objectFormat(ctx)
+	if err != nil {
+		return version{}, err
+	}
+	var writes []githubWrite
+	if split {
+		m := githubParts{Format: "magpie-backup", Version: 2, Split: githubSplit, Size: int64(len(data))}
+		for i, off := 0, 0; off < len(data); i, off = i+1, off+githubPart {
+			p := data[off:min(off+githubPart, len(data))]
+			sha := gitBlobSHA(format, p)
+			writes = append(writes, githubWrite{g.at(partName(i)), sha, p})
+			m.Parts = append(m.Parts, githubPartRef{sha, int64(len(p))})
+		}
+		list, err := json.Marshal(m)
+		if err != nil {
+			return version{}, err
+		}
+		writes = append(writes, githubWrite{g.at(name), gitBlobSHA(format, list), list})
+	} else if !remove {
+		writes = []githubWrite{{g.at(name), gitBlobSHA(format, data), data}}
 	}
 	sent := map[string]bool{}
 	for try := 0; ; try++ {
@@ -639,13 +658,79 @@ func (g *github) gitCommit(ctx context.Context, name string, writes []githubWrit
 	return version{ETag: writes[len(writes)-1].sha}, nil
 }
 
-// gitBlobSHA is the SHA git names a blob holding b by: the version GitHub
-// reports for the file.
-func gitBlobSHA(b []byte) string {
-	h := sha1.New()
+// gitBlobSHA is the name git gives a blob holding b in a repository of
+// the given object format ("sha1" or "sha256"): the version GitHub reports
+// for the file.
+func gitBlobSHA(format string, b []byte) string {
+	var h hash.Hash
+	if format == "sha256" {
+		h = sha256.New()
+	} else {
+		h = sha1.New()
+	}
 	fmt.Fprintf(h, "blob %d\x00", len(b))
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// gitFormatOf is the object format an object name is in: 40 hex digits
+// are SHA-1, 64 SHA-256, anything else is no git name ("").
+func gitFormatOf(name string) string {
+	if _, err := hex.DecodeString(name); err != nil {
+		return ""
+	}
+	switch len(name) {
+	case 40:
+		return "sha1"
+	case 64:
+		return "sha256"
+	}
+	return ""
+}
+
+// objectFormat is the hash the repository names its objects by. A GitHub
+// repository can be made SHA-256 (a preview since 2026-12, chosen once,
+// when it is created), and GitHub answers which at GET
+// /repos/{owner}/{repo}/hash-algorithm ({"hash_algorithm": "sha1" or
+// "sha256"}). When that isn't answered, the branch's head commit says it
+// too: its name is 40 hex digits in a SHA-1 repository and 64 in a
+// SHA-256 one. Neither answered is unknown, and nothing is written.
+func (g *github) objectFormat(ctx context.Context) (string, error) {
+	if g.format != "" {
+		return g.format, nil
+	}
+	var algo struct {
+		HashAlgorithm string `json:"hash_algorithm"`
+	}
+	res, err := g.githubJSON(ctx, http.MethodGet, "hash-algorithm", nil, &algo)
+	if err != nil {
+		return "", err
+	}
+	if res != nil {
+		// A rate limit holds for the ref too; anything else (an endpoint
+		// a token or a server doesn't answer) leaves the head to say.
+		var limit *rateLimited
+		if err := githubError(res); errors.As(err, &limit) {
+			return "", err
+		}
+	} else if algo.HashAlgorithm == "sha1" || algo.HashAlgorithm == "sha256" {
+		g.format = algo.HashAlgorithm
+		return g.format, nil
+	}
+	var ref struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if res, err := g.githubJSON(ctx, http.MethodGet, "git/ref/heads/"+g.branch, nil, &ref); err != nil {
+		return "", err
+	} else if res != nil {
+		return "", githubError(res)
+	}
+	if g.format = gitFormatOf(ref.Object.SHA); g.format == "" {
+		return "", fmt.Errorf("GitHub didn't say which hash the repository %s names its files by", g.repo)
+	}
+	return g.format, nil
 }
 
 // initialize gives an empty repository its first commit, a short note in
