@@ -854,6 +854,9 @@ func Run(version string, showMain bool, link string) error {
 	// GTK 3 with no font DPI set would lay every page out at a negative
 	// width (#1371); give it one before the first webview is made.
 	fontDPI()
+	// GTK, and so the pages' prefers-color-scheme, prefers the desktop's
+	// dark or light as the settings portal says (GNOME, KDE).
+	followDesktopScheme()
 	// the page to a browser too, where Settings says (apppage.go)
 	if ownPage {
 		startAppPage(h, gw)
