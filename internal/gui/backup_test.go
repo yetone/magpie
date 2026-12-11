@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // folderOnly is the app's windows as far as an export needs them.
@@ -95,6 +97,54 @@ func TestBackupLibraryRoundTrip(t *testing.T) {
 	}
 	if iv, _ := library.ReadInstructions(); iv.Shared != "Be brief." {
 		t.Fatalf("instructions: %q", iv.Shared)
+	}
+}
+
+// EKvan on Discord: a backup imported on the computer sharing magpie took
+// the gateway keys made there away, and every model another computer's
+// remote-magpie provider sent through it answered 401 for its key. The
+// Settings page's Import keeps them beside the backup's.
+func TestBackupImportKeepsGatewayKeysHere(t *testing.T) {
+	h := sandboxHome(t)
+	there, err := access.Update("add-key", access.Change{Name: "Laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	backupRoutes(mux, folderOnly{})
+	post := func(path string, body any) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(string(b))))
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		var out map[string]any
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	out := post("/api/backup/export", map[string]any{"pass": "pw", "keys": true})
+	p, _ := out["path"].(string)
+	data, err := os.ReadFile(filepath.Join(h, strings.TrimPrefix(p, "~")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sandboxHome(t) // the computer sharing magpie
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	def := settings.Load().LANKey
+	mine, err := access.Update("add-key", access.Change{Name: "Remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post("/api/backup/import", map[string]any{"data": base64.StdEncoding.EncodeToString(data), "pass": "pw"})
+	for what, k := range map[string]string{"the backup's key": there, "this computer's key": mine, "this computer's default key": def} {
+		if _, ok := access.Authenticate(k); !ok {
+			t.Errorf("%s is no longer let in", what)
+		}
 	}
 }
 

@@ -146,6 +146,8 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		}
 		b.Library = b.Library.Leaving(backup.LibraryOff(in.Skills, in.MCP)...)
 		parts := backup.All
+		// a key made here may be what another computer sends this one
+		parts.KeepKeysHere = true
 		parts.Agents = in.Agents
 		parts.Library = in.Library == nil || *in.Library
 		parts.Memory = in.Memory == nil || *in.Memory

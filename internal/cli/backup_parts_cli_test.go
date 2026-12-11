@@ -6,7 +6,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // pipePass gives the next secret() the passphrase, as a pipe would.
@@ -79,5 +81,39 @@ func TestBackupRestoreLibraryPartsCLI(t *testing.T) {
 	}
 	if got := names(); !slices.Equal(got, []string{"notes", "skill:mine", "skill:pdf"}) {
 		t.Fatalf("after restoring a whole one --no-skills: %v", got)
+	}
+}
+
+// EKvan on Discord: magpie restore on the computer sharing magpie keeps
+// the gateway keys made there, which another computer's remote-magpie
+// provider may send; the backup's keys come in beside them.
+func TestRestoreCLIKeepsGatewayKeysHere(t *testing.T) {
+	cliHome(t)
+	there, err := access.Update("add-key", access.Change{Name: "Laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "there.magpie")
+	pipePass(t, "pw")
+	if err := backupCmd([]string{"--no-usage", file}); err != nil {
+		t.Fatal(err)
+	}
+	cliHome(t) // the computer sharing magpie
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	def := settings.Load().LANKey
+	mine, err := access.Update("add-key", access.Change{Name: "Remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipePass(t, "pw")
+	if err := restoreCmd([]string{file}); err != nil {
+		t.Fatal(err)
+	}
+	for what, k := range map[string]string{"the backup's key": there, "this computer's key": mine, "this computer's default key": def} {
+		if _, ok := access.Authenticate(k); !ok {
+			t.Errorf("%s is no longer let in", what)
+		}
 	}
 }

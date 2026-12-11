@@ -238,6 +238,21 @@ store, which rides the settings part with `LANKey` and `LANKeyID`, so every
 computer holds the same one, and sharing turned on at a second computer takes
 it up rather than making another (`TestLANSharingStaysOnItsComputer`).
 
+A file import (Settings' Import, `magpie restore`) keeps the gateway keys
+and account groups this computer holds that the file has never seen, by id
+or by value, beside the file's (`Parts.KeepKeysHere`, `keysHere` in
+[`backup.go`](../../internal/backup/backup.go)). A key made here may be
+the one another computer's remote-magpie provider sends: EKvan (Discord)
+imported a backup on the computer sharing magpie, and every model the
+other computer sent through it answered 401 for its key. This computer's
+default key stays the default when the file brings none, and is kept as an
+ordinary key when it brings its own. A store here that can't be read stops
+the import before anything is written. Undo and sync leave it off, since
+there a key missing from the store was taken away
+(`TestFileImportKeepsKeysHere`, `TestBackupImportKeepsGatewayKeysHere`,
+`TestRestoreCLIKeepsGatewayKeysHere`). A first sync join still drops this
+computer's default key for the folder's (`keepUnseenGatewayKeys`).
+
 ## Runtime and state
 
 The gateway runs sync every three minutes by default. `SetAuto` can select a

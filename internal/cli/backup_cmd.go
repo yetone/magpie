@@ -170,6 +170,8 @@ func backupCmd(args []string) error {
 // [--no-agent-settings] <file>.
 func restoreCmd(args []string) error {
 	parts, file := backup.All, ""
+	// a key made here may be what another computer sends this one
+	parts.KeepKeysHere = true
 	skills, mcp := true, true
 	for _, a := range args {
 		switch {
