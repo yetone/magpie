@@ -99,6 +99,12 @@ func hermesRevision(path string) string {
 			parts = append(parts, "absent")
 			continue
 		}
+		if p != path && info.Size() == 0 {
+			// an empty WAL holds no change: one magpie's own read-only
+			// open leaves behind while the app is shut moved it once
+			parts = append(parts, "absent")
+			continue
+		}
 		parts = append(parts, strconv.FormatInt(info.Size(), 10), strconv.FormatInt(info.ModTime().UnixNano(), 10))
 	}
 	return strings.Join(parts, ":")

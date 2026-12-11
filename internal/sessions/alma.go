@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,12 +61,32 @@ func almaDB() string {
 }
 
 // almaStore is Alma's database while a listing reads it, and the columns
-// its version has.
+// its version has. db is the one open now: a listing kept from an
+// earlier pass (almaKept) is given the current pass's.
 type almaStore struct {
-	db                            *sql.DB
+	db                            atomic.Pointer[sql.DB]
 	threads, messages, workspaces map[string]bool
 	usage, aux                    map[string]bool
 }
+
+// almaListing is almaFiles' last list, as of the database's revision
+// (hermesRevision) read before it was made.
+type almaListing struct {
+	path, rev string
+	st        *almaStore
+	files     []file
+}
+
+// almaKept is the last listing, given again while Alma's database and its
+// WAL are as they were. Listing grouped and summed every message Alma
+// keeps: on a real 800 MB database with ~27k messages, ~110 ms of CPU on
+// each of the Routing page's 15 s name polls and each Sessions poll,
+// though Alma had written nothing since. It goes with the other listers'
+// lists (forgetListsKept), three minutes after the last read.
+var almaKept atomic.Pointer[almaListing]
+
+// almaListings counts the listings read from the database, for the tests.
+var almaListings atomic.Int64
 
 func almaTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
@@ -87,18 +109,26 @@ func almaFiles() []file {
 	if path == "" || !fileExists(path) {
 		return nil
 	}
+	// read before the rows, so a write while they are read moves it
+	rev := hermesRevision(path)
 	db := openDB(path)
 	if db == nil {
 		return nil
 	}
+	if k := almaKept.Load(); k != nil && rev != "" && k.path == path && k.rev == rev {
+		k.st.db.Store(db)
+		return k.files
+	}
+	almaKept.Store(nil)
+	almaListings.Add(1)
 	st := &almaStore{
-		db:         db,
 		threads:    hermesColumns(db, "chat_threads"),
 		messages:   hermesColumns(db, "chat_messages"),
 		workspaces: hermesColumns(db, "workspaces"),
 		usage:      hermesColumns(db, "usage_records"),
 		aux:        hermesColumns(db, "aux_usage_records"),
 	}
+	st.db.Store(db)
 	if !st.threads["id"] || !st.messages["thread_id"] || !st.messages["message"] {
 		return nil
 	}
@@ -167,6 +197,10 @@ func almaFiles() []file {
 				rev:  strings.Join([]string{updated, strconv.FormatInt(n, 10), last, strconv.FormatInt(bytes, 10), strconv.FormatInt(usageN, 10), usageLast}, "|"),
 			},
 		})
+	}
+	if rows.Err() == nil && rev != "" {
+		out = slices.Clip(out) // read only, its readers' contract
+		almaKept.Store(&almaListing{path: path, rev: rev, st: st, files: out})
 	}
 	return out
 }
@@ -238,7 +272,11 @@ func parseAlma(f file) *state {
 	if st == nil {
 		return s
 	}
-	tx, err := st.db.BeginTx(context.Background(), nil)
+	db := st.db.Load()
+	if db == nil {
+		return &state{}
+	}
+	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return &state{}
 	}

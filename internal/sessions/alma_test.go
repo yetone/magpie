@@ -261,6 +261,60 @@ func TestAlmaChatReadAgainWhenItChanges(t *testing.T) {
 	}
 }
 
+// A listing is read from Alma's database again only when the database or
+// its WAL moved: a poll while Alma wrote nothing gives the last list back,
+// and a chat in it is read through the connection open now, the one it
+// was listed with being closed when that pass ended.
+func TestAlmaListedAgainOnlyWhenWritten(t *testing.T) {
+	setup(t)
+	path := almaFixture(t)
+	list := func() []file {
+		mu.Lock()
+		defer mu.Unlock()
+		defer useDBs()()
+		return almaFiles()
+	}
+	n := almaListings.Load()
+	first := list()
+	again := list()
+	if len(first) == 0 || len(again) != len(first) || &again[0] != &first[0] {
+		t.Fatalf("listed again while unchanged: %d then %d files", len(first), len(again))
+	}
+	if got := almaListings.Load() - n; got != 1 {
+		t.Fatalf("database read %d times for two unchanged listings, want 1", got)
+	}
+	mu.Lock()
+	release := useDBs()
+	fs := almaFiles()
+	var b *state
+	for _, f := range fs {
+		if f.key == "alma:thB" {
+			b = parseAlma(f)
+		}
+	}
+	release()
+	mu.Unlock()
+	if b == nil || b.Title != "What is WAL?" {
+		t.Fatalf("kept chat B read as %+v", b)
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, depth, message, timestamp, created_at, updated_at) VALUES
+	 ('thG-1', 'thG', '0', '{"id":"thG-1","role":"user","parts":[{"type":"text","text":"new"}]}', '2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, model, created_at, updated_at) VALUES ('thG', 'New one', 'x:y', '2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	after := list()
+	if got := almaListings.Load() - n; got != 2 || len(after) != len(first)+1 {
+		t.Fatalf("after a write: read %d times, %d files (had %d)", got, len(after), len(first))
+	}
+}
+
 func TestAlmaModel(t *testing.T) {
 	for _, c := range []struct{ model, provider, want string }{
 		{"plugin:openai-codex-auth:openai-codex:gpt-5.4", "plugin", "gpt-5.4"},
