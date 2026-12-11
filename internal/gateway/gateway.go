@@ -2895,6 +2895,7 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Anthropic, 400, err.Error())
 		return
 	}
+	r = claudeBodySession(r, provider.Anthropic, body)
 	r = withClone(r, provider.Anthropic, body)
 	// counted as it will be sent: its tool exchange mended where it
 	// doesn't pair (tool_blocks_paired.go), without a call naming no
@@ -3157,6 +3158,9 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 		// Qoder 1.1.82 and later name no session: the one of its own
 		// session files the request holds the prompts of (qoder_session.go)
 		r = qoderSession(r, from, body)
+		// Claude Code's session as its body names it, in metadata.user_id,
+		// when no header does (claude_user_session.go)
+		r = claudeBodySession(r, from, body)
 		// an agent in Claude Code's headers is named as itself
 		// (claude_clones.go)
 		r = withClone(r, from, body)
@@ -13442,13 +13446,16 @@ func developerAsSystem(body []byte) []byte {
 // (to its own gateway, and to everyone else), Pi, Codex, Claude Code,
 // WorkBuddy / CodeBuddy (X-Conversation-ID), DSH (#2505), MiniMax Code
 // (X-Mavis-Session-Id, the id its history folder is named by) and Grok
-// Build (grokSessionHeader). Read through sessionIn, which knows the one
-// request that carries a session's header and is not its turn.
+// Build (grokSessionHeader). Last, magpie's own claudeSessionHeader: the
+// session a Messages body's metadata.user_id names, put there when no
+// header names one (claude_user_session.go). Read through sessionIn,
+// which knows the one request that carries a session's header and is not
+// its turn.
 var sessionHeaders = []string{
 	"x-opencode-session", "x-session-affinity", "x-session-id",
 	"session_id", "session-id", "x-claude-code-session-id",
 	"x-conversation-id", "x-deepseek-harness-session-id",
-	"x-mavis-session-id", grokSessionHeader,
+	"x-mavis-session-id", grokSessionHeader, claudeSessionHeader,
 }
 
 // grokSessionHeader is where Grok Build names its session. A turn's

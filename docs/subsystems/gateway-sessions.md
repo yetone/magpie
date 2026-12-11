@@ -62,6 +62,26 @@ it came. Verification: `TestQoderRequestsFindTheirSession`,
 `TestQoderSessionThroughGateway`, on qodercli 1.1.82's own requests and files
 (`testdata/qoder-1.1.82`).
 
+Claude Code names its session in the Messages body as well, in
+`metadata.user_id`: 2.x as a JSON string
+(`{"device_id":…,"account_uuid":…,"session_id":"<uuid>"}`, 2.1.316 with
+`parent_session_id` and `CLAUDE_CODE_EXTRA_METADATA`'s members beside them),
+1.x as `user_<hash>_account_<uuid or nothing>_session_<uuid>`, which was its
+only session (1.0.100 sends no session header). A client speaking for Claude
+Code may send the body without the header (gakiclin1 on X). For a Messages
+request (and count_tokens) whose headers name no native session,
+`claudeBodySession` ([`claude_user_session.go`](../../internal/gateway/claude_user_session.go))
+puts the JSON form's `session_id`, else the older form's part after
+`_session_`, in magpie's own `X-Magpie-Claude-Session`, the last of the
+native session headers, and in the caller passed to a remote magpie, before
+`keySessions` counts it and before a clone is told. So it is recorded,
+routed, held by affinity and sent as the conversation id (plugins, Kilo,
+Zen, Mistral) as Claude Code's header is. Every agent's header still wins,
+`X-Magpie-Session` still overrides it, the body goes on unchanged, and as an
+`X-Magpie-` header it never reaches a vendor. A key-limit refusal, written
+before the body is read, has no session. Verification: `TestClaudeUserSession`,
+`TestClaudeBodySessionScope`, `TestClaudeUserSessionThroughGateway`.
+
 DSH names its session in `x-deepseek-harness-session-id`, read the same way
 after the others, and marks a request that compacts its context with
 `x-deepseek-harness-compact` (#2505). `callKind` records such a call as
