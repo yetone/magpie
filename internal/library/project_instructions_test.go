@@ -240,3 +240,122 @@ func TestProjectInstructionsFollowWorktrees(t *testing.T) {
 		t.Errorf("the worktree's CLAUDE.md after off = %q", got)
 	}
 }
+
+func instrOf(t *testing.T, dir string) ProjectView {
+	t.Helper()
+	for _, p := range instrView(t).Projects {
+		if p.Dir == dir {
+			return p
+		}
+	}
+	t.Fatalf("no project %s", dir)
+	return ProjectView{}
+}
+
+// One text for several projects (yue_chen_0218 on X): the projects
+// picked take a project's instructions, and a change to them, from any
+// of them, reaches every one's files, each project keeping its own
+// agents and the rest of each file. A project no longer picked keeps the
+// text as its own; one removed leaves the others theirs.
+func TestProjectInstructionsSharedByProjects(t *testing.T) {
+	sandbox(t)
+	root := t.TempDir()
+	a, b, c := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "c")
+	for _, d := range []string{a, b, c} {
+		gitInit(t, d)
+		ok(t)(AddProject(d))
+	}
+	write(t, filepath.Join(a, "CLAUDE.md"), "# A's own\n")
+	setInstr(t, a, "Use pnpm.", "claude")
+	setInstr(t, b, "B alone.", "codex")
+	ok(t)(ProjectInstructions(a, ProjectInstr{With: &[]string{b, c}}))
+	if got, want := read(t, filepath.Join(b, "AGENTS.md")), block("Use pnpm.")+"\n"; got != want {
+		t.Errorf("b's AGENTS.md = %q, want %q", got, want)
+	}
+	if got, want := read(t, filepath.Join(c, "CLAUDE.md")), block("Use pnpm.")+"\n"; got != want {
+		t.Errorf("c's CLAUDE.md = %q, want %q", got, want)
+	}
+	gone(t, filepath.Join(b, "CLAUDE.md")) // b keeps its own agents
+	if pb, pc := instrOf(t, b), instrOf(t, c); strings.Join(pb.InstrAgents, ",") != "codex" || strings.Join(pc.InstrAgents, ",") != "claude" {
+		t.Errorf("agents: b %v, c %v", pb.InstrAgents, pc.InstrAgents)
+	}
+	if got := strings.Join(instrOf(t, b).InstrWith, ","); got != a+","+c {
+		t.Errorf("b shares with %q", got)
+	}
+
+	// a change from any of them reaches all
+	setInstr(t, b, "Use bun.")
+	for _, f := range []string{filepath.Join(a, "CLAUDE.md"), filepath.Join(b, "AGENTS.md"), filepath.Join(c, "CLAUDE.md")} {
+		if got := read(t, f); !strings.Contains(got, block("Use bun.")) || strings.Contains(got, "pnpm") {
+			t.Errorf("%s = %q", f, got)
+		}
+	}
+	if got := read(t, filepath.Join(a, "CLAUDE.md")); got != "# A's own\n\n"+block("Use bun.")+"\n" {
+		t.Errorf("a's CLAUDE.md = %q", got)
+	}
+
+	// c left out keeps the text, and no longer follows it
+	ok(t)(ProjectInstructions(b, ProjectInstr{With: &[]string{a}}))
+	setInstr(t, a, "Use deno.")
+	if got := read(t, filepath.Join(c, "CLAUDE.md")); got != block("Use bun.")+"\n" {
+		t.Errorf("c's CLAUDE.md after it left = %q", got)
+	}
+	if got := read(t, filepath.Join(b, "AGENTS.md")); got != block("Use deno.")+"\n" {
+		t.Errorf("b's AGENTS.md = %q", got)
+	}
+	if pc := instrOf(t, c); pc.Instr != "Use bun." || len(pc.InstrWith) != 0 {
+		t.Errorf("c: %q with %v", pc.Instr, pc.InstrWith)
+	}
+
+	// a removed: b keeps the text, sharing with none
+	ok(t)(RemoveProject(a, false))
+	if pb := instrOf(t, b); pb.Instr != "Use deno." || len(pb.InstrWith) != 0 {
+		t.Errorf("b after a went: %q with %v", pb.Instr, pb.InstrWith)
+	}
+	if got := read(t, filepath.Join(b, "AGENTS.md")); got != block("Use deno.")+"\n" {
+		t.Errorf("b's AGENTS.md after a went = %q", got)
+	}
+}
+
+// A project with no text shares nothing: picking projects for it would
+// take their own instructions away.
+func TestProjectInstructionsShareNoEmptyText(t *testing.T) {
+	sandbox(t)
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{a, b} {
+		gitInit(t, d)
+		ok(t)(AddProject(d))
+	}
+	setInstr(t, b, "B alone.", "codex")
+	if _, err := ProjectInstructions(a, ProjectInstr{With: &[]string{b}}); err == nil {
+		t.Error("an empty text was shared")
+	}
+	if pb := instrOf(t, b); pb.Instr != "B alone." || len(pb.InstrWith) != 0 {
+		t.Errorf("b: %q with %v", pb.Instr, pb.InstrWith)
+	}
+	if _, err := ProjectInstructions(a, ProjectInstr{With: &[]string{filepath.Join(root, "nope")}}); err == nil {
+		t.Error("a folder that is no project was taken")
+	}
+}
+
+// A library from before projects shared their instructions reads, and
+// writes each project's files, as it did: no project follows another's.
+func TestProjectInstructionsBeforeSharingReadTheSame(t *testing.T) {
+	sandbox(t)
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{a, b} {
+		gitInit(t, d)
+		ok(t)(AddProject(d))
+	}
+	setInstr(t, a, "Same.", "claude")
+	setInstr(t, b, "Same.", "claude")
+	setInstr(t, a, "A changed.")
+	if got := read(t, filepath.Join(b, "CLAUDE.md")); got != block("Same.")+"\n" {
+		t.Errorf("b's CLAUDE.md = %q", got)
+	}
+	if pa := instrOf(t, a); len(pa.InstrWith) != 0 {
+		t.Errorf("a shares with %v", pa.InstrWith)
+	}
+}

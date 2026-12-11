@@ -55,6 +55,8 @@ const libraryProjectUsage = `magpie library project [--json]      the projects (
                                      magpie's two marker lines, into the project file each agent reads: by default for
                                      the agents the shared instructions are on for, else every agent here that reads one
   magpie library project instructions <dir> agents <a,b…|none>   the agents whose project file they're written into
+  magpie library project instructions <dir> with <dir…|none>   the other projects that share them: each takes the
+                                     text, and a change to it reaches them all; one left out keeps it as its own
   magpie library project export <dir> [file]   what the project has, and the hooks, subagents and sources that
                                      takes, as JSON (to the file, or printed): no key, sign-in or other project
   magpie library project apply <file|-> <dir>   give a folder (made a project) what an export has: added to what
@@ -544,6 +546,21 @@ func projectInstrCmd(rest []string, usage func() error) error {
 			return err
 		}
 		c.Agents = &ids
+	case "with":
+		if len(rest) < 3 {
+			return usage()
+		}
+		dirs := []string{}
+		if len(rest) != 3 || rest[2] != "none" {
+			for _, a := range rest[2:] {
+				d, err := projectDir(a)
+				if err != nil {
+					return err
+				}
+				dirs = addOnce(dirs, d)
+			}
+		}
+		c.With = &dirs
 	default:
 		return usage()
 	}
@@ -567,6 +584,9 @@ func projectInstrCmd(rest []string, usage func() error) error {
 		return nil
 	}
 	fmt.Println(green.Render("✓"), dir, "→", strings.Join(p.InstrAgents, ", "), muted.Render(strings.Join(p.InstrFiles, " ")))
+	if len(p.InstrWith) > 0 {
+		fmt.Println(muted.Render("shared with " + strings.Join(p.InstrWith, ", ")))
+	}
 	return nil
 }
 
@@ -582,7 +602,7 @@ func showProjectInstr(dir string, asJSON bool) error {
 	if asJSON {
 		e := json.NewEncoder(os.Stdout)
 		e.SetIndent("", "  ")
-		return e.Encode(map[string]any{"dir": p.Dir, "text": p.Instr, "agents": p.InstrAgents, "files": p.InstrFiles})
+		return e.Encode(map[string]any{"dir": p.Dir, "text": p.Instr, "agents": p.InstrAgents, "files": p.InstrFiles, "with": p.InstrWith})
 	}
 	if p.Instr == "" {
 		fmt.Println(muted.Render("No instructions of its own · magpie library project instructions " + quoteArg(dir) + " text <text…>"))
@@ -592,6 +612,9 @@ func showProjectInstr(dir string, asJSON bool) error {
 		fmt.Println(muted.Render("for no agent · magpie library project instructions " + quoteArg(dir) + " agents <a,b…>"))
 	} else {
 		fmt.Println(bold.Render(strings.Join(p.InstrAgents, ", ")), muted.Render(strings.Join(p.InstrFiles, " ")))
+	}
+	if len(p.InstrWith) > 0 {
+		fmt.Println(muted.Render("shared with " + strings.Join(p.InstrWith, ", ")))
 	}
 	if why := p.Problems["instructions"]; why != "" {
 		fmt.Println(amber.Render("!"), why)

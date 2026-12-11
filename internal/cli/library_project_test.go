@@ -280,6 +280,60 @@ func TestLibraryProjectInstructionsCmd(t *testing.T) {
 	}
 }
 
+// magpie library project instructions <dir> with … (yue_chen_0218 on X):
+// another project takes the text and follows a change to it, and none
+// leaves it the text as its own.
+func TestLibraryProjectInstructionsWithCmd(t *testing.T) {
+	proj := projectSandbox(t)
+	other := filepath.Join(filepath.Dir(proj), "api")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	must := func(args ...string) string {
+		t.Helper()
+		out, err := projectOut(t, args...)
+		if err != nil {
+			t.Fatalf("library project %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	agents := func(dir string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	must("add", ".")
+	must("add", other)
+	if out, err := projectOut(t, "instructions", ".", "with", filepath.Join(filepath.Dir(proj), "nope")); err == nil {
+		t.Errorf("a folder that is no project was taken:\n%s", out)
+	}
+	must("instructions", ".", "text", "Use", "pnpm.")
+	if out := must("instructions", ".", "with", "../api"); !strings.Contains(out, "shared with") {
+		t.Errorf("with:\n%s", out)
+	}
+	must("instructions", other, "text", "Use", "bun.")
+	if got := agents(proj); !strings.Contains(got, "\nUse bun.\n") {
+		t.Errorf("AGENTS.md here = %q", got)
+	}
+	var v struct {
+		With []string `json:"with"`
+	}
+	if err := json.Unmarshal([]byte(must("instructions", ".", "--json")), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.With) != 1 || v.With[0] != other {
+		t.Errorf("--json with = %v", v.With)
+	}
+	must("instructions", ".", "with", "none")
+	must("instructions", ".", "text", "Use", "deno.")
+	if got := agents(other); !strings.Contains(got, "\nUse bun.\n") {
+		t.Errorf("api's AGENTS.md after none = %q", got)
+	}
+}
+
 // magpie library project server|subagent … (#7248, jinpwng on X): a
 // project's MCP servers and subagents added, pointed at other agents and
 // taken out from a terminal, through the calls the page makes. Claude

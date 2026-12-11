@@ -1,6 +1,8 @@
 package library
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -289,10 +291,96 @@ func (l *Library) globalInstrFiles() map[string]bool {
 }
 
 // ProjectInstr is a change to a project's instructions: its text, the
-// agents it is written for, or both; nil leaves that as it is.
+// agents it is written for, the other projects that share the text, or
+// any of them; nil leaves that as it is.
 type ProjectInstr struct {
 	Text   *string
 	Agents *[]string
+	// With are the other projects (by folder) that share the project's
+	// text from now on (yue_chen_0218 on X), none for none: each one
+	// picked takes the text, and the agents too when it has none; one
+	// no longer picked keeps the text as its own
+	With *[]string
+}
+
+// instrSharing are the other projects that share p's text.
+func (l *Library) instrSharing(p *Project) []*Project {
+	var out []*Project
+	if p.InstrWith == "" {
+		return nil
+	}
+	for _, q := range l.Projects {
+		if q != p && q.InstrWith == p.InstrWith {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// leaveInstrWith takes p out of the projects it shares its text with,
+// each keeping the text; one left alone shares with none.
+func (l *Library) leaveInstrWith(p *Project) {
+	rest := l.instrSharing(p)
+	p.InstrWith = ""
+	if len(rest) == 1 {
+		rest[0].InstrWith = ""
+	}
+}
+
+// newInstrWith is a name no project's InstrWith has.
+func (l *Library) newInstrWith() string {
+	for {
+		var b [6]byte
+		_, _ = rand.Read(b[:])
+		id := hex.EncodeToString(b[:])
+		if !slices.ContainsFunc(l.Projects, func(p *Project) bool { return p.InstrWith == id }) {
+			return id
+		}
+	}
+}
+
+// shareInstr makes p and the projects at dirs share p's text, and only
+// them: one of them sharing another's before leaves it.
+func (l *Library) shareInstr(p *Project, dirs []string) error {
+	var with []*Project
+	for _, d := range dirs {
+		q := l.project(d)
+		if q == nil {
+			return fmt.Errorf("no project %s", d)
+		}
+		if q != p && !slices.Contains(with, q) {
+			with = append(with, q)
+		}
+	}
+	// an empty text shared would take the others' own away
+	if len(with) > 0 && p.Instr == "" {
+		return fmt.Errorf("%s has no instructions to share yet", filepath.Base(p.Dir))
+	}
+	for _, q := range l.instrSharing(p) {
+		if !slices.Contains(with, q) {
+			q.InstrWith = ""
+		}
+	}
+	if len(with) == 0 {
+		p.InstrWith = ""
+		return nil
+	}
+	if p.InstrWith == "" {
+		p.InstrWith = l.newInstrWith()
+	}
+	for _, q := range with {
+		if q.InstrWith == p.InstrWith {
+			continue
+		}
+		if q.InstrWith != "" {
+			l.leaveInstrWith(q)
+		}
+		q.InstrWith = p.InstrWith
+		if len(q.InstrAgents) == 0 {
+			q.InstrAgents = slices.Clone(p.InstrAgents)
+		}
+	}
+	return nil
 }
 
 // ProjectInstructions sets a project's own instructions, and the agents
@@ -316,6 +404,15 @@ func ProjectInstructions(dir string, c ProjectInstr) (*Result, error) {
 		}
 		if c.Text != nil {
 			p.Instr = strings.TrimSpace(strings.ReplaceAll(*c.Text, "\r\n", "\n"))
+		}
+		if c.With != nil {
+			if err := l.shareInstr(p, *c.With); err != nil {
+				return err
+			}
+		}
+		// the projects sharing its text have it, as it is now
+		for _, q := range l.instrSharing(p) {
+			q.Instr = p.Instr
 		}
 		return nil
 	})

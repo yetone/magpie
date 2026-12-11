@@ -1157,6 +1157,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			Values map[string]string // what a market server needs
 			Dir    string            // a project's folder
 			Instr  *string           `json:"instr"` // a project's own instructions (projects/instructions)
+			With   *[]string         `json:"with"`  // the other projects that share them (projects/instructions)
 			Copy   bool              // a project gets copies, not links
 			Keep   bool              // a project removed keeps what magpie put in it
 			On     bool              // every skill or server given to the agents, or taken from them
@@ -1514,8 +1515,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "projects/main-only":
 			res, err = library.ProjectMainOnly(in.Dir, in.On)
 		case "projects/instructions":
-			// the text, the agents (sent as [] for none), or both
-			c := library.ProjectInstr{Text: in.Instr}
+			// the text, the agents (sent as [] for none), the projects
+			// sharing the text (with), or any of them
+			c := library.ProjectInstr{Text: in.Instr, With: in.With}
 			if in.Agents != nil {
 				c.Agents = &in.Agents
 			}

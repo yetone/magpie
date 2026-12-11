@@ -3710,9 +3710,13 @@ magpie.plugin("library", (ctx) => {
     }
     // a project's own: its first text goes to the agents the shared
     // instructions are on for, as a project's first skill does
+    const sent = new Set();
     for (const [dir, v] of projs) {
       const p = lib.projects.find((x) => x.dir === dir);
       if (!p) continue;
+      // the projects sharing a text are saved by the first of them
+      if (sent.has(dir)) { delete projTexts[dir]; render(); continue; }
+      for (const d of p.instrWith || []) if (projTexts[d] === v) sent.add(d);
       const body = { dir, instr: v };
       let agents = p.instrAgents || [];
       if (!agents.length && v.trim()) agents = body.agents = projectInstrDefaults();
@@ -10758,7 +10762,15 @@ magpie.plugin("library", (ctx) => {
     ta.spellcheck = false;
     ta.value = projTexts[p.dir] ?? p.instr ?? "";
     ta.placeholder = t("What only this project needs — its stack, how to run its tests, what not to touch…");
-    ta.oninput = () => { projTexts[p.dir] = ta.value; renderSaveBars(); };
+    // the projects sharing the text have it as typed too
+    ta.oninput = () => {
+      for (const d of [p.dir, ...(p.instrWith || [])]) {
+        projTexts[d] = ta.value;
+        const o = d !== p.dir && document.querySelector(`textarea[data-lib="projinstr:${CSS.escape(d)}"]`);
+        if (o) o.value = ta.value;
+      }
+      renderSaveBars();
+    };
     ta.onkeydown = (e) => { e.stopPropagation(); if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); saveInstructions(); } };
     autosize(ta, 110);
     det.append(ta);
@@ -10777,10 +10789,39 @@ magpie.plugin("library", (ctx) => {
     det.append(row);
     det.onclick = (e) => e.stopPropagation();
     card.append(det);
+    const share = projectInstrShare(p);
+    if (share) card.append(share);
     card.append(el("p", "lib-aside lib-projfoot", t("Written between two marker lines in the file each agent reads in the project — the rest of the file stays yours. A file magpie makes is kept out of git, its .gitignore untouched.")));
     const skip = shownAgents().filter((a) => a.instructions && !a.projectInstructions);
     if (skip.length) card.append(el("p", "lib-aside lib-projfoot", t("{agents} reads no project instructions file magpie knows of.", { agents: skip.map((a) => a.name).join(", ") })));
     return card;
+  }
+
+  // One text for several projects (yue_chen_0218 on X): the menu picks the
+  // other projects that share this one's, each taking it as saved; a
+  // change to it, from any of their cards, reaches them all.
+  function projectInstrShare(p) {
+    const shared = (p.instrWith || []).filter((d) => lib.projects.some((x) => x.dir === d));
+    const others = lib.projects.filter((x) => x.dir !== p.dir);
+    if (!others.length || !shared.length && !(p.instr || "").trim()) return null;
+    const names = shared.map((d) => lib.projects.find((x) => x.dir === d).name);
+    const b = menuButton(names.length ? t("Also in {projects}", { projects: names.length > 2 ? names.slice(0, 2).join(", ") + " +" + (names.length - 2) : names.join(", ") }) : t("Use in more projects"), "lib-projpick lib-projinstr-with", () => {
+      // a project with instructions of its own, other than these, has
+      // them replaced: said beside it before it is picked
+      const opts = others.map((x) => ({ v: x.dir, name: x.name, literalName: true, title: x.dir, find: x.dir,
+        note: !shared.includes(x.dir) && (x.instr || "").trim() && x.instr !== p.instr ? "Its own instructions are replaced" : "" }));
+      openProtoMenu(b, opts, shared, async (next) => {
+        const said = next.map((d) => lib.projects.find((x) => x.dir === d)?.name || d).join(", ");
+        await change("projects/instructions", { dir: p.dir, with: next }, next.length
+          ? t("{name}'s instructions are shared with {projects}", { name: p.name, projects: said })
+          : t("{name} no longer shares its instructions", { name: p.name }));
+      }, "Projects that share these instructions", "", "left", false, others.length > 8 ? "Find a project" : "");
+    });
+    b.setAttribute("aria-expanded", "false");
+    const bar = el("div", "lib-projopts lib-projinstr-share");
+    bar.onclick = (e) => e.stopPropagation();
+    bar.append(b);
+    return bar;
   }
 
   function confirmRemoveProject(p) {
