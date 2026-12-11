@@ -440,7 +440,7 @@ function routingPage(part) {
       inMetaFit = false;
       for (const [p, top] of kept) if (p.scrollTop !== top) p.scrollTop = top;
     }
-    if (side !== was) { more.classList.toggle("min1150", side); packActs(); }
+    if (side !== was) { more.classList.toggle("min1150", side); packActs(); fitSoon(); }
   }); };
   let sideW = -1;
   new ResizeObserver(() => { const w = more.clientWidth; if (w && w !== sideW) { sideW = w; sideFit(); } }).observe(more);
@@ -14879,13 +14879,18 @@ function routingPage(part) {
   for (const e of [stage, srcs, hub]) stageSeen.observe(e);
   // the list is as tall as leaves the stage in sight above it: the reader
   // scrolls the list, not the page, and a request picked plays in view.
-  // Its top stays where it is as it is sized, so a row just clicked does too
+  // Its top stays where it is as it is sized, so a row just clicked does too.
+  // With the accounts beside it, both go on down to the window's foot, so a
+  // taller window shows more of each (KaCli on Discord: an account to try
+  // again was hard to find in a list kept to 420px); with them under it,
+  // no more than 420px, so they still come into sight below
   function fitReqs() {
     const v = $("#view-routing");
     if (v.hidden || !reqs.offsetParent) return;
     const above = reqs.getBoundingClientRect().top - box.getBoundingClientRect().top;
     const room = v.clientHeight - above - 28;
-    const h = Math.round(Math.max(216, Math.min(420, room))) + "px";
+    const most = more.classList.contains("min1150") && !hist.classList.contains("solo") ? Infinity : 420;
+    const h = Math.round(Math.max(216, Math.min(most, room))) + "px";
     if (reqs.style.maxHeight !== h) reqs.style.maxHeight = h;
   }
   // the accounts beside the requests end where they do, so a new height

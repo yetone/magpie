@@ -774,7 +774,13 @@ every row again on each layout, ~24ms a layout in WebKit with a hundred
 rows, and dragging the window's edge stuttered (lexrus on X). It places
 on the window's resize, before the frame is drawn, on a render, and a
 frame after a box changes its height. Beside the requests (`min1150`,
-not `solo`) the list is one scrolled column and nothing is placed. An
+not `solo`) the list is one scrolled column and nothing is placed.
+The request list (`fitReqs`) is at least 216px tall. Beside the
+accounts it goes on to 28px over the window's foot, the stage in sight
+above once the page's title is scrolled away, and the accounts end level
+with it; under them (one column) it keeps to 420px so the accounts come
+into sight below (KaCli on Discord: with a provider failing, its account
+was hard to find in the two low lists; `routing-panels-tall.test.cjs`). An
 account's windows line up with the rows of its own provider (`--wk`,
 `--wv`, `--wr` per provider), and no part runs past its row: a width the
 whole list's widest window asked for ran the resets over the column
