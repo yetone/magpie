@@ -4630,7 +4630,11 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .detect-out .detect-say.warn { color: var(--amber); }
 .detect-out .detect-say.err { color: var(--red); }
 .detect-row .detect-each { flex: none; }
-.add-models .detect-row input { flex: 1; min-width: 0; }
+/* the ids typed, with Fetch models and Test models after them: the
+   buttons go under the field where a narrow window leaves it too short */
+.add-models .detect-row { flex-wrap: wrap; row-gap: 6px; }
+.add-models .detect-row input { flex: 1 1 160px; min-width: 0; }
+.add-models-acts { display: flex; flex: none; gap: 8px; }
 .add-models-list { max-height: 260px; overflow-y: auto; }
 .add-models-list .hint.err { color: var(--red); }
 /* an embedding or rerank kind under Fetch models: its ids, and the path

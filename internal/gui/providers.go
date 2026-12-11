@@ -3861,10 +3861,24 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			rw.WriteHeader(http.StatusNoContent)
 			return
 		case "test":
-			p, err := provider.Find(in.ID)
-			if err != nil {
-				fail(rw, err)
-				return
+			var p *provider.Provider
+			if req.New {
+				// the Add form's provider before its Save (star_flow_ai
+				// on X: a model could be tested only once saved and the
+				// form opened again): asked, never written
+				q, err := unsavedProvider(in, req.CopyOf)
+				if err != nil {
+					fail(rw, err)
+					return
+				}
+				q = withCerts(typed(q, in, req.Proxy, req.InsecureTLS, req.HTTP1), &q, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
+				p, req.Typed = &q, false
+			} else {
+				var err error
+				if p, err = provider.Find(in.ID); err != nil {
+					fail(rw, err)
+					return
+				}
 			}
 			// the account or key the test is pinned to (provider.TestOn;
 			// tmr11235 on X: "Test on account…" was posted but never read)
@@ -3901,6 +3915,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			ctx, cancel := context.WithTimeout(provider.TestAs(ctx, req.As), 25*time.Second)
 			defer cancel()
+			if req.New {
+				// no saved row to draw again
+				writeJSON(rw, map[string]any{"results": p.Test(ctx)})
+				return
+			}
 			writeJSON(rw, struct {
 				Results  []provider.Result `json:"results"`
 				Provider providerJSON      `json:"provider"`
@@ -4905,6 +4924,28 @@ func forgetSelectedLogins(rw http.ResponseWriter, r *http.Request) {
 // end the request's context for (RIck on Discord: a test couldn't be
 // stopped)
 var testRuns sync.Map
+
+// unsavedProvider is the provider an Add form would make, before its
+// Save, for a test of it: the one it copies (copyOf) with that one's key,
+// else its preset's, else none, as typed() then fills in from the form.
+// Its id is none, so nothing a test may write back (a base URL given
+// without its /v1, setV1) reaches a saved provider, and no setting kept
+// for a saved one's id is read for it.
+func unsavedProvider(in provider.Provider, copyOf string) (provider.Provider, error) {
+	var p provider.Provider
+	if copyOf != "" {
+		saved, err := provider.Find(copyOf)
+		if err != nil {
+			return p, err
+		}
+		p = *saved
+	} else if pr, err := provider.FromPreset(in.Preset); err == nil {
+		p = pr
+	}
+	p.ID = ""
+	p.Name = cmp.Or(strings.TrimSpace(in.Name), p.Name, "the vendor")
+	return p, nil
+}
 
 // typed is the saved provider p as the editor's form has it (in), for
 // Refresh and Test models before a Save: a key pasted to replace the saved

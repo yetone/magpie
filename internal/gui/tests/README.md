@@ -2063,6 +2063,18 @@ Test says the API it was asked on ("answered via Responses"). No click moves
 the page, nothing has a left-border accent, and every string has its
 Chinese. The API is faked.
 
+`provider-add-test.test.cjs` tests a provider being added, before its Save
+(star_flow_ai on X: a model could be tested only once the provider was saved
+and its form opened again), in Chromium and WebKit, English and Chinese:
+the custom provider's add form has Test models beside Fetch models, which
+says so and asks nothing without a URL or a model, then posts provider/test
+with new, no id, and the URL, key and models typed, and says which didn't
+answer; at 420px the field keeps room and the two buttons go under it
+together; a fetched chip carries its model's dot and its right-click tests
+it alone; a preset's add form has Test under Endpoints, posting new with its
+preset. Nothing is saved, and no click moves the page. `MAGPIE_ASSETS`
+selects older assets to see it fail; `BROWSER` and `LANGS` narrow a run.
+
 `provider-add-models.test.cjs` picks a provider's models from its vendor's
 list while it is added (#578: 添加供应商的时候，希望添加可以获取全模型的按钮),
 in Chromium and WebKit, English and Chinese: the custom provider's add form
