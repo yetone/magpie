@@ -190,3 +190,56 @@ func TestNamedFree(t *testing.T) {
 		}
 	}
 }
+
+// A newer one listed last takes its family's place, not its own (#9871):
+// OpenCode Go's list put glm-5.4 and minimax-m4 last, after the 24 served,
+// while glm-5.3 and minimax-m3 sat near the top. Every vendor's naming:
+// GLM-5.4 against glm-4.6, MiniMax-M4 against MiniMax-M2.5, a hyphenated
+// Claude version, and a provider prefix, which keeps its own families.
+func TestBestInFamilyTakesFamilysPlace(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   []Model
+		want []string
+	}{
+		{"glm", familyModels("glm-4.6", "kimi-k3", "GLM-5.4"), []string{"GLM-5.4", "kimi-k3"}},
+		{"minimax", familyModels("MiniMax-M2.5", "deepseek-v4-pro", "MiniMax-M4"), []string{"MiniMax-M4", "deepseek-v4-pro"}},
+		{"dotted", familyModels("minimax-m3", "minimax-m3.1-flash", "qwen3.8-max", "minimax-m4", "minimax-m3.2-flash"),
+			[]string{"minimax-m4", "minimax-m3.2-flash", "qwen3.8-max"}},
+		// a dated snapshot listed first, its alias (the one served) later
+		// (Novita's DeepSeek V4 Pro): the alias takes the snapshot's place
+		{"snapshot first", familyModels("deepseek/deepseek-v4-pro-0813", "moonshotai/kimi-k3", "deepseek/deepseek-v4-pro"),
+			[]string{"deepseek/deepseek-v4-pro", "moonshotai/kimi-k3"}},
+		{"hyphenated", familyModels("claude-opus-4-8", "claude-sonnet-5-5", "claude-opus-5-5"), []string{"claude-opus-5-5", "claude-sonnet-5-5"}},
+		{"provider prefix", familyModels("z-ai/glm-4.6", "minimax/minimax-m2.5", "openai/gpt-5.6", "z-ai/glm-5.4", "minimax/minimax-m4", "glm-5.4"),
+			[]string{"z-ai/glm-5.4", "minimax/minimax-m4", "openai/gpt-5.6", "glm-5.4"}},
+	} {
+		if got := ids(BestInFamily(c.in)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: BestInFamily = %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	// OpenCode Go's own list as it answered on 12-12
+	body, err := os.ReadFile(filepath.Join("..", "provider", "testdata", "opencode-go-models-2026-12-12.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Data []struct{ ID string } }
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatal(err)
+	}
+	var ms []Model
+	for _, m := range list.Data {
+		ms = append(ms, Model{ID: m.ID})
+	}
+	// glm-5.4 in glm-5.3's place, minimax-m4 in minimax-m3's, qwen4-max
+	// in qwen3.8-max's: each well inside the first 24
+	want := []string{"deepseek-v4.1-flash", "deepseek-v4-pro", "glm-5.4", "grok-4.7", "muse-spark-1.3-contributor", "glm-5.3-flash",
+		"gpt-6-luna", "claude-haiku-5-5", "kimi-k3", "mimo-v2.6-flash", "mimo-v2.6-pro", "minimax-m4", "minimax-m3.1-flash", "qwen4-max",
+		"qwen3.8-flash", "qwen3.7-plus", "kimi-k3.1-pro", "iceman-contributor-free", "gemini-4-argon", "hy4", "longcat-2.5", "step-5",
+		"jev-1.14", "gemini-decision-1", "gpt-6-luna-decision", "text-embedding-3-small", "qwen3-embedding-8b", "gemini-embedding-2",
+		"hy4-flash", "beam-contributor", "subq-savant-1.4-free", "muse-ember-1.1-free"}
+	if got := ids(BestInFamily(ms)); !slices.Equal(got, want) {
+		t.Errorf("OpenCode Go: BestInFamily = %v, want %v", got, want)
+	}
+}
