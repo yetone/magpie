@@ -147,3 +147,24 @@ func TestMergeExternalStatsWritesNoInput(t *testing.T) {
 }
 
 func slices1[T any](s []T) []T { return append([]T(nil), s...) }
+
+// TestMergeExternalStatsSizesTheGatewayOnce: the gateway's sessions go in
+// a list made to size, not grown a session at a time (each growth a copy
+// of every Summary so far), and never into the spare room of the one it
+// was given.
+func TestMergeExternalStatsSizesTheGatewayOnce(t *testing.T) {
+	ext := make([]ExternalSession, 1000)
+	for i := range ext {
+		ext[i] = ExternalSession{Agent: "opencode", ID: fmt.Sprint("g", i), Last: time.Unix(int64(i), 0)}
+	}
+	given := make([]Summary, 1, 1100) // room for all of them
+	given[0] = Summary{Key: "claude:a", Agent: "claude", ID: "a", Gateway: true}
+	merged := MergeExternalStats(Stats{gateway: given}, nil, ext)
+	// made once, cap is 1001 and its size class's few past it; grown, 1365
+	if n, c := len(merged.gateway), cap(merged.gateway); n != 1001 || c > n+n/64 {
+		t.Fatalf("gateway list len %d cap %d, want 1001 made once", n, c)
+	}
+	if given[:2][1].ID != "" {
+		t.Fatalf("the merge wrote into the list it was given: %+v", given[:2])
+	}
+}

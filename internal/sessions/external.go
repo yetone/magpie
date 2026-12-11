@@ -231,8 +231,10 @@ func MergeExternalStats(st Stats, days []ExternalDayUsage, external []ExternalSe
 		}
 	}
 	names := desktopExternalTitles(external)
-	// the gateway's go beside Sessions, not into a copy of them (#2278)
-	st.gateway = slices.Clip(st.gateway)
+	// the gateway's go beside Sessions, not into a copy of them (#2278),
+	// in a list made once to size: grown a session at a time it was made
+	// about five times over, ~9 MB at each start for a few thousand
+	st.gateway = slices.Grow(slices.Clip(st.gateway), len(external))
 	for _, e := range external {
 		if e.ID == "" || e.Agent == "" {
 			continue
