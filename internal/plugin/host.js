@@ -2875,10 +2875,42 @@ function optionsOf(auth) {
   return out
 }
 
+// typedOptions holds, while a listing of the user's Fetch models runs a
+// provider's models hooks, the option values the editor's form holds for
+// it before a Save: {provider, values, done}. magpie.option reads them
+// there, so the list follows the switch as it stands in the form (withtee
+// on X: "Free models only" turned off and fetched still listed the free
+// models alone until a Save). Nothing is saved by it: chosen stays the
+// user's saved values, every other provider and request reads those, and
+// so does what a hook leaves running once its listing is done.
+const typedOptions = new AsyncLocalStorage()
+
+// typedOf is a provider's typed option values as the listing was handed
+// them: key → true/false, null for none.
+function typedOf(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null
+  const out = {}
+  for (const [k, on] of Object.entries(v)) if (typeof on === "boolean") out[k] = on
+  return Object.keys(out).length ? out : null
+}
+
+// withTyped runs fn with provider's options read as values where given.
+async function withTyped(provider, values, fn) {
+  if (!values) return fn()
+  const t = { provider, values, done: false }
+  try {
+    return await typedOptions.run(t, fn)
+  } finally {
+    t.done = true
+  }
+}
+
 // optionValues are provider's options as they stand: the user's value,
-// else the plugin's default, for each key its plugin declares.
+// else the plugin's default, for each key its plugin declares; within a
+// Fetch models' listing of provider, the form's values first (withTyped).
 function optionValues(provider) {
-  const own = chosen?.[provider] ?? {}
+  const t = typedOptions.getStore()
+  const own = t && !t.done && t.provider === provider ? { ...(chosen?.[provider] ?? {}), ...t.values } : chosen?.[provider] ?? {}
   const out = {}
   for (const o of optionsOf(auths().get(provider)?.auth)) out[o.key] = typeof own[o.key] === "boolean" ? own[o.key] : o.default
   return out
@@ -3122,7 +3154,10 @@ function tiersOf(v) {
 // that gave up (signal) has every hook it would still have asked told, so
 // a timed-out listing stops its vendor reads instead of multiplying them
 // (#4678).
-async function providers({ proxies, off, only, with: also, ask, refresh } = {}, signal) {
+// typed are the option values the editor's form holds for a provider whose
+// list the user fetches (Fetch models), before a Save, by provider id:
+// its models hooks read them in place of the saved ones (withTyped).
+async function providers({ proxies, off, only, with: also, ask, refresh, typed } = {}, signal) {
   const stored = readAuth()
   // a provider switched off in magpie is asked nothing: its models hook
   // (and the sign-in renewal before it) would reach its vendor. It is
@@ -3155,14 +3190,18 @@ async function providers({ proxies, off, only, with: also, ask, refresh } = {}, 
     // second account no longer waits behind the first, where two
     // listWaits back to back took one provider past refreshDeadline twice
     // over (#4065)
-    const [p, own] = await Promise.all([
-      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id))).then((q) => (keepInfo(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
+    // the form's unsaved options, for a provider the user fetches the list
+    // of: an info built with them is no request's, so none is kept
+    const values = refreshing.has(id) ? typedOf(typed?.[id]) : null
+    const keep = values ? () => {} : keepInfo
+    const [p, own] = await withTyped(id, values, () => Promise.all([
+      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id))).then((q) => (keep(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
       // each account's own models, as the built-ins read each account's: a
       // plan may serve fewer, or others, than the first account's. One that
       // can't be read is taken to have them all, or the ones it was last
       // told to have, as a built-in account whose fetch failed keeps its own.
-      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id))).then((q) => (keepInfo(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
-    ])
+      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
+    ]))
     return rowOf(id, a, keys, stored, p, own)
   }
   return Promise.all([...auths()].map(row))

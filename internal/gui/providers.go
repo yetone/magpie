@@ -2658,6 +2658,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// Typed, for test and models: the request carries the editor's
 			// form, which is tried as it stands before a Save (see typed)
 			Typed bool `json:"typed"`
+			// PluginOptions, for models: a plugin provider's options as
+			// the editor's form holds them before a Save (only those
+			// changed), which its Fetch models lists by and saves nowhere
+			// (plugin.WithTypedOptions)
+			PluginOptions map[string]bool `json:"pluginOptions"`
 			// Base, for detect: the base URL typed, asked as each API
 			// takes it where the form has no URL of that API's own
 			Base string `json:"base"`
@@ -4088,6 +4093,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// its vendor again (plugin.UserRefresh)
 			ctx, cancel := context.WithTimeout(plugin.UserRefresh(r.Context()), 30*time.Second)
 			defer cancel()
+			// the plugin's options as the form has them, not as saved
+			// (withtee on X: "Free models only" turned off, then Fetch
+			// models, still listed the free models alone until a Save)
+			ctx = plugin.WithTypedOptions(ctx, p.PluginProvider(), req.PluginOptions)
 			ask := *p
 			if req.Typed {
 				ask = withCerts(typed(*p, in, req.Proxy, req.InsecureTLS, req.HTTP1), p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)

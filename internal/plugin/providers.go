@@ -629,6 +629,9 @@ func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	args := listingArgs(scope)
 	if userRefresh(ctx) && len(ids) > 0 {
 		args["refresh"] = slices.Compact(slices.Sorted(slices.Values(ids)))
+		if typed := typedOptionsOf(ctx, ids); len(typed) > 0 {
+			args["typed"] = typed
+		}
 		if off, _ := args["off"].([]string); len(off) > 0 {
 			off = slices.DeleteFunc(slices.Clone(off), func(id string) bool { return slices.Contains(ids, id) })
 			if len(off) > 0 {
@@ -664,6 +667,44 @@ type refreshKey struct{}
 // traffic Google bans for would be back.
 func UserRefresh(ctx context.Context) context.Context {
 	return context.WithValue(ctx, refreshKey{}, true)
+}
+
+// typedKey marks a context with the option values the editor's form
+// holds before a Save (WithTypedOptions).
+type typedKey struct{}
+
+// WithTypedOptions is ctx carrying the option values (auth.options) the
+// provider editor's form holds for the plugin provider id (OpenCode's id,
+// as settings' PluginOptions keys it) before a Save. The user's Fetch
+// models of that provider (ProvidersAsking on a UserRefresh) has its
+// models hooks read them in place of the saved ones, so the list follows
+// the switch as the form has it (withtee on X: "Free models only" turned
+// off in the form and fetched still listed the free models alone). They
+// are saved nowhere; every other provider, request and listing reads the
+// saved values.
+func WithTypedOptions(ctx context.Context, id string, opts map[string]bool) context.Context {
+	if id == "" || len(opts) == 0 {
+		return ctx
+	}
+	all := map[string]map[string]bool{}
+	if was, ok := ctx.Value(typedKey{}).(map[string]map[string]bool); ok {
+		maps.Copy(all, was)
+	}
+	all[id] = maps.Clone(opts)
+	return context.WithValue(ctx, typedKey{}, all)
+}
+
+// typedOptionsOf are ctx's typed option values (WithTypedOptions) of the
+// providers in ids.
+func typedOptionsOf(ctx context.Context, ids []string) map[string]map[string]bool {
+	all, _ := ctx.Value(typedKey{}).(map[string]map[string]bool)
+	out := map[string]map[string]bool{}
+	for _, id := range ids {
+		if o := all[id]; len(o) > 0 {
+			out[id] = o
+		}
+	}
+	return out
 }
 
 // userRefresh is whether ctx is the user's own refresh (UserRefresh).
