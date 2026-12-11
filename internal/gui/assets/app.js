@@ -14402,6 +14402,13 @@ const shownText = (...a) => shownOf(...a).text;
 // refShown: a ref that is an account's user or one of p's key ids
 const refShown = (p, ref) => shownText(p, ref, ref);
 const agentShown = (agent, user) => user && accountShownOf(provOfAgent(agent), user) || user;
+// ownAgentName is how every list of agents names magpie's own requests
+// (usage.Record.ByMagpie: a routing group's classifier, System One's
+// decision, a web search, an image description), which the gateway holds
+// as the agent "magpie" (gateway.OwnAgent): the Context page's card read
+// "magpie" beside the user's agents (eiyuuzaki2333 on X: 你也变成agent了吗).
+// "" for any other id.
+const ownAgentName = (id) => /^magpie($|-)/.test(id) ? t("Magpie's own requests") : "";
 // shownEl: the element naming it, .own-name when the name is the user's
 function shownEl(tag, cls, s) { return el(tag, (cls || "") + (s.own ? " own-name" : ""), s.text); }
 // quotaShown: a usage card by its name: its account's own, a plugin's or a

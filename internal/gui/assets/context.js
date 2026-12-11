@@ -47,8 +47,9 @@
     return s[s.length >> 1];
   };
   const agentMeta = (id) => (state.clients || state.agents || []).find((a) => a.id === id);
-  // "scripts": requests naming only a library (context.go's scriptsAgent)
-  const agentLabel = (id) => (id === "scripts" ? t("Scripts") : agentMeta(id)?.name || id || t("your agent"));
+  // "scripts": requests naming only a library (context.go's scriptsAgent);
+  // magpie's own requests by what they are (app.js's ownAgentName)
+  const agentLabel = (id) => (id === "scripts" ? t("Scripts") : ownAgentName(id) || agentMeta(id)?.name || id || t("your agent"));
   const agentIcon = (id) => icon(agentMeta(id)?.icon || "generic");
   // the lab a model id is from, by its name after the provider's; none when
   // it isn't known, so a wrong logo never stands for it
@@ -1062,6 +1063,8 @@
     const cl = a.clients || [];
     const meta = el("div", "ctx-who-sub", [...(cl.length ? [cl.slice(0, 3).join(", ") + (cl.length > 3 ? " +" + (cl.length - 3) : "")] : []), count(a.requests, "1 request", "{n} requests"), count(a.sessions, "1 session", "{n} sessions")].join(" · "));
     if (cl.length) who.title = t("Requests whose User-Agent names only an HTTP library or an SDK, not an agent: {clients}", { clients: cl.join(", ") });
+    // what magpie's own were, as the Usage page says it (ownWhy)
+    else if (ownAgentName(a.agent)) who.title = window.ownWhy?.() || "";
     const name = el("div", "ctx-who-box");
     name.append(who, meta);
     const [tone, word] = grade(a.score);

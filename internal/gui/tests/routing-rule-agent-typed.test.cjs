@@ -9,6 +9,9 @@
 // myapp, and a name that is a known agent's is that agent. Saved as
 // agents:[…]. In every language, and at a phone's width the menu stays on
 // the screen with nothing run past the side.
+// magpie's own requests (the gateway's client "magpie") go by what they
+// are, in the rule and in the picker, as every list of agents names them
+// (eiyuuzaki2333 on X: a "magpie" agent read as if magpie were one).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -20,10 +23,10 @@ const models = [
   { id: "a/opus", name: "opus", providerName: "A", icon: "generic", context: 1000000, ready: true },
   { id: "b/kimi", name: "kimi", providerName: "B", icon: "generic", context: 256000, ready: true },
 ];
-const groups = () => ({
+const groups = (agents = ["codex"]) => ({
   models,
   groups: [{ id: "main", name: "Main", members: ["a/opus", "b/kimi"], routing: "order", ready: true,
-    memberInfo: [{ id: "a/opus", ready: true, context: 1000000 }, { id: "b/kimi", ready: true, context: 256000 }], rules: [{ use: "b/kimi", agents: ["codex"] }] }],
+    memberInfo: [{ id: "a/opus", ready: true, context: 1000000 }, { id: "b/kimi", ready: true, context: 256000 }], rules: [{ use: "b/kimi", agents }] }],
   pools: [],
 });
 // /api/usage?period=30d's agents, as usageapi.Page names them: a known
@@ -36,6 +39,7 @@ const usage = { agents: [
   { id: "magpie", name: "magpie", icon: "generic", calls: 1 },
 ] };
 
+const ownName = { en: "Magpie's own requests", zh: "magpie 自身的请求", "zh-TW": "magpie 自身的請求", ja: "magpie 自身のリクエスト", de: "Magpies eigene Anfragen" };
 const words = {
   en: { edit: "Edit", save: "Save", filter: "Filter, or type an agent's name…", heard: "heard from in the last 30 days", typed: "the name its User-Agent begins with" },
   zh: { edit: "编辑", save: "保存", filter: "筛选，或输入 Agent 名称…", heard: "近 30 天有请求", typed: "User-Agent 开头的名称" },
@@ -44,10 +48,11 @@ const words = {
   de: { edit: "Bearbeiten", save: "Speichern", filter: "Filtern oder Namen eines Agenten eingeben…", heard: "in den letzten 30 Tagen gesehen", typed: "der Name, mit dem sein User-Agent beginnt" },
 };
 
-function serve(lang, posts, asked) {
+function serve(lang, posts, asked, own) {
   const state = {
     agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }],
-    clients: [{ id: "claude", name: "Claude Code", icon: "claudecode-color" }, { id: "codex", name: "Codex", icon: "codex-color" }],
+    clients: [{ id: "claude", name: "Claude Code", icon: "claudecode-color" }, { id: "codex", name: "Codex", icon: "codex-color" },
+      ...(own ? [{ id: "magpie", name: "magpie", icon: "magpie" }] : [])],
     profiles: [], settings: { lang, theme: "light" },
   };
   return async (r) => {
@@ -65,7 +70,7 @@ function serve(lang, posts, asked) {
       asked.push(url.search);
       return json(url.searchParams.get("period") === "30d" ? usage : { agents: [] });
     }
-    if (url.pathname === "/api/groups") return json(groups());
+    if (url.pathname === "/api/groups") return json(groups(own ? ["magpie"] : undefined));
     if (url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups());
@@ -78,7 +83,7 @@ function serve(lang, posts, asked) {
   };
 }
 
-async function open(t, engine, lang, width) {
+async function open(t, engine, lang, width, own) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const page = await (await browser.newContext({ viewport: { width, height: 1400 }, reducedMotion: "reduce" })).newPage();
@@ -86,7 +91,7 @@ async function open(t, engine, lang, width) {
   page.setDefaultNavigationTimeout(60000);
   const errors = [], posts = [], asked = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, posts, asked));
+  await page.route("**/*", serve(lang, posts, asked, own));
   await page.goto("http://magpie.test/?view=groups");
   const group = page.locator(".rt-group").first();
   await group.waitFor();
@@ -165,6 +170,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(save, `saved: ${JSON.stringify(posts)}`);
       assert.deepEqual(save.body.rules.map((r) => [r.use, r.agents]), [["b/kimi", ["codex", "sillytavern", "myapp"]]]);
       assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: a rule for magpie's own requests names them so`, async (t) => {
+      for (const width of [1100, 390]) {
+        const { page, group, errors } = await open(t, engine, lang, width, true);
+        await press(page, group.locator("button", { hasText: w.edit }));
+        const ag = page.locator('.rt-gedit .rt-rule .rt-c[data-k="agents"] > button.rt-cond').first();
+        await ag.waitFor();
+        assert.equal(await ag.textContent(), ownName[lang]);
+        await press(page, ag);
+        await page.locator("#q").waitFor();
+        await page.waitForFunction(() => [...document.querySelectorAll("#list li .v")].some((v) => v.textContent === "sillytavern"));
+        assert.deepEqual((await names(page)).slice(1), ["Claude Code", "Codex", ownName[lang], "sillytavern"]);
+        await page.keyboard.press("Escape");
+        const [b, row] = await Promise.all([ag.boundingBox(), page.locator(".rt-gedit .rt-rule").first().boundingBox()]);
+        assert(b.x >= row.x - 1 && b.x + b.width <= row.x + row.width + 1, `the agents' condition stays in its rule at ${width}: ${JSON.stringify([b, row])}`);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(wide <= 0, `no sideways scroll at ${width}: ${wide}px`);
+        assert.deepEqual(errors, []);
+      }
     });
 
     test(`${engine} ${lang}: the agent picker at a phone's width`, async (t) => {
