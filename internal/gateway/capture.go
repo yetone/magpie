@@ -60,6 +60,57 @@ func keptRequestBody(p []byte) (string, bool) {
 	return unsafe.String(unsafe.SliceData(p), len(p)), false
 }
 
+// keptRequestBody is the package's keptRequestBody, sharing a cut body's
+// first callBodyLimit bytes with a call in the Recent-calls ring that
+// began the same way. A conversation's next request repeats the one
+// before with a turn added (maskrec's blocks), so once its body passed
+// 256 KiB every call of it kept the same 256 KiB anew: the ring held up
+// to 40 copies of one conversation's start, 10 MiB of an idle heap.
+func (s *Server) keptRequestBody(p []byte) (string, bool) {
+	if len(p) <= callBodyLimit {
+		return keptRequestBody(p)
+	}
+	if same, ok := s.recentHead(p[:callBodyLimit]); ok {
+		return same, true
+	}
+	return captureRequestBody(p)
+}
+
+// recentHead is a cut request body in the ring equal to head, each kept
+// string compared once: calls that share one hold the same bytes.
+func (s *Server) recentHead(head []byte) (string, bool) {
+	var kept [recentMost]string
+	n := 0
+	s.mu.Lock()
+	for i := len(s.recent) - 1; i >= 0 && n < len(kept); i-- {
+		b := s.recent[i].RequestBody
+		if !s.recent[i].RequestTruncated || len(b) != len(head) {
+			continue
+		}
+		dup := false
+		for _, k := range kept[:n] {
+			if unsafe.StringData(k) == unsafe.StringData(b) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			kept[n] = b
+			n++
+		}
+	}
+	s.mu.Unlock()
+	// another conversation's start differs near its cut first: its last
+	// KiB is compared before the rest
+	end := len(head) - 1<<10
+	for _, b := range kept[:n] {
+		if b[end:] == string(head[end:]) && b[:end] == string(head[:end]) {
+			return b, true
+		}
+	}
+	return "", false
+}
+
 type captureResponseWriter struct {
 	http.ResponseWriter
 	body capturedBody
