@@ -18,7 +18,13 @@
 // nothing left to count: it adds its whole as used (#4791). Unlimited only where every account read says so, and one
 // account's window alone is that account's, already below: only what two
 // or more have goes together (a Plus and a Pro account have no 5 hours in
-// common). The windows keep their family and pool, so familyWindows folds
+// common). With accounts on several plans each plan's share is a row of
+// its own, named with its plan, never added to another's (a Max is 5x or
+// 20x a Pro); a window two of one plan have brings every other plan's
+// of it along, one account's too, so the strip never says a window for
+// some plans while leaving out another that has it (HuanCheng Bai on
+// Discord: "All 3 accounts · 5 hours · pro 100% used" read as all of
+// them used up, while the Max's 5 hours had 78% left). The windows keep their family and pool, so familyWindows folds
 // them as an account's. A window an account serves none of the models of,
 // which the Overview and the tray panel leave out (withoutModelsOff), is
 // that account's in common all the same (Axel Burks on Discord: five
@@ -35,7 +41,8 @@
 // head: "All 3 accounts", each window's figure and a thin bar, and how many
 // couldn't be read. An account turned off or paused (off) is left out, and
 // the head then says "2 accounts in use". Nothing when fewer than two
-// accounts read, or nothing of theirs adds up. No account is named in it
+// accounts read, or nothing of theirs adds up. Cut to max rows (the tray
+// panel's three), each plan keeps its first. No account is named in it
 // (Hide accounts). A click on it, or its chevron, folds the accounts under it away (justfreefall on X),
 // remembered by provider for the window and the panel alike
 // (magpie.usageAllFolded): quotaAllFolded says whether a provider's are.
@@ -52,7 +59,8 @@ function mergeQuotas(subs, now = Date.now()) {
     if (!kind) return null;
     const k = JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", kind]);
     let m = by.get(k);
-    if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
+    // g: the window whatever the plan, which its plans' rows share
+    if (!m) by.set(k, (m = { w, kind, g: kind[0] === "p" ? JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", "p"]) : k, plan: q.plan || "", n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
     return m;
   };
   for (const q of read) {
@@ -103,10 +111,18 @@ function mergeQuotas(subs, now = Date.now()) {
     b.total += Number(m[2].replace(/,/g, ""));
     if (!q.balance || globalThis.balanceRepeated?.(q)) b.told++;
   }
+  // the windows two or more accounts of a plan have (or serve none of
+  // its models); a plan's of the same window goes beside them even when
+  // only one account has it, so no plan read is left out of a window the
+  // strip shows (HuanCheng Bai on Discord: a Max's 5 hours with most of
+  // it left went unsaid beside two Pros' used up)
+  const shared = new Set([...by.values()].filter((m) => m.n >= 1 && m.n + m.off >= 2).map((m) => m.g));
+  // each window's plans side by side, in the order first read
+  const rows = new Map();
   for (const m of by.values()) {
     // one account's is already below, unless others have it and serve
-    // none of its models
-    if (m.n < 1 || m.n + m.off < 2) continue;
+    // none of its models, or another plan's of it is in the strip
+    if (m.n < 1 || !shared.has(m.g)) continue;
     if (m.kind === "u" && m.n + m.off < read.length) continue;
     const { w } = m;
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };
@@ -120,8 +136,10 @@ function mergeQuotas(subs, now = Date.now()) {
     }
     if (m.soon) out.firstReset = new Date(m.soon).toISOString();
     if (m.out > 0) Object.assign(out, { runsOut: m.out, runsOutAt: new Date(m.outAt).toISOString() });
-    windows.push(out);
+    if (!rows.has(m.g)) rows.set(m.g, []);
+    rows.get(m.g).push(out);
   }
+  for (const r of rows.values()) windows.push(...r);
   for (const [k, b] of bals) {
     if (b.n < 2 || b.told === b.n) continue;
     const [pre, unit] = k.split("|"), total = Math.round(b.total * 100) / 100;
@@ -161,9 +179,14 @@ function quotaAll(cards, cls = "", max = Infinity) {
     if (mode !== "panel") backToReader($("#view-usage"));
   };
   // the balances added up stay when the windows are cut to max (the
-  // panel's three: an M Plan's 5 hours, week and credits)
-  const ws = familyWindows(all.windows), sums = ws.filter((w) => w.sum);
-  for (const w of [...ws.filter((w) => !w.sum).slice(0, Math.max(0, max - sums.length)), ...sums.slice(0, max)]) {
+  // panel's three: an M Plan's 5 hours, week and credits), and so does
+  // each plan's first row, the rest following in order: a plan with
+  // room left is never cut away from beside one used up
+  const ws = familyWindows(all.windows), sums = ws.filter((w) => w.sum), rows = ws.filter((w) => !w.sum);
+  const room = Math.max(0, max - sums.length), kept = new Set(), planKept = new Set();
+  for (const w of rows) if (w.plan != null && !planKept.has(w.plan) && kept.size < room) { planKept.add(w.plan); kept.add(w); }
+  for (const w of rows) if (kept.size < room) kept.add(w);
+  for (const w of [...rows.filter((w) => kept.has(w)), ...sums.slice(0, max)]) {
     const item = el("span", "quota-all-w");
     const name = winName(w) + (w.plan ? " · " + planName(w.plan) : "");
     item.append(el("span", "quota-all-name", name), el("span", "quota-all-n", quotaText(w)));

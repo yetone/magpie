@@ -116,12 +116,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(plan.text, ["Business", "Business", "Pro 100", UNNAMED][i], `${at} row ${i}: the plan as ChatGPT names it`);
           assert.equal(plan.title, plan.text, `${at} row ${i}: the plan's tooltip`);
         });
-        // "All accounts": its windows by plan, named as the rows name them
+        // "All accounts": its windows by plan, named as the rows name them:
+        // every plan of a window two Business seats share is in it (each
+        // plan's own row, HuanCheng Bai on Discord), the plan no app names
+        // as it comes, as its row says it, and never a named plan's id
         const names = page.locator(codex + " .quota-all-name");
         await names.first().waitFor();
         const all = await names.allTextContents();
-        assert.ok(all.length && all.every((s) => !s.includes("_")), `${at}: the strip names no plan id (${all.join(" | ")})`);
+        assert.ok(all.length && all.every((s) => ["Business", "Pro 100", UNNAMED].includes(s.split(" · ").pop())), `${at}: the strip names each plan as its row does (${all.join(" | ")})`);
+        assert.ok(!all.some((s) => /prolite/.test(s)), `${at}: the strip names no plan id ChatGPT names (${all.join(" | ")})`);
         assert.ok(all.some((s) => s.includes("Business")), `${at}: the strip says Business`);
+        const strip = await measure(page, codex, { all: ".quota-all" });
+        assert.ok(strip.all.inside, `${at}: the strip stays inside the card`);
 
         // a card named in its head, its plan long: the plan is cut, the name read
         const { name, plan } = await measure(page, '#subscriptionUsage .subscription-card[data-provider="volc"]', { name: ".subscription-head > b", plan: ".subscription-head > .plan" });

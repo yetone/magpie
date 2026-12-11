@@ -1271,7 +1271,16 @@ each place is drawn again once it is in. All three come from
   balances in one unit;
 - a window said only as a share is the mean of the accounts on one
   plan, the same allowance each; two plans are never averaged, and a
-  window more than one plan has is named with its plan;
+  window more than one plan has is named with its plan. Once two
+  accounts of one plan have a window, every other plan's of it is a row
+  too, one account's included, beside it ("5 hours · max", "5 hours ·
+  pro"); before, a lone Max account's windows were left out, and the
+  strip over a Max and two Pros used up read "5 hours · pro 100% used"
+  as if all three were (HuanCheng Bai on Discord,
+  `usage-all-plans.test.cjs`). The panel's cut to three rows keeps each
+  plan's first row before any plan's second. A routing group's line,
+  one figure, says only the windows of mixed plans that add up whatever
+  the plan (a count), as a fold does (`foldQuota`);
 - a share is never added to a count; `text` windows are left out;
   unlimited only where every account read says so;
 - an account whose reading failed is unknown, not 0, and is counted
@@ -1293,7 +1302,8 @@ each place is drawn again once it is in. All three come from
   `TestHeldWindowsLeaveCreditsThatDontStartAgain`). The tooltip counts
   how many were held; each account's own card still shows the vendor's
   figure;
-- only what two or more accounts have goes together; family and pool
+- only what two or more accounts have goes together (and every plan's
+  of it, above); family and pool
   stay, so `familyWindows` folds the result as an account's;
 - the accounts' own balances (a card's `balance`, "1,200 credits",
   "$12.50"), what each has left besides its windows, are added up as a

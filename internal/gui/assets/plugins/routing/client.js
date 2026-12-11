@@ -8625,8 +8625,13 @@ function routingPage(part) {
       else {
         // mergeQuotas is quotaall.js's: once it is in, the groups are drawn again
         if (!window.mergeQuotas) { quotaAllJS().then(() => { groupsQuotas = null; }); return []; }
-        const all = mergeQuotas(subs);
-        [ws, stops, unknown] = [all.windows, mergeQuotas(subs.map(stopping)).windows, all.unknown];
+        // accounts on several plans have no share in common: each plan's
+        // is a row of its own there (plan), which one figure would say for
+        // all of them (HuanCheng Bai on Discord: two Pros' 5 hours used up
+        // read as a Max's too), so only what adds up whatever the plan is
+        // said, as a fold says it (foldQuota)
+        const all = mergeQuotas(subs), alike = (w) => w.plan === undefined;
+        [ws, stops, unknown] = [all.windows.filter(alike), mergeQuotas(subs.map(stopping)).windows.filter(alike), all.unknown];
       }
       ws = familyWindows(ws) || [];
       if (!ws.length) continue;

@@ -4,7 +4,9 @@
 // name and unit add their amounts and limits, wallets their balances, and a
 // window said only as a share is the mean of accounts on one plan. A share
 // is never added to a count, two units never meet, two plans' shares
-// never meet, and an account whose reading failed is unknown, not 0 or
+// never meet (each plan's is a row of its own, one account's too, once
+// another plan's of that window is shared), and an account whose reading
+// failed is unknown, not 0 or
 // 100. A window an earlier reading stands in for, past its reset, is left
 // out and counted. Needs no browser.
 const assert = require("node:assert/strict");
@@ -80,9 +82,8 @@ test("shares are averaged within a plan only", () => {
     acct("c", [{ name: "5 hours", used: 90 }], { plan: "Pro" }),
   ], now);
   const ws = by(r, "5 hours");
-  assert.equal(ws.length, 1, "the Pro account alone is not merged into the Plus mean");
-  assert.equal(ws[0].used, 20);
-  assert.equal(ws[0].plan, "Plus", "named with its plan when the accounts have several");
+  assert.deepEqual(ws.map((w) => [w.plan, w.used, w.accounts]), [["Plus", 20, 2], ["Pro", 90, 1]],
+    "the Pro account alone is not merged into the Plus mean, nor left out beside it; each named with its plan");
   const one = merge([acct("a", [{ name: "5 hours", used: 10 }], { plan: "Plus" }), acct("b", [{ name: "5 hours", used: 30 }], { plan: "Pro" })], now);
   assert.deepEqual(one.windows, []);
 });
