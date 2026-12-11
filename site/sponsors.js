@@ -13,7 +13,7 @@
 // the page need not show it.
 export const SPONSORS = [
   { id: "yylx", home: "https://app.yylx.io/register?aff=YETONE" },
-  { id: "apinebula", home: "https://apinebula.ai/ref/Gs54HwyB", readme: "https://apinebula.ai/ref/qmXqFGpr" },
+  { id: "apinebula", home: "https://apinebula.cc/ref/Gs54HwyB", readme: "https://apinebula.ai/ref/qmXqFGpr" },
   { id: "zerotoken", readme: "https://zzq.si/go/22zuh4a" },
   { id: "kimi", readme: "https://www.kimi.ai/code?aff=magpie" },
   { id: "kimi-cn", readme: "https://www.kimi.com/code?aff=magpie" },
