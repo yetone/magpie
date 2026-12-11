@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
@@ -343,5 +345,55 @@ func TestQleftWritesBack(t *testing.T) {
 	m = press(t, m, "u")
 	if m.qleft || settings.Load().QuotaLeft {
 		t.Fatalf("after the second u: qleft %v, Settings %v", m.qleft, settings.Load().QuotaLeft)
+	}
+}
+
+// The Usage page says how fast the replies wrote, as the app's Usage page
+// does (ledGroupSpeed), on the totals and on each agent's and model's
+// row: a measured speed with how many timed replies it is of, a floor of
+// replies read from session files with "≥" and how many they are, and the
+// one of more replies first (an X user asked for it in the TUI).
+func TestUsagePageShowsTokensASecond(t *testing.T) {
+	home(t)
+	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local)
+	oldClock := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = oldClock })
+	// 500 tokens 1 s to the first and 5 s in all: 125 a second after it
+	usage.Append(usage.Record{Time: now.Add(-time.Minute), Agent: "claude", Provider: "relay", Model: "m", Input: 50, Output: 500, TTFT: 1000, Millis: 5000, Status: 200})
+	old := usage.LogCalls
+	usage.LogCalls = func(time.Time) []sessions.Call {
+		return []sessions.Call{
+			// timed: 600 tokens over the 3 s after the first, 200 a second
+			{Time: now.Add(-5 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1200, Output: 600}, TTFT: 1000, Millis: 4000},
+			// untimed: at least 2000 tokens over 20 s, two of them
+			{Time: now.Add(-4 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1300, Output: 2000}, Millis: 20000},
+			{Time: now.Add(-3 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1400, Output: 2000}, Millis: 20000},
+		}
+	}
+	t.Cleanup(func() { usage.LogCalls = old })
+	m := press(t, model{w: 200, h: 60, page: pageUsage}, "t")
+	v := m.viewUsage()
+	gw, own, ok := strings.Cut(v, "not through magpie")
+	if !ok {
+		t.Fatal(v)
+	}
+	// the totals, the agent's row and the model's: three times each
+	if n := strings.Count(gw, "125 tok/s · 1 timed reply"); n != 3 {
+		t.Errorf("the gateway's calls say 125 tok/s %d times, want 3:\n%s", n, gw)
+	}
+	floorFirst := regexp.MustCompile(`≥\d+ tok/s · 2 replies; 200 tok/s · 1 timed reply`)
+	if n := len(floorFirst.FindAllString(own, -1)); n != 3 {
+		t.Errorf("the agents' own calls say floor then speed %d times, want 3:\n%s", n, own)
+	}
+	if strings.Contains(v, "tok/s · 1 timed replies") || strings.Contains(v, "2 reply;") {
+		t.Errorf("a count with the wrong plural:\n%s", v)
+	}
+	// a narrow terminal cuts the speed rather than wrapping the line
+	m.w = 90
+	for _, l := range strings.Split(m.viewUsage(), "\n") {
+		if w := lipgloss.Width(l); w > 90 && strings.Contains(l, "tok/s") {
+			t.Errorf("a line %d wide at 90: %q", w, l)
+		}
 	}
 }

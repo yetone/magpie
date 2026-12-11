@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/csv"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -251,5 +252,41 @@ func TestUsageSaysCredits(t *testing.T) {
 		if strings.Contains(l, "pi") && strings.Contains(l, "credits") {
 			t.Fatalf("a row with no credits said says some: %q", l)
 		}
+	}
+}
+
+// magpie usage says how fast the replies wrote as the app's Usage page
+// and the TUI do (ledGroupSpeed): a measured speed with how many timed
+// replies it is of, a floor of those read from session files with "≥" and
+// how many they are, the one of more replies first; on the totals and on
+// the agent's and the model's rows.
+func TestUsageSaysTokensASecond(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	// 500 tokens 1 s to the first and 5 s in all: 125 a second after it
+	stats.Append(stats.Record{Time: now.Add(-time.Minute), Agent: "claude", Provider: "relay", Model: "m", Input: 50, Output: 500, TTFT: 1000, Millis: 5000, Status: 200})
+	old := stats.LogCalls
+	stats.LogCalls = func(time.Time) []sessions.Call {
+		return []sessions.Call{
+			{Time: now.Add(-5 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1200, Output: 600}, TTFT: 1000, Millis: 4000},
+			{Time: now.Add(-4 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1300, Output: 2000}, Millis: 20000},
+			{Time: now.Add(-3 * time.Minute), Agent: "claude", Session: "c1", Model: "gpt-6-luna", Tokens: sessions.Tokens{Input: 1400, Output: 2000}, Millis: 20000},
+		}
+	}
+	t.Cleanup(func() { stats.LogCalls = old })
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "today"}); err != nil {
+		t.Fatal(err)
+	}
+	gw, own, ok := strings.Cut(b.String(), "not through magpie")
+	if !ok {
+		t.Fatal(b.String())
+	}
+	if n := strings.Count(gw, "ttft 1.0 s · 125 tok/s · 1 timed reply"); n < 3 { // the totals, the agent, the model (and the session)
+		t.Errorf("the gateway's calls say 125 tok/s %d times:\n%s", n, gw)
+	}
+	floorFirst := regexp.MustCompile(`ttft 1.0 s · ≥\d+ tok/s · 2 replies; 200 tok/s · 1 timed reply`)
+	if n := len(floorFirst.FindAllString(own, -1)); n < 3 {
+		t.Errorf("the agents' own calls say floor then speed %d times:\n%s", n, own)
 	}
 }
