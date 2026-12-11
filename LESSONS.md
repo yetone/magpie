@@ -1037,6 +1037,20 @@ had when it was taken, not when it is looked at.**
   cut's test was green with the fix taken out.
 - Seen 1× (2026-11-17).
 
+**A change that starts goroutines runs its packages under -race before
+it lands.**
+- a2804582a7 (12-11) started goroutines in ToldOwner and relayTold
+  around a package-level sync.WaitGroup, and its record ran
+  `go test ./internal/gateway/ ./internal/provider/` on mote without
+  -race. relayTold's Add(1) from zero could run while ToldOwner's
+  goroutine sat in Wait, which WaitGroup forbids, and a timed-out
+  ToldOwner left that Wait behind for the next call. ubuntu's -race job
+  went red at 20c5993ee1 (run 48777228493, #9848).
+- A WaitGroup is for a known set of goroutines, started before Wait.
+  Work that can start at any time is counted under a mutex with a
+  channel closed at zero.
+- Seen 1× (2026-12-11).
+
 **A goroutine that outlives its request takes the swappable values it
 reads when it starts.**
 - #8873 (12-03): ubuntu's -race job went red twice in a row on
