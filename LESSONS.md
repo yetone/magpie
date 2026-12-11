@@ -2039,6 +2039,13 @@ standards since 10-18, widened to a worktree and its logs. See
   cfa7838ad6 and fe75e9dea1 (~1h) until decf35d977. The guards are the
   files in test.yml's "GUI guards that need no browser" step; they take
   under a second.
+  On 12-11, a fourth day: 618218c831 added panel-routing-hover.test.cjs
+  with a 5s default and no navigation timeout, ran it beside the Routing
+  files and `go test ./internal/gui`, and its record said "Whole GUI
+  suite not run". The cli job went red (run 48692416158) until
+  6b8f7e6c6b. The rule was in the code standards and still missed, so
+  the guard got a twin in the package that change did run:
+  internal/gui's TestGUITestPagesLoadWithAMinute.
 - **A test never swaps time.Local** (11-12, 12-07, 12-08). On 12-07
   5216611303 made TestHistoryDaysInTheZoneSet wait for a leftover
   narrowWhenRead, and said the history code still reads time.Local, so
