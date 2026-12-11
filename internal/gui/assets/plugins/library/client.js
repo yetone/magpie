@@ -2657,15 +2657,25 @@ magpie.plugin("library", (ctx) => {
     const rows = cmode.agents.filter((a) => !isHidden(a));
     const [near, far] = splitChosen(rows, "ctxmode", (a) => a.on);
     // context-mode records an agent by its kind (claude-code, codex…): a
-    // kind with two rows here (two Claude Code folders) can't be told apart
+    // kind with two rows here (two Claude Code folders) can't be told apart;
+    // one in WSL keeps its record in the distro
     const kind = (a) => a.id.split("#")[0].split("@")[0];
     const kinds = new Map();
-    for (const a of rows) kinds.set(kind(a), (kinds.get(kind(a)) || 0) + 1);
+    for (const a of rows) if (!a.wsl && !a.noCLI) kinds.set(kind(a), (kinds.get(kind(a)) || 0) + 1);
     for (const a of near) {
       const row = el("div", "row lib-row");
       const who = el("div", "who");
       who.append(el("div", "name", a.name));
       row.append(icon(a.icon), who, el("span", "grow"));
+      // listed, not switched from here: in WSL, where it runs the distro's
+      // own node and commands, or with no command to install it with
+      if (a.wsl || a.noCLI) {
+        row.append(a.wsl
+          ? tag(t("Not in WSL"), "", t("{agent} in WSL {distro} runs the distro's own Node.js and commands, so magpie can't switch context-mode on there.", { agent: a.name, distro: a.wsl }))
+          : tag(t("CLI not found"), "", t("context-mode is installed with {agent}'s own command line, which isn't on this computer.", { agent: a.name })));
+        list.append(row);
+        continue;
+      }
       if (a.err) row.append(tag(t("Can't read"), "warn", a.err));
       // in use: what context-mode kept out for it; on, but nothing of its
       // recorded yet (it wasn't restarted, or hasn't run a tool)
@@ -2688,6 +2698,8 @@ magpie.plugin("library", (ctx) => {
   async function setCtx(a, on) {
     ctxBusy.add(a.id);
     render();
+    // no claude command here: Claude Code is downloaded for magpie first
+    if (on && a.get) status(t("Downloading Claude Code to install context-mode with… this can take a minute."), "", 600000);
     try {
       cmode = await api("library/ctxmode", { agent: a.id, on });
       status(on ? t("context-mode is on for {agent} — restart it to use it", { agent: a.name }) : t("context-mode is off for {agent} — restart it to see it", { agent: a.name }), "ok", 6000);
