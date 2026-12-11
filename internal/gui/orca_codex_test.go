@@ -30,8 +30,9 @@ func TestOrcaAndCodexSwitchTogetherSaidAPI(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
 	os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte("model = \"m2\"\n"), 0o600)
-	// Orca: its data folder, and on macOS its app, which the folder is
-	// taken for only beside
+	// Orca: its data folder, and on macOS and Windows its app, which the
+	// folder is taken for only beside (on Windows an uninstall leaves the
+	// folder behind, #9712)
 	switch runtime.GOOS {
 	case "darwin":
 		os.MkdirAll(filepath.Join(home, "Library", "Application Support", "Orca"), 0o700)
@@ -40,6 +41,10 @@ func TestOrcaAndCodexSwitchTogetherSaidAPI(t *testing.T) {
 		os.WriteFile(filepath.Join(contents, "Info.plist"), []byte("<plist><dict><key>CFBundleIdentifier</key><string>com.stablyai.orca</string><key>CFBundleShortVersionString</key><string>1.4.284</string></dict></plist>"), 0o644)
 	case "windows":
 		os.MkdirAll(filepath.Join(home, "AppData", "Roaming", "Orca"), 0o700)
+		local := filepath.Join(home, "AppData", "Local")
+		t.Setenv("LOCALAPPDATA", local)
+		os.MkdirAll(filepath.Join(local, "Programs", "orca"), 0o755)
+		os.WriteFile(filepath.Join(local, "Programs", "orca", "Orca.exe"), []byte("MZ"), 0o755)
 	default:
 		os.MkdirAll(filepath.Join(home, ".config", "Orca"), 0o700)
 	}
