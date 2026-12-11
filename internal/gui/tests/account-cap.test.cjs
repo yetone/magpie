@@ -64,7 +64,8 @@ function serve(lang, posts, use = usage, alone = false, opts = {}) {
   if (opts.claude) Object.assign(ps.codex, { id: "claude", name: "Claude", icon: "claude-color", account: { ...ps.codex.account, agent: "claude", agentName: "Claude Code" } });
   const agent = ps.codex.account.agent;
   const providers = { providers: [ps.codex], presets: [], excluded: [], gateway: { running: true, window: true } };
-  const state = { agents: opts.agents || [], profiles: [], settings: { lang, theme: "light" } };
+  // every agent /api/state sends has its fields (gui.fieldsOf, [] for none)
+  const state = { agents: (opts.agents || []).map((a) => ({ fields: [], ...a })), profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
