@@ -32,6 +32,12 @@ dir=$(cd "$dir" && pwd)
 copy() { # copy <module> <name>: a writable copy of the module go.mod uses
 	src=$(go list -m -f '{{.Dir}}' "$1")
 	if [ -z "$src" ] || [ ! -d "$src" ]; then
+		# go-toast is Windows' only, so a mac or Linux build never
+		# fetched it (#9823).
+		go mod download "$1" >&2 || true
+		src=$(go list -m -f '{{.Dir}}' "$1")
+	fi
+	if [ -z "$src" ] || [ ! -d "$src" ]; then
 		echo "leandeps.sh: $1 is not downloaded (go mod download)" >&2
 		exit 1
 	fi
