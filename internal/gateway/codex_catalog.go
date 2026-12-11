@@ -7,7 +7,9 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/codexcat"
@@ -96,11 +98,35 @@ func (s *Server) codexCatalog(w http.ResponseWriter, r *http.Request) {
 	w.Write(b.Bytes())
 }
 
+// codexTiersFor is codexTiers of shown, agent's list: kept while the
+// catalog is (provider.Kept) where shown is that list as kept, which a
+// call with no gateway key narrowing it is. Each /v1/models built Codex's
+// whole catalog again, every model's labels, windows and compaction, and
+// read Codex's models cache, for the few tiers in it: 17.5 MB of what
+// sixteen polls allocated.
+func codexTiersFor(agent string, shown []provider.Entry) map[string][]any {
+	if !sameIDs(shown, provider.ShownFor(agent)) {
+		return codexTiers(shown)
+	}
+	return provider.Kept("codex-tiers\x00"+agent, func() map[string][]any {
+		return codexTiers(provider.ShownFor(agent))
+	})
+}
+
+// codexTiersBuilt counts the times codexTiers ran, for a test.
+var codexTiersBuilt atomic.Int64
+
+// sameIDs says a and b list the same ids in the same order.
+func sameIDs(a, b []provider.Entry) bool {
+	return slices.EqualFunc(a, b, func(x, y provider.Entry) bool { return x.ID == y.ID })
+}
+
 // codexTiers are the service tiers Codex here is offered on each of shown,
 // by id: Fast on a ChatGPT account's GPT model, the tiers of Codex's own
 // entry on a relay's. Another magpie that has this one as its provider
 // offers its Codex the same, and sends the tier asked on (#1234).
 func codexTiers(shown []provider.Entry) map[string][]any {
+	codexTiersBuilt.Add(1)
 	out := map[string][]any{}
 	for id, ts := range codexcat.ServiceTiers(provider.CodexCatalog(shown)) {
 		for _, t := range ts {

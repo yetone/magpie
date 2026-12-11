@@ -366,6 +366,12 @@ func keptOf[T any](key string, build func() T) T {
 	return keptFit(key, func(any) bool { return true }, build)
 }
 
+// Kept is keptOf for another package's list made from the catalog: kept
+// across requests while one holds the catalog, until the stamp moves or
+// keptFor goes by, and built afresh outside one. What it gives is shared,
+// only for reading.
+func Kept[T any](key string, build func() T) T { return keptOf(key, build) }
+
 // keptFit is keptOf, taking what is kept only where fits says it is
 // still the one wanted.
 func keptFit[T any](key string, fits func(any) bool, build func() T) T {
