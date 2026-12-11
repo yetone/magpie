@@ -1654,6 +1654,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .row.stat .share { flex: 1 1 auto; height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; margin: 0 6px; }
 .row.stat .share i { display: block; height: 100%; border-radius: 2px; background: var(--accent); opacity: .7; }
 .row.stat .num { display: flex; flex-direction: column; align-items: flex-end; flex: none; min-width: 64px; font-variant-numeric: tabular-nums; }
+/* a cache that reads back under half the prompt (lowHit, KaCli on Discord) */
+.row.stat .num .us-hit-low { color: var(--red); }
 .row.stat .num b { font-weight: calc(600 + var(--ui-shift, 0)); }
 .row.stat .num small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .row.stat .cost { flex: none; min-width: 58px; text-align: right; color: var(--green); font-variant-numeric: tabular-nums; font-size: 12px; }

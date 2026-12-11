@@ -1325,6 +1325,18 @@ function renderUsage() {
     keptIcons = null;
     return box;
   };
+  // a model's or an account's cache read for under half of its prompt,
+  // over five calls or more, is drawn red (KaCli on Discord): a provider
+  // whose cache works reads most of an agent's prompt back, so under half
+  // is a cache that isn't working, and the prompt is billed in full. Fewer
+  // calls are a conversation's first turns, which only write it. A
+  // decision model's (System One's) short asks are left out: they are
+  // meant to be cached little
+  const lowHit = (id, g, h) => {
+    if (h >= 0.5 || g.calls < 5 || id !== "usageModels" && id !== "usageAccounts") return false;
+    const p = provById(g.provider);
+    return !p || !(decideOnly(p) || g.model && decidesModel(p, g.model));
+  };
   const row = (id, g, act) => {
     const r = el("div", "row stat");
     r.dataset.id = g.id || "";
@@ -1372,8 +1384,10 @@ function renderUsage() {
     // how much of its prompt came from the cache, counted as the cache
     // read tile counts it (#925)
     const hitRate = cacheHitOf(g);
-    const hit = g.cache_read && hitRate !== null ? " · " + t("hit rate {p}", { p: hitPct(hitRate) }) : "";
-    num.append(el("b", "", fmtN(usageTokens(g))), Object.assign(el("small", "", t("{a} in · {b} out", { a: fmtN(g.input), b: fmtN(g.output) }) + (g.cache_read ? " · " + t("{n} cached", { n: fmtN(g.cache_read) }) : "") + hit), { title: hit && cacheHitTip(g) }));
+    const hit = g.cache_read && hitRate !== null ? t("hit rate {p}", { p: hitPct(hitRate) }) : "";
+    const small = el("small", "", t("{a} in · {b} out", { a: fmtN(g.input), b: fmtN(g.output) }) + (g.cache_read ? " · " + t("{n} cached", { n: fmtN(g.cache_read) }) : ""));
+    if (hit) small.append(" · ", el("span", lowHit(id, g, hitRate) ? "us-hit-low" : "", hit));
+    num.append(el("b", "", fmtN(usageTokens(g))), Object.assign(small, { title: hit && cacheHitTip(g) }));
     r.append(num);
     r.append(el("div", "cost", fmtCost(g, g.provider) || ""));
     if (act) act(r, g);

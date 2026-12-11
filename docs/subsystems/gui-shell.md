@@ -246,6 +246,20 @@ translated with the other remote errors in app.js
 (`usage-remote-groups-untold.test.cjs`, both engines, every language,
 1000/420px).
 
+### A low cache hit rate
+
+On Usage, a row of the Models or Accounts list whose cache read back
+under half of its prompt (`cache_read` over `cachePrompt`), over five
+calls or more, draws its "hit rate" red (`lowHit` in
+[`plugins/usage/page.js`](../../internal/gui/assets/plugins/usage/page.js),
+`.us-hit-low`; KaCli on Discord). A cache that works reads most of an
+agent's prompt back; fewer calls are a conversation's first turns, which
+only write it. A decision model's row (`decidesModel`, a decide-only
+provider's), System One's short asks, is left out, and so are Agents,
+Projects and the rest, whose rows mix providers. A row with no cache
+read shows no rate, as before. `usage-cache-low.test.cjs` (both engines,
+every language, 360px and 1100px).
+
 ### Streamed output speed
 
 Usage rows and aggregates use `Record.Decode` and `DecodeOf` in
