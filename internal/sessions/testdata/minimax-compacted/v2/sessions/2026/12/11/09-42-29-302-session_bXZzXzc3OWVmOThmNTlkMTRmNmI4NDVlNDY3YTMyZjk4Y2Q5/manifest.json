@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "mvs_779ef98f59d14f6b845e467a32f98cd9",
+  "createdAtMs": 1796982149302,
+  "updatedAtMs": 1796982149302,
+  "source": "local-runtime",
+  "layout": "v2-final-dated-session",
+  "paths": {
+    "sessionDir": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5",
+    "ledger": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5/ledger.jsonl",
+    "display": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5/display.jsonl",
+    "snapshot": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5/snapshot.json",
+    "reports": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5/reports",
+    "messages": "/Users/me/sb/home/.minimax/v2/sessions/2026/12/11/09-42-29-302-session_bXZzXzc3OWVmOThmNTlkMTRmNmI4NDVlNDY3YTMyZjk4Y2Q5/messages.jsonl"
+  }
+}

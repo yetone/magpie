@@ -13401,14 +13401,15 @@ func developerAsSystem(body []byte) []byte {
 
 // sessionHeaders are where agents already name their conversation: OpenCode
 // (to its own gateway, and to everyone else), Pi, Codex, Claude Code,
-// WorkBuddy / CodeBuddy (X-Conversation-ID), DSH (#2505) and Grok Build
-// (grokSessionHeader). Read through sessionIn, which knows the one request
-// that carries a session's header and is not its turn.
+// WorkBuddy / CodeBuddy (X-Conversation-ID), DSH (#2505), MiniMax Code
+// (X-Mavis-Session-Id, the id its history folder is named by) and Grok
+// Build (grokSessionHeader). Read through sessionIn, which knows the one
+// request that carries a session's header and is not its turn.
 var sessionHeaders = []string{
 	"x-opencode-session", "x-session-affinity", "x-session-id",
 	"session_id", "session-id", "x-claude-code-session-id",
 	"x-conversation-id", "x-deepseek-harness-session-id",
-	grokSessionHeader,
+	"x-mavis-session-id", grokSessionHeader,
 }
 
 // grokSessionHeader is where Grok Build names its session. A turn's

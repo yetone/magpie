@@ -892,6 +892,40 @@ prefilter; the said index reads a changed session whole. No resume command
 or delete. Tests: `TestDevinSessions`, `TestDevinTranscript`,
 `TestDevinSearch`.
 
+MiniMax Code's sessions (zyh6036 on X: with MiniMax Code Desktop
+connected, neither the agent nor its sessions showed;
+[`minimax.go`](../../internal/sessions/minimax.go)) are its desktop app's
+and its CLI's, which run the same runtime on one data folder
+(`MiniMaxDir`): each `v2/sessions/<yyyy>/<mm>/<dd>/<time>-session_<base64
+id>/messages.jsonl`, the folder Usage reads its calls from. A compaction
+saves the history it replaces whole as
+`snapshots/g<generation>--<compaction id>.jsonl` and starts
+`messages.jsonl` again at the summary, so a session is read whole, its
+snapshots oldest first and then `messages.jsonl`, a message counted once
+by its `message_id`; the listed size and time take the snapshots in, so a
+compaction reads it again. An assistant message's `usage` counts with its
+model, calls through magpie's entry included; a user message's prompt is
+its text at `canonicalTextRange` (UTF-16 offsets; the rest is a system
+reminder). The title and folder are the `title` and `workspace_dir` of the
+session's row in `v2/sqlite/runtime-state.sqlite`
+(`local_runtime_sessions`), read only and again when the database or its
+WAL changes; a session with no row is titled by its first prompt. Its
+requests name the same id in `x-mavis-session-id` (one of
+`sessionHeaders`), so the gateway's record of them is the listed session's
+(`GatewayKeys`). Its conversation (`minimaxTranscript`, which memory
+learning reads too) is read the same way, snapshots then `messages.jsonl`:
+each prompt as typed, a compaction's summary as context, replies and tool
+calls as Pi's (`piParts`, the same message format), and the runtime's
+hidden `custom` reminders left out. A subagent's session is a session of
+its own, the compaction summary's call is in no file, and there is no
+resume command or delete. Tests: `TestMiniMaxCodeSessions`,
+`TestMiniMaxCodeCounts`, `TestMiniMaxCodeTranscript`,
+`TestMiniMaxCodeSnapshotsReread`,
+`TestMiniMaxCodeSessionsNeedConsent` (@minimax-ai/code 0.8.8's own files
+from a sandbox, `testdata/minimax-compacted`, and the database's own
+CREATE statement), `TestMiniMaxCodeNamesItsSession` (its recorded request
+headers).
+
 CatPaw's sessions (KenyonCode on X,
 [`catpaw.go`](../../internal/sessions/catpaw.go)) are the conversations
 Meituan's CatPaw IDE keeps in `~/.sankuai/CatPawAI/sqliteDB/globalCache.sqlite`
