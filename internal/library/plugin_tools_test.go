@@ -53,9 +53,15 @@ func fakePluginTools(t *testing.T, specs ...string) *fakePlugins {
 		}
 		return nil, nil
 	}
-	runPluginToolOf = func(_ context.Context, name, tool string, args json.RawMessage, agentID string) (string, error) {
+	runPluginToolOf = func(_ context.Context, name, tool string, args json.RawMessage, agentID string) (plugin.ToolAnswer, error) {
 		f.ran = append(f.ran, name+" "+tool+" "+string(args)+" "+agentID)
-		return "found " + string(args), nil
+		if tool == "look" {
+			return plugin.ToolAnswer{Text: "a dot", Content: []json.RawMessage{
+				json.RawMessage(`{"type":"text","text":"a dot"}`),
+				json.RawMessage(`{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}`),
+			}}, nil
+		}
+		return plugin.ToolAnswer{Text: "found " + string(args)}, nil
 	}
 	return f
 }
@@ -305,5 +311,59 @@ func TestPluginToolsHidden(t *testing.T) {
 	}
 	if _, err := PluginServerOn("@x/none", true); err == nil {
 		t.Error("a plugin with no server shown")
+	}
+}
+
+// A plugin's tools are waited for as long as the plugin host lets one run
+// (Simular's box: desktop work that takes minutes), not the hub's 50s or an
+// agent's own minute: the hub's tools carry pluginCallWait, the hub's entry
+// is given past it, and with the hub off the plugin's own entry is given
+// it, in each agent's unit. A call timeout the user set on the server is
+// kept. An image the tool gives reaches the agent as an image part.
+func TestPluginToolsWaitForTheHostsTime(t *testing.T) {
+	hubSandbox(t)
+	fakePluginTools(t, search1api)
+	fake := fakeStdio(t, "ok", nil)
+	fake.Agents = []string{"claude", "codex"}
+	ok(t)(SaveServer("", *fake))
+	ok(t)(SetMCPHub(true))
+	ok(t)(Sync())
+	ok(t)(change(func(l *Library) error { l.server("search1api").Agents = []string{"claude", "codex"}; return nil }))
+
+	wait := pluginCallWait()
+	if wait <= int(gateway.HubCallWait().Seconds()) {
+		t.Fatalf("pluginCallWait %d isn't past the hub's own wait", wait)
+	}
+	ctx := context.Background()
+	hub := theHub{}
+	for _, x := range hub.Tools(ctx, "claude") {
+		if x.Server == "search1api" && x.Wait.Seconds() != float64(wait) {
+			t.Errorf("search1api/%s waits %v, want %ds", x.Tool, x.Wait, wait)
+		}
+	}
+	if e := entryOf(t, "claude", HubEntry); !isNumber(e["timeout"], float64((wait+hubCallMargin)*1000)) {
+		t.Errorf("claude's hub entry: timeout = %v", e["timeout"])
+	}
+	if e := entryOf(t, "codex", HubEntry); !isNumber(e["tool_timeout_sec"], float64(wait+hubCallMargin)) {
+		t.Errorf("codex's hub entry: tool_timeout_sec = %v", e["tool_timeout_sec"])
+	}
+
+	res, err := hub.Call(ctx, "claude", "search1api", "look", json.RawMessage(`{}`))
+	want := `{"content":[{"type":"text","text":"a dot"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}],"isError":false}`
+	if err != nil || string(res) != want {
+		t.Errorf("look = %s, %v\nwant %s", res, err, want)
+	}
+
+	ok(t)(SetMCPHub(false))
+	if e := entryOf(t, "claude", "search1api"); !isNumber(e["timeout"], float64(wait*1000)) {
+		t.Errorf("claude's search1api entry: %v", e)
+	}
+	if e := entryOf(t, "codex", "search1api"); !isNumber(e["tool_timeout_sec"], float64(wait)) {
+		t.Errorf("codex's search1api entry: %v", e)
+	}
+	ok(t)(change(func(l *Library) error { l.server("search1api").CallTimeout = 120; return nil }))
+	ok(t)(Sync())
+	if e := entryOf(t, "codex", "search1api"); !isNumber(e["tool_timeout_sec"], 120) {
+		t.Errorf("the user's call timeout on search1api: %v", e)
 	}
 }

@@ -53,28 +53,60 @@ func Tools(ctx context.Context) ([]PluginTools, error) {
 }
 
 // ToolTimeout is how long a tool may run before its call is answered that
-// it took too long. Agents give a tool call as little as 60 s (the MCP
-// SDK's request timeout), so it ends a little before that.
-var ToolTimeout = 55 * time.Second
+// it took too long: ten minutes, for a tool that drives a desktop or a
+// browser. A call the agent gives up on first ends the tool then (its
+// ctx.abort). The Library gives the agents a plugin's tools server goes
+// to a tool timeout past this one where their config takes one
+// (library.pluginCallWait), as most stop at a minute unless told.
+var ToolTimeout = 10 * time.Minute
+
+// ToolAnswer is what a tool answered: its text, and the MCP content parts
+// it gave (an image, say) when it gave any, its text among them.
+type ToolAnswer struct {
+	Text    string            `json:"text"`
+	Content []json.RawMessage `json:"content,omitempty"`
+}
+
+// Parts are the answer as an MCP tools/call result's content: the parts
+// the tool gave, else its text.
+func (a ToolAnswer) Parts() []any {
+	if len(a.Content) == 0 {
+		return []any{map[string]any{"type": "text", "text": a.Text}}
+	}
+	out := make([]any, len(a.Content))
+	for i, p := range a.Content {
+		out[i] = p
+	}
+	return out
+}
+
+// took is d as the host says it: 300ms, 600s.
+func took(d time.Duration) string {
+	if d >= time.Second && d%time.Second == 0 {
+		return fmt.Sprintf("%ds", d/time.Second)
+	}
+	return d.String()
+}
 
 // RunTool runs the plugin spec's tool name with args (a JSON object) in
-// the host: its answer as text. agent is the agent that called it, as the
-// tool's context names it.
-func RunTool(ctx context.Context, spec, name string, args json.RawMessage, agent string) (string, error) {
+// the host: what it answered. agent is the agent that called it, as the
+// tool's context names it. ctx ending ends the tool.
+func RunTool(ctx context.Context, spec, name string, args json.RawMessage, agent string) (ToolAnswer, error) {
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
-	var out struct {
-		Text string `json:"text"`
-	}
+	var out ToolAnswer
 	err := callWithTimeout(ctx, "tool", map[string]any{
 		"spec": spec, "name": name, "args": args, "agent": agent,
 		"ms": ToolTimeout.Milliseconds(),
 	}, &out, ToolTimeout+5*time.Second)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "", fmt.Errorf("%s took longer than %s", name, ToolTimeout)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return ToolAnswer{}, fmt.Errorf("%s took longer than %s", name, took(ToolTimeout))
 	}
-	return out.Text, err
+	if err != nil {
+		return ToolAnswer{}, err
+	}
+	return out, nil
 }
 
 // toolsPath is where the tools the host last loaded are noted, by plugin:

@@ -62,7 +62,7 @@ func TestToolsMCPOnePlugin(t *testing.T) {
 	if err != nil || len(ts) != 2 {
 		t.Fatalf("PluginToolsOf = %v %v", ts, err)
 	}
-	if said, err := RunPluginToolOf(ctx, "@magpie-community/tools-search1api", "crawl", json.RawMessage(`{}`), "claude"); err != nil || said != "ran crawl" {
+	if said, err := RunPluginToolOf(ctx, "@magpie-community/tools-search1api", "crawl", json.RawMessage(`{}`), "claude"); err != nil || said.Text != "ran crawl" {
 		t.Fatalf("RunPluginToolOf = %q %v", said, err)
 	}
 	if _, err := RunPluginToolOf(ctx, "@magpie-community/tools-search1api", "now", json.RawMessage(`{}`), "claude"); err == nil {

@@ -2303,16 +2303,47 @@ function parsedArgs(name, schema, args) {
   return out
 }
 
-// runTool runs the plugin spec's tool name with args, within ms: its
-// answer as text (a string as it is, else JSON).
+// runTool runs the plugin spec's tool name with args, within ms, ending it
+// (ctx.abort) when the caller gives up too: its answer as text (a string as
+// it is, else JSON), and the MCP content parts it gave (toolParts).
 // took is ms as Go prints a duration: 300ms, 55s.
 const took = (ms) => (ms % 1000 ? `${ms}ms` : `${ms / 1000}s`)
 
-async function runTool({ spec, name, args, ms, agent }) {
+// toolPartTypes are the MCP tools/call content parts a tool may answer.
+const toolPartTypes = new Set(["text", "image", "audio", "resource", "resource_link"])
+const toolPartOk = (p) => p && typeof p === "object" && toolPartTypes.has(p.type) &&
+  (p.type === "text" ? typeof p.text === "string"
+    : p.type === "image" || p.type === "audio" ? typeof p.data === "string" && typeof p.mimeType === "string"
+      : true)
+
+// toolParts are the MCP content parts out gives, null for none: content as
+// an MCP tools/call result has it ({output?, content: [{type: "image",
+// data, mimeType}]}, output its text when content has none), or OpenCode's
+// attachments, of which an image or audio data: URL is a part. A content
+// that isn't such parts is the tool's own data, answered as JSON as before.
+function toolParts(out) {
+  if (!out || typeof out !== "object" || Array.isArray(out)) return null
+  const text = typeof out.output === "string" && out.output !== "" ? [{ type: "text", text: out.output }] : []
+  if (Array.isArray(out.content) && out.content.length > 0 && out.content.every(toolPartOk)) {
+    return out.content.some((p) => p.type === "text") ? out.content : [...text, ...out.content]
+  }
+  if (Array.isArray(out.attachments)) {
+    const media = []
+    for (const a of out.attachments) {
+      const m = /^data:((?:image|audio)\/[\w.+-]+);base64,(.*)$/s.exec(typeof a?.url === "string" ? a.url : "")
+      if (m) media.push({ type: m[1].startsWith("image/") ? "image" : "audio", data: m[2], mimeType: m[1] })
+    }
+    if (media.length > 0) return [...text, ...media]
+  }
+  return null
+}
+
+async function runTool({ spec, name, args, ms, agent }, signal) {
   const def = toolsOf(spec).get(name)
   if (!def) throw new Error(`${spec} has no tool ${name}`)
   args = parsedArgs(name, def.args, args)
-  const abort = AbortSignal.timeout(ms > 0 ? ms : 60_000)
+  const late = AbortSignal.timeout(ms > 0 ? ms : 60_000)
+  const abort = signal ? AbortSignal.any([signal, late]) : late
   const ctx = {
     sessionID: "", messageID: "", callID: "", agent: agent ?? "",
     directory, worktree: directory, abort,
@@ -2320,8 +2351,10 @@ async function runTool({ spec, name, args, ms, agent }) {
   }
   const out = await Promise.race([
     Promise.resolve().then(() => def.execute(args, ctx)),
-    new Promise((_, reject) => abort.addEventListener("abort", () => reject(new Error(`${name} took longer than ${took(ms || 60_000)}`)), { once: true })),
+    new Promise((_, reject) => abort.addEventListener("abort", () => reject(new Error(late.aborted ? `${name} took longer than ${took(ms || 60_000)}` : `${name} was cancelled: its caller gave up`)), { once: true })),
   ])
+  const parts = toolParts(out)
+  if (parts) return { text: parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"), content: parts }
   if (typeof out === "string") return { text: out }
   if (out && typeof out === "object" && typeof out.output === "string") return { text: out.output }
   return { text: out === undefined ? "" : JSON.stringify(out) }

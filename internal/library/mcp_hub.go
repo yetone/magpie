@@ -184,7 +184,7 @@ const hubCallMargin = 10
 func hubEntryCall(ss []*Server) int {
 	most := 0
 	for _, s := range ss {
-		most = max(most, s.CallTimeout)
+		most = max(most, s.callSecs())
 	}
 	if time.Duration(most)*time.Second <= gateway.HubCallWait() {
 		return 0

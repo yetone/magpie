@@ -28,6 +28,8 @@ const z = {
   array: (el) => base({ type: "array", element: el }, (v) => (Array.isArray(v) ? ok(v) : no("expected array"))),
 }
 
+let ended = "never"
+
 export const ToolsExample = async () => ({
   tool: {
     // zod arguments: checked, defaults filled in, before execute
@@ -59,6 +61,33 @@ export const ToolsExample = async () => ({
       }),
     },
     fail: { description: "Fails.", args: {}, execute: async () => { throw new Error("it broke") } },
+    // an image, as an MCP result's content and as OpenCode's attachments
+    look: {
+      description: "Looks.",
+      args: {},
+      execute: async () => ({ output: "a dot", content: [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }] }),
+    },
+    snap: {
+      description: "Snaps.",
+      args: {},
+      execute: async () => ({
+        title: "snap", output: "snapped", metadata: {},
+        attachments: [
+          { type: "file", mime: "image/jpeg", url: "data:image/jpeg;base64,/9j/4AAQ" },
+          { type: "file", mime: "text/plain", url: "file:///etc/hosts" },
+        ],
+      }),
+    },
+    // one that waits until its caller gives up, and says whether it was told
+    wait: {
+      description: "Waits.",
+      args: {},
+      execute: (args, ctx) => new Promise((res) => {
+        ended = "running"
+        ctx.abort.addEventListener("abort", () => { ended = "told"; res("told") })
+      }),
+    },
+    ended: { description: "Whether wait was told.", args: {}, execute: async () => ended },
     // not tools: a name an MCP client can't take, and no execute
     "bad name!": { description: "x", args: {}, execute: async () => "x" },
     noexec: { description: "x", args: {} },

@@ -35,6 +35,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
@@ -186,14 +187,22 @@ func pluginHubTools(ctx context.Context, s *Server) ([]map[string]json.RawMessag
 }
 
 // pluginHubCall runs tool of the plugin of s for agent, its answer as an
-// MCP tool result.
+// MCP tool result: its text, and any image it gave.
 func pluginHubCall(ctx context.Context, agentID string, s *Server, tool string, args json.RawMessage) (json.RawMessage, error) {
 	said, err := runPluginToolOf(ctx, s.Plugin, tool, args, agentID)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"content": []map[string]any{{"type": "text", "text": said}}, "isError": false})
+	return json.Marshal(map[string]any{"content": said.Parts(), "isError": false})
 }
+
+// pluginCallWait is the call timeout, in seconds, of a plugin's tools
+// server the user gave none: the host's ToolTimeout and hubCallMargin. The
+// hub waits for a tool as long as the host lets it run, and an agent whose
+// config takes a tool timeout (callKeys) is told the tool ran past its time
+// rather than reaching its own minute first (Simular's box, whose desktop
+// work takes minutes).
+func pluginCallWait() int { return int(plugin.ToolTimeout/time.Second) + hubCallMargin }
 
 // PluginServer is the server of a plugin's tools, as the plugin's row on
 // the Plugins page shows it.

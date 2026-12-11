@@ -38,7 +38,7 @@ func TestPluginListSaysToolsAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^  tools  \S+_add, \S+_fail, \S+_shout, \S+_sleep$`).MatchString(out) {
+	if !regexp.MustCompile(`(?m)^  tools  \S+_add, \S+_ended, \S+_fail, \S+_look, \S+_shout, \S+_sleep, \S+_snap, \S+_wait$`).MatchString(out) {
 		t.Errorf("the plugin's tools aren't listed by their MCP names:\n%s", out)
 	}
 	if !strings.Contains(out, "page  Usage glance (reads usage:summary)") {

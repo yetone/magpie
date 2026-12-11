@@ -670,9 +670,18 @@ func selfTimeout(s *Server, def int) int {
 }
 
 // callWait is how long the MCP hub waits for a call of one of s's tools:
-// its CallTimeout, 0 for the hub's own.
+// its callSecs, 0 for the hub's own.
 func (s *Server) callWait() time.Duration {
-	return time.Duration(s.CallTimeout) * time.Second
+	return time.Duration(s.callSecs()) * time.Second
+}
+
+// callSecs is s's call timeout in seconds: its CallTimeout, else a plugin
+// tools server's pluginCallWait; 0 for none.
+func (s *Server) callSecs() int {
+	if s.CallTimeout == 0 && s.Plugin != "" {
+		return pluginCallWait()
+	}
+	return s.CallTimeout
 }
 
 // idleFor is how long a server magpie runs is kept with no call: its own
@@ -947,14 +956,14 @@ func (f *mcpFile) callKeyName() string {
 }
 
 // callFor is the tool timeout magpie gives s in an entry of the agent's,
-// in the entry's unit: s's CallTimeout, else selfTimeout's where the agent
+// in the entry's unit: s's callSecs, else selfTimeout's where the agent
 // is given those; 0 for none, and for an agent with no such key.
 func (f *mcpFile) callFor(s *Server) int {
 	k, ok := f.callKey()
 	if !ok {
 		return 0
 	}
-	sec := s.CallTimeout
+	sec := s.callSecs()
 	if sec == 0 && k.self {
 		sec = selfTimeout(s, k.def)
 	}

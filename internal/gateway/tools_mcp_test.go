@@ -21,9 +21,15 @@ func fakePluginTools(t *testing.T, pts []plugin.PluginTools) *[]string {
 	listed := 0
 	oldList, oldRun, oldOn := pluginTools, runPluginTool, anyPluginOn
 	pluginTools = func(context.Context) ([]plugin.PluginTools, error) { listed++; return pts, nil }
-	runPluginTool = func(_ context.Context, spec, name string, args json.RawMessage, agent string) (string, error) {
+	runPluginTool = func(_ context.Context, spec, name string, args json.RawMessage, agent string) (plugin.ToolAnswer, error) {
 		ran = append(ran, spec+" "+name+" "+string(args)+" "+agent)
-		return "ran " + name, nil
+		if name == "look" {
+			return plugin.ToolAnswer{Text: "a dot", Content: []json.RawMessage{
+				json.RawMessage(`{"type":"text","text":"a dot"}`),
+				json.RawMessage(`{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}`),
+			}}, nil
+		}
+		return plugin.ToolAnswer{Text: "ran " + name}, nil
 	}
 	anyPluginOn = func() bool { return true }
 	t.Cleanup(func() { pluginTools, runPluginTool, anyPluginOn = oldList, oldRun, oldOn })
@@ -91,6 +97,27 @@ func TestToolsMCPServesPluginTools(t *testing.T) {
 	}
 	if len(*ran) != 1 {
 		t.Errorf("ran %q", *ran)
+	}
+}
+
+// A tool that gives an image (Simular's box, a screenshot) has it reach the
+// agent as an MCP image part beside its text, not a path to a file.
+func TestToolsMCPGivesAToolsImage(t *testing.T) {
+	fresh(t)
+	fakePluginTools(t, []plugin.PluginTools{{Spec: "opencode-box", Tools: []plugin.Tool{{Name: "look"}}}})
+	w := toolsPost(lanGuard(New().Handler()), toolsCall("box_look", `{}`))
+	var m struct {
+		Result struct {
+			Content json.RawMessage `json:"content"`
+			IsError bool            `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); w.Code != 200 || err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	want := `[{"type":"text","text":"a dot"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}]`
+	if m.Result.IsError || string(m.Result.Content) != want {
+		t.Errorf("content %s\nwant %s", m.Result.Content, want)
 	}
 }
 
