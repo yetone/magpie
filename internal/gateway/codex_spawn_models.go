@@ -382,14 +382,12 @@ func spawnChoices(r *http.Request, lead string, codexPath bool) []spawnChoice {
 			at int
 		}
 		var owns []own
-		cached := codexcat.CacheEntries()
+		cached := codexcat.CacheListings()
 		for slug, e := range cached {
-			if v, _ := e["visibility"].(string); v != "list" || hidden[slug] || narrowed && !keep[slug] || leftOut != nil && leftOut(slug) {
+			if e.Visibility != "list" || hidden[slug] || narrowed && !keep[slug] || leftOut != nil && leftOut(slug) {
 				continue
 			}
-			name, _ := e["display_name"].(string)
-			at, _ := e["priority"].(float64)
-			owns = append(owns, own{spawnChoice{slug, name}, int(at)})
+			owns = append(owns, own{spawnChoice{slug, e.Name}, e.Priority})
 		}
 		slices.SortFunc(owns, func(a, b own) int { return cmp.Or(a.at-b.at, strings.Compare(a.slug, b.slug)) })
 		for _, o := range owns {

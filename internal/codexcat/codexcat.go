@@ -1149,6 +1149,56 @@ func CacheEntries() map[string]map[string]any {
 	return out
 }
 
+// CacheListing is what models_cache.json says of one of Codex's own
+// models that a caller finds or lists it by.
+type CacheListing struct {
+	Name       string
+	Priority   int
+	Visibility string
+}
+
+// CacheListings is CacheEntries' slugs with only what finds or lists one,
+// parsed once while models_cache.json stays as it is (filememo). What it
+// gives is shared, only for reading. CacheEntries reads and decodes the
+// whole file (some 600 KB of it, every entry's instructions among them)
+// each time, and a Codex request with spawn_agent in its tools asked it
+// for every turn.
+func CacheListings() map[string]CacheListing {
+	out, _ := filememo.Read("codex cache listings", catalog.CodexModelsCache(), parseListings)
+	return out
+}
+
+func parseListings(b []byte) (map[string]CacheListing, error) {
+	var cache struct {
+		ETag string `json:"etag"`
+		// any, as CacheEntries reads them: a field of another type is
+		// that field missing, not the whole file unreadable
+		Models []struct {
+			Slug        any `json:"slug"`
+			Name        any `json:"display_name"`
+			Description any `json:"description"`
+			Priority    any `json:"priority"`
+			Visibility  any `json:"visibility"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(b, &cache); err != nil {
+		return nil, err
+	}
+	out := make(map[string]CacheListing, len(cache.Models))
+	for _, m := range cache.Models {
+		slug, _ := m.Slug.(string)
+		desc, _ := m.Description.(string)
+		if slug == "" || catalog.MagpieAdded(cache.ETag, slug, desc) {
+			continue
+		}
+		name, _ := m.Name.(string)
+		at, _ := m.Priority.(float64)
+		vis, _ := m.Visibility.(string)
+		out[slug] = CacheListing{name, int(at), vis}
+	}
+	return out, nil
+}
+
 // Codex picks a thread's multi-agent tools by its model's entry: its
 // multi_agent_version ("v1", "v2") unless features.multi_agent_v2 is on,
 // which makes it V2 whatever the entry says. In V2 OpenAI's server seals a

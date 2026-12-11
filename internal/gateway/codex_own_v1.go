@@ -111,7 +111,7 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 // listed it to Codex (models_cache.json, magpie's entries left out) or as
 // the catalog has it for OpenAI.
 func codexOwnModel(model string) bool {
-	if _, ok := codexcat.CacheEntries()[model]; ok {
+	if _, ok := codexcat.CacheListings()[model]; ok {
 		return true
 	}
 	for _, m := range catalog.Provider("openai") {
