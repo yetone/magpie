@@ -132,6 +132,12 @@ type Quota struct {
 	// of the key plan whose card this account's stands in for (#1515).
 	Alias string `json:"alias,omitempty"`
 	Seat  string `json:"seat,omitempty"`
+	// Pin is the account or key the card is of, "<provider>/<id>", as GET
+	// /v1/magpie/accounts names it (pin) and X-Magpie-Account takes it:
+	// what a client matches a model's accounts to their cards by (#9883).
+	// "" when no one account of this computer's is known to be it
+	// (quota_pin.go).
+	Pin string `json:"pin,omitempty"`
 }
 
 // QuotaSpan is one window of an allowance: how much of it is used and
@@ -260,13 +266,14 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 		subs, plans, balances = all[:ns], all[ns:ns+np], all[ns+np:]
 	}
 	out := []Quota{}
+	var pins cardPins
 	for _, g := range []struct {
 		kind string
 		qs   []SubscriptionQuota
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			r := Quota{Provider: q.Provider, Name: q.Name, Kind: g.kind, Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
-				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, Error: q.Error, Until: q.Until, Renew: q.Renew, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat}
+				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, Error: q.Error, Until: q.Until, Renew: q.Renew, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {

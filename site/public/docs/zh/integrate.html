@@ -183,6 +183,20 @@ curl -s http://127.0.0.1:3425/v1/models -H "Authorization: Bearer magpie-acme"</
 
     <h3>可选</h3>
     <p>在同一会话的请求里带上 <code>X-Magpie-Session: &lt;id&gt;</code>，<code>GET /v1/magpie/route?session=&lt;id&gt;</code> 就能在第一个 token 之前告诉你路由组为这一轮选了哪个模型、尝试过哪些后备（用 <code>after=&lt;seq&gt;&amp;wait=&lt;s&gt;</code> 长轮询）。<code>GET /v1/magpie/quotas</code> 列出用户各订阅的额度。<code>GET /v1/magpie/usage</code> 只是网关流量摘要。<code>GET /v1/magpie/usage/requests?limit=1</code> 返回完整总量和分项，包括从 Agent 自己会话文件读取的请求，同时把 <code>rows</code> 限制为一条；去掉 <code>limit=1</code> 就会逐页返回完整请求记录（带 <code>session</code>，Claude Code 子代理的调用还有 <code>subagent</code>/<code>parent_agent</code>）。它们只回答本机，或带网关密钥的其他机器；限了额度、模型或账号的密钥只看得到自己的调用和路由，额度不告诉它，除非它的主人允许它看自己可用部分的额度（<code>magpie gateway-key quotas &lt;id&gt; on</code>；它自己的限额见 <code>GET /v1/magpie/limit</code>）。你的应用直接发给厂商、不经过 magpie 的调用，可以用 <code>POST /v1/magpie/usage/requests</code> 上报（每次一条，或最多 5000 条，格式同 <code>usage.jsonl</code> 的一行，每条带 <code>rid</code>；过去的时间照原样保留，所以可以补录历史）。它们在用量页上标为上报，且从不计入密钥的限额。细节见<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#connecting-anything-else">参考文档</a>。</p>
+    <p id="allowance">某个模型的额度：<code>GET /v1/magpie/quotas</code> 里属于单个账号或密钥的条目带 <code>pin</code>，和 <code>GET /v1/magpie/accounts</code> 列出的、<code>X-Magpie-Account</code> 接受的 <code>&lt;provider&gt;/&lt;id&gt;</code> 是同一个值。对 <code>/v1/models</code> 里的一行，在 <code>GET /v1/magpie/accounts?models=1</code> 里找 <code>on</code> 为真、<code>provider</code> 等于这一行的 <code>owned_by</code>、<code>models</code> 里有 <code>id</code> 去掉前缀后那部分的账号，再按 <code>pin</code> 找到各自的额度条目。只有一个账号时，这个条目的 <code>windows</code>（<code>used</code>、<code>remaining</code> 是百分比，<code>resetsAt</code>）或 <code>balance</code> 就是这个模型的额度。有多个时，路由每次请求在它们之间挑，所以没有单一的额度：逐个列出，或者带上 <code>X-Magpie-Account: &lt;pin&gt;</code> 只显示那个账号的。第一次请求之前就能知道是哪些账号；<code>lastServedAt</code> 只说明最近是哪个在回答。路由组（<code>group/…</code>、<code>auto/…</code>）、密钥的别名或不带前缀的 id、没有开着的账号列出的模型，以及没有条目带它 <code>pin</code> 的账号，都不显示额度。限定了账号的密钥只看得到它能用的那些，并且要等主人打开它的额度权限才看得到。</p>
+    <div class="code">
+      <span class="lang">JSON</span>
+      <button class="copy" data-copy="ex-allowance">Copy</button>
+      <pre id="ex-allowance">GET /v1/models
+  {"id":"codex/gpt-5.5","owned_by":"codex",…}
+GET /v1/magpie/accounts?models=1
+  {"provider":"codex","id":"acct-1","pin":"codex/acct-1","kind":"account",
+   "user":"a@example.com","plan":"plus","on":true,"models":["gpt-5.5",…]}
+GET /v1/magpie/quotas?kept=1
+  {"provider":"codex","kind":"subscription","user":"a@example.com",
+   "pin":"codex/acct-1","windows":[{"name":"5 hours","used":38,"remaining":62,
+   "resetsAt":"2026-12-12T15:00:00Z"},{"name":"Weekly","used":59,…}]}</pre>
+    </div>
 
     <div class="callout"><b>保留用户自己的供应商。</b>把 magpie 作为又一个供应商（名为 Magpie）加在用户已有的供应商旁边，而不是替换它们，这样关掉 magpie 就只是换选另一个供应商。</div>
 

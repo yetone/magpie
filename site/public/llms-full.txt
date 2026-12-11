@@ -11353,6 +11353,20 @@ A vendor’s own fields: `/v1/images/generations` and `/v1/videos` take OpenAI�
 
 Send `X-Magpie-Session: <id>` with a conversation’s requests and `GET /v1/magpie/route?session=<id>` says which model a routing group picked for the turn and the fallbacks it tried, before the first token (long-poll with `after=<seq>&wait=<s>`). `GET /v1/magpie/quotas` lists the user’s subscription allowances. `GET /v1/magpie/usage` is the gateway summary alone. `GET /v1/magpie/usage/requests?limit=1` returns the complete totals and breakdowns, including calls read from the agents’ own session files, while limiting `rows` to one, and without `limit=1` it pages the complete request log (with `session`, and `subagent`/`parent_agent` for a Claude Code subagent’s call). They answer only this machine, or another with a gateway key; a key held to a budget, models or accounts sees its own calls and routes alone, and is refused the quotas unless its owner lets it see those of what it may use (`magpie gateway-key quotas <id> on`; its own limit is `GET /v1/magpie/limit`). Calls your app makes to its vendor itself can be reported with `POST /v1/magpie/usage/requests` (one record or up to 5000 a post, in `usage.jsonl`’s shape, each with a `rid`; past times are kept, so a history can be backfilled). They show on the Usage page as reported, and never count against a key’s limit. The [reference](https://github.com/yetone/magpie/blob/main/docs/reference.md#connecting-anything-else) has the details.
 
+A model’s allowance: each entry of `GET /v1/magpie/quotas` that is one account or key has `pin`, the same `<provider>/<id>` as `GET /v1/magpie/accounts` lists and `X-Magpie-Account` takes. For a `/v1/models` row, take the accounts of `GET /v1/magpie/accounts?models=1` that are `on`, whose `provider` is the row’s `owned_by` and whose `models` hold the rest of its `id`, and match each to its quotas entry by `pin`. With one account, that entry’s `windows` (`used`, `remaining` in percent, `resetsAt`) or `balance` is the model’s allowance. With several, routing picks among them for each request, so there is no one allowance: list each, or send `X-Magpie-Account: <pin>` and show that account’s. The accounts are known before the first request; `lastServedAt` only says which answered last. Show none for a routing group (`group/…`, `auto/…`), a key’s alias or a bare id, a model no account that is on lists, or an account no entry has the `pin` of. A key held to accounts is told only those it may use, and nothing until its owner turns its quotas on.
+
+```
+GET /v1/models
+  {"id":"codex/gpt-5.5","owned_by":"codex",…}
+GET /v1/magpie/accounts?models=1
+  {"provider":"codex","id":"acct-1","pin":"codex/acct-1","kind":"account",
+   "user":"a@example.com","plan":"plus","on":true,"models":["gpt-5.5",…]}
+GET /v1/magpie/quotas?kept=1
+  {"provider":"codex","kind":"subscription","user":"a@example.com",
+   "pin":"codex/acct-1","windows":[{"name":"5 hours","used":38,"remaining":62,
+   "resetsAt":"2026-12-12T15:00:00Z"},{"name":"Weekly","used":59,…}]}
+```
+
 > **Keep the user’s providers.** Add magpie as one more provider (named Magpie) beside the ones the user set up in your app, rather than replacing them, so turning magpie off is picking another provider.
 
 ## 2. A row on the Agents page
