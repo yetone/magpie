@@ -776,13 +776,21 @@ push.**
   else's tests.
 - Seen 1× (2026-11-11).
 
-**A test that reads a dependency's source needs the dependency on disk.**
+**A test or build step that reads a dependency's source needs the
+dependency on disk.** A runner's module cache is fresh, and holds only what
+that OS's build fetched.
 - 884dbdb2's TestTrayMenuOpenFrameIsWails read Wails' source through
   `go list -m` Dir. CI's fresh module cache hasn't unpacked it, so main was
   red on macOS and ubuntu for ~25 minutes (9b6b9966).
-- Run `go mod download` for it in the test, or keep the bytes it checks in
-  testdata.
-- Seen 1× (2026-10-10).
+- d76f5646dc (12-11) copied Wails and go-toast out of the module cache in
+  build/leandeps.sh for the release builds, and was run on mote, whose
+  cache has both. go-toast is Windows-only, so a mac or Linux runner's
+  cache never had it, and every release's mac and Linux builds stopped:
+  v0.1.6189 to v0.1.6191 never published (#9823, fixed in 36452ae8cc).
+- Run `go mod download` for it in the test or the script, or keep the
+  bytes it checks in testdata. Before tagging a change to the release
+  build, run it with an empty GOMODCACHE on each OS the release builds.
+- Seen 2× (2026-10-10, 2026-12-11).
 
 **A test of a checked-in data file checks that every line reads, never a
 copy of its lines.** A change to the data then runs the tests that read
