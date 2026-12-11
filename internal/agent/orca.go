@@ -210,10 +210,11 @@ func orca(home, cfg string) *Agent {
 	a = &Agent{
 		ID: "orca", Name: "Orca", Icon: "orca", UA: []string{"orca_desktop"},
 		Dir: dir, Runs: installed, OffTakes: offTakes,
-		// its data folder or its app; never `orca` on PATH or ~/.orca
-		// alone, which GNOME's screen reader of that name has
+		// its app, or its data folder where an uninstall cannot be told
+		// from it; on Windows its executable is what says it is installed
+		// (#9712), never the data folder an uninstall leaves behind
 		detect: func() bool {
-			return isDir(dir) && !macAppRemoved("orca") || a.HasApp()
+			return a.HasApp() || isDir(dir) && orcaOS != "windows" && !macAppRemoved("orca")
 		},
 		Notice: func() string {
 			if !on() {
