@@ -230,60 +230,152 @@ func sessionHeaders(h http.Header, body []byte) {
 
 var codexUA struct {
 	sync.Once
-	os string
+	os, arch string
 }
 
 // codexUserAgent is the User-Agent Codex CLI of version v sends:
 // "codex_cli_rs/0.155.1 (Mac OS 26.6.0; arm64) Apple_Terminal/455".
 func codexUserAgent(v string) string {
-	codexUA.Do(func() { codexUA.os = codexOS() })
-	arch := map[string]string{"arm64": "arm64", "amd64": "x86_64"}[runtime.GOARCH]
-	if arch == "" {
-		arch = runtime.GOARCH
-	}
+	codexUA.Do(func() { codexUA.os, codexUA.arch = codexSystem(runtime.GOOS, runtime.GOARCH) })
 	term := map[string]string{"darwin": "Apple_Terminal/455", "windows": "WindowsTerminal"}[runtime.GOOS]
 	if term == "" {
 		term = "xterm-256color"
 	}
-	return "codex_cli_rs/" + v + " (" + codexUA.os + "; " + arch + ") " + term
+	return "codex_cli_rs/" + v + " (" + codexUA.os + "; " + codexUA.arch + ") " + term
 }
 
 var versionRE = lazyre.New(`\d+(\.\d+)+`)
 
-// codexOS names the system as Codex CLI does: "Mac OS 26.6.0",
-// "Windows 10.0.26100", "Linux 6.8.0".
-func codexOS() string {
-	run := func(name string, args ...string) string {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		out, _ := proc.CommandContext(ctx, name, args...).Output()
-		return versionRE.FindString(string(out))
-	}
+// codexRun is what a command prints, trimmed, "" when it fails; a var so
+// tests can fake it.
+var codexRun = func(name string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, _ := proc.CommandContext(ctx, name, args...).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// codexRoot is where codexSystem reads a Linux system's files from; a var
+// so tests can give one of their own.
+var codexRoot = "/"
+
+// codexSystem names the system goos and the machine goarch as Codex CLI
+// does in its User-Agent, through the os_info crate (codex-rs
+// login/src/auth/default_client.rs get_codex_user_agent): "Mac OS
+// 26.6.0" on arm64, "Windows 10.0.26100" on x86_64, and on Linux the
+// distribution and its version, "Ubuntu 24.4.0" or "Debian 13.0.0", on
+// the machine `uname -m` names, x86_64 or aarch64 (codexLinuxOS).
+func codexSystem(goos, goarch string) (system, arch string) {
 	three := func(v string) string {
 		for strings.Count(v, ".") < 2 {
 			v += ".0"
 		}
 		return v
 	}
-	switch runtime.GOOS {
+	arch = map[string]string{"arm64": "arm64", "amd64": "x86_64"}[goarch]
+	if arch == "" {
+		arch = goarch
+	}
+	switch goos {
 	case "darwin":
-		if v := run("sw_vers", "-productVersion"); v != "" {
-			return "Mac OS " + three(v)
+		if v := versionRE.FindString(codexRun("sw_vers", "-productVersion")); v != "" {
+			return "Mac OS " + three(v), arch
 		}
-		return "Mac OS"
+		return "Mac OS", arch
 	case "windows":
-		if v := run("cmd", "/c", "ver"); v != "" { // "Microsoft Windows [Version 10.0.26100.4652]"
+		if v := versionRE.FindString(codexRun("cmd", "/c", "ver")); v != "" { // "Microsoft Windows [Version 10.0.26100.4652]"
 			if parts := strings.Split(v, "."); len(parts) > 3 {
 				v = strings.Join(parts[:3], ".")
 			}
-			return "Windows " + v
+			return "Windows " + v, arch
 		}
-		return "Windows"
+		return "Windows", arch
 	}
-	if v := run("uname", "-r"); v != "" {
-		return "Linux " + three(v)
+	// Linux, where os_info's machine is uname's: aarch64 where Go says
+	// arm64. magpie said "Linux 6.8.0", the kernel's release, and arm64,
+	// which no Codex says, so a magpie in Docker named a system for its
+	// ChatGPT accounts that no Codex client has (visamzh on X).
+	if m := codexRun("uname", "-m"); m != "" && !strings.ContainsAny(m, " \t\n") {
+		arch = m
+	} else if goarch == "arm64" {
+		arch = "aarch64"
 	}
-	return "Linux"
+	return codexLinuxOS(codexRoot), arch
+}
+
+// codexLinuxIDs are the names os_info 3.14, the one Codex 0.172 is built
+// with, gives the distributions it knows by etc/os-release's ID.
+var codexLinuxIDs = map[string]string{
+	"almalinux": "AlmaLinux", "alpaquita": "Alpaquita Linux", "alpine": "Alpine Linux",
+	"altlinux": "ALT Linux", "amzn": "Amazon Linux AMI", "aosc": "AOSC OS",
+	"arch": "Arch Linux", "archarm": "Arch Linux", "artix": "Artix Linux",
+	"bluefin": "Bluefin", "cachyos": "CachyOS Linux", "centos": "CentOS",
+	"debian": "Debian", "elementary": "Elementary OS", "fedora": "Fedora",
+	"instantos": "instantOS", "kali": "Kali Linux", "manjaro-arm": "Manjaro",
+	"linuxmint": "Linux Mint", "mariner": "Mariner", "nixos": "NixOS",
+	"nobara": "Nobara Linux", "Uos": "UOS", "opencloudos": "OpenCloudOS",
+	"openEuler": "EulerOS", "ol": "Oracle Linux", "opensuse": "openSUSE",
+	"opensuse-leap": "openSUSE", "opensuse-microos": "openSUSE",
+	"opensuse-tumbleweed": "openSUSE", "pika": "PikaOS",
+	"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux",
+	"sled": "SUSE Linux Enterprise Server", "sles": "SUSE Linux Enterprise Server",
+	"sles_sap": "SUSE Linux Enterprise Server", "ubuntu": "Ubuntu",
+	"ultramarine": "Ultramarine Linux", "void": "Void Linux", "zorin": "Zorin OS",
+}
+
+// codexLinuxOS names the Linux system under root as os_info does from its
+// etc/os-release: the distribution its ID names and its VERSION_ID, made
+// major.minor.patch when it is numbers ("24.04" is "24.4.0", "13"
+// "13.0.0"), else kept as written; Debian with an etc/rpi-issue is
+// Raspberry Pi OS. A distribution os_info doesn't know is "Linux", and a
+// version not given "Unknown". magpie's image is Debian 13, so a magpie
+// in Docker says "Debian 13.0.0", as a Codex in that container would.
+func codexLinuxOS(root string) string {
+	b, _ := os.ReadFile(filepath.Join(root, "etc", "os-release"))
+	key := func(k string) (string, bool) {
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(line, k+"="); ok {
+				return strings.Trim(v, "\" \t\r"), true
+			}
+		}
+		return "", false
+	}
+	id, _ := key("ID")
+	name, ok := codexLinuxIDs[id]
+	if !ok {
+		return "Linux Unknown"
+	}
+	if id == "debian" {
+		if _, err := os.Stat(filepath.Join(root, "etc", "rpi-issue")); err == nil {
+			name = "Raspberry Pi OS"
+		}
+	}
+	v, _ := key("VERSION_ID")
+	if v == "" {
+		return name + " Unknown"
+	}
+	return name + " " + codexOSVersion(v)
+}
+
+// codexOSVersion is a version as os_info writes it: up to three numbers
+// joined by dots, a missing one 0, else the text as it is.
+func codexOSVersion(v string) string {
+	parts := strings.Split(strings.TrimSpace(v), ".")
+	if len(parts) > 1 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1] // as Rust's split_terminator, which leaves out a trailing empty part
+	}
+	if len(parts) > 3 {
+		return v
+	}
+	n := []string{"0", "0", "0"}
+	for i, p := range parts {
+		x, err := strconv.ParseUint(p, 10, 64)
+		if err != nil {
+			return v
+		}
+		n[i] = strconv.FormatUint(x, 10)
+	}
+	return strings.Join(n, ".")
 }
 
 // codexPromptsPath is where the instructions of the account's models are
