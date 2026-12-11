@@ -3,7 +3,6 @@ package library
 import (
 	"cmp"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,9 +79,6 @@ var (
 	piRegistry = func() string { return plugin.Registry().URL }
 )
 
-//go:embed market_pi.json
-var piSnapshot []byte
-
 var piPopular = struct {
 	sync.Mutex
 	list []piListed
@@ -108,7 +104,7 @@ func popularPi() []piListed {
 	}
 	var list []piListed
 	if b, err := os.ReadFile(cache); err != nil || json.Unmarshal(b, &list) != nil || len(list) == 0 {
-		_ = json.Unmarshal(piSnapshot, &list)
+		_ = json.Unmarshal(piSnapshot(), &list)
 	}
 	piPopular.list, piPopular.at = list, time.Now().Add(-6*time.Hour+5*time.Minute) // try again in a while
 	return list

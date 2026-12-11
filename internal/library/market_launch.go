@@ -357,7 +357,7 @@ func lineKey(cmd string, args []string) string {
 // given the line that starts it.
 var marketFixes = sync.OnceValue(func() map[string]*Server {
 	var snap []registryServer
-	if json.Unmarshal(serversSnapshot, &snap) != nil {
+	if json.Unmarshal(serversSnapshot(), &snap) != nil {
 		return nil
 	}
 	fixes := map[string]*Server{}

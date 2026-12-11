@@ -36,7 +36,7 @@ func claudeByName(list []ClaudeMarketPlugin) map[string]ClaudeMarketPlugin {
 // marketplace.json as it was (blob 49691e49, 317 plugins), and reads into
 // what the library's install can fetch.
 func TestClaudeMarketReadsTheOfficialMarketplace(t *testing.T) {
-	list, err := parseClaudeMarket(claudeSnapshot)
+	list, err := parseClaudeMarket(claudeSnapshot())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +124,8 @@ func TestClaudeMarketLeavesOutWhatItCantFetch(t *testing.T) {
 func TestClaudeMarketRefreshes(t *testing.T) {
 	claudeForget(t)
 	piCacheHere(t)
-	fresh := bytes.Replace(claudeSnapshot, []byte(`"name": "agent-sdk-dev"`), []byte(`"name": "agent-sdk-dev-2"`), 1)
-	if bytes.Equal(fresh, claudeSnapshot) {
+	fresh := bytes.Replace(claudeSnapshot(), []byte(`"name": "agent-sdk-dev"`), []byte(`"name": "agent-sdk-dev-2"`), 1)
+	if bytes.Equal(fresh, claudeSnapshot()) {
 		t.Fatal("the fixture's agent-sdk-dev entry wasn't found")
 	}
 	var down atomic.Bool
@@ -204,7 +204,7 @@ func TestClaudeMarketAsksTheMirrorFirst(t *testing.T) {
 func TestClaudeMarketSearch(t *testing.T) {
 	claudeForget(t)
 	piCacheHere(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(claudeSnapshot) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(claudeSnapshot()) }))
 	defer srv.Close()
 	old := claudeMarketURL
 	claudeMarketURL = srv.URL

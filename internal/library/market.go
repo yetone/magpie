@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -427,16 +426,13 @@ func featuredServers() []MarketServer {
 // registryURL is the MCP Registry's; a variable for tests.
 var registryURL = "https://registry.modelcontextprotocol.io/v0/servers"
 
-//go:embed market_servers.json
-var serversSnapshot []byte
-
 // popularServers are the registry's servers whose repositories have the
 // most stars on GitHub, most first, offered after the featured ones before
 // anything is searched. The registry lists tens of thousands, by name, so
 // they come from a crawl of it shipped with magpie (market_servers.json).
 // One a featured server already is, or two that start the same thing, is
 // offered once.
-var popularServers = sync.OnceValue(func() []MarketServer { return readPopular(serversSnapshot) })
+var popularServers = sync.OnceValue(func() []MarketServer { return readPopular(serversSnapshot()) })
 
 func readPopular(b []byte) []MarketServer {
 	var snap []registryServer
@@ -1146,7 +1142,7 @@ type registryOwner struct {
 // Cloudflare Docs.
 var registryOwners = sync.OnceValue(func() []registryOwner {
 	var snap []registryServer
-	if json.Unmarshal(serversSnapshot, &snap) != nil {
+	if json.Unmarshal(serversSnapshot(), &snap) != nil {
 		return nil
 	}
 	shown, icons := map[string]string{}, map[string]bool{}
@@ -1319,9 +1315,6 @@ type skillsShEntry struct {
 // skillsShURL is skills.sh; a variable for tests.
 var skillsShURL = "https://www.skills.sh"
 
-//go:embed market_skills.json
-var skillsSnapshot []byte
-
 var repoRe = lazyre.New(`^[\w.-]+/[\w.-]+$`)
 
 var popular = struct {
@@ -1358,7 +1351,7 @@ func popularSkills() []skillsShEntry {
 	}
 	var list []skillsShEntry
 	if b, err := os.ReadFile(cache); err != nil || json.Unmarshal(b, &list) != nil || len(list) == 0 {
-		_ = json.Unmarshal(skillsSnapshot, &list)
+		_ = json.Unmarshal(skillsSnapshot(), &list)
 	}
 	popular.list, popular.at = list, time.Now().Add(-6*time.Hour+5*time.Minute) // try again in a while
 	return list

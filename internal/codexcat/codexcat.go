@@ -42,18 +42,15 @@ var Prompt string
 // bundled is the instructions of each model in Codex's own bundled catalog
 // (rust-v0.172.0, models-manager/models.json: model_messages'
 // instructions_template), by slug, word for word; TestBundledIsCodexOwn
-// checks it against that file in testdata.
-//
-//go:embed codex_instructions.json
-var bundledJSON []byte
-
+// checks it against that file in testdata. Its JSON is bundledJSON's
+// (codex_instructions.json, gzipped in a release: bundled_packed.go).
 // It is read the first time a model asks, not at launch: ~0.5 MB a
 // launch that writes no Codex catalog (`magpie statusline`) never uses.
 var bundled = sync.OnceValue(func() map[string]string {
 	var b struct {
 		Instructions map[string]string `json:"instructions"`
 	}
-	if err := json.Unmarshal(bundledJSON, &b); err != nil {
+	if err := json.Unmarshal(bundledJSON(), &b); err != nil {
 		panic(err)
 	}
 	return b.Instructions
