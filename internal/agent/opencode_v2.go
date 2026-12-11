@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 
 	"github.com/yetone/magpie/internal/edit"
 )
@@ -29,6 +30,36 @@ func openCodeVersionHere() string {
 		return v
 	}
 	return OpenCodeDesktopCLIVersion()
+}
+
+// OpenCodeChannelBuild says whether OpenCode version v is a build off one
+// of OpenCode 2's channels. @opencode/cli's dev and beta are published as
+// 0.0.0-dev-1431 and 0.0.0-beta-19507, numbered by build, and OpenCode
+// (Rune) bundles the dev one (anomalyco/opencode-rune's
+// scripts/fetch-cli.mjs puts @opencode/cli-<target>@dev and its
+// opencode-cli.version in the app), so its CLI says 0.0.0-dev-<n> (L on
+// Discord: magpie took Rune's for an OpenCode 1, wrote its config back on
+// Chat Completions over the user's Responses and offered no protocol).
+// Each is cut from OpenCode 2's main. OpenCode 1's opencode-ai numbers its
+// own by the minute (0.0.0-dev-202611170722,
+// 0.0.0-snapshot-proxy-202512080622) or the millisecond
+// (0.0.0-1748650942428), which this leaves out, as it does a bare 0.0.0
+// and npm's placeholder 0.0.0-reserved.
+func OpenCodeChannelBuild(v string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "0.0.0-")
+	if !ok {
+		return false
+	}
+	i := strings.LastIndexByte(rest, '-')
+	if i <= 0 {
+		return false
+	}
+	channel, n := rest[:i], rest[i+1:]
+	// a build number, never a time
+	if n == "" || len(n) > 9 || strings.Trim(n, "0123456789") != "" {
+		return false
+	}
+	return strings.Trim(strings.ToLower(channel), "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
 }
 
 // openCodeTwo is whether the OpenCode at a place is 2.x: the one on this

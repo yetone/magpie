@@ -359,8 +359,12 @@ func openCodeBlocked(a *agent.Agent) string {
 	return fmt.Sprintf("OpenCode %s needs RTK 0.52 or newer, and this RTK is %s, whose plugin is written for OpenCode 1: OpenCode 2 refuses to load it (github.com/rtk-ai/rtk/issues/4311). Update RTK (brew upgrade rtk, or its installer again), then switch it on", v, r)
 }
 
-// openCode2 says whether OpenCode version v is 2 or later.
+// openCode2 says whether OpenCode version v is 2 or later: a build off
+// one of OpenCode 2's channels (0.0.0-dev-1431) is.
 func openCode2(v string) bool {
+	if agent.OpenCodeChannelBuild(v) {
+		return true
+	}
 	major, _, _ := strings.Cut(v, ".")
 	return major != "" && major != "0" && major != "1"
 }

@@ -180,6 +180,9 @@ var cliSpecs = map[string]cliSpec{
 	// to its package, and line keeps opencode upgrade to its version's.
 	"opencode": {npm: []string{"@opencode/cli", "opencode-ai"}, brew: []string{"opencode", "opencode-v2"}, target: true, scripts: true,
 		line: func(v string) string {
+			if OpenCodeChannelBuild(v) {
+				return "@opencode/cli"
+			}
 			major, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
 			switch n, err := strconv.Atoi(major); {
 			case err != nil:
@@ -545,12 +548,15 @@ func isDir(p string) bool  { dir, ok := statKind(p); return ok && dir }
 
 // ---- versions --------------------------------------------------------------
 
-var versionRe = lazyre.New(`(?:^|[^\w.])v?(\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.]*)?)`)
+// versionRe's pre-release takes hyphens, as semver's does: OpenCode 2's
+// dev build is 0.0.0-dev-1431 (OpenCodeChannelBuild), which was read as
+// 0.0.0-dev.
+var versionRe = lazyre.New(`(?:^|[^\w.])v?(\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)`)
 
 // parseVersion is the first version in what a CLI printed.
 func parseVersion(out string) string {
 	if m := versionRe.FindStringSubmatch(ansiRe.ReplaceAllString(out, " ")); m != nil {
-		return strings.TrimRight(m[1], ".")
+		return strings.TrimRight(m[1], ".-")
 	}
 	return ""
 }

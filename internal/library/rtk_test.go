@@ -775,3 +775,17 @@ func TestRTKGainRealDaily(t *testing.T) {
 		t.Fatalf("the day with most input: %+v", days[1])
 	}
 }
+
+// OpenCode (Rune) runs @opencode/cli's dev build, 0.0.0-dev-<n>: an
+// OpenCode 2, which refuses an rtk plugin written for OpenCode 1.
+// opencode-ai's dev build, numbered by the minute, is OpenCode 1.
+func TestRTKOpenCode2ChannelBuild(t *testing.T) {
+	for v, want := range map[string]bool{"0.0.0-dev-1431": true, "0.0.0-beta-19507": true, "0.0.0-dev-202611170722": false, "1.19.6": false, "2.0.18": true} {
+		if got := openCode2(v); got != want {
+			t.Errorf("openCode2(%q) = %v, want %v", v, got, want)
+		}
+	}
+	if m := semver.FindStringSubmatch("opencode v0.0.0-dev-1431\n"); m == nil || m[1] != "0.0.0-dev-1431" {
+		t.Errorf("read %q", m)
+	}
+}
