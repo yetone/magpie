@@ -278,6 +278,9 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 				}
 				return dshSet(at, dir, v, gw())
 			},
+			// a start on a model magpie gives no longer: dsh's own back,
+			// magpie's route kept with the models it still gives
+			Unpick: func() error { return dshUnstart(at, dir, gw()) },
 			Options: func(map[string]string) []Option {
 				own := append([]Option{}, dshModels...)
 				// since 0.1.5 dsh's own go to DeepSeek on its own key, its
@@ -1517,6 +1520,54 @@ func dshSetLocked(at place, dir, v, gw string) error {
 	// the patch list; picking one here takes over from it
 	settings := filepath.Join(dir, "settings.yaml")
 	if v != "" && edit.GetYAMLMap(settings, "agent-default-model") != nil {
+		return edit.DelYAML(settings, "agent-default-model")
+	}
+	return nil
+}
+
+// dshUnstart takes the start off magpie's route, in every profile and the
+// home layer, where its model is one magpie no longer gives dsh (Reseat,
+// with no other provider serving it): the user's start from before magpie
+// wrote its own back, else none, which is dsh's own default, and magpie's
+// web search entry, which asked that model, out. magpie's route stays, for the models dsh still lists through it; the catalog
+// sync takes the gone one out of it. Setting dsh's own default (dshSet
+// with "") takes the route out too, and one provider removed took every
+// model of magpie's out of dsh's list (Howard on Discord). A dsh before
+// profiles, with one model and no list, is set to its own default.
+func dshUnstart(at place, dir, gw string) error {
+	dshWrites.Lock()
+	defer dshWrites.Unlock()
+	files := dshProfiles(dir)
+	if len(files) == 0 {
+		return dshSetLocked(at, dir, "", gw)
+	}
+	for _, f := range files {
+		head, items, err := dshRead(f)
+		if err != nil {
+			return err
+		}
+		i := dshFindStartConfig(items)
+		if i < 0 || !dshOurs(items[i]) {
+			continue
+		}
+		if old := unstash(dshStashKey(f, "agent-default-model")); old != "" {
+			items[i] = dshItem{id: "agent-default-model", lines: strings.Split(old, "\n")}
+		} else {
+			items = append(items[:i], items[i+1:]...)
+		}
+		// its web search asked the start's model, as with dsh's own
+		// model picked here (dshSetFile)
+		items = dshPutSearch(items, f, "", gw)
+		if err := dshWrite(f, head, items); err != nil {
+			return err
+		}
+	}
+	if err := dshMirrorHome(dir, dshModelsAt(dir), gw, true); err != nil {
+		return err
+	}
+	// dsh 0.1.x's pick, read over every profile's start
+	settings := filepath.Join(dir, "settings.yaml")
+	if sel := edit.GetYAMLMap(settings, "agent-default-model"); sel != nil && isDshRoute(sel["provider"]) {
 		return edit.DelYAML(settings, "agent-default-model")
 	}
 	return nil

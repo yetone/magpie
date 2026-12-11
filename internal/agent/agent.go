@@ -151,6 +151,13 @@ type Field struct {
 	// its model no longer given to the agent, to be put back when it is
 	// (Pi's subagents, piSubagentSynced): the row shows it, "" for none
 	Gone func() string
+	// Unpick, when set, is how Reseat takes the field off a model magpie
+	// no longer serves when no other provider serves it, in place of
+	// setting the agent's own default: dsh lists magpie's models beside its
+	// own, and its own default is magpie's route out, so one provider
+	// removed took every model of magpie's from its list (Howard on
+	// Discord). dsh's start goes back to its own and the route stays.
+	Unpick func() error
 }
 
 // owns says v is the user's own in f: f is Own, or v is a value OwnValue

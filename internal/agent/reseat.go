@@ -49,7 +49,10 @@ type pick struct {
 func picks() []pick {
 	var out []pick
 	for _, a := range Detected() {
-		if len(a.Fields) == 0 {
+		// a provider named magpie the user wrote by hand is theirs, its
+		// picks too: Reseat moved dsh, on such a route of Howard's (Discord),
+		// to its own default, which took the user's route out of its file
+		if len(a.Fields) == 0 || a.handWired() {
 			continue
 		}
 		vals := a.Values()
@@ -112,7 +115,16 @@ func Reseat(change func() error) ([]Move, error) {
 			_, suffix, _ := p.a.split(p.val)
 			to.Value += suffix
 		}
-		if err := p.a.Apply(p.key, to.Value); err != nil {
+		var err error
+		if to.Value == "" && f.Unpick != nil {
+			// the agent's own model back, still connected: what magpie
+			// recorded stays, as after a model of the agent's own picked
+			// in it beside magpie's (Joined)
+			err = f.Unpick()
+		} else {
+			err = p.a.Apply(p.key, to.Value)
+		}
+		if err != nil {
 			m.To, m.Error = "", err.Error()
 		}
 		moves = append(moves, m)
