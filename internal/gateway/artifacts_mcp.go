@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -61,10 +62,22 @@ const (
 	artifactGuideTool   = "artifact_guide"
 	artifactShareTool   = "share_artifact"
 
-	// artifactsMCPBody is the most a message may be: a version's 64 MiB in
-	// base64, and the JSON around it
+	// artifactsMCPBody is the most a message may be: 64 MiB given inline
+	// (html, text, base64), in base64, and the JSON around it. The message
+	// is read whole, so a bigger version is made of files given by their
+	// path (artifact.Publish.From), which the store copies, or of several
+	// publishes, each keeping the files of the one before.
 	artifactsMCPBody = 96 << 20
+	// artifactInlineMost is what one publish carries inline, through
+	// either route that reads its body whole (artifactsMCPBody,
+	// artifactPublishBody)
+	artifactInlineMost = 64 << 20
 )
+
+// artifactLimits says what a publish may hold, as its tool and its
+// refusals word it.
+var artifactLimits = fmt.Sprintf("%d MiB (an HTML one %d MiB) and a version %d GiB; content given inline comes to at most %d MiB a call",
+	artifact.MaxFile>>20, artifact.MaxPage>>20, artifact.MaxVersion>>30, artifactInlineMost>>20)
 
 // artifactPageCSP is what an artifact's page and files are served under:
 // a sandbox without allow-same-origin, so the page's origin is opaque.
@@ -176,7 +189,7 @@ func artifactsMCPTools() []any {
 					"id":          map[string]any{"type": "string", "description": "An artifact to update (its id or address); left out, a new one is made"},
 					"files": map[string]any{
 						"type":        "object",
-						"description": "Files beside the page, by the relative path the page references (e.g. \"app.js\", \"img/logo.png\"). Each is a local file's path, {\"text\": \"…\"} or {\"base64\": \"…\"} for content given here, or null to remove the file from an update.",
+						"description": "Files beside the page, by the relative path the page references (e.g. \"app.js\", \"img/logo.png\"). Each is a local file's path, {\"text\": \"…\"} or {\"base64\": \"…\"} for content given here, or null to remove the file from an update. A file is at most " + artifactLimits + ".",
 						"additionalProperties": map[string]any{"anyOf": []any{
 							map[string]any{"type": "string"},
 							map[string]any{"type": "object", "properties": map[string]any{"from": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "base64": map[string]any{"type": "string"}}},
@@ -486,6 +499,19 @@ func (c *artifactCaller) dir() string {
 
 // readLocal reads the file p names, relative to the caller's folder.
 func (c *artifactCaller) readLocal(p string, most int64) ([]byte, error) {
+	p, fi, err := c.localFile(p)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > most {
+		return nil, fmt.Errorf("%s is %d bytes; the most is %d", p, fi.Size(), most)
+	}
+	return os.ReadFile(p)
+}
+
+// localFile is where the file p names is, relative to the caller's
+// folder, and what it is.
+func (c *artifactCaller) localFile(p string) (string, fs.FileInfo, error) {
 	p = strings.TrimSpace(p)
 	if strings.HasPrefix(p, "~/") || p == "~" {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -500,28 +526,25 @@ func (c *artifactCaller) readLocal(p string, most int64) ([]byte, error) {
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			// relative to the agent's own folder, which isn't here
-			return nil, artifactFarFile(p)
+			return "", nil, artifactFarFile(p)
 		}
 		d := c.dir()
 		if d == "" {
-			return nil, fmt.Errorf("%s: give its absolute path; the folder you work in isn't known here", p)
+			return "", nil, fmt.Errorf("%s: give its absolute path; the folder you work in isn't known here", p)
 		}
 		p = filepath.Join(d, p)
 	}
 	fi, err := os.Stat(p)
 	if err != nil {
 		if c.away() && errors.Is(err, fs.ErrNotExist) {
-			return nil, artifactFarFile(p)
+			return "", nil, artifactFarFile(p)
 		}
-		return nil, err
+		return "", nil, err
 	}
 	if fi.IsDir() {
-		return nil, fmt.Errorf("%s is a folder, not a file", p)
+		return "", nil, fmt.Errorf("%s is a folder, not a file", p)
 	}
-	if fi.Size() > most {
-		return nil, fmt.Errorf("%s is %d bytes; the most is %d", p, fi.Size(), most)
-	}
-	return os.ReadFile(p)
+	return p, fi, nil
 }
 
 func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[string]any) {
@@ -685,11 +708,16 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		case src.inline:
 			p.Files[name] = []byte(src.text)
 		default:
-			b, err := c.readLocal(src.from, artifact.MaxFile)
+			// copied into the version by the store, never held here
+			where, _, err := c.localFile(src.from)
 			if err != nil {
 				return "", fmt.Errorf("%s: %w", name, err)
 			}
-			p.Files[name] = b
+			if p.From == nil {
+				p.From = map[string]string{}
+			}
+			p.From[name] = where
+			continue
 		}
 		if p.Files[name] == nil && !(src == nil || src.remove) {
 			p.Files[name] = []byte{}
@@ -1041,11 +1069,6 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		http.Error(w, "the artifact can't be read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	body, err := os.ReadFile(where)
-	if err != nil {
-		http.Error(w, "the artifact can't be read: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
 	page := name == "" || name == artifact.Page
 	if page && !reader && r.Header.Get("Sec-Fetch-Dest") == "document" {
 		// a tab gets the viewer shell, which frames the page (served
@@ -1054,13 +1077,34 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		s.artifactShell(w, r, art, ref, n)
 		return
 	}
+	f, err := os.Open(where)
+	if err != nil {
+		http.Error(w, "the artifact can't be read: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
 	ct := artifactType(name)
 	if page {
 		ct = "text/html; charset=utf-8"
+	}
+	isHTML := strings.HasPrefix(ct, "text/html")
+	// any other file is served from the disk as it is, a range at a
+	// time: a version's file may be up to artifact.MaxFile, and a video
+	// asks for many ranges
+	var content io.ReadSeeker = f
+	var body []byte
+	if isHTML {
+		// at most artifact.MaxPage, read whole to put the runtime in
+		if body, err = io.ReadAll(io.LimitReader(f, artifact.MaxPage+1)); err != nil {
+			http.Error(w, "the artifact can't be read: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	if page {
 		body = artifact.Served(body)
 	}
 	h := w.Header()
-	if strings.HasPrefix(ct, "text/html") {
+	if isHTML {
 		// the page's runtime, and the token to its store, go into what a
 		// browser navigates to alone (artifactRuntimeFor)
 		h.Add("Vary", "Sec-Fetch-Mode")
@@ -1094,7 +1138,10 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		h.Set("Cache-Control", "no-cache")
 		h.Set("ETag", strconv.Quote(art.ID+"-"+strconv.Itoa(art.Latest().N)))
 	}
-	http.ServeContent(w, r, "", art.Latest().At, bytes.NewReader(body))
+	if isHTML {
+		content = bytes.NewReader(body)
+	}
+	http.ServeContent(w, r, "", art.Latest().At, content)
 }
 
 // artifactShell serves the viewer shell for the page at ref

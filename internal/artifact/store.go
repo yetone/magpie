@@ -55,11 +55,16 @@ const Page = "index.html"
 
 const (
 	metaName = "meta.json"
-	// MaxPage is the most a page may hold, MaxFile a file beside it, and
-	// MaxVersion a version's files together (the page included)
+	// MaxPage is the most a page may hold, and an HTML file beside it:
+	// both are read whole, to put the runtime in, each time they are
+	// served. MaxFile is the most any other file may be, and MaxVersion a
+	// version's files together (the page included). A file given by its
+	// path (Publish.From) is copied, never held, and one kept from the
+	// version before is a link to it, so a version costs the disk only
+	// the files it changes.
 	MaxPage    = 16 << 20
-	MaxFile    = 16 << 20
-	MaxVersion = 64 << 20
+	MaxFile    = 512 << 20
+	MaxVersion = 1 << 30
 	// MaxFiles is the most files a version holds besides its page
 	MaxFiles = 255
 	// maxTitle and maxDescription are in characters
@@ -134,6 +139,10 @@ type Publish struct {
 	// Files are the files beside the page, by published path; on an
 	// update the files left out are kept, and a nil value removes one
 	Files map[string][]byte
+	// From are files beside the page copied from a file on this
+	// computer, by published path to the file's own: streamed into the
+	// version, never read into memory
+	From map[string]string
 	// Base, when set, is the version the publisher last read: a publish
 	// over a newer one is refused (ErrConflict)
 	Base int
@@ -397,13 +406,19 @@ func PublishPage(p Publish) (*Artifact, error) {
 		return nil, refuse(ErrInvalid, errors.New("a new artifact needs its page"))
 	}
 	if len(p.Page) > MaxPage {
-		return nil, refuse(ErrTooLarge, fmt.Errorf("the page is %d bytes; the most is %d", len(p.Page), MaxPage))
+		return nil, refuse(ErrTooLarge, fmt.Errorf("the page is %s; a page is at most %s", mib(int64(len(p.Page))), mib(MaxPage)))
 	}
 	if p.Page != nil && !utf8.Valid(p.Page) {
 		return nil, refuse(ErrInvalid, errors.New("the page isn't UTF-8 text"))
 	}
 	files := map[string][]byte{}
+	from := map[string]string{}
 	removed := map[string]bool{}
+	// what the version's new files come to, before any is written
+	var given int64
+	if p.Page != nil {
+		given = int64(len(p.Page))
+	}
 	for k, v := range p.Files {
 		c, err := CleanPath(k)
 		if err != nil {
@@ -413,10 +428,32 @@ func PublishPage(p Publish) (*Artifact, error) {
 			removed[c] = true
 			continue
 		}
-		if len(v) > MaxFile {
-			return nil, refuse(ErrTooLarge, fmt.Errorf("%s is %d bytes; the most a file may be is %d", c, len(v), MaxFile))
+		if err := fileFits(c, int64(len(v))); err != nil {
+			return nil, err
 		}
 		files[c] = v
+		given += int64(len(v))
+	}
+	for k, src := range p.From {
+		c, err := CleanPath(k)
+		if err != nil {
+			return nil, refuse(ErrInvalid, err)
+		}
+		if _, twice := files[c]; twice || removed[c] {
+			return nil, refuse(ErrInvalid, fmt.Errorf("%s is given twice", c))
+		}
+		fi, err := os.Stat(src)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, refuse(ErrInvalid, fmt.Errorf("%s: %s isn't a file", c, src))
+		}
+		if err := fileFits(c, fi.Size()); err != nil {
+			return nil, err
+		}
+		from[c] = src
+		given += fi.Size()
 	}
 	label := oneLine(p.Label, maxLabel)
 	desc := oneLine(p.Description, maxDescription)
@@ -479,12 +516,14 @@ func PublishPage(p Publish) (*Artifact, error) {
 	keep := []string{}
 	if prev != nil {
 		for _, f := range prev.Files {
-			if _, given := files[f]; !given && !removed[f] {
+			_, given := files[f]
+			if _, copied := from[f]; !given && !copied && !removed[f] {
 				keep = append(keep, f)
 			}
 		}
 	}
 	all := append(slices.Clone(keep), mapKeys(files)...)
+	all = append(all, slices.Collect(maps.Keys(from))...)
 	slices.Sort(all)
 	all = slices.Compact(all)
 	if len(all) > MaxFiles {
@@ -495,6 +534,24 @@ func PublishPage(p Publish) (*Artifact, error) {
 		if strings.HasPrefix(all[i], all[i-1]+"/") {
 			return nil, refuse(ErrInvalid, fmt.Errorf("%s is a file, so %s can't be inside it", all[i-1], all[i]))
 		}
+	}
+
+	// refused before a byte is copied: the files kept, by their size
+	// in the version before, and the page kept with them
+	if prev != nil {
+		dir := versionDir(a.ID, prev.N)
+		kept := keep
+		if p.Page == nil {
+			kept = append(slices.Clone(keep), Page)
+		}
+		for _, f := range kept {
+			if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err == nil {
+				given += fi.Size()
+			}
+		}
+	}
+	if given > MaxVersion {
+		return nil, versionTooLarge(given)
 	}
 
 	tmp := filepath.Join(folder(a.ID), fmt.Sprintf(".v%d-%s", n, newID()[:8]))
@@ -545,8 +602,23 @@ func PublishPage(p Publish) (*Artifact, error) {
 		}
 		size += int64(len(b))
 	}
+	for f, src := range from {
+		dst := filepath.Join(tmp, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return nil, err
+		}
+		got, err := copyIn(src, dst)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		// the file may have grown since it was looked at
+		if err := fileFits(f, got); err != nil {
+			return nil, err
+		}
+		size += got
+	}
 	if size > MaxVersion {
-		return nil, refuse(ErrTooLarge, fmt.Errorf("the version would be %d bytes; the most is %d", size, MaxVersion))
+		return nil, versionTooLarge(size)
 	}
 	if err := os.Rename(tmp, versionDir(a.ID, n)); err != nil {
 		return nil, err
@@ -575,6 +647,52 @@ func PublishPage(p Publish) (*Artifact, error) {
 	}
 	notifyVersion(a.ID, n)
 	return a, nil
+}
+
+// fileFits refuses file name of size bytes when it is over its limit:
+// MaxPage for an HTML file, MaxFile for any other.
+func fileFits(name string, size int64) error {
+	most, what := int64(MaxFile), "a file"
+	if htmlName(name) {
+		most, what = MaxPage, "an HTML file"
+	}
+	if size > most {
+		return refuse(ErrTooLarge, fmt.Errorf("%s is %s; %s is at most %s", name, mib(size), what, mib(most)))
+	}
+	return nil
+}
+
+func versionTooLarge(size int64) error {
+	return refuse(ErrTooLarge, fmt.Errorf("the version would be %s; a version's files come to at most %s", mib(size), mib(MaxVersion)))
+}
+
+// mib says n bytes in MiB, or GiB from one up: "64 MiB", "64.1 MiB", "1 GiB"
+func mib(n int64) string {
+	v, unit := float64(n)/(1<<20), "MiB"
+	if n >= 1<<30 {
+		v, unit = float64(n)/(1<<30), "GiB"
+	}
+	s := strconv.FormatFloat(v, 'f', 1, 64)
+	return strings.TrimSuffix(s, ".0") + " " + unit
+}
+
+// copyIn copies the file at src to a new file dst, at most MaxFile+1
+// bytes of it, and says how many it copied.
+func copyIn(src, dst string) (int64, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(out, io.LimitReader(in, MaxFile+1))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
 }
 
 // carry puts version src's file name into dst: a link where the file

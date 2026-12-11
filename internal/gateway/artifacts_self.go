@@ -26,9 +26,11 @@ import (
 // (docs/subsystems/artifacts.md, "Page runtime").
 
 const (
-	// artifactPublishBody is the most a publish may be: a whole version,
-	// in base64, and the JSON around it
-	artifactPublishBody = artifact.MaxVersion*4/3 + 1<<20
+	// artifactPublishBody is the most a publish may be: what one carries
+	// inline, in base64, and the JSON around it. The body is read whole,
+	// so it stays at that while a version may hold more (MaxVersion): a
+	// page saves big files over several publishes, each keeping the rest.
+	artifactPublishBody = artifactInlineMost*4/3 + 1<<20
 	// a page publishes at most artifactPublishMost times a minute
 	artifactPublishMost = 30
 	// metadata names at most this many artifacts a call
@@ -116,7 +118,7 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(body) > artifactPublishBody {
-		artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("a version is at most %d MiB", artifact.MaxVersion>>20))
+		artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("a publish carries at most %d MiB: save big files over several publishes; a version holds up to %d GiB", artifactInlineMost>>20, artifact.MaxVersion>>30))
 		return
 	}
 	var c artifactPublishCall
