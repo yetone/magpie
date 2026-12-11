@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1175,6 +1176,14 @@ func TestClaudeDesktopMCP(t *testing.T) {
 		t.Skip("config dir outside the sandbox: " + p)
 	}
 	write(t, p, `{"globalShortcut": "Alt+Space", "mcpServers": {"mine": {"command": "x"}}}`)
+	if runtime.GOOS == "darwin" {
+		// on a Mac the folder is what an uninstall leaves; Desktop is here
+		// once Claude.app is
+		if targetByID("claude-desktop") != nil {
+			t.Fatal("Claude Desktop found by its folder alone")
+		}
+		holdApp(t, h, "Claude.app", "com.anthropic.claudefordesktop")
+	}
 	tg := targetByID("claude-desktop")
 	if tg == nil || tg.MCP == nil || tg.MCP.Path != p || tg.Instructions != "" || tg.Skills != "" {
 		t.Fatalf("claude-desktop target: %+v", tg)

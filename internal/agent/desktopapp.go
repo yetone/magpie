@@ -550,9 +550,10 @@ const spotlightFresh = 5 * time.Minute
 // developer's own apps (#1823) from every package that asks for one.
 const spotlightSandbox = "MAGPIE_TEST_SANDBOX"
 
-// spotlightIDs are the bundle ids of every desktop app magpie knows.
+// spotlightIDs are the bundle ids of every desktop app magpie knows,
+// Claude Desktop's among them (desktopMacApp).
 func spotlightIDs() []string {
-	var ids []string
+	ids := []string{claudeDesktopApp.id}
 	for _, app := range desktopApps {
 		for _, b := range app.builds() {
 			if b.id != "" && !slices.Contains(ids, b.id) {

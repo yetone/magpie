@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/desktopdir"
@@ -97,6 +98,99 @@ func TestClaudeDesktopUninstalledLeftover(t *testing.T) {
 			}
 			if got := DesktopApp(home, roaming, filepath.Join(roaming, "claude_desktop_config.json")).Detected(); got != tc.want {
 				t.Fatalf("the library's Claude Desktop listed: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Asked on X: can a data folder left after uninstalling fool magpie into
+// listing Claude Desktop? On a Mac it could: Claude.app dragged to the
+// Trash leaves ~/Library/Application Support/Claude and Claude-3p, and
+// either kept Desktop listed. There only Claude.app says it is here, found
+// where the isolated Desktop finds it (the app folders, a folder one level
+// down, Spotlight), installed and never opened too; Claude Magpie's copy
+// of it is not the user's Desktop. One still on magpie stays listed, to
+// be turned off. On Linux, with no build of Anthropic's to look for, the
+// folders still tell.
+func TestClaudeDesktopMacLeftover(t *testing.T) {
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	wasF, wasS := appFolders, spotlightApps
+	t.Cleanup(func() { appFolders, spotlightApps = wasF, wasS })
+	// Spotlight's one ask has Desktop's bundle id in it, so a Claude.app
+	// kept somewhere else is found
+	if !slices.Contains(spotlightIDs(), claudeDesktopApp.id) {
+		t.Fatalf("Spotlight isn't asked for %s: %v", claudeDesktopApp.id, spotlightIDs())
+	}
+	for _, tc := range []struct {
+		name    string
+		app     string // where Claude.app is, under the test's home
+		id      string
+		spot    bool // found only by Spotlight
+		folders bool // Desktop's folders, left or in use
+		wired   bool
+		want    bool
+	}{
+		{name: "only the leftover", folders: true},
+		{name: "nothing"},
+		{name: "in /Applications", app: "Apps/Claude.app", folders: true, want: true},
+		{name: "installed, never opened", app: "Apps/Claude.app", want: true},
+		{name: "one level down", app: "Apps/AI/Claude.app", folders: true, want: true},
+		{name: "where only Spotlight finds it", app: "Downloads/Claude.app", spot: true, folders: true, want: true},
+		{name: "another vendor's Claude.app", app: "Apps/Claude.app", id: "com.example.claude", folders: true},
+		{name: "Claude Magpie's copy alone", app: "Applications/Claude Magpie.app/Contents/Helpers/Claude.app", spot: true, folders: true},
+		{name: "still on magpie", folders: true, wired: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			desktopdir.OS = "darwin"
+			home, _ := desktopSandbox(t)
+			apps := filepath.Join(home, "Apps")
+			appFolders = func() []string { return []string{apps} }
+			var spot []string
+			spotlightApps = func(id string) []string {
+				if id == claudeDesktopApp.id {
+					return spot
+				}
+				return nil
+			}
+			if tc.app != "" {
+				id := tc.id
+				if id == "" {
+					id = claudeDesktopApp.id
+				}
+				b := filepath.Join(home, filepath.FromSlash(tc.app))
+				macApp(t, filepath.Dir(b), filepath.Base(b), id, "Claude")
+				if tc.spot {
+					spot = []string{b}
+				}
+			}
+			d := desktopdir.Find("darwin", home, os.Getenv)
+			if tc.folders {
+				desktopWrite(t, filepath.Join(d.Data, "claude_desktop_config.json"), `{"mcpServers": {}}`)
+				desktopWrite(t, filepath.Join(d.Data, "Local State"), `{}`)
+				os.MkdirAll(d.ThreeP, 0o755)
+			}
+			if tc.wired {
+				desktopWrite(t, filepath.Join(d.ThreeP, "configLibrary", "_meta.json"),
+					`{"appliedId":"`+desktopProfileID+`","entries":[{"id":"`+desktopProfileID+`","name":"magpie"}]}`)
+			}
+			if got := claudeDesktop(home).Detected(); got != tc.want {
+				t.Fatalf("Claude Desktop listed: %v, want %v", got, tc.want)
+			}
+			if tc.wired {
+				return
+			}
+			if got := DesktopApp(home, d.Data, filepath.Join(d.Data, "claude_desktop_config.json")).Detected(); got != tc.want {
+				t.Fatalf("the library's Claude Desktop listed: %v, want %v", got, tc.want)
+			}
+			// Linux: no Claude.app to look for, its folders tell
+			desktopdir.OS = "linux"
+			x := desktopdir.Find("linux", home, os.Getenv)
+			if tc.folders {
+				os.MkdirAll(x.Data, 0o755)
+			}
+			if got := claudeDesktop(home).Detected(); got != tc.folders {
+				t.Fatalf("on Linux Claude Desktop listed: %v, want %v (its folder there: %v)", got, tc.folders, tc.folders)
 			}
 		})
 	}

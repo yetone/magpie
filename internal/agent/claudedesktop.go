@@ -40,6 +40,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -173,15 +174,20 @@ func claudeDesktop(home string) *Agent {
 		ID: "claude-desktop", Name: "Claude Desktop", Icon: "claude-color", Aliases: []string{"claude-app"},
 		Dir: p.dir, Path: p.config,
 		detect: func() bool {
-			// on Windows Desktop's uninstall leaves %APPDATA%\Claude
-			// behind, its claude_desktop_config.json in it (alien_jambob on
-			// X: Desktop uninstalled and still listed), so there only its
-			// program says it is here; one still on magpie stays listed
-			// too, to be turned off
-			if desktopdir.OS == "windows" {
-				return desktopInstalled(home) || desktopWiredAny(ps)
+			// Desktop's uninstall leaves its folders behind: on Windows
+			// %APPDATA%\Claude with its claude_desktop_config.json
+			// (alien_jambob on X: Desktop uninstalled and still listed),
+			// on a Mac Claude.app dragged to the Trash leaves
+			// ~/Library/Application Support/Claude and Claude-3p (asked on
+			// X). There only its program says it is here, and installed
+			// but never opened it has none of its folders yet; one still
+			// on magpie stays listed too, to be turned off
+			if desktopdir.OS == "windows" || desktopdir.OS == "darwin" {
+				return desktopProgramHere(home) || desktopWiredAny(ps)
 			}
-			// its own data, the folder magpie writes or Claude-3p
+			// Linux has no Desktop of Anthropic's (desktopdir.Isolated),
+			// and a build of someone else's is installed where magpie
+			// doesn't look: its folders tell
 			for _, s := range sets {
 				for _, d := range s.All() {
 					if isDir(d) {
@@ -189,8 +195,7 @@ func claudeDesktop(home string) *Agent {
 					}
 				}
 			}
-			// the isolated Desktop's folder
-			return iso && isDir(ps[0].dir3p)
+			return false
 		},
 		Notice: func() string {
 			if iso {
@@ -303,14 +308,53 @@ func desktopInstalled(home string) bool {
 	return false
 }
 
+// desktopProgramHere reports whether Desktop's program is installed: on
+// Windows desktopInstalled, on a Mac desktopMacApp; false elsewhere, where
+// its folders tell.
+func desktopProgramHere(home string) bool {
+	switch desktopdir.OS {
+	case "windows":
+		return desktopInstalled(home)
+	case "darwin":
+		return desktopMacApp(home)
+	}
+	return false
+}
+
+// desktopMacApp reports whether Claude.app is installed on this Mac,
+// opened yet or not: in /Applications or ~/Applications, a folder one
+// level down in them, or wherever Spotlight has Desktop's bundle id
+// (macBundles, as the isolated Desktop finds Claude.app), with that id or
+// an Info.plist that doesn't say. Claude Magpie's copy of it
+// (desktopiso.Copy) is magpie's, not the user's Desktop: it runs only
+// while Claude.app is here. On another system desktopdir.OS says darwin
+// only in a test, and appFolders has no Mac folders there, so home's are
+// looked in as well.
+func desktopMacApp(home string) bool {
+	mine := desktopiso.Path(home) + string(filepath.Separator)
+	bundles := macBundles(claudeDesktopApp)
+	if runtime.GOOS != "darwin" {
+		bundles = append(bundles, inAppFolders(macAppFolders(home), claudeDesktopApp.names...)...)
+	}
+	for _, b := range bundles {
+		if strings.HasPrefix(b, mine) {
+			continue
+		}
+		if info, ok := bundleInfo(b); ok && (!info.hasID || info.id == claudeDesktopApp.id) {
+			return true
+		}
+	}
+	return false
+}
+
 // DesktopApp is Claude Desktop as the library knows it, with its file at
-// path in dir: on Windows listed only while its program is installed
-// (desktopInstalled), as the folder its uninstall leaves behind is no sign
-// of it; elsewhere by that folder, as any agent is.
+// path in dir: on Windows and a Mac listed only while its program is
+// installed (desktopProgramHere), as the folder its uninstall leaves
+// behind is no sign of it; on Linux by that folder, as any agent is.
 func DesktopApp(home, dir, path string) *Agent {
 	a := &Agent{ID: "claude-desktop", Name: "Claude Desktop", Icon: "claude-color", Dir: dir, Path: path}
-	if desktopdir.OS == "windows" {
-		a.detect = func() bool { return desktopInstalled(home) }
+	if desktopdir.OS == "windows" || desktopdir.OS == "darwin" {
+		a.detect = func() bool { return desktopProgramHere(home) }
 	}
 	return a
 }

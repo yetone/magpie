@@ -25,6 +25,10 @@ func desktopFiles(t *testing.T, h string) (string, string) {
 		// (agent.DesktopApp), not its folders
 		write(t, filepath.Join(h, "AppData", "Local", "AnthropicClaude", "claude.exe"), "")
 	}
+	if runtime.GOOS == "darwin" {
+		// and on a Mac when Claude.app is
+		holdApp(t, h, "Claude.app", "com.anthropic.claudefordesktop")
+	}
 	if !strings.HasPrefix(p, h) {
 		t.Skip("config dir outside the sandbox: " + p)
 	}

@@ -127,6 +127,10 @@ func TestClaudeDesktopFresh(t *testing.T) {
 		// there its program, not its folder, says it is here
 		desktopWrite(t, filepath.Join(home, "AppData", "Local", "AnthropicClaude", "claude.exe"), "")
 	}
+	if desktopdir.OS == "darwin" {
+		// and there Claude.app
+		macApp(t, filepath.Join(home, "Applications"), "Claude.app", claudeDesktopApp.id, "Claude")
+	}
 	if !a.Detected() {
 		t.Fatal("not detected")
 	}
