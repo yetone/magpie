@@ -144,3 +144,76 @@ func TestClaudeTopCompactHeldToClaudeMax(t *testing.T) {
 		t.Fatalf("tune reads %+v, %v", s, err)
 	}
 }
+
+// TestClaudeTypedWindowCompactsClaudeModel (#7970, Dopetaiga's test): a
+// window the user typed for a known Claude model went into
+// CLAUDE_CODE_MAX_CONTEXT_TOKENS only, which Claude Code (2.1.330) takes
+// for the models it doesn't know: the model ran at its own 1M and the
+// typed window was dead. It is the one to compact at, as
+// provider.CompactFor has it for Codex (#1809): in
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW alone, and as the model's own entry in
+// a plan of each model's own, under /model beside smaller models and in
+// Claude Desktop's list.
+func TestClaudeTypedWindowCompactsClaudeModel(t *testing.T) {
+	typed := func(t *testing.T) {
+		t.Helper()
+		if err := provider.Save(provider.Provider{ID: "aside-local", Name: "Aside", Chat: "http://127.0.0.1:3/v1", Key: "k",
+			Models: []string{"claude-sonnet-5"}, Contexts: map[string]int{"claude-sonnet-5": 512000}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive("aside-local", "http://127.0.0.1:3/v1", []catalog.Model{{ID: "claude-sonnet-5", Context: 1000000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const main = "aside-local/claude-sonnet-5"
+	t.Run("alone", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+		typed(t)
+		path := filepath.Join(home, ".claude", "settings.json")
+		writeFile(t, path, `{}`)
+		if err := claude(home).Field("model").Set(main); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := edit.GetJSON(path, "env."+claudeContextEnv); v != "512000" {
+			t.Fatalf("CLAUDE_CODE_MAX_CONTEXT_TOKENS: %q; want 512000: %s", v, readFile(path))
+		}
+		if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "512000" {
+			t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW: %q; want 512000: %s", v, readFile(path))
+		}
+		// a window nobody typed: Claude Code's own for the model, as before
+		if err := provider.Save(provider.Provider{ID: "aside-local", Name: "Aside", Chat: "http://127.0.0.1:3/v1", Key: "k",
+			Models: []string{"claude-sonnet-5"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := claude(home).Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "" {
+			t.Fatalf("untyped: CLAUDE_CODE_AUTO_COMPACT_WINDOW %q: %s", v, readFile(path))
+		}
+	})
+	t.Run("beside", func(t *testing.T) {
+		home, path := desktopWindowSandbox(t)
+		typed(t)
+		if err := claude(home).Field("model").Set(main); err != nil {
+			t.Fatal(err)
+		}
+		if v := claudeRunsAt(path, main); v != "512000" {
+			t.Fatalf("beside smaller models in /model: compacts at %q; want 512000: %s", v, readFile(path))
+		}
+		if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
+			t.Fatal(err)
+		}
+		ids := map[string]string{}
+		for _, e := range provider.Catalog() {
+			ids[e.ID] = gateway.DesktopID(e)
+		}
+		if v, _ := edit.GetJSON(path, budgetPath(ids[main])); v != "512000" {
+			t.Fatalf("Claude Desktop's %s compacts at %q; want 512000: %s", ids[main], v, readFile(path))
+		}
+	})
+}

@@ -1195,6 +1195,18 @@ func claudeIn(at place) *Agent {
 		// model (settings.Compact), none under Full window
 		main := mainModel()
 		n := provider.CompactSet(main)
+		// a window the user typed for a Claude main (Context window on the
+		// model, its provider or group, or this agent's own) is the one it
+		// compacts at, as Codex's is (provider.CompactFor, #1809): Claude
+		// Code (2.1.330) runs a Claude model it knows at its own window
+		// and takes claudeContextEnv for the ones it doesn't know only, so
+		// a claude-sonnet-5 typed at 512K ran at its built-in 1M (#7970,
+		// Dopetaiga's fix). An autoCompactWindow the user set in Claude
+		// Code for it is theirs, which the variable would take precedence
+		// over
+		if w := claudeTypedWindow(main); n == 0 && w > 0 && !claudeOwnCompact(path, main) {
+			n = w
+		}
 		long := false
 		if s := settings.Load().ForAgent("claude"); n == 0 && !claudeModel(main) && !provider.ClaudeGroup(main) {
 			n, long = s.Compact(), true
@@ -1679,7 +1691,9 @@ func claudeIn(at place) *Agent {
 					case claudeName(id) == "":
 						models = append(models, b)
 					case claudeModel(e.ID) || provider.ClaudeGroup(e.ID):
-						b.named, b.behaves = true, false
+						// a window the user typed for it is the one it runs
+						// to, which Claude Code would not take told (#7970)
+						b.named, b.behaves = true, (e.WindowSet || provider.WindowTyped(e.ID)) && e.Context > 0
 						named = append(named, b)
 					}
 				}
@@ -1706,7 +1720,10 @@ func claudeIn(at place) *Agent {
 				}
 				b := claudeBudget{id: spell(v), window: window[bare], long: strings.HasSuffix(v, "[1m]"), compact: work(bare, false, provider.WindowTypedFor("claude", bare))}
 				if claudeModel(bare) || provider.ClaudeGroup(bare) {
-					b.named = true
+					// Claude Code runs a Claude name at the window it knows
+					// it by, not at the one magpie has: one the user typed
+					// gets its own entry whatever that is (#7970)
+					b.named, b.behaves = true, claudeTypedWindow(v) > 0
 					named = append(named, b)
 					continue
 				}
@@ -1729,9 +1746,19 @@ func claudeIn(at place) *Agent {
 			base, _ = strconv.Atoi(cur)
 		}
 		// only under magpie's own window: the user's top-level one is
-		// theirs, a Claude model's included
-		if def > 0 {
+		// theirs, a Claude model's included. With none of magpie's (a
+		// Claude main, Full window) a Claude model still runs to a window
+		// typed for it or a threshold set for it, which writeCompact's
+		// variable gave a Claude main before the plan dropped it (#7970)
+		switch {
+		case def > 0:
 			models = append(models, named...)
+		case !userTop:
+			for _, b := range named {
+				if b.behaves || b.compact > 0 {
+					models = append(models, b)
+				}
+			}
 		}
 		raw, _ := edit.GetJSON(path, "modelSettings")
 		ours := budgetsOurs()
@@ -3475,6 +3502,25 @@ func claudeOwnCompact(path, model string) bool {
 		}
 	}
 	return false
+}
+
+// claudeTypedWindow is the window the user typed for ref, a Claude model
+// or a group of them (provider.WindowTypedFor, this agent's Context window
+// included), 0 when they typed none or ref is marked "[1m]", which Claude
+// Code runs at 1M by the mark. Claude Code takes no window told for a
+// Claude name (claudeContextEnv), so the typed one reaches it only as an
+// auto-compact window (#7970).
+func claudeTypedWindow(ref string) int {
+	m, _ := tierAt(ref)
+	if m == "" || strings.HasSuffix(m, "[1m]") || !claudeModel(m) && !provider.ClaudeGroup(m) || !provider.WindowTypedFor("claude", m) {
+		return 0
+	}
+	for _, e := range sharedModels("claude") {
+		if e.ID == m {
+			return e.Context
+		}
+	}
+	return 0
 }
 
 // claudeLongMain says main is a model of magpie's Claude Code takes for 1M

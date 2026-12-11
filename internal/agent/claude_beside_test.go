@@ -157,6 +157,25 @@ func TestClaudeModelBesideAnotherMainKeepsItsWindow(t *testing.T) {
 // isn't one of Claude's own: CLAUDE_CODE_AUTO_COMPACT_WINDOW, or the
 // top-level autoCompactWindow while a Claude model is on a tier or in
 // /model beside it (claudeBeside), which the variable would hold too
+// claudeRunsAt is the auto-compact window Claude Code takes for the model
+// it is handed as id from the settings at path, as 2.1.332's QS() reads
+// it: CLAUDE_CODE_AUTO_COMPACT_WINDOW, else id's modelSettings entry
+// (lowercased, "[1m]" dropped), else the top-level autoCompactWindow;
+// whichever layout magpie wrote, the variable alone or a plan.
+func claudeRunsAt(path, id string) string {
+	if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "" {
+		return v
+	}
+	raw, _ := edit.GetJSON(path, "modelSettings")
+	for k, v := range budgetsRead(raw) {
+		if budgetKey(k) == budgetKey(id) {
+			return v
+		}
+	}
+	v, _ := edit.GetJSON(path, "autoCompactWindow")
+	return v
+}
+
 func claudeHeld(path string) string {
 	if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "" {
 		return v
