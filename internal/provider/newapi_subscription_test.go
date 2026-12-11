@@ -21,6 +21,10 @@ const (
 	coreCodeDec7 = `{"code":true,"data":{"expires_at":0,"model_limits":{},"model_limits_enabled":false,"name":"Magpie","object":"token_usage","total_available":0,"total_granted":3414798,"total_used":3414798,"unlimited_quota":true,"user_quota":{"subscription_available":23085202,"total_available":0,"total_used":3414798}},"message":"ok"}`
 )
 
+// coreCodeSnippet is the balance.path CoreCode's own "添加到 Magpie"
+// hands out, a "$" before each path inside the sum.
+const coreCodeSnippet = "($data.user_quota.total_available + $data.user_quota.subscription_available) / 500000"
+
 // The balance of a key whose relay tells its plan beside the wallet is the
 // two together, as the relay's own dashboard says; a relay that tells no
 // plan, or one that isn't a number, is read as before.
@@ -78,6 +82,9 @@ func TestBalancePathDollarInsideSum(t *testing.T) {
 	for _, c := range []struct{ path, want string }{
 		{"($data.user_quota.total_available + $data.user_quota.subscription_available) / 500000", "$141.89"},
 		{newAPIUserSumPath, "$141.89"},
+		// what Use put in before the name was the relay's (v0.1.6130 to
+		// v0.1.6186), kept in a user's providers.json
+		{"$(data.user_quota.total_available + data.user_quota.subscription_available) / 500000", "$141.89"},
 		{"$data.user_quota.total_available / 500000", "$100.00"},
 		{"Wallet: $data.user_quota.total_available / 500000; Plan: ($data.user_quota.subscription_available) / 500000", "Wallet $100.00 · Plan $41.89"},
 		{"data.user_quota.total_available / 500000", "100.00"},
@@ -115,15 +122,19 @@ func TestFoundNewAPIQueryNamesTheFieldRead(t *testing.T) {
 	if amount, ok, err := Balance(context.Background(), p); err != nil || !ok || amount != "$141.89" {
 		t.Fatalf("balance = %q %v %v, want $141.89", amount, ok, err)
 	}
-	if u, field, looked := BalanceFound(p); !looked || u != srv.URL+"/api/usage/token" || field != newAPIUserSumPath {
-		t.Errorf("found = %q %q %v, want the sum", u, field, looked)
+	// named as the relay's own snippet writes it, not magpie's
+	// "$(data.… + data.…) / 500000", so one copied from the editor or
+	// `magpie provider` to another relay reads as its snippet does
+	u, found, looked := BalanceFound(p)
+	if !looked || u != srv.URL+"/api/usage/token" || found != coreCodeSnippet {
+		t.Errorf("found = %q %q %v, want the relay's snippet %q", u, found, looked, coreCodeSnippet)
 	}
-	if u, field := BalanceQuery(p); u != srv.URL+"/api/usage/token" || field != newAPIUserSumPath {
-		t.Errorf("query = %q %q, want the sum", u, field)
+	if u, field := BalanceQuery(p); u != srv.URL+"/api/usage/token" || field != coreCodeSnippet {
+		t.Errorf("query = %q %q, want the relay's snippet %q", u, field, coreCodeSnippet)
 	}
 	// that field, put in by Use, reads the same
 	q := p
-	q.BalanceURL, q.BalancePath = srv.URL+"/api/usage/token", newAPIUserSumPath
+	q.BalanceURL, q.BalancePath = u, found
 	if amount, _, err := Balance(context.Background(), q); err != nil || amount != "$141.89" {
 		t.Errorf("used: %q %v", amount, err)
 	}

@@ -20,7 +20,7 @@ const cc = {
   ...base, id: "corecode", name: "CoreCode", preset: "corecode", chat: "https://api.corecode.example/v1",
   balanceURL: "", balancePath: "", balanceProbe: true, balanceQuery: true,
   balanceFound: "https://api.corecode.example/api/usage/token",
-  balanceFoundField: "$(data.user_quota.total_available + data.user_quota.subscription_available) / 500000",
+  balanceFoundField: "($data.user_quota.total_available + $data.user_quota.subscription_available) / 500000",
 };
 const set = { ...cc, id: "corecode-2", name: "CoreCode Two", balanceURL: "https://api.corecode.example/api/usage/token", balancePath: "$data.user_quota.total_available / 500000", balanceFound: "", balanceFoundField: "" };
 const vendor = { ...base, id: "openai", name: "OpenAI", preset: "openai", icon: "openai", chat: "https://api.openai.example/v1" };

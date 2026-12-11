@@ -172,8 +172,11 @@ const newAPIUserQuotaPath = "$data.user_quota.total_available / 500000"
 // balance.path its "添加到 Magpie" gives (HuAustin, #9603). new-api itself
 // sends no such field (controller/token.go's GetTokenUsage tells
 // total_available and total_used), so a relay that doesn't is read as
-// before.
-const newAPIUserSumPath = "$(data.user_quota.total_available + data.user_quota.subscription_available) / 500000"
+// before. It is written as the relay writes it, a "$" before each path,
+// since the editor's "Found by magpie" line and Use and `magpie provider`
+// show it, and one copied from there to another relay should read as that
+// relay's own snippet does.
+const newAPIUserSumPath = "($data.user_quota.total_available + $data.user_quota.subscription_available) / 500000"
 
 // newAPIUserSubPath is the plan's alone, where the reply tells no wallet.
 const newAPIUserSubPath = "$data.user_quota.subscription_available / 500000"
