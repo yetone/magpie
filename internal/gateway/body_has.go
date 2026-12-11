@@ -181,3 +181,34 @@ func skipRESpace(b []byte, i int) int {
 	}
 	return i
 }
+
+// mayEscapeASCII says b holds a \u escape that may write a printable ASCII
+// character, the only kind a key or a type word (image, tool_use,
+// agent_message…) is spelled with. Without one, such a word is in b as it
+// is or not at all, so a check for it as written is exact. Any \u was
+// taken for one before: a conversation in Chinese, Japanese or Korean
+// that its agent sends as \uXXXX escapes (Python's json.dumps does, and
+// so do many relays) had every "has it an image" and "which tool calls did it
+// make" check walk the whole conversation, several times a request.
+// It errs toward yes: an escaped backslash before u00 counts too.
+func mayEscapeASCII(b []byte) bool {
+	for i := 0; ; {
+		j := bytes.Index(b[i:], asciiEscapeLead)
+		if j < 0 {
+			return false
+		}
+		i += j + len(asciiEscapeLead)
+		if i+1 >= len(b) {
+			return true // a cut escape: can't tell
+		}
+		if hi, lo := b[i], b[i+1]; hi >= '2' && hi <= '7' && isHexDigit(lo) {
+			return true
+		}
+	}
+}
+
+var asciiEscapeLead = []byte(`\u00`)
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}

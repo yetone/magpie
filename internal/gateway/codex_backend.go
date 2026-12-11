@@ -740,12 +740,12 @@ func hasSealedAgentMessage(body []byte) bool {
 }
 
 // mayBeAgentMessage says raw, an input item, holds agent_message as it is
-// or a \u escape that could write one of its characters.
+// or a \u escape that could write one of its characters (mayEscapeASCII).
 func mayBeAgentMessage(raw []byte) bool {
-	return bytes.Contains(raw, agentMessageBytes) || bytes.Contains(raw, unicodeEscape)
+	return bytes.Contains(raw, agentMessageBytes) || mayEscapeASCII(raw)
 }
 
-var agentMessageBytes, unicodeEscape = []byte("agent_message"), []byte(`\u`)
+var agentMessageBytes = []byte("agent_message")
 
 // sealedAgentItem says raw, an input item, is an agent message with a
 // native sealed payload.

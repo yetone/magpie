@@ -145,29 +145,30 @@ func walkImagesIn(proto provider.Protocol, body []byte, src bool, swap func(imag
 	return json.Marshal(request)
 }
 
+// imageWordIn says body names proto's image block type as written; true
+// for a protocol with no such word.
+func imageWordIn(proto provider.Protocol, body []byte) bool {
+	switch proto {
+	case provider.Anthropic:
+		return bytes.Contains(body, []byte(`"image"`))
+	case provider.Chat:
+		return bytes.Contains(body, []byte(`"image_url"`))
+	case provider.Responses:
+		return bytes.Contains(body, []byte(`"input_image"`))
+	case provider.Gemini:
+		return bytes.Contains(body, []byte(`"inlineData"`)) || bytes.Contains(body, []byte(`"fileData"`))
+	}
+	return true
+}
+
 // anyImageTurn is whether body may hold a block walkImages gives to swap:
 // it is a JSON object whose turnsKey is a list anyImageBlock says yes to,
 // read in place. A key given twice is looked at each time.
 func anyImageTurn(proto provider.Protocol, body []byte, turnsKey, contentKey string) bool {
-	if bytes.Index(body, []byte(`\u`)) < 0 {
-		switch proto {
-		case provider.Anthropic:
-			if !bytes.Contains(body, []byte(`"image"`)) {
-				return false
-			}
-		case provider.Chat:
-			if !bytes.Contains(body, []byte(`"image_url"`)) {
-				return false
-			}
-		case provider.Responses:
-			if !bytes.Contains(body, []byte(`"input_image"`)) {
-				return false
-			}
-		case provider.Gemini:
-			if !bytes.Contains(body, []byte(`"inlineData"`)) && !bytes.Contains(body, []byte(`"fileData"`)) {
-				return false
-			}
-		}
+	// The word as written settles it at once; only a body without it pays
+	// for the scan that tells whether an escape could spell it.
+	if !imageWordIn(proto, body) && !mayEscapeASCII(body) {
+		return false
 	}
 	if !jsonValid(body) {
 		return false

@@ -182,7 +182,11 @@ func messagesPairedFast(msgs []byte) bool {
 
 var (
 	toolResultType = []byte(`"tool_result"`)
-	unicodeEsc     = []byte(`\u`)
+	// Any \u sends a turn the long way here, not just mayEscapeASCII's:
+	// a turn is a few blocks, and walking them costs less than scanning
+	// its text for an escape (measured on a 424 KB conversation in
+	// escaped Chinese: 354 µs walking, 386 µs scanning).
+	unicodeEsc = []byte(`\u`)
 )
 
 func blockIDBytes(b []byte) (typ, id, useID []byte) {

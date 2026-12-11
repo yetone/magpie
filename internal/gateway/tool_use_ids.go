@@ -65,13 +65,13 @@ func clientToolUseIDs(body []byte) map[string]bool {
 		ms := mi
 		mi = skipJSONValue(msgs, mi)
 		el := msgs[ms:mi]
-		if len(el) > 0 && el[0] == '{' && (bytes.Contains(el, toolUseType) || bytes.Contains(el, unicodeEsc)) {
-			if content, ok := memberOf(el, "content"); ok && len(content) > 0 && content[0] == '[' && (bytes.Contains(content, toolUseType) || bytes.Contains(content, unicodeEsc)) {
+		if len(el) > 0 && el[0] == '{' && (bytes.Contains(el, toolUseType) || mayEscapeASCII(el)) {
+			if content, ok := memberOf(el, "content"); ok && len(content) > 0 && content[0] == '[' && (bytes.Contains(content, toolUseType) || mayEscapeASCII(content)) {
 				for bi := skipJSONSpace(content, 1); bi < len(content) && content[bi] != ']'; {
 					bs := bi
 					bi = skipJSONValue(content, bi)
 					b := content[bs:bi]
-					if len(b) > 0 && b[0] == '{' && (bytes.Contains(b, toolUseType) || bytes.Contains(b, unicodeEsc)) {
+					if len(b) > 0 && b[0] == '{' && (bytes.Contains(b, toolUseType) || mayEscapeASCII(b)) {
 						var typ, id []byte
 						for ki := skipJSONSpace(b, 1); ki < len(b) && b[ki] != '}'; {
 							ks := ki
