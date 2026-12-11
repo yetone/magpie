@@ -3165,6 +3165,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    with the pointer on it (always on a touch screen); its card under it */
 #pvGroups { display: contents; }
 #view-providers .pv-ghead { gap: 2px; }
+/* closer than Turned off's header (KaCli on Discord: with many groups the
+   room between them got in the way): 10px under a card, as card-gap
+   holds, and a folded group's header right under the one before it; a
+   header's slot, while one is held, takes the same room */
+#view-providers #pvGroups > :is(.pv-ghead, .off-head.pv-slot) { margin: 10px 0 4px; }
+#view-providers #pvGroups > .list[hidden] + :is(.pv-ghead, .off-head.pv-slot) { margin-top: 2px; }
 #view-providers .pv-ghead .fold { min-width: 0; }
 #view-providers .pv-ghead .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-providers .pv-ghead .fold svg { transition-timing-function: cubic-bezier(.23, 1, .32, 1); }
