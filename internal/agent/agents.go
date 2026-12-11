@@ -518,6 +518,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		raycast(home),
 		tinycast(home),
 		wox(home),
+		juggler(home, cfg),
 		kiroCrew(home),
 		t3code(home),
 		orca(home, cfg),

@@ -158,6 +158,9 @@ var Vars = []string{
 	"ATOMCODE_HOME",
 	// Snow CLI's config folder, ~/.snow without it
 	"SNOW_CONFIG_DIR",
+	// Juggler's config folder, ~/.juggler (macOS, Windows) or
+	// $XDG_CONFIG_HOME/juggler without it
+	"JUGGLER_CONFIG_DIR",
 	// QwenPaw's working folder (~/.qwenpaw, or a legacy ~/.copaw, without
 	// it) and its secret folder, <working folder>.secret without it
 	"QWENPAW_WORKING_DIR", "QWENPAW_SECRET_DIR",
