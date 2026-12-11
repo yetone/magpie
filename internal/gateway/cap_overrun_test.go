@@ -37,6 +37,8 @@ type accountsBackend struct {
 	// is counted, and a read of /wham/usage once it took what it tells,
 	// till they are closed
 	turnGate, readGate chan struct{}
+	// compacts counts the native compactions asked of it
+	compacts int
 }
 
 func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte) float64, hold time.Duration) *accountsBackend {
@@ -83,6 +85,12 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 			b.mu.Unlock()
 			io.WriteString(w, sse(`data: {"type":"response.output_text.delta","delta":"pong"}`,
 				`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":7,"output_tokens":1}}}`))
+		case "/backend-api/codex/responses/compact":
+			io.ReadAll(r.Body)
+			b.mu.Lock()
+			b.compacts++
+			b.mu.Unlock()
+			io.WriteString(w, `{"output":[{"type":"compaction","encrypted_content":"gAAAAAx"}]}`)
 		case "/backend-api/wham/usage":
 			b.mu.Lock()
 			told := math.Floor(b.used[acct])
@@ -378,6 +386,111 @@ func TestNearCapReadAskedBeforeATurnEnded(t *testing.T) {
 	}
 	if code, body := sendCodexTurn(srv); code != 429 {
 		t.Fatalf("at 91%% of a 95%% cap, read at 81%% before its last turn ended: %d %s", code, body)
+	}
+	learnedJump(t, srv)
+}
+
+// baranwang on X: an account capped at 98%, clearly under it, was refused
+// "429 · usage cap reached: every account that serves…"; with the cap
+// taken off a turn went, and with it set again turns still went. The
+// turns that came back before the every-minute reading were held ahead of
+// it at what a turn there was taken to spend, and nothing read again
+// while the account was held: at 84% of a 98% cap (84 + 5 + 10 > 98) it
+// stayed held till its window renewed. A turn sent with the cap off
+// drained them through its reply, which is why taking the cap off and
+// setting it again looked like clearing it. Setting the same cap again,
+// with no turn between, is judged on the reading as it is now.
+func TestNearCapStaleAheadAt98(t *testing.T) {
+	srv, _ := jumpedAccount(t, 98, 73, 11)
+	readSince(t, srv, 84)
+	if err := provider.SetAccountCap("codex", "me@example.com", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAccountCap("codex", "me@example.com", 98); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := sendCodexTurn(srv); code != 200 {
+		t.Fatalf("at 84%% of a 98%% cap, read since its last turn came back: %d %s", code, body)
+	}
+	learnedJump(t, srv)
+}
+
+// A native compaction relayed signed as another capped account, the one on
+// while the sign-in is paused (compactOn), is held there as a turn is
+// (compactCapped), so it reads again for the turns no reading is known to
+// have as a turn does: it was refused at 84% of a 98% cap on the turns the
+// every-minute reading had already counted.
+func TestCompactStaleAheadAt98(t *testing.T) {
+	codexSignedIn(t, "biz@example.com") // me@example.com is acct-1, paused; biz@example.com is acct-2
+	b := newAccountsBackend(t, map[string]float64{"acct-1": 10, "acct-2": 73}, func([]byte) float64 { return 0.01 }, 0)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		provider.LoginReadsDone(ctx)
+	})
+	old := allowances
+	allowances = provider.Allowances
+	t.Cleanup(func() { allowances = old })
+	if err := provider.SetLoginOn("codex", "me@example.com", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAccountCap("codex", "biz@example.com", 98); err != nil {
+		t.Fatal(err)
+	}
+	nativeOn(t, "codex")
+	t.Cleanup(func() { provider.StaleAllowance("codex", "biz@example.com") })
+	read := func(want float64) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if !provider.ReadUsageNow(ctx, "codex", "biz@example.com") {
+			t.Fatal("never read")
+		}
+		waitFor(t, fmt.Sprintf("read at %v%%", want), func() bool {
+			n, _ := provider.Allowances("codex")["biz@example.com"].For("gpt-5.5", time.Now())
+			return n == want
+		})
+	}
+	read(73)
+	srv := New()
+	send := func(path, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", CodexPath+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	turn := `{"model":"gpt-5.5","stream":true,"input":"x"}`
+	if code, body := send("/responses", turn); code != 200 {
+		t.Fatalf("first turn: %d %s", code, body)
+	}
+	b.mu.Lock()
+	b.used["acct-2"] += 11 // spent from another computer
+	b.mu.Unlock()
+	if code, body := send("/responses", turn); code != 200 {
+		t.Fatalf("second turn: %d %s", code, body)
+	}
+	b.mu.Lock()
+	turns := b.turns["acct-2"]
+	b.mu.Unlock()
+	if turns != 2 {
+		t.Fatalf("the paused sign-in's turns went to biz@example.com %d times, want 2", turns)
+	}
+	waitFor(t, "both turns back", func() bool {
+		srv.lanes.mu.Lock()
+		defer srv.lanes.mu.Unlock()
+		return srv.lanes.turns["codex@biz@example.com"] >= 2
+	})
+	read(84)
+	code, out := send("/responses/compact", `{"model":"gpt-5.5","input":[{"type":"message","role":"user","content":"ping"}]}`)
+	if code != 200 {
+		t.Fatalf("compacted at 84%% of a 98%% cap, read since its last turn came back: %d %s", code, out)
+	}
+	b.mu.Lock()
+	compacts := b.compacts
+	b.mu.Unlock()
+	if compacts != 1 {
+		t.Fatalf("the backend was asked %d compactions, want 1", compacts)
 	}
 	learnedJump(t, srv)
 }

@@ -295,7 +295,7 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 				// account's usage cap as its turns are in serve: relayed
 				// past serve, a conversation's compactions went on
 				// spending a capped account to 100% (yalifesign on X)
-				if msg, back, held := s.compactCapped(on, model, body, writer != nil); held {
+				if msg, back, held := s.compactCapped(r.Context(), on, model, body, writer != nil); held {
 					if d := time.Until(back); d > 0 {
 						w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
 					}
@@ -961,9 +961,22 @@ func compactOn(r *http.Request, model string) *provider.Provider {
 // (compactOn, or the account that sealed it) is held at on's usage cap,
 // as serve holds a turn there (nearCapHeld): at the cap, or short of it
 // by what a turn there is taken to spend. sealed: only on can read the
-// compaction, so the words say no other account is asked.
-func (s *Server) compactCapped(on *provider.Provider, model string, body []byte, sealed bool) (string, time.Time, bool) {
+// compaction, so the words say no other account is asked. Near its cap,
+// it reads again first when turns came back that no reading is known to
+// have, as a turn does (nearCapAgain): held on them without, a compact
+// was refused at 84% of a 98% cap on turns the every-minute reading had
+// already counted (baranwang on X).
+func (s *Server) compactCapped(ctx context.Context, on *provider.Provider, model string, body []byte, sealed bool) (string, time.Time, bool) {
 	c := candidate{p: *on, model: model, rest: on.ID}
+	s.nearCap.check.Lock()
+	used, ahead, near := s.nearCapOf(c, time.Now())
+	s.nearCap.check.Unlock()
+	if near {
+		_, ended, back := s.lanes.out(c.who())
+		if nearCapAgain(ctx, c, used, ahead, false, ended, back > s.lanes.inReading(c.who())) {
+			s.readTold(c.who(), back)
+		}
+	}
 	now := time.Now()
 	h := s.nearCapHeld(c, now)
 	if h == nil {
