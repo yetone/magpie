@@ -82,22 +82,24 @@ func readLive(provider string) (liveFile, error) {
 		f.key = liveKey(b, f.Since != nil)
 		// a list saved before Unique was: each model once from its first
 		// read, not from its next fetch
-		f.Models = Unique(f.Models)
+		f.Models = fitted(Unique(f.Models))
 		mendKinds(f.Models, f.Base)
 		for b, side := range f.Sides {
-			f.Sides[b] = Unique(side)
+			f.Sides[b] = fitted(Unique(side))
 			mendKinds(f.Sides[b], f.Base)
 		}
 		f.chat = chatOf(f.Models)
-		for _, m := range f.Models {
-			if m.Draws {
-				f.drawers = append(f.drawers, m)
+		f.drawers = keptWhere(f.Models, func(m *Model) bool { return m.Draws })
+		// each id's models are its place in chat, not a copy of it: the
+		// copies were a third model list held for every list read
+		f.byID = make(map[string][]Model, len(f.chat))
+		for i := range f.chat {
+			id := f.chat[i].ID
+			if had, ok := f.byID[id]; ok {
+				f.byID[id] = append(had, f.chat[i])
+				continue
 			}
-		}
-		f.drawers = slices.Clip(f.drawers)
-		f.byID = map[string][]Model{}
-		for _, m := range f.chat {
-			f.byID[m.ID] = append(f.byID[m.ID], m)
+			f.byID[id] = f.chat[i : i+1 : i+1]
 		}
 		return f, nil
 	})
@@ -356,7 +358,41 @@ func chatOf(ms []Model) []Model {
 	if !slices.ContainsFunc(ms, func(m Model) bool { return m.Draws || m.Films || m.Serves != "" }) {
 		return slices.Clip(ms)
 	}
-	return slices.Clip(Chat(ms))
+	return keptWhere(ms, func(m *Model) bool { return !m.Draws && !m.Films && m.Serves == "" })
+}
+
+// keptWhere is the models of ms that keep says to, in a slice of just
+// their number: Chat's room for every model of the list, and an append's
+// doubling, were kept with each list read for as long as it was.
+func keptWhere(ms []Model, keep func(*Model) bool) []Model {
+	n := 0
+	for i := range ms {
+		if keep(&ms[i]) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]Model, 0, n)
+	for i := range ms {
+		if keep(&ms[i]) {
+			out = append(out, ms[i])
+		}
+	}
+	return out
+}
+
+// fitted is ms in a slice of just its length: what json.Unmarshal leaves
+// is grown by doubling, up to twice the list, and a read list is kept
+// until its file changes.
+func fitted(ms []Model) []Model {
+	if cap(ms)-len(ms) <= len(ms)/16 {
+		return slices.Clip(ms)
+	}
+	out := make([]Model, len(ms))
+	copy(out, ms)
+	return out
 }
 
 // Unique is ms with each model id once (#6582: some APIs list a model
