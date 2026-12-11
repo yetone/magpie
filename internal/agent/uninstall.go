@@ -134,6 +134,7 @@ func (a *Agent) cantUninstall(bin string) error {
 // magpie unasked; its own folder, settings and sign-in are left. Its
 // sessions are the caller's to keep or move to the trash.
 func (a *Agent) UninstallCLI() (Uninstalled, error) {
+	defer lastCLI.Delete(a.ID) // no stand-in for it once it is gone (CLIs)
 	bin, real, u := a.uninstallerOf()
 	if u == nil {
 		return Uninstalled{}, a.cantUninstall(bin)
