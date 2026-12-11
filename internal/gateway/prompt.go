@@ -1511,6 +1511,15 @@ var (
 	// reminders are what agents add to a user's message for the model
 	// alone: Claude Code's <system-reminder>, ZCode's with a source=.
 	reminders = lazyre.New(`(?s)<system-reminder(?:\s[^>]*)?>.*?</system-reminder>`)
+	// notifications are Droid's: it adds one after the user's words for
+	// each skill they called up with /<name>, the skill's whole text in it
+	notifications = lazyre.New(`(?s)<system-notification>.*?</system-notification>`)
+	// skillLead is a skill's whole text an agent puts before the user's
+	// words when they call it up: OpenCode's <skill_content name="…">
+	// (a text of its own, before theirs), Pi's /skill:name block (the
+	// words typed after the name follow it) and Codex's $skill one (a
+	// message of its own)
+	skillLead = lazyre.New(`(?s)^(?:<skill_content name="[^"\n]*">\n.*?\n</skill_content>|<skill name="[^"\n]*" location="[^"\n]*">\n.*?\n</skill>|<skill>\n<name>[^\n]*</name>\n.*?\n</skill>)`)
 	// myRequest heads what the user typed in the Codex app, after the
 	// context it puts first (# Context from my IDE setup:, <in-app-browser-context>…).
 	myRequest = lazyre.New(`(?m)^## My request(?: for Codex)?:[ \t]*\n?`)
@@ -1530,13 +1539,17 @@ var (
 		// the tool list changed: Claude Code's deferred tools and MCP
 		// servers' instructions, told after a result
 		"The following deferred tools are", "# MCP Server Instructions", "The following MCP servers",
+		// a skill's text Claude Code puts in after a Skill call or a
+		// /<skill> typed, and Codex's other notice
+		"Base directory for this skill: ", "<agent_message_board_notification",
 	}
 )
 
 // userWords is what the user said in a text of theirs: "" for a text the
-// agent put in (an instruction file, a reminder, a notice, Dim's runtime
-// state), else the text without the reminders in it, and after the Codex
-// app's context. Routing
+// agent put in (an instruction file, a reminder, a notice, a skill's
+// text, Dim's runtime state), else the text without the reminders,
+// notifications and leading skill texts in it, and after the Codex app's
+// context. Routing
 // (turnIn, userText, firstWords) and the prompt's turns go by it alike.
 func userWords(text string) string {
 	// each pattern is looked for only where its words are: run over every
@@ -1546,7 +1559,17 @@ func userWords(text string) string {
 	if strings.Contains(t, "<system-reminder") {
 		t = reminders.ReplaceAllString(t, "")
 	}
+	if strings.Contains(t, "<system-notification>") {
+		t = notifications.ReplaceAllString(t, "")
+	}
 	t = strings.TrimSpace(t)
+	for strings.HasPrefix(t, "<skill") {
+		m := skillLead.FindStringIndex(t)
+		if m == nil {
+			break
+		}
+		t = strings.TrimSpace(t[m[1]:])
+	}
 	if strings.Contains(t, "## My request") {
 		if at := myRequest.FindAllStringIndex(t, -1); len(at) > 0 {
 			t = strings.TrimSpace(t[at[len(at)-1][1]:])

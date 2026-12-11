@@ -218,3 +218,82 @@ func TestUserSaysPastAReminderWithASource(t *testing.T) {
 		}
 	}
 }
+
+// A skill's whole text, as each agent puts it in when the user calls one
+// up: OpenCode 2.4.5's part before the user's words, Pi's /skill:name
+// block, Codex 0.172's $skill message, Droid's notification after the
+// user's /name (its real session, internal/sessions/testdata/droid-skills)
+// and Claude Code 2.1.316's skill body.
+const (
+	openCodeSkill = "<skill_content name=\"solana-dev\">\n# Skill: solana-dev\n\nUse when user asks to \"build a Solana dapp\".\n\n" +
+		"Base directory for this skill: /Users/me/.config/opencode/skills/solana-dev\n" +
+		"Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n" +
+		"<skill_files>\n<file>/Users/me/.config/opencode/skills/solana-dev/reference/anchor.md</file>\n</skill_files>\n</skill_content>"
+	piSkill = "<skill name=\"extract-design-system\" location=\"/Users/me/.pi/agent/skills/extract-design-system/SKILL.md\">\n" +
+		"References are relative to /Users/me/.pi/agent/skills/extract-design-system.\n\n" +
+		"Extract design primitives from a public website and generate starter token files for your project.\n</skill>"
+	codexSkill = "<skill>\n<name>extract-design-system</name>\n<path>/Users/me/.codex/skills/extract-design-system/SKILL.md</path>\n" +
+		"---\nname: extract-design-system\ndescription: Extract design primitives from a public website.\n---\n\nRun the extractor.\n</skill>"
+	droidSkills = "/greet-user /wave-hand\n\n<system-notification>\nSkills provide specialized capabilities and domain knowledge. " +
+		"The user has selected the following skill for immediate execution by typing /greet-user in their message; that token invokes the skill and is not a path or part of the request. " +
+		"Begin following the skill's instructions now.\n<skill filePath=\"/w/.factory/skills/greet-user/SKILL.md\">\n<name>greet-user</name>\n" +
+		"<description>Greets the user warmly. Use when the user asks to be greeted. (personal)</description>\nReply with exactly: \"Hello from greet-user!\"\n</skill>\n</system-notification>\n\n" +
+		"<system-notification>\nSkills provide specialized capabilities and domain knowledge. " +
+		"The user has selected the following skill for immediate execution by typing /wave-hand in their message; that token invokes the skill and is not a path or part of the request. " +
+		"Begin following the skill's instructions now.\n<skill filePath=\"/w/.factory/skills/wave-hand/SKILL.md\">\n<name>wave-hand</name>\n" +
+		"<description>Waves a hand at the user. Use when the user asks for a wave. (personal)</description>\nReply with exactly: \"*waves*\"\n</skill>\n</system-notification>"
+	claudeSkill = "Base directory for this skill: /Users/me/.claude/skills/solana-dev\n\n# Solana dev\n\nUse when user asks to \"build a Solana dapp\"."
+	// a list of skills as a user pastes it, from the reporter's screenshot
+	pastedSkills = `[{"name":"extract-design-system","text":"Extract design primitives from a public website and generate starter token files for your project."},` +
+		`{"name":"solana-dev","text":"Use when user asks to \"build a Solana dapp\", \"write an Anchor program\", \"create a token\", \"debug Solana errors\", \"set up wallet connection\", \"test my Solana…"}]`
+)
+
+// What a router is asked about is the user's words, not the text of the
+// skill they called up: each agent's is left out, and words of the user's
+// beside it stay. A list the user pasted is what they said.
+func TestUserWordsLeaveOutASkillsText(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ms   []Message
+		want string
+	}{
+		{"OpenCode's skill before the words", []Message{userMsg(openCodeSkill, "make me a token")}, "make me a token"},
+		{"OpenCode's skills, no words", []Message{userMsg(openCodeSkill, openCodeSkill)}, ""},
+		{"Pi's skill and the words after it", []Message{userMsg(piSkill + "\n\nfrom stripe.com")}, "from stripe.com"},
+		{"Pi's skill alone", []Message{userMsg(piSkill)}, ""},
+		{"Codex's skill after the words", []Message{userMsg(envContext, "pull stripe.com's tokens"), userMsg(codexSkill)}, "pull stripe.com's tokens"},
+		{"Codex's skill in the message", []Message{userMsg(codexSkill, "pull stripe.com's tokens")}, "pull stripe.com's tokens"},
+		{"Droid's notifications", []Message{userMsg("First run `cat notes.txt`"), saidAnswer, userMsg(droidSkills)}, "/greet-user /wave-hand"},
+		{"Claude Code's skill body", []Message{userMsg("/solana-dev"), userMsg(claudeSkill)}, "/solana-dev"},
+		{"a list the user pasted", []Message{userMsg(pastedSkills)}, pastedSkills},
+		{"a skill tag the user typed", []Message{userMsg("what does <skill> do in Codex?")}, "what does <skill> do in Codex?"},
+		{"a skill block left open", []Message{userMsg("<skill>\n<name>x</name>\nwhy is this not closed")}, "<skill>\n<name>x</name>\nwhy is this not closed"},
+	} {
+		if got := userText(&Request{Messages: tc.ms}); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	for _, s := range []string{openCodeSkill, piSkill, codexSkill, claudeSkill, "<agent_message_board_notification>\nposted\n</agent_message_board_notification>"} {
+		if userSays(s) {
+			t.Errorf("said: %.40q", s)
+		}
+	}
+}
+
+// A skill called up after an answer carries the turn on: the router is
+// not asked again about the skill's text (Codex's $skill message).
+func TestIntentHoldsPastASkillsText(t *testing.T) {
+	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "complex tasks"})
+	c.set("0", 0)
+	ms := []string{`{"role":"user","content":"pull stripe.com's tokens"}`}
+	body := func() string { return `{"model":"group/r","messages":[` + strings.Join(ms, ",") + `]}` }
+	if _, r := postOK(t, s, "s1", body()); r.Rule.Classified == nil || c.n() != 1 {
+		t.Fatalf("turn 1: %+v %d", r.Rule, c.n())
+	}
+	for _, skill := range []string{codexSkill, claudeSkill, openCodeSkill} {
+		ms = append(ms, `{"role":"assistant","content":"on it"}`, `{"role":"user","content":`+quote(skill)+`}`)
+		if _, r := postOK(t, s, "s1", body()); !r.Rule.Held || r.Rule.Turn != 1 || c.n() != 1 {
+			t.Fatalf("%.30q: %+v asked %d %.200q", skill, r.Rule, c.n(), c.last())
+		}
+	}
+}
