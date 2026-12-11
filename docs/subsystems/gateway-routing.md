@@ -2116,7 +2116,13 @@ is passed on. Every try is a `Try` of one route; one usage row is written
 for the answer. A group classifier of decision models fails over the same
 way (`askDecisionGroup`, `decideRefused` carrying the vendor's status). A
 decision group is kept out of the agents' catalog (`groupEntries`), and a
-conversation asked of it is refused 400 pointing at `/v1/systemone`.
+conversation asked of it is refused 400 pointing at `/v1/systemone`. The
+Gateway page lists the ones a System One request may name now
+(`provider.ServedDecisionGroups`: not hidden or switched off, a member left
+to ask) from `/api/providers`' `gateway.decisionGroups`, after the chat
+groups and marked as System One's (`decideEntry`), and Connect's System One
+snippets offer them (`connectDeciders`; KaCli on Discord: `group/jev` was
+on neither).
 A single decision provider of several keys or accounts (TypeSafe Jev with
 a key out of quota, fflake33 on Discord) is asked the same way, at
 `/v1/systemone` (`serveSystemOne`) and as a classifier (`askClassifier` →

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -340,5 +341,42 @@ func TestGatewayKeyNamingADecisionGroup(t *testing.T) {
 	}
 	if got := f.took(); len(got) != 0 {
 		t.Fatalf("a refused key's request asked %v", got)
+	}
+}
+
+// The reporter's group (KaCli on Discord): id jev, named "jev分类", like
+// the provider jev it holds two models of, beside a third model switched
+// off in it. System One naming group/jev is answered by its Jev models in
+// turn, and the one switched off is never asked.
+func TestSystemOneDecisionGroupWithAMemberOff(t *testing.T) {
+	fresh(t)
+	f := &decideFleet{status: map[string]int{}}
+	a, b := f.serve(), f.serve()
+	defer a.Close()
+	defer b.Close()
+	for _, p := range []provider.Provider{
+		{ID: "jev", Name: "Jev", Key: "kj", Decide: a.URL + "/v1", Models: []string{"jev-preview", "jev-latest"}},
+		{ID: "unisound-jev", Name: "Unisound Jev", Key: "ku", Decide: b.URL + "/v1", Models: []string{"u2-decision"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "jev", Name: "jev分类", Members: []string{"jev/jev-preview", "jev/jev-latest", "unisound-jev/u2-decision"}, Off: []string{"unisound-jev/u2-decision"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/systemone", strings.NewReader(`{"model":"group/jev","state":{"message":"hi"},"questions":{"intent":{"type":"choice"}}}`))
+	req.Header.Set("Authorization", "Bearer magpie")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"choice":"bug"`) {
+		t.Fatalf("group/jev: %d %s", rec.Code, rec.Body)
+	}
+	if got := f.took(); len(got) == 0 || slices.Contains(got, "ku") {
+		t.Fatalf("asked %v: the Jev key, never the member switched off", got)
+	}
+	if r := s.trace.routes[0]; r.Model != "group/jev" || r.Group == nil || r.Provider != "jev" {
+		t.Fatalf("route %+v", r)
 	}
 }

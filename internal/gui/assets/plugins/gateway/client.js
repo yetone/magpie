@@ -583,6 +583,10 @@ function gatewayModels() {
   const out = (providers.gateway.groups || []).filter((g) => g && typeof g.id === "string").map((g) => ({ id: g.id, name: g.name || g.id, icons: g.icons || [], group: true,
     provider: { name: [t("routing group"), (g.providers || []).join(", ")].filter(Boolean).join(" · ") },
     efforts: g.efforts || [], images: !!g.images, inputs: g.inputs || [], context: g.context, follows: g.follows, output: g.output, members: g.members || [] }));
+  // then the groups of decision models, which only System One asks: no
+  // agent is offered one, but the gateway serves it (KaCli on Discord)
+  for (const g of providers.gateway.decisionGroups || []) if (g && typeof g.id === "string") out.push({ id: g.id, name: g.name || g.id, icons: g.icons || [], group: true, decides: true,
+    provider: { name: [t("routing group"), (g.providers || []).join(", ")].filter(Boolean).join(" · ") }, efforts: [], inputs: [], members: g.members || [] });
   // a provider switched off is skipped: the gateway refuses its models, so
   // they are not ids an agent can use, and listing them here would show a
   // model the picker's own list, the Gateway count and the Connect example
@@ -818,7 +822,7 @@ function renderGatewayModels() {
   const keeps = agentsOff?.keep || {};
   const own = models.filter((m) => !m.group);
   const canOff = (ms) => ms.filter((m) => !offs.has(m.id) && !keeps[m.id]).map((m) => m.id);
-  const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && g.members.includes(m.id))));
+  const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
   const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
   const fa = $("#agentsFor");
   fa.hidden = !agentsOff || !own.length || list.hidden;

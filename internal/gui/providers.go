@@ -1004,9 +1004,14 @@ type gatewayJSON struct {
 	// Lanes are the keys and accounts with requests out or waiting under
 	// a limit on requests at once (#892), by provider#keyid or
 	// provider@account
-	Lanes   map[string]gateway.Lane `json:"lanes,omitempty"`
-	Groups  []gwGroupJSON           `json:"groups"`  // the catalog's routing groups, listed before the models
-	Archive archiveJSON             `json:"archive"` // the request archive's switch, and where it goes
+	Lanes  map[string]gateway.Lane `json:"lanes,omitempty"`
+	Groups []gwGroupJSON           `json:"groups"` // the catalog's routing groups, listed before the models
+	// DecisionGroups are the routing groups of decision models the
+	// gateway answers System One for (provider.ServedDecisionGroups),
+	// which the catalog keeps out: listed after the groups, as System
+	// One's, and offered in its snippets (KaCli on Discord)
+	DecisionGroups []gwGroupJSON `json:"decisionGroups"`
+	Archive        archiveJSON   `json:"archive"` // the request archive's switch, and where it goes
 }
 
 // gwGroupJSON is a routing group as the Gateway view lists it.
@@ -2037,7 +2042,7 @@ func providersState() providersJSON {
 	}
 	s.PluginPartners = pluginPartners()
 	cat, models := provider.CatalogGroups()
-	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}}
+	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}, DecisionGroups: []gwGroupJSON{}}
 	shared := settings.Shared()
 	s.Gateway.LAN = shared.LAN || s.Gateway.OnNetwork
 	s.ProviderGroups, s.ProviderUngroupedAt, s.ProviderUngroupedFolded = shared.ProviderGroups, shared.ProviderUngroupedAt, shared.ProviderUngroupedFolded
@@ -2069,6 +2074,19 @@ func providersState() providersJSON {
 			}
 		}
 		s.Gateway.Groups = append(s.Gateway.Groups, g)
+	}
+	for _, d := range provider.ServedDecisionGroups() {
+		g := gwGroupJSON{ID: provider.GroupPrefix + d.Group.ID, Name: cmp.Or(d.Group.Name, d.Group.ID), Icons: []string{}, Providers: []string{}}
+		for _, m := range d.Members {
+			if id := m.Provider.ID + "/" + m.Model; !slices.Contains(g.Members, id) {
+				g.Members = append(g.Members, id)
+			}
+			if !slices.Contains(g.Providers, m.Provider.Name) {
+				g.Providers = append(g.Providers, m.Provider.Name)
+				g.Icons = append(g.Icons, m.Provider.Icon) // each provider once, as a chat group's
+			}
+		}
+		s.Gateway.DecisionGroups = append(s.Gateway.DecisionGroups, g)
 	}
 	s.Gateway.Paused = pausedNow()
 	if gw := served.Load(); gw != nil {

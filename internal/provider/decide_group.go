@@ -111,3 +111,29 @@ func cleanDecisionGroup(g *Group, all []Group) error {
 	}
 	return nil
 }
+
+// ServedDecisionGroup is a decision group the gateway answers System One
+// for now, and its models as a request to it resolves them.
+type ServedDecisionGroup struct {
+	Group   Group
+	Members []Member
+}
+
+// ServedDecisionGroups are the decision groups a System One request may
+// name now (the gateway's decisionGroupOf): not hidden or switched off,
+// with a model left to ask. Catalog keeps them out, as no agent converses
+// with one, so a list of what the gateway serves (the Gateway page's)
+// takes them from here (KaCli on Discord: a group of Jev models was
+// nowhere on it).
+func ServedDecisionGroups() []ServedDecisionGroup {
+	var out []ServedDecisionGroup
+	for _, g := range sharedGroups() { // only read: FindGroup copies the one it finds
+		if g.Hidden || g.Disabled || !g.Decides() {
+			continue
+		}
+		if found, ms, ok := FindGroup(GroupPrefix + g.ID); ok && len(ms) > 0 {
+			out = append(out, ServedDecisionGroup{found, ms})
+		}
+	}
+	return out
+}
