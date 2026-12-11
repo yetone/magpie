@@ -4,8 +4,8 @@ package agent
 // cbc) is one package for the international edition (codebuddy.ai) and the
 // China one (codebuddy.cn, CODEBUDDY_INTERNET_ENVIRONMENT=internal). Both
 // take models of one's own from ~/.codebuddy/models.json
-// ($WORKBUDDY_CONFIG_DIR, then $CODEBUDDY_CONFIG_DIR, if set), in
-// WorkBuddy's format (workbuddy.go):
+// ($WORKBUDDY_CONFIG_DIR, then $CODEBUDDY_CONFIG_DIR, if set: 2.191's
+// CustomModelsProductProvider), in WorkBuddy's format (workbuddy.go):
 //
 //	{"models":[{"id":"deepseek/pro","name":…,"vendor":"magpie",
 //	  "apiKey":"magpie-codebuddy","url":"http://127.0.0.1:3425/v1/chat/completions",
@@ -25,17 +25,26 @@ package agent
 // (an entry with no string id or url is skipped) and "availableModels",
 // watches the file and syncs its model list on a change, and lists each one
 // in its own model picker. It needs no CLI, so one row, CodeBuddy, stands
-// for both (bjzhangwn on X: only the CLI was supported, not the IDE). CodeBuddy
-// CN 5.0.0's customModelsUserConfigPath takes WORKBUDDY_CONFIG_DIR before
-// CODEBUDDY_CONFIG_DIR, then <home>/.codebuddy; the IDE does not read
-// settings.json's "model": its model is picked in the IDE (#9722).
+// for both (bjzhangwn on X: only the CLI was supported, not the IDE). The
+// IDE does not read settings.json's "model": its model is picked in the IDE.
+//
+// CodeBuddy CN 5.0.0's customModelsUserConfigPath, as the CLI's, takes
+// models.json from WORKBUDDY_CONFIG_DIR before CODEBUDDY_CONFIG_DIR, then
+// <home>/.codebuddy (#9722, Erfan817). settings.json stays in CodeBuddy's
+// own folder, CODEBUDDY_CONFIG_DIR or ~/.codebuddy, where the CLI reads it:
+// WORKBUDDY_CONFIG_DIR's settings.json is WorkBuddy's. A models.json in
+// WorkBuddy's folder is WorkBuddy's too, the one its row writes, so CodeBuddy
+// writes it as WorkBuddy's row does (codebuddyIn's writer): one list, one
+// key, and neither row writes its models over the other's.
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -46,15 +55,45 @@ func codebuddy(home string) *Agent { return codebuddyIn(here(home)) }
 // models name the gateway as the distro reaches it, with the key it takes
 // from there.
 func codebuddyIn(at place) *Agent {
-	dir := strings.TrimSpace(at.getenv("WORKBUDDY_CONFIG_DIR"))
-	if dir == "" {
-		dir = strings.TrimSpace(at.getenv("CODEBUDDY_CONFIG_DIR"))
-	}
+	// CodeBuddy's own folder, where its settings.json is
+	dir := strings.TrimSpace(at.getenv("CODEBUDDY_CONFIG_DIR"))
 	if dir == "" {
 		dir = at.join(".codebuddy")
 	}
-	path := filepath.Join(dir, "models.json")
-	write := func(on bool) error { return buddyWriteAt(path, "codebuddy", on, at) }
+	// the folder of the models.json it lists: WORKBUDDY_CONFIG_DIR's first
+	wb := strings.TrimSpace(at.getenv("WORKBUDDY_CONFIG_DIR"))
+	models := cmp.Or(wb, dir)
+	path := filepath.Join(models, "models.json")
+	// writer is whose models.json it is: WorkBuddy's where it is in
+	// WorkBuddy's folder, WORKBUDDY_CONFIG_DIR or ~/.workbuddy, written as
+	// WorkBuddy's row writes it, so a sync of either row leaves the other's
+	// entries as they are; else CodeBuddy's, with its own key
+	writer := "codebuddy"
+	if wb != "" || at.spell == nil && sameFolder(dir, at.join(".workbuddy")) {
+		writer = "workbuddy"
+	}
+	write := func(on bool) error { return buddyWriteAt(path, writer, on, at) }
+	// entryID is the id one of magpie's models has in models.json, and
+	// refOf the model an id there is: its catalog id, or for WorkBuddy's
+	// list the name buddyIDs gives it as its id
+	idsOf := func() ([]catalog.Model, func(catalog.Model) string) {
+		ms := sharedModels(writer)
+		return ms, buddyIDs(writer, ms, at.base != nil)
+	}
+	entryID := func(ref string) string {
+		ms, id := idsOf()
+		if i := slices.IndexFunc(ms, func(m catalog.Model) bool { return m.ID == ref }); i >= 0 {
+			return id(ms[i])
+		}
+		return ref
+	}
+	refOf := func(v string) string {
+		ms, id := idsOf()
+		if i := slices.IndexFunc(ms, func(m catalog.Model) bool { return id(m) == v }); i >= 0 {
+			return ms[i].ID
+		}
+		return v
+	}
 	settings := filepath.Join(dir, "settings.json")
 	model := func() string { v, _ := edit.GetJSON(settings, "model"); return v }
 	// ours is whether id is one of magpie's models in models.json, by its
@@ -92,17 +131,21 @@ func codebuddyIn(at place) *Agent {
 			return write(false)
 		},
 		Notice: func() string {
-			if Running(`(^|/)(codebuddy|cbc|codebuddy-code)( |$)`) {
-				return noticeCodebuddy.String()
+			var notes []string
+			if writer == "workbuddy" {
+				notes = append(notes, noticeCodebuddyShared.String())
 			}
-			return ""
+			if Running(`(^|/)(codebuddy|cbc|codebuddy-code)( |$)`) {
+				notes = append(notes, noticeCodebuddy.String())
+			}
+			return strings.Join(notes, " ")
 		},
 		Fields: []Field{{
 			Key: "model", Label: "model",
 			Get: func() string {
 				m := model()
 				if m != "" && ours(m) {
-					return magpieID + "/" + strings.TrimPrefix(m, codebuddyLocal)
+					return magpieID + "/" + refOf(strings.TrimPrefix(m, codebuddyLocal))
 				}
 				return m
 			},
@@ -111,7 +154,7 @@ func codebuddyIn(at place) *Agent {
 					if err := write(true); err != nil {
 						return err
 					}
-					return edit.SetJSON(settings, edit.KV{Path: "model", Value: ref})
+					return edit.SetJSON(settings, edit.KV{Path: "model", Value: entryID(ref)})
 				}
 				// one of CodeBuddy's own: the model alone moves, magpie's stay
 				// in /model beside it (joined), as a pick there leaves them
@@ -144,5 +187,6 @@ const codebuddyLocal = "custom-local:"
 
 // what codebuddy says after a change (notice.go)
 var (
-	noticeCodebuddy = newNotice("CodeBuddy Code reads its model when a session starts — restart open codebuddy sessions, or run /clear in them, to use this.")
+	noticeCodebuddy       = newNotice("CodeBuddy Code reads its model when a session starts — restart open codebuddy sessions, or run /clear in them, to use this.")
+	noticeCodebuddyShared = newNotice("CodeBuddy lists the models in WorkBuddy's models.json here, so it is on magpie exactly while WorkBuddy is.")
 )

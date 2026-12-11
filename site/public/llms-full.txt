@@ -4931,7 +4931,7 @@ In the CLI, the model a session starts on is `settings.json`'s `model`: one of m
 
 ## CodeBuddy IDE
 
-CodeBuddy.app (codebuddy.ai) and CodeBuddy CN.app (codebuddy.cn) read the same models.json. CodeBuddy CN 5.0.0 takes `WORKBUDDY_CONFIG_DIR` before `CODEBUDDY_CONFIG_DIR`, then `~/.codebuddy`. They watch the file, sync their model list when it changes, and list magpie's models in the IDE's own model picker. The IDE needs no CLI; with only the IDE installed, magpie still shows the CodeBuddy row. The IDE doesn't read settings.json's `model`, so the model is picked in the IDE.
+CodeBuddy.app (codebuddy.ai) and CodeBuddy CN.app (codebuddy.cn) read the same models.json. CodeBuddy CN 5.0.0 takes `WORKBUDDY_CONFIG_DIR` before `CODEBUDDY_CONFIG_DIR`, then `~/.codebuddy`. They watch the file, sync their model list when it changes, and list magpie's models in the IDE's own model picker. The IDE needs no CLI; with only the IDE installed, magpie still shows the CodeBuddy row. The IDE doesn't read settings.json's `model`, so the model is picked in the IDE. With `WORKBUDDY_CONFIG_DIR` set, CodeBuddy and WorkBuddy read one models.json, so magpie writes it once for both: they are on magpie together, and turning either off takes magpie's models out for both.
 
 ## Your own models
 

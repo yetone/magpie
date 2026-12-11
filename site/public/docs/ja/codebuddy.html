@@ -203,7 +203,7 @@ magpie codebuddy            # 現在の設定を表示</pre></div>
     <h2 id="cli"><a class="anchor" href="#cli">CodeBuddy Code</a></h2>
     <p>CLI では、セッション開始時のモデルは <code>settings.json</code> の <code>model</code> です。models.json の magpie のモデル id でも、CodeBuddy 自身のモデルでも構いません。magpie はキーで CodeBuddy のリクエストを見分けるので、使用量は CodeBuddy として記録されます。</p>
     <h2 id="ide"><a class="anchor" href="#ide">CodeBuddy IDE</a></h2>
-    <p>CodeBuddy.app（codebuddy.ai）と CodeBuddy CN.app（codebuddy.cn）は同じ models.json を読みます。CodeBuddy CN 5.0.0 は <code>WORKBUDDY_CONFIG_DIR</code>、次に <code>CODEBUDDY_CONFIG_DIR</code>、最後に <code>~/.codebuddy</code> の順に読みます。ファイルを監視して変更時にモデル一覧を同期し、magpie のモデルを IDE のモデル選択に並べます。IDE に CLI は要らず、IDE だけでも magpie に CodeBuddy の行が出ます。IDE は settings.json の <code>model</code> は読まないので、モデルは IDE で選びます。</p>
+    <p>CodeBuddy.app（codebuddy.ai）と CodeBuddy CN.app（codebuddy.cn）は同じ models.json を読みます。CodeBuddy CN 5.0.0 は <code>WORKBUDDY_CONFIG_DIR</code>、次に <code>CODEBUDDY_CONFIG_DIR</code>、最後に <code>~/.codebuddy</code> の順に読みます。ファイルを監視して変更時にモデル一覧を同期し、magpie のモデルを IDE のモデル選択に並べます。IDE に CLI は要らず、IDE だけでも magpie に CodeBuddy の行が出ます。IDE は settings.json の <code>model</code> は読まないので、モデルは IDE で選びます。<code>WORKBUDDY_CONFIG_DIR</code> を設定していると CodeBuddy と WorkBuddy は同じ models.json を読むため、magpie は両方のために一つだけ書きます。両方が一緒に magpie に接続され、どちらかを切断すると両方から magpie のモデルが外れます。</p>
     <h2 id="own"><a class="anchor" href="#own">自分のモデル</a></h2>
     <p>models.json に自分で追加したモデルはそのまま残り、magpie は自分のモデルだけを元の位置で更新します。CodeBuddy で無効にした magpie のモデルは無効のまま、設定した既定の思考レベルもモデルが対応している限り保たれます。ファイルに <code>availableModels</code>（表示するモデル）があれば magpie のモデルが加えられ、ほかの項目はそのままです。</p>
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL</a></h2>

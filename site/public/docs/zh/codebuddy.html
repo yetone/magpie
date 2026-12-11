@@ -203,7 +203,7 @@ magpie codebuddy            # 查看当前设置</pre></div>
     <h2 id="cli"><a class="anchor" href="#cli">CodeBuddy Code</a></h2>
     <p>命令行里，会话开始时用的模型是 <code>settings.json</code> 的 <code>model</code>：可以是 models.json 里 magpie 的一个模型 id，也可以是 CodeBuddy 自带的模型。CodeBuddy 的请求都带着它自己的 User-Agent，magpie 靠 Key 认出它，所以用量页里记在 CodeBuddy 名下。</p>
     <h2 id="ide"><a class="anchor" href="#ide">CodeBuddy IDE</a></h2>
-    <p>CodeBuddy.app（codebuddy.ai）和 CodeBuddy CN.app（codebuddy.cn）读取同一个 models.json。CodeBuddy CN 5.0.0 优先读 <code>WORKBUDDY_CONFIG_DIR</code>，其次 <code>CODEBUDDY_CONFIG_DIR</code>，最后是 <code>~/.codebuddy</code>。它们监视这个文件，文件一改就同步模型列表，magpie 的模型出现在 IDE 自己的模型选择器里。IDE 不需要装 CLI；只装了 IDE 时，magpie 照样显示 CodeBuddy 这一行。IDE 不读 settings.json 的 <code>model</code>，模型在 IDE 里选。</p>
+    <p>CodeBuddy.app（codebuddy.ai）和 CodeBuddy CN.app（codebuddy.cn）读取同一个 models.json。CodeBuddy CN 5.0.0 优先读 <code>WORKBUDDY_CONFIG_DIR</code>，其次 <code>CODEBUDDY_CONFIG_DIR</code>，最后是 <code>~/.codebuddy</code>。它们监视这个文件，文件一改就同步模型列表，magpie 的模型出现在 IDE 自己的模型选择器里。IDE 不需要装 CLI；只装了 IDE 时，magpie 照样显示 CodeBuddy 这一行。IDE 不读 settings.json 的 <code>model</code>，模型在 IDE 里选。设了 <code>WORKBUDDY_CONFIG_DIR</code> 时，CodeBuddy 和 WorkBuddy 读同一个 models.json，magpie 为两者只写一份：两者一起接入 magpie，断开其中一个，两边的 magpie 模型都会移除。</p>
     <h2 id="own"><a class="anchor" href="#own">你自己的模型</a></h2>
     <p>models.json 里你自己加的模型原样保留，magpie 只更新它自己的那些，并放回原来的位置。你在 CodeBuddy 里停用的 magpie 模型保持停用；你给某个模型设的默认思考强度，只要模型还支持，就不会被改回去。如果文件里有 <code>availableModels</code>（要显示的模型列表），magpie 的模型会加进去，你列的其他模型不动。</p>
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL</a></h2>
