@@ -53,10 +53,10 @@ import (
 
 // hanakoProbe gives up quickly, as OpenHanako's own liveness probe does:
 // a server that doesn't answer at once isn't running.
-var hanakoProbe = &http.Client{Timeout: 1500 * time.Millisecond}
+var hanakoProbe = &http.Client{Timeout: 1500 * time.Millisecond, Transport: liveTransport(nil)}
 
 // hanakoClient waits longer: a provider change reloads every model.
-var hanakoClient = &http.Client{Timeout: 15 * time.Second}
+var hanakoClient = &http.Client{Timeout: 15 * time.Second, Transport: liveTransport(nil)}
 
 func hanakoHome(home string) string {
 	dir := appdir.Getenv("HANA_HOME")

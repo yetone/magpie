@@ -506,7 +506,7 @@ func memConnect(dir string) *memClient {
 		}
 		base = strings.TrimRight(u, "/")
 	}
-	c := &memClient{http: &http.Client{}, base: base}
+	c := &memClient{http: &http.Client{Transport: liveTransport(nil)}, base: base}
 	ctx, cancel := context.WithTimeout(context.Background(), memProbe)
 	defer cancel()
 	if _, err := c.do(ctx, "GET", "/remote-llm/status", nil); err != nil {

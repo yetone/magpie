@@ -240,11 +240,21 @@ func cursorLocalWired() bool { return isFile(cursorLocalMark()) }
 // so tests set nothing outside their folder.
 var cursorLocalUserEnv = setUserEnv
 
+// cursorLocalSetEnv is cursorLocalUserEnv, but for the disconnect
+// preview's process: the user's own session (launchd's, the registry's)
+// isn't in its copy, so it is left as it is (disconnectDryRun).
+func cursorLocalSetEnv(env map[string]string) error {
+	if disconnectDryRun.Load() {
+		return nil
+	}
+	return cursorLocalUserEnv(env)
+}
+
 // cursorLocalOn sets the variables for the gateway, and notes it; off
 // clears them.
 func cursorLocalOn(on bool) error {
 	if !on {
-		if err := cursorLocalUserEnv(nil); err != nil {
+		if err := cursorLocalSetEnv(nil); err != nil {
 			return err
 		}
 		if err := os.Remove(cursorLocalMark()); err != nil && !os.IsNotExist(err) {
@@ -253,7 +263,7 @@ func cursorLocalOn(on bool) error {
 		return nil
 	}
 	env := cursorLocalEnv(gateway.URL())
-	if err := cursorLocalUserEnv(env); err != nil {
+	if err := cursorLocalSetEnv(env); err != nil {
 		return err
 	}
 	var b strings.Builder

@@ -105,7 +105,7 @@ func TestElapsed(t *testing.T) {
 func TestDryRunKnowsTheAskersProviders(t *testing.T) {
 	t.Cleanup(func() {
 		dryProviders = nil
-		disconnectDryRun = false
+		disconnectDryRun.Store(false)
 	})
 	if isMagpie("elsewhere/gpt-x") {
 		t.Fatal("an unknown provider's model is magpie's")

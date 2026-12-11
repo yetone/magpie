@@ -115,10 +115,10 @@ func shelleyCall(method, path string, body, out any) error {
 func shelleySend(sock, method, path string, body any) ([]byte, error) {
 	c := &http.Client{
 		Timeout: 3 * time.Second,
-		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		Transport: liveTransport(&http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sock)
-		}},
+		}}),
 	}
 	defer c.CloseIdleConnections()
 	var rd io.Reader

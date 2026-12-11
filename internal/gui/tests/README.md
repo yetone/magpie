@@ -148,6 +148,15 @@ Code and Grok Build, failed-read retry, a superseding agent click, navigation
 away and reduced motion. `MAGPIE_ASSETS` selects older assets for the failing
 regression comparison; `ARTIFACT_DIR` retains Chinese desktop screenshots.
 
+`agent-details-no-drift.test.cjs` opens and closes Nowledge Mem's Details
+three times (windy on Discord: each click said Mem was switched off outside
+magpie). Nothing that writes an agent's config is sent, the row stays
+connected through the next drift read, and a switch made in Mem itself is
+still told on the one after. The backend's half, the preview never reaching
+a running agent, is `TestPreviewLeavesARunningMem` in internal/agent. Every
+language, 1180px and 560px, Chromium and WebKit, with Playwright's clock;
+`BROWSER` and `LANGS` narrow a run, `MAGPIE_ASSETS` selects older assets.
+
 `modal-backdrop.test.cjs` checks the modal's computed backdrop filter using
 the real stylesheet and platform marker: Windows desktop windows and panels
 keep the dimming veil without filtering, while browser pages, macOS and Linux

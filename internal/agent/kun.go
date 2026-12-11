@@ -542,7 +542,7 @@ func kunAt(dir string) *kunClient {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !kunLoopback(u.Hostname()) {
 		return nil
 	}
-	return &kunClient{http: &http.Client{}, base: strings.TrimRight(d.BaseURL, "/"), token: d.Token}
+	return &kunClient{http: &http.Client{Transport: liveTransport(nil)}, base: strings.TrimRight(d.BaseURL, "/"), token: d.Token}
 }
 
 // kunLoopback says h names this computer: the runtime's token goes

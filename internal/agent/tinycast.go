@@ -436,6 +436,11 @@ func tinycastPart(plist string) string {
 // takes the key out), and unpick takes its default model pick out with
 // it. Nothing is written when nothing changes.
 var tinycastWrite = func(was tinycastPrefs, list []byte, unpick bool) error {
+	// defaults writes the user's own domain whatever HOME says, so the
+	// disconnect preview's copy would be the real one (disconnectDryRun)
+	if disconnectDryRun.Load() {
+		return errPreviewLive
+	}
 	if testing.Testing() {
 		return errors.New("Tinycast's defaults are isolated in tests")
 	}

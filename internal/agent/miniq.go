@@ -83,6 +83,9 @@ const miniqProtocol = "chat_completions"
 // ok false with no error is no daemon to ask (none running, or a
 // daemon.json a daemon that didn't exit cleanly left behind).
 func miniqRPC(dir, method string, params any) (res gjson.Result, ok bool, err error) {
+	if disconnectDryRun.Load() {
+		return res, false, nil // the preview's copy has no daemon of its own
+	}
 	b, err := os.ReadFile(filepath.Join(dir, "daemon.json"))
 	if err != nil {
 		return res, false, nil

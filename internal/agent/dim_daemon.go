@@ -97,6 +97,9 @@ func dimCode(err error) string {
 // dimConnect is a greeted connection, closed after a minute at most
 // whatever it waits on.
 func dimConnect(dir string, start bool) (*dimConn, error) {
+	if disconnectDryRun.Load() {
+		return nil, fmt.Errorf("%w: %w", errDimAway, errPreviewLive)
+	}
 	rw, err := dimOpen(dir, start)
 	if err != nil {
 		return nil, err

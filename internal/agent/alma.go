@@ -62,7 +62,7 @@ var almaAPI = func() string {
 
 // almaClient gives up quickly: a local app that doesn't answer at once isn't
 // running, or is stuck.
-var almaClient = &http.Client{Timeout: 1500 * time.Millisecond}
+var almaClient = &http.Client{Timeout: 1500 * time.Millisecond, Transport: liveTransport(nil)}
 
 // errAlmaDown is Alma not answering.
 var errAlmaDown = errors.New("Alma isn't running — open Alma and try again")

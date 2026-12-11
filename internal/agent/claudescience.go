@@ -187,6 +187,11 @@ func scienceHere() *scienceHost {
 		id:  ScienceID,
 		bin: func() string { return scienceBin() },
 		run: func(bin, gw string, args ...string) ([]byte, error) {
+			// its CLI reaches the daemon running on this machine, which
+			// the preview's copy doesn't hold (disconnectDryRun)
+			if disconnectDryRun.Load() {
+				return nil, errPreviewLive
+			}
 			var env []string
 			if len(args) > 0 && args[0] == "serve" {
 				env = scienceEnv(gw)

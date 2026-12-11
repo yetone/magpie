@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	syncatomic "sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/agentenv"
@@ -42,14 +44,53 @@ const (
 // magpie that asked for the preview has on.
 var dryProviders map[string]bool
 
-// disconnectDryRun is confined to the preview subprocess. Its temporary
-// HOME isolates files, but not a running agent reached through its CLI.
-var disconnectDryRun bool
+// disconnectDryRun is set in the preview's process alone. Its temporary
+// home keeps the dry run's files apart, but not a running agent: one is
+// reached where it listens, and an address outside home (Nowledge Mem's
+// NMEM_API_URL) is left out of the copy's environment, so the agent's own
+// default is asked, which is the real one. Each Details on the Agents page
+// asks for a preview, and each one took magpie out of the user's running
+// Nowledge Mem, which then read as switched off outside magpie (windy on
+// Discord). So in the dry run nothing reaches a running agent
+// (liveTransport, and each agent's socket or RPC): it disconnects as
+// though none ran, on the copy's files.
+var disconnectDryRun syncatomic.Bool
+
+// errPreviewLive is a running agent asked from the preview's process.
+var errPreviewLive = errors.New("a disconnect preview reaches no running agent")
+
+// liveTransport is the transport of a client that reaches a running agent:
+// next (the default one when nil), but in the preview's process no request
+// is sent.
+func liveTransport(next http.RoundTripper) http.RoundTripper { return previewGuard{next} }
+
+type previewGuard struct{ next http.RoundTripper }
+
+func (g previewGuard) RoundTrip(r *http.Request) (*http.Response, error) {
+	if disconnectDryRun.Load() {
+		if r.Body != nil {
+			r.Body.Close()
+		}
+		return nil, errPreviewLive
+	}
+	if g.next == nil {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return g.next.RoundTrip(r)
+}
+
+// CloseIdleConnections lets go of next's idle connections, as
+// http.Client's does of a transport's own.
+func (g previewGuard) CloseIdleConnections() {
+	if c, ok := g.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
 
 // DryRun disconnects an agent in the process DisconnectPreview starts, on
 // the copy under its temporary home.
 func DryRun(id string) error {
-	disconnectDryRun = true
+	disconnectDryRun.Store(true)
 	if p := os.Getenv(dryProvidersVar); p != "" {
 		b, err := os.ReadFile(p)
 		if err != nil {
