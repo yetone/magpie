@@ -2108,15 +2108,37 @@ async function gatewayRequest(p, signal) {
 // winning, as in OpenCode, unless the user picked one of them for it
 // (prefer): a plugin of their own beside a third party's that signs in to
 // the same provider id is then theirs to choose, not the list's order.
+// One rule comes before the order: a third party's package never takes a
+// provider id from a community plugin (@magpie-community/, reviewed in
+// the plugins repo) by being added after it. Every plugin of one id reads
+// the same sign-ins (plugin-auth.json, by id), so the one added last was
+// handed the community plugin's accounts, and three unreviewed CodeArts
+// plugins took codearts from ours this way, each signing its accounts out
+// on the WAF's 403 网络繁忙 (EKvan on Discord, plugins#2334). The user's
+// own folder still takes it by order, and their pick (prefer) by Use for.
 function auths() {
   const m = new Map()
-  for (const h of hooks) if (h.hooks.auth?.provider) m.set(h.hooks.auth.provider, { spec: h.spec, target: h.target, auth: h.hooks.auth })
+  for (const h of hooks) {
+    const id = h.hooks.auth?.provider
+    if (!id) continue
+    const held = m.get(id)
+    if (held && communitySpec(held.spec) && !communitySpec(h.spec) && !folderSpec(h.spec)) continue
+    m.set(id, { spec: h.spec, target: h.target, auth: h.hooks.auth })
+  }
   for (const h of hooks) {
     const id = h.hooks.auth?.provider
     if (id && prefer[id] === h.spec) m.set(id, { spec: h.spec, target: h.target, auth: h.hooks.auth })
   }
   return m
 }
+
+// communitySpec is whether spec is one of magpie-community/plugins'
+// packages, as plugin.Official has it.
+const communitySpec = (spec) => String(spec).startsWith("@magpie-community/")
+
+// folderSpec is whether spec names a file or folder rather than a
+// package, as plugin.IsPath has it: the user's own plugin.
+const folderSpec = (spec) => /^(file:\/\/|\.|\/|\\|[A-Za-z]:[\\/])/.test(String(spec))
 
 // signsIn are the provider ids the plugin spec's auth hooks name.
 const signsIn = (spec) => [...new Set(hooks.filter((h) => h.spec === spec && h.hooks.auth?.provider).map((h) => h.hooks.auth.provider))]

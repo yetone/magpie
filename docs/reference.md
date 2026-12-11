@@ -1553,7 +1553,9 @@ the providers they sign in to are in Add provider → From plugins.
 
 Sometimes two installed plugins sign in to the same provider id, for
 example a third-party plugin and your own copy of it. One of them serves
-that id: the one you picked, or else the one added last. Both plugins stay
+that id: the one you picked, or else the one added last, except that a
+third-party package added after a community plugin (`@magpie-community/`)
+doesn't take the id from it. Both plugins stay
 listed, and each row in Plugins › Installed says which one serves the
 provider. The other row has **Use for <provider>**, which switches the
 provider to it. `magpie plugin` prints the same thing, and

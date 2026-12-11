@@ -11532,7 +11532,7 @@ async (input, options) => hooks
 // hooks:   { config?, auth?, provider?, "chat.headers"? }
 ```
 
-A plugin may return more than one provider by exporting more than one function. Each one’s hooks are separate. When two plugins have an `auth` hook for the same provider, the one loaded last wins, as in OpenCode.
+A plugin may return more than one provider by exporting more than one function. Each one’s hooks are separate. When two plugins have an `auth` hook for the same provider, the one loaded last wins, as in OpenCode, except that a third-party package never takes a provider from a community plugin (`@magpie-community/`) by being added after it.
 
 ### magpie’s fields in package.json
 
@@ -12039,7 +12039,7 @@ The hooks magpie calls are `config`, `auth` (its methods, `loader`, `usage`, `re
 - Agents name a plugin’s model as `<id>/<model>`, where the id is the plugin’s `auth.provider`.
 - When the id is taken in magpie, by a built-in subscription, a preset (`google`, `openai`, `anthropic`, …) or `magpie` itself, the plugin’s provider is named `<id>-plugin`. Pick an id that is only yours.
 - The community’s plugins for magpie’s deprecated built-in subscriptions are the exception. They use the built-in’s id (`cursor`, `zed`, …) and take it over once the user moves onto the plugin, so agents keep working unchanged.
-- When two installed plugins sign in to the same id, such as a published plugin and your own copy of it, one of them serves it: the one picked for it, otherwise the one added last. Both stay in Plugins → Installed, and each row says which one serves the provider. Use for … on the other row, or `magpie plugin use <name> <id>`, makes the pick.
+- When two installed plugins sign in to the same id, such as a published plugin and your own copy of it, one of them serves it: the one picked for it, otherwise the one added last, though a third-party package added after a community plugin doesn’t take the id from it. Both stay in Plugins → Installed, and each row says which one serves the provider. Use for … on the other row, or `magpie plugin use <name> <id>`, makes the pick.
 
 ## Testing
 

@@ -74,7 +74,9 @@ type List struct {
 	// Prefer is the plugin the user picked for a provider id more than
 	// one plugin signs in to (a plugin of their own beside a third
 	// party's): provider id → that plugin's spec. Without it the last of
-	// them in Plugins serves the id, as in OpenCode.
+	// them in Plugins serves the id, as in OpenCode, except that a third
+	// party's package never takes one from a community plugin (auths in
+	// host.js).
 	Prefer map[string]string `json:"prefer,omitempty"`
 }
 

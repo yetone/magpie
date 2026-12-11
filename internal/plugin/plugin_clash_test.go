@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -186,4 +187,84 @@ func TestKeepUnloadedLeavesAServedID(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keepUnloaded = %+v, want %+v", got, want)
 	}
+}
+
+// A third party's package added after a community plugin that signs in to
+// the same provider id doesn't take it: every plugin of the id reads the
+// same sign-ins, and EKvan's CodeArts accounts were served by an
+// unreviewed plugin added after ours, which signed them out on every 403
+// (plugins#2334). The user's pick still hands it over, and a folder of
+// their own added after it takes it by order, as before.
+func TestCommunityPluginKeepsItsProviderFromAThirdParty(t *testing.T) {
+	sandbox(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	src, err := os.ReadFile("testdata/fake/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		ours   = "@magpie-community/opencode-fakeco-auth@latest"
+		theirs = "magpie-fakeco@latest"
+	)
+	mine := filepath.Join(t.TempDir(), "mine", "index.js")
+	put := func(f, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, spec := range []string{ours, theirs} {
+		put(filepath.Join(Target(spec), "package.json"), `{"name":"`+Name(spec)+`","version":"1.0.0","main":"index.js"}`)
+		put(filepath.Join(Target(spec), "index.js"), string(src))
+	}
+	put(mine, string(src))
+	served := func(want string) {
+		t.Helper()
+		ps, err := Providers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var specs []string
+		for _, p := range ps {
+			if p.ID == "fakeco" {
+				specs = append(specs, p.Spec)
+			}
+		}
+		if !reflect.DeepEqual(specs, []string{want}) {
+			t.Fatalf("fakeco is served by %v, want just %s", specs, want)
+		}
+	}
+
+	// ours first, theirs added after it: ours keeps fakeco, and theirs
+	// says so on its row
+	writeList(t, `{"plugins":[{"spec":"`+ours+`"},{"spec":"`+theirs+`"}]}`)
+	Restart()
+	served(ours)
+	ls, err := Plugins(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]Clash{
+		ours:   {{ID: "fakeco", By: ours, With: []string{theirs}}},
+		theirs: {{ID: "fakeco", By: ours, With: []string{ours}}},
+	}
+	if c := Clashes(ls); !reflect.DeepEqual(c, want) {
+		t.Fatalf("Clashes = %+v, want %+v", c, want)
+	}
+
+	// picked for it, theirs serves it
+	if err := Prefer(theirs, "fakeco"); err != nil {
+		t.Fatal(err)
+	}
+	served(theirs)
+
+	// with no pick, the user's own folder added after ours takes it, as
+	// the last of them
+	writeList(t, `{"plugins":[{"spec":"`+theirs+`"},{"spec":"`+ours+`"},{"spec":`+strconv.Quote(mine)+`}]}`)
+	Restart()
+	served(mine)
 }
