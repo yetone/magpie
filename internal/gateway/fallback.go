@@ -5417,7 +5417,27 @@ func errorCode(raw json.RawMessage) string {
 	if c, ok := e.Code.(string); ok && c != "" {
 		return c
 	}
+	if c := errorCodeText(e.Code); len(c) > 3 {
+		// a vendor's own number, no HTTP status: SenseTime's 100041
+		// (#7050), which its type alone (invalid_request_error) doesn't
+		// tell from any other 400
+		return c
+	}
 	return e.Type
+}
+
+// errorCodeText is an error's code as text: a string as it is, a whole number
+// in decimal (SenseTime's "code":100041), "" for anything else.
+func errorCodeText(code any) string {
+	switch c := code.(type) {
+	case string:
+		return c
+	case float64:
+		if c == math.Trunc(c) && math.Abs(c) < 1e15 {
+			return strconv.FormatInt(int64(c), 10)
+		}
+	}
+	return ""
 }
 
 // policyCode is an error code that names the vendor's usage policy:
@@ -5497,6 +5517,8 @@ func policyRefusal(raw []byte) (string, bool) {
 		return note(c)
 	case strings.TrimSpace(msg) == highRiskRefusal:
 		return note("high risk")
+	case errorCodeText(code) == senseTimeRefusedCode && senseTimeRefusedWords.MatchString(msg):
+		return note(senseTimeRefusedCode)
 	}
 	if m := magpieRefusedLine.FindStringSubmatch(msg); m != nil {
 		// another magpie's refusal (a remote magpie a provider points
@@ -5542,6 +5564,24 @@ func nimScreened(raw []byte) (string, bool) {
 	}
 	return "", false
 }
+
+// senseTimeRefusedCode is the code SenseTime's content safety check
+// refuses a request's input or reply with, in an HTTP 400, at Raccoon
+// (商汤小浣熊) and SenseNova: {"error":{"code":100041,"message":
+// "Inappropriate input/output rejected for security reasons","param":null,
+// "type":"invalid_request_error"}} (#7050, Morphone0429; QingLong-C again
+// on 0.1.4656 through ZCode). The same request sent again was answered:
+// it is the request's content, not the account, so the group's next
+// member is asked and nobody rests. Read only from the error object's own
+// code, a number there, and only with senseTimeRefusedWords in its own
+// message: another vendor's 100041, or a 400 that quotes the words, is
+// not one.
+const senseTimeRefusedCode = "100041"
+
+// senseTimeRefusedWords are SenseTime's words beside senseTimeRefusedCode,
+// in the message as the vendor said it or as magpie keeps it, the
+// provider's name before it ("商汤小浣熊: Inappropriate input/output …").
+var senseTimeRefusedWords = lazyre.New(`(?i)\binappropriate input/output\b`)
 
 // highRiskRefusal is an error's whole message that is a refusal with no
 // code beside it (#2400, Jichao: what the agent showed, the vendor not
