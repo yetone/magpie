@@ -174,6 +174,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  test(engine + ": an editor closed before its balance hint comes in throws nothing", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const context = await browser.newContext({ viewport: { width: 900, height: 760 }, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const serve = server([]);
+    // balfound.js held back until the editor is closed, as a slow machine's
+    // first open does
+    let release;
+    const held = new Promise((r) => { release = r; });
+    let asked = false;
+    await page.route("**/*", async (route) => {
+      if (new URL(route.request().url()).pathname === "/balfound.js") { asked = true; await held; }
+      return serve(route);
+    });
+    t.after(() => browser.close());
+    await page.goto("http://magpie.test/?view=providers");
+    await page.locator(".row.provider", { hasText: "Relay" }).click();
+    await page.locator(".editor .bal-fix").waitFor({ state: "attached" });
+    for (let i = 0; !asked && i < 250; i++) await new Promise((r) => setTimeout(r, 20));
+    assert(asked, "the editor asks for balfound.js");
+    // Esc, as a reader closes it
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => draft === null);
+    release();
+    await page.waitForFunction(() => typeof window.balanceFix === "function");
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+    assert.deepEqual(errors, []);
+  });
+
   test(engine + ": a token on a new custom provider with no Balance URL is pointed at /api/user/self", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     const context = await browser.newContext({ viewport: { width: 900, height: 760 }, reducedMotion: "reduce" });

@@ -67,6 +67,9 @@ window.balFoundShow = function (r) {
 window.balanceFix = function (p, box) {
   const origin = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin : ""; } catch { return ""; } };
   box.refresh = () => {
+    // this file comes in after the editor is drawn: closed by then, the
+    // editor's draft is gone and its box is nobody's
+    if (!draft || !box.isConnected) return;
     box.replaceChildren();
     box.className = "bal-fix";
     const tok = !!draft.balanceToken || (!!p?.balanceToken?.set && !draft.clearBalanceToken);
