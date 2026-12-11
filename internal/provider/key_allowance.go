@@ -154,7 +154,8 @@ func accountPlanWindows(ctx context.Context, q Provider) (keyReading, error) {
 		}
 		c = qianwenPlanQuota(q.Via(ctx), q)
 	case "qianfan":
-		if !QianfanSignedIn(q.ID) {
+		// the key's own account's sign-in, else the provider's
+		if _, _, ok := qianfanSessionOf(q); !ok {
 			return keyReading{}, nil
 		}
 		c = qianfanPlanQuota(q.Via(ctx), q)
@@ -381,7 +382,10 @@ func keyCardTag(p Provider) string {
 		case "qianwen":
 			return keyTag("qianwen", p.ID)
 		case "qianfan":
-			return keyTag("qianfan", p.ID)
+			// the sign-in it is read with: its own account's, if it has
+			// one (qianfanPlanQuotas)
+			entry, _, _ := qianfanSessionOf(p)
+			return qianfanCardTag(entry)
 		}
 	}
 	if _, ok := planQuotaSourceOf(p); ok && !sub2APIKeyLimits(p) {

@@ -105,3 +105,94 @@ func TestQianfanSignInRoutes(t *testing.T) {
 		t.Fatalf("after signing out: %+v", got)
 	}
 }
+
+// A key can carry the console sign-in of its own Baidu account (enocxzlw
+// on X): its row tells it, and whether Baidu ended it, never the cookie;
+// signing out with the key's ref forgets that one alone, a signout with no
+// body the provider's alone; a paste for a key the provider hasn't, or
+// one the console can't be asked with, keeps nothing.
+func TestQianfanKeySignInRoutes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{ID: "baidu-qianfan", Name: "Baidu Qianfan", Key: "bce-v3/k1",
+		Keys: []provider.KeyAccount{{Name: "Two", Key: "bce-v3/k2"}, {Name: "Three", Key: "bce-v3/k3"}},
+		Chat: "https://qianfan.baidubce.com/v2/tokenplan/personal"}); err != nil {
+		t.Fatal(err)
+	}
+	k2, k3 := provider.KeyID("bce-v3/k2"), provider.KeyID("bce-v3/k3")
+	auth := filepath.Join(filepath.Dir(provider.Path()), "qianfan-auth.json")
+	if err := os.WriteFile(auth, []byte(`{"baidu-qianfan":{"cookie":"BDUSS=p"},"baidu-qianfan#`+k2+`":{"cookie":"BDUSS=two"},`+
+		`"baidu-qianfan#`+k3+`":{"cookie":"BDUSS=three","ended":"2026-11-16T00:00:00Z"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	providerRoutes(mux, nil)
+	type row struct {
+		ID      string
+		Qianfan *struct{ Ended bool }
+	}
+	rows := func() (map[string]row, bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/providers", nil))
+		if strings.Contains(w.Body.String(), "BDUSS") {
+			t.Fatal("a cookie reached the page")
+		}
+		var got struct {
+			Providers []struct {
+				ID          string
+				KeyList     []row
+				QianfanPlan *struct{ SignedIn bool }
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]row{}
+		for _, p := range got.Providers {
+			if p.ID != "baidu-qianfan" {
+				continue
+			}
+			for _, k := range p.KeyList {
+				out[k.ID] = k
+			}
+			return out, p.QianfanPlan != nil && p.QianfanPlan.SignedIn
+		}
+		t.Fatal("no provider")
+		return nil, false
+	}
+	got, signedIn := rows()
+	if !signedIn || got[provider.KeyID("bce-v3/k1")].Qianfan != nil || got[k2].Qianfan == nil || got[k2].Qianfan.Ended ||
+		got[k3].Qianfan == nil || !got[k3].Qianfan.Ended {
+		t.Fatalf("rows: %+v", got)
+	}
+	post := func(path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/qianfan/baidu-qianfan/"+path, strings.NewReader(body))
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	if w := post("session", `{"ref":"nobody","text":"BDUSS=y"}`); w.Code == 200 {
+		t.Fatal("a key the provider hasn't took a sign-in")
+	}
+	if w := post("session", `{"ref":"`+provider.KeyID("bce-v3/k1")+`","text":"hello"}`); w.Code == 200 {
+		t.Fatal("a paste with no cookie was taken")
+	}
+	if got, _ := rows(); got[provider.KeyID("bce-v3/k1")].Qianfan != nil {
+		t.Fatal("a refused paste was kept")
+	}
+	if w := post("signout", `{"ref":"`+k2+`"}`); w.Code != 200 {
+		t.Fatalf("key signout: %d %s", w.Code, w.Body)
+	}
+	if got, signedIn := rows(); got[k2].Qianfan != nil || got[k3].Qianfan == nil || !signedIn {
+		t.Fatalf("after the key's signout: %+v %v", got, signedIn)
+	}
+	if w := post("signout", ""); w.Code != 200 {
+		t.Fatalf("signout with no body: %d %s", w.Code, w.Body)
+	}
+	if got, signedIn := rows(); got[k3].Qianfan == nil || signedIn {
+		t.Fatalf("after the provider's signout: %+v %v", got, signedIn)
+	}
+}

@@ -4687,7 +4687,8 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		writeProvidersJSON(rw, providersState())
 	})
 	// Baidu Qianfan's Token Plan Personal: the console session the user
-	// copied from their browser, the provider's own
+	// copied from their browser, the provider's own, or with ref a key's:
+	// the sign-in of the account that key is of (enocxzlw on X)
 	qianfanOf := func(rw http.ResponseWriter, r *http.Request) (*provider.Provider, bool) {
 		p, err := provider.Find(r.PathValue("id"))
 		if err != nil || !provider.QianfanPlan(*p) {
@@ -4701,14 +4702,20 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		if !ok {
 			return
 		}
-		var in struct{ Text string }
+		var in struct{ Text, Ref string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		if err := provider.SaveQianfanPaste(p.Via(ctx), p.ID, in.Text); err != nil {
+		var err error
+		if in.Ref != "" {
+			err = provider.SaveQianfanKeyPaste(p.Via(ctx), p.ID, in.Ref, in.Text)
+		} else {
+			err = provider.SaveQianfanPaste(p.Via(ctx), p.ID, in.Text)
+		}
+		if err != nil {
 			fail(rw, err)
 			return
 		}
@@ -4719,7 +4726,18 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		if !ok {
 			return
 		}
-		if err := provider.SignOutQianfan(p.ID); err != nil {
+		var in struct{ Ref string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil && err != io.EOF {
+			fail(rw, err)
+			return
+		}
+		var err error
+		if in.Ref != "" {
+			err = provider.SignOutQianfanKey(p.ID, in.Ref)
+		} else {
+			err = provider.SignOutQianfan(p.ID)
+		}
+		if err != nil {
 			fail(rw, err)
 			return
 		}

@@ -19,6 +19,14 @@
 // the provider has). Posted to keys/accesskey; the key's plan is read
 // with them, on a card of its own (provider/key_access_key.go). A key
 // without one keeps the provider's.
+//
+// And on Baidu Qianfan's Token Plan Personal (p.qianfanPlan), with more
+// than one key, a fold that takes the Baidu Cloud console sign-in of the
+// key's own account (enocxzlw on X: two accounts' keys in one provider,
+// its one sign-in showing one account's usage), pasted as the provider's
+// is in its Token Plan usage field. Posted to qianfan/{id}/session with
+// the key's ref; its plan is read with it, on a card of its own
+// (provider/qianfan_plan.go). A key without one keeps the provider's.
 window.keyEdit = (row, p, k, name) => {
   if (row.querySelector(".key-value-in")) return;
   const i = input("", t("Paste the key's new value"), "password");
@@ -31,7 +39,8 @@ window.keyEdit = (row, p, k, name) => {
     else renderProviders();
   };
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
-    : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false)) : null;
+    : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false))
+    : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false)) : null;
   i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === "Enter") done(true); else if (ev.key === "Escape") done(false); };
   // focus going into the fold leaves the box open
   i.onblur = (ev) => (adv && adv.contains(ev.relatedTarget)) || done(!!i.value.trim());
@@ -94,6 +103,42 @@ function accessKey(p, k, cancel) {
     const rm = el("button", "text quiet", t("Remove"));
     rm.onclick = () => accountAction("keys/accesskey", { id: p.id, ref: k.id, clear: true }, t("{key}'s plan is read with the provider's access key", { key: who }));
     inner.append(rm);
+  }
+  // as in balanceAuth: a click on the fold keeps the key's box open
+  box.onmousedown = (e) => e.target.closest("input") || e.preventDefault();
+  return box;
+}
+
+function qianfanSignIn(p, k, cancel) {
+  const a = k.qianfan, who = keyShown(k), route = "qianfan/" + encodeURIComponent(p.id);
+  const [box, inner] = advFold({ cls: "key-qianfan", editor: true, open: !!a });
+  if (a && !a.ended) {
+    const rm = el("button", "text quiet", t("Remove"));
+    rm.onclick = () => accountAction(route + "/signout", { ref: k.id }, t("{key}'s plan is read with the provider's console sign-in", { key: who }));
+    inner.append(el("span", "state", t("Signed in to the Baidu Cloud console")), rm);
+  } else {
+    if (a?.ended) inner.append(el("span", "state ended", t("Baidu Cloud ended this sign-in. Bring a new one:")));
+    // dragged to the bookmarks bar, as the provider's own field has it
+    const bm = el("a", "bookmarklet", "magpie · Qianfan");
+    bm.href = p.qianfanPlan.bookmarklet;
+    bm.onclick = (e) => e.preventDefault();
+    const paste = input("", t("This key's account's console sign-in"), "password");
+    paste.setAttribute("aria-label", t("This key's account's console sign-in"));
+    paste.title = t("Sign in to the Baidu Cloud console as the account this key belongs to, run the bookmarklet there and paste what it copied: this key's plan usage is read with it");
+    const save = el("button", "text primary", t("Save"));
+    const go = () => {
+      if (!paste.value.trim()) return paste.focus(NO_SCROLL);
+      save.classList.add("busy");
+      accountAction(route + "/session", { ref: k.id, text: paste.value }, t("{key}'s plan is read with its own console sign-in", { key: who }));
+    };
+    save.onclick = go;
+    paste.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go(); else if (e.key === "Escape") cancel(); };
+    inner.append(bm, paste, save);
+    if (a) {
+      const rm = el("button", "text quiet", t("Remove"));
+      rm.onclick = () => accountAction(route + "/signout", { ref: k.id }, t("{key}'s plan is read with the provider's console sign-in", { key: who }));
+      inner.append(rm);
+    }
   }
   // as in balanceAuth: a click on the fold keeps the key's box open
   box.onmousedown = (e) => e.target.closest("input") || e.preventDefault();

@@ -39,7 +39,13 @@ package provider
 // the browser's developer tools, where the HttpOnly ones are too. magpie
 // asks the console with it before keeping it, and keeps it in
 // qianfan-auth.json beside providers.json, readable by the user alone, one
-// per provider: two can be two Baidu accounts. A cookie the console sets
+// per provider: two can be two Baidu accounts. One provider's keys can be
+// two Baidu accounts too (enocxzlw on X: two accounts' keys in one
+// provider, its one sign-in showing one account's usage): a key can carry
+// its own account's sign-in, kept under "<provider id>#<key id>" beside
+// the provider's, and its plan is read with that, on a card of its own
+// (qianfanAccounts). A key without one keeps the provider's, as every key
+// did before. A cookie the console sets
 // in a reply that read the plan is kept, as the browser keeps it, so a
 // session Baidu renews as it is used stays the one magpie holds. When
 // Baidu ends it the card says so, the sign-in is marked ended (Ended), and
@@ -163,18 +169,59 @@ func saveQianfan(all map[string]qianfanSession) error {
 	return writeFileAtomic(qianfanPath(), b)
 }
 
-// qianfanSignIn is the provider's sign-in, the file read once until it
+// qianfanSignIn is the sign-in kept under entry (a provider's id, or
+// qianfanKeyEntry's for a key's own), the file read once until it
 // changes: a provider list asks it on every poll.
-func qianfanSignIn(id string) (qianfanSession, bool) {
+func qianfanSignIn(entry string) (qianfanSession, bool) {
+	s, ok := qianfanSignIns()[entry]
+	return s, ok && s.Cookie != ""
+}
+
+// qianfanSignIns is every sign-in kept, by entry; nil when the file can't
+// be read.
+func qianfanSignIns() map[string]qianfanSession {
 	all, err := filememo.Read("qianfan-auth", qianfanPath(), func(b []byte) (map[string]qianfanSession, error) {
 		m := map[string]qianfanSession{}
 		return m, json.Unmarshal(b, &m)
 	})
 	if err != nil {
-		return qianfanSession{}, false
+		return nil
 	}
-	s, ok := all[id]
-	return s, ok && s.Cookie != ""
+	return all
+}
+
+// qianfanKeyEntry is where the sign-in of the account key ref (a key's
+// id) belongs to is kept: beside the provider's, under its id and the
+// key's. A provider id has no "#" (Slug).
+func qianfanKeyEntry(id, ref string) string { return id + "#" + strings.ToLower(ref) }
+
+// qianfanOwns reports whether entry is the provider id's sign-in or one
+// of its keys'.
+func qianfanOwns(id, entry string) bool {
+	rest, ok := strings.CutPrefix(entry, id)
+	return ok && (rest == "" || rest[0] == '#')
+}
+
+// qianfanSessionOf is the sign-in p's key in use is read with: the key's
+// own, else the provider's; and the account it is, the first entry (the
+// provider's before its keys') of p's holding the same session. Keys
+// whose own sign-ins are one session are one account, on one card, and
+// noteQianfan keeps them one as the console renews it.
+func qianfanSessionOf(p Provider) (account string, s qianfanSession, ok bool) {
+	all := qianfanSignIns()
+	entry := p.ID
+	if s, ok = all[qianfanKeyEntry(p.ID, keyID(p.Key))]; p.Key != "" && ok && s.Cookie != "" {
+		entry = qianfanKeyEntry(p.ID, keyID(p.Key))
+	} else if s, ok = all[p.ID]; !ok || s.Cookie == "" {
+		return p.ID, qianfanSession{}, false
+	}
+	account = entry
+	for e, o := range all {
+		if e < account && o.Cookie == s.Cookie && qianfanOwns(p.ID, e) {
+			account = e
+		}
+	}
+	return account, s, true
 }
 
 // QianfanSignedIn reports whether magpie has a sign-in for the provider,
@@ -191,15 +238,36 @@ func QianfanEnded(id string) bool {
 	return ok && s.Ended != ""
 }
 
-// noteQianfan records what a read of the console with the provider's
-// cookie said: the session ended, or the cookies its reply set. Nothing is
-// written when the sign-in has changed since (a new paste) or nothing
-// changes.
-func noteQianfan(id, used string, ended bool, set []*http.Cookie) {
+// KeySignInInfo is a key's own sign-in as its row tells it: that it has
+// one (the cookie never goes to the page), and whether the vendor ended it.
+type KeySignInInfo struct {
+	Ended bool `json:"ended,omitempty"`
+}
+
+// qianfanKeyInfo is the key's own console sign-in for its row; nil with
+// none, or on a provider not on the Token Plan Personal.
+func (p Provider) qianfanKeyInfo(key string) *KeySignInInfo {
+	if key == "" || !QianfanPlan(p) {
+		return nil
+	}
+	s, ok := qianfanSignIn(qianfanKeyEntry(p.ID, keyID(key)))
+	if !ok {
+		return nil
+	}
+	return &KeySignInInfo{Ended: s.Ended != ""}
+}
+
+// noteQianfan records what a read of the console with the sign-in kept
+// under entry said, there and wherever the provider keeps the same
+// session (qianfanSessionOf): the session ended, or the cookies its reply
+// set.
+// Nothing is written when the sign-in has changed since (a new paste) or
+// nothing changes.
+func noteQianfan(entry, used string, ended bool, set []*http.Cookie) {
 	qianfanMu.Lock()
 	defer qianfanMu.Unlock()
 	all := loadQianfan()
-	s, ok := all[id]
+	s, ok := all[entry]
 	if !ok || s.Cookie != used {
 		return
 	}
@@ -215,7 +283,13 @@ func noteQianfan(id, used string, ended bool, set []*http.Cookie) {
 	if n == s {
 		return
 	}
-	all[id] = n
+	// the provider's and its keys' that are this session go with it
+	id, _, _ := strings.Cut(entry, "#")
+	for e, o := range all {
+		if o.Cookie == used && qianfanOwns(id, e) {
+			all[e] = n
+		}
+	}
 	_ = saveQianfan(all)
 }
 
@@ -258,12 +332,37 @@ func mergeQianfanCookies(header string, set []*http.Cookie) string {
 	return strings.Join(out, "; ")
 }
 
-// SignOutQianfan forgets the provider's sign-in, and no other's.
-func SignOutQianfan(id string) error {
+// SignOutQianfan forgets the provider's sign-in, and no other's: its
+// keys' own stay.
+func SignOutQianfan(id string) error { return dropQianfan(id) }
+
+// SignOutQianfanKey forgets the own sign-in of the provider's key ref (its
+// id), whose plan is read with the provider's again.
+func SignOutQianfanKey(id, ref string) error {
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	r, ok := p.accountRef(ref)
+	if !ok {
+		return fmt.Errorf("%s has no key %q", p.Name, ref)
+	}
+	err = dropQianfan(qianfanKeyEntry(id, r))
+	forgetKeyAllowances()
+	return err
+}
+
+// dropQianfan forgets the sign-ins kept under entries.
+func dropQianfan(entries ...string) error {
 	qianfanMu.Lock()
 	all := loadQianfan()
-	_, had := all[id]
-	delete(all, id)
+	had := false
+	for _, e := range entries {
+		if _, ok := all[e]; ok {
+			delete(all, e)
+			had = true
+		}
+	}
 	var err error
 	if had {
 		err = saveQianfan(all)
@@ -273,20 +372,76 @@ func SignOutQianfan(id string) error {
 	return err
 }
 
-// forgetQianfan drops the provider's sign-in, when it is removed.
-func forgetQianfan(id string) error { return SignOutQianfan(id) }
+// forgetQianfan drops the provider's sign-in, and its keys', when it is
+// removed.
+func forgetQianfan(id string) error {
+	qianfanMu.Lock()
+	all := loadQianfan()
+	var gone []string
+	for e := range all {
+		if e == id || strings.HasPrefix(e, id+"#") {
+			gone = append(gone, e)
+		}
+	}
+	qianfanMu.Unlock()
+	if len(gone) == 0 {
+		return nil
+	}
+	return dropQianfan(gone...)
+}
 
-// renameQianfan moves the provider's sign-in with it to its new id.
+// forgetQianfanKeys drops the own sign-ins of the provider's keys refs
+// (key ids), when they are removed.
+func forgetQianfanKeys(id string, refs ...string) error {
+	es := make([]string, len(refs))
+	for i, r := range refs {
+		es[i] = qianfanKeyEntry(id, r)
+	}
+	qianfanMu.Lock()
+	all := loadQianfan()
+	has := slices.ContainsFunc(es, func(e string) bool { _, ok := all[e]; return ok })
+	qianfanMu.Unlock()
+	if !has {
+		return nil
+	}
+	return dropQianfan(es...)
+}
+
+// moveQianfanKey moves a key's own sign-in to the key's new id, when its
+// value is replaced (ReplaceKey).
+func moveQianfanKey(id, was, now string) error {
+	qianfanMu.Lock()
+	defer qianfanMu.Unlock()
+	all := loadQianfan()
+	s, ok := all[qianfanKeyEntry(id, was)]
+	if !ok || was == now {
+		return nil
+	}
+	delete(all, qianfanKeyEntry(id, was))
+	all[qianfanKeyEntry(id, now)] = s
+	return saveQianfan(all)
+}
+
+// renameQianfan moves the provider's sign-in, and its keys', with it to
+// its new id.
 func renameQianfan(from, to string) error {
 	qianfanMu.Lock()
 	defer qianfanMu.Unlock()
 	all := loadQianfan()
-	s, ok := all[from]
-	if !ok {
+	var rests []string // the provider's entry (""), its keys' ("#…")
+	for e := range all {
+		if rest, ok := strings.CutPrefix(e, from); ok && (rest == "" || strings.HasPrefix(rest, "#")) {
+			rests = append(rests, rest)
+		}
+	}
+	if len(rests) == 0 {
 		return nil
 	}
-	delete(all, from)
-	all[to] = s
+	for _, rest := range rests {
+		s := all[from+rest]
+		delete(all, from+rest)
+		all[to+rest] = s
+	}
 	return saveQianfan(all)
 }
 
@@ -329,6 +484,33 @@ func qianfanCookie(text string) (string, error) {
 // SaveQianfanPaste keeps the console session the user pasted for the
 // provider id, once the console has taken it.
 func SaveQianfanPaste(ctx context.Context, id, text string) error {
+	return saveQianfanPaste(ctx, id, text)
+}
+
+// SaveQianfanKeyPaste keeps the console session the user pasted as the
+// own sign-in of the provider's key ref (its id), the account
+// the key belongs to, once the console has taken it: that key's plan is
+// read with it, on a card of its own.
+func SaveQianfanKeyPaste(ctx context.Context, id, ref, text string) error {
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	if !QianfanPlan(*p) {
+		return fmt.Errorf("%s isn't on Baidu Qianfan's Token Plan Personal", p.Name)
+	}
+	r, ok := p.accountRef(ref)
+	if !ok {
+		return fmt.Errorf("%s has no key %q", p.Name, ref)
+	}
+	if err := saveQianfanPaste(ctx, qianfanKeyEntry(id, r), text); err != nil {
+		return err
+	}
+	forgetKeyAllowances()
+	return nil
+}
+
+func saveQianfanPaste(ctx context.Context, entry, text string) error {
 	cookie, err := qianfanCookie(text)
 	if err != nil {
 		return err
@@ -343,7 +525,7 @@ func SaveQianfanPaste(ctx context.Context, id, text string) error {
 	}
 	qianfanMu.Lock()
 	all := loadQianfan()
-	all[id] = qianfanSession{Cookie: mergeQianfanCookies(cookie, set)}
+	all[entry] = qianfanSession{Cookie: mergeQianfanCookies(cookie, set)}
 	err = saveQianfan(all)
 	qianfanMu.Unlock()
 	forgetPlanQuotas()
@@ -662,20 +844,21 @@ func qianfanTrue(v any) bool {
 // qianfanNow is the clock readQianfanPlan is read at, a var for tests.
 var qianfanNow = time.Now
 
-// qianfanPlanQuota is the provider's Token Plan Personal as a card, read
-// with its sign-in.
+// qianfanPlanQuota is the Token Plan Personal of p's key in use as a
+// card, read with the key's own sign-in, else the provider's
+// (qianfanSessionOf).
 func qianfanPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Plan: "Token Plan", Windows: []QuotaWindow{}}
-	s, ok := qianfanSignIn(p.ID)
+	entry, s, ok := qianfanSessionOf(p)
 	if !ok {
 		q.Error = errQianfanSession.Error()
 		return q
 	}
 	raw, set, err := qianfanResource(ctx, s.Cookie)
 	if errors.Is(err, errQianfanSession) {
-		noteQianfan(p.ID, s.Cookie, true, nil)
+		noteQianfan(entry, s.Cookie, true, nil)
 	} else if err == nil && (len(set) > 0 || s.Ended != "") {
-		noteQianfan(p.ID, s.Cookie, false, set)
+		noteQianfan(entry, s.Cookie, false, set)
 	}
 	if err != nil {
 		q.Error = err.Error()
@@ -725,29 +908,83 @@ func qianfanPacks(ctx context.Context, cookie string, now time.Time, aside bool)
 	return readQianfanPacks(raw, now, aside)
 }
 
-// qianfanPlanQuotas is a card for each Token Plan Personal provider in use
-// that magpie has a sign-in for: one per provider, as two can be two
-// accounts.
-func qianfanPlanQuotas(ctx context.Context) []SubscriptionQuota {
-	var jobs []Provider
-	for _, p := range All() {
-		if p.Hidden || p.Off || !QianfanPlan(p) || !wantsCard(ctx, p.ID, "") || !QianfanSignedIn(p.ID) {
+// qianfanAccount is one Baidu account among a provider's keys: the
+// provider at the first key of it, the entry its sign-in is kept under,
+// and the name its card goes by when there are several.
+type qianfanAccount struct {
+	p     Provider
+	entry string
+	name  string
+}
+
+// qianfanAccounts is the accounts p's keys in use are of, first to last:
+// a key with its own sign-in (qianfanKeyEntry) is that account's, a key
+// without one the provider's sign-in's. Keys of one sign-in are one
+// account, read once. A provider whose keys all go by its own sign-in
+// has the one unnamed card it always had; none when nothing is signed in.
+func qianfanAccounts(p Provider) []qianfanAccount {
+	keys := p.KeysOn()
+	if len(keys) == 0 {
+		if !QianfanSignedIn(p.ID) {
+			return nil
+		}
+		return []qianfanAccount{{p: p, entry: p.ID}}
+	}
+	var out []qianfanAccount
+	seen := map[string]bool{}
+	for _, k := range keys {
+		q := p
+		q.setFirst(k)
+		e, _, ok := qianfanSessionOf(q)
+		if !ok || seen[e] {
 			continue
 		}
-		jobs = append(jobs, p)
+		seen[e] = true
+		out = append(out, qianfanAccount{q, e, KeyShown(k.Name, k.Key)})
+	}
+	if len(out) == 1 {
+		out[0].name = ""
+	}
+	return out
+}
+
+// qianfanCardTag is what the card of the sign-in kept under entry is kept
+// on disk by (keepLast): the provider's id, as before keys had their own,
+// else the entry.
+func qianfanCardTag(entry string) string { return keyTag("qianfan", entry) }
+
+// qianfanPlanQuotas is a card for each Token Plan Personal account in use
+// that magpie has a sign-in for: one per provider, as two can be two
+// accounts, and one per account among a provider's keys that carry their
+// own (qianfanAccounts), named for the account's first key.
+func qianfanPlanQuotas(ctx context.Context) []SubscriptionQuota {
+	var jobs []qianfanAccount
+	for _, p := range All() {
+		if p.Hidden || p.Off || !QianfanPlan(p) {
+			continue
+		}
+		for _, a := range qianfanAccounts(p) {
+			if wantsCard(ctx, p.ID, a.name) {
+				jobs = append(jobs, a)
+			}
+		}
 	}
 	out := make([]SubscriptionQuota, len(jobs))
 	var wg sync.WaitGroup
-	for i, p := range jobs {
+	for i, a := range jobs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i] = qianfanPlanQuota(p.Via(ctx), p)
+			out[i] = qianfanPlanQuota(a.p.Via(ctx), a.p)
+			out[i].User = a.name
 			if out[i].Error == "" {
 				// what routing goes by, read just now (KeyAllowance)
-				noteKeyAllowance(p, out[i].Windows, time.Now())
+				noteKeyAllowance(a.p, out[i].Windows, time.Now())
 			}
-			out[i] = keepReading(ctx, out[i], keyTag("qianfan", p.ID))
+			out[i] = keepReading(ctx, out[i], qianfanCardTag(a.entry))
+			if a.name != "" {
+				out[i].Key = keyID(a.p.Key) // the account's first key, which names it
+			}
 		}()
 	}
 	wg.Wait()
