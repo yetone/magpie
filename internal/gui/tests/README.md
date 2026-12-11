@@ -1665,6 +1665,17 @@ the count and the sum stay whole and the page never scrolls sideways; in
 Chromium and WebKit, in every language. `MAGPIE_ASSETS` pointed at older
 assets shows it failing.
 
+`usage-price-like.test.cjs` checks that a model a relay renamed
+(Kelen_Yc on X: gemini-4-neon-cc-format, unpriced) can be counted at a
+known model's price from its Set price… sheet: the likeliest model is
+offered with its price, one click POSTs `{model, like}`, Other model…
+searches the priced models (by id or name) in a menu over the sheet, the
+sheet opened again says which model it is counted at, Restore default
+takes the link away, and a model with a list price is offered none of it.
+At 420 and 1100 wide, in every language, Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS`
+and `WIDTHS` narrow a run.
+
 `usage-loops.test.cjs` checks that Usage says, per model, how many of its
 replies magpie ended stuck in a loop (#1858): "2 looped" beside the model's
 failures in the Overview's row and the Requests ranking, the ranking's

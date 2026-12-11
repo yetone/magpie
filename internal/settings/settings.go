@@ -1644,7 +1644,10 @@ type Settings struct {
 	// than by its own id, for an id no rule of magpie's matches up
 	// (kyzhouxu, #583), and a call to it that no list prices is costed at
 	// that model's maker's price (provider.SamePriceIn, #2344). Absent
-	// leaves it to its id.
+	// leaves it to its id. At a "*/<lower-cased model>" key (AnyProvider)
+	// it is the model one from any provider is priced like, from the Usage
+	// page's Set price… (provider.SetPriceLike): its price only, never its
+	// window, levels or groups.
 	ModelSameAs map[string]string `json:"modelSameAs,omitempty"`
 	// UsageAliases are the model ids the user counts as one in Usage and
 	// Sessions, from an id to the name it is counted under

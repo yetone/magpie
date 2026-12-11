@@ -4806,6 +4806,9 @@ body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
 .price-ask-parts .mpart { display: flex; flex-direction: column; align-items: stretch; gap: 3px; font-size: 12px; color: var(--muted); }
 .price-ask-parts .mpart input { width: 100%; min-width: 0; }
 .price-ask-bad { color: var(--red); margin: 0 0 6px; }
+.price-like { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 10px; font-size: 13px; min-width: 0; }
+.price-like-now, .price-like-use { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.price-like-per { color: var(--muted); font-size: 12px; margin-inline-start: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mname .mtier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1 1 100%; min-width: 0; }
 .mname .mtier[hidden], .mname .mtier-add[hidden] { display: none; }
 .mname .mtier-add { font-size: 11.5px; padding: 0; }

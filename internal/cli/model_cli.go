@@ -39,6 +39,9 @@ const modelUsage = `usage:
                                                  what the model costs from any provider you have not priced it
                                                  for, kept as '*/<model>': for usage whose provider is gone, or
                                                  a model models.dev doesn't price, e.g. gemini-3-pro-preview
+  magpie model price <model> like                the models a maker prices, the one it most likely is first
+  magpie model price <model> like <model>        count it at that model's price, for one a relay renamed
+                                                 (gemini-4-neon-cc-format like gemini-4-neon); --reset undoes it
   magpie model prices                            the models you priced
   magpie model context <provider/model>          how long a request it takes, and what you said it takes
   magpie model context <provider/model> <n>      say how long, as 200000 or 1m; '<provider>/*' is every model
@@ -489,7 +492,7 @@ func modelPrice(args []string) error {
 			_, made := provider.MakerPrice(model)
 			st := settings.Load()
 			if _, same := provider.SamePriceIn(st, p.ID, model); same && !listed && !made {
-				from = "the maker's price of " + st.ModelSameAs[p.ID+"/"+model] + " on models.dev, which you said it is the same as"
+				from = "the maker's price of " + provider.SameAsIn(st, p.ID, model) + " on models.dev, which you said it is the same as"
 			} else if p.RemotePriced(model) {
 				from = "what the other magpie counts it at"
 			} else if c := p.EndpointCatalog(); c != "" {
@@ -613,6 +616,10 @@ func anyModelPrice(ref string, rest []string) error {
 	if key == settings.AnyProvider || key == settings.AnyProvider+"*" {
 		return fmt.Errorf("name one model, such as %s", typedRef("*/claude-opus-4.6"))
 	}
+	model := strings.TrimPrefix(key, settings.AnyProvider)
+	if len(rest) > 0 && rest[0] == "like" {
+		return priceLike(model, rest[1:])
+	}
 	if len(rest) == 0 {
 		if pr, ok := statedPrice(settings.Load().ModelPrices, key); ok {
 			catalog.OneHourFor(strings.TrimPrefix(key, settings.AnyProvider), &pr)
@@ -623,7 +630,18 @@ func anyModelPrice(ref string, rest []string) error {
 			fmt.Println(faint.Render("  · what you said this model costs from any provider · --reset takes that away"))
 			return nil
 		}
+		if like := provider.PriceLikeIn(settings.Load(), model); like != "" {
+			pr, _ := provider.MakerPrice(like)
+			fmt.Println(bold.Render(perMillion(pr)), muted.Render("· "+key))
+			fmt.Println(faint.Render("  · the price of " + like + ", which you said it is counted at · --reset takes that away"))
+			return nil
+		}
 		fmt.Println(muted.Render(key), faint.Render("· no price of yours · magpie model price "+typedRef(key)+" <in>,<out>,<cache read>,<cache write>"))
+		if m, ok := provider.LikelyPricedLike(model); ok {
+			if _, made := provider.MakerPrice(model); !made {
+				fmt.Println(faint.Render("  · magpie model price " + typedRef(model) + " like " + m.ID + " counts it at " + m.ID + "'s price, " + perMillion(*m.Price)))
+			}
+		}
 		return nil
 	}
 	pr, err := parsePrice(rest)
@@ -635,6 +653,36 @@ func anyModelPrice(ref string, rest []string) error {
 	}
 	fmt.Println(green.Render("✓"), key, muted.Render("costs"), bold.Render(perMillion(pr)),
 		faint.Render("from any provider you have not priced it for"))
+	return nil
+}
+
+// priceLike lists the models a maker prices, the one model most likely is
+// first, or counts model at the price of the one named (provider.SetPriceLike,
+// the Set price sheet's "Use the price of …"): a relay's renaming of a known
+// model (Kelen_Yc on X) that no list prices.
+func priceLike(model string, rest []string) error {
+	if len(rest) > 1 {
+		return fmt.Errorf("name one model to count %s at the price of, such as %s", model, typedRef("gemini-4-neon"))
+	}
+	if len(rest) == 1 {
+		like := strings.TrimPrefix(strings.TrimSpace(rest[0]), "magpie/")
+		if err := provider.SetPriceLike(model, like); err != nil {
+			return err
+		}
+		pr, _ := provider.MakerPrice(like)
+		fmt.Println(green.Render("✓"), model, muted.Render("is counted at the price of"), bold.Render(like), muted.Render("· "+perMillion(pr)))
+		return nil
+	}
+	known := provider.PricedModels()
+	if len(known) == 0 {
+		return fmt.Errorf("models.dev's list could not be read")
+	}
+	if m, ok := provider.LikelyPricedLike(model); ok {
+		fmt.Println(bold.Render(m.ID), muted.Render("· "+perMillion(*m.Price)+" · most likely"))
+	}
+	for _, m := range known {
+		fmt.Println(m.ID, faint.Render("· "+perMillion(*m.Price)))
+	}
 	return nil
 }
 
@@ -663,6 +711,14 @@ func resetModelPrice(ref string) error {
 	s := settings.Load()
 	wid, _, _ := strings.Cut(key, "/")
 	if strings.HasPrefix(key, settings.AnyProvider) {
+		// a link to another model's price goes with it, as the Set price
+		// sheet's Restore default takes both
+		if m := strings.TrimPrefix(key, settings.AnyProvider); provider.PriceLikeIn(s, m) != "" {
+			if err := provider.SetPriceLike(m, ""); err != nil {
+				return err
+			}
+			dropped = true
+		}
 		if !dropped {
 			return fmt.Errorf("%s has no price of yours to reset — magpie model prices lists the ones you set", key)
 		}

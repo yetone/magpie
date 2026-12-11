@@ -1561,16 +1561,20 @@ async function setModelPrice(model) {
   });
   const bad = el("p", "hint price-ask-bad");
   bad.hidden = true;
-  ed.append(box, bad);
-  const send = async (price, said) => {
+  const send = async (price, said, like) => {
     try {
-      await api("model-price", { model, price });
+      await api("model-price", like === undefined ? { model, price } : { model, like });
       closeConfirmAsk();
       status(said, "ok");
       ledger = null;
       loadUsage();
     } catch (e) { bad.textContent = e.message; bad.hidden = false; }
   };
+  // a model no list prices, often a relay's renaming of a known one
+  // (Kelen_Yc on X: gemini-4-neon-cc-format), can be counted at a known
+  // model's price: the likeliest one offered, any other searched for
+  const likeRow = priceLikeRow(model, now, shown, (like) => send(undefined, t("{model} is counted at the price of {like}", { model, like }), like));
+  ed.append(...(likeRow ? [likeRow] : []), box, bad);
   const go = el("button", "text primary", t("Save"));
   go.onclick = (e) => {
     e.stopPropagation();
@@ -1590,7 +1594,7 @@ async function setModelPrice(model) {
   };
   for (const i of cells) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go.click(); else if (e.key === "Escape") closeConfirmAsk(); };
   const bar = el("div", "bar");
-  if (now.price) {
+  if (now.price || now.like) {
     const back = el("button", "text", t("Restore default"));
     back.onclick = (e) => { e.stopPropagation(); send(null, t("{model} is counted at its list price again", { model })); };
     bar.append(back);
@@ -1603,6 +1607,45 @@ async function setModelPrice(model) {
   openModal(ed);
   $("#modal").classList.add("lib");
   cells[0].focus(NO_SCROLL);
+}
+
+// priceLikeRow: the Set price sheet's way to count a model at a known
+// model's price (provider.SetPriceLike): the model it is priced like now,
+// or, while it has no price at all, the one it most likely is, a click
+// away; Other model… searches every model its maker prices. null when the
+// model has a price of its own or a list's.
+let pricedModels = null;
+function priceLikeRow(model, now, shown, link) {
+  if (!now.like && (now.price || now.maker)) return null;
+  const per = (p) => p ? "$" + shown(p.input) + " / $" + shown(p.output) : "";
+  const row = el("div", "price-like");
+  if (now.like) {
+    row.append(el("span", "price-like-now", t("Counted at the price of {model}", { model: now.like.model })), el("span", "price-like-per", per(now.like.price)));
+  } else if (now.likely) {
+    const use = el("button", "text price-like-use", t("Use the price of {model}", { model: now.likely.model }));
+    use.type = "button";
+    use.append(el("span", "price-like-per", per(now.likely.price)));
+    use.onclick = (e) => { e.stopPropagation(); link(now.likely.model); };
+    row.append(use);
+  }
+  const other = el("button", "text price-like-other", t("Other model…"));
+  other.type = "button";
+  other.setAttribute("aria-haspopup", "menu");
+  other.onclick = async (e) => {
+    e.stopPropagation();
+    if (other.classList.contains("open")) return closeProtoMenu();
+    if (!pricedModels) {
+      try {
+        const got = await api("model-price/models");
+        if (Array.isArray(got) && got.length) pricedModels = got;
+      } catch {}
+    }
+    if (!pricedModels) return status(t("models.dev's list could not be read"), "warn");
+    openProtoMenu(other, pricedModels.map((m) => ({ v: m.model, name: m.model, literalName: true, note: per(m.price), find: m.name || "" })),
+      now.like?.model || "", (v) => link(v), "Count it at the price of", "sess-menu price-like-menu", "left", false, "Search models");
+  };
+  row.append(el("span", "grow"), other);
+  return row;
 }
 
 // unpricedPick: the "N models unpriced" under a cost, a way to price them

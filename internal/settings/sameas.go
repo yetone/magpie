@@ -36,6 +36,11 @@ func sameAsBare(bare string) (string, bool) {
 	if sameMemo.of == nil || reflect.ValueOf(sameMemo.of).UnsafePointer() != reflect.ValueOf(same).UnsafePointer() {
 		index := map[string]string{}
 		for _, k := range slices.Sorted(maps.Keys(same)) {
+			// a model priced like another from any provider ("*/…",
+			// the Usage page's Set price…) borrows its price only
+			if strings.HasPrefix(k, AnyProvider) {
+				continue
+			}
 			_, model, ok := strings.Cut(k, "/")
 			v := strings.TrimSpace(same[k])
 			if !ok || model == "" || model == "*" || v == "" {

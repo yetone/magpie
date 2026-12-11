@@ -253,6 +253,7 @@ var cliForRoute = map[string]string{
 	"POST /api/update/install":             "magpie update",
 	"GET /api/model-price":                 "magpie model price",
 	"POST /api/model-price":                "magpie model price",
+	"GET /api/model-price/models":          "magpie model price <model> like",
 }
 
 var notYet = map[string]string{

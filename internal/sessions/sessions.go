@@ -3241,6 +3241,11 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 			return pr.Times(provider.GrokFastTimes), true
 		}
 	}
+	// the model the user said it is priced like from any provider (Usage's
+	// Set price…, Kelen_Yc on X), last, as the ledger reads it
+	if like := provider.PriceLikeIn(s, bare); like != "" {
+		return provider.MakerPrice(like)
+	}
 	return catalog.Price{}, false
 }
 
