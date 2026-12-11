@@ -1368,7 +1368,12 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.ImportSubagents(in.Source, in.Paths, in.Agents)
 		case "skills/install":
 			ctx, done := library.WithDownload(r.Context(), in.Job)
-			res, err = library.InstallSkillsCtx(ctx, in.Source, in.Paths, in.Agents)
+			if in.Dir != "" {
+				// into that project, for the agents named there
+				res, err = library.InstallSkillsInProjectCtx(ctx, in.Source, in.Paths, in.Dir, in.Agents)
+			} else {
+				res, err = library.InstallSkillsCtx(ctx, in.Source, in.Paths, in.Agents)
+			}
 			done()
 		case "skills/create":
 			res, err = library.CreateSkill(in.Name, in.Description, in.Agents)
@@ -1460,7 +1465,11 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.InstallServer(in.ID, in.Values, in.Agents)
 		case "market/skill":
 			ctx, done := library.WithDownload(r.Context(), in.Job)
-			res, err = library.InstallMarketSkillCtx(ctx, in.Source, in.ID, in.Agents)
+			if in.Dir != "" {
+				res, err = library.InstallMarketSkillInProjectCtx(ctx, in.Source, in.ID, in.Dir, in.Agents)
+			} else {
+				res, err = library.InstallMarketSkillCtx(ctx, in.Source, in.ID, in.Agents)
+			}
 			done()
 		case "projects/add":
 			res, err = library.AddProject(in.Dir)

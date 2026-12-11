@@ -1797,6 +1797,18 @@ func InstallSkills(input string, paths, agents []string) (*Result, error) {
 // InstallSkillsCtx is InstallSkills whose download, when its probe is
 // gone, ctx stops; once the library's change begins it goes on.
 func InstallSkillsCtx(ctx context.Context, input string, paths, agents []string) (*Result, error) {
+	return installSkillsInto(ctx, input, paths, agents, "")
+}
+
+// InstallSkillsInProjectCtx is InstallSkillsCtx into one project
+// (Kxsg79bEYFP4 on X): the skills go into the library for no agent of
+// their own and into the project at dir for the agents named, in one
+// change (intoProject).
+func InstallSkillsInProjectCtx(ctx context.Context, input string, paths []string, dir string, agents []string) (*Result, error) {
+	return installSkillsInto(ctx, input, paths, agents, dir)
+}
+
+func installSkillsInto(ctx context.Context, input string, paths, agents []string, dir string) (*Result, error) {
 	p, err := cachedProbe(ctx, input)
 	if err != nil {
 		return nil, err
@@ -1805,14 +1817,55 @@ func InstallSkillsCtx(ctx context.Context, input string, paths, agents []string)
 		return nil, ErrCancelled
 	}
 	return installChange(func(l *Library, in *installed) error {
-		if err := installFrom(l, p, paths, agents, true, in); err != nil {
+		give, global, err := l.intoProject(dir, agents)
+		if err != nil {
+			return err
+		}
+		if err := installFrom(l, p, paths, global, true, in); err != nil {
 			return err
 		}
 		// a folder picked whole is followed: its new skills come in with
 		// an update (takesAll)
 		l.tookWhole(p, paths)
+		give(in)
 		return nil
 	})
+}
+
+// intoProject is where an install's skills go. With no dir, to the agents
+// named user-wide, as before. With one, the agents named are the
+// project's: each is checked before anything is installed, the skills go
+// into the library for no agent of their own, and give then adds every
+// skill the install added, had or linked to the project for those agents,
+// beside the agents the project has it for already.
+func (l *Library) intoProject(dir string, agents []string) (give func(*installed), global []string, err error) {
+	if dir == "" {
+		return func(*installed) {}, agents, nil
+	}
+	p := l.project(dir)
+	if p == nil {
+		return nil, nil, fmt.Errorf("no project %s", dir)
+	}
+	var ids []string
+	for _, id := range agents {
+		if ProjectSkillsDir(id) == "" {
+			return nil, nil, fmt.Errorf("magpie knows of no folder %s reads a project's skills from", id)
+		}
+		ids = set(ids, id, true)
+	}
+	if len(ids) == 0 {
+		return nil, nil, errors.New("no agents given for the project")
+	}
+	return func(in *installed) {
+		for _, name := range slices.Concat(in.added, in.had, in.linked) {
+			if p.Skills == nil {
+				p.Skills = map[string][]string{}
+			}
+			for _, id := range ids {
+				p.Skills[name] = set(p.Skills[name], id, true)
+			}
+		}
+	}, []string{}, nil
 }
 
 // installed is what an install did with each skill picked: added, had

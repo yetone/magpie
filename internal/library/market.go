@@ -1589,6 +1589,16 @@ func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
 // InstallMarketSkillCtx is InstallMarketSkill whose download ctx stops;
 // once the library's change begins it goes on.
 func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []string) (*Result, error) {
+	return installMarketSkillInto(ctx, source, id, agents, "")
+}
+
+// InstallMarketSkillInProjectCtx is InstallMarketSkillCtx into the project
+// at dir, for the agents named there (intoProject).
+func InstallMarketSkillInProjectCtx(ctx context.Context, source, id, dir string, agents []string) (*Result, error) {
+	return installMarketSkillInto(ctx, source, id, agents, dir)
+}
+
+func installMarketSkillInto(ctx context.Context, source, id string, agents []string, dir string) (*Result, error) {
 	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err
@@ -1596,7 +1606,9 @@ func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []stri
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
 	}
-	if agents == nil {
+	// none named: every agent that can have skills; into a project, the
+	// agents named there (intoProject)
+	if agents == nil && dir == "" {
 		for _, t := range Targets() {
 			if t.Skills != "" {
 				agents = append(agents, t.Agent.ID)
@@ -1606,7 +1618,17 @@ func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []stri
 	// the market showed this one skill: the repository's others are
 	// offered as new by a check, beside it
 	path := p.Candidates[i].Path
-	return installChange(func(l *Library, in *installed) error { return installFrom(l, p, []string{path}, agents, false, in) })
+	return installChange(func(l *Library, in *installed) error {
+		give, global, err := l.intoProject(dir, agents)
+		if err != nil {
+			return err
+		}
+		if err := installFrom(l, p, []string{path}, global, false, in); err != nil {
+			return err
+		}
+		give(in)
+		return nil
+	})
 }
 
 // marketSkillCandidate is the market skill id of the GitHub repository source,

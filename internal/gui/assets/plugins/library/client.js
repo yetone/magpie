@@ -8821,6 +8821,7 @@ magpie.plugin("library", (ctx) => {
         null,
         ...many && all.length ? everyButtons("skills", all).map((b) => [b, GLYPH.power]) : [],
         byAgentRows("skills").length && [byAgentButton("skills"), GLYPH.person],
+        lib.projects?.length && projectAgents().length && [byProjectButton(), GLYPH.folder],
         kept.length > 1 && [handOverButton(kept), GLYPH.skill],
         null,
         many && [removeEveryButton("skills"), GLYPH.trash],
@@ -10333,7 +10334,50 @@ magpie.plugin("library", (ctx) => {
     return p.skillsOff?.[s.name]?.some((id) => s.agents?.includes(id));
   }
 
-  function projectSkillsPick(p, all) {
+  // the agents a skill put in a project goes to: those its skills are for
+  // already, or, in a project with none yet, every agent here that reads a
+  // project's skills (dsh's left out where it reads them further up)
+  function projectSkillAgents(p, all = projectAgents()) {
+    const available = all.filter((a) => !projectSkillBlocked(p, a));
+    const ids = new Set(available.map((a) => a.id));
+    const used = [...new Set(Object.values(p.skills || {}).flat())].filter((id) => ids.has(id));
+    return used.length ? used : chosenOf(available.filter((a) => !a.gone && !a.unseen && !a.asleep)).map((a) => a.id);
+  }
+
+  // Where an install puts its skills (Kxsg79bEYFP4 on X): the agents
+  // themselves, or one project, as its card's Skills menu would, the chips
+  // then the agents that read a project's skills. Only there with a
+  // project to pick. s is the sheet's { dir, agents }; redraw draws it
+  // again once the place changed.
+  const installProject = (s) => (s.dir && (lib.projects || []).find((p) => p.dir === s.dir && !p.missing)) || null;
+  const installAgents = (s) => { const p = installProject(s); return p ? projectAgents().filter((a) => !projectSkillBlocked(p, a)) : skillAgents(); };
+  const installBody = (s, body) => (installProject(s) ? { ...body, dir: s.dir } : body);
+  const installedSay = (s, n) => {
+    const p = installProject(s);
+    if (!p) return n === 1 ? t("1 skill installed") : t("{n} skills installed", { n });
+    return n === 1 ? t("1 skill installed in {name}", { name: p.name }) : t("{n} skills installed in {name}", { n, name: p.name });
+  };
+  function installWhere(s, redraw) {
+    const shown = (lib.projects || []).filter((p) => !p.missing);
+    if (!shown.length) return null;
+    const p = installProject(s);
+    const b = menuButton(p ? p.name : t("Agents"), "lib-installwhere", () => {
+      const opts = [{ v: "", name: t("Agents"), literalName: true, note: "" },
+        ...shown.map((x) => ({ v: x.dir, name: x.name, literalName: true, note: tilde(x.dir) }))];
+      openProtoMenu(b, opts, installProject(s)?.dir || "", (v) => {
+        const to = v ? shown.find((x) => x.dir === v) : null;
+        if ((to?.dir || "") === (installProject(s)?.dir || "")) return;
+        s.dir = to?.dir || "";
+        s.agents = to ? projectSkillAgents(to) : chosenOf(skillAgents()).map((a) => a.id);
+        redraw();
+      }, "Install to");
+    });
+    b.setAttribute("aria-expanded", "false");
+    b.title = t("Install for the agents themselves, or into one project");
+    return b;
+  }
+
+  function projectSkillsPick(p, all, after) {
     const b = menuButton(t("Skills"), "lib-projpick", () => {
       // a skill from the Library is ticked while on in the project for
       // an agent that can have it turned off here; unticking turns it off
@@ -10365,10 +10409,7 @@ magpie.plugin("library", (ctx) => {
           const ids = [...new Set(offs.flatMap((n) => global(byName(n))))];
           await change("projects/skill-off", { dir: p.dir, names: offs, agents: ids }, t("{item} is off in {name} for {agents}", { item: offs.join(", "), name: p.name, agents: ids.map(nameOf).join(", ") }));
         }
-        const available = all.filter((a) => !projectSkillBlocked(p, a));
-        const ids = new Set(available.map((a) => a.id));
-        const used = [...new Set(Object.values(p.skills || {}).flat())].filter((id) => ids.has(id));
-        const agents = used.length ? used : chosenOf(available.filter((a) => !a.gone && !a.unseen && !a.asleep)).map((a) => a.id);
+        const agents = projectSkillAgents(p, all);
         const names = (xs) => xs.join(", ");
         if (adds.length && agents.length) {
           await change("projects/skills", { dir: p.dir, names: adds, agents }, adds.length === 1
@@ -10382,6 +10423,7 @@ magpie.plugin("library", (ctx) => {
             ? t("{skill} is out of {name}", { skill: outs[0], name: p.name })
             : t("{skills} are out of {name}", { skills: names(outs), name: p.name }));
         }
+        after?.();
       }, "Pick the skills it gets", "", "right", false, lib.skills.length > 8 ? "Find a skill" : "");
     });
     b.setAttribute("aria-expanded", "false");
@@ -11165,6 +11207,46 @@ magpie.plugin("library", (ctx) => {
     return b;
   }
 
+  // Skills by project (Kxsg79bEYFP4 on X), beside By agent: each project
+  // with the skills it has of its own and its card's Skills menu, which
+  // puts several in at once. The project's card under the list has each
+  // one's agents.
+  function byProjectButton() {
+    const b = button(t("By project"), "action lib-updall lib-byproject", () => openByProject());
+    b.title = t("Pick the skills each project gets");
+    return b;
+  }
+
+  function openByProject() {
+    const ed = el("div", "editor lib-editor lib-byagent-sheet lib-byproject-sheet");
+    const head = el("div", "ehead");
+    head.append(glyph(GLYPH.folder), el("b", "", t("Skills by project")));
+    ed.append(head);
+    const list = el("div", "list lib-list lib-byagent-list");
+    const line = (p) => {
+      const row = el("div", "row lib-row lib-byagent-row lib-byproject-row");
+      row.dataset.dir = p.dir;
+      const who = el("div", "who");
+      const name = el("div", "name", p.name);
+      if (p.missing) name.append(tag(t("Folder is gone"), "warn"));
+      const names = Object.keys(p.skills || {}).sort();
+      const sub = el("div", "sub", names.length ? names.join(", ") : t("No skills yet"));
+      sub.title = names.length ? names.join(", ") : tilde(p.dir);
+      who.append(name, sub);
+      row.append(glyph(GLYPH.folder), who, projectSkillsPick(p, projectAgents(), draw));
+      return row;
+    };
+    function draw() { if (ed.isConnected || !list.childElementCount) list.replaceChildren(...(lib.projects || []).map(line)); }
+    draw();
+    ed.append(list);
+    const bar = el("div", "bar");
+    const done = button(t("Done"), "primary", closeLibModal);
+    bar.append(el("span", "grow"), done);
+    ed.append(bar);
+    modal = { save: () => done.click() };
+    openLib(ed);
+  }
+
   // kept: agents listed when the sheet opened, which stay listed in it once
   // a hidden one has nothing left
   function byAgentRows(kind, kept) {
@@ -11679,15 +11761,17 @@ magpie.plugin("library", (ctx) => {
     box.append(list);
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(skillAgents(), p.agents, sheetPick(agentsBox, "skills", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(installAgents(p), p.agents, sheetPick(agentsBox, "skills", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true }));
     drawAgents();
+    const where = installWhere(p, render);
+    if (where) foot.append(where);
     foot.append(el("span", "note", t("for")), agentsBox, el("span", "grow"));
     foot.append(button(t("Cancel"), "", () => { probe = null; render(); }));
     const go = button("", "primary", async () => {
       go.disabled = true;
       go.textContent = t("Installing…");
       const n = p.pick.size;
-      if (await change("skills/install", { source: p.source, paths: [...p.pick], agents: p.agents }, n === 1 ? t("1 skill installed") : t("{n} skills installed", { n }))) { probe = null; render(); }
+      if (await change("skills/install", installBody(p, { source: p.source, paths: [...p.pick], agents: p.agents }), installedSay(p, n))) { probe = null; render(); }
       else { go.disabled = false; syncGo(); }
     });
     const syncGo = () => { const n = p.pick.size; go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n }); go.disabled = !n; };
@@ -13314,11 +13398,13 @@ magpie.plugin("library", (ctx) => {
     return addSkill(x, undefined, job);
   }
 
-  async function addSkill(x, agents, job) {
-    const body = { source: x.source, id: x.skillId };
+  async function addSkill(x, agents, job, s) {
+    let body = { source: x.source, id: x.skillId };
     if (agents) body.agents = agents;
     if (job) body.job = job;
-    const ok = await change("market/skill", body, t("{name} is in the library now", { name: x.name }));
+    const p = s && installProject(s);
+    if (p) body = installBody(s, body);
+    const ok = await change("market/skill", body, p ? t("{skill} is in {name} for {agents}", { skill: x.name, name: p.name, agents: agents.map(nameOf).join(", ") }) : t("{name} is in the library now", { name: x.name }));
     if (ok) { x.have = x.name; drawMarket("skills"); } // take asked the market again
     return ok;
   }
@@ -13388,8 +13474,13 @@ magpie.plugin("library", (ctx) => {
     const box = el("div", "mk-repopicks");
     ed.append(box);
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, r.agents, sheetPick(agentsBox, "skills", (n) => { r.agents = n; drawAgents(); }), { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(installAgents(r), r.agents, sheetPick(agentsBox, "skills", (n) => { r.agents = n; drawAgents(); }), { names: true, all: true }));
     drawAgents();
+    // into the agents or one project (installWhere), once there is one
+    const whereBox = el("div");
+    const drawWhere = () => { const w = installWhere(r, drawWhere); whereBox.replaceChildren(...(w ? [w] : [])); drawAgents(); };
+    drawWhere();
+    if (whereBox.firstChild) ed.append(...field(t("Install to"), whereBox));
     ed.append(...field(t("Agents"), agentsBox));
     const bar = el("div", "bar");
     bar.append(el("span", "grow"), button(t("Cancel"), "", closeLibModal));
@@ -13468,13 +13559,13 @@ magpie.plugin("library", (ctx) => {
     draw();
     async function install() {
       const n = r.pick.size;
-      const done = n === 1 ? t("1 skill installed") : t("{n} skills installed", { n });
+      const done = installedSay(r, n);
       go.disabled = true;
       go.textContent = t("Installing…");
       let ok;
       if (r.found) {
         const paths = [...r.pick];
-        ok = await change("skills/install", { source: r.found.source, paths, agents: r.agents }, done);
+        ok = await change("skills/install", installBody(r, { source: r.found.source, paths, agents: r.agents }), done);
         if (ok) for (const c of r.found.candidates) if (paths.includes(c.path)) c.have = true;
       }
       else {
@@ -13482,7 +13573,7 @@ magpie.plugin("library", (ctx) => {
         const picked = g.skills.filter((x) => r.pick.has("m:" + x.skillId));
         ok = true;
         for (const [i, x] of picked.entries()) {
-          if (!await change("market/skill", { source: x.source, id: x.skillId, agents: r.agents }, i === picked.length - 1 ? done : "")) { ok = false; break; }
+          if (!await change("market/skill", installBody(r, { source: x.source, id: x.skillId, agents: r.agents }), i === picked.length - 1 ? done : "")) { ok = false; break; }
           x.have = x.name;
         }
       }
@@ -13670,8 +13761,7 @@ magpie.plugin("library", (ctx) => {
   }
 
   function skillSheet(x) {
-    const all = skillAgents();
-    let agents = chosenOf(all).map((a) => a.id);
+    const s = { dir: "", agents: chosenOf(skillAgents()).map((a) => a.id) };
     const ed = el("div", "editor lib-editor mk-sheet");
     const head = el("div", "mk-sheethead");
     const who = el("div", "mk-who");
@@ -13696,9 +13786,15 @@ magpie.plugin("library", (ctx) => {
       withCheck((c) => c.marketSection(x, check, download));
     }
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, sheetPick(agentsBox, "skills", (n) => { agents = n; drawAgents(); }), { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(installAgents(s), s.agents, sheetPick(agentsBox, "skills", (n) => { s.agents = n; drawAgents(); }), { names: true, all: true }));
     drawAgents();
-    if (!x.have) ed.append(...field(t("Agents"), agentsBox));
+    if (!x.have) {
+      const whereBox = el("div");
+      const drawWhere = () => { const w = installWhere(s, drawWhere); whereBox.replaceChildren(...(w ? [w] : [])); drawAgents(); };
+      drawWhere();
+      if (whereBox.firstChild) ed.append(...field(t("Install to"), whereBox));
+      ed.append(...field(t("Agents"), agentsBox));
+    }
     const bar = el("div", "bar");
     bar.append(el("span", "grow"), button(t(x.have ? "Close" : "Cancel"), "", closeLibModal));
     let save = () => {};
@@ -13706,7 +13802,7 @@ magpie.plugin("library", (ctx) => {
       const go = button(t("Add to the library"), "primary", async () => {
         go.disabled = true;
         go.textContent = t("Adding…");
-        if (await addSkill(x, agents)) closeLibModal(true);
+        if (await addSkill(x, s.agents, undefined, s)) closeLibModal(true);
         else { go.disabled = false; go.textContent = t("Add to the library"); }
       });
       bar.append(go);
