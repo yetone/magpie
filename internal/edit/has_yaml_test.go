@@ -78,28 +78,37 @@ func TestHasYAMLAsGetYAMLText(t *testing.T) {
 // HasYAML parsed and kept a second, whole yaml.Node tree beside it (3.5 MB
 // of a live heap).
 func TestHasYAMLSharesTheLooksTree(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "models.yml")
 	text := ompModels(437)
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
+	// TotalAlloc counts every goroutine, so the least of the rounds is
+	// the call's own cost. Each round looks at a file of its own: a
+	// second tree is parsed on a file's first HasYAML and kept, so a
+	// round on a file already asked would cost nothing either way.
+	var got uint64
+	for i := range 5 {
+		p := filepath.Join(t.TempDir(), "models.yml")
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// settled, so a look trusts its stat rather than reading it again
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := GetYAML(p, "providers.magpie.api"); !ok || v != "openai-responses" {
+			t.Fatalf("api: %q %v", v, ok)
+		}
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		has := HasYAML(p, "providers.magpie")
+		runtime.ReadMemStats(&m1)
+		if !has {
+			t.Fatal("magpie's entry not found")
+		}
+		if d := m1.TotalAlloc - m0.TotalAlloc; i == 0 || d < got {
+			got = d
+		}
 	}
-	// settled, so a look trusts its stat rather than reading it again
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(p, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if v, ok := GetYAML(p, "providers.magpie.api"); !ok || v != "openai-responses" {
-		t.Fatalf("api: %q %v", v, ok)
-	}
-	var m0, m1 runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&m0)
-	has := HasYAML(p, "providers.magpie")
-	runtime.ReadMemStats(&m1)
-	if !has {
-		t.Fatal("magpie's entry not found")
-	}
-	got := m1.TotalAlloc - m0.TotalAlloc
 	t.Logf("%d KB file: HasYAML after GetYAML allocated %d B", len(text)>>10, got)
 	if got > 16<<10 {
 		t.Errorf("HasYAML after GetYAML allocated %d KB for a %d KB file: it parsed the file again", got>>10, len(text)>>10)
