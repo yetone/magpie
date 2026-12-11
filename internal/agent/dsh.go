@@ -309,6 +309,8 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 			},
 		}},
 	}
+	// which API magpie's models are asked on (dshProtocolField)
+	a.Fields = append(a.Fields, dshProtocolField(at, dir, modern, a.Sync))
 	if genBase(list) == "dsh" {
 		a.Fields = append(a.Fields, dshCompactField(func() bool { return !at.cold && joined() }, list))
 	}
@@ -2755,16 +2757,18 @@ func dshLevelsOn(efforts []string, api string) ([]string, *dshPiLevels) {
 // dshLevels are the thinking levels dsh offers for a catalog model of list
 // on the route it goes on where Gemini's API is not spoken (dshAsked).
 func dshLevels(list, ref string) []string {
-	return dshLevelsWith(list, ref, false)
+	return dshLevelsWith(list, ref, false, "")
 }
 
 // dshLevelsAt are the thinking levels dsh offers for a catalog model in
 // the dsh home holding path, on the route it goes on there.
 func dshLevelsAt(path, ref string) []string {
-	return dshLevelsWith(dshListFor(path), ref, dshSpeaksGemini(path))
+	return dshLevelsWith(dshListFor(path), ref, dshSpeaksGemini(path), dshProtocolPick(path))
 }
 
-func dshLevelsWith(list, ref string, gemini bool) []string {
+// dshLevelsWith is dshLevelsAt for a dsh of list that speaks Gemini's API
+// or doesn't, with the protocol pick picked for it ("" for none).
+func dshLevelsWith(list, ref string, gemini bool, pick string) []string {
 	for _, m := range sharedModels(list) {
 		if m.ID != ref {
 			continue
@@ -2779,6 +2783,10 @@ func dshLevelsWith(list, ref string, gemini bool) []string {
 				}
 			}
 			asked.APIs = dshHeadingAPIs(same)
+		}
+		// on the route of the protocol picked (dshOnPick)
+		if apis, ok := dshPickAPIs(pick); ok {
+			asked.APIs = apis
 		}
 		levels, _ := dshLevelsOn(m.Efforts, dshKindOf(dshRouteOf(asked)).api)
 		return levels
@@ -2899,9 +2907,10 @@ func dshAskedOne(m catalog.Model, gemini bool) catalog.Model {
 }
 
 // dshAsked is models (a copy of magpie's list, written in place) as the
-// dsh home holding path is given them (dshAskedOne).
+// dsh home holding path is given them (dshAskedOne), on the protocol
+// picked for it (dshOnPick).
 func dshAsked(path string, models []catalog.Model) []catalog.Model {
-	return dshAskedAll(models, dshSpeaksGemini(path))
+	return dshOnPick(dshAskedAll(models, dshSpeaksGemini(path)), dshProtocolPick(path))
 }
 
 // dshAskedAll is models (written in place) as a dsh is given them: each
