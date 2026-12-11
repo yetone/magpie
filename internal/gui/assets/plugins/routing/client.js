@@ -3707,7 +3707,16 @@ function routingPage(part) {
     const name = g ? g.name : f?.name || r.provider, tail = (g ? " · " + t("routing group") : "")
       + (none ? (r.done ? "" : " · " + waitWord(r)) : " · " + t(on === 1 ? "one on" : "{n} on", { n: on }))
       + (many > 1 ? " · " + t("{n} agents at once", { n: many }) : "");
-    if (what.childElementCount !== 2 || what.firstChild.textContent !== name || what.lastChild.textContent !== tail) what.replaceChildren(el("b", "", name), el("span", "", tail));
+    // its name opens its settings (KaCli Core H on Discord): a group's
+    // editor, or its provider's
+    const pid = !g && f && providers?.providers?.some((x) => x.id === ownOf(f)) ? ownOf(f) : "";
+    const open = g ? "group\u0000" + g.id : pid ? "provider\u0000" + pid : "";
+    if (what.childElementCount !== 2 || what.firstChild.textContent !== name || what.lastChild.textContent !== tail || (what.firstChild.dataset.to || "") !== open) {
+      const b = el("b", "", name);
+      if (g) opens(b, "group", g.id, t("Edit routing group {name}", { name }));
+      else if (pid) opens(b, "provider", pid, t("Open {name} in Providers", { name }));
+      what.replaceChildren(b, el("span", "", tail));
+    }
     // keys that read their own windows are weighed as accounts are
     setText(mode, none ? noneWhy(r) : lone ? t(LONE) : g && routing === "order" ? t(GROUP_ORDER) : g && routing === "weight" ? t(GROUP_WEIGHT) : t(!routing && f?.kind === "key" && !r.order.some((x) => x.known) && !g ? KEYS_SMART : m[1]));
     holdMode();
@@ -3783,6 +3792,65 @@ function routingPage(part) {
     void row.offsetWidth;
     row.classList.add("rt-found");
     row.querySelector(".segs .opt.on")?.focus({ preventScroll: true });
+  }
+  // opens makes a name a way to its settings (openNamed): a group's
+  // editor, a provider's, or a model lit among its provider's
+  function opens(e, kind, id, title, model = "") {
+    e.className = "rt-open";
+    e.dataset.to = kind + "\u0000" + id;
+    if (model) e.dataset.model = model;
+    e.tabIndex = 0;
+    e.setAttribute("role", "button");
+    e.title = title;
+  }
+  // ownOf: the provider a seat's settings are under; Codex's own sign-in
+  // (relayed as Codex sent it) is the codex provider's, as signInAgain has
+  function ownOf(w) { return w.provider === "openai" && w.agent === "codex" ? "codex" : w.provider; }
+  // openNamed opens what b names: a group's editor, or a provider's (a
+  // modal) with the model's chip lit. The chip is moved into sight only
+  // as the reader's click asked (scrollOnPurpose), else lit where it is.
+  async function openNamed(e, b) {
+    const [kind, id] = b.dataset.to.split("\u0000"), model = b.dataset.model;
+    const asked = window.scrollOnPurpose?.(e, 3000);
+    if (kind === "group") return window.routingOpenGroup?.(id, null, asked);
+    await openProvider(id);
+    // the editor is drawn, and again as the list comes in: lit once the
+    // same one is there a moment later (as finder.js has it). A chip in a
+    // list filtered or cut short (#685) is filtered to.
+    const ed = () => (editing === id ? $("#modal:not(.out) .editor") : null);
+    const at = () => (model && ed()?.querySelector(`.mchip[data-model="${CSS.escape(model)}"]`)) || ed();
+    let n = null, asks = 0;
+    for (let i = 0; i < 40; i++) {
+      const m = at();
+      if (m && m === n && (!model || m.matches(".mchip") || asks > 4)) break;
+      if (model && m && !m.matches(".mchip") && m === n && !asks++) {
+        const q = m.querySelector(".models input");
+        if (q) { q.value = model; q.dispatchEvent(new Event("input")); }
+      } else if (asks) asks++;
+      n = m;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!n || n !== at()) return;
+    if (asked && n.matches(".mchip")) {
+      n.scrollIntoView({ block: "center" });
+      window.arrived?.($("#modal .ebody") || $("#modal"));
+    }
+    n.classList.remove("find-lit");
+    void n.offsetWidth;
+    n.classList.add("find-lit");
+  }
+  {
+    const v = $("#view-routing");
+    v?.addEventListener("click", (e) => {
+      const b = e.target.closest?.(".rt-open[data-to]");
+      if (b) { e.stopPropagation(); openNamed(e, b); }
+    });
+    v?.addEventListener("keydown", (e) => {
+      const b = (e.key === "Enter" || e.key === " ") && e.target.closest?.(".rt-open[data-to]");
+      if (!b) return;
+      e.preventDefault();
+      openNamed(e, b);
+    });
   }
   // on both pages: a request's group, and a group or provider named in
   // another group's card
@@ -6464,11 +6532,16 @@ function routingPage(part) {
         // for its icon again whether or not patch keeps the old one, five
         // icons a second over the app's asset server, each a new SVG
         // document in the webview (freefcw on X, 11-09)
-        const key = [ic, nm, mode].join("\u0000");
+        // its name opens its editor (KaCli Core H on Discord): once its
+        // provider is in the list, so it is never a way to nothing
+        const own = ownOf(w), has = !!providers?.providers?.some((x) => x.id === own);
+        const key = [ic, nm, mode, has].join("\u0000");
         let h = provHeads.get(prov)?.key === key ? provHeads.get(prov).h : null;
         if (!h) {
           h = el("div", "rt-prov");
-          h.append(icon(ic), el("b", "", nm));
+          const b = el("b", "", nm);
+          h.append(icon(ic), b);
+          if (has) opens(b, "provider", own, t("Open {name} in Providers", { name: nm }));
           if (mode !== null) {
             const s = el("span", "", mode);
             goTo(s, "pool:" + prov, nm);
@@ -6496,7 +6569,11 @@ function routingPage(part) {
       const row = el("div", "rt-act");
       const name = el("div", "nm");
       // a provider's own row: its model, the provider's name is the heading
-      if (w.kind === "provider") name.append(el("b", "", w.model || w.name));
+      if (w.kind === "provider") {
+        const b = el("b", "", w.model || w.name);
+        if (w.model && providers?.providers?.some((x) => x.id === w.provider)) opens(b, "model", w.provider, t("Show {model} in {name}'s models", { model: w.model, name: w.name || w.provider }), w.model);
+        name.append(b);
+      }
       else name.append(el("b", "", whoOnly(w)), el("span", "", planName(w.plan) || (w.kind === "key" ? t("API key") : "")));
       let st, cls = "", asOf = "", carded = false, readError = "";
       const resting = a.rest && at(a.rest.until) > n, grid = winsBy.get(a);

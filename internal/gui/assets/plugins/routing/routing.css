@@ -696,6 +696,10 @@ button.rt-session { cursor: pointer; }
 .rt-reqs.none .empty-state b { font-size: 13px; }
 .rt-prov { display: flex; align-items: center; gap: 7px; padding: 8px 12px 4px; font-size: 12px; }
 .rt-prov .ic, .rt-prov .ic img, .rt-prov .ic svg { width: 14px; height: 14px; }
+/* a name that opens its settings (KaCli Core H on Discord) */
+.rt-open { cursor: pointer; border-radius: 4px; }
+@media (hover: hover) and (pointer: fine) { .rt-open:hover { text-decoration: underline; text-underline-offset: 2px; } }
+.rt-open:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .rt-prov > span:last-child { margin-left: auto; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
 /* a provider's heading and rows, one box (.rt-pgrp); one to a line, a
    line between providers; in columns a gap instead, a line standing over

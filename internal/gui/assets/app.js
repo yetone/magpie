@@ -11838,6 +11838,7 @@ function renderModels(p) {
       if (shown >= 80 && !f && !showAll && !on) { hidden++; continue; }
       const off = m.disabled;
       const c = el("button", "mchip pick" + (on ? " on" : served.has(m.id) ? " auto" : "") + (noAPI(m) || off ? " noapi" : ""));
+      c.dataset.model = m.id; // the Routing page's model names lead here
       c.append(el("span", "", m.name && m.name !== m.id ? m.name : m.id));
       if (off) c.append(el("span", "badge", t("disabled")));
       const tell = tellTag(rawId(m) || tells.get(m.id));

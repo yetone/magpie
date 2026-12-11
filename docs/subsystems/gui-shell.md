@@ -429,6 +429,18 @@ with one on names no routing, and the mode paragraph says how to get one
 (`LONE`). The header is drawn again when the groups come in (`headOf`).
 See `routing-mode-goes.test.cjs`.
 
+The names themselves open their settings (KaCli Core H on Discord):
+the header's group or provider, each provider heading under Accounts
+and keys, and a provider's own row's model are `.rt-open` (`opens`,
+`openNamed`, `data-to` of `kind\0id`). A group opens its editor
+(`routingOpenGroup`), a provider its editor on Providers (`openProvider`,
+Codex's own sign-in under `codex` as `signInAgain` has it), and a model
+its provider's editor with its chip lit (`find-lit`), the model filter
+set to it when the chip isn't drawn. The page moves to it only when
+`scrollOnPurpose` says the click asked; otherwise it is lit where it is.
+A name is a way only while its provider is in `/api/providers`. See
+`routing-open-names.test.cjs`.
+
 ### Routing group editor's member logos
 
 A group's editor (`.rt-gedit` in
