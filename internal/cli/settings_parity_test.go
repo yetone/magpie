@@ -184,6 +184,7 @@ var cliForRoute = map[string]string{
 	"GET /api/agent-models/{id}":           "magpie models",
 	"POST /api/agents/uninstall/{id}":      "magpie agents uninstall",
 	"GET /api/settings":                    "magpie settings list",
+	"GET /api/ram":                         "magpie heap",
 	"POST /api/settings":                   "magpie settings set",
 	"POST /api/settings/account-discovery": "magpie accounts discovery",
 	"POST /api/settings/search-api":        "magpie search",

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/ramuse"
 )
 
 const heapUsage = `usage: magpie heap [<file>]
@@ -134,7 +135,38 @@ func heapSummary(st gateway.HeapStats) string {
 	fmt.Fprintf(&b, "  Sys         %s (all Go took from the system; a footprint far above it is outside Go)\n", bytesSize(st.Sys))
 	fmt.Fprintf(&b, "  NumGC       %d\n", st.NumGC)
 	fmt.Fprintf(&b, "  goroutines  %d\n", st.Goroutines)
+	if st.RAM != nil {
+		fmt.Fprintf(&b, "  footprint   %s, as Activity Monitor or Task Manager counts it:\n", bytesSize(uint64(st.RAM.Total)))
+		for _, p := range st.RAM.Parts {
+			fmt.Fprintf(&b, "    %-18s %s\n", ramPartName(p), bytesSize(uint64(p.Bytes)))
+		}
+		if len(st.RAM.Uses) > 0 {
+			fmt.Fprintf(&b, "  Go heap     %s, by the part of magpie that allocated it:\n", bytesSize(uint64(st.RAM.Heap)))
+			for _, p := range st.RAM.Uses {
+				fmt.Fprintf(&b, "    %-18s %s\n", ramPartName(p), bytesSize(uint64(p.Bytes)))
+			}
+		}
+	}
 	return b.String()
+}
+
+// ramPartName is how magpie heap names a part of ramuse.Use.
+func ramPartName(p ramuse.Part) string {
+	name := p.Name
+	switch p.Kind {
+	case "app":
+		name = "magpie"
+	case "window":
+		name = "window"
+	case "plugins":
+		name = "plugin host"
+	case "rest":
+		name = "the rest"
+	}
+	if p.Count > 1 {
+		name = fmt.Sprintf("%s (%d)", name, p.Count)
+	}
+	return name
 }
 
 // bytesSize is n in B, KB, MB or GB (of 1024).

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/ramuse"
 )
 
 // HeapPath is where the gateway answers a heap profile.
@@ -47,6 +48,11 @@ type HeapStats struct {
 	LiveHeap     uint64 `json:"liveHeap"`
 	NumGC        uint32 `json:"numGC"`
 	Goroutines   int    `json:"goroutines"`
+	// RAM is where the memory is, as Settings › About shows it: this
+	// process, the window's, the plugin host's and the others' it
+	// started, and the Go heap by package; nil when the system wouldn't
+	// say
+	RAM *ramuse.Use `json:"ram,omitempty"`
 }
 
 // processStarted is when this process began, for HeapStats' Uptime.
@@ -75,6 +81,10 @@ func (s *Server) heapProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exe, _ := os.Executable()
+	var ram *ramuse.Use
+	if u, err := ramuse.Read(); err == nil {
+		ram = &u
+	}
 	stats, _ := json.Marshal(HeapStats{
 		PID:          os.Getpid(),
 		Program:      filepath.Base(exe),
@@ -91,6 +101,7 @@ func (s *Server) heapProfile(w http.ResponseWriter, r *http.Request) {
 		LiveHeap:     after.HeapAlloc,
 		NumGC:        after.NumGC,
 		Goroutines:   goroutines,
+		RAM:          ram,
 	})
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")

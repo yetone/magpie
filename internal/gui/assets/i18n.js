@@ -4,6 +4,10 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
+    // Settings › About › Memory in use (ramuse.js)
+    "Memory in use": "内存占用",
+    "App window": "应用窗口",
+    "Inside magpie: {list}": "magpie 内部：{list}",
     "images": "图片",
     "subagent": "子 agent",
     "no rule": "没有规则命中",
@@ -6410,6 +6414,10 @@ const I18N = {
     "Unavailable": "不可用",
   },
   "zh-TW": {
+    // Settings › About › Memory in use (ramuse.js)
+    "Memory in use": "記憶體用量",
+    "App window": "應用程式視窗",
+    "Inside magpie: {list}": "magpie 內部：{list}",
     "images": "圖片",
     "subagent": "子 agent",
     "no rule": "沒有規則命中",
@@ -12800,6 +12808,10 @@ const I18N = {
     "Unavailable": "無法使用",
   },
   ja: {
+    // Settings › About › Memory in use (ramuse.js)
+    "Memory in use": "メモリ使用量",
+    "App window": "アプリのウィンドウ",
+    "Inside magpie: {list}": "magpie の内訳：{list}",
     "images": "画像",
     "subagent": "サブエージェント",
     "no rule": "ルールなし",
@@ -19192,6 +19204,10 @@ const I18N = {
     "Unavailable": "利用不可",
   },
   de: {
+    // Settings › About › Memory in use (ramuse.js)
+    "Memory in use": "Speicherbelegung",
+    "App window": "App-Fenster",
+    "Inside magpie: {list}": "In magpie: {list}",
     "images": "Bilder",
     "subagent": "Subagent",
     "no rule": "keine Regel",
