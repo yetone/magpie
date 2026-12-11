@@ -473,6 +473,8 @@ func ownBalanceCard(p Provider, key, user string) (SubscriptionQuota, bool) {
 		q.Error = "the dollar's rate in yuan isn't known yet, so what is left of the balance in yuan can't be counted"
 	} else {
 		q.Balance = ownBalanceText(*e.Left, e.Currency)
+		b, _ := p.KeyOwnBalance(keyID(key))
+		q.BalanceTrend = ownBalanceTrend(b, e, keyID(key), ownNow())
 		// of it, each grant of credit that expires, and when (a line
 		// each, the soonest to go first)
 		for _, x := range e.Expiring {

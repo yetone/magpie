@@ -25,7 +25,7 @@ func spendHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	spendMemo.Lock()
-	spendMemo.path, spendMemo.sums = "", nil
+	spendMemo.path, spendMemo.sums, spendMemo.calls = "", nil, nil
 	spendMemo.Unlock()
 }
 

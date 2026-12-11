@@ -6,7 +6,8 @@
 // day in its legend. A click on the plot makes it larger, another back, and
 // neither moves the page; Enter does the same. A key of one reading has no
 // curve, and the allowances' "Off" takes it away too. A plugin account's
-// balance alone (Raccoon's credits) has the same curve.
+// balance alone (Raccoon's credits) has the same curve, and so does a
+// key's balance typed by hand, its title naming both.
 // English and Chinese, light and dark; no backend, the API is faked here.
 // A balance read at zero or below (nb5p on Discord: DeepSeek at ¥-0.03,
 // "runs out in 2 days at this pace") says it is used up instead, with no
@@ -35,6 +36,11 @@ function fixtures(now) {
     // bills don't add up to it (corddis_114 on Discord): the same curve
     { provider: "raccoon", name: "Raccoon", icon: "raccoon", user: "138****0000", plan: "Free", windows: [], balance: "5900 credits", readAt: iso(now),
       balanceTrend: { points: [[48, 6122], [24, 6000], [0, 5900]].map(([h, v]) => ({ at: iso(now - h * H), amount: v })) } },
+    // a key's balance typed by hand, refilled monthly, counted down by the
+    // spend magpie counted on it (TonyRL on Discord): the same curve
+    { provider: "typedrelay", name: "Typed Relay", icon: "generic", windows: [], balance: "≈$6.00", readAt: iso(now),
+      estimate: { set: 10, at: iso(now - 240 * H), spent: 4, left: 6, from: iso(now - 240 * H), refill: { every: "month", day: 1 } },
+      balanceTrend: { points: [[96, 10], [72, 9], [48, 8], [24, 7], [0, 6]].map(([h, v]) => ({ at: iso(now - h * H), amount: v })) } },
   ];
 }
 
@@ -60,8 +66,10 @@ function serve(lang, theme, quotas, colorblind = false) {
 }
 
 const words = {
-  en: { head: "Balance over time", out: "Runs out in 3d at this pace", balance: "Balance", pace: "about ¥10.00 a day" },
-  zh: { head: "余额走势", out: "按此速度，预计 3 天后用完", balance: "余额", pace: "约每天 ¥10.00" },
+  en: { head: "Balance over time", out: "Runs out in 3d at this pace", balance: "Balance", pace: "about ¥10.00 a day",
+    title: "Solid: the balance as magpie read it, or the one typed less what was spent since. Dashed: a straight line fitted through it since the last top-up, carried on to where it runs out. Click to enlarge." },
+  zh: { head: "余额走势", out: "按此速度，预计 3 天后用完", balance: "余额", pace: "约每天 ¥10.00",
+    title: "实线：magpie 读到的余额，或输入的余额减去此后的花费。虚线：从上次充值起用最小二乘拟合的直线，延伸到用完为止。点击可放大。" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -111,6 +119,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const wallet = page.locator(".subscription-card", { hasText: "Raccoon" }).locator(".balance-curve");
         assert.equal(await wallet.count(), 1, "an account's balance alone has its curve too");
         assert.equal(await wallet.locator("path.qc-line").count(), 1);
+        assert.equal(await curve.getAttribute("title"), w.title);
+        const typed = page.locator(".subscription-card", { hasText: "Typed Relay" }).locator(".balance-curve");
+        assert.equal(await typed.count(), 1, "a balance typed by hand has its curve too");
+        assert.equal(await typed.locator("path.qc-line").count(), 1);
+        assert.equal(await typed.locator(".qc-key").first().textContent(), w.balance + "≈$6.00");
+        assert.equal(await typed.getAttribute("title"), w.title, "its title names the balance typed less the spend too");
         assert.equal(await page.locator(".quota-curve select, .quota-curve button").count(), 0, "no control on the card");
         const left = await curve.evaluate((e) => [...e.querySelectorAll("*")].filter((x) => parseFloat(getComputedStyle(x).borderLeftWidth) > 0).length);
         assert.equal(left, 0, "no left borders");
