@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -231,5 +232,58 @@ func TestReadingRelayedOnlyBesideTheGateway(t *testing.T) {
 		if w.Code == http.StatusOK {
 			t.Errorf("%s %s from another computer: %d %s", m, ToldPath, w.Code, w.Body)
 		}
+	}
+}
+
+// #9848: ToldOwner waits while readings start relays beside it, as a
+// command's last readings do, and a wait that gave up leaves nothing
+// behind for the next one. A sync.WaitGroup took a relay started from
+// none during a Wait, which -race reported on CI.
+func TestToldOwnerWaitsBesideRelaysStarting(t *testing.T) {
+	fresh(t)
+	hold := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var v struct{ User string }
+		json.NewDecoder(r.Body).Decode(&v)
+		if v.User == "held@example.com" {
+			<-hold
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+	tellOwner.Store(true)
+	t.Cleanup(func() { tellOwner.Store(false) })
+
+	if !ToldOwner(time.Second) {
+		t.Fatal("nothing on its way, ToldOwner didn't end at once")
+	}
+	relayTold("renewed", "plugin:x", "held@example.com")
+	if ToldOwner(20 * time.Millisecond) {
+		t.Fatal("a relay held by the owner, ToldOwner said every relay ended")
+	}
+	close(hold)
+	if !ToldOwner(10 * time.Second) {
+		t.Fatal("the held relay let go, never told in 10s")
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			relayTold("renewed", "plugin:x", fmt.Sprintf("u%d@example.com", i))
+		}
+	}()
+	waited := true
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			waited = ToldOwner(10*time.Second) && waited
+		}
+	}()
+	wg.Wait()
+	if !waited || !ToldOwner(10*time.Second) {
+		t.Fatal("relays starting beside it, ToldOwner never saw them end in 10s")
 	}
 }

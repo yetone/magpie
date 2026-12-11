@@ -38,8 +38,35 @@ var servingHere atomic.Int32
 // test, nothing is sent to whatever listens at the gateway's address.
 var tellOwner atomic.Bool
 
-// toldOut counts the relays on their way, for ToldOwner to wait on.
-var toldOut sync.WaitGroup
+// toldOut counts the relays on their way, for ToldOwner to wait on. Not
+// a sync.WaitGroup: a reading's relay can start while ToldOwner waits,
+// which a WaitGroup's Add from zero may not do (#9848, a race on CI), and
+// a ToldOwner that gave up would leave its Wait behind. idle is closed
+// whenever n comes back to zero.
+var toldOut struct {
+	sync.Mutex
+	n    int
+	idle chan struct{}
+}
+
+// toldStart counts a relay on its way; toldDone, one that ended.
+func toldStart() {
+	toldOut.Lock()
+	if toldOut.n == 0 {
+		toldOut.idle = make(chan struct{})
+	}
+	toldOut.n++
+	toldOut.Unlock()
+}
+
+func toldDone() {
+	toldOut.Lock()
+	toldOut.n--
+	if toldOut.n == 0 {
+		close(toldOut.idle)
+	}
+	toldOut.Unlock()
+}
 
 // TellOwner has the readings this process makes from now on told to the
 // magpie serving the gateway on this computer, whenever this process
@@ -55,15 +82,19 @@ func TellOwner() {
 // ToldOwner waits up to d for the relays on their way (a command about to
 // end has its readings told first), and says whether they all ended.
 func ToldOwner(d time.Duration) bool {
-	done := make(chan struct{})
-	go func() {
-		toldOut.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
+	toldOut.Lock()
+	if toldOut.n == 0 {
+		toldOut.Unlock()
 		return true
-	case <-time.After(d):
+	}
+	idle := toldOut.idle
+	toldOut.Unlock()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-idle:
+		return true
+	case <-t.C:
 		return false
 	}
 }
@@ -89,9 +120,9 @@ func relayEased(agent, user string, room func(model string) bool) {
 	if !relaying() {
 		return
 	}
-	toldOut.Add(1)
+	toldStart()
 	go func() {
-		defer toldOut.Done()
+		defer toldDone()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		models, ok := ownerEasedModels(ctx, agent, user)
@@ -117,9 +148,9 @@ func relayTold(told, agent, user string) {
 	if !relaying() {
 		return
 	}
-	toldOut.Add(1)
+	toldStart()
 	go func() {
-		defer toldOut.Done()
+		defer toldDone()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		postTold(ctx, map[string]any{"told": told, "agent": agent, "user": user})
