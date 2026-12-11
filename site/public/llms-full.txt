@@ -4897,7 +4897,7 @@ Source: https://usemagpie.ai/docs/codebuddy
 
 CodeBuddy is Tencent's AI coding tool: the CodeBuddy Code CLI (`codebuddy`, `cbc`) and the CodeBuddy IDE. Both the international edition (codebuddy.ai) and the China one (codebuddy.cn) take custom models. magpie writes your magpie models into that list, so CodeBuddy runs on DeepSeek, GLM, Kimi, Qwen, an OpenAI or Anthropic key, or a ChatGPT or Copilot subscription, and those models need no CodeBuddy sign-in.
 
-CodeBuddy Code is one npm package, `@tencent-ai/codebuddy-code`, for both editions; the China one is told apart by `CODEBUDDY_INTERNET_ENVIRONMENT=internal`. Both read custom models from `~/.codebuddy/models.json` (or `$CODEBUDDY_CONFIG_DIR`), and the CodeBuddy IDE reads the same file. So magpie has one row, CodeBuddy, for the CLI and the IDE.
+CodeBuddy Code is one npm package, `@tencent-ai/codebuddy-code`, for both editions; the China one is told apart by `CODEBUDDY_INTERNET_ENVIRONMENT=internal`. Both read custom models from `~/.codebuddy/models.json` (or `$WORKBUDDY_CONFIG_DIR`, then `$CODEBUDDY_CONFIG_DIR`), and CodeBuddy CN IDE 5.0.0 reads the same file. So magpie has one row, CodeBuddy, for the CLI and the IDE.
 
 ## Set up CodeBuddy
 
@@ -4931,7 +4931,7 @@ In the CLI, the model a session starts on is `settings.json`'s `model`: one of m
 
 ## CodeBuddy IDE
 
-CodeBuddy.app (codebuddy.ai) and CodeBuddy CN.app (codebuddy.cn) read the same `~/.codebuddy/models.json`. They watch the file, sync their model list when it changes, and list magpie's models in the IDE's own model picker. The IDE needs no CLI; with only the IDE installed, magpie still shows the CodeBuddy row. Two differences: the IDE always reads `.codebuddy` in your home folder, whatever `CODEBUDDY_CONFIG_DIR` says, and it doesn't read settings.json's `model`, so the model is picked in the IDE.
+CodeBuddy.app (codebuddy.ai) and CodeBuddy CN.app (codebuddy.cn) read the same models.json. CodeBuddy CN 5.0.0 takes `WORKBUDDY_CONFIG_DIR` before `CODEBUDDY_CONFIG_DIR`, then `~/.codebuddy`. They watch the file, sync their model list when it changes, and list magpie's models in the IDE's own model picker. The IDE needs no CLI; with only the IDE installed, magpie still shows the CodeBuddy row. The IDE doesn't read settings.json's `model`, so the model is picked in the IDE.
 
 ## Your own models
 

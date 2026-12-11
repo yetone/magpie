@@ -182,7 +182,7 @@
     <p class="eyebrow" id="overview">ドキュメント · ガイド</p>
     <h1>CodeBuddy を任意のモデルで</h1>
     <p class="lede">CodeBuddy は Tencent の AI コーディングツールで、CLI の CodeBuddy Code（<code>codebuddy</code>、<code>cbc</code>）と CodeBuddy IDE があります。国際版（codebuddy.ai）も中国版（codebuddy.cn）もカスタムモデルを受け付けます。magpie はそこに magpie のモデルを書き込むので、CodeBuddy で DeepSeek、GLM、Kimi、Qwen、OpenAI や Anthropic のキー、ChatGPT や Copilot のサブスクリプションが使え、それらのモデルに CodeBuddy へのサインインは要りません。</p>
-    <p>CodeBuddy Code は両版共通の npm パッケージ <code>@tencent-ai/codebuddy-code</code> で、中国版は <code>CODEBUDDY_INTERNET_ENVIRONMENT=internal</code> で区別されます。どちらも <code>~/.codebuddy/models.json</code>（<code>CODEBUDDY_CONFIG_DIR</code> があればそこ）からカスタムモデルを読み、CodeBuddy IDE も同じファイルを読みます。そのため magpie の CodeBuddy の行は一つで、CLI と IDE の両方に効きます。</p>
+    <p>CodeBuddy Code は両版共通の npm パッケージ <code>@tencent-ai/codebuddy-code</code> で、中国版は <code>CODEBUDDY_INTERNET_ENVIRONMENT=internal</code> で区別されます。どちらも <code>~/.codebuddy/models.json</code>（<code>WORKBUDDY_CONFIG_DIR</code>、次に <code>CODEBUDDY_CONFIG_DIR</code> があればそこ）からカスタムモデルを読み、CodeBuddy CN IDE 5.0.0 も同じファイルを読みます。そのため magpie の CodeBuddy の行は一つで、CLI と IDE の両方に効きます。</p>
     <h2 id="on"><a class="anchor" href="#on">CodeBuddy の設定</a></h2>
     <ol class="steps">
       <li><b>magpie にプロバイダーを追加</b><span class="ui">プロバイダー</span> ページで API キーを追加するか、サブスクリプションにサインインします。</li>
@@ -203,7 +203,7 @@ magpie codebuddy            # 現在の設定を表示</pre></div>
     <h2 id="cli"><a class="anchor" href="#cli">CodeBuddy Code</a></h2>
     <p>CLI では、セッション開始時のモデルは <code>settings.json</code> の <code>model</code> です。models.json の magpie のモデル id でも、CodeBuddy 自身のモデルでも構いません。magpie はキーで CodeBuddy のリクエストを見分けるので、使用量は CodeBuddy として記録されます。</p>
     <h2 id="ide"><a class="anchor" href="#ide">CodeBuddy IDE</a></h2>
-    <p>CodeBuddy.app（codebuddy.ai）と CodeBuddy CN.app（codebuddy.cn）は同じ <code>~/.codebuddy/models.json</code> を読み、ファイルを監視して変更時にモデル一覧を同期し、magpie のモデルを IDE のモデル選択に並べます。IDE に CLI は要らず、IDE だけでも magpie に CodeBuddy の行が出ます。違いは二つ：IDE は <code>CODEBUDDY_CONFIG_DIR</code> に関係なくホームの <code>.codebuddy</code> を読み、settings.json の <code>model</code> は読まないので、モデルは IDE で選びます。</p>
+    <p>CodeBuddy.app（codebuddy.ai）と CodeBuddy CN.app（codebuddy.cn）は同じ models.json を読みます。CodeBuddy CN 5.0.0 は <code>WORKBUDDY_CONFIG_DIR</code>、次に <code>CODEBUDDY_CONFIG_DIR</code>、最後に <code>~/.codebuddy</code> の順に読みます。ファイルを監視して変更時にモデル一覧を同期し、magpie のモデルを IDE のモデル選択に並べます。IDE に CLI は要らず、IDE だけでも magpie に CodeBuddy の行が出ます。IDE は settings.json の <code>model</code> は読まないので、モデルは IDE で選びます。</p>
     <h2 id="own"><a class="anchor" href="#own">自分のモデル</a></h2>
     <p>models.json に自分で追加したモデルはそのまま残り、magpie は自分のモデルだけを元の位置で更新します。CodeBuddy で無効にした magpie のモデルは無効のまま、設定した既定の思考レベルもモデルが対応している限り保たれます。ファイルに <code>availableModels</code>（表示するモデル）があれば magpie のモデルが加えられ、ほかの項目はそのままです。</p>
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL</a></h2>

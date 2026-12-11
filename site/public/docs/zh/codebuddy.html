@@ -182,7 +182,7 @@
     <p class="eyebrow" id="overview">文档 · 指南</p>
     <h1>让 CodeBuddy 用任意模型</h1>
     <p class="lede">CodeBuddy 是腾讯的 AI 编程工具：命令行的 CodeBuddy Code（<code>codebuddy</code>、<code>cbc</code>），以及 CodeBuddy IDE。国际版（codebuddy.ai）和国内版（codebuddy.cn）都接受“自定义模型”。magpie 把你在 magpie 里的模型写进它的自定义模型列表，于是 CodeBuddy 能用 DeepSeek、GLM、Kimi、Qwen、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅，而这些模型不需要登录 CodeBuddy 账号。</p>
-    <p>CodeBuddy Code 是一个 npm 包 <code>@tencent-ai/codebuddy-code</code>，国际版和国内版共用；国内版用 <code>CODEBUDDY_INTERNET_ENVIRONMENT=internal</code> 区分。两者都从 <code>~/.codebuddy/models.json</code>（设了 <code>CODEBUDDY_CONFIG_DIR</code> 时在那个目录）读取自定义模型，CodeBuddy IDE 也读同一个文件。所以 magpie 里只有一行 CodeBuddy，CLI 和 IDE 都靠它。</p>
+    <p>CodeBuddy Code 是一个 npm 包 <code>@tencent-ai/codebuddy-code</code>，国际版和国内版共用；国内版用 <code>CODEBUDDY_INTERNET_ENVIRONMENT=internal</code> 区分。两者都从 <code>~/.codebuddy/models.json</code>（优先 <code>WORKBUDDY_CONFIG_DIR</code>，其次 <code>CODEBUDDY_CONFIG_DIR</code>）读取自定义模型，CodeBuddy CN IDE 5.0.0 也读同一个文件。所以 magpie 里只有一行 CodeBuddy，CLI 和 IDE 都靠它。</p>
     <h2 id="on"><a class="anchor" href="#on">接入 CodeBuddy</a></h2>
     <ol class="steps">
       <li><b>在 magpie 里添加供应商</b>在 <span class="ui">供应商</span> 页添加 API Key，或登录一个订阅。</li>
@@ -203,7 +203,7 @@ magpie codebuddy            # 查看当前设置</pre></div>
     <h2 id="cli"><a class="anchor" href="#cli">CodeBuddy Code</a></h2>
     <p>命令行里，会话开始时用的模型是 <code>settings.json</code> 的 <code>model</code>：可以是 models.json 里 magpie 的一个模型 id，也可以是 CodeBuddy 自带的模型。CodeBuddy 的请求都带着它自己的 User-Agent，magpie 靠 Key 认出它，所以用量页里记在 CodeBuddy 名下。</p>
     <h2 id="ide"><a class="anchor" href="#ide">CodeBuddy IDE</a></h2>
-    <p>CodeBuddy.app（codebuddy.ai）和 CodeBuddy CN.app（codebuddy.cn）读取同一个 <code>~/.codebuddy/models.json</code>：监视这个文件，文件一改就同步模型列表，magpie 的模型出现在 IDE 自己的模型选择器里。IDE 不需要装 CLI；只装了 IDE 时，magpie 照样显示 CodeBuddy 这一行。注意两点：IDE 总是读家目录下的 <code>.codebuddy</code>，不管 <code>CODEBUDDY_CONFIG_DIR</code>；它也不读 settings.json 的 <code>model</code>，模型在 IDE 里选。</p>
+    <p>CodeBuddy.app（codebuddy.ai）和 CodeBuddy CN.app（codebuddy.cn）读取同一个 models.json。CodeBuddy CN 5.0.0 优先读 <code>WORKBUDDY_CONFIG_DIR</code>，其次 <code>CODEBUDDY_CONFIG_DIR</code>，最后是 <code>~/.codebuddy</code>。它们监视这个文件，文件一改就同步模型列表，magpie 的模型出现在 IDE 自己的模型选择器里。IDE 不需要装 CLI；只装了 IDE 时，magpie 照样显示 CodeBuddy 这一行。IDE 不读 settings.json 的 <code>model</code>，模型在 IDE 里选。</p>
     <h2 id="own"><a class="anchor" href="#own">你自己的模型</a></h2>
     <p>models.json 里你自己加的模型原样保留，magpie 只更新它自己的那些，并放回原来的位置。你在 CodeBuddy 里停用的 magpie 模型保持停用；你给某个模型设的默认思考强度，只要模型还支持，就不会被改回去。如果文件里有 <code>availableModels</code>（要显示的模型列表），magpie 的模型会加进去，你列的其他模型不动。</p>
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL</a></h2>
