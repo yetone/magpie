@@ -262,6 +262,29 @@ func cardKeys(p Provider) []cardKey {
 	return out
 }
 
+// keyCardsSaved is each card p's keys have (cardKeys): its key, whether it
+// is the provider's one card, and the plan its key is on. A Save that
+// changes them has the cards read again in full (save). A key's name is
+// left out: a renamed key's card is named afresh where it is served
+// (withKeyNames), and read again it takes its own card's place (sameCard).
+func keyCardsSaved(p Provider) []string {
+	plans := map[string]string{p.Key: p.KeyPlan}
+	for _, k := range p.Keys {
+		if _, ok := plans[k.Key]; !ok {
+			plans[k.Key] = k.Plan
+		}
+	}
+	var out []string
+	for _, ck := range cardKeys(p) {
+		one := ""
+		if ck.user == "" {
+			one = "one"
+		}
+		out = append(out, keyID(ck.key)+"\x00"+one+"\x00"+plans[ck.key])
+	}
+	return out
+}
+
 // keyCardProviders are the providers whose keys can have a plan or
 // balance card.
 func keyCardProviders() []Provider {

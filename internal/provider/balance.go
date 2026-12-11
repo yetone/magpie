@@ -2436,7 +2436,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		} else {
 			for i := range out {
 				for _, k := range c.data {
-					if k.Provider == out[i].Provider && strings.EqualFold(k.User, out[i].User) {
+					if sameCard(k, out[i]) {
 						out[i].SharedBalance = k.SharedBalance
 					}
 				}

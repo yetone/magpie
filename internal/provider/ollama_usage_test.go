@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -203,5 +204,104 @@ func TestReadOllamaLegacyPlan(t *testing.T) {
 	_, ws, err = readOllamaPlan([]byte(`{"included":{"session":{"remaining_percent":0,"resets_at":"x"},"weekly":{"resets_at":"2026-10-05T00:00:00Z"}}}`))
 	if err != nil || len(ws) != 1 || ws[0].Used != 100 || ws[0].Aside || ws[0].ResetsAt != nil {
 		t.Errorf("no credits: %v %+v", err, ws)
+	}
+}
+
+// TestOllamaKeyNamedIsOneCard: smartodoapp on X added Ollama Pro, named
+// its key, and a while later Usage had the name as one more key. A key's
+// card read again from its refresh is named as the key is now; merged by
+// that name, the card read before the rename (named by its mask) stayed
+// beside it, and both showed the name: two cards of one key. So did a
+// provider's one card once a second key was added, and the card of a key
+// removed or switched off.
+func TestOllamaKeyNamedIsOneCard(t *testing.T) {
+	const pro, two = "ok-pro-0123456789abcdef", "ok-two-fedcba9876543210"
+	for _, step := range []string{"rename", "add", "remove", "off", "use", "replace"} {
+		t.Run(step, func(t *testing.T) {
+			signIn(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Header.Get("Authorization") {
+				case "Bearer " + pro, "Bearer " + two, "Bearer ok-new-00112233445566":
+					w.Write([]byte(ollamaProReply))
+				default:
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+			}))
+			defer srv.Close()
+			old := ollamaBalanceURL
+			ollamaBalanceURL = srv.URL + "/api/balance"
+			t.Cleanup(func() { ollamaBalanceURL = old })
+			p, err := FromPreset("ollama-cloud")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Key = pro
+			if step != "add" {
+				p.Keys = []KeyAccount{{Key: two}}
+			}
+			if err := Save(p); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			Quotas(ctx) // every card read, as the Usage page does
+			switch step {
+			case "rename":
+				err = RenameKey(p.ID, keyID(pro), "我的 Pro")
+			case "add":
+				err = AddKey(p.ID, "", two, "")
+			case "remove":
+				err = RemoveKey(p.ID, keyID(two))
+			case "off":
+				err = SetKeyOn(p.ID, keyID(two), false)
+			case "use":
+				err = UseKey(p.ID, keyID(two))
+			case "replace":
+				_, _, err = ReplaceKey(p.ID, keyID(two), "ok-new-00112233445566")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, _ := Find(p.ID)
+			// then a card's refresh, as its button on the Usage page
+			for _, ck := range cardKeys(*now) {
+				RefreshUsage(ctx, p.ID, ck.user)
+			}
+			want := map[string]int{}
+			for _, ck := range cardKeys(*now) {
+				want["plan "+ck.user]++
+				want["balance "+ck.user]++
+			}
+			got := map[string]int{}
+			for _, q := range CachedCards(time.Now()) {
+				if q.Provider == p.ID {
+					got[q.Kind+" "+q.User]++
+				}
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("cards after %s: %v, want %v", step, got, want)
+			}
+		})
+	}
+}
+
+// TestMergeCardsByKey: a key's card read again under the key's new name
+// takes the place of the card read under its old one, and a key's card
+// and a provider's one card stay two.
+func TestMergeCardsByKey(t *testing.T) {
+	kept := []SubscriptionQuota{
+		{Provider: "ollama-cloud", User: "ok-p…cdef", Key: "1e22dfa03e", Balance: "$1.00"},
+		{Provider: "ollama-cloud", User: "ok-t…3210", Key: "edb557491a", Balance: "$2.00"},
+		{Provider: "claude", User: "a@example.com"},
+	}
+	got := mergeCards(kept, []SubscriptionQuota{
+		{Provider: "ollama-cloud", User: "我的 Pro", Key: "1e22dfa03e", Balance: "$3.00"},
+		{Provider: "claude", User: "A@example.com", Plan: "max"},
+	})
+	if len(got) != 3 || got[0].User != "我的 Pro" || got[0].Balance != "$3.00" || got[1].Balance != "$2.00" || got[2].Plan != "max" {
+		t.Errorf("merged: %+v", got)
+	}
+	// a key's card and a provider's one card are two
+	if got := mergeCards(kept[:1], []SubscriptionQuota{{Provider: "ollama-cloud"}}); len(got) != 2 {
+		t.Errorf("one card beside a key's: %+v", got)
 	}
 }
