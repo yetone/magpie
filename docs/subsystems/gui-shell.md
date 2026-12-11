@@ -566,8 +566,11 @@ together, a request to any seat under it flies to the heading
 The stage keeps models with the same ancestor path together (`rebuild`),
 so a rule choosing a shared model's later group leaves that model under
 the chosen heading instead of a sibling's. The original member order is
-kept within each path; execution order is unchanged. See
-`routing-shared-groups.test.cjs`.
+kept within each path; execution order is unchanged. A member pinned to an
+account keeps that stable account id in the trace's member (`#id`), and each
+weighed seat carries the same `accountId`; `seated` matches both, so two
+same-model members on different accounts keep their own places (#9671). See
+`routing-shared-groups.test.cjs` and `routing-group-account-order.test.cjs`.
 
 Keys start folded. Accounts and group-in-group headings start open when
 they hold fewer than `LONG` (6), folded otherwise (Aiirobyte on Discord: a

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,6 +82,63 @@ func TestGroupMemberAccountsInOrder(t *testing.T) {
 		t.Fatalf("third, relay asked %v", a)
 	}
 	relay.refuse = nil
+}
+
+// The live Routing page must tell two same-model members on different
+// accounts apart. The trace keeps each resolved member's account pin, and
+// every weighed seat carries the same stable account id (#9671).
+func TestGroupMemberAccountsTraceIdentity(t *testing.T) {
+	groupAccountsSetup(t)
+	work, mine, other := provider.KeyID("sk-work"), provider.KeyID("sk-mine"), provider.KeyID("sk-other")
+	if err := provider.SaveGroup(provider.Group{Name: "Trace", Routing: provider.Ordered,
+		Members: []string{"relay/m#" + work, "other/m", "relay/m#" + mine}}); err != nil {
+		t.Fatal(err)
+	}
+	g, ms, ok := provider.FindGroup("group/trace")
+	if !ok {
+		t.Fatal("group not found")
+	}
+	wantMembers := []string{"relay/m#" + work, "other/m", "relay/m#" + mine}
+	if got := groupRef(g, ms).Members; !slices.Equal(got, wantMembers) {
+		t.Fatalf("trace members = %q, want %q", got, wantMembers)
+	}
+
+	s := New()
+	if w := askGroup(s.Handler(), "", "/v1/chat/completions", `{"model":"group/trace","messages":[{"role":"user","content":"hi"}]}`); w.Code != 200 {
+		t.Fatalf("request: %d %s", w.Code, w.Body.String())
+	}
+	r := s.trace.routes[len(s.trace.routes)-1]
+	if len(r.Order) != 3 {
+		t.Fatalf("trace order = %+v", r.Order)
+	}
+	raw, err := json.Marshal(r.Order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seats []struct {
+		AccountID string `json:"accountId"`
+	}
+	if err := json.Unmarshal(raw, &seats); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, seat := range seats {
+		got = append(got, seat.AccountID)
+	}
+	want := []string{work, other, mine}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("seat accountIds = %q, want %q", got, want)
+	}
+
+	t.Run("account seat", func(t *testing.T) {
+		p := provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "a@example.com"}}
+		w := weighed(candidate{p: p, rest: p.ID, model: "m"}, p, weighing{}, false, provider.Chat)
+		if w.AccountID != p.AccountID() {
+			t.Fatalf("account seat id = %q, want %q", w.AccountID, p.AccountID())
+		}
+	})
 }
 
 // A member on its own account never spills over to the provider's other

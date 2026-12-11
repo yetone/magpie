@@ -3026,7 +3026,18 @@ function routingPage(part) {
   function seated(r) {
     const members = r.group?.members || [];
     const key = (w) => {
-      let m = members.indexOf(w.provider + "/" + w.model + (w.fixed ? ":" + w.fixed : ""));
+      const id = w.provider + "/" + w.model + (w.fixed ? ":" + w.fixed : "");
+      const same = (x) => {
+        const [model, level] = splitMember(x);
+        return model + (level ? ":" + level : "") === id;
+      };
+      const account = (x) => splitMember(x)[2];
+      const sameAccount = (x) => !!account(x) && String(account(x)).toLowerCase() === String(w.accountId || "").toLowerCase();
+      // A pinned member is the same model on one stable account, not the
+      // first member of its provider (#9671). Prefer that exact pin, then
+      // an unpinned member that covers every account.
+      let m = members.findIndex((x) => same(x) && sameAccount(x));
+      if (m < 0) m = members.findIndex((x) => same(x) && !account(x));
       if (m < 0) m = members.findIndex((x) => x.startsWith(w.provider + "/"));
       return [w.fallback ? 1 : 0, m < 0 ? members.length : m, w.name || w.provider, w.aside ? 1 : 0, rankOf(w), w.who || "", w.id];
     };
