@@ -11626,8 +11626,9 @@ async function provTest(id, body) {
   testBtns(id);
   try {
     const r = await api("provider/test", { ...body, id, run }, null, ac.signal);
-    if (editing === id && r?.results?.some((x) => x.v1)) draft?.onV1?.(r.results);
-    if (editing === id) draft?.onKeyRegion?.(r?.results?.find((x) => x.region)?.region);
+    const rs = r?.results || r?.keys?.flatMap((k) => k.results);
+    if (editing === id && rs?.some((x) => x.v1)) draft?.onV1?.(rs);
+    if (editing === id) draft?.onKeyRegion?.(rs?.find((x) => x.region)?.region);
     return r;
   }
   catch (e) { e.stopped = ac.signal.aborted; throw e; }
@@ -11715,7 +11716,7 @@ function renderModels(p) {
     // the API it was asked on said, where the answer says (01huadalang:
     // 右键选择测试只能测试出是不是通的，不能说什么协议是通的)
     const via = x?.protocol ? apiLabel(x.protocol) : "";
-    c.title = !x ? t("Testing…") : x.queued ? queuedSaid(x) : x.ok ? (via ? t("Answered via {api} in {took}", { api: via, took: ledTook(x.ms) }) : t("Answered in {took}", { took: ledTook(x.ms) })) : (via ? via + " · " : "") + testSaid(x);
+    c.title = !x ? t("Testing…") : x.byKey || (x.queued ? queuedSaid(x) : x.ok ? (via ? t("Answered via {api} in {took}", { api: via, took: ledTook(x.ms) }) : t("Answered in {took}", { took: ledTook(x.ms) })) : (via ? via + " · " : "") + testSaid(x));
   };
   // a chip's right-click tests that model alone (yonghe); off, saying why, where it can't be (ARNO)
   const noTest = modelTestWhy(p);
@@ -12459,8 +12460,9 @@ function renderModels(p) {
     } catch (e) { statusErr(e); refresh.classList.remove("busy"); }
   };
   // a tiny request to each model agents see (a vendor that answers can have one that doesn't),
-  // with the first ticked key that serves it (keySeeing, water5433)
-  const byKey = p.keyList?.filter((k) => k.on)[1] ? "\n" + t("Each model is tested with the first ticked key that can serve it") : "";
+  // on every ticked key where there are several (RainsFlyToDead on X:
+  // which keys are dead, which don't serve which models; keytests.js)
+  const byKey = p.keyList?.filter((k) => k.on)[1] ? "\n" + t("Each model is tested on every ticked key") : "";
   const testAll = testButton(p, t("Test models"), t("Send a tiny request to each model agents see, to find the ones that don't answer") + byKey + "\n" + t("Right-click a model to test just it"), async () => {
     let ids = servedIds(p).filter((id) => p.decideTest || !decidesModel(p, id));
     // a provider of image models alone: the ones ticked are drawn with (AlphaChatFun)
@@ -12470,7 +12472,12 @@ function renderModels(p) {
     for (const id of ids) got[id] = null;
     draw();
     try {
-      const r = await provTest(p.id, { ...asTyped(), test: ids });
+      const r = await provTest(p.id, { ...asTyped(), test: ids, every: !!byKey });
+      if (r.keys) {
+        await import("./keytests.js");
+        status(...keyTestsSaid(p, ids, r.keys, got));
+        return draw();
+      }
       r.results.forEach((x, i) => { got[ids[i]] = x; });
       const i = r.results.findIndex((x) => !x.ok), x = r.results[i], bad = r.results.filter((x) => !x.ok).length;
       // a queued model didn't answer, though it isn't a failure either

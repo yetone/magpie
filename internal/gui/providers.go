@@ -2583,6 +2583,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// Test, for test: models to send a request each, in place of
 			// one per endpoint
 			Test []string `json:"test"`
+			// Every, for test with Test: each model asked on every key
+			// that's on (provider.TestEveryKey), answered by key
+			Every bool `json:"every"`
 			// As, for test: the agent the request is asked as
 			// (provider.TestAs: "codex", "claude-code"), "" as magpie
 			As string `json:"as"`
@@ -3854,9 +3857,20 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				p = &q
 			}
 			if len(req.Test) > 0 {
-				// an image model's test draws a picture, which takes longer
-				ctx, cancel := context.WithTimeout(provider.TestAs(ctx, req.As), 3*time.Minute)
+				// an image model's test draws a picture, which takes longer;
+				// every key's, a minute more a key, ten at most
+				wait, every := 3*time.Minute, req.Every && req.Account == ""
+				if every {
+					wait = min(10*time.Minute, wait+time.Duration(len(p.KeysOn()))*time.Minute)
+				}
+				ctx, cancel := context.WithTimeout(provider.TestAs(ctx, req.As), wait)
 				defer cancel()
+				if every {
+					if ks := p.TestEveryKey(ctx, req.Test); ks != nil {
+						writeJSON(rw, map[string]any{"keys": ks})
+						return
+					}
+				}
 				writeJSON(rw, map[string]any{"results": p.TestModels(ctx, req.Test)})
 				return
 			}

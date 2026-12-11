@@ -618,6 +618,81 @@ func (p Provider) TestModels(ctx context.Context, models []string) []Result {
 	return out
 }
 
+// KeyTest is one key's answers in TestEveryKey: the key by its id
+// (KeyInfo.ID) and its name (its own, else its masked value), with a
+// result for each model in the order they were asked.
+type KeyTest struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Results []Result `json:"results"`
+}
+
+// everyKeyAtOnce is how many requests TestEveryKey has out at once in
+// all, whatever the number of keys.
+const everyKeyAtOnce = 8
+
+// TestEveryKey is TestModels on each key that's on, every test pinned to
+// its key as Test on account… pins one (keyNamed). RainsFlyToDead on X:
+// each model was tested with the first key that serves it, so a dead
+// key, or a key its vendor serves some models on and not others, went
+// unseen. A key has at most four requests out at a time, as TestModels
+// sends, and everyKeyAtOnce in all, so a provider of many keys doesn't
+// flood its vendor. A key's first model is asked alone: refused (401),
+// the key is dead, and its other models aren't asked, each given that
+// answer. Nil for a signed-in provider, one with fewer than two keys on,
+// or no models: TestModels is the test then.
+func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
+	if p.Account != nil || len(models) == 0 {
+		return nil
+	}
+	on := p.KeysOn()
+	if len(on) < 2 {
+		return nil
+	}
+	ctx = withUnreached(p.ownRequests(p.Via(ctx), probelog.KindTest))
+	all := make(chan struct{}, everyKeyAtOnce)
+	ask := func(id, model string) Result {
+		all <- struct{}{}
+		defer func() { <-all }()
+		if err := context.Cause(ctx); err != nil {
+			// stopped, or out of time, before its turn came
+			return Result{Model: model, Error: "not asked: " + err.Error()}
+		}
+		return p.testOne(TestOn(ctx, id), model)
+	}
+	out := make([]KeyTest, len(on))
+	var wg sync.WaitGroup
+	for i, k := range on {
+		out[i] = KeyTest{ID: keyID(k.Key), Name: KeyShown(k.Name, k.Key), Results: make([]Result, len(models))}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, rs := out[i].ID, out[i].Results
+			if rs[0] = ask(id, models[0]); !rs[0].OK && rs[0].Status == http.StatusUnauthorized {
+				for j := 1; j < len(rs); j++ {
+					rs[j] = rs[0]
+					rs[j].Model = models[j]
+				}
+				return
+			}
+			one := make(chan struct{}, 4)
+			var kw sync.WaitGroup
+			for j := 1; j < len(models); j++ {
+				kw.Add(1)
+				go func() {
+					defer kw.Done()
+					one <- struct{}{}
+					defer func() { <-one }()
+					rs[j] = ask(id, models[j])
+				}()
+			}
+			kw.Wait()
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
 func (p Provider) testOne(ctx context.Context, model string) Result {
 	if pat, off := ModelDisabled(p.ID, model); off {
 		// the user disabled it (#1867): not even a test reaches it
