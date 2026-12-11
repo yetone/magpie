@@ -22,7 +22,11 @@ import (
 // what is this machine's agents' (Agents, the Library's other tabs, the settings
 // written into agents' files) and its desktop's (the tray, the Dock, open
 // at login, notifications). It is the browser page's alone: the app's
-// windows show everything whatever it says.
+// windows show everything whatever it says. On by itself for no agent
+// found here ("no-agents"), it keeps the Agents page: a server whose
+// agents aren't installed yet is where they will be, and that page says
+// how to install each (WaiooT on X: magpie web on a cloud server, to take
+// over its agents as the app does, had no Agents page to start from).
 //
 // Settings' choice (settings.GatewayMode, "on" or "off") wins; with none,
 // `magpie web --gateway` turns it on, and so do a magpie web in a
@@ -58,13 +62,17 @@ func gatewayMode(web bool) (bool, string) {
 // opened on a server before DSH was installed there kept Agents hidden,
 // while the terminal opened after showed it (sppp on Discord). nil when
 // not web: the app's windows have no gateway mode. found spares the look
-// for agents when the read listed one.
-func stateGatewayMode(web bool, found int) *bool {
+// for agents when the read listed one. why is gatewayMode's, while on:
+// "no-agents" keeps the Agents page, which says how to install one.
+func stateGatewayMode(web bool, found int) (*bool, string) {
 	if !web {
-		return nil
+		return nil, ""
 	}
-	on, _ := gatewaymode.Decide(WebGateway.Load(), containerKept, func() bool { return found > 0 || agentsHere() })
-	return &on
+	on, why := gatewaymode.Decide(WebGateway.Load(), containerKept, func() bool { return found > 0 || agentsHere() })
+	if !on {
+		why = ""
+	}
+	return &on, why
 }
 
 // agentsHere and containerKept are gatewaymode's; a test's own.

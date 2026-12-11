@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,6 +53,10 @@ func TestGatewayMode(t *testing.T) {
 		boot := do("GET", "/boot.js", "").Body.String()
 		if strings.Contains(boot, `"gateway":true`) != on {
 			t.Fatalf("%s: boot.js %s", when, boot)
+		}
+		// and why, which keeps the Agents page with no agent here
+		if on && !strings.Contains(boot, `"gatewayWhy":"`+why+`"`) || !on && strings.Contains(boot, `"gatewayWhy"`) {
+			t.Fatalf("%s: boot.js doesn't say why (%q): %s", when, why, boot)
 		}
 	}
 	set := func(mode string) {
@@ -203,7 +208,9 @@ func TestStateSaysGatewayMode(t *testing.T) {
 		return s
 	}
 	srv := webPageHandler(t, webHost{func() {}}, nil)
-	check := func(when, want string) {
+	// why: what the read says gateway mode is on for, which the page keeps
+	// the Agents page by ("no-agents"); none while off
+	check := func(when, want, why string) {
 		t.Helper()
 		s := read(srv, when)
 		if string(s["agents"]) != "[]" && string(s["agents"]) != "null" {
@@ -212,24 +219,27 @@ func TestStateSaysGatewayMode(t *testing.T) {
 		if got := string(s["gatewayMode"]); got != want {
 			t.Fatalf("%s: state says gatewayMode %q, want %q", when, got, want)
 		}
+		if got, _ := strconv.Unquote(string(s["gatewayWhy"])); got != why {
+			t.Fatalf("%s: state says gatewayWhy %s, want %q", when, s["gatewayWhy"], why)
+		}
 	}
-	check("no agents here", "true")
+	check("no agents here", "true", "no-agents")
 	here = true
-	check("dsh installed", "false")
+	check("dsh installed", "false", "")
 	here = false
-	check("the last one gone", "true")
+	check("the last one gone", "true", "no-agents")
 	WebGateway.Store(true)
 	here = true
-	check("--gateway", "true")
+	check("--gateway", "true", "flag")
 	WebGateway.Store(false)
 
 	// an agent the read itself found (a WSL one on Windows, which the
 	// boot's look doesn't wait for) counts as here
-	if on := stateGatewayMode(true, 1); on == nil || *on {
-		t.Fatalf("an agent the read found: %v", on)
+	if on, why := stateGatewayMode(true, 1); on == nil || *on || why != "" {
+		t.Fatalf("an agent the read found: %v %q", on, why)
 	}
-	if on := stateGatewayMode(false, 0); on != nil {
-		t.Fatalf("not web: %v", *on)
+	if on, why := stateGatewayMode(false, 0); on != nil || why != "" {
+		t.Fatalf("not web: %v %q", *on, why)
 	}
 
 	// the app's window: never said

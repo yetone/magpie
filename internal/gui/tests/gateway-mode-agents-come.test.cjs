@@ -2,11 +2,12 @@
 // sppp on Discord: magpie web on a server, opened before DeepSeek Harness
 // was installed there, was in gateway mode (no agents here) and stayed in
 // it with dsh installed: the terminal opened after listed dsh, the page
-// had no Agents tab until it was reloaded. Only Settings' read said gateway
-// mode had turned. Every state read says it now (gatewayMode), so the page
-// back in front (a focus) shows Agents once an agent is found, staying on
-// the page it is on, and leaves Agents again, for Providers, once the last
-// is gone. A state read that doesn't say (the app's window, a page another
+// listed no agent until it was reloaded. Only Settings' read said gateway
+// mode had turned. Every state read says it now (gatewayMode, and why), so
+// the page back in front (a focus) leaves gateway mode once an agent is
+// found, staying on the page it is on, and goes back to it once the last
+// is gone, the Agents page staying to say how to install one (WaiooT on
+// X). A state read that doesn't say (the app's window, a page another
 // magpie serves) changes nothing. English and Chinese, at 1100px and 420px;
 // no backend, the API is faked here. MAGPIE_ASSETS selects older assets to
 // see it fail.
@@ -26,11 +27,11 @@ function server(lang, here, { web = true, says = true } = {}) {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
     const gw = !here.agents;
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web}${web && gw ? ",gateway:true" : ""}};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web}${web && gw ? ',gateway:true,gatewayWhy:"no-agents"' : ""}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") {
       if (req.url().includes("last=1")) return json(null);
-      return json({ agents: here.agents ? [agentRow("dsh", "DeepSeek Harness")] : [], profiles: [], settings: { lang, theme: "light" }, fx: { rate: 7.2 }, ...(says ? { gatewayMode: gw } : {}) });
+      return json({ agents: here.agents ? [agentRow("dsh", "DeepSeek Harness")] : [], profiles: [], settings: { lang, theme: "light" }, fx: { rate: 7.2 }, ...(says ? { gatewayMode: gw, ...(gw ? { gatewayWhy: "no-agents" } : {}) } : {}) });
     }
     if (url.pathname === "/api/settings") return json({ lang, theme: "light", web, gatewayMode: "", gatewayOn: web && says && gw, gatewayWhy: web && says && gw ? "no-agents" : "", fx: { rate: 7.2 } });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
@@ -73,14 +74,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", server(lang, here));
         await page.goto("http://magpie.test/");
         await page.waitForSelector("#nav button.on");
-        assert.equal(await agentsTab(page), false, `${where}: no agents, no Agents tab`);
+        assert.equal(await page.evaluate(() => document.body.classList.contains("gateway-mode")), true, where);
+        assert.equal(await agentsTab(page), true, `${where}: no agents, the Agents tab to install one from`);
         assert.deepEqual(await viewShown(page), ["view-providers"], `${where}: opens on Providers`);
 
-        // dsh installed: Agents comes back, the page stays where it is
+        // dsh installed: gateway mode ends, the page stays where it is
         here.agents = true;
         await back(page);
-        await page.waitForFunction(() => !document.querySelector('#nav button[data-view="agents"]').hidden);
-        assert.equal(await page.evaluate(() => document.body.classList.contains("gateway-mode")), false, where);
+        await page.waitForFunction(() => !document.body.classList.contains("gateway-mode"));
+        assert.equal(await agentsTab(page), true, where);
         assert.deepEqual(await viewShown(page), ["view-providers"], `${where}: stays on Providers`);
 
         // and the Agents page lists it
@@ -88,11 +90,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('.row.agent[data-id="dsh"]').waitFor();
         assert.deepEqual(await viewShown(page), ["view-agents"], `${where}: Agents opens`);
 
-        // the last agent gone: gateway mode again, Providers in its place
+        // the last agent gone: gateway mode again, the Agents page staying,
+        // saying none is found
         here.agents = false;
         await back(page);
-        await page.waitForFunction(() => document.querySelector('#nav button[data-view="agents"]').hidden);
-        assert.deepEqual(await viewShown(page), ["view-providers"], `${where}: Agents gives way to Providers`);
+        await page.waitForFunction(() => document.body.classList.contains("gateway-mode"));
+        await page.locator("#agents .empty-state").waitFor();
+        assert.equal(await agentsTab(page), true, where);
+        assert.deepEqual(await viewShown(page), ["view-agents"], `${where}: Agents stays`);
         assert.deepEqual(errors, [], where);
         await context.close();
       }
