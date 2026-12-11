@@ -42,8 +42,11 @@ const mcodeGateway = "custom_provider:magpie"
 
 // minimaxCallFiles are each session's messages files: messages.jsonl, and
 // any other generation of it the session's history-catalog.json keeps
-// beside it (messages*.jsonl). A reply copied into another generation keeps
-// its message_id, and Calls counts an id once.
+// beside it (messages*.jsonl), and the generations a compaction replaced,
+// kept whole in snapshots/g<generation>--<compaction id>.jsonl (0.8.8):
+// the rewritten messages.jsonl starts at the summary, so a call before a
+// compaction is in its snapshot only. A reply copied into another
+// generation keeps its message_id, and Calls counts an id once.
 func minimaxCallFiles() []file {
 	if !Reads("minimax-code") {
 		return nil
@@ -53,11 +56,18 @@ func minimaxCallFiles() []file {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		name := d.Name()
-		if !strings.HasPrefix(name, "messages") || !strings.HasSuffix(name, ".jsonl") {
+		name, dir := d.Name(), filepath.Dir(p)
+		if !strings.HasSuffix(name, ".jsonl") {
 			return nil
 		}
-		f := file{agent: "minimax-code", key: "minimax-code:" + minimaxSessionID(filepath.Base(filepath.Dir(p))), path: p, main: true}
+		switch {
+		case strings.HasPrefix(name, "messages"):
+		case strings.HasPrefix(name, "g") && filepath.Base(dir) == "snapshots":
+			dir = filepath.Dir(dir)
+		default:
+			return nil
+		}
+		f := file{agent: "minimax-code", key: "minimax-code:" + minimaxSessionID(filepath.Base(dir)), path: p, main: true}
 		if stat(&f) {
 			out = append(out, f)
 		}

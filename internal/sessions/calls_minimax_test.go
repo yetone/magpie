@@ -54,3 +54,30 @@ func TestMiniMaxCodeCalls(t *testing.T) {
 		})
 	}
 }
+
+// A compaction (0.8.8) saves the history it replaces in snapshots/ and
+// starts messages.jsonl again at the summary: the relay session in
+// testdata/minimax-compacted made one call before its compaction, kept
+// only in the snapshot, and one after. Both are counted, once each; the
+// session through magpie's entry is the gateway's to count.
+func TestMiniMaxCodeCallsInSnapshots(t *testing.T) {
+	claude, _ := setup(t)
+	copyTree(t, "testdata/minimax-compacted", filepath.Join(filepath.Dir(claude), "home", ".minimax"))
+	var got []Call
+	for _, c := range Calls(time.Time{}) {
+		if c.Agent == "minimax-code" {
+			got = append(got, c)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("want the relay session's 2 calls, got %d: %+v", len(got), got)
+	}
+	for _, c := range got {
+		if c.Session != "mvs_779ef98f59d14f6b845e467a32f98cd9" || c.Upstream != "custom_provider:relay" || c.Model != "r1" {
+			t.Errorf("call %+v", c)
+		}
+	}
+	if got[0].Time.Equal(got[1].Time) {
+		t.Errorf("one call counted twice: %+v", got)
+	}
+}
