@@ -1902,6 +1902,13 @@ func ForgetLogin(agent, user string) error {
 		// gone from the agent too: nothing of it is served any more
 		ForgetAccounts()
 	}
+	if err == nil && agent == "codex" {
+		// what was set for the account goes with it, or it is listed
+		// under Resets and Warm up for good (visamzh on X)
+		if serr := forgetCodexAccountSettings(user); serr != nil {
+			log.Printf("codex: %s removed, its auto-use resets and own warm-up time kept: %v", user, serr)
+		}
+	}
 	return err
 }
 

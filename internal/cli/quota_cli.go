@@ -461,7 +461,12 @@ func quotaAutoResetCmd(args []string) error {
 		return fmt.Errorf("say on or off: magpie quota auto-reset <account> %s on", when)
 	}
 	if !set && user == "" {
-		on := settings.Load().CodexAutoReset
+		// the accounts there are: one removed isn't listed, its switch
+		// still saved or not (visamzh on X)
+		there := provider.Logins("codex")
+		on := slices.DeleteFunc(slices.Clone(settings.Load().CodexAutoReset), func(u string) bool {
+			return !slices.ContainsFunc(there, func(l provider.Login) bool { return strings.EqualFold(l.User, u) })
+		})
 		if len(on) == 0 {
 			fmt.Println(muted.Render("no ChatGPT account uses a reset by itself ·"), "magpie quota auto-reset <account> on")
 			return nil

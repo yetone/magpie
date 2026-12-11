@@ -9,8 +9,8 @@
 // "Codex: auto-use resets", with its switch, the same say as on the
 // account's card (settings' codexAutoReset, the CLI's quota auto-reset).
 // Avalon on Discord: it was only on the accounts' cards, not in the
-// window's Settings. The row shows while a Codex
-// account is signed in, or one is still on.
+// window's Settings. The row shows while a Codex account is there
+// (codexUsers): one removed has no row, its switch still saved or not.
 // nextWarmTime: the time a daily warm-up's + adds, 5 hours after the last
 window.nextWarmTime = function (ats) {
   const [h, m] = (ats[ats.length - 1] || "06:00").split(":").map(Number);
@@ -70,8 +70,10 @@ window.autoResetOwnPaint = function (s) {
   const list = head.parentElement;
   list.querySelectorAll(".ar-own").forEach((r) => r.remove());
   const on = s.codexAutoReset || [];
+  // the accounts there are, not the ones a switch was saved for: an
+  // account removed before its switch went with it (provider's
+  // forgetCodexAccountSettings) stayed listed for good (visamzh on X)
   const users = [...(s.codexUsers || [])];
-  for (const u of on) if (!users.some((x) => x.toLowerCase() === u)) users.push(u);
   head.hidden = !users.length;
   // each account's resets, read as the providers' editor reads them,
   // with Use beside them (husky_bobo on X looked for it here)
@@ -306,14 +308,15 @@ function resetLeadOwn(b, cur, set) {
 }
 
 // warmAtOwnPaint: each ChatGPT account's own daily time (#957,
-// codexWarmAtOf), shown with two accounts or one with its own
+// codexWarmAtOf), shown with two accounts or one with its own; only the
+// accounts there are (codexUsers), never one removed whose time is
+// still saved (visamzh on X)
 function warmAtOwnPaint(s) {
   const list = $("#codexWarmList");
   list.querySelectorAll(".warm-own").forEach((r) => r.remove());
   const own = s.codexWarmAtOf || {};
   const users = [...(s.codexUsers || [])];
-  for (const u of Object.keys(own)) if (!users.some((x) => x.toLowerCase() === u)) users.push(u);
-  if (users.length < 2 && !Object.keys(own).length) return;
+  if (users.length < 2 && !users.some((u) => Object.hasOwn(own, u.toLowerCase()))) return;
   const save = async (user, at) => {
     try {
       prefs = await writingPrefs(api("settings/codex-warm-at", { user, at, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
