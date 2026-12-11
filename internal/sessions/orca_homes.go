@@ -1,10 +1,13 @@
 package sessions
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/dirent"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Orca (github.com/stablyai/orca, read at e7394f64) runs the user's own
@@ -207,4 +210,92 @@ func orcaFolders() (codex, claude []string) {
 		claude = append(claude, filepath.Join(d, "projects"))
 	}
 	return codex, claude
+}
+
+// Orca (read at f580700b) runs Antigravity CLI for each of its Antigravity
+// chats as `agy acp --gemini-dir <home> --app-data-dir <slot>`, so every
+// chat has an agy data folder of its own, with agy's usual brain,
+// conversations and conversation_summaries.db in it, which nothing read
+// (lyj1115 on X):
+//
+//   - <userData>/agy-sessions/<slot>, the slot being the first 32 hex
+//     digits of the sha256 of Orca's chat id (antigravity-session-store's
+//     antigravitySessionSlotDir, native-chat-scratch-folder's
+//     nativeChatScratchFolderName); agy is handed it relative to the
+//     home, and where that can't be (Windows, userData on another drive
+//     than the home) it is <home>/sessions/<slot> instead
+//     (resolveAntigravitySessionSlot). The home is ~/.gemini for a chat
+//     on a Google account, Orca's own folder below for any other.
+//   - <userData>/antigravity-agy-chat/antigravity-acp, the canonical
+//     folder of the chats on any other sign-in (antigravity-agy-orca-home,
+//     antigravityCanonicalAppDataDir): Orca moves a conversation from it
+//     into the chat's slot when the chat resumes it, and a copy or fork
+//     back into it.
+//   - <userData>/antigravity-chat/antigravity-acp, where the server Orca
+//     ran before kept its chats (antigravity-chat-home), which agy reads in
+//     place.
+//
+// A Google chat's canonical folder is ~/.gemini/antigravity-cli, agy's own
+// (AgyDir). They stay Antigravity CLI's sessions, read only, named by
+// Orca (orca_titles.go): Orca's record of the chat names the conversation
+// by agy's own id.
+
+// orcaSlotName is the name of one chat's folder in agy-sessions.
+var orcaSlotName = lazyre.New(`^[0-9a-f]{32}$`)
+
+// orcaAgyDirs are the agy data folders Orca runs its Antigravity chats in,
+// those with conversations.
+func orcaAgyDirs() []string {
+	home, err := appdir.Home()
+	if err != nil {
+		return nil
+	}
+	return orcaAgyDirsIn(runtime.GOOS, home, orcaUserData())
+}
+
+// orcaAgyDirsIn are orcaAgyDirs with Orca's userData folder data and the
+// home folder home, on goos.
+func orcaAgyDirsIn(goos, home, data string) []string {
+	if data == "" {
+		return nil
+	}
+	dirs := []string{
+		filepath.Join(data, "antigravity-agy-chat", "antigravity-acp"),
+		filepath.Join(data, "antigravity-chat", "antigravity-acp"),
+	}
+	for _, root := range orcaAgySlotRoots(goos, home, data) {
+		entries, _ := os.ReadDir(root)
+		for _, e := range entries {
+			if orcaSlotName.MatchString(e.Name()) && dirent.IsFolder(root, e) {
+				dirs = append(dirs, filepath.Join(root, e.Name()))
+			}
+		}
+	}
+	var out []string
+	for _, d := range dirs {
+		if dirOK(filepath.Join(d, "brain")) || dirOK(filepath.Join(d, "conversations")) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// orcaAgySlotRoots are the folders Orca makes its chats' slots in on goos:
+// <userData>/agy-sessions, and on Windows <home>/.gemini/sessions too, for
+// a Google chat whose slot can't be named from ~/.gemini.
+func orcaAgySlotRoots(goos, home, data string) []string {
+	roots := []string{filepath.Join(data, "agy-sessions")}
+	if goos == "windows" && home != "" {
+		roots = append(roots, filepath.Join(home, ".gemini", "sessions"))
+	}
+	return roots
+}
+
+// orcaAgyShown is the folder the Sessions page names for dir, one of
+// orcaAgyDirs: a chat's slot by the folder of slots it is in.
+func orcaAgyShown(dir string) string {
+	if orcaSlotName.MatchString(filepath.Base(dir)) {
+		return filepath.Dir(dir)
+	}
+	return dir
 }

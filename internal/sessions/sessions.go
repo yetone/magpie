@@ -1332,8 +1332,15 @@ func Dirs() []string {
 		{AntigravityAppDir(), antigravityConversations()},
 		{AntigravityInsidersDir(), filepath.Join(AntigravityInsidersDir(), "conversations")},
 	}
-	for _, d := range agySessionDirs() {
-		dirs = append(dirs, struct{ dir, sessions string }{d, filepath.Join(d, "brain")})
+	// the folder of Orca's chats' slots once, not each chat's
+	var shownAgy []string
+	for _, src := range agySources() {
+		if src.shown == "" {
+			dirs = append(dirs, struct{ dir, sessions string }{src.dir, filepath.Join(src.dir, "brain")})
+		} else if !slices.Contains(shownAgy, src.shown) {
+			shownAgy = append(shownAgy, src.shown)
+			dirs = append(dirs, struct{ dir, sessions string }{src.shown, src.shown})
+		}
 	}
 	for _, d := range dirs {
 		if _, err := os.Stat(d.sessions); err != nil {
@@ -2571,7 +2578,7 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 	if s.Agent == "claude-desktop" && s.WSL == "" {
 		custom = cmp.Or(DesktopTitles([]string{s.ID})[s.ID], custom)
 	}
-	if s.WSL == "" && (s.Agent == "claude" || s.Agent == "codex") {
+	if s.WSL == "" && orcaAgentBit(s.Agent) != 0 {
 		custom = orcaTitle(s.Agent, s.ID).over(custom)
 	}
 	s.Title = cmp.Or(custom, named, s.Title, first)

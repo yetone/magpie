@@ -231,20 +231,20 @@ func agyTranscripts(dir string) []file {
 // agyFiles are agy's conversations on this computer, each with its row of
 // conversation_summaries.db: rev is that row, so a title agy writes after
 // the transcript reads the conversation again, and only that one. Cindy's
-// isolated accounts (agySessionDirs) are listed read only: agy's usual
-// --conversation would open its own account, not the one Cindy kept.
+// isolated accounts and Orca's chats' folders (agySources) are listed read
+// only: agy's usual --conversation would open its own folder, not the one
+// the app kept.
 func agyFiles() []file {
 	var out []file
 	// Parent ids are only meaningful inside one agy data folder. Cindy may
 	// have the same conversation id in several isolated accounts, and one
 	// account's child may name a parent id that exists only in another.
-	for i, dir := range agySessionDirs() {
-		fs := agyFold(agyFilesIn(dir, runtime.GOOS))
-		if i > 0 {
-			prefix := cindyAgyPrefix(dir)
-			for j := range fs {
-				fs[j].readOnly = true
-				scopeCindyAgyFile(&fs[j], prefix)
+	for _, src := range agySources() {
+		fs := agyFold(agyFilesIn(src.dir, runtime.GOOS))
+		for j := range fs {
+			fs[j].readOnly = fs[j].readOnly || src.readOnly
+			if src.prefix != "" {
+				scopeCindyAgyFile(&fs[j], src.prefix)
 			}
 		}
 		out = append(out, fs...)

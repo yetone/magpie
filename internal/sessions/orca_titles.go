@@ -19,8 +19,8 @@ import (
 )
 
 // Orca (orca.dev, github.com/stablyai/orca, read at v1.4.304) runs the
-// user's own Codex and Claude Code, but keeps its own record of every
-// chat. The name the user sees is the record's conversationName in
+// user's own Codex, Claude Code and Antigravity CLI, but keeps its own
+// record of every chat. The name the user sees is the record's conversationName in
 // agent-session-domain.db, not the title the CLI wrote, so magpie reads it
 // by the native session id (the generated adopted_native_id) and uses it as
 // the session's name.
@@ -54,7 +54,7 @@ var orcaTitles struct {
 	path  string
 	stamp string
 	at    time.Time
-	mask  uint8 // the agents names were read for: orcaClaude, orcaCodex
+	mask  uint8 // the agents names were read for: orcaClaude, orcaCodex, orcaAgy
 	asked uint8 // the agents the last look was for
 	names map[string]map[string]orcaName
 	// gen counts the times names changed: a kept listing made with
@@ -66,7 +66,18 @@ var orcaTitles struct {
 const (
 	orcaClaude = 1 << iota
 	orcaCodex
+	orcaAgy
 )
+
+// orcaProviders are the provider Orca's records name each agent's chats
+// by, the agents being magpie's: Antigravity CLI's are "antigravity"
+// (Orca's ANTIGRAVITY_AGY_LAUNCH_SPEC), the native id agy's
+// conversation id.
+var orcaProviders = []struct{ agent, provider string }{
+	{"claude", "claude"},
+	{"codex", "codex"},
+	{"agy", "antigravity"},
+}
 
 // orcaTitlesHeld is how long the names read stand before the store is
 // looked at again. Tests set it to 0.
@@ -115,6 +126,9 @@ func orcaMask() uint8 {
 	if Reads("codex") {
 		mask |= orcaCodex
 	}
+	if Reads("agy") {
+		mask |= orcaAgy
+	}
 	return mask
 }
 
@@ -124,6 +138,8 @@ func orcaAgentBit(agent string) uint8 {
 		return orcaClaude
 	case "codex":
 		return orcaCodex
+	case "agy":
+		return orcaAgy
 	}
 	return 0
 }
@@ -317,8 +333,8 @@ func cutOrcaTitleName(s string) string {
 // readOrcaTitles are the names in the store at path, by agent and native
 // session id, of the agents in mask. The store's generated
 // adopted_native_id is the last provider handle's native id, so a record
-// is found by the Claude Code session id or Codex thread id the client
-// sent. A chat the user forgot in Orca (a journal.forgotten-chat: key in
+// is found by the Claude Code session id, Codex thread id or agy
+// conversation id the client sent. A chat the user forgot in Orca (a journal.forgotten-chat: key in
 // agent_session_store_meta) is left out, as Orca's own reader of the store
 // leaves it out. A store without Orca's records yet names none. False when
 // the store can't be read: the names last read stand then, which is
@@ -351,9 +367,11 @@ func readOrcaTitles(path string, mask uint8) (map[string]map[string]orcaName, bo
 		return out, true
 	}
 	var args []any
-	for _, agent := range []string{"claude", "codex"} {
-		if orcaAgentBit(agent)&mask != 0 {
-			args = append(args, agent)
+	agentOf := map[string]string{}
+	for _, p := range orcaProviders {
+		if orcaAgentBit(p.agent)&mask != 0 {
+			args = append(args, p.provider)
+			agentOf[p.provider] = p.agent
 		}
 	}
 	forgotten := ""
@@ -379,19 +397,20 @@ func readOrcaTitles(path string, mask uint8) (map[string]map[string]orcaName, bo
 	type key struct{ agent, native string }
 	found := map[key]candidate{}
 	for rows.Next() {
-		var agent, native, name, source sql.NullString
+		var provider, native, name, source sql.NullString
 		var updated sql.NullInt64
-		if err := rows.Scan(&agent, &native, &name, &source, &updated); err != nil {
+		if err := rows.Scan(&provider, &native, &name, &source, &updated); err != nil {
 			return nil, false
 		}
-		if orcaAgentBit(agent.String)&mask == 0 || native.String == "" {
+		agent := agentOf[provider.String]
+		if orcaAgentBit(agent)&mask == 0 || native.String == "" {
 			continue
 		}
 		n := orcaTitleName(name.String)
 		if n == "" {
 			continue
 		}
-		k := key{agent.String, native.String}
+		k := key{agent, native.String}
 		c := candidate{orcaName{name: n, user: source.String == "user"}, updated.Int64}
 		old, seen := found[k]
 		if !seen || c.user && !old.user || c.user == old.user && c.updated >= old.updated {

@@ -414,8 +414,8 @@ capabilities to a gateway row. Verification: `TestDesktopSessionTitles`,
 `TestDesktopSessionTitleInStats`, `TestDesktopTitlesReadOncePerList`,
 `TestDesktopSessionTitlesOnPages`.
 
-Orca (stablyai/orca, read at v1.4.304) runs the user's own Claude Code and
-Codex CLIs, but keeps its own record of every chat. The name the user sees
+Orca (stablyai/orca, read at v1.4.304) runs the user's own Claude Code,
+Codex and Antigravity CLIs, but keeps its own record of every chat. The name the user sees
 there is the row's `conversationName` in `agent-session-domain.db`, at the
 root of Orca's Electron userData folder: appData's `orca`, in lower case,
 since its package.json is named `orca` and sets no productName
@@ -424,8 +424,9 @@ macOS, `$XDG_CONFIG_HOME/orca` or `~/.config/orca` elsewhere; Orca's CLI's
 `getPlatformUserDataPath` says the same). [`orcaTitlesFor`](../../internal/sessions/orca_titles.go)
 reads that store: `agent_session_records.record_json` holds the whole chat
 record, and its generated `adopted_native_id` is the last provider
-handle's native id, so a row is found by the Claude Code session UUID or
-Codex thread id the client sent. A chat the user forgot in Orca (a
+handle's native id, so a row is found by the Claude Code session UUID,
+Codex thread id or agy conversation id the client sent (an Antigravity
+chat's record is provider `antigravity`, read as agy's). A chat the user forgot in Orca (a
 `journal.forgotten-chat:<session_id>` key in `agent_session_store_meta`)
 is left out, as Orca's own reader leaves it out.
 
@@ -454,8 +455,8 @@ untitled), one gone takes its names with it, and one without
 store's names.
 
 The read is behind the same session consent as the CLIs: each lookup
-asks `Reads` for Claude Code and Codex now, the store is read for the
-allowed ones only, and the names of an agent turned off are dropped at
+asks `Reads` for Claude Code, Codex and agy now, the store is read for
+the allowed ones only, and the names of an agent turned off are dropped at
 once, even while the store can't be read. Native rows take the name in
 `assembleListed`, so the Sessions page, stats summaries and `Get`/`Find`
 show it. A rename in Orca changes none of the session's files, so the
@@ -1878,6 +1879,29 @@ reads each from that transcript. They are read only and offer no resume,
 since plain `agy --conversation` would open agy's own account rather than
 the isolated one Cindy selected. A sibling Cindy plugin's agy-shaped folder
 is not read.
+Orca (read at f580700b) runs `agy acp --gemini-dir <home> --app-data-dir
+<slot>` for each of its Antigravity chats, so each chat has an agy data
+folder of its own under Orca's userData folder: `agy-sessions/<slot>`, the
+slot the first 32 hex digits of the sha256 of Orca's chat id
+(`antigravitySessionSlotDir`, `nativeChatScratchFolderName`), or on
+Windows, when the userData folder is on another drive than the home,
+`<home>/sessions/<slot>` (`resolveAntigravitySessionSlot`); the home is
+`~/.gemini` for a Google chat. Orca moves a conversation into the slot of
+the chat that resumes it, and finalizes copies and forks into the
+canonical folder: `~/.gemini/antigravity-cli` (agy's own) for a Google
+chat, `antigravity-agy-chat/antigravity-acp` under userData for any other
+sign-in, and `antigravity-chat/antigravity-acp` for the server Orca ran
+before. `orcaAgyDirs` ([`orca_homes.go`](../../internal/sessions/orca_homes.go))
+lists those of them with a `brain` or `conversations` folder, and
+`agySources` reads them as Cindy's are (sessions, call sources, `Found`,
+Memory's conversation reader), read only and with no resume, but as
+Antigravity CLI's own (no `App`) and by agy's own conversation ids, which
+Orca's records name: Orca's name for one comes from its store as for
+Claude Code and Codex. `Dirs` names `agy-sessions` once, not each chat's
+slot. agy's chunked transcripts (`logs/chunks/transcript_full/*.jsonl`,
+which Orca's own reader also reads) are not read here or anywhere else in
+magpie: such a conversation is listed from its summaries row alone.
+Verification: `TestOrcaAgySessions`, `TestOrcaAgyDirsOnEachSystem`.
 agy's calls and discovery also include the default ACP server's
 `~/.gemini/antigravity-acp` folder, beside the CLI's folder
 (`agyCallOnlyDirs`, [`calls_agy.go`](../../internal/sessions/calls_agy.go);

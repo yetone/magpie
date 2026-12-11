@@ -149,7 +149,7 @@ func desktopExternalTitles(external []ExternalSession) map[string]string {
 			ids = append(ids, e.ID)
 		} else if isPIDesktop(e.Agent) {
 			pi = append(pi, e.ID)
-		} else if e.Agent == "claude" || e.Agent == "codex" {
+		} else if orcaAgentBit(e.Agent) != 0 {
 			orca = append(orca, e.Agent+":"+e.ID)
 		}
 	}
