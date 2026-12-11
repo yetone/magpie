@@ -223,7 +223,8 @@ func publicIP(ip net.IP) bool {
 }
 
 // fetchIcon is the download itself, split out so tests can point it at a
-// local server; the URL has already passed iconURL.
+// local server; the URL has already passed iconURL. A heavy picture is
+// kept small (shrinkIcon).
 func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -245,7 +246,7 @@ func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	if err != nil {
 		return "", errorf("could not read the icon: %v", err)
 	}
-	icon, err := StoreIcon(b)
+	icon, err := StoreIcon(shrinkIcon(b))
 	if err != nil && webPage(res.Header.Get("Content-Type"), b) {
 		u := res.Request.URL
 		return "", &pageError{origin: u.Scheme + "://" + u.Host + "/", err: err}

@@ -140,7 +140,7 @@ func favicon(ctx context.Context, c *http.Client, sites []string, name string, c
 		for _, cand := range cands {
 			if data, ok := strings.CutPrefix(cand, "data:"); ok {
 				if b := dataURI(data); b != nil {
-					if icon, err := StoreIcon(b); err == nil {
+					if icon, err := StoreIcon(shrinkIcon(b)); err == nil {
 						return icon, nil
 					}
 				}
