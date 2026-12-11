@@ -1170,6 +1170,8 @@ function routingPage(part) {
       : r.phase === "queue"
       ? t("This request waits for the turn before it on an account near its usage cap, so it goes out when that one is done.")
       : t("magpie hasn't routed this request yet, so who takes it isn't picked yet.");
+    const held = capHeldSaid(r.capHeld, r.capHeld && who(r.capHeld));
+    if (held) return held.long;
     if (r.error) return t("Nothing took this request: {error}", { error: r.error });
     return t("Nothing could take {model}.", { model: r.model });
   }
@@ -4800,7 +4802,9 @@ function routingPage(part) {
     // over: said where it ended, with the way to set something
     const lone = fallbackWanted(r);
     if (lone) items.push([t("{name} has no fallback, so nothing took over.", { name: lone.name }), "aside fallback-none", { model: lone.id }, lone.w]);
-    if (r.done && !r.tries.length) items.push([t("Nothing was tried: {error}", { error: r.error || r.status }), "bad"]);
+    const heldSaid = r.done && !r.tries.length && capHeldSaid(r.capHeld, r.capHeld && who(r.capHeld));
+    if (heldSaid) items.push([heldSaid.long, "bad"]);
+    else if (r.done && !r.tries.length) items.push([t("Nothing was tried: {error}", { error: r.error || r.status }), "bad"]);
     // one magpie held too long before routing it was stopped, and what
     // held it saved to a report (the app's log goes only to stderr, which
     // its user can't reach): its line copies it. Its name rides as the
@@ -5169,7 +5173,10 @@ function routingPage(part) {
     // one its agent canceled (a person stopped it, or sent the next message
     // while it came) was no error it saw: told, but not as a failure
     if (r.canceled) return [last ? endWord(r, last) : `${r.status} · ${failWord("canceled")}`, "gone"];
-    return [last ? endWord(r, last) : `${r.status || ""} ${r.error || ""}`.trim(), "bad"];
+    // magpie's own 429 at the cap the user set: which window, its use and
+    // the cap, first, as a cut row keeps them (zwm_vincent on X)
+    const held = !last && capHeldSaid(r.capHeld);
+    return [last ? endWord(r, last) : `${r.status || ""} ${held ? held.short : r.error || ""}`.trim(), "bad"];
   }
 
   // a request that ended with no answer: it failed, or its agent canceled

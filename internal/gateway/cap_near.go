@@ -362,7 +362,9 @@ func (s *Server) nearCapHeld(c candidate, now time.Time) *capHold {
 	if h == nil {
 		return nil
 	}
-	return &capHold{cap: h.Cap, used: h.Used, back: h.Back, turn: turn + ahead, ahead: ahead}
+	held := capHoldOf(h, c.p.Account, caps)
+	held.turn, held.ahead = turn+ahead, ahead
+	return held
 }
 
 // phaseQueue is the phase of a request that waits, before any try is begun,

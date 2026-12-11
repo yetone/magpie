@@ -1213,6 +1213,13 @@ function usageFoldAgents(groups, total, now = Date.now()) {
   if (folded.length < 2) return { kept: groups, folded: [] };
   return { kept: groups.filter((g) => !folds(g)), folded };
 }
+// a sum's histograms of its replies' own speeds and floors (usage.Rates)
+// with another's counted in, for a row that adds rows up
+function ledRatesPlus(a = {}, b) {
+  const out = { s: { ...a.s }, f: { ...a.f } };
+  for (const k in out) for (const bin in b[k]) out[k][bin] = (out[k][bin] || 0) + b[k][bin];
+  return out;
+}
 // usageSum adds groups' counts up, as one group
 function usageSum(groups) {
   const add = (s, g) => {

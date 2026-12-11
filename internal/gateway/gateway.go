@@ -659,6 +659,10 @@ type Call struct {
 	// a burst, so it tells no speed
 	Flow  int64  `json:"flow,omitempty"`
 	Error string `json:"error,omitempty"`
+	// CapHeld: the one account a 429 of magpie's own held at the usage
+	// cap set on it (capHeldOne), for the page to say which window, its
+	// use and the cap in the reader's language, as Error can't
+	CapHeld *Weighed `json:"capHeld,omitempty"`
 	// Canceled: the agent canceled the call before it was answered
 	// (usage.CanceledBy), which the page shows as no failure
 	Canceled          bool   `json:"canceled,omitempty"`
@@ -4335,6 +4339,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				msg += ". The conversation stays strictly on that account (Stays: Strict), so magpie doesn't move it to another"
 			}
 			record = cappedRecord(held)
+			call.CapHeld = capHeldOne(held)
 		}
 		if d := time.Until(back); d > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
@@ -5173,7 +5178,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				if d := time.Until(back); d > 0 && !kept.sent {
 					w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
 				}
-				call.Status, call.Error = 429, cappedRecord(ws)
+				call.Status, call.Error, call.CapHeld = 429, cappedRecord(ws), capHeldOne(ws)
 				if from == provider.Anthropic && !kept.sent && i == 0 && len(all) == 1 && len(pl.capped) == 0 && len(pl.held) == 0 {
 					msg = quotaResetHint(msg, cappedQuotaResetBack(ws, time.Now()))
 				}
@@ -7578,7 +7583,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	tries := 0 // the request's tries, as its route lists them
 	s.trace.update(tr, func(t *Route) {
-		t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, call.Millis
+		t.Done, t.Status, t.Error, t.Millis, t.CapHeld = true, call.Status, call.Error, call.Millis, call.CapHeld
 		// the id the agent reads beside the reply, so the session that
 		// keeps it can be found after the fact (dsh's replays)
 		t.ResponseID = call.Usage.ResponseID

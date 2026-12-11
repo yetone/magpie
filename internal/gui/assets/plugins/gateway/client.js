@@ -885,6 +885,29 @@ function loadCallBodies(c, id) {
 // one agent to one model can come in the same instant
 const callRow = (c) => (c.id ? `#${c.id}` : `${c.time}|${c.agent}|${c.model}`);
 
+// capHeldSaid (the Routing page's too): why magpie's own 429 held one
+// account at the cap the user set (a route's or call's capHeld, the gateway's capHeldOne), in the
+// reader's words: short for a request's row, which window, its use and the
+// cap, the part a cut row keeps; long for its story (title, a line each),
+// with who,
+// that credits or extra usage it is set to spend come only past 100% so
+// the cap holds it before them, and where that cap is changed (zwm_vincent
+// on X: "every account at its usage cap" at 98% of a 99% cap said none)
+function capHeldSaid(h, who) {
+  if (!h?.capped) return null;
+  const cap = h.capShare || h.capped, whole = Number.isInteger(cap);
+  const used = whole ? Math.floor(h.used || 0) : Math.floor((h.used || 0) * 10) / 10;
+  const v = { window: h.capWindow ? winWord(h.capWindow) : t("A usage window"), used, cap: capNum(cap) };
+  const short = t(h.capTurn > 0 && (h.used || 0) < cap ? "{window} at {used}%, its next turn would pass the {cap}% cap you set" : "{window} at {used}%, reached the {cap}% cap you set", v);
+  const lines = [who ? t("{who} is held: {why}.", { who, why: short }) : short];
+  if (h.capSpends === "credits") lines.push(t("Its credits are spent only past 100%, so this cap holds it before any are used."));
+  else if (h.capSpends === "extra usage") lines.push(t("Its extra usage is spent only past 100%, so this cap holds it before any is used."));
+  lines.push(h.capOwn && h.capWindow
+    ? t("To use it now, raise or lift the cap: Providers → the account → click its “{window}” meter", v)
+    : t("To use it now, raise or lift the cap: Providers → the account's “{pill}”", { pill: t("Cap {n}%", { n: capNum(cap) }) }));
+  return { short, long: lines.join(" "), title: lines.join("\n") };
+}
+
 function renderActivity() {
   const g = providers.gateway;
   if (prefs && !!prefs.hideRequestText !== hidRead) { hidRead = !hidRead; callBodies.clear(); }
@@ -921,7 +944,12 @@ function renderActivity() {
     // what masking kept from the vendor, its record a click away
     if (c.masked?.n || c.masked?.warned) r.append(maskedBadge(c.masked));
     r.append(el("span", "grow"));
-    r.append(el("span", "st", c.error ? `${c.status} ${c.error}` : `${c.status} · ${ledTook(c.ms)}` + (c.ttft ? " · " + t("TTFT {ms}", { ms: ledTook(c.ttft) }) : "")));
+    // magpie's own 429 at the cap the user set says which window, its use
+    // and the cap (zwm_vincent on X), the rest of why in its title
+    const held = capHeldSaid(c.capHeld);
+    const st = el("span", "st", c.error ? `${c.status} ${held ? held.short : c.error}` : `${c.status} · ${ledTook(c.ms)}` + (c.ttft ? " · " + t("TTFT {ms}", { ms: ledTook(c.ttft) }) : ""));
+    if (held) st.title = held.title;
+    r.append(st);
     r.title = open ? t("Hide request and response bodies") : t("Show request and response bodies");
     const toggle = () => {
       if (expandedCalls.has(id)) expandedCalls.delete(id); else expandedCalls.add(id);

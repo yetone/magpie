@@ -292,7 +292,7 @@ func TestPluginFactoryStandardOnlyCaps(t *testing.T) {
 			if code != 429 || len(seen) != 0 {
 				t.Fatalf("both capped: %d %s (tried %v)", code, body, seen)
 			}
-			for _, want := range []string{"rate_limit", "usage cap reached", "a@fake", "at 99% of a usage window, past its 99% cap", "b@fake", "at 100% of a usage window", "account-cap"} {
+			for _, want := range []string{"rate_limit", "usage cap reached", "a@fake", `at 99% of its \"5 hours\" window, past its 99% cap`, "b@fake", `at 100% of its \"7 days\" window`, "account-cap"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("no %q in %s", want, body)
 				}

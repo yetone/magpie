@@ -721,6 +721,12 @@ type CapHold struct {
 	// is then that amount as a share, rounded up to a whole percent.
 	Amount, Count float64
 	Unit          string
+	// Window is the name of the fullest window holding it (Limit.Name),
+	// Own whether the cap holding it there is that window's own
+	// (WindowCaps.Window, an amount included) rather than the account's:
+	// a reason names where that cap is changed (zwm_vincent on X)
+	Window string
+	Own    bool
 }
 
 // CapHeld says how an allowance, as last known, holds the account for
@@ -766,6 +772,7 @@ func (a Allowance) CapHeldWithin(model string, caps WindowCaps, points float64, 
 			if amount > 0 {
 				h.Amount, h.Count, h.Unit = amount, l.Amount, l.Unit
 			}
+			h.Window, h.Own = l.Name, !credits && (amount > 0 || caps.own(l.Name) > 0)
 		}
 		byCap = byCap || !credits
 		if l.Resets.IsZero() {

@@ -164,6 +164,30 @@ type capHold struct {
 	// spend: a key held at the spend cap set on it (provider.SpendCap),
 	// cap then 100 and used the share of it spent
 	spend *spendHold
+	// window: the window holding it (provider.CapHold.Window), own when
+	// the cap there is that window's own; spends: what the account is
+	// set to spend past its vendor's 100% ("credits", "extra usage"),
+	// which a cap below 100 holds it before (zwm_vincent on X: credits
+	// on, a 99% cap, every turn refused at 98%)
+	window string
+	own    bool
+	spends string
+}
+
+// capHoldOf is the hold h of the account a, its caps caps, puts on it:
+// the window and the cap there, and what a cap the user set keeps it from
+// spending past its vendor's 100%.
+func capHoldOf(h *provider.CapHold, a *provider.Account, caps provider.WindowCaps) *capHold {
+	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own}
+	if !h.Credits && !caps.Credits {
+		switch a.Agent {
+		case "codex":
+			out.spends = "credits"
+		case "claude":
+			out.spends = "extra usage"
+		}
+	}
+	return out
 }
 
 // spendHold is how a key is held at its spend cap: the cap, what magpie
@@ -1151,7 +1175,7 @@ func capHeld(p, acct provider.Provider, model string, now time.Time) *capHold {
 		}
 		return nil
 	}
-	return &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", amount: h.Amount, count: h.Count, unit: h.Unit}
+	return capHoldOf(h, a, caps)
 }
 
 // cappedError says why a request for model went nowhere when every account
@@ -1226,9 +1250,20 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 			continue
 		}
 		capText := provider.FormatCap(w.capShare())
-		s := fmt.Sprintf("%s (%s) is at %s%% of a usage window, past its %s%% cap", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), capText)
+		of := "a usage window"
+		if w.CapWindow != "" {
+			of = "its " + strconv.Quote(w.CapWindow) + " window"
+		}
+		s := fmt.Sprintf("%s (%s) is at %s%% of %s, past its %s%% cap", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), of, capText)
 		if w.CapTurn > 0 && w.Used < w.capShare() {
-			s = fmt.Sprintf("%s (%s) is at %s%% of a usage window, and its next turn would take it past its %s%% cap: %s", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), capText, capTurnWhy(w.CapTurn, w.CapAhead))
+			s = fmt.Sprintf("%s (%s) is at %s%% of %s, and its next turn would take it past its %s%% cap: %s", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), of, capText, capTurnWhy(w.CapTurn, w.CapAhead))
+		}
+		var spends string
+		if w.CapSpends != "" && !w.NoCredits && w.SpendCap == 0 && !w.Budget && w.Unread == "" {
+			// set to spend its credits, which the vendor spends only past
+			// its own 100%: the user's cap below that holds it first, and
+			// they are never reached (zwm_vincent on X)
+			spends = fmt.Sprintf(". It is set to spend %s, which are spent only past 100%% of a window, so this cap holds it before any are", spendsText(w.CapSpends))
 		}
 		if w.CapAmount > 0 {
 			s = fmt.Sprintf("%s (%s) has used %s %s of a usage window, past its cap of %s", w.Name, w.shown(), amountText(w.CapCount), w.CapUnit, amountText(w.CapAmount))
@@ -1261,7 +1296,7 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 				soonest = *w.CapBack
 			}
 		}
-		held = append(held, s)
+		held = append(held, s+spends)
 	}
 	return held, soonest
 }
@@ -1342,13 +1377,42 @@ func spendPeriod(period string, since *time.Time, now time.Time) string {
 	return "for today"
 }
 
+// spendsText is what Weighed.CapSpends names, as a reason tells it.
+func spendsText(spends string) string {
+	if spends == "extra usage" {
+		return "its extra usage"
+	}
+	return "its " + spends
+}
+
+// capAdvice is where the caps holding ws are changed: the account's Usage
+// cap, or the meter of a window whose own cap holds it, by name when
+// one account is held (zwm_vincent on X, with a cap on each window).
+func capAdvice(ws []Weighed) string {
+	if w := capHeldOne(ws); w != nil && w.CapWindow != "" {
+		// the account by the name the reason gives it: one the user named
+		// isn't told by its sign-in here either
+		who := "<account>"
+		if w.shown() == w.Who {
+			who = shellWord(w.Who)
+		}
+		where, cmd := "Providers → the account's Usage cap", fmt.Sprintf("magpie provider account-cap %s %s <percent|off>", w.Provider, who)
+		if w.CapOwn {
+			where = fmt.Sprintf("Providers → the account's %s meter", strconv.Quote(w.CapWindow))
+			cmd = fmt.Sprintf("magpie provider account-cap %s %s --window %s <percent|none>", w.Provider, who, shellWord(w.CapWindow))
+		}
+		return fmt.Sprintf("raise or lift the cap in magpie (%s, or %s)", where, cmd)
+	}
+	return "raise or lift the cap in magpie (Providers → the account's cap, or magpie provider account-cap)"
+}
+
 // heldAdvice is how to go on now past what heldBy says holds, by what
 // ws holds back from being spent: a Codex account's credits, a Claude
 // account's extra usage, or both.
 func heldAdvice(ws []Weighed) string {
 	capped, noCredits := heldBy(ws)
 	if !noCredits {
-		return "raise or lift the cap in magpie (Providers → the account's cap, or magpie provider account-cap)"
+		return capAdvice(ws)
 	}
 	credits, extra := heldSpends(ws)
 	var let []string
@@ -1433,6 +1497,32 @@ func cappedRecord(ws []Weighed) string {
 	return "every account held: at its usage cap or set not to spend " + notSpent(ws)
 }
 
+// capHeldOne is the one of ws held at a usage cap the user set on it, a
+// share of one of its windows, for the GUI to say why in the reader's own
+// words, which window, its use, the cap, and where that cap is changed
+// (Route.CapHeld, Call.CapHeld): cappedRecord's "every account at its
+// usage cap" said none of it, at 98% of a 99% cap with credits on
+// (zwm_vincent on X). nil when none or several are held, or one is held
+// for something else: credits it won't spend, a spend cap or budget, an
+// amount, usage that can't be read.
+func capHeldOne(ws []Weighed) *Weighed {
+	var one *Weighed
+	for i, w := range ws {
+		if w.Capped == 0 {
+			continue
+		}
+		if one != nil || w.NoCredits || w.SpendCap > 0 || w.Budget || w.Unread != "" || w.CapAmount > 0 {
+			return nil
+		}
+		one = &ws[i]
+	}
+	if one == nil {
+		return nil
+	}
+	w := *one
+	return &w
+}
+
 // unread says whether one of ws is held as its usage can't be told
 // (carefulDoubt).
 func unread(ws []Weighed) bool {
@@ -1482,6 +1572,7 @@ func barredOf(cs []candidate, q provider.Provider, fallback bool, from provider.
 			w.Capped, w.CapShare = traceCap(h.cap)
 			w.Used, w.NoCredits, w.ExtraUsage, w.Unread, w.CapTurn, w.CapAhead = h.used, h.noCredits, h.extra, h.unread, h.turn, h.ahead
 			w.CapAmount, w.CapCount, w.CapUnit = h.amount, h.count, h.unit
+			w.CapWindow, w.CapOwn, w.CapSpends = h.window, h.own, h.spends
 			if sp := h.spend; sp != nil {
 				w.SpendCap, w.Spent, w.SpendPeriod = sp.usd, sp.spent, sp.period
 				w.SpendAmount, w.SpendCur, w.SpendRate = sp.amount, sp.cur, sp.rate

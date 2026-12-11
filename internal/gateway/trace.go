@@ -138,6 +138,10 @@ type Route struct {
 	Done   bool    `json:"done"`
 	Status int     `json:"status,omitempty"`
 	Error  string  `json:"error,omitempty"`
+	// CapHeld: the one account magpie's own 429 held at the usage cap
+	// set on it (Call.CapHeld), for the page to say in the reader's
+	// language which window, its use and the cap, and where to change it
+	CapHeld *Weighed `json:"capHeld,omitempty"`
 	// Fail: why the failure the agent was told failed (toldFail), set
 	// when it was an earlier try's than the last (Try.Earlier, or every
 	// account after it passed over by a middleware): the request's row
@@ -469,6 +473,14 @@ type Weighed struct {
 	CapAmount float64 `json:"capAmount,omitempty"`
 	CapCount  float64 `json:"capCount,omitempty"`
 	CapUnit   string  `json:"capUnit,omitempty"`
+	// CapWindow: the window that holds it (Capped), as its vendor names
+	// it; CapOwn when the cap there is that window's own, set on its
+	// meter, not the account's Usage cap. CapSpends: what the account
+	// is set to spend past its vendor's 100% ("credits", "extra usage"),
+	// which a cap below 100 holds it before (zwm_vincent on X)
+	CapWindow string `json:"capWindow,omitempty"`
+	CapOwn    bool   `json:"capOwn,omitempty"`
+	CapSpends string `json:"capSpends,omitempty"`
 	// PastCap: at or past the usage cap set on it, and not held there as
 	// the request is one the caps don't hold, Claude Code's auto mode
 	// check (capsPass, maoye_eth on X)
