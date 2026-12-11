@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // An ordered routing group names the same model on two accounts with a relay
 // between them (#9671). Its live stage must keep those three members in the
-// saved order, not put the two same-model accounts together.
+// saved order, not put the two same-model accounts together, and say each
+// pinned member by its account's name, not its stable id.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -18,7 +19,9 @@ const group = { id: "ordered", name: "Ordered", routing: "order", affinity: "", 
 const seat = (id, provider, name, who, kind, rank) => ({ id, provider, name, who, kind, model, routing: "usage", known: true, used: 10, rank, shared: true });
 const a = { ...seat("codex", "codex", "ChatGPT", "a@example.test", "account", 0), accountId: A };
 const relay = { ...seat("relay#key-1", "relay", "Relay", "Relay key", "key", 0), accountId: "c3d4e5f60718293a" };
-const b = { ...seat("codex@b@example.test", "codex", "ChatGPT", "b@example.test", "account", 1), accountId: B };
+// B near its limit is behind A for the group's order, not for what it has
+// left: A and B are two members, not one weighed by usage
+const b = { ...seat("codex@b@example.test", "codex", "ChatGPT", "b@example.test", "account", 1), accountId: B, used: 95, routing: "" };
 const now = new Date();
 const route = { id: 1, seq: 1, time: now.toISOString(), agent: "codex", model: "group/ordered", provider: "codex", group,
   order: [a, relay, b], tries: [{ id: a.id, model, start: now.toISOString(), done: true, status: 200, ms: 200 }], done: true, status: 200, ms: 220, tokens: 20 };
@@ -46,7 +49,8 @@ function fixture(lang) {
       return json({ mine: true, now: now.toISOString(), seq: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
-    if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
+    if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [],
+      accounts: { codex: [{ id: `codex/${A}`, name: a.who }, { id: `codex/${B}`, name: b.who }] } });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
@@ -72,6 +76,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-ordered-group-account-order.png`), animations: "disabled", timeout: 15000 });
     }
     assert.deepEqual(rows, [a.who, relay.who, b.who], "the rendered live graph follows the group's member order");
+    await page.waitForFunction((who) => document.querySelector(".rt-steps li")?.textContent.includes(who), b.who);
+    const asked = await page.locator(".rt-steps li").first().textContent();
+    assert.ok(asked.includes(`codex/${model} (${a.who}), relay/${model}, codex/${model} (${b.who})`), asked);
+    assert.ok(!asked.includes(A) && !asked.includes(B), `the steps show an account's stable id: ${asked}`);
+    const steps = (await page.locator(".rt-steps").textContent()) || "";
+    assert.ok(steps.includes(`ChatGPT (${b.who}) isn't passed over for being near its limit: it comes after ChatGPT (${a.who}) in Ordered's order.`), steps);
     assert.deepEqual(errors, []);
   });
 }

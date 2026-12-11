@@ -125,18 +125,17 @@ func TestGroupMemberAccountsTraceIdentity(t *testing.T) {
 	for _, seat := range seats {
 		got = append(got, seat.AccountID)
 	}
-	want := []string{work, other, mine}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
+	// in the group's order: the relay between the two accounts
+	if want := []string{work, other, mine}; !slices.Equal(got, want) {
 		t.Errorf("seat accountIds = %q, want %q", got, want)
 	}
 
+	// an account's seat has the id a member pinned to it is saved with
 	t.Run("account seat", func(t *testing.T) {
 		p := provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "a@example.com"}}
 		w := weighed(candidate{p: p, rest: p.ID, model: "m"}, p, weighing{}, false, provider.Chat)
-		if w.AccountID != p.AccountID() {
-			t.Fatalf("account seat id = %q, want %q", w.AccountID, p.AccountID())
+		if want := provider.LoginID("codex", "a@example.com"); w.AccountID != want || want == "" {
+			t.Fatalf("account seat id = %q, want %q", w.AccountID, want)
 		}
 	})
 }

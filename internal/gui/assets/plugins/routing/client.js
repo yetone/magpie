@@ -1136,11 +1136,23 @@ function routingPage(part) {
   // after the first because the first's was
   function weighedWith(r, x) {
     const whole = wholeMembers(r, x);
-    return r.order.filter((y) => !!y.fallback === !!x.fallback && viaKey(y) === viaKey(x) && (!(x.fallback || whole) || oneMember(x, y)));
+    return r.order.filter((y) => !!y.fallback === !!x.fallback && viaKey(y) === viaKey(x) && (!(x.fallback || whole) || oneMember(r, x, y)));
   }
   const viaKey = (y) => (y.via || []).join(">");
-  // oneMember: y is of x's member of its group, in the same place
-  const oneMember = (x, y) => viaKey(y) === viaKey(x) && y.provider === x.provider && y.model === x.model && (y.fixed || "") === (x.fixed || "") && !!y.fast === !!x.fast;
+  // oneMember: y is of x's member of its group, in the same place: the
+  // same model on two pinned accounts is two members (#9671)
+  const oneMember = (r, x, y) => viaKey(y) === viaKey(x) && y.provider === x.provider && y.model === x.model && (y.fixed || "") === (x.fixed || "") && !!y.fast === !!x.fast && pinOf(r, y) === pinOf(r, x);
+  // pinOf: the account w's member of r's group is pinned to, as the seat's
+  // stable accountId has it, "" when its member serves every account
+  function pinOf(r, w) {
+    const own = String(w.accountId || "").toLowerCase();
+    if (!own) return "";
+    const id = w.provider + "/" + w.model + (w.fixed ? ":" + w.fixed : "");
+    return (r.group?.members || []).some((x) => {
+      const [model, level, acct] = splitMember(x);
+      return acct.toLowerCase() === own && model + (level ? ":" + level : "") === id;
+    }) ? own : "";
+  }
 
   // walletWhy: f, a prepaid wallet, goes before the next of its
   // provider's in its unit as it has more left (routes.byLeft, #3950)
@@ -1350,7 +1362,7 @@ function routingPage(part) {
     const f = r.order[0], x = r.order.find((y) => seat(y) === seat(w)) || r.order.find((y) => y.id === w.id);
     if (!f || !x || x === f || f.rest || f.fallback || x.fallback) return null;
     const kept = ["session", "turn", "cache"].includes(r.affinity?.why) ? "kept" : null;
-    if (r.group && x.routing && x.routing !== placeRouting(r, x) && oneMember(x, f)) return r.sealedTask ? kept : kept || "own";
+    if (r.group && x.routing && x.routing !== placeRouting(r, x) && oneMember(r, x, f)) return r.sealedTask ? kept : kept || "own";
     if (x.routing || !x.known || group(x) !== "fine") return null;
     if (!weighedWith(r, x).includes(f) || memberSplit(r, f, x)) return null;
     if (r.sealedTask || ruleWhy(r, true) || f.learns || !f.known || group(f) !== "fine" || f.useFirst && !x.useFirst) return kept;
@@ -1367,8 +1379,9 @@ function routingPage(part) {
     if (!r.group) return null;
     const fv = f.via || [], xv = x.via || [];
     const subOf = (id) => r.group.subs?.find((s) => s.id === id);
-    const at = (w, v, i) => i < v.length ? "group/" + v[i] : `${w.provider}/${w.model}${w.fixed ? ":" + w.fixed : ""}`;
-    const named = (w, v, i) => i < v.length ? subOf(v[i])?.name || v[i] : w.name || w.provider;
+    const at = (w, v, i) => i < v.length ? "group/" + v[i] : `${w.provider}/${w.model}${w.fixed ? ":" + w.fixed : ""}#${pinOf(r, w)}`;
+    // a member pinned to an account is said with it: ChatGPT (a@x)
+    const named = (w, v, i) => i < v.length ? subOf(v[i])?.name || v[i] : (w.name || w.provider) + (pinOf(r, w) && w.who ? ` (${w.who})` : "");
     let g = r.group;
     for (let i = 0; i <= Math.max(fv.length, xv.length); i++) {
       const a = at(f, fv, i), b = at(x, xv, i);
@@ -1598,7 +1611,8 @@ function routingPage(part) {
   // costText is what staying and moving were reckoned to cost the turn
   const costText = (c) => c ? " " + t("Staying is reckoned at about {stay} for the turn, moving at {move}.", { stay: usd(c.stay), move: usd(c.move) }) : "";
   // treeText is a group's models, those of a group in it in brackets after
-  // its name: a/m, Fast [b/m, c/m]
+  // its name: a/m, Fast [b/m, c/m]; a member pinned to an account has the
+  // account's name after it, a/m (Work), not its stable id (#9671)
   function treeText(g) {
     const name = (id) => g.subs?.find((s) => s.id === id)?.name || id;
     let out = "";
@@ -1610,7 +1624,8 @@ function routingPage(part) {
       while (open.length > k) { out += "]"; open.pop(); }
       if (out && !out.endsWith("[")) out += ", ";
       while (open.length < via.length) { const v = via[open.length]; out += name(v) + " ["; open.push(v); }
-      out += m;
+      const acct = memberAccount(m);
+      out += acct ? `${splitMember(m)[0]}${splitMember(m)[1] ? ":" + splitMember(m)[1] : ""} (${acct.name})` : m;
     });
     return out + "]".repeat(open.length);
   }
@@ -3031,13 +3046,11 @@ function routingPage(part) {
         const [model, level] = splitMember(x);
         return model + (level ? ":" + level : "") === id;
       };
-      const account = (x) => splitMember(x)[2];
-      const sameAccount = (x) => !!account(x) && String(account(x)).toLowerCase() === String(w.accountId || "").toLowerCase();
-      // A pinned member is the same model on one stable account, not the
-      // first member of its provider (#9671). Prefer that exact pin, then
-      // an unpinned member that covers every account.
-      let m = members.findIndex((x) => same(x) && sameAccount(x));
-      if (m < 0) m = members.findIndex((x) => same(x) && !account(x));
+      // a pinned member is the same model on one stable account, not the
+      // first member of its provider (#9671): that pin's place, else the
+      // member that serves every account
+      const pin = pinOf(r, w);
+      let m = members.findIndex((x) => same(x) && splitMember(x)[2].toLowerCase() === pin);
       if (m < 0) m = members.findIndex((x) => x.startsWith(w.provider + "/"));
       return [w.fallback ? 1 : 0, m < 0 ? members.length : m, w.name || w.provider, w.aside ? 1 : 0, rankOf(w), w.who || "", w.id];
     };

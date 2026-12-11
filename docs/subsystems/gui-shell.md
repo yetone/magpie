@@ -568,8 +568,11 @@ so a rule choosing a shared model's later group leaves that model under
 the chosen heading instead of a sibling's. The original member order is
 kept within each path; execution order is unchanged. A member pinned to an
 account keeps that stable account id in the trace's member (`#id`), and each
-weighed seat carries the same `accountId`; `seated` matches both, so two
-same-model members on different accounts keep their own places (#9671). See
+weighed seat carries the same `accountId`; `pinOf` matches both, so two
+same-model members on different accounts keep their own places (`seated`),
+are weighed apart (`oneMember`) and told apart in why one went after the
+other (`memberSplit`), and the stage's first step names each by its
+account's name, not its id (`treeText`, #9671). See
 `routing-shared-groups.test.cjs` and `routing-group-account-order.test.cjs`.
 
 Keys start folded. Accounts and group-in-group headings start open when
