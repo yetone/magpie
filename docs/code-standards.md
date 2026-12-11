@@ -96,6 +96,15 @@ listed as not run, never left out.
    with -run 'TimedOff|OffByHand|OffTime'; TestProviderFieldsSortedForSync
    was red on ubuntu and macOS CI from 36452ae8cc, and the field it named
    was a real sync bug (fixed in 0519686e6b).
+   A change to Windows behaviour runs, on the Windows box (`win-run`),
+   every package that uses what it changed: Windows CI only compiles
+   the tests, so a Windows-only red shows nowhere else. On 12-11
+   118c3563d7 (#9712) made Orca on Windows need Orca.exe and ran
+   internal/agent's TestOrca tests there; internal/gui's
+   TestOrcaAndCodexSwitchTogetherSaidAPI still made Orca from its data
+   folder alone and was red on Windows until d401241b15. TestCursor was
+   red there for three days the same way (10-08), and 023a56373 shipped
+   past ten Windows reds called "the same at origin/main" (11-16).
    A guard that keeps being missed gets a twin in the package the change
    runs: internal/gui's TestEveryRouteIsNamedForTheCLI for a new route,
    internal/agent's TestEveryAgentNamedForTheLibrary for a new agent
