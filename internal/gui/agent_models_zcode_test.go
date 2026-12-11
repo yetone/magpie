@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ func TestZCodeModelList(t *testing.T) {
 	}
 	dir := filepath.Join(home, ".zcode", "v2")
 	os.MkdirAll(dir, 0o755)
+	plantZCode(t, home)
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"provider":{"mine":{"name":"Mine","kind":"openai"}}}`), 0o644)
 	h := Handler(nil, nil)
 	call := func(path, body string, out any) {
@@ -101,5 +103,23 @@ func TestZCodeModelList(t *testing.T) {
 	b, _ = os.ReadFile(filepath.Join(dir, "provider_config.json"))
 	if !strings.Contains(string(b), `"personalModelIds":["relay/m1"]`) {
 		t.Fatalf("provider_config.json: %s", b)
+	}
+}
+
+// plantZCode installs ZCode's app in the test home, where magpie looks for
+// it on macOS and Windows: there ~/.zcode alone is what an uninstall
+// leaves (King_ FuFu on Discord). Linux's AppImage is found by the folder.
+func plantZCode(t *testing.T, home string) {
+	t.Helper()
+	switch runtime.GOOS {
+	case "darwin":
+		contents := filepath.Join(home, "Applications", "ZCode.app", "Contents")
+		os.MkdirAll(contents, 0o755)
+		os.WriteFile(filepath.Join(contents, "Info.plist"), []byte("<plist><dict><key>CFBundleIdentifier</key><string>dev.zcode.app</string><key>CFBundleShortVersionString</key><string>4.2.0</string></dict></plist>"), 0o644)
+	case "windows":
+		local := filepath.Join(home, "AppData", "Local")
+		t.Setenv("LOCALAPPDATA", local)
+		os.MkdirAll(filepath.Join(local, "Programs", "ZCode"), 0o755)
+		os.WriteFile(filepath.Join(local, "Programs", "ZCode", "ZCode.exe"), []byte("MZ"), 0o755)
 	}
 }

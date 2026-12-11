@@ -23,8 +23,14 @@ import (
 // cliOnly are the agents with no install command magpie offers whose
 // folder only their CLI keeps, and whose installer puts it where
 // cliHeld looks: Hermes' install.sh clones itself into <home>/hermes-agent
-// and links ~/.local/bin/hermes to it.
-var cliOnly = map[string]bool{"hermes": true}
+// and links ~/.local/bin/hermes to it. Antigravity CLI keeps
+// ~/.gemini/antigravity-cli, which the Antigravity app doesn't read (it
+// keeps ~/.gemini/antigravity, and agy reads its config.json, not the
+// other way round), and its installer puts agy in ~/.local/bin, or
+// %LOCALAPPDATA%\agy\bin on Windows; the agy-cli plugin's copy is
+// where the agy-tui plugin looks for it too. With agy uninstalled its
+// folder kept it listed as detected (King_ FuFu on Discord, Windows).
+var cliOnly = map[string]bool{"hermes": true, "agy": true}
 
 // goneOS is the system cliHeld judges for; a var so a test on a Mac can
 // judge for Windows.
@@ -71,6 +77,15 @@ func (a *Agent) cliHeld() (held, known bool) {
 		at = []string{filepath.Join(home, ".opencode", "bin", exe("opencode"))}
 	case "codex":
 		at = []string{filepath.Join(home, ".codex", "packages", "standalone")}
+	case "agy":
+		local, data := appdir.Getenv("LOCALAPPDATA"), appdir.Getenv("XDG_DATA_HOME")
+		if !filepath.IsAbs(data) {
+			data = filepath.Join(home, ".local", "share")
+		}
+		at = []string{filepath.Join(home, ".gemini", "bin", exe("agy")), filepath.Join(data, "magpie-agy-cli", "agy")}
+		if local != "" {
+			at = append(at, filepath.Join(local, "agy", "bin", "agy.exe"), filepath.Join(local, "magpie-agy-cli", "agy.exe"))
+		}
 	case "hermes":
 		at = []string{filepath.Join(a.Dir, "hermes-agent")}
 		// a profile magpie connects (hermesActive): the checkout is in
@@ -101,9 +116,16 @@ func (a *Agent) cliHeld() (held, known bool) {
 	// reads is one too: DeepSeek Harness Desktop installs to any folder
 	// and puts its dsh.cmd in one the user picks, and taking ~\.dsh for a
 	// leftover hid dsh's settings from v0.1.1239 (#2300, yangkai2; #2304,
-	// wlj521: 未找到 CLI, no model to pick).
-	_, hasApp := desktopApps[a.ID]
-	if goneOS == "windows" && (cliShared[a.ID] || hasApp) {
+	// wlj521: 未找到 CLI, no model to pick). An app whose every build
+	// registers itself, wherever it was installed (electron-builder's
+	// installer under its guid, a Store package), is told there all the
+	// same: none registered and none in %LOCALAPPDATA%\Programs is an app
+	// uninstalled, and a ~\.dsh left by DeepSeek Harness, with its dsh
+	// gone too, kept it listed as detected (King_ FuFu on Discord). A
+	// dsh.cmd on the registry's PATH, or in fnm's Node since 5b4da5bee,
+	// magpie finds (proc.FindTool).
+	app, hasApp := desktopApps[a.ID]
+	if goneOS == "windows" && (cliShared[a.ID] || hasApp && !app.toldOnWindows()) {
 		return false, false
 	}
 	if !cliShared[a.ID] {

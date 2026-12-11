@@ -223,6 +223,15 @@ var desktopApps = map[string]desktopApp{
 	// OpenCode Desktop and OpenCode (Rune), each with opencode's CLI
 	// inside (opencode_desktop.go)
 	"opencode": openCodeDesktop,
+	// ZCode (Zhipu's, zcode.go): 4.2.0's ZCode.app (dev.zcode.app) on a
+	// Mac, and its Windows installer, electron-builder's NSIS
+	// (ZhipuAI.ZCode in winget, ProductCode the UUID v5 of that appId),
+	// puts ZCode.exe in %LOCALAPPDATA%\Programs\ZCode for the user, or a
+	// folder of theirs. Its Linux build is an AppImage, installed nowhere.
+	// Before it was Electron it was Tauri's Z Code.app (ai.z.zcode, 0.9.1),
+	// which keeps ~/.zcode too.
+	"zcode": {id: "dev.zcode.app", names: []string{"ZCode.app"}, win: filepath.Join("ZCode", "ZCode.exe"), guid: "268ce9e6-a30b-5890-ad18-d4b3ebba5377",
+		more: []desktopApp{{id: "ai.z.zcode", names: []string{"Z Code.app"}}}},
 }
 
 // removedOS is the system macAppRemoved judges for; a var so a test on
@@ -788,6 +797,16 @@ func storeAppPackage(packages []string, name, publisher string) (matched, found 
 		}
 	}
 	return matched, found
+}
+
+// toldOnWindows reports whether Windows can tell app isn't installed:
+// each of its builds is registered wherever the user installed it, under
+// its guid (registered) or as a Store package. A build known only by its
+// folder under %LOCALAPPDATA%\Programs may be anywhere else (cliHeld).
+func (app desktopApp) toldOnWindows() bool {
+	return !slices.ContainsFunc(app.builds(), func(b desktopApp) bool {
+		return b.store == "" && (b.guid == "" || b.win == "")
+	})
 }
 
 // HasApp reports whether the agent's desktop app is installed here: its

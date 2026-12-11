@@ -68,7 +68,7 @@ import (
 // Anthropic Messages.
 
 // zcodeOS is the OS ZCode's home is found for, so a test can ask for
-// Windows' (appdir.ZCodeHomeOn).
+// Windows' (appdir.ZCodeHomeOn), and the one its detection judges for.
 var zcodeOS = runtime.GOOS
 
 func zcode(home string) *Agent {
@@ -84,10 +84,24 @@ func zcode(home string) *Agent {
 		_, ok := edit.GetJSON(path, key)
 		return ok || zcodeRuled(rules)
 	}
-	return &Agent{
+	var a *Agent
+	a = &Agent{
 		ID: "zcode", Name: "ZCode", Icon: "zcode", Aliases: []string{"z-code"},
 		UA:  []string{"zcode"},
 		Dir: dir, Path: path,
+		// its app, or its ~/.zcode where an uninstall can't be told from
+		// it (Linux's AppImage); on Windows and a Mac the app is what
+		// says it is installed, never the folder an uninstall leaves
+		// behind (King_ FuFu on Discord, as Orca's #9712)
+		detect: func() bool {
+			if a.HasApp() {
+				return true
+			}
+			if zcodeOS == "windows" || macAppRemoved("zcode") || Taken(dir) {
+				return false
+			}
+			return a.configHere()
+		},
 		// its picker lists the models picked for it, in both files (#1508)
 		ListsModels: true,
 		Sync: func() error {
@@ -144,6 +158,7 @@ func zcode(home string) *Agent {
 			},
 		}},
 	}
+	return a
 }
 
 // zcodeProviderJSON is magpie's provider in config.json at path; one

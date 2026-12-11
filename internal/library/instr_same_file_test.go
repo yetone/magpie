@@ -21,7 +21,7 @@ func TestOneInstructionsRowAFile(t *testing.T) {
 		setup           func(t *testing.T, h string)
 	}{
 		{"antigravity", ".gemini/config/GEMINI.md", "Antigravity · Antigravity CLI", []string{"agy", "antigravity"}, func(t *testing.T, h string) {
-			write(t, filepath.Join(h, ".gemini/antigravity-cli/settings.json"), "{}")
+			agyHere(t, h)
 			write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
 		}},
 		{"cc-haha", ".claude/CLAUDE.md", "cc-haha · Claude Code", []string{"cc-haha", "claude"}, func(t *testing.T, h string) {

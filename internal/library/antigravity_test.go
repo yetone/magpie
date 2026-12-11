@@ -16,7 +16,7 @@ import (
 func antigravity(t *testing.T) (home, cfg string) {
 	t.Helper()
 	h := sandbox(t)
-	write(t, filepath.Join(h, ".gemini/antigravity-cli/settings.json"), "{}")
+	agyHere(t, h)
 	return h, filepath.Join(h, ".gemini", "config")
 }
 

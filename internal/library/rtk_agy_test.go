@@ -58,8 +58,8 @@ func TestRTKAntigravity(t *testing.T) {
 	bin := filepath.Join(h, "bin")
 	testenv.Program(t, filepath.Join(bin, "rtk"), fakeRTKAgy)
 	t.Setenv("PATH", bin)
-	// Antigravity CLI is here by its folder
-	write(t, filepath.Join(h, ".gemini", "antigravity-cli", "settings.json"), "{}")
+	// Antigravity CLI is here
+	agyHere(t, h)
 	// another plugin of the user's beside rtk's stays
 	mine := filepath.Join(h, ".gemini", "config", "plugins", "mine", "plugin.json")
 	write(t, mine, `{"name":"mine"}`)
