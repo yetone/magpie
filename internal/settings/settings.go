@@ -2919,12 +2919,19 @@ func Save(s Settings) error {
 
 // ProviderGroup is one of the user's groups on the Providers page: a name,
 // the providers in it by id (one provider is in one group at most), and
-// whether it is folded under its heading.
+// whether it is folded under its heading. Match collects the providers in
+// no group whose name or id it finds (a regular expression, any case:
+// KaCli on Discord), one added later too; the page applies it, and a
+// provider put somewhere by hand stays there: in a group, it is a member
+// of that one, and taken out to no group, it is in Out of every group
+// whose Match finds it.
 type ProviderGroup struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Members []string `json:"members,omitempty"`
 	Folded  bool     `json:"folded,omitempty"`
+	Match   string   `json:"match,omitempty"`
+	Out     []string `json:"out,omitempty"`
 }
 
 // SessionReads is the user's answer to which agents' session files magpie

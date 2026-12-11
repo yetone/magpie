@@ -193,6 +193,18 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 	}
 	for i := range s.ProviderGroups {
 		g := &s.ProviderGroups[i]
+		// taken out of a group's rule by hand, under its new id too
+		for k := 0; k < len(g.Out); k++ {
+			if x := exact(g.Out[k]); x != g.Out[k] {
+				if slices.Contains(g.Out, x) {
+					g.Out = slices.Delete(g.Out, k, k+1)
+					k--
+				} else {
+					g.Out[k] = x
+				}
+				changed = true
+			}
+		}
 		for k := 0; k < len(g.Members); k++ {
 			if exact(g.Members[k]) == g.Members[k] || g.Members[k] == to {
 				continue

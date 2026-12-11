@@ -255,7 +255,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const id of ["g-relays", "g-old"]) {
           await page.locator(`.pv-ghead[data-group="${id}"]`).click({ button: "right" });
           await menu().waitFor();
-          await menu().locator(".rm-item").nth(1).click();
+          await menu().locator(".rm-item").last().click();
           await page.locator(`.pv-ghead[data-group="${id}"]`).waitFor({ state: "detached" });
         }
         await page.locator("#pvGroups").waitFor({ state: "detached" });

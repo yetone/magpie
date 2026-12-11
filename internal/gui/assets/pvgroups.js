@@ -16,14 +16,51 @@
 // anywhere in the list, into another group, out of one, or onto a folded
 // group's header, and the place it is let go sets the one order every
 // provider is tried in, as before (Alt+↑/↓ moves it among its own
-// group's rows). The rows' right-click menu lives here too. app.js
+// group's rows). A group's rule (KaCli on Discord) collects the providers
+// in no group whose name or id it finds, one added later too: a regular
+// expression, any case, found anywhere in either. A provider put
+// somewhere by hand stays there: moved into a group, it is that group's
+// member, and taken out to no group, it is in the out list of every group
+// whose rule finds it. The rows' right-click menu lives here too. app.js
 // imports this when the list has groups or a row's menu is first opened,
 // so neither weighs on the core.
 (() => {
   const FOLDER = "M2.5 4.5v8h11v-6.5H8L6.5 3.5h-4z";
   const groups = () => providers?.providerGroups || [];
+  // a group's rule, or null for none or one that isn't a regular expression
+  const ruleOf = (g) => { try { return g.match ? new RegExp(g.match, "i") : null; } catch { return null; } };
+  const nameOf = (id) => providers?.providers?.find((p) => p.id === id)?.name || "";
+  // finds: the group's rule finds the provider, by its name or its id
+  const finds = (g, id, r = ruleOf(g)) => !!r && (r.test(id) || r.test(nameOf(id)));
+  // homes: each provider's group, by id: the group it was put in by hand,
+  // or else the first whose rule finds it and that it wasn't taken out of;
+  // worked out again only when the list or the groups change
+  let homeFor = [], home;
+  const homes = () => {
+    const now = [providers?.providers, providers?.providerGroups];
+    if (now.every((x, i) => x === homeFor[i])) return home;
+    const gs = groups(), m = new Map(), rules = gs.map((g) => [g, ruleOf(g)]).filter(([, r]) => r);
+    for (const g of gs) for (const x of g.members || []) if (!m.has(x)) m.set(x, g.id);
+    for (const p of providers?.providers || []) {
+      if (m.has(p.id)) continue;
+      const g = rules.find(([g, r]) => !(g.out || []).includes(p.id) && finds(g, p.id, r))?.[0];
+      if (g) m.set(p.id, g.id);
+    }
+    homeFor = now;
+    return (home = m);
+  };
   // the group a provider is in, or "" for none
-  const groupOf = (id) => groups().find((g) => (g.members || []).includes(id))?.id || "";
+  const groupOf = (id) => homes().get(id) || "";
+  // regroup: the groups with the providers moved into g, or by hand into
+  // none, out of every group whose rule finds them; an empty rule or out
+  // list isn't sent
+  const regroup = (gs, ids, g) => gs.map((x) => {
+    const out = (x.out || []).filter((m) => !ids.includes(m)).concat(g ? [] : ids.filter((m) => finds(x, m)));
+    const y = { ...x, members: (x.members || []).filter((m) => !ids.includes(m)).concat(x.id === g?.id ? ids : []), out };
+    if (!y.out.length || !y.match) delete y.out;
+    if (!y.match) delete y.match;
+    return y;
+  });
   const newId = () => "g-" + Math.random().toString(36).slice(2, 12);
   // where the providers in none go among n groups: after that many, or
   // null for after them all, which is kept so a group made later goes
@@ -46,7 +83,7 @@
   let seq = 0;
   async function saveGroups(gs, say, at) {
     const live = new Set(providers.providers.map((p) => p.id));
-    gs = gs.map((g) => ({ ...g, members: (g.members || []).filter((m) => live.has(m)) }));
+    gs = gs.map((g) => { const y = { ...g, members: (g.members || []).filter((m) => live.has(m)) }; if (y.out) y.out = y.out.filter((m) => live.has(m)); return y; });
     const was = { providerGroups: groups(), providerUngroupedAt: providers.providerUngroupedAt }, mine = ++seq;
     const put = at === undefined ? kept(was.providerGroups, was.providerUngroupedAt, gs) : putAt(at, gs.length);
     const now = { providerGroups: gs, providerUngroupedAt: put }, same = (r) => JSON.stringify([r.providerGroups, r.providerUngroupedAt ?? null]);
@@ -69,10 +106,8 @@
   // moveTo puts the providers into group g (one made now, if it isn't
   // there yet), or into none
   function moveTo(ids, g) {
-    const gs = groups().map((x) => ({ ...x, members: (x.members || []).filter((m) => !ids.includes(m)) }));
-    if (g && !gs.some((x) => x.id === g.id)) gs.push({ id: g.id, name: g.name, members: [] });
-    for (const x of gs) if (x.id === g?.id) x.members.push(...ids);
-    saveGroups(gs, g && t("Moved to {group}", { group: g.name }));
+    const gs = groups().some((x) => x.id === g?.id) || !g ? groups() : [...groups(), { id: g.id, name: g.name, members: [] }];
+    saveGroups(regroup(gs, ids, g), g && t("Moved to {group}", { group: g.name }));
   }
   // fold: the group ("" the providers in none) folded under its header,
   // or open, at once; saved for every browser, and put back if the save
@@ -93,14 +128,19 @@
   // the box open, a blur leaves the name as it was. A group that already
   // has that name keeps it.
   const reserved = (v) => [t("Ungrouped"), "Ungrouped"].some((w) => w.toLowerCase() === v.trim().toLowerCase());
-  function named(i, own) {
+  // guard: a box (renameIn's) that refuses what wrong says why it is
+  // wrong about
+  function guard(i, wrong, most) {
     const key = i.onkeydown, blur = i.onblur;
-    const bad = () => reserved(i.value) && i.value.trim() !== own && (i.setAttribute("aria-invalid", "true"), status(t("{name} is the name of the list of providers in no group", { name: t("Ungrouped") }), "err"), !0);
+    const bad = () => { const w = wrong(i.value); return !!w && (i.setAttribute("aria-invalid", "true"), status(w, "err"), !0); };
     i.onkeydown = (e) => (e.key === "Enter" && bad() ? (e.preventDefault(), e.stopPropagation()) : key(e));
     i.onblur = () => (bad() ? key({ key: "Escape", stopPropagation() {} }) : blur());
     i.oninput = () => i.removeAttribute("aria-invalid");
-    i.maxLength = 64;
+    i.maxLength = most;
   }
+  const named = (i, own) => guard(i, (v) => reserved(v) && v.trim() !== own && t("{name} is the name of the list of providers in no group", { name: t("Ungrouped") }), 64);
+  // ruled: a rule's box refuses what isn't a regular expression
+  const ruled = (i) => guard(i, (v) => { try { new RegExp(v.trim(), "i"); } catch { return t("That isn't a regular expression"); } }, 200);
 
   // head: a group's header, or with none the one over the providers in
   // no group, which has no ⋯ (it can't be renamed or deleted)
@@ -138,6 +178,7 @@
     };
     b.onclick = () => { if (!b.dataset.dragged) fold(id); };
     if (!g) return h.append(b), h;
+    if (g.match) b.title = t("Collects providers whose name or id matches {rule}", { rule: g.match });
     more.append(svg(DOTS, 14, 2.4));
     more.setAttribute("aria-label", t("Rename or delete {name}", { name: g.name }));
     more.setAttribute("aria-haspopup", "menu");
@@ -154,6 +195,20 @@
       { name: "Rename", icon: PENCIL, run: () => {
         named(renameIn(anchor.parentElement.querySelector(".fold"), g.name, t("Name the group"),
           (v) => ((v = v.trim()) ? saveGroups(groups().map((x) => (x.id === g.id ? { ...x, name: v } : x))) : renderProviders())), g.name);
+      } },
+      // the rule, in the header's place as a name is; an empty one takes
+      // it away, and the providers it collected go back to the list
+      { name: "Collect by name…", icon: "", run: () => {
+        ruled(renameIn(anchor.parentElement.querySelector(".fold"), g.match || "", t("Name or id, as a regular expression"),
+          (v) => saveGroups(groups().map((x) => {
+            if (x.id !== g.id) return x;
+            const y = { ...x, match: v.trim() }, r = ruleOf(y);
+            // taken out by hand stays out only while the rule finds it
+            y.out = (x.out || []).filter((m) => r && finds(y, m, r));
+            if (!y.out.length) delete y.out;
+            if (!y.match) delete y.match;
+            return y;
+          }))));
       } },
       // its providers go back to the list, none removed
       { name: "Delete", icon: CROSS, sep: !0, run: () => saveGroups(groups().filter((x) => x.id !== g.id), t("Deleted group {name}", { name: g.name })) },
@@ -177,7 +232,7 @@
     const parts = gs.map((g) => {
       const list = el("div", "list pv-glist");
       list.dataset.group = g.id;
-      list.append(...rows.filter((r) => (g.members || []).includes(r.dataset.id)));
+      list.append(...rows.filter((r) => groupOf(r.dataset.id) === g.id));
       return [head(g), list];
     });
     parts.splice(uAt(), 0, [head(null), none]);
@@ -358,7 +413,7 @@
       const before = to.head ? null : [...to.list.children].slice([...to.list.children].indexOf(slot) + 1).find((r) => r.matches(".row.provider:not(.off, .dragging)"))?.dataset.id;
       const was = onProviderIds(), on = was.filter((x) => x !== id);
       // let go after the last of the group's own, or where it was in a group with none
-      const mine = on.filter((x) => (g ? (groups().find((y) => y.id === g)?.members || []).includes(x) : !groupOf(x)));
+      const mine = on.filter((x) => groupOf(x) === g);
       const i = before ? on.indexOf(before) : mine.length ? on.indexOf(mine.at(-1)) + 1 : was.indexOf(id);
       on.splice(i, 0, id);
       return () => dropRow(id, g, on);
@@ -372,7 +427,7 @@
     if (!moved && !arranged) return;
     let k = 0;
     const order = prev.providers.map((p) => (p.off ? p.id : on[k++])), byId = new Map(prev.providers.map((p) => [p.id, p]));
-    const gs = moved ? was.map((x) => ({ ...x, members: (x.members || []).filter((m) => m !== id).concat(x.id === g ? [id] : []) })) : was;
+    const gs = moved ? regroup(was, [id], g ? { id: g } : null) : was;
     providers = { ...prev, providers: order.map((x) => byId.get(x)), providerGroups: gs };
     renderProviders();
     const mine = ++providerArrangeSeq;

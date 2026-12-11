@@ -53,7 +53,8 @@ func pickedOnRelay4(s *settings.Settings) {
 	s.RelayCheckins = map[string]bool{"relay4": true, "other": true}
 	s.CheckinAtOf = map[string]string{"relay:relay4": "08:30", "relay:other": "09:00", "trae": "10:00"}
 	s.ClockZones = map[string]string{"checkinAtOf/relay:relay4": "Asia/Shanghai", "checkinAtOf/trae": "UTC"}
-	s.ProviderGroups = []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay4"}, Folded: true}}
+	s.ProviderGroups = []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay4"}, Folded: true},
+		{ID: "g2", Name: "Rule", Match: "relay", Out: []string{"relay4", "x"}}}
 }
 
 // wantOnRelay5 checks every setting pickedOnRelay4 wrote names relay5 now,
@@ -98,7 +99,9 @@ func wantOnRelay5(t *testing.T, s settings.Settings) {
 	check("RelayCheckins", s.RelayCheckins, map[string]bool{"relay5": true, "other": true})
 	check("CheckinAtOf", s.CheckinAtOf, map[string]string{"relay:relay5": "08:30", "relay:other": "09:00", "trae": "10:00"})
 	check("ClockZones", s.ClockZones, map[string]string{"checkinAtOf/relay:relay5": "Asia/Shanghai", "checkinAtOf/trae": "UTC"})
-	check("ProviderGroups", s.ProviderGroups, []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay5"}, Folded: true}})
+	// taken out of a rule's group by hand, it stays out under its new id
+	check("ProviderGroups", s.ProviderGroups, []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay5"}, Folded: true},
+		{ID: "g2", Name: "Rule", Match: "relay", Out: []string{"relay5", "x"}}})
 }
 
 // A provider renamed is named by its new id in every setting that picked

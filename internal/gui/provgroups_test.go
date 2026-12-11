@@ -78,6 +78,18 @@ func TestProviderGroupsKept(t *testing.T) {
 	post("/api/providers/groups", `{"groups":[{"id":"g1","name":"中转","members":["relay"]},{"id":"g2","name":"Official","members":["openai"]}]}`, http.StatusOK)
 	want = []settings.ProviderGroup{{ID: "g1", Name: "中转", Members: []string{"relay"}, Folded: true}, {ID: "g2", Name: "Official", Members: []string{"openai"}}}
 	kept(want)
+	// a rule (KaCli on Discord) is kept trimmed with the providers taken
+	// out of it by hand, one named twice or as a member once; a Settings
+	// save and a fold keep both, a rule too long is refused, and a group
+	// without a rule has nothing taken out of it
+	post("/api/providers/groups", `{"groups":[{"id":"g1","name":"中转","members":["relay"],"match":" (?i)relay|中转 ","out":["relay2","relay2","relay"," "]},{"id":"g2","name":"Official","members":["openai"],"out":["kimi"]}]}`, http.StatusOK)
+	want[0].Match, want[0].Out = "(?i)relay|中转", []string{"relay2"}
+	kept(want)
+	post("/api/settings", `{"theme":"light"}`, http.StatusOK)
+	post("/api/providers/groups/fold", `{"id":"g2","folded":false}`, http.StatusOK)
+	kept(want)
+	post("/api/providers/groups", `{"groups":[{"id":"g1","name":"中转","match":"`+strings.Repeat("a", 201)+`"}]}`, http.StatusBadRequest)
+	kept(want)
 	// the list hands them to the page
 	rec := httptest.NewRecorder()
 	Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/api/providers", nil))

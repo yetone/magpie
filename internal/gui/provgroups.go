@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -21,11 +22,14 @@ const (
 	maxGroupName       = 64
 	maxGroupMembers    = 2000
 	maxProviderGroupID = 64
+	maxGroupMatch      = 200
 )
 
 // cleanProviderGroups is the groups as they are kept: each with an id of
 // its own and a name, a provider in the first group that names it and no
 // other, and a group with nobody in it kept (it was made to be filled).
+// A rule is kept as sent, trimmed; the providers taken out of a group by
+// hand go with it, and with no rule there is nothing to be taken out of.
 func cleanProviderGroups(in []settings.ProviderGroup) ([]settings.ProviderGroup, error) {
 	if len(in) > maxProviderGroups {
 		return nil, errors.New("too many groups")
@@ -53,6 +57,24 @@ func cleanProviderGroups(in []settings.ProviderGroup) ([]settings.ProviderGroup,
 			return nil, errors.New("too many providers in groups")
 		}
 		g.Members = keep
+		// the page compiles the rule (a regular expression of the
+		// browser's), so here it is only kept to a size
+		if g.Match = strings.TrimSpace(g.Match); utf8.RuneCountInString(g.Match) > maxGroupMatch {
+			return nil, errors.New("a group's rule is at most 200 characters")
+		}
+		if g.Match == "" {
+			g.Out = nil
+		}
+		var outs []string
+		for _, m := range g.Out {
+			if m = strings.TrimSpace(m); m != "" && len(m) <= 200 && !slices.Contains(outs, m) && !slices.Contains(keep, m) {
+				outs = append(outs, m)
+			}
+		}
+		if n += len(outs); n > maxGroupMembers {
+			return nil, errors.New("too many providers in groups")
+		}
+		g.Out = outs
 		out = append(out, g)
 	}
 	if len(out) == 0 {

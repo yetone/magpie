@@ -327,7 +327,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".pv-ghead:not(.pv-gnone)").hover();
         await more.click();
         await menu.waitFor();
-        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), [await tr("Rename"), await tr("Delete")]);
+        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), [await tr("Rename"), await tr("Collect by name…"), await tr("Delete")]);
         await menu.locator(".rm-item").first().click();
         await name.waitFor();
         assert.equal(await name.inputValue(), "Relays");
@@ -343,7 +343,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         await page.locator(".pv-ghead:not(.pv-gnone)").click({ button: "right" });
         await menu.waitFor();
-        await menu.locator(".rm-item").nth(1).click();
+        await menu.locator(".rm-item", { hasText: await tr("Delete") }).click();
         await page.locator("#pvGroups").waitFor({ state: "detached" });
         await page.waitForFunction((s) => document.querySelector("#status")?.textContent.includes(s), await tr("Deleted group {name}", { name: "中转站 · Official relays for every agent we run" }));
         assert.deepEqual(s.groups(), []);
