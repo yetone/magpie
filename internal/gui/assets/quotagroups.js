@@ -114,6 +114,10 @@ window.balanceCheck = function (p, pair) {
   check.onclick = () => checkBalance(p, check, res);
   pair.append(side, res);
   pair.classList.add("wrap");
+  // a balance typed for a key, listed with Remove after the Balance field:
+  // a read magpie found or a Balance URL hides the key row's pill, and the
+  // typed one came back stale when the read stopped (HuAustin, #9603)
+  if (p.keyList?.some((k) => k.balance)) import("./keybalance.js").then(() => pair.isConnected && pair.closest(".bal-slot")?.after(...typedBalances(p)), statusErr);
 };
 const checkBalance = async function (p, check, res) {
   check.classList.add("busy");
