@@ -100,6 +100,9 @@
 .rt-src small { display: flex; justify-content: center; gap: 4px; }
 .rt-src small .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rt-src small .ef { flex: none; }
+/* the group asked for, a name that opens it (.rt-open): room under its
+   line for the underline, which the model's ellipsis would cut off */
+.rt-stage .rt-src small, .rt-stage .rt-src small .m { padding-bottom: 3px; margin-bottom: -3px; }
 .rt-src small .ef:empty { display: none; }
 .rt-src small .ef::before { content: "·"; margin-right: 4px; }
 .rt-hub { border-color: var(--fg); box-shadow: 0 0 0 4px var(--card-2); }
@@ -696,9 +699,11 @@ button.rt-session { cursor: pointer; }
 .rt-reqs.none .empty-state b { font-size: 13px; }
 .rt-prov { display: flex; align-items: center; gap: 7px; padding: 8px 12px 4px; font-size: 12px; }
 .rt-prov .ic, .rt-prov .ic img, .rt-prov .ic svg { width: 14px; height: 14px; }
-/* a name that opens its settings (KaCli Core H on Discord) */
-.rt-open { cursor: pointer; border-radius: 4px; }
-@media (hover: hover) and (pointer: fine) { .rt-open:hover { text-decoration: underline; text-underline-offset: 2px; } }
+/* a name that opens its settings (KaCli Core H on Discord): a quiet
+   dashed underline in the muted colour says it can be clicked, solid
+   under the pointer */
+.rt-open { cursor: pointer; border-radius: 4px; text-decoration-line: underline; text-decoration-style: dashed; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .rt-open:hover { text-decoration-style: solid; text-decoration-color: currentColor; } }
 .rt-open:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 /* its provider switched off for a while: shown on the heading's hover */
 .rt-prov > .rt-off { font-size: 11px; padding: 0 4px; min-height: 0; color: var(--muted); }

@@ -3323,8 +3323,9 @@ function routingPage(part) {
       li.classList.add("nobar");
       li.tabIndex = 0;
       li.setAttribute("role", "button");
-      li.onclick = () => toggleFold(f);
-      li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFold(f); } };
+      // its provider's name opens the provider instead (leads)
+      li.onclick = (e) => { if (!e.target.closest?.(".rt-open")) toggleFold(f); };
+      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open")) { e.preventDefault(); toggleFold(f); } };
       f = { li, b, st, tg, n, bi, wn, pick: pk, wire: path(), key };
       folds.set(key, f);
     }
@@ -3463,6 +3464,9 @@ function routingPage(part) {
       // came to be on hover
       const tr = r.tries?.at(-1)?.effort ? r.tries.at(-1) : r.effort ? { effort: r.effort } : null;
       setText(a.ef, pc || many || !tr ? "" : tr.effort);
+      // the group it asked for opens the group's editor (KaCli on Discord)
+      const grp = !pc && !many && r.group ? r.group : null;
+      leads(a.mdl, "group", grp?.id || "", grp ? t("Edit routing group {name}", { name: grp.name || grp.id }) : "");
       const tip = [...callerLines(r), r.model, ...(tr ? [effortNote(r, tr)] : []), ...fs.map((f) => t("Folder") + ": " + f)].join("\n");
       if (a.node.title !== tip) a.node.title = tip;
     }
@@ -3825,12 +3829,25 @@ function routingPage(part) {
   // opens makes a name a way to its settings (openNamed): a group's
   // editor, a provider's, or a model lit among its provider's
   function opens(e, kind, id, title, model = "") {
-    e.className = "rt-open";
+    e.classList.add("rt-open");
     e.dataset.to = kind + "\u0000" + id;
     if (model) e.dataset.model = model;
     e.tabIndex = 0;
     e.setAttribute("role", "button");
     e.title = title;
+  }
+  // leads keeps a name on the stage a way to its settings while id is
+  // known, and plain words when it isn't (its provider not in the list):
+  // written only when it changes, as the stage is told again each second
+  function leads(e, kind, id, title) {
+    const to = id ? kind + "\u0000" + id : "";
+    if ((e.dataset.to || "") === to && (!to || e.title === title)) return;
+    if (to) return opens(e, kind, id, title);
+    e.classList.remove("rt-open");
+    delete e.dataset.to;
+    e.removeAttribute("tabindex");
+    e.removeAttribute("role");
+    e.removeAttribute("title");
   }
   // ownOf: the provider a seat's settings are under; Codex's own sign-in
   // (relayed as Codex sent it) is the codex provider's, as signInAgain has
@@ -3925,6 +3942,14 @@ function routingPage(part) {
     // what each request found, read once a pass: hundreds of a route's
     // keys each read their route's whole list again (#3164)
     const found = new Map();
+    // the providers in the list: a row's name opens its provider's editor
+    // only while it is there, so it never leads nowhere (KaCli on Discord)
+    const provIds = new Set((providers?.providers || []).map((x) => x.id));
+    const leadTo = (e, w, on) => {
+      const own = on && provIds.has(ownOf(w)) ? ownOf(w) : "";
+      leads(e, "provider", own, own ? t("Open {name} in Providers", { name: w.name || w.provider }) : "");
+    };
+    for (const fo of folds.values()) { const who = fo.b.querySelector(".who"); if (who && fo.w) leadTo(who, fo.w, true); }
     // the cards whose last request's line (.pick) came or went this pass:
     // only those change height, and nudge slides the cards under them
     const grew = [];
@@ -3983,6 +4008,8 @@ function routingPage(part) {
       const w = row.w, rest = rests.get(w.id) || rests.get(w.id + "\u0000" + (w.model || "")), resting = rest && at(rest.until) > n;
       // v: w as its bar says it, the plan's window (planSeat); f: the
       // window its words say, v but where routing held it back by its own
+      leadTo(row.nameEl, w, true);
+      leadTo(row.provEl, w, !!row.provEl.textContent);
       const v = planSeat(w);
       let f = v;
       // its account's card, the windows of the model it was weighed for
