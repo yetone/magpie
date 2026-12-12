@@ -55,7 +55,8 @@ var claudeDesktopApp = desktopApp{id: "com.anthropic.claudefordesktop", names: [
 // restartApps are the agents whose desktop app the Agents row restarts.
 // macOS: Claude.app, WorkBuddy.app and WorkBuddy AI.app (both run an
 // executable named Electron), OpenMausBot.app, PI-Desktop.app,
-// Tinycast.app, GitHub Copilot.app, Wox.app and Juggler.app. Windows:
+// Tinycast.app, GitHub Copilot.app, Wox.app, Juggler.app and NextAI
+// Translator.app. Windows:
 // Claude Desktop is claude.exe, from Squirrel's %LOCALAPPDATA%\AnthropicClaude
 // (a claude.exe stub beside app-<version>\claude.exe) or its MSIX
 // (desktopdir's Claude_… and AnthropicPBC.Claude_…), never Claude
@@ -95,6 +96,10 @@ var restartApps = map[string]restartable{
 	// quitting Juggler.app ends the server it started. Its Windows and
 	// Linux builds weren't tried, so it has no Restart there
 	"juggler": {mac: jugglerMac},
+	// NextAI Translator reads config.json once, as it starts, and writes
+	// what it holds back over it on its next settings save (nextai.go).
+	// Its Windows and Linux builds weren't tried, so it has no Restart there
+	"nextai-translator": {mac: nextaiMac},
 	// GitHub Copilot's open window may hold the models it listed
 	// (copilot_app.go); on Windows it is github.exe in a folder GitHub
 	// Copilot, the per-user installer's under %LOCALAPPDATA%\Programs or
@@ -392,6 +397,8 @@ func (a *Agent) AppBehind() *AppRun {
 // Wox: magpie's provider in wox.db's AIProviders (woxPart).
 // Juggler: whether magpie's account is in its accounts.json (jugglerPart);
 // its address and key it reads again on each request.
+// NextAI Translator: magpie's engine settings in its config.json
+// (nextaiPart).
 // ZCode has none: it reads provider_config.json again while it runs
 // (zcode.go).
 func (a *Agent) appReads() (files []string, reads func() string) {
@@ -450,6 +457,8 @@ func (a *Agent) appReads() (files []string, reads func() string) {
 		return []string{a.Path}, func() string { return woxPart(a.Path) }
 	case "juggler":
 		return []string{a.Path}, func() string { return jugglerPart(a.Path) }
+	case "nextai-translator":
+		return []string{a.Path}, func() string { return nextaiPart(a.Path) }
 	}
 	return nil, nil
 }
