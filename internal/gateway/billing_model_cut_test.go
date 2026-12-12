@@ -44,12 +44,12 @@ func TestModelAndBillingCutInOneCopy(t *testing.T) {
 				break
 			}
 		}
-		_, _, fused := modelAndBillingCut(body, lead, members, model, []byte(`"deepseek-v4.1-flash"`), false)
+		_, _, fused := modelWithCuts(body, lead, members, model, []byte(`"deepseek-v4.1-flash"`), false, modelCuts{billing: true})
 		if !valid || fused != c.fused {
 			t.Errorf("%s: cut in one copy %v, want %v", c.name, fused, c.fused)
 		}
 		release := holdBodyScoped(body, nil)
-		got, rel := rewriteModelHeldCut(body, "deepseek-v4.1-flash", true)
+		got, rel := rewriteModelHeldCut(body, "deepseek-v4.1-flash", modelCuts{billing: true})
 		// forwardOnce calls withoutBillingLine after, a no-op when cut
 		again := withoutBillingLine(got)
 		if !bytes.Equal(again, want) {
@@ -75,7 +75,7 @@ func TestModelAndBillingCutInOneCopy(t *testing.T) {
 		// same copy where it rewrites the model alone (a body that asked
 		// for thinking)
 		asked := []byte(strings.Replace(c.body, `"model":`, `"thinking":{"type":"adaptive"},"model":`, 1))
-		got2, rel2 := rewriteModelAndThinkingOffHeldCut(asked, "deepseek-v4.1-flash", true)
+		got2, rel2 := rewriteModelAndThinkingOffHeldCut(asked, "deepseek-v4.1-flash", modelCuts{billing: true})
 		if want2, rel3 := rewriteModelAndThinkingOffHeld(asked, "deepseek-v4.1-flash"); !bytes.Equal(withoutBillingLine(got2), withoutBillingLine(want2)) {
 			t.Errorf("%s: thinking off, one copy wrote\n%.300s", c.name, got2)
 		} else if rel3 != nil {

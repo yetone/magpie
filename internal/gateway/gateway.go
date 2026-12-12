@@ -8924,14 +8924,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// (effort_variants.go); any other model as magpie knows it
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, p.SentIDAt(model, sentEffortIf(p, model, proto, body)))
 	var relModel func()
-	// Claude Code's billing line, cut below (withoutBillingLine), is cut
-	// here with the model in the one copy of a long body
-	cutBilling := proto == provider.Anthropic && dropsBillingLine(p, proto, model, upstream)
+	cuts := passthroughCuts(p, proto, model, upstream)
 	if proto == provider.Anthropic && !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) &&
 		!anthropicReplaysThinking(p.VendorHost(), model) && !anthropicReplaysThinking(p.VendorHost(), upstream) {
-		body, relModel = rewriteModelAndThinkingOffHeldCut(body, upstream, cutBilling)
+		body, relModel = rewriteModelAndThinkingOffHeldCut(body, upstream, cuts)
 	} else {
-		body, relModel = rewriteModelHeldCut(body, upstream, cutBilling)
+		body, relModel = rewriteModelHeldCut(body, upstream, cuts)
 	}
 	if relModel != nil {
 		defer relModel()
@@ -13274,19 +13272,30 @@ func modelOf(body []byte) string {
 // Claude Code in (packy) takes a body with its fields sorted and its < and >
 // escaped, as re-encoding leaves it, for one tampered with (#179).
 func rewriteModel(body []byte, model string) []byte {
-	out, _ := rewriteModelWithLong(body, model, false, false)
+	out, _ := rewriteModelWithLong(body, model, false, modelCuts{})
 	return out
 }
 
 func rewriteModelHeld(body []byte, model string) ([]byte, func()) {
-	return rewriteModelHeldCut(body, model, false)
+	return rewriteModelHeldCut(body, model, modelCuts{})
 }
 
-// rewriteModelHeldCut is rewriteModelHeld; cutBilling, a long body's
-// billing line is cut from its system in the same copy (withoutBillingLine
-// then finds none).
-func rewriteModelHeldCut(body []byte, model string, cutBilling bool) ([]byte, func()) {
-	out, pre := rewriteModelWithLong(body, model, true, cutBilling)
+// passthroughCuts is what passthrough cuts with the model of a request
+// in proto for model, sent to p as upstream, in the one copy of a long
+// body: Claude Code's billing line, cut after (withoutBillingLine), and
+// the thinking display forwardOnce takes out for a model that isn't a
+// Claude (withoutForeignDisplay), which then find nothing to do.
+func passthroughCuts(p provider.Provider, proto provider.Protocol, model, upstream string) modelCuts {
+	if proto != provider.Anthropic {
+		return modelCuts{}
+	}
+	return modelCuts{billing: dropsBillingLine(p, proto, model, upstream), display: foreignDisplay(upstream)}
+}
+
+// rewriteModelHeldCut is rewriteModelHeld, with what cuts asks of a long
+// body cut in the same copy (modelWithCuts).
+func rewriteModelHeldCut(body []byte, model string, cuts modelCuts) ([]byte, func()) {
+	out, pre := rewriteModelWithLong(body, model, true, cuts)
 	if pre == nil {
 		return out, nil
 	}
@@ -13296,12 +13305,12 @@ func rewriteModelHeldCut(body []byte, model string, cutBilling bool) ([]byte, fu
 // rewriteModelAndThinkingOffHeld applies rewriteModel and thinkingOffUnlessAsked
 // in a single allocation when body is a held long JSON object that needs both.
 func rewriteModelAndThinkingOffHeld(body []byte, model string) ([]byte, func()) {
-	return rewriteModelAndThinkingOffHeldCut(body, model, false)
+	return rewriteModelAndThinkingOffHeldCut(body, model, modelCuts{})
 }
 
 // rewriteModelAndThinkingOffHeldCut is rewriteModelAndThinkingOffHeld;
-// cutBilling, as rewriteModelHeldCut, where the model alone is rewritten.
-func rewriteModelAndThinkingOffHeldCut(body []byte, model string, cutBilling bool) ([]byte, func()) {
+// cuts, as rewriteModelHeldCut, where the model alone is rewritten.
+func rewriteModelAndThinkingOffHeldCut(body []byte, model string, cuts modelCuts) ([]byte, func()) {
 	if len(body) < validMemoMin {
 		if out, ok := rewriteModelAndThinkingOffShort(body, model); ok {
 			return out, nil
@@ -13358,7 +13367,7 @@ func rewriteModelAndThinkingOffHeldCut(body []byte, model string, cutBilling boo
 			}
 		}
 	}
-	return rewriteModelHeldCut(body, model, cutBilling)
+	return rewriteModelHeldCut(body, model, cuts)
 }
 
 // rewriteModelAndThinkingOffShort is the same for a body short of
@@ -13391,7 +13400,7 @@ func rewriteModelAndThinkingOffShort(body []byte, model string) ([]byte, bool) {
 	return append(out, thinkingOffSuffix...), true
 }
 
-func rewriteModelWithLong(body []byte, model string, keepLong, cutBilling bool) ([]byte, *heldLong) {
+func rewriteModelWithLong(body []byte, model string, keepLong bool, cuts modelCuts) ([]byte, *heldLong) {
 	var oldMembers []memberSpan
 	var lead int
 	if len(body) >= validMemoMin {
@@ -13410,8 +13419,8 @@ func rewriteModelWithLong(body []byte, model string, keepLong, cutBilling bool) 
 						return body, nil
 					}
 					name, _ := json.Marshal(model)
-					if cutBilling {
-						if out, held, ok := modelAndBillingCut(body, lead, oldMembers, m, name, keepLong); ok {
+					if cuts != (modelCuts{}) {
+						if out, held, ok := modelWithCuts(body, lead, oldMembers, m, name, keepLong, cuts); ok {
 							return out, held
 						}
 					}

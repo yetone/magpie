@@ -145,14 +145,72 @@ func billingJSON(s string) []byte {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
-// modelAndBillingCut is a long valid body, of members (lead its leading
-// space), with model's value as name and its first system without the
-// billing line, in one copy: the two in turn copied a Claude Code request
-// twice. ok is false when its system has no line to cut, or would be left
-// with nothing, which withoutBillingLine does after.
-func modelAndBillingCut(body []byte, lead int, members []memberSpan, model memberSpan, name []byte, keepLong bool) (_ []byte, _ *heldLong, ok bool) {
+// modelCuts are what a long body's model rewrite also takes out in its
+// one copy, each found again after with nothing left to do: Claude Code's
+// billing line (withoutBillingLine), and the thinking display forwardOnce
+// takes out for a model that isn't a Claude (withoutForeignDisplay).
+type modelCuts struct{ billing, display bool }
+
+// modelWithCuts is a long valid body, of members (lead its leading space),
+// with the value of its model member made name and the cuts asked made in
+// the same copy, the bytes around them as they were; ok is false when no
+// cut applies, and the model alone is rewritten as before. keepLong, the
+// result's members are given with it.
+func modelWithCuts(body []byte, lead int, members []memberSpan, model memberSpan, name []byte, keepLong bool, cuts modelCuts) (_ []byte, _ *heldLong, ok bool) {
 	raw := body[lead:]
-	var sys memberSpan
+	type edit struct {
+		at, n int
+		to    []byte
+	}
+	var buf [3]edit
+	edits := append(buf[:0], edit{model.v0, model.v1 - model.v0, name})
+	if cuts.billing {
+		if m, to, ok := billingCut(raw, members); ok {
+			edits = append(edits, edit{m.v0, m.v1 - m.v0, to})
+		}
+	}
+	if cuts.display {
+		if m, to, ok := displayCut(raw, members); ok {
+			edits = append(edits, edit{m.v0, m.v1 - m.v0, to})
+		}
+	}
+	if len(edits) == 1 {
+		return nil, nil, false
+	}
+	// in the order they come
+	for i := 1; i < len(edits); i++ {
+		for k := i; k > 0 && edits[k].at < edits[k-1].at; k-- {
+			edits[k], edits[k-1] = edits[k-1], edits[k]
+		}
+	}
+	size := len(body)
+	for _, e := range edits {
+		size += len(e.to) - e.n
+	}
+	out := make([]byte, 0, size)
+	out = append(out, body[:lead]...)
+	at := 0
+	for _, e := range edits {
+		out = append(append(out, raw[at:e.at]...), e.to...)
+		at = e.at + e.n
+	}
+	out = append(out, raw[at:]...)
+	if !keepLong {
+		return out, nil, true
+	}
+	// the later edits first, so an earlier one's offsets are still those
+	// of body
+	shifted := members
+	for i := len(edits) - 1; i >= 0; i-- {
+		shifted = shiftMembers(shifted, edits[i].at, edits[i].n, len(edits[i].to))
+	}
+	return out, &heldLong{n: len(out), valid: true, members: shifted}, true
+}
+
+// billingCut is the first system member of raw, a long body's object, and
+// its value as withoutBillingLine leaves it; false when it has no line,
+// or nothing would be left of it.
+func billingCut(raw []byte, members []memberSpan) (sys memberSpan, to []byte, ok bool) {
 	for _, m := range members {
 		if keyIs(raw[m.k0:m.k1], "system") {
 			sys, ok = m, true
@@ -161,33 +219,33 @@ func modelAndBillingCut(body []byte, lead int, members []memberSpan, model membe
 	}
 	sysRaw := raw[sys.v0:sys.v1]
 	if !ok || !bytes.Contains(sysRaw, []byte("x-anthropic-billing-header:")) {
-		return nil, nil, false
+		return sys, nil, false
 	}
 	cut, changed := systemWithoutBilling(gjson.Parse(bytesStr(sysRaw)))
-	if !changed || cut == nil {
-		return nil, nil, false
+	return sys, cut, changed && cut != nil
+}
+
+// displayCut is the thinking member of raw, a long body's object, and its
+// value as withoutForeignDisplay leaves it; false when it has no display
+// to take out, or when thinking or model is named twice, as what reads
+// the body after may read another one than this.
+func displayCut(raw []byte, members []memberSpan) (th memberSpan, to []byte, ok bool) {
+	thinking, models := 0, 0
+	for _, m := range members {
+		switch k := raw[m.k0:m.k1]; {
+		case keyIs(k, "thinking"):
+			th, thinking = m, thinking+1
+		case keyIs(k, "model"):
+			models++
+		}
 	}
-	// the two values in the order they come
-	type edit struct {
-		at, n int
-		to    []byte
+	if thinking != 1 || models != 1 {
+		return th, nil, false
 	}
-	first, second := edit{model.v0, model.v1 - model.v0, name}, edit{sys.v0, len(sysRaw), cut}
-	if second.at < first.at {
-		first, second = second, first
+	v := raw[th.v0:th.v1]
+	if !bytes.Contains(v, []byte(`"display"`)) || !gjson.Parse(bytesStr(v)).Get("display").Exists() {
+		return th, nil, false
 	}
-	out := make([]byte, 0, len(body)-first.n-second.n+len(first.to)+len(second.to))
-	out = append(out, body[:lead+first.at]...)
-	out = append(out, first.to...)
-	out = append(out, body[lead+first.at+first.n:lead+second.at]...)
-	out = append(out, second.to...)
-	out = append(out, body[lead+second.at+second.n:]...)
-	if !keepLong {
-		return out, nil, true
-	}
-	// the later edit first, so the earlier one's offsets are still those
-	// of body
-	shifted := shiftMembers(members, second.at, second.n, len(second.to))
-	shifted = shiftMembers(shifted, first.at, first.n, len(first.to))
-	return out, &heldLong{n: len(out), valid: true, members: shifted}, true
+	to, ok = thinkingDisplayCut(v, true)
+	return th, to, ok
 }
