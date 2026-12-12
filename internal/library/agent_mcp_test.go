@@ -70,6 +70,33 @@ func TestAgentMCPFiles(t *testing.T) {
 			sse:  entry{"type": "sse", "url": "https://example.com/sse"},
 		},
 		{
+			// MiniMax Code's mcp.json in its data folder, the user's server
+			// as its desktop app writes one (MilkDragon_00 on X)
+			id: "minimax-code", file: ".minimax/mcp.json",
+			pre: func(t *testing.T, h string) {
+				t.Setenv("MINIMAX_DATA_DIR", "")
+				t.Setenv("MAVIS_DATA_DIR", "")
+				write(t, filepath.Join(h, ".minimax/config.yaml"), "")
+			},
+			user: miniMaxUserMCP,
+			fs:   entry{"type": "stdio", "command": "npx", "args": []any{"-y", "@mcp/fs"}, "env": entry{"K": "V"}},
+			web:  entry{"type": "http", "url": "https://example.com/mcp", "headers": entry{"Authorization": "Bearer x"}},
+			sse:  entry{"type": "sse", "url": "https://example.com/sse"},
+		},
+		{
+			// and in $MINIMAX_DATA_DIR, where the skills go too
+			id: "minimax-code", file: "mm/mcp.json",
+			env: map[string]string{"MINIMAX_DATA_DIR": "mm"},
+			pre: func(t *testing.T, h string) {
+				t.Setenv("MAVIS_DATA_DIR", "")
+				write(t, filepath.Join(h, "mm/config.yaml"), "")
+			},
+			user: miniMaxUserMCP,
+			fs:   entry{"type": "stdio", "command": "npx", "args": []any{"-y", "@mcp/fs"}, "env": entry{"K": "V"}},
+			web:  entry{"type": "http", "url": "https://example.com/mcp", "headers": entry{"Authorization": "Bearer x"}},
+			sse:  entry{"type": "sse", "url": "https://example.com/sse"},
+		},
+		{
 			// Qoder's settings.json, which magpie's provider is in too
 			id: "qoder", file: ".qoder/settings.json",
 			user: `{"model": {"name": "auto"}, "mcpServers": {"mine": {"command": "uvx", "args": ["mine"], "trust": true}}}`,

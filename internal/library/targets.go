@@ -545,9 +545,17 @@ func targetOf(a *agent.Agent) *Target {
 	case "minimax-code":
 		// MiniMax Code loads the skills in its data folder (a.Dir,
 		// appdir.MiniMaxDirIn: $MINIMAX_DATA_DIR, the folder its desktop app
-		// moved it to, else ~/.minimax); it has no user-wide MCP file, only
-		// plugins' own
+		// moved it to, else ~/.minimax)
 		t.Skills = filepath.Join(a.Dir, "skills")
+		// and the servers you define yourself from mcp.json there, the CLI
+		// and the desktop app alike (@minimax-ai/code 0.8.8's chunks:
+		// McpStore's filePath is <dataDir>/mcp.json). The desktop app
+		// writes each under mcpServers as Claude Code's shape (type, url,
+		// headers, command, args, env) plus enabled, configured and builtin,
+		// which stay the user's; timeout is a tool call's, in ms. It
+		// expands no ${NAME} anywhere in an entry (a command's env is its
+		// own, filtered of keys and tokens, with the entry's on top)
+		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, "mcp.json"), Format: fmtClaude, Literal: true}
 		// and AGENTS.md there before every conversation: global
 		// instructions are <dataDir>/AGENTS.md (readGlobalInstructions,
 		// @minimax-ai/code 0.7.6's chunks)
