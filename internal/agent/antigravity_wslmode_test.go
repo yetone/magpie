@@ -27,6 +27,7 @@ func antigravityWSLMode(t *testing.T, probe string) (state, cfg string) {
 	antigravityWSLStates = func() []string { return []string{state} }
 	t.Cleanup(func() { antigravityWSLStates = was })
 	t.Setenv("ANTIGRAVITY_WSL_DISTRO", "")
+	fakeAgyRelay(t, "")
 	return state, filepath.Join(root, "home", "me", ".gemini", "config", "config.json")
 }
 
@@ -43,15 +44,16 @@ func gatewayIn(cfg string) (on, url, key string) {
 // again each time it was connected: its language server runs in the
 // distro and reads the distro's ~/.gemini/config/config.json, which only
 // the distro's own row wrote. The app's switch (wsl_state.json) is
-// followed: the watch wires the distro's file at the gateway as the distro
-// reaches it, with the WSL key, the model this machine's row is on; and a
-// pick on this machine's row is made there too, off included.
+// followed: the watch wires the distro's file at the relay to the gateway
+// (wslrelay.go), with the WSL key, the model this machine's row is on; and
+// a pick on this machine's row is made there too, off included.
 func TestAntigravityFollowsWSLMode(t *testing.T) {
 	home := antigravityHome(t)
 	if err := provider.Save(provider.Provider{ID: "anth", Name: "Anth", Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"claude-sonnet-5", "claude-opus-5"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, cfg := antigravityWSLMode(t, "file:.antigravity-server/bin/*/language_server\n")
+	relays := fakeAgyRelay(t, "")
 	native := antigravity(home)
 
 	// on Windows, nothing of WSL's is touched
@@ -75,12 +77,15 @@ func TestAntigravityFollowsWSLMode(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { KeepAntigravityWSLFollowed(ctx); close(ended) }()
-	gw := "http://172.20.0.1:" + gateway.Port()
+	gw := "http://127.0.0.1:" + gateway.Port()
 	waitUntil(t, func() bool { _, u, _ := gatewayIn(cfg); return u == gw })
 	cancel()
 	<-ended
-	if on, _, key := gatewayIn(cfg); on != "true" || key != agentKeyAt("antigravity", gw) || !strings.HasPrefix(key, "wsl-") {
+	if on, _, key := gatewayIn(cfg); on != "true" || key != agentKeyAt("antigravity", "http://172.20.0.1:"+gateway.Port()) || !strings.HasPrefix(key, "wsl-") {
 		t.Fatalf("enabled %q key %q:\n%s", on, key, readFile(cfg))
+	}
+	if len(*relays) == 0 || !strings.HasPrefix((*relays)[0], "Ubuntu "+gateway.Port()+" 172.20.0.1:"+gateway.Port()+" ") {
+		t.Fatalf("relays %q", *relays)
 	}
 	if m, _ := edit.GetJSON(cfg, "models.defaultModelId"); !strings.Contains(m, "claude-sonnet-5") {
 		t.Fatalf("model %q", m)

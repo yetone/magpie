@@ -22,8 +22,8 @@ import (
 // The daemon takes http only to a loopback address, and sends its Claude
 // sign-in as its key. In mirrored (or consomme) networking the distro's
 // 127.0.0.1 is Windows', and it is given the gateway's own address. Under
-// NAT it is given a relay magpie starts in the distro: socat on
-// 127.0.0.1:<the gateway's port> there, to Windows' address on the WSL
+// NAT it is given a relay magpie starts in the distro (wslrelay.go): socat
+// (or perl) on 127.0.0.1:<the gateway's port> there, to Windows' address on the WSL
 // network, which the gateway listens on while on loopback; the WSL key,
 // which it can't send as a key, goes first in the address's path, where
 // the gateway takes it off (gateway.takeWSLPathKey).
@@ -34,20 +34,10 @@ import (
 const scienceWSLScript = `g=$1; shift; b="$HOME/.local/bin/claude-science"; [ -x "$b" ] || b=$(command -v claude-science 2>/dev/null) || { echo "claude-science isn't installed"; exit 127; }; ` +
 	`if [ -n "$g" ]; then ANTHROPIC_BASE_URL=$g; export ANTHROPIC_BASE_URL; else unset ANTHROPIC_BASE_URL; fi; exec "$b" "$@" </dev/null`
 
-// scienceRelayScript starts the relay: $1 is the port it listens on at
-// 127.0.0.1, $2 where it leads. One running to the same place is left
-// running; one to another (Windows' address moved with a restart of WSL)
-// is stopped first, with the connections it forked (its own process
-// group, as setsid starts it). Its pid and where it leads are kept in
-// ~/.claude-science/magpie-relay; a pid there is taken for it only while
-// /proc says it is socat.
-const scienceRelayScript = `port=$1; to=$2; d="$HOME/.claude-science"; pf="$d/magpie-relay"; ` +
-	`if [ -r "$pf" ]; then read -r pid was < "$pf"; if [ -n "$pid" ] && [ "$(cat /proc/$pid/comm 2>/dev/null)" = socat ]; then [ "$was" = "$to" ] && exit 0; kill -TERM -"$pid" 2>/dev/null || kill "$pid" 2>/dev/null; sleep 0.3; fi; rm -f "$pf"; fi; ` +
-	`[ -z "$to" ] && exit 0; ` +
-	`command -v socat >/dev/null 2>&1 || { echo "socat isn't installed in the distro (sudo apt install socat)"; exit 3; }; ` +
-	`mkdir -p "$d"; setsid socat TCP-LISTEN:$port,bind=127.0.0.1,reuseaddr,fork TCP:$to </dev/null >/dev/null 2>&1 & pid=$!; sleep 0.5; ` +
-	`if [ "$(cat /proc/$pid/comm 2>/dev/null)" = socat ]; then echo "$pid $to" > "$pf"; exit 0; fi; ` +
-	`echo "socat couldn't listen on 127.0.0.1:$port there (taken by another program?)"; exit 4`
+// scienceRelayScript is the relay's (wslrelay.go), kept in
+// ~/.claude-science/magpie-relay; the Antigravity app's relay to the same
+// place serves it too.
+const scienceRelayScript = wslRelayScript
 
 // scienceWSLKeeps are the keepers' states of the distros' daemons, by
 // distro.
@@ -89,7 +79,7 @@ func scienceInWSL(d distro) *scienceHost {
 	}
 	scienceWSLKeeps.Unlock()
 	home := d.local(d.Home)
-	relay := !d.Mirrored && d.Gateway != ""
+	relay := d.relayed()
 	h := &scienceHost{
 		id: ScienceID + "@wsl:" + d.Name,
 		// found by the probe: the script finds it again where it runs
@@ -141,14 +131,7 @@ func scienceInWSL(d distro) *scienceHost {
 // scienceRelay starts the relay in distro name on port to to, or stops
 // it for to "".
 func scienceRelay(name, port, to string) error {
-	out, err := scienceWSLRun(name, 30*time.Second, scienceRelayScript, port, to)
-	if err != nil {
-		if said := strings.TrimSpace(string(out)); said != "" {
-			return fmt.Errorf("the relay to magpie's gateway in WSL %s: %s", name, said)
-		}
-		return fmt.Errorf("the relay to magpie's gateway in WSL %s: %w", name, err)
-	}
-	return nil
+	return wslRelay(name, port, to, scienceRelayFile, antigravityRelayFile)
 }
 
 // scienceIn is Claude Science's row at a place: a WSL distro's

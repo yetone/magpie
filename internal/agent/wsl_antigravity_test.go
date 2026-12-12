@@ -84,16 +84,45 @@ func TestWSLAntigravityFound(t *testing.T) {
 	}
 }
 
+// fakeAgyRelay is the relay script's runs in distros (wslRelayRun), each
+// "<distro> <port> <to> <file> <others>", and none seen before.
+func fakeAgyRelay(t *testing.T, fails string) *[]string {
+	t.Helper()
+	var runs []string
+	was, again := wslRelayRun, antigravityRelayAgain
+	wslRelayRun = func(name string, args ...string) ([]byte, error) {
+		runs = append(runs, name+" "+strings.Join(args, " "))
+		if fails != "" {
+			return []byte(fails + "\n"), &os.PathError{Op: "wsl", Path: name, Err: os.ErrInvalid}
+		}
+		return nil, nil
+	}
+	antigravityRelays.Lock()
+	antigravityRelays.m = map[string]relayRun{}
+	antigravityRelays.Unlock()
+	t.Cleanup(func() {
+		wslRelayRun, antigravityRelayAgain = was, again
+		antigravityRelays.Lock()
+		antigravityRelays.m = map[string]relayRun{}
+		antigravityRelays.Unlock()
+	})
+	return &runs
+}
+
 // The path the app's language server reads its gateway from, with both
 // values: on this machine, ~/.gemini/config/config.json (and 2.29's
 // ~/.antigravity/settings.json) at the gateway's own address with
 // Antigravity's key; in WSL mode, the distro's ~/.gemini/config/config.json
-// at the gateway as the distro reaches it under NAT, with the WSL key —
-// what was never written, so the app asked for a Google sign-in. An
-// organisation's admin file and AGY_LLM_GATEWAY_URL are each system's own.
+// with the WSL key — what was never written, so the app asked for a Google
+// sign-in. Under NAT its gateway is a relay at 127.0.0.1 there, which
+// magpie starts: the 2.40.0 server ignores one at Windows' address on the
+// WSL network ("uses plain http to a non-loopback host", CyberCaius with
+// both rows on magpie). An organisation's admin file and
+// AGY_LLM_GATEWAY_URL are each system's own.
 func TestWSLAntigravityPick(t *testing.T) {
 	home := antigravityHome(t)
 	fakeWSLNet(t, "172.20.0.1/20")
+	relays := fakeAgyRelay(t, "")
 	native := antigravity(home)
 	if err := native.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
 		t.Fatal(err)
@@ -117,10 +146,14 @@ func TestWSLAntigravityPick(t *testing.T) {
 	if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
 		t.Fatal(err)
 	}
-	gw := "http://172.20.0.1:" + gateway.Port()
-	key := agentKeyAt("antigravity", gw)
+	gw := "http://127.0.0.1:" + gateway.Port()
+	key := agentKeyAt("antigravity", "http://172.20.0.1:"+gateway.Port())
 	if !strings.HasPrefix(key, "wsl-") || !strings.HasSuffix(key, "-antigravity") || key == agentKey("antigravity") {
 		t.Fatalf("key %q", key)
+	}
+	relay := "Ubuntu " + gateway.Port() + " 172.20.0.1:" + gateway.Port() + " " + antigravityRelayFile + " " + scienceRelayFile
+	if len(*relays) == 0 || (*relays)[0] != relay {
+		t.Fatalf("relays %q, want %q", *relays, relay)
 	}
 	cfg := filepath.Join(dhome, ".gemini", "config", "config.json")
 	for k, want := range map[string]string{"gateway.enabled": "true", "gateway.url": gw, "gateway.apiKey": key, "gateway.wireProtocol": "openai",
@@ -173,24 +206,33 @@ func TestWSLAntigravityPick(t *testing.T) {
 	}
 	os.Remove(filepath.Join(d.Root, "etc", "antigravity", "admin_settings.json"))
 
-	// WSL restarted on another address: Check says so, and a sync follows
+	// WSL restarted on another address: Check says the relay leads to the
+	// old one, and a sync starts it to the new; the file stays
+	fakeWSLNet(t, "172.20.5.1/20")
 	d.Gateway = "172.20.5.1"
 	a = wslAgent(wslKindOf("antigravity"), d)
-	if a.Check() == "" {
-		t.Fatal("the old address passes")
+	if c := a.Check(); !strings.Contains(c, "172.20.0.1") {
+		t.Fatalf("the old address passes: %q", c)
 	}
+	n := len(*relays)
 	if err := a.Sync(); err != nil {
 		t.Fatal(err)
 	}
-	moved := "http://172.20.5.1:" + gateway.Port()
-	if u, _ := edit.GetJSON(cfg, "gateway.url"); u != moved {
+	if len(*relays) != n+1 || !strings.Contains((*relays)[n], " 172.20.5.1:"+gateway.Port()+" ") {
+		t.Fatalf("relays after the move %q", *relays)
+	}
+	if u, _ := edit.GetJSON(cfg, "gateway.url"); u != gw {
 		t.Fatalf("url after the move %q", u)
 	}
-	if s, _ := edit.GetJSON(cfg, "models.listSource"); !strings.HasPrefix(s, moved+"/") {
+	if s, _ := edit.GetJSON(cfg, "models.listSource"); !strings.HasPrefix(s, gw+"/") {
 		t.Fatalf("catalog after the move %q", s)
 	}
 	if c := a.Check(); c != "" {
 		t.Fatal(c)
+	}
+	// seen running a moment ago: a sync doesn't run wsl.exe again
+	if err := a.Sync(); err != nil || len(*relays) != n+1 {
+		t.Fatalf("relays %q (%v)", *relays, err)
 	}
 
 	// off magpie: the distro's gateway off, this machine's still on
@@ -202,5 +244,100 @@ func TestWSLAntigravityPick(t *testing.T) {
 	}
 	if !newAgyFile(filepath.Join(home, ".gemini", "config", "config.json")).wired() {
 		t.Fatal("this machine's went off with the distro's")
+	}
+}
+
+// The relay the distro's file names under NAT (wslrelay.go): none in a
+// mirrored distro, whose 127.0.0.1 is Windows' already; one that can't be
+// started leaves the file on it all the same (Windows' address is ignored
+// there too), says why on the row and is tried again at the next pick, not
+// at each sync; a stopped distro isn't started for it; and the watch
+// starts it again while the row is on magpie (a restart of WSL ended it).
+func TestWSLAntigravityRelay(t *testing.T) {
+	antigravityHome(t)
+	fakeWSLNet(t, "172.20.0.1/20")
+	gw := "http://127.0.0.1:" + gateway.Port()
+
+	t.Run("mirrored", func(t *testing.T) {
+		relays := fakeAgyRelay(t, "")
+		d, dhome := agyDistro(t, "")
+		d.Mirrored, d.Net = true, "mirrored"
+		d.Has = map[string]bool{"file:.antigravity-server/bin/*/language_server": true}
+		a := wslAgent(wslKindOf("antigravity"), d)
+		if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := filepath.Join(dhome, ".gemini", "config", "config.json")
+		if u, _ := edit.GetJSON(cfg, "gateway.url"); u != d.base() || u != gateway.URL() {
+			t.Fatalf("url %q", u)
+		}
+		if len(*relays) != 0 {
+			t.Fatalf("a relay in a mirrored distro: %q", *relays)
+		}
+	})
+
+	t.Run("can't start", func(t *testing.T) {
+		const why = "neither socat nor perl is installed in the distro (sudo apt install socat)"
+		relays := fakeAgyRelay(t, why)
+		d, dhome := agyDistro(t, "")
+		d.Has = map[string]bool{"file:.antigravity-server/bin/*/language_server": true}
+		a := wslAgent(wslKindOf("antigravity"), d)
+		if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := filepath.Join(dhome, ".gemini", "config", "config.json")
+		if u, _ := edit.GetJSON(cfg, "gateway.url"); u != gw {
+			t.Fatalf("url %q", u)
+		}
+		if c := a.Check(); !strings.Contains(c, why) || !strings.Contains(c, "Ubuntu") {
+			t.Fatalf("check %q", c)
+		}
+		n := len(*relays)
+		if err := a.Sync(); err != nil || len(*relays) != n {
+			t.Fatalf("a sync right after tried again: %q (%v)", *relays, err)
+		}
+		if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil || len(*relays) != n+1 {
+			t.Fatalf("a pick didn't try again: %q (%v)", *relays, err)
+		}
+	})
+
+	t.Run("stopped", func(t *testing.T) {
+		relays := fakeAgyRelay(t, "")
+		d, dhome := agyDistro(t, "")
+		d.Has = map[string]bool{"file:.antigravity-server/bin/*/language_server": true}
+		writeFile(t, filepath.Join(dhome, ".gemini", "config", "config.json"), `{"gateway":{"enabled":true,"url":"http://172.20.0.1:`+gateway.Port()+`"}}`)
+		d.Running = false
+		_ = wslKindOf("antigravity").in(d.place("antigravity@wsl:Ubuntu")).Sync()
+		if len(*relays) != 0 {
+			t.Fatalf("a stopped distro started for its relay: %q", *relays)
+		}
+	})
+}
+
+// The watch starts the relay of the distro the app is in again, once its
+// row is on magpie, and not before.
+func TestAntigravityWSLModeKeepsRelay(t *testing.T) {
+	home := antigravityHome(t)
+	state, _ := antigravityWSLMode(t, "file:.antigravity-server/bin/*/language_server\n")
+	relays := fakeAgyRelay(t, "")
+	writeFile(t, state, `{"distro":"Ubuntu"}`)
+	antigravityWSLKeepRelay()
+	if len(*relays) != 0 {
+		t.Fatalf("a relay for a row not on magpie: %q", *relays)
+	}
+	if err := antigravity(home).Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := antigravityFollowWSL(false, ""); !done || err != nil {
+		t.Fatalf("%v %v", done, err)
+	}
+	n := len(*relays)
+	if n == 0 {
+		t.Fatal("following the app started no relay")
+	}
+	antigravityRelayAgain = 0
+	antigravityWSLKeepRelay()
+	if len(*relays) != n+1 {
+		t.Fatalf("the watch didn't start it again: %q", *relays)
 	}
 }

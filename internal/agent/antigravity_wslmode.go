@@ -31,7 +31,9 @@ import (
 // config.json it says "You are not logged into Antigravity" (GetAuthStatus
 // has no valid auth: the sign-in screen); with magpie's there it answers
 // AUTH_MODE_ENTERPRISE_GATEWAY, and does so too while the gateway can't be
-// reached, so the sign-in is the file alone.
+// reached, so the sign-in is the file alone. A gateway at http beyond
+// loopback, as Windows' address from a NAT distro is, it ignores, and asks
+// for the sign-in again: there the file names a relay (wslrelay.go).
 //
 // So the app's WSL mode follows this machine's row: while the row is on
 // magpie, the distro the app is in gets its config.json wired at the
@@ -237,7 +239,8 @@ func antigravityWSLStamp() string {
 // WSL mode is on (antigravityFollowWSL) until ctx ends: at the start, and
 // each time the app switches or this machine's row goes on magpie. A
 // distro the probe hasn't found the language server in is probed again,
-// once a minute while it is tried. Nothing off Windows.
+// once a minute while it is tried; and the relay of a distro on magpie
+// under NAT is seen running once a minute. Nothing off Windows.
 func KeepAntigravityWSLFollowed(ctx context.Context) {
 	if len(antigravityWSLStates()) == 0 {
 		return
@@ -245,7 +248,7 @@ func KeepAntigravityWSLFollowed(ctx context.Context) {
 	t := time.NewTicker(antigravityWSLEvery)
 	defer t.Stop()
 	var seen string
-	var since, probed time.Time
+	var since, probed, relayed time.Time
 	done := true
 	for {
 		if s := antigravityWSLStamp(); s != seen {
@@ -254,11 +257,36 @@ func KeepAntigravityWSLFollowed(ctx context.Context) {
 		if !done && time.Since(since) < antigravityWSLFor {
 			done = antigravityWSLTick(&probed)
 		}
+		if time.Since(relayed) >= antigravityRelayEvery {
+			relayed = time.Now()
+			antigravityWSLKeepRelay()
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// antigravityRelayEvery is how often the watch sees the relay of the
+// distro the app is in run, while that distro's row is on magpie: a
+// restart of WSL takes it away.
+var antigravityRelayEvery = time.Minute
+
+// antigravityWSLKeepRelay starts the relay (wslrelay.go) in the distro
+// the app is in again, when its row is on magpie through one.
+func antigravityWSLKeepRelay() {
+	name := antigravityWSLDistro()
+	if name == "" {
+		return
+	}
+	d, ok := antigravityWSLDistroNamed(name)
+	if !ok || !d.relayed() {
+		return
+	}
+	if a := wslAgent(wslKindOf("antigravity"), d); a.Unreached() == nil && a.Wired() {
+		antigravityRelay(d, false)
 	}
 }
 
