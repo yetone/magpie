@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -51,7 +52,7 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 	// only the tools are read and written again: the conversation beside
 	// them, most of a long request, goes as it came
 	out := rewriteTopMember(body, "tools", func(raw []byte) ([]byte, bool) {
-		if !bytes.Contains(raw, []byte(`Of"`)) {
+		if !bytes.Contains(raw, []byte(`Of"`)) || !toolsFold(proto, gjson.Parse(bytesStr(raw))) {
 			return nil, false
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
@@ -65,6 +66,80 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 		return b, changed
 	})
 	return out, changed
+}
+
+// toolsFold reports whether foldTools would change tools, read in place:
+// a schema whose root is an object with no union is left as it is, and
+// most requests' tools are all such, with a union deeper in. A key named
+// twice counts as its last, as the decoder foldTools reads reads it.
+func toolsFold(proto provider.Protocol, tools gjson.Result) bool {
+	if !tools.IsArray() {
+		return false
+	}
+	key := "parameters"
+	switch proto {
+	case provider.Anthropic:
+		key = "input_schema"
+	case provider.Chat:
+		key = "function"
+	}
+	fold := false
+	tools.ForEach(func(_, t gjson.Result) bool {
+		if !t.IsObject() {
+			return true
+		}
+		// one pass over the tool for what foldTools reads of it
+		var tp, nested, ps gjson.Result
+		t.ForEach(func(k, v gjson.Result) bool {
+			switch k.Str {
+			case "type":
+				tp = v
+			case "tools":
+				nested = v
+			case key:
+				ps = v
+			}
+			return true
+		})
+		if proto == provider.Responses && tp.Type == gjson.String && tp.Str == "namespace" {
+			fold = toolsFold(proto, nested)
+			return !fold
+		}
+		if proto == provider.Chat && ps.IsObject() {
+			ps = lastMember(ps, "parameters")
+		}
+		fold = ps.IsObject() && rootFolds(ps)
+		return !fold
+	})
+	return fold
+}
+
+// rootFolds is provider.ObjectRoot's answer for the schema ps, an object,
+// without changing it: false only for an object root with no union.
+func rootFolds(ps gjson.Result) bool {
+	object, union := false, false
+	ps.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "type":
+			object = v.Type == gjson.String && v.Str == "object"
+		case "anyOf", "oneOf", "allOf":
+			union = true
+		}
+		return true
+	})
+	return !object || union
+}
+
+// lastMember is obj's member key, the last when obj names it twice.
+func lastMember(obj gjson.Result, key string) gjson.Result {
+	var last gjson.Result
+	obj.ForEach(func(k, v gjson.Result) bool {
+		if k.Str == key {
+			last = v
+		}
+		return true
+	})
+	return last
 }
 
 // foldTools folds the parameters of the function tools among tools, a
