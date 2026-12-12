@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -74,5 +75,61 @@ func TestToolLoopPeekReadsFewItems(t *testing.T) {
 	t.Logf("%d B body: the tail's read %d B, the peek %d B", len(body), tail, peek)
 	if peek*3 > tail {
 		t.Errorf("the guard allocated %d B for a conversation in no loop, the whole tail's read %d B: it parsed more than the newest few items", peek, tail)
+	}
+}
+
+// The guard's first look reads the conversation alone: a Claude Code
+// request's system and tools (~73 KB) were copied and parsed with the
+// newest few items on every turn. What it finds is what the whole tail
+// finds, looping or not, with a long system and tools beside it.
+func TestToolLoopPeekLeavesTheRestOut(t *testing.T) {
+	big := strings.Repeat("You are Claude Code. Use the tools <well>. ", 1500) // ~70 KB
+	tools := `"tools":[` + strings.Repeat(`{"name":"Bash","description":`+quoteJSON(big[:4000])+`,"input_schema":{"type":"object","properties":{"command":{"type":"string"}}}},`, 6) + `{"name":"Read","input_schema":{"type":"object"}}],`
+	widen := map[provider.Protocol]string{
+		provider.Anthropic: `{"system":` + quoteJSON(big) + `,` + tools,
+		provider.Responses: `{"instructions":` + quoteJSON(big) + `,`,
+		provider.Chat:      `{"user":` + quoteJSON(big) + `,`,
+		provider.Gemini:    `{"systemInstruction":{"parts":[{"text":` + quoteJSON(big) + `}]},`,
+	}
+	same := func(int) (string, string) { return `{"cmd":"ls src"}`, "parser.rs\nlexer.rs\n" }
+	differ := func(i int) (string, string) {
+		return fmt.Sprintf(`{"cmd":"sed -n %d,200p src/parser.rs"}`, i), strings.Repeat("fn parse() {}\n", 150)
+	}
+	for from, open := range widen {
+		for _, looped := range []int{0, toolLoopRepeats - 1, toolLoopRepeats, toolLoopStops, 40} {
+			for name, last := range map[string]exchangeOfTurn{"same": same, "differ": differ} {
+				turn := func(i int) (string, string) {
+					if i < 30 {
+						return pollJob(i)
+					}
+					return last(i)
+				}
+				body := []byte(open + toolTurns(from, 30+looped, turn, true)[1:])
+				peek, whole := peekOf(from, body)
+				if whole || bytes.Contains(peek, []byte("Claude Code")) || len(peek)*2 > len(body) {
+					t.Fatalf("%s: the peek is %d of %d bytes (whole %v), with the rest of the request", from, len(peek), len(body), whole)
+				}
+				want, wantOK := loopInTail(from, body)
+				_, got, gotOK := loopIn(from, body)
+				if gotOK != wantOK || got.turns != want.turns {
+					t.Errorf("%s, %d %s turns: the peek found %v (%d turns), the tail %v (%d)", from, looped, name, gotOK, got.turns, wantOK, want.turns)
+				}
+			}
+		}
+	}
+	// no loop, told from the peek, for a fraction of what a peek with the
+	// rest of the request allocated
+	body := []byte(widen[provider.Anthropic] + toolTurns(provider.Anthropic, 200, differ, true)[1:])
+	if _, _, ok := loopIn(provider.Anthropic, body); ok {
+		t.Fatal("different calls taken for a loop")
+	}
+	withRest := allocatedEach(func() {
+		tail, _ := tailOfN(provider.Anthropic, body, peekItems)
+		_, _ = parse(provider.Anthropic, tail)
+	})
+	alone := allocatedEach(func() { loopIn(provider.Anthropic, body) })
+	t.Logf("%d B body: a peek with the rest %d B, alone %d B", len(body), withRest, alone)
+	if alone*2 > withRest {
+		t.Errorf("the peek allocated %d B, with the rest of the request %d B: it still reads more than the conversation", alone, withRest)
 	}
 }
