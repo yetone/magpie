@@ -35,6 +35,7 @@ func newFakeSecurity(t *testing.T, item string) fakeSecurity {
 	}
 	bin := t.TempDir()
 	testenv.Program(t, filepath.Join(bin, "security"), `#!/bin/sh
+[ "$1" = -i ] && { read -r l; eval "set -- $l"; }
 d='`+f.dir+`'
 echo "$*" >> "$d/log"
 case "$(cat "$d/mode" 2>/dev/null)" in

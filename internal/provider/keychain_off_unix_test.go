@@ -26,6 +26,7 @@ func keychainWithSignIn(t *testing.T, home string) string {
 	os.MkdirAll(bin, 0o755)
 	runs := filepath.Join(home, "security-runs")
 	testenv.Program(t, filepath.Join(bin, "security"), `#!/bin/sh
+[ "$1" = -i ] && { read -r l; eval "set -- $l"; }
 echo "$1" >> '`+runs+`'
 case "$1" in
 find-generic-password) printf '%s' '{"claudeAiOauth":{"accessToken":"host-live","refreshToken":"host-refresh","expiresAt":0,"subscriptionType":"max"}}' ;;

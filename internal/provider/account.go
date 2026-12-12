@@ -1046,8 +1046,7 @@ func writeClaudeCredential(loc claudeCredentialLocation, c claudeCredentials) er
 		if loc.account != "" {
 			args = append(args, "-a", loc.account)
 		}
-		args = append(args, "-w", string(b))
-		if out, err := securityRun(keychainWait, true, args...); err != nil {
+		if out, err := securityAdd(keychainWait, args, string(b)); err != nil {
 			return fmt.Errorf("save Claude Code credentials: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		// a read of the item answered before, and not taken yet, is not

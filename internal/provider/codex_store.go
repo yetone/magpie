@@ -138,9 +138,7 @@ func (securityKeychain) Put(service, account string, secret []byte) error {
 	if settings.KeychainOff() {
 		return errKeychainOff
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), keychainWait)
-	defer cancel()
-	if err := proc.CommandContext(ctx, "security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", string(secret)).Run(); err != nil {
+	if _, err := securityAdd(keychainWait, []string{"add-generic-password", "-U", "-s", service, "-a", account}, string(secret)); err != nil {
 		return errors.New("the keychain didn't take the sign-in")
 	}
 	return nil

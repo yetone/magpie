@@ -32,7 +32,10 @@ func TestZedCredentialCommand(t *testing.T) {
 	args := filepath.Join(bin, "args")
 	t.Setenv("ZED_TEST_ARGS", args)
 	name := "security"
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ZED_TEST_ARGS\"\n"
+	// the command line, then the command security -i read
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$ZED_TEST_ARGS.argv\"\n" +
+		"[ \"$1\" = -i ] && { read -r l; eval \"set -- $l\"; }\n" +
+		"printf '%s\\n' \"$@\" > \"$ZED_TEST_ARGS\"\n"
 	testenv.Program(t, filepath.Join(bin, name), script)
 	url := "http://127.0.0.1:7654/v1"
 	if err := saveZedCredential(url); err != nil {
@@ -41,6 +44,10 @@ func TestZedCredentialCommand(t *testing.T) {
 	want := "add-internet-password\n-U\n-T\n" + app + "\n-T\n/usr/bin/security\n-s\n" + url + "\n-a\nBearer\n-w\nmagpie-zed\n"
 	if got := readFile(args); got != want {
 		t.Fatalf("credential arguments: %q, want %q", got, want)
+	}
+	// the key is never on the command line, which any process reads (ps)
+	if got := readFile(args + ".argv"); got != "-i\n" {
+		t.Fatalf("security's command line: %q, want only -i", got)
 	}
 	testenv.Program(t, filepath.Join(bin, name), "#!/bin/sh\necho locked >&2\nexit 1\n")
 	if err := saveZedCredential(url); err == nil || !strings.Contains(err.Error(), "locked") {

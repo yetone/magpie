@@ -12,6 +12,7 @@ package provider
 // waits a moment for it, and is told it is still going after that.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -51,6 +52,41 @@ func securityRun(wait time.Duration, combined bool, args ...string) ([]byte, err
 		err = fmt.Errorf("%w (%w)", errKeychainNoAnswer, err)
 	}
 	return out, err
+}
+
+// securityAdd is `security args -w secret`, ended after wait, with what it
+// printed. The command goes on `security -i`'s standard input
+// (proc.SecurityLine), never on its command line, where any process on
+// the machine reads the secret, a sign-in's refresh token among them.
+// Only a secret the line can't carry (over ~4KB, or a byte the line
+// can't hold) is given as an argument, as before. The secret is taken
+// out of what it printed.
+func securityAdd(wait time.Duration, args []string, secret string) ([]byte, error) {
+	if settings.KeychainOff() {
+		return nil, errKeychainOff
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	all := append(append([]string(nil), args...), "-w", secret)
+	cmd := proc.CommandContext(ctx, "security", all...)
+	line, ok := proc.SecurityLine(all...)
+	if ok {
+		cmd = proc.CommandContext(ctx, "security", "-i")
+		cmd.Stdin = strings.NewReader(line)
+	}
+	var out, errOut bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errOut
+	err := cmd.Run()
+	if err == nil && ok && strings.TrimSpace(errOut.String()) != "" {
+		// `security -i` names a failed command on its standard error
+		err = errors.New("security -i: " + strings.TrimSpace(errOut.String()))
+	}
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w (%w)", errKeychainNoAnswer, err)
+	}
+	printed := append(out.Bytes(), errOut.Bytes()...)
+	return bytes.ReplaceAll(printed, []byte(secret), []byte("…")), err
 }
 
 // keychainRuns are the reads of keychain items run apart from their
