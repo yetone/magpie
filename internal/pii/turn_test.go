@@ -164,8 +164,7 @@ func restart(t *testing.T) {
 	t.Helper()
 	Stop()
 	cache.mu.Lock()
-	cache.ll.Init()
-	clear(cache.m)
+	cache.reset()
 	cache.mu.Unlock()
 	disk.mu.Lock()
 	disk.loaded = ""

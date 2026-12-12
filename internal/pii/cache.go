@@ -98,8 +98,8 @@ func (bk *backend) loadCache() {
 	// What the cache holds already stays. A text written twice (its
 	// answer added again) is read as its last.
 	var had map[[32]byte]bool
-	if cache.ll.Len() > 0 {
-		had = make(map[[32]byte]bool, cache.ll.Len())
+	if cache.len() > 0 {
+		had = make(map[[32]byte]bool, cache.len())
 		for k := range cache.m {
 			had[k] = true
 		}
@@ -144,8 +144,8 @@ func (bk *backend) saveCache() error {
 		var add []byte
 		n := 0
 		for k := range cache.fresh {
-			if e, ok := cache.m[k]; ok {
-				add = appendEntry(add, e.Value.(*entry))
+			if i, ok := cache.m[k]; ok {
+				add = appendEntry(add, &cache.slots[i].entry)
 				n++
 			}
 		}
@@ -161,7 +161,7 @@ func (bk *backend) saveCache() error {
 		cache.mu.Lock()
 	}
 	b := encodeCache(cache)
-	n := cache.ll.Len()
+	n := cache.len()
 	cache.fresh, cache.lost = nil, false
 	cache.mu.Unlock()
 	err := writeWhole(p, b)
@@ -247,19 +247,16 @@ func writeWhole(p string, b []byte) error {
 // and label.
 func encodeCache(c *lru) []byte {
 	size := len(cacheMagic) + 4
-	for e := c.ll.Back(); e != nil; e = e.Prev() {
-		en := e.Value.(*entry)
+	c.oldestFirst(func(en *entry) {
 		size += 34
 		for _, f := range en.fs {
 			size += 13 + min(len(f.Label), 255)
 		}
-	}
+	})
 	b := make([]byte, 0, size)
 	b = append(b, cacheMagic...)
-	b = binary.LittleEndian.AppendUint32(b, uint32(c.ll.Len()))
-	for e := c.ll.Back(); e != nil; e = e.Prev() {
-		b = appendEntry(b, e.Value.(*entry))
-	}
+	b = binary.LittleEndian.AppendUint32(b, uint32(c.len()))
+	c.oldestFirst(func(en *entry) { b = appendEntry(b, en) })
 	return b
 }
 

@@ -38,8 +38,7 @@ func guardSandbox(t *testing.T) string {
 		guardBackend.disk.mu.Unlock()
 		guardBackend.disk.saves.Wait()
 		guardBackend.cache.mu.Lock()
-		guardBackend.cache.ll.Init()
-		clear(guardBackend.cache.m)
+		guardBackend.cache.reset()
 		guardBackend.cache.mu.Unlock()
 		gsrv.mu.Lock()
 		gsrv.failed, gsrv.loadMS = "", 0

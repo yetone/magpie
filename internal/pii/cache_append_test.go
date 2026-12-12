@@ -34,10 +34,7 @@ func readBack(t *testing.T, p string, max int) map[[32]byte][]redact.Found {
 	b := &backend{cache: newLRU(max), disk: new(diskState), path: func() string { return p }}
 	b.loadCache()
 	out := map[[32]byte][]redact.Found{}
-	for e := b.cache.ll.Front(); e != nil; e = e.Next() {
-		en := e.Value.(*entry)
-		out[en.k] = en.fs
-	}
+	b.cache.oldestFirst(func(en *entry) { out[en.k] = en.fs })
 	return out
 }
 
