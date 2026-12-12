@@ -504,8 +504,11 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // account's name/uid, so two of one name tell apart), and the
     // answer said by the key: ck-claim gives 50 on a 3-day streak, ck-done
     // is in already, ck-captcha is asked a captcha, ck-throw can't reach
-    // the vendor, ck-odd answers no outcome magpie knows, and ck-until
-    // answers what the test wrote to <FAKE_CHECKIN>.until ({outcome, until})
+    // the vendor, ck-odd answers no outcome magpie knows, ck-until
+    // answers what the test wrote to <FAKE_CHECKIN>.until ({outcome, until}),
+    // and ck-action has a claim only the user can finish, said as
+    // action_required where magpie.checkinActionRequired says the host
+    // takes it, inactive where it doesn't (#9960)
     ...(process.env.FAKE_CHECKIN
       ? {
           checkin: async (getAuth) => {
@@ -540,6 +543,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
                 return { outcome: "done", signIn: "renewed" }
               case "ck-odd":
                 return { outcome: "yes", message: "the daily credits were refreshed" }
+              case "ck-action":
+                return magpie?.checkinActionRequired === true
+                  ? { outcome: "action_required", message: "pick a billing account and accept the terms at https://fake.example/credits" }
+                  : { outcome: "inactive", message: "credits to claim at https://fake.example/credits" }
               case "ck-until":
                 return JSON.parse(fs.readFileSync(process.env.FAKE_CHECKIN + ".until", "utf8"))
             }

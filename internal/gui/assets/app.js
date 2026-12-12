@@ -18667,6 +18667,13 @@ function checkinRow(q, first, subs) {
         // the vendor wants a captcha, which magpie never solves
         text = captchaSaid(by, reason);
         break;
+      case "action_required":
+        // something to claim only the user can finish on the vendor's
+        // page (#9960): not claimed, not failed; Check in now stays
+        kind = "wait";
+        text = t("Needs your action") + msg;
+        if (r.msg) row.dataset.why = "";
+        break;
       case "own-app":
         // to be done in the vendor's own app, not tried again today;
         // Trae CN's 9074 (#808) says Trae refused it, which is what is
@@ -18743,7 +18750,8 @@ function pluginCheckinPending(x) {
 function checkinDue(x, today = wbToday()) {
   if (x.checkins && !x.checkinOff && pluginCheckinPending(x)) return true;
   const later = /^(plugin:)?qoder(-cn)?$/.test(x.checkinBy || "");
-  return x.checkins && !x.checkinOff && !(x.checkin?.day === today && x.checkin.outcome !== "failed" && !x.checkin.again && !(later && x.checkin.outcome === "inactive"));
+  // an action_required is asked again by hand once the user has acted (#9960)
+  return x.checkins && !x.checkinOff && !(x.checkin?.day === today && x.checkin.outcome !== "failed" && x.checkin.outcome !== "action_required" && !x.checkin.again && !(later && x.checkin.outcome === "inactive"));
 }
 
 function checkinVendorName(r, fallback) {

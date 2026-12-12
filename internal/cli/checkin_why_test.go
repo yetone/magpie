@@ -87,3 +87,30 @@ func TestCheckinMessageCantDriveTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+// #9960 (IceCodeNew; new_niu_ma on X): an action_required check-in says
+// the plugin's words on what the user is to do on the vendor's page, and
+// isn't counted as an account that couldn't check in.
+func TestActionRequiredIsTheUsersNotAFailure(t *testing.T) {
+	const what = "pick a billing account and accept the terms at https://aistudio.google.com/"
+	old := checkinAll
+	t.Cleanup(func() { checkinAll = old })
+	checkinAll = func(context.Context) []provider.WorkBuddyCheckin {
+		return []provider.WorkBuddyCheckin{
+			{User: "ice", By: "plugin:aistudio", Vendor: "Google AI Studio", Outcome: provider.CheckinActionRequired, Msg: what},
+			{User: "bo", By: "plugin:aistudio", Vendor: "Google AI Studio", Outcome: provider.CheckinActionRequired},
+		}
+	}
+	out, err := stdoutOf(t, func() error { return checkinWorkBuddy(false) })
+	if err != nil {
+		t.Fatalf("counted as a failure: %v\n%s", err, out)
+	}
+	for _, want := range []string{"Google AI Studio ice needs your action · " + what, "Google AI Studio bo needs your action\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "✗") {
+		t.Errorf("said as a failure:\n%s", out)
+	}
+}

@@ -11949,6 +11949,7 @@ It answers `{ outcome, credit?, streak?, message? }`:
 | `ineligible` | The account can’t take part. |
 | `inactive` | No check-in is running. |
 | `captcha` | The vendor asks for a captcha. Never solve it: the user answers it. Say where in `message` (the app or page, and by when); magpie shows it in place of “check in in its own app”. |
+| `action_required` | There is something to claim that only the user can finish on the vendor’s page, such as picking a billing account and accepting its terms. Never do it for them. Say what and where in `message`; magpie shows “Needs your action” with it, doesn’t count it as checked in or failed, and asks again when the user presses *Check in now*. Answer it only where `magpie?.checkinActionRequired` is `true`; an older magpie reads it as `failed`, so answer `inactive` with the same `message` there. |
 | `failed` | It didn’t work. magpie asks again later that day. |
 
 `streak` is the days in a row, and `message` is shown as it is, as plain text, up to 300 characters. A hook that throws, or answers no outcome above, is `failed`. It runs in the account’s scope, so a token it renews with `client.auth.set` is saved to that account.
@@ -12049,6 +12050,7 @@ magpie hands a plugin what OpenCode’s `PluginInput` has, as far as it has mean
 | `serverUrl` | A placeholder; no OpenCode server is behind it. |
 | `magpie.option`, `.options`, `.load`, `.tag` | magpie’s own: the plugin’s options as the user set them, and its models’ load and tags. |
 | `magpie.cardActions` | `true` where magpie shows a card’s actions. |
+| `magpie.checkinActionRequired` | `true` where magpie takes the `action_required` check-in outcome. |
 
 The hooks magpie calls are `config`, `auth` (its methods, `loader`, `usage`, `refresh`, `checkin` and `action`), `provider.models` and `chat.headers`. A plugin’s other hooks (`tool`, `event`, `chat.params`, …) are not called. The agent runs its own tools.
 

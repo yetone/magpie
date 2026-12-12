@@ -1178,6 +1178,10 @@ func checkinWorkBuddy(asJSON bool) error {
 			fmt.Println(muted.Render("·"), r.User, muted.Render("no check-in event now"+checkinWhy(r.Msg)+later))
 		case provider.CheckinCaptcha:
 			fmt.Println(muted.Render("·"), r.User, muted.Render(captchaWords(r)))
+		case provider.CheckinActionRequired:
+			// something to claim only the user can finish on the vendor's
+			// page; what and where in the plugin's words (#9960)
+			fmt.Println(muted.Render("·"), r.User, muted.Render("needs your action"+checkinWhy(r.Msg)))
 		case provider.CheckinOwnApp:
 			// Trae CN's 9074 (#808): Trae CN refused the claim (#1920);
 			// WorkBuddy's check-in answered 401 while the sign-in works

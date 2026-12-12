@@ -88,7 +88,8 @@ window.ciNowSend = async function (a, by, say) {
 };
 
 // checkinNowLine is what one account's press came to: checked in now,
-// already in today, not eligible or no event, its own app's, or failed,
+// already in today, not eligible or no event, its own app's, the user's
+// to finish on the vendor's page (#9960), or failed,
 // with the vendor's reason.
 function checkinNowLine(r, who) {
   const why = r?.msg ? " · " + r.msg : "";
@@ -104,6 +105,8 @@ function checkinNowLine(r, who) {
       return { text: t("{user}: no check-in event now", { user: who }) + why };
     case "captcha":
       return { text: captchaSaid(r.by, r.msg, who) };
+    case "action_required":
+      return { text: t("{user} needs your action", { user: who }) + why };
     case "own-app":
       return { text: r.by === "trae"
         ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: who })
@@ -276,6 +279,8 @@ function wbCheckinLine(r) {
       return t(r.outcome === "inactive" ? "{user}: no check-in event now" : "{user} is not eligible", { user: ciWho(r) }) + (r.msg ? " · " + r.msg : "");
     case "captcha":
       return captchaSaid(r.by, r.msg, ciWho(r));
+    case "action_required":
+      return t("{user} needs your action", { user: ciWho(r) }) + (r.msg ? " · " + r.msg : "");
     case "own-app":
       return r.by === "trae"
         ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: ciWho(r) })

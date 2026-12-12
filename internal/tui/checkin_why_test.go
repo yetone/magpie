@@ -70,3 +70,28 @@ func TestCaptchaSaysThePluginsWhere(t *testing.T) {
 		}
 	}
 }
+
+// #9960 (IceCodeNew; new_niu_ma on X): AI Studio's first monthly credits
+// wait on the user taking a billing account's terms on its page. The
+// plugin's action_required is said as the user's to do, with the plugin's
+// words, never as no event now or a failure; c asks again once done.
+func TestActionRequiredSaysWhatToDo(t *testing.T) {
+	const what = "pick a billing account and accept the terms at https://aistudio.google.com/"
+	now := time.Date(2026, 12, 12, 15, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	day := provider.CheckinDay(now)
+	r := provider.WorkBuddyCheckin{User: "ice", By: "plugin:aistudio", Vendor: "Google AI Studio", Day: day, Outcome: provider.CheckinActionRequired, Msg: what}
+	if w := checkinWords(r); w != "Google AI Studio ice needs your action · "+what {
+		t.Errorf("action_required: %q", w)
+	}
+	c := checkinCell(provider.SubscriptionQuota{Checkins: true, Checkin: &r}, now)
+	if !strings.Contains(c, "签到 needs your action · c says why") || strings.Contains(c, "failed") || strings.Contains(c, "no event") {
+		t.Errorf("action_required cell: %q", c)
+	}
+	r.Msg = ""
+	if w := checkinWords(r); w != "Google AI Studio ice needs your action" {
+		t.Errorf("no message: %q", w)
+	}
+	if c := checkinCell(provider.SubscriptionQuota{Checkins: true, Checkin: &r}, now); !strings.Contains(c, "签到 needs your action") || strings.Contains(c, "why") {
+		t.Errorf("no message cell: %q", c)
+	}
+}

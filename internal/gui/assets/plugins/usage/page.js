@@ -2356,7 +2356,9 @@ function loadOffCards() {
 // offSay: an off account's check-in, never saying the daily check-in
 // will ask again, which it doesn't for a switched-off provider
 function offSay(q) {
-  if (!checkinDue({ ...q, checkinOff: false })) return checkinRow(q, false, offCards);
+  // an action_required says what the user is to do, though a press may
+  // ask again (#9960)
+  if (!checkinDue({ ...q, checkinOff: false }) || q.checkin?.day === wbToday() && q.checkin.outcome === "action_required") return checkinRow(q, false, offCards);
   const r = q.checkin, bad = r?.day === wbToday() && r.outcome === "failed";
   const row = el("div", "wb-checkin"), say = el("span", "ci-say");
   say.append(el("i", "ci-dot" + (bad ? " bad" : "")), el("span", "", t(bad ? "Check-in failed" : "Not checked in yet today") + (bad && r.msg ? " · " + r.msg : "")));
@@ -2423,7 +2425,8 @@ function checkinPressSaid(rs) {
     const o = r.outcome, k = r.again || o === "inactive" || o === "ineligible" ? "Not available yet: {n}"
       : o === "claimed" && r.asked ? "Claimed: {n}"
       : o === "claimed" || o === "done" ? "Already checked in today: {n}"
-      : o === "captcha" || o === "own-app" ? "Check in in its own app: {n}" : "Check-in failed for {n} account(s)";
+      : o === "captcha" || o === "own-app" ? "Check in in its own app: {n}"
+      : o === "action_required" ? "Needs your action: {n}" : "Check-in failed for {n} account(s)";
     n[k] = (n[k] || 0) + 1;
     if (r.asked && o === "claimed") cr += r.credit || 0;
   }

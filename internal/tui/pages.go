@@ -1407,6 +1407,9 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 		return trf("%s asks for a captcha: check in in its own app", who) + checkinWhy(r)
 	case provider.CheckinOwnApp:
 		return who + ": " + ownAppWords(r)
+	case provider.CheckinActionRequired:
+		// to finish on the vendor's page, in the plugin's words (#9960)
+		return trf("%s needs your action", who) + checkinWhy(r)
 	}
 	msg := r.Msg
 	if msg == "" {
@@ -1418,10 +1421,11 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 // checkinWhy is why an inactive or ineligible check-in had nothing to
 // claim, in the vendor's or plugin's own words, set after its label: a
 // bare "no check-in event now" left the user guessing (plugins#304). A
-// captcha's says where to answer it (plugins#2220).
+// captcha's says where to answer it (plugins#2220), an action_required's
+// what the user is to do on the vendor's page (#9960).
 func checkinWhy(r provider.WorkBuddyCheckin) string {
 	switch r.Outcome {
-	case provider.CheckinInactive, provider.CheckinIneligible, provider.CheckinCaptcha:
+	case provider.CheckinInactive, provider.CheckinIneligible, provider.CheckinCaptcha, provider.CheckinActionRequired:
 		if m := strings.TrimSpace(r.Msg); m != "" {
 			return " · " + m
 		}
@@ -1518,6 +1522,9 @@ func checkinCell(q provider.SubscriptionQuota, now time.Time) string {
 			return sMuted.Render(tr("签到 needs a captcha") + whyHint(*r))
 		}
 		return sMuted.Render(tr("签到 needs a captcha · check in in its app"))
+	case provider.CheckinActionRequired:
+		// what to do is long: c says it, and asks again once done
+		return sMuted.Render(tr("签到 needs your action") + whyHint(*r))
 	case provider.CheckinOwnApp:
 		if r.By == "trae" {
 			return sMuted.Render(tr("签到 refused by Trae CN (9074) · check in in its app"))

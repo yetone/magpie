@@ -691,6 +691,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>ineligible</code></td><td>The account can’t take part.</td></tr>
       <tr><td><code>inactive</code></td><td>No check-in is running.</td></tr>
       <tr><td><code>captcha</code></td><td>The vendor asks for a captcha. Never solve it: the user answers it. Say where in <code>message</code> (the app or page, and by when); magpie shows it in place of “check in in its own app”.</td></tr>
+      <tr><td><code>action_required</code></td><td>There is something to claim that only the user can finish on the vendor’s page, such as picking a billing account and accepting its terms. Never do it for them. Say what and where in <code>message</code>; magpie shows “Needs your action” with it, doesn’t count it as checked in or failed, and asks again when the user presses <em>Check in now</em>. Answer it only where <code>magpie?.checkinActionRequired</code> is <code>true</code>; an older magpie reads it as <code>failed</code>, so answer <code>inactive</code> with the same <code>message</code> there.</td></tr>
       <tr><td><code>failed</code></td><td>It didn’t work. magpie asks again later that day.</td></tr>
     </table></div>
     <p><code>streak</code> is the days in a row, and <code>message</code> is shown as it is, as plain text, up to 300 characters. A hook that throws, or answers no outcome above, is <code>failed</code>. It runs in the account’s scope, so a token it renews with <code>client.auth.set</code> is saved to that account.</p>
@@ -784,6 +785,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>serverUrl</code></td><td>A placeholder; no OpenCode server is behind it.</td></tr>
       <tr><td><code>magpie.option</code>, <code>.options</code>, <code>.load</code>, <code>.tag</code></td><td>magpie’s own: the plugin’s options as the user set them, and <a href="#load">its models’ load and tags</a>.</td></tr>
       <tr><td><code>magpie.cardActions</code></td><td><code>true</code> where magpie shows a card’s <a href="#card-actions">actions</a>.</td></tr>
+      <tr><td><code>magpie.checkinActionRequired</code></td><td><code>true</code> where magpie takes the <code>action_required</code> <a href="#checkin">check-in</a> outcome.</td></tr>
     </table></div>
     <p>The hooks magpie calls are <code>config</code>, <code>auth</code> (its methods, <code>loader</code>, <code>usage</code>, <code>refresh</code>, <code>checkin</code> and <code>action</code>), <code>provider.models</code> and <code>chat.headers</code>. A plugin’s other hooks (<code>tool</code>, <code>event</code>, <code>chat.params</code>, …) are not called. The agent runs its own tools.</p>
 

@@ -2058,7 +2058,7 @@ type UsageWindow struct {
 
 // Checkin is what came of an account's daily check-in, as the plugin's
 // auth.checkin said: Outcome is one of claimed, done, ineligible,
-// inactive, captcha and failed. Until (RFC 3339, "" when not told) is when
+// inactive, captcha, action_required and failed. Until (RFC 3339, "" when not told) is when
 // the vendor's own day turns and the answer stops holding: Qoder's daily
 // credits open at 10:00 UTC+8, not at Beijing midnight.
 type Checkin struct {

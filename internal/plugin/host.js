@@ -1802,8 +1802,11 @@ async function loadPlugins(list) {
     // whose only API is chat completions, passing a client's web search on
     // (#9027). searchCards says this magpie decodes top-level magpie_search
     // chunks from a Chat plugin into search cards on translated replies and
-    // strips them on Chat relay.
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true },
+    // strips them on Chat relay. checkinActionRequired says this magpie
+    // takes auth.checkin's action_required outcome (#9960), for a plugin
+    // to feature-detect before answering it: an older one turns it into
+    // failed and asks again every half hour.
+    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true, checkinActionRequired: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi
@@ -4290,7 +4293,11 @@ async function actionOf(provider, account, id, signal) {
 //     outcome: "claimed" (checked in now) | "done" (in already today) |
 //       "ineligible" (the account can't take part) | "inactive" (no
 //       check-in running) | "captcha" (the vendor asks for a captcha: the
-//       user checks in in its own app; never solved) | "failed",
+//       user checks in in its own app; never solved) | "action_required"
+//       (something waits to be claimed that only the user can finish on
+//       the vendor's page, such as picking a billing account and taking
+//       its terms, which a plugin never does for them; message says what
+//       and where; #9960, magpie.checkinActionRequired) | "failed",
 //     credit? (what it gave), streak? (days in a row), message?,
 //     until? (when the vendor's own day turns: an RFC 3339 time or epoch
 //       milliseconds; Qoder's daily credits open at 10:00 UTC+8),
@@ -4299,13 +4306,14 @@ async function actionOf(provider, account, id, signal) {
 //   }
 // magpie asks once a Beijing day per account while the user has it on, and
 // again later that day after a failure, or at until; a hook that throws is
-// a failure.
+// a failure. An action_required stands for the day, as a captcha does,
+// until the user presses Check in now after acting.
 // Run in the account's scope, a token it renews is saved to that account.
 async function checkin({ provider, account, proxy }) {
   return via.run(proxy ?? "", () => checkinOf(provider, account))
 }
 
-const checkinOutcomes = ["claimed", "done", "ineligible", "inactive", "captcha", "failed"]
+const checkinOutcomes = ["claimed", "done", "ineligible", "inactive", "captcha", "action_required", "failed"]
 
 async function checkinOf(provider, account) {
   const a = auths().get(provider)?.auth
