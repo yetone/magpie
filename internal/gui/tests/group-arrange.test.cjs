@@ -24,8 +24,10 @@ const info = (ids) => ids.map((id) => ({ id, ready: true }));
 const all = {
   one: { id: "one", name: "One", members: ["a/x"], ready: true, memberInfo: info(["a/x"]) },
   two: { id: "two", name: "Two", members: ["b/m"], ready: true, memberInfo: info(["b/m"]) },
-  // its providers' logos stacked, wider than one logo's handle
-  "auto-m": { id: "auto-m", name: "Model M", members: ["a/m", "b/m"], auto: true, ready: true,
+  // its providers' logos stacked, wider than one logo's handle; the
+  // user's own, as a found one is moved only among the found
+  // (group-pin-found.test.cjs)
+  "auto-m": { id: "auto-m", name: "Model M", members: ["a/m", "b/m"], ready: true,
     memberInfo: [{ id: "a/m", ready: true, provider: "a", icon: "deepseek-color" }, { id: "b/m", ready: true, provider: "b", icon: "qoder" }] },
   "auto-z": { id: "auto-z", name: "auto-z", members: [], auto: true, hidden: true, memberInfo: [] },
 };

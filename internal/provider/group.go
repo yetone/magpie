@@ -466,6 +466,13 @@ type Group struct {
 	// another group has it in it, until switched on again (SwitchGroup).
 	// Only SwitchGroup changes it: a save keeps it as it was.
 	Disabled bool `json:"disabled,omitempty"`
+	// Pinned is a group of the user's held at the top of the Routing
+	// page's list (PinGroup), so the ones they change most are at hand
+	// however many magpie finds. It is the page's order alone: Groups,
+	// the gateway's /v1/models and the groups a request falls back to
+	// (MemberGroups) keep the order the user arranged (GroupOrder). Only
+	// PinGroup changes it: a save keeps it as it was.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // Member is one of a group's models as it resolves now.
@@ -2453,11 +2460,12 @@ func saveGroup(g Group, whole bool) error {
 	if g, err = cleanGroup(g, f, whole); err != nil {
 		return err
 	}
-	g.Disabled = false
+	g.Disabled, g.Pinned = false, false
 	dropFormer(f.Groups, g.ID)
 	for i := range f.Groups {
 		if f.Groups[i].ID == g.ID {
 			g.Disabled = f.Groups[i].Disabled && !f.Groups[i].Hidden
+			g.Pinned = f.Groups[i].Pinned && !f.Groups[i].Hidden
 			if g.RoutedAt = f.Groups[i].RoutedAt; g.Routing != f.Groups[i].Routing {
 				g.RoutedAt = time.Now().UTC()
 			}
@@ -3021,6 +3029,30 @@ func SwitchGroup(id string, on bool) error {
 		}
 	}
 	f.Groups[i].Disabled = !on
+	return store(f)
+}
+
+// PinGroup holds a group of the user's at the top of the Routing page's
+// list, or lets it go back among the rest (Group.Pinned). Nothing else of
+// it changes: not its version, nor where agents' lists or a fallback have
+// it. A group magpie found is the catalog's, so changing it first makes
+// it the user's to pin.
+func PinGroup(id string, on bool) error {
+	f, err := read()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(f.Groups, func(g Group) bool { return g.ID == id && !g.Hidden })
+	if i < 0 {
+		if g, ok := groupOf(groupsIn(providerEntries()), id); ok && g.Auto {
+			return fmt.Errorf("%s was found by magpie: change it to make it yours, to pin it", g.Name)
+		}
+		return fmt.Errorf("magpie has no group %q", id)
+	}
+	if f.Groups[i].Pinned == on {
+		return nil
+	}
+	f.Groups[i].Pinned = on
 	return store(f)
 }
 

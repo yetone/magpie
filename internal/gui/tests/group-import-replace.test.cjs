@@ -140,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await page.locator(".rt-gimport-done").textContent()).trim(), w.done);
         assert.equal(imports(posts).length, 1);
         assert.equal(imports(posts)[0][2], true, "replace not asked");
-        assert.deepEqual(await listed(page), ["one", "two", "found"]);
+        assert.deepEqual(await listed(page), ["one", "two"]); // the found one folded below
 
         // an id nobody has: added as before, no replace asked
         await page.locator(".rt-gimport").getByRole("button").last().click();
@@ -151,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await go.click();
         await page.locator(".rt-gimport-done").waitFor();
         assert.equal(imports(posts)[1][2], undefined, "replace asked for an id nobody has");
-        assert.deepEqual(await listed(page), ["one", "two", "found", "new"]);
+        assert.deepEqual(await listed(page), ["one", "two", "new"]); // the user's, above the found
         if (lang !== "en") {
           const keys = ["Preview", "Replace {name}", "{name} has the same id: its models, routing and rules are replaced by this group's; its accounts and folder rules stay", "Replaced {name}"];
           const missing = await page.evaluate(([l, ks]) => ks.filter((k) => !I18N[l][k]), [lang, keys]);

@@ -31,7 +31,7 @@ func CopyGroup(id, name string) (Group, error) {
 	if err := json.Unmarshal(raw, &g); err != nil {
 		return Group{}, err
 	}
-	g.Auto, g.Hidden, g.Disabled = false, false, false
+	g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 	g.ListedAs = "" // the name agents are given for the group it copies
 
 	name = strings.TrimSpace(name)

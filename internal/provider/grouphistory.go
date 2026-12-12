@@ -105,15 +105,15 @@ func storedGroups() ([]Group, bool) {
 }
 
 // sameVersion is whether two versions of a group are one: what the
-// group is, not the state it is in, so switching it off or on, picking
-// a manual group's model, or magpie noting the models it has seen is
-// no new version (a version restored keeps those as they are).
+// group is, not the state it is in, so switching it off or on, pinning
+// it, picking a manual group's model, or magpie noting the models it has
+// seen is no new version (a version restored keeps those as they are).
 func sameVersion(a, b Group) bool {
 	return bytes.Equal(versionBytes(a), versionBytes(b))
 }
 
 func versionBytes(g Group) []byte {
-	g.Disabled, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched = false, "", time.Time{}, nil, nil, nil
+	g.Disabled, g.Pinned, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched = false, false, "", time.Time{}, nil, nil, nil
 	b, _ := json.Marshal(g)
 	return b
 }
@@ -122,7 +122,7 @@ func versionBytes(g Group) []byte {
 // the state sameVersion leaves out.
 func asVersion(g Group) Group {
 	g = cloneGroup(g)
-	g.Disabled, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched, g.Hidden = false, "", time.Time{}, nil, nil, nil, false
+	g.Disabled, g.Pinned, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched, g.Hidden = false, false, "", time.Time{}, nil, nil, nil, false
 	return g
 }
 

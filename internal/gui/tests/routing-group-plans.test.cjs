@@ -74,6 +74,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.on("pageerror", (e) => errors.push(e.message));
     const extra = [{ id: "plain", name: "Plain group", members: ["c/x"], ready: true, memberInfo: info(["c/x"]) }];
     await page.route("**/*", serve("en", false, true, extra));
+    // the groups magpie found shown, not folded under the user's (group-pin-found.test.cjs)
+    await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
     await page.goto("http://magpie.test/?view=groups");
     const card = page.locator('.rt-group[data-id="mine"]'), btn = page.locator(".rt-gplans"), q = page.locator("input.rt-gfilter");
     await card.locator(".rt-gquota").first().waitFor({ timeout: boot });
@@ -115,6 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, web, true));
+        await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
         await page.goto("http://magpie.test/?view=groups");
         const view = page.locator("#view-groups");
         const lines = view.locator(".rt-group .rt-gquota");
@@ -186,6 +189,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/*", serve("en", false, false));
+    await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
     await page.goto("http://magpie.test/?view=groups");
     await page.locator('#view-groups .rt-group[data-id="mine"]').waitFor({ timeout: boot });
     await page.waitForFunction(() => Array.isArray(quotas), null, { timeout: boot });

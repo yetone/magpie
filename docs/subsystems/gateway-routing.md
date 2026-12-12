@@ -77,6 +77,23 @@ goes to its model (`AutoStandIn`); a group of one that one of the user's
 holds keeps it on until taken out (`foundHeld`, as `SetAutoGroups` does;
 `TestAutoGroupsOfOne`).
 
+The Routing groups page lists the user's own groups first and the found
+ones after them, under a fold of their own ("Found by magpie", with how
+many; `foundFold` in `plugins/routing/client.js`), folded until opened and
+kept so in the browser (`magpie.routingFoundOpen`); a filter, a pick, or a
+found group's editor open shows it open (an X user: found and own groups
+were mixed, and none could be pinned). A group of the user's can be pinned
+from its ⋯ (Pin to top, `POST /api/groups/pin {id, on}`,
+`provider.PinGroup`): `Group.Pinned` (`pinned` in providers.json, left out
+when false) holds it at the top of that list with a pin after its name,
+and first in the tray panel's group picks. A found group is pinned only
+once changed, so it is the user's. Within each band (pinned, own, found;
+each on before off) the rows keep `GroupOrder`, and a move or a drag stays
+in its band. Pinning is display only: `GroupOrder`, `Groups()`,
+`MemberGroups()` (the groups a request falls back through) and the model
+list never read it; `saveGroup` keeps it, a copy and a share drop it, and
+it is no new version (`TestPinGroup`, `group-pin-found.test.cjs`).
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |

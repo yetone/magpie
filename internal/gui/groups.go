@@ -766,7 +766,7 @@ func groupRoutes(mux *http.ServeMux) {
 		var body struct {
 			provider.Group
 			From string `json:"from"` // the id the group had: another is a rename
-			On   bool   `json:"on"`   // found: magpie finds groups on its own; ofone: of one provider too
+			On   bool   `json:"on"`   // found: magpie finds groups on its own; ofone: of one provider too; pin: held at the top
 			// skip: the providers kept out of found groups
 			// (provider.SetAutoGroupSkip)
 			Skip []string `json:"skip"`
@@ -866,6 +866,11 @@ func groupRoutes(mux *http.ServeMux) {
 		case "switch":
 			// a group of the user's on or off, kept as it is (PAMI on Discord)
 			err = provider.SwitchGroup(in.ID, body.On)
+		case "pin":
+			// a group of the user's held at the top of the page's list,
+			// which is all it changes (the order agents and fallbacks
+			// see is arrange's)
+			err = provider.PinGroup(in.ID, body.On)
 		case "arrange":
 			err = provider.SetGroupOrder(body.Order)
 		case "defaults":

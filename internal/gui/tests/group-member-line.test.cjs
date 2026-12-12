@@ -85,6 +85,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang));
+        // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
+        await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
         await page.goto("http://magpie.test/?view=groups");
         const card = page.locator('.rt-group[data-id="auto-kimi-k3-1-pro"]');
         await card.waitFor();

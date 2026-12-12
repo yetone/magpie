@@ -81,6 +81,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
+      // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
+      await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
       await page.goto("http://magpie.test/?view=groups");
       const card = (id) => page.locator(`.rt-group[data-id="${id}"]`);
       await card("g").waitFor();
@@ -102,9 +104,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction((m) => document.querySelector("#status").textContent.includes(m), w.offSaid);
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("rt-gon")), true, "the keyboard left the switch");
       const order = () => page.locator(".rt-group[data-id]").evaluateAll((rs) => rs.map((r) => r.dataset.id));
-      assert.deepEqual(await order(), ["other", "auto-one", "g"], "the group switched off is not listed after the ones on");
+      // the user's own before the found (group-pin-found.test.cjs), each
+      // with its ones on first
+      assert.deepEqual(await order(), ["other", "g", "auto-one"], "the group switched off is not listed after the ones on");
       // the last one on can't be moved down into the ones off
-      await card("auto-one").locator(".rt-ghandle").click();
+      await card("other").locator(".rt-ghandle").click();
       const down = page.locator(".menu-item, [role=menuitem]").filter({ hasText: lang === "en" ? "Move down" : "下移" });
       await down.first().waitFor();
       assert.equal(await down.first().evaluate((b) => b.disabled || b.getAttribute("aria-disabled") === "true" || b.classList.contains("off")), true, "Move down offered on the last group on");

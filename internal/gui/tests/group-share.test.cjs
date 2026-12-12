@@ -152,6 +152,8 @@ async function open(t, engine, lang, at, width = 420) {
   await page.route("**/*", serve(lang, posts));
   // a web link opens in the browser (api's open): kept here, never fetched
   await page.addInitScript(() => { window.open = (u) => { window.opened = u; return null; }; });
+  // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
+  await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
   await page.goto("http://magpie.test/?view=groups" + (at || ""));
   await page.locator(".rt-groups > .rt-group").nth(1).waitFor();
   // the page settles its own scroll as it loads

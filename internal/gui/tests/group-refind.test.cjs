@@ -18,7 +18,7 @@ const models = ["a/x", "b/x", "a/y", "b/y", "a/m"].map((id) => ({ id, name: id.s
 const info = (ids) => ids.map((id) => ({ id, ready: true }));
 const group = (id, name, members, more = {}) => ({ id, name, members, ready: true, memberInfo: info(members), ...more });
 
-// [menu item, confirm title for "Mine X", its button, Cancel, the row's tag, the history's kind]
+// [menu item, confirm title for "Mine X", its button, Cancel, the row's tag (unused: listed beside the user's own, a found group is under the Found by magpie line instead), the history's kind]
 const words = {
   en: ["Restore magpie's auto-discovered group", "Restore Mine X to magpie's auto-discovered group?", "Restore", "Cancel", "found by magpie", "Restored magpie's auto-discovered group"],
   zh: ["恢复成 magpie 自动发现", "把 Mine X 恢复成 magpie 自动发现？", "恢复", "取消", "magpie 自动发现", "恢复成 magpie 自动发现"],
@@ -78,7 +78,7 @@ const inside = async (width, ...locs) => {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of Object.keys(words)) {
     for (const width of lang === "en" ? [420, 1024] : [420]) {
-      const [item, title, restore, cancel, tag, kind] = words[lang];
+      const [item, title, restore, cancel, , kind] = words[lang];
       test(`${engine} ${lang} ${width}px: a found group the user changed goes back to magpie`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         const page = await (await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })).newPage();
@@ -90,6 +90,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the app's own sheet, never the browser's
         page.on("dialog", (d) => { errors.push(`native ${d.type()}: ${d.message()}`); d.dismiss().catch(() => {}); });
         await page.route("**/*", serve(lang, posts));
+        // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
+        await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
         await page.goto("http://magpie.test/?view=groups");
         await page.locator(".rt-groups > .rt-group[data-id=mine]").waitFor();
         await page.waitForTimeout(300);
@@ -108,6 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(!(await names(await menuOf("auto-y"))).includes(item), "offered for a group magpie found and nobody changed");
         assert(!(await names(await menuOf("mine"))).includes(item), "offered for a group the user made");
         assert.equal(await page.locator(".rt-group[data-id=auto-x] small.auto").count(), 0, "the changed group said found by magpie");
+        assert(await page.evaluate(() => document.querySelector('.rt-group[data-id="auto-x"]').compareDocumentPosition(document.querySelector(".rt-groups .rt-gfoundfold")) & Node.DOCUMENT_POSITION_FOLLOWING), "the changed group isn't among the user's");
 
         const ask = async () => {
           const menu = await menuOf("auto-x");
@@ -130,9 +133,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         confirm = await ask();
         await confirm.getByRole("button", { name: restore, exact: true }).click();
-        await page.locator(".rt-group[data-id=auto-x] small.auto").waitFor();
+        // magpie's again: it leaves the user's groups for the found ones,
+        // under the Found by magpie line, which says what it is
+        await page.waitForFunction(() => {
+          const f = document.querySelector(".rt-groups .rt-gfoundfold"), x = document.querySelector('.rt-group[data-id="auto-x"]');
+          return f && x && f.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING;
+        });
         assert.deepEqual(posts, [["refind", { id: "auto-x" }]]);
-        assert.equal((await page.locator(".rt-group[data-id=auto-x] small.auto").textContent()).trim(), tag);
         // magpie's now: no longer offered
         assert(!(await names(await menuOf("auto-x"))).includes(item), "still offered once magpie's");
 

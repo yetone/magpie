@@ -67,7 +67,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	}
 	g.Members, g.Match = ownMembers(g)
 	g.Matched = nil
-	g.Auto, g.Hidden, g.Disabled = false, false, false
+	g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 	g.Accounts = nil          // this magpie's accounts: another has its own
 	withoutMemberAccounts(&g) // a member's own account too
 	g.Keys = nil              // this magpie's gateway keys, the same
@@ -665,12 +665,12 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 				g.Rules = append(g.Rules, r)
 			}
 		}
-		g.Auto, g.Hidden, g.Disabled = false, false, false
+		g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 		res.Replaced = true
 		return g, res, nil
 	}
 	g.Name, g.ID = freeGroupName(all, name, "")
-	g.Auto, g.Hidden, g.Disabled = false, false, false
+	g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 	return g, res, nil
 }
 

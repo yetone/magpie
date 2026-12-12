@@ -79,6 +79,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [], posts = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, posts));
+      // the found groups shown, not folded below the user's (group-pin-found.test.cjs)
+      await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
       await page.goto("http://magpie.test/?view=groups");
       const card = (id) => page.locator(`.rt-group[data-id="${id}"]`);
       await card("g").waitFor();

@@ -8472,6 +8472,7 @@ function routingPage(part) {
   const openGroupEditor = async (g) => {
     if (groupDirty() && !(await confirmDiscard())) return false;
     gEdit = { id: g.id, draft: editDraftOf(g) };
+    if (g.auto) gFoundOpen = true; // not kept: the reader didn't unfold it
     renderGroups();
     return true;
   };
@@ -8603,6 +8604,45 @@ function routingPage(part) {
       line.append(b);
     });
     return line;
+  }
+  // groupBand: where a group is listed on the page, each band in the order
+  // the user arranged: pinned (on, then off), the user's own (on, then
+  // off), then the ones magpie found. The page's order alone: agents'
+  // pickers and the groups a request falls back to follow the arranged
+  // order (provider.PinGroup)
+  const groupBand = (g) => (g.auto ? 4 : g.pinned ? 0 : 2) + (g.disabled ? 1 : 0);
+  // foundApart: the found groups are a section of their own, under the
+  // user's, when there are both
+  const foundApart = () => {
+    const l = groups.groups.filter((g) => !g.hidden);
+    return l.some((g) => g.auto) && l.some((g) => !g.auto);
+  };
+  // gFoundOpen: that section unfolded, as the reader left it (folded at
+  // first: the groups they made are what they come here to change)
+  let gFoundOpen = false;
+  try { gFoundOpen = localStorage.getItem("magpie.routingFoundOpen") === "1"; } catch {}
+  const gFoundHead = el("div", "rt-gfoundfold");
+  const gFoundBtn = el("button", "");
+  gFoundBtn.type = "button";
+  gFoundBtn.onclick = async () => {
+    // a found group's editor folds away with them, its changes asked first
+    const ed = gEdit?.id && groups.groups.find((g) => g.id === gEdit.id);
+    if (gFoundOpen && ed?.auto) {
+      if (groupDirty() && !(await confirmDiscard())) return;
+      gEdit = null;
+    }
+    gFoundOpen = !gFoundOpen;
+    try { localStorage.setItem("magpie.routingFoundOpen", gFoundOpen ? "1" : "0"); } catch {}
+    renderGroups();
+    gFoundBtn.focus({ preventScroll: true });
+  };
+  gFoundHead.append(gFoundBtn);
+  function foundFold(n, open, held) {
+    gFoundBtn.replaceChildren(el("span", "", t("Found by magpie")), el("span", "note", String(n)));
+    gFoundBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    gFoundBtn.disabled = held;
+    gFoundHead.classList.toggle("open", open);
+    return gFoundHead;
   }
   function renderGroups(filterOnly = false) {
     if (!groups) return;
@@ -9352,9 +9392,11 @@ function routingPage(part) {
     if (!filterOnly) { groupsQuotas = typeof quotas === "undefined" ? undefined : quotas; queueMicrotask(askUpdates); queueMicrotask(askSavings); queueMicrotask(askTokens); }
     // the ones switched off are listed after the ones on, each part in the
     // order the user set (justacati on X); moving one still moves it in
-    // that order, which is the one agents' pickers show
+    // that order, which is the one agents' pickers show. The ones pinned
+    // come first and the ones magpie found last (groupBand), so the groups
+    // the user changes aren't lost among what magpie finds (an X user)
     const listed = groups.groups.filter((g) => !g.hidden);
-    const all = [...listed.filter((g) => !g.disabled), ...listed.filter((g) => g.disabled)], hidden = groups.groups.filter((g) => g.hidden);
+    const all = listed.slice().sort((a, b) => groupBand(a) - groupBand(b)), hidden = groups.groups.filter((g) => g.hidden);
     const words = gQ.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // the group being changed stays, whatever the filter
     const shown = words.length ? all.filter((g) => gEdit?.id === g.id || gSmart?.of?.id === g.id || groupMatches(g, words)) : all;
@@ -9447,8 +9489,18 @@ function routingPage(part) {
       return groupRows.get(id);
     };
     if (gEdit && !gEdit.id) rows.push(rowFor("", () => groupEditor(null)));
+    // the groups magpie found, under the user's own, fold under one line
+    // (foundFold); a filter, Select, or one of them being changed holds
+    // them open
+    const apart = foundApart(), found = shown.filter((g) => g.auto);
+    const held = !!(words.length || gSel || found.some((g) => gEdit?.id === g.id || gSmart?.of?.id === g.id));
+    const open = !apart || gFoundOpen || held;
     // Smart edit's box stands in the row of the group it changes
-    for (const g of shown) rows.push(!gSel && gSmart?.of?.id === g.id ? smartBox() : rowFor(g.id, () => rowOrFlag(g, () => gSel ? pickedRow(g) : gEdit?.id === g.id ? groupEditor(g) : groupRow(g))));
+    for (const g of shown) {
+      if (apart && g === found[0]) rows.push(foundFold(found.length, open, held));
+      if (g.auto && !open) continue;
+      rows.push(!gSel && gSmart?.of?.id === g.id ? smartBox() : rowFor(g.id, () => rowOrFlag(g, () => gSel ? pickedRow(g) : gEdit?.id === g.id ? groupEditor(g) : groupRow(g))));
+    }
     if (!rows.length && all.length) rows.push(el("div", "none rt-gnone", t("No group or model matches “{q}”", { q: gQ.value.trim() })));
     if (!rows.length) rows.push(el("div", "none rt-gnone", groups.found === false
       ? t("No group yet. New group makes one of any models you like.")
@@ -9456,7 +9508,7 @@ function routingPage(part) {
     // the found groups removed stay removed, magpie doesn't make them
     // again: not listed, one line under the list says how many, and its
     // menu brings one back. With found groups off, none would be anyway.
-    if (hidden.length && groups.found !== false) {
+    if (hidden.length && groups.found !== false && (open || !found.length)) {
       const h = el("div", "rt-ghidden");
       const b = el("button", "text rt-gremoved");
       b.type = "button";
@@ -9707,6 +9759,8 @@ function routingPage(part) {
   // Compare — and Restore saves it as a new version, so going back can be
   // undone too.
   const HIST_ICON = "M2.6 8a5.4 5.4 0 1 0 1.6-3.8M2.6 2.6v2.6h2.6M8 5.2v3l2 1.3";
+  // a pushpin: its head, its rim and its point
+  const PIN_ICON = "M6 2.5h4M6.8 2.5v3.8L4.5 9.5h7L9.2 6.3V2.5M8 9.5v4";
   const HIST_KIND = { before: "Before the first change", created: "Created", changed: "Changed", renamed: "Renamed", restored: "Restored v{n}", removed: "Removed", found: "Restored magpie's auto-discovered group" };
   // each field as the editor labels it; a list is told apart item by item
   const HIST_FIELDS = [["name", "Name"], ["note", "Note"], ["listedAs", "Listed as"], ["members", "Models", "list"], ["match", "Patterns", "list"], ["rules", "Rules", "list"],
@@ -10954,7 +11008,8 @@ function routingPage(part) {
   galShare.type = "button";
   galShare.setAttribute("aria-haspopup", "menu");
   galShare.setAttribute("aria-expanded", "false");
-  const shareable = () => (groups?.groups || []).filter((g) => !g.auto && !g.hidden);
+  // in the page's order (groupBand), the pinned first
+  const shareable = () => (groups?.groups || []).filter((g) => !g.auto && !g.hidden).sort((a, b) => groupBand(a) - groupBand(b));
   // galShareShow: Share… there only while the user has a group to share
   function galShareShow() {
     galShare.textContent = t("Share…");
@@ -11832,7 +11887,7 @@ function routingPage(part) {
     ics.append(stackIcon(groupIcons(g)));
     const main = el("div", "main"), nm = el("div", "nm");
     nm.append(el("b", "", g.name), el("code", "mdl", g.ref || "group/" + g.id));
-    if (g.auto) nm.append(el("small", "auto", t("found by magpie")));
+    if (g.auto) { if (!foundApart()) nm.append(el("small", "auto", t("found by magpie"))); }
     else if (g.template) nm.append(pickedTag());
     main.append(nm, memberLine(g, shownMembers(g)));
     row.append(cb, ics, main);
@@ -12023,8 +12078,11 @@ function routingPage(part) {
     const ics = groupHandle(g, row);
     const main = el("div", "main");
     const nm = el("div", "nm");
-    nm.append(el("b", "", g.name), el("code", "mdl", g.ref || "group/" + g.id));
-    if (g.auto) nm.append(el("small", "auto", t("found by magpie")));
+    nm.append(el("b", "", g.name));
+    if (g.pinned && !g.auto) nm.append(pinMark());
+    nm.append(el("code", "mdl", g.ref || "group/" + g.id));
+    // under the Found by magpie line, the line says it
+    if (g.auto) { if (!foundApart()) nm.append(el("small", "auto", t("found by magpie"))); }
     else if (g.template) nm.append(pickedTag());
     main.append(nm);
     // the user's own word on it (ConatusMoon2222 on X), one quiet line,
@@ -12209,7 +12267,7 @@ function routingPage(part) {
       // an editor open in the list is no row to move past: the rows
       // dragged among are the cards, and where one is let go is named by
       // the card it lands on
-      const rows = [...gList.children].filter((r) => r.classList.contains("rt-group") && r.classList.contains("disabled") === !!g.disabled);
+      const band = groupBand(g), rows = [...gList.children].filter((r) => r.classList.contains("rt-group") && bandOf(r.dataset.id) === band);
       groupArranging = dragRows(e, b, row, gList, rows, (to) => moveGroup(g.id, shownGroups().indexOf(rows[to].dataset.id)), closeAgentMenu, arranged);
     };
     return b;
@@ -12231,7 +12289,12 @@ function routingPage(part) {
             t("Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to."), t("Restore"))) return;
           groupAction("refind", { id: g.id }, t("{name} is magpie's auto-discovered group again", { name: g.name }));
         } }] : [],
-      { name: "Move up", icon: MOVE_UP, sep: true, key: ALT + "↑", off: up < 0, run: () => moveGroup(g.id, up, true) },
+      // held at the top of this list (an X user: the ones they change
+      // were lost among the ones magpie found); a found one is magpie's
+      // until changed, as Share says
+      { name: g.pinned ? "Unpin" : "Pin to top", icon: PIN_ICON, sep: true, off: !!g.auto, why: g.auto ? t("Found by magpie: change it first to make it yours") : "",
+        run: () => pinGroup(g, !g.pinned) },
+      { name: "Move up", icon: MOVE_UP, key: ALT + "↑", off: up < 0, run: () => moveGroup(g.id, up, true) },
       { name: "Move down", icon: MOVE_DOWN, key: ALT + "↓", off: down < 0, run: () => moveGroup(g.id, down, true) },
       // the group as it is, models, routing and rules, listed after it, to
       // change without touching the one agents use (lc on Discord)
@@ -12250,12 +12313,33 @@ function routingPage(part) {
   // nextTo: where a group moved one up (-1) or down goes, among them all:
   // the place of the card listed next to it, so a filtered list moves it
   // past the one the reader sees; -1 at either end
+  const bandOf = (id) => { const g = groups.groups.find((x) => x.id === id); return g ? groupBand(g) : -1; };
   function nextTo(id, by) {
-    // among the ones on, or among the ones off: they are listed apart
-    const off = !!groups.groups.find((g) => g.id === id)?.disabled;
-    const seen = [...gList.querySelectorAll(".rt-group[data-id]")].filter((r) => r.classList.contains("disabled") === off).map((r) => r.dataset.id);
+    // within its band (groupBand): on and off, pinned, the user's and the
+    // found ones are listed apart
+    const band = bandOf(id);
+    const seen = [...gList.querySelectorAll(".rt-group[data-id]")].filter((r) => bandOf(r.dataset.id) === band).map((r) => r.dataset.id);
     const n = seen[seen.indexOf(id) + by];
     return n === undefined || !seen.includes(id) ? -1 : shownGroups().indexOf(n);
+  }
+  // pinGroup: a group held at the top of the page's list, or let go. An
+  // editor open on another group stays open, its draft as it was
+  async function pinGroup(g, on) {
+    try {
+      groups = groupsFrom(await api("groups/pin", { id: g.id, on }));
+      renderGroups();
+      status(t(on ? "{name} pinned" : "{name} unpinned", { name: g.name }), "ok");
+      load(); // the tray panel lists the pinned manual groups first
+    } catch (e) { status(e.message, "err"); }
+  }
+  // pinMark: the pin by a pinned group's name
+  function pinMark() {
+    const m = el("span", "rt-gpin");
+    m.title = t("Pinned");
+    m.setAttribute("role", "img");
+    m.setAttribute("aria-label", m.title);
+    m.append(svg(PIN_ICON, 11, 1.5));
+    return m;
   }
   // moveGroup puts the group at index `to` among the ones listed; the
   // removed ones keep their places after them. The list is drawn in its new
@@ -14920,7 +15004,8 @@ function routingPage(part) {
   // member a button that opens the members as a menu.
   const prPickOf = new Map(); // group id → its picker's latest options
   function panelPicks() {
-    const gs = (groups?.groups || []).filter((g) => g.routing === "manual" && !g.hidden && !g.disabled && g.members.length > 1);
+    // the ones pinned on the Routing page first
+    const gs = (groups?.groups || []).filter((g) => g.routing === "manual" && !g.hidden && !g.disabled && g.members.length > 1).sort((a, b) => !!b.pinned - !!a.pinned);
     if (!gs.length) return null;
     const box = el("div", "pr-picks");
     for (const g of gs) {

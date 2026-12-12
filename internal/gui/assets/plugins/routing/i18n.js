@@ -2,6 +2,9 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Pin to top": "置顶",
+    "{name} pinned": "已置顶 {name}",
+    "{name} unpinned": "已取消置顶 {name}",
     "Restore magpie's auto-discovered group": "恢复成 magpie 自动发现",
     "Restore {name} to magpie's auto-discovered group?": "把 {name} 恢复成 magpie 自动发现？",
     "Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to.": "你的修改会换成 magpie 现在自动发现的组，之后它会再随 magpie 的发现更新。历史记录里保留着你的版本，可以随时恢复。",
@@ -1079,6 +1082,9 @@ magpie.strings({
     "Reasoning maps": "推理档位映射",
   },
   "zh-TW": {
+    "Pin to top": "置頂",
+    "{name} pinned": "已置頂 {name}",
+    "{name} unpinned": "已取消置頂 {name}",
     "Restore magpie's auto-discovered group": "恢復成 magpie 自動發現",
     "Restore {name} to magpie's auto-discovered group?": "把 {name} 恢復成 magpie 自動發現？",
     "Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to.": "你的修改會換成 magpie 現在自動發現的組，之後它會再隨 magpie 的發現更新。歷史記錄裡保留著你的版本，可以隨時恢復。",
@@ -2156,6 +2162,9 @@ magpie.strings({
     "Reasoning maps": "推理檔位映射",
   },
   ja: {
+    "Pin to top": "先頭にピン留め",
+    "{name} pinned": "{name} をピン留めしました",
+    "{name} unpinned": "{name} のピン留めを外しました",
     "Restore magpie's auto-discovered group": "magpie の自動作成に戻す",
     "Restore {name} to magpie's auto-discovered group?": "{name} を magpie の自動作成に戻しますか？",
     "Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to.": "変更は magpie がいま見つけるグループに置き換わり、以後は再び magpie の検出に合わせて更新されます。あなたの版は履歴に残り、いつでも戻せます。",
@@ -3233,6 +3242,9 @@ magpie.strings({
     "Reasoning maps": "推論レベルの対応",
   },
   de: {
+    "Pin to top": "Oben anheften",
+    "{name} pinned": "{name} angeheftet",
+    "{name} unpinned": "{name} nicht mehr angeheftet",
     "Restore magpie's auto-discovered group": "Auf die von magpie gefundene Gruppe zurücksetzen",
     "Restore {name} to magpie's auto-discovered group?": "{name} auf die von magpie gefundene Gruppe zurücksetzen?",
     "Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to.": "Deine Änderungen werden durch die Gruppe ersetzt, die magpie jetzt findet, und sie folgt wieder dem, was magpie findet. Der Verlauf behält deine Version, damit du zurückkehren kannst.",

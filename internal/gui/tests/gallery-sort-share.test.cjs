@@ -3,7 +3,8 @@
 // way to put one's own up): Sort is a menu of Most used, Most popular,
 // Most liked and Newest, each asking the gallery for its order
 // (groups/community's sort) and named on the button once picked; Share…
-// lists the user's own groups, not one magpie found nor one hidden, a
+// lists the user's own groups, the pinned first, not one magpie found nor
+// one hidden, a
 // shared one saying so, and a pick opens that group's share sheet, whose
 // Share asks the gallery again. With none of one's own there is no
 // Share…. At 420 and 1100 wide, nothing goes off the window. In every
@@ -37,7 +38,7 @@ function tr(lang, key, vars = {}) {
 }
 
 function serve(lang, own, asked) {
-  let list = own ? [group("mine", "Mine"), group("other", "Other"), group("auto-x", "x", { auto: true }), group("tucked", "Tucked", { hidden: true })] : [group("auto-x", "x", { auto: true })];
+  let list = own ? [group("mine", "Mine"), group("other", "Other", { pinned: true }), group("auto-x", "x", { auto: true }), group("tucked", "Tucked", { hidden: true })] : [group("auto-x", "x", { auto: true })];
   let links = own ? { other: { id: "abc", url: "https://usemagpie.ai/g/abc", version: 1, title: "Other", public: true } } : {};
   const groups = () => ({ models, pools: [], deciders: [], found: true, groups: list, links, from: {} });
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
@@ -162,8 +163,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await share.click();
         const smenu = page.locator(".proto-menu.rt-sharemenu");
         await smenu.waitFor();
-        assert.deepEqual(await smenu.locator(".pm-item .pm-name").allTextContents(), ["Mine", "Other"]);
-        assert.deepEqual(await smenu.locator(".pm-item .pm-note").allTextContents(), ["", w("Shared")]);
+        assert.deepEqual(await smenu.locator(".pm-item .pm-name").allTextContents(), ["Other", "Mine"], "the pinned one not first, as on the Routing page");
+        assert.deepEqual(await smenu.locator(".pm-item .pm-note").allTextContents(), [w("Shared"), ""]);
         assert.deepEqual(await sideways(page), [], "the Share menu off the window");
         await smenu.locator(".pm-item", { hasText: "Mine" }).click();
         const sheet = page.locator("#modal .rt-gshare");

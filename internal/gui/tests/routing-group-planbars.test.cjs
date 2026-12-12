@@ -110,6 +110,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
             await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${theme}-${width}-${name}.png`) });
           };
+          // the found group (opus) shown, not folded under the user's (group-pin-found.test.cjs)
+          await page.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
           await page.route("**/*", serve(lang, theme, web, true));
           await page.goto("http://magpie.test/?view=groups");
           const view = page.locator("#view-groups");
@@ -201,6 +203,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const hidden = await cardsAsDrawn(page);
           await shot("plans-hidden");
           const bare = await (await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce", colorScheme: theme })).newPage();
+          await bare.addInitScript(() => localStorage.setItem("magpie.routingFoundOpen", "1"));
           await bare.route("**/*", serve(lang, theme, web, false));
           await bare.goto("http://magpie.test/?view=groups");
           await bare.locator('#view-groups .rt-group[data-id="mine"]').waitFor({ timeout: boot });
