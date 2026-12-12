@@ -25,7 +25,7 @@ test("usageSum merges speed rate histograms so folded Other reports the median t
   const ctx = {};
   const code = [
     extractBlock(appSrc, "function ledHistMedian(", "\nfunction ledGroupSpeed("),
-    extractBlock(pageSrc, "function usageSum(", "\nfunction renderUsage("),
+    extractBlock(pageSrc, "function ledRatesPlus(", "\nfunction renderUsage("),
     "this.api = { ledSpeed, ledFloor, usageSum };",
   ].join("\n");
   vm.runInNewContext(code, ctx);
