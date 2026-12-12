@@ -8,7 +8,12 @@ package provider
 // thinking levels as one, a model by the id the user gave it), not the
 // picks; a first fetch, with no list before it, says nothing.
 
-import "slices"
+import (
+	"slices"
+	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
+)
 
 // ListChange is how a fetched list differs from the one before it.
 type ListChange struct {
@@ -55,4 +60,30 @@ func (p Provider) ListChangeSince(before map[string]bool, had bool) *ListChange 
 	slices.Sort(c.Added)
 	slices.Sort(c.Removed)
 	return &c
+}
+
+// RecentFor is how lately a model has to have come into a vendor's list
+// for RecentIDs to name it.
+const RecentFor = 7 * 24 * time.Hour
+
+// RecentIDs are the ids, among ms (p's Available), of the models its
+// fetched list first had within RecentFor before now, those of its first
+// fetch aside (catalog.LiveRecent): what the editor marks new where it
+// has kept no record of the models the user has seen. A plugin's list,
+// which is the plugin's and not a fetched one, has none.
+func (p Provider) RecentIDs(ms []catalog.Model, now time.Time) []string {
+	if _, _, ok := p.live(); !ok {
+		return nil
+	}
+	r := catalog.LiveRecent(p.ID, RecentFor, now)
+	if len(r) == 0 {
+		return nil
+	}
+	var out []string
+	for _, m := range ms {
+		if r[m.ID] {
+			out = append(out, m.ID)
+		}
+	}
+	return out
 }

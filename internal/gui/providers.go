@@ -691,6 +691,10 @@ type providerJSON struct {
 	Outputs  map[string]int      `json:"outputs,omitempty"`  // the reply limits the user set (provider.OutputsOf)
 	Compacts map[string]int      `json:"compacts,omitempty"` // where Codex and Claude Code compact on its models (provider.CompactsOf)
 	Fetched  *time.Time          `json:"fetched,omitempty"`  // when the list came from the vendor; the page says how long ago in its language
+	// Recent are the models its vendor's list first had in the last week,
+	// its first fetch aside (provider.RecentIDs): those the editor marks
+	// new where it has no record yet of what the user has seen
+	Recent []string `json:"recent,omitempty"`
 	// ListError is why a plugin's account has only the plugin's defaults
 	// (provider.ListError): the editor says so under its models
 	ListError string             `json:"listError,omitempty"`
@@ -1837,6 +1841,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	}
 	if t, ok := p.Listed(); ok {
 		out.Fetched = &t
+		out.Recent = p.RecentIDs(avail, time.Now())
 	}
 	out.ListError = p.ListError()
 	for _, a := range agents {

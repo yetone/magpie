@@ -453,14 +453,6 @@ function status(msg, kind = "", ms = kind === "err" ? 8000 : 3500) {
   s.onmouseleave = () => end(2000);
   end(statusShown(msg, ms));
 }
-// listChangeSaid: how a fetched list differs from the one before (provider.ListChange), none on a first fetch
-function listChangeSaid(c) {
-  if (!c) return [];
-  const a = c.added?.length || 0, d = c.removed?.length || 0, out = [];
-  if (a) out.push(t(a === 1 ? "1 new model" : "{n} new models", { n: a }));
-  if (d) out.push(t(d === 1 ? "1 fewer model" : "{n} fewer models", { n: d }));
-  return out.length ? out : [t("same as last time")];
-}
 // as long as a long one takes to read, 15s at most (water5433), and while the pointer is on it
 function statusShown(msg, ms) { return Math.max(ms, Math.min(msg.length * 80, 15000)); }
 
@@ -6273,6 +6265,9 @@ async function loadProvidersNow() {
   // than this read
   if (kept && providers !== kept) return;
   providers = next;
+  // a list read fresh, not one kept from the run before: what is new in
+  // it is told from the first record of it (modelsSeen, newmodels.js)
+  modDraw("seeModels", () => import("./newmodels.js"), () => seeModels(providers.providers || []));
   renderSideGw(providers.gateway);
   // a reload's provider may be gone since
   if (typeof editing === "string" && !providers.providers.some((p) => p.id === editing)) editing = null;
@@ -11883,8 +11878,12 @@ function renderModels(p) {
     chips.replaceChildren();
     const f = (q?.value || "").trim().toLowerCase();
     let shown = 0, hidden = 0, unpicked = 0;
-    // Picked only, unfiltered: the picks alone (unpickedShown)
+    // Picked only, unfiltered: the picks alone (unpickedShown), and those
+    // new to the user, marked (freshModels in newmodels.js, which Providers
+    // loads, drawn again if it isn't yet; Usage only routes none of them)
     const picksOnly = draft.chosen[0] && !f && unpickedShown !== p.id && !decideOnly(p);
+    if (!self.freshModels) modDraw("freshModels", () => import("./newmodels.js"), () => chips.isConnected && draw());
+    const fresh = new Set(!self.freshModels || !draft.chosen[0] && draft.none && !draft.picking ? [] : freshModels(p, draft.chosen).map((m) => m.id));
     // none picked: what the vendor's list serves is drawn as served (#614,
     // #1818), none after Select none
     const served = draft.chosen[0] || draft.picking || decideOnly(p) || draft.none ? new Set() : new Set(dashed());
@@ -11900,12 +11899,13 @@ function renderModels(p) {
       const on = draft.chosen.includes(m.id);
       if (f && !m.id.toLowerCase().includes(f) && !(m.name || "").toLowerCase().includes(f) && !(m.default || "").toLowerCase().includes(f)) continue;
       // past the first 80 only the picked are drawn, till the rest are asked for (#685)
-      if (picksOnly && !on) { unpicked++; continue; }
-      if (shown >= 80 && !f && !showAll && !on) { hidden++; continue; }
+      if (picksOnly && !on && !fresh.has(m.id)) { unpicked++; continue; }
+      if (shown >= 80 && !f && !showAll && !on && !fresh.has(m.id)) { hidden++; continue; }
       const off = m.disabled;
       const c = el("button", "mchip pick" + (on ? " on" : served.has(m.id) ? " auto" : "") + (noAPI(m) || off ? " noapi" : ""));
       c.dataset.model = m.id; // the Routing page's model names lead here
       c.append(el("span", "", m.name && m.name !== m.id ? m.name : m.id));
+      if (fresh.has(m.id)) c.append(el("span", "badge new", t("New")));
       if (off) c.append(el("span", "badge", t("disabled")));
       const tell = tellTag(rawId(m) || tells.get(m.id));
       if (tell) c.append(tell);
@@ -11933,6 +11933,7 @@ function renderModels(p) {
       if (m.default) c.title = `${m.id} · ${m.default}`;
       else if (m.name && m.name !== m.id) c.title = m.id;
       if (free) c.title = (c.title || m.id) + " · " + freeWhy(m.free, m.zero);
+      if (fresh.has(m.id)) c.title = (c.title || m.id) + "\n" + t("New in the vendor's list since your last Save");
       if (noAPI(m)) c.title = (c.title || m.id) + "\n" + t("{p} has no URL for the API its list serves it on ({apis}), so agents aren't offered it. Add that URL, or set the API it is asked on in Model settings.", { p: p.name, apis: (apiNow(m.id) ? [apiNow(m.id)] : m.auto || []).map(apiLabel).join(" · ") });
       if (off) c.title = (c.title || m.id) + "\n" + t("Disabled in Settings › Models ({pattern}): refused on every route", { pattern: off });
       if (served.has(m.id)) c.title = (c.title || m.id) + "\n" + t(draft.unlisted ? "Routing groups use it: none are picked, so the vendor's list is used" : "Agents see it: none are picked, so the vendor's list is used") + "\n" + t("Click to pick just this model");
@@ -12509,11 +12510,13 @@ function renderModels(p) {
       // (withtee on X: "Free models only" turned off still listed the
       // free models alone until a Save)
       const r = await api("provider/models", { ...asTyped(), ...(draft?.pluginOptions ? { pluginOptions: draft.pluginOptions } : {}), id: p.id });
-      // and how it differs from the list before, a second longer to read it (chen on Discord)
-      const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...listChangeSaid(r.change)].join(" · ");
-      status(said, "ok", statusShown(said, 3500) + 1000);
       // picks the vendor dropped leave this editor's draft too, or Save put them back
       if (r.dropped?.length && editing === p.id && draft) draft.chosen = draft.chosen.filter((x) => !r.dropped.includes(x));
+      // and how it differs from the list before, a second longer to read it (chen on Discord),
+      // with the models in it new to the user and not picked (canlee886 on X)
+      await import("./newmodels.js");
+      const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...fetchSaid(r, editing === p.id && draft?.chosen)].join(" · ");
+      status(said, "ok", statusShown(said, 3500) + 1000);
       // the redraw keeps the draft and its picks (#464)
       await loadProviders();
     } catch (e) { statusErr(e); refresh.classList.remove("busy"); }
@@ -15951,6 +15954,8 @@ async function providerAction(action, body, okMsg, base = "provider/") {
   try {
     const was = editing;
     providers = await api(base + action, body);
+    // a saved one's models are seen: none of them new once saved (modelsSeen)
+    if (action === "save") self.seeModels?.((providers.providers || []).filter((x) => x.id === body.id), true);
     dropSigningIn(was); // saved or removed, the editor takes its sign-in with it
     editing = null;
     draft = null;

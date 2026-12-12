@@ -2,9 +2,11 @@
 // Fetch models says how the vendor's list differs from the one fetched
 // before it, not only its count (chen on Discord, v0.1.5636): "2 new
 // models", "1 fewer model", both, or "same as last time", and nothing more
-// on a first fetch, which has no list before it. The line stays a second
-// longer than a line of its length would. Every GUI language, Chromium and
-// WebKit.
+// on a first fetch, which has no list before it. Models new to the user
+// and not picked are named instead of counted ("New: m4"), each fetch till
+// a Save (canlee886 on X); one seen before, gone and back, is counted. The
+// line stays a second longer than a line of its length would. Every GUI
+// language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,10 +24,12 @@ const relay = (models, when) => ({
 const answers = [
   { list: ["m1", "m2", "m3"] },
   { list: ["m1", "m2", "m3"], change: { added: [], removed: [] } },
-  { list: ["m1", "m2", "m3", "m4", "m5"], change: { added: ["m4", "m5"], removed: [] } },
-  { list: ["m1", "m2", "m4", "m5"], change: { added: [], removed: ["m3"] } },
-  { list: ["m1", "m4", "m6"], change: { added: ["m6"], removed: ["m2", "m5"] } },
-  { list: ["m1", "m4", "m6", "m7"], change: { added: ["m7"], removed: [] } },
+  { list: ["m1", "m2"], change: { added: [], removed: ["m3"] } },
+  { list: ["m1", "m2", "m3"], change: { added: ["m3"], removed: [] } },
+  { list: ["m1"], change: { added: [], removed: ["m2", "m3"] } },
+  { list: ["m1", "m2", "m3"], change: { added: ["m2", "m3"], removed: [] } },
+  { list: ["m1", "m2", "m3", "m4"], change: { added: ["m4"], removed: [] } },
+  { list: ["m1", "m2", "m4", "m5"], change: { added: ["m5"], removed: ["m3"] } },
 ];
 
 function serve(lang, calls) {
@@ -86,8 +90,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return w && w.replace(/\{(\w+)\}/g, (_, k) => v[k]);
       }, [lang, s, v]);
       const words = {};
-      for (const s of ["1 new model", "{n} new models", "1 fewer model", "{n} fewer models", "same as last time", "Fetch models", "Fetch models again"]) {
-        words[s] = await tr(s, { n: "{n}" });
+      for (const s of ["1 new model", "{n} new models", "1 fewer model", "{n} fewer models", "same as last time", "Fetch models", "Fetch models again", "New: {models}"]) {
+        words[s] = await tr(s, { n: "{n}", models: "{models}" });
         assert.ok(words[s], `"${s}" has its ${lang}`);
       }
       const n = (s, k) => words[s].replace("{n}", k);
@@ -113,10 +117,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the first fetch: no list before it, the count alone
       await fetchOnce(0, []);
       await fetchOnce(1, [words["same as last time"]]);
-      await fetchOnce(2, [n("{n} new models", 2)]);
-      await fetchOnce(3, [words["1 fewer model"]]);
-      await fetchOnce(4, [words["1 new model"], n("{n} fewer models", 2)]);
-      await fetchOnce(5, [words["1 new model"]]);
+      await fetchOnce(2, [words["1 fewer model"]]);
+      // back: seen before, so counted, not named
+      await fetchOnce(3, [words["1 new model"]]);
+      await fetchOnce(4, [n("{n} fewer models", 2)]);
+      await fetchOnce(5, [n("{n} new models", 2)]);
+      // new to the user: named, and again on the next fetch
+      await fetchOnce(6, [words["New: {models}"].replace("{models}", "m4")]);
+      await fetchOnce(7, [words["New: {models}"].replace("{models}", "m4, m5"), words["1 fewer model"]]);
       assert.equal(calls.length, answers.length);
       assert.deepEqual(errors, []);
     });

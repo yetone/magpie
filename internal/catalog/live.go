@@ -531,6 +531,35 @@ func LiveNewest(provider string) time.Time {
 	return newest
 }
 
+// LiveRecent is which models of provider's list were first in it within d
+// before now, other than those of its first save: models its vendor
+// listed lately, which the editor marks new where it has no record yet of
+// what the user has seen there (canlee886 on X: a model a background
+// fetch brought sat unseen under Picked only). A list saved before each
+// model's time was kept has none.
+func LiveRecent(provider string, d time.Duration, now time.Time) map[string]bool {
+	f, err := readLive(provider)
+	if err != nil || len(f.Since) == 0 {
+		return nil
+	}
+	first := now
+	for _, t := range f.Since {
+		if t.Before(first) {
+			first = t
+		}
+	}
+	var out map[string]bool
+	for id, t := range f.Since {
+		if t.After(first) && now.Sub(t) < d {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // SaveLiveSides is SaveLive, keeping what each endpoint answered with beside
 // the merged list (LiveSplit): a provider whose protocols sit at bases of
 // their own asks every base, and a base that can't be asked next time has to

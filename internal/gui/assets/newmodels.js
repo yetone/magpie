@@ -1,0 +1,56 @@
+// Models new to the user (canlee886 on X: GPT-6.3-Astra, which a
+// background fetch brought, sat under Picked only's "Show the other 4",
+// and Fetch models said "same as last time"). app.js imports this when
+// Providers loads, so it weighs nothing on the core.
+//
+// modelsSeen: by provider, the ids of its vendor's list the user has had
+// in front of them, kept here. One listed since, by a background fetch
+// too, and not picked is new in its editor, drawn under Picked only and
+// marked, till it is picked or the editor saved. A provider with none kept
+// takes its list as seen, but for what its vendor listed in the last week
+// (recent); one not fetched yet, magpie's catalog, has none to see.
+const KEY = "modelsSeen";
+function modelsSeen() { return modelsSeen.v ||= kept(KEY, {}); }
+addEventListener("storage", (e) => { if (e.key === "magpie." + KEY) modelsSeen.v = null; }); // another window's
+
+// seeModels: a record for each fetched provider of ps that has none, or
+// for every one when saved (a Save sees them all)
+window.seeModels = function seeModels(ps, saved) {
+  let all = null;
+  for (const p of ps) {
+    if (!p?.fetched || !saved && modelsSeen()[p.id]) continue;
+    all ||= modelsSeen.v = kept(KEY, {});
+    all[p.id] = p.models.map((m) => m.id).filter((id) => saved || !p.recent?.includes(id));
+  }
+  if (all) keep(KEY, all);
+};
+
+// freshModels: p's models new to the user and not among picks; its
+// record made here if Providers' own seeModels hasn't run yet (a slow
+// load of this file can let the editor's redraw come first)
+window.freshModels = function freshModels(p, picks) {
+  if (!modelsSeen()[p.id]) seeModels([p]);
+  const seen = modelsSeen()[p.id];
+  if (!seen || decideOnly(p)) return [];
+  const s = new Set(seen);
+  return p.models.filter((m) => !s.has(m.id) && !picks.includes(m.id) && !m.disabled);
+};
+
+// listChangeSaid: how a fetched list differs from the one before
+// (provider.ListChange), none on a first fetch; first, by name, the models
+// new to the user (fresh), whenever they came, in place of a count
+window.listChangeSaid = function listChangeSaid(c, fresh = []) {
+  const a = c?.added?.length || 0, d = c?.removed?.length || 0, out = [];
+  if (fresh.length) out.push(t("New: {models}", { models: fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? " " + t("and {n} more", { n: fresh.length - 3 }) : "") }));
+  else if (a) out.push(t(a === 1 ? "1 new model" : "{n} new models", { n: a }));
+  if (d) out.push(t(d === 1 ? "1 fewer model" : "{n} fewer models", { n: d }));
+  return out.length || !c ? out : [t("same as last time")];
+};
+
+// fetchSaid: what Fetch models says after the count, its list now seen;
+// new ones named against picks, the editor's draft's, else the saved
+window.fetchSaid = function fetchSaid(r, picks) {
+  const p = r.provider;
+  if (p) seeModels([p]);
+  return listChangeSaid(r.change, p ? freshModels(p, picks || p.chosen || []).map((m) => m.name || m.id) : []);
+};
