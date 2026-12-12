@@ -1724,7 +1724,11 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 				}
 				content = append(content, map[string]any{"type": t, "text": p.Text})
 			case File:
-				if m.Role != "assistant" && p.MediaType == "application/pdf" && p.Data != "" {
+				if r.audioOn && isAudio(p) && p.Data != "" && m.Role == "user" {
+					// a sound, to a Codex account's model that hears
+					// one, in the shape Codex sends it (codex_audio.go)
+					content = append(content, map[string]any{"type": "input_audio", "audio_url": dataURL(p)})
+				} else if m.Role != "assistant" && p.MediaType == "application/pdf" && p.Data != "" {
 					// the file itself, in Responses' own tongue (#5452):
 					// file_data goes with a filename, and a PDF is the
 					// file every Responses model reads

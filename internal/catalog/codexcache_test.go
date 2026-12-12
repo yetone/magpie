@@ -1,6 +1,9 @@
 package catalog
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A models_cache.json Codex wrote from a list handed through magpie has
 // magpie's models in it; they are not Codex's own.
@@ -22,5 +25,14 @@ func TestCodexCacheLeavesMagpieOut(t *testing.T) {
 	ms, _ = parseCodex([]byte(`{"etag":"W/\"abc\"","models":[{"slug":"org/m","visibility":"list"}]}`))
 	if len(ms) != 1 {
 		t.Fatalf("models = %+v, want org/m", ms)
+	}
+}
+
+// Codex's own list says what a model takes, audio included (rust-v0.177.3's
+// gpt-6.3-astra), and it is kept, not read as text and image alone.
+func TestCodexCacheKeepsAudio(t *testing.T) {
+	ms, _ := parseCodex([]byte(`{"etag":"W/\"abc\"","models":[{"slug":"gpt-6.3-astra","visibility":"list","input_modalities":["text","image","audio"],"context_window":272000,"max_context_window":872000}]}`))
+	if len(ms) != 1 || !slices.Equal(ms[0].InputModalities, []string{"text", "image", "audio"}) {
+		t.Fatalf("models = %+v, want text, image and audio", ms)
 	}
 }

@@ -8971,6 +8971,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 		body = withFields(body, map[string]any{"stream": true})
 	}
+	if proto == provider.Responses && codexAudioAccount(p) {
+		// a sound in Chat's shape, in the shape Codex sends one
+		// (codex_audio.go)
+		body = codexAudio(body)
+	}
 	if !wholeMessages && gather == nil {
 		// the reply the agent asked, so its own Accept goes with it
 		// (accept_as_sent.go, #8954)
@@ -12874,7 +12879,7 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		c.videoOff = true
 		r = &c
 	}
-	if proto == provider.Anthropic && p.IsPlugin() && anyPart(r, isAudio) && takesAudio(p.ID, model) {
+	if (proto == provider.Anthropic && p.IsPlugin() || proto == provider.Responses && codexAudioAccount(p)) && anyPart(r, isAudio) && takesAudio(p.ID, model) {
 		c := *r
 		c.audioOn = true
 		r = &c

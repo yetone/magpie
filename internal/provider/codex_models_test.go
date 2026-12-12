@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -374,5 +375,23 @@ func TestCodexModelsNamedAsOpenAINamesThem(t *testing.T) {
 	}
 	if n := ShownNames()["codex/gpt-6.2-sol"]; n != "sol" {
 		t.Errorf("the user's name gave way: %q", n)
+	}
+}
+
+// A model the backend lists as taking audio is listed so (Codex
+// rust-v0.177.3's gpt-6.3-astra: text, image, audio), not as text and
+// image alone, so the gateway sends it a sound (orfa1017 on X).
+func TestCodexModelsKeepAudio(t *testing.T) {
+	entry := `{"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","input_modalities":["text","image","audio"],"context_window":272000,"max_context_window":872000,"supported_reasoning_levels":[{"effort":"low"},{"effort":"persistent"}],"service_tiers":[{"id":"priority","name":"Fast"}]}`
+	for name, ms := range map[string][]catalog.Model{
+		"codex": parseCodexModels([]byte(`{"models":[` + entry + `]}`)),
+		"siwc":  func() []catalog.Model { ms, _ := parseSIWCModels([]byte(`{"models":[` + entry + `]}`)); return ms }(),
+	} {
+		if len(ms) != 1 || !slices.Equal(ms[0].InputModalities, []string{"text", "image", "audio"}) || !ms[0].Images {
+			t.Errorf("%s: %+v, want text, image and audio", name, ms)
+		}
+		if len(ms) == 1 && (ms[0].Context != 272000 || ms[0].MaxContext != 872000) {
+			t.Errorf("%s: window %d/%d, want Codex's 272000/872000", name, ms[0].Context, ms[0].MaxContext)
+		}
 	}
 }
