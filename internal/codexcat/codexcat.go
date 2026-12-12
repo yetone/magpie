@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -82,6 +83,12 @@ func longestPrefix(id string, slugs func(func(string) bool)) string {
 // model, and a model no entry matches is unknown to Codex: both get
 // Prompt, Codex's for an unknown model.
 func officialFor(own map[string]map[string]any, id string) (string, map[string]any) {
+	return officialIn(own, id, true)
+}
+
+// officialIn is officialFor, with a GPT model past every entry Codex has
+// taking its generation's text only when newer is set.
+func officialIn(own map[string]map[string]any, id string, newer bool) (string, map[string]any) {
 	if strings.HasPrefix(id, "group/") {
 		return Prompt, nil
 	}
@@ -100,15 +107,98 @@ func officialFor(own map[string]map[string]any, id string) (string, map[string]a
 	if s := longestPrefix(slug, maps.Keys(bundled())); s != "" {
 		return bundled()[s], nil
 	}
+	// a GPT model newer than every entry Codex has, which Codex would give
+	// its prompt for an unknown model: the newest of its own entries of the
+	// same GPT generation before it (gpt-6.3-astra takes gpt-6.2-astra's),
+	// never a text of magpie's: Codex gives a generation's models its own
+	// texts, the same one across a minor (gpt-6.2-astra's is gpt-6.2-sol's
+	// word for word), and its unknown model's is the older GPT-5 one. A relay's
+	// gpt-6.3-astra got the unknown model's, written for GPT-5, and lost
+	// GPT-6's parallel tool calls (wyp on Discord, Codex 0.177.3).
+	if !newer {
+		return Prompt, nil
+	}
+	ownText := func(e map[string]any) (string, map[string]any) {
+		msgs, _ := e["model_messages"].(map[string]any)
+		text, _ := e["base_instructions"].(string)
+		if text == "" {
+			text, _ = msgs["instructions_template"].(string)
+		}
+		return text, msgs
+	}
+	if s := sameGeneration(slug, func(yield func(string) bool) {
+		for k, e := range own {
+			if t, _ := ownText(e); t != "" && !yield(k) {
+				return
+			}
+		}
+		for k := range bundled() {
+			if !yield(k) {
+				return
+			}
+		}
+	}); s != "" {
+		if e, ok := own[s]; ok {
+			if text, msgs := ownText(e); text != "" {
+				return text, msgs
+			}
+		}
+		return bundled()[s], nil
+	}
 	return Prompt, nil
+}
+
+// gptVersion reads a GPT slug as Codex's names have it, gpt-<major>,
+// optionally .<minor>, then -<variant> (gpt-6.2-astra: 6, 2, "astra";
+// gpt-6-sol: 6, 0, "sol").
+var gptVersion = lazyre.New(`^gpt-(\d+)(?:\.(\d+))?-([a-z][a-z0-9-]*)$`)
+
+// sameGeneration is, for a GPT slug no entry of slugs matches by prefix,
+// the entry of its generation (major) it is newest after: of the same
+// variant (gpt-6.3-astra: gpt-6.2-astra, then gpt-6-astra), else of any
+// (gpt-6.3-luna: gpt-6.2-sol or gpt-6.2-astra, by name), never one of a
+// later version or another generation. "" when there is none, or slug
+// isn't a GPT slug of that form.
+func sameGeneration(slug string, slugs func(func(string) bool)) string {
+	m := gptVersion.FindStringSubmatch(datedSuffix.ReplaceAllString(slug, ""))
+	if m == nil {
+		return ""
+	}
+	minor := func(s string) int {
+		n, _ := strconv.Atoi(s)
+		return n
+	}
+	at := minor(m[2])
+	best, bestMinor, bestSame := "", -1, false
+	for s := range slugs {
+		o := gptVersion.FindStringSubmatch(s)
+		if o == nil || o[1] != m[1] || minor(o[2]) > at {
+			continue
+		}
+		same := o[3] == m[3]
+		switch {
+		case same != bestSame:
+			if !same {
+				continue
+			}
+		case minor(o[2]) < bestMinor:
+			continue
+		case minor(o[2]) == bestMinor && s >= best:
+			continue
+		}
+		best, bestMinor, bestSame = s, minor(o[2]), same
+	}
+	return best
 }
 
 // Official is the instructions official Codex sends for the OpenAI model
 // slug when no list of the account's carries them: its bundled catalog's
 // entry for it (matched as Codex matches a slug), else Codex's prompt for
-// an unknown model.
+// an unknown model. A newer GPT model takes the prompt as Codex gives it,
+// not its generation's text (sameGeneration): what magpie's own requests
+// send the ChatGPT backend stays what Codex itself would send.
 func Official(slug string) string {
-	text, _ := officialFor(nil, slug)
+	text, _ := officialIn(nil, slug, false)
 	return text
 }
 
