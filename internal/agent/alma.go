@@ -202,6 +202,10 @@ func almaSend(method, path string, body any, recent bool) ([]byte, error) {
 		return b, nil
 	}
 	gen := almaRead.gen
+	var prev []byte // what this GET was last answered with
+	if method == "GET" {
+		prev = almaRead.body[key]
+	}
 	almaRead.Unlock()
 	var rd io.Reader
 	if body != nil {
@@ -223,7 +227,7 @@ func almaSend(method, path string, body any, recent bool) ([]byte, error) {
 		return nil, errAlmaDown
 	}
 	defer resp.Body.Close()
-	b := almaBody(resp)
+	b := almaBodyAgain(resp, prev)
 	if resp.StatusCode/100 != 2 {
 		msg := strings.TrimSpace(string(b))
 		var e struct {
@@ -260,6 +264,47 @@ func almaBody(resp *http.Response) []byte {
 	b, _ := io.ReadAll(r)
 	return b
 }
+
+// almaBodyAgain is almaBody of the answer to a GET Alma last answered
+// with prev: while what comes is prev's bytes it is only compared, a chunk
+// at a time, and prev itself is the answer. The Agents page asks for
+// Alma's providers past almaReadFor at each poll, and each answer, the
+// same 227 KB as the last on a live magpie, was read into a buffer of its
+// own: 2.6 MB in two minutes, the most any one read allocated. prev is
+// shared and only read; where the answer differs from it, it is read into
+// a buffer of its own from there, as almaBody does.
+func almaBodyAgain(resp *http.Response, prev []byte) []byte {
+	if len(prev) == 0 || (resp.ContentLength >= 0 && resp.ContentLength != int64(len(prev))) {
+		return almaBody(resp)
+	}
+	r := io.LimitReader(resp.Body, 16<<20)
+	cp := almaChunks.Get().(*[32 << 10]byte)
+	defer almaChunks.Put(cp)
+	same := 0
+	for {
+		n, err := r.Read(cp[:])
+		if n > 0 && (same+n > len(prev) || !bytes.Equal(cp[:n], prev[same:same+n])) {
+			// it differs from here: what came so far, then the rest
+			b := make([]byte, 0, max(resp.ContentLength, int64(same+n)))
+			buf := bytes.NewBuffer(append(append(b, prev[:same]...), cp[:n]...))
+			if err == nil {
+				buf.ReadFrom(r)
+			}
+			return buf.Bytes()
+		}
+		same += n
+		if err != nil {
+			if same == len(prev) {
+				return prev
+			}
+			// cut short: what came, as almaBody gives it
+			return prev[:same:same]
+		}
+	}
+}
+
+// almaChunks are the buffers almaBodyAgain compares an answer through.
+var almaChunks = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
 // almaProviders lists Alma's providers; seen, as almaLook has them.
 func almaProviders() ([]almaProvider, error) {
