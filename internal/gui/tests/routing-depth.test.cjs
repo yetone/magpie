@@ -135,7 +135,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await menu.waitFor();
           assert.equal(await b.getAttribute("aria-expanded"), "true");
           assert.equal(await menu.locator(".pm-head").textContent(), await say("Expand routes to"));
-          assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [await say("Automatic"), await say("Models"), await say("Accounts"), await say("Bars show the shortest window")]);
+          assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [await say("Automatic"), await say("Models"), await say("Accounts"), await say("Bars show the shortest window"), await say("Fold accounts from")]);
           // inside the window, whatever its width
           const box = await menu.boundingBox();
           assert.ok(box.x >= 0 && box.x + box.width <= width, `menu at ${box.x}+${box.width}`);

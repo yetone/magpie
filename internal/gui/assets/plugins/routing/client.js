@@ -2301,16 +2301,32 @@ function routingPage(part) {
   let barShort = false;
   try { barShort = localStorage.getItem("magpie.routingBarWindow") === "short"; } catch {}
   const BAR_SHORT = "\u0001short";
+  // From how many accounts a provider's accounts for one model start
+  // folded under Automatic (enocxzlw on X: with many providers, even two
+  // accounts read cleaner folded): LONG unless the reader picked 2 to 5 or
+  // never in Expand's Fold accounts from, kept in localStorage
+  // magpie.routingFoldAt; Accounts and keys folds by it too. Picking one
+  // sets Automatic, which it is a part of. Unpicked it is LONG, as before;
+  // nothing writes it but the pick, which is kept as picked, LONG too.
+  const FOLD_ATS = ["2", "3", "4", "5", String(LONG), "never"], FOLD_AT_PICK = "\u0001foldAt";
+  let acctsAt = "";
+  try { acctsAt = localStorage.getItem("magpie.routingFoldAt") || ""; } catch {}
+  if (!FOLD_ATS.includes(acctsAt)) acctsAt = "";
+  const acctsLong = () => acctsAt === "never" ? Infinity : +acctsAt || LONG;
+  const acctsAtName = (v) => v === "never" ? t("Never") : t("{n} accounts", { n: +v || LONG });
   // a stage fold of n accounts (acct) or keys starts open?
-  const foldStartsOpen = (acct, n) => openTo === "accounts" || !openTo && acct && n < LONG;
-  // how many side by side fold: two already when only models are shown
-  const foldAt = () => openTo === "models" ? 2 : FOLD_AT;
+  const foldStartsOpen = (acct, n) => openTo === "accounts" || !openTo && acct && n < acctsLong();
+  // how many side by side fold: two already when only models are shown,
+  // or when the reader folds accounts from two
+  const foldAt = (acct) => openTo === "models" ? 2 : acct && !openTo ? Math.min(FOLD_AT, acctsLong()) : FOLD_AT;
   {
     depthPick.onclick = (e) => {
       e.stopPropagation();
       if (depthPick.classList.contains("open")) return closeProtoMenu();
       openProtoMenu(depthPick, [...DEPTHS.map(([v, name, title]) => ({ v, name, note: "", title: t(title) })),
-        { v: BAR_SHORT, name: "Bars show the shortest window", note: "", ticked: barShort, title: t("An account's bar is its 5 hours, not its week, month or credits") }], openTo, (v) => {
+        { v: BAR_SHORT, name: "Bars show the shortest window", note: "", ticked: barShort, title: t("An account's bar is its 5 hours, not its week, month or credits") },
+        { v: FOLD_AT_PICK, name: "Fold accounts from", note: acctsAtName(acctsAt) }], openTo, (v) => {
+        if (v === FOLD_AT_PICK) return pickFoldAt();
         if (v === BAR_SHORT) {
           barShort = !barShort;
           try { if (barShort) localStorage.setItem("magpie.routingBarWindow", "short"); else localStorage.removeItem("magpie.routingBarWindow"); } catch {}
@@ -2318,18 +2334,46 @@ function routingPage(part) {
           render();
           return;
         }
-        openTo = v;
-        try { if (v) localStorage.setItem("magpie.routingDepth", v); else localStorage.removeItem("magpie.routingDepth"); } catch {}
+        setDepth(v);
         // the stage's own: Accounts and keys' sums (provider/@, provider/*) stay
-        const own = (k) => !/\/[@*]$/.test(k);
-        keysOpen = new Set([...keysOpen].filter((k) => !own(k)));
-        keysShut = new Set([...keysShut].filter((k) => !own(k)));
-        keepFolds();
-        const rs = staged();
-        if (rs.length) steady(() => rebuild(rs, false));
-        render();
+        refold((k) => !/\/[@*]$/.test(k));
       }, "Expand routes to", "rt-depth-menu", "right");
+      depthMenuOpener();
     };
+  }
+  function setDepth(v) {
+    openTo = v;
+    try { if (v) localStorage.setItem("magpie.routingDepth", v); else localStorage.removeItem("magpie.routingDepth"); } catch {}
+  }
+  // refold forgets what the reader opened or folded on the stage of the
+  // folds own(k) says, so they follow the pick at once, and lays it out
+  function refold(own) {
+    keysOpen = new Set([...keysOpen].filter((k) => !own(k)));
+    keysShut = new Set([...keysShut].filter((k) => !own(k)));
+    keepFolds();
+    const rs = staged();
+    if (rs.length) steady(() => rebuild(rs, false));
+    render();
+    steady(() => renderActs(listed()));
+  }
+  // Fold accounts from opens its own menu, as a submenu does
+  function depthMenuOpener() {
+    const b = [...document.querySelectorAll(".rt-depth-menu .pm-item")].at(-1);
+    if (!b) return;
+    b.setAttribute("role", "menuitem");
+    b.removeAttribute("aria-checked");
+    b.setAttribute("aria-haspopup", "menu");
+    b.classList.add("rt-foldat");
+  }
+  function pickFoldAt() {
+    openProtoMenu(depthPick, FOLD_ATS.map((v) => ({ v, name: acctsAtName(v), literalName: true, note: "" })), acctsAt || String(LONG), (v) => {
+      acctsAt = v;
+      try { localStorage.setItem("magpie.routingFoldAt", v); } catch {}
+      setDepth("");
+      // every fold of accounts, on the stage (provider/model@) and in
+      // Accounts and keys (provider/@)
+      refold((k) => /@$/.test(k));
+    }, "Fold accounts from", "rt-depth-menu rt-foldat-menu", "right");
   }
   const agents = new Map(); // agent → { node, ic, name, sub, wire }
   let sets = [];            // the account sets on the stage, in the order they came
@@ -3544,7 +3588,7 @@ function routingPage(part) {
     const foldOf = new Map();
     let run = [];
     const flush = () => {
-      if (run.length >= foldAt()) {
+      if (run.length && run.length >= foldAt(rows.get(run[0]).w.kind === "account")) {
         const w = rows.get(run[0]).w, f = foldNode(foldKey(w, rows.get(run[0]).path), w), acct = w.kind === "account";
         f.ids = run;
         shut(f, isOpen(f.pk, foldStartsOpen(acct, run.length)),
@@ -6655,11 +6699,11 @@ function routingPage(part) {
       }
       // a provider's keys, FOLD_AT or more, under one row that sums them
       // up (#1319), opened to each in place; its accounts too, folded
-      // when LONG or more
+      // from Fold accounts from's count (LONG unless picked)
       if (folding(w)) {
-        const ks = kin.get(kinOf(w));
-        if (ks.length >= FOLD_AT) {
-          const pk = w.provider + (w.kind === "account" ? "/@" : "/*"), open = isOpen(pk, w.kind === "account" && ks.length < LONG);
+        const ks = kin.get(kinOf(w)), acct = w.kind === "account";
+        if (ks.length >= (acct ? Math.min(FOLD_AT, acctsLong()) : FOLD_AT)) {
+          const pk = w.provider + (acct ? "/@" : "/*"), open = isOpen(pk, acct && ks.length < acctsLong());
           // folded, an account to sign in again is still drawn under it:
           // what the reader has to fix is never folded away
           const signIns = !open && ks.some(needsSignIn);
