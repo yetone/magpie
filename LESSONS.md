@@ -500,22 +500,9 @@ next start does with it.
   test's stderr: run the test binary, or -v, to see what it logs.
 - Seen 1× (2026-12-01).
 
-**A fixed date in a test is checked against every clock the code reads.**
-- 3c4b4dc97 (#1591) held usage's clock at 2026-10-15 12:00 and wrote its
-  rollouts then, but /api/sessions/overview counts seven days up to the
-  real today. In UTC+8 it passed; on CI, in UTC on 10-14, the fixture was
-  tomorrow and main went red (21aa40285). From 10-23 it would have been
-  red everywhere.
-- Hold every clock the path reads, or write the fixture at time.Now(). Run
-  it once with TZ=UTC and once in a far zone.
-- time.Now() minus a span is not "at time.Now()" when the test counts
-  days. #8606: TestCodexConversationIsSummedWhole wrote rollouts 5 to 50
-  minutes back, so in the first 50 minutes after local midnight one
-  conversation fell on two days and the overview counted it twice. It
-  was red on CI at 00:30 UTC (run 47002495895). b7b166d52 puts the
-  fixture at noon of yesterday, local time. Inject a "now" just after
-  midnight to see the red before fixing it.
-- Seen 2× (2026-10-15, 2026-12-03).
+**A test that counts days holds every clock it reads** is in the code
+standards since 12-12. See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A test never swaps time.Local** is in the code standards since 12-08.
 See [Moved to the code standards](#moved-to-the-code-standards).
@@ -2070,6 +2057,15 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A test that counts days holds every clock it reads** (10-15,
+  12-03, 12-12). On 12-12 TestGLM54UsageRowPriced stamped its calls a
+  minute before the real now and summed Today; CI reached it at 00:01
+  UTC, the minute was yesterday, and Today read $0 (run 48899253004).
+  e3bd55a65c holds usage's Clock at noon; held at 00:00:30 it fails with
+  CI's message. The same day 89110cb677's new
+  TestScanClaudeNestedRefusals went red on its first Linux CI run, most
+  likely from a file's mtime read against a scan's time.Now() (#9893):
+  a file's mtime is a clock too.
 - **Windows CI only compiles the tests, so a Windows change runs on the
   Windows box** (10-08, 11-16, 12-11). On 12-11 118c3563d7 (#9712)
   ran internal/agent's Orca tests on Windows, and internal/gui's
