@@ -469,6 +469,11 @@ type Settings struct {
 	// memory, and the Routing and Gateway pages show none
 	// (gateway/request_text.go). The request archive is apart from it.
 	HideRequestText bool `json:"hideRequestText,omitempty"`
+	// ShowRequestText is Show request content turned on by the user. In
+	// gateway mode request content is off unless they did (TuChuan9527 on
+	// X): a shared gateway's users' prompts aren't the admin's to read
+	// by default, so only a choice made here shows them.
+	ShowRequestText bool `json:"showRequestText,omitempty"`
 	// RequestArchive keeps each call the gateway serves — its headers and
 	// bodies both ways, secrets taken out — in the S3 bucket (or Azure Blob container) sync keeps
 	// its backup in (gateway/archive.go), for looking into a request later.

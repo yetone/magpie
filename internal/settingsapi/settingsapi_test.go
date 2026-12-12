@@ -405,6 +405,29 @@ func TestHideRequestTextKeptUnlessSent(t *testing.T) {
 	}
 }
 
+// Show request content turned on in gateway mode (TuChuan9527 on X) is
+// the user's own choice: a save that doesn't send showRequestText (the
+// tray panel, a page from before it) keeps it, and one that sends false
+// takes it back.
+func TestShowRequestTextKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.ShowRequestText = true
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.ShowRequestText {
+		t.Error("a save that didn't send showRequestText hid request content again")
+	}
+	in, err = Merge([]byte(`{"theme":"dark","showRequestText":false}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.ShowRequestText {
+		t.Error("showRequestText sent false left it on")
+	}
+}
+
 // netube99 on X: Settings → Images refused minimax-cn/MiniMax-H3-Image with
 // "no model … to generate images" when the key serves no chat model.
 func TestImageGenAcceptsMiniMaxImageModel(t *testing.T) {

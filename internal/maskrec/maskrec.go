@@ -386,6 +386,19 @@ func Clear() error {
 	return errors.Join(errs...)
 }
 
+// ForgetText lets go of what memory keeps of the requests' text: each
+// record's snips and the requests as sent. The records stay, with their
+// values' kinds, places and counts (Show request content off,
+// gateway.HidesRequestText).
+func ForgetText() {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for i := range store.snips {
+		store.snips[i].Snips = nil
+	}
+	store.sent, store.chunks, store.sentBytes = nil, nil, 0
+}
+
 // merged is vs with one Value for each placeholder, its N the sum, in the
 // order they first came. A value found by a finder and later only known
 // (masked before) keeps the finder that found it.

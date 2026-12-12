@@ -632,6 +632,10 @@ type settingsJSON struct {
 	// it is served by magpie web, where the mode can be set
 	GatewayOn  bool   `json:"gatewayOn,omitempty"`
 	GatewayWhy string `json:"gatewayWhy,omitempty"`
+	// RequestTextHidden: Show request content is off as the gateway reads
+	// it (gateway.HidesRequestText): turned off, or in gateway mode and
+	// not turned on, which the switch shows
+	RequestTextHidden bool `json:"requestTextHidden,omitempty"`
 	// GatewayPaused: the user paused the gateway (gatewaypause.go)
 	GatewayPaused bool `json:"gatewayPaused,omitempty"`
 	Web           bool `json:"web,omitempty"`
@@ -1095,6 +1099,7 @@ func settingsState() settingsJSON {
 	s.ImageReader = imgmask.Available()
 	s.Web = webPage.Load()
 	s.GatewayOn, s.GatewayWhy = gatewayMode(s.Web)
+	s.RequestTextHidden = gateway.HidesRequestText()
 	s.GatewayPaused = pausedNow()
 	s.LANKey = "" // the retained credential belongs on disk, not in UI state
 	s.BarkKeySet, s.BarkKey = strings.TrimSpace(s.BarkKey) != "", ""

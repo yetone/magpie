@@ -22,8 +22,9 @@ try { connectFolded = localStorage.getItem("magpie.gwConnectFolded") !== "0"; } 
 const expandedCalls = new Set(); // recent-call ids whose wire bodies are open
 const callBodies = new Map(); // callRow → its bodies, read when it is opened (#1521)
 // Show request content as the bodies were read (llxth1 on X): switched
-// in Settings › Privacy, the bodies read before go
-let hidRead = !!prefs?.hideRequestText;
+// in Settings › Privacy, the bodies read before go; null, read before
+// the settings were, which go once they are (it was on in gateway mode)
+let hidRead = prefs ? !!prefs.requestTextHidden : null;
 const wireOpen = new Set(); // recent-call ids whose HTTP headers are open
 // recent calls drawn a page at a time, as many as the plugin's setting
 // says (callsPage)
@@ -914,7 +915,7 @@ function capHeldSaid(h, who) {
 
 function renderActivity() {
   const g = providers.gateway;
-  if (prefs && !!prefs.hideRequestText !== hidRead) { hidRead = !hidRead; callBodies.clear(); }
+  if (prefs && !!prefs.requestTextHidden !== hidRead) { hidRead = !!prefs.requestTextHidden; callBodies.clear(); }
   // what calls left the ring keep, they let go of
   const ids = new Set(g.calls.map(callRow));
   for (const id of callBodies.keys()) if (!ids.has(id)) callBodies.delete(id);
@@ -1413,8 +1414,10 @@ function sseBodyPanel(label, raw, truncated, id) {
 }
 
 // hiddenContentNote: a call's bodies with Show request content off
-// (llxth1 on X), which the gateway didn't keep; the way to the switch
+// (llxth1 on X), which the gateway didn't keep; the way to the switch,
+// but in gateway mode, where they are other people's (TuChuan9527 on X)
 function hiddenContentNote() {
+  if (gatewayMode) return el("div", "none call-hidden", t("magpie keeps none of what requests said"));
   const p = el("div", "none call-hidden", t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"));
   const go = el("button", "text", t("Settings › Privacy"));
   go.type = "button";

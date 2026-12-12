@@ -1656,6 +1656,29 @@ card's text view say so with a way to the switch
 fetched before when it changes (`hidRead`, checked as each draws). See
 `TestRoutingRequestOpensItsBodies` and `request-text-hidden.test.cjs`.
 
+In gateway mode the switch is off unless the user turned it on there
+(`showRequestText`; TuChuan9527 on X: a gateway shared with other people
+showed whoever opens its page what each of them asked, with the switch
+on by default). `gateway.HidesRequestText` asks `gateway.InGatewayMode`,
+which the gui sets to `gatewayModeKept` (Settings' choice, `--gateway`, a
+container app, or an agents look kept 30 s, on `magpie web`'s page only),
+so the gateway in the same process keeps nothing either. `/api/settings`
+says the answer as `requestTextHidden`, which the switch, `hidRead` and
+the notes read; an admin who never touched the switch reads Off, and
+turning it on saves `showRequestText` with `hideRequestText` false. The
+notes there say only that magpie keeps none of it, with no way to the
+switch, and the Routing page's line for a request the ring no longer has
+leaves out the Request archive (`gone` in `ctxtext.js`,
+`hiddenContentNote`, the Routing page's `rt-bodies-gone`). Settings ›
+Privacy's masking pages say nothing of what a request said either: a
+record keeps neither its snips nor the request as sent
+(`noteMaskedUntil`), and `/api/masking/value`, `POST /api/masking/values`,
+`/allow`, the search by value and `/sent` answer as after a restart
+(`teller`, `hidesMaskedText`, `maskrec.ForgetText` letting go of what was
+kept). The calls are still listed with their model, status and tokens.
+See `TestGatewayModeKeepsRequestContentFromThePage` and
+`gateway-mode-request-text.test.cjs`.
+
 A request on the Routing page opens to the same bodies (Fate on Discord):
 its story's head has "Request and response", which fetches
 `GET /api/gateway/call?route=…` (`Server.RouteCall`) only when pressed.

@@ -4548,8 +4548,9 @@ function routingPage(part) {
   // it: without the archive an older request says how to keep them.
   const bodiesGot = new Map(); // route id → { busy } | its bodies | { gone } | { error }
   // Show request content as the bodies were read (llxth1 on X): switched
-  // in Settings › Privacy, the bodies read before go
-  let hidRead = !!prefs?.hideRequestText;
+  // in Settings › Privacy, the bodies read before go; null, read before
+  // the settings were, which go once they are (it was on in gateway mode)
+  let hidRead = prefs ? !!prefs.requestTextHidden : null;
   const wireOpen = new Set(); // route ids whose HTTP headers are open
   async function loadBodies(id) {
     const pending = { busy: true };
@@ -4575,7 +4576,7 @@ function routingPage(part) {
       if (bodiesKey) { bodiesKey = ""; bodies.replaceChildren(); }
       return;
     }
-    if (prefs && !!prefs.hideRequestText !== hidRead) { hidRead = !hidRead; bodiesGot.clear(); bodiesKey = ""; }
+    if (prefs && !!prefs.requestTextHidden !== hidRead) { hidRead = !!prefs.requestTextHidden; bodiesGot.clear(); bodiesKey = ""; }
     if (!bodiesGot.has(r.id)) loadBodies(r.id);
     const got = bodiesGot.get(r.id);
     const key = JSON.stringify([document.documentElement.lang, r.id, r.archive || "", !!providers?.gateway?.archive?.on, got.busy ? "busy" : got.gone ? "gone" : got.error ? "error" : got.hidden ? "hidden" : "in", wireOpen.has(r.id)]);
@@ -4596,10 +4597,12 @@ function routingPage(part) {
       }
       // with the archive on, the request is one it didn't keep (made while
       // it was off, or not saved): saying to turn it on read as if it were
-      // off (wangb on Discord)
+      // off (wangb on Discord). In gateway mode the requests are other
+      // people's, and nothing asks to keep more of them (TuChuan9527 on X)
       bodies.replaceChildren(el("p", "rt-bodies-gone", providers?.gateway?.archive?.on
         ? t("magpie keeps the request and response of only the last 40 requests, until it quits. Request archive is on, but this request isn't in it: it was made while the archive was off, or it couldn't be saved.")
-        : t("magpie keeps the request and response of only the last 40 requests, until it quits. To keep every request's, turn on Request archive at the top of Usage › Requests.")));
+        : gatewayMode ? t("magpie keeps the request and response of only the last 40 requests, until it quits.")
+          : t("magpie keeps the request and response of only the last 40 requests, until it quits. To keep every request's, turn on Request archive at the top of Usage › Requests.")));
       return;
     }
     // Show request content off (llxth1 on X): no bodies, the headers kept

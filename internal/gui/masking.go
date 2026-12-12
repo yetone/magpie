@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/maskrec"
@@ -38,8 +39,14 @@ type maskedValue struct {
 }
 
 // teller is the served masker, where it can say what a placeholder stood
-// for.
+// for. With Show request content off (gateway.HidesRequestText) there is
+// none: what a request's value was is what the request said, and in
+// gateway mode it is another person's (TuChuan9527 on X). The value
+// routes, the search by value and Never mask then do as after a restart.
 func teller() (gwmw.Teller, bool) {
+	if gateway.HidesRequestText() {
+		return nil, false
+	}
 	m, ok := gwmw.Served()
 	if !ok {
 		return nil, false
@@ -48,7 +55,12 @@ func teller() (gwmw.Teller, bool) {
 	return t, ok
 }
 
-func shownRecord(r maskrec.Record, t gwmw.Teller) maskedRecord {
+// shownRecord is r as the page shows it; hide (Show request content
+// off) leaves out the text around its values.
+func shownRecord(r maskrec.Record, t gwmw.Teller, hide bool) maskedRecord {
+	if hide {
+		r.Snips = nil
+	}
 	out := maskedRecord{Record: r, Key: r.Key}
 	for _, v := range r.Values {
 		mv := maskedValue{Value: v}
@@ -58,6 +70,17 @@ func shownRecord(r maskrec.Record, t gwmw.Teller) maskedRecord {
 		out.Values = append(out.Values, mv)
 	}
 	return out
+}
+
+// hidesMaskedText says whether Show request content is off
+// (gateway.HidesRequestText), letting go of the records' text kept
+// before it went off.
+func hidesMaskedText() bool {
+	if !gateway.HidesRequestText() {
+		return false
+	}
+	maskrec.ForgetText()
+	return true
 }
 
 // searchMax is the longest search the records take, in characters.
@@ -137,6 +160,10 @@ func (s *maskSearcher) takes(v maskrec.Value) bool {
 //     so a value masked by mistake goes as written from the next request
 //     on (yew_fence on Discord). The masker is asked for the value, so
 //     only one it masked is added; 404 once it no longer knows it.
+//
+// With Show request content off (gateway.HidesRequestText) none of them
+// tells what a request said: no value, no snip and no request as sent
+// (teller, hidesMaskedText), as after a restart.
 func maskingRoutes(mux *http.ServeMux) {
 	// Settings › Privacy's Import of every masking setting (masking.Set),
 	// as another magpie's Copy wrote it: in place of this one's, the rest
@@ -235,10 +262,11 @@ func maskingRoutes(mux *http.ServeMux) {
 		if s != nil {
 			f.Value = s.takes
 		}
+		hide := hidesMaskedText()
 		rs, more := maskrec.List(before, min(max(limit, 1), 200), f)
 		out := []maskedRecord{}
 		for _, rec := range rs {
-			mr := shownRecord(rec, t)
+			mr := shownRecord(rec, t, hide)
 			if s != nil {
 				for _, v := range rec.Values {
 					if s.takes(v) {
@@ -264,7 +292,7 @@ func maskingRoutes(mux *http.ServeMux) {
 			return
 		}
 		t, _ := teller()
-		writeJSON(rw, shownRecord(rec, t))
+		writeJSON(rw, shownRecord(rec, t, hidesMaskedText()))
 	})
 	mux.HandleFunc("GET /api/masking/value", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Cache-Control", "no-store")
@@ -283,6 +311,10 @@ func maskingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/masking/sent", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Cache-Control", "no-store")
 		key, _ := strconv.ParseInt(r.URL.Query().Get("key"), 10, 64)
+		if hidesMaskedText() {
+			http.NotFound(rw, r)
+			return
+		}
 		body, ok := maskrec.SentOf(key)
 		if !ok {
 			http.NotFound(rw, r)

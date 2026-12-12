@@ -9,15 +9,37 @@ package gateway
 // ring keeps a call's metadata and headers but not its bodies (record),
 // and what was kept before the switch went off goes at the next request or
 // read. The request archive is its own switch and does as it did.
+//
+// In gateway mode (magpie web serving other computers' agents) it is off
+// unless the user turned it on themselves (settings' ShowRequestText;
+// TuChuan9527 on X): the people sending requests through a shared gateway
+// didn't agree to its admin reading their prompts, and the default left
+// every one of them on the Gateway and Routing pages.
 
-import "github.com/yetone/magpie/internal/settings"
+import (
+	"sync/atomic"
 
-// HidesRequestText reports whether Show request content is off. A
-// settings file that can't be read is unknown, and hides it: a privacy
-// switch the user turned off isn't taken for on.
+	"github.com/yetone/magpie/internal/settings"
+)
+
+// InGatewayMode says whether this magpie's page is in gateway mode; set
+// by the page's package (gui), which decides it. nil: never.
+var InGatewayMode atomic.Pointer[func() bool]
+
+// HidesRequestText reports whether Show request content is off: turned
+// off, or in gateway mode and not turned on. A settings file that can't
+// be read is unknown, and hides it: a privacy switch the user turned off
+// isn't taken for on.
 func HidesRequestText() bool {
 	s, err := settings.SharedChecked()
-	return err != nil || s.HideRequestText
+	if err != nil || s.HideRequestText {
+		return true
+	}
+	if s.ShowRequestText {
+		return false
+	}
+	f := InGatewayMode.Load()
+	return f != nil && (*f)()
 }
 
 // dropBodies lets go of every request body the trace keeps for its text,
