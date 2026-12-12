@@ -42,6 +42,19 @@ import (
 // brought to the front, it is drawn again after behindLong (frontRedraw)
 // and before that has its controller made visible if it was left hidden
 // (frontUp, showCameUp).
+//
+// Fishking Li on Discord (12-12): on Windows "these days" the main window
+// opened from minimised came up, showed a wrong layout and then the
+// right one. Restored from the taskbar after a minute or more there,
+// Wails showed the controller and the redraw then hid it and showed it
+// again 100ms later: a blank flash, and the page saw itself hidden and
+// shown twice, reading the state each time. A restore needs no redraw:
+// minimising hid the controller and the restore shows it, which is the
+// hide and show redrawShown imitates. Now a restore from the taskbar is
+// a come-up however long it was minimised (frontUp: showCameUp shows a
+// controller Wails left hidden, as after showMinimised), and only a
+// window brought to the front after behindLong behind others is drawn
+// again.
 
 // behindLong is how long a window sits behind others before it is drawn
 // again on coming back: a glance at another app doesn't hide and show

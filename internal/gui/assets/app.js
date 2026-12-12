@@ -911,8 +911,11 @@ function renderProfiles() {
   }
   $(".profiles > .chip-input")?.remove(); // a name field open goes with the list it was for
   $(".profiles").classList.remove("naming", "detailed");
-  $("#save").textContent = t("＋ Save current");
-  $("#save").title = t("A profile holds each agent's settings and model list, and who gets what from the Library. Providers, routing and Settings stay as they are.");
+  // in the same words, left as it is: every read of the state draws this
+  // (a window shown again laid it out anew, Fishking Li on Discord)
+  const save = $("#save"), saveSays = t("＋ Save current");
+  if (save.textContent !== saveSays) save.textContent = saveSays;
+  save.title = t("A profile holds each agent's settings and model list, and who gets what from the Library. Providers, routing and Settings stay as they are.");
   // the panel's button names the profile in use, else how many there are
   // (superhtoooth on X: a count read as a name)
   const cur = state.profiles.find((p) => p.inUse);

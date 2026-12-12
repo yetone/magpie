@@ -18,15 +18,15 @@ type frontAct int
 const (
 	frontNone   frontAct = iota
 	frontUp              // came up: its controller made visible if left hidden (showCameUp)
-	frontRedraw          // came up after behindLong: drawn again (redrawBroughtBack)
+	frontRedraw          // brought to the front after behindLong: drawn again (redrawBroughtBack)
 )
 
 // frontMsg follows hwnd's time behind other windows through msg, and says
 // what msg asks of it. WM_ACTIVATE's low word is how it was activated,
 // its high word nonzero while the window is minimised: one restored from
 // the taskbar is activated still minimised, and comes up with its
-// WM_SIZE. Shown, its time behind starts again, so a window shown behind
-// the app in front counts it (frontdraw.go).
+// WM_SIZE, never drawn again. Shown, its time behind starts again, so a
+// window shown behind the app in front counts it (frontdraw.go).
 func frontMsg(hwnd uintptr, msg uint32, wParam uintptr, now time.Time) frontAct {
 	switch msg {
 	case wmActivate:
@@ -50,16 +50,24 @@ func frontMsg(hwnd uintptr, msg uint32, wParam uintptr, now time.Time) frontAct 
 		case w32.SIZE_MINIMIZED:
 			fronts.minimised(hwnd, now)
 		case w32.SIZE_RESTORED, w32.SIZE_MAXIMIZED:
+			// restored from the taskbar, however long it sat there: Wails
+			// hid its controller as it was minimised and shows it now,
+			// which is the hide and show redrawShown does. Drawn again on
+			// top of that, the page was shown, hidden and shown again a
+			// moment later, a flash and two reads (Fishking Li on
+			// Discord); a controller Wails left hidden is shown by
+			// showCameUp
 			if fronts.restored(hwnd) {
-				return fronts.cameUp(hwnd, now)
+				fronts.drawn(hwnd)
+				return frontUp
 			}
 		}
 	}
 	return frontNone
 }
 
-// cameUp is what hwnd coming up at now asks: drawn again after behindLong
-// behind others or minimised, its controller checked before that.
+// cameUp is what hwnd brought to the front at now asks: drawn again after
+// behindLong behind others, its controller checked before that.
 func (f *frontWatch) cameUp(hwnd uintptr, now time.Time) frontAct {
 	if f.back(hwnd, now, behindLong) {
 		return frontRedraw

@@ -52,10 +52,11 @@ func TestFrontMsgDrawsOnlyALongTimeBehind(t *testing.T) {
 		{"activated from the taskbar, still minimised", wmActivate, w32.WA_CLICKACTIVE | minimisedFlag, 5*time.Minute + 10*time.Second, none},
 		{"restored soon", wmSize, w32.SIZE_RESTORED, 5*time.Minute + 10*time.Second, up},
 		{"minimised again", wmSize, w32.SIZE_MINIMIZED, 6 * time.Minute, none},
-		{"restored from the taskbar after long", wmSize, w32.SIZE_RESTORED, time.Hour, redraw},
+		{"restored from the taskbar after long", wmSize, w32.SIZE_RESTORED, time.Hour, up},
 		{"its activation", wmActivate, w32.WA_ACTIVE, time.Hour, up},
 		{"minimised, maximised before", wmSize, w32.SIZE_MINIMIZED, time.Hour, none},
-		{"restored maximised after long", wmSize, w32.SIZE_MAXIMIZED, 2 * time.Hour, redraw},
+		{"restored maximised after long", wmSize, w32.SIZE_MAXIMIZED, 2 * time.Hour, up},
+		{"its activation, maximised", wmActivate, w32.WA_ACTIVE, 2 * time.Hour, up},
 		{"behind, then hidden to the tray", wmActivate, w32.WA_INACTIVE, 3 * time.Hour, none},
 		{"hidden", wmShowWindow, 0, 3 * time.Hour, none},
 		{"shown from the tray", wmShowWindow, 1, 5 * time.Hour, none},
@@ -73,7 +74,8 @@ func TestFrontMsgDrawsOnlyALongTimeBehind(t *testing.T) {
 		// or puts it on the taskbar (showMinimised: SW_SHOWMINNOACTIVE)
 		{"shown onto the taskbar", wmShowWindow, 1, 10 * time.Hour, none},
 		{"as minimised", wmSize, w32.SIZE_MINIMIZED, 10 * time.Hour, none},
-		{"restored minutes later", wmSize, w32.SIZE_RESTORED, 10*time.Hour + 8*time.Minute, redraw},
+		{"restored minutes later", wmSize, w32.SIZE_RESTORED, 10*time.Hour + 8*time.Minute, up},
+		{"clicked as restored", wmActivate, w32.WA_CLICKACTIVE, 10*time.Hour + 8*time.Minute, up},
 	} {
 		if got := frontMsg(hwnd, c.msg, c.wParam, t0.Add(c.at)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -119,6 +121,34 @@ func TestAppWndProcSaysAWindowCameUp(t *testing.T) {
 	appWndProc(8, wmActivate, w32.WA_ACTIVE, 0)
 	if len(back) != 0 || len(up) != 2 || up[0] != 7 || up[1] != 8 {
 		t.Fatalf("drawn again %v, came up %v; want none, [7 8]", back, up)
+	}
+}
+
+// Fishking Li on Discord: the main window restored from the taskbar
+// after a while there came up, went blank and came up again. Wails shows
+// its controller as it is restored, and the redraw hid it again and
+// showed it a moment later. However long it was minimised, a restore is
+// handed to cameUp only, which shows a controller left hidden.
+func TestAppWndProcRestoredAfterLongIsNotDrawnAgain(t *testing.T) {
+	wasBack, wasUp, wasLong := broughtBack.Load(), cameUp.Load(), behindLong
+	var back, up []uintptr
+	fb := func(hwnd uintptr) { back = append(back, hwnd) }
+	fu := func(hwnd uintptr) { up = append(up, hwnd) }
+	broughtBack.Store(&fb)
+	cameUp.Store(&fu)
+	behindLong = 0 // every time behind is long
+	t.Cleanup(func() { broughtBack.Store(wasBack); cameUp.Store(wasUp); behindLong = wasLong; fronts = frontWatch{} })
+	fronts = frontWatch{}
+	appWndProc(7, wmActivate, w32.WA_INACTIVE|1<<16, 0)
+	appWndProc(7, wmSize, w32.SIZE_MINIMIZED, 0)
+	appWndProc(7, wmActivate, w32.WA_CLICKACTIVE|1<<16, 0)
+	appWndProc(7, wmSize, w32.SIZE_RESTORED, 0)
+	appWndProc(7, wmActivate, w32.WA_CLICKACTIVE, 0)
+	if len(back) != 0 {
+		t.Fatalf("drawn again %v as it was restored from the taskbar, want none", back)
+	}
+	if len(up) != 2 || up[0] != 7 || up[1] != 7 {
+		t.Fatalf("came up %v, want [7 7]", up)
 	}
 }
 

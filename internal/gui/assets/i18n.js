@@ -25962,19 +25962,25 @@ function withNotice(msg, notice) {
 function translateStatic() {
   for (const e of document.querySelectorAll("[data-t]")) {
     if (e.dataset.en === undefined) e.dataset.en = e.textContent;
-    e.textContent = t(e.dataset.en);
+    // written only where it differs: every load sets the language again,
+    // and rewriting each label's text laid the whole page out anew each
+    // time a window was shown (Fishking Li on Discord)
+    const text = t(e.dataset.en);
+    if (e.textContent !== text) e.textContent = text;
   }
   for (const e of document.querySelectorAll("[data-tt]")) {
     if (e.dataset.enTitle === undefined) e.dataset.enTitle = e.dataset.tt || e.title;
-    e.title = t(e.dataset.enTitle);
+    let title = t(e.dataset.enTitle);
     // data-keys: its shortcut, the Mac's before the | and the others' after
     // (Settings' ⌘, #670); a browser tab keeps its own
     const keys = e.dataset.keys?.split("|")[/^Mac/.test(navigator.platform) ? 0 : 1];
-    if (keys && !window.bootPrefs?.web) e.title += " (" + keys + ")";
+    if (keys && !window.bootPrefs?.web) title += " (" + keys + ")";
+    if (e.title !== title) e.title = title;
   }
   for (const e of document.querySelectorAll("[data-tp]")) {
     if (e.dataset.enPlaceholder === undefined) e.dataset.enPlaceholder = e.placeholder;
-    e.placeholder = t(e.dataset.enPlaceholder);
+    const placeholder = t(e.dataset.enPlaceholder);
+    if (e.placeholder !== placeholder) e.placeholder = placeholder;
   }
   // another language makes the tabs wider in the header as it was fitted, and
   // they ran under the magpie and the window's buttons (kiwiflysky on X)
