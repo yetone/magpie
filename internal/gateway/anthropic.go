@@ -166,6 +166,23 @@ func anthropicFactBlocks(arr []byte) ([]Part, bool) {
 	return anthropicFactBlocksInto(nil, arr)
 }
 
+// arenaTake is a message's parts, appended to arena's spare room, and the
+// arena after them. Parts that outgrew the room are in an array of their
+// own and leave the arena as it was: growing the arena would copy every
+// message's parts before them into a new array, while those messages
+// still held the old one.
+func arenaTake(arena, parts []Part) (msgParts, after []Part) {
+	if len(parts) == 0 {
+		return nil, arena
+	}
+	if room := arena[len(arena):cap(arena)]; len(room) > 0 && &room[0] == &parts[0] {
+		after = arena[:len(arena)+len(parts)]
+	} else {
+		after = arena
+	}
+	return parts[:len(parts):len(parts)], after
+}
+
 func anthropicFactBlocksInto(out []Part, arr []byte) ([]Part, bool) {
 	base := len(out)
 	for ei := skipJSONSpace(arr, 1); ei < len(arr) && arr[ei] != ']'; {
@@ -381,7 +398,18 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer bool
 	r.Messages = make([]Message, 0, len(a.Messages))
 	var partArena []Part
 	if facts && len(a.Messages) > 0 {
-		partArena = make([]Part, 0, len(a.Messages))
+		// the parts of the messages read here, not the assistant's (taken
+		// as they are, below): a Part is ~390 bytes, and an arena of one
+		// for every message, half of them the assistant's, was ~86 KB of
+		// a Claude Code request's 2.9 MB, a third of it never used. A
+		// message past its room gets an array of its own (arenaTake).
+		n := 0
+		for _, m := range a.Messages {
+			if m.Role != "assistant" {
+				n++
+			}
+		}
+		partArena = make([]Part, 0, n+n/4+1)
 	}
 	// the cards magpie showed, sent back as the client's own calls
 	// (ownCardCall): nothing, as the cards are, with their results
@@ -398,21 +426,15 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer bool
 		if facts && len(trimmed) > 0 && trimmed[0] == '"' {
 			if sv, ok := factStringView(trimmed); ok {
 				if sv != "" {
-					start := len(partArena)
-					partArena = append(partArena, Part{Kind: Text, Text: sv})
-					msg.Parts = partArena[start:len(partArena):len(partArena)]
+					msg.Parts, partArena = arenaTake(partArena, append(partArena[len(partArena):], Part{Kind: Text, Text: sv}))
 				}
 				r.Messages = append(r.Messages, msg)
 				continue
 			}
 		}
 		if facts && !clientMarks && !advised && len(trimmed) > 0 && trimmed[0] == '[' && !bodyHas(trimmed, srvtoolPrefix) {
-			start := len(partArena)
-			if next, ok := anthropicFactBlocksInto(partArena, trimmed); ok {
-				partArena = next
-				if len(partArena) > start {
-					msg.Parts = partArena[start:len(partArena):len(partArena)]
-				}
+			if parts, ok := anthropicFactBlocksInto(partArena[len(partArena):], trimmed); ok {
+				msg.Parts, partArena = arenaTake(partArena, parts)
 				r.Messages = append(r.Messages, msg)
 				continue
 			}
