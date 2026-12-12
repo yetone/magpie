@@ -235,7 +235,10 @@ function start(cards, renderer, canvas, MC, bird) {
     return p;
   }
   const big = new Map(); // i -> { w, tex: [front, back] }, oldest first
-  const BIG = 28;
+  // at most BIG of them, and as many pixels as BIG at 512 and two at 2048
+  // (the cards read are drawn as wide as they show)
+  const BIG = 28, AREA = BIG * 512 * 512 + 2 * 2048 * 2048;
+  let area = 0;
   function drawBig(i, w) {
     const f = faceOf(i);
     if (f && typeof f.then === "function") return false;
@@ -264,12 +267,15 @@ function start(cards, renderer, canvas, MC, bird) {
       return t;
     }) : [];
     const was = big.get(i);
-    if (was) { big.delete(i); for (const t of [...was.tex, ...was.mask]) t.dispose(); }
+    if (was) { big.delete(i); area -= was.w * was.w; for (const t of [...was.tex, ...was.mask]) t.dispose(); }
     big.set(i, { w, tex, mask, a });
-    while (big.size > BIG) {
+    area += w * w;
+    // the oldest go first; one on the screen is kept, and moved to the end
+    for (let n = big.size; (big.size > BIG || area > AREA) && n > 0; n--) {
       const [j, o] = big.entries().next().value;
-      if (pool.some((m) => m.userData.i === j)) { big.delete(j); big.set(j, o); continue; }
       big.delete(j);
+      if (pool.some((m) => m.userData.i === j)) { big.set(j, o); continue; }
+      area -= o.w * o.w;
       for (const t of [...o.tex, ...o.mask]) t.dispose();
     }
     return true;
@@ -346,7 +352,7 @@ function start(cards, renderer, canvas, MC, bird) {
   // where its layout had it last frame (tok: for the layout it has now), so
   // one on its way moves with the layout as well as toward its place: a
   // turning sky or a running wheel leaves it no way behind
-  const TP = cards.map(() => new THREE.Vector3()), TQ = cards.map(() => new THREE.Quaternion()), tok = new Uint8Array(N);
+  const TP = cards.map(() => new THREE.Vector3()), TQ = cards.map(() => new THREE.Quaternion()), TS = new Float32Array(N), tok = new Uint8Array(N);
   // one on its way that has come no nearer its place for a while (stall,
   // and the nearest it got, GD) goes out of sight where it is (gone), and
   // comes back at its place
@@ -1207,6 +1213,25 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   let last = performance.now(), shown = -2, frames = 0, hz = 60;
   const scoreOf = new Float32Array(N), want = [], best = [];
+  // how wide card i shows in its place, in the screen's pixels: its
+  // longest edge, a side seen on end measured by its height. Its place,
+  // not where it is: on its way it can pass close to the eye, and the
+  // last few millimetres into its place take a slow machine many seconds
+  const cn = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  function onScreen(i, dpr) {
+    const hw = (canvas.clientWidth * dpr) / 2, hh = (canvas.clientHeight * dpr) / 2;
+    for (let k = 0; k < 4; k++) {
+      const v = cn[k].set(((k & 1) - 0.5) * CW * TS[i], ((k >> 1) - 0.5) * CH * TS[i], 0).applyQuaternion(TQ[i]).add(TP[i]).project(camera);
+      if (v.z > 1) return 0; // behind the eye
+      v.set(v.x * hw, v.y * hh, 0);
+    }
+    const e = (a, b) => cn[a].distanceTo(cn[b]);
+    return Math.max(e(0, 1), e(2, 3), (Math.max(e(0, 2), e(1, 3)) * CW) / CH);
+  }
+  // the width a card is drawn at for a size on the screen: a few steps,
+  // so one growing on the screen is drawn again only now and then
+  const SIZES = [512, 768, 1024, 1536, 2048];
+  const sizeFor = (px) => SIZES.find((s) => s >= px) || 2048;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -1335,7 +1360,7 @@ function start(cards, renderer, canvas, MC, bird) {
           pin[i] = 1; gone[i] = 0; stall[i] = 0; P[i].copy(out.p); Q[i].copy(out.q); V[i].set(0, 0, 0);
         }
       }
-      TP[i].copy(out.p); TQ[i].copy(out.q); tok[i] = i === state.held ? 0 : 1;
+      TP[i].copy(out.p); TQ[i].copy(out.q); TS[i] = out.s; tok[i] = i === state.held ? 0 : 1;
       SH[i] = mix(SH[i], out.sh, 1 - Math.exp(-dt * 8));
       TH[i] = still || pin[i] ? out.th : mix(TH[i], out.th, 1 - Math.exp(-dt * 10));
       if (S[i] > 0.05 || out.s > 0.05) mv = Math.max(mv, state.t < due[i] ? 1 : P[i].distanceTo(out.p) / Math.max(out.s, 0.1));
@@ -1376,11 +1401,20 @@ function start(cards, renderer, canvas, MC, bird) {
       scoreOf[i] = S[i] / Math.max(0.05, P[i].distanceTo(camera.position));
     }
 
-    // the few largest are shown from their full-size drawings
+    // the few largest are shown from their full-size drawings, the card
+    // being read always among them: 卡夹's stands at the back, behind the
+    // ones fallen forward, which are nearer the eye and took every place,
+    // so it was drawn from its atlas cell, a few dozen pixels wide
     want.length = 0; best.length = 0;
     if (lifted >= 0) want.push(lifted);
+    // Not while a card is in the hand: it covers them, and drawing one
+    // that wide takes a frame from its flight
+    const at = state.mode === "sky" || lifted >= 0 ? -1 : clamp(Math.round(state.f), 0, N - 1);
+    // 翻阅's left page, the one before turned over, is read too
+    const at1 = state.mode === "book" && at > 0 ? at - 1 : -1;
+    for (const i of [at, at1]) if (i >= 0 && i !== lifted && S[i] >= 0.2) want.push(i);
     for (let i = 0; i < N; i++) {
-      if (i === lifted || S[i] < 0.2 || SH[i] < 0.5) continue;
+      if (i === lifted || i === at || i === at1 || S[i] < 0.2 || SH[i] < 0.5) continue;
       if (best.length < POOL || scoreOf[i] > scoreOf[best[best.length - 1]]) {
         best.push(i); best.sort((a, b) => scoreOf[b] - scoreOf[a]); if (best.length > POOL) best.pop();
       }
@@ -1392,7 +1426,11 @@ function start(cards, renderer, canvas, MC, bird) {
     let drew = false;
     one.visible = lifted >= 0;
     for (const i of want) {
-      const need = i === state.held ? Math.min(deal.on ? 2048 : 1600, Math.max(640, Math.round(canvas.clientWidth * dpr * (deal.on ? 0.85 : 0.6) / 128) * 128)) : 512;
+      // the card in the hand by the screen's width; the card read at least
+      // as wide as it shows in its place (512 stretched over 1166 pixels
+      // was a blur); the rest, mostly under other cards, at 512
+      const need = i === state.held ? Math.min(deal.on ? 2048 : 1600, Math.max(640, Math.round(canvas.clientWidth * dpr * (deal.on ? 0.85 : 0.6) / 128) * 128))
+        : i === at || i === at1 ? sizeFor(onScreen(i, dpr)) : 512;
       const b = big.get(i);
       if (!b || b.w < need) {
         const f = faceOf(i);

@@ -68,7 +68,10 @@ async function fakePictures(ctx) {
   await ctx.route(/^https:\/\/pbs\.twimg\.com\//, (r) => r.fulfill({ status: 404, body: "" }));
 }
 
-const CJK = list.find((c) => c.name === "小八");
+// a card found by a name in Chinese: the first whose name the finder
+// (main.js lookup) takes to it, not a name fixed here, as people's names
+// change (小八 became isdoge on 12-10)
+const CJK = list.find((c, i) => /[\u4e00-\u9fff]/.test(c.name) && list.findIndex((o) => [o.name, o.id, o.github || o.x || ""].some((s) => s.toLowerCase().startsWith(c.name.toLowerCase()))) === i);
 const LATE = list[Math.floor(list.length * 0.8)];
 assert.ok(CJK && LATE, "the cards this test reads aren't in the data");
 const words = { en: ["Leaf", "File", "Spread", "Sky"], zh: ["翻阅", "卡夹", "铺开", "星河"], ja: ["めくる", "ファイル", "広げる", "星空"] };
@@ -179,6 +182,11 @@ const CHECK = () => {
 };
 // the deck is still: wait on its own measure, not a duration
 const settle = (page, most = 0.01) => page.waitForFunction((m) => window.__deck.state.motion < m, most, { timeout: 30000, polling: 100 });
+// a frame drawn since: the deck's measures are taken once a frame, so read
+// just after a key they are still the frame's before it (a card taken
+// already drawn wide was waited for no frame, and measured still on its way
+// up into the hand)
+const aFrame = (page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
 const readOut = (page) => page.$eval(".dk-read", (r) => [r.querySelector(".dk-no").textContent, r.querySelector(".dk-name").textContent]);
 const no = (c) => "No. " + String(c.no).padStart(4, "0");
 
@@ -241,6 +249,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           await page.waitForFunction(() => document.documentElement.classList.contains("dk-held"));
           assert.equal(await page.getAttribute(".dk-acts a", "href"), `/c/${encodeURIComponent(CJK.id)}`);
           await page.waitForFunction((i) => { const d = window.__deck; return d.big.has(i) && d.big.get(i).w >= 640; }, list.indexOf(CJK), { timeout: 5000 });
+          await aFrame(page);
           await settle(page);
           const held = await lit(page, `${name}-held`);
           seen.push(held);
@@ -268,6 +277,50 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         await ctx.close();
       }
     }
+  }
+  // The card being read is drawn at least as wide as it shows, in every
+  // layout with one, on a 2560x1440 screen at 150% (cxzlw's) and a phone.
+  // 卡夹's stood behind the cards fallen forward, which took every
+  // full-size place, so it was drawn from its atlas cell, a few dozen
+  // pixels wide; 翻阅's and 铺开's were 512 wide over ~1100 pixels.
+  for (const [width, height, dpr] of [[1707, 960, 1.5], [390, 844, 2]]) {
+    const name = `${ename}-${width}@${dpr}-read-card-sharp`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width, height }, locale: "en", deviceScaleFactor: dpr, hasTouch: width < 600, isMobile: width < 600 && ename === "chromium" });
+    await fakePictures(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      const got = [];
+      for (const m of ["book", "wheel", "spread"]) {
+        await page.evaluate((m) => { window.__deck.setMode(m); window.__deck.state.ft = 5; }, m);
+        await settle(page);
+        // how wide the card read shows, in the screen's pixels, and how
+        // wide the drawing it is shown from is (0: none of its own)
+        const read = () => {
+          const d = window.__deck, i = Math.round(d.state.f), b = d.big.get(i);
+          const shown = d.pool.some((p) => p.visible && p.userData.i === i);
+          const W = innerWidth * Math.min(devicePixelRatio, 2), H = innerHeight * Math.min(devicePixelRatio, 2);
+          const V = d.camera.position.constructor;
+          const c = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([x, y]) => { const v = new V((x * d.CW * d.S[i]) / 2, (y * d.CH * d.S[i]) / 2, 0).applyQuaternion(d.Q[i]).add(d.P[i]).project(d.camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; });
+          const e = (a, b) => Math.hypot(c[a][0] - c[b][0], c[a][1] - c[b][1]);
+          return { w: Math.round(Math.max(e(0, 1), e(2, 3), (Math.max(e(0, 2), e(1, 3)) * d.CW) / d.CH)), tex: shown && b ? b.w : 0 };
+        };
+        const r = await page.waitForFunction((src) => { const r = eval("(" + src + ")")(); return r.tex >= Math.min(r.w, 2048) && r; }, read.toString(), { timeout: 30000, polling: 200 }).then((h) => h.jsonValue(), async () => ({ ...(await page.evaluate((src) => eval("(" + src + ")")(), read.toString())), late: true }));
+        got.push(`${m} ${r.tex}/${r.w}`);
+        assert.ok(!r.late, `${m}: the card read shows ${r.w}px wide, drawn ${r.tex ? r.tex + "px wide" : "from the atlas"}`);
+      }
+      assert.deepEqual(errors, []);
+      console.log(`ok ${name} (drawn/shown ${got.join(", ")})`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}${errors.length ? "\n  errors: " + errors.join("\n  ") : ""}`);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-FAIL.png` }).catch(() => {});
+    }
+    await ctx.close();
   }
   // No two cards ever cross, in any move of the deck, and every move comes
   // to rest: each frame of each move is checked, and each move waits on the
@@ -367,6 +420,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await settle(page, most);
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => { const d = window.__deck; return d.big.has(d.state.held) && d.big.get(d.state.held).w >= 640; }, null, { timeout: 8000 });
+      await aFrame(page);
       // the card itself still too (its turn as it came up), each time the
       // same pose
       const still = () => page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
@@ -605,6 +659,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await settle(page);
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => { const d = window.__deck; return d.big.has(d.state.held) && d.big.get(d.state.held).w >= 640; }, null, { timeout: 8000 });
+      await aFrame(page);
       const still = () => page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
       await settle(page);
       await still();
