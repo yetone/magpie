@@ -309,8 +309,10 @@ func TestCodexDesktopListNamedAt(t *testing.T) {
 	if err := cx.Field("login").Set("api"); err != nil {
 		t.Fatal(err)
 	}
-	if !cx.DeskAt().IsZero() {
-		t.Fatalf("api: named at %v\n%s", cx.DeskAt(), read())
+	// with magpie Codex's provider the app reads magpie's own list, which
+	// has a time of its own (codex.own_at, TestCodexOwnListNamedAt)
+	if strings.Contains(read(), "magpie-desktop-models.json") || cx.DeskAt().Equal(at) || strings.Contains(cx.DeskList(), "gpt-6-sol") {
+		t.Fatalf("api: named at %v, list %q\n%s", cx.DeskAt(), cx.DeskList(), read())
 	}
 	// back beside the sign-in: named again, at a time of its own
 	if err := cx.Field("login").Set(""); err != nil {

@@ -91,10 +91,11 @@ func init() {
 	provider.CodexAppDesk = func() time.Time {
 		home, _ := homes()
 		// asked every 3s too: DeskAt is zero with no list named for the
-		// app (codex.desk_at) or no catalog in Codex's config, and a
-		// profile's agent has none, so the agent isn't built for those
+		// app (codex.desk_at, or codex.own_at with magpie Codex's provider)
+		// or no catalog in Codex's config, and a profile's agent has none,
+		// so the agent isn't built for those
 		at := here(home)
-		if codexProfileOnly(at) || stashShared()[at.key("codex.desk_at")] == "" {
+		if codexProfileOnly(at) || stashShared()[at.key("codex.desk_at")] == "" && stashShared()[at.key("codex.own_at")] == "" {
 			return time.Time{}
 		}
 		if c, _ := edit.GetTOMLTop(codexConfigAt(at), "model_catalog_json"); c == "" {

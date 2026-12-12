@@ -69,7 +69,8 @@ const CodexRouteOut = "out\n"
 
 // CodexAppDesk is set by the agent package: when magpie named its model
 // list for the Codex app in Codex's config (model_catalog_json beside the
-// ChatGPT sign-in), zero while it names none or the time isn't known. The
+// ChatGPT sign-in, or magpie's own list with magpie Codex's provider),
+// zero while it names none or the time isn't known. The
 // app-server reads model_catalog_json only as it starts and never again
 // (codex-rs app-server model_catalog.rs reloads on an account change
 // alone), and the app keeps one app-server for every window, so an app

@@ -94,8 +94,8 @@ func BenchmarkCodexAppRoute(b *testing.B) {
 // Codex agent only when a list can be named for the app (codex.desk_at
 // stamped, a catalog in Codex's config), and says what the agent's DeskAt
 // says through the list's life: not known at the Connect, named a sync
-// later, kept with a magpie model picked, gone with an API key, named
-// again, gone with a disconnect.
+// later, kept with a magpie model picked, magpie's own list's with an API
+// key, named again, gone with a disconnect.
 func TestCodexAppDeskAsTheAgentSays(t *testing.T) {
 	home, _ := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, `model = "gpt-5.5"`+"\n")
 	app := true
@@ -132,7 +132,7 @@ func TestCodexAppDeskAsTheAgentSays(t *testing.T) {
 	if err := cx.Field("login").Set("api"); err != nil {
 		t.Fatal(err)
 	}
-	same("an API key", false)
+	same("an API key", true)
 	time.Sleep(time.Millisecond)
 	if err := cx.Field("login").Set(""); err != nil {
 		t.Fatal(err)
