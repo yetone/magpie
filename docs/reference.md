@@ -3706,6 +3706,12 @@ curl -s http://127.0.0.1:3425/v1/magpie/usage/requests \
   required. `in`, `out`, `cache_read`, `cache_write`, `cache_write_1h`,
   `reasoning`, `ms`, `ttft_ms`, `first_text_ms`, `flow_ms`, `status`,
   `cost` (USD), `effort`, `session` and `err` may be left out.
+- **Account and key, as labels:** `providerAccount` (the account the app's
+  call went out as) and `providerKeyName` (the name of the vendor key it
+  went on) may be given, so the Usage page's Account filter and the rows'
+  names find the call beside the gateway's own. They are labels only: a
+  reported row spends from no account's windows, no provider budget and no
+  gateway key. A key id is not taken.
 - **Asked and answered:** `req` is the model the app asked for (an alias
   or a group of its own) and `served` the one its vendor's reply said
   answered (#3534); the Requests page shows them as the requested and

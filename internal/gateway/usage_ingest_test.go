@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/internal/usageapi"
 )
@@ -487,5 +488,62 @@ func TestUsageIngestRequestedAndServed(t *testing.T) {
 	}
 	if n := reportedLines(t); n != 2 {
 		t.Fatal("a refused batch wrote; lines:", n)
+	}
+}
+
+// An app's own history names the account and key each call went out as,
+// so the Usage page's Account filter finds it among the gateway's calls.
+// Both are labels only: the row spends nothing from that account's
+// windows, the provider's budget or any key, and a key id is never taken.
+func TestUsageIngestAccountIsALabel(t *testing.T) {
+	do := ingestServer(t)
+	now := time.Now()
+	// the gateway's own call on the account, long enough ago for its week
+	// to be reckoned from the log
+	usage.Append(usage.Record{Time: now.Add(-20 * 24 * time.Hour), Agent: "claude", Provider: "claude", ProviderAccount: "dee@example.com", Model: "claude-opus-5-5", Input: 1, Output: 1, Status: 200})
+	usage.Append(usage.Record{Time: now.Add(-24 * time.Hour), Agent: "claude", Provider: "claude", ProviderAccount: "dee@example.com", Model: "claude-opus-5-5", Input: 1, Output: 1, Status: 200})
+	reset := now.Add(3 * 24 * time.Hour)
+	qs := []provider.SubscriptionQuota{{Provider: "claude", User: "dee@example.com", Windows: []provider.QuotaWindow{
+		{Name: "7 days", Used: 40, ResetsAt: &reset, Span: 7 * 24 * time.Hour}}}}
+	holds := func() string { return fmt.Sprintf("%+v", usage.WithWindowHolds(qs, now)[0].Windows[0].Holds) }
+	before := holds()
+	if !strings.Contains(before, "Routed:{Calls:1 ") {
+		t.Fatal("the week isn't reckoned from the gateway's call:", before)
+	}
+
+	c, out, b := do("127.0.0.1:5000", reportedRecord("r-acct", `,"providerAccount":"dee@example.com","providerKeyName":"work"`))
+	if c != 200 || out.Accepted != 1 {
+		t.Fatal(c, b)
+	}
+	if c, _, b := do("127.0.0.1:5000", reportedRecord("r-id", `,"providerKeyId":"k-1"`)); c != 400 {
+		t.Fatal("a key id was taken:", c, b)
+	}
+	h := lanGuard(New().Handler())
+	r := httptest.NewRequest("GET", "/v1/magpie/usage/requests?period=all&via=reported&account=dee@example.com", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var l usageapi.Ledger
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &l) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if l.Total != 1 || l.Rows[0].RequestID != "r-acct" || l.Rows[0].ProviderAccount != "dee@example.com" || l.Rows[0].ProviderKeyName != "work" || l.Rows[0].ProviderKeyID != "" {
+		t.Fatalf("the account's reported rows: %d %+v", l.Total, l.Rows)
+	}
+
+	if after := holds(); after != before {
+		t.Fatalf("the reported call moved the account's week:\n%s\n%s", before, after)
+	}
+	// read first now, so the log is read, not a sum Append kept up
+	if spent, n, _ := usage.ProviderSpent("claude", now.Add(-2*time.Hour)); spent != 0 || n != 0 {
+		t.Fatalf("the reported call spent from the provider's budget: %v in %d calls", spent, n)
+	}
+	// no key: a reported line that names one, by hand, spends from it neither
+	usage.Append(usage.Record{Time: now, Agent: "my-app", Provider: "claude", ProviderAccount: "dee@example.com", ProviderKeyID: "k-1", Model: "claude-opus-5-5", Input: 5000, Output: 5000, Status: 200, RequestID: "r-hand", Source: usage.SourceReported})
+	if s := usage.KeySpent("k-1", now.Add(-time.Hour)); s != 0 {
+		t.Fatal("a reported call spent from a key:", s)
+	}
+	if after := holds(); after != before {
+		t.Fatalf("a reported call naming a key moved the account's week:\n%s\n%s", before, after)
 	}
 }

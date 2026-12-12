@@ -77,8 +77,14 @@ var ingestEarliest = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 // the model the client asked for (an alias, a group) and the one its
 // vendor's reply said answered: the Requested and Served columns. Each is
 // kept only as sent, so a record without served says nothing of what
-// answered; it is never taken from model.
-var ingestFields = []string{"t", "agent", "provider", "model", "req", "served", "in", "out", "cache_read", "cache_write", "cache_write_1h", "reasoning", "ms", "ttft_ms", "first_text_ms", "flow_ms", "status", "rid", "cost", "effort", "session", "err"}
+// answered; it is never taken from model. providerAccount and
+// providerKeyName (the account the call went out as, the name of the key
+// it went on) are labels, for the Usage page's Account filter and the
+// rows' names: a reported row spends from no key's or account's budget,
+// cap, quota or window (spendCounts, the window holds and the budgets
+// leave reported rows out), and no key id is taken, which is what a
+// key's spend is counted by.
+var ingestFields = []string{"t", "agent", "provider", "model", "req", "served", "in", "out", "cache_read", "cache_write", "cache_write_1h", "reasoning", "ms", "ttft_ms", "first_text_ms", "flow_ms", "status", "rid", "cost", "effort", "session", "err", "providerAccount", "providerKeyName"}
 
 // ingestFault is what is wrong with one record of a post.
 type ingestFault struct {
@@ -288,6 +294,12 @@ func parseReported(i int, raw json.RawMessage, now time.Time) (usage.Record, *in
 		return rec, f
 	}
 	if rec.Session, f = text("session", false); f != nil {
+		return rec, f
+	}
+	if rec.ProviderAccount, f = text("providerAccount", false); f != nil {
+		return rec, f
+	}
+	if rec.ProviderKeyName, f = text("providerKeyName", false); f != nil {
 		return rec, f
 	}
 	if rec.Error, f = text("err", false); f != nil {
