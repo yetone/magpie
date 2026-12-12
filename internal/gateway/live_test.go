@@ -304,3 +304,43 @@ func TestRouteGetsTheEstimateOnlyOnceItIsCalibrated(t *testing.T) {
 		t.Fatalf("10 content bytes at 2.5 bytes a token is 4; got %d", rt.EstTok)
 	}
 }
+
+// The route's LiveMs is the time its content came over, from the first
+// write that grew it to the last: a role-only event before it, a
+// keepalive or an empty delta between or after, start and end nothing.
+// The page's live speed is the estimate over it.
+func TestLiveSpanIsFirstContentToLast(t *testing.T) {
+	freshRates(t)
+	rt := &Route{Agent: "a", Model: "m", Time: time.Now()}
+	live := liveFor(rt, provider.Chat)
+	empty := []byte(`data: {"choices":[{"delta":{}}]}` + "\n\n")
+	live.observe([]byte(`data: {"choices":[{"delta":{"role":"assistant"}}]}` + "\n\n"))
+	if rt.LiveMs != 0 {
+		t.Fatalf("a role-only event gave a span of %d ms", rt.LiveMs)
+	}
+	time.Sleep(20 * time.Millisecond)
+	a := time.Now().UnixMilli()
+	live.observe(liveChatEvent("hello"))
+	b := time.Now().UnixMilli()
+	if rt.LiveMs != 0 {
+		t.Fatalf("one write of content gave a span of %d ms", rt.LiveMs)
+	}
+	time.Sleep(20 * time.Millisecond)
+	live.observe([]byte(": keepalive\n"))
+	live.observe(empty)
+	time.Sleep(20 * time.Millisecond)
+	c := time.Now().UnixMilli()
+	live.observe(liveChatEvent("world"))
+	d := time.Now().UnixMilli()
+	if rt.LiveMs < c-b || rt.LiveMs > d-a {
+		t.Fatalf("span %d ms, want the first content to the last, between %d and %d", rt.LiveMs, c-b, d-a)
+	}
+	span := rt.LiveMs
+	time.Sleep(20 * time.Millisecond)
+	live.observe(empty)
+	live.observe([]byte(": keepalive\n"))
+	live.finish(false, 4)
+	if rt.LiveMs != span {
+		t.Fatalf("writes with no content after the last moved the span from %d to %d ms", span, rt.LiveMs)
+	}
+}

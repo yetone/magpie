@@ -620,6 +620,17 @@ function routingPage(part) {
   // pulsing after liveQuietMs with no content
   const liveQuietMs = 15e3;
   const liveSince = (r, now = Date.now()) => r.contentAt ? t("{d} ago", { d: dur(Math.max(0, now - r.contentAt)) }) : "";
+  // liveSpeed: how fast a reply in flight writes so far (a309871271 on X:
+  // 最好可以看到实时的token速度), its estimated tokens over the ms from its
+  // first content to its last (the gateway's liveMs), as the account
+  // answering it says it; an estimate, so with ≈. None before its content
+  // has come over liveSpeedMs, a second or two of chunks reading as any
+  // pace, nor at one no stream writes at (decodeOf's 10,000 tok/s). An
+  // average from the first content, as the speed the request settles on
+  // is, so it steadies as it goes and doesn't jump with each chunk
+  const liveSpeedMs = 2000;
+  const liveSpeed = (r) => r.done || !(r.estTok > 0) || !(r.liveMs >= liveSpeedMs) || r.estTok * 1000 > 10000 * r.liveMs ? ""
+    : t("≈ {n} tok/s", { n: Math.round(r.estTok * 1000 / r.liveMs) });
   // (the formats made once: made for each call, they were much of what the
   // accounts' countdowns cost), made again when the GUI's language changes
   let fmtLang = null, HM, WD;
@@ -3162,7 +3173,7 @@ function routingPage(part) {
   // moved (the gateway's liveBytes): what a reply under way has had, when
   // it last wrote and what that is worth. A stream's every write sends it
   // again, so with requests under way each trace answer is mostly these
-  const LIVE_KEYS = new Set(["seq", "bytes", "contentAt", "estTok"]);
+  const LIVE_KEYS = new Set(["seq", "bytes", "contentAt", "estTok", "liveMs"]);
   function liveOnly(a, b) {
     if (!a || !b || a.done || b.done) return false;
     let n = 0;
@@ -4092,9 +4103,10 @@ function routingPage(part) {
         // a row another request weighed, answering that one: the header
         // tells of this request, so it says the answer is not this one's
         if (active) {
-          // this request's progress beside the account answering it; not
-          // when the account answers another request, whose numbers they are
-          const live = active.id === cur.id ? liveParts(active).map(([value]) => value).join(" · ") : "";
+          // this request's progress beside the account answering it, its
+          // speed so far first, where the speed it ends at goes; not when
+          // the account answers another request, whose numbers they are
+          const live = active.id === cur.id ? [liveSpeed(active), ...liveParts(active).map(([value]) => value)].filter(Boolean).join(" · ") : "";
           // gone quiet, it says the numbers only: "answering…" would read as
           // the vendor still writing
           const hushed = live && active.contentAt && Date.now() - active.contentAt >= liveQuietMs;
@@ -4104,9 +4116,12 @@ function routingPage(part) {
         } else if (answered.has(id)) {
           // and how fast it wrote, as the request's row in the list says
           // it (a309871271 on X: 路由界面能否显示token的速度): on the row
-          // whose try answered, none when it can't be told
-          const [, how, ok] = outcome(r), sp = ok && tryseat(r, ok) === id ? rowSpeed(r, how) : null;
-          p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said) + (sp ? " · " + sp.text : "");
+          // whose try answered, none when it can't be told. Its try done
+          // and the request not yet, the speed it wrote at so far stays
+          // until the request's own takes its place
+          const [, how, ok] = outcome(r), sp = !ok || tryseat(r, ok) !== id ? ""
+            : r.done ? rowSpeed(r, how)?.text || "" : ok.done && tryOk(ok) ? liveSpeed(r) : "";
+          p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said) + (sp ? " · " + sp : "");
           named = titleOf(r);
         }
       }

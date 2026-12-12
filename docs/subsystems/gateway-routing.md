@@ -2889,7 +2889,10 @@ reply as it reaches the agent: `serve` begins a `liveRow` on the request's
 `observe`. The route (the full trace only, never `routeActivity`) gets
 `bytes` (every byte written, SSE framing and keepalives included),
 `contentAt` (epoch ms of the last write that was not only SSE comments, so
-a keepalive never moves it) and `estTok`. `trace.liveBytes` writes them
+a keepalive never moves it), `estTok` and `liveMs` (the ms from the first
+write that grew the counted content to the last one that did: a role-only
+event, a ping or an empty delta moves neither end,
+`TestLiveSpanIsFirstContentToLast`). `trace.liveBytes` writes them
 under `trace.mu` and bumps the route's `Seq`, so a long poll gathers them
 like any change. A stream changes its route with every chunk, so a page that
 waits (`Trace` with `wait`) is answered at most once a `traceGather` (250ms):
@@ -2911,7 +2914,8 @@ are in memory only (256 pairs), learned again after a restart; an
 estimate is never learned from.
 
 Cost: `observe` takes the row's lock and the trace's, neither held while
-anything blocks. A whole JSON reply (its first byte `{` or `[`) is counted
+anything blocks; `liveMs` is two compares and stores of the counted total
+it already has, and the page's speed one division per draw. A whole JSON reply (its first byte `{` or `[`) is counted
 in bytes only, never copied or decoded; a stream is cut into lines in
 place, only a line cut by the end of a write is copied, and a line over
 1 MiB is passed over. The ChatGPT backend's chain (`codex_backend.go`,
@@ -2922,11 +2926,20 @@ Responses protocol.
 The page ([`plugins/routing/client.js`](../../internal/gui/assets/plugins/routing/client.js),
 `liveParts`, `paintLive`) shows the numbers on a request in flight's row
 and beside the account answering it, changed in place each second; after
-15 s with no content the account's dot stops pulsing. Nothing stays once
-the request is done. Since every write bumps the route's `Seq`, each
+15 s with no content the account's dot stops pulsing. The account
+answering also says how fast the reply writes so far, first after
+"answering…" (`liveSpeed`, "≈ 100 tok/s"; a309871271 on X): `estTok` over
+`liveMs`, an average from the first content as the request's own speed
+is, so it steadies rather than jumping with each chunk; none until
+`liveMs` reaches `liveSpeedMs` (2 s), nor past decodeOf's 10,000 tok/s.
+Its try done with the request not yet, the row says "answered this
+request" with that speed still; the request done, it says the speed its
+row in the list says (`rowSpeed`), or none
+(`routing-stage-live-speed.test.cjs`). Nothing else stays once the
+request is done. Since every write bumps the route's `Seq`, each
 trace answer under load carries every request in flight again; an answer
 in which only those numbers moved (`liveOnly`: `seq`, `bytes`,
-`contentAt`, `estTok`, no number grown a digit or a unit, `liveShape`,
+`contentAt`, `estTok`, `liveMs`, no number grown a digit or a unit, `liveShape`,
 the same totals, no route new or gone) paints them in place
 (`paintNumbers`) instead of drawing the page whole, so the cost stays
 flat as requests in flight grow (9Unscientific on X). Past the 60 routes

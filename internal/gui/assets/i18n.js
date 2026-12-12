@@ -6360,6 +6360,7 @@ const I18N = {
     "Bills at {rate} now: the price rate times this hour's window": "现在按 {rate} 计费：价格倍率乘以当前时段的倍率",
     // Insights › Routing (plugins/routing): the live progress a request still being answered shows
     "≈ {n} tokens": "≈ {n} token",
+    "≈ {n} tok/s": "≈ {n} token/秒",
     "{d} ago": "{d}前",
     "How much of this reply has reached the client, framing included": "这条回复已经送到客户端的字节数，含流式封装",
     "What the words written so far are worth in output tokens, learned per provider and model": "已经写出的这些字值多少输出 tokens，按上游与模型学来的比例估算",
@@ -12754,6 +12755,7 @@ const I18N = {
     "Bills at {rate} now: the price rate times this hour's window": "現在以 {rate} 計費：價格倍率乘上目前時段的倍率",
     // Insights › Routing (plugins/routing): the live progress a request still being answered shows
     "≈ {n} tokens": "≈ {n} token",
+    "≈ {n} tok/s": "≈ {n} token/秒",
     "{d} ago": "{d}前",
     "How much of this reply has reached the client, framing included": "這條回覆已經送到客戶端的位元組數，含串流封裝",
     "What the words written so far are worth in output tokens, learned per provider and model": "已經寫出的這些字值多少輸出 tokens，按上游與模型學來的比例估算",
@@ -19150,6 +19152,7 @@ const I18N = {
     "Bills at {rate} now: the price rate times this hour's window": "現在は {rate} で計上：価格倍率×現在の時間帯の倍率",
     // Insights › Routing (plugins/routing): the live progress a request still being answered shows
     "≈ {n} tokens": "≈ {n} tokens",
+    "≈ {n} tok/s": "≈ {n} トークン/秒",
     "{d} ago": "{d}前",
     "How much of this reply has reached the client, framing included": "この返信がクライアントに届いたバイト数（ストリームの枠を含む）",
     "What the words written so far are worth in output tokens, learned per provider and model": "ここまでに書かれた語が出力 tokens で何個ぶんか。上流とモデルごとに学んだ比率で推定",
@@ -25546,6 +25549,7 @@ const I18N = {
     "Bills at {rate} now: the price rate times this hour's window": "Rechnet gerade mit {rate} ab: der Preisfaktor mal das Zeitfenster dieser Stunde",
     // Insights › Routing (plugins/routing): the live progress a request still being answered shows
     "≈ {n} tokens": "≈ {n} tokens",
+    "≈ {n} tok/s": "≈ {n} Token/s",
     "{d} ago": "vor {d}",
     "How much of this reply has reached the client, framing included": "Wie viele Bytes dieser Antwort schon beim Client angekommen sind, samt Stream-Rahmen",
     "What the words written so far are worth in output tokens, learned per provider and model": "Was die bisher geschriebenen Wörter in Ausgabe-tokens wert sind, geschätzt aus dem je Anbieter und Modell gelernten Verhältnis",

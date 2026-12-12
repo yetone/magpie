@@ -27,7 +27,7 @@ func TestTraceAnswersAStreamingPageAFewTimesASecond(t *testing.T) {
 			defer close(done)
 			for i := 1; i <= int(streamed/chunk); i++ {
 				time.Sleep(chunk)
-				s.trace.liveBytes(r, int64(16*i), time.Now().UnixMilli(), i)
+				s.trace.liveBytes(r, int64(16*i), time.Now().UnixMilli(), i, 0)
 			}
 		}()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -66,7 +66,7 @@ func TestTraceAnswersAStreamingPageAFewTimesASecond(t *testing.T) {
 		}()
 		time.Sleep(2 * time.Second)
 		changed := time.Now()
-		s.trace.liveBytes(r, 1<<20, changed.UnixMilli(), 1<<16)
+		s.trace.liveBytes(r, 1<<20, changed.UnixMilli(), 1<<16, 0)
 		if late := (<-heard).Sub(changed); late > traceGather {
 			t.Fatalf("a change after a quiet while was heard %v after it, want within %v", late, traceGather)
 		}
@@ -74,7 +74,7 @@ func TestTraceAnswersAStreamingPageAFewTimesASecond(t *testing.T) {
 		// a read that doesn't wait (another page's look up of a route)
 		// is never held
 		at = s.Trace(ctx, 0, 0).Seq
-		s.trace.liveBytes(r, 2<<20, time.Now().UnixMilli(), 2<<16)
+		s.trace.liveBytes(r, 2<<20, time.Now().UnixMilli(), 2<<16, 0)
 		asked := time.Now()
 		if st := s.Trace(ctx, at, 0); len(st.Routes) != 1 || time.Since(asked) != 0 {
 			t.Fatalf("a read without wait took %v and had %d routes", time.Since(asked), len(st.Routes))

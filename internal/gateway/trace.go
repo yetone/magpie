@@ -190,6 +190,10 @@ type Route struct {
 	Bytes     int64 `json:"bytes,omitempty"`
 	ContentAt int64 `json:"contentAt,omitempty"`
 	EstTok    int   `json:"estTok,omitempty"`
+	// LiveMs: the ms from the first of its content (text, reasoning or a
+	// tool call) reaching the agent to the last, which EstTok came over:
+	// the Routing page's live speed while it is out
+	LiveMs int64 `json:"liveMs,omitempty"`
 	// Held: the file name, in HeldDir, of the report saved of a request
 	// magpie held too long before routing it and stopped (giveUp)
 	Held string `json:"held,omitempty"`
@@ -1158,16 +1162,16 @@ func (t *trace) update(r *Route, f func(r *Route)) {
 }
 
 // liveBytes writes a reply's running totals on its route (live.go): the
-// bytes the agent has had, when content last came, and its estimated
-// output tokens. Each write wakes the pages waiting, which gather a
+// bytes the agent has had, when content last came, its estimated output
+// tokens and the ms its content came over. Each write wakes the pages waiting, which gather a
 // moment before they read (traceGather), so a stream's many writes reach
 // a page a few times a second, and the last before a pause is not lost.
-func (t *trace) liveBytes(rt *Route, bytes, contentAt int64, est int) {
+func (t *trace) liveBytes(rt *Route, bytes, contentAt int64, est int, span int64) {
 	if rt == nil {
 		return
 	}
 	t.mu.Lock()
-	rt.Bytes, rt.ContentAt, rt.EstTok = bytes, contentAt, est
+	rt.Bytes, rt.ContentAt, rt.EstTok, rt.LiveMs = bytes, contentAt, est, span
 	t.changed()
 	rt.Seq = t.seq
 	t.mu.Unlock()
