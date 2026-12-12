@@ -2623,7 +2623,7 @@ func codexIn(at place) *Agent {
 							note = e.Provider.AccountShown(a.User) + " · via magpie"
 						}
 						out = append(out, Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context})
+							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)})
 					}
 					return append(out, groups...)
 				},
@@ -2651,7 +2651,7 @@ func codexIn(at place) *Agent {
 							note = e.Provider.AccountShown(a.User) + " · via magpie"
 						}
 						out = append(out, Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context})
+							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)})
 					}
 					return append(out, groups...)
 				},

@@ -53,6 +53,11 @@ type Option struct {
 	// Context is the tokens the model takes, when known; the picker marks
 	// the large ones
 	Context int `json:"context,omitempty"`
+	// Whole is the window prompt and reply share, when models.dev gives one
+	// larger than Context, its input limit (catalog.WholeOf): GPT-5.4 and
+	// later hold 1,050,000, of which a prompt 922,000. The picker marks the
+	// model by it, as its vendor names it (plugins#2380)
+	Whole int `json:"whole,omitempty"`
 	// Takes, on an effort field's default (Value ""), is the level the
 	// agent takes for the model with none set (Codex: the catalog entry's
 	// default_reasoning_level), shown beside "default"

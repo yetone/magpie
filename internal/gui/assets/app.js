@@ -5603,12 +5603,16 @@ function tellTag(tell) {
 // contextTag: the small grey 1M by a model that holds a million tokens or
 // more (Cursor's names said it, and no longer do); the usual 128K–400K
 // aren't marked, as nearly every model has one of those; nor is a name
-// that says it itself ("GPT-5.5 Mini (1M)", kept to tell it from another)
-function contextTag(n, name) {
+// that says it itself ("GPT-5.5 Mini (1M)", kept to tell it from another).
+// o is the model or option: marked by its whole window when it has one,
+// else its context, so GPT-5.4 and later are marked by the 1,050,000
+// OpenAI names, not the 922,000 a prompt may take (plugins#2380)
+function contextTag(o, name) {
+  const n = o.whole || o.context;
   if (!(n >= 1e6) || /\b\d+M\b/.test(name || "")) return null;
   const m = n / 1e6;
   const tag = el("span", "badge ctx", (Number.isInteger(m) ? m : m.toFixed(1)) + "M");
-  tag.title = t("holds {n} tokens", { n: n.toLocaleString(intlLang()) });
+  tag.title = windowWords(n, o.context);
   return tag;
 }
 
@@ -5737,7 +5741,7 @@ function renderList() {
     if (o.free || o.zero || (pick.modelPicker && o.value && namedFree(o.value, o.label))) words.append(freeBadge(o.free, o.zero));
     const rate = rateTag(o.rate, o.rateWas);
     if (rate) words.append(rate);
-    const ctx = contextTag(o.context, o.label);
+    const ctx = contextTag(o, o.label);
     if (ctx) words.append(ctx);
     const speed = pick.modelPicker && speedTag(o);
     if (speed) words.append(speed);
@@ -11890,7 +11894,7 @@ function renderModels(p) {
       if (mt) c.append(mt);
       const load = loadTag(m.loadTo != null ? [m.load, m.loadTo] : m.load, m.loads);
       if (load) c.append(load);
-      const ctx = contextTag(m.context, m.name);
+      const ctx = contextTag(m, m.name);
       if (ctx) c.append(ctx);
       // the number Claude Desktop's menu says beside this model (#2578)
       if (m.desktop) {

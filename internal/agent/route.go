@@ -91,7 +91,7 @@ func sameOption(a, b Option) bool {
 	return a.Value == b.Value && a.Label == b.Label && a.Note == b.Note && a.Icon == b.Icon &&
 		slices.Equal(a.Icons, b.Icons) && a.Group == b.Group && a.GroupIcon == b.GroupIcon &&
 		a.Ref == b.Ref && a.Free == b.Free && a.Zero == b.Zero && a.Rate == b.Rate && a.RateWas == b.RateWas && a.Tag == b.Tag &&
-		a.Context == b.Context && a.Takes == b.Takes && a.Direct == b.Direct && a.Via == b.Via &&
+		a.Context == b.Context && a.Whole == b.Whole && a.Takes == b.Takes && a.Direct == b.Direct && a.Via == b.Via &&
 		a.Same == b.Same && a.Served == b.Served && a.Alias == b.Alias && a.FastFor == b.FastFor &&
 		a.Fast == b.Fast && a.OwnFast == b.OwnFast && a.UltraOK == b.UltraOK && a.Ultra == b.Ultra &&
 		a.own == b.own && a.sub == b.sub
@@ -167,7 +167,7 @@ func buildVia(agent, prefix string) []Option {
 			note = e.Provider.AccountShown(firstUser(*e.Provider)) + " · via magpie"
 		}
 		o := Option{Value: prefix + e.ID, Label: e.Name, Note: note,
-			Icon: e.Provider.Icon, Group: e.Provider.Name, Ref: e.ID, Free: e.Free, Rate: e.Rate, RateWas: e.RateWas, Tag: e.Tag, Context: e.Context, own: own[e.Provider.ID],
+			Icon: e.Provider.Icon, Group: e.Provider.Name, Ref: e.ID, Free: e.Free, Rate: e.Rate, RateWas: e.RateWas, Tag: e.Tag, Context: e.Context, Whole: wholeOf(e.ID, e.Context), own: own[e.Provider.ID],
 			sub: e.Provider.Account != nil && (e.Provider.Account.Agent != "claude" || agent == "claude")}
 		if !e.Free {
 			o.Zero = e.Provider.PricedFree(set, e.Model)
@@ -604,3 +604,14 @@ func gatewayV1() string { return gateway.URL() + "/v1" }
 // set for every model (settings.ContextCap) like every window that is known
 // (ul3140773077392 on X, #6259).
 func unknownWindow(n int) int { return settings.Shared().Capped(n) }
+
+// wholeOf is a picker option's Whole: the window prompt and reply share
+// that models.dev gives model ref beside an input limit of window, when it
+// is larger; 0 when models.dev pairs that window with none (most windows a
+// user types, a vendor's own list's).
+func wholeOf(ref string, window int) int {
+	if w := catalog.WholeOf(ref, window); w > window {
+		return w
+	}
+	return 0
+}

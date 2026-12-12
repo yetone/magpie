@@ -56,6 +56,7 @@ type modelJSON struct {
 	On         bool    `json:"on"`                  // exposed to agents
 	Best       bool    `json:"best,omitempty"`      // the newest of its family in the list: what Best in family serves (provider.NewestInFamily)
 	Context    int     `json:"context,omitempty"`   // the window agents are told: the user's, else Listed
+	Whole      int     `json:"whole,omitempty"`     // the window prompt and reply share, when models.dev gives one larger than Context, its input limit (catalog.WholeOf; plugins#2380): what the context badge says
 	Output     int     `json:"output,omitempty"`    // the reply limit agents are told: provider.ReplyLimit within Context (provider.OutputWithin)
 	Listed     int     `json:"listed,omitempty"`    // its window before the user's: its vendor's list's, else models.dev's; absent when Context
 	Max        int     `json:"max,omitempty"`       // the most its context may be set to, above Listed
@@ -1660,6 +1661,12 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		}
 		if j.Listed == j.Context {
 			j.Listed = 0
+		}
+		// GPT-5.4 and later: 922,000 of prompt (Context), 1,050,000 in all,
+		// as OpenAI names it; only a window models.dev gives as an input
+		// limit has one
+		if w := catalog.WholeOf(m.ID, j.Context); w > j.Context {
+			j.Whole = w
 		}
 		if j.ListedOutput == j.Output {
 			j.ListedOutput = 0

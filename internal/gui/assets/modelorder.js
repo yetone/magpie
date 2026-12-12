@@ -112,7 +112,8 @@ window.modelOrder = function (models, chips) {
     list,
     put(c, m) {
       // The compact badge marks large windows; every known window has a tip
-      if (m.context > 0) c.title = [c.title, t("holds {n} tokens", { n: m.context.toLocaleString(intlLang()) })].filter(Boolean).join("\n");
+      // (the whole window, and the prompt's share when smaller: plugins#2380)
+      if (m.context > 0) c.title = [c.title, windowWords(m.whole || m.context, m.context)].filter(Boolean).join("\n");
       const k = key(m);
       if (many && k !== last) chips.append(el("div", "mmaker", k === "\0" ? t(ROUTING_GROUPS) : k[0] === "\x01" ? k.slice(1) : k ? t(MAKERS[k]) : t("Other")));
       last = k;

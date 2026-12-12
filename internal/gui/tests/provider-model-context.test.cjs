@@ -1,4 +1,7 @@
-// #6635: the Providers model tooltip gives the window even below 1M
+// #6635: the Providers model tooltip gives the window even below 1M.
+// plugins#2380: a model whose whole window is larger than the prompt's
+// (GPT-5.4 on: 1,050,000, a prompt up to 922,000) is marked by the whole,
+// and its tooltips say both
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -10,13 +13,20 @@ const contexts = [128000, 200000, 256000, 300000, 960000, 1048576, 0];
 const relay = {
   id: "context-relay", name: "Context Relay", icon: "generic",
   chat: "https://relay.example/v1", responses: "", anthropic: "", catalog: "",
-  models: contexts.map((context) => ({ id: "model-" + context, name: "Window " + context, context, on: true })),
+  models: [
+    ...contexts.map((context) => ({ id: "model-" + context, name: "Window " + context, context, on: true })),
+    { id: "gpt-whole", name: "GPT Whole", context: 922000, whole: 1050000, on: true },
+  ],
   agents: [], fallback: [], headers: {}, key: { set: true, masked: "sk-…saved" }, keyList: [],
   balanceToken: { takes: false, set: false }, proxy: "",
 };
 const translations = {
   en: "holds {n} tokens", zh: "上下文 {n} tokens", "zh-TW": "上下文 {n} tokens",
   ja: "{n} トークンまで", de: "fasst {n} Token",
+};
+const wholeWords = {
+  en: "holds {n} tokens, a prompt up to {m}", zh: "上下文 {n} tokens，输入最多 {m}", "zh-TW": "上下文 {n} tokens，輸入最多 {m}",
+  ja: "{n} トークンまで（入力は {m} まで）", de: "fasst {n} Token, davon bis {m} Eingabe",
 };
 
 function serve(lang) {
@@ -58,6 +68,13 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
           else assert.ok(!title.includes(translations[lang].replace("{n}", "0")), "an unknown window is not shown as zero");
           assert.equal(await chip.locator(".badge.ctx").count(), context >= 1000000 ? 1 : 0);
         }
+        const whole = page.locator(".editor .mchip.pick", { has: page.locator("span", { hasText: /^GPT Whole$/ }) });
+        const said = wholeWords[lang].replace("{n}", (1050000).toLocaleString(lang)).replace("{m}", (922000).toLocaleString(lang));
+        assert.ok((await whole.getAttribute("title") || "").includes(said), "the chip's tooltip says the whole window and the prompt's");
+        const badge = whole.locator(".badge.ctx");
+        assert.equal(await badge.count(), 1, "marked by its whole window");
+        assert.equal(await badge.textContent(), "1.1M");
+        assert.equal(await badge.getAttribute("title"), said);
         assert.deepEqual(errors, []);
       });
     }
