@@ -147,6 +147,19 @@ func init() {
 		at := here(home)
 		return claudeRouted(at, filepath.Join(at.claudeDir(), "settings.json"))
 	}
+	// and the codex the Codex app and the editor extensions carry, which
+	// the backend's model list is asked for too: the app runs ahead of
+	// npm's latest, and lists models no release asks for yet
+	provider.CodexAppVersions = func() []string {
+		home, _ := homes()
+		var out []string
+		for _, r := range codexReaders(here(home)) {
+			if r.Kind != "cli" && r.Version != "" {
+				out = append(out, r.Version)
+			}
+		}
+		return out
+	}
 	provider.CodexHoldMatters = func() bool {
 		home, _ := homes()
 		a := codex(home)

@@ -149,12 +149,20 @@ var codexVersionCache struct {
 }
 
 // codexVersion is the client version the models list is asked for: the
-// newest of the Codex CLI installed, the one Codex CLI last asked with,
-// a Codex seen through the gateway, npm's latest (codexPublished) and
-// codexClientVersion. The list leaves out models newer than the client
-// asking, and Codex CLI's models_cache.json keeps the version it was written
-// with until Codex next asks — after an update that brought new models
-// (0.155 GPT-6 Luna and Sol), asking with it would leave them out.
+// newest of the Codex CLI installed, the codex the Codex app and the
+// editor extensions carry (CodexAppVersions), the one Codex CLI last
+// asked with, a Codex seen through the gateway, npm's latest
+// (codexPublished) and codexClientVersion. The list leaves out models
+// newer than the client asking, and Codex CLI's models_cache.json keeps
+// the version it was written with until Codex next asks — after an update
+// that brought new models (0.155 GPT-6 Luna and Sol), asking with it
+// would leave them out. The Codex app runs ahead of npm's latest: ChatGPT
+// 26.1209 carries codex 0.177.0-alpha.2.1 and asks as 0.177.0 (codex-rs
+// client_version_to_whole), and the backend lists GPT-6.3 Astra
+// (minimal_client_version 0.177.0) to it, while npm's latest was 0.176.1;
+// magpie asked as 0.176.1, and the list it named for the app had no
+// Astra until a turn through the gateway told it the app's version
+// (Fawsxie on X).
 func codexVersion() string {
 	codexVersionCache.Lock()
 	defer codexVersionCache.Unlock()
@@ -176,10 +184,20 @@ func codexVersion() string {
 			// again once it failed (#864: macOS's malware alert each time)
 			newer(codexCLIVersion(exe))
 		}
+		if CodexAppVersions != nil {
+			for _, c := range CodexAppVersions() {
+				newer(c)
+			}
+		}
 		codexVersionCache.v, codexVersionCache.at = v, time.Now()
 	}
 	return newerVersion(newerVersion(codexVersionCache.v, codexSeen.get()), codexPublished())
 }
+
+// CodexAppVersions are the versions of the codex the Codex app and the
+// editors' OpenAI extension carry on this machine ("0.177.0-alpha.2.1"),
+// set by agent; nil reads none.
+var CodexAppVersions func() []string
 
 // codexNpmLatest is the @openai/codex the npm registry in use names as
 // latest, the release its installs and `npm i -g @openai/codex` get: the

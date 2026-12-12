@@ -415,3 +415,22 @@ func TestExtensionCodexVersionRead(t *testing.T) {
 		t.Errorf("blocked %v, want only the one of unknown version", blocked)
 	}
 }
+
+// The backend's model list is asked for as the Codex app's own codex too
+// (Fawsxie on X): the app carries a codex ahead of npm's latest, 0.177.0
+// in ChatGPT 26.1209 while npm's latest was 0.176.1, and is listed GPT-6.3
+// Astra, which needs 0.177.0; a list magpie asked as an older Codex had
+// no Astra in the app's picker. A CLI's version is read by provider itself.
+func TestCodexListAskedAsTheAppsCodex(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	was := codexReaders
+	t.Cleanup(func() { codexReaders = was })
+	codexReaders = func(place) []CodexReader {
+		return []CodexReader{{Kind: "cli", Version: "0.170.0"}, {Kind: "app", Version: "0.177.0-alpha.2.1"}, {Kind: "ide"}}
+	}
+	provider.ForgetCodexClientsForTest()
+	t.Cleanup(provider.ForgetCodexClientsForTest)
+	if v := provider.CodexClientVersion(); v != "0.177.0" {
+		t.Errorf("the list is asked as Codex %s, not the app's 0.177.0", v)
+	}
+}
