@@ -248,3 +248,96 @@ func TestAdvisorDesktopAliasPassthrough(t *testing.T) {
 		advisorSaid(t, c.name, b, true)
 	}
 }
+
+// advisorTurnAt is a Claude Code turn with its advisor on, its system in
+// the blocks Claude Code sends (the billing line, the identity, the
+// prompt, each cached apart), asked at effort.
+func advisorTurnAt(model, advisor, effort string) string {
+	return `{"model":"` + model + `","max_tokens":32000,"stream":true,` +
+		`"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.325.382; cc_entrypoint=cli;"},` +
+		`{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude.","cache_control":{"type":"ephemeral"}},` +
+		`{"type":"text","text":"Today's date is 2026-12-12.","cache_control":{"type":"ephemeral"}}],` +
+		`"tools":[{"name":"Read","description":"Reads a file.","input_schema":{"type":"object"}},{"type":"advisor_20260301","name":"advisor","model":"` + advisor + `"}],` +
+		`"thinking":{"type":"adaptive"},"output_config":{"effort":"` + effort + `"},` +
+		`"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`
+}
+
+// A routing group was no model of any provider to the advisor: one named
+// by a group (auto/claude-opus-5-5, as Claude Code names its own model on
+// a found group) was run by magpie even when the group's Claude member was
+// on the provider the turn went to, so the turn went out rebuilt, its
+// system one block, rather than as Claude Code sent it, and its prompt
+// cache missed (kars on Discord). Anthropic runs it now, by the member's
+// own name; a group with no Claude member there is still run by magpie.
+// Whichever runs it, the prompt's start (tools, then system) is the same
+// at every effort.
+func TestAdvisorNamedByAGroup(t *testing.T) {
+	fresh(t)
+	u, url := newBillingUpstream(t)
+	for _, p := range []provider.Provider{
+		{ID: "relay", Name: "Relay", Key: "k", Anthropic: url, Models: []string{"claude-opus-5-5", "claude-sonnet-5-5"}},
+		{ID: "other", Name: "Other", Key: "k", Anthropic: url, Models: []string{"claude-opus-5-5"}},
+		{ID: "ds", Name: "DeepSeek", Key: "k", Anthropic: url, Models: []string{"deepseek-v4.1-flash"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []provider.Group{
+		{ID: "mine", Name: "Mine", Members: []string{"ds/deepseek-v4.1-flash", "relay/claude-opus-5-5", "other/claude-opus-5-5"}, Routing: provider.Ordered},
+		{ID: "elsewhere", Name: "Elsewhere", Members: []string{"other/claude-opus-5-5"}, Routing: provider.Ordered},
+		{ID: "vendor", Name: "Vendor", Members: []string{"relay/claude-sonnet-5-5", "ds/deepseek-v4.1-flash"}, Routing: provider.Ordered},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found := "group/" + provider.AutoGroupID("claude-opus-5-5")
+	if _, ms, ok := provider.FindGroup(found); !ok || len(ms) < 2 {
+		t.Fatalf("no found group for claude-opus-5-5: %v %v", ok, ms)
+	}
+	for _, c := range []struct {
+		name, model, advisor, want string // want "" = run by magpie
+	}{
+		{"a found group's lead and advisor", "auto/claude-opus-5-5", "auto/claude-opus-5-5", "claude-opus-5-5"},
+		{"a found group's advisor, 1M", "relay/claude-sonnet-5-5", "auto/claude-opus-5-5[1m]", "claude-opus-5-5"},
+		{"a found group's advisor at an effort", "relay/claude-sonnet-5-5", "auto/claude-opus-5-5:high", "claude-opus-5-5"},
+		{"a group's Claude member on the provider", "relay/claude-sonnet-5-5", "group/mine", "claude-opus-5-5"},
+		{"a group's first Claude member there", "relay/claude-opus-5-5", "group/vendor", "claude-sonnet-5-5"},
+		{"a group with no member on the provider", "relay/claude-sonnet-5-5", "group/elsewhere", ""},
+		{"a group's advisor for a vendor's model", "ds/deepseek-v4.1-flash", "group/mine", ""},
+	} {
+		var start string
+		for _, effort := range []string{"high", "low", "max"} {
+			claudeCodeSends(t, advisorTurnAt(c.model, c.advisor, effort))
+			b := u.last(t)
+			var native []string
+			own := false
+			for _, tl := range gjson.Get(b, "tools").Array() {
+				if strings.HasPrefix(tl.Get("type").String(), "advisor_") {
+					native = append(native, tl.Get("model").String())
+				}
+				own = own || tl.Get("name").String() == advisorTool && tl.Get("type").String() == ""
+			}
+			switch {
+			case c.want != "" && (len(native) != 1 || native[0] != c.want || own):
+				t.Errorf("%s (%s): advisor sent as %q (magpie's own %v), want Anthropic's for %q: %s", c.name, effort, native, own, c.want, b)
+			case c.want == "" && (len(native) != 0 || !own):
+				t.Errorf("%s (%s): advisor sent as %q (magpie's own %v), want magpie's: %s", c.name, effort, native, own, b)
+			}
+			if c.want != "" {
+				// as Claude Code sent it: the system in its own blocks,
+				// each mark where it put it
+				if sys := gjson.Get(b, "system").Raw; sys != gjson.Get(advisorTurnAt(c.model, c.advisor, effort), "system").Raw {
+					t.Errorf("%s (%s): system not as Claude Code sent it: %s", c.name, effort, sys)
+				}
+			}
+			s := gjson.Get(b, "tools").Raw + gjson.Get(b, "system").Raw
+			if start == "" {
+				start = s
+			} else if s != start {
+				t.Errorf("%s: the prompt's start changed with effort %s:\n%s\nwas\n%s", c.name, effort, s, start)
+			}
+		}
+	}
+}

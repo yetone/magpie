@@ -164,13 +164,17 @@ func advisorKeyModel(model string) string {
 
 // advisorModel is the name p's upstream knows the advisor model by, and
 // whether p can run it: one of p's models, by magpie's id, or a Claude
-// model's own id that names no provider.
+// model's own id that names no provider, or a routing group with a Claude
+// model of p's among its members (advisorInGroup).
 func advisorModel(p provider.Provider, model string, wires map[string]string) (string, bool) {
 	model = advisorNamed(nil, model)
 	if model == "" {
 		return "", false
 	}
-	if q, m, ok := provider.Resolve(model); ok && !provider.IsGroupRef(model) {
+	if provider.IsGroupRef(model) {
+		return advisorInGroup(p, model, wires)
+	}
+	if q, m, ok := provider.Resolve(model); ok {
 		if q.ID != p.ID {
 			return "", false
 		}
@@ -181,6 +185,30 @@ func advisorModel(p provider.Provider, model string, wires map[string]string) (s
 		return "", false
 	}
 	return model, anthropicModel.MatchString(model)
+}
+
+// advisorInGroup is the name p's upstream knows a routing group's advisor
+// by: the first of the group's members, in its own order, that is a
+// Claude model of p's. A group was no model of any provider here, so an
+// advisor named by one (auto/claude-opus-5-5, as Claude Code names its
+// own model on a found group) was never given to Anthropic, even on the
+// group's own Claude member: magpie ran it itself, the request went out
+// rebuilt rather than as Claude Code sent it, and its prompt cache missed
+// (kars on Discord). With no such member on p, magpie runs it as before.
+func advisorInGroup(p provider.Provider, group string, wires map[string]string) (string, bool) {
+	_, ms, ok := provider.FindGroup(group)
+	if !ok {
+		return "", false
+	}
+	for _, m := range ms {
+		if m.Provider.ID != p.ID {
+			continue
+		}
+		if name := provider.UpstreamNameIn(wires, p.ID, m.Model); anthropicModel.MatchString(name) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // advisorNote opens the instructions Claude Code puts in the conversation
