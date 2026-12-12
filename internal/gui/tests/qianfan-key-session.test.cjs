@@ -3,7 +3,9 @@
 // of two accounts in one provider, its one sign-in showing one account's
 // usage). In a Qianfan Token Plan Personal provider with more than one
 // key, a key's Change key box has an Advanced fold, shut until the key has
-// its own: the bookmarklet to drag, and a field for what it copied. Enter
+// its own: the provider's steps (open the console, drag the bookmarklet,
+// a chip, to the bookmarks bar, paste) and why, the drag starting with the
+// key's box left open, and a field for what it copied. Enter
 // (or Save) posts qianfan/{id}/session with the key's ref; a click on the
 // fold leaves the key's box open; nothing typed posts nothing. A key with
 // its own says it is signed in, never the cookie, and Remove posts
@@ -112,7 +114,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fold.locator("summary").click();
         await page.waitForFunction(() => document.querySelector("details.key-qianfan")?.open);
         assert.equal(await row.locator("input.key-value-in").count(), 1, "the key's box closed on a click on Advanced");
-        assert.equal(await fold.locator("a.bookmarklet").getAttribute("href"), "javascript:void 0");
+        assert.equal(await scrolled(page), sc, "opening the fold scrolled");
+        // the provider's own steps and why (enocxzlw on X: a bare link and a
+        // field, nothing a new user could follow, and the link not draggable)
+        const bm = fold.locator(".stepplan ol.steps a.bookmarklet");
+        assert.match(await bm.getAttribute("href"), /^javascript:/);
+        assert.equal(await bm.evaluate((a) => a.draggable), true);
+        const look = await bm.evaluate((a) => { const s = getComputedStyle(a); return [s.textDecorationLine, s.borderTopStyle, s.display]; });
+        assert.deepEqual(look, ["none", "solid", "inline-block"], "the bookmarklet isn't the provider's chip");
+        const words = await page.evaluate(() => [t("Sign in to the Baidu Cloud console in your browser ↗"), t("Drag "), t(" to the bookmarks bar (or "), t(" as a bookmark's URL), then click it on the signed-in page"), t("A key tells nothing of the plan's usage. Its month is told only to a sign-in on Baidu Cloud's console: bring yours here once and magpie keeps it, used for nothing else. If magpie can't use what the bookmarklet copied, paste the Cookie header of the console's request from your browser's developer tools.")]);
+        const said = (await fold.locator(".inner").textContent()).replace(/\s+/g, " ");
+        for (const s of words) assert(said.includes(s.trim().replace(/\s+/g, " ")), `the fold doesn't say ${JSON.stringify(s)}: ${said}`);
+        assert(!said.includes("StepFun"), `the Baidu steps name StepFun: ${said}`);
+        assert.equal(await fold.locator(".stepplan ol.steps > li").count(), 3);
+        // a drag of the bookmarklet starts, and the key's box stays open
+        await bm.evaluate((a) => { window.dragged = false; a.addEventListener("dragstart", () => { window.dragged = true; }); });
+        const at = await bm.boundingBox();
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await page.mouse.down();
+        // up, out of the fold, as toward a bookmarks bar: dropped on its
+        // field, the link would be typed into it
+        await page.mouse.move(at.x + at.width / 2 + 10, at.y - 20, { steps: 6 });
+        await page.mouse.move(at.x + at.width / 2 + 20, at.y - 60, { steps: 6 });
+        await page.mouse.up();
+        assert.equal(await page.evaluate(() => window.dragged), true, "the bookmarklet can't be dragged");
+        await page.waitForTimeout(150);
+        assert.equal(await row.locator("input.key-value-in").count(), 1, "the key's box closed under a drag of the bookmarklet");
+        // the steps can run past the window's foot (de at 420px): the wheel
+        // brings them, as it would for whoever reads them
+        await reach(page, fold);
+        const near = await scrolled(page);
         const paste = fold.getByLabel(w.paste, { exact: true });
         assert.equal(await paste.getAttribute("type"), "password");
         assert.equal(await paste.getAttribute("placeholder"), w.paste);
@@ -124,7 +155,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row.locator("input.key-value-in").count(), 1, "the key's box closed as the field took the focus");
         assert(!(await sideways(page)), "the fold scrolls the page sideways");
         await paste.fill("BDUSS=team");
-        assert.equal(await scrolled(page), sc, "opening the fold or typing in it scrolled");
+        assert.equal(await scrolled(page), near, "Save or typing in the fold scrolled");
         await paste.press("Enter");
         await posted(page, posts);
         assert.deepEqual(posts, [{ path: "/api/qianfan/baidu-qianfan/session", ref: "bbbbbbbbbb", text: "BDUSS=team" }]);
