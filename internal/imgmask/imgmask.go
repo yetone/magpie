@@ -343,20 +343,44 @@ func textOf(lines []Line) (string, []at) {
 // asTyped is a word as it would have been typed: a reader sees a hyphen
 // as a dash now and then (Windows' reads sk-proj- as sk—proj—), and a
 // reader of Chinese gives @ and : in their full-width forms, where the
-// rules find a key or an email by the ASCII ones.
+// rules find a key or an email by the ASCII ones. A reader also reads a
+// Latin letter as its Cyrillic or Greek look-alike now and then (Vision
+// read sk-proj-Da7aPr3f… with a Cyrillic а, #9954), and a key, email or
+// token with one such letter matches no rule; in a word that has ASCII
+// letters or digits too, so a word written in Russian or Greek is left as
+// read, each is taken as the Latin letter.
 func asTyped(s string) string {
-	if !strings.ContainsFunc(s, func(r rune) bool { return r >= 0x2010 }) {
+	if !strings.ContainsFunc(s, func(r rune) bool { return r >= 0x2010 || r >= 0x370 && r < 0x530 }) {
 		return s
 	}
+	latin := strings.ContainsFunc(s, func(r rune) bool { return r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r)) })
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r >= 0x2010 && r <= 0x2015, r == 0x2212, r == 0xfe58, r == 0xfe63:
 			return '-'
 		case r >= 0xff01 && r <= 0xff5e:
 			return r - 0xff01 + '!'
+		case latin:
+			if l, ok := lookAlike[r]; ok {
+				return l
+			}
 		}
 		return r
 	}, s)
+}
+
+// lookAlike is each Cyrillic and Greek letter drawn as a Latin one in
+// the fonts a screenshot is in, with that Latin letter.
+var lookAlike = map[rune]rune{
+	// Cyrillic
+	'а': 'a', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'һ': 'h', 'і': 'i', 'ј': 'j', 'ӏ': 'l',
+	'о': 'o', 'р': 'p', 'ԛ': 'q', 'ѕ': 's', 'у': 'y', 'ԝ': 'w', 'х': 'x',
+	'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'І': 'I', 'Ј': 'J', 'К': 'K',
+	'М': 'M', 'О': 'O', 'Р': 'P', 'Ѕ': 'S', 'Т': 'T', 'Х': 'X', 'У': 'Y', 'Ԛ': 'Q', 'Ԝ': 'W',
+	// Greek
+	'ο': 'o', 'ρ': 'p', 'ν': 'v', 'ι': 'i', 'α': 'a', 'κ': 'k', 'χ': 'x', 'υ': 'u',
+	'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M',
+	'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
 }
 
 // unspaced says r is of a script written without spaces between words.
