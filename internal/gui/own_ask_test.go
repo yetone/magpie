@@ -166,7 +166,7 @@ func TestOwnAskChatCutIsAskedAgain(t *testing.T) {
 	}
 	prev := served.Swap(gateway.New())
 	t.Cleanup(func() { served.Store(prev) })
-	got, err := completeAs(served.Load(), gateway.OwnAgent, context.Background(), "idx/m", "", "s", "u")
+	got, err := completeAs(served.Load(), gateway.OwnAgent, "", context.Background(), "idx/m", "", "s", "u")
 	if err != nil || got != "done" {
 		t.Fatalf("%q %v", got, err)
 	}

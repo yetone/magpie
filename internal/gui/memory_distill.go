@@ -131,11 +131,14 @@ const (
 )
 
 func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system, user string) (string, error) {
-	return completeAs(gw, memdistill.Agent, ctx, model, effort, system, user)
+	return completeAs(gw, memdistill.Agent, "", ctx, model, effort, system, user)
 }
 
 // completeAs is completeVia sent as agent: memdistill.Agent for memory's
-// work, gateway.OwnAgent for magpie's other own asks. It is asked in the
+// work, gateway.OwnAgent for magpie's other own asks. ua, when given, is
+// the User-Agent the ask goes with, which names what it is for on its
+// row (gateway.TranslateAgent, gateway.GroupDraftAgent): an own ask with
+// none was a bare "magpie" row (Mikael on Discord). It is asked in the
 // API the model's provider is asked it on (gateway.AskProtocol), as an
 // agent speaking that API asks it: before, every ask was Anthropic's
 // Messages, which the gateway translated for a Chat or Responses
@@ -151,7 +154,7 @@ func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system,
 // A reply cut with nothing said at a picked level, or one that took
 // longer than sideWait, is asked once more with thinking off, at
 // distillReplyLimit and temperature 0, where the model can go without.
-func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, effort, system, user string) (string, error) {
+func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model, effort, system, user string) (string, error) {
 	if gw == nil {
 		return "", errors.New("the gateway isn't served by this magpie")
 	}
@@ -183,7 +186,7 @@ func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, ef
 				return "", err
 			}
 		}
-		rec, timedOut, err := sendAsk(gw, agent, ctx, proto, path, body)
+		rec, timedOut, err := sendAsk(gw, agent, ua, ctx, proto, path, body)
 		if err != nil {
 			return "", err
 		}
@@ -234,7 +237,7 @@ func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, ef
 // sendAsk sends a side call's body through gw as agent, waiting sideWait
 // for the vendor (gateway.SideDeadline): timedOut when that ran out, not
 // ctx.
-func sendAsk(gw *gateway.Server, agent string, ctx context.Context, proto provider.Protocol, path string, body []byte) (*httptest.ResponseRecorder, bool, error) {
+func sendAsk(gw *gateway.Server, agent, ua string, ctx context.Context, proto provider.Protocol, path string, body []byte) (*httptest.ResponseRecorder, bool, error) {
 	wctx, cancel := gateway.SideDeadline(ctx, agent+" request", sideWait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(wctx, "POST", gateway.URL()+path, strings.NewReader(string(body)))
@@ -243,6 +246,9 @@ func sendAsk(gw *gateway.Server, agent string, ctx context.Context, proto provid
 	}
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Content-Type", "application/json")
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
 	if proto == provider.Anthropic {
 		req.Header.Set("anthropic-version", "2023-06-01")
 		req.Header.Set("x-api-key", gateway.TokenFor(agent))

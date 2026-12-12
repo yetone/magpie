@@ -2645,6 +2645,12 @@ func callKind(h http.Header) string {
 	if v == "" && h.Get("User-Agent") == ReviewAgent {
 		v = usage.KindGroupReview
 	}
+	if v == "" && h.Get("User-Agent") == TranslateAgent {
+		v = usage.KindTranslate // the listings' translation (internal/gui)
+	}
+	if v == "" && h.Get("User-Agent") == GroupDraftAgent {
+		v = usage.KindGroupDraft // a routing group drafted (internal/gui)
+	}
 	if v == "" && h.Get("x-openai-codex-luna-reserve") != "" {
 		v = "luna_reserve"
 	}

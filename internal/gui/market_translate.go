@@ -23,7 +23,7 @@ func translateAbout(ctx context.Context, system, user string) (string, error) {
 	if m == "" {
 		return "", library.ErrNoModel
 	}
-	return completeAs(served.Load(), gateway.OwnAgent, ctx, m, "", system, user)
+	return completeAs(served.Load(), gateway.OwnAgent, gateway.TranslateAgent, ctx, m, "", system, user)
 }
 
 // translateModel is the model the market's descriptions are translated
