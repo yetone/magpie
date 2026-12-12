@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // copilotTemperatureRefusal is the reporter's error, word for word
@@ -30,7 +33,10 @@ func TestRefusedSamplingNamesTheField(t *testing.T) {
 		{"openai-coded", `{"error":{"message":"Unsupported parameter: 'temperature' is not supported with this model.","type":"invalid_request_error","param":"temperature","code":"unsupported_parameter"}}`, 400, request, []string{"temperature"}},
 		{"top-p", `{"error":{"message":"Unsupported parameter: 'top_p' is not supported with this model."}}`, 400, request, []string{"top_p"}},
 		// a value's refusal names the field but takes it: it goes back as it came
-		{"value", `{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.","type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}`, 400, request, nil},
+		{"value", `{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model.","type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}`, 400, request, nil},
+		// unless the default is the one value it takes: without the
+		// field the model runs at it (#7867)
+		{"only-default", `{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.","type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}`, 400, request, []string{"temperature"}},
 		{"not-sent", copilotTemperatureRefusal, 400, []byte(`{"model":"gpt-5-mini"}`), nil},
 		{"rate-limit", copilotTemperatureRefusal, 429, request, nil},
 		{"optional-field", `{"error":{"message":"Unsupported parameter: 'store' is not supported with this model."}}`, 400, request, nil},
@@ -54,10 +60,12 @@ func TestRefusedSamplingNamesTheField(t *testing.T) {
 // and the model the pick named is sent none from then on, whichever API
 // the client speaks: relayed on Chat or Responses, or translated from
 // Claude's. Another model of Copilot's, its Claude, which takes
-// temperature, keeps it.
+// temperature, keeps it. The model can turn reasoning off (none), so a
+// turn naming no effort isn't known to reason and goes as asked until the
+// refusal (openAIReasoningSampling).
 func TestCopilotAutoTemperatureRefused(t *testing.T) {
 	const models = `{"data":[
-	  {"id":"gpt-5-mini","name":"GPT-5 mini","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/chat/completions","/responses"],"capabilities":{"type":"chat"}},
+	  {"id":"gpt-5-mini","name":"GPT-5 mini","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/chat/completions","/responses"],"capabilities":{"type":"chat","supports":{"reasoning_effort":["none","low","medium","high"]}}},
 	  {"id":"claude-sonnet-4.5","name":"Claude Sonnet 4.5","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/chat/completions"],"capabilities":{"type":"chat"}}]}`
 	for _, tt := range []struct {
 		name, path, body string
@@ -110,6 +118,14 @@ func TestCopilotAutoTemperatureRefused(t *testing.T) {
 					`data: {"id":"c1","model":"`+model+`","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":3}}`,
 					`data: [DONE]`))
 			})
+			// the list read, as it is once magpie has run: gpt-5-mini can
+			// turn reasoning off, so a turn naming no effort isn't known
+			// to reason and goes as asked until it is turned away
+			if p, err := provider.Find("copilot"); err != nil {
+				t.Fatal(err)
+			} else if _, err := p.Fetch(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 			s := New()
 			ask := func(path, body string) (int, string) {
 				rec := httptest.NewRecorder()

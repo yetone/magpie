@@ -1,0 +1,143 @@
+package gateway
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// openAIReasoningSampling is body without temperature and top_p when it
+// goes to a reasoning model of OpenAI's, on a server OpenAI's rules run,
+// at a reasoning effort other than none. OpenAI's reasoning models (o1 and
+// later, GPT-5 and later) take sampling only with reasoning off, at effort
+// none, and answer anything else with a 400 that fails the whole request:
+// "Unsupported value: 'temperature' does not support 0.1 with this model.
+// Only the default (1) value is supported." (#7867, an OpenAI key in a
+// routing group, gpt-6-luna and gpt-6.1-terra at reasoning_effort medium),
+// or on Copilot "Unsupported parameter: 'temperature' is not supported
+// with this model." (#6388, gpt-6-luna from a Messages client).
+//
+// Fitted on the body as it goes out (forwardOnce), after the user's own
+// fields, so every route to it is alike: relayed on Chat or Responses,
+// translated from another API, and a routing group's member, whose
+// request the group builds before it knows which member serves it.
+//
+// The servers are OpenAI's own API with a key, Azure OpenAI and a Copilot
+// account; the ChatGPT backend's account drops sampling already
+// (codex_request.go). A relay, OpenRouter or a plugin keeps what the
+// client sent: their rules are theirs, and a refusal there is read as it
+// comes (refusedSampling). Effort none keeps it, as OpenAI takes it then.
+// No effort at all keeps it for a model that has a none level, whose
+// default OpenAI doesn't say (GPT-5.1's is none), and the refusal, if
+// one comes, is asked again without and remembered for turns at the
+// model's default (samplingClass); a model with no none level always
+// reasons, and goes without.
+func openAIReasoningSampling(p provider.Provider, to provider.Protocol, body []byte) []byte {
+	if to != provider.Chat && to != provider.Responses {
+		return body
+	}
+	if !topGet(body, "temperature").Exists() && !topGet(body, "top_p").Exists() {
+		return body
+	}
+	if !openAIRules(p, to) {
+		return body
+	}
+	model := modelOf(body)
+	if !openAIReasoningModel(model) {
+		return body
+	}
+	switch e := bodyEffort(to, body); {
+	case strings.EqualFold(e, "none"):
+		return body
+	case e == "" && slices.Contains(p.Known(model), "none"):
+		return body
+	}
+	return withoutFields(body, "temperature", "top_p")
+}
+
+// openAIRules is whether p's server is one whose sampling rules are
+// OpenAI's: its API with a key (not a relay), Azure OpenAI, or a Copilot
+// account, which serves OpenAI's models under their own names.
+func openAIRules(p provider.Provider, to provider.Protocol) bool {
+	if copilotAccount(p) {
+		return true
+	}
+	if p.Account != nil {
+		return false // a plugin, or another subscription
+	}
+	return p.IsAzure() || provider.OpenAIHost(provider.HostOf(p.Base(to)))
+}
+
+// openAIReasoningName is an OpenAI reasoning model's id: o1, o3, o4-mini
+// and the like, and gpt-5 and later (gpt-5-mini, gpt-5.1, gpt-6-luna,
+// gpt-6.1-terra, gpt-10…).
+var openAIReasoningName = lazyre.New(`^(?:o[1-9]\d*(?:-|$)|gpt-(?:[5-9]|[1-9]\d+)(?:[.-]|$))`)
+
+// openAIReasoningModel is whether model is one of OpenAI's reasoning
+// models by its id. A chat variant (gpt-5-chat-latest) doesn't reason and
+// keeps its sampling.
+func openAIReasoningModel(model string) bool {
+	m := strings.ToLower(model)
+	return openAIReasoningName.MatchString(m) && !strings.Contains(m, "-chat")
+}
+
+// withReasoningSampling is refused, the sampling fields a refusal named,
+// with the other ones body carries when it went to an OpenAI reasoning
+// model where OpenAI's rules run: such a model takes neither temperature
+// nor top_p while it reasons, and Copilot names one field a refusal, so a
+// request carrying both was asked again with the other and turned away a
+// second time, the client given the 400 (#6388).
+func withReasoningSampling(p provider.Provider, to provider.Protocol, body []byte, refused []string) []string {
+	if len(refused) == 0 || !openAIRules(p, to) || !openAIReasoningModel(modelOf(body)) {
+		return refused
+	}
+	for _, f := range []string{"temperature", "top_p"} {
+		if !slices.Contains(refused, f) && topGet(body, f).Exists() {
+			refused = append(refused, f)
+		}
+	}
+	return refused
+}
+
+// onlyDefaultSampling is a vendor taking a sampling field at its default
+// value alone, in OpenAI's words: "Unsupported value: 'temperature' does
+// not support 0.1 with this model. Only the default (1) value is
+// supported." (#7867). Leaving the field out asks for that default, so
+// this is the field's refusal, unlike a value out of a range the model
+// takes ("'1.5' is not supported for 'temperature'", #9114), which goes
+// back to the client as it came. The quotes may come escaped, in a
+// relay's prose around the vendor's JSON.
+var onlyDefaultSampling = lazyre.New(`(?i)\\?['"\x60](temperature|top_p)\\?['"\x60]\s+does not support\b.{0,120}?\bonly the default\b`)
+
+// onlyDefaultRefused lists the sampling fields body carries that msg
+// says the model takes at their default alone.
+func onlyDefaultRefused(status int, msg, body []byte) []string {
+	if !badRequest(status) {
+		return nil
+	}
+	var out []string
+	for _, m := range onlyDefaultSampling.FindAllSubmatch(msg, -1) {
+		f := strings.ToLower(string(m[1]))
+		if !slices.Contains(out, f) && topGet(body, f).Exists() {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// samplingClass is the reasoning a turn asked for, as a sampling field's
+// refusal is remembered under it (samplingFieldRefused): "none" with
+// reasoning off, "default" with no effort named, and "on" at any level.
+// OpenAI's reasoning models take temperature at none alone, so a refusal
+// at medium says nothing of a turn at none (#7867).
+func samplingClass(effort string) string {
+	switch e := strings.ToLower(strings.TrimSpace(effort)); e {
+	case "none":
+		return "none"
+	case "":
+		return "default"
+	}
+	return "on"
+}

@@ -8389,6 +8389,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// StepFun's step-5 asked for its reasoning where Chat clients
 		// read it, unless the client or the user's fields chose (#8408)
 		body = p.WithStepFunReasoningFormat(extra, to)
+		// an OpenAI reasoning model's sampling, which it takes at effort
+		// none alone, left out where OpenAI's rules run
+		// (reasoning_sampling.go, #6388, #7867)
+		body = openAIReasoningSampling(p, to, body)
 		// Ark's Flex tier, which the provider is set to, where the body
 		// names no tier of its own (ark_flex.go)
 		body = s.withArkFlex(ctx, p, to, path, body)
@@ -9291,8 +9295,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		body = s.withoutRefused(p.ID, proto, body)
 	}
 	// a sampling parameter the model turned away by name before, on any
-	// API (samplingFields)
-	if drop := s.samplingTurnedAway(p.ID, model); len(drop) > 0 {
+	// API, at this turn's reasoning (samplingFields)
+	if drop := s.samplingTurnedAway(p.ID, model, samplingClass(bodyEffort(proto, body))); len(drop) > 0 {
 		body = withoutFields(body, drop...)
 	}
 	// a member of Codex's passthrough the upstream turned away before
@@ -9639,7 +9643,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		fs := refusedOptional(res.StatusCode, b, body)
 		// and a sampling parameter the model turned away by name (Copilot's
 		// Auto pick, plugins#2053), remembered for the model alone
-		ss := refusedSampling(res.StatusCode, b, body)
+		ss := withReasoningSampling(p, proto, body, refusedSampling(res.StatusCode, b, body))
 		fs = append(fs, ss...)
 		// and an earlier turn's thinking sent back inside messages, which
 		// DeepSeek and Kimi want and a stricter vendor turns away (#494)
@@ -9809,7 +9813,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 		for _, f := range fs {
 			if slices.Contains(ss, f) {
-				f = samplingFieldRefused(f, model)
+				f = samplingFieldRefused(f, model, samplingClass(bodyEffort(proto, body)))
 			}
 			refused = append(refused, f)
 		}
@@ -11009,7 +11013,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		} else if req.Format != nil && to != provider.Anthropic && !s.fits(p.ID, schemaRefused(model), to) {
 			req = req.asObject()
 		}
-		if drop := s.samplingTurnedAway(p.ID, model); len(drop) > 0 && (req.Temp != nil || req.TopP != nil) {
+		if drop := s.samplingTurnedAway(p.ID, model, samplingClass(req.Effort)); len(drop) > 0 && (req.Temp != nil || req.TopP != nil) {
 			// a sampling parameter the model turned away by name before
 			// (samplingFields)
 			r := *req
@@ -11352,13 +11356,13 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			req = &r
 			continue
 		}
-		if ss := refusedSampling(res.StatusCode, b, body); len(ss) > 0 {
+		if ss := withReasoningSampling(p, to, body, refusedSampling(res.StatusCode, b, body)); len(ss) > 0 {
 			// a sampling parameter the model turns away by name (Copilot's
 			// Auto pick, plugins#2053): asked again without it, and so
 			// from then on for this model alone (samplingFields)
 			log.Printf("gateway: %s turned away %s for %s (%d); sent without it from now on", p.ID, strings.Join(ss, ", "), model, res.StatusCode)
 			for _, f := range ss {
-				s.markUnfit(p.ID, samplingFieldRefused(f, model), to)
+				s.markUnfit(p.ID, samplingFieldRefused(f, model, samplingClass(req.Effort)), to)
 			}
 			continue
 		}
@@ -11931,24 +11935,35 @@ var samplingFields = []string{"temperature", "top_p"}
 
 // refusedSampling lists the sampling fields an upstream turned body away
 // for as unsupported, read as refusedOptional reads the optional ones: a
-// value's refusal ("Unsupported value: 'temperature' does not support 0")
-// is not one.
+// value's refusal ("'1.5' is not supported for 'temperature'", #9114) is
+// not one. A field the model takes at its default value alone ("Only the
+// default (1) value is supported", #7867) is: without it the model runs
+// at that default (onlyDefaultRefused).
 func refusedSampling(status int, msg, body []byte) []string {
-	return refusedFields(status, msg, body, samplingFields)
+	out := refusedFields(status, msg, body, samplingFields)
+	for _, f := range onlyDefaultRefused(status, msg, body) {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // samplingFieldRefused is the name a model's refusal of a sampling field
-// is remembered under in unfit.
-func samplingFieldRefused(field, model string) string { return "sampling " + field + "\x00" + model }
+// is remembered under in unfit, at the reasoning the turn asked for
+// (samplingClass): OpenAI's reasoning models take it at effort none.
+func samplingFieldRefused(field, model, class string) string {
+	return "sampling " + field + "\x00" + model + "\x00" + class
+}
 
 // samplingTurnedAway lists the sampling fields model turned away on the
-// provider before, on whichever API: the field is the model's, not the
-// API's.
-func (s *Server) samplingTurnedAway(providerID, model string) []string {
+// provider before, on whichever API, at a turn of class's reasoning: the
+// field is the model's, not the API's.
+func (s *Server) samplingTurnedAway(providerID, model, class string) []string {
 	var out []string
 	for _, f := range samplingFields {
 		for _, proto := range []provider.Protocol{provider.Chat, provider.Responses, provider.Anthropic} {
-			if !s.fits(providerID, samplingFieldRefused(f, model), proto) {
+			if !s.fits(providerID, samplingFieldRefused(f, model, class), proto) {
 				out = append(out, f)
 				break
 			}
