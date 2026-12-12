@@ -1178,6 +1178,21 @@ func CacheListings() map[string]CacheListing {
 	return out
 }
 
+// CacheVersion is the Codex version models_cache.json's list was asked
+// for (its client_version): the backend lists a model only to a client
+// new enough for it, so a list asked for an older one may lack a model
+// the account has. "" when the file can't be read or says none.
+func CacheVersion() string {
+	v, _ := filememo.Read("codex cache version", catalog.CodexModelsCache(), func(b []byte) (string, error) {
+		var c struct {
+			ClientVersion string `json:"client_version"`
+		}
+		err := json.Unmarshal(b, &c)
+		return c.ClientVersion, err
+	})
+	return v
+}
+
 func parseListings(b []byte) (map[string]CacheListing, error) {
 	var cache struct {
 		ETag string `json:"etag"`

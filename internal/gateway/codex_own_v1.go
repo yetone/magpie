@@ -77,6 +77,13 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 		return nil, ""
 	}
 	if !codexOwnModel(model) {
+		// one of OpenAI's that the sign-in's plan has not: said so, not
+		// put on the sign-in to be refused (codexOwnModel)
+		if openAIListed(model) && codexSignInLacks(model) {
+			return nil, fmt.Sprintf("%q is not one of the models ChatGPT lists for the account Codex is signed in to, and no ChatGPT account in magpie serves it. "+
+				"This Codex thread was started while magpie was Codex's model provider, so it is still sent to magpie, which puts Codex's own models on Codex's own sign-in. "+
+				"Pick a model that account's plan has, or add a ChatGPT account whose plan has %q in magpie (Providers)", model, model)
+		}
 		return nil, ""
 	}
 	tok, acct, err := codexSignInToken()
@@ -110,8 +117,9 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 // codexOwnModel: model is one of Codex's own, as the ChatGPT backend last
 // listed it to Codex (models_cache.json, magpie's entries left out) or to
 // the Codex app (the list magpie asked for it at the app's own codex
-// version, CodexDesktopCatalog), or as the catalog has it for OpenAI. A
-// model newer than the codex that last wrote models_cache.json, and than
+// version, CodexDesktopCatalog), or as the catalog has it for OpenAI
+// unless a list of the sign-in's lacks it (codexSignInLacks). A model
+// newer than the codex that last wrote models_cache.json, and than
 // models.dev, is in the app's list alone (Woopy on Discord: GPT-6.3 Astra
 // picked in the Codex app, sent bare to magpie's /v1 on a thread started
 // while magpie was Codex's provider, met "magpie knows no model"). One a
@@ -124,12 +132,44 @@ func codexOwnModel(model string) bool {
 	if codexDeskLists(model) {
 		return true
 	}
+	// the catalog's OpenAI models stand in for Codex's own only while no
+	// list of its sign-in's says which it has: one asked at the codex
+	// version magpie asks as now that lacks the model says the sign-in's
+	// plan has no such model. Woopy on Discord: Codex signed in on Plus,
+	// whose list has no GPT-6.3 Astra, which models.dev lists; the bare
+	// gpt-6.3-astra went on that sign-in and the backend answered 400
+	// "The 'gpt-6.3-astra' model is not supported when using Codex with a
+	// ChatGPT account".
+	return !codexSignInLacks(model) && openAIListed(model)
+}
+
+// openAIListed: the catalog has model among OpenAI's.
+func openAIListed(model string) bool {
 	for _, m := range catalog.Provider("openai") {
 		if m.ID == model {
 			return true
 		}
 	}
 	return false
+}
+
+// codexSignInLacks: a list the ChatGPT backend gave Codex's own sign-in,
+// asked at the codex version magpie asks as now, is at hand and lacks
+// model: the app's (CodexDesktopCatalog), asked for the sign-in Codex is
+// on now, or Codex's models cache.
+func codexSignInLacks(model string) bool {
+	now := codexDeskVersion()
+	if v := codexcat.CacheVersion(); v != "" && !codexDeskBehind(v, now) {
+		if ls := codexcat.CacheListings(); len(ls) > 0 {
+			if _, ok := ls[model]; !ok {
+				return true
+			}
+		}
+	}
+	who := codexDeskWho()
+	codexDesk.Lock()
+	defer codexDesk.Unlock()
+	return len(codexDesk.slugs) > 0 && codexDesk.who == who && !codexDeskBehind(codexDesk.ver, now) && !codexDesk.slugs[model]
 }
 
 // codexSideSet: a side call of this kind has a setting naming where it
