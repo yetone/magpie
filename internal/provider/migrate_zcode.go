@@ -20,7 +20,7 @@ import (
 func init() {
 	movers["zcode"] = &mover{
 		pkg:    "@magpie-community/opencode-zcode-auth",
-		min:    "0.1.77", // 0.1.77: a key whose secret BigModel won't copy (403 「请求地址不允许访问」) is served by its project access token, as ZCode 4.0 does, and a key made is made for the coding plan (usageScene 1) (Eliot on Discord); the reasons for earlier mins are in this line's git history
+		min:    "0.1.84", // 0.1.84: ZCode 4.x's China sign-in takes its linked BigModel account (user_info keeps Z.ai's user_id), and 0.1.83: a key whose secret copy BigModel no longer has (404 「接口不存在」) is served by its project access token, as ZCode 4.0 does for every key (caowuli on Discord); the reasons for earlier mins are in this line's git history
 		agents: []string{"zcode"},
 		out: func() ([]Moving, error) {
 			var out []Moving
