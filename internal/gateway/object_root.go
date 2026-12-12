@@ -47,21 +47,24 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 	if (proto != provider.Chat && proto != provider.Responses && proto != provider.Anthropic) || !bodyHas(body, `Of"`) {
 		return body, false
 	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var m map[string]any
-	if dec.Decode(&m) != nil || m == nil {
-		return body, false
-	}
-	tools, _ := m["tools"].([]any)
-	if !foldTools(proto, tools) {
-		return body, false
-	}
-	out, err := marshalPlain(m)
-	if err != nil {
-		return body, false
-	}
-	return out, true
+	changed := false
+	// only the tools are read and written again: the conversation beside
+	// them, most of a long request, goes as it came
+	out := rewriteTopMember(body, "tools", func(raw []byte) ([]byte, bool) {
+		if !bytes.Contains(raw, []byte(`Of"`)) {
+			return nil, false
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var tools []any
+		if dec.Decode(&tools) != nil || !foldTools(proto, tools) {
+			return nil, false
+		}
+		b, err := marshalPlain(tools)
+		changed = err == nil
+		return b, changed
+	})
+	return out, changed
 }
 
 // foldTools folds the parameters of the function tools among tools, a

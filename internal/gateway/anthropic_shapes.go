@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -340,24 +341,27 @@ func withoutForeignDisplay(body []byte) []byte {
 // thinking still shown; "updates", or any other, left out, as Claude Code
 // itself sends it again.
 func withDisplay(body []byte, all bool) []byte {
-	var v struct {
-		Thinking map[string]any `json:"thinking"`
-	}
-	if json.Unmarshal(body, &v) != nil || v.Thinking == nil {
-		return body
-	}
-	d, _ := v.Thinking["display"].(string)
-	switch {
-	case all:
-		delete(v.Thinking, "display")
-	case knownDisplay(d):
-		return body
-	case d == "highlights":
-		v.Thinking["display"] = "summarized"
-	default:
-		delete(v.Thinking, "display")
-	}
-	return withFields(body, map[string]any{"thinking": v.Thinking})
+	return rewriteTopMember(body, "thinking", func(raw []byte) ([]byte, bool) {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var t map[string]any
+		if dec.Decode(&t) != nil || t == nil {
+			return nil, false
+		}
+		d, _ := t["display"].(string)
+		switch {
+		case all:
+			delete(t, "display")
+		case knownDisplay(d):
+			return nil, false
+		case d == "highlights":
+			t["display"] = "summarized"
+		default:
+			delete(t, "display")
+		}
+		out, err := marshalPlain(t)
+		return out, err == nil
+	})
 }
 
 // hasTurnEffort is a request with an output_config on one of its messages.

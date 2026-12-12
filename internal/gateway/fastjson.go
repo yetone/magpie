@@ -1543,6 +1543,59 @@ func withoutTopMember(body []byte, key string) []byte {
 	return append(out, body[start+len(raw):]...)
 }
 
+// rewriteTopMember is body with the value of its top-level member key
+// given by f, from the value body has (the last one when body names key twice,
+// as a decoder reads it), every other byte as it came: a request with a
+// 400 KB conversation isn't decoded and written again whole for one small
+// member. A body that isn't a valid JSON object, has no such member, or
+// one f leaves as it is (false), is returned as it is.
+func rewriteTopMember(body []byte, key string, f func(old []byte) ([]byte, bool)) []byte {
+	var members []memberSpan
+	if len(body) >= validMemoMin {
+		var valid bool
+		if valid, members = longBody(body); !valid {
+			return body
+		}
+	} else if !jsonCheck(body) {
+		return body
+	}
+	start := skipJSONSpace(body, 0)
+	raw := trimJSON(body)
+	if raw[0] != '{' {
+		return body
+	}
+	if members == nil {
+		eachMemberAt(raw, func(k0, k1, v0, v1 int) bool {
+			members = append(members, memberSpan{k0, k1, v0, v1})
+			return true
+		})
+	}
+	last := -1
+	for i, m := range members {
+		if keyIs(raw[m.k0:m.k1], key) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return body
+	}
+	val, ok := f(raw[members[last].v0:members[last].v1:members[last].v1])
+	if !ok {
+		return body
+	}
+	out := make([]byte, 0, len(body)+len(val))
+	out = append(out, body[:start]...)
+	at := 0
+	for _, m := range members {
+		if keyIs(raw[m.k0:m.k1], key) {
+			out = append(append(out, raw[at:m.v0]...), val...)
+			at = m.v1
+		}
+	}
+	out = append(out, raw[at:]...)
+	return append(out, body[start+len(raw):]...)
+}
+
 // memberOf is topMember of obj, a valid JSON object.
 func memberOf(obj []byte, key string) (val []byte, found bool) {
 	eachMember(obj, func(k, v []byte) bool {
