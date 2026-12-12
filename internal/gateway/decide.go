@@ -944,6 +944,13 @@ func requestEffort(proto provider.Protocol, body []byte) string {
 // relay may keep when it drops the request's own) is asked at the last
 // of them.
 func outputConfigEffort(body []byte) string {
+	// a body with no member of that name, in any case, names none: an
+	// agent that asks no thinking and no effort (most of those on
+	// Anthropic's protocol but Claude Code) had its whole conversation
+	// decoded for it, for each of the two or three readers of the effort
+	if !hasNameFold(body, "output_config") {
+		return ""
+	}
 	var v struct {
 		OutputConfig struct {
 			Effort string `json:"effort"`
@@ -968,6 +975,53 @@ func outputConfigEffort(body []byte) string {
 		}
 	}
 	return ""
+}
+
+// hasNameFold is whether body holds name, ASCII letters matched without
+// case, as the decoder matches a member's name to a field. For a name
+// with no k or s, whose Unicode folds (K, ſ) are other letters, that is
+// every spelling the decoder takes but one escaped (\u0075 for u), which
+// no client writes.
+func hasNameFold(body []byte, name string) bool {
+	// name's first byte that isn't a letter (output_config's _), found
+	// fast, and the bytes around it compared: bytes.Contains of the name
+	// alone took longer, stopping at each o of the conversation
+	at := strings.IndexFunc(name, func(r rune) bool { return r|0x20 < 'a' || r|0x20 > 'z' })
+	if at < 0 {
+		for i := 0; i+len(name) <= len(body); i++ {
+			if asciiFold(body[i:i+len(name)], name) {
+				return true
+			}
+		}
+		return false
+	}
+	c := name[at]
+	for i := at; i < len(body); {
+		j := bytes.IndexByte(body[i:], c)
+		if j < 0 {
+			return false
+		}
+		i += j
+		if s := i - at; s >= 0 && s+len(name) <= len(body) && asciiFold(body[s:s+len(name)], name) {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+// asciiFold is whether b is s with ASCII letters matched without case.
+func asciiFold(b []byte, s string) bool {
+	for i := range len(s) {
+		x, y := b[i], s[i]
+		if x == y {
+			continue
+		}
+		if x|0x20 != y|0x20 || x|0x20 < 'a' || x|0x20 > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // sentEffort is the reasoning a request goes to model at: what it asks
