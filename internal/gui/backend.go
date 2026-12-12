@@ -74,6 +74,9 @@ func startBackend() (gw *gateway.Server) {
 	// the compactions magpie made in Codex's threads written as Codex's
 	// own, so a thread goes on when Codex talks to OpenAI itself
 	go agent.KeepCodexRolloutsPortable(backendCtx)
+	// the Antigravity app on Windows, switched into WSL mode, finds the
+	// distro's config.json on magpie as its own row is (Windows only)
+	go agent.KeepAntigravityWSLFollowed(backendCtx)
 	// memory kept here as the app keeps it, magpie web's and magpie serve
 	// --web's backend too (#7399): read from conversations by the one
 	// serving the gateway

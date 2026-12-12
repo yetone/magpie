@@ -43,6 +43,8 @@ var Vars = []string{
 	"GEMINI_CLI_HOME",
 	// Antigravity's gateway, which wins over its settings.json
 	"AGY_LLM_GATEWAY_URL",
+	// the WSL distro the Antigravity app runs its language server in
+	"ANTIGRAVITY_WSL_DISTRO",
 	// Cline: its folder, its data, its sessions and its MCP settings file
 	"CLINE_DIR", "CLINE_DATA_DIR", "CLINE_SESSION_DATA_DIR", "CLINE_MCP_SETTINGS_PATH", "CLINE_GLOBAL_SETTINGS_PATH",
 	// Pi and its forks (OmO, Senpi), whose profile and config are apart
@@ -202,7 +204,7 @@ var Vars = []string{
 var NotPaths = map[string]bool{
 	"PI_PROFILE": true, "OMP_PROFILE": true,
 	"WINDSURF_API_SERVER_URL": true, "ZCODE_CREDENTIAL_SECRET": true,
-	"AGY_LLM_GATEWAY_URL": true, "NMEM_API_URL": true,
+	"AGY_LLM_GATEWAY_URL": true, "NMEM_API_URL": true, "ANTIGRAVITY_WSL_DISTRO": true,
 	"PI_CONFIG_DIR": true, "OPENCODE_DB": true,
 	"STEPCODE_CONFIG_DIR": true,
 	"MAGPIE_ZED_BIN":      true, "MAGPIE_ZED_PROCESS_NAMES": true,

@@ -478,12 +478,17 @@ func antigravityIn(at place) *Agent {
 							return err
 						}
 					}
-					return nil
-				}
-				for _, f := range files {
-					if err := f.leave(v, f.path == legacy.path); err != nil {
-						return err
+				} else {
+					for _, f := range files {
+						if err := f.leave(v, f.path == legacy.path); err != nil {
+							return err
+						}
 					}
+				}
+				// the app in WSL mode reads the distro's file, not these
+				// (antigravity_wslmode.go): the pick is made there too
+				if at.spell == nil && !at.gen && antigravityPicked != nil {
+					antigravityPicked(v)
 				}
 				return nil
 			},
