@@ -764,10 +764,26 @@ func TestPluginCheckinEarlyDoneAskedAgain(t *testing.T) {
 		outcome, calls := CheckinClaimed, 0
 		// Qoder's is rechecked after a claim, and then answers done
 		p := pluginCheckinCounter("qoder", &outcome, &calls)
+		do := p.accounts[0].do
+		p.accounts[0].do = func(ctx context.Context) WorkBuddyCheckin {
+			r := do(ctx)
+			if r.Outcome == CheckinClaimed {
+				r.Credit, r.Streak = 100, 3
+			}
+			return r
+		}
 		run(p, early, false)
 		outcome = CheckinDone
-		if r := run(p, early.Add(wbCheckinEvery), false); r.Outcome != CheckinDone || r.Again || r.Claimed.IsZero() || calls != 2 {
+		r := run(p, early.Add(wbCheckinEvery), false)
+		if r.Outcome != CheckinDone || r.Again || r.Claimed.IsZero() || calls != 2 {
 			t.Fatalf("done after the claim: %+v after %d asks", r, calls)
+		}
+		// and still says what the claim gave, on the card and as kept
+		if r.Credit != 100 || r.Streak != 3 {
+			t.Fatalf("done after the claim lost its credit: %+v", r)
+		}
+		if k := shownCheckins(pluginCheckinPath())["qoder|ann"]; k.Credit != 100 || k.Streak != 3 {
+			t.Fatalf("kept: %+v", k)
 		}
 	})
 }

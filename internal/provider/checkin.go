@@ -166,8 +166,13 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 		case r.Outcome == CheckinClaimed:
 			r.Claimed = now
 		case seen && prev.claimedOn(day):
-			// a done after magpie's own claim is that claim
+			// a done after magpie's own claim is that claim, and says
+			// what it gave: Qoder's recheck answers done with no credit,
+			// and the card lost the morning's +N (Dark_Modest on Discord)
 			r.Claimed = cmp.Or(prev.Claimed, prev.At)
+			if r.Outcome == CheckinDone {
+				r.Credit, r.Streak = cmp.Or(r.Credit, prev.Credit), cmp.Or(r.Streak, prev.Streak)
+			}
 		}
 		st[a.key], changed = r, true
 		r.User, r.By, r.Name, r.Asked = a.User, c.by, checkinName(a.provider, a.User), true
