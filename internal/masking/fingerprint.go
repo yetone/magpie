@@ -41,10 +41,15 @@ func Fingerprint(st settings.Settings) string {
 		Allow    []string          `json:"allow,omitempty"`
 		Shape    bool              `json:"shape,omitempty"`
 		Model    *modelPart        `json:"model,omitempty"`
+		// Images: "" sent as written, as a magpie from before images
+		// were masked sends them, so a magpie that covers their text
+		// never takes such a one's masking for its own
+		Images string `json:"images,omitempty"`
 	}{
 		Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords,
 		AnyCase: st.RedactWordsAnyCase, Whole: st.RedactWordsWhole, Rules: st.RedactRules,
 		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape,
+		Images: imagesPart(st),
 	}
 	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
 		// the model optionsCtx asks, without picked's download: one not
@@ -59,6 +64,18 @@ func Fingerprint(st settings.Settings) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16])
+}
+
+// imagesPart is what st does with the text in images, as Fingerprint
+// names it.
+func imagesPart(st settings.Settings) string {
+	switch {
+	case st.RedactImagesOff:
+		return ""
+	case st.RedactImagesStrict:
+		return "strict"
+	}
+	return "covered"
 }
 
 // chosen is the model optionsCtx asks under st, without picked's download;

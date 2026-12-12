@@ -23,6 +23,8 @@ func TestFingerprint(t *testing.T) {
 		"personal too":   {Redact: true, RedactPersonal: true, RedactWords: []string{"acme"}},
 		"whole words":    {Redact: true, RedactWords: []string{"acme"}, RedactWordsWhole: true},
 		"a value let by": {Redact: true, RedactWords: []string{"acme"}, RedactAllow: []string{"x@example.com"}},
+		"images as sent": {Redact: true, RedactWords: []string{"acme"}, RedactImagesOff: true},
+		"images strict":  {Redact: true, RedactWords: []string{"acme"}, RedactImagesStrict: true},
 	} {
 		if Fingerprint(st) == fp {
 			t.Errorf("%s: the same fingerprint as the settings it differs from", name)

@@ -193,11 +193,12 @@ func maskTextHits(ctx context.Context, s string) (gwmw.Masker, string, maskHits,
 }
 
 // hitsOf are a Teller's hits, counting the places masked: a value the
-// user set to warn about goes as written, so it is told, not counted.
+// user set to warn about goes as written, so it is told, not counted, and
+// so does an image whose text couldn't be read (gwmw.Unread).
 func hitsOf(hits []gwmw.Hit) maskHits {
 	h := maskHits{hits: hits}
 	for _, x := range hits {
-		if x.Action != "warn" {
+		if x.Action != "warn" && x.Action != gwmw.Unread {
 			h.n++
 		}
 	}

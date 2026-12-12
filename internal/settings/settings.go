@@ -362,6 +362,14 @@ type Settings struct {
 	// on Discord); off, the default, a word is found inside longer ones too.
 	RedactWordsWhole bool          `json:"redactWordsWhole,omitempty"`
 	RedactRules      []redact.Rule `json:"redactRules,omitempty"`
+	// RedactImagesOff sends the images a request carries as written:
+	// on, the default, the text masking finds in each is covered on this
+	// computer (internal/imgmask; rigentei on X). RedactImagesStrict holds
+	// a request back when an image's text couldn't be read there (no
+	// reader on this system, an image it can't open); off, the default,
+	// such an image goes as written and the request's record says so.
+	RedactImagesOff    bool `json:"redactImagesOff,omitempty"`
+	RedactImagesStrict bool `json:"redactImagesStrict,omitempty"`
 	// RedactActions is what is done with a value of a kind (redact.Hit's
 	// Kind: API_KEY, EMAIL, a rule's own…) other than masking it, where
 	// the user chose: redact.Warn sends it as written and records it,

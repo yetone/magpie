@@ -14,6 +14,7 @@ type dayAgg struct {
 	requests  int
 	n         int
 	warned    int // places a value went as written, the user told
+	unread    int // images sent as written, their text not read
 	blocked   int // requests held back
 	hours     [24]int
 	kinds     map[string]int // each place counted
@@ -43,6 +44,10 @@ func (a *dayAgg) add(r Record) {
 	for _, v := range r.Values {
 		if v.Action == "warn" { // not masked: told, not kept as one
 			a.warned += v.N
+			continue
+		}
+		if v.Action == Unread { // an image sent as written: no value in it
+			a.unread += v.N
 			continue
 		}
 		a.kinds[v.Kind] += v.N
@@ -125,6 +130,7 @@ type Summary struct {
 	N          int            `json:"n"`
 	Distinct   int            `json:"distinct"`
 	Warned     int            `json:"warned,omitempty"`  // places a value went as written, the user told
+	Unread     int            `json:"unread,omitempty"`  // images sent as written, their text not read
 	Blocked    int            `json:"blocked,omitempty"` // requests held back
 	PutBack    int            `json:"putBack,omitempty"`
 	NotPutBack int            `json:"notPutBack,omitempty"`
@@ -174,6 +180,7 @@ func Sum(days int) Summary {
 		out.Requests += a.requests
 		out.N += a.n
 		out.Warned += a.warned
+		out.Unread += a.unread
 		out.Blocked += a.blocked
 		for h, n := range a.hours {
 			out.Hours[h] += n

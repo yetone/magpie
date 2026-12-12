@@ -946,7 +946,7 @@ function renderActivity() {
     r.append(el("span", "m", c.model));
     r.append(el("span", "p", c.from === c.to ? c.from : `${c.from} → ${c.to}`));
     // what masking kept from the vendor, its record a click away
-    if (c.masked?.n || c.masked?.warned) r.append(maskedBadge(c.masked));
+    if (c.masked?.n || c.masked?.warned || c.masked?.unread) r.append(maskedBadge(c.masked));
     r.append(el("span", "grow"));
     // magpie's own 429 at the cap the user set says which window, its use
     // and the cap (zwm_vincent on X), the rest of why in its title

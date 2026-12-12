@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/imgmask"
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
@@ -377,7 +378,15 @@ func (Masker) JSON(body []byte) ([]byte, int) {
 	if !o.Secrets && !o.Personal && len(o.Words) == 0 {
 		return body, 0
 	}
-	return redact.MaskJSON(body, o)
+	var hits []gwmw.Hit
+	body = images(body, o, settings.Shared(), &hits)
+	out, n := redact.MaskJSON(body, o)
+	for _, h := range hits {
+		if h.Action != "warn" && h.Action != gwmw.Unread {
+			n++
+		}
+	}
+	return out, n
 }
 
 func (Masker) Text(s string) (string, int) { return redact.Mask(s, options()) }
@@ -395,9 +404,58 @@ func (Masker) JSONHitsContext(ctx context.Context, body []byte) ([]byte, []gwmw.
 		return body, nil
 	}
 	var hits []gwmw.Hit
+	body = images(body, o, settings.Shared(), &hits)
 	o.Seen = told(&hits)
 	out, _ := redact.MaskJSON(body, o)
 	return out, hits
+}
+
+// images is body with the text masking finds in each image it carries
+// covered (imgmask), and each value found added to hits, Image set: a
+// value covered in an image goes as no placeholder, so nothing of it
+// comes back in the answer. An image whose text couldn't be read is told
+// as Unread, and goes as written; with st.RedactImagesStrict the request
+// is held back instead (a panic, which the gateway's Safely makes an
+// error). With st.RedactImagesOff images go as written, unread and
+// untold, as before there was this.
+func images(body []byte, o redact.Options, st settings.Settings, hits *[]gwmw.Hit) []byte {
+	if st.RedactImagesOff {
+		return body
+	}
+	imgs := redact.Images(body)
+	if len(imgs) == 0 {
+		return body
+	}
+	// each image once, however many times the body has it (a screenshot
+	// a conversation sends again on each turn), read side by side
+	results := map[string]*imgmask.Result{}
+	var wg sync.WaitGroup
+	for _, im := range imgs {
+		if _, ok := results[im.Data]; ok {
+			continue
+		}
+		r := new(imgmask.Result)
+		results[im.Data] = r
+		wg.Go(func() { *r = imgmask.Mask(im.Type, im.Data, o) })
+	}
+	wg.Wait()
+	var unread error
+	for i, im := range imgs {
+		r := results[im.Data]
+		if r.Unread != nil {
+			unread = r.Unread
+			*hits = append(*hits, gwmw.Hit{Kind: "IMAGE", Action: gwmw.Unread, Image: true})
+			continue
+		}
+		for _, h := range r.Hits {
+			*hits = append(*hits, gwmw.Hit{Kind: h.Kind, By: h.By, Placeholder: h.Placeholder, Action: h.Action, Head: h.Head, Len: h.Len, Image: true})
+		}
+		imgs[i].Type, imgs[i].Data = r.Type, r.Data
+	}
+	if unread != nil && st.RedactImagesStrict {
+		panic(fmt.Errorf("an image's text couldn't be read (%v), and Settings › Privacy holds a request back for that", unread))
+	}
+	return redact.WithImages(body, imgs)
 }
 
 // TextHits is Text, with what it masked.

@@ -121,3 +121,59 @@ func TestSetImportAllOrNothing(t *testing.T) {
 		t.Errorf("after the good import: words %v, name %q", got.RedactWords, got.Name)
 	}
 }
+
+// What is done with images goes in the set and comes back from it; a
+// set copied on a magpie from before images were masked imports with
+// them masked, as by default; an images part that isn't whole imports
+// nothing.
+func TestSetImages(t *testing.T) {
+	m := fake{installed: true}
+	was := chosen
+	chosen = func(settings.Settings) pii.Model { return m }
+	t.Cleanup(func() { chosen = was })
+	for _, st := range []settings.Settings{
+		{Redact: true, RedactImagesOff: true},
+		{Redact: true, RedactImagesStrict: true},
+		{Redact: true},
+	} {
+		text := ExportText(st)
+		s, err := ParseSet([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got settings.Settings
+		s.Apply(&got)
+		if got.RedactImagesOff != st.RedactImagesOff || got.RedactImagesStrict != st.RedactImagesStrict {
+			t.Errorf("%s: images off %v strict %v", text, got.RedactImagesOff, got.RedactImagesStrict)
+		}
+	}
+	text := ExportText(settings.Settings{Redact: true, RedactImagesOff: true, RedactImagesStrict: true})
+	at := strings.Index(text, `"images"`)
+	end := strings.Index(text[at:], "}") + at + 1
+	if at < 0 || !strings.Contains(text[at:end], `"strict": true`) {
+		t.Fatalf("no images part in\n%s", text)
+	}
+	old := text[:at] + text[end:]
+	old = strings.Replace(old, ",\n  \n}", "\n}", 1)
+	s, err := ParseSet([]byte(old))
+	if err != nil {
+		t.Fatalf("a set from before images: %v\n%s", err, old)
+	}
+	got := settings.Settings{RedactImagesOff: true, RedactImagesStrict: true}
+	s.Apply(&got)
+	if got.RedactImagesOff || got.RedactImagesStrict {
+		t.Errorf("a set from before images left them off %v, strict %v", got.RedactImagesOff, got.RedactImagesStrict)
+	}
+	for name, b := range map[string]string{
+		"a key missing": strings.Replace(text, `"strict": true`, `"x": true`, 1),
+		"a key more":    strings.Replace(text, `"strict": true`, `"strict": true, "blur": true`, 1),
+		"bad type":      strings.Replace(text, `"strict": true`, `"strict": "yes"`, 1),
+	} {
+		if b == text {
+			t.Fatalf("%s: the case is the good text", name)
+		}
+		if _, err := ParseSet([]byte(b)); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}

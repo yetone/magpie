@@ -39,7 +39,7 @@ var Keys = []string{
 	// network
 	"proxy", "pluginProxy", "updateProxy", "updateSource",
 	// privacy
-	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape",
+	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape", "redactImagesOff", "redactImagesStrict",
 	"hideRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB",
 	// warm-ups and check-ins
 	"codexWarmup", "claudeWarmup", "codexWarmAt", "claudeWarmAt", "codexWarmAts", "claudeWarmAts",
@@ -235,6 +235,13 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether a key goes as a made-up one of its form
 	if _, sent := fields["redactShape"]; !sent {
 		in.RedactShape = cur.RedactShape
+	}
+	// nor what is done with the text in images
+	if _, sent := fields["redactImagesOff"]; !sent {
+		in.RedactImagesOff = cur.RedactImagesOff
+	}
+	if _, sent := fields["redactImagesStrict"]; !sent {
+		in.RedactImagesStrict = cur.RedactImagesStrict
 	}
 	// nor how long an image is given to be drawn
 	// nor the video model, picked in its own row

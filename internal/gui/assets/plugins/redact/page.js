@@ -1129,15 +1129,25 @@ function maskHow(r, o, info) {
     top.append(maskDot(x.k), el("span", "msk-vk", maskKindName(x.k)), el("span", "grow"));
     if (x.a === "warn") top.append(el("span", "mr-act warn", t("Sent as written")));
     else if (x.a === "block") top.append(el("span", "mr-act block", t("Held back")));
+    // an image whose text couldn't be read on this computer went as it
+    // was: no value, nothing to show but how many
+    else if (x.a === "unread") top.append(el("span", "mr-act warn", t("Image unread")));
     top.append(el("span", "msk-vx", "×" + fmtN(x.n || 1)));
+    if (x.a === "unread") {
+      b.append(top);
+      b.disabled = true;
+      aside.append(b);
+      continue;
+    }
     const v = o.vals.get(x.p), shown = o.pick === x.p && typeof v === "string" ? v : maskShape(x.h, x.l);
     const mid = el("div", "msk-vmid");
-    mid.append(el("span", "msk-vshown", shown), svg("M1 8h11M9 5l3 3-3 3", 12, 1.3), el("span", "msk-vph", x.a === "warn" ? t("as written") : x.p));
+    mid.append(el("span", "msk-vshown", shown), svg("M1 8h11M9 5l3 3-3 3", 12, 1.3), el("span", "msk-vph", x.a === "warn" ? t("as written") : x.img && !where.has(x.p) ? t("covered in the image") : x.p));
     const meta = el("dl", "msk-vmeta");
     const add = (k, val) => meta.append(el("dt", "", k), el("dd", "", val));
     add(t("Found by"), maskByName(x.b));
     const w = [...(where.get(x.p) || [])];
     if (w.length) add(t("Where"), w[0] + (w.length > 1 ? " +" + (w.length - 1) : ""));
+    else if (x.img) add(t("Where"), t("In an image"));
     const n = r.back?.[x.p] || 0;
     add(t("In the answer"), n ? t(n === 1 ? "Put back 1" : "Put back {n}", { n: fmtN(n) }) : r.blocked ? "—" : memory || r.back ? t("Not named") : t("Not known after a restart"));
     b.append(top, mid, meta);

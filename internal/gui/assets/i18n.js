@@ -6405,6 +6405,9 @@ const I18N = {
     "Weights": "权重",
     "Family": "系列",
     "Template": "模板",
+    "1 image went as written: its text couldn't be read on this computer": "1 张图片按原样发送：本机无法识别其中的文字",
+    "{n} images went as written: their text couldn't be read on this computer": "{n} 张图片按原样发送：本机无法识别其中的文字",
+    "Unavailable": "不可用",
   },
   "zh-TW": {
     "images": "圖片",
@@ -12792,6 +12795,9 @@ const I18N = {
     "Weights": "權重",
     "Family": "系列",
     "Template": "範本",
+    "1 image went as written: its text couldn't be read on this computer": "1 張圖片照原樣送出：本機無法辨識其中的文字",
+    "{n} images went as written: their text couldn't be read on this computer": "{n} 張圖片照原樣送出：本機無法辨識其中的文字",
+    "Unavailable": "無法使用",
   },
   ja: {
     "images": "画像",
@@ -19181,6 +19187,9 @@ const I18N = {
     "Weights": "重み",
     "Family": "ファミリー",
     "Template": "テンプレート",
+    "1 image went as written: its text couldn't be read on this computer": "1 枚の画像をそのまま送信しました：このコンピュータでは文字を読み取れませんでした",
+    "{n} images went as written: their text couldn't be read on this computer": "{n} 枚の画像をそのまま送信しました：このコンピュータでは文字を読み取れませんでした",
+    "Unavailable": "利用不可",
   },
   de: {
     "images": "Bilder",
@@ -25570,6 +25579,9 @@ const I18N = {
     "Weights": "Gewichte",
     "Family": "Familie",
     "Template": "Vorlage",
+    "1 image went as written: its text couldn't be read on this computer": "1 Bild unverändert gesendet: Sein Text ließ sich auf diesem Computer nicht lesen",
+    "{n} images went as written: their text couldn't be read on this computer": "{n} Bilder unverändert gesendet: Ihr Text ließ sich auf diesem Computer nicht lesen",
+    "Unavailable": "Nicht verfügbar",
   },
 };
 

@@ -277,7 +277,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(found, [
       ["privacyModelRow", "Find with a local model" + "New", "Turn on Mask secrets or Mask personal data first", 0],
       ["maskRulesRow", "Rules", "Turn on Mask secrets or Mask personal data first", 0],
+      ["redactImagesRow", "Text in images", "Turn on Mask secrets or Mask personal data first", 0],
     ]);
+    assert.equal(await page.locator("#findMore").isHidden(), true, "nothing under Advanced while nothing is masked");
     assert(await page.evaluate(() => document.querySelector("#findList").compareDocumentPosition(document.querySelector("#redactList")) & Node.DOCUMENT_POSITION_FOLLOWING), "How it's found comes before What to mask");
     assert.equal(await page.locator("#privacyModelRow.pm-wait").count(), 1);
     await browser.close();

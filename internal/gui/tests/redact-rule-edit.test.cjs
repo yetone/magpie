@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { reach, scrollStill, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -82,18 +82,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const scroll = () => page.evaluate(() => [scrollX, scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)]);
         const click = async (loc) => {
           // the app undoes a script's scroll, so scroll as a reader does
-          // until the target clears the foot
-          await page.mouse.move(200, 300);
-          for (let i = 0; i < 20; i++) {
-            const [b, top] = await Promise.all([loc.boundingBox(), page.evaluate(() => document.querySelector("footer.foot")?.getBoundingClientRect().top ?? innerHeight)]);
-            if (b.y >= 0 && b.y + b.height <= top - 4) break;
-            await page.mouse.wheel(0, b.y < 0 ? -200 : 200);
-            await page.waitForTimeout(80);
-          }
+          // until nothing is over the target: the foot, or the narrow
+          // window's tab bar at the bottom
+          await reach(page, loc);
           const before = await scroll();
           const b = await loc.boundingBox();
           await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-          await page.waitForTimeout(50);
+          // where the page rests: WebKit may scroll to the field the click
+          // focuses, and the page puts that back at the scroll's event, a
+          // frame later on a busy machine, before it is drawn
+          await scrollStill(page.locator("#view-settings"));
           assert.deepEqual(await scroll(), before, "the click moved nothing");
         };
 

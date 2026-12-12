@@ -60,6 +60,10 @@ const (
 	dayForm   = "2006-01-02"
 )
 
+// Unread is a Value's Action for an image sent as written because its
+// text couldn't be read (gwmw.Unread).
+const Unread = "unread"
+
 // SentMax is the longest request a record keeps as sent; a longer one is
 // kept as nothing, so a caller need not copy it.
 const SentMax = sentMax
@@ -73,8 +77,13 @@ type Value struct {
 	Len         int    `json:"l"`           // its length in characters
 	N           int    `json:"n"`           // the places the request had it
 	// Action: "" masked, "warn" sent as written (the user asked to be
-	// told only), "block" masked and the request held back
+	// told only), "block" masked and the request held back, "unread" an
+	// image sent as written, its text not read (Kind IMAGE, no
+	// placeholder, N the images)
 	Action string `json:"a,omitempty"`
+	// Image: found in the text of an image the request carried, and
+	// covered there, which nothing puts back
+	Image bool `json:"img,omitempty"`
 }
 
 // Record is one request's masking.
@@ -395,6 +404,7 @@ func merged(vs []Value) []Value {
 			if v.Action == "block" {
 				out[i].Action = v.Action
 			}
+			out[i].Image = out[i].Image || v.Image
 			continue
 		}
 		at[v.Placeholder] = len(out)

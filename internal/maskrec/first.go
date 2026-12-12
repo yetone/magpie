@@ -20,6 +20,9 @@ var firstLoad sync.Mutex // one reading of the days at a time
 // noteFirst puts r's values in the index; called with store.mu held.
 func noteFirst(m map[string]int64, r Record) {
 	for _, v := range r.Values {
+		if v.Placeholder == "" { // an unread image: no value
+			continue
+		}
 		if k, ok := m[v.Placeholder]; !ok || r.Key < k {
 			m[v.Placeholder] = r.Key
 		}
@@ -70,7 +73,7 @@ func Fresh(r Record) []Value {
 	defer store.mu.Unlock()
 	var out []Value
 	for _, v := range r.Values {
-		if v.Action == "warn" {
+		if v.Action == "warn" || v.Action == Unread {
 			continue
 		}
 		if k, ok := store.first[v.Placeholder]; ok && k < r.Key {
