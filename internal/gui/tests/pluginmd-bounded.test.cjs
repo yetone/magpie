@@ -33,6 +33,17 @@ const cases = {
   "comments left open": "<!--".repeat(24990),
   "scripts left open": "<script>".repeat(12000),
   "badges left open": "[![".repeat(33000),
+  // math (KaCli on Discord): $ and $$ look a bounded way ahead too. The
+  // cases of many lines have 10K: WebKit alone takes ~2s to put 50K
+  // pieces of text in one paragraph (#9918), math or not
+  "dollars": "$".repeat(99000),
+  "math left open": "$a".repeat(49990),
+  "math lines left open": "$$a\n".repeat(9990),
+  "display lines left open": "$$\n".repeat(9990),
+  "display left open over lines": "$$\n" + "a\n".repeat(9990),
+  "escaped dollars": "\\$".repeat(49990),
+  "code and dollars": "`$".repeat(49990),
+  "math in bold left open": "**$a$ ".repeat(19990),
 };
 
 for (const [name, launcher] of Object.entries(engines)) {
@@ -73,6 +84,11 @@ for (const [name, launcher] of Object.entries(engines)) {
         window.pluginMarkdown("|a|\n  |---|\n|1|").innerHTML,
         window.pluginMarkdown("keep <Button> as written", { literal: true }).innerHTML,
         window.pluginMarkdown("İİ<script>x</script>yz").innerHTML,
+        window.pluginMarkdown("$5 and $10, US$20, and $ 3 $.").innerHTML,
+        window.pluginMarkdown("`$x$` and \\$y$ and $z$").innerHTML,
+        window.pluginMarkdown("**a $x^*$ b** $$y$$").innerHTML,
+        window.pluginMarkdown("$$\na < b\n$$").innerHTML,
+        window.pluginMarkdown("$HOME/$USER costs $x$", { literal: true }).innerHTML,
       ]);
       assert.equal(html[0], '<h3 data-slug="a">A</h3><p><strong>b</strong> <a href="https://d">c</a>  f</p>');
       assert.equal(html[1], "<p>gh</p>");
@@ -80,6 +96,14 @@ for (const [name, launcher] of Object.entries(engines)) {
       assert.equal(html[3], "<p>keep &lt;Button&gt; as written</p>");
       // a letter whose lower case is longer doesn't move what is cut
       assert.equal(html[4], "<p>İİyz</p>");
+      // math: a price is words, code is code, "\\$" a dollar; a piece
+      // keeps its TeX (as text, so never markup) until mdmath.js draws it;
+      // literal text has none
+      assert.equal(html[5], "<p>$5 and $10, US$20, and $ 3 $.</p>");
+      assert.equal(html[6], '<p><code>$x$</code> and $y$ and <span class="pm-math" data-tex="z" data-src="$z$">$z$</span></p>');
+      assert.equal(html[7], '<p><strong>a <span class="pm-math" data-tex="x^*" data-src="$x^*$">$x^*$</span> b</strong> <span class="pm-math display" data-tex="y" data-src="$$y$$">$$y$$</span></p>');
+      assert.equal(html[8], '<span class="pm-math display" data-tex="\na &lt; b\n" data-src="$$\na &lt; b\n$$">$$\na &lt; b\n$$</span>');
+      assert.equal(html[9], "<p>$HOME/$USER costs $x$</p>");
     } finally {
       await browser.close();
     }

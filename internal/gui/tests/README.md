@@ -2986,6 +2986,19 @@ Install and the installed plugin's "v… out". It runs in Chromium and
 WebKit, in English and Chinese:
 node --test internal/gui/tests/plugin-progressive.test.cjs
 
+`plugin-readme-math.test.cjs` opens a plugin whose README has TeX math
+(magpie-speed-lab's own lines, KaCli on Discord) and checks it is drawn
+as MathML by Temml, which the page asks of magpie (`vendor/temml`) only
+then, once, and never of another host; a README with none loads nothing.
+Both display formulas are block math, the inline ones keep their place in
+bold and emphasis, prices ($5 and $10), code spans, a fence and an
+escaped `\$` stay words, and math Temml can't read keeps its source. A
+display formula wider than a 420px window scrolls inside its own line and
+never the page. All five languages at 980px and 420px, Chromium and
+WebKit; the API is faked, `MAGPIE_ASSETS` selects older assets to see it
+fail, and `ARTIFACT_DIR` keeps screenshots:
+node --test internal/gui/tests/plugin-readme-math.test.cjs
+
 `lightweight.test.cjs` checks Settings → General's Lightweight mode row
 (#580): off for a user who never chose, On and Off saved as `lightweight`
 true and false without the page moving, another setting's save keeping the

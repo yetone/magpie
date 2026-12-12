@@ -5,8 +5,13 @@
 // pictures (a README's badges and screenshots come from anywhere).
 // literal keeps what looks like HTML as the words it is: a shared rule's
 // or instructions' "<Button>" is part of what they say, not markup.
+// Math ($…$ and $$…$$, KaCli on Discord) is drawn by mdmath.js, loaded
+// only when a text has some; it is the source as written until then, and
+// stays so where it can't be drawn. A literal text has none: a rule's or
+// instructions' "$HOME/$USER" is a shell's.
 window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   const root = el("div", "pm-md");
+  const math = !literal;
   // The text is anyone's (a README, a shared rule), so no pattern here
   // looks further than a bounded way from where it starts: unbounded, a
   // heading of "# a" and 30K spaces held the window for minutes, and a
@@ -21,7 +26,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   const link = (href, text, into) => {
     const a = el("a", "", "");
     a.href = href;
-    inline(text.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim() || href, a);
+    spans(text.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim() || href, a);
     a.onclick = (ev) => {
       ev.preventDefault();
       if (href[0] !== "#") return api("open", { url: href }).catch(() => {});
@@ -30,31 +35,90 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
     };
     into.append(a);
   };
-  const inline = (text, into) => {
+  // Math is taken out of a line before its emphasis and links are read, so
+  // a "*" or "__" in it (x^*, a__b) can't pair with one outside; what it
+  // leaves is a mark, \uE000n\uE001, that put() turns back into the
+  // math's element. A code span is read first where it starts first, and
+  // is never math. Inline math is GitHub's and pandoc's: no space after
+  // the opening $, none before the closing one, no digit after it, so
+  // "$5 and $10" stays words; "\$" is a $. Each is at most 1000 long
+  // (display, $$…$$, 4000) and can't cross a line or another $.
+  const held = [];
+  const MATH = /(`[^`]+`)|(\\\$)|\$\$([^$]{1,4000}?)\$\$|\$([^\s$](?:[^$\n]{0,998}[^\s$\\])?)\$(?!\d)/g;
+  const hold = (text) => !math || text.indexOf("$") < 0 ? text : text.replace(MATH, (m, code, esc, block, tex) => {
+    if (code) return m;
+    held.push(esc ? "$" : mathEl(block || tex, !!block, m));
+    return "\uE000" + (held.length - 1) + "\uE001";
+  });
+  const put = (into, s) => {
+    if (!held.length || s.indexOf("\uE000") < 0) { into.append(s); return; }
+    // words go in as one piece between math: WebKit takes ~2s to put
+    // 50K pieces of text in one element
+    const re = /\uE000(\d+)\uE001/g;
+    let at = 0, m, words = "";
+    while ((m = re.exec(s))) {
+      const h = held[m[1]];
+      if (h === undefined) continue;
+      words += s.slice(at, m.index);
+      at = re.lastIndex;
+      if (typeof h === "string") { words += h; continue; }
+      if (words) into.append(words);
+      words = "";
+      into.append(h.parentNode ? h.cloneNode(true) : h);
+    }
+    words += s.slice(at);
+    if (words) into.append(words);
+  };
+  // what was written, where a mark can't stand: an address, a code span
+  const unhold = (s) => !held.length ? s : s.replace(/\uE000(\d+)\uE001/g, (m, n) => held[n] === undefined ? m : typeof held[n] === "string" ? "\\$" : held[n].dataset.src);
+  const inline = (text, into) => spans(hold(text), into);
+  const spans = (text, into) => {
     const re = /(`[^`]+`)|\*\*(.{1,1000}?)\*\*|__(.{1,1000}?)__|\*([^*\s][^*]*)\*|!\[[^[\]]*\]\([^()[\]]*\)|\[([^[\]]+)\]\(([^()[\]\s]+)[^()[\]]*\)|<(https?:\/\/[^<>\s]+)>|<a\s[^<>]*?href\s*=\s*["']([^"'<>]+)["'][^<>]*>([\s\S]{0,1000}?)<\/a\s*>|<\/?[a-zA-Z][^<>]*>/g;
     let at = 0, m;
     while ((m = re.exec(text))) {
-      if (m.index > at) into.append(text.slice(at, m.index));
-      if (m[1]) into.append(el("code", "", m[1].slice(1, -1)));
-      else if (m[2] || m[3]) { const b = el("strong"); inline(m[2] || m[3], b); into.append(b); }
-      else if (m[4]) { const e = el("em"); inline(m[4], e); into.append(e); }
+      if (m.index > at) put(into, text.slice(at, m.index));
+      if (m[1]) into.append(el("code", "", unhold(m[1].slice(1, -1))));
+      else if (m[2] || m[3]) { const b = el("strong"); spans(m[2] || m[3], b); into.append(b); }
+      else if (m[4]) { const e = el("em"); spans(m[4], e); into.append(e); }
       else if (literal && m[0][0] === "<" && !m[7]) into.append(m[0]);
       else if (m[5] || m[8]) {
-        const href = m[6] || m[8], text = m[5] || m[9].replace(/<[^>]*>/g, "");
+        const href = unhold(m[6] || m[8]), text = m[5] || m[9].replace(/<[^>]*>/g, "");
         if (/^https?:\/\//.test(href) || /^#./.test(href)) link(href, text, into);
-        else inline(text, into);
-      } else if (m[7]) link(m[7], m[7], into);
+        else spans(text, into);
+      } else if (m[7]) { const href = unhold(m[7]); link(href, href, into); }
       at = re.lastIndex;
     }
-    if (at < text.length) into.append(text.slice(at));
+    if (at < text.length) put(into, text.slice(at));
   };
   // GitHub's anchor for a heading: lower case, its punctuation and
   // emoji gone, spaces as dashes ("💡 Philosophy" is "-philosophy")
   const slug = (s) => s.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
   let i = 0, list = null, para = null;
   const flush = () => { list = null; para = null; };
+  // a $$ that opens a block is closed on its own line or on the next line
+  // with a $$, before a blank line or a fence; a look stops at the first
+  // line with a $$, so no line is looked at twice
   while (i < lines.length) {
     const line = lines[i];
+    if (math && /^\s*\$\$/.test(line)) {
+      const first = line.trim().slice(2);
+      let tex = null, end = i;
+      if (first.length > 2 && first.endsWith("$$") && !first.slice(0, -2).includes("$$")) tex = first.slice(0, -2);
+      else if (!first.includes("$$")) {
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() && !lines[j].includes("$$") && !/^\s*(```|~~~)/.test(lines[j])) j++;
+        if (j < lines.length && lines[j].trimEnd().endsWith("$$") && lines[j].indexOf("$$") === lines[j].trimEnd().length - 2) {
+          tex = [first, ...lines.slice(i + 1, j), lines[j].trimEnd().slice(0, -2)].join("\n");
+          end = j;
+        }
+      }
+      if (tex !== null && tex.trim() && tex.length <= 4000) {
+        flush();
+        root.append(mathEl(tex, true, lines.slice(i, end + 1).join("\n")));
+        i = end + 1;
+        continue;
+      }
+    }
     const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)/);
     if (fence) {
       flush();
@@ -120,15 +184,28 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
     if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flush(); root.append(el("hr")); i++; continue; }
     if (!line.trim()) { flush(); i++; continue; }
     if (list && /^\s{2,}\S/.test(line)) { const last = list.lastElementChild; last.append(" "); inline(line.trim(), last); i++; continue; }
+    // a paragraph left with nothing to show (a comment alone) goes; only a
+    // new one is looked at, as one that shows something always will, and
+    // reading a long one's text a line at a time is quadratic
+    const fresh = !para;
     // a line of its own stays one where what was written is kept (literal)
     if (!para) { para = el("p"); root.append(para); list = null; } else para.append(literal ? el("br") : " ");
     inline(line.trim(), para);
-    if (!para.textContent.trim() && !para.children.length) { para.remove(); para = null; }
+    if (fresh && !para.textContent.trim() && !para.children.length) { para.remove(); para = null; }
     i++;
   }
   for (const p of root.querySelectorAll("p")) if (!p.textContent.trim()) p.remove();
+  if (math && root.querySelector(".pm-math")) import("./mdmath.js").then(() => window.mdMath(root)).catch(() => {});
   return root;
 };
+
+// mathEl is a piece of math as written (src), until mdmath.js draws tex
+function mathEl(tex, display, src) {
+  const e = el("span", display ? "pm-math display" : "pm-math", src);
+  e.dataset.tex = tex;
+  e.dataset.src = src;
+  return e;
+}
 
 // cut is text without its HTML comments, scripts and styles; one left
 // open stays, as written

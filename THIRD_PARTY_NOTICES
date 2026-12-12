@@ -659,3 +659,50 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+========================================================================
+Libraries magpie's window loads as published
+========================================================================
+
+------------------------------------------------------------------------
+Temml 0.14.1 (math in a README)
+------------------------------------------------------------------------
+
+What:     Draws the TeX math in a plugin's README, a skill's files and
+          a plugin's changes as MathML (internal/gui/assets/mdmath.js).
+          The window loads it only when a text has math.
+Upstream: Temml v0.14.1, https://github.com/ronkok/Temml
+          https://registry.npmjs.org/temml/-/temml-0.14.1.tgz
+          (sha512-g4mi74qfAvLPLxI6QRnIIxOVhy3q7cZPMrXFWyh0JOVM47yYWpz5zd7n+Sk+aPDEue/t9rvSnxSW7KKvYPJHRg==)
+License:  MIT
+
+Files, unchanged from the package's dist/:
+  internal/gui/assets/vendor/temml/temml.min.js
+  internal/gui/assets/vendor/temml/Temml-Local.css
+  internal/gui/assets/vendor/temml/Temml.woff2   Temml's copy of KaTeX's
+                                                 Script font (KaTeX: MIT)
+
+The text below is the package's LICENSE file.
+
+The MIT License (MIT)
+
+Copyright (c) 2020 Ron Kok
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

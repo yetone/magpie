@@ -373,6 +373,11 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-md pre code { padding: 0; background: none; font-size: 11.5px; line-height: 1.35; white-space: pre; } /* close enough for a box drawn in │ and ─ to join */
 .pm-md blockquote { margin: 0 0 9px; padding: 7px 11px; border-radius: 8px; background: var(--card-2); color: var(--fg-2); }
 .pm-md hr { border: 0; border-top: 1px solid var(--line-2); margin: 12px 0; }
+/* math (mdmath.js): a display one is a line of its own that scrolls
+   sideways when wider than the page, never the page itself */
+.pm-md .pm-math { overflow-wrap: normal; }
+.pm-md .pm-math.display { display: block; overflow-x: auto; overflow-y: hidden; margin: 0 0 9px; padding: 2px 0; }
+.pm-md .pm-math math { font-size: 1.1em; }
 .pm-table { overflow-x: auto; margin: 0 0 10px; }
 .pm-md table { border-collapse: collapse; font-size: 12px; }
 .pm-md th, .pm-md td { padding: 5px 9px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }

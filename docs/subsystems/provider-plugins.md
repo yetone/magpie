@@ -409,6 +409,24 @@ unchanged. Tests: `TestGitHubDate`, `TestGitHubDateSharesOneDeadline`,
 `TestGitHubReadmeDateOnCachedAndLocalizedPaths`,
 `TestReadmeDateKeepsNPMAndLocalSources` and `plugin-github.test.cjs`.
 
+A README is drawn by `pluginMarkdown` in
+[`pluginmd.js`](../../internal/gui/assets/pluginmd.js), which a plugin's
+changes and the Library's skill files share (`window.mdRender`). Its TeX
+math is drawn too (KaCli on Discord): `$…$` with no space inside either
+`$` and no digit after the closing one, so "$5 and $10" stays words;
+`$$…$$` within a line, or on lines of its own up to a blank line or a fence;
+`\$` is a dollar, and a code span or fence is never math. Each piece is
+held out of the inline pass, so a `*` or `_` in it never pairs with
+emphasis around it, and is kept as its source text in a `.pm-math` span.
+When a text has some, [`mdmath.js`](../../internal/gui/assets/mdmath.js)
+is imported and loads Temml 0.14.1 (MIT, `vendor/temml`, served by magpie
+like any asset, never from the network; THIRD_PARTY_NOTICES), which
+draws each piece as MathML with `trust: false` (no `\href`, `\class`,
+`\style`) in slices of ~30ms; a piece Temml can't read keeps its source.
+A literal text (a rule or instructions shared on usemagpie.ai, where
+`$HOME` is a shell's) has no math. `plugin-readme-math.test.cjs` and
+`pluginmd-bounded.test.cjs`.
+
 ## A git plugin's address keeps no user name or token
 
 A `git+https://token@host/...` plugin address is kept without its user

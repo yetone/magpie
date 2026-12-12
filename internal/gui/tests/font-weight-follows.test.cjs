@@ -115,7 +115,9 @@ test("every stylesheet's weights and families follow the chosen fonts", async ()
   const walk = async dir => {
     for (const d of await fs.readdir(dir, { withFileTypes: true })) {
       const p = path.join(dir, d.name);
-      if (d.isDirectory()) await walk(p); else if (d.name.endsWith(".css")) files.push(p);
+      // vendor/ is a library's files as published (Temml's math fonts draw
+      // a README's math, not the chosen face's words), kept unchanged
+      if (d.isDirectory()) { if (p !== path.join(assets, "vendor")) await walk(p); } else if (d.name.endsWith(".css")) files.push(p);
     }
   };
   await walk(assets);
