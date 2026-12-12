@@ -74,6 +74,10 @@ const PROBE_JS = `(async () => {
   try { out.save = await magpie.image.save(png, "card 1"); } catch (e) { out.save = e.message; }
   try { out.copy = await magpie.image.copy(png); } catch (e) { out.copy = e.message; }
   try { await magpie.image.copy(new Blob(["<svg/>"], { type: "image/svg+xml" })); out.bad = "given"; } catch (e) { out.bad = e.message; }
+  // words copied through the window's clipboard, as its own buttons copy
+  // (Agent Office's resume command, enocxzlw on X); nothing is refused
+  try { out.text = await magpie.copy("dsh --resume 019b-x"); } catch (e) { out.text = e.message; }
+  try { await magpie.copy(""); out.noText = "given"; } catch (e) { out.noText = e.message; }
   // what the page left unstyled is magpie's; what it styled is its own
   const cs = (q) => getComputedStyle(document.querySelector(q));
   out.look = { bg: cs("html").backgroundColor, fg: cs("body").color, font: cs("body").fontFamily, h1: cs("h1").fontSize, button: cs("#b").borderRadius, own: cs(".own").borderRadius };
@@ -102,6 +106,10 @@ function server(lang, seen, plugins) {
       const b = req.postDataJSON();
       seen.reads.push(b);
       return json({ period: "today", calls: 12, errors: 0, input: 1000, output: 234, cost: 0.5, models: [] });
+    }
+    if (url.pathname === "/api/copy") {
+      seen.copied = [...(seen.copied || []), req.postDataJSON().text];
+      return route.fulfill({ status: 204, body: "" });
     }
     if (url.pathname === "/api/plugin-pages/image") {
       const b = req.postDataJSON();
@@ -224,6 +232,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(probe.save, { path: "~/Downloads/card 1.png" }, `${where}: image.save`);
           assert.deepEqual(probe.copy, { ok: true }, `${where}: image.copy`);
           assert.equal(probe.bad, "A picture is a PNG of 16 MB at most", `${where}: not a PNG`);
+          assert.deepEqual(probe.text, { ok: true }, `${where}: magpie.copy`);
+          assert.deepEqual(seen.copied, ["dsh --resume 019b-x"], `${where}: the words reached the app's clipboard`);
+          assert.match(probe.noText, /^magpie\.copy: text of 1 to/, `${where}: nothing to copy`);
           assert.deepEqual(seen.images.map((b) => [b.spec, b.action, b.name]), [["/x/probe", "save", "card 1"], ["/x/probe", "copy", ""]], `${where}: what reached the server`);
           for (const b of seen.images) assert.equal(Buffer.from(b.png, "base64").subarray(1, 4).toString(), "PNG", `${where}: the page's PNG, as base64`);
           // its service, where the window's server serves it: an absolute

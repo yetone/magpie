@@ -1,9 +1,10 @@
 // A picture a plugin's page drew (magpie.image.copy, magpie.image.save,
-// plugin-runtime.md): its frame can't download a file or reach the
-// clipboard, and the app's window can't copy a picture, so magpie does it
-// (pageimage.go); in magpie web this server is another computer, and the
-// browser's window does it here. pluginpages.js imports this the first
-// time a page shares one (or asks for a file), so it weighs nothing on the core.
+// plugin-runtime.md), and its words (magpie.copy, below): its frame can't
+// download a file or reach the clipboard, and the app's window can't copy a
+// picture, so magpie does it (pageimage.go); in magpie web this server is
+// another computer, and the browser's window does it here. pluginpages.js
+// imports this the first time a page shares one (or asks for a file), so it
+// weighs nothing on the core.
 
 // A file of the page's own folder, for a page that cannot ask for it itself
 // (a proxy that signs readers in by cookie turns its frame away,
@@ -44,6 +45,27 @@ window.pageShare = async function (spec, save, params) {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return api("plugin-pages/image", { spec, action: save ? "save" : "copy", name, png: btoa(bin) });
+};
+
+// A page's call that pluginpages.js hands here: asset, text.copy,
+// image.copy and image.save.
+window.pageCall = (p, m) =>
+  m.method === "asset" ? pageAsset(p.entry.url, m.params?.url)
+  : m.method === "text.copy" ? pageText(p, m.params)
+  : pageShare(p.entry.spec, m.method === "image.save", m.params);
+
+// A page's words for the clipboard (magpie.copy): the app's clipboard,
+// else the browser's, else its copy command, as app.js's copy() has it, so
+// WebView2, WKWebView, WebKitGTK and magpie web each take it. Only from a
+// page the reader is looking at, as magpie.openPlugin (pluginlink.js).
+const TEXT_MAX = 64 << 10;
+window.pageText = async function (p, params) {
+  const text = params?.text;
+  if (typeof text !== "string" || !text || text.length > TEXT_MAX) throw new Error("magpie.copy: text of 1 to " + TEXT_MAX + " characters");
+  const seen = p.context ? !!p.frame?.isConnected && !!p.frame.offsetParent : view === p.entry.key && p.shown !== false;
+  if (!seen || document.hidden) throw new Error("magpie.copy: only a page the reader is looking at copies");
+  if (await copyQuietly(text) || copyByCommand(text)) return { ok: true };
+  throw new Error("magpie.copy: the clipboard refused it");
 };
 
 // copyPicture selects an <img> of the PNG in a box out of sight and uses the
