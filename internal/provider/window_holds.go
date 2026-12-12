@@ -46,6 +46,12 @@ type WindowHolds struct {
 	// reset until the new window has enough data (Musikrv77852 on X): the
 	// time that figure was last reckoned. Since is then that window's start.
 	PrevAt *time.Time `json:"prevAt,omitempty"`
+	// AsOf is set when this is the window's own whole as last reckoned
+	// while it still had some left, kept on once a call in it may have
+	// been paid from credits, a bonus or extra usage instead (HoldsCredits,
+	// Norethcy on X): when that figure was reckoned. Calls since aren't in
+	// it, as the window's share can no longer tell them apart.
+	AsOf *time.Time `json:"asOf,omitempty"`
 }
 
 // WindowSpend is a window's whole in money where its vendor tells only a

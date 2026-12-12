@@ -1139,7 +1139,17 @@ function holdsLine(h, prov) {
     };
     line.append(" ", b);
   } else if (priced) line.append(" ", el("span", "", "≈ " + cost(h.cost)));
+  // the last figure told before the window ran out, kept once its calls
+  // may have been paid from credits or a bonus instead (Norethcy on X),
+  // says when it was reckoned
+  if (h.asOf) {
+    const last = line.lastChild;
+    if (last.nodeType === 1 && last.tagName === "SPAN") last.textContent += " ·";
+    else line.append(" ·");
+    line.append(" ", el("span", "", t("as of {at}", { at: quotaCycleDate(h.asOf) })));
+  }
   line.title = [
+    ...(h.asOf ? [t("Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it", { at: quotaCycleDate(h.asOf) })] : []),
     usageWithCache ? (h.priced ? t("The whole window ≈ {tokens} tokens, cache read and written included, ≈ {cost} at API list prices", { tokens, cost: cost(h.cost) })
       : t("The whole window ≈ {tokens} tokens, cache read and written included; some of its models have no API price", { tokens }))
       : h.priced ? t("The whole window ≈ {tokens} tokens of input and output, ≈ {cost} at API list prices", { tokens, cost: cost(h.cost) })

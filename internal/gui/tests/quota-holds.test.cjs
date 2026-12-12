@@ -246,6 +246,56 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
   });
 }
 
+// Norethcy on X: Kiro's month used up, its calls went on on a re:Invent
+// bonus, and the month's whole turned to "not enough data". The server now
+// keeps the last whole told while the month had some left (holds.asOf):
+// the line says when it was reckoned, after its figure, and the tooltip
+// first says why calls since aren't in it; at a phone's width too, with a
+// plain figure and with the API/base switch, in every language.
+const asOfWord = { en: (d) => `as of ${d}`, zh: (d) => `截至 ${d}`, "zh-TW": (d) => `截至 ${d}`, ja: (d) => `${d} 時点`, de: (d) => `Stand ${d}` };
+const asOfTip = { en: "bonus", zh: "奖励额度", "zh-TW": "獎勵額度", ja: "ボーナス", de: "Bonus" };
+for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
+  test(`${name}: a whole kept from before the window ran out says when, in every language`, async () => {
+    const browser = await engine.launch();
+    try {
+      for (const lang of Object.keys(asOfWord)) {
+        for (const width of [360, 1000]) {
+          const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const asOf = new Date(Date.now() - 26 * 3600e3).toISOString();
+          const cards = [{ provider: "kiro", name: "Kiro", icon: "kiro-color", plan: "Kiro Pro", user: "noreth@example.com", windows: [
+            { name: "Credits", used: 100, credits: true, resetsAt: soon(400), holds: { ...holds(78040000, 2345.6, 99.186), asOf } },
+            { name: "Overage", used: 100, credits: true, resetsAt: soon(400), holds: { ...premium(78040000, 2345.6, 1999.5, 99.186), asOf } },
+            { name: "re:Invent bonus", used: 12, aside: true, display: "60 / 500" },
+          ] }];
+          await page.route("**/*", serve(lang, cards));
+          await page.goto("http://magpie.test/?view=usage");
+          await page.locator(".subscription-card .quota-holds").nth(1).waitFor();
+          const when = await page.evaluate((a) => quotaCycleDate(a), asOf);
+          const got = await page.evaluate(() => [...document.querySelectorAll(".quota-holds")].map((l) => {
+            const card = l.closest(".subscription-card").getBoundingClientRect(), b = l.getBoundingClientRect();
+            return { text: l.textContent, title: l.title, inCard: b.left >= card.left - 1 && b.right <= card.right + 1,
+              cut: [...l.children].some((s) => s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().right > card.right + 1) };
+          }));
+          const at = `${lang} ${width}px`;
+          assert.equal(got.length, 2, at);
+          const [plain, two] = got;
+          assert.ok(plain.text.endsWith(" · ≈ $2346 · " + asOfWord[lang](when)), `${at}: ${plain.text}`);
+          assert.ok(two.text.includes(" · " + asOfWord[lang](when)) && !two.text.includes("··"), `${at}: ${two.text}`);
+          for (const l of got) {
+            const tip = l.title.split("\n");
+            assert.ok(tip[0].includes(when) && tip[0].includes(asOfTip[lang]), `${at}: ${l.title}`);
+            assert.ok(l.inCard && !l.cut, `${at}: ${JSON.stringify(l)}`);
+          }
+          assert.equal(plain.title.split("\n").length, 5, at);
+          await page.close();
+        }
+      }
+    } finally { await browser.close(); }
+  });
+}
+
 // Anotiaww on X: the whole-window estimate follows the Overview's tokens
 // pick. With cache, it adds the cache read and written magpie routed in the
 // window, scaled by the same share used, and says so on the line and in the
