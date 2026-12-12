@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -29,9 +28,15 @@ func TestToolsFoldAsFoldTools(t *testing.T) {
 		`{"type":"object","anyOf":[{"properties":{"a":{}}}]}`,
 		`{"type":"object","properties":{"anyOf":{"type":"string"}}}`,
 		`{}`,
+		// escaped keys and values read as the decoder reads them
+		`{"typ\u0065":"obj\u0065ct","properties":{"x":{"anyOf":[]}}}`,
+		`{"type":"object","\u0061nyOf":[{"properties":{"a":{}}}],"properties":{"x":{"anyOf":[]}}}`,
+		`{"type":"obj\"ect","properties":{"x":{"anyOf":[]}}}`,
 	}
 	wrap := map[provider.Protocol]func(root string) string{
-		provider.Anthropic: func(r string) string { return `{"name":"t","description":"x anyOf","input_schema":` + r + `}` },
+		provider.Anthropic: func(r string) string {
+			return `{"name":"t","description":"x anyOf\n\"quoted\" \u00e9","input_schema":` + r + `}`
+		},
 		provider.Chat:      func(r string) string { return `{"type":"function","function":{"name":"t","parameters":` + r + `}}` },
 		provider.Responses: func(r string) string { return `{"type":"function","name":"t","parameters":` + r + `}` },
 	}
@@ -49,10 +54,17 @@ func TestToolsFoldAsFoldTools(t *testing.T) {
 			sets = append(sets, []string{odd[0], r}, []string{r, odd[1], odd[2], odd[3], odd[4], odd[5]})
 		}
 		sets = append(sets, odd, nil, all[:1], all)
+		if proto == provider.Chat {
+			// a function's parameters named twice: the last is read
+			for _, pair := range [][2]string{{roots[2], roots[0]}, {roots[0], roots[2]}} {
+				sets = append(sets, []string{`{"type":"function","function":{"name":"t","parameters":` + pair[0] + `,"parameters":` + pair[1] + `}}`})
+			}
+		}
 		if proto == provider.Responses {
 			for _, r := range all {
 				sets = append(sets, []string{`{"type":"namespace","name":"ns","tools":[` + all[0] + `,` + r + `]}`})
 				sets = append(sets, []string{`{"type":"namespace","tools":{"x":` + r + `}}`})
+				sets = append(sets, []string{`{"type":"n\u0061mespace","tools":[` + r + `]}`})
 			}
 		}
 		for _, set := range sets {
@@ -63,12 +75,17 @@ func TestToolsFoldAsFoldTools(t *testing.T) {
 			if err := dec.Decode(&tools); err != nil {
 				t.Fatalf("fixture %s: %v", raw, err)
 			}
-			if got, want := toolsFold(proto, gjson.Parse(raw)), foldTools(proto, tools); got != want {
+			if got, want := toolsFold(proto, []byte(raw)), foldTools(proto, tools); got != want {
 				t.Errorf("%s %s: read in place %v, foldTools %v", proto, raw, got, want)
 			}
 		}
-		for _, notArray := range []string{`{"a":1}`, `"x"`, `null`} {
-			if toolsFold(proto, gjson.Parse(notArray)) {
+		// read in place: a description with escapes isn't decoded
+		long := []byte(` [` + strings.Join(all[:1], ",") + `] `)
+		if n := testing.AllocsPerRun(10, func() { toolsFold(proto, long) }); n != 0 {
+			t.Errorf("%s: %v allocations to read tools", proto, n)
+		}
+		for _, notArray := range []string{`{"a":1}`, `"x"`, `null`, ``, ` `} {
+			if toolsFold(proto, []byte(notArray)) {
 				t.Errorf("%s: tools %s fold", proto, notArray)
 			}
 		}

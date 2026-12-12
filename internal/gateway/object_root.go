@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -52,7 +51,7 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 	// only the tools are read and written again: the conversation beside
 	// them, most of a long request, goes as it came
 	out := rewriteTopMember(body, "tools", func(raw []byte) ([]byte, bool) {
-		if !bytes.Contains(raw, []byte(`Of"`)) || !toolsFold(proto, gjson.Parse(bytesStr(raw))) {
+		if !bytes.Contains(raw, []byte(`Of"`)) || !toolsFold(proto, raw) {
 			return nil, false
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
@@ -68,12 +67,15 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 	return out, changed
 }
 
-// toolsFold reports whether foldTools would change tools, read in place:
-// a schema whose root is an object with no union is left as it is, and
-// most requests' tools are all such, with a union deeper in. A key named
-// twice counts as its last, as the decoder foldTools reads reads it.
-func toolsFold(proto provider.Protocol, tools gjson.Result) bool {
-	if !tools.IsArray() {
+// toolsFold reports whether foldTools would change tools, valid JSON,
+// read in place: a schema whose root is an object with no union is left
+// as it is, and most requests' tools are all such, with a union deeper
+// in. A key named twice counts as its last, as the decoder foldTools
+// reads reads it. Nothing is copied: a tool's description, escapes and
+// all, is skipped over, not decoded.
+func toolsFold(proto provider.Protocol, tools []byte) bool {
+	tools = trimJSON(tools)
+	if len(tools) == 0 || tools[0] != '[' {
 		return false
 	}
 	key := "parameters"
@@ -84,45 +86,46 @@ func toolsFold(proto provider.Protocol, tools gjson.Result) bool {
 		key = "function"
 	}
 	fold := false
-	tools.ForEach(func(_, t gjson.Result) bool {
-		if !t.IsObject() {
+	eachElement(tools, func(t []byte) bool {
+		if t[0] != '{' {
 			return true
 		}
 		// one pass over the tool for what foldTools reads of it
-		var tp, nested, ps gjson.Result
-		t.ForEach(func(k, v gjson.Result) bool {
-			switch k.Str {
-			case "type":
+		var tp, nested, ps []byte
+		eachMember(t, func(k, v []byte) bool {
+			switch {
+			case keyIs(k, "type"):
 				tp = v
-			case "tools":
+			case keyIs(k, "tools"):
 				nested = v
-			case key:
+			case keyIs(k, key):
 				ps = v
 			}
 			return true
 		})
-		if proto == provider.Responses && tp.Type == gjson.String && tp.Str == "namespace" {
-			fold = toolsFold(proto, nested)
+		if proto == provider.Responses && stringIs(tp, "namespace") {
+			fold = nested != nil && toolsFold(proto, nested)
 			return !fold
 		}
-		if proto == provider.Chat && ps.IsObject() {
+		if proto == provider.Chat && len(ps) > 0 && ps[0] == '{' {
 			ps = lastMember(ps, "parameters")
 		}
-		fold = ps.IsObject() && rootFolds(ps)
+		fold = len(ps) > 0 && ps[0] == '{' && rootFolds(ps)
 		return !fold
 	})
 	return fold
 }
 
-// rootFolds is provider.ObjectRoot's answer for the schema ps, an object,
-// without changing it: false only for an object root with no union.
-func rootFolds(ps gjson.Result) bool {
+// rootFolds is provider.ObjectRoot's answer for the schema ps, a valid
+// JSON object, without changing it: false only for an object root with
+// no union.
+func rootFolds(ps []byte) bool {
 	object, union := false, false
-	ps.ForEach(func(k, v gjson.Result) bool {
-		switch k.Str {
-		case "type":
-			object = v.Type == gjson.String && v.Str == "object"
-		case "anyOf", "oneOf", "allOf":
+	eachMember(ps, func(k, v []byte) bool {
+		switch {
+		case keyIs(k, "type"):
+			object = stringIs(v, "object")
+		case keyIs(k, "anyOf"), keyIs(k, "oneOf"), keyIs(k, "allOf"):
 			union = true
 		}
 		return true
@@ -130,16 +133,22 @@ func rootFolds(ps gjson.Result) bool {
 	return !object || union
 }
 
-// lastMember is obj's member key, the last when obj names it twice.
-func lastMember(obj gjson.Result, key string) gjson.Result {
-	var last gjson.Result
-	obj.ForEach(func(k, v gjson.Result) bool {
-		if k.Str == key {
+// lastMember is obj's member key, obj a valid JSON object, the last when
+// obj names it twice; nil when it has none.
+func lastMember(obj []byte, key string) []byte {
+	var last []byte
+	eachMember(obj, func(k, v []byte) bool {
+		if keyIs(k, key) {
 			last = v
 		}
 		return true
 	})
 	return last
+}
+
+// stringIs reports whether v, a valid JSON value, is the string s.
+func stringIs(v []byte, s string) bool {
+	return len(v) > 0 && v[0] == '"' && keyIs(v, s)
 }
 
 // foldTools folds the parameters of the function tools among tools, a
