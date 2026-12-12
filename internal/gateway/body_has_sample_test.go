@@ -4,14 +4,26 @@ import (
 	"bytes"
 	"math/rand/v2"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// freshSamples empties the samples kept by address: by design a body
+// given a freed body's place reads that body's sample, so one left by an
+// earlier test (or -count round) at the place of this test's body would
+// answer for it (#9944).
+func freshSamples() {
+	for i := range samples {
+		samples[i].Store(nil)
+	}
+}
 
 // A large body's needle stops at the byte the body holds least, as a
 // sample of it counts, not at the one a fixed table calls rarest: here
 // the table's 'v' is everywhere and '_' is not.
 func TestRarestInGoesByTheBody(t *testing.T) {
+	freshSamples()
 	body := []byte(strings.Repeat(`{"text":"vivid evolving vv",`, 4000) + `"advisor_x"`)
 	if rarestByte(`"advisor_`) != 3 {
 		t.Fatalf("the table's pick moved: %d", rarestByte(`"advisor_`))
@@ -32,6 +44,7 @@ func TestRarestInGoesByTheBody(t *testing.T) {
 // again from past each key it finds, and a new sample for each look cost
 // a 2 MB request 26 ms more than the stops it saved.
 func TestPartOfASampledBodyIsNotSampledAgain(t *testing.T) {
+	freshSamples()
 	body := bytes.Repeat([]byte(`{"type":"text","text":"ok"},`), 10_000)
 	s := sampleOf(body)
 	for _, at := range []int{1, 1000, len(body) / 2, len(body) - sampledBody} {
@@ -43,6 +56,8 @@ func TestPartOfASampledBodyIsNotSampledAgain(t *testing.T) {
 	if sampleOf(other) == s {
 		t.Fatal("another body read this one's sample")
 	}
+	// body freed before other was made, other could take its place
+	runtime.KeepAlive(body)
 }
 
 // Whatever a sample says, and a sample left from other bytes at the same
