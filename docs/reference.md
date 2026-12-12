@@ -3654,6 +3654,27 @@ offset and `limit` read above are unchanged.
   deleted ids, and a cursor given to another key is refused. `client_ip`
   is left out, as in the offset mode.
 
+A row of a call the gateway served may tell four more things, in both
+modes and in `usage.jsonl` (LoneFireBlossom on Discord, #6060). Each is
+left out when it has nothing to say, and rows written before they came
+have none of them:
+
+- `usage_unknown: true`: the vendor answered (a status under 400) and its
+  reply said no usage (a vendor that sends none, a stream cut before its
+  usage event). Its `in`, `out` and cache figures are 0 because nobody
+  counted them, not because the call was free; the Requests page shows
+  them as a dash.
+- `asked_effort`: the reasoning effort the request's body asked for, in its
+  API's words (`reasoning_effort`, `reasoning.effort`, Anthropic's
+  `output_config` effort or thinking budget as the nearest level), before a
+  routing group or the model's own levels changed it. `effort` is still
+  the one the model took.
+- `upstream_status`: the HTTP status of the vendor's reply to the
+  request's last try, which may differ from `status`, what magpie
+  answered its client (a fallback after a 500, a reply magpie rewrote).
+- `request_type`: `stream` or `sync`, whether the client asked for a
+  streamed reply.
+
 What is in flight now, for a status bar such as SketchyBar (#2132):
 `GET /v1/magpie/concurrency` answers `requests`, every agent request the
 gateway is working on, whether or not any limit is set (those waiting for a

@@ -43,10 +43,10 @@ func advisorRows(rec usage.Record, u Usage) []usage.Record {
 	return out
 }
 
-// appendAdvised writes rec, then the rows of the advisor calls u says its
-// reply made (advisorRows).
+// appendAdvised writes rec, with what it tells beside it (rowExtra), then
+// the rows of the advisor calls u says its reply made (advisorRows).
 func appendAdvised(r *http.Request, rec usage.Record, u Usage) {
-	appendUsage(r, rec)
+	appendUsageWith(r, rec, rowExtra(r, rec))
 	for _, a := range advisorRows(rec, u) {
 		appendUsage(r, a)
 	}

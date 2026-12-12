@@ -1014,7 +1014,11 @@ func accountOf(p provider.Provider) string {
 	return p.Account.User
 }
 
-func appendUsage(r *http.Request, rec usage.Record) {
+func appendUsage(r *http.Request, rec usage.Record) { appendUsageWith(r, rec, usage.Extra{}) }
+
+// appendUsageWith is appendUsage for a row with an Extra to tell on its
+// line beside the record (rowExtra).
+func appendUsageWith(r *http.Request, rec usage.Record, x usage.Extra) {
 	if rec.Session == "" {
 		rec.Session = sessionOf(r.Header)
 	}
@@ -1046,7 +1050,7 @@ func appendUsage(r *http.Request, rec usage.Record) {
 	tapUsage(r, rec)
 	// the session's round average on the Sessions page (session_speed.go)
 	sessionPace(r, rec)
-	budget.Append(rec)
+	budget.AppendWith(rec, x)
 }
 
 // lanKeyed marks a request from another machine that carried the key.

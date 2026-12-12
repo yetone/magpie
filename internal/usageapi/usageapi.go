@@ -319,6 +319,10 @@ func viaOf(s string) string {
 // Row is a usage.Row with the names the page shows it by.
 type Row struct {
 	usage.Row
+	// what the gateway's line tells beside its record (usage.Extra,
+	// #6060): a 200 that counted nothing, the effort asked, the vendor's
+	// status and whether a stream was asked; zero for every other row
+	usage.Extra
 	CallerKeyLabel string `json:"callerKeyLabel,omitempty"`
 	AgentName      string `json:"agentName"`
 	Icon           string `json:"icon"` // the agent's
@@ -457,13 +461,15 @@ type namer struct {
 	// the ledger keeps group/auto-<slug> (provider.CanonicalRef)
 	pub func(string) string
 	agy agySignIns
+	// extra: a row's usage.Extra, read from the log's index
+	extra func(usage.Row) usage.Extra
 	// models: the names the Providers page shows models by
 	models modelNames
 }
 
 func newNamer() namer {
 	all := provider.All()
-	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames()}
+	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames(), extra: usage.ExtraLookup()}
 	for _, pr := range all {
 		if pr.Account != nil {
 			n.access[pr.ID] = "subscription"
@@ -484,6 +490,9 @@ func (n namer) who(id string) Named {
 func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) Row {
 	a := n.who(r.Agent)
 	lr := Row{Row: r, AgentName: a.Name, Icon: a.Icon, ProviderName: n.which(r.Provider).Name, Canceled: r.Canceled()}
+	if n.extra != nil {
+		lr.Extra = n.extra(r)
+	}
 	if n.pub != nil {
 		lr.Model, lr.Requested = n.pub(r.Model), n.pub(r.Requested)
 	}

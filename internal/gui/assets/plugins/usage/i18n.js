@@ -4,6 +4,7 @@ magpie.strings({
   zh: {
     "as of {at}": "截至 {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "估算于 {at}，在窗口用完之前：此后的调用可能是用积分、奖励额度或额外用量付的，所以没算进去",
+    "The reply didn't say how many tokens it used": "回复没有说明用了多少 token",
     "How long it runs isn't known, so neither is when it began": "不知道它有多长，也就不知道它从何时开始",
     "Show as tabs": "固定为标签页",
     "Main agent": "主代理",
@@ -325,6 +326,7 @@ magpie.strings({
   "zh-TW": {
     "as of {at}": "截至 {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "估算於 {at}，在視窗用完之前：此後的呼叫可能是用積分、獎勵額度或額外用量付的，所以沒算進去",
+    "The reply didn't say how many tokens it used": "回覆沒有說明用了多少 token",
     "How long it runs isn't known, so neither is when it began": "不知道它有多長，也就不知道它從何時開始",
     "Show as tabs": "固定為分頁",
     "Main agent": "主代理",
@@ -646,6 +648,7 @@ magpie.strings({
   ja: {
     "as of {at}": "{at} 時点",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "枠を使い切る前の {at} に推定：それ以降の呼び出しはクレジット、ボーナス、追加使用量で支払われた可能性があるため含まれていません",
+    "The reply didn't say how many tokens it used": "応答は使ったトークン数を伝えていません",
     "How long it runs isn't known, so neither is when it began": "枠の長さが不明なため、開始時刻もわかりません",
     "Show as tabs": "タブとして表示",
     "Main agent": "メインエージェント",
@@ -967,6 +970,7 @@ magpie.strings({
   de: {
     "as of {at}": "Stand {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "Geschätzt am {at}, bevor das Fenster aufgebraucht war: spätere Aufrufe wurden vielleicht aus Guthaben, einem Bonus oder zusätzlicher Nutzung bezahlt und sind nicht enthalten",
+    "The reply didn't say how many tokens it used": "Die Antwort sagte nicht, wie viele Tokens sie verbraucht hat",
     "How long it runs isn't known, so neither is when it began": "Seine Länge ist unbekannt, also auch sein Beginn",
     "Show as tabs": "Als Tabs anzeigen",
     "Main agent": "Hauptagent",
@@ -1450,6 +1454,7 @@ magpie.strings({
     "Reading this agent's session files is turned off in Settings › Privacy": "설정 › 개인정보 보호에서 이 에이전트의 세션 파일 읽기가 꺼져 있어요",
     "This agent's conversations are on the Sessions page": "이 에이전트의 대화는 세션 페이지에 있어요",
     "This request isn't in the agent's session files: they may be deleted, moved, or not written yet": "에이전트의 세션 파일에 이 request가 없어요. 파일이 삭제됐거나, 옮겨졌거나, 아직 기록되지 않았을 수 있어요",
+    "The reply didn't say how many tokens it used": "응답에 사용한 토큰 수가 나와 있지 않아요",
     "The session file couldn't be read": "세션 파일을 읽지 못했어요",
     "Refresh every": "새로 고침 간격",
     "Time range": "기간",

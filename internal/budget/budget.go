@@ -256,9 +256,13 @@ func Forget() {
 // Append writes rec to usage.jsonl and, for a key's call, counts it
 // against the key's window. The two happen together so a window read from
 // the file meanwhile counts the call once.
-func Append(rec usage.Record) {
+func Append(rec usage.Record) { AppendWith(rec, usage.Extra{}) }
+
+// AppendWith is Append for a row with an Extra to tell on its line
+// (usage.AppendWith).
+func AppendWith(rec usage.Record, x usage.Extra) {
 	if rec.CallerKeyID == "" {
-		usage.Append(rec)
+		usage.AppendWith(rec, x)
 		return
 	}
 	state.Lock()
@@ -266,7 +270,7 @@ func Append(rec usage.Record) {
 	if rec.Time.IsZero() {
 		rec.Time = time.Now()
 	}
-	usage.Append(rec)
+	usage.AppendWith(rec, x)
 	if !counts(rec) {
 		return
 	}

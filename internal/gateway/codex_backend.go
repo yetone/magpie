@@ -1333,7 +1333,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			rec.UpBytes, rec.PlainBytes, rec.Socket = up.wire, up.plain, up.socket
 			rec.DownBytes = up.downOf()
 		}
-		appendUsage(r, rec)
+		appendUsageWith(r, rec, rowExtra(r, rec))
 	}
 	var sentPrompt *Prompt // what the body was made of, read at end (upParts)
 	var tools *toolScan    // whether the reply calls a tool, for a turn's end
@@ -1355,6 +1355,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		model := modelOf(body)
 		kept.model = model // only a turn is kept alive (overload)
 		effort = requestEffort(provider.Responses, body)
+		keepAsked(r.Context(), effort, streams)
 		// the service tier the body goes out at, on the route and on each
 		// of its tries as the accounts loop's tries say it, so the Routing
 		// page's row tells a /fast turn (priority) apart (Anotiaww on X)
@@ -1475,7 +1476,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			Kind: kind, Endpoint: r.URL.Path, HandedOn: true,
 			TierAsked: bodyTier(provider.Responses, body), TierSent: bodyTier(provider.Responses, body)}
 		failedWith(&rec, status, msg, "")
-		appendUsage(r, rec)
+		appendUsageWith(r, rec, rowExtra(r, rec))
 		tried = append(tried, fmt.Sprintf("openai: %d %s", status, msg))
 	}
 	// handOut is handOn for a try the account was out for (codexAccountOut),
@@ -1998,7 +1999,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		rec.DownBytes = up.downOf()
 		rec.UpParts = upParts(sentPrompt, up)
 	}
-	appendUsage(r, rec)
+	appendUsageWith(r, rec, rowExtra(r, rec))
 }
 
 // codexBusy says a failure of the ChatGPT backend's, said as a status or

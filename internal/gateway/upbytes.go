@@ -37,6 +37,13 @@ type upBytes struct {
 	// tally is the gateway's own count of every request's bytes, which
 	// each try's are added to as they are to this row's (Traffic)
 	tally *traffic
+	// status is the HTTP status the vendor answered the last try with,
+	// 0 until one answers (usage.Extra's UpstreamStatus); atomic as down
+	// is, a hedged try's answer can come on its own goroutine
+	status atomic.Int32
+	// asked and stream are the request's asked effort and whether it
+	// asked a stream (usage.Extra), set once the gateway read its body
+	asked, stream string
 }
 
 // traffic is what all of a gateway's requests sent up to their vendors and
@@ -92,6 +99,7 @@ func sentUp(ctx context.Context, wire, plain int) {
 		u.addUp(wire)
 		u.plain = plain
 		u.last, u.socket, u.ws = wire, false, 0
+		u.status.Store(0)
 	}
 }
 
@@ -151,7 +159,11 @@ func sentOnSocket(ctx context.Context, only bool) {
 // connection itself and is left as it is.
 func gotDown(ctx context.Context, res *http.Response) *http.Response {
 	u := upBytesOf(ctx)
-	if u == nil || res == nil || res.Body == nil || res.Body == http.NoBody || res.StatusCode == http.StatusSwitchingProtocols {
+	if u == nil || res == nil || res.StatusCode == http.StatusSwitchingProtocols {
+		return res
+	}
+	u.status.Store(int32(res.StatusCode))
+	if res.Body == nil || res.Body == http.NoBody {
 		return res
 	}
 	res.Body = &downCount{ReadCloser: res.Body, u: u}
@@ -170,6 +182,17 @@ func (d *downCount) Read(b []byte) (int, error) {
 		d.u.tally.down.Add(int64(n))
 	}
 	return n, err
+}
+
+// keepAsked keeps what the request asked (upBytes.asked and stream) for
+// its row's usage.Extra.
+func keepAsked(ctx context.Context, effort string, streams bool) {
+	if u := upBytesOf(ctx); u != nil {
+		u.asked, u.stream = effort, usage.RequestSync
+		if streams {
+			u.stream = usage.RequestStream
+		}
+	}
 }
 
 // downOf is the reply bytes counted so far (upBytes.down).
