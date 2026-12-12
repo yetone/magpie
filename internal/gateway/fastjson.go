@@ -145,6 +145,16 @@ var heldBodies struct {
 	facts map[*byte]heldFacts
 	// long: what longBody found of a held body, by its first byte
 	long map[*byte]heldLong
+	// unq: a held body's long escaped strings as factStringView decoded
+	// them, by the body's first byte, then by where each string starts
+	unq map[*byte]map[*byte]heldString
+}
+
+// heldString is a string value of a held body, decoded: n is its length
+// in the body, quotes included.
+type heldString struct {
+	n int
+	s string
 }
 
 // heldLong is what longBody found of a held body: valid or not, and its
@@ -224,6 +234,7 @@ func holdBodyScoped(body []byte, pre *heldLong) func() {
 		}
 		delete(heldBodies.facts, key)
 		delete(heldBodies.long, key)
+		delete(heldBodies.unq, key)
 		next := slices.Delete(slices.Clone(cur), i, i+1)
 		heldBodies.list.Store(&next)
 	}
@@ -292,21 +303,31 @@ func validWithin(raw []byte) bool {
 	if inHeldBody(raw) {
 		return true
 	}
+	key, n := heldBodyOf(raw)
+	if key == nil {
+		return false
+	}
+	heldBodies.Lock()
+	e, ok := heldBodies.long[key]
+	heldBodies.Unlock()
+	return ok && e.valid && e.n == n
+}
+
+// heldBodyOf is the held body raw lies within: its first byte and length,
+// or nil.
+func heldBodyOf(raw []byte) (*byte, int) {
 	l := heldBodies.list.Load()
 	if l == nil || len(raw) == 0 {
-		return false
+		return nil, 0
 	}
 	p := uintptr(unsafe.Pointer(unsafe.SliceData(raw)))
 	for _, b := range *l {
 		s := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 		if p >= s && p+uintptr(len(raw)) <= s+uintptr(len(b)) {
-			heldBodies.Lock()
-			e, ok := heldBodies.long[unsafe.SliceData(b)]
-			heldBodies.Unlock()
-			return ok && e.valid && e.n == len(b)
+			return unsafe.SliceData(b), len(b)
 		}
 	}
-	return false
+	return nil, 0
 }
 
 // misfit is the closing bracket of the array or object that open starts
@@ -1586,7 +1607,54 @@ func factStringView(raw []byte) (string, bool) {
 	if s := raw[1 : len(raw)-1]; plainASCII(s) {
 		return unsafe.String(unsafe.SliceData(s), len(s)), true
 	}
+	if len(raw) >= heldStringMin {
+		return heldUnquote(raw)
+	}
 	return unquoteJSON(raw)
+}
+
+// heldStringMin is the shortest escaped string factStringView decodes once
+// for a held body.
+const heldStringMin = 1 << 10
+
+// heldUnquote decodes raw, a string of a held body, once for the body: a
+// request's facts and its prompt each read the conversation's texts, and
+// each decoded every escaped one (in a Claude Code request, most of its
+// texts, ~90 KB a read of a 424 KB request). The decoded string lives as
+// long as the hold, the request; a body the hold has ended, or one never
+// held, is decoded each time.
+func heldUnquote(raw []byte) (string, bool) {
+	key, _ := heldBodyOf(raw)
+	if key == nil {
+		return unquoteJSON(raw)
+	}
+	at := unsafe.SliceData(raw)
+	heldBodies.Lock()
+	h, ok := heldBodies.unq[key][at]
+	heldBodies.Unlock()
+	if ok && h.n == len(raw) {
+		return h.s, true
+	}
+	s, ok := unquoteJSON(raw)
+	if !ok {
+		return s, false
+	}
+	heldBodies.Lock()
+	defer heldBodies.Unlock()
+	// the body may have been let go while raw was decoded: an entry
+	// kept after its release would keep the body too
+	if l := heldBodies.list.Load(); l != nil && slices.ContainsFunc(*l, func(b []byte) bool { return unsafe.SliceData(b) == key }) {
+		if heldBodies.unq == nil {
+			heldBodies.unq = map[*byte]map[*byte]heldString{}
+		}
+		m := heldBodies.unq[key]
+		if m == nil {
+			m = map[*byte]heldString{}
+			heldBodies.unq[key] = m
+		}
+		m[at] = heldString{len(raw), s}
+	}
+	return s, true
 }
 
 // jsonDataNonEmpty reports whether raw, a valid JSON value, is a string whose
