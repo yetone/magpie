@@ -381,10 +381,13 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 
 /* the window as a map (flohoeller's context map): each item a tile sized
    by its tokens inside its part's, the free space hatched. The tiles glide
-   to their sizes as a live request grows; context.js lays them out */
+   to their sizes as a live request grows; context.js lays them out. The
+   tiles are placed in px, so the map clips them: when it narrows they are
+   wider than it until its ResizeObserver lays them out again, and that
+   overflow resizes the page around it (WebKit's ResizeObserver loop) */
 .ctx-viz { position: relative; }
 .ctx-viz[data-look="map"] > .ctx-waffle, .ctx-viz[data-look="grid"] > .ctx-map { display: none; }
-.ctx-map { position: relative; width: 100%; aspect-ratio: 3.1 / 1; min-height: 132px; max-height: 232px; margin: -1.5px 0; }
+.ctx-map { position: relative; overflow: hidden; width: 100%; aspect-ratio: 3.1 / 1; min-height: 132px; max-height: 232px; margin: -1.5px 0; }
 :where(.ctx-card.max520) .ctx-map { aspect-ratio: 2 / 1; }
 .ctx-tile {
   --t-ease: cubic-bezier(.32, .72, 0, 1);
@@ -420,7 +423,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-map[data-f="memory"] > .k-memory, .ctx-map[data-f="files"] > .k-files,
 .ctx-map[data-f="results"] > .k-results, .ctx-map[data-f="chat"] > .k-chat, .ctx-map[data-f="upstream"] > .k-upstream,
 .ctx-map[data-f="free"] > .free, .ctx-map[data-f="tile"] > .on { opacity: 1; }
-.ctx-pane.still .ctx-tile { transition: none; }
+.ctx-pane.still .ctx-tile, .ctx-map.sizing > .ctx-tile { transition: none; }
 @media (prefers-reduced-motion: reduce) { .ctx-tile { transition: background-color .2s, box-shadow .2s, opacity .2s; } }
 .ctx-tip-head b { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .ctx-tip-sub { color: #a1a1aa; font-size: 11px; }

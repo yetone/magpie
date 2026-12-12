@@ -39,3 +39,21 @@ if (!CSS.supports("overscroll-behavior-y", "contain")) addEventListener("wheel",
   const b = e.target.closest?.(".holds");
   if (b && e.deltaY && (e.deltaY < 0 ? b.scrollTop < 1 : b.scrollTop >= b.scrollHeight - b.clientHeight - 1)) e.preventDefault();
 }, { passive: false });
+// WebKit keeps every el.animate() for as long as it is on the document's
+// timeline: finished, its element gone, it is never collected (windy on
+// Discord: the window's process grew by GBs; Routing starts dozens a
+// second, ~33MB a minute in a WKWebView, flat with this). One that has no
+// effect left, finished with no fill, cancelled, or replaced by a later
+// one, leaves the timeline a second on, paused where it ended. One that
+// fills forwards is kept until it is replaced, so it still shows its end.
+{
+  const animate = Element.prototype.animate;
+  if (animate) Element.prototype.animate = function (...x) {
+    const a = animate.apply(this, x);
+    const off = () => setTimeout(() => { try { if (a.playState === "finished") a.startTime = null; if (a.playState !== "running") a.timeline = null; } catch {} }, 1000);
+    const keep = /^(forwards|both)$/.test(a.effect?.getTiming().fill);
+    if (keep) a.addEventListener("remove", off, { once: true });
+    a.finished.then(keep ? null : off, off);
+    return a;
+  };
+}

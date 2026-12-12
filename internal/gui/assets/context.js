@@ -614,12 +614,15 @@
         if (n.firstChild.textContent !== name) n.firstChild.textContent = name;
         roll(n.lastChild, fresh ? undefined : n.lastChild._at ?? n.lastChild._n, tl.tokens, v, quiet || enter);
         n.lastChild._n = tl.tokens;
-        // a gap of 3px between tiles: each 1.5px in from its rect
-        const pc = (a, b) => +((a / b) * 100).toFixed(3);
-        n.style.left = `calc(${pc(tl.x, W)}% + 1.5px)`;
-        n.style.top = `calc(${pc(tl.y, H)}% + 1.5px)`;
-        n.style.width = `max(0px, calc(${pc(tl.w, W)}% - 3px))`;
-        n.style.height = `max(0px, calc(${pc(tl.h, H)}% - 3px))`;
+        // a gap of 3px between tiles: each 1.5px in from its rect. In px,
+        // never calc(): WebKit keeps every transition between two calc()
+        // values for good, and a live session's tiles glide a few times a
+        // second (windy on Discord: the window's process grew by GBs)
+        const px = (v) => Math.max(0, v).toFixed(1) + "px";
+        n.style.left = px(tl.x + 1.5);
+        n.style.top = px(tl.y + 1.5);
+        n.style.width = px(tl.w - 3);
+        n.style.height = px(tl.h - 3);
         if (quiet || !n.animate || !(fresh || enter)) return;
         n.animate([{ opacity: 0, transform: "scale(.94)", filter: "blur(4px)" }, { opacity: 1, transform: "none", filter: "none" }],
           { duration: 380, easing: IOS_EASE, delay: enter ? 30 + Math.min(i, 16) * 20 : 0, fill: "backwards" });
@@ -637,7 +640,11 @@
     // out again for it, its tiles' labels shown where they fit
     const mapSizes = new ResizeObserver(() => {
       if (!map.isConnected) return;
-      if (map.dataset.size !== map.clientWidth + "x" + map.clientHeight) drawMap(false);
+      if (map.dataset.size === map.clientWidth + "x" + map.clientHeight) return;
+      // the tiles follow the map's new size at once, as they did in %
+      map.classList.add("sizing");
+      drawMap(false);
+      requestAnimationFrame(() => map.classList.remove("sizing"));
     });
     mapSizes.observe(map);
 

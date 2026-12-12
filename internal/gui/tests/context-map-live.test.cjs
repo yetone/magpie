@@ -166,6 +166,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   }
 
+  // a tile is placed in px, never calc(): WebKit kept every transition
+  // between two calc() values, and a live request's tiles glide a few
+  // times a second (windy on Discord: the window's process grew by GBs).
+  // They still glide as it grows, and follow the map's resize at once, as
+  // they did in %.
+  test(`${engine}: tiles glide in px and follow a resize at once`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const { page, errors } = await open(browser, "en", 1100);
+    await page.evaluate(`window.__prompt = ${prompt.toString().replace("tiny", JSON.stringify(tiny))}`);
+    // a card as Routing draws a live request's, whose tiles glide
+    await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.id = "live-box";
+      box.style.cssText = "position:fixed;left:0;top:0;width:900px;z-index:99;background:var(--bg)";
+      box.append(window.ctxCard({ id: 19, agent: "codex", done: false, prompt: window.__prompt(0) }, {}));
+      document.body.append(box);
+    });
+    const map = page.locator("#live-box .ctx-map");
+    await map.locator(".ctx-tile.free").waitFor();
+    await page.waitForFunction(() => !document.querySelector("#live-box").getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < Infinity));
+    const gliding = () => map.evaluate((m) => m.getAnimations({ subtree: true }).filter((a) => /^(left|top|width|height)$/.test(a.transitionProperty || "")).length);
+    await page.evaluate(() => { const c = document.querySelector("#live-box .ctx-card"); c.ctxUpdate({ id: 19, agent: "codex", done: false, prompt: window.__prompt(8000) }, {}); });
+    assert.ok(await gliding() > 0, "the tiles jumped as the request grew");
+    const places = await map.evaluate((m) => [...m.querySelectorAll(".ctx-tile:not(.gone)")].flatMap((n) => [n.style.left, n.style.top, n.style.width, n.style.height]));
+    assert.ok(places.length >= 8 && places.every((v) => /^\d+(\.\d+)?px$/.test(v)), "a tile placed in other than px: " + JSON.stringify(places));
+    await page.waitForFunction(() => !document.querySelector("#live-box").getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < Infinity));
+    await page.evaluate(() => { document.querySelector("#live-box").style.width = "620px"; });
+    await page.waitForFunction(() => { const m = document.querySelector("#live-box .ctx-map"); return m.dataset.size === m.clientWidth + "x" + m.clientHeight && m.clientWidth < 700; });
+    assert.equal(await gliding(), 0, "the tiles glided after the map's resize");
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: with motion reduced the counts are simply there`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
