@@ -174,9 +174,9 @@ A key that starts with `window: ` is the name of a usage window
 | How much was used | usage | 사용량 | | |
 | A vendor's usage period | window | 사용량, 사용량 기간 | `5h window` 5시간 사용량, `weekly window` 주간 사용량, `an account's window` 계정의 사용량 기간. An app window is 창; the context window is 컨텍스트 윈도우. | 윈도우 (for usage) |
 | An account out of rotation for a while | rest, resting | 쿨다운, 쿨다운 중 | | 휴식, 대기, 일시 중지 |
-| A limit a key or vendor sets | limit | 제한 | rate limit: 속도 제한 | 한도 |
+| A limit a key or vendor sets | limit | 제한 | rate limit: 속도 제한 | 한도 (it is the allowance's word) |
 | A ceiling the user sets | cap | 상한 | | |
-| What a vendor allows per period | allowance | 허용량 | | |
+| What a vendor allows per period | allowance | 사용 한도 | `Allowances` (the Settings page): 사용 한도. Its particles are 가, 를, 는, 로. | 허용량, 사용량 (that is usage) |
 | What is left (Quotas) | quota | 할당량 | | |
 | Usage starting again | reset | 초기화 | | 재설정 |
 | A window starting again | renew (usage) | 초기화 | | |
@@ -236,7 +236,7 @@ A key that starts with `window: ` is the name of a usage window
 | | pin | Pin / pin | unpin: pin 해제 | 고정, 핀 |
 | | pause, resume | 일시 중지, 재개 | | |
 | The tray or menu bar icon and menu | tray | 트레이 | | |
-| The quick panel | panel | Panel / panel | `Quick panel` is 퀵패널. Another product's admin panel (a sub2api panel), or a box on a page, is 패널. | 패널 (for the quick panel) |
+| The quick panel | quick panel, panel | 퀵패널 | `the panel`, `this panel` and `the tray panel` mean it too. A panel a plugin adds to a page (`Panels`) is Panel / panel. Another product's admin panel (a sub2api panel), or a box on a page, is 패널. | 패널, Panel (for the quick panel) |
 | | Settings | 설정 | | |
 | The Artifacts feature | Artifacts | 아티팩트 | | |
 | The Settings page for OpenTelemetry | Observability | Observability | | 관측성 |

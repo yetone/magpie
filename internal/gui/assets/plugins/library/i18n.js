@@ -6195,9 +6195,9 @@ magpie.strings({
   },
   ko: {
     "Open control panel": "제어판 열기",
-    "Hide in panel": "Panel에서 숨기기",
+    "Hide in panel": "퀵패널에서 숨기기",
     "Artifacts hidden; Settings › General brings them back": "아티팩트를 숨겼어요. 설정 › 일반에서 다시 표시할 수 있어요",
-    "Artifacts are back in the panel": "아티팩트가 panel에 다시 표시돼요",
+    "Artifacts are back in the panel": "아티팩트가 퀵패널에 다시 표시돼요",
     "Ads or promotion": "광고 또는 홍보",
     "Sends data out": "외부로 데이터 전송",
     "Downloads and runs code": "코드 다운로드 후 실행",
