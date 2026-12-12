@@ -30,17 +30,27 @@ package agent
 // task's model is switched in Infinitary, which waits for the turn to end
 // (docs/task-record.md, "Switching a started task to another model").
 //
-// The file is held to what Infinitary reads: every model on the provider's
-// openai-completions (a model's own api or baseUrl is said to go unused),
-// at most infinitaryMaxModels of them (more and the whole connection is
+// The file is held to what Infinitary reads: every model on the
+// provider's api (a model's own api or baseUrl is said to go unused), at
+// most infinitaryMaxModels of them (more and the whole connection is
 // refused), a window and output limit on each (one left out is asked of
 // the user when approving), and no cost where magpie knows none (four
 // stated zeros would price the model at nothing).
+//
+// The api is picked in the row's Protocol (Arobotmaster, #9814: one
+// computer's Infinitary passed its GPT-6.3 Astra check on Responses, the
+// others on Chat): each of the three Infinitary takes for a connection
+// (customProtocolSchema, src/shared/customApi.ts), the gateway serving
+// every model on each. Unpicked it is openai-completions, as before. The
+// pick is kept in magpie's stash, so every sync writes it again; a changed
+// api pauses the connection in Infinitary until it is approved again.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
@@ -98,7 +108,71 @@ func infinitary(home, cfg string) *Agent {
 			Options: func(map[string]string) []Option {
 				return []Option{{Value: magpieID, Label: "magpie", Icon: "magpie", Note: "every magpie model in Infinitary, once its connection file is approved there"}}
 			},
-		}},
+		}, infinitaryProtocolField(func() error {
+			// the file as it is, or none: the pick waits for Connect
+			if !wired() {
+				return nil
+			}
+			return edit.SetJSON(path, edit.KV{Path: key, Value: block()})
+		})},
+	}
+}
+
+// infinitaryProtocols are the APIs Infinitary's connection file takes for
+// a connection (customProtocolSchema, src/shared/customApi.ts), Chat first,
+// the one magpie wrote before there was a pick.
+var infinitaryProtocols = []string{openCodeChat, openCodeResponses, openCodeMessages}
+
+// infinitaryProtocolKey is where the stash keeps the protocol picked for
+// Infinitary, none for Chat.
+const infinitaryProtocolKey = "infinitary.protocol"
+
+// infinitaryPick is the protocol picked for Infinitary, as the row has it:
+// "" for Chat, the one before there was a pick, so a listing leaves the
+// row out until another is picked.
+func infinitaryPick() string {
+	if v := stashShared()[infinitaryProtocolKey]; v != openCodeChat && slices.Contains(infinitaryProtocols, v) {
+		return v
+	}
+	return ""
+}
+
+// infinitaryProtocol is the api magpie's connection in Infinitary's file is
+// on: the one picked, else Chat.
+func infinitaryProtocol() string {
+	if v := infinitaryPick(); v != "" {
+		return v
+	}
+	return openCodeChat
+}
+
+// infinitaryProtocolField is Infinitary's Protocol row; write rewrites
+// magpie's connection on the pick, where the file has it.
+func infinitaryProtocolField(write func() error) Field {
+	return Field{
+		Key: "protocol", Label: "protocol", Quiet: true,
+		Get: infinitaryPick,
+		Set: func(v string) error {
+			if v == openCodeChat {
+				v = ""
+			}
+			if v != "" && !slices.Contains(infinitaryProtocols, v) {
+				return fmt.Errorf("protocol is %s, %s or %s, not %q", openCodeChat, openCodeResponses, openCodeMessages, v)
+			}
+			if v == infinitaryPick() {
+				return nil
+			}
+			stash(map[string]string{infinitaryProtocolKey: v})
+			return write()
+		},
+		Options: func(map[string]string) []Option {
+			// Chat is "", as the row has it unpicked
+			out := []Option{{Value: "", Label: piProtocolNames[openCodeChat], Note: openCodeChat}}
+			for _, p := range infinitaryProtocols[1:] {
+				out = append(out, Option{Value: p, Label: piProtocolNames[p], Note: p})
+			}
+			return out
+		},
 	}
 }
 
@@ -146,28 +220,43 @@ func infinitaryApp(home string) bool {
 
 // infinitaryModelKeys are the keys of Pi's model entry Infinitary reads
 // from its connection file and magpie has a value for; any other is listed
-// there as not used.
+// there as not used. compat is held to infinitaryCompat.
 var infinitaryModelKeys = []string{"id", "name", "reasoning", "thinkingLevelMap", "input", "cost", "contextWindow", "maxTokens"}
 
+// infinitaryCompat are the keys of a model's compat Infinitary reads, and
+// only beside reasoning: true (REASONING_COMPAT, src/core/pi/
+// customApiFile.ts); magpie writes one: forceAdaptiveThinking, which Pi's
+// entry has on Messages for a model that thinks only adaptively (piModelOn).
+// Any other, Responses' supportsStrictMode included, it lists as not used.
+var infinitaryCompat = []string{"forceAdaptiveThinking"}
+
 // infinitaryProviderJSON is magpie's connection in Infinitary's connection
-// file: Pi's entries (piModelJSON) on the provider's openai-completions,
-// the first InfinitaryMaxModels of the models picked for it, each with a
-// window and an output limit. No key: Infinitary takes it only typed in.
+// file: Pi's entries (piModelOn) on the protocol picked
+// (infinitaryProtocol), the first InfinitaryMaxModels of the models picked
+// for it, each with a window and an output limit. No key: Infinitary takes
+// it only typed in.
 func infinitaryProviderJSON(gw string) map[string]any {
+	api := infinitaryProtocol()
+	// on Chat each entry is as it was before there was a pick
+	on := api
+	if on == openCodeChat {
+		on = ""
+	}
 	ms := []map[string]any{}
 	for _, m := range sharedModels("infinitary") {
 		if len(ms) == InfinitaryMaxModels {
 			break
 		}
-		ms = append(ms, infinitaryModel(piModelJSON(m, gw, false)))
+		ms = append(ms, infinitaryModel(piModelOn(m, gw, false, on)))
 	}
 	return map[string]any{"name": "magpie", "baseUrl": gateway.AgentURL(gw, "infinitary") + "/v1",
-		"api": "openai-completions", "models": ms}
+		"api": api, "models": ms}
 }
 
 // infinitaryModel is Pi's model entry e as Infinitary's connection file
-// takes it: only the keys it reads, a thinking level map only beside
-// reasoning, and a window and output limit that are whole numbers over 0.
+// takes it: only the keys it reads, a thinking level map and compat only
+// beside reasoning, and a window and output limit that are whole numbers
+// over 0.
 func infinitaryModel(e map[string]any) map[string]any {
 	out := make(map[string]any, len(infinitaryModelKeys))
 	for _, k := range infinitaryModelKeys {
@@ -175,9 +264,19 @@ func infinitaryModel(e map[string]any) map[string]any {
 			out[k] = v
 		}
 	}
-	// a thinking level map is read only beside reasoning: true
+	// a thinking level map and compat are read only beside reasoning: true
 	if out["reasoning"] != true {
 		delete(out, "thinkingLevelMap")
+	} else if c, ok := e["compat"].(map[string]any); ok {
+		kept := map[string]any{}
+		for _, k := range infinitaryCompat {
+			if v, ok := c[k]; ok {
+				kept[k] = v
+			}
+		}
+		if len(kept) > 0 {
+			out["compat"] = kept
+		}
 	}
 	// a limit must be a whole number over 0, or the connection is refused
 	// whole; one left out is asked of the user on approving

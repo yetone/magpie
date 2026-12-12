@@ -52,13 +52,19 @@ func TestInfinitaryIsAClient(t *testing.T) {
 // 5569c4000); any other is listed on the connection as not used.
 var infinitaryModelKeysRead = []string{"id", "name", "api", "baseUrl", "reasoning", "thinkingLevelMap", "input", "cost", "contextWindow", "maxTokens", "compat", "headers", "samplingParams", "samplingParamsByThinkingLevel", "infinitary"}
 
+// infinitaryReasoningCompat are the keys of a model's compat Infinitary
+// reads, beside reasoning: true alone (REASONING_COMPAT,
+// src/core/pi/customApiFile.ts at b6a56d640e); any other is listed as not
+// used.
+var infinitaryReasoningCompat = []string{"supportsReasoningEffort", "thinkingFormat", "requiresThinkingAsText", "requiresReasoningContentOnAssistantMessages", "requiresToolResultName", "requiresAssistantAfterToolResult", "thinkingTokenBudgetField", "supportsThinkingTokenBudget", "supportsMidConvoEffort", "forceAdaptiveThinking", "allowEmptySignature"}
+
 // infinitaryFormat checks raw, a provider of a connection file, against
 // what Infinitary's reader refuses or lists as not used: it refuses a
 // connection whole for more than 100 models, a model twice, a limit that
 // isn't a whole number over 0, an input other than text and image, or a
 // thinking level it doesn't know; it says an apiKey, a model's own api,
 // baseUrl or headers, and compat or a level map without reasoning go
-// unused.
+// unused, as do compat without reasoning and a compat key it doesn't read.
 func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 	t.Helper()
 	var p map[string]json.RawMessage
@@ -73,7 +79,8 @@ func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 	var api string
 	json.Unmarshal(p["baseUrl"], &baseURL)
 	json.Unmarshal(p["api"], &api)
-	if api != "openai-completions" {
+	// customProtocolSchema, src/shared/customApi.ts
+	if !slices.Contains([]string{"openai-completions", "openai-responses", "anthropic-messages"}, api) {
 		t.Errorf("api %q", api)
 	}
 	var models []map[string]any
@@ -93,8 +100,19 @@ func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 		}
 		ids = append(ids, id)
 		for k := range m {
-			if !slices.Contains(infinitaryModelKeysRead, k) || k == "api" || k == "baseUrl" || k == "headers" || k == "compat" {
+			if !slices.Contains(infinitaryModelKeysRead, k) || k == "api" || k == "baseUrl" || k == "headers" {
 				t.Errorf("%s: %q, which Infinitary lists as not used", id, k)
+			}
+		}
+		if c, ok := m["compat"]; ok {
+			cm, _ := c.(map[string]any)
+			if m["reasoning"] != true || len(cm) == 0 {
+				t.Errorf("%s: compat %v beside reasoning %v goes unused", id, c, m["reasoning"])
+			}
+			for k := range cm {
+				if !slices.Contains(infinitaryReasoningCompat, k) {
+					t.Errorf("%s: compat %q, which Infinitary lists as not used", id, k)
+				}
 			}
 		}
 		for _, k := range []string{"contextWindow", "maxTokens"} {
@@ -236,6 +254,127 @@ func TestInfinitaryConnectionFile(t *testing.T) {
 	}
 }
 
+// infinitaryFileProvider is magpie's connection in the file at path, and
+// its api.
+func infinitaryFileProvider(t *testing.T, path string) (raw json.RawMessage, api string, models map[string]map[string]any) {
+	t.Helper()
+	var file struct {
+		Providers map[string]json.RawMessage `json:"providers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(path)), &file); err != nil {
+		t.Fatalf("%v\n%s", err, readFile(path))
+	}
+	raw = file.Providers[magpieID]
+	var p struct {
+		API    string           `json:"api"`
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("%v\n%s", err, raw)
+	}
+	models = map[string]map[string]any{}
+	for _, m := range p.Models {
+		models[m["id"].(string)] = m
+	}
+	infinitaryFormat(t, raw)
+	return raw, p.API, models
+}
+
+// The row's Protocol picks the api of magpie's connection in Infinitary's
+// file, of the three Infinitary takes (Arobotmaster, #9814: one computer's
+// Infinitary passed its check on Responses, another on Chat). Unpicked it
+// is Chat, the file as it was before; a pick is kept through each sync
+// that follows the catalog, waits for Connect when there is no
+// connection, and never touches Infinitary's own folder. On Messages an
+// adaptive Claude is told it thinks adaptively, and is offered no off.
+func TestInfinitaryProtocolPicked(t *testing.T) {
+	home := syncHome(t)
+	protoCatalog(t)
+	a := infinitary(home, filepath.Join(home, ".config"))
+	data := infinitaryDir(home, filepath.Join(home, ".config"))
+	writeFile(t, filepath.Join(data, "accounts", "registry.json"), `{"accounts":[]}`)
+	before := snapshot(t, data)
+	f := a.Field("protocol")
+	if f == nil || !f.Quiet || f.Label != "protocol" {
+		t.Fatalf("Infinitary's protocol field: %+v", f)
+	}
+	var values, labels []string
+	for _, o := range f.Options(nil) {
+		values, labels = append(values, o.Value), append(labels, o.Label)
+	}
+	if !slices.Equal(values, []string{"", "openai-responses", "anthropic-messages"}) ||
+		!slices.Equal(labels, []string{"OpenAI Chat Completions", "OpenAI Responses", "Anthropic Messages"}) || f.Get() != "" {
+		t.Fatalf("offered %q %q, at %q", values, labels, f.Get())
+	}
+	if err := f.Set("google-generative-ai"); err == nil {
+		t.Error("a protocol Infinitary doesn't take was picked")
+	}
+
+	// picked before Connect: no file, and Connect writes the pick
+	if err := f.Set("openai-responses"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
+		t.Fatalf("a pick with no connection wrote the file: %v", err)
+	}
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if _, api, ms := infinitaryFileProvider(t, a.Path); api != "openai-responses" || len(ms) == 0 {
+		t.Fatalf("connected on a Responses pick: %s", readFile(a.Path))
+	}
+
+	// kept when the models change and a sync writes the file again
+	if err := provider.Save(provider.Provider{ID: "more", Name: "More", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m-added"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if _, api, ms := infinitaryFileProvider(t, a.Path); api != "openai-responses" || ms["more/m-added"] == nil {
+		t.Fatalf("after a sync: %s", readFile(a.Path))
+	}
+	if f.Get() != "openai-responses" {
+		t.Errorf("reads %q", f.Get())
+	}
+
+	if err := f.Set("anthropic-messages"); err != nil {
+		t.Fatal(err)
+	}
+	_, api, ms := infinitaryFileProvider(t, a.Path)
+	if api != "anthropic-messages" {
+		t.Fatalf("api %s", api)
+	}
+	if c := fmt.Sprint(ms["pr/claude-opus-5"]["compat"]); c != "map[forceAdaptiveThinking:true]" {
+		t.Errorf("an adaptive Claude on Messages: compat %s", c)
+	}
+	if _, off := ms["pr/claude-opus-5"]["thinkingLevelMap"].(map[string]any)["off"]; off {
+		t.Errorf("an adaptive Claude on Messages is offered off: %v", ms["pr/claude-opus-5"]["thinkingLevelMap"])
+	}
+	if _, ok := ms["pr/claude-sonnet-4-5"]["compat"]; ok {
+		t.Errorf("a Claude with a budget is told to think adaptively: %v", ms["pr/claude-sonnet-4-5"])
+	}
+
+	// Chat again is the file as an unpicked one has it
+	if err := f.Set("openai-completions"); err != nil {
+		t.Fatal(err)
+	}
+	raw, api, _ := infinitaryFileProvider(t, a.Path)
+	if f.Get() != "" || api != "openai-completions" || stashShared()[infinitaryProtocolKey] != "" {
+		t.Fatalf("Chat picked: %q, api %s, stash %q", f.Get(), api, stashShared()[infinitaryProtocolKey])
+	}
+	want, _ := json.Marshal(infinitaryProviderJSON(gateway.URL()))
+	var got, w any
+	json.Unmarshal(raw, &got)
+	json.Unmarshal(want, &w)
+	if fmt.Sprint(got) != fmt.Sprint(w) || strings.Contains(string(raw), "compat") {
+		t.Errorf("Chat: %s", raw)
+	}
+	if after := snapshot(t, data); !maps2Equal(before, after) {
+		t.Errorf("Infinitary's own folder changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
 // Infinitary refuses a connection of more than 100 models whole, so the
 // file lists the first 100 of the models picked for it.
 func TestInfinitaryHundredModels(t *testing.T) {
@@ -266,9 +405,21 @@ func TestInfinitaryModelEntry(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("thinking model: %v", got)
 	}
-	got = infinitaryModel(map[string]any{"id": "b", "reasoning": false, "thinkingLevelMap": levels, "contextWindow": 0})
+	// compat: what Infinitary reads beside reasoning, nothing else
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"forceAdaptiveThinking": true, "supportsStrictMode": true}})
+	if fmt.Sprint(got["compat"]) != "map[forceAdaptiveThinking:true]" {
+		t.Errorf("compat %v", got["compat"])
+	}
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"supportsStrictMode": true}})
+	if _, ok := got["compat"]; ok {
+		t.Errorf("compat with nothing Infinitary reads: %v", got)
+	}
+	got = infinitaryModel(map[string]any{"id": "b", "reasoning": false, "thinkingLevelMap": levels, "contextWindow": 0, "compat": map[string]any{"forceAdaptiveThinking": true}})
 	if _, ok := got["thinkingLevelMap"]; ok {
 		t.Errorf("a level map without reasoning: %v", got)
+	}
+	if _, ok := got["compat"]; ok {
+		t.Errorf("compat without reasoning: %v", got)
 	}
 	if n, _ := got["contextWindow"].(int); n <= 0 {
 		t.Errorf("window %v", got["contextWindow"])
