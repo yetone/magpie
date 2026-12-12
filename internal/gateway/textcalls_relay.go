@@ -58,7 +58,8 @@ type responsesTextCalls struct {
 	pending string
 	held    string
 	holding bool
-	native  bool // the reply made a call itself
+	native  bool            // the reply made a call itself
+	called  map[string]bool // the tools it called
 
 	itemID   string // the held text's item, as its deltas name it
 	itemIdx  int    // its output_index
@@ -242,6 +243,7 @@ func (t *responsesTextCalls) event(ev []byte) []byte {
 		// no call is read out of the text beside it
 		if s := topGet(data, "item").Get("type").String(); strings.HasSuffix(s, "_call") {
 			t.native = true
+			calledName(&t.called, topGet(data, "item").Get("name").String())
 		}
 		return ev
 	case "response.output_text.delta":
@@ -322,16 +324,22 @@ func (t *responsesTextCalls) completed(ev, data []byte) []byte {
 	}
 	if t.native {
 		// tags left in the text of a reply that made calls itself go, as
-		// a Chat reply's do; anything else goes as it came
-		if !tagsOnly(t.held) {
+		// a Chat reply's do, and so do the calls it wrote of the tools it
+		// called (#9967: Muse's <atem:invoke> beside its function_call);
+		// anything else goes as it came
+		rest, ok := echoed(t.held, t.names, t.called)
+		if !ok {
 			return append(t.release(), ev...)
 		}
-		s := strings.TrimRight(prefix(t.textDone), " \t\r\n")
+		s := strings.TrimRight(prefix(t.textDone)+rest, " \t\r\n")
 		out := t.doneText(s)
 		out = append(out, t.itemText(s)...)
+		// the completed reply's output says the same text (rewritten
+		// reads the item's done, so before it is let go)
+		out = append(out, t.rewritten(ev, data, s, nil)...)
 		t.pending, t.held, t.holding = "", "", false
 		t.textDone, t.partDone, t.itemDone = nil, nil, nil
-		return append(out, t.rewritten(ev, data, s, nil)...)
+		return out
 	}
 	calls, rest, ok := parseTextCalls(t.held, t.names)
 	if !ok {
@@ -349,8 +357,6 @@ func (t *responsesTextCalls) completed(ev, data []byte) []byte {
 		// the item's done, with its part's text said again
 		out = append(out, t.itemText(s)...)
 	}
-	t.pending, t.held, t.holding = "", "", false
-	t.textDone, t.partDone, t.itemDone = nil, nil, nil
 	for _, c := range calls {
 		id, callID := "fc_"+newID(), "call_"+newID()
 		item := map[string]any{"type": "function_call", "id": id, "call_id": callID,
@@ -367,7 +373,13 @@ func (t *responsesTextCalls) completed(ev, data []byte) []byte {
 		next++
 	}
 	t.top = next
-	return append(out, t.rewritten(ev, data, s, items)...)
+	// the completed reply's output says the text without the calls,
+	// which their tags alone (an invoke cut short) leave too (#9967);
+	// rewritten reads the item's done, so before it is let go
+	out = append(out, t.rewritten(ev, data, s, items)...)
+	t.pending, t.held, t.holding = "", "", false
+	t.textDone, t.partDone, t.itemDone = nil, nil, nil
+	return out
 }
 
 // rewritten is the reply's last event with its output saying what the
@@ -416,8 +428,9 @@ func (t *responsesTextCalls) rewritten(ev, data []byte, s string, items []map[st
 
 // whole reads the calls written into the last text part of a Responses
 // reply that came whole: they become function_call items of the reply's
-// output. A reply that made a call itself, or whose written blocks aren't
-// all calls of names, goes as it came.
+// output. A reply that made a call itself has only tags and the calls it
+// wrote of the tools it called taken out (echoed); one whose written
+// blocks aren't all calls of names goes as it came.
 func (t *responsesTextCalls) whole(b []byte) []byte {
 	if !mayWriteCalls(b, t.names) {
 		return b
@@ -431,10 +444,13 @@ func (t *responsesTextCalls) whole(b []byte) []byte {
 		return b
 	}
 	native := false
+	var called map[string]bool
 	for _, it := range out {
 		if m, _ := it.(map[string]any); m != nil {
 			if s, _ := m["type"].(string); strings.HasSuffix(s, "_call") {
 				native = true
+				n, _ := m["name"].(string)
+				calledName(&called, n)
 			}
 		}
 	}
@@ -463,11 +479,12 @@ func (t *responsesTextCalls) whole(b []byte) []byte {
 	s, _ := part["text"].(string)
 	if native {
 		// tags left in the text of a reply that made calls itself go, as
-		// a Chat reply's do
-		if !tagsOnly(s[at:]) {
+		// a Chat reply's do, and the calls it wrote of the tools it called
+		rest, ok := echoed(s[at:], t.names, called)
+		if !ok {
 			return b
 		}
-		part["text"] = strings.TrimRight(s[:at], " \t\r\n")
+		part["text"] = strings.TrimRight(s[:at]+rest, " \t\r\n")
 	} else {
 		calls, rest, ok := parseTextCalls(s[at:], t.names)
 		if !ok {
@@ -499,7 +516,8 @@ type gemHold struct {
 	pending string
 	held    string
 	holding bool
-	native  bool // the candidate made a call itself
+	native  bool            // the candidate made a call itself
+	called  map[string]bool // the tools it called
 }
 
 type geminiTextCalls struct {
@@ -595,6 +613,9 @@ func (t *geminiTextCalls) candidates(ch map[string]any) bool {
 				keep = append(keep, p)
 			case p["functionCall"] != nil:
 				h.native = true
+				fc, _ := p["functionCall"].(map[string]any)
+				n, _ := fc["name"].(string)
+				calledName(&h.called, n)
 				keep = append(keep, p)
 			default:
 				was, isText := p["text"].(string)
@@ -647,9 +668,12 @@ func (t *geminiTextCalls) candidates(ch map[string]any) bool {
 						s += h.held
 					}
 					h.held = ""
-				case tagsOnly(h.held):
-					h.held = ""
 				default:
+					// tags beside calls of its own go, and calls it wrote
+					// of the tools it called (#9967)
+					if rest, ok := echoed(h.held, t.names, h.called); ok {
+						h.held = rest
+					}
 					s += h.held
 					h.held = ""
 				}
@@ -669,7 +693,8 @@ func (t *geminiTextCalls) candidates(ch map[string]any) bool {
 
 // whole reads the calls written into the last text part of each of a
 // Gemini reply's candidates: they become functionCall parts after it. A
-// candidate that made a call itself goes as it came.
+// candidate that made a call itself has only tags and the calls it wrote
+// of the tools it called taken out (echoed).
 func (t *geminiTextCalls) whole(b []byte) []byte {
 	if !mayWriteCalls(b, t.names) {
 		return b
@@ -688,6 +713,7 @@ func (t *geminiTextCalls) whole(b []byte) []byte {
 		content, _ := c["content"].(map[string]any)
 		parts, _ := content["parts"].([]any)
 		native, part := false, map[string]any(nil)
+		var called map[string]bool
 		for _, pi := range parts {
 			p, _ := pi.(map[string]any)
 			if p == nil {
@@ -695,6 +721,9 @@ func (t *geminiTextCalls) whole(b []byte) []byte {
 			}
 			if p["functionCall"] != nil {
 				native = true
+				fc, _ := p["functionCall"].(map[string]any)
+				n, _ := fc["name"].(string)
+				calledName(&called, n)
 				continue
 			}
 			if _, ok := p["text"].(string); ok {
@@ -703,12 +732,20 @@ func (t *geminiTextCalls) whole(b []byte) []byte {
 				}
 			}
 		}
-		if part == nil || native {
+		if part == nil {
 			continue
 		}
 		s, _ := part["text"].(string)
 		at, _ := textCallAt(s)
 		if at < 0 {
+			continue
+		}
+		if native {
+			// tags and the calls it wrote of the tools it called go (#9967)
+			if rest, ok := echoed(s[at:], t.names, called); ok {
+				part["text"] = strings.TrimRight(s[:at]+rest, " \t\r\n")
+				changed = true
+			}
 			continue
 		}
 		calls, rest, ok := parseTextCalls(s[at:], t.names)

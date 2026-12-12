@@ -35,8 +35,9 @@ type anthropicTextCalls struct {
 	pending   string
 	held      string
 	holding   bool
-	native    bool // the reply made a call itself
-	top       int  // one past the highest block index seen
+	native    bool            // the reply made a call itself
+	called    map[string]bool // the tools it called
+	top       int             // one past the highest block index seen
 }
 
 func (t *anthropicTextCalls) write(b []byte) []byte {
@@ -95,16 +96,20 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 	decodeJSON(head.Index, &index)
 	switch typ {
 	case "content_block_start":
-		pre := t.release()
-		t.top = max(t.top, index+1)
 		var cb struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
+			Name string `json:"name"`
 		}
 		decodeJSON(head.ContentBlock, &cb)
 		if cb.Type == "tool_use" || cb.Type == "server_tool_use" {
+			// the calls written before it of the tool it calls go (#9967)
+			calledName(&t.called, cb.Name)
+			t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, t.names, t.called)
 			t.native = true
 		}
+		pre := t.release()
+		t.top = max(t.top, index+1)
 		if cb.Type == "text" && cb.Text == "" {
 			t.idx, t.text, t.startHeld = index, true, append([]byte(nil), ev...)
 			return pre
@@ -210,7 +215,7 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 				}
 			}
 		} else {
-			t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held)
+			t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, t.names, t.called)
 		}
 		return append(append(pre, t.release()...), ev...)
 	case "message_stop", "error":
@@ -241,8 +246,10 @@ func (t *anthropicTextCalls) release() []byte {
 
 // whole reads the calls written into the last text block of a Messages
 // reply that came whole: they become tool_use blocks after it and the
-// reply stops for tool_use. A reply that made a call itself, or whose
-// written blocks aren't all calls of names, goes as it came.
+// reply stops for tool_use. A reply that made a call itself has only
+// tags and the calls it wrote of the tools it called taken out of its
+// text blocks (wholeNative); one whose written blocks aren't all calls of
+// names goes as it came.
 func (t *anthropicTextCalls) whole(b []byte) []byte {
 	if !mayWriteCalls(b, t.names) {
 		return b
@@ -258,12 +265,17 @@ func (t *anthropicTextCalls) whole(b []byte) []byte {
 	if decodeJSON(reply["content"], &content) != nil || len(content) == 0 {
 		return b
 	}
+	var called map[string]bool
 	for _, c := range content {
-		var typ string
+		var typ, name string
 		decodeJSON(c["type"], &typ)
 		if typ == "tool_use" || typ == "server_tool_use" {
-			return b
+			decodeJSON(c["name"], &name)
+			calledName(&called, name)
 		}
+	}
+	if called != nil {
+		return t.wholeNative(reply, content, called, b)
 	}
 	last := content[len(content)-1]
 	var typ, s string
@@ -293,6 +305,45 @@ func (t *anthropicTextCalls) whole(b []byte) []byte {
 	if len(calls) > 0 {
 		reply["stop_reason"] = json.RawMessage(`"tool_use"`)
 	}
+	nb, err := marshalPlain(reply)
+	if err != nil {
+		return b
+	}
+	return nb
+}
+
+// wholeNative takes out of the text blocks of a whole reply that made
+// calls itself (called) the tags and the calls it wrote of those tools
+// (echoed, #9967), as the stream's are; a block left empty goes. b is
+// the reply as it came, given back when nothing changed.
+func (t *anthropicTextCalls) wholeNative(reply map[string]json.RawMessage, content []map[string]json.RawMessage, called map[string]bool, b []byte) []byte {
+	kept := content[:0:0]
+	changed := false
+	for _, c := range content {
+		var typ, s string
+		if decodeJSON(c["type"], &typ) != nil || typ != "text" || decodeJSON(c["text"], &s) != nil {
+			kept = append(kept, c)
+			continue
+		}
+		at, _ := textCallAt(s)
+		rest, ok := "", at >= 0
+		if ok {
+			rest, ok = echoed(s[at:], t.names, called)
+		}
+		if !ok {
+			kept = append(kept, c)
+			continue
+		}
+		changed = true
+		if text := strings.TrimRight(s[:at]+rest, " \t\r\n"); text != "" {
+			c["text"], _ = marshalPlain(text)
+			kept = append(kept, c)
+		}
+	}
+	if !changed {
+		return b
+	}
+	reply["content"], _ = marshalPlain(kept)
 	nb, err := marshalPlain(reply)
 	if err != nil {
 		return b
