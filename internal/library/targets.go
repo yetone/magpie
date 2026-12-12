@@ -657,15 +657,21 @@ func targetOf(a *agent.Agent) *Target {
 		t.Instructions = firstThere(a.Dir, "CODEBUDDY.md", "CODEBUDDY.mdc")
 	case "hanako", "fx":
 		// a skills folder in the agent's own: Hanako's $HANA_HOME, fx's
-		// ~/.fx — each said by its docs or source. No MCP servers:
-		// OpenHanako runs one only once switched on for each agent and
-		// tool, and fx's mcp.json, which one entry it refuses makes it read
-		// none of, isn't one magpie could try.
+		// ~/.fx — each said by its docs or source. No MCP servers for
+		// OpenHanako: it runs one only once switched on for each agent and
+		// tool.
 		t.Skills = filepath.Join(a.Dir, "skills")
 		if a.ID == "fx" {
 			// fx reads ~/.fx/AGENTS.md before a project's own
 			// (src/builtins/context.zig, vercel-labs/fx c3b4b926)
 			t.Instructions = filepath.Join(a.Dir, "AGENTS.md")
+			// and its MCP servers from ~/.fx/mcp.json (fx.go), from the
+			// fx that leaves out an entry it can't read instead of all of
+			// them (frankittee on Discord)
+			if since(fxVersionOf(a), fxMCPSince) {
+				p := filepath.Join(a.Dir, "mcp.json")
+				t.MCP = &mcpFile{Path: p, Format: fmtFx, Key: fxMCPKey(p)}
+			}
 		}
 	case "prime-agent":
 		// Prime Agent reads the first there is of AGENTS.md, AGENTS.MD,

@@ -400,3 +400,34 @@ func TestWSLFxByItsVersion(t *testing.T) {
 		t.Errorf("the viewer's version taken for fx's: %q", v)
 	}
 }
+
+// FxVersion, which the Library gates fx's MCP servers on, is the distro's
+// fx for one in WSL, its own-folder copy (no WSL, the distro's home) as
+// well, never the JSON viewer's there; this machine's fx is asked of its
+// binary at the agent's home.
+func TestFxVersionOfAnAgent(t *testing.T) {
+	was := fxVersion
+	asked := ""
+	fxVersion = func(h string) string { asked = h; return "0.0.15" }
+	t.Cleanup(func() { fxVersion = was })
+	wsl := &Agent{ID: "fx@wsl:U", WSL: "U", Dir: "/home/me/.fx", wslVersion: "0.0.18"}
+	if v := FxVersion(wsl); v != "0.0.18" {
+		t.Errorf("fx in WSL: %q", v)
+	}
+	local := *wsl
+	local.ID, local.WSL, local.Home = "fx", "", `\\wsl.localhost\U\home\me`
+	if v := FxVersion(&local); v != "0.0.18" {
+		t.Errorf("fx in WSL, as its own-folder copy: %q", v)
+	}
+	viewer := &Agent{ID: "fx@wsl:U", WSL: "U", wslVersion: "39.2.0"}
+	if v := FxVersion(viewer); v != "" {
+		t.Errorf("the viewer's version taken for fx's: %q", v)
+	}
+	if asked != "" {
+		t.Errorf("this machine's fx asked for a distro's: %q", asked)
+	}
+	home := t.TempDir()
+	if v := FxVersion(fx(home)); v != "0.0.15" || asked != home {
+		t.Errorf("this machine's fx: %q, asked at %q", v, asked)
+	}
+}

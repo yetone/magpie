@@ -157,6 +157,12 @@ func (f *mcpFile) refsOf() envSyntax {
 		// url, headers, command, args and env, "" for an unset one
 		// (crates/atomcode-capabilities/src/mcp/config.rs expand_env_vars)
 		return envSyntax{refDollar, refDollar}
+	case fmtFx:
+		// fx expands ${NAME} and ${NAME:-default} in a server's command,
+		// args, env and headers as it loads mcp.json (not its url), and
+		// leaves out a server with one unset and no default, with a note
+		// (project_config.zig expandProfileConfigs, expandWorkspaceConfig)
+		return envSyntax{refDollar, refDollar}
 	case fmtFreehand:
 		// FreeHand takes ${NAME} in env and headers from the environment,
 		// an unset one as nothing (freehand/mcp.py expand)

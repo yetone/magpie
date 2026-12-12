@@ -82,6 +82,21 @@ func (p place) fxVersion() string {
 	return fxVersion(p.home)
 }
 
+// FxVersion is the version of the fx a is: a WSL distro's as its probe
+// found it, this machine's asked of its binary (place.fxVersion); "" when
+// not known, and for one that isn't 0.x, the JSON viewer's. An fx in WSL
+// whose target is made as this machine's (the Library's own-folder
+// copies) still has its distro's home, so its version is the distro's.
+func FxVersion(a *Agent) string {
+	if a.WSL != "" || a.Home != "" {
+		if strings.HasPrefix(a.wslVersion, "0.") {
+			return a.wslVersion
+		}
+		return ""
+	}
+	return fxVersion(filepath.Dir(a.Dir))
+}
+
 // fxEfforts is a model's reasoning_efforts for fx: each level the catalog
 // gives it, weakest first as fx lists them, asked as reasoning_effort; nil
 // for a model without levels.
