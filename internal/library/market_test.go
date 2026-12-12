@@ -660,6 +660,42 @@ func TestSettingsServerInDiscover(t *testing.T) {
 	}
 }
 
+// Magpie Mailbox is in Discover, opt in, run by this magpie as `mcp
+// mailbox`, and given only to the agents on this computer: what the
+// agents here tell each other stays here (zhDoveLie on X).
+func TestMailboxServerInDiscover(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == mailboxServerName && m.OptIn }) {
+		t.Fatalf("%s not in Discover as opt-in: %+v", mailboxServerName, list)
+	}
+	ok(t)(InstallServer(mailboxServerName, nil, []string{"claude", "codex"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(mailboxServerName)
+	if s == nil || strings.Join(s.Agents, ",") != "claude,codex" || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp mailbox" {
+		t.Fatalf("added as %+v", s)
+	}
+	if !hereOnly(s) || !hubServerOf(s).HereOnly {
+		t.Fatal("the mailbox is offered to other computers")
+	}
+	if (gateway.HubVisitor{Away: true, Key: "k1"}).Gives(hubServerOf(s)) {
+		t.Fatal("a keyed visitor from another computer is given the mailbox")
+	}
+	if !wantsCaller(s, "post") || wantsCaller(s, "read") {
+		t.Fatal("the router names the caller to read, or not to post")
+	}
+	other := Server{Name: "box", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "mailbox"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+}
+
 // EverMe and Nowledge Mem are offered as memory sources, each added in one
 // step with what its own docs give (OipsAnthony on X).
 func TestThirdPartyMemoryServers(t *testing.T) {

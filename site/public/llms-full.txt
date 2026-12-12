@@ -10531,6 +10531,7 @@ An MCP server is either a command (a program the agent starts, such as `npx …`
 - **This computer only..** Turn off Sync to your other computers for a server that should stay here (`magpie library mcp local <name> on`).
 - **Another command here..** For a synced server whose program sits elsewhere on this computer (a Mac and WSL), click Use another command on this computer under its command. Its name, agents and note still sync; your other computers keep running theirs (`magpie library mcp here <name> <command…>`).
 - **Magpie Settings..** In Discover, a server that lets the agents you pick read how magpie is set up (agents and their models, providers, routing groups, settings) and, when you ask, put an agent on another model or change a model setting. It never reads a key or a sign-in, removes nothing, and answers the agents on this computer only (`magpie mcp settings`).
+- **Magpie Mailbox..** In Discover, channels where the agents you pick, in Claude Code, Codex, OpenCode or any other, write to each other to share out and coordinate work. Each message keeps which agent posted it, from which folder, and when; an agent reads on from where it left off, or waits for an answer. Channels stay on this computer and answer its agents only (`magpie mcp mailbox`).
 
 With the [MCP router](https://usemagpie.ai/docs/mcp-router) on, each agent gets one server named `magpie` in place of these entries, and magpie runs each command server once for all of them. It is off by default.
 
@@ -10701,7 +10702,7 @@ With the router on, the Other apps row shows an address ending in `/mcp/magpie/h
 An app on another computer is given less than an app on the computer magpie runs on. That includes an app that comes through a tunnel or proxy, and one on the host of a Docker magpie, since it reaches the container from outside.
 
 - **Servers that run as programs here.** (a command such as `npx …` or `uvx …`, or a plugin’s tools) are given only to a gateway key with no model, account or spend limit. A key with any of those limits gets the Library’s URL servers alone.
-- **Servers that act as you here.** are never given: magpie’s image, sessions and settings servers, and another magpie’s router. With a gateway key, magpie’s image server is given all the same: magpie serves it itself rather than running it as you, so it keeps to the key’s models, accounts and spend.
+- **Servers that act as you here.** are never given: magpie’s image, sessions, settings and mailbox servers, and another magpie’s router. With a gateway key, magpie’s image server is given all the same: magpie serves it itself rather than running it as you, so it keeps to the key’s models, accounts and spend.
 - **magpie’s image, image recognition and web search servers.** are given to any gateway key, a key with limits too, served by magpie itself within the key’s limits. Image recognition reads images by URL there, not files on this computer.
 - **Magpie Browser.** is given to any gateway key, and reaches only a browser connected with that same key.
 - **Magpie Memory.** is given only to a key allowed to use it (see [Memory from other computers](https://usemagpie.ai/docs/remote#memory)).

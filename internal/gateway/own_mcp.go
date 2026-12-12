@@ -59,6 +59,8 @@ func ownMCP() []OwnMCP {
 	if SettingsMCP != nil {
 		out = append(out, OwnMCP{settingsServerName, "Magpie Settings", SettingsMCPPath})
 	}
+	// and the mailbox: channels the agents here write to each other in
+	out = append(out, OwnMCP{mailboxServerName, "Magpie Mailbox", MailboxMCPPath})
 	// and the artifacts: pages kept on this computer
 	out = append(out, OwnMCP{artifactsServerName, "Magpie Artifacts", ArtifactsMCPPath})
 	if gwtool.Served(gwtool.PluginTools) {
@@ -137,6 +139,8 @@ func OwnMCPTools(ctx context.Context) []OwnMCPServer {
 			s.Tools = []string{sessionsSearchTool, sessionsReadTool}
 		case settingsServerName:
 			s.Tools = settingsToolNames()
+		case mailboxServerName:
+			s.Tools = []string{mailboxListTool, mailboxPostTool, mailboxReadTool, mailboxWaitTool}
 		case artifactsServerName:
 			s.Tools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactShareTool, artifactDeleteTool}
 		case "magpie-tools":

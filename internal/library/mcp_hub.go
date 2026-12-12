@@ -406,9 +406,15 @@ func hubAbouts(ss []*Server) []gateway.HubServer {
 // hereOnly is whether s acts as this computer's user beyond what its
 // tools' arguments say (gateway.HubServer's HereOnly): Magpie Browser and
 // another magpie's router (keepsSession), and magpie's image, memory,
-// sessions and settings servers.
+// sessions, settings and mailbox servers.
 func hereOnly(s *Server) bool {
-	return keepsSession(s) || isSelf(s) || isMemory(s) || isSessions(s) || isSettings(s)
+	return keepsSession(s) || isSelf(s) || isMemory(s) || isSessions(s) || isSettings(s) || isMailbox(s)
+}
+
+// isMailbox is whether s is magpie's own mailbox server (`magpie mcp
+// mailbox`), where this computer's agents write to each other.
+func isMailbox(s *Server) bool {
+	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "mailbox"
 }
 
 // isSettings is whether s is magpie's own settings server (`magpie mcp
@@ -456,8 +462,10 @@ func ownRoute(s *Server) string {
 // magpie's own folder, so its bridge names neither (czr on Discord: a
 // page Pi published through the router was sent to Claude Code, in the
 // user's home). Its other tools read no folder and keep no agent.
+// Magpie Mailbox's post keeps the agent that posted and its folder, as
+// publish does; reading keeps nothing.
 func wantsCaller(s *Server, tool string) bool {
-	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && tool == artifactPublish)
+	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && tool == artifactPublish) || (isMailbox(s) && tool == "post")
 }
 
 // visitorServers are ss without those the hub's caller of ctx isn't

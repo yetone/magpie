@@ -18,6 +18,9 @@
 // was said in every agent's sessions on this computer.
 // `magpie mcp settings` is the settings' (gateway.SettingsMCPPath): how
 // magpie is set up, and its models' and routing settings changed.
+// `magpie mcp mailbox` is the mailbox's (gateway.MailboxMCPPath), sent
+// as memory's is, with the folder the agent started it in and its client
+// name, which a message it posts is kept with.
 // `magpie mcp artifacts` is the artifacts' (gateway.ArtifactsMCPPath),
 // sent as memory's is, with the folder the agent started it in, which a
 // page's relative file_path is read from, and the agent's client name,
@@ -104,6 +107,23 @@ func RunSettings(args []string) error {
 // serveSettings passes each line to the gateway's settings server.
 func serveSettings(in io.Reader, out io.Writer, base string) error {
 	return relay(in, &bridge{base: base, path: gateway.SettingsMCPPath, title: "Magpie Settings", client: &http.Client{Timeout: time.Minute}, out: out})
+}
+
+// RunMailbox serves the mailbox MCP server on stdin and stdout until
+// stdin ends.
+func RunMailbox(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("magpie mcp mailbox takes no arguments")
+	}
+	wd, _ := os.Getwd()
+	return serveMailbox(os.Stdin, os.Stdout, gatewayBase(), wd)
+}
+
+// serveMailbox passes each line to the gateway's mailbox server, with wd
+// and the client name its initialize gave. A wait takes up to half a
+// minute.
+func serveMailbox(in io.Reader, out io.Writer, base, wd string) error {
+	return relay(in, withFolder(&bridge{base: base, path: gateway.MailboxMCPPath, title: "Magpie Mailbox", client: &http.Client{Timeout: 2 * time.Minute}, out: out}, wd))
 }
 
 // RunArtifacts serves the artifacts MCP server on stdin and stdout until

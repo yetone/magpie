@@ -44,12 +44,12 @@ func toolsAre(t *testing.T, n int) {
 	t.Cleanup(func() { toolsOn = was })
 }
 
-// With nothing set up, only memory, sessions and artifacts, which need no
-// model, are listed.
+// With nothing set up, only memory, sessions, artifacts and the mailbox,
+// which need no model, are listed.
 func TestOwnMCPNoneWhenNothingIsOn(t *testing.T) {
 	fresh(t)
 	toolsAre(t, 0)
-	if got := ownMCPNames(t, New()); len(got) != 3 || got[memoryServerName] != MemoryMCPPath || got[sessionsServerName] != SessionsMCPPath || got[artifactsServerName] != ArtifactsMCPPath {
+	if got := ownMCPNames(t, New()); len(got) != 4 || got[memoryServerName] != MemoryMCPPath || got[sessionsServerName] != SessionsMCPPath || got[artifactsServerName] != ArtifactsMCPPath || got[mailboxServerName] != MailboxMCPPath {
 		t.Fatalf("listed %v", got)
 	}
 }

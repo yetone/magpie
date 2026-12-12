@@ -593,6 +593,9 @@ func run(args []string) error {
 			if len(args) > 1 && args[1] == "settings" {
 				return browsermcp.RunSettings(args[2:])
 			}
+			if len(args) > 1 && args[1] == "mailbox" {
+				return browsermcp.RunMailbox(args[2:])
+			}
 			return imagemcp.Run(args[1:])
 		case "fast-tools": // what Antigravity's fast-tools plugin starts: its MCP server and SessionStart hook
 			return fasttools.Run(args[1:])
