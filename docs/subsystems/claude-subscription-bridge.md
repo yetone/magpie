@@ -566,8 +566,8 @@ reply told this way has no words or thinking: the model's text before
 its call is lost to the client.
 
 Such a reply is told before anything in the transcript says what its
-message cost, and with no tap (Claude Code 2.1.339 to 2.1.341 ignore
-`--preload`, #9445; magpie's own download is held at 2.1.337 for it,
+message cost, and with no tap (Claude Code 2.1.339 and later ignore
+`--preload`, 2.1.346 too, #9445; magpie's own download is held at 2.1.337 for it,
 see "Which Claude Code runs") nothing else did: it went out with no usage, so the
 Requests list showed no tokens, cache or cost, New-API counted the
 prompt itself, and the message's counts came a reply later as that
@@ -603,6 +603,29 @@ Anthropic, Chat and Responses; `TestClaudeTUICallUsageLateStatus`;
 with `MAGPIE_REAL_PACE`, which bills every message's prompt to its own
 reply and its output once). The status line has no message id, so the
 usage is matched by time and by prompt alone.
+
+With no tap, the allowance went untold as well: a setup-token account,
+whose `/usage` can't be read, kept the card of its last tapped reply for
+days, while its requests went through (DD on Discord, #5012). The status
+line says it too, in `rate_limits`: `five_hour` and `seven_day`, each
+with `used_percentage` (to a tenth) and `resets_at`. Claude Code fills
+them from the `anthropic-ratelimit-unified-*` headers of the replies of
+this run only (2.1.316's source; 2.1.346 with `CLAUDE_CODE_OAUTH_TOKEN`
+against a stand-in), and leaves out a window whose reset has passed.
+`claude-status-helper` keeps them beside the usage, and the reader
+tells each window that changed on as a `magpie_status` line of its own
+with `rate_limit_info: {unifiedWindows: {five_hour: {utilization,
+resetsAt}, …}}`. The line is drawn again and again with the same
+windows, which change only as a reply tells them, so a window told
+again as it was would be an old reading told as new: it isn't. The
+bridge keeps it as it keeps a `rate_limit_event` (`noteLimits`, the same
+account check and reading claim), with no status, so nothing is taken
+as refused, and without ending the message that streams on (an envelope
+that isn't a message's settles a message told whole first). A tapped run
+reads no status line at all, so the tap's headers, to four places, are
+never followed by the status line's tenths
+(`TestStatusLineTellsAllowance`, `TestClaudeStatusLineTellsAllowance`).
+Claude Code in WSL has no status line here, so it still tells none.
 
 Whatever the path, a reply never stops on `tool_use` without a
 `tool_use` block. A message told whole that stops on `tool_use` but
@@ -2926,7 +2949,8 @@ doesn't by default; that path is unchanged.
 
 Claude Code tells a run's account allowance in its stream-json
 `rate_limit_event`, not as HTTP headers; in the interactive mode the
-helper tells the same event from the tap (see above). The bridge keeps it
+helper tells the same event from the tap, or with no tap the status
+line's windows (see above). The bridge keeps it
 (`provider.NoteClaudeLimits`) and says it again on the reply as the
 `anthropic-ratelimit-unified-{5h,7d,7d_oi}-{utilization,reset}` headers
 Anthropic sends (`limitHeaders`, from `provider.KeptClaudeLimits`): a share

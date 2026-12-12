@@ -5010,6 +5010,26 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	// when the limit that turned the turn away renews, as its
 	// rate_limit_event said: told with the turn's error (Event.Resets)
 	var refusedTill time.Time
+	// noteLimits keeps the allowance a reply told (a rate_limit_event's
+	// rate_limit_info) as the account's
+	noteLimits := func(info json.RawMessage) {
+		// a run in Claude Code's own home is on whatever account
+		// Claude Code is signed in to by now: switched off the
+		// owner's, what it says is another's (nil_1024)
+		user, own := ownerAccount(r.owned())
+		if user == "" || own && provider.ClaudeCodeMovedOff(user) {
+			return
+		}
+		// the reading it tells has the turns come back as the
+		// request took its lane: one telling no window has
+		// nothing to count them in (#9148)
+		r.mu.Lock()
+		claim := r.readClaim
+		r.mu.Unlock()
+		if provider.NoteClaudeLimitsWithOverage(user, claudeLimits(info), claudeUsingOverage(info)) {
+			claim.told()
+		}
+	}
 	usage := func(u cliUsage) Usage {
 		v := u.gateway()
 		this.add(v)
@@ -5390,6 +5410,14 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		}
 		if envelope.Type == "system" && envelope.Subtype == claudetui.StatusSubtype {
 			// what the status line said is no message's end either
+			if len(envelope.RateLimitInfo) > 0 {
+				// the allowance a reply told, as the tap told it before
+				// Claude Code 2.1.339 stopped loading it (#9445): a
+				// setup-token account has no other reading (#5012, DD
+				// on Discord). It says no status, so nothing is refused
+				noteLimits(envelope.RateLimitInfo)
+				return
+			}
 			var st struct {
 				Usage cliUsage `json:"usage"`
 			}
@@ -5473,20 +5501,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			return
 		}
 		if envelope.Type == "rate_limit_event" {
-			// a run in Claude Code's own home is on whatever account
-			// Claude Code is signed in to by now: switched off the
-			// owner's, what it says is another's (nil_1024)
-			if user, own := ownerAccount(r.owned()); user != "" && !(own && provider.ClaudeCodeMovedOff(user)) {
-				// the reading it tells has the turns come back as the
-				// request took its lane: one telling no window has
-				// nothing to count them in (#9148)
-				r.mu.Lock()
-				claim := r.readClaim
-				r.mu.Unlock()
-				if provider.NoteClaudeLimitsWithOverage(user, claudeLimits(envelope.RateLimitInfo), claudeUsingOverage(envelope.RateLimitInfo)) {
-					claim.told()
-				}
-			}
+			noteLimits(envelope.RateLimitInfo)
 			refusedTill = rejectedTill(envelope.RateLimitInfo, time.Now())
 			return
 		}
