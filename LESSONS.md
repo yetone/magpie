@@ -1434,6 +1434,26 @@ promised for after the push is not a run.**
 
 ## Red tests and releases
 
+**Code moved into a lazily loaded file runs later and throws somewhere
+else. Run every GUI file that reaches it, and fix a red your own move
+made before the next push.**
+- 373730856e (12-12) moved renderExcluded "unchanged" from app.js into
+  excluded.js behind modDraw, to get under app.js's budget, and ran the
+  three removed-sign-in files. builtin-places' fixture answers
+  /api/providers without `excluded`. The moved loop now threw inside the
+  import's promise, a page error, so 41 of its 61 subtests went red on
+  main. An hour later b81e12edd1 listed it as red "the same on
+  origin/main", "not filed from this session (no GitHub posting)", and
+  shipped. 7a42afd496 reads `providers.excluded || []`, as app.js's other
+  reader of the field already did.
+- The size budget sends more code into lazy files, so this will recur.
+  A move changes when the code runs and where its error lands, so run
+  the whole GUI suite after one.
+- A session that can't post on GitHub fixes the red instead of naming
+  it. "Not filed" in a body is not a record of a red; it is a red left on
+  main.
+- Seen 1× (2026-12-12).
+
 **An injection that turns the old test red shows the cause could happen,
 not that it did. Check it against CI's own numbers first.**
 - e63902a75b (12-04) blamed another goroutine's burst for
