@@ -4467,9 +4467,12 @@ through this gateway, never this machine's agents' session files
 model names) and the desktop's alerts and tray. Codex's and Claude Code's own
 settings (Codex subagents, long conversations, Codex thread titles and the
 rest) are on the Agents page, in the agent's opened row, so a gateway has
-none of them. `magpie web` is in it by itself in a container
-(`gateway.InContainer`), even when it finds a CLI there that a
-subscription's sign-in installed (Cursor's, Devin's), when it finds no
+none of them. `magpie web` is in it by itself in a container that runs
+magpie as its app (`gatewaymode.ContainerApp`: PID 1 is magpie or starts
+it, as the Docker image does), even when it finds a CLI there that a
+subscription's sign-in installed (Cursor's, Devin's); a container that is
+a machine you log into (an LXC VPS, a cloud server or GPU box that is a
+Docker container) is decided by its agents, as any server is; and when it finds no
 agents on its machine, and with `magpie web --gateway`. *Settings › General › Gateway mode* picks Automatic,
 On or Off for this machine (it wins over both); Off brings every page back.
 The app's own window is never in gateway mode.

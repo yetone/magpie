@@ -30,12 +30,15 @@ import (
 //
 // Settings' choice (settings.GatewayMode, "on" or "off") wins; with none,
 // `magpie web --gateway` turns it on, and so do a magpie web in a
-// container and one with no agent on its machine (a NAS). A container is
-// a gateway whatever is found in it: a CLI a subscription's sign-in
-// installed there (Cursor's cursor-agent, Devin's) is detected as an
-// agent, and the Docker page showed Agents, which can do nothing there
-// (meili145 on X). Settings › General turns it off again, which brings
-// the pages back.
+// container that runs it as its app and one with no agent on its machine
+// (a NAS). Such a container is a gateway whatever is found in it: a CLI a
+// subscription's sign-in installed there (Cursor's cursor-agent, Devin's)
+// is detected as an agent, and the Docker page showed Agents, which can do
+// nothing there (meili145 on X). A container that is a machine someone
+// logs into (an LXC VPS, a cloud server that is a Docker container) is
+// not one (gatewaymode.ContainerApp): the agents installed there decide,
+// as on any server (WaiooT on X). Settings › General turns it off again,
+// which brings the pages back.
 
 // WebGateway is `magpie web --gateway`'s.
 var WebGateway atomic.Bool
@@ -78,7 +81,7 @@ func stateGatewayMode(web bool, found int) (*bool, string) {
 // agentsHere and containerKept are gatewaymode's; a test's own.
 var (
 	agentsHere    = gatewaymode.AgentsHere
-	containerKept = gatewaymode.InContainer
+	containerKept = gatewaymode.ContainerApp
 )
 
 // gatewayModeRoutes: POST /api/settings/gateway-mode {"mode": "on" | "off"

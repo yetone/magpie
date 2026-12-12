@@ -235,7 +235,7 @@ var Gateway atomic.Bool
 // gatewayOn says whether the terminal is in gateway mode, decided as
 // magpie web's page is; a test's own.
 var gatewayOn = func() bool {
-	on, _ := gatewaymode.Decide(Gateway.Load(), gatewaymode.InContainer, gatewaymode.AgentsHere)
+	on, _ := gatewaymode.Decide(Gateway.Load(), gatewaymode.ContainerApp, gatewaymode.AgentsHere)
 	return on
 }
 
