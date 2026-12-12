@@ -280,6 +280,35 @@ func inHeldBody(raw []byte) bool {
 	return false
 }
 
+// validWithin says raw, a value read off a body by walking it, needs no
+// check of its own: it lies within a held body that is either checked
+// whole already (jsonValid's heldLong) or of which raw is a big part
+// (inHeldBody, as before). The prompt's readers checked each message's
+// content again, byte by byte, those under 1/heldShareMost of the body
+// (every one but the longest), after the whole body had been checked:
+// a second pass over the conversation for each request. This is for
+// validity only; whether raw's bytes may be shared stays inHeldBody's.
+func validWithin(raw []byte) bool {
+	if inHeldBody(raw) {
+		return true
+	}
+	l := heldBodies.list.Load()
+	if l == nil || len(raw) == 0 {
+		return false
+	}
+	p := uintptr(unsafe.Pointer(unsafe.SliceData(raw)))
+	for _, b := range *l {
+		s := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+		if p >= s && p+uintptr(len(raw)) <= s+uintptr(len(b)) {
+			heldBodies.Lock()
+			e, ok := heldBodies.long[unsafe.SliceData(b)]
+			heldBodies.Unlock()
+			return ok && e.valid && e.n == len(b)
+		}
+	}
+	return false
+}
+
 // misfit is the closing bracket of the array or object that open starts
 // when a value of type t can't hold it, or 0.
 func misfit(open byte, t reflect.Type) byte {
