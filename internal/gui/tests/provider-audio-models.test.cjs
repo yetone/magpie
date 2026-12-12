@@ -50,7 +50,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         const add = page.locator(".editor.new");
         await add.locator(".add-models").waitFor();
         await add.locator('input[type="url"][placeholder="https://…/v1"]').first().fill("http://relay.test/v1");
-        await add.locator(".add-models .detect-row button").click();
+        await add.locator(".add-models .fetch-models").click();
         const preview = add.locator(".add-models-list");
         await preview.locator(".rgroup").nth(1).waitFor();
         assert.deepEqual(await preview.locator(".rgroup").evaluateAll((groups) => groups.map((group) => [group.querySelector(".rkind").textContent, [...group.querySelectorAll(".mchip")].map((chip) => chip.textContent)])), [

@@ -68,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ed = page.locator(".editor.new");
         await ed.locator(".add-models").waitFor();
         await ed.locator('input[type="url"][placeholder="https://…/v1"]').first().fill("http://embed.test/v1");
-        await ed.locator(".add-models .detect-row button").click();
+        await ed.locator(".add-models .fetch-models").click();
         // past "Asking the vendor…": the kinds listed, or the list empty
         const list = ed.locator(".add-models-list");
         await page.waitForFunction(() => { const h = document.querySelector(".editor.new .add-models-list > .hint"); return !h || !/…$/.test(h.textContent); });
