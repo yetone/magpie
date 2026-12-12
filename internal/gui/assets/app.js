@@ -673,15 +673,23 @@ function renderAgents() {
         if (ev.target.closest(".ag-open, .ag-handle, .ag-fix, .ag-show")) return;
         const open = panelOpenAgent !== a.id;
         panelOpenAgent = open ? a.id : null;
-        // the panel's edge moves with the rows, on their curve
-        let grow = open ? openBox.querySelector(".ag-body").offsetHeight : 0;
-        for (const r of $("#agents").querySelectorAll(".row.agent.open")) {
-          grow -= r.querySelector(".ag-in")?.offsetHeight || 0;
+        const was = [...$("#agents").querySelectorAll(".row.agent.open")];
+        for (const r of was) {
           r.classList.remove("open");
           r.setAttribute("aria-expanded", "false");
         }
         row.classList.toggle("open", open);
         row.setAttribute("aria-expanded", String(open));
+        // the panel's edge moves with the rows, on their curve: from each
+        // box's height as fit reads it now to where it ends. Read after the
+        // change, since a box that closes at once (no transition, as under
+        // reduced motion) is gone from the page already, and counting it
+        // off again left the panel at its least (ALL on Discord)
+        let grow = 0;
+        for (const r of new Set([...was, row])) {
+          const now = r.querySelector(".ag-in")?.offsetHeight || 0;
+          grow += (r.classList.contains("open") ? r.querySelector(".ag-body")?.offsetHeight || 0 : 0) - now;
+        }
         fit(grow, open ? ROW_OPEN : ROW_CLOSE);
         const settle = (ev) => {
           if (ev.target !== openBox || ev.propertyName !== "grid-template-rows") return;
