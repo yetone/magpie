@@ -932,7 +932,7 @@ async function channelRelease(ctx, env, channel, pick) {
 // never goes back. Until the first pick it isn't known (503). The Docker
 // image's daily tag follows this feed (.github/workflows/docker-daily.yml).
 const DAILY_HOUR = 20;
-export const RELEASE_FILES = 17; // the dmgs, zips, apps, CLIs, SHA256SUMS and its signature
+export const RELEASE_FILES = 31; // the dmgs, zips, apps, CLIs, their patches from the release before and DELTAS.json, SHA256SUMS and its signature
 const SOURCE = "yetone/magpie"; // where the tags and their CI runs are
 const DAILY_ASKS = 6; // tag lookups (ten versions each) one pick makes at most
 

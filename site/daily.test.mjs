@@ -22,17 +22,17 @@ test("dailyOf: the newest out by the cut with every file and a green run", () =>
   const cut = at("2026-11-15T20:00:00Z");
   const r = (version, published, files, green) => ({ version, published, files, green });
   const list = [
-    r("0.1.9", "2026-11-15T20:00:01Z", 17, true), // after the cut
-    r("0.1.8", "2026-11-15T19:00:00Z", 17, false), // red or no run
-    r("0.1.7", "2026-11-15T18:00:00Z", 16, true), // a file short
-    r("0.1.6", "2026-11-15T17:00:00Z", 17, true),
-    r("0.1.5", "2026-11-15T16:00:00Z", 17, true),
+    r("0.1.9", "2026-11-15T20:00:01Z", 31, true), // after the cut
+    r("0.1.8", "2026-11-15T19:00:00Z", 31, false), // red or no run
+    r("0.1.7", "2026-11-15T18:00:00Z", 30, true), // a file short
+    r("0.1.6", "2026-11-15T17:00:00Z", 31, true),
+    r("0.1.5", "2026-11-15T16:00:00Z", 31, true),
   ];
-  assert.equal(RELEASE_FILES, 17);
+  assert.equal(RELEASE_FILES, 31);
   assert.equal(dailyOf(list, cut).version, "0.1.6");
   assert.equal(dailyOf([...list].reverse(), cut).version, "0.1.6");
   assert.equal(dailyOf(list.slice(0, 3), cut), null);
-  assert.equal(dailyOf([r("0.1.10", null, 17, true)], cut), null);
+  assert.equal(dailyOf([r("0.1.10", null, 31, true)], cut), null);
 });
 
 // --- the cron and the feed ---
@@ -128,7 +128,7 @@ function day(n, newest) {
 test("keepDaily: once a cut, the newest out by it with all files and its own green run", async () => {
   const NOW = at("2026-11-15T20:05:00Z"); // just past the cut
   day(30, NOW); // 0.1.30 out at 20:05, 0.1.29 at 19:05, ...
-  GITHUB.find((r) => r.version === "0.1.28").files = 16; // a file short
+  GITHUB.find((r) => r.version === "0.1.28").files = RELEASE_FILES - 1; // a file short
   GREEN = ["sha0.1.28", "sha0.1.26", "sha0.1.25", "sha0.1.30"]; // 0.1.30 is after the cut
   const env = { LEDGER: kv() };
   await keepLedger(env, NOW);

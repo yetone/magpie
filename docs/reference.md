@@ -4091,11 +4091,45 @@ testing, lifts the requirement (a signature the server does give is still
 checked). `install.sh` does not verify the signature: its first download is
 trusted to the site over HTTPS and the SHA-256 the site gives.
 
+### Patches
+
+A release carries, beside each file an update installs, a patch from the
+release just before it, and `DELTAS.json` listing them: each patch's
+file, the release it is from, and the SHA-256 of what it applies to and
+of what it makes. A magpie that runs that release's file as it came takes
+the patch, about 4.5 MB, in place of the whole file (45 to 115 MB):
+between v0.1.6314 and v0.1.6315 the Linux app's patch is 4,440,457 bytes
+for 115,740,504, the Mac app's (arm64) 4,587,443 for its 45,481,383-byte
+zip. From further back, or from a build of its own, there is no patch
+and the whole file is downloaded as before.
+
+The patches are `zstd -19 --long --patch-from` frames, made in
+`yetone/magpie-releases`' publish job by `build/delta` before
+`SHA256SUMS` is written, so they and `DELTAS.json` are in the signed list
+and attested like every other file (a release has 31 files with them, 17
+without). The job decodes each one again with magpie's decoder and fails
+when one doesn't make its file. A Mac app's zip changes almost whole from
+one version to the next, so its patch is between the two apps' files laid
+end to end (`internal/update/delta`, a Tree), and the app is unpacked from
+what the patch makes.
+
+Nothing is trusted more for it (`internal/update/patch.go`). The manifest
+and the patch are downloaded and checked as any release file is (signed
+SHA-256, attestation); what a patch makes for Windows and Linux must have
+the signed SHA-256 of the file it stands for, and a Mac's app must match
+the manifest's Tree checksum and then passes the same `codesign` and
+team check as an app from the zip. A patch that can't be had, doesn't
+apply or makes anything else is logged and dropped, and the whole file
+is downloaded. An update pushed by another magpie is the whole file.
+A Mac updated from a patch keeps no zip, so it can't hand that zip on to
+another magpie that updates through it; that one downloads its own.
+
 ### Automatic downloads
 
 The app checks for a newer version every six hours by default
 (*Settings → About → Update check interval*: 30 minutes, 1, 6 or 24
-hours). Each update is the whole app, 43 to 111 MB, and magpie releases
+hours). Each update is the whole app, 43 to 115 MB (a patch of about
+4.5 MB from the release just before, above), and magpie releases
 many times a day, so with *Download updates automatically* on, magpie
 downloads one by itself at most once a day: the newest out when the day
 since the last download is over. A check in between only shows that a
@@ -4121,7 +4155,7 @@ in settings.json, and the app and `magpie update` both follow it.
 
 Daily is one version a day. Each day at 20:00 UTC it becomes the newest
 release out by then whose Test run on `main` passed (the run on the
-release's own commit) and that has all of its 17 files; a day with no
+release's own commit) and that has all of its 31 files; a day with no
 such release keeps the day before's. A release marked urgent goes to Daily
 at once. What's new lists every version since yours as one list, and the
 Version row names the newest out on Every version as it does on Stable.
