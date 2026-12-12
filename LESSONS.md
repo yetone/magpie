@@ -1444,7 +1444,7 @@ made before the next push.**
   import's promise, a page error, so 41 of its 61 subtests went red on
   main. An hour later b81e12edd1 listed it as red "the same on
   origin/main", "not filed from this session (no GitHub posting)", and
-  shipped. 7a42afd496 reads `providers.excluded || []`, as app.js's other
+  shipped. f97fcd234c reads `providers.excluded || []`, as app.js's other
   reader of the field already did.
 - The size budget sends more code into lazy files, so this will recur.
   A move changes when the code runs and where its error lands, so run
