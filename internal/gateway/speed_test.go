@@ -5,6 +5,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,13 +157,20 @@ func cachedStreamed(w http.ResponseWriter, r *http.Request) {
 // answered and why its conversation went there.
 func speedGroup(t *testing.T, h http.HandlerFunc) (ask func(body string) (who, why string)) {
 	t.Helper()
+	return speedGroupOf(t, h, h, h)
+}
+
+// speedGroupOf is speedGroup with first, second and third each answering
+// with its own of hs.
+func speedGroupOf(t *testing.T, hs ...http.HandlerFunc) (ask func(body string) (who, why string)) {
+	t.Helper()
 	fresh(t)
 	forgetSpeeds()
 	t.Cleanup(forgetSpeeds)
 	routes.Forget(provider.GroupPrefix + "g")
 	t.Cleanup(func() { routes.Forget(provider.GroupPrefix + "g") })
-	for _, v := range []string{"first", "second", "third"} {
-		serveOn(t, v, "sk-"+v, []string{"m"}, h)
+	for i, v := range []string{"first", "second", "third"} {
+		serveOn(t, v, "sk-"+v, []string{"m"}, hs[i])
 	}
 	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"first/m", "second/m", "third/m"}, Routing: provider.Fastest}); err != nil {
 		t.Fatal(err)
@@ -200,16 +209,21 @@ func TestSpeedFirstTriesTheOthersWhenNoneIsMeasured(t *testing.T) {
 	}
 }
 
-// A conversation affinity keeps where it is isn't a request Speed first
-// decides: it doesn't count toward the next probe, and a probe's turn
-// that fell on it goes to the next request routing decides. Counted, a
-// long conversation spent the turns on its own requests, and new
-// conversations went on to the first as well (lileo on Discord).
+// A conversation the user's Stays: Session keeps where it is isn't a
+// request Speed first decides: it doesn't count toward the next probe,
+// and a probe's turn that fell on it goes to the next request routing
+// decides. Counted, a long conversation spent the turns on its own
+// requests, and new conversations went on to the first as well (lileo on
+// Discord). A new turn kept only for its cache is counted, and a probe
+// moves it (TestSpeedFirstProbesWithinOneSession).
 func TestSpeedFirstProbeSkipsKeptConversations(t *testing.T) {
 	ask := speedGroup(t, cachedStreamed)
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"first/m", "second/m", "third/m"}, Routing: provider.Fastest, Affinity: provider.AffinitySession}); err != nil {
+		t.Fatal(err)
+	}
 	sys := strings.Repeat("system ", 40)
 	// a conversation of turns turns: its first goes where routing says,
-	// and every later one stays there for its cache
+	// and every later one stays there for the session
 	conversation := func(name string, turns int) {
 		t.Helper()
 		var msgs []string
@@ -222,8 +236,8 @@ func TestSpeedFirstProbeSkipsKeptConversations(t *testing.T) {
 			who, why := ask(fmt.Sprintf(`{"model":"group/g","stream":true,"messages":[{"role":"system","content":%q},%s]}`, sys, strings.Join(msgs, ",")))
 			if turn == 0 {
 				on = who
-			} else if who != on || why != "cache" {
-				t.Fatalf("%s turn %d went to %s (%s), want %s kept for its cache", name, turn, who, why, on)
+			} else if who != on || why != "session" {
+				t.Fatalf("%s turn %d went to %s (%s), want %s kept for the session", name, turn, who, why, on)
 			}
 		}
 	}
@@ -252,5 +266,129 @@ func TestSpeedFirstProbeSkipsKeptConversations(t *testing.T) {
 	conversation("longer", 3*routes.ProbeEvery)
 	if got := newOnes("after longer", routes.ProbeEvery-1); got["third"] != 1 {
 		t.Fatalf("of the %d requests routing decided since, none went to the third, measured by no answer: %v", routes.ProbeEvery, got)
+	}
+}
+
+// postSession sends body to path as an agent naming its session sid in a
+// header would (Claude Code's x-claude-code-session-id, Codex's
+// session_id), and says who answered and why its conversation went there.
+func postSession(t *testing.T, s *Server, path, sid, body string) (who, why string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-claude-code-session-id", sid)
+	req.Header.Set("session_id", sid)
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("code %d: %s", rec.Code, rec.Body.String())
+	}
+	r := s.trace.routes[len(s.trace.routes)-1]
+	if r.Affinity != nil {
+		why = r.Affinity.Why
+	}
+	return r.Tries[len(r.Tries)-1].ID, why
+}
+
+// sessionTurns is an agent's conversation of turns turns, each the user's
+// words and then tools tool rounds within the turn, in the protocol at
+// path (Claude Code's Messages, Codex's Responses): one request a round.
+func sessionTurns(path string, turns, tools int) [][]string {
+	var out [][]string
+	var items []string
+	sys := strings.Repeat("system ", 40)
+	wrap := func() string {
+		if path == "/v1/responses" {
+			return fmt.Sprintf(`{"model":"group/g","stream":true,"instructions":%q,"tools":[{"type":"function","name":"shell","parameters":{"type":"object"}}],"input":[%s]}`, sys, strings.Join(items, ","))
+		}
+		return fmt.Sprintf(`{"model":"group/g","stream":true,"max_tokens":64,"system":%q,"tools":[{"name":"Read","description":"read","input_schema":{"type":"object"}}],"messages":[%s]}`, sys, strings.Join(items, ","))
+	}
+	for turn := 0; turn < turns; turn++ {
+		var reqs []string
+		if path == "/v1/responses" {
+			items = append(items, fmt.Sprintf(`{"type":"message","role":"user","content":[{"type":"input_text","text":"do thing %d"}]}`, turn))
+		} else {
+			items = append(items, fmt.Sprintf(`{"role":"user","content":"do thing %d"}`, turn))
+		}
+		reqs = append(reqs, wrap())
+		for k := 0; k < tools; k++ {
+			id := fmt.Sprintf("call_%d_%d", turn, k)
+			if path == "/v1/responses" {
+				items = append(items, fmt.Sprintf(`{"type":"function_call","call_id":%q,"name":"shell","arguments":"{}"}`, id),
+					fmt.Sprintf(`{"type":"function_call_output","call_id":%q,"output":"ok"}`, id))
+			} else {
+				items = append(items, fmt.Sprintf(`{"role":"assistant","content":[{"type":"tool_use","id":%q,"name":"Read","input":{}}]}`, id),
+					fmt.Sprintf(`{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}`, id))
+			}
+			reqs = append(reqs, wrap())
+		}
+		if path == "/v1/responses" {
+			items = append(items, `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}`)
+		} else {
+			items = append(items, `{"role":"assistant","content":"done"}`)
+		}
+		out = append(out, reqs)
+	}
+	return out
+}
+
+// One agent session, as Claude Code or Codex sends it, its session named
+// in a header, every request after its first kept by affinity for its
+// cache or its turn: Speed first counted none of them toward a probe
+// (speedKept), so a user working in one session never had another member
+// tried, however many requests went (lileo on Discord, again after
+// 71d7116cf). Now one new turn in routes.ProbeEvery goes to one not
+// measured lately, its tool rounds stay on it, and the turn after goes
+// where routing puts first.
+func TestSpeedFirstProbesWithinOneSession(t *testing.T) {
+	for _, path := range []string{"/v1/messages", "/v1/responses"} {
+		t.Run(strings.TrimPrefix(path, "/v1/"), func(t *testing.T) {
+			// the first answers at once, the others a good deal later:
+			// once measured, routing puts the first first again
+			speedGroupOf(t, cachedStreamedIn(0), cachedStreamedIn(60*time.Millisecond), cachedStreamedIn(60*time.Millisecond))
+			s := New()
+			sid := "sess-" + strings.TrimPrefix(path, "/v1/")
+			got := map[string]int{}
+			var probes []int
+			turns := sessionTurns(path, 4*routes.ProbeEvery, 2)
+			for turn, reqs := range turns {
+				var on string
+				for k, body := range reqs {
+					who, why := postSession(t, s, path, sid, body)
+					if k > 0 {
+						if who != on || why != "turn" {
+							t.Fatalf("turn %d's tool round %d went to %s (%s), want %s, kept within its turn", turn, k, who, why, on)
+						}
+						continue
+					}
+					on = who
+					got[who]++
+					switch {
+					case turn == 0:
+					case who != "first" && why != "probe":
+						t.Fatalf("turn %d went to %s (%s), not as a probe", turn, who, why)
+					case who != "first":
+						probes = append(probes, turn)
+					case len(probes) > 0 && probes[len(probes)-1] == turn-1 && why != "measured":
+						t.Fatalf("turn %d, after the probe, went back to the first as %q, want measured", turn, why)
+					}
+				}
+			}
+			if want := []int{routes.ProbeEvery - 1, 2*routes.ProbeEvery - 1}; !slices.Equal(probes, want) {
+				t.Fatalf("probes at turns %v, want %v: one new turn in %d, the tool rounds within a turn not counted", probes, want, routes.ProbeEvery)
+			}
+			if got["second"] != 1 || got["third"] != 1 {
+				t.Fatalf("of %d turns in one session, the members not measured got %d and %d, want one each: %v (probes at %v)", len(turns), got["second"], got["third"], got, probes)
+			}
+		})
+	}
+}
+
+// cachedStreamedIn is cachedStreamed, its first content d after the
+// request.
+func cachedStreamedIn(d time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(d)
+		cachedStreamed(w, r)
 	}
 }

@@ -29,14 +29,14 @@ func TestSticksWrittenAConversationAtATime(t *testing.T) {
 			k = "" // an empty key
 		}
 		st := stick{rest: fmt.Sprint("rest-", i%40), who: fmt.Sprintf("p%d/a%d", i%7, i%13), model: "m", turn: i % 50,
-			at: now.Add(-time.Duration(i) * time.Minute), cacheRead: i, cacheWrite: i % 3, stoodIn: i%5 == 0}
+			at: now.Add(-time.Duration(i) * time.Minute), cacheRead: i, cacheWrite: i % 3, stoodIn: i%5 == 0, probed: i%3 == 0}
 		if i%2 == 0 {
 			st.effort = "high"
 			st.hour = hourCache{tokens: i * 3, at: now.Add(-time.Duration(i) * time.Second)}
 		}
 		sticks.m[k] = st
 		if i < sticksKept {
-			want[k] = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin}
+			want[k] = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin, st.probed}
 		}
 	}
 	// past stickKeep: not written

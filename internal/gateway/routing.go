@@ -3733,7 +3733,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		// candidate says so, for affinity to take it back (speedKept)
 		if counted, probed := routes.Probing(seats, order); counted {
 			for i := range out {
-				out[i].probes = append(slices.Clip(out[i].probes), speedProbe{pool: pool, probed: probed})
+				out[i].probes = append(slices.Clip(out[i].probes), speedProbe{pool: pool, probed: probed, lead: probed && i == 0})
 			}
 		}
 	}

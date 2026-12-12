@@ -133,7 +133,10 @@ type Affinity struct {
 	// "busy" (its plugin says the model is busier than settings.BusyLoad
 	// and one that isn't leads, at a new turn: busyBehind),
 	// "strict" (Stays: Strict, kept whatever it is), "lead" (put with the
-	// key or account its session's main conversation is on: withSession).
+	// key or account its session's main conversation is on: withSession),
+	// "probe" (a group or keys routed Speed first gave its turn to one not
+	// measured lately, at a new turn: probeLead), "measured" (that probe
+	// answered the last turn, and routing puts another first now).
 	Why string `json:"why"`
 	// pin is the account the gone one named by X-Magpie-Account, for the
 	// refusal of a strict group set to refuse it (goneError)
@@ -172,6 +175,11 @@ type stick struct {
 	// on after one that had: a stand-in, given back at a new turn once a
 	// member ahead is ready (backFromStandIn). Kept on disk too
 	stoodIn bool
+	// probed: it answered as a Speed first probe put it first, to be
+	// measured (probeLead), or answered on within that turn: at the next
+	// turn the conversation goes where routing puts first, whatever it
+	// cached ("measured"). Kept on disk too
+	probed bool
 	// pin is the account its member named on another magpie by its own
 	// X-Magpie-Account header when it answered (pinOf): under Stays:
 	// Strict the member pinned to another since is that account gone,
@@ -320,6 +328,9 @@ type savedStick struct {
 	// from a file written before it was kept: such a stick is judged as
 	// it was, by its key alone
 	Pin string `json:"pin,omitempty"`
+	// Probed is its probed, absent from a file written before it was
+	// kept: such a stick was no probe's, kept by its cache as it was
+	Probed bool `json:"probed,omitempty"`
 }
 
 func sticksPath() string { return filepath.Join(filepath.Dir(provider.Path()), "affinity.json") }
@@ -353,7 +364,7 @@ func stickOf(key string) (stick, bool) {
 			continue
 		}
 		sticks.m[k] = stick{rest: v.Rest, who: v.Who, model: v.Model, effort: v.Effort, turn: v.Turn, at: v.At, cacheRead: v.CacheRead, cacheWrite: v.CacheWrite,
-			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn, pin: v.Pin}
+			hour: hourCache{tokens: v.CacheHour, at: v.CacheHourAt}, stoodIn: v.StoodIn, pin: v.Pin, probed: v.Probed}
 	}
 	st, ok := sticks.m[key]
 	return st, ok
@@ -460,7 +471,7 @@ func writeSticks(path string, ks []keptStick) error {
 		}
 		w.Write(b)
 		w.WriteByte(':')
-		sv = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin}
+		sv = savedStick{st.rest, st.who, st.model, st.effort, st.turn, st.at, st.cacheRead, st.cacheWrite, st.hour.tokens, st.hour.at, st.stoodIn, st.pin, st.probed}
 		if b, err = value(&sv); err != nil {
 			f.Close()
 			return err
@@ -1000,6 +1011,23 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// Within a turn it stays; Stays: Session and Strict, the user's
 		// own, keep it where it is
 		a.Why = "hours"
+	case !a.Within && !rotate && mode == "" && at > 0 && probeLead(cs[0]) && pl.order[0].Rest == nil:
+		// Speed first gives one request in routes.ProbeEvery of those it
+		// decides to one not measured lately, and a new turn is one: kept
+		// for its cache, an agent's session never had another tried at
+		// all, every request after its first kept for its cache or its
+		// turn (lileo on Discord, twice). The turn goes to the probe's,
+		// sent the conversation afresh; its tool rounds stay on it, and
+		// the next turn goes where routing puts first ("measured").
+		// Within a turn it stays, and the probe's turn goes to the next
+		// request (speedKept); Stays: Session or Strict, the user's own,
+		// keep it where it is
+		a.Why = "probe"
+	case !a.Within && !rotate && mode == "" && at > 0 && st.probed && pl.order[0].Rest == nil && !pl.order[0].Aside:
+		// a probe's turn answered it, so its member is measured now: the
+		// turn after goes where routing puts first by speed, as it would
+		// have gone but for the probe, not kept on the probe's cache
+		a.Why = "measured"
 	case at > 0 && pl.order[at].Known && pl.order[at].Used >= provider.SpentShareOf(cs[at].p.Routing) && !pl.order[at].CreditsFirst:
 		// all but used up, and put behind another: first still — the
 		// one key or account it has (#1016), or every one used up — it
@@ -1026,7 +1054,12 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 	switch a.Why {
 	case "session", "turn", "cache":
 		a.Kept = true
-		speedKept(cs)
+		if a.Why != "cache" || probedOrder(cs) {
+			// a new turn kept for its cache is a request Speed first
+			// counts, as it may move one ("probe"); a probe's turn that
+			// falls on one kept all the same goes to the next
+			speedKept(cs)
+		}
 		if at > 0 {
 			weightedKept(cs[0], cs[at])
 			cs = append(append([]candidate{cs[at]}, cs[:at]...), cs[at+1:]...)
@@ -1491,12 +1524,14 @@ func after(cs []candidate, pl planned, at int) ([]candidate, planned) {
 // building it afresh elsewhere. A reply that reports no usage at all
 // (Input 0) counts as no cache, as it did.
 func answered(key string, c candidate, turn int, u Usage) {
-	answeredStanding(key, c, turn, u, false)
+	answeredStanding(key, c, turn, u, false, false)
 }
 
 // answeredStanding is answered, with whether c stood in for a member
-// listed ahead of its own (standsInFor).
-func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn bool) {
+// listed ahead of its own (standsInFor), and whether the request was
+// within a turn (Affinity.Within), which a probe's mark lasts through.
+func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, within bool) {
+	probed := probeLead(c)
 	cacheRead, cacheWrite := u.CacheRead, u.CacheWrite
 	if cacheRead == 0 && cacheWrite == 0 {
 		cacheWrite = u.Input
@@ -1510,9 +1545,11 @@ func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn bool) 
 		// still: the member it stood in for, back and put behind it
 		// meanwhile by routing, is given it once routing puts it first
 		stoodIn = stoodIn || st.stoodIn
+		// a probe's turn's tool rounds are the probe's still
+		probed = probed || within && st.probed
 	}
 	hour = hour.after(u, now)
-	sticks.m[key] = stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, pin: pinOf(c.p)}
+	sticks.m[key] = stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, probed: probed, pin: pinOf(c.p)}
 	delete(sticks.opening, key)
 	if len(sticks.m) > 4096 {
 		for k, st := range sticks.m {

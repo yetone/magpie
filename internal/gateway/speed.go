@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -117,18 +118,36 @@ func forgetSpeeds() {
 }
 
 // speedProbe is a pool routed Speed first that counted a request toward
-// its next probe (routes.Probing), and whether its order was the probe's.
+// its next probe (routes.Probing), whether its order was the probe's, and
+// whether the candidate carrying it is the one the probe put first (a
+// group in the group put first: each of its keys or accounts).
 type speedProbe struct {
 	pool   string
 	probed bool
+	lead   bool
+}
+
+// probeLead says whether c is one a Speed first probe put first, to be
+// measured: affinity gives it the conversation at a new turn whatever
+// another cached (affine's "probe"), and the turn after goes where
+// routing puts first ("measured").
+func probeLead(c candidate) bool {
+	return slices.ContainsFunc(c.probes, func(pr speedProbe) bool { return pr.lead })
+}
+
+// probedOrder says whether cs's order was a Speed first probe's.
+func probedOrder(cs []candidate) bool {
+	return len(cs) > 0 && slices.ContainsFunc(cs[0].probes, func(pr speedProbe) bool { return pr.probed })
 }
 
 // speedKept takes back, of each pool routed Speed first that counted the
 // request, what it counted toward its next probe, when affinity keeps the
-// conversation where it was: one request in routes.ProbeEvery of those
-// the order decides gives one not measured lately its turn, and a turn
-// given to a kept request goes to the next (lileo on Discord: a long
-// conversation spent the turns and the other models were never tried).
+// conversation where it was within a turn, or for the session (Stays:
+// Session or Strict, the user's own): a turn given to such a request goes
+// to the next one counted. A new turn kept for its cache is counted, and
+// a probe given one moves it (affine's "probe"): taken back, one agent
+// session, every request after its first kept for its cache or its turn,
+// never had another member tried at all (lileo on Discord, twice).
 func speedKept(cs []candidate) {
 	seen := map[string]bool{}
 	for _, c := range cs {
