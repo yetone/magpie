@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,6 +77,35 @@ func TestScanClaudeNestedRefusals(t *testing.T) {
 		scanClaudeLimits()
 		if !claudeLimitHitAfter(at.Add(-time.Millisecond)) {
 			t.Errorf("a refusal in %s not counted", c.name)
+		}
+	}
+}
+
+// The filesystem clock can lag the wall clock at the last scan. A new
+// file in that tick counts, but an old file rediscovered when a session
+// becomes active again must not replay a refusal.
+func TestScanClaudeNestedClock(t *testing.T) {
+	projects := scanHome(t)
+	dir := filepath.Join(projects, "-proj", "folder")
+	scanClaudeLimits()
+	for i, lag := range []time.Duration{time.Second, 0, 5 * time.Millisecond, 10 * time.Millisecond} {
+		claudeLimitHit.Store(0)
+		at := time.Now().Add(-time.Second)
+		path := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
+		writeSession(t, path, claudeRefusalLine(at))
+		claudeTranscripts.scanned = at.Truncate(time.Second).UnixNano()
+		mod := time.Unix(0, claudeTranscripts.scanned).Add(-lag)
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		scanClaudeLimits()
+		if got := claudeLimitHitAfter(at.Add(-time.Millisecond)); got != (lag < time.Second) {
+			t.Errorf("file clock behind by %v: refusal counted = %v", lag, got)
+		}
+		claudeLimitHit.Store(0)
+		scanClaudeLimits()
+		if claudeLimitHitAfter(at.Add(-time.Millisecond)) {
+			t.Error("read the same refusal twice")
 		}
 	}
 }

@@ -182,7 +182,11 @@ func scanClaudeLimits() {
 		r := c.off[string(c.path)]
 		if r == nil {
 			r = &claudeSessionAt{at: -1}
-			if below && mod <= c.scanned {
+			// Linux can stamp a new file up to one 100 Hz clock tick
+			// behind time.Now(). Read that tick on first sight only;
+			// known files continue from their saved offsets.
+			const tick = int64(10 * time.Millisecond)
+			if below && mod < c.scanned-tick {
 				r.at = size
 			}
 			c.off[string(c.path)] = r
