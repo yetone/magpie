@@ -578,7 +578,14 @@ func codexBodyOf(m map[string]any) []byte {
 	}
 	m["store"] = false
 	m["stream"] = true
-	m["tool_choice"] = "auto"
+	// the client's tool_choice goes as it sent it: made auto, a required
+	// one (accomplish on Discord, with video_read) was answered without a
+	// call and a reply that said auto, and a none let the model call the
+	// tools it was told not to. Codex sends auto, and none for a title;
+	// a request that names none gets auto, as Codex's does
+	if tc, ok := m["tool_choice"]; !ok || tc == nil || tc == "" {
+		m["tool_choice"] = "auto"
+	}
 	declareSearch(m, false)
 	// a call's name the backend refuses, in a history another provider's
 	// model wrote, turned the whole request away (codex_names.go)

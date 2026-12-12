@@ -23,14 +23,28 @@ import (
 // reasoning effort it doesn't know (persistent) was left out, and the
 // whole reply said tools [] and no service_tier or reasoning (orfa1017 on
 // X, gpt-6.3-astra). Relayed, the backend reads what it takes, turns away
-// what it doesn't with its own 400, and its response is the reply. Qoder,
-// which magpie also signs in to itself, is translated as before. Remote
-// Messages replies are assembled by gatherMessages from their blocks.
+// what it doesn't with its own 400, and its response is the reply. So is
+// a ChatGPT API account's (Sign in with ChatGPT on OpenAI's API), which
+// only streams too: translated, accomplish's video_read and its
+// input_video_reference were dropped, tool_choice required with them, and
+// the reply was a 200 saying tools [] and tool_choice auto where the same
+// request streamed was OpenAI's 400. Qoder, which magpie also signs in to
+// itself, is translated as before. Remote Messages replies are assembled
+// by gatherMessages from their blocks.
 func gathers(p provider.Provider, proto provider.Protocol, body []byte) bool {
 	if proto != provider.Responses || streamOf(body) || p.Account == nil || !p.Account.Stream {
 		return false
 	}
-	return p.IsPlugin() || p.Account.Agent == "codex"
+	return p.IsPlugin() || chatGPTAccount(p)
+}
+
+// chatGPTAccount is whether p is a ChatGPT sign-in that magpie asks on a
+// Responses API itself: a Codex account (the ChatGPT backend) or a
+// ChatGPT API one (OpenAI's API). Its gathered reply's failure is told as
+// the translation told it (toldWhole), and a reply without object or
+// status gets them (withResponseObject).
+func chatGPTAccount(p provider.Provider) bool {
+	return p.Account != nil && (p.Account.Agent == "codex" || p.Account.Agent == provider.ChatGPTAPIID)
 }
 
 // gathered holds a relayed Responses stream that the client asked for
@@ -139,7 +153,7 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 	if len(resp) == 0 || resp[0] != '{' {
 		msg := failed
 		switch {
-		case streamErr != "" && codexAudioAccount(p):
+		case streamErr != "" && chatGPTAccount(p):
 			return toldWhole(w, p, failData)
 		case streamErr != "":
 			msg = nameOnce(p, streamErr)
@@ -156,7 +170,7 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		items[0] = msg
 	}
 	resp = withStreamedOutput(resp, items)
-	if codexAudioAccount(p) {
+	if chatGPTAccount(p) {
 		resp = withResponseObject(resp)
 	}
 	if g.compact {
@@ -223,10 +237,10 @@ func withStreamedOutput(resp json.RawMessage, items map[int]json.RawMessage) jso
 	return resp
 }
 
-// toldWhole tells a client answered whole the failure a Codex account's
-// stream ended with (data, its response.failed or error event) as the
-// translation of the same request told it before Codex's were gathered
-// (translate): a request the backend refused as its own fault
+// toldWhole tells a client answered whole the failure a ChatGPT
+// account's stream (chatGPTAccount) ended with (data, its response.failed
+// or error event) as the translation of the same request told it before
+// these were gathered (translate): a request the backend refused as its own fault
 // (requestRefused: an access program the workspace hasn't got) is a 400
 // with its code and param, asked nowhere else; its safety filter's
 // refusal (filterRefused: cyber_policy, #3274) is a refusal, the next

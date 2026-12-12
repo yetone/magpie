@@ -12,11 +12,10 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// #933: a ChatGPT plan signed in with OpenAI's Sign in with ChatGPT is
-// asked on api.openai.com's Responses with its token, whichever API the
-// agent speaks, with the agent's own instructions — none of Codex's — and
-// without the fields that API refuses for a ChatGPT token.
-func TestChatGPTAPIRequests(t *testing.T) {
+// siwcSignedIn signs a ChatGPT API account in, under a temp HOME, asked
+// at f.
+func siwcSignedIn(t *testing.T, f *fake) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -24,10 +23,6 @@ func TestChatGPTAPIRequests(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 
-	f := &fake{t: t, reply: sse(
-		`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
-		`data: {"type":"response.output_text.delta","delta":"pong"}`,
-		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","usage":{"input_tokens":7,"output_tokens":1}}}`)}
 	up := httptest.NewServer(f)
 	t.Cleanup(up.Close)
 	t.Cleanup(provider.SIWCForTest(up.URL, up.URL+"/v1"))
@@ -47,6 +42,18 @@ func TestChatGPTAPIRequests(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "logins.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// #933: a ChatGPT plan signed in with OpenAI's Sign in with ChatGPT is
+// asked on api.openai.com's Responses with its token, whichever API the
+// agent speaks, with the agent's own instructions — none of Codex's — and
+// without the fields that API refuses for a ChatGPT token.
+func TestChatGPTAPIRequests(t *testing.T) {
+	f := &fake{t: t, reply: sse(
+		`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
+		`data: {"type":"response.output_text.delta","delta":"pong"}`,
+		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","usage":{"input_tokens":7,"output_tokens":1}}}`)}
+	siwcSignedIn(t, f)
 
 	for _, tt := range []struct{ name, path, body string }{
 		{"chat", "/v1/chat/completions", `{"model":"chatgpt-api/gpt-5.5","max_tokens":64,"temperature":0.3,"messages":[{"role":"system","content":"You are my agent."},{"role":"user","content":"ping"}]}`},
@@ -85,5 +92,58 @@ func TestChatGPTAPIRequests(t *testing.T) {
 				t.Errorf("instructions not the agent's own: %s", body)
 			}
 		})
+	}
+}
+
+// A ChatGPT API account only streams, as a Codex account does, and a
+// Responses request asked for one body was translated: a tool the
+// translation has no case for (accomplish's video_read) and the
+// input_video_reference beside it were dropped, tool_choice required with
+// them, and the reply was a 200 that said tools [] and tool_choice auto,
+// while the same request streamed was OpenAI's 400. Both are relayed now,
+// so both get what OpenAI answers.
+func TestChatGPTAPIOneBodyAsSent(t *testing.T) {
+	f := &fake{t: t, reply: sse(
+		`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5","status":"in_progress"}}`,
+		`data: {"type":"response.output_text.delta","delta":"pong"}`,
+		`data: {"type":"response.completed","response":{"id":"r1","object":"response","status":"completed","tools":[{"type":"function","name":"look"}],"tool_choice":"required","usage":{"input_tokens":7,"output_tokens":1}}}`),
+		refuse: func(body []byte) (int, string) {
+			if strings.Contains(string(body), `"video_read"`) {
+				return 400, `{"error":{"message":"Unsupported tool type: video_read","type":"invalid_request_error","param":"tools[0].type","code":null}}`
+			}
+			return 0, ""
+		}}
+	siwcSignedIn(t, f)
+	asked := `"tool_choice":"required","tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"clip-01"},{"type":"input_text","text":"Inspect clip-01 using video_read. Request metadata first."}]}]}`
+	for _, stream := range []string{"true", "false"} {
+		f.got, f.path = nil, ""
+		code, out := post(t, "/v1/responses", `{"model":"chatgpt-api/gpt-5.5","stream":`+stream+`,`+asked)
+		for _, want := range []string{`"type":"video_read"`, `"video_id":"clip-01"`, `"tool_choice":"required"`} {
+			if !strings.Contains(string(f.got), want) {
+				t.Errorf("stream %s: %s not sent: %s", stream, want, f.got)
+			}
+		}
+		if code != 400 || !strings.Contains(out, "Unsupported tool type: video_read") {
+			t.Errorf("stream %s: %d %s, want OpenAI's 400", stream, code, out)
+		}
+	}
+	// a tool it takes is answered whole with the response OpenAI's stream
+	// ended with, its tools and tool_choice as it said them, not magpie's
+	// rendering of a translation
+	f.got = nil
+	code, out := post(t, "/v1/responses", `{"model":"chatgpt-api/gpt-5.5","tool_choice":"required","tools":[{"type":"function","name":"look","parameters":{"type":"object","properties":{}}}],"input":"ping"}`)
+	var reply struct {
+		Object     string `json:"object"`
+		Status     string `json:"status"`
+		ToolChoice string `json:"tool_choice"`
+		Tools      []struct {
+			Type string `json:"type"`
+		} `json:"tools"`
+		Output []any `json:"output"`
+	}
+	json.Unmarshal([]byte(out), &reply)
+	if code != 200 || reply.Object != "response" || reply.Status != "completed" || reply.ToolChoice != "required" ||
+		len(reply.Tools) != 1 || reply.Tools[0].Type != "function" || len(reply.Output) != 1 || !strings.Contains(out, "pong") {
+		t.Errorf("function: %d %s\nsent %s", code, out, f.got)
 	}
 }

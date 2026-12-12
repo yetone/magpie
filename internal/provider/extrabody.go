@@ -38,8 +38,8 @@ package provider
 // CLI would (codexBody), and which take fields Codex CLI adds by choice
 // (access_programs, OpenAI's Daybreak, magpie-releases#18). On it the
 // fields codexBody decides for the backend to answer at all — not stored,
-// tool_choice auto, its reasoning carried — can't be set either
-// (codexOwned).
+// a tool_choice (the client's, else auto), its reasoning carried — can't
+// be set either (codexOwned).
 
 import (
 	"bytes"
@@ -75,7 +75,8 @@ var ExtraBodyReserved = []string{"model", "stream", "messages", "input", "conten
 
 // codexOwned are the fields of a ChatGPT account's request that extraBody
 // can't set beside ExtraBodyReserved: codexBody sets them on every request
-// as Codex CLI does, and the backend turns a request away without them
+// as Codex CLI does (tool_choice the client's own when it sent one), and
+// the backend turns a request away without them
 // (store true, a request that keeps nothing without its sealed reasoning).
 var codexOwned = []string{"store", "tool_choice", "include"}
 
