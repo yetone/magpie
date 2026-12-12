@@ -1146,8 +1146,14 @@ func local(r *http.Request) bool {
 // forwardHeaders are what a proxy or tunnel adds to a request it passes
 // on: cloudflared (Cf-Connecting-IP, and X-Forwarded-For beside it),
 // ngrok, Tailscale serve and funnel, frp's and Caddy's and nginx's HTTP
-// proxies. An agent calling magpie sends none of them.
-var forwardHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Real-IP", "Cf-Connecting-IP", "True-Client-IP", "Tailscale-User-Login"}
+// proxies. An agent calling magpie sends none of them. Each tunnel's own
+// mark is here too, beside the caller's address it may leave out:
+// Cloudflare's Cf-Ray and Cdn-Loop, Tailscale Funnel's
+// Tailscale-Funnel-Request (a Funnel request has no Tailscale-User-Login,
+// its caller isn't on the tailnet), a proxy's X-Forwarded-Host and the
+// Via every HTTP proxy may add.
+var forwardHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Real-IP", "Cf-Connecting-IP", "True-Client-IP", "Tailscale-User-Login",
+	"Cf-Ray", "Cdn-Loop", "Tailscale-Funnel-Request", "X-Forwarded-Host", "Via"}
 
 // proxied: the request came to loopback through a proxy or tunnel on this
 // computer (#1022, znjhahaha: a Cloudflare Tunnel to 127.0.0.1:3425), so it

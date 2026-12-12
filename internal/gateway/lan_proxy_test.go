@@ -119,7 +119,7 @@ func TestProxiedRefusalNamesTheHeader(t *testing.T) {
 		{"Trae CN", []string{"X-Forwarded-For", "fc00::1"}, []string{"X-Forwarded-For: fc00::1"}},
 		{"loopback XFF", []string{"X-Forwarded-For", "127.0.0.1"}, []string{"X-Forwarded-For: 127.0.0.1"}},
 		{"loopback v6 XFF and X-Real-IP", []string{"X-Forwarded-For", "::1", "X-Real-IP", "::1"}, []string{"X-Forwarded-For: ::1", "X-Real-IP: ::1"}},
-		{"cloudflared", []string{"Cf-Connecting-IP", "203.0.113.9", "X-Forwarded-For", "203.0.113.9", "Cf-Ray", "8c1f-SJC"}, []string{"X-Forwarded-For: 203.0.113.9", "Cf-Connecting-IP: 203.0.113.9"}},
+		{"cloudflared", []string{"Cf-Connecting-IP", "203.0.113.9", "X-Forwarded-For", "203.0.113.9", "Cf-Ray", "8c1f-SJC", "Cf-Ipcountry", "US"}, []string{"X-Forwarded-For: 203.0.113.9", "Cf-Connecting-IP: 203.0.113.9", "Cf-Ray: 8c1f-SJC"}},
 		{"RFC 7239", []string{"Forwarded", "for=198.51.100.4;proto=https"}, []string{"Forwarded: for=198.51.100.4;proto=https"}},
 		{"Akamai", []string{"True-Client-IP", "198.51.100.4"}, []string{"True-Client-IP: 198.51.100.4"}},
 		{"Tailscale serve", []string{"Tailscale-User-Login", "someone@example.com", "X-Forwarded-For", "fd7a:115c:a1e0::1"}, []string{"Tailscale-User-Login: someone@example.com", "X-Forwarded-For: fd7a:115c:a1e0::1"}},
@@ -145,7 +145,7 @@ func TestProxiedRefusalNamesTheHeader(t *testing.T) {
 					t.Fatalf("%s: the refusal doesn't name %q: %q", c.name, want, body)
 				}
 			}
-			if strings.Contains(body, "Cf-Ray") || strings.Contains(body, "sk-magpie-wrong") || strings.Contains(body, long) {
+			if strings.Contains(body, "Cf-Ipcountry") || strings.Contains(body, "sk-magpie-wrong") || strings.Contains(body, long) {
 				t.Fatalf("%s: the refusal names more than the forwarding headers: %q", c.name, body)
 			}
 		}
@@ -256,5 +256,54 @@ func TestSharedKeepsPinnedAddr(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", "")
 	if got := listenAddr(); got != "0.0.0.0:"+Port() {
 		t.Fatal("shared from Settings listens on", got)
+	}
+}
+
+// TestEveryTunnelMarkIsProxied: a tunnel's own mark alone, with no
+// caller's address beside it, makes a request on loopback another
+// machine's: Cloudflare's Cf-Ray and Cdn-Loop, Tailscale Funnel's
+// Tailscale-Funnel-Request, a proxy's X-Forwarded-Host and Via. Refused
+// while nothing answers tunnels, named in the refusal, and with Answer
+// tunnels on this computer asked for the gateway key.
+func TestEveryTunnelMarkIsProxied(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_TRUST_PROXY", "")
+	h := lanGuard(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	call := func(hdr ...string) (int, string) {
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		r.RemoteAddr = "127.0.0.1:51234"
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	marks := [][2]string{
+		{"Cf-Ray", "8c1f2a3b4c5d6e7f-SJC"},
+		{"Cdn-Loop", "cloudflare"},
+		{"Tailscale-Funnel-Request", "?1"},
+		{"X-Forwarded-Host", "magpie.example.com"},
+		{"Via", "1.1 Caddy"},
+	}
+	for _, m := range marks {
+		c, body := call("Authorization", "Bearer magpie", m[0], m[1])
+		if c != http.StatusForbidden || !strings.Contains(body, "proxy or tunnel") || !strings.Contains(body, m[0]+": "+m[1]) {
+			t.Fatalf("%s alone, nothing answers tunnels: %d %q", m[0], c, body)
+		}
+	}
+	key, secret := tunnelKey(t, "Tunnel client")
+	setTunnels(t, true)
+	for _, m := range marks {
+		if c, _ := call("Authorization", "Bearer magpie", m[0], m[1]); c != http.StatusUnauthorized {
+			t.Fatalf("%s alone, tunnels on, no key: %d", m[0], c)
+		}
+		if c, _ := call("Authorization", "Bearer "+secret, m[0], m[1]); c != 200 {
+			t.Fatalf("%s alone, tunnels on, key %s: %d", m[0], key, c)
+		}
+	}
+	if c, _ := call("Authorization", "Bearer magpie"); c != 200 {
+		t.Fatal("an agent on loopback:", c)
 	}
 }

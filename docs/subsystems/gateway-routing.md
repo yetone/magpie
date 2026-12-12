@@ -2391,7 +2391,9 @@ OpenAI shape can't carry. GET, POST, PUT, PATCH and DELETE
   the rest go as they came. What a proxy says of the caller is
   `proxyIdentity`: every name lanGuard reads as forwarded
   (`forwardHeaders`: `Forwarded`, `X-Forwarded-For`, `X-Real-IP`,
-  `Cf-Connecting-IP`, `True-Client-IP`, `Tailscale-User-Login`), any
+  `Cf-Connecting-IP`, `True-Client-IP`, `Tailscale-User-Login`, and each
+  tunnel's own mark, `Cf-Ray`, `Cdn-Loop`, `Tailscale-Funnel-Request`,
+  `X-Forwarded-Host` and `Via`; `TestEveryTunnelMarkIsProxied`), any
   `X-Forwarded-*`, `Cf-*`, `Tailscale-*` (Tailscale Serve's user
   login, name and picture) and `X-HC-*` (a LazyCat box's ingress: the
   box account signed in, its role and device), `Via`, `X-Client-IP` and

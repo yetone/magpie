@@ -1032,7 +1032,8 @@ A request that reaches loopback through a proxy or tunnel on this computer
 HTTP proxy, Caddy, nginx) is someone else's, and is answered as one from
 another machine (#1022): it carries a forwarding header (`Forwarded`,
 `X-Forwarded-For`, `X-Real-IP`, `Cf-Connecting-IP`, `True-Client-IP`,
-`Tailscale-User-Login`), which no agent sends. Without sharing it is refused;
+`Tailscale-User-Login`, or a tunnel's own mark: `Cf-Ray`, `Cdn-Loop`,
+`Tailscale-Funnel-Request`, `X-Forwarded-Host`, `Via`), which no agent sends. Without sharing it is refused;
 with sharing, a `MAGPIE_ADDR` on the network, or **Settings → Network and
 sharing → Advanced → Answer tunnels on this computer** on, it needs an
 enabled gateway key, as from the network. This
