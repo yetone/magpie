@@ -39,3 +39,5 @@ discord:1481460163977416925 Aertox aetroxxx aetrox333  # said in #general, 12-09
 discord:1259685942780887060 xiaoyumuxi xiaoyumuxi  # said in #general, 12-10 (1580474486170591283, 1580490585234473013); the profile's Social accounts list discord.com/users/1259685942780887060 and blog.csdn.net/fancyfor; the message's author is that id (its avatar URL), display name xiaoyumuxi
 discord:1469044729705664604 isdoge 小八  # said in #general, 12-10 (1580496717571166271); the profile's Social accounts list discord.com/users/1469044729705664604; the message's author is that id, Discord name 小八
 enocxzlw cxzlw                   # said on X, 2026-12-12 (2131689618596855839); the profile's Twitter username is enocxzlw
+niuniu_8964 IceCodeNew              # said on X by new_niu_ma, 12-12 (2131716407683682587): niuniu_8964 and new_niu_ma are both IceCodeNew; joins once the profile names the X account
+new_niu_ma IceCodeNew               # said on X, 12-12 (2131716407683682587); joins once the profile names the X account
