@@ -95,31 +95,123 @@ const (
 	recMinW = 320
 )
 
+// A line is read at recH high, so its width there grows with how long
+// it is for its height, and the recognition model's memory faster than
+// that: on mote, a line read 12,000 wide took 307 MB, 48,000 wide 3.5
+// GB and 192,000 wide 53 GB. Detection sees an image at least 32 high,
+// so text a few pixels high in a wide image is found as one line: a
+// 7680x4 image of text, a few KB, was one line 92,160 wide. A line wider
+// than recMaxW is read in parts (spans) that overlap by recOver, so a
+// word up to about 180 characters is whole in one of them, and an image
+// whose lines come to more than recBudget is not read at all
+// (ErrTooMuchText), which a caller takes as an image it couldn't read.
+const (
+	recMaxW   = 8192
+	recOver   = 4608
+	recBudget = 1 << 21
+)
+
+// ErrTooMuchText is an image whose lines would take more than recBudget
+// to read.
+var ErrTooMuchText = errors.New("the image has more text than is read")
+
+// span is a part of line's box read on its own; first and last say its
+// left and right edges are the box's, not a cut.
+type span struct {
+	box         image.Rectangle
+	line        int
+	first, last bool
+}
+
+// recWidth is the width box is read at.
+func recWidth(box image.Rectangle) int {
+	return max(1, int(math.Ceil(recH*float64(box.Dx())/float64(box.Dy()))))
+}
+
+// spans are the parts boxes are read in, line by line and left to right,
+// and the width all of them are read at together.
+func spans(boxes []image.Rectangle) ([]span, int) {
+	var out []span
+	total := 0
+	for i, b := range boxes {
+		if recWidth(b) <= recMaxW {
+			out = append(out, span{b, i, true, true})
+			total += max(recMinW, recWidth(b))
+			continue
+		}
+		hh := b.Dy()
+		w := max(2, recMaxW*hh/recH)
+		step := max(1, w-recOver*hh/recH)
+		for x := b.Min.X; ; x += step {
+			s := span{image.Rect(x, b.Min.Y, min(x+w, b.Max.X), b.Max.Y), i, x == b.Min.X, x+w >= b.Max.X}
+			out = append(out, s)
+			total += max(recMinW, recWidth(s.box))
+			if s.last {
+				break
+			}
+		}
+	}
+	return out, total
+}
+
+// joined is each line's words out of its spans' (words[k] is spans[k]'s),
+// every word once: one that reaches within a text height of a span's cut
+// right edge is taken from the next span, where it is whole, and one
+// already taken, which the next span reads again in their overlap, is
+// left out there.
+func joined(sp []span, words [][]Word, lines int) [][]Word {
+	out := make([][]Word, lines)
+	end := make([]int, lines)
+	for k, s := range sp {
+		line := out[s.line]
+		for j, w := range words[k] {
+			if !s.last && w.Box.Max.X > s.box.Max.X-s.box.Dy() {
+				break
+			}
+			if !s.first {
+				if len(line) > 0 && (w.Box.Min.X+w.Box.Max.X)/2 <= end[s.line] {
+					continue
+				}
+				// the first word this span adds had none before it here
+				w.Space = len(line) > 0 && (w.Space || j == 0)
+			}
+			line = append(line, w)
+			end[s.line] = max(end[s.line], w.Box.Max.X)
+		}
+		out[s.line] = line
+	}
+	return out
+}
+
 // Read is img's lines, top to bottom, each a list of its words.
 func (r *Reader) Read(img *image.RGBA) ([][]Word, error) {
 	boxes, err := r.find(img)
 	if err != nil {
 		return nil, err
 	}
-	out := make([][]Word, len(boxes))
-	errs := make([]error, len(boxes))
+	sp, total := spans(boxes)
+	if total > recBudget {
+		return nil, ErrTooMuchText
+	}
+	words := make([][]Word, len(sp))
+	errs := make([]error, len(sp))
 	// lines are read a few at a time: each one's ops are split over the
 	// cores too, but a short line's barely are
 	sem := make(chan struct{}, max(1, min(4, workers/2)))
 	var wg sync.WaitGroup
-	for i, b := range boxes {
+	for k, s := range sp {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			out[i], errs[i] = r.line(img, b)
+			words[k], errs[k] = r.line(img, s.box)
 		}()
 	}
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(out, func(l []Word) bool { return len(l) == 0 }), nil
+	return slices.DeleteFunc(joined(sp, words, len(boxes)), func(l []Word) bool { return len(l) == 0 }), nil
 }
 
 // find is the boxes of img's lines, in img's pixels, sorted top to
@@ -217,8 +309,8 @@ func regions(p []float32, w, h int) []region {
 // line reads the line in box: its words, each CJK character a word of
 // its own (they are written with no spaces between words).
 func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
-	ww, hh := box.Dx(), box.Dy()
-	rw := max(1, int(math.Ceil(recH*float64(ww)/float64(hh))))
+	ww := box.Dx()
+	rw := recWidth(box)
 	width := max(recMinW, rw)
 	x := newTensor(1, 3, recH, width)
 	resample(img, box, rw, recH, width, x.F, [3]float32{0.5, 0.5, 0.5}, [3]float32{0.5, 0.5, 0.5})
