@@ -293,7 +293,8 @@ function mergedNotes(releases, total = 0) {
   const secs = new Map();
   for (const r of releases) {
     const of = (k) => secs.get(k) || secs.set(k, []).get(k);
-    let sec = null, li = null;
+    // lead: the paragraph a table may follow, with only blank lines between
+    let sec = null, li = null, lead = null;
     const put = (text) => {
       sec ??= of(t("Changes"));
       li = sec.some((b) => b.text === text) ? null : { text, v: r.version };
@@ -307,17 +308,27 @@ function mergedNotes(releases, total = 0) {
       let tb;
       if (h) {
         sec = of(tHeading(h[1]));
-        li = null;
-      } else if (b) put(b[1]);
-      else if (!line.trim()) li = null;
+        li = lead = null;
+      } else if (b) {
+        put(b[1]);
+        lead = null;
+      } else if (!line.trim()) li = null;
       else if (li && /^\s{2,}\S/.test(line)) li.text += " " + line.trim();
       else if ((tb = tableAt(lines, i))) {
-        // a table is a line of its own, kept whole
-        put(lines.slice(i, tb.end).join("\n"));
-        if (li) li.table = tb;
-        li = null;
+        // a table is kept whole, in the item of the paragraph it follows
+        // (WeltAn_X on X: the change and its numbers are one change, and
+        // the focus mustn't put them apart), else in one of its own
+        if (lead && !lead.table) lead.table = tb;
+        else {
+          put(lines.slice(i, tb.end).join("\n"));
+          if (li) li.table = tb, li.alone = true;
+        }
+        li = lead = null;
         i = tb.end - 1;
-      } else put(line.trim());
+      } else {
+        put(line.trim());
+        lead = li;
+      }
     }
   }
   const rank = (k) => { const i = NOTE_ORDER.findIndex((o) => t(o) === k); return i < 0 ? NOTE_ORDER.length : i; };
@@ -332,9 +343,12 @@ function mergedNotes(releases, total = 0) {
     h.append(k, el("span", "wn-n", String(items.length)));
     const list = el("ul");
     for (const it of items) {
-      const e = it.table ? el("li", "wn-tli") : inlineMD(el("li"), it.text);
+      const e = it.alone ? el("li", "wn-tli") : inlineMD(el("li"), it.text);
+      // the version after the paragraph, as on every other line; a table
+      // alone has it under the table
+      if (!it.alone) e.append(el("span", "wn-v", "v" + it.v));
       if (it.table) e.append(noteTable(it.table));
-      e.append(el("span", "wn-v", "v" + it.v));
+      if (it.alone) e.append(el("span", "wn-v", "v" + it.v));
       list.append(e);
     }
     box.append(h, list);

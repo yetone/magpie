@@ -105,7 +105,7 @@ func TestWhatsNewBackRanges(t *testing.T) {
 	}
 	// 10 before: eleven releases, from the site's 11 alone, Install out
 	j, got := ask("&last=10")
-	if !slices.Equal(got, []string{"lang=en&limit=11&upto=0.1.1410"}) {
+	if !slices.Equal(got, []string{"lang=en&limit=11&tables=1&upto=0.1.1410"}) {
 		t.Fatalf("10 asked the site %q", got)
 	}
 	if !slices.Equal(versions(j), before(10)) || j.Error != "" {

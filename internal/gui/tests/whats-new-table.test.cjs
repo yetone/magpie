@@ -160,20 +160,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().close();
       }
 
-      // many releases merged: the table is a line of its own, with its
-      // version, kept whole
+      // many releases merged: the table is kept whole, in the item of the
+      // paragraph it follows, with that item's one version (WeltAn_X)
       for (const theme of ["light", "dark"]) {
         const { page, errors } = await open(theme, 1000);
         await show(page, [{ version: "0.1.701", notes: REAL }, { version: "0.1.700", notes: "## Bug Fixes\n\n- A fix." }]);
         const notes = page.locator("#modal .whatsnew .wn-merged");
         await notes.waitFor();
-        const table = notes.locator("li.wn-tli > .wn-tbl > table");
+        const table = notes.locator("li > .wn-tbl > table");
         assert.equal(await table.count(), 1);
+        const item = table.locator("xpath=../..");
+        assert.match(await item.textContent(), /^Measured on mote \(Apple M5 Pro\), a conversation with 8 screenshots/);
         const rows = await read(table);
         assert.equal(rows.length, 8);
         assert.deepEqual(rows[0].map((c) => c[1]), ["Operation", "Before", "After", "Change"]);
         assert.deepEqual(rows[7].map((c) => c[1]), ["Read every image (DeepSeek files, vision)", "121–141 MB", "20–40 MB", "−71% to −83% memory"]);
-        assert.equal(await notes.locator("li.wn-tli .wn-v").textContent(), "v0.1.701");
+        assert.deepEqual(await item.locator(".wn-v").allTextContents(), ["v0.1.701"]);
         assert.equal(await notes.locator("li", { hasText: "| ---" }).count(), 0, "no raw table lines");
         await shot(page, theme + "-merged");
         assert.deepEqual(errors, []);

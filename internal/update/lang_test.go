@@ -60,7 +60,7 @@ func TestFeedsAskInLang(t *testing.T) {
 	if err != nil || len(notes) != 2 || notes[0].Notes != zhNotes || notes[1].Notes != "- three" {
 		t.Fatalf("notes: %+v %v", notes, err)
 	}
-	want := []string{"/latest?lang=zh", "/latest?", "/notes?after=0.1.602&lang=zh&upto=0.1.604"}
+	want := []string{"/latest?lang=zh", "/latest?", "/notes?after=0.1.602&lang=zh&tables=1&upto=0.1.604"}
 	if len(asked) != len(want) {
 		t.Fatalf("asked %q", asked)
 	}

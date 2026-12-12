@@ -114,6 +114,9 @@ func siteNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
 	if lang != "" {
 		sq.Set("lang", lang)
 	}
+	// this app draws a markdown table; the site sends an app from before
+	// that (TABLES_FROM in site/worker.js) each row as a bullet
+	sq.Set("tables", "1")
 	req, err := http.NewRequestWithContext(ctx, "GET", NotesFeed()+"?"+sq.Encode(), nil)
 	if err != nil {
 		return nil, err

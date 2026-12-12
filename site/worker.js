@@ -12,8 +12,10 @@
 //                          the same for the Daily channel: the newest release
 //                          with a green CI run and all its files, picked once
 //                          a day at 20:00 UTC ("The Daily channel" below)
-//   /api/notes?after=&upto=&limit= {releases: [{version, notes, url, published}]}, newest
-//                          first: what changed since the version an app last ran
+//   /api/notes?after=&upto=&limit=&tables= {releases: [{version, notes, url, published}]}, newest
+//                          first: what changed since the version an app last ran;
+//                          tables as bullets for an app from before it drew them
+//                          (TABLES_FROM), unless it says tables=1
 //                          Both take ?lang=zh for the notes in Chinese, where a
 //                          release has them (below its <!-- lang:zh --> marker);
 //                          any other lang, or none, is the English alone.
@@ -211,7 +213,9 @@ export default {
       const oldest = got.list.at(-1);
       const short = after ? !oldest || newer(oldest.version, after) : limit > 0 ? pick.length < limit : !pick.some((r) => r.version === upto);
       if (short && upto) pick = [...pick, ...(await fromLedger(env, oldest && oldest.version, after, upto, limit > 0 ? limit - pick.length : LEDGER_MOST))];
-      pick = pick.slice(0, limit > 0 ? limit : undefined).map((r) => ({ ...r, notes: inLang(r.notes, lang) }));
+      // an app from before tables gets each table's rows as bullets
+      const tables = drawsTables(after, upto, url.searchParams.has("tables"));
+      pick = pick.slice(0, limit > 0 ? limit : undefined).map((r) => ({ ...r, notes: tables ? inLang(r.notes, lang) : tablesAsLines(inLang(r.notes, lang)) }));
       return json({ releases: pick }, 200, cacheFor(got));
     }
     if (url.pathname === "/api/icon") return icon(url.searchParams.get("url"));
@@ -1274,6 +1278,23 @@ function unhtml(s) {
     .replace(/&amp;/g, "&");
 }
 
+// table is an HTML table's rows as a GitHub table: the header row, a
+// delimiter row with its alignment, then the rest; a cell's "|" escaped.
+// The feed used to lose every table (the performance releases' numbers)
+// when GitHub's API was limited.
+function table(html) {
+  const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map(([, tr]) =>
+    [...tr.matchAll(/<(th|td)\b([^>]*)>([\s\S]*?)<\/\1>/g)].map(([, , attrs, c]) => ({
+      text: inline(c).replace(/\|/g, "\\|"),
+      align: (attrs.match(/\balign="(left|right|center)"/) || [])[1] || "",
+    })),
+  ).filter((r) => r.length);
+  if (!rows.length) return "";
+  const line = (cells) => "| " + cells.join(" | ") + " |";
+  const mark = { left: ":---", right: "---:", center: ":---:", "": "---" };
+  return [line(rows[0].map((c) => c.text)), line(rows[0].map((c) => mark[c.align])), ...rows.slice(1).map((r) => line(r.map((c) => c.text)))].join("\n");
+}
+
 // inline is a piece of HTML as markdown text: bold, code and links kept,
 // every other tag dropped.
 function inline(html) {
@@ -1290,14 +1311,14 @@ function inline(html) {
 const HAN = /\p{Script=Han}/u;
 
 // notes turns a release's HTML (as the feed has it) back into markdown:
-// headings, bullets and paragraphs. GitHub drops the HTML comment the
-// Chinese notes start under, so it goes back before the first heading in
-// Chinese that follows an English one.
+// headings, bullets, paragraphs and tables. GitHub drops the HTML comment
+// the Chinese notes start under, so it goes back before the first heading
+// in Chinese that follows an English one.
 export function notes(html) {
   const lines = [];
   let english = false, zh = false, prev = "";
-  for (const [, tag, body] of html.matchAll(/<(h[1-6]|li|p|pre)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
-    const text = tag === "pre" ? unhtml(body.replace(/<[^>]+>/g, "")).trim() : inline(body);
+  for (const [, tag, body] of html.matchAll(/<(h[1-6]|li|p|pre|table)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
+    const text = tag === "pre" ? unhtml(body.replace(/<[^>]+>/g, "")).trim() : tag === "table" ? table(body) : inline(body);
     if (!text) continue;
     if (tag[0] === "h") {
       const isZh = HAN.test(text);
@@ -1336,6 +1357,77 @@ function inLang(notes, lang) {
     if (zh) return zh;
   }
   return notes.slice(0, i).trim();
+}
+
+// TABLES_FROM is the first app that draws a markdown table in its release
+// notes (whatsnew.js). An app before it showed each table line as a bullet
+// of its own: the header and the "| --- |" row among the numbers, and the
+// rows reordered by the ones that name your agents (WeltAn_X on X, asked to
+// update to v0.1.6280). The update's ask is drawn by the app being
+// replaced, so nothing in the new release can mend that; the notes sent to
+// it can. An app asking for notes is the one after which they start
+// (after; Settings' "this version and 10 before it", upto); an app that
+// draws tables says so (tables=1) and gets them as written.
+export const TABLES_FROM = "0.1.6070";
+
+export function drawsTables(after, upto, says) {
+  const app = after || upto;
+  return says || !app || !newer(TABLES_FROM, app);
+}
+
+// tablesAsLines is md with each GitHub table (a header row, a delimiter
+// row of as many cells, the rows under it, as the app's tableAt reads one)
+// written as a bullet per row that names its columns: "a 424 KB request:
+// Before 1.27 ms · After 0.78 ms · Change **−39%**". Lines that aren't a
+// table stay as they are.
+export function tablesAsLines(md) {
+  const lines = String(md || "").split(/\r?\n/), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const tb = tableAt(lines, i);
+    if (!tb) {
+      out.push(lines[i]);
+      continue;
+    }
+    const zh = HAN.test(lines.slice(i, tb.end).join(""));
+    for (const row of tb.rows) {
+      const rest = row.slice(1).map((c, k) => (c ? (tb.cols[k + 1] ? tb.cols[k + 1] + " " : "") + c : "")).filter(Boolean).join(" · ");
+      const line = row[0] && rest ? row[0] + (zh ? "：" : ": ") + rest : row[0] || rest;
+      if (line) out.push("- " + line);
+    }
+    i = tb.end - 1;
+  }
+  return out.join("\n");
+}
+
+// tableAt and tableCells are internal/gui/assets/whatsnew.js's, which the
+// app draws a table by.
+function tableAt(lines, i) {
+  const head = lines[i], delim = lines[i + 1];
+  if (delim === undefined || !head.includes("|") || !delim.includes("|")) return null;
+  const cols = tableCells(head), marks = tableCells(delim);
+  if (cols.length !== marks.length || !marks.every((c) => /^:?-+:?$/.test(c))) return null;
+  const rows = [];
+  let end = i + 2;
+  for (; end < lines.length; end++) {
+    const l = lines[end];
+    if (!l.trim() || /^\s{0,3}(#{1,6}\s|[-*+]\s|>|```|~~~)/.test(l)) break;
+    const cells = tableCells(l).slice(0, cols.length);
+    while (cells.length < cols.length) cells.push("");
+    rows.push(cells);
+  }
+  return { cols, rows, end };
+}
+
+function tableCells(line) {
+  const s = line.trim(), cells = [];
+  let c = "";
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === "\\" && s[k + 1] === "|") c += s[++k];
+    else if (s[k] !== "|") c += s[k];
+    else if (k > 0) { cells.push(c.trim()); c = ""; }
+  }
+  if (c.trim() || !s.endsWith("|") || s.endsWith("\\|")) cells.push(c.trim());
+  return cells;
 }
 
 // newer says whether version a comes after b (x.y.z, a pre-release before
