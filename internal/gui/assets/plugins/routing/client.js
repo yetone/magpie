@@ -6649,7 +6649,7 @@ function routingPage(part) {
       const u = inUse.get(a.w.provider);
       if (!u || a.last > u.last) inUse.set(a.w.provider, a);
     }
-    // each subscription account's windows, laid out alike on every row
+    // each account or key's windows, laid out alike on every row
     // of its provider (zwm_vincent on X): the short names' column as wide
     // as the widest, so what is left and when it resets start at one place
     // down its rows. A provider's own: as wide as the widest of the whole
@@ -6660,7 +6660,7 @@ function routingPage(part) {
     const winsBy = new Map(), chw = (s) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e7f ? 2 : 1), 0);
     const widths = new Map(); // a provider → its windows' widest parts, in ch
     for (const a of list) {
-      if (day || a.w.kind !== "account" || a.w.balance != null) continue;
+      if (day || a.w.balance != null) continue;
       const ps = winParts(a.w);
       if (!ps.length) continue;
       winsBy.set(a, ps);
