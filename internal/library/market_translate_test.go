@@ -219,6 +219,26 @@ func TestTranslateCachedOnDisk(t *testing.T) {
 	}
 }
 
+// Korean is asked for, and a Korean answer is a translation: it has none
+// of the Chinese and Japanese characters, but Hangul. An answer still in
+// English isn't one.
+func TestTranslateIntoKorean(t *testing.T) {
+	f := &fakeTranslator{say: func(it TranslateItem) string { return "번역: " + it.Text }}
+	dir := sandboxTranslate(t, f)
+	in := aboutItems(2)
+	got := TranslateAbouts(context.Background(), "ko", in)
+	if f.asks.Load() != 1 || got[0] != "번역: "+in[0].Text || got[1] != "번역: "+in[1].Text {
+		t.Fatalf("asks %d, %q", f.asks.Load(), got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ko.json")); err != nil {
+		t.Fatalf("not kept: %v", err)
+	}
+	f.say = func(it TranslateItem) string { return it.Text }
+	if got := TranslateAbouts(context.Background(), "ko", aboutItems(3)[2:]); got[0] != "" {
+		t.Fatalf("an English answer kept as Korean: %q", got)
+	}
+}
+
 func TestTranslateBadFileIsNotCached(t *testing.T) {
 	f := &fakeTranslator{say: zhSay}
 	dir := sandboxTranslate(t, f)

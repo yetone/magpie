@@ -105,7 +105,7 @@ func TestMaskAlertNeverSaysTheValue(t *testing.T) {
 	if len(f.said) != 1 || f.said[0].total() != 3 {
 		t.Fatalf("said %+v, want the key, the email and the phone", f.said)
 	}
-	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de"} {
+	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de", "ko"} {
 		title, body := maskAlertText(lang, f.said[0], agentName)
 		text := title + "\n" + body
 		for _, v := range []string{key, mail, phone} {
@@ -123,6 +123,9 @@ func TestMaskAlertNeverSaysTheValue(t *testing.T) {
 		if !strings.Contains(body, "Codex") || !strings.Contains(title, "3") {
 			t.Fatalf("%s doesn't say how many or who: %s", lang, text)
 		}
+	}
+	if title, body := maskAlertText("ko", f.said[0], agentName); title != "새 값 3개를 마스킹했어요" || !strings.Contains(body, "이메일: 1") || !strings.Contains(body, "전화번호: 1") {
+		t.Fatalf("ko: %q / %q", title, body)
 	}
 }
 

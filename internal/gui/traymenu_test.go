@@ -32,6 +32,9 @@ func TestTrayMenuLabels(t *testing.T) {
 		{"de", enSys, "de"},
 		{"system", func() string { return "de-DE" }, "de"},
 		{"", func() string { return "de_AT.UTF-8" }, "de"},
+		{"ko", enSys, "ko"},
+		{"system", func() string { return "ko-KR" }, "ko"},
+		{"", func() string { return "ko_KR.UTF-8" }, "ko"},
 		{"zh-TW", enSys, "zh-TW"},
 		{"system", func() string { return "zh-Hant-TW" }, "zh-TW"},
 		{"system", func() string { return "zh-TW" }, "zh-TW"},
@@ -50,7 +53,7 @@ func TestTrayMenuLabels(t *testing.T) {
 	if de != (trayLabels{"magpie öffnen", "Zugangspunkt pausieren", "Version 0.1.500", "Zum Aktualisieren auf 0.1.501 neu starten", "magpie beenden"}) {
 		t.Errorf("de: %+v", de)
 	}
-	for lang, want := range map[string]string{"de": "en", "en": "en", "zh": "zh", "zh-TW": "zh"} {
+	for lang, want := range map[string]string{"de": "en", "ko": "en", "en": "en", "zh": "zh", "zh-TW": "zh"} {
 		if got := notesLang(lang); got != want {
 			t.Errorf("notesLang(%q) = %q, want %q", lang, got, want)
 		}
@@ -65,6 +68,9 @@ func TestTrayMenuLabels(t *testing.T) {
 	if ja := trayMenuLabels("ja", "0.1.500", "", false); ja != (trayLabels{"magpie を開く", "ゲートウェイを一時停止", "バージョン 0.1.500", "magpie を再起動", "magpie を終了"}) {
 		t.Errorf("ja: %+v", ja)
 	}
+	if ko := trayMenuLabels("ko", "0.1.500", "0.1.501", false); ko != (trayLabels{"magpie 열기", "게이트웨이 일시 중지", "버전 0.1.500", "재시작하여 0.1.501 버전으로 업데이트", "magpie 종료"}) {
+		t.Errorf("ko: %+v", ko)
+	}
 	if l := trayMenuLabels("zh", "0.1.500", "0.1.501", false); l.restart != "重启以更新到 0.1.501" {
 		t.Errorf("zh restart: %q", l.restart)
 	}
@@ -73,7 +79,7 @@ func TestTrayMenuLabels(t *testing.T) {
 		t.Errorf("en: %+v", en)
 	}
 	// paused, the menu's line resumes the gateway (me2seeks on X)
-	for lang, want := range map[string]string{"en": "Resume Gateway", "zh": "恢复网关", "zh-TW": "恢復閘道", "ja": "ゲートウェイを再開", "de": "Zugangspunkt fortsetzen"} {
+	for lang, want := range map[string]string{"en": "Resume Gateway", "zh": "恢复网关", "zh-TW": "恢復閘道", "ja": "ゲートウェイを再開", "de": "Zugangspunkt fortsetzen", "ko": "게이트웨이 재개"} {
 		if l := trayMenuLabels(lang, "0.1.500", "", true); l.pause != want {
 			t.Errorf("%s paused: %q, want %q", lang, l.pause, want)
 		}

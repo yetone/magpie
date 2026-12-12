@@ -86,7 +86,7 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
       }
       // Settings → Language is one menu button showing the language picked
       // (1ooogle on X): it fits its row on a wide and a narrow window, and
-      // its menu lists all six, none cut short
+      // its menu lists all seven, none cut short
       for (const width of [1000, 440]) {
         const page = await (await browser.newContext({ locale: "zh-TW", viewport: { width, height: 760 } })).newPage();
         page.setDefaultTimeout(5000);
@@ -112,7 +112,7 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
         const items = page.locator(".proto-menu .pm-item");
         await items.first().waitFor();
         const menu = await items.evaluateAll((bs) => bs.map((b) => { const n = b.querySelector(".pm-name"); return { name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, inside: b.getBoundingClientRect().right <= innerWidth }; }));
-        assert.deepEqual(menu.map((m) => m.name), ["跟隨系統", "English", "简体中文", "繁體中文", "日本語", "Deutsch"]);
+        assert.deepEqual(menu.map((m) => m.name), ["跟隨系統", "English", "简体中文", "繁體中文", "日本語", "Deutsch", "한국어"]);
         assert.ok(menu.every((m) => !m.cut && m.inside), `${width}px menu: ${JSON.stringify(menu)}`);
         await page.close();
       }

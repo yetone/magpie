@@ -69,7 +69,7 @@ function server(lang, lib, sent) {
 }
 
 const view = "#view-library";
-const allWord = { en: "All", zh: "全部", "zh-TW": "全部", ja: "すべて", de: "Alle" };
+const allWord = { en: "All", zh: "全部", "zh-TW": "全部", ja: "すべて", de: "Alle", ko: "전체" };
 const posted = async (page, sent) => {
   for (let i = 0; i < 150 && !sent.length; i++) await page.waitForTimeout(20);
   return sent.map((x) => [x.path, x.body]);

@@ -11,11 +11,12 @@ import (
 )
 
 func TestPickReadmeByLanguage(t *testing.T) {
-	files := []string{"README.md", "README.zh-CN.md", "README_ja.md", "readme-de.md", "README.zh-TW.md", "index.js", "README.fr.md.bak"}
+	files := []string{"README.md", "README.zh-CN.md", "README_ja.md", "readme-de.md", "README.zh-TW.md", "README_KR.md", "index.js", "README.fr.md.bak"}
 	for lang, want := range map[string]string{
 		"zh-CN": "README.zh-CN.md", "zh": "README.zh-CN.md", "zh_CN": "README.zh-CN.md",
 		"zh-TW": "README.zh-TW.md", "ja": "README_ja.md", "de": "readme-de.md",
-		"en": "", "": "", "fr": "", "ko": "",
+		"ko": "README_KR.md", "ko-KR": "README_KR.md",
+		"en": "", "": "", "fr": "",
 	} {
 		if got := pickReadme(files, lang); got != want {
 			t.Errorf("pickReadme(%q) = %q, want %q", lang, got, want)
@@ -25,6 +26,12 @@ func TestPickReadmeByLanguage(t *testing.T) {
 	for _, n := range []string{"README.zh.md", "README_zh.md", "README-zh.md", "README_zh_CN.md", "README.zh-cn.md", "README.CN.md", "README.zh-Hans.md", "readme.zh.markdown"} {
 		if got := pickReadme([]string{"README.md", n}, "zh-CN"); got != n {
 			t.Errorf("%s not picked for zh-CN, got %q", n, got)
+		}
+	}
+	// and Korean's, the window's ko-KR picking a plain ko too
+	for _, n := range []string{"README.ko.md", "README_ko.md", "README.ko-KR.md", "README-KR.md", "readme.kr.md"} {
+		if got := pickReadme([]string{"README.md", n}, "ko-KR"); got != n {
+			t.Errorf("%s not picked for ko-KR, got %q", n, got)
 		}
 	}
 	// traditional readers take a simplified README over English

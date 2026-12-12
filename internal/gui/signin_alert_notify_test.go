@@ -58,6 +58,8 @@ func TestSignInText(t *testing.T) {
 		{"ja", in(24 * time.Hour), "サインインはあと 1 日で切れます。クリックしてサインインし直してください"},
 		{"de", in(5 * time.Hour), "Die Anmeldung endet in 1 Tag – zum erneuten Anmelden klicken"},
 		{"de", gone, "Abgemeldet – zum erneuten Anmelden klicken"},
+		{"ko", in(5 * time.Hour), "로그인이 1일 후 만료돼요. 클릭해서 다시 로그인하세요"},
+		{"ko", gone, "로그인이 만료됐어요. 클릭해서 다시 로그인하세요"},
 	} {
 		title, body := signInText(c.lang, c.a, now)
 		if title != "Claude · a@example.com" || body != c.want {

@@ -158,6 +158,10 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
+/* Korean breaks between its words, not between any two syllables as a
+   browser does by default; a word too long for its line (a path, a URL,
+   Chinese with no spaces) still wraps, in a flex row too */
+:root:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 /* Wails' macOS Hide orders the window out; WebKit may keep the page marked
    visible there, so pause its infinite CSS animations until it is shown. */
 html.magpie-out-of-sight,

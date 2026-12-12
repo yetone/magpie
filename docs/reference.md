@@ -1620,9 +1620,9 @@ OpenCode ignores:
 - **Sign-in words in other languages**: beside OpenCode's English, a
   method's `labels`, a prompt's `messages`, and a select option's `labels`
   and `hints`, each an object of language code to text (`{"zh": "…",
-  "zh-TW": "…", "ja": "…", "de": "…"}`), as a page's `titles` are. The app
-  shows the window's language, then its first part (`zh` for `zh-TW`), else
-  the English; `magpie plugin login` stays English.
+  "zh-TW": "…", "ja": "…", "de": "…", "ko": "…"}`), as a page's `titles`
+  are. The app shows the window's language, then its first part (`zh` for
+  `zh-TW`), else the English; `magpie plugin login` stays English.
 
 ```js
 export const LemonPlugin = async () => ({

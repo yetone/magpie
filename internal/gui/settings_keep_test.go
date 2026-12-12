@@ -92,6 +92,24 @@ func TestSettingsSaveKeepsModelChoices(t *testing.T) {
 // field prefsKeep leaves out is set here, and must be as it was after a
 // save of the theme alone. A field added to settings is either sent by the
 // page or has to be set here, and kept by the handler.
+// Settings offers the languages settings.Save takes, in its order: one
+// the window offers and the save refuses can't be picked.
+func TestLocalesAreLangs(t *testing.T) {
+	js, err := os.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(js), "\nconst LOCALES = [")
+	list, _, _ = strings.Cut(list, "];\n")
+	var got []string
+	for _, m := range regexp.MustCompile(`\["([\w-]+)", "[^"]+"\]`).FindAllStringSubmatch(list, -1) {
+		got = append(got, m[1])
+	}
+	if !reflect.DeepEqual(got, settings.Langs) {
+		t.Fatalf("app.js LOCALES: %v\nsettings.Langs: %v", got, settings.Langs)
+	}
+}
+
 func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)

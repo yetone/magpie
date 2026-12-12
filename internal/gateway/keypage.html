@@ -21,6 +21,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+:root:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 main { max-width: 680px; margin: 0 auto; padding: 40px 16px 64px; }
 h1 { font-size: 26px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 h2 { font-size: 13px; font-weight: 600; color: var(--sub); margin: 28px 4px 8px; text-transform: none; }
@@ -305,6 +306,32 @@ const STR = {
     base: "Base URL", apiKey: "API-Schlüssel", model: "Modell", test: "Test", other: "OpenAI-kompatibel",
     pick: "Das Modell ist das unten gewählte.",
   },
+  ko: {
+    joinTitle: "이 magpie에 참여", joinIntro: "이 컴퓨터 전용 게이트웨이 키와 에이전트 설정을 받아요.",
+    device: "이 컴퓨터 이름", password: "비밀번호", joinGo: "참여", wrongPw: "비밀번호가 틀렸어요.",
+    joinOff: "이 magpie에서는 비밀번호로 참여할 수 없어요. 운영자에게 게이트웨이 키를 요청하세요.",
+    yourKey: "내 게이트웨이 키", keepKey: "안전한 곳에 보관하세요. 이 페이지에서는 다시 보여 주지 않아요.",
+    magpieNote: "magpie가 있는 컴퓨터에서는 터미널에서 이 명령을 실행하거나, Provider에서 이 주소와 키로 Remote magpie를 추가하세요.",
+    title: "내 게이트웨이 키", intro: "받은 게이트웨이 키를 입력하면 사용량, 쓸 수 있는 범위, 에이전트 설정 방법을 볼 수 있어요.",
+    keyLabel: "게이트웨이 키", go: "계속", kept: "키는 이 탭에만 남고 이 게이트웨이에만 전송돼요.",
+    bad: "여기서 쓸 수 있는 게이트웨이 키가 아니에요. 키를 준 사람에게 확인하세요.", net: "게이트웨이가 응답하지 않아요. 주소를 확인하고 다시 시도해 주세요.",
+    many: "시도 횟수가 너무 많아요. 1분 뒤에 다시 시도해 주세요.", notShared: "이 게이트웨이는 지금 공유되고 있지 않아요.",
+    refresh: "새로 고침", forget: "키 지우기", limits: "제한", noLimit: "이 키에는 제한이 없어요.",
+    day: "일간", week: "주간", month: "월간", days: "{n}일마다", hours: "{n}시간마다",
+    total: "전체", account: "계정의 사용량 기간", accountOf: "계정의 {w}", nModels: "모델 {n}개",
+    tokensOf: "{b} 토큰 중 {a}", costOf: "{b} 중 {a}", resets: "{t}에 초기화", spent: "초기화될 때까지 모두 사용함", spentTotal: "모두 사용함", resetsAcct: "계정의 사용량 기간과 함께 초기화", stopOf: "계정 {a}% 사용됨, {p}%에서 멈춤", stopUnread: "계정 {p}%에서 멈춤. 지금은 계정 사용량을 읽을 수 없어요",
+    usage: "사용량", today: "오늘", d7: "7일", d30: "30일", calls: "request {n}개", tokens: "토큰", cost: "≈ {c}",
+    top: "최근 30일 가장 많이 쓴 모델", none: "아직 없어요.",
+    setup: "설정", withKey: "설정에 내 키 넣기", models: "이 키로 쓸 수 있는 모델", filter: "모델 필터",
+    noModels: "이 키로 쓸 수 있는 모델이 없어요.", readOnly: "이 키는 사용량만 읽을 수 있고 모델은 호출할 수 없어요.",
+    copy: "복사", copied: "복사됨",
+    claudeNote: "~/.claude/settings.json에 추가한 다음 claude를 실행하세요.",
+    codexNote: "~/.codex/config.toml에 추가한 다음 codex를 실행하세요.",
+    oaiNote: "OpenAI 호환 endpoint를 쓰는 앱이나 SDK용이에요.",
+    curlNote: "터미널에서 실행해서 키가 작동하는지 확인하세요.",
+    base: "Base URL", apiKey: "API 키", model: "모델", test: "테스트", other: "OpenAI 호환",
+    pick: "모델은 아래에서 고른 모델이에요.",
+  },
 };
 const LANG = (() => {
   for (const l of navigator.languages || [navigator.language || "en"]) {
@@ -312,6 +339,7 @@ const LANG = (() => {
     if (s.startsWith("zh")) return /hant|tw|hk|mo/.test(s) ? "zh-TW" : "zh";
     if (s.startsWith("ja")) return "ja";
     if (s.startsWith("de")) return "de";
+    if (s.startsWith("ko")) return "ko";
     if (s.startsWith("en")) return "en";
   }
   return "en";

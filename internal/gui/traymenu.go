@@ -185,9 +185,53 @@ var trayDe = map[string]string{
 	"magpie reads its usage only when you refresh it":                         "magpie liest dieses Kontingent nur, wenn du es aktualisierst",
 }
 
+// trayKo is the tray menu in Korean.
+var trayKo = map[string]string{
+	"Restart magpie":                       "magpie 재시작",
+	"Open magpie":                          "magpie 열기",
+	"Version %s":                           "버전 %s",
+	"Restart to Update":                    "재시작하여 업데이트",
+	"Restart to Update to %s":              "재시작하여 %s 버전으로 업데이트",
+	"Quit magpie":                          "magpie 종료",
+	"Restart Now to Update":                "지금 재시작하여 업데이트",
+	"Restart Now to Update (%d in flight)": "지금 재시작하여 업데이트 (%d개 진행 중)",
+	// the gateway paused from the menu (gatewaypause.go)
+	"Pause Gateway":  "게이트웨이 일시 중지",
+	"Resume Gateway": "게이트웨이 재개",
+	// the tray icon's tooltip (trayusage.go; yi_time on Discord)
+	"%s used":                             "%s 사용됨",
+	"%s left":                             "%s 남음",
+	"pace %s":                             "소진 속도 %s",
+	"resets in %s":                        "%s 후 초기화",
+	"reset at %s, not read since":         "%s에 초기화됨, 이후 아직 읽지 않음",
+	"%dd %dh":                             "%d일 %d시간",
+	"%dh %dm":                             "%d시간 %d분",
+	"%dm":                                 "%d분",
+	"as of %s, couldn't be read just now": "%s 기준, 방금은 읽지 못했어요",
+	"Jan 2 15:04":                         "1월 2일 15:04",
+	"Today in magpie":                     "오늘 magpie 사용량",
+	"Last 7 days in magpie":               "최근 7일 magpie 사용량",
+	"%d requests":                         "request %d개",
+	"%d request":                          "request %d개",
+	", %d with no known price":            ", 그중 %d개는 단가를 알 수 없음",
+	"%s in":                               "입력 %s",
+	"%s out":                              "출력 %s",
+	"%s cached":                           "캐시 %s",
+	"%s tokens (%s)":                      "%s 토큰 (%s)",
+	"Today: no requests yet":              "오늘: 아직 request가 없어요",
+	"Today: %s":                           "오늘: %s",
+	// the tooltip's warning (trayEgressTip)
+	"Claude's way out to the internet is in %s, outside Anthropic's supported regions": "Claude의 인터넷 출구가 %s에 있어 Anthropic 지원 지역 밖이에요",
+	"Claude's way out to the internet is %s, outside the ways out you allowed":         "Claude의 인터넷 출구가 허용한 출구 밖이에요: %s",
+
+	// a ticked card magpie reads no usage of (trayWithheld, plugins#1761)
+	"magpie doesn't read its usage: reading it can get the account suspended": "magpie는 이 사용량을 읽지 않아요: 읽으면 계정이 정지될 수 있어요",
+	"magpie reads its usage only when you refresh it":                         "magpie는 새로 고침할 때만 이 사용량을 읽어요",
+}
+
 // trayWords are the tray menu's and the tray icon's tooltip's
 // translations by language.
-var trayWords = map[string]map[string]string{"zh": trayZh, "zh-TW": trayZhTW, "ja": trayJa, "de": trayDe}
+var trayWords = map[string]map[string]string{"zh": trayZh, "zh-TW": trayZhTW, "ja": trayJa, "de": trayDe, "ko": trayKo}
 
 // onLang relabels the tray menu when the Settings page changes the
 // language; set by the process that has the tray.
@@ -201,11 +245,11 @@ func trayLang(pref string, system func() string) string { return uilang.Pick(pre
 func systemLang() string { return uilang.System() }
 
 // notesLang is the language release notes are asked in for lang: there are
-// no German ones, so German asks for the English, and Traditional Chinese
-// asks for the Chinese ones.
+// no German or Korean ones, so those ask for the English, and Traditional
+// Chinese asks for the Chinese ones.
 func notesLang(lang string) string {
 	switch lang {
-	case "de":
+	case "de", "ko":
 		return "en"
 	case "zh-TW":
 		return "zh"

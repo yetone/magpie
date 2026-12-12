@@ -14,7 +14,8 @@ import (
 var lang = "en"
 
 // speak is the table lang reads: the TUI has Simplified Chinese only, so
-// Traditional Chinese reads it too, and Japanese and German read English.
+// Traditional Chinese reads it too, and Japanese, German and Korean read
+// English.
 func speak(l string) string {
 	if l == "zh" || l == "zh-TW" {
 		return "zh"

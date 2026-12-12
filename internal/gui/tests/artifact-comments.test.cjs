@@ -185,7 +185,7 @@ async function open(t, engine, opts) {
   const site = await fakeMagpie(t, opts && opts.lang || "en", opts && opts.agent);
   const browser = await launch(engine);
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: opts && opts.viewport || { width: 1200, height: 800 } });
+  const page = await browser.newPage({ viewport: opts && opts.viewport || { width: 1200, height: 800 }, locale: opts && opts.locale });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(site.base + "/a/x/" + (opts && opts.at || ""));
@@ -581,7 +581,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   // a reason the agent wrote itself is shown as it is. Before, the card
   // showed the end of whatever the run wrote: Claude Desktop's Chromium
   // log, when its claude.exe was started (czr on Discord).
-  const QUIT = { en: ["Send to Claude Code", "Claude Code couldn't finish: It quit before answering."], zh: ["发给 Claude Code", "Claude Code 没能完成：它还没回答就退出了。"], "zh-TW": ["傳給 Claude Code", "Claude Code 沒能完成：它還沒回答就結束了。"], ja: ["Claude Code に送る", "Claude Code は完了できませんでした：回答する前に終了しました。"], de: ["An Claude Code senden", "Claude Code wurde nicht fertig: Beendet, bevor eine Antwort kam."] };
+  const QUIT = { en: ["Send to Claude Code", "Claude Code couldn't finish: It quit before answering."], zh: ["发给 Claude Code", "Claude Code 没能完成：它还没回答就退出了。"], "zh-TW": ["傳給 Claude Code", "Claude Code 沒能完成：它還沒回答就結束了。"], ja: ["Claude Code に送る", "Claude Code は完了できませんでした：回答する前に終了しました。"], de: ["An Claude Code senden", "Claude Code wurde nicht fertig: Beendet, bevor eine Antwort kam."], ko: ["Claude Code에 보내기", "Claude Code 작업을 끝내지 못했어요: 답변하기 전에 종료됐어요."] };
   for (const [lang, [sendTo, said]] of Object.entries(QUIT)) {
     test(`a run that quit says so in ${lang} (${engine})`, async (t) => {
       const { site, page, frame } = await open(t, engine, { lang });
@@ -605,7 +605,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   // A page DeepSeek Harness or Antigravity CLI published is sent back to
   // it (ggbr on Discord): the button names it in every language, and the
   // composer keeps it inside a narrow window.
-  const SEND_TO = { en: "Send to {agent}", zh: "发给 {agent}", "zh-TW": "傳給 {agent}", ja: "{agent} に送る", de: "An {agent} senden" };
+  const SEND_TO = { en: "Send to {agent}", zh: "发给 {agent}", "zh-TW": "傳給 {agent}", ja: "{agent} に送る", de: "An {agent} senden", ko: "{agent}에 보내기" };
   for (const [lang, label] of Object.entries(SEND_TO)) {
     test(`Send to names DeepSeek Harness and Antigravity CLI in ${lang} (${engine})`, async (t) => {
       for (const agent of [{ id: "dsh", name: "DeepSeek Harness", can: "available" }, { id: "agy", name: "Antigravity CLI", can: "available" }]) {
@@ -729,7 +729,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   // The menu's button and the picked agent in every language.
-  const CHOOSE = { en: ["Choose an agent", "Send to Pi"], zh: ["选择 agent", "发给 Pi"], "zh-TW": ["選擇 agent", "傳給 Pi"], ja: ["agent を選ぶ", "Pi に送る"], de: ["Agent wählen", "An Pi senden"] };
+  const CHOOSE = { en: ["Choose an agent", "Send to Pi"], zh: ["选择 agent", "发给 Pi"], "zh-TW": ["選擇 agent", "傳給 Pi"], ja: ["agent を選ぶ", "Pi に送る"], de: ["Agent wählen", "An Pi senden"], ko: ["에이전트 선택", "Pi에 보내기"] };
   for (const [lang, [choose, toPi]] of Object.entries(CHOOSE)) {
     test(`the agent picker speaks ${lang} (${engine})`, async (t) => {
       const { site, page, frame, errors } = await open(t, engine, { lang, agent: PICKS, viewport: { width: 360, height: 640 } });
@@ -749,7 +749,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
   }
 
-  const WORDS = { zh: ["添加评论", "还没有评论"], "zh-TW": ["新增留言", "還沒有留言"], ja: ["コメントを追加", "コメントはまだありません"], de: ["Kommentare hinzufügen", "Noch keine Kommentare"] };
+  const WORDS = { zh: ["添加评论", "还没有评论"], "zh-TW": ["新增留言", "還沒有留言"], ja: ["コメントを追加", "コメントはまだありません"], de: ["Kommentare hinzufügen", "Noch keine Kommentare"], ko: ["댓글 추가", "아직 댓글이 없어요"] };
   for (const [lang, [add, none]] of Object.entries(WORDS)) {
     test(`the shell speaks ${lang} (${engine})`, async (t) => {
       const { page } = await open(t, engine, { lang });
@@ -759,4 +759,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.evaluate(() => document.documentElement.lang !== "en"));
     });
   }
+
+  // System follows the browser: Korean on a Korean one.
+  test(`the shell speaks the browser's Korean under System (${engine})`, async (t) => {
+    const { page } = await open(t, engine, { lang: "system", locale: "ko-KR" });
+    await page.getByRole("button", { name: "댓글 추가" }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.lang), "ko-KR");
+  });
 }
