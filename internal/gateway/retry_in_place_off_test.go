@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,10 @@ func TestRetryInPlaceOffTellsTheAgentAtOnce(t *testing.T) {
 		fresh(t)
 		var n atomic.Int32
 		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// the whole request read first: dropped before the body went
+			// out, the try is resent as never sent (replayable, #5519),
+			// whatever RetryInPlaceOff says, and counted twice (#9903)
+			io.Copy(io.Discard, r.Body)
 			if n.Add(1) == 1 {
 				c, _, _ := w.(http.Hijacker).Hijack()
 				c.(*net.TCPConn).SetLinger(0)

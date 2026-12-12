@@ -189,6 +189,9 @@ type hangUp struct{ n atomic.Int32 }
 
 func (h *hangUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.n.Add(1)
+	// read whole first, or a close before the body went out is resent as
+	// never sent (replayable), not a vendor gone away (#9903)
+	io.Copy(io.Discard, r.Body)
 	if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
 		c.Close()
 	}
