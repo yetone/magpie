@@ -769,6 +769,48 @@ test("seo: the sitemap lists the home pages and every docs page, each its own ca
   }
 });
 
+test("seo: sitemap.xml is current, and each docs page's lastmod moves only when the page changes", async () => {
+  const { readFile, writeFile, mkdtemp, cp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const { build } = await import("./sitemap.mjs");
+  const pub = new URL("./public/", import.meta.url);
+  const xml = await readFile(new URL("sitemap.xml", pub), "utf8");
+  // a stale sitemap builds with today's date on what changed, so it differs
+  assert.equal(xml, (await build("1999-01-01")).xml, "public/sitemap.xml is stale: run `node llms-full.mjs` in site/");
+  assert.equal(await readFile(new URL("./sitemap-dates.tsv", import.meta.url), "utf8"), (await build("1999-01-01")).dates);
+  for (const m of xml.matchAll(/<loc>(https:\/\/usemagpie\.ai\/docs\/[^<]+)<\/loc>(<lastmod>[^<]*<\/lastmod>)?/g))
+    assert.match(m[2] ?? "", /^<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>$/, `${m[1]} has no lastmod`);
+
+  // in a copy of site/: an edited page, and only it, takes the new day
+  const tmp = await mkdtemp(join(tmpdir(), "sitemap-"));
+  try {
+    for (const f of ["sitemap.mjs", "sitemap-dates.tsv"]) await cp(new URL(f, import.meta.url), join(tmp, f));
+    await cp(new URL("./public/docs", import.meta.url), join(tmp, "public/docs"), { recursive: true });
+    await cp(new URL("./public/index.html", import.meta.url), join(tmp, "public/index.html"));
+    const copy = await import(pathToFileURL(join(tmp, "sitemap.mjs")).href);
+    await writeFile(join(tmp, "public/docs/start.html"), (await readFile(join(tmp, "public/docs/start.html"), "utf8")) + "\n");
+    const { xml: after } = await copy.build("2099-12-31");
+    const moved = [...after.matchAll(/<loc>([^<]+)<\/loc><lastmod>2099-12-31</g)].map((m) => m[1]);
+    assert.deepEqual(moved, ["https://usemagpie.ai/docs/start"]);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("seo: indexnow.mjs sends the pages changed since a day, under the key the site serves", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { key, urls, body } = await import("./indexnow.mjs");
+  const k = await key();
+  assert.equal((await readFile(new URL(`./public/${k}.txt`, import.meta.url), "utf8")).trim(), k);
+  const xml = "<url><loc>https://usemagpie.ai/</loc></url>\n<url><loc>https://usemagpie.ai/docs/a</loc><lastmod>2026-12-01</lastmod></url>\n<url><loc>https://usemagpie.ai/docs/b</loc><lastmod>2026-12-12</lastmod></url>";
+  assert.deepEqual(urls(xml, "2026-12-12"), ["https://usemagpie.ai/docs/b"]);
+  assert.deepEqual(urls(xml, "2026-12-01"), ["https://usemagpie.ai/docs/a", "https://usemagpie.ai/docs/b"]);
+  assert.equal(urls(xml, "all").length, 3);
+  assert.deepEqual(body(k, ["u"]), { host: "usemagpie.ai", key: k, keyLocation: `https://usemagpie.ai/${k}.txt`, urlList: ["u"] });
+});
+
 test("seo: robots.txt names the sitemap and keeps crawlers off the counted links", async () => {
   const { readFile } = await import("node:fs/promises");
   const txt = await readFile(new URL("./public/robots.txt", import.meta.url), "utf8");

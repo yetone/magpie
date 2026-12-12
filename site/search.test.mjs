@@ -99,12 +99,12 @@ test("search: index commands write every file from spaces and linked paths", asy
       const actual = join(dir, "checkout");
       const linked = join(dir, "linked checkout");
       await mkdir(actual);
-      for (const f of ["search-index.mjs", "llms-full.mjs", "docs-index.mjs", "entry.mjs"]) await cp(join(site, f), join(actual, f));
-      await cp(join(site, "public/llms.txt"), join(actual, "public/llms.txt"));
+      for (const f of ["search-index.mjs", "llms-full.mjs", "docs-index.mjs", "sitemap.mjs", "sitemap-dates.tsv", "entry.mjs"]) await cp(join(site, f), join(actual, f));
+      for (const f of ["public/llms.txt", "public/index.html"]) await cp(join(site, f), join(actual, f));
       await cp(join(site, "public/docs"), join(actual, "public/docs"), { recursive: true });
       await cp(join(site, "public/search"), join(actual, "public/search"), { recursive: true });
       await symlink(actual, linked, process.platform === "win32" ? "junction" : "dir");
-      const generated = ["public/search/en.json", "public/search/zh.json", "public/search/ja.json", "public/llms-full.txt", "docs-index.sums"];
+      const generated = ["public/search/en.json", "public/search/zh.json", "public/search/ja.json", "public/llms-full.txt", "public/sitemap.xml", "docs-index.sums"];
       for (const entry of [join(actual, script), join(linked, script)]) {
         await t.test(`${script}: ${entry === join(actual, script) ? "spaces" : "linked path"}`, async () => {
           for (const f of generated) await rm(join(actual, f), { force: true });

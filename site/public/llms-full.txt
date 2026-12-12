@@ -1181,7 +1181,7 @@ Other agents: [Models in Claude Code](https://usemagpie.ai/docs/claude-code-mode
 
 Source: https://usemagpie.ai/docs/alternatives
 
-# magpie, CC Switch and Claude Code Router compared
+# CC Switch alternatives: magpie vs CC Switch vs Claude Code Router
 
 magpie, [CC Switch](https://github.com/farion1231/cc-switch) and [Claude Code Router](https://github.com/musistudio/claude-code-router) (CCR) all help you run AI agents on the providers and models you choose. They overlap, and each is good at something. This page puts them side by side, using each project’s own README for the other two and magpie’s source for magpie.
 
