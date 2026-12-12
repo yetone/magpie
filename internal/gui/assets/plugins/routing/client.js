@@ -3885,8 +3885,10 @@ function routingPage(part) {
       n = m;
       await new Promise((r) => setTimeout(r, 100));
     }
-    if (!n || n !== at()) return;
-    if (asked && n.matches(".mchip")) {
+    // only the model's chip is lit: the editor itself opens as it does
+    // from Providers, never tinted green (enocxzlw on X)
+    if (!n || n !== at() || !n.matches(".mchip")) return;
+    if (asked) {
       n.scrollIntoView({ block: "center" });
       window.arrived?.($("#modal .ebody") || $("#modal"));
     }
@@ -14399,7 +14401,8 @@ function routingPage(part) {
     fields: G_FIELDS.map(([f, more = "", ...also]) => [f, t(f), [f, t(f), more, ...also.flatMap((x) => [x, t(x)])].join(" ").toLowerCase()]),
   };
   // routingOpenGroup: the group's editor, at field (its label, in English)
-  // when given, in sight when the reader's click asked (go) and lit
+  // when given, in sight when the reader's click asked (go) and lit (a
+  // field only)
   window.routingOpenGroup = async (id, field, go) => {
     if (gView().hidden && !(await window.show("groups"))) return;
     if (!groups) await loadGroups();
@@ -14411,9 +14414,12 @@ function routingPage(part) {
     if (l?.closest("details")) l.closest("details").open = true;
     const at = l || ed;
     if (go) { at.scrollIntoView({ block: "center" }); window.arrived?.(gView()); }
-    at.classList.remove("find-lit");
-    void at.offsetWidth;
-    at.classList.add("find-lit");
+    // a field is lit; the editor itself opens as Groups opens it, never
+    // tinted green (enocxzlw on X)
+    if (!l) return;
+    l.classList.remove("find-lit");
+    void l.offsetWidth;
+    l.classList.add("find-lit");
   };
   // newGroupWith: a new group's editor, opened with the model in it — a
   // model of a provider kept for routing groups that no group has, which

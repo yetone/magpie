@@ -179,6 +179,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await found(page), [[await tr("Routing groups"), [["Sol", ""]]]]);
         await page.setViewportSize({ width: 560, height: 420 });
 
+        // a provider by its name: its editor opens as Providers opens it,
+        // nothing of the sheet lit green (enocxzlw on X)
+        await page.evaluate(() => {
+          window.litSheets = [];
+          new MutationObserver((ms) => {
+            for (const m of ms) if (m.target.matches?.("#modal, #modal .editor, #modal > *") && /\b(find-lit|flash)\b/.test(m.target.className)) window.litSheets.push(m.target.className);
+          }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
+        });
+        await type(page, "ChatGPT");
+        const named = page.locator('#setElse .find-page[data-page="providers"] .find-row').filter({ has: page.locator(".name", { hasText: /^ChatGPT$/ }) });
+        assert.equal(await named.count(), 1);
+        await named.locator("button").click();
+        await viewIs(page, "providers");
+        await page.locator("#modal .editor .ehead").waitFor();
+        await page.waitForTimeout(600); // the editor drawn again as the list comes in (finder.js looks every 150ms)
+        assert.deepEqual(await page.evaluate(() => window.litSheets), [], "the provider's sheet was lit");
+        assert.equal(await page.locator("#modal .find-lit").count(), 0);
+        await page.keyboard.press(mac ? "Meta+k" : "Control+k");
+        await viewIs(page, "settings");
+        await page.waitForFunction(() => document.querySelector("#modal").hidden, null, { timeout: 3000 });
+
         // a provider's Proxy, under Providers; Open lights it in the editor
         await type(page, await tr("Proxy"));
         const provs = await tr("Providers");

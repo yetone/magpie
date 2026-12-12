@@ -3,7 +3,9 @@
 // a model, and none of them led to its settings. Each name now opens
 // them: the header's group its editor, the header's and a heading's
 // provider its editor on Providers, a provider's own row's model that
-// editor with the model's chip lit. The chip is moved into sight only
+// editor with the model's chip lit. The editor itself is never lit: it
+// opens as Providers opens it, not tinted green and then fading (enocxzlw
+// on X, Windows 11: the DeepSeek sheet flashed). The chip is moved into sight only
 // because the reader's click asked (scrollOnPurpose): a click the page
 // makes itself lights it where it is. A heading's Switch off asks how long
 // (provider-offfor.test.cjs). Both engines, every language, wide and
@@ -70,6 +72,18 @@ async function open(engine, lang, scene, width, t) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const posts = [];
+  // every sheet lit, from the first frame: the modal, its editor, a body,
+// a group's editor
+  await page.addInitScript(() => {
+    window.litSheets = [];
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        const n = m.target;
+        if (n.nodeType === 1 && /\b(find-lit|flash)\b/.test(n.className) && n.matches("#modal, #modal .editor, #modal .ebody, #modal .modal-card, #modal > *, .rt-gedit"))
+          window.litSheets.push((n.id ? "#" + n.id : "") + "." + [...n.classList].join("."));
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  });
   await page.route("**/*", serve(lang, scene, posts));
   await page.goto("http://magpie.test/?view=routing");
   const req = page.locator(".rt-req").first();
@@ -95,6 +109,15 @@ const inSight = (page, sel) => page.evaluate((sel) => {
 // what every box on the page is scrolled by
 const scrolls = (page) => page.evaluate(() => [scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.className + ":" + e.scrollTop)].join());
 const lit = (page, sel) => page.waitForFunction((sel) => document.querySelector(sel)?.classList.contains("find-lit"), sel);
+// the editor open and left as it is: its chip search (two looks 100ms
+// apart, as openNamed has it) done, and nothing of the sheet lit. The wait
+// can only miss a light that comes late, never see one that didn't come.
+const unlit = async (page) => {
+  await page.locator("#modal .editor .ehead").waitFor();
+  await page.waitForTimeout(700);
+  assert.deepEqual(await page.evaluate(() => window.litSheets), [], "the provider's sheet was lit");
+  assert.equal(await page.locator("#modal .find-lit, #modal .flash").count(), 0);
+};
 // the editor closed, its lit marks gone, and back on Routing
 const shut = async (page) => {
   await page.evaluate(() => { closeModal(); document.querySelectorAll(".find-lit").forEach((n) => n.classList.remove("find-lit")); });
@@ -114,7 +137,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await named.getAttribute("role"), "button");
         await named.click();
         await page.waitForFunction(() => !document.querySelector("#view-providers").hidden && editing === "relay");
-        await lit(page, "#modal .editor");
+        // ARTIFACT_DIR: the sheet as it opens, at its light if one comes
+        // (600ms at most), in both themes
+        if (process.env.ARTIFACT_DIR && lang === "en" && width === 1100) {
+          await page.locator("#modal .editor .ehead").waitFor();
+          await page.waitForFunction(() => window.litSheets.length, null, { timeout: 600 }).catch(() => {});
+          for (const theme of ["light", "dark"]) {
+            await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+            await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `routing-open-provider-${engine}-${theme}.png`) });
+          }
+          await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+        }
+        await unlit(page);
         assert.equal((await page.locator("#modal .editor .ehead b").first().textContent()).trim(), "Relay");
         assert.equal(await inSight(page, "#modal .editor .ehead"), true, "the editor is out of sight");
 
@@ -126,7 +160,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await head.focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => editing === "relay" && !document.querySelector("#modal").hidden);
-        await lit(page, "#modal .editor");
+        await unlit(page);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.deepEqual(errors, []);
       });
@@ -161,6 +195,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#view-groups .rt-gedit").waitFor();
         assert.equal(await page.locator("#view-groups").isVisible(), true);
         assert.equal(await page.locator("#view-groups .rt-gedit input").first().inputValue(), "Fast lane");
+        // opened as Groups opens it: the editor itself never lit green
+        await page.waitForTimeout(300);
+        assert.deepEqual(await page.evaluate(() => window.litSheets), [], "the group's editor was lit");
         assert.deepEqual(errors, []);
       });
 
