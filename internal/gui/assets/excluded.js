@@ -5,7 +5,7 @@
 window.renderExcluded = function renderExcluded() {
   const box = $("#excluded");
   box.replaceChildren();
-  for (const x of providers.excluded) {
+  for (const x of providers.excluded || []) {
     if (x.quiet) continue; // dismissed: the Add sheet offers it back (#116)
     const r = el("div", "excluded");
     r.append(icon(x.agentIcon), el("span", "", ""));
