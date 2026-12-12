@@ -241,6 +241,7 @@ func codexProfileIn(at place) *Agent {
 		},
 		LastUsed: func() time.Time { return lastJSONLTime(filepath.Join(dir, "history.jsonl"), "ts", "text", nil) },
 		Reached:  func(since time.Time) (time.Time, string, bool) { return codexReached(dir, since) },
+		Answered: func(since time.Time) (time.Time, string, string) { return codexAnswered(dir, since) },
 		Notice: func() string {
 			if wired() {
 				return noticeCodexProfile.String()

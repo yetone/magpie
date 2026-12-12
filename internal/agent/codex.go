@@ -2,6 +2,7 @@ package agent
 
 import (
 	"cmp"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2489,6 +2490,8 @@ func codexIn(at place) *Agent {
 		// the Codex app writes no history.jsonl, but it and the TUI log each
 		// model request they open
 		Reached: func(since time.Time) (time.Time, string, bool) { return codexReached(dir, since) },
+		// and, over HTTP (magpie's provider has no websockets), each answer
+		Answered: func(since time.Time) (time.Time, string, string) { return codexAnswered(dir, since) },
 		// the app-server behind the Codex app (and every codex TUI) builds
 		// its model list once, at start-up. Codex 0.162's TUI attaches to a
 		// background app-server it starts once and leaves running (its
@@ -3601,25 +3604,45 @@ func codexChatGPTKnown(dir string) (signedIn, known bool) {
 // read per ask was ~2,500 opens of logs_2.sqlite in 25s of a start, each
 // one file system work a Windows filter driver adds its own to).
 func codexReached(dir string, since time.Time) (at time.Time, to string, refused bool) {
+	r := codexLogRead(dir, since)
+	return r.at, r.to, r.refused
+}
+
+// codexAnswered reads, as codexReached does, Codex's newest model request
+// over HTTP (a provider with no websockets, magpie's among them) that got
+// an answer, its URL and the status it was answered with. Something
+// answered it at that address: a request magpie's gateway never saw was
+// answered by something on the way, a proxy (linrongbin16 on Discord:
+// every turn "502 Bad Gateway: Unknown error, url:
+// http://127.0.0.1:3425/v1/responses", Codex's own codex_tui MCP server
+// on 127.0.0.1 failing with 502 too, and the row said "bypassed, restart
+// it"). Zero when none is logged.
+func codexAnswered(dir string, since time.Time) (at time.Time, to, status string) {
+	r := codexLogRead(dir, since)
+	return r.answered, r.answeredTo, r.status
+}
+
+func codexLogRead(dir string, since time.Time) reachedRead {
 	logs, _ := filepath.Glob(filepath.Join(dir, "logs_*.sqlite"))
 	if len(logs) == 0 {
-		return
+		return reachedRead{}
 	}
 	slices.Sort(logs)
 	path := logs[len(logs)-1]
 	key := reachedKey{path: path, since: since.Unix(), db: stampOf(path), wal: stampOf(path + "-wal")}
 	reachedMu.Lock()
 	if c, ok := reachedMemo[dir]; ok && c.key == key && time.Since(c.read) < reachedFor &&
-		(c.at.IsZero() || time.Since(c.at) < 24*time.Hour) {
+		(c.newest().IsZero() || time.Since(c.newest()) < 24*time.Hour) {
 		reachedMu.Unlock()
-		return c.at, c.to, c.refused
+		return c
 	}
 	reachedMu.Unlock()
-	at, to, refused = codexReachedRead(path, since)
+	r := codexReachedRead(path, since)
+	r.key, r.read = key, time.Now()
 	reachedMu.Lock()
-	reachedMemo[dir] = reachedRead{key: key, read: time.Now(), at: at, to: to, refused: refused}
+	reachedMemo[dir] = r
 	reachedMu.Unlock()
-	return
+	return r
 }
 
 // reachedFor is how long a read of Codex's log stands while its files say
@@ -3649,6 +3672,19 @@ type reachedRead struct {
 	at      time.Time
 	to      string
 	refused bool
+	// answered is the newest HTTP model request answered, at answeredTo,
+	// with status ("502 Bad Gateway")
+	answered           time.Time
+	answeredTo, status string
+}
+
+// newest is the later of the two requests read: past a day, the read
+// covers no more than the window it was read for.
+func (r reachedRead) newest() time.Time {
+	if r.answered.After(r.at) {
+		return r.answered
+	}
+	return r.at
 }
 
 var (
@@ -3658,7 +3694,13 @@ var (
 	reachedOpens satomic.Int64
 )
 
-func codexReachedRead(path string, since time.Time) (at time.Time, to string, refused bool) {
+// codexAnsweredPrefix starts what Codex's HTTP client (codex-rs
+// http-client client.rs log_response) logs of each request answered:
+// "Request completed method=POST url=http://127.0.0.1:3425/v1/responses
+// status=502 Bad Gateway headers={…} version=HTTP/1.1", under its spans.
+const codexAnsweredPrefix = "Request completed method=POST url="
+
+func codexReachedRead(path string, since time.Time) (r reachedRead) {
 	reachedOpens.Add(1)
 	db, err := provider.OpenReadOnly(path)
 	if err != nil {
@@ -3666,6 +3708,7 @@ func codexReachedRead(path string, since time.Time) (at time.Time, to string, re
 	}
 	defer db.Close()
 	from := max(since.Unix(), time.Now().Add(-24*time.Hour).Unix())
+	r.answered, r.answeredTo, r.status = codexAnsweredRead(db, from)
 	rows, err := db.Query(`SELECT ts, feedback_log_body FROM logs
 		WHERE ts > ? AND target = 'codex_api::endpoint::responses_websocket'
 		ORDER BY ts DESC, ts_nanos DESC, id DESC LIMIT 20`, from)
@@ -3689,8 +3732,36 @@ func codexReachedRead(path string, since time.Time) (at time.Time, to string, re
 		}
 		if _, u, ok := strings.Cut(body, "connecting to websocket: "); ok {
 			u = strings.TrimSpace(u)
-			return time.Unix(ts, 0), u, failedAt[u]
+			r.at, r.to, r.refused = time.Unix(ts, 0), u, failedAt[u]
+			return
 		}
+	}
+	return
+}
+
+// codexAnsweredRead is the newest model request (a POST to …/responses)
+// Codex's HTTP client logged as answered since from.
+func codexAnsweredRead(db *sql.DB, from int64) (at time.Time, to, status string) {
+	rows, err := db.Query(`SELECT ts, feedback_log_body FROM logs
+		WHERE ts > ? AND target = 'codex_http_client::client' AND feedback_log_body LIKE ?
+		ORDER BY ts DESC, ts_nanos DESC, id DESC LIMIT 20`, from, "%"+codexAnsweredPrefix+"%")
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ts int64
+		var body string
+		if rows.Scan(&ts, &body) != nil {
+			continue
+		}
+		_, rest, _ := strings.Cut(body, codexAnsweredPrefix)
+		u, rest, _ := strings.Cut(rest, " status=")
+		st, _, _ := strings.Cut(rest, " headers=")
+		if !strings.HasSuffix(u, "/responses") || st == "" {
+			continue
+		}
+		return time.Unix(ts, 0), u, strings.TrimSpace(st)
 	}
 	return
 }

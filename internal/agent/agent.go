@@ -376,6 +376,12 @@ type Agent struct {
 	// newest one since a time: when, the address it went to, and whether
 	// nothing answered there. Zero if there is none.
 	Reached func(since time.Time) (at time.Time, to string, refused bool)
+	// Answered, for an agent that logs the answer to each model request it
+	// sends over HTTP, is its newest one since a time: when, the URL, and
+	// the status it was answered with. One answered at the gateway's
+	// address that the gateway never saw was answered by a proxy on the
+	// way (see Drift). Zero if there is none.
+	Answered func(since time.Time) (at time.Time, to, status string)
 	// WSL is the distro an agent inside WSL lives in, "" for this
 	// machine's own (see wsl.go).
 	WSL string

@@ -1108,6 +1108,18 @@ func wslAgent(k wslKind, d distro) *Agent {
 			return at, to, refused
 		}
 	}
+	if answered := a.Answered; answered != nil {
+		a.Answered = func(since time.Time) (time.Time, string, string) {
+			if !d.live() {
+				return time.Time{}, "", ""
+			}
+			at, to, status := answered(since)
+			if sameHost(to, d.base()) {
+				to = gateway.URL() // the gateway, however WSL reaches it
+			}
+			return at, to, status
+		}
+	}
 	// the agent may be read after the distro stopped (it is made at most
 	// wslRunningAge before): what reads its files in the background asks
 	// again first, and a stopped one reads as last seen

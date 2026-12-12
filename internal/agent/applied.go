@@ -177,7 +177,9 @@ type Drift struct {
 	//              it names the gateway at doesn't answer (#1013);
 	//   "proxied"  the config is right, but the agent sends its requests
 	//              for the gateway through a proxy (Addr) that doesn't
-	//              pass them on to it (codex_proxy.go).
+	//              pass them on to it (codex_proxy.go), or one magpie
+	//              can't see answered them in the gateway's place (no
+	//              Addr; answeredElsewhere).
 	Kind   string `json:"kind"`
 	Field  string `json:"field"`         // the field it shows on
 	Now    string `json:"now,omitempty"` // what that field says now
@@ -303,6 +305,11 @@ func (a *Agent) drift(memo *valueMemo) *Drift {
 				return &Drift{Kind: "bypassed", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key],
 					Detail: a.Name + " couldn't reach magpie at " + at.Format("15:04") + " — magpie wasn't running then, so it has none of magpie's models: quit and reopen it"}
 			}
+		}
+	}
+	if a.Answered != nil && onMagpie {
+		if d := a.answeredElsewhere(on, vals[on.Key], rec.At); d != nil {
+			return d
 		}
 	}
 	if a.LastUsed != nil && onMagpie {

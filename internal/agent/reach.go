@@ -468,3 +468,34 @@ func (a *Agent) proxied(on Field, now string) *Drift {
 	base := cmp.Or(a.pointedAt(), gateway.URL())
 	return &Drift{Kind: "proxied", Field: on.Key, Now: now, Want: now, Addr: netproxy.Redact(proxy), Detail: codexProxiedDetail(base, proxy, from)}
 }
+
+// answeredElsewhere is the drift of an agent whose newest model request
+// was answered at the gateway's address, since magpie set it and while
+// this gateway was up, but never reached the gateway: something between
+// them answered it, most likely a proxy magpie can't see (one set in the
+// terminal the agent runs in), so it is "proxied", told how to fix it,
+// rather than "bypassed", which says a restart helps when it doesn't
+// (linrongbin16 on Discord). A request the gateway saw is answered within
+// answeredWithin, so one seen in that stretch before the answer may have
+// been it.
+func (a *Agent) answeredElsewhere(on Field, now string, applied time.Time) *Drift {
+	at, to, status := a.Answered(applied)
+	if at.IsZero() || !at.After(started) || !at.After(applied) {
+		return nil
+	}
+	if !sameHost(to, gateway.URL()) && !sameHost(to, a.pointedAt()) {
+		return nil
+	}
+	if !lastSeen(a.ID).Before(at.Add(-answeredWithin)) {
+		return nil
+	}
+	if up, known := reachable(gateway.URL()); !up || !known {
+		return nil
+	}
+	return &Drift{Kind: "proxied", Field: on.Key, Now: now, Want: now, Detail: unseenProxyDetail(a.Name, to, status, at, codexProxyOS == "windows" && a.WSL == "")}
+}
+
+// answeredWithin is the longest a request that reached the gateway waits
+// for its answer's status, past which one with nothing seen before it
+// wasn't the gateway's.
+const answeredWithin = 10 * time.Minute

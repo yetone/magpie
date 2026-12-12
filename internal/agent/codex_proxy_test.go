@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -503,5 +505,70 @@ func TestRelayOpenCodexLeftForRunningCodex(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", "192.0.2.7:3425")
 	if err := RelayOpenCodex(); err != nil || len(started) != 2 {
 		t.Fatalf("a relay for another computer's address: %v %+v", err, started)
+	}
+}
+
+// linrongbin16 on Discord: Codex on Windows, every turn "502 Bad Gateway:
+// Unknown error, url: http://127.0.0.1:3425/v1/responses" and its own
+// codex_tui MCP server on 127.0.0.1 failing with 502, through a proxy set
+// where Codex runs, which magpie doesn't see. The row said "bypassed,
+// restart it", and Reconnect and a restart changed nothing. A model
+// request Codex logged as answered at magpie's address, which magpie
+// never got, is "proxied", told how to fix it; one magpie saw is not.
+func TestCodexAnsweredUnseenIsProxied(t *testing.T) {
+	fakeReach(t, map[string]bool{gateway.URL(): true})
+	home, _ := codexAt(t, gateway.URL())
+	proxyAs(t, map[string]string{}, netproxy.Proxy{}, "windows", nil)
+	defer func(s time.Time) { started = s }(started)
+	started = time.Now().Add(-time.Hour)
+	var saw time.Time
+	defer func(f func(string) time.Time) { lastSeen = f }(lastSeen)
+	lastSeen = func(string) time.Time { return saw }
+	m := appliedLoad()
+	rec := m["codex"]
+	rec.At = time.Now().Add(-10 * time.Minute)
+	m["codex"] = rec
+	appliedSave(m)
+	used := time.Now().Add(-5 * time.Minute)
+	os.WriteFile(filepath.Join(home, ".codex", "history.jsonl"), []byte(fmt.Sprintf(`{"session_id":"s","ts":%d,"text":"hi"}`+"\n", used.Unix())), 0o600)
+
+	db, err := sql.Open("sqlite", filepath.Join(home, ".codex", "logs_2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, ts_nanos INTEGER NOT NULL,
+		level TEXT NOT NULL, target TEXT NOT NULL, feedback_log_body TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	// as Codex 0.177.1 logged it on Windows, through a proxy that answers
+	// 502 with no body
+	at := used.Add(time.Second)
+	answered := func(at time.Time, url string) {
+		db.Exec(`INSERT INTO logs (ts, ts_nanos, level, target, feedback_log_body) VALUES (?, 0, 'DEBUG', 'codex_http_client::client', ?)`, at.Unix(),
+			`session_loop{thread_id=01a2687e-e1bc-7211-977d-4cf0b83a844f}:turn{otel.name="session_task.turn" model=lingqu-gpt/gpt-6.2-sol}:model_client.stream_responses_api{wire_api=responses transport="responses_http"}: `+
+				`Request completed method=POST url=`+url+` status=502 Bad Gateway headers={"date": "Sat, 12 Dec 2026 04:24:45 GMT", "connection": "keep-alive", "keep-alive": "timeout=5", "transfer-encoding": "chunked"} version=HTTP/1.1`)
+		forgetReached()
+	}
+	answered(at, gateway.URL()+"/v1/responses")
+	d := driftSettled(t, codex(home))
+	if d == nil || d.Kind != "proxied" || d.Addr != "" {
+		t.Fatalf("answered at magpie's address, never seen: %+v", d)
+	}
+	for _, s := range []string{"502 Bad Gateway", "never got it", "won't help", "NO_PROXY", "Don't use the proxy server", "DIRECT", "Disconnect"} {
+		if !strings.Contains(d.Detail, s) {
+			t.Fatalf("detail without %q: %s", s, d.Detail)
+		}
+	}
+	// a request magpie got, answered 502 by magpie itself, is magpie's
+	saw = at.Add(-time.Second)
+	if d := driftSettled(t, codex(home)); d != nil {
+		t.Fatalf("a request magpie saw: %+v", d)
+	}
+	// one answered elsewhere says nothing of magpie
+	saw = time.Time{}
+	answered(at.Add(time.Second), "https://api.openai.com/v1/responses")
+	if d := driftSettled(t, codex(home)); d != nil && d.Kind == "proxied" {
+		t.Fatalf("answered elsewhere: %+v", d)
 	}
 }
