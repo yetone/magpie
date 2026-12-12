@@ -282,7 +282,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		}
 		if msg == "" && nat == nil {
 			if base == "" {
-				msg = fmt.Sprintf("%s has no OpenAI-style API for %s", c.p.Name, path)
+				if kind == catalog.ServesEmbedding && embeddingProtocolRestricted(c.p.KeyProtocol) {
+					msg = fmt.Sprintf("%s's key is restricted to the %s protocol and cannot serve OpenAI-style embeddings", c.p.Name, c.p.KeyProtocol)
+				} else {
+					msg = fmt.Sprintf("%s has no OpenAI-style API for %s", c.p.Name, path)
+				}
 			} else if rr, ok := req.(refusingRetrieval); ok {
 				msg = rr.refuses(c.p) // never sent, so never a 404 of the vendor's
 			}
@@ -445,6 +449,31 @@ func resolveRetrievalModel(id, kind string) (provider.Provider, string, bool) {
 		}
 	}
 	return provider.Provider{}, "", false
+}
+
+// embeddingKeyAllows filters discovery when a key's protocol can remove
+// the endpoint serveRetrieval needs (#9957). Use the per-model keys the
+// request can try, as onKeys does.
+func embeddingKeyAllows(p provider.Provider, who access.Identity) func(string) bool {
+	if p.Key == "" || p.Account != nil || p.IsVertex() {
+		return nil // Vertex embeddings can use their own API
+	}
+	if !embeddingProtocolRestricted(p.KeyProtocol) && !slices.ContainsFunc(p.Keys, func(k provider.KeyAccount) bool {
+		return k.Key != "" && !k.Off && embeddingProtocolRestricted(k.Protocol)
+	}) {
+		return nil
+	}
+	return func(model string) bool {
+		keys, _, _, _ := p.KeysFor(model, nil)
+		return slices.ContainsFunc(keys, func(k provider.KeyOn) bool {
+			return who.AllowsAccount(p.ID, provider.KeyID(k.Key)) &&
+				strings.TrimRight(p.WithKey(k.KeyAccount).OpenAIBase(), "/") != ""
+		})
+	}
+}
+
+func embeddingProtocolRestricted(proto provider.Protocol) bool {
+	return proto != "" && proto != provider.Chat
 }
 
 // listsRetrieval is whether a list of kind's models shows p's model

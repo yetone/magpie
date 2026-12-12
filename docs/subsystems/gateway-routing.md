@@ -4982,6 +4982,13 @@ asked for `qwen-cn/<embedding model>` and was offered custom/qwen4-max).
 `TestEveryListedRetrievalModelIsServed`,
 `TestNoEmbeddingModelSaysHowToGetOne`.
 
+For embeddings served through an OpenAI-compatible endpoint, the HTTP list
+and the models given to agents check that an enabled key can serve the model
+when the provider has protocol-restricted keys (#9957). The HTTP list checks
+the keys the caller may use. A direct embedding request that reaches a
+Gemini-only key without that endpoint returns 400 and names the restriction.
+`TestEmbeddingModelsFollowGoogleKeyProtocol`.
+
 Settings › Models › Images › Video generation (`#videoGenRow`, under
 Image generation, gone while that is Off) picks the model a video
 request that names none is made with, the Magpie Image MCP's

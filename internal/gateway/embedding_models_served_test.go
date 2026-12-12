@@ -5,10 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -102,6 +105,101 @@ func TestEveryListedRetrievalModelIsServed(t *testing.T) {
 	code, raw := postRetrieval(t, s, "/v1/embeddings", `{"model":"qwen-cn/qwen3-text-embedding-gone","input":"hi"}`)
 	if code != 404 || !strings.Contains(raw, "did you mean qwen-cn/qwen3-text-embedding") || !strings.Contains(raw, "relay/text-embedding-v4") || strings.Contains(raw, "custom/qwen4-max") || strings.Contains(raw, "relay/qwen3.7-max") {
 		t.Errorf("a gone embedding model: %d %s", code, raw)
+	}
+}
+
+// Both discovery paths follow the provider keys that can serve the
+// embedding request (#9957).
+func TestEmbeddingModelsFollowGoogleKeyProtocol(t *testing.T) {
+	const modelID = "models/gemini-embedding-2"
+	const model = "google/" + modelID
+	for _, tc := range []struct {
+		name           string
+		keys           []provider.KeyAccount
+		chatOmitsModel bool
+		listed         bool
+	}{
+		{name: "Gemini only"},
+		{name: "compatible key is off", keys: []provider.KeyAccount{{Key: "chat-key", Protocol: provider.Chat, Off: true}}},
+		{name: "compatible key is on", keys: []provider.KeyAccount{{Key: "chat-key", Protocol: provider.Chat}}, listed: true},
+		{name: "model listed to Gemini key only", keys: []provider.KeyAccount{{Key: "chat-key", Protocol: provider.Chat}}, chatOmitsModel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fresh(t)
+			var posts atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPost {
+					posts.Add(1)
+				}
+				switch r.URL.Path {
+				case "/v1beta/models":
+					io.WriteString(w, `{"models":[{"name":"models/gemini-embedding-2","supportedGenerationMethods":["embedContent"]}]}`)
+				case "/v1beta/openai/models":
+					io.WriteString(w, `{"object":"list","data":[{"id":"models/gemini-embedding-2","object":"model"}]}`)
+				case "/v1beta/openai/embeddings":
+					if r.Header.Get("Authorization") != "Bearer chat-key" {
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
+					io.WriteString(w, `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.5,-0.25]}],"model":"models/gemini-embedding-2","usage":{"prompt_tokens":1,"total_tokens":1}}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer up.Close()
+			p, err := provider.FromPreset("google")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Chat, p.Gemini = up.URL+"/v1beta/openai", up.URL+"/v1beta"
+			p.Key, p.KeyProtocol, p.Keys = "gemini-key", provider.Gemini, tc.keys
+			saveFetched(t, p)
+			if tc.chatOmitsModel {
+				models := []catalog.Model{
+					{ID: modelID, Serves: catalog.ServesEmbedding, Keys: []string{provider.KeyID("gemini-key")}},
+					{ID: "gemini-2.5-flash", Keys: []string{provider.KeyID("chat-key")}},
+				}
+				if err := catalog.SaveLive(p.ID, p.Chat, models); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := New()
+
+			code, _, raw := asKey(t, s.Handler(), "", "GET", "/v1/models?kind=embedding", "")
+			if code != http.StatusOK || strings.Contains(string(raw), `"id":"`+model+`"`) != tc.listed {
+				t.Errorf("GET embedding models (want %s listed = %t): %d %s", model, tc.listed, code, raw)
+			}
+			models := EmbeddingModelsFor("alma")
+			if slices.ContainsFunc(models, func(e EmbeddingModel) bool { return e.ID == model }) != tc.listed {
+				t.Errorf("Alma embedding models (want %s listed = %t): %v", model, tc.listed, models)
+			}
+
+			request := `{"model":"` + model + `","input":"hi"}`
+			code, body := postRetrieval(t, s, "/v1/embeddings", request)
+			if !tc.listed {
+				if code != http.StatusBadRequest || !strings.Contains(body, "restricted to the gemini protocol") || posts.Load() != 0 {
+					t.Errorf("Gemini-only key: %d %s, upstream POSTs %d", code, body, posts.Load())
+				}
+				return
+			}
+			if code != http.StatusOK || !strings.Contains(body, `"embedding":[0.5,-0.25]`) || posts.Load() != 1 {
+				t.Errorf("compatible key: %d %s, upstream POSTs %d", code, body, posts.Load())
+			}
+
+			keys, secrets := newCaller(t, "Gemini only")
+			if _, err := access.Update("accounts-key", access.Change{Key: keys[0].ID, Accounts: []string{"google/" + provider.KeyID("gemini-key")}}); err != nil {
+				t.Fatal(err)
+			}
+			code, _, raw = asKey(t, s.Handler(), secrets[0], "GET", "/v1/models?kind=embedding", "")
+			if code != http.StatusOK || strings.Contains(string(raw), `"id":"`+model+`"`) {
+				t.Errorf("list for caller held to Gemini key: %d %s", code, raw)
+			}
+			code, _, raw = asKey(t, s.Handler(), secrets[0], "POST", "/v1/embeddings", request)
+			if code != http.StatusBadRequest || !strings.Contains(string(raw), "restricted to the gemini protocol") || posts.Load() != 1 {
+				t.Errorf("embedding for caller held to Gemini key: %d %s, upstream POSTs %d", code, raw, posts.Load())
+			}
+		})
 	}
 }
 
