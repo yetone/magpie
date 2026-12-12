@@ -745,9 +745,9 @@ func loadGen() (map[string]mdProvider, int) {
 				}
 				var m map[string]mdProvider
 				if json.Unmarshal(b, &m) == nil && len(m) > 0 {
-					// and the embedding models v1 leaves out, which
-					// models.dev's v2 lists and prices (embeddings.go)
-					addEmbeddings(m, readEmbeddings())
+					// and the embedding and decision models v1 leaves out, which
+					// models.dev's v2 lists and prices (v2models.go)
+					addV2(m, readV2())
 					shareCatalog(m)
 					mdev = m
 					votes, reasons := map[string]int{}, map[string]int{}
@@ -1063,9 +1063,9 @@ func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	// the lab catalog beside it is best effort: without it the provider
 	// catalog answers alone, and one kept before is kept
 	labsChanged, _ := syncLabs(ctx)
-	// and v2's embedding models likewise (embeddings.go)
-	embeddingsChanged, _ := syncEmbeddings(ctx)
-	if changed || labsChanged || embeddingsChanged {
+	// and v2's embedding and decision models likewise (v2models.go)
+	v2Changed, _ := syncV2(ctx)
+	if changed || labsChanged || v2Changed {
 		Reset()
 		Touched() // names, reasoning levels and context windows may be others
 	}
@@ -1073,11 +1073,11 @@ func syncLock(ctx context.Context, onlyIfMissing bool) error {
 }
 
 // Stale reports whether no catalog exists or the cache is older than a day
-// (fresh.go), or magpie's has no lab catalog or v2 embedding models
-// beside it yet (labs.go, embeddings.go).
+// (fresh.go), or magpie's has no lab catalog or v2 embedding and decision
+// models beside it yet (labs.go, v2models.go).
 func Stale() bool {
 	src := Source()
-	if src == "" || labsMissing() || embeddingsMissing() {
+	if src == "" || labsMissing() || v2Missing() {
 		return true
 	}
 	st, err := os.Stat(src)

@@ -12,14 +12,14 @@ import (
 )
 
 // CacheKey names the catalog kept on disk, models.dev's provider catalog
-// and the lab catalog and v2 embedding models beside it (a price one of
+// and the lab catalog and v2 embedding and decision models beside it (a price one of
 // them gives re-prices the ledger's calls), by what the files hold, not
 // by when they were written. A Claude account's model list fetches the catalog again
 // every 45 minutes (Asked), and usage keyed its whole index on the file's
 // mtime: each fetch, the same bytes, had the next usage query read every
 // session file again, ~15 s of CPU over a long history.
 func CacheKey() string {
-	return fileKey(CachePath()) + "|" + fileKey(LabsPath()) + "|" + fileKey(EmbeddingsPath())
+	return fileKey(CachePath()) + "|" + fileKey(LabsPath()) + "|" + fileKey(v2Source())
 }
 
 // fileKeySettled is how old a file's mtime must be before its hash is

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -42,7 +43,7 @@ func modelsDevServer(t *testing.T, down *bool) (url string, v2Asks func() int) {
 			mu.Lock()
 			asked++
 			mu.Unlock()
-			if r.URL.Query().Get("type") != "embedding" {
+			if !slices.Contains(strings.Split(r.URL.Query().Get("type"), ","), "embedding") {
 				http.Error(w, "the whole v2 catalog asked for", http.StatusBadRequest)
 				return
 			}
@@ -74,7 +75,7 @@ func TestEmbeddingModelsPricedFromV2(t *testing.T) {
 	url, _ := modelsDevServer(t, &down)
 	was := modelsDevURL
 	modelsDevURL = url + "/api.json"
-	t.Cleanup(func() { modelsDevURL = was; labsTried.Store(false); embeddingsTried.Store(false) })
+	t.Cleanup(func() { modelsDevURL = was; labsTried.Store(false); v2Tried.Store(false) })
 
 	if err := Sync(context.Background()); err != nil {
 		t.Fatal(err)
@@ -126,9 +127,9 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 	url, v2Asks := modelsDevServer(t, &down)
 	was := modelsDevURL
 	modelsDevURL = url + "/api.json"
-	t.Cleanup(func() { modelsDevURL = was; labsTried.Store(false); embeddingsTried.Store(false) })
+	t.Cleanup(func() { modelsDevURL = was; labsTried.Store(false); v2Tried.Store(false) })
 
-	embeddingsTried.Store(false)
+	v2Tried.Store(false)
 	if err := Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 		t.Error("a failed v2 fetch changed the catalog's key")
 	}
 
-	os.Remove(EmbeddingsPath())
+	os.Remove(V2Path())
 	Reset()
 	if _, ok := PricedBy([]string{"openrouter"}, "qwen/qwen3-embedding-8b"); ok {
 		t.Fatal("priced with no v2 file kept")
@@ -155,7 +156,7 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 	if CacheKey() == key {
 		t.Error("the v2 file gone kept the catalog's key: the ledger isn't priced again")
 	}
-	embeddingsTried.Store(false)
+	v2Tried.Store(false)
 	if !Stale() {
 		t.Error("a catalog without v2's embedding models isn't stale")
 	}
@@ -173,7 +174,7 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 
 // v1's word stands wherever it gives one: an embedding model v1 prices
 // keeps v1's price though v2 says another, and only a model of v2's type
-// "embedding" is added. (Literal rows: in the real 11-23 catalogs every
+// "embedding" is added, to a provider v1 doesn't list as well. (Literal rows: in the real 11-23 catalogs every
 // embedding model both price is priced the same.)
 func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 	in := func(p float64) *float64 { return &p }
@@ -186,7 +187,8 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 			"e2":    {ID: "e2", Type: "embedding"},
 			"tts-1": {ID: "tts-1", Type: "speech"},
 		}},
-		"y": {Models: map[string]v2Model{"e3": {ID: "e3", Type: "embedding"}}},
+		"y": {Name: "Y", Models: map[string]v2Model{"e3": {ID: "e3", Type: "embedding"}}},
+		"z": {Name: "Z", Models: map[string]v2Model{"tts-2": {ID: "tts-2", Type: "speech"}}},
 	}
 	for _, id := range []string{"e1", "e2", "tts-1"} {
 		m := v2["x"].Models[id]
@@ -201,7 +203,7 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 		}{Input: &v2Part{Price: in(0.1)}}}
 		v2["x"].Models[id] = m
 	}
-	addEmbeddings(all, v2)
+	addV2(all, v2)
 	if got := all["x"].Models["e1"].Cost.Input; got != 0.5 {
 		t.Errorf("v1's price %v changed to v2's", got)
 	}
@@ -211,7 +213,10 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 	if _, ok := all["x"].Models["tts-1"]; ok {
 		t.Error("a speech model was added")
 	}
-	if _, ok := all["y"]; ok {
-		t.Error("a provider v1 doesn't list was added")
+	if y, ok := all["y"]; !ok || y.Name != "Y" || len(y.Models) != 1 || y.Models["e3"].ID != "e3" {
+		t.Errorf("a provider v1 doesn't list, with an embedding model: %+v", y)
+	}
+	if _, ok := all["z"]; ok {
+		t.Error("a provider v1 doesn't list was added for a speech model")
 	}
 }
