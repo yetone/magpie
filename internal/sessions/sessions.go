@@ -2829,7 +2829,13 @@ func scanThin(path string, off int64, head func([]byte) bool, thin func([]byte) 
 				skip = skip || !head(chunk)
 			}
 			if first && !skip && thin != nil {
-				th, thinning = thin(chunk)
+				if th, thinning = thin(chunk); thinning && kept == nil {
+					// gathered in a pooled buffer and given back grown:
+					// grown from nothing on each scan, a thinned line
+					// allocated about twice itself every time a session
+					// being written was read again
+					kept, long = takeLong(len(chunk))
+				}
 			}
 			if thinning {
 				if n > maxLine {

@@ -211,3 +211,41 @@ func TestThinCodexKeepsPromptText(t *testing.T) {
 		}
 	}
 }
+
+// A session being written is read again from its last line each time it
+// grows: a thinned line is gathered in a pooled buffer, not grown from
+// nothing on every read (a 2MB Codex tool output allocated 10.6MB a read).
+func TestThinnedLineReadAgainAllocatesLittle(t *testing.T) {
+	out := strings.Repeat(`tool output \"x\" 中文 `, (2<<20)/26)
+	line := `{"timestamp":"2026-10-21T09:24:46.501Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"` + out + `"}}`
+	head := `{"timestamp":"2026-10-21T09:24:40.000Z","type":"session_meta","payload":{"id":"thread-1","cwd":"/work/x"}}` + "\n"
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	if err := os.WriteFile(path, []byte(head+line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// buffers other tests gave back are smaller than this line
+	emptyShelf(&longShelf)
+	got := 0
+	read := func() {
+		if _, err := scanThin(path, int64(len(head)), nil, thinCodex, func(b []byte, _, _ int64) bool {
+			got = len(b)
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	if got != len(line) {
+		t.Fatalf("read a line of %d bytes, want %d", got, len(line))
+	}
+	const n = 10
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range n {
+		read()
+	}
+	runtime.ReadMemStats(&after)
+	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > 256<<10 {
+		t.Fatalf("a thinned line read again allocated %d bytes a read", per)
+	}
+}
