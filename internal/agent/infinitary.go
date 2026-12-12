@@ -70,7 +70,7 @@ func infinitary(home, cfg string) *Agent {
 	data := infinitaryDir(home, cfg)
 	path := infinitaryFile()
 	key := "providers." + magpieID
-	wired := func() bool { _, ok := edit.GetJSON(path, key); return ok }
+	wired := func() bool { return edit.HasJSON(path, key) }
 	block := func() any { return infinitaryProviderJSON(gateway.URL()) }
 	return &Agent{
 		ID: "infinitary", Name: "Infinitary", Icon: "infinitary-color",

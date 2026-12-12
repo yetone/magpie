@@ -120,7 +120,7 @@ func ocrIn(at place) *Agent {
 		Bin: "ocr", binNot: ocrNotOurs,
 		Dir: dir, Path: path,
 		Sync: func() error {
-			if _, ok := edit.GetJSONRaw(path, ocrEntry); !ok {
+			if !edit.HasJSON(path, ocrEntry) {
 				return nil
 			}
 			return writeMagpie("")
@@ -129,7 +129,7 @@ func ocrIn(at place) *Agent {
 			if get("provider") != magpieID {
 				return ""
 			}
-			if _, ok := edit.GetJSONRaw(path, ocrEntry); !ok {
+			if !edit.HasJSON(path, ocrEntry) {
 				return "Open Code Review's " + ocrEntry + " (config.json) is gone, so it no longer reaches magpie"
 			}
 			return wiringOff("Open Code Review", path, func(f string) (string, bool) { return edit.GetJSON(path, ocrEntry+"."+f) },

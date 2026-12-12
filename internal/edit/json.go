@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
@@ -27,6 +28,20 @@ func GetJSON(path, keyPath string) (string, bool) {
 		return "", false
 	}
 	return r.String(), true
+}
+
+// HasJSON says a dot-separated key path is in a JSON or JSONC file, as
+// GetJSON's ok does, without copying its value out: an agent's row asks
+// whether magpie's provider is in its config on each poll, and GetJSON
+// copied the whole provider, its models and all, to answer.
+func HasJSON(path, keyPath string) bool {
+	raw, err := jsonHeld(path)
+	if err != nil || len(raw) == 0 {
+		return false
+	}
+	// raw is the parse kept for every reader, never written to; nothing
+	// of it is kept past this call
+	return gjson.Get(unsafe.String(unsafe.SliceData(raw), len(raw)), keyPath).Exists()
 }
 
 // GetJSONRaw is the value at a dot-separated key path as it is written in

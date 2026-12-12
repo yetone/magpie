@@ -26,7 +26,7 @@ func piMagpieInstalled(settings string) bool {
 // the block: "" says it points at this gateway with magpie's key, so it is
 // magpie's; any other block is the user's and stays.
 func dropPiBlock(modelsPath string, off func() string) error {
-	if _, has := edit.GetJSON(modelsPath, "providers."+magpieID); !has || off() != "" {
+	if !edit.HasJSON(modelsPath, "providers."+magpieID) || off() != "" {
 		return nil
 	}
 	if raw, err := os.ReadFile(modelsPath); err == nil {

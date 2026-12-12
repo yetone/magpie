@@ -103,7 +103,7 @@ func anteAt(at place) *Agent {
 	keyProvider := at.key("ante.provider")
 	keyModel := at.key("ante.model")
 	// wired: magpie's provider is in the catalog
-	wired := func() bool { _, ok := edit.GetJSON(path, anteProvider); return ok }
+	wired := func() bool { return edit.HasJSON(path, anteProvider) }
 	get := func(k string) string { v, _ := edit.GetJSON(settingsPath, k); return v }
 	set := func(k, v string) error {
 		if v == "" {

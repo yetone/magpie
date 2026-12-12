@@ -143,7 +143,7 @@ func piSubagentField(at place, id, dir, path string, writeMagpie func() error, m
 				if !onMagpie {
 					// the user's own, put back on reset
 					stash(map[string]string{was: cur})
-					if _, ok := edit.GetJSONRaw(path, "subagents"); !ok {
+					if !edit.HasJSON(path, "subagents") {
 						stash(map[string]string{made: "1"})
 					}
 				}
@@ -201,7 +201,7 @@ func piSubagentEffortField(at place, id, dir, path string) Field {
 			if !slices.Contains(piLevels, v) {
 				return fmt.Errorf("%q is not one of Pi's thinking levels", v)
 			}
-			if _, ok := edit.GetJSONRaw(path, "subagents"); !ok {
+			if !edit.HasJSON(path, "subagents") {
 				stash(map[string]string{made: "1"})
 			}
 			return edit.SetJSON(path, edit.KV{Path: piSubagentThinkingKey, Value: v})

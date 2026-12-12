@@ -57,7 +57,7 @@ func piCompatField(at place, key, label, modelsPath, jsonKey string, options []O
 			if off() {
 				return fmt.Errorf("%s is not written because the pi-magpie extension serves Pi's provider", key)
 			}
-			if _, ok := edit.GetJSON(modelsPath, "providers."+magpieID); !ok {
+			if !edit.HasJSON(modelsPath, "providers."+magpieID) {
 				return fmt.Errorf("%s is available after Pi uses a model of magpie's", key)
 			}
 			if v == "" {
@@ -69,7 +69,7 @@ func piCompatField(at place, key, label, modelsPath, jsonKey string, options []O
 			if at.cold || off() {
 				return nil
 			}
-			if _, ok := edit.GetJSON(modelsPath, "providers."+magpieID); !ok {
+			if !edit.HasJSON(modelsPath, "providers."+magpieID) {
 				return nil
 			}
 			return options

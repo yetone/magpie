@@ -129,7 +129,7 @@ func shellWord(s string) (word, rest string, ok bool) {
 func claudeStatusField(at place, path string, settled func()) Field {
 	// mine: settings.json has a status line; ours: it runs magpie's
 	cur := func() (has, ours bool) {
-		if _, ok := edit.GetJSONRaw(path, "statusLine"); !ok {
+		if !edit.HasJSON(path, "statusLine") {
 			return false, false
 		}
 		cmd, _ := edit.GetJSON(path, "statusLine.command")

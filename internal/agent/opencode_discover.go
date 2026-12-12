@@ -250,8 +250,8 @@ func (f ocFile) pluginSynced() error {
 	case !bytes.HasPrefix(edit.TrimBOM(cur), []byte(openCodePluginMark)):
 		return nil // the user's own
 	}
-	_, legacy := edit.GetJSON(f.path, "provider."+magpieID)
-	_, native := edit.GetJSON(f.path, openCodeNativeKey)
+	legacy := edit.HasJSON(f.path, "provider."+magpieID)
+	native := edit.HasJSON(f.path, openCodeNativeKey)
 	if !f.discover || !legacy && !native {
 		if cur == nil {
 			return nil

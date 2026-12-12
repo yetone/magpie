@@ -134,7 +134,7 @@ func openCodeNativeKept(path string, block func() any) func() any {
 		v := openCodeNative(block())
 		// a supportsPromptCacheKey the file has already is the user's
 		// (#5468)
-		if _, set := edit.GetJSON(path, openCodeNativeKey+".compatibility.supportsPromptCacheKey"); set {
+		if edit.HasJSON(path, openCodeNativeKey+".compatibility.supportsPromptCacheKey") {
 			v = withoutOption(v, "compatibility", "supportsPromptCacheKey")
 		}
 		raw, ok := edit.GetJSON(path, openCodeNativeKey+".models")
@@ -234,8 +234,8 @@ func openCodeWiringOff(name, path, v1, key string) string {
 	under := func(prefix string) func(string) (string, bool) {
 		return func(k string) (string, bool) { return edit.GetJSON(path, prefix+k) }
 	}
-	_, legacy := edit.GetJSON(path, "provider."+magpieID)
-	_, native := edit.GetJSON(path, openCodeNativeKey)
+	legacy := edit.HasJSON(path, "provider."+magpieID)
+	native := edit.HasJSON(path, openCodeNativeKey)
 	if legacy || !native {
 		if off := wiringOff(name, path, under("provider."+magpieID+".options."), "baseURL", v1, "apiKey", key); off != "" {
 			return off

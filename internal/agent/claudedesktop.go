@@ -809,10 +809,10 @@ func desktopOn(p desktopPaths) error {
 		{Path: "inferenceGatewayAuthScheme", Value: "bearer"},
 	}
 	// policies seeded once: the user may tighten them in Desktop
-	if _, ok := edit.GetJSON(p.prof, "disableDeploymentModeChooser"); !ok {
+	if !edit.HasJSON(p.prof, "disableDeploymentModeChooser") {
 		kvs = append(kvs, edit.KV{Path: "disableDeploymentModeChooser", Value: true})
 	}
-	if _, ok := edit.GetJSON(p.prof, "coworkEgressAllowedHosts"); !ok {
+	if !edit.HasJSON(p.prof, "coworkEgressAllowedHosts") {
 		kvs = append(kvs, edit.KV{Path: "coworkEgressAllowedHosts", Value: []string{"*"}})
 	}
 	if err := edit.SetJSON(p.prof, kvs...); err != nil {
@@ -987,7 +987,7 @@ func desktopSeedOnce(p desktopPaths, mark, key string, value any) error {
 	if desktopObject(p.prof) != nil {
 		return nil
 	}
-	if _, ok := edit.GetJSON(p.prof, key); !ok {
+	if !edit.HasJSON(p.prof, key) {
 		if err := edit.SetJSON(p.prof, edit.KV{Path: key, Value: value}); err != nil {
 			return err
 		}
@@ -1027,7 +1027,7 @@ func desktopCarryMCP(p desktopPaths) error {
 	if p.mcpFrom == p.config3p || len(own) == 0 || desktopObject(p.config3p) != nil {
 		return nil
 	}
-	if _, has := edit.GetJSONRaw(p.config3p, "mcpServers"); has && desktopServers(p.config3p) == nil {
+	if edit.HasJSON(p.config3p, "mcpServers") && desktopServers(p.config3p) == nil {
 		return nil // not an object: Desktop's, or the user's, left alone
 	}
 	have := desktopServers(p.config3p)
@@ -1139,7 +1139,7 @@ func desktopCarryLocale(p desktopPaths) {
 	if desktopObject(p.app3p) != nil {
 		return
 	}
-	if _, has := edit.GetJSON(p.app3p, "locale"); has {
+	if edit.HasJSON(p.app3p, "locale") {
 		return
 	}
 	if err := os.MkdirAll(p.dir3p, 0o755); err != nil {

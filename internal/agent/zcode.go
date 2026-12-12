@@ -81,7 +81,7 @@ func zcode(home string) *Agent {
 	subagents := filepath.Join(dir, "v2", "agents-state.json")
 	key := "provider." + magpieID
 	wired := func() bool {
-		_, ok := edit.GetJSON(path, key)
+		ok := edit.HasJSON(path, key)
 		return ok || zcodeRuled(rules)
 	}
 	var a *Agent

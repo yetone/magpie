@@ -113,7 +113,7 @@ func museAt(at place, cfg string) *Agent {
 						}
 					}
 					// Muse reads no file without its schema version
-					if _, ok := edit.GetJSON(path, "schema_version"); !ok {
+					if !edit.HasJSON(path, "schema_version") {
 						if err := edit.SetJSON(path, edit.KV{Path: "schema_version", Value: 1}); err != nil {
 							return err
 						}

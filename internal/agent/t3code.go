@@ -108,7 +108,7 @@ func t3CodexRunsIn(home, dir string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
-	if _, ok := edit.GetJSON(path, t3CodexInstance); !ok {
+	if !edit.HasJSON(path, t3CodexInstance) {
 		raw, err := os.ReadFile(path)
 		return err != nil || !json.Valid(raw)
 	}
@@ -134,11 +134,11 @@ func t3CodexRunsIn(home, dir string) bool {
 func t3code(home string) *Agent {
 	base := t3Base(home)
 	path := filepath.Join(base, "userdata", "settings.json")
-	claudeOn := func() bool { _, ok := edit.GetJSON(path, t3Instance); return ok }
+	claudeOn := func() bool { return edit.HasJSON(path, t3Instance) }
 	// either of magpie's instances: one the user removed in T3 leaves
 	// magpie on in the other
 	wired := func() bool {
-		_, ok := edit.GetJSON(path, t3CodexInstance)
+		ok := edit.HasJSON(path, t3CodexInstance)
 		return ok || claudeOn()
 	}
 	return &Agent{
@@ -588,8 +588,8 @@ func t3CodexCatalogPut(path string) error {
 // gateway, and writes it beside magpie's Claude Code instance an older
 // magpie wrote alone. One the user removed stays removed.
 func t3CodexSync(path, gw string) error {
-	if _, ok := edit.GetJSON(path, t3CodexInstance); !ok {
-		if _, mine := edit.GetJSON(path, t3Instance); !mine || t3Stashed(t3CodexOffered) {
+	if !edit.HasJSON(path, t3CodexInstance) {
+		if !edit.HasJSON(path, t3Instance) || t3Stashed(t3CodexOffered) {
 			return nil
 		}
 		return t3CodexPut(path, gw)
@@ -605,7 +605,7 @@ func t3CodexSync(path, gw string) error {
 // another address that isn't a way to magpie (reachesMagpie: a proxy the
 // user put in front of it is kept, as for every agent).
 func t3CodexOff(path, gw string) string {
-	if _, there := edit.GetJSON(path, t3CodexInstance); !there {
+	if !edit.HasJSON(path, t3CodexInstance) {
 		return ""
 	}
 	args, _ := edit.GetJSON(path, t3CodexInstance+".config.launchArgs")

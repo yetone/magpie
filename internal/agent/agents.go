@@ -601,7 +601,7 @@ func openCodeSpelled(path string, v1 func() string) func(string) bool {
 // mergeMaps, at v2.1.4); OpenChamber's provider form saves one there and
 // takes it out of provider (#3915).
 func openCodeBaseURL(path, p string) string {
-	if _, ok := edit.GetJSON(path, "providers."+p); ok {
+	if edit.HasJSON(path, "providers."+p) {
 		base, _ := edit.GetJSON(path, "providers."+p+".settings.baseURL")
 		return base
 	}
@@ -935,7 +935,7 @@ func piBlockKept(path string, value func() any) func() any {
 		v := value()
 		piOutputsKept(path, v)
 		piAPIsKept(path, v)
-		if _, set := edit.GetJSON(path, "providers."+magpieID+".compat.sendSessionAffinityHeaders"); !set {
+		if !edit.HasJSON(path, "providers."+magpieID+".compat.sendSessionAffinityHeaders") {
 			return v
 		}
 		if m, ok := v.(map[string]any); ok {
@@ -967,7 +967,7 @@ func openCodeKept(path string, value func() any) func() any {
 				openCodeOutputsKept(path, ms)
 			}
 		}
-		if _, set := edit.GetJSON(path, "provider."+magpieID+".options.setCacheKey"); set {
+		if edit.HasJSON(path, "provider."+magpieID+".options.setCacheKey") {
 			v = withoutOption(v, "options", "setCacheKey")
 		}
 		raw, ok := edit.GetJSON(path, "provider."+magpieID+".models")
@@ -1937,11 +1937,11 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 		// there the agent stays connected, its catalog kept current by Sync,
 		// and Disconnect takes it out
 		Joined: func() bool {
-			_, has := edit.GetJSON(modelsPath, "providers."+magpieID)
+			has := edit.HasJSON(modelsPath, "providers."+magpieID)
 			return has
 		},
 		Unwire: func() error {
-			if _, has := edit.GetJSON(modelsPath, "providers."+magpieID); !has {
+			if !edit.HasJSON(modelsPath, "providers."+magpieID) {
 				return extension()
 			}
 			main := pairGet(get, "defaultProvider", "defaultModel")()
@@ -2009,7 +2009,7 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 						return piScopeWithout(path)
 					}
 					if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
-						if _, has := edit.GetJSON(modelsPath, "providers."+magpieID); !has {
+						if !edit.HasJSON(modelsPath, "providers."+magpieID) {
 							if p, _ := get("defaultProvider"); p != magpieID {
 								before.take()
 							}
@@ -2072,7 +2072,7 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 		// fields keeps the catalog for explicit launches, and Unwire removes
 		// it on Disconnect
 		writeSub := func() error {
-			if _, has := edit.GetJSON(modelsPath, "providers."+magpieID); !has && !viaExt() {
+			if !edit.HasJSON(modelsPath, "providers."+magpieID) && !viaExt() {
 				if p, _ := get("defaultProvider"); p != magpieID {
 					before.take()
 				}

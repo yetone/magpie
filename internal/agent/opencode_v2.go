@@ -118,7 +118,7 @@ func (f ocFile) syncFound(put bool) error {
 	var err error
 	if !f.two {
 		err = f.modelsLeft("provider."+magpieID, openCodeKept(f.path, f.block)(), f.block(), moved)
-		if _, ok := edit.GetJSON(f.path, openCodeNativeKey); ok && err == nil {
+		if edit.HasJSON(f.path, openCodeNativeKey) && err == nil {
 			err = f.modelsLeft(openCodeNativeKey, openCodeNativeKept(f.path, f.block)(), openCodeNative(f.block()), moved)
 		}
 	} else {
@@ -144,7 +144,7 @@ func (f ocFile) syncListed(put bool) error {
 	if !f.two {
 		v1 := openCodeKept(f.path, f.block)
 		var err error
-		if _, ok := edit.GetJSON(f.path, "provider."+magpieID); !ok && put {
+		if !edit.HasJSON(f.path, "provider."+magpieID) && put {
 			err = edit.SetJSON(f.path, edit.KV{Path: "provider." + magpieID, Value: v1()})
 		} else {
 			err = syncJSONInOrder(f.path, "provider."+magpieID, v1)
@@ -160,7 +160,7 @@ func (f ocFile) syncListed(put bool) error {
 		return err
 	}
 	native := openCodeNativeKept(f.path, f.outputsKept)
-	if _, ok := edit.GetJSON(f.path, openCodeNativeKey); !ok && put {
+	if !edit.HasJSON(f.path, openCodeNativeKey) && put {
 		return edit.SetJSON(f.path, edit.KV{Path: openCodeNativeKey, Value: native()})
 	}
 	return syncJSONInOrder(f.path, openCodeNativeKey, native)
@@ -188,7 +188,7 @@ func (f ocFile) moveProvider() error {
 	if !ok {
 		return nil
 	}
-	if _, has := edit.GetJSON(f.path, openCodeNativeKey); !has {
+	if !edit.HasJSON(f.path, openCodeNativeKey) {
 		v, ok := openCodeFromV1([]byte(raw))
 		if !ok {
 			// not a provider OpenCode reads: left as it is
@@ -213,7 +213,7 @@ func (f ocFile) moveSmall() error {
 	if !ok || !usesMagpie(sm) {
 		return nil
 	}
-	if _, has := edit.GetJSON(f.path, openCodeTitleKey); has {
+	if edit.HasJSON(f.path, openCodeTitleKey) {
 		return nil
 	}
 	if err := edit.SetJSON(f.path, edit.KV{Path: openCodeTitleKey, Value: sm}); err != nil {

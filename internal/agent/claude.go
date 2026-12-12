@@ -236,7 +236,7 @@ const claudeOnboardMark = "hasCompletedOnboarding"
 // file, where it isn't marked either way; true when it wrote the mark. A
 // file it can't read or parse is left alone, as is every other key in it.
 func claudeOnboard(file string) bool {
-	if _, has := edit.GetJSON(file, claudeOnboardMark); has {
+	if edit.HasJSON(file, claudeOnboardMark) {
 		return false
 	}
 	// SetJSON writes nothing to a file it can't read or parse
@@ -252,7 +252,7 @@ func claudeUnonboard(file string) {
 		return
 	}
 	for _, k := range []string{"oauthAccount", "lastOnboardingVersion"} {
-		if _, own := edit.GetJSON(file, k); own {
+		if edit.HasJSON(file, k) {
 			return
 		}
 	}
@@ -1252,13 +1252,13 @@ func claudeIn(at place) *Agent {
 	pickerOurs := func() bool { return stashShared()[pickerKey] != "" || magpiesPicker(path) }
 	dropPicker := func() error {
 		defer forget(pickerKey)
-		if _, has := edit.GetJSON(path, "modelPicker"); has && pickerOurs() {
+		if edit.HasJSON(path, "modelPicker") && pickerOurs() {
 			return edit.DelJSON(path, "modelPicker")
 		}
 		return nil
 	}
 	writePicker := func() error {
-		if _, has := edit.GetJSON(path, "modelPicker"); has && !pickerOurs() {
+		if edit.HasJSON(path, "modelPicker") && !pickerOurs() {
 			return nil
 		}
 		mark1M := claude1M()
@@ -1370,7 +1370,7 @@ func claudeIn(at place) *Agent {
 	// and a 1M Claude picked in /model ran at Claude Code's own 200K
 	// (young02036 on Discord)
 	pickerRefs := func() []string {
-		if _, has := edit.GetJSON(path, "modelPicker"); has && !pickerOurs() {
+		if edit.HasJSON(path, "modelPicker") && !pickerOurs() {
 			return nil
 		}
 		mark1M := claude1M()
@@ -1610,7 +1610,7 @@ func claudeIn(at place) *Agent {
 		return nil
 	}
 	writeSearch := func() error {
-		if _, has := edit.GetJSON(path, "env."+claudeSearchEnv); has && !searchOurs() {
+		if edit.HasJSON(path, "env."+claudeSearchEnv) && !searchOurs() {
 			forget(searchKey)
 			return nil
 		}
@@ -1873,7 +1873,7 @@ func claudeIn(at place) *Agent {
 		if s.CompactAt == 0 && provider.WindowTypedFor("claude", bare) {
 			return false
 		}
-		if _, ok := edit.GetJSON(path, "autoCompactWindow"); ok && !defaultOurs() && s.CompactAt == 0 {
+		if edit.HasJSON(path, "autoCompactWindow") && !defaultOurs() && s.CompactAt == 0 {
 			return false
 		}
 		raw, _ := edit.GetJSON(path, "modelSettings")
@@ -2123,7 +2123,7 @@ func claudeIn(at place) *Agent {
 				continue
 			}
 			// one the user set again since is theirs as it is
-			if _, has := edit.GetJSON(path, "env."+k); has {
+			if edit.HasJSON(path, "env."+k) {
 				continue
 			}
 			back = append(back, edit.KV{Path: "env." + k, Value: json.RawMessage(raw)})
@@ -2462,7 +2462,7 @@ func claudeIn(at place) *Agent {
 		sub := subagentOwn()
 		// the main model is settings.json's alone: ANTHROPIC_MODEL would
 		// outrank a pick in /model
-		if _, has := edit.GetJSON(path, "env.ANTHROPIC_MODEL"); has {
+		if edit.HasJSON(path, "env.ANTHROPIC_MODEL") {
 			if err := edit.DelJSON(path, "env.ANTHROPIC_MODEL"); err != nil {
 				return err
 			}
@@ -3174,7 +3174,7 @@ func claudeIn(at place) *Agent {
 			// follows on none (follow), unless at an effort of its own
 			fm, fe := tierAt(env(tierEnv("fable")))
 			stays = stays && (follow("fable", bare) != "" || fm == "" || fe != "" || !follows("fable", fm))
-			if _, has := edit.GetJSON(path, "env.ANTHROPIC_MODEL"); !has && main == stashShared()[mainKey] && stays {
+			if !edit.HasJSON(path, "env.ANTHROPIC_MODEL") && main == stashShared()[mainKey] && stays {
 				return nil
 			}
 			return set(bare)
@@ -3523,7 +3523,7 @@ func claudeModel(ref string) bool {
 // modelSettings for it (as /autocompact saves it), a number or "auto".
 // Claude Code takes CLAUDE_CODE_AUTO_COMPACT_WINDOW before either.
 func claudeOwnCompact(path, model string) bool {
-	if _, ok := edit.GetJSON(path, "autoCompactWindow"); ok {
+	if edit.HasJSON(path, "autoCompactWindow") {
 		return true
 	}
 	raw, ok := edit.GetJSON(path, "modelSettings")

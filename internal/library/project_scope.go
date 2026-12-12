@@ -210,7 +210,7 @@ func (l *Library) syncClaudeLocal(p *Project, hub *Server, fail func(what string
 		return
 	}
 	base := "projects." + k
-	if _, there := edit.GetJSONRaw(path, base); !there && (hub != nil || len(want) > 0) {
+	if !edit.HasJSON(path, base) && (hub != nil || len(want) > 0) {
 		if err := edit.SetJSON(path, edit.KV{Path: base, Value: claudeDefaults()}); err != nil {
 			fail("claude", err)
 			return

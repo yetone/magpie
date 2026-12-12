@@ -122,7 +122,7 @@ func copilotJBInstalled(home string) bool {
 }
 
 func copilotJetBrainsAt(path string, installed func() bool) *Agent {
-	wired := func() bool { _, ok := edit.GetJSON(path, copilotJBConfig); return ok }
+	wired := func() bool { return edit.HasJSON(path, copilotJBConfig) }
 	return atomic(&Agent{
 		ID: copilotJBID, Name: "Copilot (JetBrains)", Icon: "githubcopilot",
 		Aliases: []string{"jetbrains", "jetbrains-copilot", "copilot-idea", "copilot-intellij", "intellij", "idea"},
