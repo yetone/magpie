@@ -7884,12 +7884,30 @@ async function cancelEdit(keep) {
   editing = null; draft = null; acctModels = null; importing = null; importingApps = null; renderProviders();
   return true;
 }
+// leaveDirty: typed input a reload of the page would lose
+const leaveDirty = () => !!(providerDirty() || magpie.call("routing", "dirty") || (view === "library" && (magpie.call("library", "modalDirty") ?? modalFormDirty())) || ((importing || importingApps) && modalFormDirty()));
 window.addEventListener("beforeunload", (e) => {
-  if (providerDirty() || magpie.call("routing", "dirty") || (view === "library" && (magpie.call("library", "modalDirty") ?? modalFormDirty())) || ((importing || importingApps) && modalFormDirty())) {
+  if (leaveDirty()) {
     e.preventDefault();
     e.returnValue = "";
   }
 });
+// magpieGo: the window, already up, is asked for a page (the panel's
+// Settings or Manage accounts, a tray card, a link; openMain's goJS). It
+// was loaded again at the address, and a sheet half filled in while the
+// user signed in in the browser was gone, the page back at its start
+// (gpt666666 on X). The page asked for, when it is the one shown, stays as
+// it is, its sheet and what was typed in it too; another page asks first
+// when typed input or a sign-in under way would go; else the address is
+// loaded, as before. Nothing of it is kept anywhere but the page.
+window.magpieGo = async (url) => {
+  const want = new URL(url, location.href).searchParams;
+  if (want.get("view") === view && [...want.keys()].every((k) => k === "view" || k === "theme")) return;
+  const signingNow = signing && !/^(failed|imported)$/.test(signing.state);
+  // a provider's editor is providerDirty's: its sheet is drawn again as its reads come
+  if ((leaveDirty() || (!editing && modalFormDirty()) || signingNow) && !(await confirmDiscard())) return;
+  location.replace(url);
+};
 
 // priceTypedError: a model with no list price given half a price in Names &
 // levels holds the Save, its empty box focused, rather than drop the half.

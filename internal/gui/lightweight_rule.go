@@ -1,6 +1,9 @@
 package gui
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Lightweight mode (settings.Lightweight, #580): a window closed — the
 // panel or the main window — has its webview let go once it has stayed
@@ -134,4 +137,14 @@ func mainClosingHides(gone bool, isMain func() bool) bool {
 		return false
 	}
 	return isMain()
+}
+
+// goJS is what the main window, already up, runs to show url: its page's
+// magpieGo (app.js), which keeps a page open at that view as it is, a
+// sheet half filled in while the user signed in in the browser too
+// (gpt666666 on X), and else loads url as SetURL did; a page from before
+// it loads url.
+func goJS(url string) string {
+	u, _ := json.Marshal(url)
+	return "window.magpieGo ? magpieGo(" + string(u) + ") : location.replace(" + string(u) + ")"
 }

@@ -396,8 +396,11 @@ func (h *host) openMain(url string) {
 		}
 		return
 	}
-	if url != "" {
-		h.main.SetURL(url)
+	if url != "" && h.loading[h.main] {
+		h.main.SetURL(url) // nothing on it yet to keep
+	} else if url != "" {
+		// its page goes there itself, or keeps a sheet being filled in (goJS)
+		h.main.ExecJS(goJS(url))
 	}
 	if h.loading[h.main] {
 		return // made again, it is shown once its page has come

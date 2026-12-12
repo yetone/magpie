@@ -91,6 +91,31 @@ again. The value is centred in the row and moves inside it as the field
 opens, so holding the value itself scrolled a Settings page that was
 already scrolled (#6739; `update-mirror.test.cjs`).
 
+### The window asked for a page while it is up
+
+The panel's Settings and Manage accounts, Add a provider, a tray card and
+a link open the main window at a page (`ShowMain`, `openMain` in
+[`lightweight.go`](../../internal/gui/lightweight.go)). A window whose page
+has come is never loaded again at that address: `openMain` runs `goJS` in
+it, which calls the page's `magpieGo` in
+[`app.js`](../../internal/gui/assets/app.js). A window still loading, or
+one made now, takes the address as before (`SetURL`). The reload lost a
+sheet half filled in while the user signed in in the browser, the page
+back at its start (gpt666666 on X, v0.1.6299: the window had gone behind
+the browser and came back through the panel).
+
+`magpieGo` leaves the page as it is when the page asked for is the one
+shown (`view`, no other parameter but the theme): an open sheet or editor,
+what was typed in it and a sign-in under way stay. Another page, or one
+with parameters, is loaded at the address, after `confirmDiscard` when
+typed input would go (`leaveDirty`, the beforeunload guard's own test, or
+`modalFormDirty` for a sheet other than a provider's editor, which is
+drawn again as its reads come and answers to `providerDirty`) or a sign-in is under way (`signing` in any
+state but failed or imported); Cancel keeps all of it. Nothing of it is
+written anywhere: a quit, a crash or lightweight mode letting a closed
+window go still loses it. Guarded by `TestMainGoesThroughPage` and
+`main-go-keeps.test.cjs` (every language, Chromium and WebKit).
+
 ### First opening of an agent's Details
 
 In the main window, `expandLink` in
