@@ -68,7 +68,7 @@ func TestTrayTooltipFollowsMagpiesLanguage(t *testing.T) {
 		tips = append(tips, view)
 		for _, tip := range tips {
 			for _, w := range english {
-				// Korean keeps "request" in English (docs/AGENTS-translate.md)
+				// Korean keeps "request" in English (docs/translating.md)
 				if lang == "ko" && w == "request" {
 					continue
 				}
