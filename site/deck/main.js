@@ -1240,9 +1240,14 @@ function start(cards, renderer, canvas, MC, bird) {
     frames++;
 
     // the deck's place: a critically damped follow of where it was sent
-    const k = still ? 400 : 70;
-    state.fv += ((state.ft - state.f) * k - state.fv * 2 * Math.sqrt(k)) * dt;
-    state.f += state.fv * dt;
+    // in steps of at most half its time constant: one step of a stiff
+    // spring over a long frame overshoots more each frame (reduced motion's
+    // k of 400 at 20 fps sent the deck to card 3087 and back)
+    const k = still ? 400 : 70, w = Math.sqrt(k), n = Math.ceil(dt * w * 2), h = dt / n;
+    for (let s = 0; s < n; s++) {
+      state.fv += ((state.ft - state.f) * k - state.fv * 2 * w) * h;
+      state.f += state.fv * h;
+    }
     if (Math.abs(state.ft - state.f) < 1e-4 && Math.abs(state.fv) < 1e-3) { state.f = state.ft; state.fv = 0; }
 
     const ck = 1 - Math.exp(-dt * (still ? 30 : 3.2));
