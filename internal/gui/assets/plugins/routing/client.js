@@ -4057,7 +4057,14 @@ function routingPage(part) {
           p = hushed ? live
             : (active.id !== cur.id && agents.size <= 1 ? t("answering another request…") : t("answering…")) + (said && " · " + said) + (live ? " · " + live : "");
           named = titleOf(active);
-        } else if (answered.has(id)) { p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
+        } else if (answered.has(id)) {
+          // and how fast it wrote, as the request's row in the list says
+          // it (a309871271 on X: 路由界面能否显示token的速度): on the row
+          // whose try answered, none when it can't be told
+          const [, how, ok] = outcome(r), sp = ok && tryseat(r, ok) === id ? rowSpeed(r, how) : null;
+          p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said) + (sp ? " · " + sp.text : "");
+          named = titleOf(r);
+        }
       }
       // mine: the row says its own words, unless this request has it say
       // what it did instead (a failure, the intent, spread past)
