@@ -2,6 +2,8 @@
 // (auth.checkin, renderPluginCheckins), each in a group its provider's
 // editor shows (PROV_PREFS). Imported when Settings is drawn, out of
 // app.js.
+// ciLines, how each account went, is checkinnow.js's
+import "./checkinnow.js";
 window.renderPluginCheckins = function renderPluginCheckins(s) {
   const ps = s.checkinPlugins || [];
   homeProvPrefRows();

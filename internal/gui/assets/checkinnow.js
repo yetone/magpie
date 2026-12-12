@@ -244,3 +244,43 @@ window.relayCheckinField = function (id) {
   slot.append(box);
   return field(t("Check in"), slot);
 };
+
+// ciLines: wbCheckinLine's, the accounts of one line said once
+// (leeoswald368), for Settings' Daily check-in rows, a built-in vendor's
+// and a plugin's (plugincheckins.js)
+window.ciLines = function (rs) {
+  const by = new Map();
+  for (const r of rs || []) { const k = wbCheckinLine({ ...r, name: "", user: "\0" }); if (k) by.set(k, [...by.get(k) || [], ciWho(r)]); }
+  return [...by].map(([k, us]) => k.replace("\0", us.join(t(", "))));
+};
+
+// ciWho: a check-in's account by the name the user gave it (name, set by
+// the server as shownOf would), else as its vendor names it
+const ciWho = (r) => r.name || r.user;
+// wbCheckinLine is how an account's last WorkBuddy check-in went: today's
+// (a Beijing day) with the credits and the streak, an earlier one by its day.
+function wbCheckinLine(r) {
+  const today = wbToday();
+  if (r.day !== today) {
+    return r.outcome === "claimed" || r.outcome === "done" ? t("{user} checked in {day}", { user: ciWho(r), day: r.day }) : "";
+  }
+  switch (r.outcome) {
+    case "claimed":
+    case "done":
+      // maybe the vendor's day before (#3326)
+      if (r.again) return t("{user}: {name} says already checked in; magpie asks again later", { user: ciWho(r), name: checkinVendorName(r) });
+      return t("{user} checked in today", { user: ciWho(r) }) + (r.credit ? " +" + r.credit : "")
+        + (r.streak ? ", " + t("{n}-day streak", { n: r.streak }) : "");
+    case "ineligible":
+    case "inactive":
+      return t(r.outcome === "inactive" ? "{user}: no check-in event now" : "{user} is not eligible", { user: ciWho(r) }) + (r.msg ? " · " + r.msg : "");
+    case "captcha":
+      return captchaSaid(r.by, r.msg, ciWho(r));
+    case "own-app":
+      return r.by === "trae"
+        ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: ciWho(r) })
+        : t("{user}: {name} only gives check-in credits to its own app; check in in the {name} app", { user: ciWho(r), name: checkinVendorName(r) });
+    default:
+      return t("{user} couldn't check in, tried again later", { user: ciWho(r) });
+  }
+}
