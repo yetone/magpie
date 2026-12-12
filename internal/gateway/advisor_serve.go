@@ -289,6 +289,9 @@ func consultFor(q *Request, said []Part, ask string, maxTokens int) *Request {
 	c.Advisor, c.WebSearch, c.Stream, c.Format = "", false, false, nil
 	c.Thinking, c.ThinkOff, c.Effort, c.OutputEffort = false, false, "", ""
 	c.Metadata = nil
+	// the advisor's model is asked with magpie's words in the system and
+	// none of the client's deferred tools: built as any request is
+	c.asSent = false
 	c.MaxTokens = maxTokens
 	c.ToolChoice = "none"
 	c.Tools = slices.DeleteFunc(slices.Clone(q.Tools), func(t Tool) bool { return t.Name == advisorTool })

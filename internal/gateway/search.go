@@ -1487,7 +1487,7 @@ func (s *Server) searchReplyWith(w http.ResponseWriter, r *http.Request, from pr
 		q.Tools = append(q.Tools, fetchT)
 	}
 	if q.Advisor != "" {
-		q.Tools = append(q.Tools, advisorToolDef())
+		withAdvisorTool(&q)
 	}
 	q.Messages = slices.Clone(q.Messages)
 	ask = textCallRound(ask)

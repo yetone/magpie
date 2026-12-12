@@ -12294,13 +12294,19 @@ func parseTranslated(p provider.Provider, from, to provider.Protocol, body []byt
 			body = withoutDeferredTools(body)
 		}
 	}
+	// a Messages request rebuilt for a Messages upstream keeps what the IR
+	// has no words for (Claude Code's deferred tools, its system's blocks),
+	// as the relayed request does (Request.asSent, #9906); a request for
+	// any other API is flattened as before. DeepSeek's own API had its
+	// deferred tools taken out above, and is built as before.
+	asSent := from == provider.Anthropic && to == provider.Anthropic && !keepServer
 	if from == provider.Anthropic && to == provider.Anthropic && bodyHasBytes(body, cacheControlField) {
-		if req, err := readAnthropicOpts(body, true, false, advised, keepServer); err == nil {
+		if req, err := readAnthropicOpts(body, true, false, advised, keepServer, asSent); err == nil {
 			return afterParse(from, body, req)
 		}
 	}
-	if (advised || keepServer) && from == provider.Anthropic {
-		req, err := readAnthropicOpts(body, false, false, advised, keepServer)
+	if (advised || keepServer || asSent) && from == provider.Anthropic {
+		req, err := readAnthropicOpts(body, false, false, advised, keepServer, asSent)
 		if err != nil {
 			return nil, err
 		}
