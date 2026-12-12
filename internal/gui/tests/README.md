@@ -3513,6 +3513,23 @@ the run, `MAGPIE_ASSETS` points the style sheet test at older assets, and
 node --test internal/gui/tests/label-ink.test.cjs
 ```
 
+`control-ink-middle.test.cjs` covers his next words on X, 「有些控件裏仍然
+向上偏」: in Copilot's editor and the top navigation, under the same test
+font, the capitals of every choice (`.opt`), text button, model chip,
+context pick, plan pill and tick sit within 1.2px of their box's middle (a
+tick: its checkbox's). The words are trimmed to their capitals and
+baseline (`text-box` in app.css), and a box sized by its padding gets the
+trimmed part back (`--trim`). So it also checks that no control changes
+size: each is as tall as with the trim taken away, in the test font and the
+system's, in the editor and on every page `app-pages.cjs` visits. Every
+language, the window and a phone's browser, Chromium and WebKit.
+`MAGPIE_GUI_ASSETS` (the editor) and `MAGPIE_ASSETS` (the pages) select
+older assets to see it fail, and `LANGS` and `BROWSER` narrow the run.
+
+```sh
+node --test internal/gui/tests/control-ink-middle.test.cjs
+```
+
 ## A field typed in stays put
 
 `modal-field-holds.test.cjs` covers CattenLinger's recording on X (KDE,

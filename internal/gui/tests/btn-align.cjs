@@ -73,21 +73,28 @@ function buttonLines(root) {
     // the same inner height, its one line in the middle, in the same font.
     // A font's ascent and descent are seldom even, so a line's text rect
     // sits off its middle by a font's own amount (0.9px high for 12px
-    // system-ui); only what the control adds to that is its fault.
+    // system-ui); only what the control adds to that is its fault. Words
+    // trimmed to their capitals (text-box in app.css) are centred by their
+    // ink, so the same words are trimmed the same way here.
     const fe = texts[0].parentElement, fs = getComputedStyle(fe);
+    const trim = fs.getPropertyValue("text-box-trim"), edge = fs.getPropertyValue("text-box-edge");
     const probe = document.createElement("div");
     probe.style.cssText = `position:fixed;left:0;top:0;visibility:hidden;display:flex;align-items:center;padding:0;border:0;height:${inBottom - inTop}px;font:${fs.fontStyle} ${fs.fontWeight} ${fs.fontSize}/${fs.lineHeight} ${fs.fontFamily};letter-spacing:${fs.letterSpacing};white-space:nowrap`;
     const ps = document.createElement("span");
     ps.textContent = texts.map((n) => n.data).join("");
+    if (trim && trim !== "none") ps.style.cssText = `text-box-trim:${trim};text-box-edge:${edge}`;
     probe.append(ps);
     document.body.append(probe);
     const pr = document.createRange();
     pr.selectNodeContents(ps.firstChild);
     const pb2 = probe.getBoundingClientRect(), prs = [...pr.getClientRects()];
-    const ref = (Math.min(...prs.map((x) => x.top)) + Math.max(...prs.map((x) => x.bottom))) / 2 - (pb2.top + pb2.bottom) / 2;
+    const ptop = Math.min(...prs.map((x) => x.top)), pbot = Math.max(...prs.map((x) => x.bottom));
+    const ref = (ptop + pbot) / 2 - (pb2.top + pb2.bottom) / 2;
+    // how far a trimmed line passes its own box, which is meant
+    const sr = ps.getBoundingClientRect(), outTop = Math.max(0, sr.top - ptop), outBot = Math.max(0, pbot - sr.bottom);
     probe.remove();
     const d = (top + bottom) / 2 - (inTop + inBottom) / 2 - ref;
-    const over = Math.max(0, (inTop + pt) - top, bottom - (inBottom - pb));
+    const over = Math.max(0, (inTop + pt) - top - outTop, bottom - (inBottom - pb) - outBot);
     out.push({ where: name(b), words: texts.map((n) => n.data.trim()).join(" ").slice(0, 24), d, over, h: r.height, line: bottom - top });
   }
   return out;

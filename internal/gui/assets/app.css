@@ -223,7 +223,7 @@ body.linux.panel { --panel-tint: var(--bg); }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: default; appearance: none; -webkit-appearance: none; text-align: center; }
 /* the text button's base, before any rule naming one: a later .text won over
    .led-spd-check's 0 padding, and 检查… sat low in its 20px */
-.text { font-size: 12px; color: var(--ctl-fg); padding: 3px 7px; border-radius: 6px; transition: background .12s, color .12s; white-space: nowrap; }
+.text { font-size: 12px; color: var(--ctl-fg); padding: calc(3px + var(--trim, 0px)) 7px; border-radius: 6px; transition: background .12s, color .12s; white-space: nowrap; }
 button:focus-visible, input:focus-visible { outline: var(--ring-w) solid var(--accent); outline-offset: var(--ring-off); }
 input { font: inherit; color: var(--fg); }
 /* a text field no rule names still looks like the app's own (input.words),
@@ -1470,7 +1470,7 @@ body.panel .row.pref.flash { border-radius: 10px; }
 :root[data-colorblind="1"] :is(.qc-line, .qc-dash)[data-series="5"] { stroke-dasharray: 16 4; }
 :root[data-colorblind="1"] :is(.qc-line, .qc-dash)[data-series="6"] { stroke-dasharray: 12 4 3.5 4 3.5 4; }
 .quota-resets { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.quota-resets .text { margin-left: auto; flex: none; font-size: 11px; padding: 2px 7px; }
+.quota-resets .text { margin-left: auto; flex: none; font-size: 11px; padding: calc(2px + var(--trim, 0px)) 7px; }
 /* a plugin card's own buttons (cardactions.js): to the right, wrapping
    when the card is narrow, the plugin's labels kept to one line each */
 .quota-acts, .pq-acts { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
@@ -1504,14 +1504,14 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .wb-checkin .ci-dot.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
 .wb-checkin .ci-dot.wait { background: var(--amber); }
 .wb-checkin[data-state="ok"] .ci-say { color: var(--fg-2); }
-.wb-checkin .text { flex: none; font-size: 11px; padding: 2px 7px; }
+.wb-checkin .text { flex: none; font-size: 11px; padding: calc(2px + var(--trim, 0px)) 7px; }
 .wb-checkin .ci-auto { margin-left: auto; }
 .subscription-card.several > .wb-checkin { margin-bottom: 6px; }
 .wb-checkin .ci-auto.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .quota-balance { display: flex; align-items: baseline; gap: 6px; font-size: 10.5px; color: var(--muted); }
 .quota-windows + .quota-balance { margin-top: 9px; }
 /* "Every model" at the end of the account's line, above its families */
-.text.quota-every { flex: none; margin: -2px -7px -2px 0; padding: 1px 7px; font-size: 10.5px; }
+.text.quota-every { flex: none; margin: -2px -7px -2px 0; padding: calc(1px + var(--trim, 0px)) 7px; font-size: 10.5px; }
 .subscription-account .plan + .quota-every, .subscription-head .plan + .quota-every { margin-left: 4px; }
 .subscription-account :is(.user, .acct-eye) + .quota-every, .subscription-head .quota-every { margin-left: auto; }
 .subscription-head .quota-every { margin-right: 0; }
@@ -2684,7 +2684,7 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .ar-own-case .segs { flex: none; }
 /* the account's resets, and Use, under its name (as on its Usage card) */
 .ar-own-resets { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-variant-numeric: tabular-nums; }
-.ar-own-resets .text { font-size: 11px; padding: 2px 7px; }
+.ar-own-resets .text { font-size: 11px; padding: calc(2px + var(--trim, 0px)) 7px; }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) i { width: 12px; height: 12px; }
 .lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last).on i { transform: translateX(12px); }
@@ -3545,7 +3545,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .cc-tip { animation: none; } }
 .editor .accts .pool-ends .note { flex-basis: 100%; color: var(--fg-2); }
 .acc .n { font-weight: calc(500 + var(--ui-shift, 0)); min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.acc .plan { color: var(--muted); font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--pill); white-space: nowrap; }
+.acc .plan { color: var(--muted); font-size: 11px; padding: calc(1px + var(--trim, 0px)) 6px; border-radius: 5px; background: var(--pill); white-space: nowrap; }
 .acc .grow { flex: 1; }
 .acc .dot { width: 16px; height: 16px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--faint); color: var(--muted); }
 .acc.in-use .dot { background: var(--fg); box-shadow: none; color: var(--card); }
@@ -4464,7 +4464,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor .bal-found { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .editor .bal-found span { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .editor .side { display: flex; gap: 4px; align-items: center; flex: none; min-width: 52px; justify-content: flex-end; }
-.editor .side .text { padding: 3px 6px; }
+.editor .side .text { padding: calc(3px + var(--trim, 0px)) 6px; }
 .editor .headers .pair .side .text { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; }
 .editor .stack { display: flex; flex-direction: column; gap: 6px; }
 .editor .move { align-items: flex-start; font-size: 12px; line-height: 1.5; padding-top: 4px; }
@@ -4500,6 +4500,23 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 /* a choice's ring is drawn inside it: the strip's 2px is less than a ring
    outside, and a strip that scrolls sideways clips at its edges */
 .segs .opt:focus-visible { outline-offset: calc(-1 * var(--ring-w)); }
+/* A control's words sit at its middle by their ink, not by their line
+   (CattenLinger on X, KDE, 「有些控件裏仍然向上偏」): a system font that puts
+   its baseline near the middle of the line drew the words of every choice,
+   button, chip and tick ~4px over the middle of their box. Trimmed to the
+   capitals and the baseline, the words are what is centred. A box sized by
+   its padding gets back what the trim took (--trim), so no box changes
+   size; a text button holding more than words (an icon, a count) is let
+   be, and so is an engine without text-box, as before. */
+@supports (text-box: trim-both cap alphabetic) {
+  .opt, .seg button, .cxpick, .text:not(:has(> *)), .mchip > span, .acc .plan, .acc.add > .n, label.tick > span {
+    text-box: trim-both cap alphabetic; --trim: calc((1lh - 1cap) / 2);
+  }
+  /* its words in a block of their own, which a flex box doesn't give */
+  .text.action:not(:has(> *)) { display: inline-block; }
+  /* words beside an icon or a box keep their line's height */
+  .mchip > span, .acc.add > .n, label.tick > span { padding-block: var(--trim); }
+}
 /* and the page's own Discover tab, where there is no sidebar (plugindot.js) */
 #view-plugins.partner-new .lib-tabs > .opt[data-seg="discover"]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 /* how often magpie checks for updates, while it doesn't by itself */
@@ -4740,7 +4757,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .mfoot > input { height: 27px; }
 .mfoot .text.action { flex: none; }
 .mfoot input { max-width: 200px; height: 27px !important; }
-.mfoot .text { padding: 2px 7px; }
+.mfoot .text { padding: calc(2px + var(--trim, 0px)) 7px; }
 .mfoot .text.on { color: var(--fg); background: var(--card-2); }
 .mfoot .text.action:disabled, .mfoot .text.action:disabled:hover { color: var(--faint); background: var(--card); border-color: var(--line); cursor: default; }
 
@@ -4751,7 +4768,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 /* its quiet title and Fold, held at the top while the rows scroll (#868) */
 .mnhead { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: var(--card); }
 .mnhead b { flex: 1; min-width: 0; font-size: 11.5px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); }
-.mnhead .text.action { flex: none; padding: 2px 7px; font-size: 11.5px; }
+.mnhead .text.action { flex: none; padding: calc(2px + var(--trim, 0px)) 7px; font-size: 11.5px; }
 /* a long list's search and Expand (soilzhu80 on X): open, the list is as
    tall as its rows and the editor scrolls, its head held at the top */
 .mnhead { flex-wrap: wrap; }
@@ -4868,7 +4885,7 @@ body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
 .editor .mname .msys textarea { flex: 1; min-width: 0; min-height: 25px; box-sizing: border-box; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; font-size: 11.5px; line-height: 1.45; resize: vertical; outline: none; transition: border-color .12s ease, box-shadow .12s ease; }
 .editor .mname .msys textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .editor .mname label.tick { gap: 4px; }
-.mname .text { flex: none; padding: 2px 7px; font-size: 11.5px; }
+.mname .text { flex: none; padding: calc(2px + var(--trim, 0px)) 7px; font-size: 11.5px; }
 
 /* ---------- settings ---------- */
 #view-settings .row-head { margin: 4px 0 6px; padding: 0 2px; }
@@ -5321,7 +5338,7 @@ input.words.remote-key { width: 160px; }
 .row.pref.plugin-add .val { flex-wrap: wrap; justify-content: flex-end; }
 .prefs .val { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; max-width: 60%; flex: none; }
 .prefs .val code { font-size: 12px; color: var(--fg-2); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; padding: 0 6px; }
-.prefs .val .text { padding: 3px 6px; }
+.prefs .val .text { padding: calc(3px + var(--trim, 0px)) 6px; }
 /* how hard a side model thinks, beside it: the model's chip gives way first
    (MOMO on Discord); with-effort is a class sideEffortChip sets, not :has(),
    which Safari before 15.4 can't parse */
@@ -5588,7 +5605,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .editor .prov-prefs .segs .opt { min-height: 28px; }
   body.web .segs .opt::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
-  body.web .text { padding: 8px 10px; }
+  body.web .text { padding: calc(8px + var(--trim, 0px)) 10px; }
   body.web .copy { min-width: 44px; }
   body.web .fields { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 124px); }
   body.web .row.agent { flex-wrap: wrap; }

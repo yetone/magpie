@@ -108,7 +108,7 @@
    reason wrapping anywhere (a URL in it is one long word) */
 .pm-ghwarn { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; padding: 0 2px; font-size: 11.5px; color: var(--muted); }
 /* its Try again reads as the button it is, beside the quiet line */
-.pm-ghwarn .text { padding: 1px 6px; margin: -1px 0; font-size: 11.5px; color: var(--accent); }
+.pm-ghwarn .text { padding: calc(1px + var(--trim, 0px)) 6px; margin: -1px 0; font-size: 11.5px; color: var(--accent); }
 .pm-ghwarn .text:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
 .pm-ghwarn > span, .pm-ghnone > span { overflow-wrap: anywhere; }
 
