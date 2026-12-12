@@ -20412,7 +20412,7 @@ function renderLangPick(s, keep) {
 // setup the same on every computer, and a sealed file to carry by hand.
 // One of the three opens a form below its row at a time.
 let syncOpen = ""; // "dav" | "export" | "import"
-const syncNames = { webdav: "WebDAV", s3: "S3", github: "GitHub", azure: "Azure Blob" };
+const syncNames = { webdav: "WebDAV", s3: "S3", github: "GitHub", azure: "Azure Blob", drive: "Google Drive" };
 function syncServers(v) {
   const servers = { ...v.servers };
   if (v.other) servers[v.other.kind] ||= v.other;
@@ -20455,16 +20455,17 @@ async function renderSync(v) {
   if (v.on) {
     const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
     // a bucket is named by its address, and the server it is on unless AWS;
-    // an Azure container by its URL (v.container, Azure Blob's only)
+    // an Azure container by its URL (v.container, Azure Blob's only), and
+    // Google Drive by the account signed in (v.account)
     const host = github ? [v.url, v.branch].filter(Boolean).join(" · ")
-      : s3 ? [v.url, v.endpoint && hostOf(v.endpoint.includes("://") ? v.endpoint : "https://" + v.endpoint)].filter(Boolean).join(" · ") : v.container || hostOf(v.url);
+      : s3 ? [v.url, v.endpoint && hostOf(v.endpoint.includes("://") ? v.endpoint : "https://" + v.endpoint)].filter(Boolean).join(" · ") : v.account || v.container || hostOf(v.url);
     line = v.error ? t("Couldn't sync: {error}", { error: v.serverFile ? serverFileSaid(v.serverFile) : t(v.error) })
       : v.last ? t("Synced {when} · {host}", { when: syncWhen(v.last), host }) : t("Not synced yet · {host}", { host });
     // the other kind's server, kept from before sync moved here
     for (const kind of Object.keys(syncServers(v))) line += " · " + t("{kind} settings kept", { kind: syncNames[kind] });
     if (v.auto === 0) line += " · " + t("only when asked");
   }
-  const sub = row(t(github ? "GitHub sync" : s3 ? "S3 sync" : v.container ? "Azure Blob sync" : v.on ? "WebDAV sync" : "WebDAV, S3, GitHub or Azure sync"), line, ...(v.on
+  const sub = row(t(github ? "GitHub sync" : s3 ? "S3 sync" : v.container ? "Azure Blob sync" : v.account ? "Google Drive sync" : v.on ? "WebDAV sync" : v.drive ? "WebDAV, S3, GitHub, Azure or Google Drive sync" : "WebDAV, S3, GitHub or Azure sync"), line, ...(v.on
     ? [btn(t("Sync now"), async (e) => { e.target.classList.add("busy"); renderSync(await api("davsync/now", {}).catch((x) => ({ ...v, error: x.message }))); }),
        btn(t(syncOpen === "dav" ? "Close" : "Edit"), toggle("dav"))]
     : [btn(t(syncOpen === "dav" ? "Close" : "Set up"), toggle("dav"))]));

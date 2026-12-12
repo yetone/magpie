@@ -2,7 +2,7 @@
 
 `internal/backup` collects magpie's portable setup into a passphrase-sealed
 bundle. `internal/davsync` keeps that bundle in a WebDAV folder, an S3 bucket,
-an Azure Blob Storage container or a GitHub repository. It merges changes between computers; it does not
+an Azure Blob Storage container, a Google Drive folder or a GitHub repository. It merges changes between computers; it does not
 clone a working tree or synchronize arbitrary files.
 
 ## Sources of truth
@@ -34,6 +34,39 @@ clone a working tree or synchronize arbitrary files.
   (`View.Container`). A SAS on the command line is refused, as a secret
   given there would stay in the shell's history; it is asked for. A token
   or key is only kept for the same account and endpoint (`sameAccount`).
+- [`gdrive.go`](../../internal/davsync/gdrive.go) keeps it in Google Drive
+  (shangyuan0818 on X), `gdrive://<email>[/<folder>]`, at My
+  Drive/<folder>/magpie/, through the Drive v3 REST API with `net/http`.
+  - **Offered only with a client.** magpie's Google OAuth client
+    ("Desktop app" type, Drive API on) is `gdriveClientID` and
+    `gdriveClientSecret`, set by `-ldflags -X` when the release is built.
+    With either empty, `GDriveAvailable` is false: the CLI's `magpie
+    drive` refuses everything but help, its usage line is left out of
+    `magpie help`, and `View.Drive` keeps the kind out of the form's
+    picker. A Drive setup already saved still shows and turns off.
+  - **Sign-in.** The installed-app loopback flow: a listener on
+    `127.0.0.1:0`, PKCE S256, `access_type=offline` and `prompt=consent`,
+    the scope `drive.file` alone, checked in the token answer. The
+    account's address comes from Drive's `about`. `StartGDriveSignIn`
+    keeps the flow in memory (`gdriveFlows`); the page and
+    `/api/davsync/gdrive-signin*` only ever see its id, URL and the email,
+    and the form posts the id as `Config.GoogleSignIn`. `Configure` and
+    `PreviewWith` read the refresh token from it (`fromGoogleSignIn`), and
+    `Configure` forgets the flow only after sync.json is written. The
+    refresh token is `Password`, kept for the same email only
+    (`sameAccount`), and left out of the setup text.
+  - **Writes.** Drive has no conditional write magpie can count on, so a
+    put reads the file's metadata, compares `id:headRevisionId:md5` with
+    the version this computer read, then PATCHes the media, and returns a
+    Blind version so the next sync merges again if another computer wrote
+    in between. Two first writes at once can each create a file: the one
+    created first (createdTime, then id) is kept and the other computer
+    deletes its own and gets `errChanged`. A download whose md5 isn't the
+    metadata's is read again (three tries), never taken half-written.
+  - **Tokens.** An access token is renewed from the refresh token and a
+    request answered 401 is sent once more. `invalid_grant` is
+    `errGDriveSignedOut` (sign in again); `invalid_client` says to update
+    magpie. Listing pages through `nextPageToken` to the end or an error.
 - [`backup.go`](../../internal/backup/backup.go) owns bundle contents and
   sealing. Sync divides the setup into providers, settings, profiles, agents
   and library. Each part, provider keys, memory, usage, sign-ins and the
@@ -305,7 +338,7 @@ A 403 to the read without the condition is the account's
 
 A computer can follow the server instead (`Config.FollowServer`, set only
 by `SetFollowServer`: Settings → Sync → This computer → Follows the
-server, `/api/davsync/follow-server`, or `magpie <webdav|s3|github|azure>
+server, `/api/davsync/follow-server`, or `magpie <webdav|s3|github|azure|drive>
 follow on|off`; Ramon317317 on X). It takes every changed part from the
 file whichever side is newer, never writes the file (not a merged
 sign-in, not a rebuild of a damaged file), and a change made on it is
@@ -433,7 +466,7 @@ it does, and take it back.
   unsaved setup, and its Save and sync is
   the form's ordinary save, without a token. Reached by Settings → Sync →
   Preview a sync, the form's Preview, `/api/davsync/preview`,
-  `/api/davsync/sync-previewed` and `magpie <webdav|s3|github|azure> preview`.
+  `/api/davsync/sync-previewed` and `magpie <webdav|s3|github|azure|drive> preview`.
 - **Undo.** A sync that brings parts in keeps this computer's setup first
   (`keepSealed`, as a join does) and records `state.Applied`. `UndoSync`
   puts those parts back from that file, after keeping what is here now.
@@ -1162,8 +1195,8 @@ dependencies may need installing again there
 
 ```sh
 go test -tags nogui ./internal/davsync ./internal/library ./internal/backup
-go test -tags nogui ./internal/cli -run 'TestGitHubCmd|TestWebdavCmd|TestS3Cmd|TestAzureCmd|TestCommitAsArg'
-node --test internal/gui/tests/github-sync.test.cjs internal/gui/tests/sync-commit-as.test.cjs internal/gui/tests/s3-sync.test.cjs internal/gui/tests/azure-sync.test.cjs internal/gui/tests/sync-other-kind.test.cjs internal/gui/tests/sync-follow-server.test.cjs internal/gui/tests/sync-agentfiles.test.cjs
+go test -tags nogui ./internal/cli -run 'TestGitHubCmd|TestWebdavCmd|TestS3Cmd|TestAzureCmd|TestDriveCmd|TestCommitAsArg'
+node --test internal/gui/tests/github-sync.test.cjs internal/gui/tests/sync-commit-as.test.cjs internal/gui/tests/s3-sync.test.cjs internal/gui/tests/azure-sync.test.cjs internal/gui/tests/gdrive-sync.test.cjs internal/gui/tests/sync-other-kind.test.cjs internal/gui/tests/sync-follow-server.test.cjs internal/gui/tests/sync-agentfiles.test.cjs
 ```
 
 `TestGitHubEmptyRepository` covers the first encrypted backup initializing an
@@ -1212,6 +1245,23 @@ which secret is kept; `TestAzureCmd` the CLI; `azure-sync.test.cjs` the
 form, with a SAS URL and with an account key. No test reaches Azure, and
 none was run against a real account: a container's firewall, a stored
 access policy or a SAS without List is only as the docs describe it.
+
+`gdrive_test.go` runs against a fake of Google's token endpoint and Drive
+v3: `TestGDrivePut` and `TestGDriveChanged` upload, replace and refuse a
+stale write; `TestGDriveFirstWrites` two first writes at once, a later
+twin and twin folders; `TestGDriveTokenRefresh` and `TestGDriveRevoked` an
+expired access token, a revoked sign-in and a refused client;
+`TestGDriveHalfRead` a download whose md5 doesn't match, a failed download
+and a listing cut short; `TestGDriveUsageListingMustFinish` a page token
+repeated or a later page failing; `TestGDriveErrors` Google's errors said as what
+to do; `TestGDriveSignIn` the loopback flow (state, PKCE, scope, a preview
+that doesn't take it, Drive left unticked, the port closed on cancel);
+`TestConfigureGDriveSecret` the sign-in kept for its account only;
+`TestGDriveSync` a whole sync through the fake; `TestGDriveUnavailable`
+and `TestDriveCmdWithoutClient` a build without the client;
+`gdrive-sync.test.cjs` the form. None reaches Google, and
+none was run against a real account or magpie's real client, which has to
+be registered first.
 
 Go tests use `testenv` homes and HTTP fixtures. Browser tests use isolated
 API fixtures in Chromium and WebKit. A live GitHub write requires a test

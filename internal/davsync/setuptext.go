@@ -62,7 +62,11 @@ func SetupText() (string, error) {
 	if c.Passphrase == "" {
 		return "", ErrSetupOff
 	}
-	b, err := json.Marshal(Setup{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region,
+	pass := c.Password
+	if c.GDrive() { // a Google sign-in is made on each computer, never carried
+		pass = ""
+	}
+	b, err := json.Marshal(Setup{URL: c.URL, User: c.User, Password: pass, Endpoint: c.Endpoint, Region: c.Region,
 		PathStyle: c.PathStyle, Branch: c.Branch, GitName: c.GitName, GitEmail: c.GitEmail, Keys: c.Keys, Agents: c.Agents, Library: c.library(), Memory: c.memoryOn(),
 		Usage: c.Usage, SignIns: c.SignIns, AgentFiles: c.AgentFiles, Providers: offOnly(c.Providers), Settings: offOnly(c.Settings), Profiles: offOnly(c.Profiles)})
 	if err != nil {

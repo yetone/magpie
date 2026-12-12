@@ -6520,9 +6520,11 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 .editor.sync-form .sync-except { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .editor.sync-form .sync-except[hidden] { display: none; }
 .sync-except .sync-except-pick { flex: 1 1 auto; max-width: 360px; }
-.editor.sync-form :is(.sync-commit-as, .sync-azure-key) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
-.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-commit-say)[hidden] { display: none; }
-:is(.sync-commit-as, .sync-azure-key) input { flex: 1 1 150px; min-width: 0; }
+.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-gdrive) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; }
+.editor.sync-form :is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder, .sync-commit-say)[hidden] { display: none; }
+:is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder) input { flex: 1 1 150px; min-width: 0; }
+/* Google Drive's account: who is signed in, the button after it */
+.sync-gdrive-who { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .sync-commit-as input[type="email"] { flex-basis: 220px; }
 .sync-preview .sync-items { display: grid; gap: 2px; margin: -2px 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--pill); font-size: 12.5px; max-height: 180px; overflow-y: auto; }
 .sync-preview .sync-item { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }

@@ -117,6 +117,9 @@ func PreviewWith(ctx context.Context, c Config) (Plan, error) {
 	if c.Azure() {
 		c.Password = azureToken(c.Password)
 	}
+	if c, err = c.fromGoogleSignIn(false); err != nil {
+		return p, err
+	}
 	err = locked(func() error {
 		if old, ok := Load(); ok {
 			if c.Password == "" && c.URL == old.URL && c.User == old.User && c.Endpoint == old.Endpoint {

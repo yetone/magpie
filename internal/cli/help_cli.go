@@ -109,6 +109,8 @@ func helpFor(args []string) string {
 		return githubUsage
 	case "azure":
 		return azureUsage
+	case "drive", "gdrive":
+		return driveUsage
 	case "claude-code":
 		return claudeCodeUsage
 	case "settings":

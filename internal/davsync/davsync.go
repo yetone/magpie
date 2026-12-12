@@ -104,6 +104,11 @@ type Config struct {
 	// account's own at blob.core.windows.net, and Password its SAS token
 	// or account key.
 	Container string `json:"container,omitempty"`
+	// GoogleSignIn is the Google sign-in (StartGDriveSignIn) the Settings
+	// form names for Google Drive, which Configure and PreviewWith read
+	// into URL's account and Password, its refresh token: never saved, so
+	// the token never passes through the page.
+	GoogleSignIn string `json:"googleSignIn,omitempty"`
 	// GitHub alone: an empty branch uses the repository's default branch.
 	Branch string `json:"branch,omitempty"`
 	// GitHub alone: who the sync's commits are by, its author and
@@ -290,6 +295,9 @@ func (c Config) Kind() string {
 	}
 	if c.Azure() {
 		return "Azure"
+	}
+	if c.GDrive() {
+		return "Drive"
 	}
 	return "WebDAV"
 }
@@ -512,6 +520,10 @@ func Configure(c Config) error {
 	if err != nil {
 		return err
 	}
+	signIn := c.GoogleSignIn // taken once the setup is saved
+	if c, err = c.fromGoogleSignIn(false); err != nil {
+		return err
+	}
 	c.URL, c.User = strings.TrimSpace(c.URL), strings.TrimSpace(c.User)
 	c.Endpoint, c.Region = strings.TrimSpace(c.Endpoint), strings.TrimSpace(c.Region)
 	c.Branch = strings.TrimSpace(c.Branch)
@@ -527,6 +539,11 @@ func Configure(c Config) error {
 	}
 	if c.Azure() { // a SAS token or key, no user; a SAS URL is its token
 		c.User, c.Password = "", azureToken(c.Password)
+	}
+	if c.GDrive() { // the account is the address's; the sign-in's token
+		email, prefix := gdriveParts(c.URL)
+		c.URL = GDriveAddress(email, strings.Join(prefix, "/"))
+		c.User, c.Password = "", strings.TrimSpace(c.Password)
 	}
 	if !c.GitHub() {
 		c.Branch, c.GitName, c.GitEmail = "", "", ""
@@ -557,6 +574,9 @@ func Configure(c Config) error {
 				}
 				if c.Azure() {
 					return fmt.Errorf("type a SAS token or account key for %s: the one saved is only used with the storage account it was given for", c.server())
+				}
+				if c.GDrive() {
+					return fmt.Errorf("sign in with Google as %s: the sign-in saved is only used with the Google account it was made with", c.server())
 				}
 				who := c.server()
 				if c.User != "" {
@@ -595,6 +615,9 @@ func Configure(c Config) error {
 		if c.Azure() && c.Password == "" {
 			return errors.New("Azure Blob sync needs a SAS token for the container, with Read, Add, Create, Write, Delete and List, or the storage account's key")
 		}
+		if c.GDrive() && c.Password == "" {
+			return errors.New("Google Drive sync needs a sign-in with Google")
+		}
 		if c.Passphrase == "" {
 			return errors.New("sync needs a passphrase: the file is sealed with it before it leaves this computer")
 		}
@@ -620,6 +643,9 @@ func Configure(c Config) error {
 		if err := edit.WriteAtomic(path("sync.json"), b); err != nil {
 			return err
 		}
+		if signIn != "" {
+			signedIn(signIn, true) // sync.json holds its token now, alone
+		}
 		return os.Chmod(path("sync.json"), 0o600)
 	})
 }
@@ -632,9 +658,13 @@ func Check(c Config) error {
 }
 
 // server is the host c's password or secret goes with: the WebDAV
-// address's, the S3 endpoint's (AWS's when none is given), or the Azure
-// storage account's Blob service.
+// address's, the S3 endpoint's (AWS's when none is given), the Azure
+// storage account's Blob service, or the Google account's email.
 func (c Config) server() string {
+	if c.GDrive() {
+		email, _ := gdriveParts(c.URL)
+		return email
+	}
 	a := strings.TrimSpace(c.URL)
 	if c.Azure() {
 		account, _, _ := azureParts(c.URL)
@@ -686,6 +716,11 @@ func (c Config) sameAccount(o Config) bool {
 		a, ea := newGitHub(c)
 		b, eb := newGitHub(o)
 		return c.GitHub() && o.GitHub() && ea == nil && eb == nil && strings.EqualFold(a.repo, b.repo)
+	}
+	if c.GDrive() || o.GDrive() { // one Google account, whatever the folder
+		ce, _ := gdriveParts(c.URL)
+		oe, _ := gdriveParts(o.URL)
+		return c.GDrive() && o.GDrive() && ce != "" && ce == oe
 	}
 	if c.Azure() || o.Azure() { // one storage account, whatever the container
 		ca, _, _ := azureParts(c.URL)
@@ -743,7 +778,7 @@ type View struct {
 	PassphraseSet bool   `json:"passphraseSet,omitempty"`
 	Keys          bool   `json:"keys"`
 	Agents        bool   `json:"agents"`
-	Kind          string `json:"kind,omitempty"` // "webdav", "s3", "github" or "azure", when on
+	Kind          string `json:"kind,omitempty"` // "webdav", "s3", "github", "azure" or "drive", when on
 	Endpoint      string `json:"endpoint,omitempty"`
 	// Container is Azure Blob's container as the portal names it, with
 	// its prefix and no token, and AccountKey whether the saved secret is
@@ -811,11 +846,16 @@ type View struct {
 	// LibraryLeft and LibraryProblems are the last sync's (state)
 	LibraryLeft     []string `json:"libraryLeft,omitempty"`
 	LibraryProblems []string `json:"libraryProblems,omitempty"`
+	// Drive is whether this build offers Google Drive (GDriveAvailable)
+	Drive bool `json:"drive,omitempty"`
+	// Account is the Google account Google Drive sync is signed in as,
+	// what the page shows where another kind shows its server
+	Account string `json:"account,omitempty"`
 }
 
 // OtherView is the other kind's server as the Settings page shows it.
 type OtherView struct {
-	Kind        string `json:"kind"` // "webdav", "s3", "github" or "azure"
+	Kind        string `json:"kind"` // "webdav", "s3", "github", "azure" or "drive"
 	URL         string `json:"url"`
 	User        string `json:"user,omitempty"`
 	PasswordSet bool   `json:"passwordSet,omitempty"`
@@ -839,7 +879,8 @@ type CommitAs struct {
 func Status() View {
 	c, ok := Load()
 	if !ok {
-		return View{Keys: true, Agents: true, Library: true, Skills: true, MCP: true, Memory: true, Providers: true, Settings: true, Profiles: true, CommitDefault: commitDefault}
+		return View{Keys: true, Agents: true, Library: true, Skills: true, MCP: true, Memory: true, Providers: true, Settings: true, Profiles: true, CommitDefault: commitDefault,
+			Drive: GDriveAvailable()}
 	}
 	st := loadState()
 	v := View{On: true, URL: c.URL, User: c.User, PasswordSet: c.Password != "", PassphraseSet: c.Passphrase != "",
@@ -848,7 +889,7 @@ func Status() View {
 		Providers: c.syncs("providers"), Settings: c.syncs("settings"), Profiles: c.syncs("profiles"),
 		Kind: strings.ToLower(c.Kind()), Endpoint: c.Endpoint, Region: c.Region, PathStyle: c.PathStyle, Branch: c.Branch,
 		GitName: c.GitName, GitEmail: c.GitEmail, CommitDefault: commitDefault,
-		Auto: int(c.auto() / time.Minute), FollowServer: c.FollowServer}
+		Auto: int(c.auto() / time.Minute), FollowServer: c.FollowServer, Drive: GDriveAvailable(), Account: GDriveAccount(c.URL)}
 	if st.Key == stateKey(c) {
 		v.Last = st.Last
 		v.Undo = st.Undo != "" && isFile(st.Undo)

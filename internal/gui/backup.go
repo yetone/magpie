@@ -360,6 +360,31 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			}
 			writeJSON(rw, map[string]string{"text": text})
 			return
+		case "gdrive-signin": // Google's page for the browser; its token stays in magpie, never on the page
+			st, err := davsync.StartGDriveSignIn()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, st)
+			return
+		case "gdrive-signin-status", "gdrive-signin-cancel": // the sign-in the form started
+			var in struct{ ID string }
+			if err = json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if r.PathValue("action") == "gdrive-signin-cancel" {
+				davsync.CancelGDriveSignIn(in.ID)
+				writeJSON(rw, davsync.GDriveSignIn{ID: in.ID, Done: true})
+				return
+			}
+			st, ok := davsync.GDriveSignInStatus(in.ID)
+			if !ok {
+				st = davsync.GDriveSignIn{ID: in.ID, Done: true, Error: "the Google sign-in has ended: sign in with Google again"}
+			}
+			writeJSON(rw, st)
+			return
 		case "setup-open": // a setup pasted from another computer, for the form: nothing is saved
 			var in struct{ Text, Passphrase string }
 			if err = json.NewDecoder(r.Body).Decode(&in); err != nil {

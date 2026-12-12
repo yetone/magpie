@@ -151,6 +151,9 @@ func newRemote(c Config) (remote, error) {
 	if c.Azure() {
 		return newAzure(c)
 	}
+	if c.GDrive() {
+		return newGDrive(c)
+	}
 	return newDAV(c)
 }
 
