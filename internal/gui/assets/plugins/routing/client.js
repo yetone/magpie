@@ -3156,8 +3156,8 @@ function routingPage(part) {
     for (const r of rs) {
       const key = wayOf(r), g = r.group, f = r.order.find((x) => !x.fallback) || r.order[0];
       const agents = [...new Set([...(out.get(key)?.agents || []), callerName(r)])];
-      out.set(key, g ? { id: key, route: true, pk: "route/group/" + g.id, name: g.name, ref: g.ref || "group/" + g.id, routing: g.routing || "", agents }
-        : { id: key, route: true, pk: "route/" + r.provider, name: f?.name || r.provider, ref: r.model, routing: f?.routing || "", icon: f ? f.icon || f.preset || "generic" : "",
+      out.set(key, g ? { id: key, route: true, gid: g.id, pk: "route/group/" + g.id, name: g.name, ref: g.ref || "group/" + g.id, routing: g.routing || "", agents }
+        : { id: key, route: true, pk: "route/" + r.provider, prov: f ? ownOf(f) : "", name: f?.name || r.provider, ref: r.model, routing: f?.routing || "", icon: f ? f.icon || f.preset || "generic" : "",
           lone: r.order.filter((x) => !x.fallback).length <= 1, agents });
     }
     return out;
@@ -3256,8 +3256,9 @@ function routingPage(part) {
       li.tabIndex = 0;
       li.setAttribute("role", "button");
       s = { li, name, id, mode, n, st, tg, wire: path(), key, sub: true };
-      li.onclick = () => toggleSub(s);
-      li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSub(s); } };
+      // its name opens the group's editor instead, or its provider's (leads)
+      li.onclick = (e) => { if (!e.target.closest?.(".rt-open")) toggleSub(s); };
+      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open")) { e.preventDefault(); toggleSub(s); } };
       subs.set(key, s);
     }
     s.up = d ? key.slice(0, key.lastIndexOf(">")) : null;
@@ -3265,6 +3266,14 @@ function routingPage(part) {
     s.li.style.setProperty("--depth", d);
     setText(s.name, info.name || info.id);
     setText(s.id, info.ref || "group/" + info.id);
+    // a group's name on the stage opens its editor, as the agent's node
+    // and the head do (KaCli on Discord); a route's, its provider's while
+    // it is in the list. A heading nothing found (no info) stays plain.
+    const gid = info.route ? info.gid || "" : info.known ? info.id : "";
+    const pid = !gid && info.route && info.prov && providers?.providers?.some((x) => x.id === info.prov) ? info.prov : "";
+    const nm = info.name || info.id;
+    if (gid) leads(s.name, "group", gid, t("Edit routing group {name}", { name: nm }));
+    else leads(s.name, "provider", pid, pid ? t("Open {name} in Providers", { name: nm }) : "");
     // a provider with one key on routes nothing: no way to name
     setText(s.mode, info.lone ? "" : t(modeOf(info.routing || "")[0]));
     s.rules = info.route ? t("Sent by {agents}", { agents: info.agents.join(", ") })
@@ -3591,7 +3600,8 @@ function routingPage(part) {
         if (!want.has(key)) {
           want.add(key);
           const way = !d && ways?.get(via[0]);
-          const s = subNode(key, way || infos.find((x) => x.id === via[d]) || { id: via[d], name: via[d] }, d);
+          const sub = !way && infos.find((x) => x.id === via[d]);
+          const s = subNode(key, way || (sub ? { ...sub, known: true } : { id: via[d], name: via[d] }), d);
           // a route's heading starts open, whatever its length (a second
           // agent coming shouldn't fold the first's rows away), unless its
           // rows were measured too tall for the window (tallOf)
