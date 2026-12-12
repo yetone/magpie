@@ -41,14 +41,19 @@ const unseenLead = 800 * time.Millisecond
 // A reply that showed its reasoning as it went, or none, is timed as
 // before: from its first sign, or its first content.
 func TestUnseenReasoningTimedFromTheRequest(t *testing.T) {
+	// a tool call written over seven gaps, ~1s: a window under
+	// usage.HeldWindowMs and under a quarter of the lead before it reads
+	// as held back, and with two gaps (~300ms) a first event read 80ms
+	// late on a busy machine did (#9911)
 	chatTool := func(details string) []string {
-		return []string{
-			`~data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"check","arguments":""}}]}}]}`,
-			`~data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":"}}]}}]}`,
-			`~data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.go\"}"}}]}}]}`,
-			`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":5,"completion_tokens":420` + details + `}}`,
-			`data: [DONE]`,
+		s := []string{`~data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"check","arguments":""}}]}}]}`}
+		for _, a := range []string{`{`, `\"pa`, `th\"`, `:`, `\"a`, `.go\"`, `}`} {
+			s = append(s, `~data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"`+a+`"}}]}}]}`)
 		}
+		return append(s,
+			`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":5,"completion_tokens":420`+details+`}}`,
+			`data: [DONE]`,
+		)
 	}
 	// reasoning deltas, then an answer: thought is each delta's text
 	chatThought := func(thought string, reasoning int) []string {
