@@ -706,7 +706,33 @@ window.sideGwMoved = (gw) => {
   if (e?.got) providersEarly = null;
   sideGwRead();
 };
+// renderTunnels: Network and sharing › Advanced › Answer tunnels on this
+// computer (ZhenZhi on Discord: a cloud agent through a Cloudflare
+// Tunnel). On, a tunnel or proxy here (cloudflared, Tailscale Funnel) is
+// answered with a gateway key while sharing is off; the gateway stays on
+// loopback. Sharing on, or MAGPIE_ADDR on the network, answers tunnels
+// already, so the row isn't drawn then. Its own row in Advanced's list,
+// beside the name's (instancename.js).
+function renderTunnels(s) {
+  const list = $("#netMoreList");
+  if (!list) return;
+  const was = list.querySelector(".tunnels-row");
+  if (s.lan || s.onNetwork) { was?.remove(); return; }
+  const r = el("div", "row pref tunnels-row");
+  const who = el("div", "who");
+  who.append(el("div", "name", t("Answer tunnels on this computer (gateway key required)")));
+  const val = el("div", "val");
+  val.append(segs([["off", t("Off")], ["on", t("On")]], s.tunnels ? "on" : "off", (v) =>
+    writingPrefs(api("settings/tunnels", { on: v === "on" })).then((ns) => { prefs = ns; renderSettings(); })
+      .catch((e) => { status(t(e.message), "err"); renderSettings(); })));
+  r.append(who, val);
+  if (was) was.replaceWith(r);
+  else list.append(r);
+  if (s.tunnels) $("#netMore").open = true;
+}
+
 function renderLAN(s) {
+  renderTunnels(s);
   const box = $("#lanList");
   box.replaceChildren();
   const row = (name, sub, value, ...tools) => {

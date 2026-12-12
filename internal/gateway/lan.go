@@ -179,7 +179,40 @@ func OnNetwork() bool {
 
 // remoteKeyed: requests from another machine are answered, with an enabled
 // gateway key — while the gateway is shared, or listens on the network.
+// A request's own decision is keyedFrom's, which also takes a tunnel on
+// this computer in (TestRemoteKeyedOnlyThroughKeyedFrom); this bare one
+// is for what isn't about one request (the page port's own answers, the
+// tool text naming magpie web's address).
 func remoteKeyed() bool { return settings.Shared().LAN || OnNetwork() }
+
+// keyedFrom: r, from another machine, is answered with an enabled gateway
+// key — while the gateway is shared or listens on the network
+// (remoteKeyed), or r came through a tunnel on this computer while
+// Settings → Network and sharing → Advanced takes tunnels in
+// (tunnelKeyed). Every guard that asks whether a request from elsewhere
+// is answered at all asks this, so none can drift from another.
+func keyedFrom(r *http.Request) bool { return remoteKeyed() || tunnelKeyed(r) }
+
+// tunnelKeyed: r reached the gateway's own port on loopback through a
+// proxy or tunnel on this computer (proxied: cloudflared, Tailscale
+// Funnel, ngrok), and settings take tunnels in (settings.Tunnels; ZhenZhi
+// on Discord: a cloud agent reaching magpie through a Cloudflare Tunnel,
+// without sharing it on the LAN). The gateway still listens on loopback
+// alone. magpie web's page port isn't taken in: it may listen on the
+// network, and what it passes on carries X-Forwarded-For whoever sent
+// it, so a peer on the LAN would come in as a tunnel.
+func tunnelKeyed(r *http.Request) bool {
+	if !settings.Shared().Tunnels || viaPagePort(r) || !proxied(r) {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
+}
+
+// tunnelsOn: settings take a tunnel on this computer in (tunnelKeyed),
+// for what asks it of no one request.
+func tunnelsOn() bool { return settings.Shared().Tunnels }
 
 // PublicHost is PublicURL's host, "" when it isn't set.
 func PublicHost() string {
@@ -707,7 +740,7 @@ func lanGuard(next http.Handler) http.Handler {
 			writeError(w, provider.Chat, http.StatusForbidden, "magpie doesn't answer a browser that reached it as "+r.Host+" (a web site's name pointed at this computer): call it as localhost or 127.0.0.1, or send an enabled gateway key")
 			return
 		}
-		if remote && !remoteKeyed() {
+		if remote && !keyedFrom(r) {
 			if viaPagePort(r) {
 				log.Printf("refused %s %s on magpie web's page port: magpie isn't shared", r.Method, r.URL.Path)
 				http.Error(w, "this request came to magpie web's page port, which answers the gateway's routes as from another machine (the port may sit behind a proxy or a forward): only while Settings → Network and sharing → Share on local network is on, with an enabled gateway key (Gateway → Gateway keys) sent as Authorization: Bearer <key> or x-api-key. An agent on this computer calls the gateway's own address ("+URL()+") instead, which needs no key", http.StatusForbidden)
@@ -716,7 +749,7 @@ func lanGuard(next http.Handler) http.Handler {
 			if proxied(r) {
 				seen := forwardSeen(r)
 				log.Printf("refused %s %s through a proxy or tunnel (%s): magpie isn't shared", r.Method, r.URL.Path, seen)
-				http.Error(w, "this request came through a proxy or tunnel (it carries "+seen+"), so magpie answers it as one from another machine. An app whose servers make its model calls, with its client on this computer passing them on, arrives the same way (Trae CN does this for a custom model). It is answered only while Settings → Network and sharing → Share on local network is on, with an enabled gateway key (Gateway → Gateway keys) sent as Authorization: Bearer <key> or x-api-key", http.StatusForbidden)
+				http.Error(w, "this request came through a proxy or tunnel (it carries "+seen+"), so magpie answers it as one from another machine. An app whose servers make its model calls, with its client on this computer passing them on, arrives the same way (Trae CN does this for a custom model). It is answered only while Settings → Network and sharing → Share on local network is on, or Advanced → Answer tunnels on this computer is, with an enabled gateway key (Gateway → Gateway keys) sent as Authorization: Bearer <key> or x-api-key", http.StatusForbidden)
 				return
 			}
 			http.Error(w, "magpie isn't shared on the local network", http.StatusForbidden)
@@ -911,7 +944,7 @@ func ownHost(host string) bool {
 // callerGuard also covers embedded handlers used by the web app and tests.
 func callerGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if access.Caller(r.Context()).KeyID == "" && managedKey(r) && (local(r) || remoteKeyed()) {
+		if access.Caller(r.Context()).KeyID == "" && managedKey(r) && (local(r) || keyedFrom(r)) {
 			var ok bool
 			r, ok = identifyCaller(w, r)
 			if !ok {

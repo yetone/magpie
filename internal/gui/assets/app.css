@@ -5184,6 +5184,9 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 /* the address a refused allow list would shut out, added in one click */
 .row.pref.rule-row .who .allow-fix { display: block; max-width: 100%; margin: 4px 0 0 -7px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; color: var(--accent); }
 .row.pref.cors-origin .name { white-space: normal; overflow-wrap: anywhere; }
+/* Advanced › Answer tunnels on this computer (gateway key required): read
+   whole in a narrow window, its control under it */
+.row.pref.tunnels-row .name { white-space: normal; }
 /* a kind of personal data, under Mask personal data */
 .row.pref.redact-kind .who { padding-left: 14px; min-width: 0; }
 .row.pref.redact-kind .sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }

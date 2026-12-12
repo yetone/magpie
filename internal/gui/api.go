@@ -3564,6 +3564,21 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, out)
 	})
+	// a tunnel or proxy on this computer (cloudflared, Tailscale Funnel)
+	// answered with a gateway key while sharing is off; the gateway stays
+	// on loopback, so nothing listens anew
+	mux.HandleFunc("POST /api/settings/tunnels", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := settings.SetTunnels(in.On); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// the web pages that may call the gateway from a browser (#1051), as
 	// their origins; none takes them all away
 	mux.HandleFunc("POST /api/settings/cors", func(rw http.ResponseWriter, r *http.Request) {

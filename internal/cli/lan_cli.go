@@ -10,17 +10,24 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-const lanUsage = `usage: magpie lan [on|off]
+const lanUsage = `usage: magpie lan [on|off|tunnels [on|off]]
   Settings › Network and sharing › Share on local network, from a terminal (rael_tao
   on X: a server's gateway listened on [::] after sharing was turned off).
     magpie lan          whether the gateway is shared, and where it listens
     magpie lan on       other computers on this network reach it, with a gateway key
     magpie lan off      only this computer reaches it: it listens on 127.0.0.1
+    magpie lan tunnels on|off
+                        Advanced › Answer tunnels on this computer: a Cloudflare Tunnel,
+                        Tailscale Funnel or ngrok to the gateway's port is answered with
+                        a gateway key while sharing is off; it still listens on 127.0.0.1
   The magpie serving the gateway moves at once. MAGPIE_ADDR, when set, is where it
   listens whatever is set here; in Docker, publish the port as -p 127.0.0.1:3425:3425
   to keep it on the host.`
 
 func lanCmd(args []string) error {
+	if len(args) > 0 && args[0] == "tunnels" {
+		return tunnelsCmd(args[1:])
+	}
 	if len(args) > 1 {
 		return errors.New(lanUsage)
 	}
@@ -38,12 +45,37 @@ func lanCmd(args []string) error {
 	return lanStatus()
 }
 
+// tunnelsCmd turns Advanced › Answer tunnels on this computer on or off
+// (settings.Tunnels), or says whether it is on.
+func tunnelsCmd(args []string) error {
+	if len(args) > 1 {
+		return errors.New(lanUsage)
+	}
+	if len(args) == 1 {
+		switch args[0] {
+		case "on", "off":
+			if err := settings.SetTunnels(args[0] == "on"); err != nil {
+				return err
+			}
+		case "status":
+		default:
+			return fmt.Errorf("unknown %q\n%s", args[0], lanUsage)
+		}
+	}
+	return lanStatus()
+}
+
 func lanStatus() error {
-	on := settings.Load().LAN
-	if on {
+	s := settings.Load()
+	if s.LAN {
 		fmt.Println("Share on local network: on")
 	} else {
 		fmt.Println("Share on local network: off")
+	}
+	if s.Tunnels {
+		fmt.Println("Answer tunnels on this computer: on (a gateway key is required)")
+	} else {
+		fmt.Println("Answer tunnels on this computer: off")
 	}
 	env := os.Getenv("MAGPIE_ADDR")
 	if env != "" && gateway.OnNetwork() {

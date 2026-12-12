@@ -192,8 +192,9 @@ address, so:
 - A local caller is served at a loopback Host only (`local`,
   `loopbackHost`), so a page rebound to 127.0.0.1 by its DNS reads nothing.
 - Another computer's browser is served while magpie is on the network
-  (`remoteKeyed`: shared on the LAN, or `MAGPIE_ADDR` beyond loopback, as
-  in the Docker image), without a key: `lanGuard` lets a GET or HEAD under
+  (`keyedFrom`: shared on the LAN, `MAGPIE_ADDR` beyond loopback, as
+  in the Docker image, or a tunnel on this computer while Answer tunnels
+  on this computer is on), without a key: `lanGuard` lets a GET or HEAD under
   `/a/<ref>/` with no key through (`artifactPageAsked`), but not under
   `_api/`. Its page gets the runtime a shared copy gets
   (`artifact.SharedRuntime`): no token, each capability null. Its store

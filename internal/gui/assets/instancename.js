@@ -27,6 +27,10 @@ window.instanceName = function instanceName(s, keep) {
   const val = el("div", "val");
   val.append(field);
   r.append(who, val);
-  list.replaceChildren(r);
+  // Advanced's other rows (the tunnels row, plugins/gateway/settings.js)
+  // are theirs: this one takes its own place, first
+  const was = list.querySelector(".instance-name-row");
+  if (was) was.replaceWith(r);
+  else list.prepend(r);
   if (s.name) $("#netMore").open = true;
 };

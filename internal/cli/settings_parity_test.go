@@ -214,6 +214,7 @@ var cliForRoute = map[string]string{
 	"GET /api/settings/https":              "magpie https",
 	"POST /api/settings/https":             "magpie https on",
 	"POST /api/settings/lan":               "magpie lan on",
+	"POST /api/settings/tunnels":           "magpie lan tunnels on",
 	"POST /api/settings/https/ca":          "magpie https ca",
 	"POST /api/settings/https/import":      "magpie https import",
 	"POST /api/settings/https/remove":      "magpie https remove",

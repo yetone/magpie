@@ -274,7 +274,7 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		checked = time.Now()
-		return (keyID == "" || access.On(keyID)) && (!remote || remoteKeyed())
+		return (keyID == "" || access.On(keyID)) && (!remote || keyedFrom(r))
 	}
 	t := &s.trace
 	beat := time.NewTicker(routeEventsBeat)

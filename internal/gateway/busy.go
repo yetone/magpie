@@ -52,12 +52,13 @@ func (s *Server) Busy() Busy {
 // awakeState is what awake.Keep holds sleep off for: the agents' requests
 // in flight and when the last ended, the turns running a tool their last
 // reply asked for, and whether other computers reach the gateway — shared
-// on the network, listening beyond loopback, or at a public address —
+// on the network, listening beyond loopback, taking tunnels in, or at a
+// public address —
 // whose agents' next request can come at any time.
 func (s *Server) awakeState() awake.State {
 	b := s.Busy()
 	busy := b.Any() || s.trace.toolRuns.any(time.Now())
-	return awake.State{Busy: busy, Last: b.Last, Shared: remoteKeyed() || publicURL() != ""}
+	return awake.State{Busy: busy, Last: b.Last, Shared: remoteKeyed() || tunnelsOn() || publicURL() != ""}
 }
 
 // toolRunMax is how long after a reply asked its agent to run a tool the
