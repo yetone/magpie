@@ -8869,7 +8869,7 @@ magpie.plugin("library", (ctx) => {
       drawSkills(box, all);
       body.append(box);
       // under the list, so the skills stay where they were above it
-      if (all.length) body.append(skillMorePart());
+      body.append(skillMorePart());
       if (picking) body.append(pickBar(all));
     }
     if (lib.newSkills?.length) renderNewSkills(body);
@@ -10967,10 +10967,16 @@ magpie.plugin("library", (ctx) => {
   // whether they update by themselves. Open while one isn't its default;
   // once shown, as the user left it, so switching one back doesn't fold it
   // away from under the pointer.
+  // With no agent here (magpie in Docker, a server; new_niu_ma on X) only
+  // updating by themselves is left: the skills it fetches again are the
+  // ones the magpies that use this one take. How, where and an agent's own
+  // by the same name are about agents on this computer.
   function skillMorePart() {
-    const changed = !!(lib.copySkills || lib.sharedSkills || lib.autoUpdateSkills || lib.skillOwnWay && lib.skillOwnWay !== "ask" || skillAgents().some((a) => a.howOwn));
+    const agents = skillAgents().length > 0;
+    const changed = !!(lib.autoUpdateSkills || agents && (lib.copySkills || lib.sharedSkills || lib.skillOwnWay && lib.skillOwnWay !== "ask" || skillAgents().some((a) => a.howOwn)));
     const [more] = advFold({ cls: "lib-skillmore", open: skillMore ?? changed, keep: (o) => { skillMore = o; }, inner: false });
-    more.append(skillHowBar(), skillWhereBar(), ownWayBar(), ...skillAutoPart());
+    if (agents) more.append(skillHowBar(), skillWhereBar(), ownWayBar());
+    more.append(...skillAutoPart());
     return more;
   }
 
@@ -11123,7 +11129,7 @@ magpie.plugin("library", (ctx) => {
     // the first time on, with agents' own skills in the library's way,
     // the user says how they're settled, then it's on (#9872)
     row.append(glyph(GLYPH.down), who, toggle(!!lib.autoUpdateSkills, t("Update by themselves"), (on) =>
-      on && !lib.skillOwnWay && ownInWay().length ? askOwnWay(() => auto(true)) : auto(on)));
+      on && !lib.skillOwnWay && skillAgents().length && ownInWay().length ? askOwnWay(() => auto(true)) : auto(on)));
     list.append(row);
     return [list];
   }
