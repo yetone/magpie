@@ -108,10 +108,20 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 }
 
 // codexOwnModel: model is one of Codex's own, as the ChatGPT backend last
-// listed it to Codex (models_cache.json, magpie's entries left out) or as
-// the catalog has it for OpenAI.
+// listed it to Codex (models_cache.json, magpie's entries left out) or to
+// the Codex app (the list magpie asked for it at the app's own codex
+// version, CodexDesktopCatalog), or as the catalog has it for OpenAI. A
+// model newer than the codex that last wrote models_cache.json, and than
+// models.dev, is in the app's list alone (Woopy on Discord: GPT-6.3 Astra
+// picked in the Codex app, sent bare to magpie's /v1 on a thread started
+// while magpie was Codex's provider, met "magpie knows no model"). One a
+// ChatGPT account in magpie lists, and the user ticked, magpie serves
+// itself (ownFirst) and never reaches here.
 func codexOwnModel(model string) bool {
 	if _, ok := codexcat.CacheListings()[model]; ok {
+		return true
+	}
+	if codexDeskLists(model) {
 		return true
 	}
 	for _, m := range catalog.Provider("openai") {

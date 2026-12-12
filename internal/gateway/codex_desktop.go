@@ -325,6 +325,18 @@ func codexDeskRefresh(done chan struct{}, who string) {
 	close(done)
 }
 
+// codexDeskLists reports whether the backend's list magpie last got for
+// the Codex app, asked for the sign-in Codex is on now, has slug: one of
+// Codex's own models, as the backend lists them to the app's own codex
+// (codexOwnModel). A list asked for another sign-in says nothing of this
+// one's plan.
+func codexDeskLists(slug string) bool {
+	who := codexDeskWho()
+	codexDesk.Lock()
+	defer codexDesk.Unlock()
+	return codexDesk.who == who && codexDesk.slugs[slug]
+}
+
 // codexDeskSlugs is the slugs a backend list has.
 func codexDeskSlugs(b []byte) map[string]bool {
 	var list struct {
