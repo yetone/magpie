@@ -542,9 +542,12 @@ function renderMaskActions(s) {
 // (internal/imgmask), on unless turned off; Unavailable where this system
 // has no reader, so such images go as written. Holding a request back
 // for an image left unread is rare, so it sits under Advanced. While
-// nothing is masked it waits, as the model and the rules do.
+// nothing is masked it waits, as the model and the rules do. PP-OCR's
+// row (ocrRow) goes beside it where the system has no reader of its own,
+// else under Advanced.
 let imagesMoreOpen = false;
 function imageRows(find, s, keep, why) {
+  $("#imageReaderRow")?.remove();
   const onOff = (on, fn) => segs([["off", t("Off")], ["on", t("On")]], on ? "on" : "off", (v) => fn(v === "on"));
   const r = el("div", "row pref");
   r.id = "redactImagesRow";
@@ -578,6 +581,54 @@ function imageRows(find, s, keep, why) {
   hv.append(onOff(!!s.redactImagesStrict, (redactImagesStrict) => savePrefs({ ...keep, redactImagesStrict })));
   h.append(hw, hv);
   list.append(h);
+  ocrRow(s);
+}
+// ocrRow: PP-OCR (rigentei on X), a reader for the text in images that
+// runs on this computer, downloaded once (/api/image-reader, pii's
+// ocr.go); once it is on disk images are read by it in place of the
+// system's own. Its state is read on each draw, and each second while it
+// downloads; when the reader changes, Text in images' Unavailable follows.
+let ocrState = null, ocrTimer = 0;
+function ocrRow(s) {
+  clearTimeout(ocrTimer);
+  const draw = (m, fresh) => {
+    $("#imageReaderRow")?.remove();
+    if (!m?.model || !$("#redactImagesRow")) return;
+    if (fresh && s.imageReader !== m.reader) {
+      s.imageReader = m.reader;
+      const pill = $("#redactImagesRow .static-pill");
+      if (m.reader) pill?.remove();
+      else if (!pill && !s.redactImagesOff) $("#redactImagesRow .val").prepend(el("span", "static-pill", t("Unavailable")));
+    }
+    const r = el("div", "row pref");
+    r.id = "imageReaderRow";
+    const who = el("div", "who"), val = el("div", "val");
+    let sub;
+    if (m.downloading) sub = t("Downloading the model: {done} of {total}", { done: fmtBytes(m.done || 0), total: fmtBytes(m.total || m.size) });
+    else if (m.error) sub = t("The download stopped: {error}", { error: m.error });
+    else if (m.installed) sub = t("Reads text in images ({size} on disk)", { size: fmtBytes(m.size) });
+    else sub = m.system ? t("Reads text in images in place of {reader}: {size}, downloaded once", { reader: m.system, size: fmtBytes(m.size) }) : t("Reads text in images on this computer: {size}, downloaded once", { size: fmtBytes(m.size) });
+    who.append(el("div", "name", m.name), el("div", m.downloading || m.error ? "sub say" : "sub", sub));
+    const b = el("button", "text", m.downloading ? t("Cancel") : m.installed ? t("Delete model") : t("Download"));
+    b.onclick = async () => {
+      if (m.downloading) return act("cancel");
+      if (!m.installed) return act("download");
+      const after = m.system ? t("Images are read by {reader} again.", { reader: m.system }) : t("Text in images can't be read on this computer until it is downloaded again.");
+      if (await confirmAction(t("Delete the model?"), after, t("Delete"))) act("remove");
+    };
+    val.append(b);
+    r.append(who, val);
+    if (m.system) $("#findMoreList")?.prepend(r);
+    else $("#redactImagesRow").after(r);
+    clearTimeout(ocrTimer);
+    if (m.downloading) ocrTimer = setTimeout(load, 1000);
+  };
+  const got = (m) => { ocrState = m; draw(m, true); };
+  const load = () => api("image-reader").then(got).catch(() => {});
+  const act = (doing) => api("image-reader", { do: doing }).then(got).catch((e) => { statusTErr(e); load(); });
+  if (s.redactImagesOff || $("#findMore")?.hidden) return;
+  draw(ocrState);
+  load();
 }
 {
   const draw = renderRedact;

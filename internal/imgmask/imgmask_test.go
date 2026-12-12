@@ -331,16 +331,31 @@ func screenshot(t testing.TB, w, h int, darkTheme bool, lines ...string) string 
 	return encode(t, "png", m)
 }
 
-// realReader is this system's own reader; the test is skipped where
-// there is none (Linux without tesseract).
-func realReader(t testing.TB) Engine {
+// realReaders are the real readers there are here: this system's own
+// (none on Linux without tesseract), and PP-OCR where its files are
+// (ppTestFiles). The test is skipped with neither.
+func realReaders(t testing.TB) []Engine {
 	t.Helper()
-	e := platform()
-	if e == nil {
-		t.Skip("this system has no reader")
+	var out []Engine
+	if e := platform(); e != nil {
+		out = append(out, e)
+	}
+	if _, _, _, ok := ppTestFiles(); ok {
+		out = append(out, ppEngine{})
+	}
+	if len(out) == 0 {
+		t.Skip("this system has no reader, and no PP-OCR files are given")
+	}
+	return out
+}
+
+// useReader has images read by e for the test; PP-OCR from ppTestFiles.
+func useReader(t testing.TB, e Engine) {
+	t.Helper()
+	if _, ok := e.(ppEngine); ok {
+		usePPTestFiles(t)
 	}
 	t.Cleanup(SetEngine(e))
-	return e
 }
 
 // readText is every word e reads in m, a line a line.
@@ -366,80 +381,87 @@ func boxOf(lines []Line, s string) (image.Rectangle, bool) {
 	return image.Rectangle{}, false
 }
 
-// On this system's own reader, a generated screenshot with a made-up
-// key, an email and a phone number in it goes with all three covered:
-// read again, none of them is there, every pixel of their words is ink,
-// and the line with nothing to mask is still read as it was.
+// On each real reader, a generated screenshot with a made-up key, an
+// email and a phone number in it goes with all three covered: read
+// again, none of them is there, every pixel of their words is ink, and
+// the line with nothing to mask is still read as it was.
 func TestMaskRealScreenshot(t *testing.T) {
-	e := realReader(t)
-	for _, darkTheme := range []bool{false, true} {
-		purge()
-		data := screenshot(t, 1100, 260, darkTheme,
-			"export OPENAI_API_KEY="+fakeKey,
-			"contact: "+fakeMail,
-			"phone "+fakePhone,
-			"Build passed in 12 seconds",
-		)
-		before, lines := readText(t, e, decoded64(t, data))
-		for _, v := range []string{fakeMail, fakePhone, "Build passed"} {
-			if !strings.Contains(before, v) {
-				t.Fatalf("dark %v: %s didn't read %q in the original:\n%s", darkTheme, e.Name(), v, before)
+	for _, e := range realReaders(t) {
+		t.Run(e.Name(), func(t *testing.T) {
+			useReader(t, e)
+			for _, darkTheme := range []bool{false, true} {
+				purge()
+				data := screenshot(t, 1100, 260, darkTheme,
+					"export OPENAI_API_KEY="+fakeKey,
+					"contact: "+fakeMail,
+					"phone "+fakePhone,
+					"Build passed in 12 seconds",
+				)
+				before, lines := readText(t, e, decoded64(t, data))
+				for _, v := range []string{fakeMail, fakePhone, "Build passed"} {
+					if !strings.Contains(before, v) {
+						t.Fatalf("dark %v: %s didn't read %q in the original:\n%s", darkTheme, e.Name(), v, before)
+					}
+				}
+				if !strings.Contains(before, "sk-proj-") {
+					t.Fatalf("dark %v: the key wasn't read:\n%s", darkTheme, before)
+				}
+				r := Mask("image/png", data, both)
+				if r.Unread != nil {
+					t.Fatal(r.Unread)
+				}
+				kinds := map[string]bool{}
+				for _, h := range r.Hits {
+					kinds[h.Kind] = true
+				}
+				if !kinds["API_KEY"] || !kinds["EMAIL"] || !kinds["PHONE"] {
+					t.Errorf("dark %v: found %v in\n%s", darkTheme, kinds, before)
+				}
+				out := decoded64(t, r.Data)
+				if out.Bounds() != image.Rect(0, 0, 1100, 260) || r.Type != "image/png" {
+					t.Errorf("as %s %v", r.Type, out.Bounds())
+				}
+				for _, v := range []string{"sk-proj-", fakeMail, fakePhone} {
+					box, ok := boxOf(lines, v)
+					if !ok {
+						t.Fatalf("no word with %q", v)
+					}
+					if !filled(out, box) {
+						t.Errorf("dark %v: %q's box %v isn't all ink", darkTheme, v, box)
+					}
+				}
+				after, _ := readText(t, e, out)
+				for _, v := range []string{fakeMail, fakePhone, "13912", "northwind", "sk-proj", "Da7aPr3f"} {
+					if strings.Contains(after, v) {
+						t.Errorf("dark %v: %q is read in the masked image:\n%s", darkTheme, v, after)
+					}
+				}
+				if !strings.Contains(after, "Build passed") {
+					t.Errorf("dark %v: the line with nothing in it isn't read any more:\n%s", darkTheme, after)
+				}
 			}
-		}
-		if !strings.Contains(before, "sk-proj-") {
-			t.Fatalf("dark %v: the key wasn't read:\n%s", darkTheme, before)
-		}
-		r := Mask("image/png", data, both)
-		if r.Unread != nil {
-			t.Fatal(r.Unread)
-		}
-		kinds := map[string]bool{}
-		for _, h := range r.Hits {
-			kinds[h.Kind] = true
-		}
-		if !kinds["API_KEY"] || !kinds["EMAIL"] || !kinds["PHONE"] {
-			t.Errorf("dark %v: found %v in\n%s", darkTheme, kinds, before)
-		}
-		out := decoded64(t, r.Data)
-		if out.Bounds() != image.Rect(0, 0, 1100, 260) || r.Type != "image/png" {
-			t.Errorf("as %s %v", r.Type, out.Bounds())
-		}
-		for _, v := range []string{"sk-proj-", fakeMail, fakePhone} {
-			box, ok := boxOf(lines, v)
-			if !ok {
-				t.Fatalf("no word with %q", v)
-			}
-			if !filled(out, box) {
-				t.Errorf("dark %v: %q's box %v isn't all ink", darkTheme, v, box)
-			}
-		}
-		after, _ := readText(t, e, out)
-		for _, v := range []string{fakeMail, fakePhone, "13912", "northwind", "sk-proj", "Da7aPr3f"} {
-			if strings.Contains(after, v) {
-				t.Errorf("dark %v: %q is read in the masked image:\n%s", darkTheme, v, after)
-			}
-		}
-		if !strings.Contains(after, "Build passed") {
-			t.Errorf("dark %v: the line with nothing in it isn't read any more:\n%s", darkTheme, after)
-		}
+		})
 	}
 }
 
-// BenchmarkMaskScreenshot is what masking a screenshot costs on this
-// system's reader, read afresh each time (no cache): a 1440×900 window
+// BenchmarkMaskScreenshot is what masking a screenshot costs on each
+// real reader, read afresh each time (no cache): a 1440×900 window
 // with a key, an email and a phone number among twenty lines.
 func BenchmarkMaskScreenshot(b *testing.B) {
-	realReader(b)
 	lines := []string{"$ make test", "ok  github.com/acme/api  4.2s", "contact: " + fakeMail, "export OPENAI_API_KEY=" + fakeKey, "phone " + fakePhone}
 	for i := range 15 {
 		lines = append(lines, fmt.Sprintf("go: downloading example.com/module%d v1.2.%d done in 120ms", i, i))
 	}
 	data := screenshot(b, 1440, 900, true, lines...)
-	b.ResetTimer()
-	for range b.N {
-		purge()
-		if r := Mask("image/png", data, both); r.Unread != nil || r.Data == data {
-			b.Fatalf("unread %v", r.Unread)
-		}
+	for _, e := range realReaders(b) {
+		b.Run(e.Name(), func(b *testing.B) {
+			useReader(b, e)
+			for range b.N {
+				purge()
+				if r := Mask("image/png", data, both); r.Unread != nil || r.Data == data {
+					b.Fatalf("unread %v", r.Unread)
+				}
+			}
+		})
 	}
 }

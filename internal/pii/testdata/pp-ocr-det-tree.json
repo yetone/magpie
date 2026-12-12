@@ -1,0 +1,38 @@
+[
+ {
+  "type": "file",
+  "oid": "a6344aac8c09253b3b630fb776ae94478aa0275b",
+  "size": 1519,
+  "path": ".gitattributes"
+ },
+ {
+  "type": "file",
+  "oid": "6a9d4ebb8a51cbc5032591c7e414eb7d225523dc",
+  "size": 16076,
+  "path": "README.md"
+ },
+ {
+  "type": "file",
+  "oid": "c3805787b0f6dc65189991f52c0a2ca757918113",
+  "size": 229307,
+  "path": "inference.json"
+ },
+ {
+  "type": "file",
+  "oid": "d5d3f5b992066b64c7f6bed8ab402860f4325aaa",
+  "size": 9880512,
+  "lfs": {
+   "oid": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+   "size": 9880512,
+   "pointerSize": 132
+  },
+  "xetHash": "e8bfe657f7f96a4c0df43cba9d629ed0b55ade3ddf278928dd17a78743f79390",
+  "path": "inference.onnx"
+ },
+ {
+  "type": "file",
+  "oid": "9ce7e05c2621f968d47d4011c04c30cbd91be173",
+  "size": 885,
+  "path": "inference.yml"
+ }
+]

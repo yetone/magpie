@@ -550,6 +550,8 @@ var notYet = map[string]string{
 	"POST /api/plugins/registry":                 P,  // plugins.go
 	"GET /api/privacy-model":                     S2, // privacymodel.go
 	"POST /api/privacy-model":                    S2, // privacymodel.go
+	"GET /api/image-reader":                      S2, // imagereader.go
+	"POST /api/image-reader":                     S2, // imagereader.go
 	"GET /api/claude/mode":                       P,  // providers.go
 	"GET /api/gateway/call":                      P,  // providers.go
 	"GET /api/icons/{name}":                      W,  // providers.go

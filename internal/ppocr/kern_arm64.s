@@ -1,0 +1,44 @@
+#include "textflag.h"
+
+// func kern4x16(a, b, c *float32, k, ldc int)
+// c[r*ldc+j] += Σ a[t*4+r]*b[t*16+j] for t < k, r < 4, j < 16; k > 0.
+TEXT ·kern4x16(SB), NOSPLIT, $0-40
+	MOVD a+0(FP), R0
+	MOVD b+8(FP), R1
+	MOVD c+16(FP), R2
+	MOVD k+24(FP), R3
+	MOVD ldc+32(FP), R4
+	LSL  $2, R4, R4
+	ADD  R4, R2, R5
+	ADD  R4, R5, R6
+	ADD  R4, R6, R7
+	VLD1 (R2), [V0.S4, V1.S4, V2.S4, V3.S4]
+	VLD1 (R5), [V4.S4, V5.S4, V6.S4, V7.S4]
+	VLD1 (R6), [V8.S4, V9.S4, V10.S4, V11.S4]
+	VLD1 (R7), [V12.S4, V13.S4, V14.S4, V15.S4]
+loop:
+	VLD1.P  64(R1), [V16.S4, V17.S4, V18.S4, V19.S4]
+	VLD4R.P 16(R0), [V20.S4, V21.S4, V22.S4, V23.S4]
+	VFMLA   V20.S4, V16.S4, V0.S4
+	VFMLA   V20.S4, V17.S4, V1.S4
+	VFMLA   V20.S4, V18.S4, V2.S4
+	VFMLA   V20.S4, V19.S4, V3.S4
+	VFMLA   V21.S4, V16.S4, V4.S4
+	VFMLA   V21.S4, V17.S4, V5.S4
+	VFMLA   V21.S4, V18.S4, V6.S4
+	VFMLA   V21.S4, V19.S4, V7.S4
+	VFMLA   V22.S4, V16.S4, V8.S4
+	VFMLA   V22.S4, V17.S4, V9.S4
+	VFMLA   V22.S4, V18.S4, V10.S4
+	VFMLA   V22.S4, V19.S4, V11.S4
+	VFMLA   V23.S4, V16.S4, V12.S4
+	VFMLA   V23.S4, V17.S4, V13.S4
+	VFMLA   V23.S4, V18.S4, V14.S4
+	VFMLA   V23.S4, V19.S4, V15.S4
+	SUBS    $1, R3, R3
+	BNE     loop
+	VST1 [V0.S4, V1.S4, V2.S4, V3.S4], (R2)
+	VST1 [V4.S4, V5.S4, V6.S4, V7.S4], (R5)
+	VST1 [V8.S4, V9.S4, V10.S4, V11.S4], (R6)
+	VST1 [V12.S4, V13.S4, V14.S4, V15.S4], (R7)
+	RET

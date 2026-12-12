@@ -2140,6 +2140,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		remoteRoutes(mux, w)
 	}
 	privacyModelRoutes(mux, w)
+	imageReaderRoutes(mux)
 	maskingRoutes(mux)
 	artifactRoutes(mux)
 	builtinRoutes(mux)

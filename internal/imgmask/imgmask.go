@@ -1,9 +1,9 @@
 // Package imgmask covers what masking finds in the text of an image a
-// request carries: the image's words are read on this computer (each
-// system's own reader, engine_*.go), the values Settings → Privacy masks
-// are found in them by the same rules as in text (redact.Places), and each
-// one's words are painted over with a solid box, the image's size and
-// format kept. Nothing about an image leaves the computer to be read, and
+// request carries: the image's words are read on this computer (PP-OCR
+// once it is downloaded, ppocr.go, else each system's own reader), the
+// values Settings → Privacy masks are found in them by the same rules as
+// in text (redact.Places), and each one's words are painted over with a
+// solid box, the image's size and format kept. Nothing about an image leaves the computer to be read, and
 // the user's own model never sees one for it.
 //
 // An image whose words can't be read (no reader on this system, one that
@@ -73,12 +73,15 @@ type Result struct {
 // MaxPixels is the largest image read: one larger is unread.
 const MaxPixels = 64 << 20
 
-// engine is this system's reader, found once; nil when there is none.
-// A var for tests.
-var engine = sync.OnceValue(platform)
+// system is this system's own reader, found once; nil when there is none.
+var system = sync.OnceValue(platform)
+
+// engine is the reader images are read by: PP-OCR once it is downloaded,
+// else the system's own (current, ppocr.go). A var for tests.
+var engine = current
 
 // SetEngine has images read by e (nil: none) until the returned func
-// puts the system's own back. For tests.
+// puts the one there was back. For tests.
 func SetEngine(e Engine) (undo func()) {
 	old := engine
 	engine = func() Engine { return e }
@@ -86,9 +89,20 @@ func SetEngine(e Engine) (undo func()) {
 	return func() { engine = old; purge() }
 }
 
-// Available is the name of this system's reader, or "" when it has none.
+// Available is the name of the reader images are read by, or "" when
+// there is none.
 func Available() string {
 	if e := engine(); e != nil {
+		return e.Name()
+	}
+	return ""
+}
+
+// System is the name of this system's own reader (Vision, Windows OCR,
+// Tesseract), the one images are read by while PP-OCR isn't downloaded;
+// "" when it has none.
+func System() string {
+	if e := system(); e != nil {
 		return e.Name()
 	}
 	return ""
@@ -488,15 +502,21 @@ func cloneDraw(img image.Image) draw.Image {
 	return n
 }
 
-// The caches: what was read in an image, by its base64's hash, so a
-// screenshot sent again on each turn of a conversation is read once; and
-// an image as it went, by that hash and the boxes covered in it.
+// The caches: what was read in an image, by its base64's hash and the
+// reader (PP-OCR downloaded or deleted reads it again), so a screenshot
+// sent again on each turn of a conversation is read once; and an image as
+// it went, by that hash and the boxes covered in it.
 var (
-	reads = newLRU[[32]byte, []Line](512, func([]Line) int { return 1 })
+	reads = newLRU[readKey, []Line](512, func([]Line) int { return 1 })
 	outs  = newLRU[[32]byte, covered](64<<20, func(c covered) int { return len(c.data) + 64 })
 )
 
 type covered struct{ typ, data string }
+
+type readKey struct {
+	sum    [32]byte
+	reader string
+}
 
 func purge() {
 	reads.clear()
@@ -507,14 +527,15 @@ func purge() {
 // each image: the image decoded too when it was read now, nil when its
 // lines were read before.
 func readCached(e Engine, sum [32]byte, data string) ([]Line, *decoded, error) {
-	if l, ok := reads.get(sum); ok {
+	k := readKey{sum, e.Name()}
+	if l, ok := reads.get(k); ok {
 		return l, nil, nil
 	}
 	lines, img, err := read(e, data)
 	if err != nil {
 		return nil, nil, err
 	}
-	reads.put(sum, lines)
+	reads.put(k, lines)
 	return lines, &img, nil
 }
 
