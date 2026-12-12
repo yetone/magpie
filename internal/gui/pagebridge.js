@@ -17,8 +17,10 @@
 //                                 magpie's own copy buttons do (the
 //                                 frame can't reach it), and answers
 //                                 { ok: true }. Only while the page is
-//                                 seen. An older magpie has none, so
-//                                 test for it first
+//                                 seen, on the reader's click or key
+//                                 in it (call it from the handler).
+//                                 An older magpie has none, so test
+//                                 for it first
 //   await magpie.image.copy(png)  puts a PNG (a Blob, as a canvas's
 //                                 toBlob makes it) on the clipboard
 //   await magpie.image.save(png, name)

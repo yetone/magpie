@@ -57,13 +57,23 @@ window.pageCall = (p, m) =>
 // A page's words for the clipboard (magpie.copy): the app's clipboard,
 // else the browser's, else its copy command, as app.js's copy() has it, so
 // WebView2, WKWebView, WebKitGTK and magpie web each take it. Only from a
-// page the reader is looking at, as magpie.openPlugin (pluginlink.js).
+// page the reader is looking at, as magpie.openPlugin (pluginlink.js), and
+// only on the reader's own click or key in it, as a browser holds a page's
+// clipboard: a page that copied whenever it liked put its words over what
+// the reader had just copied elsewhere, for a terminal to run on paste.
+// A frame's activation is its window's too (the HTML standard's activation
+// notification reaches every ancestor), and the frame is the window's
+// focused element only once the reader clicks or tabs into it; an engine
+// without navigator.userActivation goes by the focus alone.
 const TEXT_MAX = 64 << 10;
+const pageActed = (p) =>
+  document.hasFocus() && !!p.frame && document.activeElement === p.frame && (!navigator.userActivation || navigator.userActivation.isActive);
 window.pageText = async function (p, params) {
   const text = params?.text;
   if (typeof text !== "string" || !text || text.length > TEXT_MAX) throw new Error("magpie.copy: text of 1 to " + TEXT_MAX + " characters");
   const seen = p.context ? !!p.frame?.isConnected && !!p.frame.offsetParent : view === p.entry.key && p.shown !== false;
   if (!seen || document.hidden) throw new Error("magpie.copy: only a page the reader is looking at copies");
+  if (!pageActed(p)) throw new Error("magpie.copy: only on the reader's click or key in the page");
   if (await copyQuietly(text) || copyByCommand(text)) return { ok: true };
   throw new Error("magpie.copy: the clipboard refused it");
 };
