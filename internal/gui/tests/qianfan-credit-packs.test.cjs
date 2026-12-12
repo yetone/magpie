@@ -49,8 +49,8 @@ function serve(lang) {
 
 const words = {
   en: { gift: "Gift credits", packs: "Credit packs", unknown: "Unknown", expire: /^3,?800 credits expire .+ · in (29|30)h$/ },
-  zh: { gift: "赠送积分包", packs: "积分包", unknown: "未知", expire: /^3,?800 积分 将于 .+ 过期 · (29|30) 小时后$/ },
-  "zh-TW": { gift: "贈送積分包", packs: "積分包", unknown: "未知", expire: /^3,?800 積分 將於 .+ 過期 · (29|30) 小時後$/ },
+  zh: { gift: "赠送积分包", packs: "积分包", unknown: "未知", expire: /^3,?800 积分 过期于 .+ · (29|30) 小时后$/ },
+  "zh-TW": { gift: "贈送積分包", packs: "積分包", unknown: "未知", expire: /^3,?800 積分 過期於 .+ · (29|30) 小時後$/ },
   ja: { gift: "ギフトクレジット", packs: "クレジットパック", unknown: "不明", expire: /^3,?800 クレジットは .+ に失効 · (29|30) ?時間後$/ },
   de: { gift: "Geschenkte Credits", packs: "Credit-Pakete", unknown: "Unbekannt", expire: /^3[.,]?800 Credits verfallen .+ · in (29|30) Std\.?$/ },
 };

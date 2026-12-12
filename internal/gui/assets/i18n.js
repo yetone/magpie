@@ -4848,7 +4848,7 @@ const I18N = {
     "A key tells only what is left on itself. For the whole account's balance on the Usage page, paste {p}'s management key here (Developer → Management Key); it is used for nothing else.": "API key 只能查到自身剩余额度。要在用量页显示整个账户余额，请把 {p} 的管理密钥（Developer → Management Key）粘贴到这里，不作他用。",
     "Antigravity hasn't set this account up — hover for why": "Antigravity 还没为这个账号开通，悬停查看原因",
     "Resets {when}": "重置于 {when}",
-    "{n} expire {when}": "{n} 将于 {when} 过期",
+    "{n} expire {when}": "{n} 过期于 {when}",
     // a model family's figure (Antigravity's Gemini, Claude)
     "Every model ({n})": "全部模型（{n}）",
     "By family": "按系列",
@@ -11238,7 +11238,7 @@ const I18N = {
     "A key tells only what is left on itself. For the whole account's balance on the Usage page, paste {p}'s management key here (Developer → Management Key); it is used for nothing else.": "API key 只能查到自身剩餘額度。要在用量頁顯示整個帳戶餘額，請把 {p} 的管理金鑰（Developer → Management Key）貼上到這裡，不作他用。",
     "Antigravity hasn't set this account up — hover for why": "Antigravity 還沒為這個帳號開通，懸停檢視原因",
     "Resets {when}": "重置於 {when}",
-    "{n} expire {when}": "{n} 將於 {when} 過期",
+    "{n} expire {when}": "{n} 過期於 {when}",
     "Every model ({n})": "全部模型（{n}）",
     "By family": "按系列",
     "One figure a model family, its most used model's": "每個模型系列一個數字，取其中用得最多的模型",

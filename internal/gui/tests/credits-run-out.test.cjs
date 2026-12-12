@@ -5,7 +5,10 @@
 // card says so under the window, "232.4 credits expire tomorrow 00:39 ·
 // in 21h", in every language, at a phone's width too, and in its tooltip.
 // A window without it, or whose credits ran out already, says nothing of
-// it.
+// it. Within a week the line is amber, as a pace over is (百威 on
+// Discord); two weeks off it keeps the reset line's muted colour. In
+// Chinese it reads as the reset line does, "过期于 {when}" beside "重置于
+// {when}" (Dark_Modest on Discord).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -19,6 +22,8 @@ const quotas = [
   { provider: "workbuddy-ai", name: "WorkBuddy AI", icon: "workbuddy-color", plan: "Pro", user: "a@example.com", windows: [credits(soon(30))] },
   { provider: "workbuddy-ai", name: "WorkBuddy AI", icon: "workbuddy-color", plan: "Pro", user: "b@example.com", windows: [credits("")] },
   { provider: "workbuddy-ai", name: "WorkBuddy AI", icon: "workbuddy-color", plan: "Pro", user: "c@example.com", windows: [credits(soon(-1))] },
+  // a provider of its own, as a second account of one is shown in brief
+  { provider: "workbuddy", name: "WorkBuddy", icon: "workbuddy-color", plan: "Pro", user: "d@example.com", windows: [credits(soon(14 * 24))] },
 ];
 function serve(lang) {
   const settings = { lang, theme: "light", currency: "usd", chineseUnits: lang.startsWith("zh") };
@@ -45,8 +50,8 @@ function serve(lang) {
 
 const want = {
   en: /^232\.4 credits expire .+ · in (29|30)h$/,
-  zh: /^232\.4 积分 将于 .+ 过期 · (29|30) 小时后$/,
-  "zh-TW": /^232\.4 積分 將於 .+ 過期 · (29|30) 小時後$/,
+  zh: /^232\.4 积分 过期于 .+ · (29|30) 小时后$/,
+  "zh-TW": /^232\.4 積分 過期於 .+ · (29|30) 小時後$/,
   ja: /^232\.4 クレジットは .+ に失効 · (29|30) ?時間後$/,
   de: /^232\.4 Credits verfallen .+ · in (29|30) Std\.?$/,
 };
@@ -62,20 +67,32 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
           page.setDefaultNavigationTimeout(60000);
           await page.route("**/*", serve(lang));
           await page.goto("http://magpie.test/?view=usage");
-          await page.locator(".subscription-card .quota").nth(2).waitFor();
+          await page.locator(".subscription-card .quota").nth(3).waitFor();
           const got = await page.evaluate(() => [...document.querySelectorAll(".subscription-card .quota")].map((q) => {
-            const card = q.closest(".subscription-card").getBoundingClientRect();
+            const box = q.closest(".subscription-card"), card = box.getBoundingClientRect();
             const r = q.querySelector(".quota-reset");
             const b = r?.getBoundingClientRect();
-            return { text: r?.textContent.replace(/\s+/g, " ").trim() ?? "", title: q.title,
+            const amber = getComputedStyle(document.documentElement).getPropertyValue("--amber").trim();
+            const probe = document.createElement("i");
+            probe.style.color = amber;
+            document.body.append(probe);
+            const amberRGB = getComputedStyle(probe).color;
+            probe.remove();
+            const lapse = [...(r?.querySelectorAll(".quota-lapse") || [])];
+            return { d: box.textContent.includes("d@example.com"), text: r?.textContent.replace(/\s+/g, " ").trim() ?? "", title: q.title,
+              lapse: lapse.length, amber: lapse.length > 0 && lapse.every((s) => getComputedStyle(s).color === amberRGB),
+              muted: lapse.length > 0 && lapse.every((s) => getComputedStyle(s).color === getComputedStyle(r).color),
               inCard: !b || (b.left >= card.left - 1 && b.right <= card.right + 1),
               cut: !!r && [...r.children].some((s) => s.scrollWidth > s.clientWidth + 1) };
           }).concat([{ pageScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }]));
           const at = `${lang} ${width}px`;
           const { pageScroll } = got.pop();
-          assert.equal(got.length, 3, at);
-          const [a, b, c] = got;
+          assert.equal(got.length, 4, at);
+          const d = got.find((q) => q.d), [a, b, c] = got.filter((q) => !q.d);
           assert.match(a.text, want[lang], at);
+          assert.ok(a.lapse === 2 && a.amber, `${at}: within a week the line is amber`);
+          assert.ok(d.lapse === 2 && d.muted && !d.amber, `${at}: two weeks off it is muted`);
+          assert.ok(d.inCard && !d.cut, `${at}: "${d.text}" is cut or past its card`);
           assert.ok(a.title.includes("232.4"), `${at}: tooltip ${a.title}`);
           assert.ok(a.inCard && !a.cut, `${at}: "${a.text}" is cut or past its card`);
           assert.equal(b.text, "", `${at}: not known says nothing`);
