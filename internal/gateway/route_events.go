@@ -264,38 +264,12 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 	if cursor == "" {
 		cursor = r.URL.Query().Get("after")
 	}
-	keyID, remote := access.Caller(r.Context()).KeyID, !local(r)
-	// still: the reader may still be told the feed, read again at most
-	// once routeEventsRecheck, as it reads the key store and settings
-	// from disk under the lock every request's key check takes
-	var checked time.Time
-	still := func() bool {
-		if time.Since(checked) < routeEventsRecheck {
-			return true
-		}
-		checked = time.Now()
-		return (keyID == "" || access.On(keyID)) && (!remote || keyedFrom(r))
-	}
+	still := newStreamCheck(r)
 	t := &s.trace
 	beat := time.NewTicker(routeEventsBeat)
 	defer beat.Stop()
-	rc := http.NewResponseController(w)
-	defer rc.SetWriteDeadline(time.Time{})
-	started := false
-	write := func(event, id string, data any) bool {
-		b, err := json.Marshal(data)
-		if err != nil {
-			return false
-		}
-		_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		if id != "" {
-			if _, err = fmt.Fprintf(w, "id: %s\n", id); err != nil {
-				return false
-			}
-		}
-		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
-		return err == nil
-	}
+	out := newEventsOut(w)
+	defer out.end()
 	for {
 		t.mu.Lock()
 		t.activity.init()
@@ -307,36 +281,28 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 		t.mu.Unlock()
 		if !ok {
 			reset := map[string]string{"error": "snapshot_required", "snapshot": routeSnapshotPath}
-			if started {
-				write("reset", "", reset)
-				rc.Flush()
+			if out.started {
+				out.event("reset", "", reset)
+				out.flush()
 			} else {
 				writeJSON(w, http.StatusConflict, reset)
 			}
 			return
 		}
-		if !started {
-			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("X-Accel-Buffering", "no")
-			w.WriteHeader(http.StatusOK)
-			if err := rc.Flush(); err != nil {
-				return
-			}
-			started = true
+		if !out.start() {
+			return
 		}
 		if len(events) > 0 {
-			if !still() {
+			if !still.ok() {
 				return
 			}
 			for _, event := range events {
-				if !write("route", event.Cursor, event) {
+				if !out.event("route", event.Cursor, event) {
 					return
 				}
 				cursor = event.Cursor
 			}
-			if rc.Flush() != nil {
+			if !out.flush() {
 				return
 			}
 		}
@@ -347,13 +313,88 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-wake:
 		case <-beat.C:
-			checked = time.Time{}
-			if !still() || !write("heartbeat", "", struct{}{}) || rc.Flush() != nil {
+			if !still.now() || !out.event("heartbeat", "", struct{}{}) || !out.flush() {
 				return
 			}
 		}
 	}
 }
+
+// streamCheck is whether the reader of a stream (the route events, the
+// usage stream) may still be told it: the key it came with still on, and
+// a reader from elsewhere still answered (keyedFrom: sharing, or the
+// tunnel on this computer it came through). It is read again
+// at most once routeEventsRecheck, as it reads the key store and settings
+// from disk under the lock every request's key check takes.
+type streamCheck struct {
+	r       *http.Request
+	keyID   string
+	remote  bool
+	checked time.Time
+}
+
+func newStreamCheck(r *http.Request) *streamCheck {
+	return &streamCheck{r: r, keyID: access.Caller(r.Context()).KeyID, remote: !local(r)}
+}
+
+func (c *streamCheck) ok() bool {
+	if time.Since(c.checked) < routeEventsRecheck {
+		return true
+	}
+	c.checked = time.Now()
+	return (c.keyID == "" || access.On(c.keyID)) && (!c.remote || keyedFrom(c.r))
+}
+
+// now reads it again, however lately it was read: an idle stream's
+// heartbeat ends one whose key went.
+func (c *streamCheck) now() bool {
+	c.checked = time.Time{}
+	return c.ok()
+}
+
+// eventsOut writes a stream of server-sent events, each write given 10s.
+type eventsOut struct {
+	w       http.ResponseWriter
+	rc      *http.ResponseController
+	started bool
+}
+
+func newEventsOut(w http.ResponseWriter) *eventsOut {
+	return &eventsOut{w: w, rc: http.NewResponseController(w)}
+}
+
+// start sends the stream's head once, and says whether it went.
+func (o *eventsOut) start() bool {
+	if o.started {
+		return true
+	}
+	_ = o.rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	o.w.Header().Set("Content-Type", "text/event-stream")
+	o.w.Header().Set("Cache-Control", "no-store")
+	o.w.Header().Set("X-Accel-Buffering", "no")
+	o.w.WriteHeader(http.StatusOK)
+	o.started = true
+	return o.rc.Flush() == nil
+}
+
+func (o *eventsOut) event(event, id string, data any) bool {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return false
+	}
+	_ = o.rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if id != "" {
+		if _, err = fmt.Fprintf(o.w, "id: %s\n", id); err != nil {
+			return false
+		}
+	}
+	_, err = fmt.Fprintf(o.w, "event: %s\ndata: %s\n\n", event, b)
+	return err == nil
+}
+
+func (o *eventsOut) flush() bool { return o.rc.Flush() == nil }
+
+func (o *eventsOut) end() { _ = o.rc.SetWriteDeadline(time.Time{}) }
 
 // streamsEnding closes once the gateway stops serving.
 func (s *Server) streamsEnding() <-chan struct{} {

@@ -94,6 +94,7 @@ func IngestReported(recs []Record) ([]bool, error) {
 	took, err := ingestReported(recs)
 	if err == nil && slices.Contains(took, true) {
 		SettleShared()
+		appended()
 	}
 	return took, err
 }

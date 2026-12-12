@@ -210,6 +210,9 @@ func readSpent(keyID string, start time.Time) float64 {
 
 // spentNew counts a call Append wrote in the sums of its key kept.
 func spentNew(r Record) {
+	// the last of Append's steps, once its line is written: a reader
+	// waiting for the next row is woken (Appended)
+	defer appended()
 	// and in its provider's, for its budgets
 	providerSpentNew(r)
 	if !spendCounts(r) {

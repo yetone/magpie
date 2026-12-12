@@ -3610,6 +3610,26 @@ answers `rows`, `deleted`, `next_cursor` and `has_more`; read again with
 moment with no rows, to take only what comes after. Without `cursor` the
 offset and `limit` read above are unchanged.
 
+To be told each change as it happens instead of polling, ask for the
+same read as a stream: `Accept: text/event-stream` (or `stream=1`), with
+`cursor=<next_cursor>` (no cursor is `cursor=now`). Each `event: rows` is
+one read, the same JSON as above, and its `id` is its `next_cursor`, so a
+client that reconnects with `Last-Event-ID` goes on from there. A row is
+sent once it is in the ledger, a request magpie turned away itself (a 404
+for a model it doesn't know, which no route event tells) included; rows
+read from the agents' session files come within 15 seconds, when an idle
+stream is sent `event: heartbeat`. A cursor the feed refuses is answered
+with the same 400 or 410 before the stream starts, and as `event: reset`
+with that error after it, which ends the stream. It is told and ended as
+the route events are: this machine, another only with a gateway key while
+magpie is shared, a held key its own rows alone, and the stream ends when
+its key is turned off or magpie stops being shared.
+
+```sh
+curl -N 'http://127.0.0.1:3425/v1/magpie/usage/requests?cursor=now' \
+  -H 'Accept: text/event-stream'
+```
+
 - **Rows** are upserts by `id`. The `id` (`u_…`) is made of what the record
   itself says (when, whose, the ids below), never a token count, status,
   model name or price, so it is the same on every read and after a restart
