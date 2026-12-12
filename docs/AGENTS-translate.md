@@ -77,7 +77,7 @@ a direct patch of the language objects.
 ### English terms
 
 These terms stay in English: Provider, Vendor, Hook, Webhook, Request,
-Turn, Reasoning, Thinking, Effort, Skill, Plugin, Pin, Panel, Relay,
+Turn, Reasoning, Thinking, Effort, Skill, Pin, Panel, Relay,
 Endpoint, Upstream, Decision model, Subagent, Instructions, Status line.
 
 - Capitalize one only in a menu, title, tab, button or column head, and
@@ -100,7 +100,6 @@ Endpoint, Upstream, Decision model, Subagent, Instructions, Status line.
   | thinking | 씽킹 | 을, 이, 은, 으로 |
   | effort | 에포트 | 를, 가, 는, 로 |
   | skill | 스킬 | 을, 이, 은, 로 |
-  | plugin | 플러그인 | 을, 이, 은, 으로 |
   | pin | 핀 | 을, 이, 은, 으로 |
   | panel | 패널 | 을, 이, 은, 로 |
   | relay | 릴레이 | 를, 가, 는, 로 |
@@ -221,7 +220,7 @@ A key that starts with `window: ` is the name of a usage window
 | | harness | 하네스 | | |
 | | library | 라이브러리 | | |
 | | skill | Skill / skill | | 스킬, 기술 |
-| | plugin | Plugin / plugin | | 플러그인 |
+| | plugin | 플러그인 | A command keeps its word: `omp plugin uninstall` | Plugin |
 | | MCP server | MCP 서버 | | |
 | Replacing secrets in a prompt | mask | 마스킹 | | |
 | What a masked value goes to the vendor as | placeholder | 플레이스홀더 | | 자리표시자 |
@@ -237,9 +236,12 @@ A key that starts with `window: ` is the name of a usage window
 | | pin | Pin / pin | unpin: pin 해제 | 고정, 핀 |
 | | pause, resume | 일시 중지, 재개 | | |
 | The tray or menu bar icon and menu | tray | 트레이 | | |
-| The quick panel | panel | Panel / panel | `Quick panel` stays `Quick panel`. Another product's admin panel (a sub2api panel), or a box on a page, is 패널. | 패널 (for the quick panel) |
+| The quick panel | panel | Panel / panel | `Quick panel` is 퀵패널. Another product's admin panel (a sub2api panel), or a box on a page, is 패널. | 패널 (for the quick panel) |
 | | Settings | 설정 | | |
 | The Artifacts feature | Artifacts | 아티팩트 | | |
+| The Settings page for OpenTelemetry | Observability | Observability | | 관측성 |
+| Chart colors told apart without full color vision | colorblind | 색약 | `Colorblind mode`: 색약 모드 | 색각 이상 |
+| The Plugins page's download switch | Mirrors in China | 중국 미러링 | One of its servers is a 미러: `중국 미러(npmmirror, jsDelivr)` | |
 | What a server, provider or vendor sends back | answer, reply | 응답 | `{host} answered {code}`: {host} 응답: {code} | 답변 |
 | What a model says back to a prompt | answer, reply | 답변 | An account, key or group member that answers a conversation or a turn gives its model's reply: `{who} answered in {ms}{tk}.`: {who}에서 답변했어요({ms}{tk}). How fast it answered, its status code or its connection is 응답. | 응답 |
 | | restart | 재시작 | | 다시 시작 |
