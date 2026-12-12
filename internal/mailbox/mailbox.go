@@ -21,7 +21,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -108,7 +107,19 @@ var (
 	changed = make(chan struct{})
 )
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+// named says whether n is made of a-z, 0-9, _ and -, and begins with a
+// letter or digit.
+func named(n string) bool {
+	for i, c := range []byte(n) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case i > 0 && (c == '_' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return n != ""
+}
 
 // reserved are names Windows keeps for devices, which no file may have.
 var reserved = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}
@@ -122,7 +133,7 @@ func Name(s string) (string, error) {
 	switch {
 	case n == "":
 		return "", errors.New("a channel needs a name")
-	case len(n) > NameMost || !nameRE.MatchString(n):
+	case len(n) > NameMost || !named(n):
 		return "", fmt.Errorf("a channel's name is up to %d letters, digits, - and _, starting with a letter or digit: %q isn't", NameMost, s)
 	case reserved[n] || len(n) == 4 && (strings.HasPrefix(n, "com") || strings.HasPrefix(n, "lpt")) && n[3] >= '0' && n[3] <= '9':
 		return "", fmt.Errorf("%q is a name Windows keeps for a device; pick another", n)
@@ -188,7 +199,7 @@ func names() ([]string, error) {
 	var out []string
 	for _, e := range es {
 		n, ok := strings.CutSuffix(e.Name(), ".json")
-		if ok && !e.IsDir() && nameRE.MatchString(n) {
+		if ok && !e.IsDir() && named(n) {
 			out = append(out, n)
 		}
 	}
