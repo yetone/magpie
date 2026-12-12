@@ -16,7 +16,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 const card = (user, used) => ({ provider: "claude", user, windows: [{ name: "7 days", used }] });
 
 function page(m = "window") {
-  const context = vm.createContext({ Date, performance, setTimeout });
+  const context = vm.createContext({ Date, performance, setTimeout, clearTimeout });
   vm.runInContext(`
     let quotas = [], quotasAt = 0, quotasKept = false, quotaHist = [], quotasAskedAt = 0, view = "usage", state = null; // no agents read: the panel asks for no account rows
     const mode = ${JSON.stringify(m)}; // the tray panel ("panel") also keeps each reading (#3160)
@@ -27,7 +27,8 @@ function page(m = "window") {
     const t = x => x;
     const quotaError = err => err;
     const calm = () => true;
-    const document = { querySelectorAll: () => [] };
+    const document = { querySelectorAll: () => [], addEventListener() {} };
+    const rtView = () => false, featuresOff = new Set(); // Usage is no page quotasInSight keeps
     const el = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {} });
     function renderQuotas() {}
     function loadUpstream() {}

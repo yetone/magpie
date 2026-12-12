@@ -33,6 +33,16 @@ English and Chinese at 980px and 420px on Chromium and WebKit, with
 Playwright's clock; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`routing-quotas-in-sight.test.cjs` checks that Routing's allowances stay
+current while it is in sight (JNDliuliuM on X: they stood as first read
+until a card was refreshed by hand on Providers). A minute after the last
+read the page reads them again and the account's tooltip shows the new
+window; out of sight nothing is read for minutes, and coming back reads
+at once, once; Agents reads none, Providers reads as Routing does; every
+read is unasked. All five languages at 1100px and 420px on Chromium and
+WebKit, with Playwright's clock; `MAGPIE_ASSETS` selects older assets to
+see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `routing-list-containment.test.cjs` checks Routing's requests and accounts
 have a layout boundary without paint clipping (#9157), and compares every
 box and the page's scroll range with that boundary disabled. Both stacked

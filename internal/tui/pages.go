@@ -1205,6 +1205,7 @@ func (m *model) loadQuotas(asked bool) tea.Cmd {
 	if asked {
 		m.qaskedAt = time.Now()
 	}
+	m.qsentAt = time.Now()
 	m.qasked = true
 	m.qgen++
 	m.qtries = 0
@@ -1224,6 +1225,50 @@ func (m *model) gotQuotas(msg quotaMsg) tea.Cmd {
 	m.qtries++
 	gen := m.qgen
 	return tea.Tick(quotasAgain, func(time.Time) tea.Msg { return quotasCmd(false, gen)() })
+}
+
+// While the Usage page is up its cards are read again, unasked, once
+// quotasEvery has passed since the last read went out, as the app's
+// Routing and Providers read theirs while in sight (quotasInSight in
+// app.js; JNDliuliuM on X): the page kept what it read when opened until
+// r was pressed. An unasked read asks each vendor at most once a minute
+// (the caches in internal/provider), and none with allowances read only
+// when asked (#1518). Run looks whether one is due every quotasLook
+// (lookForQuotas).
+var (
+	quotasEvery = time.Minute
+	quotasLook  = 15 * time.Second
+)
+
+// quotaTickMsg is lookForQuotas' look.
+type quotaTickMsg struct{}
+
+// lookForQuotas sends the program a quotaTickMsg every quotasLook until
+// the func it gives back is called (once).
+func lookForQuotas(p *tea.Program) func() {
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(quotasLook)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				p.Send(quotaTickMsg{})
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+// quotasDue reads the cards again when the Usage page is up and the last
+// read went out quotasEvery ago; nil otherwise.
+func (m *model) quotasDue() tea.Cmd {
+	if m.page != pageUsage || !m.qasked || time.Since(m.qsentAt) < quotasEvery {
+		return nil
+	}
+	return m.loadQuotas(false)
 }
 
 // checkinMsg is what came of c, WorkBuddy's daily check-in pressed now.

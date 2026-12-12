@@ -141,6 +141,7 @@ type model struct {
 	qaskedAt  time.Time                    // when they were last asked for (an asked read)
 	qgen      int                          // the quotas load the page waits for
 	qtries    int                          // that load's asks again while a read was under way
+	qsentAt   time.Time                    // when the last load went out, asked or not
 	qleft     bool                         // windows read as what is left, not what is used
 	sstats    sessions.Stats               // the sessions' usage in the range picked
 	srange    int                          // in sessRanges
@@ -182,7 +183,10 @@ func Run(ready func()) error {
 	halt := func() { stop(); wait() }
 	serving.Store(&halt)
 	defer serving.Store(nil)
-	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	stopLooking := lookForQuotas(p)
+	_, err := p.Run()
+	stopLooking()
 	served := gw.here.Load()
 	stop()
 	wait()
@@ -362,6 +366,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case quotaMsg:
 		return m, m.gotQuotas(msg)
+	case quotaTickMsg:
+		return m, m.quotasDue()
 	case cardActionMsg:
 		m.flash, m.flashOK = msg.text, msg.ok
 		// the card shows what the action did: read again (the plugin's

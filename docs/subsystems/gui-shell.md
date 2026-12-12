@@ -711,10 +711,22 @@ failed, which keeps the row in sight (`remoteBad`).
 The refresh beside the Accounts and keys heading (`#rtReadAllowances`,
 #1834) reads them again by hand: `loadQuotas("all")`, the asked read the
 Usage page's Refresh now makes. It turns while the read is on its way,
-and a click then asks nothing more. Nothing on the page reads again by
-itself. It shows only live, with a subscription account or a matched key
-or provider balance listed. See
+and a click then asks nothing more. It shows only live, with a
+subscription account or a matched key or provider balance listed. See
 `routing-read-allowances.test.cjs`.
+
+By itself the page makes only unasked reads (`quotasInSight` in app.js):
+while Routing, its groups or Providers is in sight, the allowances are
+read again a minute after the last read went out, and at once when the
+page or the window comes back after that. Out of sight, and on any other
+page, nothing waits or reads (#3185). An unasked read asks a vendor only
+as the backend's one-minute caches let it (a Claude account waits
+longer), and none at all with allowances read only when asked (#1518),
+so the timer never does what #1834 kept to the button. Before, Routing
+showed what it read on the way in until a card was refreshed by hand on
+Providers (JNDliuliuM on X; `routing-quotas-in-sight.test.cjs`). The
+TUI's Usage page does the same while it is open (`quotasDue` in
+internal/tui/pages.go).
 
 On the stage, an account's seat tells the same windows in its tooltip,
 under its id (`render`, #1835). The row's status keeps one line: the

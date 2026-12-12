@@ -135,3 +135,37 @@ func TestUsageOldAnswerStandsAside(t *testing.T) {
 		t.Fatalf("an old load's answer was taken: cmd %v, quotas %v", cmd != nil, m.quotas)
 	}
 }
+
+// TestUsagePageReadsAgainWhileUp: the Usage page left up reads its cards
+// again, unasked, once quotasEvery has passed since the last read went
+// out, as the app's Routing does (JNDliuliuM on X: the allowances shown
+// stayed as first read until refreshed by hand). Before that, and off the
+// page, a look reads nothing. The clock is the last read's time, set back.
+func TestUsagePageReadsAgainWhileUp(t *testing.T) {
+	f := &fakeQuotas{answers: []fakeAnswer{{10, false}, {64, false}}}
+	f.install(t)
+	m := model{w: 160, h: 60}
+	m = run(t, m, m.goTo(pageUsage))
+	if next, cmd := m.Update(quotaTickMsg{}); cmd != nil || len(f.asked) != 1 {
+		t.Fatalf("a look within quotasEvery of the last read read again: %d reads", len(f.asked))
+	} else {
+		m = next.(model)
+	}
+	m.qsentAt = time.Now().Add(-quotasEvery - time.Second)
+	m.page = pageSessions
+	if _, cmd := m.Update(quotaTickMsg{}); cmd != nil {
+		t.Fatal("a look off the Usage page reads")
+	}
+	m.page = pageUsage
+	next, cmd := m.Update(quotaTickMsg{})
+	if cmd == nil {
+		t.Fatal("the Usage page left up past quotasEvery reads nothing again")
+	}
+	m = run(t, next.(model), cmd)
+	if got := used(m); got != 64 {
+		t.Fatalf("the page shows %v%% used, want the new reading's 64%%", got)
+	}
+	if len(f.asked) != 2 || f.asked[1] {
+		t.Fatalf("reads asked %v: the read again is never an asked one", f.asked)
+	}
+}
