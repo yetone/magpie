@@ -1,6 +1,9 @@
 package gui
 
 import (
+	"context"
+	"errors"
+	"log"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -49,6 +52,89 @@ func (u *updater) updateAsked(want string) provider.RemoteUpdate {
 	return provider.RemoteUpdate{State: "updating"}
 }
 
+// PushAsset is the release file an update pushed to this magpie must be
+// (gateway's update_push.go, KaCli on Discord), or why it takes none, as
+// updateAsked says it. A push is the owner's own ask, so Settings'
+// automatic updates turned off here don't hold it back.
+func (u *updater) PushAsset() (string, provider.RemoteUpdate) {
+	if !update.Released(Version) {
+		return "", provider.RemoteUpdate{State: "unsupported", Why: "source"}
+	}
+	u.mu.Lock()
+	restart, bundle, exe, stuck, packaged := u.autoRestart, u.bundle, u.exe, u.stuck, u.packaged
+	u.mu.Unlock()
+	switch {
+	case bundle == "" && exe == "" || restart == nil:
+		out := provider.RemoteUpdate{State: "unsupported", Why: stuck}
+		if stuck == "package" && packaged != nil {
+			out.Manager, out.Command = packaged.Name(), packaged.Command()
+		}
+		if out.Why == "" || out.Why == "translocated" || out.Why == "read-only" {
+			out.Why = "not-writable"
+		}
+		return "", out
+	case bundle != "":
+		return update.AppAsset(), provider.RemoteUpdate{}
+	}
+	return update.BinaryAsset(), provider.RemoteUpdate{}
+}
+
+// TakePush puts in rel, pushed to this magpie: its file, already checked
+// against the signed checksum, is staged from the pushed copy under ctx
+// as a download is (Stage checks the app's signer on macOS too), and the
+// app restarts into it once nothing would be cut short, as with an update
+// a magpie using this one asked for. The page's update row shows it
+// coming in and ready.
+func (u *updater) TakePush(ctx context.Context, rel *update.Release) error {
+	if !u.begin() {
+		return errors.New("an update is already downloading there; push again once it is in")
+	}
+	s := settings.Load()
+	channel := s.UpdateChannel
+	if channel != settings.UpdateStable && channel != settings.UpdateDaily {
+		channel = ""
+	}
+	u.mu.Lock()
+	restart, bundle := u.autoRestart, u.bundle
+	u.state, u.done, u.total, u.staged, u.step, u.rate = "downloading", 0, 0, "", "", nil
+	u.mu.Unlock()
+	ctx = update.WithProgress(ctx, func(done, total int64) {
+		u.mu.Lock()
+		u.done, u.total = done, total
+		u.rate = marked(u.rate, done, time.Now())
+		u.mu.Unlock()
+	})
+	ctx = update.WithStep(ctx, func(step string) {
+		u.mu.Lock()
+		u.step = step
+		u.mu.Unlock()
+	})
+	var staged string
+	var err error
+	if bundle != "" {
+		staged, err = update.Stage(ctx, rel, bundle)
+	} else {
+		staged, err = update.StageBinary(ctx, rel)
+	}
+	u.mu.Lock()
+	if err != nil {
+		u.state, u.err = "error", err.Error()
+		u.mu.Unlock()
+		log.Println("update pushed:", err)
+		return err
+	}
+	u.latest, u.notesIn, u.channel = rel, "", channel
+	u.state, u.staged, u.stagedFound = "ready", staged, updateNow()
+	if u.onReady != nil {
+		go u.onReady(rel.Version)
+	}
+	u.mu.Unlock()
+	if restart != nil {
+		u.waitIdle(restart, false)
+	}
+	return nil
+}
+
 // remoteUpdateJSON is a Remote magpie's row's word on its last ask to
 // update (provider.UpdateRemotes): Say on the row, Tip over it, each an
 // English key the page translates with the rest as its values.
@@ -72,6 +158,8 @@ func remoteUpdateNote(id string, now time.Time) *remoteUpdateJSON {
 	switch u.State {
 	case "updating":
 		j.Say, j.Tip = "updating to {v}", "This magpie updated, so that one was asked to update to {v} too. It restarts into it once nothing is in flight."
+	case "pushed":
+		j.Say, j.Tip = "updating to {v}", "An update to {v} was pushed from here. It restarts into it once nothing is in flight."
 	case "off":
 		j.Say, j.Tip = "automatic updates off", "Automatic updates are turned off on that computer, so it stays on its version."
 	case "old":

@@ -1443,6 +1443,10 @@ func (s *Server) routes() *routeMux {
 	mux.HandleFunc("POST "+RestartPath, s.restartToUpdate)
 	// an update another magpie using this one asks for (a full-access key)
 	mux.HandleFunc("POST "+provider.RemoteUpdatePath, s.remoteUpdate)
+	// an update another magpie pushes to this one, checked as a download
+	// from the feed is (a full-access key; update_push.go)
+	mux.HandleFunc("GET "+update.PushPath, s.pushInfo)
+	mux.HandleFunc("POST "+update.PushPath, s.takePush)
 	mux.HandleFunc("GET /v1/magpie/omarchy", s.omarchyTheme)
 	mux.HandleFunc("OPTIONS /v1/magpie/omarchy", s.omarchyTheme)
 	mux.HandleFunc("POST /v1/chat/completions", s.handle(provider.Chat))

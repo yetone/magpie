@@ -2644,6 +2644,36 @@ minutes, or why it can't, with the command over it. See
 `TestServeUpdateAsked`, `TestRemoteMagpieAskedToFollow` and
 `remote-update.test.cjs`.
 
+An update can also be pushed to a Remote magpie from here (KaCli on
+Discord), for a remote whose own link to GitHub is poor. A saved Remote
+magpie's editor draws an Update row (`remotemagpie.js`, which draws
+the Model names tick too, both off the core script) when
+`/api/provider/pushlook` (`provider.RemotePushLook`) says it is behind
+this magpie's latest release and can take one; Push update calls
+`/api/provider/pushupdate` (`provider.PushRemoteUpdate`). That asks the
+remote `GET /v1/magpie/update-push` for the release file it installs
+from (`gateway.Pusher.PushAsset`), takes it from this magpie's own copy
+or downloads it here (`update.ForPush`), and sends the release's signed
+checksum list, its signature and any attestation bundles first alone
+(`POST …?check=1`), then with the file as multipart. The remote
+(`gateway.takePush`, [`update_push.go`](../../internal/gateway/update_push.go))
+takes it only from the owner, as `/v1/magpie/update` does: a full,
+unheld gateway key, never a web page (`Origin: null`, an app scheme,
+`*.localhost`, a rebound Host), from another machine only while shared.
+`update.PushedRelease` checks it as the remote's own download would be:
+the ed25519 signature against its built-in key (required even with
+`MAGPIE_UPDATE_FEED`), a version newer than its own, the asset it
+installs from, and bundles that attest the signed checksum (none sent is
+the attestation unknown); `update.ReceivePushed` hashes the file as it
+comes. The updater (`updater.TakePush`) or `magpie serve`
+(`servePusher`) then stages it with `download` reading the pushed file
+and nothing else, and restarts once idle. The sender's row says
+"updating to v…" (`pushed`). Containers, package managers' copies,
+folders it can't write and builds from source refuse with the same
+reasons as an ask. See `TestPushNeedsTheSignature`, `TestPushTaken`,
+`TestPushNeedsAFullKey`, `TestPushRemoteUpdate` and
+`push-update.test.cjs`.
+
 See `TestRestartHandsTheGatewayOver` (the new version a second process,
 a stream across the restart finishing whole, requests during it answered,
 and the old one quitting only after its stream) and

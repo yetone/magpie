@@ -56,6 +56,7 @@ const strings = [
   "{manager} installed it there: update it with {cmd}",
   "It was built from source: update it the way it was built.",
   "magpie can't replace itself where it runs on that computer: update it there.",
+  "An update to {v} was pushed from here. It restarts into it once nothing is in flight.",
 ];
 
 const rows = [

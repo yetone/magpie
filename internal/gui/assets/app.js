@@ -10233,12 +10233,11 @@ function drawEditor(p, presetID) {
       to.append(...field(head, l));
     }
   }
-  // lcc580 on X
+  // a Remote magpie's Model names, and a saved one's Update
+  // (remotemagpie.js)
   if ((p?.preset || pr?.id) === "remote-magpie") {
-    const [l, c] = tick(t("With the provider serving it there"), !!draft.upstreamProviders);
-    l.classList.add("upstream-providers");
-    c.onchange = () => { draft.upstreamProviders = c.checked; draft.onUpstreamProviders?.(); };
-    ed.append(...field(t("Model names"), l));
+    const at = ed.appendChild(new Comment()), d = draft;
+    import("./remotemagpie.js").then(() => remoteMagpieRows(p, at, () => draft === d && at.isConnected), statusErr);
   }
 
   // A user-defined provider can have its own picture; presets keep theirs.

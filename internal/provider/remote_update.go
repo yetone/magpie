@@ -32,7 +32,8 @@ const RemoteUpdatePath = "/v1/magpie/update"
 // remote's last ask.
 type RemoteUpdate struct {
 	// updating: it is being put in, and magpie restarts into it once
-	// idle; current: nothing newer to put in; off: automatic updates are
+	// idle; pushed: kept here, an update this magpie pushed to it
+	// (remote_push.go), which it restarts into once idle; current: nothing newer to put in; off: automatic updates are
 	// turned off there; unsupported: it can't update itself (Why);
 	// old: a magpie from before RemoteUpdatePath; refused: the key isn't
 	// one of full access there
@@ -46,6 +47,9 @@ type RemoteUpdate struct {
 	// updates it
 	Manager string `json:"manager,omitempty"`
 	Command string `json:"command,omitempty"`
+	// Asset, in update.PushPath's answer, is the release file the remote
+	// installs from, which an update pushed to it is
+	Asset string `json:"asset,omitempty"`
 }
 
 // remoteUpdateWait is how long a remote is waited for to take the ask:
@@ -117,7 +121,7 @@ func RemoteUpdateOf(id string, now time.Time) (RemoteUpdate, bool) {
 	switch {
 	case !ok, a.out.State == "current", a.out.State == "unknown":
 		return RemoteUpdate{}, false
-	case a.out.State == "updating" && now.Sub(a.at) > remoteUpdateShown:
+	case (a.out.State == "updating" || a.out.State == "pushed") && now.Sub(a.at) > remoteUpdateShown:
 		return RemoteUpdate{}, false
 	}
 	return a.out, true

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // A web page the user listed in Settings (#1051, SkyAerope: a preflight
@@ -250,6 +251,8 @@ func TestForeignPagesRefused(t *testing.T) {
 		{"POST", provider.RemoteRefreshPath, ""},
 		{"POST", provider.RemoteCodexResetPath + "?user=me@example.com", ""},
 		{"POST", provider.RemoteUpdatePath + "?version=v0.1.9999", ""},
+		{"GET", update.PushPath, ""},
+		{"POST", update.PushPath + "?check=1", `{"version":"0.1.9999"}`},
 		{"GET", "/v1/magpie/quotas", ""},
 		{"GET", "/v1/models", ""},
 		{"OPTIONS", "/v1/chat/completions", ""},

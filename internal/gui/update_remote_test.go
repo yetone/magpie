@@ -115,6 +115,7 @@ func TestRemoteUpdateNote(t *testing.T) {
 		{provider.RemoteUpdate{State: "unsupported", Why: "container", Version: "0.1.4479"}, "can't update itself", "docker pull {image}"},
 		{provider.RemoteUpdate{State: "unsupported", Why: "package", Manager: "Homebrew", Command: "brew upgrade magpie"}, "can't update itself", "{cmd}"},
 		{provider.RemoteUpdate{State: "unsupported", Why: "not-writable"}, "can't update itself", "update it there"},
+		{provider.RemoteUpdate{State: "pushed", Version: "v0.1.200"}, "updating to {v}", "pushed from here"},
 		{provider.RemoteUpdate{State: "off"}, "automatic updates off", "turned off"},
 		{provider.RemoteUpdate{State: "old"}, "update it there", "too old"},
 		{provider.RemoteUpdate{State: "refused"}, "update it there", "full access"},

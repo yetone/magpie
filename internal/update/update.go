@@ -1418,6 +1418,10 @@ func download(ctx context.Context, a Asset, path string) error {
 	if a.SHA256 == "" {
 		return errors.New("the release lists no checksum for " + filepath.Base(path))
 	}
+	// a file another magpie pushed to this one (push.go), and nothing else
+	if p, ok := ctx.Value(pushedKey{}).(pushedFile); ok {
+		return takePushed(ctx, p, a, path)
+	}
 	// the attestation of the signed checksum, before the bytes are fetched
 	if err := attestedFile(ctx, a, filepath.Base(path)); err != nil {
 		return err

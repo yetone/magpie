@@ -1798,6 +1798,27 @@ Codex reset and expects the updater never called;
 `TestRemoteMagpieAskedToFollow` runs `provider.UpdateRemotes` against a
 real gateway.
 
+`GET`/`POST /v1/magpie/update-push` (`pushInfo` and `takePush` in
+[`update_push.go`](../../internal/gateway/update_push.go), KaCli on
+Discord) take an update another magpie pushes here, for a computer whose
+own link to GitHub is poor. The admission is `remoteUpdate`'s
+(`pushAllowed`). GET answers the `version` this magpie runs and the
+release file it installs from (`asset`, `state` ready), or why it takes
+none (`unsupported` with `why`, from `SetPusher`'s `Pusher`; none set is
+`source`). `POST ?check=1` with a `update.PushMeta` (version, asset, the
+signed checksum list, its signature and attestation bundles) answers
+ready or 422 with the reason; `POST` without it reads a multipart body,
+`release` then `file`, refuses the release (422) before reading a byte of
+the file, hashes the file against the signed checksum as it comes
+(`update.ReceivePushed`), and hands it to `Pusher.TakePush`, which puts
+it in through `download` reading only that file. A copy that can't take
+one answers 409 with its `provider.RemoteUpdate`. Nothing about the
+sender is trusted: `update.PushedRelease` needs the ed25519 signature
+over the list with the built-in key, `MAGPIE_UPDATE_FEED` or not.
+`TestPushNeedsAFullKey` sends all three requests from every refused
+caller and expects the pusher never called, and a release signed by
+another key refused for its signature with the owner's key.
+
 A remote provider serves the conversation, token-counting, System One,
 embeddings, rerank, Decisions, speech-to-text, image generation/edit and video
 creation/status/content APIs. Gemini clients enter through the local Gemini adapter and follow the
@@ -2749,6 +2770,7 @@ told its own calls and limit alone:
 | `POST`/`GET /v1/magpie/keys`, `DELETE /v1/magpie/keys/{id}` | short-lived keys, above |
 | `POST /v1/magpie/keys/oidc` | an OIDC token traded for a short-lived key, above |
 | `GET /v1/magpie/update/{sum}` | a release's file this magpie has, by its SHA-256, for a magpie that uses it as a Remote magpie and asks here before downloading its update (`update_files.go`, `update.Offered`: the staged update, on macOS the app's zip kept until install, and on Windows and Linux the program it runs; 404 for anything else). The asker holds the bytes to the release's signed checksum (`internal/update/upstream.go`), so nothing here is trusted. `TestUpdateFileOnlyOwnAndWithAKey`, `TestUpdateFromUpstreamTamperedRefused` |
+| `GET`/`POST /v1/magpie/update-push[?check=1]` | an update another magpie pushes here: what this magpie installs from, the release checked, then its file put in (`update_push.go`, above); the owner's, as `/v1/magpie/update` is. `TestPushNeedsAFullKey` |
 | `/v1/magpie/admin/…` | the management API: the app's provider, account, gateway-key, account-group and routing-group handlers for a key with `Key.Admin`, below |
 
 ### The management API
