@@ -8,7 +8,8 @@
 // between the tray's least and most (220 to 560), as panelFrame does, so an
 // opened row holds the panel at its tallest as on the reporter's screen.
 // Each case: open and close one row; open one, then another, then close it;
-// open and close within a beat, before the first move has settled. With and
+// open and close within a beat, before the first move has settled. Under
+// reduced motion a row opens at once too, as it closes. With and
 // without reduced motion, en zh zh-TW ja de, Chromium and WebKit;
 // MAGPIE_ASSETS selects older assets to see it fail, BROWSER, LANGS and
 // MOTION narrow a run.
@@ -103,6 +104,12 @@ for (const engine of engines) {
 
         // Codex opened, held at the panel's tallest, and closed
         await row("codex").locator(".who").click();
+        if (motion === "reduce") {
+          // under reduced motion the row opens at once, as it closes and as
+          // the panel's edge moves (calm), not over 320ms
+          const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.(".ag-open")).length);
+          assert.equal(moving, 0, "the row's box moved opening under reduced motion");
+        }
         const opened = await settled(page, s.fits);
         assert(opened > before, say("opening Codex's row didn't grow the panel"));
         await row("codex").locator(".who").click();

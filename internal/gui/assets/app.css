@@ -2480,7 +2480,7 @@ body.panel .ag-open .field.open { box-shadow: inset 0 0 0 1px var(--accent); }
 .eslide.drag .knob { transform: scale(.94); }
 .eslide.drag .knob, .eslide.drag .fill { transition-duration: .14s; }
 .eslide:focus-visible .knob { box-shadow: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 3px rgba(0, 0, 0, .22), 0 0 0 3px var(--accent-soft); }
-@media (prefers-reduced-motion: reduce) { .eslide .knob, .eslide .fill, .ag-open, .ag-body { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .eslide .knob, .eslide .fill, .ag-open, .ag-body, .row.agent.open .ag-open, .row.agent.open .ag-body { transition: none; } }
 .ag-open .effort-head { margin-bottom: 4px; }
 .ag-open .effort-head span { font-size: 11px; color: var(--faint); }
 .ag-open .extras-cell { display: flex; justify-content: flex-start; gap: 6px; }
