@@ -3,7 +3,10 @@ package agent
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
@@ -32,10 +35,10 @@ const codexScopeKey = "codex.scope"
 const codexProfileFile = magpieID + ".config.toml"
 
 // codexProviderTable is magpie's [model_providers.magpie], with token as
-// the bearer key.
-func codexProviderTable(v1, token string) []edit.KV {
+// the bearer key and name as the name it shows.
+func codexProviderTable(v1, token, name string) []edit.KV {
 	return []edit.KV{
-		{Path: "name", Value: "magpie"},
+		{Path: "name", Value: name},
 		{Path: "base_url", Value: v1},
 		{Path: "wire_api", Value: "responses"},
 		{Path: "experimental_bearer_token", Value: token},
@@ -53,6 +56,52 @@ func codexProviderTable(v1, token string) []edit.KV {
 		// every model switch failed (wztlink1013 on Discord).
 		{Path: "http_headers", Value: edit.Inline{{Path: "x-openai-actor-authorization", Value: "magpie"}}},
 	}
+}
+
+// codexProviderName is the name of magpie's provider table in path. The
+// Codex app shows a provider's name as the account in its profile menu
+// when no ChatGPT account is signed in, and showed every magpie user as
+// "magpie" (YUZZ on Discord). So it is this computer's user's name, and a
+// name the user gave the table themselves is kept: it was written over
+// with "magpie" on every switch. Only the provider's id ("magpie") is
+// what Codex, its threads and magpie key on; nothing compares the name.
+func codexProviderName(path, table string) string {
+	if t, err := edit.GetTOMLTable(path, table); err == nil {
+		if n := t["name"]; strings.TrimSpace(n) != "" && n != magpieID {
+			return n
+		}
+	}
+	return osUserName()
+}
+
+// osUserName is the name of the user this runs as: their full name, else
+// the login name (without a Windows domain), else "magpie".
+var osUserName = func() string {
+	u, err := user.Current()
+	if err != nil {
+		return magpieID
+	}
+	return userNameOf(u.Name, u.Username, runtime.GOOS)
+}
+
+// userNameOf is the name to show for a user with this full name (GECOS
+// on Linux: "Full Name,room,phone,…") and login name.
+func userNameOf(full, login, goos string) string {
+	if goos != "windows" {
+		full, _, _ = strings.Cut(full, ",")
+	}
+	if n := strings.TrimSpace(full); n != "" {
+		return n
+	}
+	if goos == "windows" {
+		if i := strings.LastIndexByte(login, '\\'); i >= 0 {
+			login = login[i+1:]
+		}
+	}
+	if n := strings.TrimSpace(login); n != "" {
+		return n
+	}
+	return magpieID
 }
 
 // codexKeptToken is table's bearer token in path when it is one the gateway
@@ -176,7 +225,7 @@ func codexProfileIn(at place) *Agent {
 	wired := func() bool { return get("model_provider") == magpieID && isMagpie(get("model")) }
 	// put writes the profile as it should be, touching nothing else
 	put := func(model string) error {
-		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()))...); err != nil {
+		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()), codexProviderName(path, table))...); err != nil {
 			return err
 		}
 		if err := writeOwnList(catalogPath, ownList()); err != nil {
