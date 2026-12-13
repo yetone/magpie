@@ -3930,6 +3930,13 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    looks for them hidden (niuniu_8964 on X), not on hover alone */
 .model-account-menu .pm-head { display: flex; align-items: center; gap: 6px; }
 .model-account-menu .pm-head > .acct-eye { margin: -2px -4px -2px auto; opacity: 1; }
+/* each account's answer to a model's test (accttests.js), its dot as a chip's */
+.acct-tests .pm-note { display: flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.acct-tests .pm-note .tdot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+.acct-tests .pm-note .tdot.ok { background: var(--green); }
+.acct-tests .pm-note .tdot.queued { background: var(--amber); }
+.acct-tests .pm-note .tdot.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
+.acct-tests .pm-note .tdot.wait { animation: tdot 1s ease-in-out infinite alternate; }
 .proto-menu .pm-item { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 8px 7px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: default; outline: none; }
 .proto-menu .pm-item:hover, .proto-menu .pm-item:focus { background: var(--pill); }
 /* a font typed in a browser tab that it can't draw (webfonts.js) */

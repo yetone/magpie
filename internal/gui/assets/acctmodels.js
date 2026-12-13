@@ -2,6 +2,7 @@
 // the models it may serve, ticked for those it serves, and Save, Select
 // all available, All models and Cancel. app.js's accountModels draws the
 // pill and loads this when a pill is opened; it weighs nothing on the core.
+// A chip's right-click tests its model on this account (accttests.js).
 //
 // acctModelsBox fills box, the picker of p's account or key ref (isKey),
 // named name, whose saved list is own.
@@ -30,10 +31,26 @@ window.acctModelsBox = function (box, p, ref, isKey, name, own) {
       if (tell) c.append(tell);
       if (m?.name && m.name !== id) c.title = id;
       c.onclick = () => { acctModels.chosen = on ? acctModels.chosen.filter((x) => x !== id) : [...acctModels.chosen, id]; draw(); };
+      // its right-click tests the model on this account, or on every
+      // account (accttests.js; CNYellowMaster on X)
+      window.acctChipDot?.(c, p, ref, id);
+      c.oncontextmenu = (e) => chipMenu(e, c, id);
       chips.append(c);
     }
     if (!ids.length) chips.append(el("span", "hint", t("Pick the provider's models first.")));
     save.disabled = !acctModels.chosen.length;
+  };
+  const noTest = modelTestWhy(p);
+  const chipMenu = (e, c, id) => {
+    e.preventDefault();
+    const again = agentMenu?.anchor === c || protoMenu?.anchor === c;
+    closeAgentMenu();
+    closeProtoMenu();
+    if (again) return;
+    const tests = (f) => () => modDraw("testEveryAccount", () => import("./accttests.js"), f, statusErr);
+    openRowMenu(c, [{ name: "Test this model", icon: PLAY_ICON, off: !!noTest, why: noTest, tip: name, run: tests(() => testOnAccount(p, id, ref, name, draw)) },
+      ...p.testPicks ? [{ name: "Test on every account", icon: PLAY_ICON, off: !!noTest, why: noTest, tip: t("One small request to each account, three at a time, to find the ones that don't answer"), run: tests(() => testEveryAccount(p, id, c, draw)) }] : []],
+    { x: e.clientX, y: e.clientY });
   };
   draw();
   save.onclick = () => { save.classList.add("busy"); post(acctModels.chosen, t("{who} serves only {models}", { who: name, models: acctModels.chosen.join(", ") })); };
