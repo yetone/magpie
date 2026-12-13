@@ -601,11 +601,17 @@ func codexBodyOf(m map[string]any) []byte {
 	}
 
 	// reasoning, and its encrypted content to carry across turns, unless
-	// it is turned off; "ultra" is Codex CLI's name for sending "max"
+	// it is turned off; "ultra" is Codex CLI's name for sending "max",
+	// and "persistent" its name for the backend's "disabled"
+	// (persistent.go), which an agent other than Codex sends as it reads
+	// the level in the account's list
 	reasoning, _ := m["reasoning"].(map[string]any)
 	effort, _ := reasoning["effort"].(string)
-	if effort == "ultra" {
+	switch effort {
+	case "ultra":
 		reasoning["effort"] = "max"
+	case "persistent":
+		reasoning["effort"] = "disabled"
 	}
 	if effort == "none" {
 		delete(m, "include")

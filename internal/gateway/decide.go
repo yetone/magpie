@@ -1031,6 +1031,11 @@ func sentEffort(proto provider.Protocol, body []byte, p provider.Provider, model
 	if e == "" {
 		return ""
 	}
+	if proto == provider.Responses && responsesEffort(e) == "persistent" {
+		// Codex's persistent by the API's word for it, as the account's
+		// list names it (takesEffort) and the log shows it
+		e = "persistent"
+	}
 	return fitFor(p, model, e)
 }
 
@@ -1051,11 +1056,28 @@ func sentEffortIf(p provider.Provider, model string, proto provider.Protocol, bo
 // A model whose levels just aren't known is asked as the agent asked.
 func fitFor(p provider.Provider, model, want string) string {
 	levels := p.Efforts(model)
+	if want == "persistent" && (p.HasPersistent(model) || len(levels) == 0 && provider.OffersPersistent(model)) {
+		// GPT-6.3 Astra where it has it, or at a vendor whose levels
+		// aren't known, asked as the agent asked, as any level is there
+		// (persistentOn)
+		return want
+	}
 	e := fitEffort(want, levels)
 	if len(levels) == 0 && slices.Index(effortRank, e) > slices.Index(effortRank, "high") && p.Levelless(model) {
 		return "high"
 	}
 	return e
+}
+
+// persistentOn is the effort a request fitted to persistent goes to model
+// at, at p, on proto: the Responses API's "disabled", and on an API that
+// has no way to say it (Chat Completions, Anthropic's Messages, Gemini's),
+// the model's strongest level, max or the nearest below (fitFor).
+func persistentOn(p provider.Provider, model string, proto provider.Protocol) string {
+	if proto == provider.Responses {
+		return "disabled"
+	}
+	return fitFor(p, model, "max")
 }
 
 // fitLevel is the level of the model's own nearest the one picked for it

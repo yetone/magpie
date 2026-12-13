@@ -144,11 +144,12 @@ func TestCodexAstraNonStreamedAsSent(t *testing.T) {
 		t.Errorf("web_search: %d %s\nsent %s", code, out, sent)
 	}
 
-	// 4. the tier and persistent are sent, and the reply says them
+	// 4. the tier and persistent are sent, and the reply says them:
+	// persistent as Codex sends it, "disabled" (TestPersistentReachesTheResponsesAPI)
 	code, out, sent = one("tier", `{"model":"codex/gpt-6.3-astra","input":"Keep going","service_tier":"priority","reasoning":{"effort":"persistent"}}`)
 	reply.ServiceTier, reply.Reasoning.Effort = "", ""
 	json.Unmarshal([]byte(out), &reply)
-	if code != 200 || !strings.Contains(sent, `"service_tier":"priority"`) || !strings.Contains(sent, `"effort":"persistent"`) || reply.ServiceTier != "priority" || reply.Reasoning.Effort != "persistent" {
+	if code != 200 || !strings.Contains(sent, `"service_tier":"priority"`) || !strings.Contains(sent, `"effort":"disabled"`) || reply.ServiceTier != "priority" || reply.Reasoning.Effort != "disabled" {
 		t.Errorf("tier: %d %s\nsent %s", code, out, sent)
 	}
 }

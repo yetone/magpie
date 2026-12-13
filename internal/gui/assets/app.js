@@ -5141,8 +5141,9 @@ function effortName(option) {
 }
 
 // The thinking levels agents name, lowest first; off and none are no
-// thinking at all.
-const EFFORT_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+// thinking at all. Codex's persistent (GPT-6.3 Astra's) works on one task
+// for longer than max, so it comes last.
+const EFFORT_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"];
 
 // levelOrder: options with the levels among them lowest first, each other
 // option (Default, auto, one magpie doesn't know) where it was

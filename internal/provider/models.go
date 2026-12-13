@@ -4714,6 +4714,12 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 		e.Efforts = withUltra(m.ID, e.Efforts)
 		e.AgentsV2 = slices.Contains(e.Efforts, "ultra")
 	}
+	// Codex's Persistent on GPT-6.3 Astra at OpenAI's own API, which a
+	// ChatGPT account's list says already (persistent.go); the id is read
+	// first, so every other model skips the provider's host
+	if len(override) == 0 && OffersPersistent(m.ID) && p.TakesPersistent() {
+		e.Efforts = withPersistent(m.ID, e.Efforts)
+	}
 	// one the user said takes no reasoning ask offers none and is sent
 	// none (SetModelReasonless), whatever its list says
 	if s.ModelReasonless[e.ID] {

@@ -650,7 +650,18 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 		e.MultiAgent = "v2"
 	}
 	for _, ef := range levels {
-		e.Efforts = append(e.Efforts, level{Effort: ef})
+		l := level{Effort: ef}
+		if ef == "persistent" {
+			// Codex's Persistent (provider.OffersPersistent), said as
+			// Codex's own entry says it, with the clock it gives the
+			// model there to keep to its deadline by
+			// (experimental_supported_tools)
+			l.Description = persistentDescription
+			if !slices.Contains(e.Tools, "clock") {
+				e.Tools = append(e.Tools, "clock")
+			}
+		}
+		e.Efforts = append(e.Efforts, l)
 	}
 	e.AgentsEffort = agentsEffort(own, m)
 	if len(m.Efforts) > 0 {
@@ -1751,6 +1762,10 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 // effortLabels are the reasoning efforts' display names, as the pickers say
 // them (T3 Code's labels, internal/agent/t3code.go).
 var effortLabels = map[string]string{"none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
+
+// persistentDescription is Codex's own description of its Persistent
+// (models-manager/models.json, gpt-6.3-astra).
+const persistentDescription = "Keep working on long-running tasks"
 
 // effortLabel is the display name of an effort, the effort itself when it
 // has none.

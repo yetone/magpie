@@ -12,6 +12,7 @@ package gateway
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -59,7 +60,14 @@ func (s *Server) effortClamp(p provider.Provider, model, sent string, status int
 		return "", false
 	}
 	s.noteEffortsTaken(p, model, takes)
-	e := fitEffort(sent, takes)
+	// "disabled" turned away is Codex's persistent (responsesEffort), which
+	// such a vendor is asked at the strongest it lists, and from then on
+	// (fitTaken): no level it names is ever persistent
+	want := sent
+	if strings.EqualFold(sent, "disabled") {
+		want = "persistent"
+	}
+	e := fitEffort(want, takes)
 	if e == sent || e == "" {
 		return "", false
 	}

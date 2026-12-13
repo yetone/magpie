@@ -1321,6 +1321,8 @@ func effortOf(s string) string {
 		return strings.ToLower(s)
 	case "ultra": // Codex's max, with its own agents to hand work to
 		return "max"
+	case "persistent": // Codex's, for a day's work on one task (fitEffort)
+		return "persistent"
 	}
 	// a vendor's own word for a level (Trae's light, extra_high), which
 	// an agent sends for a model listing it; fitted back to the model's
@@ -1357,12 +1359,35 @@ func ByStrength(efforts []string) []string {
 // Codex's ultra is no API's level, whatever a list says (ChatGPT's lists
 // it for Codex's picker; magpie offers it on Copilot's gpt-6.1-sol, #656):
 // it is sent as max, or the nearest the model has below it.
+//
+// Codex's persistent (GPT-6.3 Astra's, provider.OffersPersistent) stays
+// where the model lists it, and is sent as max, as ultra is, to one that
+// doesn't or whose levels aren't known: the strongest it has, not the
+// model's default.
 func fitEffort(want string, levels []string) string {
+	if want == "persistent" {
+		if slices.Contains(levels, want) {
+			return want
+		}
+		want = "max"
+	}
 	if want == "ultra" {
 		want = "max"
 		levels = slices.DeleteFunc(slices.Clone(levels), func(l string) bool { return l == "ultra" })
 	}
 	return catalog.NearestEffort(want, levels)
+}
+
+// responsesEffort is the level a Responses request's reasoning.effort
+// asks: "disabled" is the Responses API's word for Codex's persistent,
+// which Codex sends for it (codex-rs openai_models/reasoning_effort.rs),
+// and nothing else in that API. A Chat or Anthropic "disabled" stays no
+// level, as before.
+func responsesEffort(s string) string {
+	if strings.EqualFold(strings.TrimSpace(s), "disabled") {
+		return "persistent"
+	}
+	return effortOf(s)
 }
 
 // budgetOf is the Anthropic thinking budget for an effort level.
@@ -1374,7 +1399,7 @@ func budgetOf(effort string) int {
 		return 10000
 	case "high":
 		return 24000
-	case "xhigh", "max":
+	case "xhigh", "max", "persistent":
 		return 32000
 	}
 	return 10000
