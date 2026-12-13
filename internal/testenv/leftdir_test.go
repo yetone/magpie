@@ -82,7 +82,10 @@ func TestTempDirNamesALateWriter(t *testing.T) {
 		}
 		t.Logf("red on try %d", try+1)
 		got := strings.Join(busy.errs, "\n")
-		for _, want := range []string{"left in it:", "magpie/late-", "written ", "testenv.lateWriter"} {
+		// the folder the writer writes into, not one of its files: the
+		// listing can come after RemoveAll took the late-N files out and
+		// before the next is written, and see only magpie/ (#10043)
+		for _, want := range []string{"left in it:", "  magpie/", "written ", "testenv.lateWriter"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("the red lacks %q:\n%s", want, got)
 			}
