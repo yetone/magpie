@@ -463,6 +463,7 @@ var notYet = map[string]string{
 	"POST /api/library/bili/settings":            L,  // library.go
 	"POST /api/library/bili/update":              L,  // library.go
 	"POST /api/library/ctxmode":                  L,  // library.go
+	"POST /api/library/ctxmode/update":           L,  // library.go
 	"POST /api/library/market/about":             L,  // library.go
 	"POST /api/library/check/market":             L,  // library.go: a market skill's check before it is added
 	"GET /api/library/check/servers":             L,  // library.go: the MCP server check's findings; no command yet

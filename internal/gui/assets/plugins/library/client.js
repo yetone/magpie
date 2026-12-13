@@ -2604,6 +2604,7 @@ magpie.plugin("library", (ctx) => {
   // agent's files at once (ctxmode.go).
   let cmode = null;            // /api/library/ctxmode
   const ctxBusy = new Set(); // agents being switched
+  const ctxUpdating = new Set(); // agents whose context-mode is being updated
   let ctxLoading = false;
   async function loadCtx() {
     if (ctxLoading) return;
@@ -2685,9 +2686,23 @@ magpie.plugin("library", (ctx) => {
           ? tag(t("{saved} tokens kept out", { saved: tokens(Math.round(use.saved / 4)) }), "lib-ctx-use", t("{n} of {agent}'s tool calls went through context-mode, most recently {when}", { n: use.calls.toLocaleString(intlLang()), agent: a.name, when: new Date(use.last).toLocaleString(intlLang()) }))
           : tag(t("Not used yet"), "lib-ctx-use", t("context-mode has no call of {agent}'s yet: restart it after switching it on", { agent: a.name })));
       }
+      // a newer context-mode than the agent's: updated with the agent's
+      // own command (ctxmode_update.go); one whose version magpie can't
+      // read (ZCode's, OpenCode's) always offers it
+      if (a.on && !a.err) {
+        const busy = ctxUpdating.has(a.id);
+        const behind = a.version && cmode.latest && vNewer(cmode.latest, a.version);
+        if (behind && !busy) row.append(tag(t("v{v} is out", { v: cmode.latest }), "lib-new", t("context-mode {v} is the latest release; {agent} has {have}", { v: cmode.latest, agent: a.name, have: a.version })));
+        if (busy || behind || !a.version) {
+          const ub = button(busy ? t("Upgrading…") : t("Upgrade"), "action lib-ctx-update", () => updateCtx(a));
+          ub.title = t("Update context-mode with {agent}'s own command", { agent: a.name });
+          ub.disabled = busy || ctxBusy.has(a.id) || !cmode.nodeOK;
+          row.append(ub);
+        }
+      }
       const sw = toggle(a.on, t("{agent} keeps tool output aside with context-mode", { agent: a.name }), (v) => setCtx(a, v));
       // switching on needs the Node.js context-mode runs on; off never does
-      if (ctxBusy.has(a.id) || a.err || (!a.on && !cmode.nodeOK)) sw.disabled = true;
+      if (ctxBusy.has(a.id) || ctxUpdating.has(a.id) || a.err || (!a.on && !cmode.nodeOK)) sw.disabled = true;
       row.append(sw);
       list.append(row);
     }
@@ -2707,6 +2722,25 @@ magpie.plugin("library", (ctx) => {
       status(e.message, "err", 8000);
     }
     ctxBusy.delete(a.id);
+    render();
+  }
+  // updateCtx updates an agent's context-mode with its own update command.
+  // Codex asks to trust a plugin's hooks again once they change, and runs
+  // none of them until then (context-mode's docs/install/codex.md).
+  async function updateCtx(a) {
+    ctxUpdating.add(a.id);
+    render();
+    const was = a.version;
+    try {
+      cmode = await api("library/ctxmode/update", { agent: a.id });
+      const now = cmode.agents.find((x) => x.id === a.id)?.version;
+      if (was && now && !vNewer(now, was)) status(t("{agent}'s update ran, and context-mode is still v{v}", { agent: a.name, v: now }), "warn", 10000);
+      else if (a.id.split("#")[0] === "codex") status(t("context-mode is updated for {agent} — restart it, then trust its new hooks: “Trust all and continue”, or /hooks", { agent: a.name }), "ok", 12000);
+      else status(t("context-mode is updated for {agent} — restart it to use it", { agent: a.name }), "ok", 6000);
+    } catch (e) {
+      status(e.message, "err", 10000);
+    }
+    ctxUpdating.delete(a.id);
     render();
   }
 

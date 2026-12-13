@@ -842,7 +842,31 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 	// context-mode: which agents have it, and switching one on or off with
 	// that agent's own install and uninstall
 	mux.HandleFunc("GET /api/library/ctxmode", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, library.ReadCtxMode())
+		v := library.ReadCtxMode()
+		// npm's latest context-mode, as billion-context's below: drawn
+		// without it when the registry doesn't answer in time
+		checked := make(chan *library.CtxModeView, 1)
+		go func() { c := *v; c.CheckLatest(); checked <- &c }()
+		select {
+		case v = <-checked:
+		case <-time.After(3 * time.Second):
+		}
+		writeJSON(rw, v)
+	})
+	// updating context-mode for one agent that has it, with that agent's
+	// own update command
+	mux.HandleFunc("POST /api/library/ctxmode/update", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Agent string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		v, err := library.UpdateCtxMode(in.Agent)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, v)
 	})
 	mux.HandleFunc("POST /api/library/ctxmode", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {

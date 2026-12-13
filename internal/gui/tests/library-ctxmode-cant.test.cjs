@@ -25,7 +25,7 @@ const view = (on) => ({
   node: "24.16.0", nodeMin: "24.15.0", nodeOK: true, url: "https://github.com/mksglu/context-mode",
   stats: { calls: 0, produced: 0, returned: 0, saved: 0, projects: 0 },
   agents: [
-    { id: "claude", name: "Claude Code", icon: "", on, get: !on },
+    { id: "claude", name: "Claude Code", icon: "", on, get: !on, version: on ? "2.2.17" : undefined },
     { id: "claude@wsl:Ubuntu", name: "Claude Code", icon: "", on: false, wsl: "Ubuntu" },
     { id: "zcode", name: "ZCode", icon: "", on: false, noCLI: true },
   ],
