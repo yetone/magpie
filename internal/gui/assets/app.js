@@ -13825,6 +13825,8 @@ function renderAccounts(a, p) {
     // tells none, its Codex twin's reading does (tmr11235 on X)
     const until = l.until || !l.lapsed && quota?.[l.user]?.until;
     if (until) aq.append(Object.assign(planSpan({ until }), { className: "aq-until" }));
+    // a Claude sign-in about to end, or ended, while not signed out yet
+    if (l.signInEnds && !l.lapsed) aq.append(signInEndSpan(l.signInEnds, "aq-until"));
     // Check in now (xwoffice_91592)
     const ci = !l.lapsed && quota?.[l.user];
     if (ci?.checkinKey && checkinDue(ci)) {
@@ -16407,6 +16409,7 @@ function renderQuotas(lazy) {
         const auto = brief && several && autoResetBrief(sub);
         if (auto) who.append(auto);
         if (sub.plan || sub.until) who.append(planSpan(sub));
+        if (sub.signInEnds && !sub.error) who.append(signInEndSpan(sub.signInEnds));
         if (every) who.append(every);
         if (several) who.append(usageAcctFold(sub, !brief));
         box.append(who);
@@ -17289,6 +17292,19 @@ function planSpan(q) {
   return s;
 }
 
+// signInEndText: when a Claude account's sign-in ends, which no refresh
+// moves (DIYgod on X: two idle accounts ended with nothing said). magpie
+// sends the date only within a week of it, or once past it.
+function signInEndText(at) {
+  const left = new Date(at) - Date.now(), n = Math.max(1, Math.ceil(left / 864e5));
+  return left <= 0 ? t("Sign-in ran out") : n === 1 ? t("Sign-in ends in 1 day") : t("Sign-in ends in {n} days", { n });
+}
+function signInEndSpan(at, cls = "") {
+  const s = el("span", "signin-ends" + (cls && " " + cls), signInEndText(at));
+  s.title = new Date(at).toLocaleString(intlLang());
+  return s;
+}
+
 // panelArranging: the Allowances tab lists its subscriptions to hide and
 // move (panelArrange); panelPeek: the card a menu bar cell asked for, shown
 // though the tab hides it, until the panel is put away or the tab left.
@@ -17954,7 +17970,7 @@ function panelQuotaCard(q, first = false) {
   who.append(user);
   if ((q.user || q.alias) && window.hideAccounts) who.append(hideAccounts.eye(q.user || q.alias, q.provider));
   card.append(who);
-  card.title = [q.name, quotaShown(q).own && quotaShown(q).text, planName(q.plan), q.until ? planTerm(q) : "", q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
+  card.title = [q.name, quotaShown(q).own && quotaShown(q).text, planName(q.plan), q.until ? planTerm(q) : "", q.signInEnds && !q.error && signInEndText(q.signInEnds), q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
   if (q.error) {
     card.classList.add("err");
     const l = pqLine(quotaError(q.error, q), q, " err", q.error);

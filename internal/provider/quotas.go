@@ -20,7 +20,7 @@ import (
 // (KeptOnly), gives what was read last instead (quota_clock.go).
 func Quotas(ctx context.Context) []SubscriptionQuota {
 	subs, plans, balances := quotas(timedRead(ctx, time.Now()))
-	return cardsServed(subs, plans, balances, LastServed())
+	return withSignInEnds(cardsServed(subs, plans, balances, LastServed()), time.Now())
 }
 
 // InProviderOrder is qs in the order the user put the providers in on the
@@ -112,6 +112,9 @@ type Quota struct {
 	// "auto", over when "off", either when "".
 	Until *time.Time `json:"until,omitempty"`
 	Renew string     `json:"renew,omitempty"`
+	// SignInEnds is SubscriptionQuota's: when a Claude account's sign-in
+	// ends, set only within a week of it or past it.
+	SignInEnds *time.Time `json:"signInEnds,omitempty"`
 	// Resets are a Codex account's rate-limit resets, when it holds any.
 	Resets *ResetCredits `json:"resets,omitempty"`
 	// ResetsUsed are the Codex account's resets magpie spent, newest
@@ -221,7 +224,7 @@ var ReckonHolds func(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota
 // QuotaReport is Quotas as Quota, the reset times made absolute from now.
 func QuotaReport(ctx context.Context, now time.Time) []Quota {
 	subs, plans, balances := quotas(ctx)
-	return withServed(quotaReport(subs, plans, balances, now), LastServed())
+	return withServed(quotaReport(withSignInEnds(subs, now), plans, balances, now), LastServed())
 }
 
 // KeptQuotaReport is QuotaReport from what was last read (CachedCards),
@@ -273,7 +276,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			r := Quota{Provider: q.Provider, Name: q.Name, Kind: g.kind, Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
-				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, Error: q.Error, Until: q.Until, Renew: q.Renew, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
+				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {

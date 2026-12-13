@@ -287,7 +287,11 @@ type SubscriptionQuota struct {
 	// doesn't say which).
 	Until *time.Time `json:"until,omitempty"`
 	Renew string     `json:"renew,omitempty"`
-	Error string     `json:"error,omitempty"`
+	// SignInEnds is, on a Claude account's card, when its sign-in ends,
+	// set within claudeEndsWithin of it or past it (withSignInEnds), and
+	// told a magpie reading this one's cards; nil otherwise. Never cached.
+	SignInEnds *time.Time `json:"signInEnds,omitempty"`
+	Error      string     `json:"error,omitempty"`
 	// PluginError is an Error a plugin's own usage read gave, in its own
 	// words: magpie has no reading of it to say better, so the GUI shows
 	// it on the card rather than only in a tooltip (aqiu817/magpie-sensenova#1).

@@ -892,6 +892,18 @@ func quotaTitle(q provider.Quota) string {
 	if s := provider.PlanTerm(q.Until, q.Renew); s != "" {
 		t += " · " + s
 	}
+	// a Claude account's sign-in that ends within a week, or has ended
+	// (DIYgod on X), as its row in the app says it
+	if q.SignInEnds != nil && q.Error == "" {
+		switch n := provider.SignInEndDays(*q.SignInEnds, time.Now()); n {
+		case 0:
+			t += " · sign-in ran out"
+		case 1:
+			t += " · sign-in ends in 1 day"
+		default:
+			t += " · sign-in ends in " + strconv.Itoa(n) + " days"
+		}
+	}
 	switch {
 	case q.Alias != "" && q.User != "":
 		t += " · " + q.Alias + " (" + q.User + ")"

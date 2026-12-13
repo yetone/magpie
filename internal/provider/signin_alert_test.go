@@ -63,9 +63,10 @@ func TestSignInAlertSkipsAccountsNotInUse(t *testing.T) {
 	}
 }
 
-// A Claude sign-in whose refresh token ends within three days is told of
-// once for that end, as Claude Code's own "Your login expires in N days"
-// is; one further off, or signed in anew, is not.
+// A Claude sign-in whose refresh token ends within seven days is told of
+// once for that end (DIYgod on X: Claude Code's own three days can come
+// after the end, which is up to three days before the date kept); one
+// further off, or signed in anew, is not.
 func TestSignInAlertClaudeEnding(t *testing.T) {
 	_, side := claudeAuthFixture(t, "")
 	now := time.Now()
@@ -81,11 +82,15 @@ func TestSignInAlertClaudeEnding(t *testing.T) {
 	if got := signInAlertsOf(t, path, now); len(got) != 0 {
 		t.Fatalf("told of a sign-in 20 days from its end: %+v", got)
 	}
-	ends := now.Add(2*24*time.Hour + time.Hour)
+	creds(now.Add(8 * 24 * time.Hour))
+	if got := signInAlertsOf(t, path, now); len(got) != 0 {
+		t.Fatalf("told of a sign-in 8 days from its end: %+v", got)
+	}
+	ends := now.Add(6*24*time.Hour + time.Hour)
 	creds(ends)
 	got := signInAlertsOf(t, path, now)
 	if len(got) != 1 || got[0].Kind != "ending" || got[0].User != side.User || got[0].EndsAt == nil || !got[0].EndsAt.Equal(time.UnixMilli(ends.UnixMilli())) {
-		t.Fatalf("alerts for a sign-in ending in 2 days: %+v", got)
+		t.Fatalf("alerts for a sign-in ending in 6 days: %+v", got)
 	}
 	if got := signInAlertsOf(t, path, now.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("told again of the same end: %+v", got)
@@ -116,6 +121,10 @@ func TestClaudeSignInEnds(t *testing.T) {
 	}
 	if _, ok := claudeSignInEnds(blob(map[string]any{"expiresAt": now.Add(10 * 24 * time.Hour).UnixMilli(), "refreshTokenExpiresAt": now.Add(time.Hour).UnixMilli()})); ok {
 		t.Fatal("an end read under an access token that outlasts it")
+	}
+	// the three days are Claude Code's, not the week magpie tells of
+	if _, ok := claudeSignInEnds(blob(map[string]any{"expiresAt": now.Add(5 * 24 * time.Hour).UnixMilli(), "refreshTokenExpiresAt": now.Add(time.Hour).UnixMilli()})); ok {
+		t.Fatal("an end read under an access token that outlasts it by more than three days")
 	}
 }
 

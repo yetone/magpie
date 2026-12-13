@@ -186,7 +186,7 @@ func CachedCards(now time.Time) []SubscriptionQuota {
 	plans, balances = withKeyNames(plans), withKeyNames(balances)
 	plans, balances = withKeyReadings(plans, ps, "plan"), withKeyReadings(balances, ps, "balance")
 	plans, subs = seatCards(plans, subs)
-	subs = WithImageLane(withAccountNames(subs), now)
+	subs = withSignInEnds(WithImageLane(withAccountNames(subs), now), now)
 	out := []SubscriptionQuota{}
 	for _, g := range []struct {
 		kind string

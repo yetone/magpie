@@ -153,7 +153,7 @@ behind the gateway, one is signed out now and then). `event` is
 `{provider, providerName, account, state, endsAt?}`: the provider's id and
 name, the account's label as the Providers page shows it (its email for most
 sign-ins), and `state` `signed-out`, or `ending` with `endsAt` (an ISO time)
-for a Claude sign-in within three days of its end. No token, credential mark
+for a Claude sign-in within seven days of its end. No token, credential mark
 or vendor text is sent. `ctx` has the package `options` and an `AbortSignal`;
 each hook gets its own timeout (`gatewayTimeoutMs`) within the chain's budget,
 and one that throws or times out is logged and holds up none after it.

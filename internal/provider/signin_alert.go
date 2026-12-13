@@ -23,6 +23,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -80,9 +81,20 @@ func (p Provider) SignInNeeded() bool {
 	return used
 }
 
-// claudeEndsWithin is how long before a Claude sign-in ends it is told of:
-// Claude Code's own warning's three days.
-const claudeEndsWithin = 3 * 24 * time.Hour
+// claudeEndsWithin is how long before a Claude sign-in ends it is told
+// of, in a notification and on the account's row and card (DIYgod on X:
+// two idle accounts on a remote magpie ended with nothing said). The end
+// is fixed at sign-in: no refresh or keep-alive moves it (the Agent SDK's
+// loginExpiresAt: "the end of the login's refresh chain as stored at
+// sign-in, which renewing the access token does not move"), and it can
+// come up to three days before the date kept, so Claude Code's own three
+// days could tell of it after it came.
+const claudeEndsWithin = 7 * 24 * time.Hour
+
+// claudeEndsSkew is Claude Code's own warning's three days (vb in its
+// Stn): a sign-in whose access token outlasts its refresh token's end by
+// more is one whose end is not that one.
+const claudeEndsSkew = 3 * 24 * time.Hour
 
 // claudeSignInEnds is when the Claude sign-in auth ends, as Claude Code
 // reads it: its refresh token's end, unless its access token outlasts that
@@ -93,10 +105,80 @@ func claudeSignInEnds(auth []byte) (at time.Time, ok bool) {
 	if !parsed || c.OAuth.RefreshToken == "" || c.OAuth.RefreshExpiresAt <= 0 {
 		return time.Time{}, false
 	}
-	if c.OAuth.ExpiresAt > c.OAuth.RefreshExpiresAt+claudeEndsWithin.Milliseconds() {
+	if c.OAuth.ExpiresAt > c.OAuth.RefreshExpiresAt+claudeEndsSkew.Milliseconds() {
 		return time.Time{}, false
 	}
 	return time.UnixMilli(c.OAuth.RefreshExpiresAt), true
+}
+
+// claudeEndShown is when the Claude sign-in auth ends, as its account's
+// row and card say it: within claudeEndsWithin of now, or past; nil
+// further off, and for a sign-in that says no end, which Claude Code
+// takes for none known and says nothing of either.
+func claudeEndShown(auth []byte, now time.Time) *time.Time {
+	at, ok := claudeSignInEnds(auth)
+	if !ok || at.Sub(now) > claudeEndsWithin {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+// claudeEndsShown is claudeEndShown of each saved Claude account still
+// signed in, by its user in lower case.
+func claudeEndsShown(now time.Time) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, l := range sharedLogins() {
+		if l.Agent != "claude" || claudeSignedOut(l) != "" {
+			continue
+		}
+		if at := claudeEndShown(l.Auth, now); at != nil {
+			out[strings.ToLower(l.User)] = *at
+		}
+	}
+	return out
+}
+
+// withSignInEnds is qs with SignInEnds set on the card of each Claude
+// account of this computer's whose sign-in ends soon or has ended
+// (claudeEndShown). A Remote magpie's cards keep what it told: the
+// account's end goes to the magpie reading its cards with them.
+func withSignInEnds(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota {
+	var ends map[string]time.Time
+	cloned := false
+	for i := range qs {
+		q := qs[i]
+		if q.From != "" || q.Provider != "claude" || q.User == "" {
+			continue
+		}
+		if ends == nil {
+			ends = claudeEndsShown(now)
+		}
+		at, ok := ends[strings.ToLower(q.User)]
+		if !ok && q.SignInEnds == nil {
+			continue
+		}
+		if !cloned {
+			// a cache's array is never written into
+			qs, cloned = slices.Clone(qs), true
+		}
+		qs[i].SignInEnds = nil
+		if ok {
+			qs[i].SignInEnds = &at
+		}
+	}
+	return qs
+}
+
+// SignInEndDays is the days left until a card's SignInEnds, counted up
+// as the app's card counts them (signInEndText): 1 for anything under a
+// day, 0 once it has passed.
+func SignInEndDays(at, now time.Time) int {
+	left := at.Sub(now)
+	if left <= 0 {
+		return 0
+	}
+	return int((left + 24*time.Hour - 1) / (24 * time.Hour))
 }
 
 // signInState is one account as the alerts see it.
