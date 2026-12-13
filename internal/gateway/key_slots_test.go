@@ -41,6 +41,9 @@ var keySlotFree = []string{
 	// Try now from a magpie window beside this one: a program on this
 	// computer alone, never with a gateway key (unrestAsked)
 	"POST " + UnrestPath,
+	// an MCP server reconnected from a magpie window beside this one: a
+	// program on this computer alone (mcpReconnectAsked)
+	"POST " + MCPReconnectPath,
 	// a reading's word told by a magpie beside this one, which lets a
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,

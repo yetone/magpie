@@ -39,6 +39,8 @@ var keySurfaceNeither = []string{
 	"GET /v1/magpie/omarchy", "OPTIONS /v1/magpie/omarchy",
 	// Try now from a magpie window beside this one (unrestAsked)
 	"POST " + UnrestPath,
+	// Reconnect from a magpie window beside this one (mcpReconnectAsked)
+	"POST " + MCPReconnectPath,
 	// a reading's word told by a magpie beside this one, which lets a
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,

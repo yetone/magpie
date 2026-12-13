@@ -1389,6 +1389,8 @@ func (s *Server) routes() *routeMux {
 	// a rest lifted from a magpie here that doesn't serve the gateway
 	// (unrest_owner.go)
 	mux.HandleFunc("POST "+UnrestPath, s.unrestAsked)
+	// and an MCP server the hub holds connected to anew (hub_reconnect.go)
+	mux.HandleFunc("POST "+MCPReconnectPath, s.mcpReconnectAsked)
 	// and a reading's word on an account, made there (told_owner.go)
 	mux.HandleFunc("GET "+ToldPath, s.toldAsked)
 	mux.HandleFunc("POST "+ToldPath, s.toldAsked)

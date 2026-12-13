@@ -56,6 +56,8 @@ var readOnlyRefused = []string{
 	"GET /v1/magpie/omarchy", "OPTIONS /v1/magpie/omarchy",
 	// a rest lifted, which spends the account's next request (unrestAsked)
 	"POST " + UnrestPath,
+	// an MCP server reconnected, which ends its calls under way
+	"POST " + MCPReconnectPath,
 	// a reading's word told by a magpie beside this one, which lets a
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,

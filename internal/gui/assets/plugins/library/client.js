@@ -121,6 +121,8 @@ magpie.plugin("library", (ctx) => {
     backup: "M3.2 8.3a4.8 4.8 0 1 0 1.4-3.4 M2.8 2.9v2.4h2.4 M8 5.6V8.3l1.9 1.2",
     power: "M8 2.5v5 M4.7 4.6a4.8 4.8 0 1 0 6.6 0",
     x: "M4.5 4.5l7 7 M11.5 4.5l-7 7",
+    // Reconnect: a server connected to anew
+    reconnect: "M12.6 8a4.6 4.6 0 1 1-1.35-3.25 M11.6 2.4v2.6H9",
   };
 
   const tilde = (p) => (lib?.home && p?.startsWith(lib.home) ? "~" + p.slice(lib.home.length) : p || "");
@@ -5289,6 +5291,17 @@ magpie.plugin("library", (ctx) => {
     if (s.name === "magpie-browser" && !s.agents?.length) row.append(browserAsk(row));
     row.onclick = (e) => { if (!(lib.servers.length > 1 && mcpAgents().length && modPick(e, "servers", s.name))) editServer(s); };
     row.title = t("Edit {name}", { name: s.name });
+    // a right-click reconnects it, whatever its status shows
+    row.oncontextmenu = (e) => {
+      if (e.target.closest("input, textarea, .lib-tools")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const again = agentMenu?.anchor === row;
+      closeAgentMenu();
+      closeProtoMenu();
+      if (again) return;
+      openRowMenu(row, [{ name: t("Reconnect server"), literal: true, icon: GLYPH.reconnect, tip: t("Connect to it anew and list its tools again. Agents get the new list without restarting magpie."), run: () => reconnectServer(s.name) }], { x: e.clientX, y: e.clientY });
+    };
     return row;
   }
 
@@ -5494,6 +5507,19 @@ magpie.plugin("library", (ctx) => {
     const s = lib.servers.find((x) => x.name === name), e = health.get(name);
     if (s && (!e || e.h)) checkHealth([s], true, look);
   }
+  // Reconnect: the server connected to anew where magpie holds it (the
+  // router, Codex's sessions), its tools listed again and given to the
+  // agents, then checked as a click checks it. Why its tools couldn't be
+  // listed there is said, beside what the check found.
+  function reconnectServer(name) {
+    const s = lib.servers.find((x) => x.name === name), e = health.get(name);
+    if (!s || (e && !e.h)) return;
+    checkHealth([s], true, false, false, () => api("library/mcp/reconnect", { name }).then((r) => {
+      if (r.error) status(r.error, "err");
+      else if (r.servers?.[name]?.state === "ok") status(t("{name} reconnected", { name }), "ok", 1500);
+      return r;
+    }));
+  }
   function healthEl(name) {
     const b = el("button", "lib-health");
     b.type = "button";
@@ -5548,7 +5574,12 @@ magpie.plugin("library", (ctx) => {
     const foot = el("div", "lib-toolfoot");
     const h = health.get(name).h;
     if (h.tools > list.length) foot.append(el("span", "note", t("{n} more not shown", { n: h.tools - list.length })));
-    foot.append(el("span", "grow"), button(t("Check again"), "", () => recheck(name)));
+    // Reconnect, not only a check: the router's own connection is made
+    // anew and its list given to the agents (zhao_jiaxi_3261 on X: a
+    // server's new tools reached them only on a restart)
+    const again = button(t("Reconnect server"), "", () => reconnectServer(name));
+    again.title = t("Connect to it anew and list its tools again. Agents get the new list without restarting magpie.");
+    foot.append(el("span", "grow"), again);
     parts.push(foot);
     box.replaceChildren(...parts);
   }
@@ -5603,7 +5634,7 @@ magpie.plugin("library", (ctx) => {
   }
   // quiet asks again about servers shown as not working, which keep what
   // they show until the answer comes, and are painted only if it differs
-  async function checkHealth(list, fresh, look, quiet) {
+  async function checkHealth(list, fresh, look, quiet, ask) {
     if (!list.length) return;
     const keys = new Map(list.map((s) => [s.name, healthKey(s)]));
     const was = new Map(), asked = Date.now();
@@ -5613,7 +5644,7 @@ magpie.plugin("library", (ctx) => {
       paintHealth(name);
     }
     let got = {}, failed = null;
-    try { got = (await api("library/mcp/check", { names: [...keys.keys()], fresh: !!fresh, look: !!look })).servers || {}; } catch (e) { failed = e.message; }
+    try { got = (await (ask ? ask() : api("library/mcp/check", { names: [...keys.keys()], fresh: !!fresh, look: !!look }))).servers || {}; } catch (e) { failed = e.message; }
     let signIns = false;
     for (const [name, key] of keys) {
       // a server changed while it was checked has been asked for again

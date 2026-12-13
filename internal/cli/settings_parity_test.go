@@ -476,6 +476,7 @@ var notYet = map[string]string{
 	"POST /api/library/mcp-signin/{id}/cancel":   L,  // library.go
 	"POST /api/library/mcp-signout":              L,  // library.go
 	"POST /api/library/mcp/check":                L,  // library.go
+	"POST /api/library/mcp/reconnect":            L,  // library.go: a server connected to anew, then checked; no command yet
 	"POST /api/library/mcp/config":               L,  // library.go
 	"POST /api/library/omp":                      L,  // library.go
 	"POST /api/library/omp/install":              L,  // library.go

@@ -1632,6 +1632,17 @@ a page served from the gateway itself passes `corsGuard`. A held key is
 refused with `KeyHeldCode`. `TestUnrestAskedFromThisComputerAlone`,
 `TestOwnerUnrestReachesTheServingMagpie`.
 
+`POST /v1/magpie/mcp/reconnect` (`{"name"}`) has this gateway's MCP router
+connect anew to a Library server and list its tools again, for a magpie
+window on the same computer that doesn't serve it (the Library's Reconnect
+server, [MCP router](mcp-router.md)). It ends the server's calls under way,
+so it is refused as unrest is (`mcpReconnectRefused`: `local(r)`, a loopback
+`Host`, nothing `fromBrowser`) and to a held key. The answer is 200 with the
+error, if any, of listing its tools again. `OwnerReconnect` in
+[`hub_reconnect.go`](../../internal/gateway/hub_reconnect.go) asks it;
+`TestMCPReconnectAskedFromThisComputerAlone`,
+`TestOwnerReconnectReachesTheServingMagpie`.
+
 A route names the computer it came from (`clientOf` in
 [`client_name.go`](../../internal/gateway/client_name.go)): `client`, the
 connection's address, and `clientName`, its name once the network's DNS or

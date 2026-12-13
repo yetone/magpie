@@ -734,3 +734,7 @@ func traceRoutes(mux *http.ServeMux) {
 // ownerUnrest asks the magpie serving the gateway to lift a rest.
 // Swapped in tests.
 var ownerUnrest = gateway.OwnerUnrest
+
+// ownerReconnect asks the magpie serving the gateway to connect anew to
+// an MCP server it holds. Swapped in tests.
+var ownerReconnect = gateway.OwnerReconnect

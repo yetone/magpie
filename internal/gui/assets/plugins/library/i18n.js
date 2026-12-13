@@ -2,6 +2,9 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Reconnect server": "重新连接",
+    "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "重新连接它，再列一次它的工具。Agent 不用重启 magpie 就能拿到新的工具列表。",
+    "{name} reconnected": "已重新连接 {name}",
     "Open control panel": "打开控制面板",
     "Hide in panel": "在面板中隐藏",
     "Artifacts hidden; Settings › General brings them back": "已在面板中隐藏 Artifacts，可在 设置 › 常规 里恢复",
@@ -1555,6 +1558,9 @@ magpie.strings({
     "updates / day": "次/天",
   },
   "zh-TW": {
+    "Reconnect server": "重新連線",
+    "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "重新連線它，再列一次它的工具。Agent 不用重啟 magpie 就能拿到新的工具清單。",
+    "{name} reconnected": "已重新連線 {name}",
     "Open control panel": "開啟控制面板",
     "Hide in panel": "在面板中隱藏",
     "Artifacts hidden; Settings › General brings them back": "已在面板中隱藏 Artifacts，可在 設定 › 常規 裡恢復",
@@ -3108,6 +3114,9 @@ magpie.strings({
     "updates / day": "次/天",
   },
   ja: {
+    "Reconnect server": "再接続",
+    "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "接続し直して、ツールをもう一度一覧にします。エージェントは magpie を再起動しなくても新しい一覧を受け取ります。",
+    "{name} reconnected": "{name} に再接続しました",
     "Open control panel": "コントロールパネルを開く",
     "Hide in panel": "パネルで非表示",
     "Artifacts hidden; Settings › General brings them back": "パネルの Artifacts を隠しました。設定 › 一般 で戻せます",
@@ -4661,6 +4670,9 @@ magpie.strings({
     "updates / day": "回/日",
   },
   de: {
+    "Reconnect server": "Neu verbinden",
+    "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "Neu verbinden und seine Werkzeuge erneut auflisten. Agenten erhalten die neue Liste, ohne dass magpie neu gestartet wird.",
+    "{name} reconnected": "{name} neu verbunden",
     "Open control panel": "Bedienfeld öffnen",
     "Hide in panel": "Im Panel ausblenden",
     "Artifacts hidden; Settings › General brings them back": "Artifacts im Panel ausgeblendet; Einstellungen › Allgemein holt sie zurück",
