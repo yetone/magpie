@@ -347,6 +347,22 @@ switch. No shell is not the same as safe.**
   file (moves, deletes, sends) waits for it whole.
 - Seen 2× (2026-10-14, 2026-12-05).
 
+**A process is stopped once it has written what the next step reads,
+not when its reply ends.**
+- 74f1ea6683 (12-13, #10046) kept a one-off ask's Claude session for the
+  next turn and stopped the run as soon as the reply's stream ended.
+  Claude Code writes the reply's line into the session file after
+  that, so the run was often stopped first, and the next turn resumed a
+  session holding the ask and no answer. CI's race job read it that
+  way (#10125). The fix shelves the session at once and stops the run
+  once the reply's line is in the file (two seconds at most); a next
+  turn that comes sooner waits for that (a3a70f1aa3).
+- Before stopping, killing or shelving a process whose file something
+  reads next, name its last write and wait for it. Test with a pause
+  injected before that write: the old code goes red, the fix stays
+  green.
+- Seen 1× (2026-12-13).
+
 **A pinned hash or a new download source is checked against the vendor,
 and trusted only as far as who can write it.**
 - 4e9335c96 pinned Bun's windows-aarch64 SHA-256. The review checked it
