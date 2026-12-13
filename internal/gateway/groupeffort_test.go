@@ -368,3 +368,96 @@ func TestMemberSeveralLevelsFollowAgent(t *testing.T) {
 		t.Fatalf("group offers %v, want low and xhigh", got)
 	}
 }
+
+// Codex's Persistent mode (持续模式), asked of a routing group (YUZZ and
+// caowuli on Discord: GPT-6.3 Astra through magpie had no Persistent in
+// Codex): the group offers it when a member's vendor lists it, as a
+// ChatGPT account's gpt-6.3-astra does, after the levels the members
+// share. Codex sends it as reasoning effort "disabled"; a member without
+// it is sent the most it has instead, and one whose levels aren't known
+// high. No member listing it: no Persistent.
+func TestGroupPersistent(t *testing.T) {
+	s, _, b := ruled(t)
+	all := []string{"low", "medium", "high", "xhigh", "max"}
+	live := func(id string, m catalog.Model) {
+		t.Helper()
+		p, err := provider.Find(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(id, p.Chat, []catalog.Model{m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	levels := func() []string {
+		t.Helper()
+		for _, e := range provider.Catalog() {
+			if e.ID == "group/r" {
+				return e.Efforts
+			}
+		}
+		t.Fatal("group/r not listed")
+		return nil
+	}
+	live("a", catalog.Model{ID: "small", Efforts: append(slices.Clone(all), "ultra", "persistent")})
+	live("b", catalog.Model{ID: "big", Efforts: all})
+	if got := levels(); !slices.Equal(got, append(slices.Clone(all), "ultra", "persistent")) {
+		t.Fatalf("group levels %v", got)
+	}
+	setMembers(t, []string{"b/big"})
+	code, out := postTo(t, s, "/v1/responses", `{"model":"group/r","stream":false,"reasoning":{"effort":"disabled"},"input":"hi"}`)
+	if code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	if sent := sentBody(t, b); sent["reasoning_effort"] != "max" {
+		t.Errorf("persistent to b/big: sent %v", sent["reasoning_effort"])
+	}
+	live("b", catalog.Model{ID: "big", Efforts: []string{"low", "medium", "high"}})
+	postTo(t, s, "/v1/responses", `{"model":"group/r","stream":false,"reasoning":{"effort":"disabled"},"input":"hi"}`)
+	if sent := sentBody(t, b); sent["reasoning_effort"] != "high" {
+		t.Errorf("persistent to b/big up to high: sent %v", sent["reasoning_effort"])
+	}
+	// a level other than Persistent goes as it did
+	postTo(t, s, "/v1/responses", `{"model":"group/r","stream":false,"reasoning":{"effort":"medium"},"input":"hi"}`)
+	if sent := sentBody(t, b); sent["reasoning_effort"] != "medium" {
+		t.Errorf("medium to b/big: sent %v", sent["reasoning_effort"])
+	}
+	setMembers(t, []string{"a/small", "b/big"})
+	live("a", catalog.Model{ID: "small", Efforts: append(slices.Clone(all), "ultra")})
+	live("b", catalog.Model{ID: "big", Efforts: all})
+	if got := levels(); slices.Contains(got, "persistent") {
+		t.Fatalf("group levels with no member listing persistent %v", got)
+	}
+}
+
+// persistentFor: Persistent, as Codex sends it ("disabled", in the body or
+// in the thread's last configuration_update), goes to a member without it
+// at the most it has below Ultra, high when its levels aren't known; to a
+// member that lists it, and any other level or API, as it is.
+func TestPersistentFor(t *testing.T) {
+	body := func(e string) []byte { return []byte(`{"reasoning":{"effort":"` + e + `"},"input":"hi"}`) }
+	upToUltra := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	for _, c := range []struct {
+		proto  provider.Protocol
+		body   []byte
+		levels []string
+		want   string
+	}{
+		{provider.Responses, body("disabled"), upToUltra, "max"},
+		{provider.Responses, body("persistent"), upToUltra, "max"},
+		{provider.Responses, body("disabled"), []string{"low", "medium", "high", "xhigh"}, "xhigh"},
+		{provider.Responses, body("disabled"), nil, "high"},
+		{provider.Responses, body("disabled"), append(slices.Clone(upToUltra), "persistent"), "disabled"},
+		{provider.Responses, body("xhigh"), upToUltra, "xhigh"},
+		{provider.Chat, []byte(`{"reasoning_effort":"disabled"}`), upToUltra, "disabled"},
+	} {
+		got := agentEffort(c.proto, persistentFor(c.proto, c.body, c.levels))
+		if got != c.want {
+			t.Errorf("%s %s %v: %q, want %q", c.proto, c.body, c.levels, got, c.want)
+		}
+	}
+	updated := []byte(`{"reasoning":{"effort":"medium"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}]}`)
+	if got := effortUpdated(persistentFor(provider.Responses, updated, upToUltra)); got != "max" {
+		t.Errorf("configuration_update: %q", got)
+	}
+}

@@ -2151,6 +2151,15 @@ func buildGroupEntries(entries []Entry) []Entry {
 		// of them in it, every member at max, offers it too, and the
 		// gateway sends max to the members that have no ultra
 		ultra := false
+		// Codex's Persistent mode (持续模式: keep working on a long task)
+		// is a level of the models whose vendor lists it, GPT-6.3 Astra on
+		// a ChatGPT account; a group with one in it offers it too, as it
+		// does Ultra, and the gateway sends the members that have none
+		// their top level (persistentFor). Left to the members' common
+		// levels, an auto group of a ChatGPT account's and Copilot's
+		// gpt-6.3-astra had no Persistent in Codex (YUZZ, caowuli on
+		// Discord)
+		persistent := false
 		chatgpt := false // a ChatGPT account answers for a member
 		for i, m := range ms {
 			chatgpt = chatgpt || m.Provider.Account != nil && m.Provider.Account.Agent == "codex"
@@ -2276,6 +2285,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 				continue
 			}
 			ultra = ultra || slices.Contains(efforts, "ultra")
+			persistent = persistent || slices.Contains(efforts, PersistentEffort)
 			if !levelled {
 				e.Efforts, levelled = efforts, true
 				continue
@@ -2291,6 +2301,10 @@ func buildGroupEntries(entries []Entry) []Entry {
 		}
 		if ultra && slices.Contains(e.Efforts, "max") && !slices.Contains(e.Efforts, "ultra") {
 			e.Efforts = append(e.Efforts, "ultra")
+		}
+		// not over levels the user gave the group
+		if persistent && len(g.Levels) == 0 && len(e.Efforts) > 0 && !slices.Contains(e.Efforts, PersistentEffort) {
+			e.Efforts = append(e.Efforts, PersistentEffort)
 		}
 		// V2 for Ultra only when no member is a ChatGPT account's: a lead
 		// it answers seals its subagents' tasks (#141)

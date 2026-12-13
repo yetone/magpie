@@ -5570,6 +5570,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				attemptBody = withEffort(from, attemptBody, want)
 			}
 		}
+		// Codex's Persistent mode, which a group offers for the member
+		// that has it, at its top level to a member that hasn't
+		if isGroup {
+			attemptBody = persistentFor(from, attemptBody, c.p.Efforts(c.model))
+		}
 		// a member sent fast is, in its vendor's words, where its model
 		// has a fast mode; else it goes as the agent asked
 		fast := c.fast && provider.CanFast(c.p, c.model)

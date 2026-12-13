@@ -1750,7 +1750,7 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 
 // effortLabels are the reasoning efforts' display names, as the pickers say
 // them (T3 Code's labels, internal/agent/t3code.go).
-var effortLabels = map[string]string{"none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra"}
+var effortLabels = map[string]string{"none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
 
 // effortLabel is the display name of an effort, the effort itself when it
 // has none.

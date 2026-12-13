@@ -1365,6 +1365,28 @@ func withinLevels(want string, levels []string) string {
 	return fitEffort(want, levels)
 }
 
+// persistentFor is body with Codex's Persistent mode, which Codex sends as
+// reasoning effort "disabled" (provider.PersistentEffort), asked of a
+// member whose levels don't list it at its top level instead. A group
+// offers the mode where a member has it (a ChatGPT account's
+// gpt-6.3-astra), and a member of the same model elsewhere (Copilot's, a
+// relay's) would be sent an effort no API of theirs takes. A member whose
+// levels aren't known is asked high, as one is for any level
+// (fitLevel). Any other effort goes as it is.
+func persistentFor(proto provider.Protocol, body []byte, levels []string) []byte {
+	if proto != provider.Responses || slices.Contains(levels, provider.PersistentEffort) {
+		return body
+	}
+	if e := agentEffort(proto, body); e != "disabled" && e != provider.PersistentEffort {
+		return body
+	}
+	top := "high"
+	if own := slices.DeleteFunc(slices.Clone(levels), func(l string) bool { return l == "ultra" }); len(own) > 0 {
+		top = fitEffort("max", own)
+	}
+	return withEffort(proto, body, top)
+}
+
 // agentEffort is the reasoning level a request asks for in its own API's
 // words: Chat's and Responses' as the agent named it (minimal and none
 // kept), Anthropic's as requestEffort reads it. "" when it names none.
