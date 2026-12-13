@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"net/url"
 	"strings"
@@ -17,7 +19,10 @@ import (
 // (whqtian on Discord: omp, then OpenCode, in WSL were refused). At the
 // address Windows has on a WSL network, which the gateway listens on while
 // it is on loopback, it is the WSL key (gateway.WSLKey), sharing or not
-// (zaidu259434 on X: Codex in WSL failed with sharing off).
+// (zaidu259434 on X: Codex in WSL failed with sharing off). On this
+// computer, while settings ask a key of its own callers too
+// (gateway.KeyHere, mrchi110108 on X), it is the local key
+// (gateway.OwnKey).
 func keyAt(gw string) string {
 	if k := genKeyAt(gw); k != "" {
 		return k // a headless generation's own address (gen.go)
@@ -31,8 +36,9 @@ func keyAt(gw string) string {
 		if k := access.LANSecret(); k != "" {
 			return k
 		}
+		return gateway.Token
 	}
-	return gateway.Token
+	return gateway.OwnKey()
 }
 
 // KeyAt is keyAt, for what else magpie gives an agent that reaches the
@@ -93,6 +99,44 @@ var localIP = func(ip net.IP) bool {
 	return false
 }
 
+// keyPathAt is the local key as the first segment of a path, for an agent
+// that reaches the gateway at gw and sends a sign-in of its own as its key
+// (Claude Science, Codex beside its ChatGPT sign-in), so can't be given
+// one: "/"+the key while settings ask a key of this computer's callers and
+// gw is this computer's own (keyAt is the local key), "" otherwise. The
+// gateway takes it off the path (gateway.takeLocalPathKey).
+func keyPathAt(gw string) string {
+	if k := keyAt(gw); k != gateway.Token && k == gateway.LocalKeyMade() {
+		return "/" + k
+	}
+	return ""
+}
+
+// keyedV1 is gw's /v1 for an agent magpie writes no key for (its auth is
+// none, or it sends one magpie can't set): with the local key first in
+// its path while one is asked here (keyPathAt), as Codex's.
+func keyedV1(gw string) string {
+	gw = strings.TrimRight(gw, "/")
+	return gw + keyPathAt(gw) + "/v1"
+}
+
+// keyedV1 is keyedV1 for the agent at p.
+func (p place) keyedV1() string { return keyedV1(p.gw()) }
+
+// keyedAgentURL is gateway.AgentURL, the address that names the agent, for
+// such an agent: with the local key before it as keyedV1's.
+func keyedAgentURL(gw, id string) string {
+	gw = strings.TrimRight(gw, "/")
+	return gateway.AgentURL(gw+keyPathAt(gw), id)
+}
+
+// sameAddress says u, an address read from an agent's config, is want, one
+// magpie writes, with or without a local key in its path: written before a
+// key was asked here, or since.
+func sameAddress(u, want string) bool {
+	return gateway.WithoutLocalKey(strings.TrimRight(u, "/")) == gateway.WithoutLocalKey(strings.TrimRight(want, "/"))
+}
+
 // gwKey is keyAt for the agent at p.
 func (p place) gwKey() string { return keyAt(p.gw()) }
 
@@ -102,6 +146,9 @@ func agentKeyAt(agent, gw string) string {
 	k := keyAt(gw)
 	if wk := gateway.WSLKeyMade(); k == wk && wk != "" {
 		return wk + "-" + agent // the gateway reads it as TokenFor(agent)
+	}
+	if lk := gateway.LocalKeyMade(); k == lk && lk != "" {
+		return lk + "-" + agent // as the WSL key's
 	}
 	if k != gateway.Token {
 		return k
@@ -119,13 +166,65 @@ func hereKey() string { return keyAt(gateway.URL()) }
 func agentKey(agent string) string { return agentKeyAt(agent, gateway.URL()) }
 
 // ourKey says k is a key magpie gives an agent: gateway.Token, the LAN
-// sharing key one that reaches the gateway from elsewhere is given, or the
-// WSL key one in a WSL distro under NAT is.
+// sharing key one that reaches the gateway from elsewhere is given, the
+// WSL key one in a WSL distro under NAT is, or the local key one on this
+// computer is while a key is asked of it (gateway.LocalKey), kept so after
+// that is turned off again.
 func ourKey(k string) bool {
 	if k == gateway.Token {
 		return true
 	}
-	return k != "" && (k == access.LANSecret() || k == gateway.WSLKeyMade())
+	return k != "" && (k == access.LANSecret() || k == gateway.WSLKeyMade() || k == gateway.LocalKeyMade())
+}
+
+// givenKey says k is a key magpie gives agent: ourKey's or namedKey's.
+func givenKey(k, agent string) bool {
+	return ourKey(k) || namedKey(k, agent)
+}
+
+// namedKey says k is a key magpie gives agent by name: gateway.TokenFor it,
+// or the WSL or local key naming it (agentKeyAt's), so one written while a
+// key was asked here, or before, is still magpie's once that is turned off
+// or on. Aside counts only these as its own; a bare shared token in its
+// provider is the user's.
+func namedKey(k, agent string) bool {
+	if k == gateway.TokenFor(agent) {
+		return true
+	}
+	for _, m := range []string{gateway.WSLKeyMade(), gateway.LocalKeyMade()} {
+		if m != "" && k == m+"-"+agent {
+			return true
+		}
+	}
+	return false
+}
+
+// sealedKey ends a stash key holding a sum of the key magpie sealed into
+// an agent's own store, which it can't read back (Avibe's Model Hub, Kun's
+// credential store), so a key asked here, turned on or off, reaches it
+// (setAgain keeps it).
+const sealedKey = ".sealed_key"
+
+func keySum(k string) string {
+	s := sha256.Sum256([]byte(k))
+	return hex.EncodeToString(s[:8])
+}
+
+// sealedStale says the key magpie sealed for agent, noted under stash key
+// k, isn't agentKey(agent), the one it gives now. One sealed before magpie
+// noted it is the one it gave then, before a key was asked here.
+func sealedStale(k, agent string) bool {
+	want := agentKey(agent)
+	if had := unstashPeek(k); had != "" {
+		return had != keySum(want)
+	}
+	lk := gateway.LocalKeyMade()
+	return lk != "" && strings.HasPrefix(want, lk)
+}
+
+// sealedNote notes agentKey(agent) as the key sealed under stash key k.
+func sealedNote(k, agent string) {
+	stash(map[string]string{k: keySum(agentKey(agent))})
 }
 
 // gatewayTakes says the gateway would authenticate a request carrying k: a
@@ -141,14 +240,18 @@ func gatewayTakes(k string) bool {
 }
 
 // gatewayKey says want is a key magpie gives an agent for its gateway:
-// gateway.Token, the LAN sharing key, or one naming the agent
-// (gateway.TokenFor).
+// gateway.Token, the LAN sharing key, the WSL or local key, or one naming
+// the agent (gateway.TokenFor, or the WSL or local key's).
 func gatewayKey(want string) bool {
 	if ourKey(want) || strings.HasPrefix(want, gateway.Token+"-") && !strings.ContainsAny(want, "/:") {
 		return true
 	}
-	wk := gateway.WSLKeyMade()
-	return wk != "" && strings.HasPrefix(want, wk+"-") && !strings.ContainsAny(want, "/:")
+	for _, k := range []string{gateway.WSLKeyMade(), gateway.LocalKeyMade()} {
+		if k != "" && strings.HasPrefix(want, k+"-") && !strings.ContainsAny(want, "/:") {
+			return true
+		}
+	}
+	return false
 }
 
 // keyHolds says the value v an agent's config has where magpie wrote want

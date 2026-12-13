@@ -706,7 +706,8 @@ func (s *Server) listenOnceFreed(addr string) (net.Listener, error) {
 // loopback, and a proxy's or tunnel's on loopback — needs an enabled gateway
 // key, and is answered at all only while the gateway is shared or listens on
 // the network (OnNetwork). Loopback clients may still use any token,
-// including a stale named key.
+// including a stale named key, unless a key is asked of them too
+// (KeyHere, localkey.go).
 func lanGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// with mTLS on, another machine's request needs magpie's client
@@ -724,9 +725,14 @@ func lanGuard(next http.Handler) http.Handler {
 		// (wsl.go), is one of this computer's; one given the key in its
 		// path (Claude Science's) has it taken off first
 		r = takeWSLPathKey(r)
+		// and one given the local key in its path, while a key is asked
+		// on this computer too (localkey.go: Codex beside its ChatGPT
+		// sign-in), has it taken off
+		r = takeLocalPathKey(r)
 		// an agent named in the path (AgentPath) is told by it
 		r = takeAgentPath(r)
-		if fromWSL(r) {
+		wslKeyed := fromWSL(r)
+		if wslKeyed {
 			r = asFromLoopback(r)
 		} else if local(r) {
 			// and the WSL key from this computer itself is its token
@@ -764,61 +770,32 @@ func lanGuard(next http.Handler) http.Handler {
 			http.Error(w, "magpie isn't shared on the local network", http.StatusForbidden)
 			return
 		}
-		// a browser's preflight carries no key, and CORS forbids putting
-		// one on it: a listed origin's could never pass the key check
-		// below, so corsGuard, next, answers it (204 and the headers) with
-		// nothing behind it reached, while the call it asks after still
-		// needs the key (#4931: a preflight from another machine, direct on
-		// the LAN or behind a reverse proxy, was refused 401 for the key it
-		// may not carry, and the browser gave up before the keyed call).
-		// Any other origin's meets the key check as before: corsGuard
-		// passes some on (a page on this computer, the request's own
-		// origin, an app's scheme), and a route that takes OPTIONS
-		// (Codex's relay, the MCP paths) would serve it with no key.
-		if remote && corsPreflight(r) && corsAllowed(r.Header.Get("Origin")) {
+		// what carries a proof of its own in place of a key (keyless)
+		if remote && keyless(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// the key page itself is the same bytes for everyone, so it is
-		// opened before the key it asks for is typed; its data isn't
-		// magpie's CA, too: public, and fetched before the computer
-		// asking trusts magpie's https:// (https.go)
-		if remote && (keyPageOpen(r) || caFileOpen(r) || chatPageOpen(r)) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// so is the join page, and its route carries a password, not a
-		// key: the handler judges the password, the browser that sent it
-		// and how often it is tried (join.go)
-		if remote && (joinPageOpen(r) || joinAsked(r)) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// a link the image server handed out opens with its own token
-		// and no key (imageTokenAsked); the handler judges the token, and
-		// refuses one that opens nothing as a request without a key
-		if remote && imageTokenAsked(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// so does an artifact's page an agent on another computer was
-		// given the address of: its id opens it, read-only, without its
-		// store (artifactPageAsked)
-		if remote && artifactPageAsked(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// a CI job's OIDC token traded for a key carries the token, not a
-		// key: the handler verifies it, and counts one it refuses against
-		// tooManyAuthFails (oidc_keys.go)
-		if remote && oidcExchange(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// a magpie's proof that it holds a key is asked with none: the
-		// handler answers only a key's holder, refuses a browser, and
-		// counts an unknown key against tooManyAuthFails (remote_prove.go)
-		if remote && proveAsked(r) {
+		// this computer's callers, while a key is asked of them too
+		// (localkey.go): the local key, an enabled gateway key, or a route
+		// that needs none here; a WSL distro's came with the WSL key
+		if !remote && !wslKeyed && KeyHere() {
+			if r2, ok := localKeyed(r); ok {
+				next.ServeHTTP(w, r2)
+				return
+			}
+			if keylessHere(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			var ok bool
+			if r, ok = identifyCaller(w, r); !ok {
+				return
+			}
+			if access.Caller(r.Context()).KeyID == "" {
+				log.Printf("refused %s %s from %s: no key, and one is asked on this computer", r.Method, r.URL.Path, PeerText(r))
+				writeError(w, provider.Chat, http.StatusUnauthorized, keyHereRefusal)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

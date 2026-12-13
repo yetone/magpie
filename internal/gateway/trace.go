@@ -1240,7 +1240,7 @@ func OwnerTrace(ctx context.Context, after int64, wait time.Duration) (TraceStat
 	}
 	// the serving magpie holds a long poll up to 25s; a hung one is let go
 	// a few seconds past that, and at once when the page stops asking
-	c := &http.Client{Timeout: wait + 5*time.Second}
+	c := SelfClient(wait + 5*time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/magpie/trace?"+q.Encode(), nil)
 	if err != nil {
 		return TraceState{}, false
@@ -1282,7 +1282,7 @@ func OwnerLanes() (map[string]Lane, bool) {
 	if base == "" {
 		return nil, false
 	}
-	c := &http.Client{Timeout: 700 * time.Millisecond}
+	c := SelfClient(700 * time.Millisecond)
 	res, err := c.Get(base + "/v1/magpie/concurrency")
 	if err != nil {
 		return nil, false

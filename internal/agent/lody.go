@@ -64,7 +64,7 @@ func LodyLink(base string) string {
 		Endpoints []endpoint        `json:"endpoints"`
 	}{
 		Kind: "custom", ID: "magpie", Name: "Magpie",
-		Auth: map[string]string{"method": "apiKey", "apiKey": gateway.TokenFor("lody")},
+		Auth: map[string]string{"method": "apiKey", "apiKey": agentKey("lody")},
 		Endpoints: []endpoint{
 			{"anthropic-messages", base, []string{"claude-code"}, base + "/v1/models"},
 			{"openai-responses", base + "/v1", []string{"codex"}, base + "/v1/models"},

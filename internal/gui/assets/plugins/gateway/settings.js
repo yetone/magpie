@@ -731,8 +731,34 @@ function renderTunnels(s) {
   if (s.tunnels) $("#netMore").open = true;
 }
 
+// renderKeyHere: Network and sharing › Advanced › Require a key on this
+// computer (mrchi110108 on X). On, the gateway on loopback answers only the
+// key magpie made for this computer, which it writes into every agent it
+// connected, or a gateway key. Its own row in Advanced's list, after the
+// tunnels'.
+function renderKeyHere(s) {
+  const list = $("#netMoreList");
+  if (!list) return;
+  const was = list.querySelector(".keyhere-row");
+  const r = el("div", "row pref keyhere-row");
+  const who = el("div", "who");
+  who.append(el("div", "name", t("Require a key on this computer")));
+  const val = el("div", "val");
+  val.append(segs([["off", t("Off")], ["on", t("On")]], s.localKey ? "on" : "off", (v) =>
+    writingPrefs(api("settings/localkey", { on: v === "on" })).then((ns) => {
+      prefs = ns;
+      renderSettings();
+      if (ns.rekeyed) status(ns.rekeyed, "err");
+    }).catch((e) => { status(t(e.message), "err"); renderSettings(); })));
+  r.append(who, val);
+  was?.remove();
+  list.append(r);
+  if (s.localKey) $("#netMore").open = true;
+}
+
 function renderLAN(s) {
   renderTunnels(s);
+  renderKeyHere(s);
   const box = $("#lanList");
   box.replaceChildren();
   const row = (name, sub, value, ...tools) => {

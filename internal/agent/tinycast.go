@@ -187,7 +187,7 @@ type tinycastConnection struct {
 // some on Tinycast's ladder.
 func tinycastConnectionFor(gw string) tinycastConnection {
 	c := tinycastConnection{ID: tinycastID, Name: "magpie", Provider: "openAICompatible",
-		BaseURL: gateway.AgentURL(gw, "tinycast") + "/v1", Models: []string{}, VisionModels: []string{}}
+		BaseURL: keyedAgentURL(gw, "tinycast") + "/v1", Models: []string{}, VisionModels: []string{}}
 	seen := map[string]bool{}
 	for _, m := range sharedModels("tinycast") {
 		if m.ID == "" || seen[m.ID] {

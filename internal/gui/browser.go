@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/gateway"
 )
@@ -52,39 +51,11 @@ func browserAway(r *http.Request) bool {
 }
 
 // browserKeyName names the gateway key a downloaded extension connects with.
-const browserKeyName = "Magpie Browser"
+const browserKeyName = gateway.BrowserKeyName
 
-// browserKey is the secret of the gateway key a downloaded extension
-// connects with: the one recorded as the user's own browser's
-// (gateway.OwnBrowserKey) while it is on, else a new one, recorded. It is
-// a browser key (access.Key.Browser), which connects the extension and
-// nothing else: the zip it is written into lands in Downloads, and a copy
-// of it must not reach the user's models. One a magpie from before made
-// with full access is held to that first (access.ScopeBrowser). The
-// browser it connects is used by that key's callers, and by this
-// computer's when it connects from this computer (gateway/browser.go),
-// never by another key's.
-func browserKey() (string, error) {
-	if id := gateway.OwnBrowserKey(); id != "" && access.On(id) && access.ScopeBrowser(id) == nil {
-		if secret, err := access.Update("copy-key", access.Change{Key: id}); err == nil && secret != "" {
-			return secret, nil
-		}
-	}
-	secret, err := access.Update("add-key", access.Change{Name: browserKeyName, Browser: true})
-	if err != nil {
-		return "", err
-	}
-	who, ok := access.Authenticate(secret)
-	if !ok {
-		return "", errors.New("the key made for the extension isn't on")
-	}
-	// this computer's agents use the browser that connects with it from
-	// this computer, as they do one on loopback
-	if err := gateway.SetOwnBrowserKey(who.KeyID); err != nil {
-		return "", err
-	}
-	return secret, nil
-}
+// browserKey is gateway.BrowserKey: the secret of the browser key a
+// downloaded extension connects with.
+func browserKey() (string, error) { return gateway.BrowserKey() }
 
 // browserAt is the gateway address a downloaded extension dials: the
 // page's own (at, its origin, whose port hands the gateway's routes on,
@@ -110,7 +81,7 @@ func browserState(ctx context.Context) browserJSON {
 			out.Written = out.Written || dir == out.Dir
 			// kept as this magpie has it, and pointed at its gateway: the
 			// browser reads the folder again when it starts
-			browserext.Write(dir, gateway.URL())
+			browserext.Write(dir, gateway.URL(), gateway.ExtensionKeyHere())
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -119,7 +90,7 @@ func browserState(ctx context.Context) browserJSON {
 	if err != nil {
 		return out
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := gateway.SelfClient(0).Do(req)
 	if err != nil {
 		return out
 	}
@@ -176,7 +147,7 @@ func browserRoutes(mux *http.ServeMux, w Windows) {
 	// drag onto the browser's extensions page or choose with Load unpacked
 	mux.HandleFunc("POST /api/library/browser/setup", func(rw http.ResponseWriter, r *http.Request) {
 		dir := browserExtDir()
-		if err := browserext.Write(dir, gateway.URL()); err != nil {
+		if err := browserext.Write(dir, gateway.URL(), gateway.ExtensionKeyHere()); err != nil {
 			fail(rw, err)
 			return
 		}
@@ -193,7 +164,7 @@ func browserRoutes(mux *http.ServeMux, w Windows) {
 	// the folder dragged out of the window, as the page's mouse drags it
 	mux.HandleFunc("POST /api/library/browser/drag", func(rw http.ResponseWriter, r *http.Request) {
 		dir := browserExtDir()
-		if err := browserext.Write(dir, gateway.URL()); err != nil {
+		if err := browserext.Write(dir, gateway.URL(), gateway.ExtensionKeyHere()); err != nil {
 			fail(rw, err)
 			return
 		}

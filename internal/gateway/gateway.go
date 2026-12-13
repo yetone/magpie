@@ -583,7 +583,7 @@ func ServedAt(base string) Served {
 // ok is false when it doesn't say (a magpie from before 3b6ca0557, a
 // refusal, no answer in time): unknown, which is never idle.
 func ServedBusy() (n int, ok bool) {
-	c := &http.Client{Timeout: 700 * time.Millisecond}
+	c := SelfClient(700 * time.Millisecond)
 	res, err := c.Get(URL() + "/v1/magpie/concurrency")
 	if err != nil {
 		return 0, false

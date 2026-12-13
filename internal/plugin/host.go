@@ -515,8 +515,9 @@ type host struct {
 	// with magpie's now (proxyMoved), zero for a host not started here.
 	proxy   string
 	proxyAt time.Time
-	// addr is the gateway's address the host was told (hostAddr)
-	addr string
+	// addr is the gateway's address the host was told (hostAddr), key
+	// the key (HostKey)
+	addr, key string
 	// started is when its child was started; zero in the tests' fake
 	// hosts (staleWait)
 	started time.Time
@@ -1363,7 +1364,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	// the host outlives the request that started it
 	proxy := hostProxy(env()) // what bunCommand gives it
 	cmd := bunCommand(context.Background(), bun, settings.Dir(), "run", "--preload", opens, js)
-	addr := hostAddr(cmd.Env)
+	addr, key := hostAddr(cmd.Env), HostKey()
 	log.Printf("plugin: host starts with %s", netLine(cmd.Env))
 	cmd.Env = hostEnv(cmd.Env)
 	in, err := cmd.StdinPipe()
@@ -1408,6 +1409,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		proxyAt:  time.Now(),
 		started:  time.Now(),
 		addr:     addr,
+		key:      key,
 		output:   output,
 		waited:   waited,
 		tree:     tree,
@@ -2466,6 +2468,11 @@ func (h *host) proxyMoved() bool {
 		log.Printf("plugin: the gateway moved, from %s to %s; a new host takes over", h.addr, a)
 		return true
 	}
+	// a key asked of this computer's apps, or no longer (HostKey)
+	if !h.started.IsZero() && HostKey() != h.key {
+		log.Printf("plugin: the gateway's key here changed; a new host takes over")
+		return true
+	}
 	return false
 }
 
@@ -2529,6 +2536,11 @@ func hostAddr(env []string) string {
 	return a
 }
 
+// HostKey is the key a host is told, as MAGPIE_KEY, for its calls to the
+// gateway on this computer: "" while the gateway takes any key here. The
+// gateway sets it (gateway.OwnKey), which this package can't import.
+var HostKey = func() string { return "" }
+
 // hostEnv is env for the host, MAGPIE_ADDR the gateway's (hostAddr), its
 // *_PROXY named MAGPIE_*_PROXY: Bun
 // reads *_PROXY once and puts every fetch through them, so a provider set
@@ -2553,6 +2565,13 @@ func hostEnv(env []string) []string {
 		}
 	}
 	out = append(out, "MAGPIE_ADDR="+addr)
+	// the key a plugin's own calls to the gateway send (MAGPIE_KEY, as
+	// page-usage-board's and page-account-map's servers read it), while
+	// one is asked of this computer's apps too; a key of the user's own
+	// in env stays
+	if k := HostKey(); k != "" && !slices.ContainsFunc(out, func(e string) bool { return strings.HasPrefix(e, "MAGPIE_KEY=") && e != "MAGPIE_KEY=" }) {
+		out = append(out, "MAGPIE_KEY="+k)
+	}
 	// a plugin that drives an agent's interactive mode runs
 	// `$MAGPIE_EXE tui-helper` (internal/tuihelper) for its terminal
 	if exe, err := os.Executable(); err == nil {

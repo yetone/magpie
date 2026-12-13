@@ -1260,7 +1260,7 @@ func whatsOff(name, file, k, v, want string) string {
 	case v == "":
 		return where + " is gone, so it no longer reaches magpie"
 	case strings.Contains(strings.ToLower(k), "url"):
-		return where + " is " + v + ", not magpie's gateway at " + want
+		return where + " is " + gateway.HideLocalKey(v) + ", not magpie's gateway at " + gateway.HideLocalKey(want)
 	default:
 		return where + " was changed, so magpie's gateway won't take its requests"
 	}

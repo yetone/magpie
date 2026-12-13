@@ -91,7 +91,6 @@ func anteIn(at place) *Agent { return anteAt(at) }
 
 // anteAt is Ante with its home at at.home, reaching the gateway as at does.
 func anteAt(at place) *Agent {
-	gatewayV1 := at.v1
 	dir := anteDir(at)
 	path := filepath.Join(dir, "catalog.json")
 	settingsPath := filepath.Join(dir, "settings.json")
@@ -113,7 +112,7 @@ func anteAt(at place) *Agent {
 	}
 	// entry is magpie's catalog entry, the user's own keys in it kept and
 	// preferred_models — magpie's list alone — replaced
-	entry := theirsKept(path, anteProvider, func() any { return anteProviderJSON(gatewayV1()) }, "preferred_models")
+	entry := theirsKept(path, anteProvider, func() any { return anteProviderJSON(at.keyedV1()) }, "preferred_models")
 	// ours is whether Ante starts on magpie. Its settings name the provider
 	// and the model apart, so magpie's provider is what makes the pair
 	// magpie's; with no model named Ante takes the default of
@@ -226,7 +225,7 @@ func anteAt(at place) *Agent {
 			return wiringOff("Ante", path, func(k string) (string, bool) {
 				r := e.Get(k)
 				return r.String(), r.Exists()
-			}, "base_url", gatewayV1())
+			}, "base_url", at.keyedV1())
 		},
 		Sync: func() error {
 			if !wired() {

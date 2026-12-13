@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,10 +113,11 @@ var runs struct {
 
 // runsFor says whether t's agent is given servers through the gateway at
 // base: Codex on this machine, on magpie, reaching the gateway as this
-// machine does.
+// machine does (with the local key while one is asked here, runVia).
 func runsFor(t *Target, base string) bool {
+	k := agent.KeyAt(base)
 	return runOn && t.MCP != nil && t.MCP.Format == fmtCodex && !t.MCP.WSL && t.Agent != nil &&
-		t.Agent.WSL == "" && agent.KeyAt(base) == gateway.Token && runWired(t.Agent)
+		t.Agent.WSL == "" && (k == gateway.Token || k == gateway.LocalKeyMade()) && runWired(t.Agent)
 }
 
 // runWired says the agent is on magpie, which it is given servers through
@@ -166,6 +168,16 @@ func runVia(s *Server, base string) (*Server, runSpec, bool) {
 	c := *s
 	c.Transport, c.Command, c.Args, c.Env = "http", "", nil, nil
 	c.URL = strings.TrimRight(base, "/") + RunPath + url.PathEscape(s.Name)
+	// with the key, while one is asked of this computer's apps too
+	// (gateway.KeyHere)
+	if k := agent.KeyAt(base); k != gateway.Token {
+		h := maps.Clone(c.Headers)
+		if h == nil {
+			h = map[string]string{}
+		}
+		h["Authorization"] = "Bearer " + k
+		c.Headers = h
+	}
 	return &c, spec, true
 }
 

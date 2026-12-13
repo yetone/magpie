@@ -46,7 +46,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/gateway"
 )
 
 const (
@@ -116,7 +115,7 @@ func craftAgentsAt(at place) *Agent {
 	// keyDefault is the defaultLlmConnection the user had, as JSON ("" where
 	// there was none)
 	keyDefault := "craft-agents:" + path + ":" + craftDefault
-	base := func() string { return gateway.AgentURL(at.gw(), "craft-agents") + "/v1" }
+	base := func() string { return keyedAgentURL(at.gw(), "craft-agents") + "/v1" }
 	read := func() gjson.Result {
 		raw, err := edit.Read(path)
 		if err != nil {

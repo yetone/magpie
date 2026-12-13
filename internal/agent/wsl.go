@@ -178,8 +178,12 @@ func (p place) gw() string {
 	return gateway.URL()
 }
 
-func (p place) v1() string       { return p.gw() + "/v1" }
-func (p place) codexURL() string { return p.gw() + gateway.CodexPath }
+func (p place) v1() string { return p.gw() + "/v1" }
+
+// codexURL is where Codex's built-in OpenAI provider reaches magpie: with
+// the local key first in the path while one is asked here (keyPathAt), as
+// it sends its ChatGPT sign-in as its bearer.
+func (p place) codexURL() string { return p.gw() + keyPathAt(p.gw()) + gateway.CodexPath }
 
 // host is the gateway's host as the agent reaches it.
 func (p place) host() string {

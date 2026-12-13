@@ -616,7 +616,8 @@ type settingsJSON struct {
 	// this run's, and the WEBKIT_* variables the user set; nil elsewhere
 	GPU *gpuJSON `json:"gpu,omitempty"`
 	// Rekeyed is what an agent beyond loopback, given the sharing key,
-	// couldn't be set again with when sharing changed (agent.Rekey)
+	// couldn't be set again with when sharing changed (agent.Rekey), or
+	// any agent when a key was asked of this computer's (agent.SetKeyHere)
 	Rekeyed string `json:"rekeyed,omitempty"`
 	// Notice is a Settings row's warning when a setting can't take effect:
 	// the Codex subagents row when Codex's own multi_agent_v2 is on in the
@@ -3604,6 +3605,29 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		writeJSON(rw, settingsState())
+	})
+	// a key asked of this computer's own callers too (mrchi110108 on X),
+	// or no longer: every agent magpie connected is set again with the key
+	// it sends now, and billion-context's recipe with them
+	mux.HandleFunc("POST /api/settings/localkey", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		rekeyed, err := agent.SetKeyHere(in.On)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := library.KeyHereChanged(); err != nil {
+			rekeyed = errors.Join(rekeyed, err)
+		}
+		out := settingsState()
+		if rekeyed != nil {
+			out.Rekeyed = rekeyed.Error()
+		}
+		writeJSON(rw, out)
 	})
 	// the web pages that may call the gateway from a browser (#1051), as
 	// their origins; none takes them all away

@@ -432,6 +432,13 @@ type Settings struct {
 	// refused, and the gateway still listens on loopback alone. This
 	// computer's own (KeepOwn), as LAN is.
 	Tunnels bool `json:"tunnels,omitempty"`
+	// LocalKey asks a key of this computer's own callers too (mrchi110108
+	// on X): a request on loopback is answered only with the key magpie
+	// made for this computer (gateway.LocalKey, which it writes into every
+	// agent it connects) or an enabled gateway key, not with any token as
+	// it is otherwise. Off by default. This computer's own (KeepOwn), as
+	// LAN is.
+	LocalKey bool `json:"localKey,omitempty"`
 	// HTTPS serves the gateway and magpie web's page to other computers
 	// over https:// (zhangly1 on X: Claude on another computer on the LAN
 	// needed https), with the certificate imported in Settings (kept in
@@ -2522,7 +2529,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.QuotaReads, s.QuotaEvery = cur.QuotaReads, cur.QuotaEvery
 	s.NoAccountDiscovery = cur.NoAccountDiscovery
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
-	s.Tunnels = cur.Tunnels
+	s.Tunnels, s.LocalKey = cur.Tunnels, cur.LocalKey
 	s.DesktopGateway = cur.DesktopGateway // an address of this computer
 	s.RouterNote, s.RouterAllTools, s.RouterNoCode = cur.RouterNote, cur.RouterAllTools, cur.RouterNoCode
 	s.MCPTelemetry = cur.MCPTelemetry
@@ -3114,6 +3121,18 @@ func SetTunnels(on bool) error {
 		return err
 	}
 	s.Tunnels = on
+	return save(s, false)
+}
+
+// SetLocalKey sets LocalKey alone, from what the file holds now. A
+// settings file that can't be read is left as it is, with the error.
+func SetLocalKey(on bool) error {
+	defer lockFile()()
+	s, err := loadChecked()
+	if err != nil {
+		return err
+	}
+	s.LocalKey = on
 	return save(s, false)
 }
 

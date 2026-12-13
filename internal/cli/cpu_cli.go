@@ -132,7 +132,7 @@ func cpuCmd(args []string) error {
 // pingMagpie checks that a magpie answers at base before the seconds of
 // recording are waited out.
 func pingMagpie(base string) error {
-	c := &http.Client{Timeout: 5 * time.Second}
+	c := gateway.SelfClient(5 * time.Second)
 	res, err := c.Get(base + "/")
 	if err != nil {
 		return fmt.Errorf("no magpie answers at %s, so there is nothing to profile: is magpie running? (%v)", base, err)
@@ -147,7 +147,7 @@ func pingMagpie(base string) error {
 func fetchCPU(base string, secs int) ([]byte, gateway.CPUStats, error) {
 	var st gateway.CPUStats
 	// the seconds recorded, and room for a busy machine to send it
-	c := &http.Client{Timeout: time.Duration(secs)*time.Second + 2*time.Minute}
+	c := gateway.SelfClient(time.Duration(secs)*time.Second + 2*time.Minute)
 	res, err := c.Get(base + gateway.CPUPath + "?seconds=" + url.QueryEscape(strconv.Itoa(secs)))
 	if err != nil {
 		return nil, st, fmt.Errorf("no magpie answers at %s, so there is nothing to profile: is magpie running? (%v)", base, err)

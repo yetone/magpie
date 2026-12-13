@@ -195,7 +195,7 @@ type popAgentInstance struct {
 // picked for it, each once.
 func popAgentInstanceFor(gw string) popAgentInstance {
 	e := popAgentInstance{SourceID: "custom", ID: popAgentID, DisplayName: "magpie",
-		BaseURL: gateway.AgentURL(gw, "popagent") + "/v1", AuthKind: "none", ModelIDs: []string{},
+		BaseURL: keyedAgentURL(gw, "popagent") + "/v1", AuthKind: "none", ModelIDs: []string{},
 		ModelAliases: map[string]string{}, ThinkingSupport: "automatic", ImageSupport: "automatic", IsEnabled: true}
 	seen := map[string]bool{}
 	for _, m := range sharedModels("popagent") {

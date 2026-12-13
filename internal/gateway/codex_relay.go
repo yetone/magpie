@@ -28,6 +28,14 @@ func CodexRelay() http.Handler {
 	// the caller's sign-in goes to the ChatGPT backend's origin only
 	client := &http.Client{Transport: upstreamTransport(), CheckRedirect: provider.KeepsCredentials}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Codex given the local key in its path, while a key is asked
+		// on this computer (localkey.go), has it taken off: the relay
+		// passes on Codex's own sign-in alone, whatever key it names
+		if seg, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok && LocalKeySegment(seg) && r.URL.RawPath == "" {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/" + rest
+			r.RequestURI = r.URL.RequestURI()
+		}
 		// anything but Codex's own path is told magpie isn't running
 		// before who asks is judged: a browser extension or a page calling
 		// the gateway's address while magpie is quit was told the relay

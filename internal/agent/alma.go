@@ -799,7 +799,7 @@ func almaKey() string { return almaHere.key() }
 // (encrypted) is left be. The key alone is sent: a baseURL, even the same
 // one, would have Alma drop its models.
 func (s *almaSide) keyed(p *almaProvider) error {
-	if p.APIKey == s.key() || !ourKey(p.APIKey) && p.APIKey != gateway.TokenFor("alma") {
+	if p.APIKey == s.key() || !givenKey(p.APIKey, "alma") {
 		return nil
 	}
 	return s.do("PUT", "/api/providers/"+p.ID, map[string]any{"apiKey": s.key()}, nil)

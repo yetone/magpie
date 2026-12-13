@@ -233,8 +233,9 @@ func wslKeyHeld() string {
 }
 
 // wslToken is what v, a key a caller sent, stands for when it is the WSL
-// key: the gateway's token, with the agent's id after it when the key has
-// one (WSLKey()+"-codex" is Token+"-codex", TokenFor). "" when it isn't.
+// key k, or the local key (localKeyed): the gateway's token, with the
+// agent's id after it when the key has one (WSLKey()+"-codex" is
+// Token+"-codex", TokenFor). "" when it isn't.
 func wslToken(v, k string) string {
 	v = strings.TrimSpace(v)
 	if k == "" || len(v) < len(k) {
@@ -351,8 +352,21 @@ func wslKeyOnLoopback(r *http.Request) *http.Request {
 // wslKeysAsTokens puts the token each WSL key r carries stands for
 // (wslToken) in its place, in every place a key is read. r is a clone of
 // the caller's own.
-func wslKeysAsTokens(r *http.Request) {
-	k := wslKeyHeld()
+func wslKeysAsTokens(r *http.Request) { keysAsTokens(r, wslKeyHeld()) }
+
+// keyAsToken is a copy of r with k, a key of magpie's own a caller sent
+// (the local key), put back as the gateway's token wherever it was sent,
+// so the rest of the gateway judges, counts and routes it as the token's.
+func keyAsToken(r *http.Request, k string) *http.Request {
+	r2 := r.Clone(r.Context())
+	keysAsTokens(r2, k)
+	return r2
+}
+
+// keysAsTokens puts the token each key of k's form r carries stands for
+// (wslToken: with the agent's id after it when the key had one) in its
+// place, in every place a key is read. r is a clone of the caller's own.
+func keysAsTokens(r *http.Request, k string) {
 	if a := strings.TrimSpace(r.Header.Get("Authorization")); len(a) >= 7 && strings.EqualFold(a[:7], "Bearer ") {
 		if t := wslToken(a[7:], k); t != "" {
 			r.Header.Set("Authorization", "Bearer "+t)

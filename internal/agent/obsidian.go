@@ -401,7 +401,7 @@ func obsCopilotWire(path, gw string) error {
 	}
 	want := obsCopilotProvider{
 		ProviderID: obsCopilotMagpie, ProviderType: "openai-compatible", DisplayName: "magpie",
-		BaseURL: gateway.AgentURL(gw, "obsidian") + "/v1", RequiresAPIKey: false,
+		BaseURL: keyedAgentURL(gw, "obsidian") + "/v1", RequiresAPIKey: false,
 		Origin: json.RawMessage(`{"kind":"byok"}`), AddedAt: now,
 	}
 	if !first {

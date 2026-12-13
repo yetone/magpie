@@ -108,7 +108,8 @@ func scienceInWSL(d distro) *scienceHost {
 		},
 		gw: func() string {
 			if !relay {
-				return d.base()
+				// mirrored: the distro's loopback is this computer's
+				return d.base() + keyPathAt(d.base())
 			}
 			k := gateway.WSLKey()
 			if k == "" {

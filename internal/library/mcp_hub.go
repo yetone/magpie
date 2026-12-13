@@ -116,13 +116,19 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	s := &Server{Name: HubEntry, Transport: "http", URL: base + gateway.HubMCPPath + url.PathEscape(id)}
 	if k := agent.KeyAt(base); k != gateway.Token {
 		s.Headers = map[string]string{"Authorization": "Bearer " + k}
-	} else if t.MCP != nil && t.MCP.Format == fmtPIDesktop && loopbackBase(base) {
+	}
+	if t.MCP != nil && t.MCP.Format == fmtPIDesktop && loopbackBase(base) {
 		// PI-Desktop's MCP client is Electron's net.fetch, which sends
 		// Chromium's Mozilla/ agent and Sec-Fetch-Site: none: the hub
 		// key tells it apart from a web page (gateway.HubKey). It counts
-		// only from this computer, so it goes only to a loopback address
+		// only from this computer, so it goes only to a loopback address,
+		// beside the local key while one is asked here (a key says who
+		// may call, not that it isn't a page)
 		if hk := gateway.HubKey(); hk != "" {
-			s.Headers = map[string]string{gateway.HubKeyHeader: hk}
+			if s.Headers == nil {
+				s.Headers = map[string]string{}
+			}
+			s.Headers[gateway.HubKeyHeader] = hk
 		}
 	}
 	ss := l.hubServers(id)
@@ -208,19 +214,28 @@ func hubEntryOne() int {
 }
 
 // HubLink is the link that adds the hub to app, at this computer's
-// gateway (HubMCPAll, which needs no key here), through the install link
-// its vendor documents: Cursor's cursor://anysphere.cursor-deeplink/mcp/install
-// (docs.cursor.com, "MCP install links") and VS Code's vscode:mcp/install
+// gateway (HubMCPAll, which needs no key here unless one is asked of this
+// computer's apps too), through the install link its vendor documents:
+// Cursor's cursor://anysphere.cursor-deeplink/mcp/install (docs.cursor.com,
+// "MCP install links") and VS Code's vscode:mcp/install
 // (code.visualstudio.com, "Add an MCP server": URL handler). Each app asks
 // its user before it adds the server.
 func HubLink(app string) (string, error) {
 	u := strings.TrimRight(gateway.URL(), "/") + gateway.HubMCPAll
+	// with the key, while one is asked of this computer's apps too
+	// (gateway.KeyHere): both links take the server's headers
+	keyed := func(cfg map[string]any) map[string]any {
+		if k := agent.KeyAt(gateway.URL()); k != gateway.Token {
+			cfg["headers"] = map[string]string{"Authorization": "Bearer " + k}
+		}
+		return cfg
+	}
 	switch app {
 	case "cursor":
-		cfg, _ := json.Marshal(map[string]string{"url": u})
+		cfg, _ := json.Marshal(keyed(map[string]any{"url": u}))
 		return "cursor://anysphere.cursor-deeplink/mcp/install?name=" + HubEntry + "&config=" + base64.StdEncoding.EncodeToString(cfg), nil
 	case "vscode":
-		cfg, _ := json.Marshal(map[string]string{"name": HubEntry, "type": "http", "url": u})
+		cfg, _ := json.Marshal(keyed(map[string]any{"name": HubEntry, "type": "http", "url": u}))
 		return "vscode:mcp/install?" + url.QueryEscape(string(cfg)), nil
 	}
 	return "", fmt.Errorf("magpie has no install link for %q", app)

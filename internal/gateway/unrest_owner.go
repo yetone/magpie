@@ -78,7 +78,7 @@ func OwnerUnrest(ctx context.Context, key string, all bool) (bool, error) {
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := selfAsks.Do(req)
 	if err != nil {
 		return false, fmt.Errorf("no magpie answers at %s, where the gateway is served, so the rest wasn't lifted: start the gateway, then try again", base)
 	}

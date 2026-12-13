@@ -1077,6 +1077,28 @@ value makes a request local: a client behind a tunnel can write
 another (a tunnel into nginx with `X-Forwarded-For $remote_addr`) puts
 loopback in it for everyone.
 
+On loopback the gateway takes any token, since only this computer reaches
+it there. To ask a key of this computer's own programs too (another
+account on a shared computer, a container on the host's network), turn on
+**Settings → Network and sharing → Advanced → Require a key on this
+computer** (`magpie lan localkey on`; off by default). magpie makes a
+random key once, keeps it in its folder (`local-key`, readable by you
+alone), and writes it into every agent it connected, in its key or, for an
+agent it writes no key for, first in its address
+(`http://127.0.0.1:3425/local-…/v1`); its MCP router entries, the servers
+Codex is given through it, plugins (`MAGPIE_KEY`) and magpie's own
+commands send it too. A request on loopback is then answered only with that
+key or an enabled gateway key, on every route: the model APIs,
+`count_tokens`, `/v1/models`, quotas, the MCP router and plugins' paths. A
+request without one is refused 401, with a reason that names the setting.
+What carries a proof of its own is still answered without a key, as from
+another computer: the key and join pages, magpie's CA, an image link, an
+artifact's page and its runtime's calls, and `GET /` and `/v1`, which
+only say which magpie answers. Claude Code signed in with claude.ai is
+given the key while the setting is on, in place of its sign-in; connect
+it to its own account again after turning the setting off. Turning it off
+writes every agent back without the key.
+
 To let other computers in only from some addresses, list them as IPs and
 CIDR ranges in **Settings → Network and sharing → Allowed addresses**, or in
 `MAGPIE_ALLOW_IPS` (`203.0.113.7,10.0.0.0/8,2001:db8::/32`), which comes

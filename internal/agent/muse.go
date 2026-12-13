@@ -48,7 +48,10 @@ func museAt(at place, cfg string) *Agent {
 	// the schema version magpie gave it is left
 	keyNew := "muse:" + path + ":new"
 	// ours: Muse's requests go to the gateway
-	ours := func() bool { v, _ := edit.GetJSON(path, museTransport+".base_url"); return v == gatewayV1() }
+	ours := func() bool {
+		v, _ := edit.GetJSON(path, museTransport+".base_url")
+		return v != "" && sameAddress(v, gatewayV1())
+	}
 	model := func() string { v, _ := edit.GetJSON(path, museModel); return v }
 	// on: magpie's — the endpoint is the gateway's, or the model one of
 	// magpie's catalog, which no other endpoint serves (Meta's have no "/")
@@ -94,7 +97,7 @@ func museAt(at place, cfg string) *Agent {
 				return "Muse Code's model (settings.json) is gone, so it no longer reaches magpie"
 			}
 			return wiringOff("Muse Code", path, func(k string) (string, bool) { return edit.GetJSON(path, museTransport+"."+k) },
-				"base_url", gatewayV1(), "auth", "none")
+				"base_url", at.keyedV1(), "auth", "none")
 		},
 		Fields: []Field{{
 			Key: "model", Label: "model",
@@ -118,7 +121,7 @@ func museAt(at place, cfg string) *Agent {
 							return err
 						}
 					}
-					if err := edit.SetJSON(path, edit.KV{Path: museTransport, Value: map[string]any{"base_url": gatewayV1(), "auth": "none"}}); err != nil {
+					if err := edit.SetJSON(path, edit.KV{Path: museTransport, Value: map[string]any{"base_url": at.keyedV1(), "auth": "none"}}); err != nil {
 						return err
 					}
 					return put(ref)

@@ -125,13 +125,15 @@ func proxyBase(v, want string) (string, bool) {
 
 // loopbackWithPath says base is an http(s) address on this machine's
 // loopback with a path: a local proxy's route, never the gateway's own
-// address, which has none.
+// address, which has none but the local key magpie puts first in it for
+// an agent that can't send the key (keyPathAt).
 func loopbackWithPath(base string) bool {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || onAnotherMachine(base) {
 		return false
 	}
-	return strings.Trim(u.Path, "/") != ""
+	p := strings.Trim(u.Path, "/")
+	return p != "" && !gateway.LocalKeySegment(p)
 }
 
 // reachesMagpie says v reaches magpie another way (proxyBase) whose root

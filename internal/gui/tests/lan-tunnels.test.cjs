@@ -84,7 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.waitFor({ state: "attached" });
         // and the name's row, first, beside it
         await page.locator("#netMoreList .instance-name-row").waitFor({ state: "attached" });
-        assert.deepEqual(await page.locator("#netMoreList > .row").evaluateAll((rs) => rs.map((r) => r.classList.contains("instance-name-row") ? "name" : r.classList.contains("tunnels-row") ? "tunnels" : r.className)), ["name", "tunnels"]);
+        assert.deepEqual(await page.locator("#netMoreList > .row").evaluateAll((rs) => rs.map((r) => r.classList.contains("instance-name-row") ? "name" : r.classList.contains("tunnels-row") ? "tunnels" : r.classList.contains("keyhere-row") ? "keyhere" : r.className)), ["name", "tunnels", "keyhere"]);
         assert.equal(await more.evaluate((d) => d.open), false, "under Advanced, closed while off");
         await more.locator("summary").click();
         await row.waitFor();

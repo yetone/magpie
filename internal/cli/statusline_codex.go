@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/termsafe"
 )
@@ -65,7 +66,7 @@ type codexStatus struct {
 }
 
 func newCodexStatus(base string) *codexStatus {
-	return &codexStatus{base: base, client: &http.Client{Timeout: codexStatusWait}, now: time.Now}
+	return &codexStatus{base: base, client: gateway.SelfClient(codexStatusWait), now: time.Now}
 }
 
 // serve answers requests from in on out until in ends.

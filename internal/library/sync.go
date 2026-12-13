@@ -291,6 +291,19 @@ func resync(why string) {
 	}()
 }
 
+// KeyHereChanged gives what the Library wrote with the gateway's key the
+// one it is now, once a key is asked of this computer's apps or no longer
+// is (gateway.KeyHere): billion-context's recipe (RekeyBili), and every
+// agent's servers through the gateway, the hub's entries and Codex's
+// (Sync).
+func KeyHereChanged() error {
+	err := RekeyBili()
+	if _, e := Sync(); e != nil {
+		err = errors.Join(err, e)
+	}
+	return err
+}
+
 func Sync() (*Result, error) {
 	// a plugin's tools, a server of their own (plugin_tools.go)
 	if _, err := adoptPluginTools(); err != nil {
