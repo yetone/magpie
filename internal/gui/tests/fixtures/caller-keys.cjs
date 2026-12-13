@@ -253,6 +253,8 @@ function fixture(lang, theme, events, options = {}) {
       if (action === "concurrency-key") {
         if (!Number.isInteger(body.maxConcurrency) || body.maxConcurrency < 0 || body.maxConcurrency > 1000) return route.fulfill({ status: 400, json: { error: "Concurrency: a whole number from 0 to 1000" } });
         k.maxConcurrency = body.maxConcurrency || undefined;
+        // noQueue beside it, kept when left out
+        if (typeof body.noQueue === "boolean") k.noQueue = body.noQueue || undefined;
       }
       if (action === "sessions-key") {
         if (!Number.isInteger(body.maxSessions) || body.maxSessions < 0 || body.maxSessions > 1000) return route.fulfill({ status: 400, json: { error: "Sessions at once: a whole number from 0 to 1000" } });

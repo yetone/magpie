@@ -3,18 +3,20 @@
 // always while set and on hover while not, opens the app's menu (no
 // native select): no limit, a number, or Other… typed in place. It sends
 // "concurrency-key"; a value that isn't a whole number up to 1000 is
-// refused and sends nothing.
+// refused and sends nothing. Once set, No queue ticked in the same menu
+// (hxy920830 on X) has one more turned away at once: the badge's tooltip
+// says so, and a number picked after keeps it.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
 
 const words = {
-  en: { label: "Requests at once", none: "No limit", off: "No limit at once", at: (n) => `${n} at once`, other: "Other…" },
-  zh: { label: "同时请求数", none: "不限制", off: "并发不限", at: (n) => `并发 ${n}`, other: "其他…" },
-  "zh-TW": { label: "同時請求數", none: "不限制", off: "並行不限", at: (n) => `並行 ${n}`, other: "其他…" },
-  ja: { label: "同時リクエスト数", none: "上限なし", off: "同時数 無制限", at: (n) => `同時 ${n}`, other: "その他…" },
-  de: { label: "Gleichzeitige Anfragen", none: "Kein Limit", off: "Gleichzeitig unbegrenzt", at: (n) => `${n} gleichzeitig`, other: "Andere…" },
+  en: { label: "Requests at once", none: "No limit", off: "No limit at once", at: (n) => `${n} at once`, other: "Other…", noQueue: "No queue", refused: (n) => `At most ${n} requests of this key at once; one more is turned away at once` },
+  zh: { label: "同时请求数", none: "不限制", off: "并发不限", at: (n) => `并发 ${n}`, other: "其他…", noQueue: "不排队", refused: (n) => `这个密钥最多同时 ${n} 个请求，多出的立刻拒绝` },
+  "zh-TW": { label: "同時請求數", none: "不限制", off: "並行不限", at: (n) => `並行 ${n}`, other: "其他…", noQueue: "不排隊", refused: (n) => `這個金鑰最多同時 ${n} 個請求，多出的立刻拒絕` },
+  ja: { label: "同時リクエスト数", none: "上限なし", off: "同時数 無制限", at: (n) => `同時 ${n}`, other: "その他…", noQueue: "キューに入れない", refused: (n) => `このキーの同時リクエストは最大 ${n} 件。超えた分はすぐに断られます` },
+  de: { label: "Gleichzeitige Anfragen", none: "Kein Limit", off: "Gleichzeitig unbegrenzt", at: (n) => `${n} gleichzeitig`, other: "Andere…", noQueue: "Keine Warteschlange", refused: (n) => `Höchstens ${n} Anfragen dieses Schlüssels gleichzeitig; eine weitere wird sofort abgewiesen` },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -76,7 +78,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.press("Enter");
         await reads("server", w.at(7));
         assert.deepEqual(sent().at(-1), { key: "server", maxConcurrency: 7 });
+        // No queue: offered once there is a number, ticked in the same
+        // menu, said in the badge's tooltip, and kept by a number after
+        const queued = await badge("server").getAttribute("title");
+        await row("server").hover();
+        await badge("server").click();
+        assert.equal(await item(w.noQueue).getAttribute("aria-checked"), "false");
+        await item(w.noQueue).click();
+        await page.waitForFunction((t) => document.querySelector('#gatewayKeys .acc[data-key="server"] .key-conc')?.title === t, w.refused(7));
+        assert.deepEqual(sent().at(-1), { key: "server", maxConcurrency: 7, noQueue: true });
+        assert.equal(await badge("server").textContent(), w.at(7));
+        await row("server").hover();
+        await badge("server").click();
+        assert.equal(await item(w.noQueue).getAttribute("aria-checked"), "true");
+        await item("5").click();
+        await reads("server", w.at(5));
+        assert.deepEqual(sent().at(-1), { key: "server", maxConcurrency: 5 });
+        assert.equal(await badge("server").getAttribute("title"), w.refused(5), "a number picked after dropped No queue");
+        await row("server").hover();
+        await badge("server").click();
+        await item(w.noQueue).click();
+        await page.waitForFunction((t) => document.querySelector('#gatewayKeys .acc[data-key="server"] .key-conc')?.title !== t, w.refused(5));
+        assert.deepEqual(sent().at(-1), { key: "server", maxConcurrency: 5, noQueue: false });
+        assert.notEqual(queued, w.refused(7));
+        // a key with no limit isn't offered it
+        await row("work").hover();
+        await badge("work").click();
+        await item(w.none).click();
+        await reads("work", w.off);
+        await row("work").hover();
+        await badge("work").click();
+        assert.equal(await item(w.noQueue).count(), 0, "No queue offered with no limit");
+        await page.keyboard.press("Escape");
+        await page.locator(".proto-menu").waitFor({ state: "detached" });
         // 7 is offered in the menu now, and No limit turns it off
+        await row("server").hover();
+        await badge("server").click();
+        await item(w.other).click();
+        box = row("server").locator("input.alane-in");
+        await box.fill("7");
+        await box.press("Enter");
+        await reads("server", w.at(7));
         await row("server").hover();
         await badge("server").click();
         assert.equal(await item("7").count(), 1);

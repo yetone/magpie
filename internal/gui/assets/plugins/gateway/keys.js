@@ -1075,17 +1075,22 @@ function gatewayQuotasBadge(k) {
 // user's own; more wait in a queue and go in order
 const KEY_CONC = [1, 2, 3, 5, 10];
 function gatewayConcurrencyBadge(k) {
-  const own = k.maxConcurrency || 0;
+  const own = k.maxConcurrency || 0, none = !!(own && k.noQueue);
   const b = el("button", "amodels key-conc" + (own ? " set" : ""));
   b.type = "button";
   b.textContent = own ? t("{n} at once", { n: own }) : t("No limit at once");
-  b.title = own ? t("At most {n} requests of this key at once; more wait in a queue and go in order", { n: own }) : t("No limit on this key's requests at once");
+  b.title = none ? t("At most {n} requests of this key at once; one more is turned away at once", { n: own })
+    : own ? t("At most {n} requests of this key at once; more wait in a queue and go in order", { n: own }) : t("No limit on this key's requests at once");
   b.setAttribute("aria-label", t("Requests at once"));
   b.setAttribute("aria-haspopup", "menu");
   b.setAttribute("aria-expanded", "false");
   const set = async (v) => {
     const out = await gatewayKeyAction("concurrency-key", { key: k.id, maxConcurrency: v });
     if (out) status(v ? t("{who}: at most {n} requests at once", { who: k.name, n: v }) : t("{who}: no limit on requests at once", { who: k.name }), "ok");
+  };
+  const queueNone = async (on) => {
+    const out = await gatewayKeyAction("concurrency-key", { key: k.id, maxConcurrency: own, noQueue: on });
+    if (out) status(on ? t("{who}: one more past the limit is turned away at once", { who: k.name }) : t("{who}: more past the limit wait in a queue", { who: k.name }), "ok");
   };
   // Other…: a number of the user's own, in the badge's place
   const other = () => {
@@ -1114,8 +1119,12 @@ function gatewayConcurrencyBadge(k) {
     const nums = !own || KEY_CONC.includes(own) ? KEY_CONC : [...KEY_CONC, own].sort((x, y) => x - y);
     const opts = [{ v: 0, name: "No limit", note: "Any number at once" }, ...nums.map((n) => ({ v: n, name: String(n), note: "", literalName: true })),
       { v: -1, name: "Other…", note: "A number of your own, up to 1000" }];
+    // beside the number, once there is one: none waits past it
+    // (hxy920830 on X: an agent's limit without the queue)
+    if (own) opts.push({ v: -2, name: "No queue", note: "One more is turned away at once", ticked: none });
     openProtoMenu(b, opts, own, (v) => {
       if (v === -1) return other();
+      if (v === -2) return queueNone(!none);
       if (v !== own) set(v);
     }, "Requests at once", "sess-menu");
   };

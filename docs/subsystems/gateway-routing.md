@@ -1992,6 +1992,20 @@ and `TestKeySlotEveryRoute` in `key_slots_test.go`, `TestKeyConcurrency` in
 `internal/access`, `TestGatewayKeyConcurrencyCLI`,
 `gateway-key-concurrency.test.cjs`.
 
+A key set to queue none (`NoQueue`, hxy920830 on X: an agent's limit
+without the queue; "No queue" ticked in the "at once" badge's menu once it
+has a number, `noQueue` beside `maxConcurrency` in `concurrency-key`, kept
+when left out, or `magpie gateway-key concurrency <id> [<n>]
+no-queue|queue`) has nothing wait: its lane is taken with a queue of -1, so
+a request that finds every slot taken is turned away at once
+(`keyQueueNone`) with a 429 in its API's own shape and `Retry-After: 1`,
+before any provider is asked, and a Rejected usage row
+(`gateway_key_concurrency`). Such a request, or one of a key issued under
+one set so (`keyNoQueue`), takes its slot before its handler begins on a
+lazy route too, so the refusal is the whole reply. `/v1/magpie/limit` says
+`noQueue` and `issuerNoQueue`. Tests: `TestKeyNoQueue`,
+`TestGatewayKeyConcurrencyCLI`, `gateway-key-concurrency.test.cjs`.
+
 A key's `MaxSessions` (gakiclin1 on X; `access.Key`, set by the
 `sessions-key` action, the key row's More menu or its badge once set, or
 `magpie gateway-key sessions <id> <n>|off`, 0 to 1000, 0 or unset for no
