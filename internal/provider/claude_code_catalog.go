@@ -114,12 +114,34 @@ func claudeCatalogDirs(profile string) []string {
 func claudeCatalogOf(profile, org, account string) (claudeCatalog, bool) {
 	name := claudeCatalogName(org, account)
 	if name == "" {
-		return claudeCatalog{}, false
+		return claudeTokenCatalog(profile)
 	}
 	var best claudeCatalog
 	found := false
 	for _, d := range claudeCatalogDirs(profile) {
 		if c, ok := readKeepingGood("claude catalog", filepath.Join(d, name), parseClaudeCatalog); ok && (!found || c.at > best.at) {
+			best, found = c, true
+		}
+	}
+	return best, found
+}
+
+// claudeTokenCatalog is the catalog of a setup-token account, whose
+// .claude.json names no organization or account: Claude Code keeps it as
+// tok-<hex>-cc.json, named by the token (DD on Discord). Only a saved
+// account's own config directory is read for it, as only that account's
+// token runs there (ClaudeDirToken); of its copies (a token added again),
+// the one fetched last. Claude Code's own folder, which keeps every
+// token's that ran there, is not.
+func claudeTokenCatalog(profile string) (claudeCatalog, bool) {
+	if profile == claudeProfilePath() {
+		return claudeCatalog{}, false
+	}
+	names, _ := filepath.Glob(filepath.Join(filepath.Dir(profile), "cache", "model-catalog", "tok-*-cc.json"))
+	var best claudeCatalog
+	found := false
+	for _, f := range names {
+		if c, ok := readKeepingGood("claude catalog", f, parseClaudeCatalog); ok && (!found || c.at > best.at) {
 			best, found = c, true
 		}
 	}

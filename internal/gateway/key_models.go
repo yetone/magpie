@@ -976,6 +976,18 @@ func keyAccountNames(who access.Identity) string {
 	return access.AccountsShown(provider.AccountNames(), accounts)
 }
 
+// resolveServed is what serve and count_tokens take id to be:
+// provider.Resolve, else a bare claude-* id no list has as the Claude
+// subscription's (provider.ClaudeUnlisted). A key's hold is checked
+// against the same, so a key held to some models is refused such an id as
+// it is "claude/<id>".
+func resolveServed(id string) (provider.Provider, string, bool) {
+	if p, model, ok := provider.Resolve(id); ok {
+		return p, model, true
+	}
+	return provider.ClaudeUnlisted(id)
+}
+
 // countHeld answers the 403 a gateway key held to some models (#882) gets
 // for counting tokens on one it may not use, as it would be refused
 // serving it: Anthropic's count_tokens and Gemini's :countTokens, id the
@@ -994,7 +1006,7 @@ func countHeld(w http.ResponseWriter, r *http.Request, proto provider.Protocol, 
 	if sid, ok := provider.AutoStandIn(id); ok {
 		id = sid
 	}
-	p, model, ok := provider.Resolve(id)
+	p, model, ok := resolveServed(id)
 	if !ok {
 		return false // counted nowhere: a local estimate, as before
 	}

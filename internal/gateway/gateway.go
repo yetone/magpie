@@ -2937,6 +2937,11 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 		// a plugin's list that left it out is read again, as serve reads it
 		p, model, ok = provider.Resolve(id)
 	}
+	if !ok {
+		// a claude-* id no list has is the Claude subscription's, as serve
+		// takes it (provider.ClaudeUnlisted)
+		p, model, ok = provider.ClaudeUnlisted(id)
+	}
 	// a gateway key held to some models (#882) counts no tokens on one it
 	// may not use, as it would be refused serving it
 	askedName := named
@@ -3744,6 +3749,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// narrower one (Kiro asked from China lists no Claude, ajyxqo8 on
 		// Discord): read again, it may be back
 		p, model, ok = provider.Resolve(asked)
+	}
+	if !ok {
+		// a claude-* id no list has: the Claude subscription's account is
+		// asked for it, not answered 404 here, as its list is only what
+		// its Claude Code last fetched (DD on Discord: Mythos 5.2)
+		p, model, ok = provider.ClaudeUnlisted(asked)
 	}
 	// a model the user disabled (#1867) — asked by its id, the model a
 	// sub-agent was put on, a group with every model in it disabled — is
