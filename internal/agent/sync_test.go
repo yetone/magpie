@@ -149,8 +149,7 @@ func TestCrushModelsCarryMaxTokens(t *testing.T) {
 }
 
 // An output limit above the model's window (models.dev lists deepseek-chat's
-// 384000 against 128000 of context) is cut to a quarter of the window, a
-// budget the request shares (provider.OutputWithin), for every agent
+// 384000 against 128000 of context) is cut to the window for every agent
 // magpie hands an output limit; one whose window isn't known keeps its
 // output. ZCode and WorkBuddy cap it at zcodeMaxOutput besides, Crush falls
 // back to 16384 without a known output, OpenCode is handed no limit without
@@ -230,35 +229,10 @@ func TestMaxTokensWithinContextWindow(t *testing.T) {
 			}
 		}
 	}
-	check(`"context":128000,"output":384000`, 32000, 128000)
+	check(`"context":128000,"output":384000`, 128000, 128000)
 	check(`"output":384000`, 384000, 0)
 	check(`"context":204800,"output":131072`, 131072, 204800)
-	check(`"context":64000,"output":384000`, 16000, 64000)
-}
-
-// 辰林鸭 on Discord: a routing group told a 512K window with Kimi K3's
-// 1048576 in it was handed out with an output of 512000, its window, and
-// Antigravity's swarm members failed at start with no room left for the
-// request. A vendor's figure over three quarters of the window is a budget
-// the request shares, handed out as a quarter of the window; a Max output
-// the user typed (on a model or on the group) is handed out as typed,
-// within the window.
-func TestMaxTokensLeaveTheRequestRoom(t *testing.T) {
-	for _, c := range []struct {
-		m    catalog.Model
-		want int
-	}{
-		{catalog.Model{Context: 512000, Output: 1048576}, 128000},
-		{catalog.Model{Context: 512000, Output: 512000}, 128000},
-		{catalog.Model{Context: 1000000, Output: 128000}, 128000},
-		{catalog.Model{Context: 512000, Output: 64000, OutputSet: true}, 64000},
-		{catalog.Model{Context: 512000, Output: 500000, OutputSet: true}, 500000},
-		{catalog.Model{Context: 512000, Output: 900000, OutputSet: true}, 512000},
-	} {
-		if got := maxTokens(c.m); got != c.want {
-			t.Errorf("%d/%d (typed %v): handed out %d, want %d", c.m.Context, c.m.Output, c.m.OutputSet, got, c.want)
-		}
-	}
+	check(`"context":64000,"output":384000`, 64000, 64000)
 }
 
 // A provider added after a magpie model was picked reaches the lists agents

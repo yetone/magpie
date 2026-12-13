@@ -56,15 +56,17 @@ func TestAntigravityGroupOutputLeavesRoom(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	for id, want := range map[string][2]int{
-		"swarm": {512000, 128000}, // Kimi K3's 1048576 beside 512000: a quarter of the window
-		"own":   {512000, 64000},  // typed on the group
-		"pair":  {512000, 128000}, // Claude's and GPT's own 128000, as listed
-		"whole": {1050000, 262500},
+		provider.GroupPrefix + "swarm": {512000, 128000}, // Kimi K3's 1048576 beside 512000: a quarter of the window
+		provider.GroupPrefix + "own":   {512000, 64000},  // typed on the group
+		provider.GroupPrefix + "pair":  {512000, 128000}, // Claude's and GPT's own 128000, as listed
+		provider.GroupPrefix + "whole": {1050000, 262500},
+		"rk/kimi-k3":                   {1048576, 262144}, // its own window, as long as its output
+		"rk/claude-opus-4-8":           {1000000, 128000},
 	} {
 		seen := false
 		for _, m := range got.List {
 			mid, _ := m["modelId"].(string)
-			if mid != provider.GroupPrefix+id && !strings.HasPrefix(mid, provider.GroupPrefix+id+":") {
+			if mid != id && !strings.HasPrefix(mid, id+":") {
 				continue
 			}
 			seen = true
@@ -84,7 +86,7 @@ func TestAntigravityGroupOutputLeavesRoom(t *testing.T) {
 			}
 		}
 		if !seen {
-			t.Errorf("group/%s not listed: %s", id, rec.Body)
+			t.Errorf("%s not listed: %s", id, rec.Body)
 		}
 	}
 }

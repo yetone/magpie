@@ -224,7 +224,7 @@ func antigravityEntry(e provider.Entry, id, name string) map[string]any {
 	if e.Context > 0 {
 		m["maxTokens"] = e.Context
 	}
-	if out := e.PublishedOutput(); out > 0 {
+	if out := antigravityOutput(e); out > 0 {
 		m["maxOutputTokens"] = out
 	}
 	if e.Images {
@@ -234,4 +234,24 @@ func antigravityEntry(e provider.Entry, id, name string) map[string]any {
 		m["supportsThinking"] = true
 	}
 	return m
+}
+
+// antigravityOutput is the maxOutputTokens Antigravity is told for e. agy
+// keeps the output free of the window: its checkpoint limit is maxTokens
+// less the larger of maxOutputTokens and 40000, else maxTokens less 40000,
+// and must fit in maxTokens less maxOutputTokens. A vendor's figure as long
+// as the window (Kimi K3's 1048576 beside its 1048576), or a routing
+// group's longest member's output cut to the group's shorter window, left
+// it nothing, and every swarm member failed at start ("上下文窗口 512000 /
+// 最大输出 512000 / 所需上下文预算 472000", 辰林鸭 on Discord). A figure
+// over three quarters of the window is a budget the request and the reply
+// share, and a quarter of the window is told instead; a Max output the
+// user typed, on the model or on the group (Entry.OutputSet), is told as
+// they typed it, within the window.
+func antigravityOutput(e provider.Entry) int {
+	out := e.PublishedOutput()
+	if !e.OutputSet && e.Context > 0 && out > e.Context/4*3 {
+		return e.Context / 4
+	}
+	return out
 }

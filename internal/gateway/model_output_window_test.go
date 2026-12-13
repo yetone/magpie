@@ -15,9 +15,7 @@ import (
 // window, the Grok backend's own, beside max_output_tokens 500000, which
 // models.dev gives x-ai's grok-4.7. Every model list the gateway serves now
 // keeps the reply limit within the window beside it, as the agents' files
-// have since #338, leaving the request room (a figure over three quarters
-// of the window is a shared budget, and a quarter of it is told:
-// provider.OutputWithin); an unknown window or output keeps its shape, and a
+// have since #338; an unknown window or output keeps its shape, and a
 // request is still lowered only to the model's own limit.
 func TestModelListsKeepOutputWithinTheWindow(t *testing.T) {
 	f := &fake{ctype: "application/json", reply: `{"id":"x","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`}
@@ -83,7 +81,7 @@ func TestModelListsKeepOutputWithinTheWindow(t *testing.T) {
 	// /v1/models, as every client reads it
 	got := list("/v1/models", "", "")
 	for id, want := range map[string][2]any{
-		"gx/grok-4.7":     {256000, 64000}, // 500000 is a budget the window shares: a quarter of it
+		"gx/grok-4.7":     {256000, 256000},
 		"gx/own-within":   {128000, 64000},
 		"gx/own-nowindow": {nil, 500000},
 		"gx/own-nooutput": {256000, nil},
@@ -99,7 +97,7 @@ func TestModelListsKeepOutputWithinTheWindow(t *testing.T) {
 
 	// Cursor Private Inference's capabilities
 	c, _ := list("/v1/models", TokenFor("cursor-local"), "")["gx/grok-4.7"]["capabilities"].(map[string]any)
-	if num(c["context_length"]) != 256000 || num(c["max_output_tokens"]) != 64000 {
+	if num(c["context_length"]) != 256000 || num(c["max_output_tokens"]) != 256000 {
 		t.Errorf("Cursor's capabilities: %v", c)
 	}
 
@@ -107,7 +105,7 @@ func TestModelListsKeepOutputWithinTheWindow(t *testing.T) {
 	muse := list("/muse-code/models", "", "muse-build/1.4.2 (non-interactive; macos-aarch64; build 0)")
 	if meta, _ := muse["gx/grok-4.7"]["metadata"].(map[string]any)["muse-code"].(map[string]any); meta == nil {
 		t.Errorf("Muse's list: %v", muse)
-	} else if l, _ := meta["limit"].(map[string]any); num(l["context"]) != 256000 || num(l["output"]) != 64000 {
+	} else if l, _ := meta["limit"].(map[string]any); num(l["context"]) != 256000 || num(l["output"]) != 256000 {
 		t.Errorf("Muse's limit: %v", meta["limit"])
 	}
 

@@ -1476,16 +1476,11 @@ func modelOutput(args []string) error {
 			return nil
 		}
 		// the limit agents are told and the gateway's model list gives:
-		// the user's within the model's window (#1438), a vendor's figure
-		// with room left in it for the request (provider.OutputWithin)
+		// within the model's window (#1438)
 		out := e.PublishedOutput()
 		fmt.Println(bold.Render(tokenCount(out)), muted.Render("· "+id))
-		switch {
-		case out >= e.Output:
-		case e.OutputSet:
+		if out < e.Output {
 			fmt.Println(faint.Render("  · " + tokenCount(e.Output) + ", kept within its " + tokenCount(e.Context) + " window"))
-		default:
-			fmt.Println(faint.Render("  · " + tokenCount(e.Output) + " listed, a budget its " + tokenCount(e.Context) + " window shares with the request"))
 		}
 		switch {
 		case s.ModelOutputs[id] > 0 && s.ModelOutputs[p.ID+"/*"] > 0:
