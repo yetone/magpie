@@ -1364,6 +1364,19 @@ each place is drawn again once it is in. All three come from
 - only what two or more accounts have goes together (and every plan's
   of it, above); family and pool
   stay, so `familyWindows` folds the result as an account's;
+- a window that counts some models only (`forModels`, from
+  `provider.WithModelScope`) and that other accounts of its plans don't
+  report, though they serve one of those models, is unknown together: a
+  `text` row, "Unknown", with no bar, and its tooltip counts the others
+  (`without`). Such a window can be there only while it holds its
+  account: WorkBuddy AI's refusal card for deepseek-v4.1-flash, Google AI
+  Studio's model while it cools down, a Claude model's week before it
+  starts. Before, the strip said the held accounts' mean under "All 8
+  accounts", "0% left" while one of them had 99,952,114 of 100,000,000
+  left (ywxzm03 on X, #10123, `usage-merge.test.cjs`,
+  `usage-unknown-together.test.cjs`). The table's provider row says
+  Unknown in such a column, and a routing line leaves the row out of
+  its bar as any `text` window;
 - the accounts' own balances (a card's `balance`, "1,200 credits",
   "$12.50"), what each has left besides its windows, are added up as a
   last item, Balance, when two or more have one in one unit: a word
@@ -1442,7 +1455,7 @@ length goes by its name, a pooled one by its pool (`poolWord`): Cursor's
 billing-cycle pools, which the plugin sends no span for, are in Other. A provider with several accounts
 (grouped as its card groups them) is one row (jay68xu on X, #6740): its
 name, how many accounts, and each column's share averaged over the accounts
-that have one; its accounts are rows under it, without the provider's name
+that have one (Unknown where the strip's row would be, `unread`); its accounts are rows under it, without the provider's name
 again, folded until the row is clicked. What is open is kept by provider in
 localStorage `magpie.quotaTableOpen`. Sorting orders providers by that mean
 (a name or account by its first account) and accounts within each. A column

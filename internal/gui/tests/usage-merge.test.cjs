@@ -159,3 +159,44 @@ test("a Mistral Studio month never adds up with a Vibe month (dhanyqaz on Discor
   ], now);
   assert.equal(by(two, "Month")[0].limit, 300, "two Vibe months still add up");
 });
+
+test("a window of some models that the others don't report is unknown together, never the held ones' 0% left (ywxzm03 on X, #10123)", () => {
+  // WorkBuddy AI's eight accounts as the plugin reads them: two refused
+  // deepseek-v4.1-flash (its refusal card, 100% used and no count), one
+  // with the ledger's estimate (another name), five with no card (the
+  // window lapsed, or nothing in the ledger)
+  const flash = ["deepseek-v4.1-flash", "deepseek-v4.1-flash-sg"];
+  const credits = { name: "Credits", used: 10 };
+  const refused = { name: "deepseek-v4.1-flash tokens", used: 100, display: "", resetsAt: iso(now + 5 * H), forModels: flash };
+  const est = { name: "deepseek-v4.1-flash tokens (est.)", used: 0.05, amount: 47886, limit: 1e8, forModels: flash };
+  const m = { models: [...flash, "glm-5.1"] };
+  const subs = [
+    acct("a", [credits, refused], m), acct("b", [credits, refused], m), acct("c", [credits, est], m),
+    ...["d", "e", "f", "g", "h"].map((u) => acct(u, [credits], m)),
+  ];
+  const r = merge(subs, now);
+  const [w] = by(r, "deepseek-v4.1-flash tokens");
+  assert.ok(w, "the row is still there, saying so");
+  assert.equal(w.used, undefined, "not 100% used over all eight accounts");
+  assert.equal(w.text, true);
+  assert.equal(w.display, "Unknown");
+  assert.equal(w.without, 6);
+  assert.equal(w.accounts, 2);
+  assert.equal(w.firstReset, iso(now + 5 * H));
+  // what every account reports still goes together
+  assert.equal(by(r, "Credits")[0].used, 10);
+  // once each of them reports it, it is their mean again
+  const all = merge([acct("a", [refused], m), acct("b", [{ ...refused, used: 40 }], m)], now);
+  assert.deepEqual(by(all, "deepseek-v4.1-flash tokens").map((x) => [x.used, x.without]), [[70, undefined]]);
+  // an account whose models are none of the window's, or on another plan,
+  // isn't one that should report it
+  const none = merge([acct("a", [refused], m), acct("b", [refused], m), acct("c", [credits], { models: ["glm-5.1"] }), acct("d", [credits], { ...m, plan: "Free" })], now);
+  assert.equal(by(none, "deepseek-v4.1-flash tokens")[0].used, 100);
+  // a window of every model (no forModels) is the mean of those that have
+  // it, as before
+  const every = merge([acct("a", [{ name: "Daily", used: 100 }]), acct("b", [{ name: "Daily", used: 100 }]), acct("c", [credits])], now);
+  assert.equal(by(every, "Daily")[0].used, 100);
+  // a counted window too: unknown, not the sum of the two that report it
+  const counted = merge([acct("a", [est], m), acct("b", [est], m), acct("c", [credits], m)], now);
+  assert.deepEqual(by(counted, "deepseek-v4.1-flash tokens (est.)").map((x) => [x.amount, x.without, x.display]), [[undefined, 1, "Unknown"]]);
+});

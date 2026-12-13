@@ -35,7 +35,10 @@
 // lose within a week, as magpie calls soon (expiresIn), apart from the
 // reset (runsOut, 煮酒 on Discord): runsOut, and runsOutAt the first of
 // them. Each account says only its soonest batch (runsOutAt), so that is
-// the least of it.
+// the least of it. A window of some models only (forModels) that other
+// accounts of its plans serve those models without reporting is unknown
+// together (without, which see): a text row saying so, never the figure
+// of the accounts it holds (#10123).
 //
 // quotaAll: the strip of them under a Usage card's or the tray panel's
 // head: "All 3 accounts", each window's figure and a thin bar, and how many
@@ -53,6 +56,9 @@ function mergeQuotas(subs, now = Date.now()) {
   const unknown = subs.length - read.length;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
+  // the window whatever its kind: who reports it (has), its text rows too
+  const idOf = (w) => JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || ""]);
+  const has = new Map();
   const entry = (q, w) => {
     if (w.text) return null;
     const kind = w.unlimited ? "u" : w.limit > 0 ? "c" : w.balance != null ? "b" : w.used != null ? "p:" + (q.plan || "") : "";
@@ -60,10 +66,19 @@ function mergeQuotas(subs, now = Date.now()) {
     const k = JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", kind]);
     let m = by.get(k);
     // g: the window whatever the plan, which its plans' rows share
-    if (!m) by.set(k, (m = { w, kind, g: kind[0] === "p" ? JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", "p"]) : k, plan: q.plan || "", n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
+    if (!m) by.set(k, (m = { w, kind, id: idOf(w), g: kind[0] === "p" ? JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", "p"]) : k, plan: q.plan || "", plans: new Set(), models: new Set(), n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
+    m.plans.add(q.plan || "");
+    // the models a window of some models only counts (forModels,
+    // provider.WithModelScope)
+    for (const x of w.forModels || []) m.models.add(String(x).toLowerCase());
     return m;
   };
   for (const q of read) {
+    for (const w of [...(q.windows || []), ...(q.modelsOffWindows || [])]) {
+      const k = idOf(w);
+      if (!has.has(k)) has.set(k, new Set());
+      has.get(k).add(q);
+    }
     for (const w of q.modelsOffWindows || []) {
       const m = entry(q, w);
       if (m) m.off++;
@@ -117,6 +132,23 @@ function mergeQuotas(subs, now = Date.now()) {
   // strip shows (HuanCheng Bai on Discord: a Max's 5 hours with most of
   // it left went unsaid beside two Pros' used up)
   const shared = new Set([...by.values()].filter((m) => m.n >= 1 && m.n + m.off >= 2).map((m) => m.g));
+  // without: how many accounts of a window's plans don't report it, when
+  // it counts some models only (forModels) and they serve one of them. Such
+  // a window can be there only while it holds the account: WorkBuddy AI's
+  // deepseek-v4.1-flash tokens are a card once WorkBuddy refused the model,
+  // Google AI Studio's model a window while it cools down. The others are
+  // not held by it as far as magpie knows, and nothing says what they have
+  // left of it, so the accounts' figure together is unknown, never the
+  // figure of those it holds (ywxzm03 on X, #10123: "0% left" over eight
+  // accounts while one still had 99,952,114 of 100,000,000). An account
+  // whose models are listed (models) and serve none of its models is none
+  // of them.
+  const without = (m) => {
+    if (!m.models.size) return 0;
+    const holders = has.get(m.id);
+    return read.filter((q) => !holders.has(q) && (m.kind[0] === "p" ? (q.plan || "") === m.plan : m.plans.has(q.plan || ""))
+      && (!q.models?.length || q.models.some((x) => m.models.has(String(x).toLowerCase())))).length;
+  };
   // each window's plans side by side, in the order first read
   const rows = new Map();
   for (const m of by.values()) {
@@ -127,6 +159,16 @@ function mergeQuotas(subs, now = Date.now()) {
     const { w } = m;
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };
     if (m.off) out.off = m.off;
+    const lack = without(m);
+    if (lack) {
+      // others of its plans don't report it: what is left together isn't known
+      Object.assign(out, { without: lack, text: true, display: "Unknown" });
+      if (plans.size > 1 && m.kind[0] === "p") out.plan = m.plan;
+      if (m.soon) out.firstReset = new Date(m.soon).toISOString();
+      if (!rows.has(m.g)) rows.set(m.g, []);
+      rows.get(m.g).push(out);
+      continue;
+    }
     if (m.kind === "u") out.unlimited = true;
     else if (m.kind === "c") Object.assign(out, { amount: m.amount, limit: m.limit, used: (100 * m.amount) / m.limit });
     else if (m.kind === "b") out.balance = m.balance;
@@ -200,7 +242,8 @@ function quotaAll(cards, cls = "", max = Infinity) {
     if (w.runsOut) item.append(el("span", "quota-all-out", t("{n} expire within 7 days", { n: countFormat.format(w.runsOut) + (w.unit ? " " + t(w.unit) : "") })));
     item.title = tipLines(
       name + " · " + quotaText(w),
-      w.accounts > 1 ? t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }) : t("One account's alone"),
+      w.without ? t("{n} more don't report it: what is left of it together isn't known", { n: w.without })
+        : w.accounts > 1 ? t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }) : t("One account's alone"),
       w.off && t("{n} more serve none of its models: left out", { n: w.off }),
       w.unknown && t("{n} more read before it started again: left out", { n: w.unknown }),
       w.held && t("{n} of them can't spend theirs before a longer window used up starts again: counted as none left", { n: w.held }),

@@ -150,9 +150,26 @@ function quotaTable(subs) {
     const g = r.sub.user && groups.find((x) => x.rows[0].sub.user && x.rows[0].sub.provider === r.sub.provider);
     if (g) g.rows.push(r); else groups.push({ order: r.order, rows: [r] });
   }
+  // unread: a column whose windows count some models only (forModels) and
+  // that an account of the group on one of their plans, serving one of
+  // those models, has none of: such a window is there only while it holds
+  // its account (WorkBuddy AI's deepseek-v4.1-flash tokens once refused),
+  // so the others' figure isn't read and the accounts' together isn't
+  // known, as the cards' strip says it (mergeQuotas; ywxzm03 on X, #10123:
+  // 0% left over eight accounts, one of them with nearly all of it)
+  // unread is how many such accounts there are
+  const unread = (g, key) => {
+    const rs = g.rows.filter((r) => !r.sub.off && !r.sub.error && r.ws.length);
+    const models = new Set(), plans = new Set();
+    for (const r of rs) for (const w of inCol(r.ws, key)) for (const x of w.forModels || []) { models.add(String(x).toLowerCase()); plans.add(r.sub.plan || ""); }
+    return models.size === 0 ? 0 : rs.filter((r) => !inCol(r.ws, key).length && !inCol(r.sub.modelsOffWindows || [], key).length && plans.has(r.sub.plan || "")
+      && (!r.sub.models?.length || r.sub.models.some((x) => models.has(String(x).toLowerCase())))).length;
+  };
   // a column's share over a provider's accounts: their mean, -1 when none has one
+  // or it isn't known (unread)
   // an account turned off or paused (off) is none of the mean (蛋仔 on Discord)
   const mean = (g, key) => {
+    if (unread(g, key)) return -1;
     const v = g.rows.filter((r) => !r.sub.off).map((r) => value(r, key)).filter((x) => x >= 0);
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : -1;
   };
@@ -226,7 +243,13 @@ function quotaTable(subs) {
       if (ci) s.append(ci);
       for (const k of names) {
         const c = el("td", "qt-w"), v = mean(g, k);
-        if (v >= 0) {
+        const lack = unread(g, k);
+        if (lack) {
+          const box = el("div", "qt-win");
+          box.append(el("div", "qt-fig", el("span", "qt-n", t("Unknown"))));
+          box.title = t("{n} more don't report it: what is left of it together isn't known", { n: lack });
+          c.append(box);
+        } else if (v >= 0) {
           const box = el("div", "qt-win"), track = el("div", "quota-track"), fill = el("i");
           fill.style.width = v + "%";
           track.append(fill);
