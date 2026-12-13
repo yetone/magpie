@@ -16,7 +16,9 @@ window.profSave = function () {
     else if (e.key === "Escape") closeSave(input);
     e.stopPropagation();
   };
-  input.onblur = () => setTimeout(() => closeSave(input), 100);
+  // a click away closes it; the window put away (the panel by a click in
+  // the browser) leaves it, typed text and all, for when it is back
+  input.onblur = () => setTimeout(() => document.hasFocus() && closeSave(input), 100);
   saveCurrent.before(input);
   $(".profiles").classList.add("naming"); // for the panel's hint: :has() came in Safari 15.4 (#220)
   saveCurrent.textContent = t("Save");

@@ -902,6 +902,10 @@ function renderAgents() {
 function renderProfiles() {
   const chips = $("#profiles");
   if (!state.profiles.some((p) => p.name === profileOpen)) profileOpen = null;
+  // A name being typed stays through a fresh read, the panel shown again
+  // or the window come back (gpt666666 on X: the panel put away by a click
+  // in the browser, and the name half typed was gone); a save closes it.
+  const keep = window.profRenameKeep?.(chips);
   // Keep a profile's button under a press while fresh state replaces the cached read.
   const names = new Set(state.profiles.map((p) => p.name));
   const kept = new Map();
@@ -909,11 +913,11 @@ function renderProfiles() {
     if (names.has(child._profile)) kept.set(child._profile, child);
     else child.remove();
   }
-  $(".profiles > .chip-input")?.remove(); // a name field open goes with the list it was for
-  $(".profiles").classList.remove("naming", "detailed");
+  const naming = $(".profiles").classList.toggle("naming", !!$(".profiles > .chip-input"));
+  $(".profiles").classList.remove("detailed");
   // in the same words, left as it is: every read of the state draws this
   // (a window shown again laid it out anew, Fishking Li on Discord)
-  const save = $("#save"), saveSays = t("＋ Save current");
+  const save = $("#save"), saveSays = t(naming ? "Save" : "＋ Save current");
   if (save.textContent !== saveSays) save.textContent = saveSays;
   save.title = t("A profile holds each agent's settings and model list, and who gets what from the Library. Providers, routing and Settings stay as they are.");
   // the panel's button names the profile in use, else how many there are
@@ -946,6 +950,7 @@ function renderProfiles() {
   }
   const open = state.profiles.find((p) => p.name === profileOpen);
   if (open) showProfile([...chips.children].find((c) => c._profile === open.name), open);
+  keep?.(open);
 }
 
 function profileChip(name) {
@@ -6123,6 +6128,7 @@ async function profileAction(action, name, update, to) {
     state.profiles = byName(before.map((p) => (p.name === name ? { ...p, name: to } : p)));
     if (open === name) profileOpen = to;
   } else if (action === "save" && !before.some((p) => p.name === name)) state.profiles = byName([...before, { name, summary: "" }]);
+  if (action === "save" && !update) $(".profiles > .chip-input")?.remove(); // the name field saved from
   if (action !== "delete") profilePending.add(key);
   renderProfiles();
   fit();

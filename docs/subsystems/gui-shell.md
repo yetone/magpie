@@ -116,6 +116,23 @@ written anywhere: a quit, a crash or lightweight mode letting a closed
 window go still loses it. Guarded by `TestMainGoesThroughPage` and
 `main-go-keeps.test.cjs` (every language, Chromium and WebKit).
 
+The panel's own name fields keep what is typed while it is away. The
+panel hides on a click elsewhere (`HideOnFocusLost`), which blurs the
+field in focus, and shown again it reads the state afresh (`loadBack`),
+which draws the profiles anew (`renderProfiles` in
+[`app.js`](../../internal/gui/assets/app.js)). "＋ Save current"'s name
+field (`profSave` in
+[`profilesave.js`](../../internal/gui/assets/profilesave.js)) and a
+profile's Rename (`profRename` in
+[`profilerename.js`](../../internal/gui/assets/profilerename.js)) close
+on a blur only while the page still has focus (`document.hasFocus`), so a
+click in the page closes them and a click in another app doesn't. A
+fresh read leaves the save field, and draws the rename field again with
+what was typed (`profRenameKeep`); a save closes the save field
+(`profileAction`). The
+window's do the same when it loses focus. Guarded by
+`profile-name-kept.test.cjs` (gpt666666 on X).
+
 ### First opening of an agent's Details
 
 In the main window, `expandLink` in
