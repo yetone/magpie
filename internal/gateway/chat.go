@@ -2178,6 +2178,39 @@ func (e *chatEncoder) chunk(delta map[string]any, finish any, usage any) {
 		"model": e.model, "choices": choices, "usage": usage})
 }
 
+// deltaChunk writes the chunk chunk writes for a delta of one string,
+// byte for byte: the reply's text, its reasoning (lead, the delta up to
+// the string), or a call's arguments (tool, its index; -1 for the other
+// two). These are nearly every event of a translated stream, and each was
+// a map in a slice in a map, marshalled through reflection: ~30
+// allocations an event, two thirds of what a long reply translated to
+// Chat allocated.
+func (e *chatEncoder) deltaChunk(lead, text string, tool int) {
+	const head = `data: {"choices":[{"delta":`
+	const mid = `,"finish_reason":null,"index":0}],"created":`
+	const tail = `,"object":"chat.completion.chunk","usage":null}` + "\n\n"
+	b := make([]byte, 0, len(head)+len(lead)+jsonStringSize(text)+len(mid)+20+
+		len(`},"index":}]}`)+20+len(`,"id":`)+jsonStringSize(e.id)+len(`,"model":`)+jsonStringSize(e.model)+len(tail))
+	b = append(b, head...)
+	b = append(b, lead...)
+	b = appendJSONString(b, text)
+	if tool >= 0 {
+		b = append(b, `},"index":`...)
+		b = strconv.AppendInt(b, int64(tool), 10)
+		b = append(b, `}]}`...)
+	} else {
+		b = append(b, '}')
+	}
+	b = append(b, mid...)
+	b = strconv.AppendInt(b, e.created, 10)
+	b = append(b, `,"id":`...)
+	b = appendJSONString(b, e.id)
+	b = append(b, `,"model":`...)
+	b = appendJSONString(b, e.model)
+	b = append(b, tail...)
+	e.w.raw(b)
+}
+
 func (e *chatEncoder) start(ev Event) {
 	if e.started {
 		return
@@ -2205,11 +2238,11 @@ func (e *chatEncoder) event(ev Event) {
 		e.start(ev)
 	case KText:
 		if ev.Text != "" {
-			e.chunk(map[string]any{"content": ev.Text}, nil, nil)
+			e.deltaChunk(`{"content":`, ev.Text, -1)
 		}
 	case KThink:
 		if ev.Text != "" {
-			e.chunk(map[string]any{"reasoning_content": ev.Text}, nil, nil)
+			e.deltaChunk(`{"reasoning_content":`, ev.Text, -1)
 		}
 	case KTextSig:
 		// Gemini's signature on its text, in reasoning_details for the
@@ -2228,8 +2261,7 @@ func (e *chatEncoder) event(ev Event) {
 			"function": map[string]any{"name": ev.Name, "arguments": ""}}}}, nil, nil)
 	case KToolArgs:
 		if e.tool >= 0 && ev.Text != "" {
-			e.chunk(map[string]any{"tool_calls": []map[string]any{{"index": e.tool,
-				"function": map[string]any{"arguments": ev.Text}}}}, nil, nil)
+			e.deltaChunk(`{"tool_calls":[{"function":{"arguments":`, ev.Text, e.tool)
 		}
 	case KError:
 		failed := map[string]any{"message": ev.Text, "type": streamErrorType(ev)}

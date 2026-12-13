@@ -155,8 +155,14 @@ func (s *sseWriter) comment(text string) {
 
 // event writes one event; a JSON-marshallable value or a raw string.
 func (s *sseWriter) event(name string, v any) {
+	s.raw(sseBytes(name, v))
+}
+
+// raw writes one event as sseBytes makes it: its lines and the blank
+// line after.
+func (s *sseWriter) raw(b []byte) {
 	s.begin()
-	s.w.Write(sseBytes(name, v))
+	s.w.Write(b)
 	s.flush()
 	s.wrote = time.Now()
 }
