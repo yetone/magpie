@@ -5342,7 +5342,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// a reply stuck in a loop is ended, not let run to its limit
 			// (#1359)
 			hw.loop = &loopGuard{}
-			hw.loopLang = conversationLang(from, body)
+			hw.loopLang = &convLang{from: from, body: body}
 			hw.reloop = reloops < loopReasks && !pass
 		}
 		if firstToken > 0 && (!last || lastCut) && streams && !pass {
