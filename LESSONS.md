@@ -1065,7 +1065,17 @@ too.**
 - Reproduce it with the order that fails (the files before it, by
   -run), find the state, then ask what a user's process holds after the
   same calls. Clearing the state in the test alone hides the bug.
-- Seen 1× (2026-12-04).
+- #9470 (12-13): TestReadingKeepsARefusalsRest was red on CI and in the
+  gateway's neighbour run, green alone. Its waitUsed(100) polled
+  Allowances until it said 100, and an earlier test had left 100 there,
+  so it returned before its own reading came back. That reading then
+  saw the next value (80) and weighed it against the 0% another test
+  had left in usedCache.seen, so no renewal was told. c28187541a waits
+  through ReadUsageNow for a reading begun after the ask. A wait helper
+  waits for the event it starts, never for a value: leftover state can
+  already match it. Found by logging the cache's reads in the failing
+  run, not by rerunning.
+- Seen 2× (2026-12-04, 2026-12-13).
 
 **A fake or child process a test starts ends when the test does**, and
 **a timing test leaves room on both sides**, are in the code standards
