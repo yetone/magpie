@@ -37,7 +37,7 @@ var Keys = []string{
 	// usage and alerts
 	"currency", "totalCurrency", "trayCurrency", "chineseUnits", "inUncached", "cardHide", "dayStart", "timeZone", "usageAlert", "balanceAlert", "resetReminder", "turnDoneAlert", "maskAlert",
 	// network
-	"proxy", "pluginProxy", "updateProxy", "updateSource",
+	"proxy", "pluginProxy", "updateProxy", "syncProxy", "updateSource",
 	// privacy
 	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape", "redactImagesOff", "redactImagesStrict",
 	"hideRequestText", "showRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB",
@@ -338,6 +338,12 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	if _, sent := fields["quitNoAsk"]; !sent {
 		in.QuitNoAsk = cur.QuitNoAsk
 	}
+	// nor Sync and backup's own proxy (yue_chen_0218 on X), which only its
+	// row sends and a page from before it doesn't know; sent "", it follows
+	// the proxy above again
+	if _, sent := fields["syncProxy"]; !sent {
+		in.SyncProxy = cur.SyncProxy
+	}
 	// nor whether the pages are drawn on the GPU (Linux), set from its
 	// own row
 	if _, sent := fields["gpuRendering"]; !sent {
@@ -430,6 +436,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.ProxyCustom = cur.ProxyCustom             // set by settings.Save from the proxy, never by the page
 	in.PluginProxyCustom = cur.PluginProxyCustom // and plugin downloads' from theirs
 	in.UpdateProxyCustom = cur.UpdateProxyCustom // and updates'
+	in.SyncProxyCustom = cur.SyncProxyCustom     // and sync's
 	in.ProxyNames = cur.ProxyNames
 	in.Proxies = cur.Proxies                           // set on its own (proxies), the password never sent to the page
 	in.RequestArchive = cur.RequestArchive             // the Gateway page's, set on its own

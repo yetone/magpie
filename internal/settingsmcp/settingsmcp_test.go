@@ -58,9 +58,10 @@ func TestNoSecretIsRead(t *testing.T) {
 		key, key2, keyName = "sk-relay-0123456789", "sk-second-0123456789", "second@example.com"
 		urlPass, proxyPass = "pw-in-url", "proxy-pass"
 		pluginPass, update = "plugin-pass", "update-pass"
+		syncPass           = "sync-pass"
 		otelToken, word    = "otel-token", "masked-word"
 	)
-	secrets := []string{key, key2, keyName, urlPass, proxyPass, pluginPass, update, otelToken, word}
+	secrets := []string{key, key2, keyName, urlPass, proxyPass, pluginPass, update, syncPass, otelToken, word}
 	if err := provider.Save(provider.Provider{
 		ID: "relay", Name: "Relay", Key: key, Keys: []provider.KeyAccount{{Name: keyName, Key: key2}},
 		Chat: "https://someone:" + urlPass + "@relay.example/v1", Models: []string{"m1", "m2"},
@@ -72,6 +73,7 @@ func TestNoSecretIsRead(t *testing.T) {
 	s.Proxy = "http://u:" + proxyPass + "@10.0.0.1:8080"
 	s.PluginProxy = "http://u:" + pluginPass + "@10.0.0.1:8080"
 	s.UpdateProxy = "http://u:" + update + "@10.0.0.1:8080"
+	s.SyncProxy = "http://u:" + syncPass + "@10.0.0.1:8080"
 	s.OTel = settings.OTel{Enabled: true, Endpoint: "https://otel.example", Headers: map[string]string{"Authorization": "Bearer " + otelToken}}
 	s.RedactWords = []string{word}
 	if err := settings.Save(s); err != nil {

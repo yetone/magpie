@@ -285,6 +285,28 @@ func TestQuitNoAskKeptUnlessSent(t *testing.T) {
 	}
 }
 
+// Sync and backup's proxy is sent by its own row alone, so a save from
+// any other row, or from a page that predates it, keeps it (yue_chen_0218
+// on X).
+func TestSyncProxyKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.SyncProxy, cur.SyncProxyCustom = "direct", "http://u:p@10.0.0.4:3128"
+	in, err := Merge([]byte(`{"theme":"dark","proxy":"http://127.0.0.1:7890"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SyncProxy != "direct" || in.SyncProxyCustom != cur.SyncProxyCustom {
+		t.Errorf("a save that didn't send syncProxy changed it: %q, %q", in.SyncProxy, in.SyncProxyCustom)
+	}
+	in, err = Merge([]byte(`{"theme":"dark","syncProxy":""}`), cur, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SyncProxy != "" || in.SyncProxyCustom != cur.SyncProxyCustom {
+		t.Errorf("syncProxy sent empty: %q, %q", in.SyncProxy, in.SyncProxyCustom)
+	}
+}
+
 // What a reply's model name says is replyModel (ZoeCats on Discord). The
 // page sends it; a page from before it sends memberModel, which changes
 // it only when that page's switch was moved, so its save keeps a vendor

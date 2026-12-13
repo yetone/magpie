@@ -81,3 +81,41 @@ func TestUpdateProxySaved(t *testing.T) {
 		t.Fatal("ftp:// taken as a proxy")
 	}
 }
+
+// Sync and backup's own proxy (yue_chen_0218 on X) stays on this computer
+// and is saved, remembered and checked as the update proxy is.
+func TestSyncProxyOwn(t *testing.T) {
+	from := Settings{Theme: "dark", SyncProxy: "socks5://a:b@there:1080", SyncProxyCustom: "socks5://a:b@there:1080"}
+	from.KeepOwn(Settings{SyncProxy: "direct", SyncProxyCustom: "http://c:d@here:8080"})
+	if from.SyncProxy != "direct" || from.SyncProxyCustom != "http://c:d@here:8080" || from.Theme != "dark" {
+		t.Fatalf("a sync changed this computer's sync proxy: %+v", from)
+	}
+}
+
+func TestSyncProxySaved(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := Save(Settings{SyncProxy: " socks5://u:p@127.0.0.1:1080 "}); err != nil {
+		t.Fatal(err)
+	}
+	if s := Load(); s.SyncProxy != "socks5://u:p@127.0.0.1:1080" || s.SyncProxyCustom != s.SyncProxy || s.Proxy != "" || s.UpdateProxy != "" {
+		t.Fatalf("saved %+v", s)
+	}
+	if err := Save(Settings{SyncProxy: "direct", SyncProxyCustom: Load().SyncProxyCustom}); err != nil {
+		t.Fatal(err)
+	}
+	if s := Load(); s.SyncProxy != "direct" || s.SyncProxyCustom != "socks5://u:p@127.0.0.1:1080" {
+		t.Fatalf("direct lost the remembered address: %+v", s)
+	}
+	if Save(Settings{SyncProxy: "ftp://x:21"}) == nil {
+		t.Fatal("ftp:// taken as a proxy")
+	}
+	if Save(Settings{SyncProxy: ProxyRef("gone")}) == nil {
+		t.Fatal("a saved proxy that isn't there taken")
+	}
+	if err := Save(Settings{Proxies: []NamedProxy{{ID: "nas", Name: "NAS", URL: "http://10.0.0.9:3128"}}, SyncProxy: ProxyRef("nas"), SyncProxyCustom: Load().SyncProxyCustom}); err != nil {
+		t.Fatal(err)
+	}
+	if s := Load(); s.SyncProxy != ProxyRef("nas") || s.SyncProxyCustom != "socks5://u:p@127.0.0.1:1080" {
+		t.Fatalf("a saved proxy by reference: %+v", s)
+	}
+}

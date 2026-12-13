@@ -283,6 +283,7 @@ func TestAutoBackupHoldsNoSecrets(t *testing.T) {
 	s.GitHubToken, s.LANKey, s.Proxy = "ghp_SYNTHETIC_PRIVATE_TOKEN", "lan-SYNTHETIC-KEY", "http://user:proxy-SYNTHETIC-pass@10.0.0.1:8080"
 	s.PluginProxy = "socks5://user:plugin-SYNTHETIC-pass@10.0.0.2:1080"
 	s.UpdateProxy = "socks5://user:update-SYNTHETIC-pass@10.0.0.3:1080"
+	s.SyncProxy = "socks5://user:sync-SYNTHETIC-pass@10.0.0.4:1080"
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -316,6 +317,7 @@ func TestAutoBackupHoldsNoSecrets(t *testing.T) {
 	ws.Proxy, ws.ProxyCustom = "", ""
 	ws.PluginProxy, ws.PluginProxyCustom = "", ""
 	ws.UpdateProxy, ws.UpdateProxyCustom = "", ""
+	ws.SyncProxy, ws.SyncProxyCustom = "", ""
 	want.Settings, want.Created, want.App = &ws, time.Time{}, ""
 	raw, _ := json.Marshal(want)
 	var wantBack Bundle

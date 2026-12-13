@@ -534,6 +534,7 @@ func autoCollect(app string, off []string) (Bundle, error) {
 		s.Proxy, s.ProxyCustom = "", ""
 		s.PluginProxy, s.PluginProxyCustom = "", ""
 		s.UpdateProxy, s.UpdateProxyCustom = "", ""
+		s.SyncProxy, s.SyncProxyCustom = "", ""
 		s.Proxies = nil
 		b.Settings = &s
 	}

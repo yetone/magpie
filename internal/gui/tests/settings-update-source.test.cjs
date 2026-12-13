@@ -14,7 +14,7 @@ const assets = path.resolve(__dirname, "../assets");
 function server(lang, posts) {
   let cur = {
     theme: "light", lang, tray: "panel", currency: "usd", textSize: 100,
-    proxy: "direct", proxyNow: "", proxySource: "off", pluginProxy: "", updateProxy: "",
+    proxy: "direct", proxyNow: "", proxySource: "off", pluginProxy: "", updateProxy: "", syncProxy: "",
     trayUsageEvery: 3, version: "test", dir: "/test", lanURLs: [],
     visionModels: [], imageGenModels: [], workbuddyCheckins: [],
     fx: { rate: 7.2, at: new Date().toISOString(), stale: false },

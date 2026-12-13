@@ -119,6 +119,16 @@ clone a working tree or synchronize arbitrary files.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in
   [`app.js`](../../internal/gui/assets/app.js) and
   [`webdav_cli.go`](../../webdav_cli.go) reach the same sync operations.
+- Every server (WebDAV, S3, Azure, Google Drive and its sign-in's token
+  exchange, GitHub) is reached through `syncClient`, whose
+  [`stallTransport`](../../internal/davsync/stall.go) applies Sync and
+  backup's own proxy, Settings › Network and sharing › Sync and backup
+  (`settings.SyncProxy`, `magpie settings set syncProxy <url|direct|@id>`;
+  yue_chen_0218 on X): "" follows the global proxy as sync always did,
+  `direct` uses none, an address or a saved proxy's `@id` is used over the
+  global one. A request whose context already names a proxy keeps it.
+  `TestSyncTakesItsOwnProxy`, `TestSyncProxySaved`,
+  `settings-sync-proxy.test.cjs`.
 
 ## What stays on each computer
 
@@ -127,7 +137,7 @@ one computer. [`Settings.KeepOwn`](../../internal/settings/settings.go) puts
 those back from this computer's settings whenever a sync, a join, a Restore,
 an Undo or a backup file brings settings in, and `hashes` blanks them, so
 changing one is no change to push. They are: the window's size, whether it
-was maximised and whether it is kept on top (`OnTop`), the fonts, the proxy, the gateway's port, sharing on the local
+was maximised and whether it is kept on top (`OnTop`), the fonts, the proxy (and Sync and backup's own, `SyncProxy`), the gateway's port, sharing on the local
 network (`LAN`) and the addresses let in to it (`AllowIPs`), the private
 hosts magpie may download from (`FetchPrivate`), the Dock, gateway
 mode, keeping awake, lightweight windows, WSL lookups, account discovery, when

@@ -105,11 +105,19 @@ func TestSavedProxiesAPI(t *testing.T) {
 	if err := provider.Save(provider.Provider{ID: "relay2", Name: "Relay2", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}, Proxy: "@nope"}); err == nil {
 		t.Fatal("a provider saved with a proxy that isn't there")
 	}
-	// let go of both: it goes
+	// let go of both: Sync and backup's own proxy still holds it
 	cur = settings.Load()
-	cur.Proxy = ""
-	settings.Save(cur)
+	cur.Proxy, cur.SyncProxy = "", ref
+	if err := settings.Save(cur); err != nil {
+		t.Fatal(err)
+	}
 	provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}})
+	if code, body := call("/api/proxies/delete", `{"id":"`+px.ID+`"}`); code != 409 || !strings.Contains(body, `"sync"`) {
+		t.Fatalf("delete while sync uses it: %d %s", code, body)
+	}
+	cur = settings.Load()
+	cur.SyncProxy = ""
+	settings.Save(cur)
 	if code, body := call("/api/proxies/delete", `{"id":"`+px.ID+`"}`); code != 200 || len(state().SavedProxies) != 0 {
 		t.Fatalf("delete: %d %s", code, body)
 	}
