@@ -2845,7 +2845,16 @@ and answer the instructions, or `adminSkillsJSON` (the skills and
 `autoUpdateSkills`), never the page's whole view, which carries the MCP
 servers' env and headers. `install` takes only `library.RemoteSkillSource`
 (GitHub, or git over https; no folder here, `file://` or SSH, which git
-reaches with this computer's key) and no `dir`. `Key.Library` is set by
+reaches with this computer's key) and no `dir`, and fetches it as anyone
+(`library.Anonymous`): GitHub is asked without the user's token, a probe
+the user's token made isn't taken, a large repository's file-by-file
+fetch runs only after an anonymous download said it is public, and git
+runs with no system or global config, askpass or credential helper. So a
+key installs only what anyone can download, never the user's private
+repositories or an intranet host signed in with their credentials
+(`TestAnonymousInstallTakesNoGitHubToken`,
+`TestAnonymousGitFetchTakesNoCredentials`,
+`TestAdminAPILibraryInstallSignsInAsNobody`). `Key.Library` is set by
 `magpie gateway-key library` and the app (`gatewayLibraryPick`,
 `gateway-key-library.test.cjs`), never the API (`library-key` is not in
 `adminKeyActions`), `libraryOf` drops it as `adminOf` does, and

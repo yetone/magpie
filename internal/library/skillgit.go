@@ -363,9 +363,12 @@ func fetchGit(ctx context.Context, src Source) (string, error) {
 	}
 	// git tells nothing of how far it has come: the page's bar doesn't fill
 	dlStart(ctx, -1)
+	env := gitEnv(git)
+	if anonymous(ctx) {
+		env = anonGitEnv(git)
+	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	env := gitEnv(git)
 	tmp, err := newDownload()
 	if err != nil {
 		return "", roomFor(src.Repo, err, 0)

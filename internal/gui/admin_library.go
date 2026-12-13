@@ -49,7 +49,9 @@ func adminSkills(res *library.Result) (adminSkillsJSON, error) {
 // adminLibraryRoutes adds the Library's routes to mux, served by app's.
 func adminLibraryRoutes(mux *http.ServeMux, app http.Handler) {
 	toApp := func(w http.ResponseWriter, r *http.Request, to string, body []byte) {
-		r2 := r.Clone(r.Context())
+		// what the key has installed is fetched as anyone could, never
+		// with the user's GitHub token or git sign-ins (library.Anonymous)
+		r2 := r.Clone(library.Anonymous(r.Context()))
 		r2.URL.Path, r2.URL.RawPath = to, ""
 		r2.Body = io.NopCloser(bytes.NewReader(body))
 		r2.ContentLength = int64(len(body))
