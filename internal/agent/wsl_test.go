@@ -188,7 +188,15 @@ func fakeWSL(t *testing.T, installed, running string, probes, roots map[string]s
 	on := wslOn
 	wslOn = true
 	run, root := wslRun, wslRoot
+	// a refresh an earlier test left running in the background would
+	// write its listing over the reset (#10083): it is waited for, and
+	// the reset is made under the locks a refresh takes
 	reset := func() {
+		wslSettle()
+		wslRefreshMu.Lock()
+		defer wslRefreshMu.Unlock()
+		wsl.Lock()
+		defer wsl.Unlock()
 		wsl.seen, wsl.at, wsl.runAt, wsl.names, wsl.running, wsl.dirty = nil, time.Time{}, time.Time{}, nil, nil, false
 		wsl.runOK = false
 	}
@@ -216,6 +224,44 @@ func fakeWSL(t *testing.T, installed, running string, probes, roots map[string]s
 		return roots[name]
 	}
 	return asked, opened
+}
+
+// TestFakeWSLWaitsForARefreshOut: wslDistrosWithin answers before the
+// refresh it started in the background ends. One an earlier test left
+// out wrote its listing (no distro) and a fresh time after the next
+// fakeWSL had reset, so that test didn't list again and found none:
+// TestWSLAgentIDFound's [] on macOS CI (#10083). The earlier refresh is
+// held inside wsl.exe until the reset has run, or for a moment when the
+// reset waits for it.
+func TestFakeWSLWaitsForARefreshOut(t *testing.T) {
+	fakeWSL(t, "", "", nil, nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+	none := wslRun
+	wslRun = func(d time.Duration, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "-l -q" {
+			close(entered)
+			<-release
+		}
+		return none(d, args...)
+	}
+	wslDistrosWithin(0)
+	<-entered
+	go func() {
+		defer close(release)
+		for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			wsl.Lock()
+			reset := wsl.seen == nil
+			wsl.Unlock()
+			if reset {
+				return
+			}
+		}
+	}()
+	root, _ := claudeDistroHome(t, "")
+	fakeWSL(t, "Debian\r\n", "Debian\r\n", map[string]string{"Debian": "home:/home/me\ndir:.claude\n"}, map[string]string{"Debian": root})
+	if ds := wslDistros(); len(ds) != 1 || ds[0].Name != "Debian" {
+		t.Fatalf("distros after an earlier refresh ended: %v", ds)
+	}
 }
 
 // A stopped distro is never asked anything nor opened: one Codex was found
