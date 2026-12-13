@@ -161,7 +161,6 @@ func TestClientsAskNoWSL(t *testing.T) {
 	syncHome(t)
 	t.Cleanup(FakeWSL(map[string]string{"Ubuntu": "home:/home/me\ndir:.codex\n"}, map[string]string{"Ubuntu": t.TempDir()}))
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release); wslSettle() })
 	var mu sync.Mutex
 	var asked []string
 	run := wslRun
@@ -172,7 +171,10 @@ func TestClientsAskNoWSL(t *testing.T) {
 		<-release // wsl.exe hangs
 		return run(d, args...)
 	}
-	t.Cleanup(func() { wslRun = run })
+	// the refresh AllKnown left in the background reads wslRun: it is
+	// let go and waited for before wslRun is put back (two cleanups ran
+	// the other way round, a data race under -race)
+	t.Cleanup(func() { close(release); wslSettle(); wslRun = run })
 	forgetLooks()
 	done := make(chan struct{})
 	go func() {
