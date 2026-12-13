@@ -243,7 +243,14 @@ func bodyForExport(body string, cut bool) string {
 	if body == "" {
 		return ""
 	}
-	body = string(redact.ScrubJSON([]byte(body)))
+	// ScrubJSON only reads what it is given, and gives it back when it
+	// takes nothing out: the body is read in place and kept as it is
+	// then, not copied to bytes and back to a string (two copies of up
+	// to 256 KiB for each body of each attempt an observer is told).
+	in := unsafe.Slice(unsafe.StringData(body), len(body))
+	if out := redact.ScrubJSON(in); len(out) != len(in) || unsafe.SliceData(out) != unsafe.SliceData(in) {
+		body = string(out)
+	}
 	if cut {
 		body += usage.BodyCut
 	}
