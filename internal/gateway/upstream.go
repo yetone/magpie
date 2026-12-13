@@ -101,6 +101,34 @@ func upstreamStop(b []byte) string {
 	return upstreamStopIn(b, &v)
 }
 
+// mayStop says whether b may name a stop upstreamStop reads, without
+// decoding it: a stop_reason; a Responses event's status (its type starts
+// "response.", but only an event with its response carries one, not each
+// delta); or a finish_reason that is not null (a Chat stream names one,
+// null, in every chunk till the last). Each delta of a Responses or Chat
+// stream was decoded for it, a Responses one by encoding/json, since its
+// "delta" is text where stopFacts reads an object.
+func mayStop(b []byte) bool {
+	if bodyHas(b, `stop_reason"`) || bodyHas(b, `"response.`) && bodyHas(b, `status"`) {
+		return true
+	}
+	const key = `finish_reason"`
+	for i := 0; ; {
+		j := bodyIndex(b[i:], key)
+		if j < 0 {
+			return false
+		}
+		i += j + len(key)
+		k := skipJSONSpace(b, i)
+		if k < len(b) && b[k] == ':' {
+			k = skipJSONSpace(b, k+1)
+		}
+		if !bytes.HasPrefix(b[k:], []byte("null")) {
+			return true
+		}
+	}
+}
+
 // stopFacts is what upstreamStop reads of an event.
 type stopFacts struct {
 	Type       string `json:"type"`
@@ -122,16 +150,18 @@ type stopFacts struct {
 // upstreamStopIn is upstreamStop reading into v, which it zeroes first: a
 // stream's reader keeps one for its events.
 func upstreamStopIn(b []byte, v *stopFacts) string {
-	if !bodyHas(b, `stop_reason"`) && !bodyHas(b, `finish_reason"`) && !bodyHas(b, `"response.`) {
+	if !mayStop(b) {
 		return ""
 	}
 	*v = stopFacts{}
-	// a Chat chunk names its finish_reason, null till the last, and each
-	// Responses event's type starts "response.": decodeJSON steps over
-	// the text each carries
 	if decodeJSON(b, v) != nil {
 		return ""
 	}
+	return v.stop()
+}
+
+// stop is the stop an event read into v names.
+func (v *stopFacts) stop() string {
 	switch {
 	case v.Delta.StopReason != "":
 		return v.Delta.StopReason

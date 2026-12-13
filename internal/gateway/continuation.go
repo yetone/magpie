@@ -208,31 +208,42 @@ func saysItsEnd(p provider.Provider, proto provider.Protocol, model string) bool
 // last chunk counted the usage and whether it made calls. A reply asked
 // whole is read through it too, for whether it said anything (said), and
 // a stream for whether it carried anything at all (void).
-type chatTail struct{ usage, calls, text, thought bool }
+type chatTail struct {
+	usage, calls, text, thought bool
+	// chunk is where see decodes each chunk: one for the stream, not
+	// one on the heap a chunk
+	chunk chatTailChunk
+}
+
+type chatTailChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content          string            `json:"content"`
+			Refusal          string            `json:"refusal"`
+			ToolCalls        []json.RawMessage `json:"tool_calls"`
+			FunctionCall     json.RawMessage   `json:"function_call"`
+			ReasoningContent json.RawMessage   `json:"reasoning_content"`
+			Reasoning        json.RawMessage   `json:"reasoning"`
+			ReasoningText    json.RawMessage   `json:"reasoning_text"`
+			ReasoningDetails []json.RawMessage `json:"reasoning_details"`
+		} `json:"delta"`
+		Message struct {
+			Content   string            `json:"content"`
+			ToolCalls []json.RawMessage `json:"tool_calls"`
+		} `json:"message"`
+	} `json:"choices"`
+	Usage *cUsage `json:"usage"`
+}
 
 func (t *chatTail) see(data []byte) {
-	var v struct {
-		Choices []struct {
-			Delta struct {
-				Content          string            `json:"content"`
-				Refusal          string            `json:"refusal"`
-				ToolCalls        []json.RawMessage `json:"tool_calls"`
-				FunctionCall     json.RawMessage   `json:"function_call"`
-				ReasoningContent json.RawMessage   `json:"reasoning_content"`
-				Reasoning        json.RawMessage   `json:"reasoning"`
-				ReasoningText    json.RawMessage   `json:"reasoning_text"`
-				ReasoningDetails []json.RawMessage `json:"reasoning_details"`
-			} `json:"delta"`
-			Message struct {
-				Content   string            `json:"content"`
-				ToolCalls []json.RawMessage `json:"tool_calls"`
-			} `json:"message"`
-		} `json:"choices"`
-		Usage *cUsage `json:"usage"`
-	}
+	v := &t.chunk
+	*v = chatTailChunk{}
 	// every chunk of every Chat reply is read here, and only whether each
 	// value is there is kept: its text is not copied (decodeJSONFacts)
-	if decodeJSONFacts(data, &v) != nil {
+	// and nothing of it is kept past the chunk: its values are views of
+	// the stream's buffer
+	defer func() { *v = chatTailChunk{} }()
+	if decodeJSONFacts(data, v) != nil {
 		return // [DONE], or nothing to read
 	}
 	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)

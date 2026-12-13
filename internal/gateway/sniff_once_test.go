@@ -196,3 +196,53 @@ func TestUpstreamStopKeptReadsAsNew(t *testing.T) {
 		}
 	}
 }
+
+// TestMayStopSkipsNoStop: the check that lets an event past without a
+// decode (mayStop) never skips one whose decode names a stop, and an
+// event of a stream's middle (a Responses delta, a Chat chunk whose
+// finish_reason is null) is read without allocating at all. Each such
+// event was decoded for its stop, a Responses delta by encoding/json.
+func TestMayStopSkipsNoStop(t *testing.T) {
+	events := []string{
+		`{"type":"message_start","message":{"id":"m","stop_reason":null,"usage":{"input_tokens":3}}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
+		`{"type":"message_delta","delta":{"stop_reason": "max_tokens"}}`,
+		`{"type":"response.created","response":{"id":"r","status":"in_progress"}}`,
+		`{"type":"response.output_text.delta","item_id":"i","output_index":0,"content_index":0,"delta":"status\" finish_reason\" x","sequence_number":4}`,
+		`{"type":"response.output_item.done","item":{"id":"i","status":"completed"}}`,
+		`{"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1}}}`,
+		`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"x"}}}`,
+		`{"id":"c","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":null,"native_finish_reason":null}]}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason" : null}]}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":null,"native_finish_reason":"stop"},{"index":1,"finish_reason":"length"}]}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1}}`,
+		`{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":""}]}`,
+		`{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"STOP"}]}`,
+		`[DONE]`,
+		``,
+	}
+	for _, e := range events {
+		var v stopFacts
+		want := ""
+		if decodeJSON([]byte(e), &v) == nil {
+			want = v.stop()
+		}
+		if got := upstreamStop([]byte(e)); got != want {
+			t.Errorf("%s: upstreamStop %q, its decode %q", e, got, want)
+		}
+		if want != "" && !mayStop([]byte(e)) {
+			t.Errorf("%s: names %q, but mayStop skips it", e, want)
+		}
+	}
+	var v stopFacts
+	for _, e := range []string{events[1], events[5], events[10], events[11]} {
+		b := []byte(e)
+		if n := testing.AllocsPerRun(20, func() { upstreamStopIn(b, &v) }); n != 0 {
+			t.Errorf("%s: %.0f allocations, want none", e, n)
+		}
+	}
+}
