@@ -133,7 +133,8 @@ type Masker interface {
 // written, "block" masked and the request to be held back), and as much
 // of it as may be kept where it may not (Head, its first character or a
 // key's prefix, and Len, how many it has). Image says it was found in the
-// text of an image the request carries, where masked means covered; an
+// text of an image the request carries, where masked means covered with
+// its placeholder drawn in the box (put back in the answer as in text); an
 // image whose text couldn't be read is a hit of its own, Action Unread
 // and Kind "IMAGE", sent as written with nothing found in it.
 type Hit struct {

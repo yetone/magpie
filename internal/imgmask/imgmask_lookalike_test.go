@@ -1,6 +1,7 @@
 package imgmask
 
 import (
+	"image"
 	"strings"
 	"testing"
 )
@@ -36,8 +37,14 @@ func TestMaskLookAlikeLetters(t *testing.T) {
 			t.Errorf("%q: found %v, want %s", c.word, kinds, c.kind)
 			continue
 		}
-		if !filled(decoded64(t, r.Data), f.lines[0][1].Box) {
-			t.Errorf("%q: its word isn't covered", c.word)
+		// the value is covered, and the KEY= before it in its word left
+		w := f.lines[0][1].Box
+		m := decoded64(t, r.Data)
+		if !paintedOver(m, image.Rect(w.Min.X+9*len("KEY="), w.Min.Y, w.Max.X, w.Max.Y)) {
+			t.Errorf("%q: it isn't covered", c.word)
+		}
+		if !untouched(m, image.Rect(w.Min.X, w.Min.Y, w.Min.X+9, w.Max.Y)) {
+			t.Errorf("%q: the KEY= before it was covered too", c.word)
 		}
 	}
 	for in, want := range map[string]string{

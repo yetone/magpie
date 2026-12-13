@@ -51,7 +51,7 @@ func (ppEngine) Read(img *image.RGBA) ([]Line, error) {
 	for _, l := range got {
 		line := make(Line, len(l))
 		for i, w := range l {
-			line[i] = Word{Text: w.Text, Box: w.Box, Space: w.Space}
+			line[i] = Word{Text: w.Text, Box: w.Box, Space: w.Space, Edges: w.Edges}
 		}
 		lines = append(lines, line)
 	}

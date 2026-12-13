@@ -82,7 +82,9 @@ type Value struct {
 	// placeholder, N the images)
 	Action string `json:"a,omitempty"`
 	// Image: found in the text of an image the request carried, and
-	// covered there, which nothing puts back
+	// covered there, with its placeholder drawn in the box, which the
+	// answer's restore puts back as it does a text one's (an older
+	// magpie's record: a plain box, which nothing put back)
 	Image bool `json:"img,omitempty"`
 }
 

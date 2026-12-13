@@ -2,9 +2,14 @@
 // request carries: the image's words are read on this computer (PP-OCR
 // once it is downloaded, ppocr.go, else each system's own reader), the
 // values Settings → Privacy masks are found in them by the same rules as
-// in text (redact.Places), and each one's words are painted over with a
-// solid box, the image's size and format kept. Nothing about an image leaves the computer to be read, and
-// the user's own model never sees one for it.
+// in text (redact.Drawn), and each one is painted over with a solid box
+// as tight as the reader tells where its characters are (not the rest of
+// a word or a line it shares), with the placeholder it would go as in
+// text drawn in it, the image's size and format kept. The placeholder is
+// kept for the replies as a text one is, so a vendor's model that names
+// it in its answer gets the value put back for the user (rigentei on X).
+// Nothing about an image leaves the computer to be read, and the user's
+// own model never sees one for it.
 //
 // An image whose words can't be read (no reader on this system, one that
 // failed, a format it can't open) is told as unread, never as masked:
@@ -30,6 +35,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gomonobold"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/webp"
 
 	"github.com/yetone/magpie/internal/redact"
@@ -41,6 +50,12 @@ type Word struct {
 	Box  image.Rectangle
 	// Space says a space was before it on its line
 	Space bool
+	// Edges are where its characters (Text's runes) begin and end across
+	// Box, left to right: len(Text's runes)+1 x positions, from Box's left
+	// edge to its right; nil from a reader that tells only a word's box
+	// (Vision, Windows OCR, Tesseract), whose characters' places are then
+	// guessed (guessEdges)
+	Edges []int
 }
 
 // Line is a line of words, in reading order.
@@ -127,17 +142,13 @@ func Mask(typ, data string, o redact.Options) Result {
 		return r
 	}
 	text, pos := textOf(lines)
-	var boxes []image.Rectangle
-	for _, p := range redact.Places(text, o) {
+	var boxes []patch
+	for _, p := range redact.Drawn(text, o) {
 		r.Hits = append(r.Hits, p.Hit)
 		if p.Hit.Action == redact.Warn {
 			continue
 		}
-		for _, w := range pos {
-			if w.start < p.End && w.end > p.Start {
-				boxes = append(boxes, lines[w.line][w.word].Box)
-			}
-		}
+		boxes = append(boxes, patchesOf(lines, pos, text, p)...)
 	}
 	if len(boxes) == 0 {
 		return r
@@ -415,17 +426,141 @@ func spaced(a, b string) bool {
 // height, so the edges of the letters are covered too.
 const pad = 0.2
 
-// cover is img with each of boxes painted over, encoded as it came (a
-// WebP as a PNG, whose type t is then): its bytes.
-func cover(img decoded, boxes []image.Rectangle) (t string, out []byte, err error) {
+// patch is a box to paint over, and the text drawn in it: the
+// placeholder its value goes as, or "" for a box with none (the other
+// lines of a value written over several).
+type patch struct {
+	box   image.Rectangle
+	label string
+}
+
+// patchesOf is where the value p found in text (textOf's of lines, at
+// pos) is in the image: on each line it is on, the box of its own
+// characters, from its first to its last, and not the rest of the words
+// it shares (key=sk-…'s key=, an email's "mail:" read as one word with
+// it). Its placeholder goes in the widest of them.
+func patchesOf(lines []Line, pos []at, text string, p redact.Place) []patch {
+	var out []patch
+	line := -1
+	for _, w := range pos {
+		if w.start >= p.End || w.end <= p.Start {
+			continue
+		}
+		word := lines[w.line][w.word]
+		r := word.part(text[w.start:w.end], max(p.Start, w.start)-w.start, min(p.End, w.end)-w.start)
+		if r.Empty() {
+			continue
+		}
+		if w.line == line {
+			out[len(out)-1].box = out[len(out)-1].box.Union(r)
+			continue
+		}
+		line = w.line
+		out = append(out, patch{box: r})
+	}
+	widest := 0
+	for i, q := range out {
+		if q.box.Dx() > out[widest].box.Dx() {
+			widest = i
+		}
+	}
+	if len(out) > 0 {
+		out[widest].label = p.Hit.Placeholder
+	}
+	return out
+}
+
+// part is the box of the characters from byte a to byte b of typed, w's
+// text as typed (asTyped, which keeps its runes one for one): all of Box
+// for the whole word; for part of it, from the reader's own Edges where it
+// gave them, else from guessEdges, a character's width more on each side
+// it is cut, so a guess that is off covers a neighbour rather than leaves
+// a character of the value.
+func (w Word) part(typed string, a, b int) image.Rectangle {
+	n := utf8.RuneCountInString(typed)
+	if a <= 0 && b >= len(typed) || n == 0 {
+		return w.Box
+	}
+	i := utf8.RuneCountInString(typed[:a])
+	j := i + utf8.RuneCountInString(typed[a:b])
+	edges, guessed := w.Edges, false
+	if !edgesFit(edges, n, w.Box) {
+		edges, guessed = guessEdges(typed, w.Box), true
+	}
+	x0, x1 := edges[i], edges[j]
+	if guessed {
+		m := (w.Box.Dx() + n - 1) / n
+		if i > 0 {
+			x0 -= m
+		}
+		if j < n {
+			x1 += m
+		}
+	}
+	return image.Rect(max(x0, w.Box.Min.X), w.Box.Min.Y, min(x1, w.Box.Max.X), w.Box.Max.Y)
+}
+
+// edgesFit says e are a reader's edges for n characters across box: n+1
+// of them, left to right, within it, each character some width.
+func edgesFit(e []int, n int, box image.Rectangle) bool {
+	if len(e) != n+1 || e[0] < box.Min.X-1 || e[n] > box.Max.X+1 {
+		return false
+	}
+	for k := 1; k <= n; k++ {
+		if e[k] <= e[k-1] {
+			return false
+		}
+	}
+	return true
+}
+
+// guessEdges are where typed's characters are across box, for a reader
+// that tells only a word's box: each as wide as it is in the fonts
+// screenshots are in, roughly (an i or a dot half a letter, an m or a W
+// half again, a capital a little wider, a CJK character two).
+func guessEdges(typed string, box image.Rectangle) []int {
+	var ws []float64
+	total := 0.0
+	for _, r := range typed {
+		w := 1.0
+		switch {
+		case strings.ContainsRune("ijlI.,:;'|!`", r):
+			w = 0.5
+		case strings.ContainsRune("frt()[]{}-/\\\"", r):
+			w = 0.7
+		case strings.ContainsRune("mwMW@", r):
+			w = 1.5
+		case unicode.IsUpper(r):
+			w = 1.2
+		case r >= 0x1100 && (unspaced(r) || r >= 0xff00 && r <= 0xffef):
+			w = 2
+		}
+		ws = append(ws, w)
+		total += w
+	}
+	e := make([]int, len(ws)+1)
+	e[0] = box.Min.X
+	sum := 0.0
+	for k, w := range ws {
+		sum += w
+		e[k+1] = box.Min.X + int(float64(box.Dx())*sum/total+0.5)
+	}
+	return e
+}
+
+// cover is img with each of boxes painted over, its placeholder drawn in
+// it (label), encoded as it came (a WebP as a PNG, whose type t is then):
+// its bytes.
+func cover(img decoded, boxes []patch) (t string, out []byte, err error) {
 	b := img.img.Bounds()
 	var m draw.Image
-	ink := image.Image(image.Black)
+	ink, paper := image.Image(image.Black), image.Image(image.White)
 	switch src := img.img.(type) {
 	case *image.Paletted:
 		p := image.NewPaletted(src.Rect, append(color.Palette(nil), src.Palette...))
 		copy(p.Pix, src.Pix)
 		ink = image.NewUniform(p.Palette[inkIndex(&p.Palette)])
+		paper = image.NewUniform(p.Palette[paperIndex(&p.Palette)])
 		m = p
 	case *image.RGBA, *image.NRGBA, *image.Gray, *image.RGBA64, *image.NRGBA64, *image.Gray16:
 		m = cloneDraw(src)
@@ -434,10 +569,14 @@ func cover(img decoded, boxes []image.Rectangle) (t string, out []byte, err erro
 		draw.Draw(n, b, src, b.Min, draw.Src)
 		m = n
 	}
-	for _, r := range boxes {
+	for _, p := range boxes {
+		r := p.box
 		grow := max(2, int(float64(r.Dy())*pad+0.5))
 		r = r.Inset(-grow).Add(b.Min).Intersect(b)
 		draw.Draw(m, r, ink, image.Point{}, draw.Src)
+		if p.label != "" {
+			label(m, r, p.label, paper)
+		}
 	}
 	var w bytes.Buffer
 	switch img.format {
@@ -478,6 +617,80 @@ func inkIndex(p *color.Palette) int {
 		best = 0
 	}
 	return best
+}
+
+// paperIndex is the palette's index of an opaque white, added when it
+// has room, else its lightest opaque colour.
+func paperIndex(p *color.Palette) int {
+	best, light := -1, -1
+	for i, c := range *p {
+		r, g, b, a := c.RGBA()
+		if a != 0xffff {
+			continue
+		}
+		if y := int(299*r + 587*g + 114*b); y > light {
+			best, light = i, y
+		}
+	}
+	if light == 1000*0xffff {
+		return best
+	}
+	if len(*p) < 256 {
+		*p = append(*p, color.White)
+		return len(*p) - 1
+	}
+	return max(best, 0)
+}
+
+// The placeholder's letters: Go Mono Bold, whose l, I and 1 and O and 0
+// are drawn apart, as a placeholder's letters need (Go Bold's l read as 1).
+var labelFont = sync.OnceValue(func() *opentype.Font {
+	f, _ := opentype.Parse(gomonobold.TTF)
+	return f
+})
+
+// minLabel is the smallest size, in pixels, a placeholder is drawn at:
+// smaller, a vendor's model can't read it (an image is scaled down before
+// it is read, too), and its box goes without one. Its value is kept for
+// the replies all the same.
+const minLabel = 9
+
+// label draws s in src across r, as large as it fits, centred: in
+// nothing when it can't be drawn at minLabel.
+func label(m draw.Image, r image.Rectangle, s string, src image.Image) {
+	f := labelFont()
+	if f == nil {
+		return
+	}
+	// measured at 100px, then drawn at the size that fits r: 90% of its
+	// height, 94% of its width
+	const at = 100
+	big, err := opentype.NewFace(f, &opentype.FaceOptions{Size: at, DPI: 72, Hinting: font.HintingNone})
+	if err != nil {
+		return
+	}
+	mt := big.Metrics()
+	h := float64(mt.Ascent+mt.Descent) / 64
+	w := float64(font.MeasureString(big, s)) / 64
+	big.Close()
+	if h <= 0 || w <= 0 {
+		return
+	}
+	size := min(at*0.9*float64(r.Dy())/h, at*0.94*float64(r.Dx())/w)
+	if size < minLabel {
+		return
+	}
+	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone})
+	if err != nil {
+		return
+	}
+	defer face.Close()
+	mt = face.Metrics()
+	tw := font.MeasureString(face, s)
+	x := fixed.I(r.Min.X) + (fixed.I(r.Dx())-tw)/2
+	y := fixed.I(r.Min.Y) + (fixed.I(r.Dy())-mt.Ascent-mt.Descent)/2 + mt.Ascent
+	d := font.Drawer{Dst: m, Src: src, Face: face, Dot: fixed.Point26_6{X: x, Y: y}}
+	d.DrawString(s)
 }
 
 // cloneDraw is a copy of img to paint on.
@@ -539,11 +752,12 @@ func readCached(e Engine, sum [32]byte, data string) ([]Line, *decoded, error) {
 	return lines, &img, nil
 }
 
-func outKey(sum [32]byte, boxes []image.Rectangle) [32]byte {
+func outKey(sum [32]byte, boxes []patch) [32]byte {
 	h := sha256.New()
 	h.Write(sum[:])
-	for _, r := range boxes {
-		fmt.Fprintf(h, "%d,%d,%d,%d;", r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
+	for _, p := range boxes {
+		r := p.box
+		fmt.Fprintf(h, "%d,%d,%d,%d,%q;", r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, p.label)
 	}
 	var k [32]byte
 	h.Sum(k[:0])

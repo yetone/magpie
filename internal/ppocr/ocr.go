@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Word is a word read, with its box in the image's pixels.
@@ -22,6 +23,11 @@ type Word struct {
 	Box  image.Rectangle
 	// Space says a space was before it on its line
 	Space bool
+	// Edges are where its characters (Text's runes) begin and end across
+	// Box: len(Text's runes)+1 x positions, left to right, each between
+	// two characters halfway from where the model read one to where it
+	// read the next
+	Edges []int
 }
 
 // Reader reads text with a detection and a recognition model. It is safe
@@ -324,7 +330,6 @@ func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
 	steps, classes := p.Shape[1], p.Shape[2]
 	// a step's width, in box pixels
 	step := float64(width) / float64(steps) * float64(ww) / float64(rw)
-	type char struct{ k, t0, t1 int }
 	var chars []char
 	prev := 0
 	for t := 0; t < steps; t++ {
@@ -345,20 +350,24 @@ func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
 	}
 	var words []Word
 	var cur strings.Builder
-	var first, last char
+	var in []char // the word's characters
 	space := false
 	flush := func() {
 		if cur.Len() == 0 {
 			return
 		}
+		first, last := in[0], in[len(in)-1]
 		x0 := box.Min.X + int(math.Floor(float64(first.t0)*step))
 		x1 := box.Min.X + int(math.Ceil(float64(last.t1+1)*step))
+		b := image.Rect(x0, box.Min.Y, x1, box.Max.Y).Intersect(box)
 		words = append(words, Word{
 			Text:  cur.String(),
-			Box:   image.Rect(x0, box.Min.Y, x1, box.Max.Y).Intersect(box),
+			Box:   b,
 			Space: space && len(words) > 0,
+			Edges: r.edges(in, b, box.Min.X, step),
 		})
 		cur.Reset()
+		in = in[:0]
 		space = false
 	}
 	for _, c := range chars {
@@ -370,18 +379,45 @@ func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
 		case unspaced(s):
 			flush()
 			cur.WriteString(s)
-			first, last = c, c
+			in = append(in, c)
 			flush()
 		default:
-			if cur.Len() == 0 {
-				first = c
-			}
 			cur.WriteString(s)
-			last = c
+			in = append(in, c)
 		}
 	}
 	flush()
 	return words, nil
+}
+
+// char is a character the recognition model read: its class, and the
+// first and last of the steps it was read at.
+type char struct{ k, t0, t1 int }
+
+// edges are a word's Edges, of its characters cs as the model read them
+// (steps of step pixels from x): each character from halfway between the
+// step the one before it ended at and the step it starts at, to halfway
+// to the next one's, the first from b's left and the last to its right.
+// A class of more than one rune is split evenly among them.
+func (r *Reader) edges(cs []char, b image.Rectangle, x int, step float64) []int {
+	e := make([]int, 1, len(cs)+1)
+	e[0] = b.Min.X
+	for i, c := range cs {
+		lo := float64(b.Min.X)
+		if i > 0 {
+			lo = float64(x) + float64(cs[i-1].t1+1+c.t0)*step/2
+		}
+		hi := float64(b.Max.X)
+		if i < len(cs)-1 {
+			hi = float64(x) + float64(c.t1+1+cs[i+1].t0)*step/2
+		}
+		n := utf8.RuneCountInString(r.chars[c.k])
+		for k := 1; k <= n; k++ {
+			v := int(math.Round(lo + (hi-lo)*float64(k)/float64(n)))
+			e = append(e, min(max(v, b.Min.X), b.Max.X))
+		}
+	}
+	return e
 }
 
 // unspaced says s is a character of a script written without spaces
