@@ -5,7 +5,6 @@ package catalog
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1690,7 +1689,12 @@ func NamedOwned(ms []Model, reserved ...Model) []Model {
 	out := ms
 	fallback := make([]string, len(ms))
 	for i, m := range ms {
-		if m.Name == "" || m.Name == m.ID {
+		if m.Name == "" || m.Name == m.ID || idLike(m.Name) {
+			// a name that is an id, this one's or another spelling's
+			// (Volcengine's deepseek-v4-1-flash for its
+			// deepseek-v4-1-flash-260910, a host's
+			// deepseek/deepseek-v4.1-flash), is no name: the model's
+			// own, or the list's where none is known
 			fallback[i] = NameFor(m.ID)
 		} else if n := NameOf(m.ID); n != "" && respelled(m.Name, n) {
 			// the maker's name, as a list writes it its own way:
@@ -1702,9 +1706,20 @@ func NamedOwned(ms []Model, reserved ...Model) []Model {
 	return out
 }
 
-// fillNames applies catalog names without giving different ids the same
-// name. The ids are reserved too, so falling back to one cannot collide
-// with another model's supplemented name. The caller owns ms.
+// fillNames applies catalog names without giving different models the
+// same name. The ids are reserved too, so falling back to one cannot
+// collide with another model's supplemented name. Ids of one model,
+// spelt apart (sameModelKey: deepseek-v4.1-flash and
+// deepseek/deepseek-v4.1-flash, glm-5-turbo and GLM-5-Turbo), share its
+// name: they are one model. Where different models would share one, the
+// model a name is the list's own for or an id of keeps it; where none
+// is, the one it is most the name of (nameClaim: an alias over its dated
+// snapshot, the catalog's spelling over another), when one is; the
+// others keep the list's name, or their id (shangyuan0818 on Discord: a
+// relay listing both deepseek-v4.1-flash and
+// deepseek/deepseek-v4.1-flash, or claude-haiku-4-5 and its
+// claude-haiku-4-5-20251001, showed every one of them by its id). The
+// caller owns ms.
 func fillNames(ms []Model, fallback []string, reserved ...Model) {
 	// each model claims its id and its name: sized for them at once, not
 	// grown by doubling on every list
@@ -1714,7 +1729,7 @@ func fillNames(ms []Model, fallback []string, reserved ...Model) {
 		if name == "" {
 			return
 		}
-		if owner, ok := owners[name]; ok && owner != id {
+		if owner, ok := owners[name]; ok && owner != id && sameModelKey(owner) != sameModelKey(id) {
 			if collisions == nil {
 				collisions = map[string]bool{}
 			}
@@ -1734,16 +1749,135 @@ func fillNames(ms []Model, fallback []string, reserved ...Model) {
 		}
 		claim(name, m.ID)
 	}
+	var keeps map[string]string
+	if collisions != nil {
+		keeps = keepers(ms, fallback, reserved, collisions)
+	}
 	for i, name := range fallback {
 		if name == "" {
 			continue
 		}
-		if collisions[name] {
-			// the list's own name, or the id for one it didn't name
-			name = cmp.Or(ms[i].Name, ms[i].ID)
+		if collisions[name] && keeps[name] != sameModelKey(ms[i].ID) {
+			// the list's own name, or the id for one it didn't name, or
+			// named by an id (Volcengine's deepseek-v4-1-flash for its
+			// deepseek-v4-1-flash-261017), which would read as that one
+			name = ms[i].Name
+			if name == "" || idLike(name) {
+				name = ms[i].ID
+			}
 		}
 		ms[i].Name = name
 	}
+}
+
+// keepers is, for each name different models would share, the
+// sameModelKey of the model that keeps it, "" for none: the one models
+// whose own name or id it is are of (fixed), when they are one model;
+// else the one nameClaim puts first alone.
+func keepers(ms []Model, fallback []string, reserved []Model, collisions map[string]bool) map[string]string {
+	type claims struct {
+		fixed, best string
+		fixedApart  bool
+		top, at     int // the best claim's rank, and how many models have it
+	}
+	by := map[string]*claims{}
+	of := func(name string) *claims {
+		c := by[name]
+		if c == nil {
+			c = &claims{top: -1}
+			by[name] = c
+		}
+		return c
+	}
+	fixed := func(name, id string) {
+		if !collisions[name] {
+			return
+		}
+		c, k := of(name), sameModelKey(id)
+		if c.fixed != "" && c.fixed != k {
+			c.fixedApart = true
+		}
+		c.fixed = k
+	}
+	for _, m := range reserved {
+		fixed(m.ID, m.ID)
+		fixed(m.Name, m.ID)
+	}
+	for i, m := range ms {
+		fixed(m.ID, m.ID)
+		if fallback[i] == "" {
+			fixed(m.Name, m.ID)
+		}
+	}
+	seen := map[string]map[string]bool{}
+	for i, m := range ms {
+		name := fallback[i]
+		if !collisions[name] {
+			continue
+		}
+		k := sameModelKey(m.ID)
+		if seen[name][k] {
+			continue // one model, however many spellings
+		}
+		if seen[name] == nil {
+			seen[name] = map[string]bool{}
+		}
+		seen[name][k] = true
+		c, r := of(name), nameClaim(m.ID)
+		switch {
+		case r > c.top:
+			c.best, c.top, c.at = k, r, 1
+		case r == c.top:
+			c.at++
+		}
+	}
+	out := make(map[string]string, len(by))
+	for name, c := range by {
+		switch {
+		case c.fixedApart:
+		case c.fixed != "":
+			out[name] = c.fixed
+		case c.at == 1:
+			out[name] = c.best
+		}
+	}
+	return out
+}
+
+// sameModelKey is what ids of one model share: SameModel's key without
+// its dashes (Cerebras' qwen-3.8-27b, Alibaba's qwen3.8-27b), or a dated
+// snapshot's bare id, which is a model of its own beside the alias that
+// moves (claude-haiku-4-5-20251001 beside claude-haiku-4-5). A word more
+// is another model (deepseek-v4.1-flash-fast, #1119).
+func sameModelKey(id string) string {
+	if b := bareID(id); snapshotted(b) {
+		return b
+	}
+	return strings.ReplaceAll(SameModel(id), "-", "")
+}
+
+// nameClaim ranks how much a model's name is this id's, of ids of
+// different models given one name: an alias over a dated snapshot, the
+// spelling models.dev gives the model most over another. Snapshots alone
+// rank alike, and keep their ids.
+func nameClaim(id string) int {
+	b := bareID(id)
+	switch {
+	case snapshotted(b):
+		// snapshots of one day's models are told apart by their ids
+		return 0
+	case Spelling(id) == b:
+		return 2
+	}
+	return 1
+}
+
+// idLike is whether a list's name for a model is written as an id is:
+// lowercase, with no space ("deepseek/deepseek-v4.1-flash",
+// "deepseek-v4-1-flash"). A maker that writes its model's name so
+// (OpenAI's o3, gpt-oss-120b) has it back from the catalog.
+func idLike(name string) bool {
+	return name != "" && name == strings.ToLower(name) && !strings.ContainsFunc(name, unicode.IsSpace)
 }
 
 // Knows reports whether models.dev lists a model of this id at all, under

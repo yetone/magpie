@@ -148,7 +148,7 @@ func (p Provider) listed() []catalog.Model {
 			// The documented list, which the catalogs describe: they also
 			// list paid-only models and ones the plan's docs no longer
 			// name, which aren't the plan's (#7571).
-			return catalog.Decorate(ms, known)
+			return catalog.NamedOwned(catalog.Decorate(ms, known))
 		}
 	}
 	if len(known) == 0 {
@@ -172,7 +172,10 @@ func (p Provider) listed() []catalog.Model {
 			out = append(out, m)
 		}
 	}
-	return out
+	// named as a fetched list is: a host models.dev lists by its ids
+	// (Alibaba Cloud China's vanchin/deepseek-v4.1-flash, 302.AI's) reads
+	// by the model's name
+	return catalog.NamedOwned(out)
 }
 
 // released is a catalog's model that is not an experiment or a preview.
