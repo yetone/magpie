@@ -84,24 +84,25 @@ func readHistory() (historyFile, error) {
 	return h, nil
 }
 
-// storedGroups are the groups providers.json has now, for store to tell
-// what its write changes; ok is false when the file is there and can't
-// be read (nothing is recorded then).
-func storedGroups() ([]Group, bool) {
+// storedNow is the groups and providers providers.json has now, for
+// store to tell what its write changes; ok is false when the file is
+// there and can't be read (nothing is recorded or stamped then).
+func storedNow() (stored file, ok bool) {
 	b, err := steady.ReadFile(Path())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, true
+		return file{}, true
 	}
 	if err != nil {
-		return nil, false
+		return file{}, false
 	}
 	var f struct {
-		Groups []Group `json:"groups"`
+		Groups    []Group    `json:"groups"`
+		Providers []Provider `json:"providers"`
 	}
 	if json.Unmarshal(bytes.TrimPrefix(b, utf8BOM), &f) != nil {
-		return nil, false
+		return file{}, false
 	}
-	return f.Groups, true
+	return file{Groups: f.Groups, Providers: f.Providers}, true
 }
 
 // sameVersion is whether two versions of a group are one: what the

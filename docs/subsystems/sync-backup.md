@@ -330,6 +330,29 @@ neither counted nor said to hold nothing of its own.
 Subsequent syncs compare each part with the hashes from the previous sync:
 local-only changes go up, remote-only changes come down, and a part changed
 on both sides keeps the newer version while retaining the replaced copy.
+The providers part changed on both sides is joined item by item instead
+(`joinProviders`, `join.go`), against the server's file as the last sync
+left it (the cached copy, `lastSeen`; without it, or when it isn't the
+file `state.Remote` hashed, after a blind write, the whole part goes by
+time as before). Each provider goes by `Provider.Edited`, when the user
+last changed it on any computer: `store` stamps a provider its write
+changes, keeps the stamp on magpie's own writes (`stampKept`: a list
+fetched setting a gone pick aside, a rule's new picks, a value learned,
+a timed stop ended, a Remote magpie found at a new address, a one-time
+carry) and keeps the incoming one on `mirror` (`stampGiven`). A provider
+edited on one side is that side's, on both the one edited last, on
+neither the server's when it changed there. Routing groups, search APIs,
+saved proxies and plugins changed on one side only are that side's
+(removed included), and the part's time decides one changed on both; the
+orders go the same way whole, and the icons are both sides'. The notice
+names providers only when a user's edit gave way to a newer one. Before
+(Luxzinw on X, two computers on one Remote magpie), the computer whose
+timed fetch of the list set a pick aside had the newer providers.json,
+and its sync put its older picks over the ones made by hand on the other.
+`Edited` is not hashed (`syncedProviders`), so a bundle from before it
+hashes as it did (`TestListFetchedNeverReplacesPicksMadeByHand`,
+`TestEditsOfTwoProvidersBothStay`, `TestLastEditOfAProviderStays`,
+`TestEditedOnlyByTheUser`).
 A conditional write refused because another computer committed in between
 is retried through this same merge.
 

@@ -79,6 +79,7 @@ func foldShape(p Provider, prefs string) string {
 	p.ID, p.Name, p.Was, p.Gave = "", "", nil, nil
 	p.Key, p.KeyName, p.Keys, p.KeyProtocol, p.KeyWeight, p.KeyPlan = "", "", nil, "", 0, ""
 	p.Off = false
+	p.Edited = time.Time{} // when each was added or edited tells no copy apart
 	b, err := json.Marshal(p)
 	if err != nil {
 		return ""

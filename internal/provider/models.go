@@ -443,7 +443,7 @@ func (p Provider) RefetchTaking(ctx context.Context) (ms []catalog.Model, droppe
 	if err != nil || !p.ownList() || len(p.AutoInclude) == 0 {
 		return ms, dropped, nil, err
 	}
-	taken, terr := takeMatching(p.ID, func(id string) bool { return !before[id] })
+	taken, terr := takeMatching(p.ID, func(id string) bool { return !before[id] }, stampKept)
 	if terr != nil {
 		log.Println(p.ID + ": " + terr.Error())
 	}
@@ -565,7 +565,8 @@ func dropGonePicks(id string, before, now map[string]bool) ([]string, error) {
 		// the last pick left now: the wait for one starts
 		q.DelistedAt = time.Now()
 	}
-	return dropped, store(f)
+	// a list fetched: the user edited nothing (edited.go)
+	return dropped, storeKept(f)
 }
 
 // relistPicks puts back among q's picks those of its Delisted the list now
@@ -1771,7 +1772,7 @@ func (p Provider) setV1(base string) string {
 			}
 		}
 		if changed {
-			if err := store(f); err != nil {
+			if err := storeKept(f); err != nil { // learned, not the user's edit
 				return base
 			}
 		}

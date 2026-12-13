@@ -237,7 +237,7 @@ func seekMoved(ctx context.Context, id string) (*Provider, bool) {
 		}
 		was := q.Chat
 		q.Chat, q.Responses, q.Anthropic, q.Decide = u.Scheme+"://"+at, "", "", ""
-		if err := Save(*q); err != nil {
+		if err := saveKept(*q); err != nil { // found, not the user's edit
 			log.Printf("%s: found at %s, not saved: %v", id, at, err)
 			return nil, false
 		}

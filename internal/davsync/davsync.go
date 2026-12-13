@@ -1404,6 +1404,9 @@ func syncedProviders(ps []provider.Provider) []provider.Provider {
 		ps[i].KeepLogin, ps[i].KeepLoginAs, ps[i].SwitchOnly, ps[i].RestartApp = false, "", false, false
 		ps[i].KeepSelf, ps[i].AutoSwitch, ps[i].AutoSwitchSet = false, false, false
 		ps[i].Isolated = false
+		// when it was edited goes with a change, never makes one: a
+		// bundle from before the stamps hashes as it did
+		ps[i].Edited = time.Time{}
 	}
 	return ps
 }
@@ -2166,6 +2169,12 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		remote.Plugins = &kept
 	}
 	merged := remote
+	// the server's file as the last sync left it, for joining providers
+	// changed on both sides
+	base, joinable := backup.Bundle{}, false
+	if !first && L["providers"] != R["providers"] && L["providers"] != st.Local["providers"] && R["providers"] != st.Remote["providers"] {
+		base, joinable = lastSeen(c, st, prev)
+	}
 	var bringIn, here, there []string
 	for _, p := range c.parts() {
 		if L[p] == R[p] || !c.syncs(p) {
@@ -2232,6 +2241,23 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			bringIn = append(bringIn, p)
 			if first {
 				here = append(here, p)
+			}
+		case lc && rc && p == "providers" && !again && joinable:
+			// both: joined provider by provider, each user's edit kept
+			// over magpie's own changes, the newer edit over the older
+			// (join.go)
+			j := joinProviders(base, local, remote, afterW, changed(p, c.Keys), remote.Created)
+			take(&merged, j.mix, p)
+			keepServersOwn(&merged, remote, keep, p)
+			if j.fromThere {
+				remote = withProvidersOf(remote, merged)
+				bringIn = append(bringIn, p)
+			}
+			if j.lostHere {
+				here = append(here, p)
+			}
+			if j.lostThere {
+				there = append(there, p)
 			}
 		case lc && rc: // both: the newer stays
 			if changed(p, c.Keys).After(remote.Created) {

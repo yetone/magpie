@@ -385,12 +385,13 @@ func TestAzureSync(t *testing.T) {
 			if err := Now(ctx); err != nil {
 				t.Fatal(err)
 			}
+			// each added a provider of its own: both stay, here and there
 			remote, err := backup.Open(f.blobs[name], "correct horse")
-			if err != nil || !slices.ContainsFunc(remote.Providers, func(p provider.Provider) bool { return p.ID == "three" }) {
+			if err != nil || !hasProviders(remote, "two", "three") {
 				t.Fatalf("after the race: %v %+v", err, remote.Providers)
 			}
-			if n := Status().Notice; n == nil || !slices.Equal(n.There, []string{"providers"}) {
-				t.Fatalf("the other's write went unseen: %+v", n)
+			if got := ids(); !slices.Contains(got, "two=k") || !slices.Contains(got, "three=k") {
+				t.Fatalf("the other's write went unseen: %v", got)
 			}
 		})
 	}

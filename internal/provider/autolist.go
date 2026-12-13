@@ -213,7 +213,7 @@ func SetAutoInclude(id string, rules []string) ([]string, error) {
 	if len(rules) == 0 {
 		return nil, nil
 	}
-	return takeMatching(id, func(string) bool { return true })
+	return takeMatching(id, func(string) bool { return true }, stampEdits)
 }
 
 // takeMatching adds to the saved provider's picks the models it lists that
@@ -221,8 +221,9 @@ func SetAutoInclude(id string, rules []string) ([]string, error) {
 // answers them. The picks start from what it serves now (Exposed: the picks
 // with what withNewlyListed adds, or the vendor's list it serves with none
 // picked), so nothing served is taken away; with nothing to add nothing is
-// written.
-func takeMatching(id string, isNew func(string) bool) ([]string, error) {
+// written. stamps is whose change it is: the user's rule just set, or
+// magpie's, a list fetched (edited.go).
+func takeMatching(id string, isNew func(string) bool, stamps stampMode) ([]string, error) {
 	p, err := Find(id)
 	if err != nil {
 		return nil, err
@@ -271,6 +272,7 @@ func takeMatching(id string, isNew func(string) bool) ([]string, error) {
 	for _, m := range avail {
 		q.PickedFrom = append(q.PickedFrom, m.ID)
 	}
+	f.stamps = stamps
 	if err := store(f); err != nil {
 		return nil, err
 	}

@@ -329,7 +329,7 @@ func carryAgyProxy(accts []map[string]any) error {
 		return nil
 	}
 	p.AccountProxies = normalAccountProxies(own)
-	return store(f)
+	return storeKept(f) // carried over once, not the user's edit
 }
 
 // agyProxyFrom is where Antigravity's proxy is kept: under the id its

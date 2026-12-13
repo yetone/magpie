@@ -160,6 +160,8 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 	f.Providers = out
 	before := f.Groups
 	f.Groups = slices.DeleteFunc(slices.Clone(gs), func(g Group) bool { return g.ID == "" || g.ID != GroupSlug(g.ID) })
+	// each as edited on the computer it came from, not here now
+	f.stamps = stampGiven
 	if err := store(f); err != nil {
 		return err
 	}

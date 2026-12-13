@@ -98,7 +98,7 @@ func wakeTimedOffProviders() bool {
 		// time came may not
 		ps := []Provider{*p}
 		wakeProvidersDue(ps, now)
-		if Save(ps[0]) == nil {
+		if saveKept(ps[0]) == nil { // its time came: no edit of the user's
 			woke = true
 		}
 	}

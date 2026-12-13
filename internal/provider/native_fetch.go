@@ -49,5 +49,5 @@ func CarryNativeFetch() (int, error) {
 	if n == 0 {
 		return 0, nil
 	}
-	return n, store(f)
+	return n, storeKept(f) // carried over once, on every computer alike
 }

@@ -90,7 +90,7 @@ func LearnAuthHeader(id, only string) {
 				return
 			}
 			f.Providers[i].AuthHeader = only
-			_ = store(f)
+			_ = storeKept(f) // learned, the same on every computer
 			return
 		}
 	}

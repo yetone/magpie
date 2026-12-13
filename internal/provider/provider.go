@@ -988,6 +988,14 @@ type Provider struct {
 	// hidden until it is added back by a new sign-in (ikunbots on X).
 	Forgot bool `json:"forgot,omitempty"`
 
+	// Edited is when the user last changed the provider on any computer:
+	// store sets it on a write that changes it, and keeps it on one of
+	// magpie's own (a list fetched, a value learned) and on what sync
+	// brings in from another computer (edited.go). A sync that finds the
+	// provider changed on two computers keeps the one edited last, and
+	// takes a change magpie made by itself for no edit (Luxzinw on X).
+	Edited time.Time `json:"edited,omitzero"`
+
 	// Account is set when the provider is an agent the user signed in to
 	// (see account.go); it is derived, never stored.
 	Account *Account `json:"-"`
@@ -1049,6 +1057,9 @@ type file struct {
 	// Deleted are the providers the user deleted, so the calls made to
 	// one stay its own when another is added under its id (Renames).
 	Deleted []Deleted `json:"deleted,omitempty"`
+	// stamps is how store sets each provider's Edited (edited.go): the
+	// user's change unless the writer says otherwise. Never stored.
+	stamps stampMode
 }
 
 // Path is the file the user's providers live in.
@@ -1194,10 +1205,6 @@ func store(f file) error {
 	f.SearchesSet = f.SearchesSet || len(f.Searches) > 0
 	// whatever this magpie writes is from after the carry (CarryNativeFetch)
 	f.NativeFetchCarried = true
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
 	// a file edited by hand that doesn't parse is the user's, left as it
 	// is: read gave its last good generation, and writing that with this
 	// change over it lost the edit (sarosaka1023 on X)
@@ -1207,15 +1214,24 @@ func store(f file) error {
 		}
 		return err
 	}
-	// what each group was before this write, for its history
+	// what each group and provider was before this write: for the groups'
+	// history, and when each provider was last edited (stampEdited)
 	histMu.Lock()
-	was, known := storedGroups()
+	was, known := storedNow()
+	if known {
+		f.Providers = stampEdited(f.Providers, was.Providers, f.stamps, time.Now().UTC())
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		histMu.Unlock()
+		return err
+	}
 	if err := writeStored(p, append(b, '\n')); err != nil {
 		histMu.Unlock()
 		return err
 	}
 	if known {
-		recordGroups(was, f.Groups)
+		recordGroups(was.Groups, f.Groups)
 	}
 	histMu.Unlock()
 	pruneIcons(f)
@@ -1716,7 +1732,7 @@ func Slug(name string) string {
 }
 
 // Save adds or replaces a provider.
-func Save(p Provider) error { return save(p, false) }
+func Save(p Provider) error { return save(p, false, stampEdits) }
 
 // SavePicks is Save of a provider whose picks (Models) the user has just
 // made, looking at its list as it is now: in an editor, the TUI's toggles
@@ -1728,9 +1744,13 @@ func Save(p Provider) error { return save(p, false) }
 // on Discord: OpenCode Go's free models, Zen's listed beside them since
 // 12-02, couldn't be unticked). Save of the same picks for anything else
 // (a rename, a proxy) keeps the list they were picked from.
-func SavePicks(p Provider) error { return save(p, true) }
+func SavePicks(p Provider) error { return save(p, true, stampEdits) }
 
-func save(p Provider, picked bool) error {
+// saveKept is Save of a change magpie made by itself, which keeps when
+// the user last edited the provider (edited.go).
+func saveKept(p Provider) error { return save(p, false, stampKept) }
+
+func save(p Provider, picked bool, stamps stampMode) error {
 	// a key given a Vertex AI provider is refused here, before normalize
 	// drops it: it would never be sent
 	if p.IsVertex() && len(p.Keys) > 0 {
@@ -1875,6 +1895,9 @@ func save(p Provider, picked bool) error {
 		if p.Gave == nil {
 			p.Gave = was.Gave
 		}
+		// store stamps it when this changes it: an editor's copy carries
+		// the stamp it read, which a sync may have changed since
+		p.Edited = was.Edited
 		if sameStored(*was, p) {
 			// Save pressed on an editor left as it was: providers.json
 			// would be written byte for byte as it is, and its write
@@ -1889,6 +1912,7 @@ func save(p Provider, picked bool) error {
 		giveID(f.Providers, -1, p.ID, time.Now())
 		f.Providers = append(f.Providers, p)
 	}
+	f.stamps = stamps
 	if err := store(f); err != nil {
 		return err
 	}
