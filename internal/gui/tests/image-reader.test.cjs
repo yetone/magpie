@@ -1,9 +1,11 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Settings › Privacy's PP-OCR (rigentei on X): a reader for the text in
-// images that runs on this computer, downloaded once. Where the system
-// has no reader of its own its row sits right under "Text in images",
-// whose Unavailable goes once PP-OCR is downloaded and comes back once it
-// is deleted; where the system has one, it is under Advanced, folded.
+// images that runs on this computer, downloaded once. Its row is under
+// Advanced on every system (it was beside "Text in images" in Docker and
+// under Advanced on Windows): where the system has no reader of its own
+// Advanced is open, and Text in images' Unavailable goes once PP-OCR is
+// downloaded and comes back once it is deleted; where the system has
+// one, Advanced is folded.
 // Download shows its progress, read each second, then Delete model,
 // which asks first. Nothing it does moves the page. In every language,
 // Chromium and WebKit, in a wide window and a narrow one.
@@ -106,7 +108,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await reach(page, page.locator("#imageReaderRow"));
         let m = await look(page);
         assert.equal(m.name, "PP-OCRv6");
-        assert(m.afterImages && !m.inAdvanced, "right under Text in images");
+        assert(m.inAdvanced && !m.afterImages, "under Advanced");
+        assert.equal(await page.locator("#findMore").evaluate((d) => d.open), true, "open, with nothing to read images yet");
         assert(m.sub.startsWith(w.offer), m.sub);
         assert.equal(m.button, w.download);
         assert.equal(m.pill, w.none);
@@ -128,6 +131,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => document.querySelector("#imageReaderRow button.text")?.textContent === s, w.download);
         m = await look(page);
         assert.equal(m.pill, w.none, "unread again once it is deleted");
+        assert.equal(await page.locator("#findMore").evaluate((d) => d.open), true, "still open");
         assert.deepEqual(did, ["download", "remove"]);
         assert.deepEqual(errors, []);
       });
@@ -151,6 +155,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+
+  test(`${engine}: Advanced closed by hand stays closed`, async (t) => {
+    const { browser, page, errors } = await open(engine, "en", 1100, "", []);
+    t.after(() => browser.close());
+    await page.locator("#imageReaderRow").waitFor();
+    await reach(page, page.locator("#findMore > summary"));
+    await page.locator("#findMore > summary").click();
+    await page.waitForFunction(() => document.querySelector("#findMore")?.open === false);
+    for (const v of ["Off", "On"]) {
+      const opt = page.locator("#redactImagesRow .segs .opt", { hasText: v });
+      await reach(page, opt);
+      await opt.click();
+      await page.waitForFunction((v) => document.querySelector("#redactImagesRow .segs .opt.on")?.textContent === v, v);
+    }
+    await page.locator("#imageReaderRow").waitFor({ state: "attached" });
+    assert.equal(await page.locator("#findMore").evaluate((d) => d.open), false);
+    assert.deepEqual(errors, []);
+  });
 
   test(`${engine}: images turned off take PP-OCR's row away`, async (t) => {
     const { browser, page, errors } = await open(engine, "en", 1100, "", []);

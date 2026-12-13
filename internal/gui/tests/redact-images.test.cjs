@@ -123,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     let m = await look(page);
     assert.equal(m.pill, "Unavailable");
     assert.equal(m.on, "On");
-    await page.locator("#findMore > summary").click();
+    assert.equal(m.more.open, true, "Advanced, where PP-OCR's download is, opens of itself where nothing reads images");
     const strict = page.locator("#redactImagesStrictRow .segs .opt", { hasText: "On" });
     await reach(page, strict);
     await strict.click();
