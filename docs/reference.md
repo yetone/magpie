@@ -765,6 +765,7 @@ magpie gateway-key mcp <id> none        # no MCP server (all: every one)
 magpie gateway-key quotas <id> on      # told the quotas of what it may use
 magpie gateway-key kinds <id> all      # /v1/models lists its image, video, embedding and rerank models too (chat: chat models alone)
 magpie gateway-key admin <id> local     # may manage magpie through /v1/magpie/admin/, from this computer (any: from the network too; off)
+magpie gateway-key library <id> any     # may write the Library's instructions and skills through /v1/magpie/admin/library/, and nothing else there (local; off)
 ```
 
 Each gateway key can have its own **limit**: a token total, an estimated
@@ -1337,6 +1338,34 @@ reached loopback under another name (a rebound page's GET has neither).
 Answers are `Cache-Control: no-store`. The import and export of sign-ins
 is left out on purpose: it would hand a script every account's secrets
 ([#6307](https://github.com/yetone/magpie/issues/6307)).
+
+#### The Library's instructions and skills
+
+A key can be let write the Library's instructions (what agents are given
+as their system prompt) and its skills from a script, with no Git sync
+(new_niu_ma on X), and with it nothing else of magpie's:
+
+| Route | What it does |
+| --- | --- |
+| `GET library/instructions` | the instructions, as the Library page shows them |
+| `POST library/instructions/save` | the page's own save (`shared`, `sets`, `agents`, …) |
+| `GET library/skills` | `skills`, and `autoUpdateSkills` (Update by themselves) |
+| `POST library/skills/{action}` | `install` (`source`), `update` (`name`), `update-all`, `remove` (`name`), `auto-update` (`on`) |
+
+Who may call them: a key set with `magpie gateway-key library <id>
+local|any`, or in the app from the key's menu, Advanced, Library API; such
+a key says Writes the Library in its row. It is apart from `admin`: a
+Library key gets 403 on every other route, and a key that manages magpie
+gets 403 here, since what these write goes into every agent's prompt.
+Who can hold it, `local` and `any`, Origin and rebinding are as above,
+and neither the API nor a managing key can set it, rotate or remove such
+a key. A skill is installed only from a repository over https (a GitHub
+`owner/repo`, or an `https://` git address): a folder on this computer, a
+`file://` or SSH address (which git reaches with this computer's own key)
+and a project's folder (`dir`) are 400. The answers carry the
+instructions or the skills alone, never the MCP servers and their keys,
+which stay out, as do skill files one by one, plugins, hooks and
+subagents.
 
 ### Embeddings and rerank
 

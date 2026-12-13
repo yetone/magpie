@@ -10851,6 +10851,19 @@ It answers the same as the app’s own pages do, under `/v1/magpie/admin/`: `GET
 
 A key that is read-only, the extension’s, issued or short-lived, or the sharing key, can’t have it. A web page can’t call it, with a key or without (any request with `Origin` or `Sec-Fetch-*` is refused), and nor can a request under another name for this computer. Shared over the network, only a key set to `any` gets in.
 
+A key can be allowed to write the Library’s instructions (what agents are given as their system prompt) and skills, and nothing else, with no Git sync: from the key’s menu in the app, Advanced › Library API, or from the command line. It is apart from the management API: such a key gets `403` on every other route, and a key that manages magpie gets `403` on these.
+
+```
+magpie gateway-key add provision
+magpie gateway-key library <id> any
+B=http://127.0.0.1:3425/v1/magpie/admin/library
+curl -s -X POST $B/instructions/save -H "Authorization: Bearer $KEY" -d '{"shared":"Answer in plain words."}'
+curl -s -X POST $B/skills/install -H "Authorization: Bearer $KEY" -d '{"source":"anthropics/skills"}'
+curl -s -X POST $B/skills/auto-update -H "Authorization: Bearer $KEY" -d '{"on":true}'
+```
+
+Routes: `GET instructions`, `POST instructions/save`, `GET skills`, and `POST skills/{install,update,update-all,remove,auto-update}`. A skill is installed only from a repository over https (GitHub’s `owner/repo` or an `https://` git address), never from a folder on this computer or over SSH. The answers never carry the MCP servers or their keys.
+
 ## Memory from other computers
 
 Magpie Memory answers the agents on this computer. To let an agent on another computer read and save it too, give that agent a gateway key of its own and allow it, from the key’s menu in the app under Advanced › Magpie Memory, or from the command line:

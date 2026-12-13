@@ -2798,7 +2798,7 @@ told its own calls and limit alone:
 | `POST /v1/magpie/keys/oidc` | an OIDC token traded for a short-lived key, above |
 | `GET /v1/magpie/update/{sum}` | a release's file this magpie has, by its SHA-256, for a magpie that uses it as a Remote magpie and asks here before downloading its update (`update_files.go`, `update.Offered`: the staged update, on macOS the app's zip kept until install, and on Windows and Linux the program it runs; 404 for anything else). The asker holds the bytes to the release's signed checksum (`internal/update/upstream.go`), so nothing here is trusted. `TestUpdateFileOnlyOwnAndWithAKey`, `TestUpdateFromUpstreamTamperedRefused` |
 | `GET`/`POST /v1/magpie/update-push[?check=1]` | an update another magpie pushes here: what this magpie installs from, the release checked, then its file put in (`update_push.go`, above); the owner's, as `/v1/magpie/update` is. `TestPushNeedsAFullKey` |
-| `/v1/magpie/admin/…` | the management API: the app's provider, account, gateway-key, account-group and routing-group handlers for a key with `Key.Admin`, below |
+| `/v1/magpie/admin/…` | the management API: the app's provider, account, gateway-key, account-group and routing-group handlers for a key with `Key.Admin`, and the Library's instructions and skills (`library/…`) for a key with `Key.Library`, below |
 
 ### The management API
 
@@ -2829,6 +2829,29 @@ fields over it and hands that to the same `save` (`adminGroupWrite`), so
 (`TestAdminAPIRoutingGroups`, `TestAdminAPIRoutingGroupsGuarded`). The app
 sets `Key.Admin` from a key's menu, Advanced (`gatewayAdminPick`,
 `gateway-key-admin.test.cjs`). Sign-in export is left out (#6307).
+
+The Library's routes (`library/…`, new_niu_ma on X) take `Key.Library`
+instead of `Key.Admin`: `AdminLibrary` reads the path as the router will
+(cleaned, so `library/../providers` is not one), the guard asks the level
+that path needs, and a level is `local` or `any` as Admin's is. Neither
+level gives the other: a Library key is 403 on every other route, and an
+Admin key on these, because what they write is in every agent's prompt.
+`serveAdmin` holds the same line again before its mux, so neither layer
+lets a route in alone. The routes
+([`internal/gui/admin_library.go`](../../internal/gui/admin_library.go))
+hand the body to the Library page's own `/api/library/instructions/save`
+and `/api/library/skills/{install,update,update-all,remove,auto-update}`,
+and answer the instructions, or `adminSkillsJSON` (the skills and
+`autoUpdateSkills`), never the page's whole view, which carries the MCP
+servers' env and headers. `install` takes only `library.RemoteSkillSource`
+(GitHub, or git over https; no folder here, `file://` or SSH, which git
+reaches with this computer's key) and no `dir`. `Key.Library` is set by
+`magpie gateway-key library` and the app (`gatewayLibraryPick`,
+`gateway-key-library.test.cjs`), never the API (`library-key` is not in
+`adminKeyActions`), `libraryOf` drops it as `adminOf` does, and
+`adminMayChangeKey` keeps a managing key off a Library key
+(`TestAdminAPILibraryScope`, `TestAdminAPILibrary`,
+`TestAdminAPILeavesLibraryKeys`).
 
 ### Route events for a display
 

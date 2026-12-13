@@ -152,3 +152,71 @@ func TestAdminAPIGuards(t *testing.T) {
 		}
 	})
 }
+
+// new_niu_ma on X: a key let write the Library reaches the management
+// API's /library/ routes and nothing else under it, and a key that
+// manages magpie reaches none of them; from another machine it needs
+// AdminAny as Admin does, and no page reaches them, with either key.
+func TestAdminAPILibraryScope(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	var seen []string
+	SetAdminHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path)
+		w.Write([]byte("managed " + r.URL.Path))
+	}))
+	t.Cleanup(func() { adminHandler.Store(nil) })
+	keys, secrets := newCaller(t, "admin", "library here", "library anywhere", "both")
+	set := func(action string, c access.Change) {
+		t.Helper()
+		if _, err := access.Update(action, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("admin-key", access.Change{Key: keys[0].ID, Admin: access.AdminAny})
+	set("library-key", access.Change{Key: keys[1].ID, Library: access.AdminLocal})
+	set("library-key", access.Change{Key: keys[2].ID, Library: access.AdminAny})
+	set("admin-key", access.Change{Key: keys[3].ID, Admin: access.AdminAny})
+	set("library-key", access.Change{Key: keys[3].ID, Library: access.AdminAny})
+	admin, libHere, libAny, both := secrets[0], secrets[1], secrets[2], secrets[3]
+	h := lanGuard(New().Handler())
+	const loop, lan = "127.0.0.1:50000", "192.0.2.7:50000"
+	lib := []string{"library/skills", "library/instructions", "library/skills/install", "library/instructions/save", "library"}
+	rest := []string{"providers", "gateway-keys", "gateway-keys/rotate-key", "provider/save", "routing-groups", "libraryx", "library/../providers", "library/%2e%2e/gateway-keys"}
+	for _, p := range lib {
+		for _, c := range []struct {
+			key, from string
+			want      int
+		}{
+			{libHere, loop, 200}, {libAny, loop, 200}, {libAny, lan, 200}, {both, lan, 200},
+			{libHere, lan, 403}, {admin, loop, 403}, {admin, lan, 403},
+		} {
+			if w := adminCall(h, "POST", AdminPath+p, c.from, "", c.key, nil); w.Code != c.want {
+				t.Errorf("%s with key %s from %s: %d %s, want %d", p, c.key[:12], c.from, w.Code, w.Body, c.want)
+			}
+		}
+	}
+	for _, p := range rest {
+		for _, key := range []string{libHere, libAny} {
+			for _, from := range []string{loop, lan} {
+				seen = nil
+				w := adminCall(h, "POST", AdminPath+p, from, "", key, nil)
+				if w.Code == 200 || len(seen) > 0 {
+					t.Errorf("a key that only writes the Library reached %s from %s: %d %s (handler saw %v)", p, from, w.Code, w.Body, seen)
+				}
+			}
+		}
+	}
+	if w := adminCall(h, "GET", AdminPath+"providers", loop, "", both, nil); w.Code != 200 {
+		t.Errorf("a key with both from this computer: %d", w.Code)
+	}
+	for _, hdr := range []map[string]string{{"Origin": "null"}, {"Origin": "http://127.0.0.1:3425"}, {"Sec-Fetch-Site": "same-origin"}} {
+		if w := adminCall(h, "POST", AdminPath+"library/instructions/save", loop, "", libAny, hdr); w.Code != 403 {
+			t.Errorf("a page (%v) with a Library key: %d, want 403", hdr, w.Code)
+		}
+	}
+	// a name this computer isn't (DNS rebinding)
+	if w := adminCall(h, "POST", AdminPath+"library/skills/install", loop, "evil.example:3425", libAny, nil); w.Code != 403 {
+		t.Errorf("a rebound name with a Library key: %d, want 403", w.Code)
+	}
+}
