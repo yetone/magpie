@@ -1031,7 +1031,7 @@
     "file-reader": ["Reads files", (v) => t("Files it read are {pct} of its prompts", { pct: pct(v) })],
     "memory-heavy": ["Memory-heavy", (v) => t("Instruction files and memory are {pct} of its prompts", { pct: pct(v) })],
     "fills-fast": ["Fills fast", (v) => t("A request adds {tokens} to the one before it, the median", { tokens: fmtK(v) })],
-    "near-full": ["Runs near full", (v) => t("A session reached {pct} of its window", { pct: pct(v) })],
+    "near-full": ["A session near full", (v) => t("A session reached {pct} of its model's window", { pct: pct(v) })],
     compacts: ["Compacts", (v) => t("Its context was compacted {n} times", { n: v })],
     steady: ["Steady", () => t("Fewer than 1% of its requests failed")],
     flaky: ["Flaky", (v) => t("{pct} of its requests failed", { pct: pct(v) })],
