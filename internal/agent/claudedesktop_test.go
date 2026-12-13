@@ -1168,6 +1168,118 @@ func TestClaudeDesktopSyncCarriesTheMCPServersOnce(t *testing.T) {
 	}
 }
 
+// jtbbtnt54249 on X: on magpie, Claude Desktop showed none of the MCP
+// servers the user had added in it. On Windows Desktop keeps them in
+// %APPDATA%\Claude\claude_desktop_config.json, its userData, while magpie
+// writes the mode into %LOCALAPPDATA%\Claude's: the carry read that file,
+// which has no servers, so Claude-3p got none. Switching on now copies the
+// ones in %APPDATA%\Claude's, and off takes them back. An MSIX Desktop
+// keeps them in its package's Roaming\Claude, and both its 3p folders, the
+// package's and the real one 2.31226 reads, get them.
+func TestClaudeDesktopWindowsCarriesTheAppDataServers(t *testing.T) {
+	for _, msix := range []bool{false, true} {
+		t.Run(map[bool]string{false: "classic", true: "msix"}[msix], func(t *testing.T) {
+			home, _ := desktopSandbox(t)
+			old := desktopdir.OS
+			desktopdir.OS = "windows"
+			t.Cleanup(func() { desktopdir.OS = old })
+			local, roaming := filepath.Join(home, "AppData", "Local"), filepath.Join(home, "AppData", "Roaming")
+			data := filepath.Join(roaming, "Claude")
+			targets := []desktopPaths{desktopPathsOf(filepath.Join(local, "Claude"), filepath.Join(local, "Claude-3p"))}
+			if msix {
+				pkg := filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache")
+				data = filepath.Join(pkg, "Roaming", "Claude")
+				os.MkdirAll(roaming, 0o755)
+				targets = append(targets, desktopPathsOf(filepath.Join(pkg, "Local", "Claude"), filepath.Join(pkg, "Local", "Claude-3p")))
+			} else {
+				desktopWrite(t, filepath.Join(local, "AnthropicClaude", "claude.exe"), "")
+			}
+			desktopWrite(t, filepath.Join(data, "Local State"), `{}`)
+			own := filepath.Join(data, "claude_desktop_config.json")
+			desktopWrite(t, own, `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","C:\\Users\\me"]}},"preferences":{"menuBarEnabled":false}}`)
+			ownBefore, _ := os.ReadFile(own)
+			var before []map[string]string
+			for _, p := range targets {
+				before = append(before, desktopTree(t, p))
+			}
+
+			f := claudeDesktop(home).Field("provider")
+			if err := f.Set("magpie"); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{"fs": map[string]any{"command": "npx", "args": []any{"-y", "@modelcontextprotocol/server-filesystem", `C:\Users\me`}}}
+			for _, p := range targets {
+				if got := desktopJSON(t, p.config3p)["mcpServers"]; !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s's mcpServers: %v, want %v", p.dir3p, got, want)
+				}
+			}
+			if b, _ := os.ReadFile(own); string(b) != string(ownBefore) {
+				t.Fatalf("the user's own file written:\n%s", b)
+			}
+			if err := f.Set(""); err != nil {
+				t.Fatal(err)
+			}
+			for i, p := range targets {
+				if after := desktopTree(t, p); !reflect.DeepEqual(after, before[i]) {
+					t.Fatalf("off left:\n%v\nwas:\n%v", after, before[i])
+				}
+			}
+		})
+	}
+}
+
+// A Windows Desktop put on magpie before the carry read %APPDATA%\Claude
+// got none of its servers and was marked carried: Sync carries them once
+// more, and only once, so a server the user then takes out in 3p mode
+// stays out. Where the servers were read from the right file all along
+// (one folder for both, as on a Mac) Sync carries nothing again.
+func TestClaudeDesktopSyncCarriesTheAppDataServersOnce(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			home, _ := desktopSandbox(t)
+			old := desktopdir.OS
+			desktopdir.OS = goos
+			t.Cleanup(func() { desktopdir.OS = old })
+			ps := desktopUsualSets(goos, home, os.Getenv)
+			p := ps[0]
+			if goos == "windows" {
+				desktopWrite(t, filepath.Join(home, "AppData", "Local", "AnthropicClaude", "claude.exe"), "")
+			} else {
+				macApp(t, filepath.Join(home, "Applications"), "Claude.app", claudeDesktopApp.id, "Claude")
+			}
+			a := claudeDesktop(home)
+			if err := a.Field("provider").Set("magpie"); err != nil {
+				t.Fatal(err)
+			}
+			// as the carry before left it: marked, nothing carried
+			forget(desktopMCPData + p.key)
+			desktopWrite(t, p.mcpFrom, `{"mcpServers":{"fs":{"command":"fs"}}}`)
+			if err := a.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			got, has := desktopJSON(t, p.config3p)["mcpServers"]
+			if goos == "darwin" {
+				if has {
+					t.Fatalf("Sync carried again where it read the right file: %v", got)
+				}
+				return
+			}
+			if !reflect.DeepEqual(got, map[string]any{"fs": map[string]any{"command": "fs"}}) {
+				t.Fatalf("Sync: %v", got)
+			}
+			if err := edit.DelJSON(p.config3p, "mcpServers"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if _, has := desktopJSON(t, p.config3p)["mcpServers"]; has {
+				t.Fatal("Sync brought back a server the user took out")
+			}
+		})
+	}
+}
+
 // aa86222 on Discord: Desktop's configuration exported on one computer
 // (magpie's profile, with the connectors the user added) and imported on
 // another is a new configLibrary entry under an id Desktop makes, applied
