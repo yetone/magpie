@@ -2,8 +2,19 @@
 // Blob or Google Drive), Export and
 // Import, what putting a file's sign-ins in came to (qianxunji,
 // curtinp118 on Discord), and the asks before a Restore or an Upload
-// (#847, #5720). app.js imports this when one of them opens (syncFile), so
-// it weighs nothing on the core.
+// (#847, #5720), and the lines under Sync's row about sign-ins
+// (syncSignIns). app.js imports this when one of them opens (syncFile) or
+// has a line to say, so it weighs nothing on the core.
+
+// syncSignIns puts Sync's lines about sign-ins under its row (sub): the
+// subscriptions the synced settings use that aren't signed in here
+window.syncSignIns = function (v, sub) {
+  // subscriptions synced with no account here (悠悠哥 on Discord)
+  // with sign-ins synced, it is one no other computer shared
+  if (v.signIn?.length) sub.after(el("div", "sub wraps sync-sign-in", v.signIns
+    ? t("Your synced settings use {names}, which isn't signed in on this computer, and no other computer synced its sign-in. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })
+    : t("Your synced settings use {names}, which isn't signed in on this computer. Sync carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })));
+};
 
 // syncBar ends a Sync form with its error line and its buttons, and gives
 // back what says the error; autobackup.js's passphrase form uses it too
