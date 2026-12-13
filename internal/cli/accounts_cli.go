@@ -1116,7 +1116,8 @@ func refreshAccounts(asJSON bool) error {
 func checkinWorkBuddy(asJSON bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rs := checkinAll(ctx)
+	// what the user left out of Check in all stays out (#9907)
+	rs := checkinAll(provider.ForCheckinAll(ctx))
 	if rs == nil {
 		rs = []provider.WorkBuddyCheckin{}
 	}

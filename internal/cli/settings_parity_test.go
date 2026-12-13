@@ -331,6 +331,7 @@ var notYet = map[string]string{
 	"POST /api/settings/bare-ids":                S2, // api.go
 	"POST /api/settings/busy-load":               S2, // api.go
 	"POST /api/settings/checkin-account":         S2, // api.go
+	"POST /api/settings/checkin-all":             S2, // api.go: what Check in all leaves out (#9907); `magpie accounts checkin` leaves it out too
 	"GET /api/settings/claude-options/{id}":      S2, // prompt cache and commit trailer for a selected Claude Code instance
 	"POST /api/settings/claude-cache":            S2, // tune.go
 	"POST /api/settings/claude-attribution":      S2, // tune.go

@@ -5258,7 +5258,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
   .editor.roomy .fld, .hint-row > .txt { position: relative; }
   /* Check in now's result comes under its name and the row grows down,
      its button held where it was pressed */
-  :is(#view-settings, .prov-prefs) .ci-now-row { align-items: flex-start; }
+  :is(#view-settings, .prov-prefs) :is(.ci-now-row, .ci-all-row) { align-items: flex-start; }
 }
 /* a field's lead says again, in short, what its hint says: in sight only
    where the hint isn't (above, with a mouse) */

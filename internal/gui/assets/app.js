@@ -20118,7 +20118,7 @@ function renderSettings() {
     sub.textContent = say;
     modDraw("ciLines", () => import("./checkinnow.js"), () => (sub.textContent = [say, ...ciLines(s[on + "s"])].filter(Boolean).join(" · ")));
     sub.title = as;
-    list.querySelectorAll(".ci-acct, .ci-now-row, .ci-at-row").forEach((x) => x.remove());
+    list.querySelectorAll(".ci-acct, .ci-now-row, .ci-all-row, .ci-at-row").forEach((x) => x.remove());
     list.append(...checkinAtRow(s, s[on]), ...checkinAccountRows(s, id === "wb" ? "" : id), ...checkinNowRow(s, id === "wb" ? "" : id));
   }
   // and the plugins that check in themselves, a group each
@@ -21874,9 +21874,10 @@ function checkinAtRow(s, on, by) {
   return on ? [ciRow("ci-at-row", "ciAtFill", s), ...by ? [ciRow("ci-own-at", "ciOwnAtFill", s, by)] : []] : [];
 }
 
-// one account's Check in now (xiaowu_95660)
+// one account's Check in now (xiaowu_95660), and whether Check in all
+// takes the vendor in (#9907)
 function checkinNowRow(s, by) {
-  return (s.checkinAccounts || []).some((a) => (a.by || "") === by) ? [ciRow("warm-now ci-now-row", "ciNowFill", s, by)] : [];
+  return (s.checkinAccounts || []).some((a) => (a.by || "") === by) ? [ciRow("ci-all-row", "ciAllFill", s, by), ciRow("warm-now ci-now-row", "ciNowFill", s, by)] : [];
 }
 
 // checkinAccountRows: an Off/On row per account under vendor by's Daily

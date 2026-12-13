@@ -43,6 +43,49 @@ window.ciNowFill = function (row, s, by) {
   row.hidden = false;
 };
 
+// ciAllFill draws into row whether the Usage page's Check in all takes
+// vendor by's accounts in (#9907, wxkwxk666 on X: 参与一键签到): Off/On for
+// one account; for two or more, the ones it takes, picked from the app
+// menu, none leaving the vendor out whole. The daily check-in and Check
+// in now still check them in.
+window.ciAllFill = function (row, s, by) {
+  const accts = (s.checkinAccounts || []).filter((a) => (a.by || "") === by);
+  const out = (s.checkinAllOffBy || []).includes(by || "workbuddy");
+  const skip = out ? accts : accts.filter((a) => (s.checkinAllOff || []).includes(a.key));
+  row.dataset.by = by;
+  const who = el("div", "who");
+  who.append(el("div", "name", t("Take part in Check in all")), el("div", "sub",
+    out || skip.length === accts.length ? t("Check in all skips it; Check in now and the daily check-in still check it in")
+      : skip.length ? t("Check in all skips {who}", { who: skip.map(ciName).join(t(", ")) }) : t("Check in all on the Usage page checks it in")));
+  const box = el("div");
+  const save = async (off, skip) => {
+    try {
+      prefs = await writingPrefs(api("settings/checkin-all", { by, off, skip }));
+      state.settings = prefs;
+    } catch (err) {
+      return statusErr(err);
+    }
+    if (row.isConnected) row.replaceChildren(), window.ciAllFill(row, prefs, by);
+  };
+  if (accts.length < 2) {
+    box.append(segsOO(!out, (on) => save(!on, [])));
+  } else {
+    const n = accts.length - skip.length;
+    const b = el("button", "text ci-all-go", n === accts.length ? t("All accounts") : n ? t("{n} of {total}", { n, total: accts.length }) : t("None"));
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, accts.map((a) => ({ v: a.key, name: ciName(a), note: "", literalName: true })), accts.filter((a) => !skip.includes(a)).map((a) => a.key),
+        (picked) => save(!picked.length, picked.length ? accts.filter((a) => !picked.includes(a.key)).map((a) => a.key) : []), "Take part in Check in all", "sess-menu", "right");
+    };
+    box.append(b);
+  }
+  row.append(who, box);
+  row.hidden = false;
+};
+
 // ciName: a check-in account by the name the user gave it (shownOf, app.js)
 const ciName = (a) => a.name || a.user || a.key;
 // ciAcctFill puts an account's own Check in now in slot, on its row in

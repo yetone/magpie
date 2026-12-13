@@ -114,3 +114,21 @@ func TestActionRequiredIsTheUsersNotAFailure(t *testing.T) {
 		t.Errorf("said as a failure:\n%s", out)
 	}
 }
+
+// #9907: `magpie accounts checkin` is a Check in all, so what the user
+// left out of it stays out (provider.ForCheckinAll).
+func TestCheckinCommandIsCheckInAll(t *testing.T) {
+	old := checkinAll
+	t.Cleanup(func() { checkinAll = old })
+	var all bool
+	checkinAll = func(ctx context.Context) []provider.WorkBuddyCheckin {
+		all = provider.InCheckinAll(ctx)
+		return nil
+	}
+	if _, err := stdoutOf(t, func() error { return checkinWorkBuddy(true) }); err != nil {
+		t.Fatal(err)
+	}
+	if !all {
+		t.Fatal("the checkin command's run isn't Check in all's")
+	}
+}

@@ -105,7 +105,7 @@ window.provPrefLinksDraw = function () {
   for (const list of [...ids.map((id) => $("#" + id)), ...$("#pluginCheckinList").children]) {
     if (!list || list.hidden) continue;
     const agents = by(list);
-    for (const r of list.querySelectorAll(":scope > .row.pref:not(.ci-acct):not(.ci-now-row):not(.warm-now):not([hidden])")) {
+    for (const r of list.querySelectorAll(":scope > .row.pref:not(.ci-acct):not(.ci-now-row):not(.ci-all-row):not(.warm-now):not([hidden])")) {
       const name = r.querySelector(".who > .name");
       if (!name) continue;
       const sub = r.querySelector(".sub:not(.err)");

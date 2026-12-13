@@ -687,6 +687,16 @@ says its auto check-in is off. The choice is kept in `checkinOff` in
 (`workbuddy|<uid>`), and set with `POST /api/settings/checkin-account
 {key, on}`.
 
+*Check in all* (the Usage page's, `magpie accounts checkin` and the TUI's
+`c`) can leave a vendor's check-in out, or one of its accounts (#9907):
+*Take part in Check in all*, the last row of each check-in list in the
+provider's editor, is Off/On for one account and, for two or more, a menu
+of the ones it takes. The daily check-in and *Check in now* still check
+them in. The choice is kept in `checkinAllOffBy` (by the check-in's key:
+`workbuddy`, `trae`, `plugin:<provider>`, `relay:<provider>`) and
+`checkinAllOff` (by account, as `checkinOff`), and set with `POST
+/api/settings/checkin-all {by, off, skip}`.
+
 A plugin whose `auth` hook has `checkin` checks its own accounts in the same
 way: once a day while its switch under **Settings → Usage → Plugins** is on,
 with the result on each account's Usage card. A check-in the vendor wants a

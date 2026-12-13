@@ -660,6 +660,14 @@ type Settings struct {
 	// "<provider>|<display name>", which provider.adoptLegacyPluginCheckins
 	// carries over).
 	CheckinOff []string `json:"checkinOff,omitempty"`
+	// CheckinAllOff are the accounts Check in all leaves out (the Usage
+	// page's, the TUI's and `magpie accounts checkin`), each by its entry
+	// in its vendor's check-in file as CheckinOff; CheckinAllOffBy are
+	// the check-ins it leaves out whole, by CheckinKey (#9907, wxkwxk666
+	// on X: 参与一键签到). The daily check-in and a press for one account
+	// or one vendor still check them in.
+	CheckinAllOff   []string `json:"checkinAllOff,omitempty"`
+	CheckinAllOffBy []string `json:"checkinAllOffBy,omitempty"`
 	// CheckinAt is the time of day ("15:04"), in the zone it was set in
 	// (ClockIn of ClockCheckin), every daily check-in,
 	// built-in and plugin, waits for before it asks for the vendor's day

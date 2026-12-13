@@ -2491,14 +2491,20 @@ function checkinPressSaid(rs) {
 // said once all have answered
 async function checkinAll() {
   if (ciAllAt) return;
-  const seen = new Set(), due = [];
+  const seen = new Set(), due = [], s = state.settings || {};
+  // a vendor or an account the user left out of Check in all (#9907,
+  // wxkwxk666 on X: 参与一键签到; ciAllFill in checkinnow.js), which its
+  // own Check in now still checks in
+  const out = (q) => (s.checkinAllOffBy || []).includes(q.checkinBy || "workbuddy") || (s.checkinAllOff || []).includes(q.checkinKey);
+  let skipped = 0;
   for (const q of [...(quotas || []), ...offCards]) {
     const k = (q.checkinBy || "") + "\0" + q.checkinKey;
     if (q.from || !q.checkinKey || seen.has(k) || !checkinDue({ ...q, checkinOff: false })) continue;
     seen.add(k);
-    due.push(q);
+    if (out(q)) skipped++;
+    else due.push(q);
   }
-  if (!due.length) return status(t("Every account is checked in today"), "ok");
+  if (!due.length) return status(t(skipped ? "Every account left in Check in all is checked in today" : "Every account is checked in today"), "ok");
   const rs = [];
   let n = 0;
   const step = () => { ciAllAt = t("Checking in {i}/{n}…", { i: rs.length, n: due.length }); renderCheckinAll(); };

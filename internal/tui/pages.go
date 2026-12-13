@@ -1303,7 +1303,8 @@ var (
 // already today, or why not. A shared magpie's accounts are checked in
 // on that magpie, from its own app, TUI or CLI.
 func checkinCmd() tea.Msg {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// Check in all's: what the user left out of it stays out (#9907)
+	ctx, cancel := context.WithTimeout(provider.ForCheckinAll(context.Background()), 2*time.Minute)
 	defer cancel()
 	var parts []string
 	failed := 0

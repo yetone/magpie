@@ -133,6 +133,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CheckinAtOf:             map[string]string{"relay:relay": "07:30"},
 		PluginOptions:           map[string]map[string]bool{"fakeco": {"auto": true}},
 		CheckinOff:              []string{"workbuddy|u1"},
+		CheckinAllOff:           []string{"trae|u2"},
+		CheckinAllOffBy:         []string{"plugin:fakeco"},
 		ModelNames:              map[string]string{"p/m": "Mine"},
 		ModelEfforts:            map[string][]string{"p/m": {"low"}},
 		ModelReasonless:         map[string]bool{"p/n": true},
