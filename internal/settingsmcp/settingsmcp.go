@@ -55,7 +55,7 @@ var Writable = map[string]string{
 	"keepHeldAfter":   "seconds a held stream waits before its agent is sent the stream's 200 and kept alive, -1 never, unset for 3",
 	"vision":          "the model that describes an image to a model that can't see: a model id, \"off\", or empty for magpie's pick",
 	"visionEffort":    "how hard the image recognition model thinks, empty for thinking off where the model can go without",
-	"translate":       "the model the Plugins page's and the Library's listings are translated with: a model id, \"off\" to show them as written, or empty for magpie's pick",
+	"translate":       "the model the Plugins page's and the Library's listings are translated with: a model id, \"off\" to show them as written, or empty for magpie's pick, which the user is asked for first",
 	"groupDraft":      "the model that drafts routing groups from a description: a model id, or empty for magpie's pick",
 	"imageGen":        "the model an image request that names none is drawn with: a model id, \"off\", or empty for magpie's pick",
 	"videoGen":        "the model a video request that names none is made with, empty for magpie's pick",

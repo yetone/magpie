@@ -869,6 +869,12 @@ type Settings struct {
 	// it reads, else Image recognition's, else the automatic one
 	// (gui.translateModel).
 	Translate string `json:"translate,omitempty"`
+	// TranslateOK is the user's yes to translating the listings with
+	// magpie's choice (Translate empty): until it is given, or a model or
+	// "off" is picked, nothing is translated and the Plugins page and the
+	// Library ask first (freefcw on X: "不要擅自发起请求"). A model or
+	// "off" picked is an answer of its own, and this is not asked for.
+	TranslateOK bool `json:"translateOK,omitempty"`
 	// GroupDraft is the model Smart create and Smart edit draft a routing
 	// group with (YALLFM on X: a cheap Image recognition pick drafted
 	// them, with no way to ask a stronger one): a model's id

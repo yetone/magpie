@@ -6614,3 +6614,9 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 .claude-folder-name { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .claude-folder-name > input { flex: 1; min-width: 0; }
 .claude-folder-name > span { flex: none; font: 12px var(--code-font, var(--code)); color: var(--muted); }
+
+/* the listings' translation asked for first (abouts.js translateAskLine) */
+.tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.tr-ask[hidden] { display: none; }
+.tr-ask-q { margin-right: 2px; }
+.tr-ask .link { padding: 3px 2px; }

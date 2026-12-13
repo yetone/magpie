@@ -1144,7 +1144,9 @@
     const scroll = page.scrollTop;
     // the body is made once, so the GitHub section's field stays in the page
     body = body || el("div", "lib-body pm-body");
-    replaceKeeping(page, [head(), body]);
+    // the listings' translation asked for first, over them (abouts.js)
+    const ask = window.translateAskLine?.("plugins");
+    replaceKeeping(page, ask ? [head(), ask, body] : [head(), body]);
     shelfKept = false;
     drawBody();
     if (!shelfKept) page.scrollTop = scroll;

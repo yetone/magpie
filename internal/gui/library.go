@@ -424,6 +424,17 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			writeJSON(rw, map[string]any{"texts": make([]string, len(in.Items))})
 			return
 		}
+		if translateAsks() {
+			// not asked yet: shown as written, and the page asks whether
+			// to translate them with the model it would be (none: nothing
+			// to ask)
+			out := map[string]any{"texts": make([]string, len(in.Items))}
+			if m, _ := translateAuto(); m != "" {
+				out["ask"] = map[string]string{"model": m}
+			}
+			writeJSON(rw, out)
+			return
+		}
 		writeJSON(rw, map[string]any{"texts": library.TranslateAbouts(r.Context(), in.Lang, in.Items)})
 	})
 	mux.HandleFunc("GET /api/library/icon", func(rw http.ResponseWriter, r *http.Request) {

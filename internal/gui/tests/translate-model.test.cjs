@@ -6,7 +6,10 @@
 // the picker offers Automatic, Off and every model a side job can go to,
 // a pick saves translate, Off shows the listings as written, and a pick magpie
 // can't find any more says so in sight. The fold is closed at rest (rarely
-// changed). Every language; wide and at a phone's width; Chromium and
+// changed). Until the user answers (freefcw on X: "不要擅自发起请求"), the
+// row reads Ask first and nothing is marked in its picker; Automatic
+// picked is the user's yes (translateOK), and once given the row names
+// Automatic's pick. Every language; wide and at a phone's width; Chromium and
 // WebKit; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -66,11 +69,11 @@ function server(lang, cur, posted) {
 }
 
 const want = {
-  en: { adv: "Advanced", name: "Translation", auto: "Automatic", off: "Off", asWritten: "shown as written", missing: "missing", gone: /^gone\/translator, picked here, isn't set up any more: .+ GPT-5 mini · OpenAI, the automatic choice, translates in its place/, goneNone: /Listings are shown as written\./ },
-  zh: { adv: "高级", name: "翻译", auto: "自动", off: "关闭", asWritten: "按原文显示", missing: "已失效", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代替它翻译/, goneNone: /条目按原文显示/ },
-  "zh-TW": { adv: "進階", name: "翻譯", auto: "自動", off: "關閉", asWritten: "以原文顯示", missing: "已失效", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代替它翻譯/, goneNone: /項目以原文顯示/ },
-  ja: { adv: "詳細設定", name: "翻訳", auto: "自動", off: "オフ", asWritten: "原文のまま表示", missing: "見つかりません", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代わりに翻訳/, goneNone: /原文のまま表示されます/ },
-  de: { adv: "Erweitert", name: "Übersetzung", auto: "Automatisch", off: "Aus", asWritten: "im Original gezeigt", missing: "fehlt", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*übersetzt an seiner Stelle/, goneNone: /im Original gezeigt/ },
+  en: { ask: "Ask first", adv: "Advanced", name: "Translation", auto: "Automatic", off: "Off", asWritten: "shown as written", missing: "missing", gone: /^gone\/translator, picked here, isn't set up any more: .+ GPT-5 mini · OpenAI, the automatic choice, translates in its place/, goneNone: /Listings are shown as written\./ },
+  zh: { ask: "先询问", adv: "高级", name: "翻译", auto: "自动", off: "关闭", asWritten: "按原文显示", missing: "已失效", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代替它翻译/, goneNone: /条目按原文显示/ },
+  "zh-TW": { ask: "先詢問", adv: "進階", name: "翻譯", auto: "自動", off: "關閉", asWritten: "以原文顯示", missing: "已失效", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代替它翻譯/, goneNone: /項目以原文顯示/ },
+  ja: { ask: "先に確認", adv: "詳細設定", name: "翻訳", auto: "自動", off: "オフ", asWritten: "原文のまま表示", missing: "見つかりません", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*代わりに翻訳/, goneNone: /原文のまま表示されます/ },
+  de: { ask: "Erst fragen", adv: "Erweitert", name: "Übersetzung", auto: "Automatisch", off: "Aus", asWritten: "im Original gezeigt", missing: "fehlt", gone: /gone\/translator[^]*GPT-5 mini · OpenAI[^]*übersetzt an seiner Stelle/, goneNone: /im Original gezeigt/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -115,7 +118,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const lang of Object.keys(want)) {
       const w = want[lang];
       for (const width of [1100, 400]) {
-        await t.test(`${lang} at ${width}px: Automatic names its pick; a model, Off and Automatic are picked`, async () => {
+        await t.test(`${lang} at ${width}px: Automatic once answered names its pick`, async () => {
+          const posted = [];
+          const page = await open(lang, settingsPayload(lang, { translateOK: true }), width, posted);
+          page.lang = lang;
+          await unfold(page);
+          const row = page.locator("#modelsMoreList #translateRow");
+          assert.equal((await row.locator("button.rt-cond").textContent()).trim(), `${w.auto} · GPT-5 mini · OpenAI`);
+          assert.deepEqual(posted, []);
+          assert.deepEqual(page.errors, []);
+          await page.context().close();
+        });
+        await t.test(`${lang} at ${width}px: not answered it asks first; a model, Off and Automatic are picked`, async () => {
           const posted = [];
           const page = await open(lang, settingsPayload(lang, {}), width, posted);
           page.lang = lang;
@@ -123,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const row = page.locator("#modelsMoreList #translateRow");
           assert.equal((await row.locator(".name").textContent()).trim(), w.name);
           const button = () => row.locator("button.rt-cond");
-          assert.equal((await button().textContent()).trim(), `${w.auto} · GPT-5 mini · OpenAI`);
+          assert.equal((await button().textContent()).trim(), w.ask);
           assert.equal(await row.locator(".translate-missing").count(), 0);
           assert.equal(await fits(page), 0, "no sideways scroll");
           shots.push([`${lang}-${width}`, await page.screenshot({ fullPage: true })]);
@@ -132,6 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#pop").waitFor({ state: "visible" });
           const items = await page.locator("#list li:not(.group)").allInnerTexts();
           assert.equal(items.length, 4, items.join(" | "));
+          assert.equal(await page.locator("#list li.cur").count(), 0, "not answered: nothing is marked as picked");
           assert(items[0].startsWith(w.auto) && items[0].includes("GPT-5 mini"), items[0]);
           assert(items[1].startsWith(w.off) && items[1].includes(w.asWritten), items[1]);
           assert(items.some((x) => x.includes("Index-Translate-35B-A3B") && x.includes("Index")), items.join(" | "));
@@ -153,7 +168,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pickItem(page, page.locator("#list li:not(.group):not(.cur)", { hasText: w.auto }).first());
           await page.waitForFunction((auto) => document.querySelector("#translateRow button.rt-cond")?.textContent.trim().startsWith(auto + " · "), w.auto);
           assert.equal(posted.at(-1).translate, "");
+          assert.equal(posted.at(-1).translateOK, true, "Automatic picked is the user's yes");
           assert.equal(posted.length, 3);
+          assert.equal("translateOK" in posted[0] || "translateOK" in posted[1], false, "a model or Off is an answer of its own");
           assert.deepEqual(page.errors, []);
           await page.context().close();
         });

@@ -8199,7 +8199,8 @@ magpie.plugin("library", (ctx) => {
       else if (e.key === "Enter") { clearTimeout(timer); m.q = q.value.trim(); askLibMarket(kind, 0); }
     };
     find.append(glyph(GLYPH.search, "lib-mini"), q, el("span", "mk-spin"));
-    box.append(find, el("div", "mk-grid"));
+    const ask = window.translateAskLine?.("libmkt-" + kind);
+    box.append(find, ...(ask ? [ask] : []), el("div", "mk-grid"));
     body.append(box);
     drawLibMarket(kind, box);
     if (!m.list && !m.busy) queueMicrotask(() => askLibMarket(kind, 0));
@@ -13159,6 +13160,9 @@ magpie.plugin("library", (ctx) => {
     };
     find.append(glyph(GLYPH.search, "lib-mini"), inp, el("span", "mk-spin"));
     box.append(find);
+    // the descriptions' translation asked for first, over them (abouts.js)
+    const ask = window.translateAskLine?.("market-" + kind);
+    if (ask) box.append(ask);
     box.append(el("div", "mk-grid"));
     drawMarket(kind, box); // now, so the page keeps its scroll across a render
     if (!m.items && !m.loading) queueMicrotask(() => fetchMarket(kind));

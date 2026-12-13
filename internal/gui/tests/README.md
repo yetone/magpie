@@ -1797,6 +1797,15 @@ on its row with the Advanced fold open. Nothing runs over; in Chromium and
 WebKit at 1100 and 420 wide, in every language. `MAGPIE_ASSETS` points it at
 another assets folder, to see it red on the old code.
 
+`translate-ask.test.cjs` (freefcw on X: "不要擅自发起请求") opens the Plugins
+page and the Library's skills with Translation not answered: one line over the
+listings asks whether to translate them with the model the route names, the
+descriptions stay as written and nothing is saved until an answer; Translate
+saves `translateOK` and the descriptions are translated, Keep as written saves
+Off and nothing is. In English nothing is asked. Nothing runs over; in Chromium
+and WebKit at 1100 and 420 wide, in every language. `MAGPIE_ASSETS` points it
+at another assets folder, to see it red on the old code.
+
 `usage-ledger-chart.test.cjs` opens the Requests tab on what its requests add
 up to: a strip of four totals (tokens, requests, cost, the cache hit rate),
 then the trend of one metric — tokens, cost or requests — as columns by the

@@ -46,7 +46,7 @@ var Keys = []string{
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
 	// models: replies, vision, images, search
 	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap", "keepHeldAfter",
-	"vision", "visionEffort", "imageGen", "videoGen", "speechToText", "textToSpeech", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "groupDraft",
+	"vision", "visionEffort", "imageGen", "videoGen", "speechToText", "textToSpeech", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "translateOK", "groupDraft",
 	// what every routing group does that says nothing of its own, and
 	// where every provider's requests go on to after its own fallbacks
 	"groupSink", "groupFirstToken", "groupPatience", "fallback",
@@ -262,6 +262,11 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor the model listings are translated with, picked in its own row
 	if _, sent := fields["translate"]; !sent {
 		in.Translate = cur.Translate
+	}
+	// nor the yes to translating them with magpie's choice, given where
+	// the listings ask
+	if _, sent := fields["translateOK"]; !sent {
+		in.TranslateOK = cur.TranslateOK
 	}
 	// nor the model routing groups are drafted with, picked in its own
 	// row and in Smart create's preview
