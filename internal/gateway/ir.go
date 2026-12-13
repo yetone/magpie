@@ -1272,6 +1272,7 @@ func toolOutput(raw json.RawMessage) (string, []Part, []Part) {
 			Data   string `json:"data"`
 			Format string `json:"format"`
 		} `json:"input_audio"`
+		AudioURL string `json:"audio_url"` // Codex's
 	}
 	if len(raw) == 0 || raw[0] != '[' || decodeJSON(raw, &blocks) != nil {
 		return text, nil, nil
@@ -1305,8 +1306,8 @@ func toolOutput(raw json.RawMessage) (string, []Part, []Part) {
 			// a tool's recording, as a Chat user's input_audio is read
 			// (chatParts): left out before, so Gemini answered without
 			// it (Parlevent_ on X)
-			if b.InputAudio.Data != "" {
-				audio = append(audio, Part{Kind: File, MediaType: audioType(b.InputAudio.Format), Data: b.InputAudio.Data})
+			if a, ok := audioPart(b.AudioURL, b.InputAudio.Data, b.InputAudio.Format); ok {
+				audio = append(audio, a)
 			}
 		}
 	}

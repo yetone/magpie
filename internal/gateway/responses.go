@@ -1337,6 +1337,10 @@ func responsesFactParts(raw json.RawMessage) []Part {
 			return false
 		}
 		switch string(typ) {
+		case "input_audio":
+			// read whole (audioPart), as few parts are
+			fallback = true
+			return false
 		case "input_text", "output_text", "text":
 			var t string
 			if len(textRaw) > 0 && textRaw[0] == '"' {
@@ -1431,6 +1435,11 @@ func responsesParts(raw json.RawMessage) []Part {
 			FileID   string `json:"file_id"`
 			Filename string `json:"filename"`
 		} `json:"file"`
+		AudioURL   string `json:"audio_url"`
+		InputAudio struct {
+			Data   string `json:"data"`
+			Format string `json:"format"`
+		} `json:"input_audio"`
 	}
 	decodeJSON(raw, &items)
 	var out []Part
@@ -1443,6 +1452,10 @@ func responsesParts(raw json.RawMessage) []Part {
 				im := imagePart(it.ImageURL)
 				im.Detail = it.Detail
 				out = append(out, im)
+			}
+		case "input_audio":
+			if a, ok := audioPart(it.AudioURL, it.InputAudio.Data, it.InputAudio.Format); ok {
+				out = append(out, a)
 			}
 		case "input_file":
 			// a video rides the video machinery (#6135); every other file,

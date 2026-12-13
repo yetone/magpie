@@ -96,3 +96,30 @@ func codexAudioPart(pt any) (map[string]any, bool) {
 	out["audio_url"] = u
 	return out, true
 }
+
+// audioPart is a recording an input_audio part gives, in either shape: a
+// data: URL in audio_url, as Codex sends one (to a model its catalog says
+// hears, gpt666666 on X: magpie's models among them now), or Chat's
+// input_audio {data, format}. false for a part with neither, a file_id
+// alone among them: that file is OpenAI's, which no other vendor reads.
+// Read so, a recording Codex sends reaches a Gemini, a plugin's model or a
+// Codex account that hears it as itself, and is told of in words to any
+// other; before, the Responses parser had no case for it and dropped it.
+func audioPart(audioURL, data, format string) (Part, bool) {
+	if strings.HasPrefix(audioURL, "data:") {
+		p := imagePart(audioURL)
+		if p.Data != "" && strings.HasPrefix(strings.ToLower(p.MediaType), "audio/") {
+			p.Kind = File
+			return p, true
+		}
+		return Part{}, false
+	}
+	if data == "" {
+		return Part{}, false
+	}
+	if strings.HasPrefix(data, "data:") {
+		// a data: URL where the bare base64 goes, as some tools send it
+		return audioPart(data, "", "")
+	}
+	return Part{Kind: File, MediaType: audioType(format), Data: data}, true
+}

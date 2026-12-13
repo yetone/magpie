@@ -4504,8 +4504,10 @@ members' kinds (`unionKinds` in `buildGroupEntries`, so `/v1/models` lists
 only to the members that take one, else those nothing is known of, else a
 400 naming the group. PDFs (#5452) are not handled here.
 
-A sound (`isAudio`: a `File` part of `audio/*`, Gemini's `inlineData` or
-Chat's `input_audio`) goes to a plugin's Messages model as an `audio`
+A sound (`isAudio`: a `File` part of `audio/*`, Gemini's `inlineData`,
+Chat's `input_audio`, or Codex's `input_audio` with a data: URL in
+`audio_url`, in a message or a tool's output: `audioPart`, gpt666666 on X,
+`TestCodexAudioRead`; a `file_id` alone is OpenAI's and is left out) goes to a plugin's Messages model as an `audio`
 block, the video block's shape under its own type, only when the plugin's
 model is one its source says takes `audio` (`takesAudio`; `Request.audioOn`,
 set in `buildFor` for a plugin's provider) and the sound is the user's,
