@@ -9029,12 +9029,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// (accept_as_sent.go, #8954)
 		r = r.WithContext(withAgentAccept(r.Context()))
 	}
-	searchFn := false            // Codex's tool search sent as a function
-	searchAsSent := false        // a client's tool search sent as it came (searchesAsSent)
-	searchInPlace := false       // and as a function, what it found in additional_tools
-	geminiWhole := false         // a Gemini client's generateContent
-	var toolSeen map[string]bool // the call ids the client holds (tool_use_ids.go)
-	advisor := ""                // magpie's id of the advisor model asked for
+	searchFn := false      // Codex's tool search sent as a function
+	searchAsSent := false  // a client's tool search sent as it came (searchesAsSent)
+	searchInPlace := false // and as a function, what it found in additional_tools
+	geminiWhole := false   // a Gemini client's generateContent
+	var toolSeen *heldIDs  // the call ids the client holds (tool_use_ids.go)
+	advisor := ""          // magpie's id of the advisor model asked for
 	// a model that wants its reasoning text back (#388, #1104)
 	replay := proto == provider.Responses && (replaysReasoning(model, p.VendorHost()) || replaysReasoning(upstream, p.VendorHost()))
 	switch proto {
@@ -10211,7 +10211,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// Code's Set of the session keeps both (#4910, tool_use_ids.go)
 	var toolIDs *toolUseIDs
 	if proto == provider.Anthropic {
-		toolIDs = &toolUseIDs{seen: toolSeen, sse: sse}
+		toolIDs = &toolUseIDs{client: toolSeen, sse: sse}
 	}
 	// anything the backend says outside the Responses event enum (the
 	// account's codex.* events, response.metadata, keepalive), which only
