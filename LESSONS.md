@@ -203,6 +203,22 @@ content before you rest an account.**
   first. 0b38eb21c ran `-run` gateway tests only, not the full suite.
 - Seen 2× (2026-10-05, 2026-11-13).
 
+**What a key is let do runs as nobody, not with the user's own sign-ins.**
+- 95308eb6b1 (12-13) let a gateway key install Library skills through
+  the management API. The install ran as the user's own does: the
+  user's GitHub token on every GitHub ask, a probe that token had
+  cached, and git with the user's global config and credential helper.
+  A key, from another computer too, could install the user's private
+  repositories, read their skills back, and send git signed in as the
+  user to any https host this computer reaches. The record listed every
+  route and guard, but not what the work behind the route carries.
+  dc9dce5e59 marks the request anonymous and fetches with no token and
+  an empty git config, red on the old code with a private repository.
+- For a new remote permission, list what the work reaches besides the
+  request: tokens, cached probes, credential helpers, config files.
+  Test it with a private resource the user's own sign-in can read.
+- Seen 1× (2026-12-14).
+
 **Scope a privacy or security exemption by where the value sits in the
 protocol, never by a key's name.**
 - 7137feb4 kept any object holding a "signature" or "encrypted_content" key,
