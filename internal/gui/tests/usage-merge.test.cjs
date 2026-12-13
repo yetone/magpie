@@ -222,3 +222,21 @@ test("one workspace's credits told by several ChatGPT seats count once", () => {
   w = bal([seat("a", "100 credits", { creditsPool: undefined }), seat("b", "100 credits", { creditsPool: undefined })]);
   assert.deepEqual([w.balance, w.seats], [200, undefined]);
 });
+
+test("agy's accounts: one never asked is not a failed reading, and a reading kept past its window is not what is left", () => {
+  const DAY = 24 * H;
+  const agy = (user, ago, five, week) => acct(user, [{ name: "Claude & GPT · 5 hours", used: 0, ...five }, { name: "Claude & GPT · 7 days", used: 0, ...week }],
+    { provider: "agy-cli", asOf: iso(now - ago) });
+  const never = (user) => acct(user, [], { provider: "agy-cli", plan: "Starter", error: "not read yet: magpie reads allowances only when you ask (for agy-cli, refresh the account)" });
+  const r = merge([agy("a", 15 * DAY), agy("b", 15 * DAY), agy("c", 2 * DAY, {}, { used: 40, resetsAt: iso(now + DAY) }), agy("d", 3 * DAY), never("e"), never("f"),
+    acct("g", [], { provider: "agy-cli", error: "401 Unauthorized" })], now);
+  assert.deepEqual([r.accounts, r.unknown, r.unread], [4, 1, 2]);
+  assert.deepEqual(by(r, "Claude & GPT · 5 hours"), [], "no account's 5 hours read within 5 hours: nothing is said of them");
+  const [week] = by(r, "Claude & GPT · 7 days");
+  assert.deepEqual([week.used, week.accounts, week.unknown], [20, 2, 2], "the two read this week, the two older left out");
+  // kept for less than it runs, or read just now, it stands
+  assert.equal(by(merge([agy("a", 2 * H), agy("b", 4 * H)], now), "Claude & GPT · 5 hours")[0].accounts, 2);
+  assert.equal(by(merge(["a", "b"].map((u) => acct(u, [{ name: "5 hours", used: 0 }])), now), "5 hours")[0].accounts, 2);
+  // a name with no length says nothing of how old is too old
+  assert.equal(by(merge(["a", "b"].map((u) => acct(u, [{ name: "Promo", used: 10 }], { asOf: iso(now - 90 * DAY) })), now), "Promo")[0].accounts, 2);
+});

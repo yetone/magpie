@@ -8876,7 +8876,7 @@ function routingPage(part) {
         // read as a Max's too), so only what adds up whatever the plan is
         // said, as a fold says it (foldQuota)
         const all = mergeQuotas(subs), alike = (w) => w.plan === undefined;
-        [ws, stops, unknown] = [all.windows.filter(alike), mergeQuotas(subs.map(stopping)).windows.filter(alike), all.unknown];
+        [ws, stops, unknown] = [all.windows.filter(alike), mergeQuotas(subs.map(stopping)).windows.filter(alike), all.unknown + (all.unread || 0)];
       }
       ws = familyWindows(ws) || [];
       if (!ws.length) continue;

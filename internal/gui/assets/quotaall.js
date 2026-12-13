@@ -50,10 +50,19 @@
 // remembered by provider for the window and the panel alike
 // (magpie.usageAllFolded): quotaAllFolded says whether a provider's are.
 const WEEK = 7 * 864e5;
+// windowSpan: how long a window runs by its name ("5 hours", "Gemini · 7
+// days", "Weekly"), in ms; 0 when the name doesn't say
+function windowSpan(name) {
+  const m = /(?:^|\s)(?:(\d+)\s*)?(hour|day|week)(?:s|ly)?$/i.exec(name || "");
+  return m ? (m[1] || 1) * { hour: 36e5, day: 864e5, week: WEEK }[m[2].toLowerCase()] : 0;
+}
 const ONE_BALANCE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(\D*)$/;
 function mergeQuotas(subs, now = Date.now()) {
   const read = subs.filter((q) => !q.error && (q.windows?.length || q.balance));
-  const unknown = subs.length - read.length;
+  // not asked yet isn't a reading that failed: magpie reads agy's usage
+  // only when the user refreshes the account (agy_asked.go)
+  const unread = subs.filter((q) => /^not read yet: magpie reads allowances only when you ask/.test(q.error || "")).length;
+  const unknown = subs.length - read.length - unread;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
   // the window whatever its kind: who reports it (has), its text rows too
@@ -89,7 +98,11 @@ function mergeQuotas(subs, now = Date.now()) {
       const { kind } = m;
       // a kept window that has reset since it was read (notReadSince) is
       // not known to be full: counted out, as stale (plugins#1923)
-      if (w.notReadSince || q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
+      // nor is one with no reset told, kept for longer than it runs: agy
+      // tells none for a window nothing was spent of, so accounts last read
+      // two weeks ago read "100% left" of their 5 hours
+      const span = q.asOf && !w.resetsAt && kind[0] === "p" ? windowSpan(w.name) : 0;
+      if (w.notReadSince || q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now || span && now - Date.parse(q.asOf) >= span) { m.stale++; continue; }
       m.n++;
       const held = w.heldBy && kind !== "u" && kind !== "b";
       if (held) m.held++;
@@ -205,7 +218,7 @@ function mergeQuotas(subs, now = Date.now()) {
       // too; one: that is all of them, in one workspace, so nothing is added up
       ...(seats && { seats, one: pools.length === 1 && seats === b.n }) });
   }
-  return { accounts: read.length, unknown, windows };
+  return { accounts: read.length, unknown, ...(unread && { unread }), windows };
 }
 // quotaAll: the strip (above)
 function quotaAll(cards, cls = "", max = Infinity) {
@@ -272,6 +285,11 @@ function quotaAll(cards, cls = "", max = Infinity) {
   if (all.unknown) {
     const u = el("span", "quota-all-unknown", t("{n} couldn't be read", { n: all.unknown }));
     u.title = t("An account whose reading failed isn't counted as empty or full: it is left out of these figures");
+    box.append(u);
+  }
+  if (all.unread) {
+    const u = el("span", "quota-all-unknown", t("{n} accounts not read yet", { n: all.unread }));
+    u.title = t("magpie reads these accounts only when you refresh them; until then they are left out of these figures");
     box.append(u);
   }
   return box;
