@@ -2870,10 +2870,25 @@ func (r *subscriptionRun) ended(req *Request, said, stop string, ok bool) {
 		// offers no tools begins as one, and its next turn resumes it
 		r.nameOwner()
 		_, key, conv := r.turnAfter(req, said)
-		if r.bridge != nil {
-			r.bridge.shelveOneOff(r, key, conv)
+		if r.bridge == nil {
+			r.abort()
+			return
 		}
-		r.abort()
+		// the reply ends with its stream, and Claude Code writes the
+		// reply's line in the session after that: stopped at once, the
+		// run was often stopped before it had, and its next turn resumed
+		// a session with the first ask and no answer (#10125). It is
+		// shelved now, for a next turn that comes at once, and stopped
+		// once the line is there; that turn waits for it (written)
+		s := r.bridge.shelveOneOff(r, key, conv)
+		go func() {
+			whole := r.replyWritten()
+			<-r.abort()
+			if s != nil {
+				s.whole = whole
+				close(s.written)
+			}
+		}()
 		return
 	}
 	// kept under the name the next turn comes by: a run that began on
@@ -2927,21 +2942,28 @@ func (r *subscriptionRun) turnAfter(req *Request, said string) (msgs []Message, 
 // Claude Code sends the lines the first run wrote, as that run would have
 // sent them. Most one-off asks are never followed, so their sessions hold
 // oneOffShelfMost places at most and go first (trimShelf).
-func (b *subscriptionBridge) shelveOneOff(r *subscriptionRun, key, conv string) {
+func (b *subscriptionBridge) shelveOneOff(r *subscriptionRun, key, conv string) *savedSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r.mu.Lock()
 	gone := r.closed || r.handed || r.rewound
 	r.mu.Unlock()
 	if gone || r.idleKey != "" {
-		return
+		return nil
 	}
-	r.idleKey, r.idleAt = key, time.Now()
+	at := time.Now()
+	r.idleKey, r.idleAt = key, at
 	if conv != "" {
 		r.convKey = conv
 	}
 	b.shelve(r, true)
 	r.idleKey = ""
+	s := b.shelf[key]
+	if s == nil || !s.oneOff || !s.at.Equal(at) {
+		return nil
+	}
+	s.written = make(chan struct{})
+	return s
 }
 
 // keepIdle leaves run waiting for the turn after the conversation key
@@ -3083,6 +3105,10 @@ type savedSession struct {
 	// oneOff: its run was a one-off ask's (shelveOneOff), likely never
 	// followed: it is let go before a conversation's (trimShelf)
 	oneOff bool
+	// written, when set, is closed once the one-off run is stopped: whole
+	// when its session had its reply's line by then (#10125)
+	written chan struct{}
+	whole   bool
 
 	// cachePrefix is the marks, and the cache lifetime, of the run whose
 	// session this is: the run that goes on from it keeps both. Every
@@ -3371,6 +3397,15 @@ func (b *subscriptionBridge) unshelve(req *Request, owner string) *savedSession 
 		return nil
 	}
 	s.timer.Stop()
+	if s.written != nil {
+		// a one-off's run is still writing its reply's line (#10125)
+		<-s.written
+		if !s.whole {
+			b.resumed(s)
+			s.discard()
+			return nil
+		}
+	}
 	if !s.cachePrefix.accepts(req.cacheTail()) {
 		b.resumed(s)
 		s.discard()
@@ -3881,6 +3916,34 @@ func (r *subscriptionRun) replyBegun(msg string) {
 	r.mu.Lock()
 	r.lastMsg = msg
 	r.mu.Unlock()
+}
+
+// replyWritten waits, cutWait at most, for the run's session to have a
+// line of the reply heard last (lastMsg), as Claude Code writes it after
+// the reply's stream ends; false when it has none.
+func (r *subscriptionRun) replyWritten() bool {
+	r.mu.Lock()
+	sid, dirs, msg, exited := r.sessionID, r.sessions, r.lastMsg, r.exited
+	r.mu.Unlock()
+	if sid == "" || msg == "" || strings.ContainsAny(sid, `/\`) || strings.Contains(sid, "..") {
+		return false
+	}
+	for deadline := time.Now().Add(cutWait); ; time.Sleep(20 * time.Millisecond) {
+		last := time.Now().After(deadline)
+		select {
+		case <-exited:
+			last = true // nothing more is written
+		default:
+		}
+		for _, dir := range dirs {
+			if b, err := os.ReadFile(filepath.Join(dir, sid+".jsonl")); err == nil && cutAfterReply(b, msg, false) > 0 {
+				return true
+			}
+		}
+		if last {
+			return false
+		}
+	}
 }
 
 // branchAt is a branch of the run's session cut after its line at, as far

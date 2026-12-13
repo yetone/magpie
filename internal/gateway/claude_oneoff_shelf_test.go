@@ -59,8 +59,16 @@ func TestClaudeFollowUpOfAOneOffFirstTurnGoesOnFromItsSession(t *testing.T) {
 				first := post(`[` + rmsg("user", long) + `]`)
 				pid := prefixAnswer.FindStringSubmatch(first)[1]
 				// the lines the first run wrote, as Claude Code sends them
-				// on: what the cache has of the conversation
+				// on: what the cache has of the conversation. The
+				// interactive mode's reply ends with the stream, before
+				// Claude Code has written the reply's line, so the lines
+				// are read once it is there (CI's race job read the
+				// session with the user's line alone)
 				cached := h.sessionBytes("s" + pid)
+				for wait := time.Now().Add(30 * time.Second); !strings.Contains(cached, `"uuid":"a`+pid+`-1"`) && time.Now().Before(wait); {
+					time.Sleep(10 * time.Millisecond)
+					cached = h.sessionBytes("s" + pid)
+				}
 				if !strings.Contains(cached, `"uuid":"a`+pid+`-1"`) {
 					t.Fatalf("the first run's session was let go with its run (%q): its next turn can only be told the conversation anew, a prefix the cache has never seen", cached)
 				}
