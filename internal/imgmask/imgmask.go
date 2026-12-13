@@ -473,9 +473,12 @@ func patchesOf(lines []Line, pos []at, text string, p redact.Place) []patch {
 // part is the box of the characters from byte a to byte b of typed, w's
 // text as typed (asTyped, which keeps its runes one for one): all of Box
 // for the whole word; for part of it, from the reader's own Edges where it
-// gave them, else from guessEdges, a character's width more on each side
-// it is cut, so a guess that is off covers a neighbour rather than leaves
-// a character of the value.
+// gave them, else guessed: from guessEdges or from every character as wide
+// as the next (a terminal's or an editor's monospace), whichever covers
+// more, and a character's width more on each side it is cut, so a guess
+// that is off covers a neighbour rather than leaves a character of the
+// value. guessEdges alone, its capitals wider, put the cut after
+// MY_LONG_DATABASE_PASSWORD= in monospace characters into the password.
 func (w Word) part(typed string, a, b int) image.Rectangle {
 	n := utf8.RuneCountInString(typed)
 	if a <= 0 && b >= len(typed) || n == 0 {
@@ -489,6 +492,8 @@ func (w Word) part(typed string, a, b int) image.Rectangle {
 	}
 	x0, x1 := edges[i], edges[j]
 	if guessed {
+		mono := func(k int) int { return w.Box.Min.X + (w.Box.Dx()*k+n/2)/n }
+		x0, x1 = min(x0, mono(i)), max(x1, mono(j))
 		m := (w.Box.Dx() + n - 1) / n
 		if i > 0 {
 			x0 -= m

@@ -398,6 +398,33 @@ func TestBadEdgesGuessed(t *testing.T) {
 	}
 }
 
+// A guessed cut never leaves a character of the value outside its box,
+// in the monospace text a terminal or an editor shows: a long name in
+// capitals before the value (or after it) was guessed wider than it is,
+// and the cut put inside the value.
+func TestGuessedCutLeavesNoneOfTheValue(t *testing.T) {
+	const cw = 9
+	for _, c := range []struct{ pre, val, post string }{
+		{"MY_VERY_LONG_PRODUCTION_DATABASE_PASSWORD=", "q7x2m9k4w1z8p3v6n5b0c7y2t4r8s1d6f3g9h2j5k8l1a4e7u0", ""},
+		{"AWS_SECRET_ACCESS_KEY=", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", ""},
+		{"pw:", "q7x2m9k4w1z8p3v6", ";EXPORTED_FOR_THE_PRODUCTION_ENVIRONMENT"},
+		{"key=", "sk-0123456789abcdefghij", ""},
+	} {
+		typed := c.pre + c.val + c.post
+		n := len(typed)
+		w := Word{Text: typed, Box: image.Rect(100, 0, 100+n*cw, 20)}
+		r := w.part(typed, len(c.pre), len(c.pre)+len(c.val))
+		start, end := 100+len(c.pre)*cw, 100+(len(c.pre)+len(c.val))*cw
+		if r.Min.X > start || r.Max.X < end {
+			t.Errorf("%s…: box %d to %d, value at %d to %d", c.pre, r.Min.X, r.Max.X, start, end)
+		}
+		// and the name before it stays mostly in sight
+		if c.pre != "" && r.Min.X < start-2*cw {
+			t.Errorf("%s…: box starts at %d, %d characters before the value", c.pre, r.Min.X, (start-r.Min.X)/cw)
+		}
+	}
+}
+
 // Words of a script written without spaces are joined without one, so a
 // value split into characters by the reader is found whole.
 func TestTextOfJoinsAsWritten(t *testing.T) {
