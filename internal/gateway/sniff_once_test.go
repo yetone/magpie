@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -91,7 +92,9 @@ func TestSniffOnceReadsAsTwo(t *testing.T) {
 
 // TestSniffStreamAllocates: reading a streamed reply's usage costs a few
 // allocations an event, not one decode and one data buffer for each of
-// its reads (about 3,000 for this reply before, 886 now).
+// its reads, nor a new line buffer every few writes (about 3,000 for
+// this reply before the single decode, 886 before the buffer was kept,
+// 423 now).
 func TestSniffStreamAllocates(t *testing.T) {
 	stream := plainAnthropicStream(200)
 	var u Usage
@@ -107,12 +110,58 @@ func TestSniffStreamAllocates(t *testing.T) {
 	}
 	t.Logf("a reply of 206 events: %.0f allocations", allocs)
 	// -race allocates for itself and lets sync.Pool drop what is put back
-	// (1,039 there when this was written)
-	limit := 1300.0
+	// (586 there when this was written)
+	limit := 650.0
 	if raceOn {
-		limit = 2600
+		limit = 1000
 	}
 	if allocs > limit {
 		t.Fatalf("a reply of 206 events made %.0f allocations, want at most %.0f", allocs, limit)
+	}
+}
+
+// TestSniffChunksReadAsWhole: a stream read in chunks of any size, with
+// the caller's buffer written over after each write, gives the usage and
+// the end it gives read whole. The sniffer keeps what is left of a line
+// at its buffer's front between writes, and lets a buffer a line of
+// over 64 KB grew go.
+func TestSniffChunksReadAsWhole(t *testing.T) {
+	long := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + strings.Repeat("x", 90<<10) + `"}}`
+	cases := []struct {
+		proto  provider.Protocol
+		stream string
+	}{
+		{provider.Anthropic, string(plainAnthropicStream(40))},
+		{provider.Anthropic, strings.Replace(string(plainAnthropicStream(20)), "event: content_block_stop\n", "event: content_block_delta\ndata: "+long+"\n\nevent: content_block_delta\ndata: "+long+"\n\nevent: content_block_stop\n", 1)},
+		{provider.Anthropic, strings.ReplaceAll(string(plainAnthropicStream(20)), "\n", "\r\n")},
+		{provider.Chat, "data: {\"id\":\"c1\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n" +
+			"data: {\"id\":\"c1\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"" + strings.Repeat("y", 70<<10) + "\"}}]}\n\n" +
+			"data: {\"id\":\"c1\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+			"data: {\"id\":\"c1\",\"model\":\"gpt-x\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":60}}\n\ndata: [DONE]\n\n"},
+		{provider.Responses, "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"created_at\":1700000000,\"model\":\"gpt-5\"}}\n\n" +
+			"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"delta\":\"hi\"}\n\n" +
+			"event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"model\":\"gpt-5\",\"status\":\"completed\",\"usage\":{\"input_tokens\":100,\"output_tokens\":60}}}\n\n"},
+	}
+	for i, c := range cases {
+		whole := newSniffer(c.proto, "text/event-stream")
+		whole.write([]byte(c.stream))
+		want, wantEnd := whole.usage(), whole.whole()
+		if want.Output != 60 || !wantEnd {
+			t.Fatalf("case %d read whole: usage %+v, ended %v", i, want, wantEnd)
+		}
+		for _, n := range []int{1, 2, 7, 13, 100, 512, 4096, 70 << 10, len(c.stream)} {
+			s := newSniffer(c.proto, "text/event-stream")
+			b := make([]byte, n)
+			for at := 0; at < len(c.stream); at += n {
+				m := copy(b, c.stream[at:])
+				s.write(b[:m])
+				for j := range b[:m] {
+					b[j] = '\n' // the caller's buffer is written over
+				}
+			}
+			if got, end := s.usage(), s.whole(); !reflect.DeepEqual(got, want) || end != wantEnd {
+				t.Fatalf("case %d in chunks of %d: usage %+v ended %v, read whole %+v ended %v", i, n, got, end, want, wantEnd)
+			}
+		}
 	}
 }

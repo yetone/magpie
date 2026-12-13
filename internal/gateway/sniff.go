@@ -76,19 +76,35 @@ func (s *usageSniffer) write(b []byte) {
 		s.buf = append(s.buf, b...)
 		return
 	}
-	s.buf = append(s.buf, b...)
+	buf := append(s.buf, b...)
+	rest := buf
 	// what was held before b has no line end: a line of megabytes isn't
 	// searched again from its start on every write
-	from := len(s.buf) - len(b)
+	from := len(buf) - len(b)
 	for {
-		i := bytes.IndexByte(s.buf[from:], '\n')
+		i := bytes.IndexByte(rest[from:], '\n')
 		if i < 0 {
 			break
 		}
 		i += from
-		s.line(bytes.TrimSuffix(s.buf[:i], []byte{'\r'}))
-		s.buf = s.buf[i+1:]
+		s.line(bytes.TrimSuffix(rest[:i], []byte{'\r'}))
+		rest = rest[i+1:]
 		from = 0
+	}
+	// once a line is read, what is left of the next (a part of b, so
+	// never more than this write) goes to the buffer's front, and the
+	// next write appends into the room the read lines leave: sliding the
+	// buffer forward wore its room away, and a new one was made every few
+	// writes of a reply. A buffer a long line grew past 64 KB is let go
+	switch {
+	case len(rest) == len(buf):
+		s.buf = buf
+	case cap(buf) <= 64<<10:
+		s.buf = buf[:copy(buf, rest)]
+	case len(rest) == 0:
+		s.buf = nil
+	default:
+		s.buf = bytes.Clone(rest)
 	}
 	if len(s.buf) > sniffEventMost { // a runaway line is not one we can use
 		if s.probe != nil {
@@ -226,8 +242,11 @@ func (s *usageSniffer) parse(b []byte) {
 	// doesn't take whole is read in two, as before
 	var one sniffOnce
 	whole := s.sse && one.decode(s.proto, b)
-	t := one.head
-	if s.sse && (whole || json.Unmarshal(b, &t) == nil) {
+	t, ok := one.head, whole
+	if s.sse && !whole {
+		t, ok = sniffSlow[sniffHead](b)
+	}
+	if ok {
 		switch {
 		case lastEvent(t.Type):
 			s.ended = true
@@ -284,8 +303,11 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 		// Factory's generateContent chunks, the same usageMetadata Code
 		// Assist wraps. Relaying one used to count nothing.
-		v := one.Gemini
-		if whole || json.Unmarshal(b, &v) == nil {
+		v, ok := one.Gemini, whole
+		if !ok {
+			v, ok = sniffSlow[sniffGemini](b)
+		}
+		if ok {
 			s.saw(v.ModelVersion)
 			s.u.add(Usage{ResponseID: v.ResponseID})
 			if u := v.UsageMetadata; u != nil {
@@ -294,8 +316,11 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 	case provider.Chat:
 		s.tail.see(b)
-		v := one.Chat
-		if whole || json.Unmarshal(b, &v) == nil {
+		v, ok := one.Chat, whole
+		if !ok {
+			v, ok = sniffSlow[sniffChat](b)
+		}
+		if ok {
 			s.saw(v.Model)
 			if v.Error == nil {
 				s.u.add(Usage{ResponseID: v.ID})
@@ -305,8 +330,11 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	case provider.Responses:
-		v := one.Responses
-		if whole || json.Unmarshal(b, &v) == nil {
+		v, ok := one.Responses, whole
+		if !ok {
+			v, ok = sniffSlow[sniffResponses](b)
+		}
+		if ok {
 			// what the reply's response says of the reasoning its usage
 			// counts (reasoning_included.go): a stream's response.* events
 			// carry it in their response, a whole reply at its top
@@ -338,8 +366,11 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	default:
-		v := one.Messages
-		if whole || json.Unmarshal(b, &v) == nil {
+		v, ok := one.Messages, whole
+		if !ok {
+			v, ok = sniffSlow[sniffMessages](b)
+		}
+		if ok {
 			if !s.sse {
 				s.u.add(Usage{ResponseID: v.ID})
 			} else if v.Type == "message_start" {
@@ -516,6 +547,16 @@ func (o *sniffOnce) decode(proto provider.Protocol, b []byte) bool {
 		o.Messages = sniffMessages{ID: u.ID, Type: u.Type, Model: u.Model, Usage: u.Usage, Message: u.Message}
 	}
 	return true
+}
+
+// sniffSlow is json.Unmarshal of b into a new T: the two decodes of an
+// event sniffOnce couldn't read whole. Its own value, so the value parse
+// holds isn't moved to the heap for every event by an address taken only
+// on this path.
+func sniffSlow[T any](b []byte) (T, bool) {
+	var v T
+	err := json.Unmarshal(b, &v)
+	return v, err == nil
 }
 
 // replyReasoning is a Responses reply's reasoning object.
