@@ -236,6 +236,9 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 			var f Field
 			want := ""
 			for _, g := range a.Fields {
+				if g.Options == nil { // a text setting (Codex's account name)
+					continue
+				}
 				for _, o := range g.Options(a.Values()) {
 					if o.Ref == "fake/m1" && want == "" {
 						f, want = g, o.Value
@@ -244,6 +247,9 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 			}
 			// or the one that puts it on magpie as a whole (Claude Desktop)
 			for _, g := range a.Fields {
+				if g.Options == nil { // a text setting (Codex's account name)
+					continue
+				}
 				for _, o := range g.Options(a.Values()) {
 					if o.Value == magpieID && want == "" {
 						f, want = g, o.Value
