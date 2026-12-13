@@ -1264,6 +1264,20 @@ the row it goes beside.**
 - `grep -ln billion-context internal/gui/tests` finds library-loading.
   A new glyph beside words also runs icon-text-align.
 - Seen 1× (2026-12-07).
+
+**A change to a script runs every test that loads that script by path,
+not only the ones that open its page.**
+- 0bf45b2a2b (12-12) had the routing plugin's client.js make the found
+  groups' fold head as it loads, with `el(...)`. It ran 198 GUI files
+  that open the groups page. group-index and group-search-cache don't
+  open a page: routing-group-source.cjs reads client.js and runs its
+  pieces in a vm, which had no `el`. All three group-index tests threw
+  "el is not defined" for about a day and a half, until b2756449c2
+  (12-14). CI's browserless step runs only three named files, so
+  nothing showed it.
+- `grep -ln 'plugins/routing/client.js' internal/gui/tests` finds the
+  harness; then grep for the harness's own name to find its tests.
+- Seen 1× (2026-12-14).
 - When a cause is suspected for many reds, measure its share (the same
   files with and without it) before saying so on the issue. The
   page-away beacon was first named on #6709 as the likely cause; with
