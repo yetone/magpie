@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // A model can fall into a loop it never leaves: DeepSeek's reasoning went
@@ -226,11 +227,34 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 	return loopTrip{}, false
 }
 
+// sseStr is the string raw, a value of a valid event, holds; "" for any
+// other kind of value. One with no escape, valid UTF-8, as nearly every
+// type, text and argument piece is, is raw's own bytes, as unquoteJSON
+// would give them but not copied: what eventSays gives lives as long as
+// its event's bytes stay as they are, and feed reads it before its next
+// write. Every event of every reply is read here, and the copies were
+// ~3.5 allocations an event, two thirds of a native stream's.
 func sseStr(raw []byte) string {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		if in := raw[1 : len(raw)-1]; plainJSONString(in) {
+			return unsafe.String(unsafe.SliceData(in), len(in))
+		}
+	}
 	if s, ok := unquoteJSON(raw); ok {
 		return s
 	}
 	return ""
+}
+
+// plainJSONString says whether in, between a string token's quotes, is
+// its text as written: no escape, quote or control byte, valid UTF-8.
+func plainJSONString(in []byte) bool {
+	for _, c := range in {
+		if c < 0x20 || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return utf8.Valid(in)
 }
 
 // eventWords is what one event of a reply says, in any protocol: its
