@@ -162,11 +162,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       };
 
       // no box until Select; then every folder starts with its box,
-      // before its name, inside its row
+      // before its name, inside its row: work (app and old-blog share
+      // it, so they are a tree under it), app, old-blog and No folder
       assert.equal(await view.locator(".sm-check, .sm-folder-check").count(), 0, "no boxes before Select");
       await view.locator(".sm-select").click();
       const boxes = view.locator(".row.sm-folder input.sm-folder-check");
-      assert.equal(await boxes.count(), 3);
+      assert.equal(await boxes.count(), 4);
       for (const b of await boxes.all()) {
         const first = await b.evaluate((e) => e.parentElement.firstElementChild === e && e.getBoundingClientRect().right <= e.parentElement.querySelector(".fold").getBoundingClientRect().left);
         assert(first, "the box comes first in the row");

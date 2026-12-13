@@ -1492,6 +1492,23 @@ project and Delete all sessions are in a folder's ⋯ menu, shown on hover
 (always on a touch screen) and on a right-click. See
 `sessions-folder-list.test.cjs`.
 
+Folders that share a path are one tree (`folderTree`; shangyuan0818 on
+Discord: `X/Y/1`, `X/Y/2` and `X/Z/3` were rows Y and Z at the top). A
+folder that holds sessions, or more than one folder that does, is a row;
+opened, its subfolders come first, set in a step under it and named from
+it, then its own sessions. A chain of folders with nothing of their own
+between is one row named by the chain (`lib/core`), so no click opens a
+folder of one folder. The disk's root, a drive, the home folder and the
+folders over it (and any `/home/<name>` or `/Users/<name>`, on a drive,
+in WSL's `/mnt` or behind `\\wsl$\<distro>`) are never a row over others:
+their folders stand at the top, as before. A row counts and selects every
+session under it. Paths compare as Windows does a drive's (either slash,
+any case). Open and shut are kept by key (`opened`) while the agent is
+shown; a folder opened for a session (the first draw, a session opened
+from elsewhere, a relocation, through `openTo`) opens every folder over
+it. A fold toggled from the keyboard keeps the focus. See
+`sessions-folder-tree.test.cjs`.
+
 ### Routing day tallies
 
 Live, an account's row under Accounts and keys counts its tried, answered
