@@ -148,7 +148,7 @@ function routingPage(part) {
   const hubSub = el("small"), chip = el("i");
   hub.append(logo, el("b", "", "magpie"), hubSub, chip);
   const list = el("ol", "rt-accts");
-  const listHold = { key: "", hs: [], t: 0, f: 0, on: false }; // its room held (holdList)
+  const listHold = { key: "", hs: [], t: 0, f: 0, on: false, ways: "", wayAt: 0, go: 0 }; // its room held (holdList)
   // the magpies fly over the nodes, the wires run under them
   const sky = document.createElementNS(NS, "svg");
   sky.setAttribute("class", "rt-sky");
@@ -4452,7 +4452,12 @@ function routingPage(part) {
   // next, 100 to 400px a few times a minute (unscientific-9 on Discord,
   // Windows, 3-4 providers and 20+ accounts: the page jumps up and down).
   // The tallest is kept as long as the head's line is (holdMode, MODE_HELD)
-  // and let go when it lapses; a fold the reader opens or shuts (keepOpen)
+  // and let go when it lapses, or sooner once the routes on the stage
+  // have stayed the same for ROOM_QUIET: a conversation that ended took
+  // its route away, and nothing came in its place (Kevin8 on Discord: the
+  // page stayed stretched with blank room under the list until another
+  // page and back). Routes coming and going with the requests keep it.
+  // The room left then slides shut (letRoomGo); a fold the reader opens or shuts (keepOpen)
   // lets it go at once, so what they shut gives its room back. Read as
   // rebuild puts the rows in, where they are read anyway (read in the next
   // frame instead, WebKit painted the list shrunk for a frame first), and
@@ -4470,14 +4475,35 @@ function routingPage(part) {
     if (key !== listHold.key) { listHold.key = key; listHold.hs = []; }
     const last = list.lastElementChild, own = last ? last.offsetTop + last.offsetHeight : 0;
     const at = performance.now();
+    // the routes on the stage, and since when they are these
+    const ways = [...subs.keys()].sort().join("\u0000");
+    if (ways !== listHold.ways) { listHold.ways = ways; listHold.wayAt = at; }
+    const quiet = at - listHold.wayAt >= ROOM_QUIET;
     // the heights still held, tallest first: one as tall or less than the
     // one now is let go after it, so it need not be kept
-    const hs = listHold.hs = listHold.hs.filter((h) => h[0] > own && at - h[1] < MODE_HELD);
+    const hs = listHold.hs = quiet ? [] : listHold.hs.filter((h) => h[0] > own && at - h[1] < MODE_HELD);
     hs.push([own, at]);
     const min = hs[0][0] > own + .5 ? hs[0][0] + "px" : "";
-    if (list.style.minHeight !== min) list.style.minHeight = min;
-    // let go when it lapses, even if nothing is drawn until then
-    if (min) listHold.t = setTimeout(holdList, hs[0][1] + MODE_HELD - at + 50);
+    if (quiet && parseFloat(list.style.minHeight) > own + .5) letRoomGo(own);
+    else if (list.style.minHeight !== min && !listHold.go) list.style.minHeight = min;
+    // let go when it lapses or the routes stay, even if nothing is drawn
+    // until then
+    if (min) listHold.t = setTimeout(holdList, Math.min(hs[0][1] + MODE_HELD, listHold.wayAt + ROOM_QUIET) - at + 50);
+  }
+  const ROOM_QUIET = 8e3;
+  // letRoomGo: the list's held room slides shut to the list as it is,
+  // ease-out, then is left to the list; at once with reduced motion
+  function letRoomGo(own) {
+    clearTimeout(listHold.go);
+    listHold.go = 0;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { list.style.minHeight = ""; return; }
+    list.style.transition = "min-height .24s cubic-bezier(.23, 1, .32, 1)";
+    list.style.minHeight = own + "px";
+    listHold.go = setTimeout(() => {
+      listHold.go = 0;
+      list.style.transition = "";
+      list.style.minHeight = "";
+    }, 260);
   }
   // the room held for lines gone, given back together once no line has
   // moved for HOLD ms and no request is under way: one slide when the

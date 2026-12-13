@@ -3025,7 +3025,14 @@ in one `nudge`: with requests coming every few hundred ms the line moves
 card to card and the cards stay put (chen: "鸟多的时候"; eight streams
 in both engines, the line sliding the cards each time cost WebKit's p95
 frame and Chromium's layouts, the hold doesn't). A fold opened gives its
-room back at once. Measurements that stand for every card leave a
+room back at once. The list as a whole keeps the tallest it was while
+routes come and go with the requests (`holdList`,
+`routing-routes-still.test.cjs`), and gives that room back once the
+routes on the stage have stayed the same for 8 s (`ROOM_QUIET`): it
+slides shut in 240 ms, at once with reduced motion (`letRoomGo`). A
+conversation that ended took its route away and left blank room under
+the list until another page and back (Kevin8 on Discord,
+`routing-room-gives-back.test.cjs`). Measurements that stand for every card leave a
 saying or holding card out (`saying`: `--rt-row`, `usual`, and
 `measureTall`'s `held`), and an open fold hides its own. The figure beside
 the name (`em`) is one line at every width, cut short with its whole
