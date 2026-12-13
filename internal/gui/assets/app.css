@@ -4247,6 +4247,15 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .sheet .none { padding: 14px 2px; color: var(--muted); font-size: 12px; }
 #gwModels .none { padding: 16px; color: var(--muted); font-size: 12px; text-align: center; }
 #view-gateway .row-head .find { margin-right: 8px; flex: 0 1 160px; min-width: 64px; }
+/* a kind of model agents don't chat with: its name and how many, then the
+   route it is asked on, to copy */
+#view-gateway .row-head.gw-kind { gap: 6px; min-width: 0; }
+#view-gateway .gw-kind .fold { flex: none; }
+#view-gateway .gw-kind .fold:disabled { cursor: default; background: none; }
+#view-gateway .gw-kind .gw-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--code); color: var(--muted); user-select: text; -webkit-user-select: text; }
+#view-gateway .gw-kind .copy { flex: none; opacity: 0; }
+#view-gateway .gw-kind:hover .copy, #view-gateway .gw-kind .copy:focus-visible, #view-gateway .gw-kind .copy.done { opacity: 1; }
+@media (hover: none) { #view-gateway .gw-kind .copy { opacity: 1; } }
 /* a row of the add sheet: an icon and a name, no frame; a row already
    added has a small green dot after its name rather than fading */
 .tile {

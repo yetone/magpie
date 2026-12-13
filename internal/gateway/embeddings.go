@@ -451,6 +451,17 @@ func resolveRetrievalModel(id, kind string) (provider.Provider, string, bool) {
 	return provider.Provider{}, "", false
 }
 
+// EmbeddingListed is whether /v1/models?kind=embedding lists p's
+// embedding model to a caller held to nothing: false where every key that
+// could serve it is held to an API with no OpenAI-style endpoint (#9957).
+// The Gateway page lists p's embedding models by it, as the gateway does.
+func EmbeddingListed(p provider.Provider) func(string) bool {
+	if can := embeddingKeyAllows(p, access.Identity{}); can != nil {
+		return can
+	}
+	return func(string) bool { return true }
+}
+
 // embeddingKeyAllows filters discovery when a key's protocol can remove
 // the endpoint serveRetrieval needs (#9957). Use the per-model keys the
 // request can try, as onKeys does.

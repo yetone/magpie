@@ -1027,7 +1027,57 @@ type gatewayJSON struct {
 	// which the catalog keeps out: listed after the groups, as System
 	// One's, and offered in its snippets (KaCli on Discord)
 	DecisionGroups []gwGroupJSON `json:"decisionGroups"`
-	Archive        archiveJSON   `json:"archive"` // the request archive's switch, and where it goes
+	// Media are the models of the kinds agents don't chat with that the
+	// gateway serves (gatewayMedia), listed under the chat models by kind
+	Media   []gwMediaJSON `json:"media"`
+	Archive archiveJSON   `json:"archive"` // the request archive's switch, and where it goes
+}
+
+// gwMediaJSON is a model of a kind agents don't chat with, as the Gateway
+// page lists it under its kind with the route it is asked on (SeraphHsing
+// and tmr11235 on X: an embedding model's route was only in a tooltip in
+// its provider's editor).
+type gwMediaJSON struct {
+	Kind     string `json:"kind"`           // image, video, embedding, rerank, transcription or speech
+	ID       string `json:"id"`             // provider/model, what a request names
+	Name     string `json:"name,omitempty"` // where it isn't the model's id
+	Provider string `json:"provider"`       // the provider's id
+	Path     string `json:"path"`           // the route (gateway.MediaPaths)
+}
+
+// gatewayMedia are p's models that /v1/models lists by kind, read from its
+// row (info): those of a provider switched on, less those unticked in its
+// editor, those disabled in Settings › Models, which the gateway refuses,
+// and embeddings no key may be asked for on /v1/embeddings
+// (gateway.EmbeddingListed), as apiListed, drawerObjects and
+// videomakerObjects leave them.
+func gatewayMedia(p provider.Provider, info providerJSON) []gwMediaJSON {
+	if !p.On() || p.DecideOnly() || provider.DisabledUnknown() {
+		return nil
+	}
+	var out []gwMediaJSON
+	embeds := gateway.EmbeddingListed(p)
+	add := func(kind string, ids, hidden []string, names map[string]string) {
+		for _, id := range ids {
+			if slices.Contains(hidden, id) || kind == catalog.ServesEmbedding && !embeds(id) {
+				continue
+			}
+			if _, off := provider.ModelDisabled(p.ID, id); off {
+				continue
+			}
+			out = append(out, gwMediaJSON{Kind: kind, ID: p.ID + "/" + id, Name: names[id], Provider: p.ID, Path: gateway.MediaPaths[kind]})
+		}
+	}
+	add(provider.KindImage, info.DrawIDs, info.HiddenDrawers, info.DrawNames)
+	add(provider.KindVideo, info.FilmIDs, info.HiddenVideomakers, nil)
+	add(catalog.ServesEmbedding, info.EmbedIDs, info.HiddenAPIModels, nil)
+	add(catalog.ServesRerank, info.RerankIDs, info.HiddenAPIModels, nil)
+	// Select none serves no audio model (servedModels)
+	if !p.ServesNone() {
+		add(catalog.ServesTranscription, info.TranscribeIDs, info.HiddenAPIModels, info.AudioNames)
+		add(catalog.ServesSpeech, info.SpeechIDs, info.HiddenAPIModels, info.AudioNames)
+	}
+	return out
 }
 
 // gwGroupJSON is a routing group as the Gateway view lists it.
@@ -2032,6 +2082,7 @@ func providersState() providersJSON {
 	// both lists made once at their size: each grown by append was 6 MB of
 	// what forty polls of the Providers page allocated with real accounts
 	s.Providers = make([]providerJSON, 0, len(all))
+	media := []gwMediaJSON{}
 	partners, presets := provider.Partners(), provider.Presets()
 	s.Presets = make([]presetJSON, 0, len(partners)+len(presets))
 	for _, p := range all {
@@ -2052,6 +2103,7 @@ func providersState() providersJSON {
 			info.RemoteUpdate = remoteUpdateNote(p.ID, time.Now())
 		}
 		s.Providers = append(s.Providers, info)
+		media = append(media, gatewayMedia(p, info)...)
 	}
 	// partners first, as the add sheet lists them
 	for _, pa := range partners {
@@ -2065,7 +2117,7 @@ func providersState() providersJSON {
 	}
 	s.PluginPartners = pluginPartners()
 	cat, models := provider.CatalogGroups()
-	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}, DecisionGroups: []gwGroupJSON{}}
+	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}, DecisionGroups: []gwGroupJSON{}, Media: media}
 	shared := settings.Shared()
 	s.Gateway.LAN = shared.LAN || s.Gateway.OnNetwork
 	s.ProviderGroups, s.ProviderUngroupedAt, s.ProviderUngroupedFolded = shared.ProviderGroups, shared.ProviderUngroupedAt, shared.ProviderUngroupedFolded

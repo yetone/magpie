@@ -2223,6 +2223,20 @@ func videomakerObjects(r *http.Request) []map[string]any {
 	return out
 }
 
+// MediaPaths is the route the gateway serves each kind of model on that
+// agents don't chat with, by the kind /v1/models?kind= names it: what
+// /v1/models' rows say as native_endpoints, and what the Gateway page shows
+// under each kind (SeraphHsing on X). An image model that takes images is
+// asked on /v1/images/edits too.
+var MediaPaths = map[string]string{
+	provider.KindImage:          "/v1/images/generations",
+	provider.KindVideo:          "/v1/videos",
+	catalog.ServesEmbedding:     "/v1/embeddings",
+	catalog.ServesRerank:        "/v1/rerank",
+	catalog.ServesTranscription: "/v1/audio/transcriptions",
+	catalog.ServesSpeech:        "/v1/audio/speech",
+}
+
 // retrievalObjects are the models of kind's API other than chat, images
 // and video that magpie serves: embedding or rerank models on
 // /v1/embeddings or /v1/rerank (RetrievalModels), text-to-speech or
@@ -2242,14 +2256,12 @@ func videomakerObjects(r *http.Request) []map[string]any {
 // alone, as its chat list is (#2579).
 func retrievalObjects(r *http.Request, kind string) []map[string]any {
 	named := mediaNamer(r)
-	path, ends := "/v1/embeddings", []string{"embeddings"}
+	path, ends := MediaPaths[kind], []string{"embeddings"}
 	switch kind {
 	case catalog.ServesRerank:
-		path, ends = "/v1/rerank", []string{"jina-rerank"}
-	case catalog.ServesSpeech:
-		path, ends = "/v1/audio/speech", nil
-	case catalog.ServesTranscription:
-		path, ends = "/v1/audio/transcriptions", nil
+		ends = []string{"jina-rerank"}
+	case catalog.ServesSpeech, catalog.ServesTranscription:
+		ends = nil
 	}
 	var out []map[string]any
 	for _, l := range retrievalListed(r, kind) {

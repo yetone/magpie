@@ -5002,6 +5002,26 @@ the keys the caller may use. A direct embedding request that reaches a
 Gemini-only key without that endpoint returns 400 and names the restriction.
 `TestEmbeddingModelsFollowGoogleKeyProtocol`.
 
+The Gateway page lists these kinds under its chat models, each kind with
+the route that serves it (`gateway.MediaPaths`, which `retrievalObjects`
+reads too): image (`POST /v1/images/generations`), video (`/v1/videos`),
+embedding, rerank, speech to text (`/v1/audio/transcriptions`) and text
+to speech (`/v1/audio/speech`); SeraphHsing and tmr11235 on X, as an
+embedding model's route was only in a tooltip in its provider's editor.
+`/api/providers`' `gateway.media` (`gatewayMedia` in
+`internal/gui/providers.go`) is built from each provider's editor lists
+already read for the page (`drawIds`, `filmIds`, `embedIds`, `rerankIds`,
+`transcribeIds`, `speechIds`), less what `/v1/models?kind=` leaves out: a
+provider off or decide-only, a model unticked or disabled, and speech for
+Select none. `TestGatewayMediaIsWhatTheGatewayLists` holds the two lists
+equal, kind by kind. A routing group of such models is not listed there,
+as `/v1/models?kind=` lists none. The page (`renderGatewayMedia` in
+`plugins/gateway/client.js`) folds a kind of more than six until the
+reader opens it (localStorage `magpie.gwKindsFolded`), and the model
+search over the list (`#findModel`) finds them too, by id, name,
+provider or kind, folded or not; Copy all ids copies them with the chat
+models (`gateway-media-kinds.test.cjs`).
+
 Settings › Models › Images › Video generation (`#videoGenRow`, under
 Image generation, gone while that is Off) picks the model a video
 request that names none is made with, the Magpie Image MCP's
