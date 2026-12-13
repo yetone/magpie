@@ -4975,11 +4975,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 		}
-		if len(restLeft) > 0 {
-			// asked while it rests, as the one back soonest is, it isn't
-			// handed another request for a while (handOnEvery)
-			noteAskedResting(c)
-		}
 		if handed.release != nil && handed.who != c.who() {
 			handed.release()
 			handed.release = nil
@@ -5010,7 +5005,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// is told so at once (#1772; hsjzg58958 on X; 希莉綾 on
 				// Discord)
 				cands = cands[:i+1]
+			} else if rested, back, held := timedHeld([]candidate{c}); held && rested.Key == c.restKey() {
+				// another model of the same key or account is held by
+				// the limit just recorded too (#10022)
+				skipped = append(skipped, c.label()+": resting until "+heldClock(back, time.Now()))
+				continue
 			}
+		}
+		if len(restLeft) > 0 {
+			// asked while it rests, as the one back soonest is, it isn't
+			// handed another request for a while (handOnEvery)
+			noteAskedResting(c)
 		}
 		if i < len(cands)-1 && overloadResting(c) {
 			// its vendor said it is overloaded, and its rest isn't over
