@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -702,5 +703,37 @@ func TestPortCodexRolloutsLeftKeepsItsOwnState(t *testing.T) {
 	}
 	if got := readRollout(t, path); !strings.Contains(got[0], `"magpie_reasoning"`) {
 		t.Fatalf("not written: %s", got[0])
+	}
+}
+
+// A pass reads each rollout Codex is writing whole, every ten minutes,
+// and a Codex rollout is mostly long lines (a tool's output, a pasted
+// image): each is gathered in a buffer the read shares and gives back,
+// not copied into new memory.
+func TestPortPassGathersLongLinesInPlace(t *testing.T) {
+	all := portRolloutLines("Progress: done.")
+	lines := []string{all[0], all[1]}
+	for i := range 12 {
+		out := strings.Repeat("ok "+strconv.Itoa(i)+" ", (1<<20)/6)
+		lines = append(lines, `{"timestamp":"2026-10-20T07:06:00.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_`+strconv.Itoa(i)+`","output":"`+out+`"}}`)
+	}
+	lines = append(lines, all[6])
+	home, path := portHome(t, lines, false)
+	emptyShelf(&longShelf)
+	read := func() {
+		if changed, err := portRollout(context.Background(), home, path, false); err != nil || changed {
+			t.Fatalf("changed %v, %v", changed, err)
+		}
+	}
+	read()
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	const n = 5
+	for range n {
+		read()
+	}
+	runtime.ReadMemStats(&b)
+	if per := (b.TotalAlloc - a.TotalAlloc) / n; per > 512<<10 {
+		t.Fatalf("reading a 12 MB rollout again allocated %d bytes", per)
 	}
 }
