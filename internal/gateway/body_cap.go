@@ -246,7 +246,7 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 
 // capSent is how many bytes forwardOnce sent for body.
 func (s *Server) capSent(p provider.Provider, to provider.Protocol, path string, body []byte) int {
-	was, _ := s.capFit(p, to, path, codexImagesFit(p, to, body))
+	was, _ := s.capFit(p, to, path, imagesShrunk(p, to, codexImagesFit(p, to, body)))
 	return len(was)
 }
 
@@ -394,26 +394,35 @@ func historyImages(to provider.Protocol, body []byte) []capImage {
 // least bytes or more, with what said would put in its place; the latest
 // user message's only with all.
 func bodyImages(to provider.Protocol, body []byte, least int, all bool, said string) []capImage {
+	var out []capImage
+	historyParts(to, body, historyOf(to), all, func(v gjson.Result) {
+		end := v.Index + len(v.Raw)
+		if len(v.Raw) >= least && v.Index > 0 && end <= len(body) && string(body[v.Index:end]) == v.Raw {
+			out = append(out, capImage{at: v.Index, end: end, with: imageWithText(to, v, said)})
+		}
+	})
+	return out
+}
+
+// historyParts calls fn with each image part of the history at path in
+// body, read as kind's parts are, oldest first, wherever it sits in an
+// item (a tool's result's images too); the latest user message's only
+// with all.
+func historyParts(kind provider.Protocol, body []byte, path string, all bool, fn func(part gjson.Result)) {
 	var items []gjson.Result
-	getIn(body, historyOf(to)).ForEach(func(_, it gjson.Result) bool {
+	getIn(body, path).ForEach(func(_, it gjson.Result) bool {
 		items = append(items, it)
 		return true
 	})
-	keep := latestUser(to, items)
-	var out []capImage
+	keep := latestUser(kind, items)
 	var walk func(v gjson.Result, depth int)
 	walk = func(v gjson.Result, depth int) {
 		if depth > 6 || !v.IsObject() && !v.IsArray() {
 			return
 		}
-		if v.IsObject() {
-			if with := imageWithText(to, v, said); with != "" {
-				end := v.Index + len(v.Raw)
-				if len(v.Raw) >= least && v.Index > 0 && end <= len(body) && string(body[v.Index:end]) == v.Raw {
-					out = append(out, capImage{at: v.Index, end: end, with: with})
-				}
-				return
-			}
+		if v.IsObject() && imageWithText(kind, v, "") != "" {
+			fn(v)
+			return
 		}
 		v.ForEach(func(_, c gjson.Result) bool {
 			walk(c, depth+1)
@@ -425,7 +434,6 @@ func bodyImages(to provider.Protocol, body []byte, least int, all bool, said str
 			walk(it, 0)
 		}
 	}
-	return out
 }
 
 // images counts what historyImages finds.

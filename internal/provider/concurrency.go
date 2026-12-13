@@ -269,6 +269,23 @@ func normalMaxImages(m map[string]int) map[string]int {
 	return out
 }
 
+// ImageSideLeast and ImageSideMost bound Provider.ImageSide: under the
+// least an image says nothing a model can read, and past the most no
+// vendor reads it larger.
+const (
+	ImageSideLeast = 256
+	ImageSideMost  = 8192
+)
+
+// NormalImageSide is an ImageSide as saved: 0 or less is none, the rest
+// held to ImageSideLeast..ImageSideMost.
+func NormalImageSide(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return min(max(n, ImageSideLeast), ImageSideMost)
+}
+
 // ImageCapOf is the most images one request to model may carry, as the
 // user set it on p: the model's own, else the one for all its models, 0
 // for none.

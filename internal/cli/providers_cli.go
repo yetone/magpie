@@ -288,6 +288,11 @@ const providerUsage = `usage:
                                     conversation: past it the oldest are left out, each replaced by a line
                                     of text, the latest message's images kept; max-images.<model> for one
                                     of its models; 0 or empty clears it)
+       magpie provider set my-relay image-size=1024
+                                   (every image of a request to it, the whole conversation's, fitted to 1024 px
+                                    on its long edge and written again smaller before it is sent; an image at
+                                    a URL, or one that wouldn't come out smaller, goes as it came;
+                                    image-size=off, the default, sends them as they came)
        magpie provider add "My Relay" url=https://relay.example.com/v1 key=sk-… balance=https://relay.example.com/api/usage/token balance.path='$data.total_available / 500000'
        magpie provider set my-relay balance.path='(1 - credits.monthlyCredits / 70) %'
        magpie provider set my-relay balance.path='剩余: $left; 重置: quota.resetsAt@'
@@ -1240,6 +1245,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	if p.NoStandIn {
 		kv("fallback-for-others", "no"+muted.Render("  never takes another model's request"))
 	}
+	if p.ImageSide > 0 {
+		kv("image-size", fmt.Sprintf("%d px", p.ImageSide)+muted.Render("  each image is fitted to it and written again smaller before it is sent"))
+	}
 	if len(p.MaxImages) > 0 {
 		kv("max-images", maxImagesText(p.MaxImages)+muted.Render("  a request past it has its oldest images left out"))
 	}
@@ -1785,6 +1793,17 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("unmasked=yes|no, not %q", v)
 			}
 			p.Unredacted = v == "yes"
+		case "image-size", "imagesize":
+			// the long edge every image of a request to it is fitted to
+			// before it is sent (loved0ln on X), off for as they came
+			switch n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), "px")); {
+			case strings.EqualFold(v, "off") || v == "" || err == nil && n == 0:
+				p.ImageSide = 0
+			case err != nil || n < provider.ImageSideLeast || n > provider.ImageSideMost:
+				return fmt.Errorf("image-size: off or a long edge in pixels from %d to %d, not %q", provider.ImageSideLeast, provider.ImageSideMost, v)
+			default:
+				p.ImageSide = n
+			}
 		case "max-images", "maximages":
 			// how many images one request to it may carry (#6849:
 			// 100milionseek and Coarena take 8 and refuse the ninth, and

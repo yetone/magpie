@@ -165,9 +165,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator(".editor .budgets .budget-pill").nth(1).textContent(), w.week);
         assert.equal(await page.locator(".editor .budgets .budget-add").count(), 0, "Add with every period set");
 
-        // a pill's Remove posts none
+        // a pill's Remove posts none. The pill is scrolled into view, and
+        // its scroll let fire, before the click: a scroll that comes after
+        // the menu opened closes it, as the reader's own scroll does
         n = posts.length;
-        await page.locator(".editor .budgets .budget-pill").first().click();
+        const first = page.locator(".editor .budgets .budget-pill").first();
+        await first.scrollIntoViewIfNeeded();
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await first.click();
         await menu.waitFor();
         await menu.locator(".pm-item", { has: page.locator(".pm-name", { hasText: new RegExp(`^${w.remove}$`) }) }).click();
         for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);

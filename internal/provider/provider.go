@@ -309,6 +309,14 @@ type Provider struct {
 	// (gateway.withinImageCap). None set leaves it to what a refusal that
 	// names its cap teaches (gateway.imageCaps). See ImageCapOf.
 	MaxImages map[string]int `json:"maxImages,omitempty"`
+	// ImageSide is the long edge, in pixels, every inline image of a
+	// request to it is fitted to before it is sent, the whole
+	// conversation's, and each written again as small as it goes
+	// (loved0ln on X: a relay strict about a request's bytes, and a
+	// conversation of screenshots that leaving the oldest out doesn't
+	// bring under). 0, the default, sends them as they came. See
+	// gateway.imagesShrunk.
+	ImageSide int `json:"imageSide,omitempty"`
 	// QuotaRest is how many minutes one of its keys sits out once the
 	// vendor says it is out of its allowance without saying when it is
 	// back (#1772: Ollama Cloud's weekly limit); 0 is the gateway's own
@@ -1496,6 +1504,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.MaxRPM = pk.MaxRPM
 	a.MaxSessions = pk.MaxSessions
 	a.MaxImages = pk.MaxImages
+	a.ImageSide = pk.ImageSide
 	// how long a request to it alone is kept while it is busy
 	a.Patience = pk.Patience
 	// and how long its replies may take to begin (FirstToken)
@@ -2686,6 +2695,7 @@ func normalize(p Provider) Provider {
 	p.MaxRPM = min(max(p.MaxRPM, 0), MaxRPMLimit)
 	p.MaxSessions = min(max(p.MaxSessions, 0), MaxSessionsLimit)
 	p.MaxImages = normalMaxImages(p.MaxImages)
+	p.ImageSide = NormalImageSide(p.ImageSide)
 	p.QuotaRest = min(max(p.QuotaRest, 0), MaxQuotaRest)
 	if p.RestCap != RestCapOff {
 		p.RestCap = min(max(p.RestCap, 0), MaxQuotaRest)

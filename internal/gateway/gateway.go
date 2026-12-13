@@ -8120,7 +8120,9 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		return nil, err
 	}
 	if sendingAsSent(ctx) {
-		// as the agent sent it, nothing refitted (plugin_as_sent.go)
+		// as the agent sent it, nothing refitted (plugin_as_sent.go) but
+		// for the image size the user set (image_shrink.go)
+		body = imagesShrunk(p, to, body)
 		res, err = s.forwardAsSent(ctx, p, to, path, body, in)
 		if err != nil {
 			if q, ok := provider.SeekMoved(ctx, p, err); ok {
@@ -8298,6 +8300,8 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// (openrouter_upstream.go)
 	body = openRouterUpstream(ctx, p, to, path, body)
 	body = codexImagesFit(p, to, body)
+	// every inline image fitted to the size the user set (image_shrink.go)
+	body = imagesShrunk(p, to, body)
 	// no more images than the model refused more over (image_cap.go)
 	body = s.withinImageCap(p, to, path, body)
 	// the tool turns' thinking a provider's model asked for before

@@ -174,6 +174,9 @@ type fitJob struct {
 	at, end int
 	url     string
 	l       imageLimits
+	// refit makes the image again, codexImageRefit when nil; l's
+	// patches tell one maker's entries from another's in fitted
+	refit   func(b64 string, l imageLimits) fitEntry
 	key     [32]byte
 	with    string
 	changed bool
@@ -275,7 +278,11 @@ func fitBatch(jobs []fitJob, batch []int, made map[[32]byte]*fitEntry) {
 			defer wg.Done()
 			for i := range next {
 				j := jobs[i]
-				*made[j.key] = codexImageRefit(j.url[strings.IndexByte(j.url, ',')+1:], j.l)
+				refit := j.refit
+				if refit == nil {
+					refit = codexImageRefit
+				}
+				*made[j.key] = refit(j.url[strings.IndexByte(j.url, ',')+1:], j.l)
 			}
 		}()
 	}

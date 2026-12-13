@@ -215,6 +215,17 @@ a line fails only its own call (#7306): a plugin's error text, an RPC result.
   first (`imageShownLater`, the latest copy kept); then the oldest go,
   with every earlier copy of one; the latest user message's are kept, and
   a request with no cap or within it goes as the same bytes. Session files are never touched.
+  A provider given an image size (`ImageSide`, the editor's Advanced ›
+  Image size, `magpie provider set <id> image-size=1024`; loved0ln on X)
+  has every inline image of its requests fitted to that long edge and
+  written again as small as it goes before the caps above are met
+  (`image_shrink.go`, `imagesShrunk`): the whole conversation's, a
+  tool_result's too, in Messages, Chat, Responses, Gemini and Code
+  Assist, on the plugin passthrough as well, through `fitAll`'s cache,
+  budget and workers. An image at a URL, one that wouldn't come out
+  smaller and, with no size set, every one goes as it came, and the rest
+  of the body byte for byte. The native route (`native.go`) sends bodies
+  as they came and is not fitted.
 - `internal/gateway/gateway_hooks.go`: bounded response observation and
   `gatewayReply`, a stream made one reply.
 - `internal/gateway/signin_hooks.go`: sign-in events, and
