@@ -1174,6 +1174,16 @@ started under the old one.**
   requestDiskSaves before HOME goes back (bcb683af5).
 - A cleanup registered after `t.TempDir` and `t.Setenv` runs before
   them; that is where a helper waits.
+- 12-14, twice more in internal/agent. fakeWSL reset its listing while
+  a refresh an earlier test's wslDistrosWithin had left in the
+  background was still out; it wrote its empty listing and a fresh time
+  after the reset, so TestWSLAgentIDFound found no distro on macOS CI
+  (#10083, de3f8795ec: the reset waits for it, under the refresh's
+  locks). TestClientsAskNoWSL put wslRun back in one cleanup and let its
+  hung fake go in another registered before it, so wslRun went back
+  while the refresh still read it, a -race red on main (5170ce4cb5).
+  Cleanups run last-first: the one that lets background work go, waits
+  for it, then puts the swapped values back is a single cleanup.
 - Seen 3× (2026-10-17, 2026-11-15, 2026-11-27); moved into the code
   standards' "Whatever a test starts ends when the test does".
 
@@ -1733,6 +1743,16 @@ cause:
 - A cancelled run tests nothing. On 10-14 nine pushes in ten minutes
   cancelled each other's runs, and 3c4b4dc97 never had a run of its own;
   its red showed first at 84f14e555.
+  - 12-13: 74f1ea6683 (#10046) began keeping a one-off ask's session,
+    pushed with the full ./internal/gateway suite "queued, not part of
+    this record". TestClaudeSessionFilesAreRemoved, in another file,
+    still said such a session goes with its run ("a one-off ask's
+    session stayed"). Its first run, at 4d54c2e67c, went red on three
+    jobs; the next four were cancelled by later pushes, so main was red
+    unseen until the review (#10107, ca594667a2). A push without the
+    full suite greps the tests for the behaviour it changes (here
+    "one-off") and reads its own commit's run, or the first finished
+    run after it, to the end.
   - 11-15: main's colour is the Test workflow's. The review loop read
     the Docker workflow's green runs and called main green while Test
     was red at 923cc8747 (macOS step cap at 75m, nothing printed after
