@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -34,27 +35,54 @@ import (
 // one comes, is asked again without and remembered for turns at the
 // model's default (samplingClass); a model with no none level always
 // reasons, and goes without.
-func openAIReasoningSampling(p provider.Provider, to provider.Protocol, body []byte) []byte {
+//
+// own: magpie's own request set the sampling itself (OwnSampling), as
+// the routing classifier's temperature 0, and nobody else asked for it.
+// It goes without on any server, a relay's and a plugin's too, unless
+// its effort is none on a model known to take none: a relay passes it to
+// OpenAI, whose 400 a first try was spent on, and at its default a model
+// may reason (zyh6036 on X: 路由分类器 on GPT-6.2 Sol, refused).
+func openAIReasoningSampling(p provider.Provider, to provider.Protocol, body []byte, own bool) []byte {
 	if to != provider.Chat && to != provider.Responses {
 		return body
 	}
 	if !topGet(body, "temperature").Exists() && !topGet(body, "top_p").Exists() {
 		return body
 	}
-	if !openAIRules(p, to) {
+	if !own && !openAIRules(p, to) {
 		return body
 	}
 	model := modelOf(body)
 	if !openAIReasoningModel(model) {
 		return body
 	}
+	takesNone := slices.Contains(p.Known(model), "none")
 	switch e := bodyEffort(to, body); {
-	case strings.EqualFold(e, "none"):
+	case strings.EqualFold(e, "none") && (takesNone || !own):
 		return body
-	case e == "" && slices.Contains(p.Known(model), "none"):
+	case e == "" && takesNone && !own:
 		return body
 	}
 	return withoutFields(body, "temperature", "top_p")
+}
+
+// ownSamplingKey marks a request whose sampling magpie set (OwnSampling).
+type ownSamplingKey struct{}
+
+// OwnSampling is ctx for a request magpie makes of its own with
+// temperature or top_p it chose, nobody else: the routing classifier's
+// and the effort ask's temperature 0, a side call's cooler try
+// (internal/gui's completeAs). Such sampling is left out for an OpenAI
+// reasoning model wherever it goes (openAIReasoningSampling's own).
+func OwnSampling(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownSamplingKey{}, true)
+}
+
+// ownSampling tells whether ctx's request carries sampling magpie set
+// (OwnSampling).
+func ownSampling(ctx context.Context) bool {
+	own, _ := ctx.Value(ownSamplingKey{}).(bool)
+	return own
 }
 
 // openAIRules is whether p's server is one whose sampling rules are

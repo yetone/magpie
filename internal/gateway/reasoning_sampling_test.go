@@ -278,7 +278,7 @@ func TestOpenAIReasoningSamplingScope(t *testing.T) {
 				}
 			}
 			was := string(body)
-			got := openAIReasoningSampling(tt.p, tt.to, body)
+			got := openAIReasoningSampling(tt.p, tt.to, body, false)
 			if string(body) != was {
 				t.Fatalf("the client's body changed: %s", body)
 			}
@@ -295,10 +295,10 @@ func TestOpenAIReasoningSamplingScope(t *testing.T) {
 	copilot := provider.Provider{ID: "copilot", Account: &provider.Account{Agent: "copilot"}, Responses: "https://api.individual.githubcopilot.com"}
 	other := provider.Provider{ID: "c2", Account: &provider.Account{Agent: "claude"}, Responses: "https://api.openai.com/v1"}
 	body := []byte(`{"model":"gpt-6-luna","temperature":0.1,"reasoning":{"effort":"medium"}}`)
-	if got := openAIReasoningSampling(copilot, provider.Responses, body); topGet(got, "temperature").Exists() {
+	if got := openAIReasoningSampling(copilot, provider.Responses, body, false); topGet(got, "temperature").Exists() {
 		t.Errorf("Copilot sent %s", got)
 	}
-	if got := openAIReasoningSampling(other, provider.Responses, body); !topGet(got, "temperature").Exists() {
+	if got := openAIReasoningSampling(other, provider.Responses, body, false); !topGet(got, "temperature").Exists() {
 		t.Errorf("another account sent %s", got)
 	}
 }

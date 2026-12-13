@@ -8409,7 +8409,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// an OpenAI reasoning model's sampling, which it takes at effort
 		// none alone, left out where OpenAI's rules run
 		// (reasoning_sampling.go, #6388, #7867)
-		body = openAIReasoningSampling(p, to, body)
+		body = openAIReasoningSampling(p, to, body, ownSampling(ctx))
 		// Ark's Flex tier, which the provider is set to, where the body
 		// names no tier of its own (ark_flex.go)
 		body = s.withArkFlex(ctx, p, to, path, body)
