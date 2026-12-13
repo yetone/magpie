@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -337,6 +338,26 @@ func readSaved() (*Library, error) {
 		}
 	}
 	return l, nil
+}
+
+// hubOn is whether the saved library has the MCP hub on (MCPHub), read
+// once each time the file changes. The gateway asks it on every request
+// to the hub, and reading the whole library for it each time was 30 MB
+// of what a live magpie allocated in 35 minutes.
+func hubOn() bool {
+	savedMu.RLock()
+	defer savedMu.RUnlock()
+	on, err := filememo.ReadNow("library mcp hub", path(), func(b []byte) (bool, error) {
+		var l struct {
+			MCPHub bool `json:"mcpHub"`
+		}
+		if b = edit.TrimBOM(b); len(b) == 0 {
+			return false, nil
+		}
+		err := json.Unmarshal(b, &l)
+		return l.MCPHub, err
+	})
+	return err == nil && on
 }
 
 func load() (*Library, error) {

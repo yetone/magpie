@@ -303,10 +303,7 @@ func (l *Library) sharerWrote(t *Target, name string) bool {
 
 type theHub struct{}
 
-func (theHub) On() bool {
-	l, err := readSaved()
-	return err == nil && l.MCPHub
-}
+func (theHub) On() bool { return hubOn() }
 
 // hubServers are the servers the hub gives agent, by name: for "" (the
 // address any other app is given), every server in the library.
