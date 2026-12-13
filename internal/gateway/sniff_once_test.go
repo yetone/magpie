@@ -106,7 +106,13 @@ func TestSniffStreamAllocates(t *testing.T) {
 		t.Fatalf("usage %+v", u)
 	}
 	t.Logf("a reply of 206 events: %.0f allocations", allocs)
-	if allocs > 1300 {
-		t.Fatalf("a reply of 206 events made %.0f allocations", allocs)
+	// -race allocates for itself and lets sync.Pool drop what is put back
+	// (1,039 there when this was written)
+	limit := 1300.0
+	if raceOn {
+		limit = 2600
+	}
+	if allocs > limit {
+		t.Fatalf("a reply of 206 events made %.0f allocations, want at most %.0f", allocs, limit)
 	}
 }
