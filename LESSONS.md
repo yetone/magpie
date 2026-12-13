@@ -170,9 +170,19 @@ content before you rest an account.**
   models were capped too (531dc0aa).
 - 71d2da1f priced Anthropic's 1-hour cache write onto OpenAI models
   (3a30ac87).
+- 46e8212f92 (12-13, v0.1.6350) fixed Antigravity's output figure inside
+  provider.OutputWithin, which every caller shares. A Messages request
+  with no max_tokens was then asked for a quarter of the model's output,
+  OpenRouter's clamp dropped, and dsh, Ante, OpenBot, Kimi, Reasonix and
+  ZCode lost their own rules. It ran "the changed tests" and left the
+  full suite to CI, which went red on five jobs. v0.1.6350 to v0.1.6356
+  shipped it until 6a9b0c266c moved the rule into Antigravity's own list
+  (v0.1.6357).
 - Check the claim about the vendor's behaviour against its source or docs.
   Add a test that another vendor's model is unchanged.
-- Seen 1× (2026-10-05).
+- Before changing a shared helper for one vendor, `grep` its callers and
+  run their packages' tests, not only the tests that changed.
+- Seen 2× (2026-10-05, 2026-12-13).
 
 **A restriction covers every route that reaches the thing it guards.**
 - 46f03154 (#882) held keys to some models. count_tokens and System One's
