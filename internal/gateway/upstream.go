@@ -116,7 +116,10 @@ func upstreamStop(b []byte) string {
 			} `json:"incomplete_details"`
 		} `json:"response"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	// a Chat chunk names its finish_reason, null till the last, and each
+	// Responses event's type starts "response.": decodeJSON steps over
+	// the text each carries
+	if decodeJSON(b, &v) != nil {
 		return ""
 	}
 	switch {

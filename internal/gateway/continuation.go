@@ -230,7 +230,9 @@ func (t *chatTail) see(data []byte) {
 		} `json:"choices"`
 		Usage *cUsage `json:"usage"`
 	}
-	if json.Unmarshal(data, &v) != nil {
+	// every chunk of every Chat reply is read here, and only whether each
+	// value is there is kept: its text is not copied (decodeJSONFacts)
+	if decodeJSONFacts(data, &v) != nil {
 		return // [DONE], or nothing to read
 	}
 	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)

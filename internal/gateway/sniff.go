@@ -202,7 +202,14 @@ func (s *usageSniffer) flushEvent() {
 	if len(s.data) > 0 {
 		s.parse(bytes.TrimSpace(s.data))
 	}
-	s.data = nil
+	// the next event's data goes in the same buffer, as parse keeps none
+	// of it: each event of a reply was given one of its own. A buffer an
+	// event grew past 64 KB is let go, not held for the stream's life
+	if cap(s.data) > 64<<10 {
+		s.data = nil
+	} else {
+		s.data = s.data[:0]
+	}
 	s.end = jsonEnd{}
 }
 
@@ -214,14 +221,13 @@ func (s *usageSniffer) parse(b []byte) {
 		s.ended = true
 		return
 	}
-	var t struct {
-		Type     string `json:"type"`
-		Error    any    `json:"error"`
-		Response struct {
-			Error any `json:"error"`
-		} `json:"response"`
-	}
-	if s.sse && json.Unmarshal(b, &t) == nil {
+	// a streamed event is decoded once, for what its head and its
+	// protocol's part below read (sniffOnce); an event that one decode
+	// doesn't take whole is read in two, as before
+	var one sniffOnce
+	whole := s.sse && one.decode(s.proto, b)
+	t := one.head
+	if s.sse && (whole || json.Unmarshal(b, &t) == nil) {
 		switch {
 		case lastEvent(t.Type):
 			s.ended = true
@@ -278,17 +284,8 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 		// Factory's generateContent chunks, the same usageMetadata Code
 		// Assist wraps. Relaying one used to count nothing.
-		var v struct {
-			ResponseID    string `json:"responseId"`
-			ModelVersion  string `json:"modelVersion"`
-			UsageMetadata *struct {
-				Prompt     int `json:"promptTokenCount"`
-				Candidates int `json:"candidatesTokenCount"`
-				Thoughts   int `json:"thoughtsTokenCount"`
-				Cached     int `json:"cachedContentTokenCount"`
-			} `json:"usageMetadata"`
-		}
-		if json.Unmarshal(b, &v) == nil {
+		v := one.Gemini
+		if whole || json.Unmarshal(b, &v) == nil {
 			s.saw(v.ModelVersion)
 			s.u.add(Usage{ResponseID: v.ResponseID})
 			if u := v.UsageMetadata; u != nil {
@@ -297,13 +294,8 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 	case provider.Chat:
 		s.tail.see(b)
-		var v struct {
-			ID    string  `json:"id"`
-			Error any     `json:"error"`
-			Model string  `json:"model"`
-			Usage *cUsage `json:"usage"`
-		}
-		if json.Unmarshal(b, &v) == nil {
+		v := one.Chat
+		if whole || json.Unmarshal(b, &v) == nil {
 			s.saw(v.Model)
 			if v.Error == nil {
 				s.u.add(Usage{ResponseID: v.ID})
@@ -313,24 +305,8 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	case provider.Responses:
-		var v struct {
-			ID    string  `json:"id"`
-			Type  string  `json:"type"`
-			Model string  `json:"model"`
-			Usage *rUsage `json:"usage"`
-			// numbers read as float64: a vendor's odd one (a fractional
-			// created_at) must not cost the usage in the same event
-			Seq       *float64        `json:"sequence_number"`
-			Reasoning *replyReasoning `json:"reasoning"`
-			Response  struct {
-				ID        string          `json:"id"`
-				Model     string          `json:"model"`
-				Created   float64         `json:"created_at"`
-				Usage     *rUsage         `json:"usage"`
-				Reasoning *replyReasoning `json:"reasoning"`
-			} `json:"response"`
-		}
-		if json.Unmarshal(b, &v) == nil {
+		v := one.Responses
+		if whole || json.Unmarshal(b, &v) == nil {
 			// what the reply's response says of the reasoning its usage
 			// counts (reasoning_included.go): a stream's response.* events
 			// carry it in their response, a whole reply at its top
@@ -362,18 +338,8 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	default:
-		var v struct {
-			ID      string  `json:"id"`
-			Type    string  `json:"type"`
-			Model   string  `json:"model"`
-			Usage   *aUsage `json:"usage"`
-			Message struct {
-				ID    string  `json:"id"`
-				Model string  `json:"model"`
-				Usage *aUsage `json:"usage"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(b, &v) == nil {
+		v := one.Messages
+		if whole || json.Unmarshal(b, &v) == nil {
 			if !s.sse {
 				s.u.add(Usage{ResponseID: v.ID})
 			} else if v.Type == "message_start" {
@@ -389,6 +355,167 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	}
+}
+
+// sniffOnce is one event of a stream, decoded once for both reads of it
+// in parse: its head, and the part its protocol reads. Each event of
+// every relayed reply was decoded twice, once for each (a text delta's
+// text scanned four times over). decode gives what the two decodes
+// give, or false; an event one of them would fail is read in two.
+type sniffOnce struct {
+	head      sniffHead
+	Gemini    sniffGemini
+	Chat      sniffChat
+	Responses sniffResponses
+	Messages  sniffMessages
+}
+
+// sniffHead is what parse reads of every streamed event first: its type,
+// and the error it may carry.
+type sniffHead struct {
+	Type     string   `json:"type"`
+	Error    any      `json:"error"`
+	Response sniffErr `json:"response"`
+}
+
+type sniffErr struct {
+	Error any `json:"error"`
+}
+
+// sniffGemini is a Gemini chunk: Factory's generateContent chunks, the
+// same usageMetadata Code Assist wraps.
+type sniffGemini struct {
+	ResponseID    string            `json:"responseId"`
+	ModelVersion  string            `json:"modelVersion"`
+	UsageMetadata *sniffGeminiUsage `json:"usageMetadata"`
+}
+
+type sniffGeminiUsage struct {
+	Prompt     int `json:"promptTokenCount"`
+	Candidates int `json:"candidatesTokenCount"`
+	Thoughts   int `json:"thoughtsTokenCount"`
+	Cached     int `json:"cachedContentTokenCount"`
+}
+
+type sniffChat struct {
+	ID    string  `json:"id"`
+	Error any     `json:"error"`
+	Model string  `json:"model"`
+	Usage *cUsage `json:"usage"`
+}
+
+type sniffResponses struct {
+	ID    string  `json:"id"`
+	Type  string  `json:"type"`
+	Model string  `json:"model"`
+	Usage *rUsage `json:"usage"`
+	// numbers read as float64: a vendor's odd one (a fractional
+	// created_at) must not cost the usage in the same event
+	Seq       *float64        `json:"sequence_number"`
+	Reasoning *replyReasoning `json:"reasoning"`
+	Response  sniffResponse   `json:"response"`
+}
+
+type sniffResponse struct {
+	ID        string          `json:"id"`
+	Model     string          `json:"model"`
+	Created   float64         `json:"created_at"`
+	Usage     *rUsage         `json:"usage"`
+	Reasoning *replyReasoning `json:"reasoning"`
+}
+
+type sniffMessages struct {
+	ID      string       `json:"id"`
+	Type    string       `json:"type"`
+	Model   string       `json:"model"`
+	Usage   *aUsage      `json:"usage"`
+	Message sniffMessage `json:"message"`
+}
+
+type sniffMessage struct {
+	ID    string  `json:"id"`
+	Model string  `json:"model"`
+	Usage *aUsage `json:"usage"`
+}
+
+// decode reads b once for proto, through decodeJSON: a text delta's
+// text is stepped over, not decoded, and no encoding/json state is made
+// for it. Each union below holds every key the head and the protocol's
+// part read, once, of the same type (fields flat: decodeJSON leaves an
+// embedded one to encoding/json); a key both read (an error, a type, a
+// Responses event's response) is one field given to both.
+func (o *sniffOnce) decode(proto provider.Protocol, b []byte) bool {
+	switch proto {
+	case provider.Gemini:
+		var u struct {
+			Type          string            `json:"type"`
+			Error         any               `json:"error"`
+			Response      sniffErr          `json:"response"`
+			ResponseID    string            `json:"responseId"`
+			ModelVersion  string            `json:"modelVersion"`
+			UsageMetadata *sniffGeminiUsage `json:"usageMetadata"`
+		}
+		if decodeJSON(b, &u) != nil {
+			return false
+		}
+		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
+		o.Gemini = sniffGemini{ResponseID: u.ResponseID, ModelVersion: u.ModelVersion, UsageMetadata: u.UsageMetadata}
+	case provider.Chat:
+		var u struct {
+			ID       string   `json:"id"`
+			Error    any      `json:"error"`
+			Model    string   `json:"model"`
+			Usage    *cUsage  `json:"usage"`
+			Type     string   `json:"type"`
+			Response sniffErr `json:"response"`
+		}
+		if decodeJSON(b, &u) != nil {
+			return false
+		}
+		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
+		o.Chat = sniffChat{ID: u.ID, Error: u.Error, Model: u.Model, Usage: u.Usage}
+	case provider.Responses:
+		var u struct {
+			ID        string          `json:"id"`
+			Type      string          `json:"type"`
+			Model     string          `json:"model"`
+			Usage     *rUsage         `json:"usage"`
+			Seq       *float64        `json:"sequence_number"`
+			Reasoning *replyReasoning `json:"reasoning"`
+			Error     any             `json:"error"`
+			Response  struct {
+				ID        string          `json:"id"`
+				Model     string          `json:"model"`
+				Created   float64         `json:"created_at"`
+				Usage     *rUsage         `json:"usage"`
+				Reasoning *replyReasoning `json:"reasoning"`
+				Error     any             `json:"error"`
+			} `json:"response"`
+		}
+		if decodeJSON(b, &u) != nil {
+			return false
+		}
+		r := u.Response
+		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: sniffErr{r.Error}}
+		o.Responses = sniffResponses{ID: u.ID, Type: u.Type, Model: u.Model, Usage: u.Usage, Seq: u.Seq, Reasoning: u.Reasoning,
+			Response: sniffResponse{ID: r.ID, Model: r.Model, Created: r.Created, Usage: r.Usage, Reasoning: r.Reasoning}}
+	default:
+		var u struct {
+			ID       string       `json:"id"`
+			Type     string       `json:"type"`
+			Model    string       `json:"model"`
+			Usage    *aUsage      `json:"usage"`
+			Message  sniffMessage `json:"message"`
+			Error    any          `json:"error"`
+			Response sniffErr     `json:"response"`
+		}
+		if decodeJSON(b, &u) != nil {
+			return false
+		}
+		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
+		o.Messages = sniffMessages{ID: u.ID, Type: u.Type, Model: u.Model, Usage: u.Usage, Message: u.Message}
+	}
+	return true
 }
 
 // replyReasoning is a Responses reply's reasoning object.
