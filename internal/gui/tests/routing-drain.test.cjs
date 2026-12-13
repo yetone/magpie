@@ -70,8 +70,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { page, errors, say } = await open(t, engine, lang, width);
         const why = (await page.locator(".rt-steps li.why").first().textContent()).trim();
         assert.equal(why, await say("Until used up: {who} is the one in use, and answers everything until it is used up.", { who: "two@example.test" }));
-        assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-          await say("Until used up: one answers everything until its quota is used up; then the next, which keeps them even after the one before renews."));
+        // one short line, the whole of it its title (Dark_Modest on Discord)
+        assert.equal((await page.locator(".rt-mode").textContent()).trim(), await say("One takes every request until its quota runs out, then the next."));
+        assert.equal(await page.locator(".rt-mode").getAttribute("title"), await say("Until used up: one answers everything until its quota is used up; then the next, which keeps them even after the one before renews."));
         if (lang !== "en") {
           for (const k of ["Until used up", "Requests stay on one until it is used up, then go to the next in the list and stay there: one before it that renews meanwhile doesn't take them back. One rate limited or failing is passed over while it rests, and requests come back to it after."])
             assert.notEqual(await say(k), k, `${lang} says ${k}`);

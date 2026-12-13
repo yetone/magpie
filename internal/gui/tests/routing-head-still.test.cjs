@@ -129,8 +129,16 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     await page.locator(".rt-mode").waitFor({ state: "attached" });
     halt = traffic(f);
     // until the keys' line is held as tall as the group's it said: the
-    // first of a taller line grows it once, as the page has never said it
-    await page.waitForFunction(() => document.querySelector(".rt-mode")?.style.minHeight, null, { timeout: 15000 });
+    // first of a taller line grows it once, as the page has never said it.
+    // Each routing's line is one short sentence now, so the two may be as
+    // tall, and then nothing is held: until both have been said, as tall
+    // (what the line said before the requests, the empty page's, left out)
+    await page.evaluate(() => {
+      const m = document.querySelector(".rt-mode"), seen = window.__said = new Map();
+      const note = () => { if (!m.style.minHeight) seen.set(m.textContent, Math.round(m.getBoundingClientRect().height)); };
+      new MutationObserver(note).observe(m, { childList: true, characterData: true, subtree: true });
+    });
+    await page.waitForFunction(() => document.querySelector(".rt-mode").style.minHeight || (window.__said.size >= 2 && new Set(window.__said.values()).size === 1), null, { timeout: 15000 });
     await page.evaluate(record);
     await page.waitForTimeout(7000);
     const rec = await page.evaluate(stop);

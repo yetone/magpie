@@ -96,8 +96,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const said = await why();
         assert.match(said, pattern(await say("Free, then cheapest: {who}'s free quota is lost soonest, in {d}, so it's spent first.")));
         assert.ok(said.includes("mm@example.com"), said);
-        assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-          await say("Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Once no free one has quota left, the member whose model costs least now, by its price a million tokens in and out at this hour; of those that cost the same, the one whose quota renews or expires soonest. One with no known price goes after those that have one."));
+        // one short line, the whole of it its title (Dark_Modest on Discord)
+        assert.equal((await page.locator(".rt-mode").textContent()).trim(), await say("Free quota first, then the cheapest paid model."));
+        assert.equal(await page.locator(".rt-mode").getAttribute("title"), await say("Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Once no free one has quota left, the member whose model costs least now, by its price a million tokens in and out at this hour; of those that cost the same, the one whose quota renews or expires soonest. One with no known price goes after those that have one."));
         if (lang !== "en") assert.notEqual(await say("Free, then cheapest"), "Free, then cheapest", `${lang} names Free, then cheapest`);
         // the group's routings are the built-in rotation's, so the Routing
         // strategies plugin turned off takes them off the group's editor

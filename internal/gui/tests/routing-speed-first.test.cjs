@@ -83,8 +83,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { page, errors, say, why } = await open(t, engine, lang, "measured");
       const pace = await say("first token in {s}s, {n} tokens a second", { s: "0.8", n: "62" });
       assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "Relay · relay-b", model: "deepseek-v4", pace }));
-      assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-        await say("Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."));
+      // one short line, the whole of it its title (Dark_Modest on Discord)
+      assert.equal((await page.locator(".rt-mode").textContent()).trim(), await say("The one that answered fastest lately goes first."));
+      assert.equal(await page.locator(".rt-mode").getAttribute("title"), await say("Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."));
       if (lang !== "en") assert.notEqual(await say("Speed first"), "Speed first", `${lang} names Speed first`);
       assert.deepEqual(errors, []);
     });

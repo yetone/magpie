@@ -918,6 +918,28 @@ function routingPage(part) {
   // a group routed by weight (#1910): its members, not its keys
   const GROUP_WEIGHT = "By weight: each model takes its share of the requests by the weight set beside it — one weighing 3 three for every one a model weighing 1 takes, spread out rather than in bursts. One resting after a failure leaves the round and the others share its requests; the next model is the fallback when one fails.";
   const KEYS_SMART = "Quota first: keys that suit the request go first — one made for the model's own API — then in their order. One resting after a failure goes last.";
+  // MODE_SAYS: what a routing does in one short line, under the stage's
+  // head beside its name (Dark_Modest on Discord: the line read as a
+  // paragraph). The whole of it is the line's title; "keys" is Quota first
+  // over a provider's keys (KEYS_SMART). A JS plugin's routing says its own
+  const MODE_SAYS = {
+    "": "The account whose quota renews soonest goes first.",
+    order: "The first one answers until it can't, then the next.",
+    drain: "One takes every request until its quota runs out, then the next.",
+    "pace-drain": "The one whose quota would be lost soonest is used up first, then the next.",
+    rotate: "Each message you send goes to the next account.",
+    usage: "The account with the most quota left goes first.",
+    pace: "Quota that would be lost soonest is used first.",
+    manual: "Every request goes to the model you picked.",
+    weight: "Requests are shared by the weight set beside each.",
+    free: "What costs nothing goes first.",
+    cheap: "The model that costs least right now goes first.",
+    expiring: "Free quota that expires soonest goes first; paid only once it runs out.",
+    "free-cheap": "Free quota first, then the cheapest paid model.",
+    fit: "Each request goes to the smallest context window that holds it.",
+    fast: "The one that answered fastest lately goes first.",
+    keys: "Keys that suit the request go first, then in their order.",
+  };
   const LONE = "Only one account or key is on for this, so routing has nothing to choose between. Turn on a second in the provider's editor, and how it routes is set under Several accounts or keys below.";
 
   // a client the user named on the Requests page (settings.clientLooks)
@@ -3848,7 +3870,12 @@ function routingPage(part) {
       what.replaceChildren(b, el("span", "", tail));
     }
     // keys that read their own windows are weighed as accounts are
-    setText(mode, none ? noneWhy(r) : lone ? t(LONE) : g && routing === "order" ? t(GROUP_ORDER) : g && routing === "weight" ? t(GROUP_WEIGHT) : t(!routing && f?.kind === "key" && !r.order.some((x) => x.known) && !g ? KEYS_SMART : m[1]));
+    const keys = !routing && f?.kind === "key" && !r.order.some((x) => x.known) && !g;
+    const said = none ? noneWhy(r) : lone ? t(LONE) : g && routing === "order" ? t(GROUP_ORDER) : g && routing === "weight" ? t(GROUP_WEIGHT) : t(keys ? KEYS_SMART : m[1]);
+    const sk = keys ? "keys" : m === MODES[routing] ? routing : m === MODES[""] ? "" : null;
+    const short = !none && !lone && sk !== null && MODE_SAYS[sk];
+    setText(mode, short ? t(short) : said);
+    if (mode.title !== (short ? said : "")) mode.title = short ? said : "";
     holdMode();
   }
   // holdMode keeps the line under the head, live, as tall as the tallest
