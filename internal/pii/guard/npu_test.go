@@ -286,6 +286,8 @@ func TestNPUOpenUnderGC(t *testing.T) {
 	defer base.Close()
 	text := "联系人：张三，电话 13800138000，邮箱 zhangsan@example.com。"
 	want := base.Find(text)
+	// After Close the CPU reads the text. Its int8 scores can differ from the NPU float16 scores.
+	wantCPU := (&Model{tok: base.tok, net: base.net}).Find(text)
 	if len(want) == 0 {
 		t.Fatal("expected PII spans")
 	}
@@ -327,8 +329,8 @@ func TestNPUOpenUnderGC(t *testing.T) {
 			t.Fatalf("iter %d Find = %v, want %v", i, got, want)
 		}
 		m.Close()
-		if got := m.Find(text); !reflect.DeepEqual(got, want) { // on the CPU
-			t.Fatalf("iter %d Find after Close = %v, want %v", i, got, want)
+		if got := m.Find(text); !reflect.DeepEqual(got, wantCPU) {
+			t.Fatalf("iter %d Find after Close = %v, want %v", i, got, wantCPU)
 		}
 	}
 }

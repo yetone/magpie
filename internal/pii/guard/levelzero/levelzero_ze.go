@@ -493,7 +493,10 @@ func Compile(ir []byte) ([]byte, error) {
 	}
 	defer zeCall(drv.zeContextDestroy, hCtx)
 
-	flags := append([]byte(`--inputs_precisions="x:FP32 mask:FP32" --outputs_precisions="logits:FP32" --config PERFORMANCE_HINT="LATENCY"`), 0)
+	const inputs = `--inputs_precisions="x:FP32 mask:FP32" `
+	const outputs = `--outputs_precisions="logits:FP32" `
+	const config = `--config PERFORMANCE_HINT="LATENCY"`
+	flags := append([]byte(inputs+outputs+config), 0)
 	defer runtime.KeepAlive(ir)
 	defer runtime.KeepAlive(flags)
 	desc := zeGraphDesc{
@@ -505,7 +508,19 @@ func Compile(ir []byte) ([]byte, error) {
 	}
 	defer runtime.KeepAlive(&desc)
 	var hGraph uintptr
-	r := zeCall(drv.ddi.pfnCreate, hCtx, drv.hDevice, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&hGraph)))
+	create := func() uint32 {
+		return zeCall(drv.ddi.pfnCreate, hCtx, drv.hDevice, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&hGraph)))
+	}
+	r := create()
+	// Intel driver 32.0.100.2381 (compiler 5.3) needs explicit layouts.
+	// If the driver returned a graph, keep its build log and cleanup below.
+	if r == 0x78000004 && hGraph == 0 { // ZE_RESULT_ERROR_INVALID_ARGUMENT
+		layouts := append([]byte(inputs+`--inputs_layouts="x:CHW mask:NCHW" `+
+			outputs+`--outputs_layouts="logits:CHW" `+config), 0)
+		defer runtime.KeepAlive(layouts)
+		desc.pBuildFlags = &layouts[0]
+		r = create()
+	}
 	if r != 0 {
 		// pfnBuildLogGetString is in the table from 1.4 on; an older
 		// driver's table ends before it.

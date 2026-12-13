@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // A Level Zero driver made of Go callbacks (syscall.NewCallback), reached
@@ -37,6 +39,10 @@ type fakeZe struct {
 	running  map[uintptr]bool // queue: executing, not yet synchronized
 	faults   []string
 	destroys []string
+
+	compileResult uintptr
+	returnGraph   bool
+	builds        []string
 
 	allocs    int
 	failAlloc int           // the nth zeMemAllocHost fails (1-based), 0 none
@@ -276,6 +282,13 @@ func useFake(t *testing.T) *fakeZe {
 			if !f.use(ctx, "context", "pfnCreate") {
 				return 1
 			}
+			if d := at[zeGraphDesc](desc); d.format == zeGraphFormatNGraphLite {
+				f.builds = append(f.builds, windows.BytePtrToString(d.pBuildFlags))
+				if f.returnGraph {
+					*at[uintptr](out) = f.make("graph", ctx)
+				}
+				return f.compileResult
+			}
 			h := f.make("graph", ctx)
 			f.args[h] = map[uintptr]uintptr{}
 			*at[uintptr](out) = h
@@ -514,4 +527,41 @@ func TestCollectedModelsCallNoDriver(t *testing.T) {
 		t.Errorf("the garbage collector destroyed %d driver objects: %v", len(d), d)
 	}
 	f.check(t)
+}
+
+func TestCompileRetriesInvalidArgumentWithLayouts(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		result      uintptr
+		calls       int
+		returnGraph bool
+	}{
+		{"invalid argument", 0x78000004, 2, false},
+		{"invalid argument with graph", 0x78000004, 1, true},
+		{"device lost", 0x70000001, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := useFake(t)
+			f.compileResult = tc.result
+			f.returnGraph = tc.returnGraph
+			// Reject every attempt so a second rejection has to reach the CPU fallback.
+			if _, err := Compile([]byte("ir")); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%#x", tc.result)) {
+				t.Fatalf("Compile error = %v", err)
+			}
+			if len(f.builds) != tc.calls || strings.Contains(f.builds[0], "_layouts") {
+				t.Fatalf("builds = %q", f.builds)
+			}
+			if tc.calls == 2 {
+				for _, flag := range []string{`--inputs_layouts="x:CHW mask:NCHW"`, `--outputs_layouts="logits:CHW"`} {
+					if !strings.Contains(f.builds[1], flag) {
+						t.Errorf("missing %s in %q", flag, f.builds[1])
+					}
+				}
+			}
+			f.check(t)
+			if live := f.leftLive(); len(live) != 0 {
+				t.Errorf("still live: %v", live)
+			}
+		})
+	}
 }
