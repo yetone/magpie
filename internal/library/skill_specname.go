@@ -49,15 +49,22 @@ var specAgents = map[string]bool{
 // a skill by a name the spec doesn't take: what that folder is given is
 // one thing for both, or each sync would undo the other's.
 func specNamed(t *Target, sharers []string) bool {
-	if specAgents[t.Agent.ID] {
+	if specAgents[kindOf(t.Agent.ID)] {
 		return true
 	}
 	for _, id := range sharers {
-		if specAgents[id] {
+		if specAgents[kindOf(id)] {
 			return true
 		}
 	}
 	return false
+}
+
+// kindOf is the agent an id is, in a WSL distro too: a twin there takes
+// the names its kind does.
+func kindOf(id string) string {
+	k, _, _ := strings.Cut(id, "@wsl:")
+	return k
 }
 
 // specOK is whether the spec takes n as a skill's name.
@@ -170,10 +177,9 @@ func (l *Library) nameIn(t *Target, sharers []string, name string) string {
 // Gemini, Kimi Code, Qwen, Goose and Alma require a name but accept its
 // spelling, so a missing one takes the library's folder name (#9119).
 // Goose's shared folder is also read by Crush, which requires that match.
+// Each one's twin in a WSL distro does as it does.
 func (l *Library) nameFor(id, name string) string {
-	if strings.HasPrefix(id, "crush@") {
-		id = "crush"
-	}
+	id = kindOf(id)
 	if specAgents[id] {
 		return l.agentNames()[name]
 	}
