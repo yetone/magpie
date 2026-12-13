@@ -59,9 +59,12 @@ func TestSniffOnceReadsAsTwo(t *testing.T) {
 	}
 	for _, c := range cases {
 		once := 0
+		// one union for every event, as a reply's sniffer keeps one: what
+		// an event before read is not left in the next
+		un := new(sniffUnion)
 		for i, ev := range append(append([]string{}, c.events...), odd...) {
 			var o sniffOnce
-			ok := o.decode(c.proto, []byte(ev))
+			ok := o.decode(c.proto, []byte(ev), un)
 			var head sniffHead
 			herr := json.Unmarshal([]byte(ev), &head)
 			part := c.fresh()
@@ -94,7 +97,7 @@ func TestSniffOnceReadsAsTwo(t *testing.T) {
 // allocations an event, not one decode and one data buffer for each of
 // its reads, nor a new line buffer every few writes (about 3,000 for
 // this reply before the single decode, 886 before the buffer was kept,
-// 423 now).
+// 423 before the union was, 216 now).
 func TestSniffStreamAllocates(t *testing.T) {
 	stream := plainAnthropicStream(200)
 	var u Usage
@@ -110,10 +113,10 @@ func TestSniffStreamAllocates(t *testing.T) {
 	}
 	t.Logf("a reply of 206 events: %.0f allocations", allocs)
 	// -race allocates for itself and lets sync.Pool drop what is put back
-	// (586 there when this was written)
-	limit := 650.0
+	// (375 there when this was written)
+	limit := 350.0
 	if raceOn {
-		limit = 1000
+		limit = 650
 	}
 	if allocs > limit {
 		t.Fatalf("a reply of 206 events made %.0f allocations, want at most %.0f", allocs, limit)
@@ -161,6 +164,34 @@ func TestSniffChunksReadAsWhole(t *testing.T) {
 			}
 			if got, end := s.usage(), s.whole(); !reflect.DeepEqual(got, want) || end != wantEnd {
 				t.Fatalf("case %d in chunks of %d: usage %+v ended %v, read whole %+v ended %v", i, n, got, end, want, wantEnd)
+			}
+		}
+	}
+}
+
+// TestUpstreamStopKeptReadsAsNew: upstreamStopIn reading a stream's
+// events into the one stopFacts its sniffer keeps says of each what
+// upstreamStop says reading it alone.
+func TestUpstreamStopKeptReadsAsNew(t *testing.T) {
+	events := []string{
+		`{"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"length"}]}`,
+		`{"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+		`{"type":"message_delta","stop_reason":"max_tokens"}`,
+		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"stop_reason\""}}`,
+		`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
+		`{"type":"response.completed","response":{"status":"completed"}}`,
+		`{"type":"response.in_progress","response":{"status":"in_progress"}}`,
+		`{"type":"response.output_text.delta","delta":"x"}`,
+		`{"stop_reason":5}`,
+		`{"choices":[{"finish_reason":"stop"}]}`,
+		`{"choices":[]}`,
+	}
+	var v stopFacts
+	for i := range 2 {
+		for _, ev := range events {
+			if got, want := upstreamStopIn([]byte(ev), &v), upstreamStop([]byte(ev)); got != want {
+				t.Fatalf("round %d: kept %q, alone %q: %s", i, got, want, ev)
 			}
 		}
 	}

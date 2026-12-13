@@ -97,29 +97,39 @@ func upstreamOf(b []byte) string {
 // what the upstream said of it — a relay's "end_turn" after a few words,
 // or nothing at all (蓝猫 on Discord). "" when this one says none.
 func upstreamStop(b []byte) string {
+	var v stopFacts
+	return upstreamStopIn(b, &v)
+}
+
+// stopFacts is what upstreamStop reads of an event.
+type stopFacts struct {
+	Type       string `json:"type"`
+	StopReason string `json:"stop_reason"`
+	Delta      struct {
+		StopReason string `json:"stop_reason"`
+	} `json:"delta"`
+	Choices []struct {
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Response struct {
+		Status            string `json:"status"`
+		IncompleteDetails *struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+	} `json:"response"`
+}
+
+// upstreamStopIn is upstreamStop reading into v, which it zeroes first: a
+// stream's reader keeps one for its events.
+func upstreamStopIn(b []byte, v *stopFacts) string {
 	if !bodyHas(b, `stop_reason"`) && !bodyHas(b, `finish_reason"`) && !bodyHas(b, `"response.`) {
 		return ""
 	}
-	var v struct {
-		Type       string `json:"type"`
-		StopReason string `json:"stop_reason"`
-		Delta      struct {
-			StopReason string `json:"stop_reason"`
-		} `json:"delta"`
-		Choices []struct {
-			FinishReason string `json:"finish_reason"`
-		} `json:"choices"`
-		Response struct {
-			Status            string `json:"status"`
-			IncompleteDetails *struct {
-				Reason string `json:"reason"`
-			} `json:"incomplete_details"`
-		} `json:"response"`
-	}
+	*v = stopFacts{}
 	// a Chat chunk names its finish_reason, null till the last, and each
 	// Responses event's type starts "response.": decodeJSON steps over
 	// the text each carries
-	if decodeJSON(b, &v) != nil {
+	if decodeJSON(b, v) != nil {
 		return ""
 	}
 	switch {

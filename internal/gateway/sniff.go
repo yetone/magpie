@@ -23,7 +23,11 @@ type usageSniffer struct {
 	sse   bool
 	buf   []byte
 	data  []byte // SSE data lines of the event in progress
-	over  bool   // the JSON body outgrew the cap; give up on it
+	// where each event is decoded (sniffOnce.decode, upstreamStopIn),
+	// one for the reply rather than one on the heap an event
+	union sniffUnion
+	stop  stopFacts
+	over  bool // the JSON body outgrew the cap; give up on it
 	u     Usage
 	// end: how far data's lines may be one whole value (dataWhole)
 	end jsonEnd
@@ -241,7 +245,7 @@ func (s *usageSniffer) parse(b []byte) {
 	// protocol's part below read (sniffOnce); an event that one decode
 	// doesn't take whole is read in two, as before
 	var one sniffOnce
-	whole := s.sse && one.decode(s.proto, b)
+	whole := s.sse && one.decode(s.proto, b, &s.union)
 	t, ok := one.head, whole
 	if s.sse && !whole {
 		t, ok = sniffSlow[sniffHead](b)
@@ -288,7 +292,7 @@ func (s *usageSniffer) parse(b []byte) {
 	if up := upstreamOf(b); up != "" {
 		s.u.Upstream = up
 	}
-	if st := upstreamStop(b); st != "" {
+	if st := upstreamStopIn(b, &s.stop); st != "" {
 		s.u.Stop = st
 	}
 	if t := upstreamTier(b); t != "" {
@@ -469,61 +473,91 @@ type sniffMessage struct {
 	Usage *aUsage `json:"usage"`
 }
 
-// decode reads b once for proto, through decodeJSON: a text delta's
-// text is stepped over, not decoded, and no encoding/json state is made
-// for it. Each union below holds every key the head and the protocol's
-// part read, once, of the same type (fields flat: decodeJSON leaves an
-// embedded one to encoding/json); a key both read (an error, a type, a
-// Responses event's response) is one field given to both.
-func (o *sniffOnce) decode(proto provider.Protocol, b []byte) bool {
+// sniffUnion is where sniffOnce.decode reads an event: one union per
+// protocol, holding every key the head and the protocol's part read, once,
+// of the same type (fields flat: decodeJSON leaves an embedded one to
+// encoding/json); a key both read (an error, a type, a Responses event's
+// response) is one field given to both. A reply's sniffer keeps one and
+// zeroes the union before each event: a union of its own each event went
+// to the heap, its address given to decodeJSON.
+type sniffUnion struct {
+	gemini    sniffGeminiUnion
+	chat      sniffChatUnion
+	responses sniffResponsesUnion
+	messages  sniffMessagesUnion
+}
+
+type sniffGeminiUnion struct {
+	Type          string            `json:"type"`
+	Error         any               `json:"error"`
+	Response      sniffErr          `json:"response"`
+	ResponseID    string            `json:"responseId"`
+	ModelVersion  string            `json:"modelVersion"`
+	UsageMetadata *sniffGeminiUsage `json:"usageMetadata"`
+}
+
+type sniffChatUnion struct {
+	ID       string   `json:"id"`
+	Error    any      `json:"error"`
+	Model    string   `json:"model"`
+	Usage    *cUsage  `json:"usage"`
+	Type     string   `json:"type"`
+	Response sniffErr `json:"response"`
+}
+
+type sniffResponsesUnion struct {
+	ID        string          `json:"id"`
+	Type      string          `json:"type"`
+	Model     string          `json:"model"`
+	Usage     *rUsage         `json:"usage"`
+	Seq       *float64        `json:"sequence_number"`
+	Reasoning *replyReasoning `json:"reasoning"`
+	Error     any             `json:"error"`
+	Response  struct {
+		ID        string          `json:"id"`
+		Model     string          `json:"model"`
+		Created   float64         `json:"created_at"`
+		Usage     *rUsage         `json:"usage"`
+		Reasoning *replyReasoning `json:"reasoning"`
+		Error     any             `json:"error"`
+	} `json:"response"`
+}
+
+type sniffMessagesUnion struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Model    string       `json:"model"`
+	Usage    *aUsage      `json:"usage"`
+	Message  sniffMessage `json:"message"`
+	Error    any          `json:"error"`
+	Response sniffErr     `json:"response"`
+}
+
+// decode reads b once for proto into its union in un (sniffUnion),
+// through decodeJSON: a text delta's text is stepped over, not decoded,
+// and no encoding/json state is made for it.
+func (o *sniffOnce) decode(proto provider.Protocol, b []byte, un *sniffUnion) bool {
 	switch proto {
 	case provider.Gemini:
-		var u struct {
-			Type          string            `json:"type"`
-			Error         any               `json:"error"`
-			Response      sniffErr          `json:"response"`
-			ResponseID    string            `json:"responseId"`
-			ModelVersion  string            `json:"modelVersion"`
-			UsageMetadata *sniffGeminiUsage `json:"usageMetadata"`
-		}
-		if decodeJSON(b, &u) != nil {
+		u := &un.gemini
+		*u = sniffGeminiUnion{}
+		if decodeJSON(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
 		o.Gemini = sniffGemini{ResponseID: u.ResponseID, ModelVersion: u.ModelVersion, UsageMetadata: u.UsageMetadata}
 	case provider.Chat:
-		var u struct {
-			ID       string   `json:"id"`
-			Error    any      `json:"error"`
-			Model    string   `json:"model"`
-			Usage    *cUsage  `json:"usage"`
-			Type     string   `json:"type"`
-			Response sniffErr `json:"response"`
-		}
-		if decodeJSON(b, &u) != nil {
+		u := &un.chat
+		*u = sniffChatUnion{}
+		if decodeJSON(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
 		o.Chat = sniffChat{ID: u.ID, Error: u.Error, Model: u.Model, Usage: u.Usage}
 	case provider.Responses:
-		var u struct {
-			ID        string          `json:"id"`
-			Type      string          `json:"type"`
-			Model     string          `json:"model"`
-			Usage     *rUsage         `json:"usage"`
-			Seq       *float64        `json:"sequence_number"`
-			Reasoning *replyReasoning `json:"reasoning"`
-			Error     any             `json:"error"`
-			Response  struct {
-				ID        string          `json:"id"`
-				Model     string          `json:"model"`
-				Created   float64         `json:"created_at"`
-				Usage     *rUsage         `json:"usage"`
-				Reasoning *replyReasoning `json:"reasoning"`
-				Error     any             `json:"error"`
-			} `json:"response"`
-		}
-		if decodeJSON(b, &u) != nil {
+		u := &un.responses
+		*u = sniffResponsesUnion{}
+		if decodeJSON(b, u) != nil {
 			return false
 		}
 		r := u.Response
@@ -531,16 +565,9 @@ func (o *sniffOnce) decode(proto provider.Protocol, b []byte) bool {
 		o.Responses = sniffResponses{ID: u.ID, Type: u.Type, Model: u.Model, Usage: u.Usage, Seq: u.Seq, Reasoning: u.Reasoning,
 			Response: sniffResponse{ID: r.ID, Model: r.Model, Created: r.Created, Usage: r.Usage, Reasoning: r.Reasoning}}
 	default:
-		var u struct {
-			ID       string       `json:"id"`
-			Type     string       `json:"type"`
-			Model    string       `json:"model"`
-			Usage    *aUsage      `json:"usage"`
-			Message  sniffMessage `json:"message"`
-			Error    any          `json:"error"`
-			Response sniffErr     `json:"response"`
-		}
-		if decodeJSON(b, &u) != nil {
+		u := &un.messages
+		*u = sniffMessagesUnion{}
+		if decodeJSON(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
