@@ -837,6 +837,35 @@ switch that anyone with the file and the passphrase can use those accounts.
   nothing left to move. Imported on two computers, the two race as a copy
   would, which the done line warns of. A sync and an automatic backup
   never move.
+- **Kept on the server for one computer, when picked** (migken,
+  plugins#2476): Sync's Advanced has a tick under Sign-ins
+  (`Config.SignInsPark`, `sign-ins-park` in the CLI), this computer's
+  own choice and never in the setup text. With it, the sync's file
+  carries this computer's sign-ins of `Stay`'s kind (`provider.Parkable`:
+  rotating, not app-taken, not left out by `SignInsExcept`) in
+  `SignIns.Parked`, by computer id with its name and when the set last
+  changed, sent again whenever one renews ([`park.go`](../../internal/davsync/park.go),
+  [`signins_park.go`](../../internal/provider/signins_park.go)). Nothing
+  puts a parked set in by itself, since two computers holding one
+  refresh token race as a copy would. Another computer is offered it
+  (`View.Parked`, a line under the sync's status with **Take them
+  here…**, `magpie <kind> status`) and takes it only when asked
+  (`davsync.TakeParked`, `take-parked` on `/api/davsync`, `magpie <kind>
+  take <computer>`): in a sync, put in as `Moved` is, the set taken out of
+  the file and a `SignIns.Taken` record left with the taken sign-ins'
+  hashes. The computer they came from, at its next sync, lets go of each
+  still as taken (`provider.LetGoTaken`: `plugin.StartMove`, their tokens
+  on the moved list) and marks the record done; one renewed there since
+  stays, and the copy taken is spent. The taker keeps its record
+  (`state.Took`) and puts it back while not done, so an older magpie
+  syncing meanwhile, which drops both maps, doesn't lose it; a record goes
+  after 30 days (`TakenKept`). A computer that follows the server can't
+  take, as it writes nothing the other would read. What is left is the
+  window from the take to that next sync, which the confirmation names:
+  take only from a computer that is gone or no longer used
+  (`TestParkedSignInsTakenAndLetGo`, `TestParkedSignInRenewedSinceTakeStays`,
+  `TestParkedSignInsOnlyWhenChosen`, `sync-parked.test.cjs`). An automatic
+  backup and an export don't park.
 - **Taken from the vendor's app: never moved.** A sign-in that CodeArts'
   "Use the CodeArts Agent/Desktop on this machine" took from the vendor's
   app here (its access names `source` `codearts-agent-ide` or

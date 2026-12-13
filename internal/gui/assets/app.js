@@ -20401,8 +20401,9 @@ async function renderSync(v) {
   if (v.on) sub.classList.add("say");
   // usage not shared: its own red line (#1259)
   if (v.on && !v.error && v.usageError) sub.after(el("div", "sub bad wraps sync-usage-err", t("Couldn't share usage: {error}", { error: v.usageError })));
-  // what the sign-ins came to, said by syncfiles.js (syncSignIns)
-  if (v.on && (v.signIn?.length || v.signInsStay?.length)) modDraw("syncSignIns", () => import("./syncfiles.js"), () => syncSignIns(v, sub));
+  // what the sign-ins came to, said by syncfiles.js (syncSignIns); the
+  // view leaves each list out when empty
+  if (v.on && (v.signIn || v.signInsStay || v.parked)) modDraw("syncSignIns", () => import("./syncfiles.js"), () => syncSignIns(v, sub));
   if (v.on && v.error && v.serverFile?.replace) {
     row(t("Upload this computer's setup"), t("It replaces the file on the server. That file is kept in the sync folder first."),
       btn(t("Upload…"), () => syncFile("askUpload", v.serverFile)));

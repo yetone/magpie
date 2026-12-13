@@ -76,6 +76,14 @@ type SignIns struct {
 	// moved or not, and the computer they are put back on says how to sign
 	// in there instead (EKvan on Discord).
 	Local map[string]string `json:"local,omitempty"`
+	// Parked are the sign-ins of Stay's kind each computer that chose to
+	// keeps in a sync's file for itself, by its computer id, and Taken the
+	// sets another computer took, by the id of the one they came from
+	// (signins_park.go). Only a sync's file has them; nothing puts a
+	// parked set in by itself. Merging, Except and With leave both out:
+	// the sync carries them on its own.
+	Parked map[string]ParkedSignIns `json:"parked,omitempty"`
+	Taken  map[string]TakenSignIns  `json:"taken,omitempty"`
 }
 
 // SignInsResult says what putting sign-ins back did.

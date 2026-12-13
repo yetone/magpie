@@ -157,6 +157,14 @@ type Config struct {
 	// copy goes on as it was for the computers that sync them. None, as
 	// in a setup made before the choice, leaves none out.
 	SignInsExcept []string `json:"signInsExcept,omitempty"`
+	// SignInsPark keeps the sign-ins SignIns can't copy (a plugin whose
+	// refresh token rotates, Stay) in the file too, for this computer
+	// alone (provider.ParkedSignIns; migken, plugins#2476): none is put in
+	// on another computer by itself, and a set taken there on purpose
+	// (TakeParked) is let go here at the next sync. Off unless the user
+	// turns it on, and only with SignIns. The choice is this computer's:
+	// the setup text doesn't carry it.
+	SignInsPark bool `json:"signInsPark,omitempty"`
 	// AgentFiles is whether the agents' own settings go too: Claude Code's
 	// settings.json, Codex's config.toml and Pi's settings.json, key by
 	// key, without magpie's keys, the Library's or any secret
@@ -387,6 +395,18 @@ type state struct {
 	// server's file at the last sync as signed in here and not carried
 	// (SignIns.Kept): one gone from here since is taken out of the file.
 	SignInsKept []string `json:"signInsKept,omitempty"`
+	// Parked are the sets of sign-ins other computers keep in the
+	// server's file (provider.SignIns.Parked) as the last sync read them:
+	// names and times, never a token.
+	Parked []Parked `json:"parked,omitempty"`
+	// Took are the parked sets this computer took (TakeParked), by the id
+	// of the computer they came from: named in the server's file as taken
+	// until that computer says it let them go, or TakenKept passes.
+	Took map[string]provider.TakenSignIns `json:"took,omitempty"`
+	// take is the computer whose parked set the sync running now takes
+	// (TakeParked), and took what that came to.
+	take string
+	took *provider.SignInsResult
 	// Plugins is the plugins (by name) the last sync left both on the
 	// server and here: one gone from a side since was removed there, and
 	// goes from the other (pluginPlan). Nil when not known (never synced
@@ -815,6 +835,12 @@ type View struct {
 	// SignInsExcept are the subscriptions whose sign-ins stay out
 	// (Config.SignInsExcept)
 	SignInsExcept []string `json:"signInsExcept,omitempty"`
+	// SignInsPark is whether this computer keeps its sign-ins that work
+	// on one computer at a time in the file too (Config.SignInsPark)
+	SignInsPark bool `json:"signInsPark,omitempty"`
+	// Parked are the sets of such sign-ins other computers keep there,
+	// which this one can take (TakeParked)
+	Parked []Parked `json:"parked,omitempty"`
 	// AgentFiles is whether the agents' own settings go (Config.AgentFiles)
 	AgentFiles bool `json:"agentFiles,omitempty"`
 	// ProviderSettingsHere is whether the providers' settings stay on
@@ -922,11 +948,18 @@ func Status() View {
 			}
 		}
 		if c.SignIns {
-			v.SignInsStay = st.SignInsStay
+			v.SignInsStay, v.Parked = st.SignInsStay, st.Parked
+			// one a parked set offers is said there instead
+			for _, p := range st.Parked {
+				v.SignInsStay = slices.DeleteFunc(slices.Clone(v.SignInsStay), func(n string) bool { return slices.Contains(p.Subs, n) })
+			}
+			if len(v.SignInsStay) == 0 {
+				v.SignInsStay = nil
+			}
 		}
 	}
 	v.Usage, v.SignIns, v.SignInsExcept, v.ProviderSettingsHere = c.Usage, c.SignIns, c.SignInsExcept, c.ProviderSettingsHere
-	v.AgentFiles = c.AgentFiles
+	v.AgentFiles, v.SignInsPark = c.AgentFiles, c.SignIns && c.SignInsPark
 	if c.Agents {
 		v.Own = ownFields(st)
 	}
@@ -1089,8 +1122,18 @@ func SyncPreviewed(ctx context.Context, token string) error {
 }
 
 func syncNow(ctx context.Context, force bool, expect string) error {
+	_, err := syncRun(ctx, force, expect, "")
+	return err
+}
+
+// syncRun is syncNow taking the parked set of the computer take, when
+// one is named (TakeParked): what putting it in came to.
+func syncRun(ctx context.Context, force bool, expect, take string) (*provider.SignInsResult, error) {
 	if _, ok := Load(); !ok { // off: no lock taken, so none made
-		return nil
+		if take != "" {
+			return nil, errors.New("sync is off")
+		}
+		return nil, nil
 	}
 	// a sync has no time to end in (see stallAfter), a wait for another's
 	// does
@@ -1098,7 +1141,7 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 	unlock, err := lock(lctx)
 	lcancel()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
 	mu.Lock()
@@ -1107,7 +1150,10 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 	// or changed it, while this one waited
 	c, ok := Load()
 	if !ok {
-		return nil
+		if take != "" {
+			return nil, errors.New("sync is off")
+		}
+		return nil, nil
 	}
 	st := loadState()
 	if st.Key != stateKey(c) { // another folder or passphrase: start afresh
@@ -1117,16 +1163,18 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 		st.justRead = &read{}
 		p, err := preview(ctx, c, st)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if p.Token != expect {
-			return ErrPlanChanged
+			return nil, ErrPlanChanged
 		}
 	}
+	st.take = take
 	err = syncOnce(ctx, c, &st, nil)
 	if errors.Is(err, errChanged) { // another computer got in between: again, over its version
 		err = syncOnce(ctx, c, &st, nil)
 	}
+	took := st.took
 	st.Error, st.File = "", nil
 	var nb *notBackup
 	if errors.As(err, &nb) {
@@ -1140,7 +1188,7 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 		shareAgents(ctx, c, &st, force)
 	}
 	saveState(st)
-	return err
+	return took, err
 }
 
 // maxWait is the longest Run waits for a server that is limiting requests
@@ -1249,6 +1297,10 @@ func collect(c Config) (backup.Bundle, error) {
 		}
 		// the subscriptions left out here never go up
 		b.SignIns, _ = b.SignIns.Except(c.SignInsExcept)
+		// and the ones a copy can't carry, kept for this computer alone
+		if perr := withParked(c, &b); perr != nil {
+			return b, fmt.Errorf("the sign-ins couldn't be read: %w", perr)
+		}
 	}
 	if err == nil && c.AgentFiles {
 		backup.WithAgentFiles(&b)
@@ -1330,6 +1382,9 @@ func hashes(b backup.Bundle) map[string]string {
 		out["signins"] = h(signIns)
 		if len(b.SignIns.Stay) > 0 || len(b.SignIns.Local) > 0 {
 			out["signins"] = h([]any{signIns, b.SignIns.Stay, b.SignIns.Local})
+		}
+		if p := parkedHash(b.SignIns); p != nil { // as before them, without them
+			out["signins"] = h([]any{signIns, b.SignIns.Stay, b.SignIns.Local, p})
 		}
 	}
 	if b.Memory != nil { // as before it, without it
@@ -1910,7 +1965,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	if unchanged {
 		st.ended(ctx, d) // the server's file is the one last read whole
-		if maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) {
+		if maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) && st.take == "" {
 			if pv != nil && c.SignIns {
 				pv.SignInsStay = slices.Clone(st.SignInsStay)
 			}
@@ -1989,7 +2044,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.Proxies = c.syncs("providers")
 		st.Local = hashesOwn(local, afterW)
 		st.SignIns = nil
-		st.SignInsStay, st.SignInsKept = nil, nil
+		st.SignInsStay, st.SignInsKept, st.Parked = nil, nil, nil
 		if c.SignIns {
 			st.SignIns = local.SignIns.Hashes()
 			st.SignInsKept = local.SignIns.Kept()
@@ -2005,7 +2060,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		}
 		return nil
 	}
-	if sum(data) == st.Sum && maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) {
+	if sum(data) == st.Sum && maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) && st.take == "" {
 		st.ended(ctx, d)
 		st.Server = ver
 		remember(data)
@@ -2345,6 +2400,23 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			}
 		}
 	}
+	// the sign-ins kept in the file for one computer alone: carried
+	// beside the merge, which leaves them out; looked at whether or not
+	// sign-ins sync here, so a set taken from here is let go all the same
+	var parked []Parked
+	if remote.SignIns != nil || local.SignIns != nil || st.take != "" || len(st.Took) > 0 {
+		changedHere, err := park(c, st, local.SignIns, remote.SignIns, &merged)
+		if err != nil {
+			return fmt.Errorf("the sign-ins kept for one computer: %w", err)
+		}
+		if changedHere {
+			if local, err = collect(c); err != nil {
+				return err
+			}
+			parkOwn(c, local.SignIns, &merged)
+		}
+		parked = offers(c, merged.SignIns)
+	}
 	// memory, when it goes: merged memory by memory (memory.Combine),
 	// what the server has put in here, and both sides' going up
 	if c.memoryOn() && (local.Memory != nil || remote.Memory != nil) {
@@ -2401,7 +2473,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.Applied = &applied{At: time.Now(), Parts: bringIn, File: before, After: now}
 	}
 	st.SignIns = nil
-	st.SignInsStay, st.SignInsKept = nil, nil
+	st.SignInsStay, st.SignInsKept, st.Parked = nil, nil, parked
 	if c.SignIns {
 		st.SignIns = bothSides(shared, local.SignIns.Hashes())
 		st.SignInsStay = slices.Clone(signInsStay)
