@@ -291,6 +291,8 @@ func TestRenewedFrom(t *testing.T) {
 		{"full, its reset not known, then not", of(credits(100)), of(credits(5)), true},
 		{"its full window not read this time", of(five(100, h(1)), week(40, h(50))), of(week(41, h(50))), false},
 		{"a first reading, read alike", of(five(20, h(1))), of(five(25, h(1))), false},
+		{"still full, its reset read a second sooner", of(five(100, h(1))), of(five(100, h(1).Add(-time.Second))), false},
+		{"still full, its reset read a minute sooner", of(five(100, h(3))), of(five(100, h(3).Add(-time.Minute))), false},
 	} {
 		if got := c.now.renewedFrom(c.was, now, 98, now); got != c.renewed {
 			t.Errorf("%s: renewed %v", c.what, got)
@@ -339,6 +341,8 @@ func TestStartedAgain(t *testing.T) {
 		{"not full at the last reading", of(five(20, h(1))), of(five(3, h(6))), false},
 		{"a model's own pool too", of(week(40, h(50)), opus(100, h(50))), of(week(41, h(50)), opus(0, h(218))), true},
 		{"a model's pool, the same reset standing", of(week(40, h(50)), opus(100, h(50))), of(week(41, h(50)), opus(50, h(50))), false},
+		{"still full, its reset read a second later", of(five(100, h(1))), of(five(100, h(1).Add(time.Second))), false},
+		{"its reset read a minute later", of(five(100, h(3))), of(five(80, h(3).Add(time.Minute))), false},
 	} {
 		if got := c.now.startedAgain(c.was, now, 98, now); got != c.started {
 			t.Errorf("%s: started again %v", c.what, got)
