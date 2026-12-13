@@ -296,3 +296,80 @@ func TestSniffHoldsNoViewOfItsBuffer(t *testing.T) {
 		}
 	}
 }
+
+// TestSniffStreamsAllocateNothingAnEvent: reading a streamed reply's
+// usage allocates a few times a reply, not once an event, in each
+// protocol: an event's strings are read in place (sniffOnce.decode), a
+// Chat chunk's choices one at a time into one slot (chatTail.see) and a
+// Responses event's sequence_number from its bytes (seqOf). Each of the
+// three was an allocation in every event.
+func TestSniffStreamsAllocateNothingAnEvent(t *testing.T) {
+	const n = 400
+	var chat, resp strings.Builder
+	chat.WriteString("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n")
+	resp.WriteString("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"created_at\":1700000000,\"model\":\"gpt-5\",\"status\":\"in_progress\"}}\n\n")
+	for i := range n {
+		fmt.Fprintf(&chat, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"word%d \"},\"finish_reason\":null}]}\n\n", i)
+		fmt.Fprintf(&resp, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":%d,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"word%d \"}\n\n", i+1, i)
+	}
+	chat.WriteString("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"id\":\"chatcmpl-1\",\"model\":\"gpt-x\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":60}}\n\ndata: [DONE]\n\n")
+	fmt.Fprintf(&resp, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":%d,\"response\":{\"id\":\"resp_1\",\"model\":\"gpt-5\",\"status\":\"completed\",\"usage\":{\"input_tokens\":100,\"output_tokens\":60}}}\n\n", n+1)
+	cases := []struct {
+		proto  provider.Protocol
+		stream []byte
+	}{
+		{provider.Anthropic, plainAnthropicStream(n)},
+		{provider.Chat, []byte(chat.String())},
+		{provider.Responses, []byte(resp.String())},
+	}
+	for _, c := range cases {
+		var s *usageSniffer
+		allocs := testing.AllocsPerRun(10, func() {
+			s = newSniffer(c.proto, "text/event-stream")
+			for at := 0; at < len(c.stream); at += 512 {
+				s.write(c.stream[at:min(at+512, len(c.stream))])
+			}
+		})
+		if u := s.usage(); u.Output != 60 || u.ResponseID == "" || !s.whole() {
+			t.Fatalf("%v: usage %+v, ended %v", c.proto, u, s.whole())
+		}
+		if c.proto == provider.Responses && s.resp.next != n+2 {
+			t.Errorf("responses: next sequence_number %d, want %d", s.resp.next, n+2)
+		}
+		t.Logf("%v: a reply of %d events: %.0f allocations", c.proto, n+2, allocs)
+		if raceOn {
+			continue // -race allocates for itself
+		}
+		// 11 to 14 when this was written; one an event was 400 and more
+		if allocs > 40 {
+			t.Errorf("%v: a reply of %d events made %.0f allocations, want at most 40", c.proto, n+2, allocs)
+		}
+	}
+}
+
+// TestSeqOfReadsAsFloat: seqOf reads a sequence_number as decoding it
+// into a *float64 did, and calls none what that decode left nil or
+// failed on: the event is read now, and only its sequence_number is
+// none.
+func TestSeqOfReadsAsFloat(t *testing.T) {
+	for _, raw := range []string{`0`, `7`, `-3`, `12.9`, `1e3`, `1E2`, `-0`, `9007199254740993`, `1e400`, `null`, `"7"`, `true`, `{}`, `[1]`, ``} {
+		got, ok := seqOf(json.RawMessage(raw))
+		var f *float64
+		err := json.Unmarshal([]byte(raw), &f)
+		switch {
+		case err != nil || f == nil:
+			if ok {
+				t.Errorf("%q: read as %d, decoding it gave none (%v)", raw, got, err)
+			}
+		case !ok || got != int64(*f):
+			t.Errorf("%q: read as %d (%v), decoding it gave %d", raw, got, ok, int64(*f))
+		}
+	}
+	// an odd one costs the event nothing else: its usage is still read
+	s := newSniffer(provider.Responses, "text/event-stream")
+	s.write([]byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":\"7\",\"response\":{\"id\":\"resp_1\",\"usage\":{\"input_tokens\":5,\"output_tokens\":6}}}\n\n"))
+	if u := s.usage(); u.Output != 6 || s.resp.next != 0 {
+		t.Errorf("usage %+v, next %d", u, s.resp.next)
+	}
+}

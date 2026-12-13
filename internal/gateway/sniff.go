@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -357,8 +359,8 @@ func (s *usageSniffer) parse(b []byte) {
 				if v.Response.Created > 0 {
 					s.resp.created = int64(v.Response.Created)
 				}
-				if v.Seq != nil && int64(*v.Seq) >= s.resp.next {
-					s.resp.next = int64(*v.Seq) + 1
+				if n, ok := seqOf(v.Seq); ok && n >= s.resp.next {
+					s.resp.next = n + 1
 				}
 			}
 			s.saw(v.Response.Model)
@@ -445,8 +447,10 @@ type sniffResponses struct {
 	Model string  `json:"model"`
 	Usage *rUsage `json:"usage"`
 	// numbers read as float64: a vendor's odd one (a fractional
-	// created_at) must not cost the usage in the same event
-	Seq       *float64        `json:"sequence_number"`
+	// created_at) must not cost the usage in the same event. Seq is read
+	// when it is used (seqOf): as a *float64 it was an allocation in
+	// every event of every Responses stream
+	Seq       json.RawMessage `json:"sequence_number"`
 	Reasoning *replyReasoning `json:"reasoning"`
 	Response  sniffResponse   `json:"response"`
 }
@@ -510,7 +514,7 @@ type sniffResponsesUnion struct {
 	Type      string          `json:"type"`
 	Model     string          `json:"model"`
 	Usage     *rUsage         `json:"usage"`
-	Seq       *float64        `json:"sequence_number"`
+	Seq       json.RawMessage `json:"sequence_number"`
 	Reasoning *replyReasoning `json:"reasoning"`
 	Error     any             `json:"error"`
 	Response  struct {
@@ -607,6 +611,20 @@ func (s *usageSniffer) saw(model string) {
 	if model != "" {
 		s.served = kept(s.served, model)
 	}
+}
+
+// seqOf is a Responses event's sequence_number, read as encoding/json
+// reads a float64 and cut to an int64. One left out, null, not a number
+// or out of float64's range is none.
+func seqOf(raw json.RawMessage) (int64, bool) {
+	if len(raw) == 0 || raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(unsafe.String(&raw[0], len(raw)), 64)
+	if err != nil {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 // kept is v to hold past the event it was read from: sniffOnce.decode
