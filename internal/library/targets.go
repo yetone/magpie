@@ -57,7 +57,8 @@ type Target struct {
 	Note string
 	// Copy is an agent that gets a copy of each skill, made again when
 	// the library's changes, rather than a link: one in a WSL distro whose
-	// skills folder is on a Windows drive (wslStored), LiveAgent, and on
+	// skills folder is on a Windows drive (wslStored), LiveAgent, one that
+	// can't use a link (linkBlind: Antigravity, in WSL too), and on
 	// Windows one that skips a junction (skipsJunctions).
 	Copy bool
 	// Store, for an agent in a WSL distro, is magpie's folder there
@@ -248,7 +249,7 @@ func targetOf(a *agent.Agent) *Target {
 		t.Instructions = filepath.Join(d, "GEMINI.md")
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp_config.json"), Format: fmtAntigravity}
 		t.Skills = filepath.Join(d, "skills")
-		t.Copy = skipsJunctions(a.ID)
+		t.Copy = skipsLinks(a.ID)
 		t.SharedToo = since(agyVersion(a), agySharedSince[a.ID])
 	case "opencode", "deveco":
 		// DevEco Code is OpenCode's fork and reads as it does: AGENTS.md
@@ -1100,6 +1101,8 @@ func wslTargetOf(a *agent.Agent) *Target {
 		t.Instructions = filepath.Join(d, "GEMINI.md")
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp_config.json"), Format: fmtAntigravity}
 		t.Skills = filepath.Join(d, "skills")
+		// copies, not links to magpie's copy in the distro (linkBlind)
+		t.Copy = slices.Contains(linkBlind, "agy")
 	case "alma":
 		// as targetOf's, under the distro's home: an Alma there (its
 		// desktop app or alma-server, whichever folder keeps its data)
@@ -1484,18 +1487,46 @@ func skipsJunctions(id string) bool {
 	return linkOS == "windows" && slices.Contains(junctionBlind, id)
 }
 
-// projectLinkBlind are the agents that skip magpie's link in a project's
-// skills folder on every system, and list a folder there: agy 1.5.14 on
-// macOS lists a copied <project>/.agents/skills/<skill> and not the
-// symlink to the library's (#7506, jinpwng on X; agy --print /skills, with
-// a control repository listing none). The app reads skills through the
-// same customizations walk as agy (junctionBlind), so it is taken alike.
-var projectLinkBlind = []string{"agy", "antigravity"}
+// linkBlind are the agents that can't use a skill magpie gives them
+// through a link, on every system, and use a real folder in its place.
+// agy 1.5.14 on macOS lists a copied <project>/.agents/skills/<skill> and
+// not the symlink to the library's (#7506, jinpwng on X; agy --print
+// /skills, with a control repository listing none). agy 1.5.29 and 1.5.30
+// on macOS list a skill behind a symlink in ~/.gemini/config/skills, but
+// refuse a read_file of its SKILL.md through that link ("Matches hardcoded
+// system protection boundary rule", no prompt, no rule over it), the
+// router's and a skill's alike, wherever the link leads: ~/Documents too.
+// The same file asked for at its real path is read, and so is a real file
+// in ~/.gemini/config (#9867, kanshenmekanbiu on X; Linon419's table on
+// magpie 0.1.6343). The app reads skills through the same customizations
+// walk as agy, from the same folder (junctionBlind), so it is taken
+// alike.
+var linkBlind = []string{"agy", "antigravity"}
+
+// skipsLinks is whether the agent is given copies of its skills rather
+// than magpie's links, in its own folder and a project's, on this system:
+// one that can't use a link (linkBlind) or, on Windows, skips a junction
+// (skipsJunctions).
+func skipsLinks(id string) bool {
+	return skipsJunctions(id) || slices.Contains(linkBlind, id)
+}
 
 // projectCopies is whether the agent is given a copy in a project's
 // skills folder rather than magpie's link.
 func projectCopies(id string) bool {
-	return skipsJunctions(id) || slices.Contains(projectLinkBlind, id) || takesCopies(id)
+	return skipsLinks(id) || takesCopies(id)
+}
+
+// sharedCopies is whether magpie's entries in ~/.agents/skills are copies
+// rather than links: an agent that reads that folder (from agy 1.5.16 and
+// the app 2.36.0, agySharedSince) can't use a link there (linkBlind).
+// Every other reader of the folder takes a real folder as well, and the
+// agy that reads it is given no entry of its own beside it, which it
+// would list as a second skill by the name (#8390).
+func sharedCopies(all []*Target) bool {
+	return slices.ContainsFunc(all, func(t *Target) bool {
+		return !t.Gone && t.Agent.WSL == "" && t.readsSharedDir() && slices.Contains(linkBlind, baseID(t))
+	})
 }
 
 // takesCopies is whether the agent is given copies of its skills, in its

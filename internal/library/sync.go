@@ -972,6 +972,16 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 				}
 			}
 			av.CopyWhy, av.CopyWith = l.copyWhy(t, sharers)
+			// its folder is ~/.agents/skills, which an agent that can't
+			// use a link reads too: copies there (sharedCopies)
+			if av.CopyWhy == "" && !av.MustCopy && av.How != HowCopy && skillsAt[t] == realDir(sharedSkillsDir()) && sharedCopies(targets) {
+				for _, o := range targets {
+					if o != t && !o.Gone && o.Agent.WSL == "" && o.readsSharedDir() && slices.Contains(linkBlind, baseID(o)) {
+						av.CopyWith = append(av.CopyWith, o.Agent.Name)
+					}
+				}
+				av.CopyWhy = copyShared
+			}
 			av.AccountSkills = len(t.Desktop) > 0 && !slices.ContainsFunc(t.Desktop, desktopListsLocal)
 			if av.MustCopy || av.CopyWhy == copyShared {
 				av.How = HowCopy

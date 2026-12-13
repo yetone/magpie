@@ -822,7 +822,9 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 	// on X).
 	folder, shared, sharers, holders := skillsSharers(t, all)
 	isShared := folder == shared
-	cp := l.copies(t, sharers)
+	// ~/.agents/skills itself, read by an agent that can't use a link
+	// there (sharedCopies): its entries are copies, whoever's they are
+	cp := l.copies(t, sharers) || isShared && sharedCopies(all)
 	// an agent that reads ~/.agents/skills as well as its own folder finds
 	// a skill magpie put there for another (Kimi Code) already: a link in
 	// its own too would be the skill twice
@@ -843,8 +845,9 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			return false
 		}
 		// a link there is no skill to an agent that skips a junction
-		// (skipsJunctions): it gets its own copy
-		if skipsJunctions(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
+		// (skipsJunctions) or can't use a link (linkBlind): it gets its
+		// own copy
+		if skipsLinks(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
 			return false
 		}
 		// the library's skill is kept in the shared folder itself (brought
@@ -878,7 +881,7 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 		if l.nameIn(t, sharers, s.Name) != "" {
 			return false
 		}
-		if skipsJunctions(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
+		if skipsLinks(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
 			return false
 		}
 		if !ownToo && fromShared(s) {

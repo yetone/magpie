@@ -8,10 +8,12 @@ package library
 //
 // The skill's files stay in the library's folder and ~/.agents/skills
 // gets magpie's link to it, as it does for an agent whose folder it is
-// (Goose, Kimi Code, Cindy): an update, a check, an edit, a sync and
-// turning one off on this computer work as for any skill, and turning
-// the setting off takes out magpie's links there and nothing else. An
-// entry of the user's own by a skill's name is never written over.
+// (Goose, Kimi Code, Cindy), or a marked copy while an agent that can't
+// use a link reads the folder (sharedCopies): an update, a check, an
+// edit, a sync and turning one off on this computer work as for any
+// skill, and turning the setting off takes out magpie's entries there
+// and nothing else. An entry of the user's own by a skill's name is
+// never written over.
 //
 // It is this computer's setting: Collect never carries it.
 
@@ -73,12 +75,33 @@ func (l *Library) syncShared(all []*Target, res *Result) {
 			holders = append(holders, o)
 		}
 	}
+	// a reader of the folder that can't use a link there (agy): copies,
+	// made again when the library's skill changes, an edit made in one
+	// taken into the library first (takeEdits)
+	cp := sharedCopies(all)
 	for _, s := range l.Skills {
 		if !l.keepsShared(s) || sharedEntry(s.Name) != "" || slices.ContainsFunc(holders, func(o *Target) bool { return s.gives(o.Agent.ID) }) {
 			continue
 		}
 		p := filepath.Join(sharedSkillsDir(), s.Name)
 		if l.blocked(p) {
+			continue
+		}
+		if ours(p, s.Name) && cp {
+			again := linked(p)
+			if h := l.libHash(s.Name); !again && h != "" {
+				current, err := copyHolds(p, h, "", l.untouched[p])
+				if err != nil {
+					res.fail("agents", "skill:"+s.Name, err)
+					continue
+				}
+				again = !current
+			}
+			if again {
+				if err := copyIn(p, s.Name); err != nil {
+					res.fail("agents", "skill:"+s.Name, err)
+				}
+			}
 			continue
 		}
 		if ours(p, s.Name) {
@@ -116,7 +139,11 @@ func (l *Library) syncShared(all []*Target, res *Result) {
 			// it as a failure
 			continue
 		}
-		if err := link(p, s.Name); err != nil {
+		put := link
+		if cp {
+			put = copyIn
+		}
+		if err := put(p, s.Name); err != nil {
 			res.fail("agents", "skill:"+s.Name, err)
 		}
 	}

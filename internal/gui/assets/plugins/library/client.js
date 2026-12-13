@@ -11359,6 +11359,7 @@ magpie.plugin("library", (ctx) => {
     liveagent: "Only ever takes copies: LiveAgent refuses a linked skill",
     wsl: "Only ever takes copies: its skills folder is on a Windows drive, where WSL can't link",
     junction: "Only ever takes copies: on Windows it skips a linked skill",
+    links: "Only ever takes copies: it won't read a linked skill",
   };
   function howLine(a) {
     if (a.copyWhy === "shared") return t("Gets copies: it reads the same folder as {agents}, which gets copies", { agents: (a.copyWith || []).join(", ") });
