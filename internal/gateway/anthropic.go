@@ -431,6 +431,10 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 	// decoder fills lives on the heap, and declared in the loop it was
 	// one allocation for every message of every request
 	var s string
+	// a message's blocks, and each as the client sent it: declared once
+	// for the same reason, as each was an allocation for every message
+	var blocks []aBlock
+	var raws []json.RawMessage
 	for mi, m := range a.Messages {
 		msg := Message{Role: m.Role}
 		cards := 0 // the blocks of such cards in this message
@@ -461,11 +465,14 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 				msg.Parts = append(msg.Parts, Part{Kind: Text, Text: s})
 			}
 		} else {
-			var blocks []aBlock
+			blocks, raws = nil, nil
 			if err := decode(m.Content, &blocks); err != nil {
 				return nil, fmt.Errorf("invalid message content: %v", err)
 			}
-			var raws []json.RawMessage // each block as the client sent it
+			// a Part for each block, made once: appended one by one, a
+			// message of n blocks grew through log2(n) arrays of ~390-byte
+			// Parts
+			msg.Parts = make([]Part, 0, len(blocks))
 			for i, b := range blocks {
 				before := len(msg.Parts)
 				switch b.Type {
@@ -587,6 +594,9 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 						}
 					}
 				}
+			}
+			if len(msg.Parts) == 0 {
+				msg.Parts = nil // none, as before
 			}
 		}
 		if cards > 0 && len(msg.Parts) == 0 {
