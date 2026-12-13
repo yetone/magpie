@@ -1040,7 +1040,9 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-pool .nm { flex: 1 1 12em; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .rt-pool .nm .ic { width: 16px; height: 16px; }
 .rt-pool .nm b { font-weight: calc(600 + var(--ui-shift, 0)); }
-.rt-pool .nm span:last-child { font-size: 12px; color: var(--muted); }
+/* the count: a child of .nm, not a mono logo's .mask inside its .ic (chen on
+   Discord: Open Design's and Command Code's logos drawn muted) */
+.rt-pool .nm > span:last-child { font-size: 12px; color: var(--muted); }
 /* a label column and a control column, so Routing's and Stays' segments
    start at one edge whatever their labels' widths */
 .rt-pool .ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 6px 8px; min-width: 0; max-width: 100%; }

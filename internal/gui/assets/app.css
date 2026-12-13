@@ -244,6 +244,10 @@ code { font: var(--code-style, normal) var(--code-weight, 400) 11.5px var(--code
 .ic { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .ic img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ic .mask { width: 100%; height: 100%; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+/* a mono logo is its .ic's colour, whatever a page's rule for spans reaches
+   it (a list's `span:last-child` drew pools' logos muted, chen on Discord):
+   tint the .ic, never the mask. mono-icon-colour.test.cjs */
+.ic > .mask { color: inherit !important; }
 /* logos solid to their edges, a tile or a disc: drawn to the box's edges
    they read a size bigger than a line logo beside them, so they are drawn at
    the size Alma's and Cindy's tiles have of their own. icon-tile.test.cjs
