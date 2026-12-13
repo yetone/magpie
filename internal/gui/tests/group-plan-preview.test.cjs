@@ -32,12 +32,16 @@ const PLANS = {
   weight: { routing: "weight", rows: [{ ...SMALL, share: 0.75 }, { ...BIG, share: 0.25 }] },
   fit: { routing: "fit", depends: "fit", rows: [{ ...SMALL, window: 128000 }, { ...BIG, window: 1000000 }] },
   "": { routing: "", rows: [{ ...SMALL, known: true, used: 20, renews: [later(3)] }, { ...BIG, known: true, used: 70 }] },
+  // Outer holds Duo as a member (zysicyj on X): Duo's first channel rate
+  // limited, its next one first; each of Duo's rows names its channel
+  order: { routing: "order", rows: [{ ...SMALL, member: "group/duo" }, SMALL, { ...BIG, member: "group/duo", rest: { why: "rate", until: later(9) } }] },
 };
 
 function serve(lang, posts) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   const groups = () => ({ models, pools: [], deciders: [], found: true, links: {}, from: {},
-    groups: [{ id: "duo", name: "Duo", members, routing: "cheap", ready: true, memberInfo: members.map((id) => ({ id, ready: true })) }] });
+    groups: [{ id: "duo", name: "Duo", members, routing: "cheap", ready: true, memberInfo: members.map((id) => ({ id, ready: true })) },
+      { id: "outer", name: "Outer", members: ["group/duo", "b/small"], routing: "order", ready: true, memberInfo: [{ id: "group/duo", group: true, name: "Duo", ready: true }, { id: "b/small", ready: true }] }] });
   return async (r) => {
     const url = new URL(r.request().url());
     const json = (data, status = 200) => r.fulfill({ status, json: data });
@@ -160,6 +164,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // each pick asked once, each with the draft's routing
         assert.deepEqual(posts.map((g) => g.routing), ["cheap", "rotate", "weight", "fit", ""]);
+        assert.deepEqual(errors, []);
+      });
+
+      // a group in the group: each of its rows says which of its own
+      // channels it is, so the one resting reads as that one alone, not
+      // the whole group (zysicyj on X)
+      test(`${engine} ${lang} ${width}px: a group in the group names the channel each of its rows is`, async (t) => {
+        const errors = [], posts = [];
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        const page = await (await browser.newContext({ viewport: { width, height: 1400 } })).newPage();
+        t.after(async () => {
+          if (process.env.ARTIFACT_DIR) {
+            await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+            await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-plan-nested-${engine}-${lang}-${width}.png`), fullPage: true }).catch(() => {});
+          }
+          await browser.close();
+        });
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
+        await page.route("**/*", serve(lang, posts));
+        await page.goto("http://magpie.test/?view=groups");
+        // on its name: a provider named on the card opens the provider
+        await page.locator('.rt-group[data-id="outer"]').click({ position: { x: 40, y: 12 } });
+        const ed = page.locator('.rt-gedit[data-gslot="outer"]');
+        await settled(ed);
+        const say = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v || {}]);
+        const rows = ed.locator(".rt-gplan-list > li");
+        await rows.nth(2).waitFor();
+        await settled(ed.locator(".rt-gplan"));
+        assert.deepEqual(posts.map((g) => g.routing), ["order"]);
+        const rg = await say("routing group");
+        assert.deepEqual(await rows.locator(".mn").allTextContents(), [`${rg} · Duo · Beta · small`, "Beta · small", `${rg} · Duo · Alpha · big`]);
+        assert.deepEqual(await rows.evaluateAll((ls) => ls.map((l) => l.className.trim())), ["on", "", "off"]);
+        const [lead] = (await say("rate limited · back in {d}", { d: "\u0000" })).split("\u0000");
+        const fact = await rows.nth(2).locator("em").textContent();
+        assert.ok(fact.startsWith(lead) && fact.length > lead.length, fact);
+        await inside(width, ...(await rows.all()), ...(await rows.locator("em").all()));
         assert.deepEqual(errors, []);
       });
     }

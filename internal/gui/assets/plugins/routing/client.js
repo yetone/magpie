@@ -10458,7 +10458,14 @@ function routingPage(part) {
     li.dataset.k = (out ? "out:" : "") + (r.id || r.member + "|" + r.provider + "|" + (r.who || ""));
     // who serves it and its model; the account or key it goes out on
     const p = memberParts(g, r.member);
-    const name = el("span", "mn", (p.pv ? p.pv + " · " : "") + p.mn + (r.kind !== "provider" && r.who ? " · " + whoOnly(r) : ""));
+    // a group in the group: which of its own channels the row is, its
+    // provider and model, so one of them resting reads as that one and
+    // not the whole group (zysicyj on X: "路由组 · low" said resting while
+    // only its first channel was)
+    const inner = subOf(r.member) && r.provider ? " · " + (r.name || r.provider) + " · " + (modelOf(r.provider + "/" + r.model) ? modelName(modelOf(r.provider + "/" + r.model)) : r.model) : "";
+    const text = (p.pv ? p.pv + " · " : "") + p.mn + inner + (r.kind !== "provider" && r.who ? " · " + whoOnly(r) : "");
+    const name = el("span", "mn", text);
+    name.title = text;
     li.append(el("span", "dot"), memberIcon(r.member), name);
     // signed out (signedOut), what it has left isn't known: no bar
     const used = r.known && r.used >= 0 && !r.rest && !r.paused && !out && !signedOut(r) && ["", "pace", "pace-drain", "usage", "drain"].includes(routing);

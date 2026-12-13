@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
@@ -128,5 +129,63 @@ func TestGroupPlanCheapest(t *testing.T) {
 	}
 	if slices.ContainsFunc(got.Rows, func(r PlanRow) bool { return r.Price == nil }) {
 		t.Fatalf("a row without its price: %+v", got.Rows)
+	}
+}
+
+// A group used as a member of another (zysicyj on X: "路由组 · low")
+// rests only when all it can use rests: its first channel rate limited,
+// the request goes to its next channel, the preview shows that one first
+// and the resting one alone as resting, and by weight the group keeps
+// its share.
+func TestNestedGroupRestsOnlyWhenAllItsChannelsDo(t *testing.T) {
+	planTrio(t)
+	if err := provider.Save(provider.Provider{ID: "pd", Name: "PD", Key: "k-pd", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "low", Name: "low", Members: []string{"pa/m", "pb/m", "pc/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	restingUntil.Lock()
+	restingUntil.m["pa"] = time.Now().Add(9 * time.Hour)
+	restingUntil.note["pa"] = Rest{Why: failRate, Status: 429, Key: "pa"}
+	restingUntil.Unlock()
+	t.Cleanup(func() {
+		restingUntil.Lock()
+		delete(restingUntil.m, "pa")
+		delete(restingUntil.note, "pa")
+		restingUntil.Unlock()
+	})
+	s := &Server{}
+	for _, routing := range []string{provider.Ordered, provider.Weighted, provider.Rotate} {
+		g := provider.Group{ID: "outer-" + routing, Name: "Outer", Members: []string{"group/low", "pd/m"}, Routing: routing}
+		routes.Forget(provider.GroupPrefix + g.ID)
+		t.Cleanup(func() { routes.Forget(provider.GroupPrefix + g.ID) })
+		shown := PlanGroup(g)
+		cs, _ := s.planGroup(g, provider.MembersOf(g), provider.Chat)
+		var went []string
+		for _, c := range cs {
+			went = append(went, c.p.ID)
+		}
+		if routing == provider.Ordered && (len(went) == 0 || went[0] != "pb") {
+			t.Fatalf("%s: low's first channel resting, the request went %v; want its next, pb, first", routing, went)
+		}
+		if i := slices.Index(went, "pa"); i != len(went)-1 {
+			t.Fatalf("%s: the resting channel isn't last: %v", routing, went)
+		}
+		share := 0.0
+		for _, r := range shown.Rows {
+			if (r.Rest != nil) != (r.Provider == "pa") {
+				t.Fatalf("%s: %s rest %+v: only low's first channel rests", routing, r.Provider, r.Rest)
+			}
+			if r.Member == "group/low" {
+				share = max(share, r.Share)
+			}
+		}
+		if shown.Rows[0].Rest != nil || shown.Rows[0].Paused {
+			t.Fatalf("%s: the preview's first row can't take a request: %+v", routing, shown.Rows[0])
+		}
+		if routing == provider.Weighted && share != 0.5 {
+			t.Fatalf("weight: low's share %v with two of its three channels awake; want 0.5", share)
+		}
 	}
 }

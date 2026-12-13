@@ -385,7 +385,15 @@ awake members' weights; free first free or paid; speed first the first
 token's wait and tokens a second lately; cheapest the price a million
 tokens; until used up and pace-drain the one in use, then usage; free
 quota by expiry and free-then-cheapest when the free quota is lost;
-small context first each one's window; order and manual nothing.
+small context first each one's window; order and manual nothing. A row
+of a group in the group names the group, then which of its own channels
+the row is (provider and model, then the account or key): one of them
+resting reads as that channel alone, not the whole group (zysicyj on X).
+Routing rests per channel too: such a group is weighed by its first not
+resting (`firstAwake`), and only its resting channels go last
+(`restLast`), so it rests only when all it can use does
+(`TestNestedGroupRestsOnlyWhenAllItsChannelsDo`,
+`group-plan-preview.test.cjs`).
 
 `POST /api/groups/plan`
 ([`group_draft.go`](../../internal/gui/group_draft.go)) checks the draft
