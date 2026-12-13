@@ -8484,7 +8484,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// (OpenCode's, Cline's, Kilo's) and the user's own header put theirs
 	// on after
 	ua := agentUA(ctx, in)
-	req.Header.Set("User-Agent", userAgentFor(p, ua))
+	// Orca's Codex as the Codex TUI, when the user asked for it; another
+	// magpie is passed on Orca's own (passOnUA) and does as it is set
+	req.Header.Set("User-Agent", userAgentFor(p, orcaUAAsTUI(ua)))
 	if v := mistralAffinity(p, in, conv.Session); v != "" {
 		req.Header.Set(mistralAffinityHeader, v)
 	}
@@ -8619,7 +8621,11 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// "Codex Desktop" not magpie's codex_cli_rs, as a turn relayed to
 		// its own sign-in goes; signing keeps it unless a client is set
 		// in Settings (provider.keepCodexClient, AdamLin on Discord)
-		if o, ua := in.Get("originator"), in.Get("User-Agent"); provider.CodexOwnClient(o, ua) {
+		// Orca's Codex is the Codex TUI's when the user asked for it in
+		// Orca's row (orcaAsTUI), so its name is kept the same way
+		h := http.Header{"Originator": in.Values("originator"), "User-Agent": in.Values("User-Agent")}
+		orcaAsTUI(h)
+		if o, ua := h.Get("originator"), h.Get("User-Agent"); provider.CodexOwnClient(o, ua) {
 			req.Header.Set("originator", o)
 			req.Header.Set("User-Agent", ua)
 		}

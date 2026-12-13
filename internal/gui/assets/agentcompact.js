@@ -318,12 +318,14 @@ function settingRow(a, f) {
   who.append(el("div", "name", label));
   const hint = inLang(s.hints, s.hint);
   if (hint) who.append(el("div", "sub", hint));
-  who.title = t("Written in {file}: {keys}", { file: s.file, keys: s.path });
+  // one with no file is magpie's own (Orca's Codex as Codex TUI), which
+  // the gateway reads on the next request, the agent left running
+  if (s.file) who.title = t("Written in {file}: {keys}", { file: s.file, keys: s.path });
   row.append(who, val);
   const write = (v, back) => api("set", { agent: a.id, field: f.key, value: v }).then((ns) => {
     state = ns;
     f.value = v;
-    status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok");
+    status(s.file ? t("Takes effect when {agent} next starts", { agent: a.name }) : t("Saved"), "ok", s.file ? undefined : 1500);
   }, (err) => { status(t(err.message), "err"); back(); });
   const draw = () => {
     const cur = f.value || s.default;

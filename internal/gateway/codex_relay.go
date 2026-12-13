@@ -85,6 +85,7 @@ func CodexRelay() http.Handler {
 			return
 		}
 		copyHeaders(req.Header, r.Header)
+		orcaAsTUI(req.Header)
 		req.Header.Del("Accept-Encoding")
 		provider.CodexCompressed(req, body)
 		res, err := client.Do(req)

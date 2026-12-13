@@ -1248,6 +1248,11 @@ type Settings struct {
 	// CLI (originator codex_cli_rs), "desktop" the Codex app (originator
 	// "Codex Desktop"), each with the User-Agent that client sends.
 	CodexClient string `json:"codexClient,omitempty"`
+	// OrcaCodexAsTUI sends the Codex Orca runs under the name the Codex
+	// TUI gives itself (ALL on Discord): its originator orca_desktop, and
+	// the User-Agent's client name, go upstream as codex-tui. Off, they go
+	// as Orca's Codex sent them. Set in Orca's Agents row, under Advanced.
+	OrcaCodexAsTUI bool `json:"orcaCodexAsTUI,omitempty"`
 	// CodexOpen is what Codex opens in from its Agents row menu
 	// (Yink88564391 on X): "app" the Codex desktop app, "terminal" the CLI
 	// in a terminal. "" is the app where one is installed, else the

@@ -252,6 +252,7 @@ func (s *Server) alphaSearchAsked(w http.ResponseWriter, r *http.Request, body [
 				req.Header.Set("originator", o)
 			}
 			req.Header.Set("User-Agent", userAgentFor(on, r.Header.Get("User-Agent")))
+			orcaAsTUI(req.Header)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		// a nil body: the search is answered in JSON, not streamed
