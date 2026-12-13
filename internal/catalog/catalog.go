@@ -731,6 +731,10 @@ func loadGen() (map[string]mdProvider, int) {
 	if !loaded {
 		loaded = true
 		func() {
+			// models.dev's v2 models (v2models.go); the media models' prices
+			// are kept apart (media.go), whichever v1 is read, or none
+			v2 := readV2()
+			setMedia(v2)
 			// magpie's own copy, OpenCode's, then the one magpie ships
 			// with (bundled.go): a file that can't be read or parsed is
 			// passed over for the next, never read as no catalog
@@ -747,7 +751,7 @@ func loadGen() (map[string]mdProvider, int) {
 				if json.Unmarshal(b, &m) == nil && len(m) > 0 {
 					// and the embedding and decision models v1 leaves out, which
 					// models.dev's v2 lists and prices (v2models.go)
-					addV2(m, readV2())
+					addV2(m, v2)
 					shareCatalog(m)
 					mdev = m
 					votes, reasons := map[string]int{}, map[string]int{}

@@ -227,9 +227,10 @@ const (
 	rowCompaction      = 2048
 )
 
-// rowOwnCost marks a reported call that said what it cost (#1874): Cost is
-// that, which the block pricer keeps, and reading the row back gives
-// Record.OwnCost again.
+// rowOwnCost marks a call that has its own cost: a reported call that said
+// what it cost (#1874), or a media call the gateway costed by what it made
+// (tmr11235 on X). Cost is that, which the block pricer keeps, and reading
+// the row back gives Record.OwnCost again.
 const rowOwnCost = 256
 
 // rowCredits marks a call whose reply said what it cost in its plan's
@@ -672,10 +673,12 @@ func (c *rowChunk) row(i int) Row {
 	}
 	if r.Source == SourceReported {
 		r.Record.Source = SourceReported
-		if p.Flags&rowOwnCost != 0 {
-			own := p.Cost
-			r.OwnCost = &own
-		}
+	}
+	if p.Flags&rowOwnCost != 0 {
+		// a reported call's own cost, or a media call's the gateway
+		// costed by what it made (tmr11235 on X)
+		own := p.Cost
+		r.OwnCost = &own
 	}
 	r.Computer = c.Computer
 	if c.codexIdentities != nil {
@@ -3305,9 +3308,9 @@ func sessionRowPricer(cfg settings.Settings) func(Record, string) Row {
 			}
 			row.Swapped = s
 		}
-		if pr := price(r); pr != nil && r.Input+r.Output > 0 {
+		if pr := price(r); r.pricedBy(pr) {
 			row.Priced = true
-			row.Cost = r.CostAt(*pr)
+			row.Cost = r.costBy(pr)
 		}
 		row.Agent, row.Client = reportedAs(r.Agent)
 		return row

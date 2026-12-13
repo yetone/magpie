@@ -192,15 +192,7 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 	}
 	for _, id := range []string{"e1", "e2", "tts-1"} {
 		m := v2["x"].Models[id]
-		m.Cost = &struct {
-			Text *struct {
-				Input  *v2Part `json:"input"`
-				Output *v2Part `json:"output"`
-			} `json:"text"`
-		}{Text: &struct {
-			Input  *v2Part `json:"input"`
-			Output *v2Part `json:"output"`
-		}{Input: &v2Part{Price: in(0.1)}}}
+		m.Cost = &v2Cost{Text: &v2IO{Input: &v2Part{Price: in(0.1)}}}
 		v2["x"].Models[id] = m
 	}
 	addV2(all, v2)

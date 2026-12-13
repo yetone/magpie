@@ -397,10 +397,10 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		p.Shape = got.id
 		p.Flags = p.Flags&^(1|2|32) | got.flags
 		if p.Flags&rowOwnCost != 0 {
-			// a reported call that said what it cost costs that (#1874)
-			if p.Tokens[0]+p.Tokens[1] > 0 {
-				p.Flags |= 1
-			}
+			// a reported call that said what it cost costs that (#1874),
+			// and a media call the gateway costed by what it made, though
+			// it counted no tokens (tmr11235 on X)
+			p.Flags |= 1
 			continue
 		}
 		p.Cost = 0

@@ -1330,8 +1330,12 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	side.end(p, model, call.Status, err, Usage{})
+	var cost *float64 // by the seconds asked, at the resolution (tmr11235 on X)
+	if err == nil {
+		cost = mediaCost(p, model, start, filmUse(model, f))
+	}
 	appendUsage(r, usage.Record{RouteID: side.id(), Operation: "generate_content", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderAccount: accountOf(p),
-		Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header)})
+		Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header), OwnCost: cost})
 	if err != nil {
 		call.Error = err.Error()
 		s.record(call)

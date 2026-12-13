@@ -92,7 +92,7 @@ func sourceKey(src embed.FS, salt string) string {
 // and read back through: TestRequestDiskNamesTheCodeOfItsRows finds them
 // from its roots, and fails when one is missing or another isn't one.
 //
-//go:embed block_price.go catalog_asks.go client_agents.go codex_actors.go codex_identity.go gateway_alias.go ledger.go request_disk.go request_disk_map_other.go request_disk_map_unix.go request_page.go request_snapshot.go request_spill.go served.go session_provider.go usage.go
+//go:embed block_price.go catalog_asks.go client_agents.go codex_actors.go codex_identity.go gateway_alias.go ledger.go media_billing.go request_disk.go request_disk_map_other.go request_disk_map_unix.go request_page.go request_snapshot.go request_spill.go served.go session_provider.go usage.go
 var rowSource embed.FS
 
 // logSource is the files a log is read into blocks, kept and read back

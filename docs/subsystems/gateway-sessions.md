@@ -2191,8 +2191,9 @@ however old, so a client's history can be backfilled.
   without `served` says nothing of what answered, so it is never filled
   from `model`. `TestUsageIngestRequestedAndServed`.
 - **Pricing:** a record with `cost` keeps it (`Record.OwnCost`, the
-  `rowOwnCost` flag on a packed row). Without one it is priced at magpie's
-  own prices, like a gateway row.
+  `rowOwnCost` flag on a packed row), as a gateway media call's own cost
+  is (providers-accounts.md, "A media model's price"). Without one it is
+  priced at magpie's own prices, like a gateway row.
 - **Speed:** `first_text_ms` and `flow_ms` (#2637) mean what they do in
   `usage.jsonl` (`Record.FirstText`, `Record.Flow`), so a reported row's
   speed is `usage.DecodeOf`'s, as a gateway row's is, on the server

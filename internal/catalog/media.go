@@ -1,0 +1,273 @@
+package catalog
+
+// A model that draws, films, speaks or listens is priced by what it makes
+// or hears, not by the token alone: OpenAI's whisper-1 by the minute of
+// audio, tts-1 by the million characters read, xAI's grok-imagine-image by
+// the image and grok-imagine-video by the second, gpt-image-2 by its text
+// and image tokens. models.dev's v1 catalog has none of these prices (no
+// whisper-1, tts-1 or gpt-image at OpenAI; xAI's media models with none),
+// so those calls were counted at no cost at all (tmr11235 on X). Its v2
+// catalog prices each part of a call by its unit, and Sync keeps those
+// models beside the embedding and decision ones (v2models.go). They are
+// read into prices of their own here and never added to the lists of
+// models: the gateway serves them on their own routes.
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// v2MediaKinds are the kinds of model v2 prices by what they make or hear,
+// as its type names them: the gateway's images, videos, transcriptions
+// and speech.
+var v2MediaKinds = []string{"image", "video", "transcription", "speech"}
+
+// Units a part of a call is measured in (MediaUse): a million tokens is
+// a part named without one.
+const (
+	UnitToken     = ""
+	UnitImage     = "image"
+	UnitSecond    = "second"
+	UnitCharacter = "character"
+)
+
+// MediaPart names a part of a call as v2 prices it: the modality, its
+// direction and the unit, "image.output:image" or "text.input" (tokens).
+func MediaPart(modality, dir, unit string) string {
+	k := modality + "." + dir
+	if unit != "" {
+		k += ":" + unit
+	}
+	return k
+}
+
+// MediaUse is what a call made or heard, by part (MediaPart): its images,
+// seconds, characters or tokens, each as counted; and the resolution it
+// was asked at, for a price that differs by it. A part the gateway
+// couldn't count is left out, and a price that needs it is unknown.
+type MediaUse struct {
+	Of         map[string]float64
+	Resolution string
+}
+
+// Set counts n of a part.
+func (u *MediaUse) Set(part string, n float64) {
+	if u.Of == nil {
+		u.Of = map[string]float64{}
+	}
+	u.Of[part] = n
+}
+
+// MediaPrice is a media model's price, part by part.
+type MediaPrice struct {
+	parts []mediaPart
+}
+
+type mediaPart struct {
+	key   string  // MediaPart
+	price float64 // USD a unit; a million of them for tokens and characters
+	// the price at a resolution, by its name in lower case ("720p", "2k")
+	byRes map[string]float64
+}
+
+// perUnit is how many of a unit a part's price is given for.
+func perUnit(key string) float64 {
+	if !strings.Contains(key, ":") || strings.HasSuffix(key, ":"+UnitCharacter) {
+		return 1e6
+	}
+	return 1
+}
+
+// Cost is what a call costs: each part it is priced by at what it used.
+// False when a part with a price wasn't counted, or is measured in a unit
+// the gateway never counts (a megapixel), so the call is told unpriced
+// rather than costed at less than it was. A part priced at nothing is
+// free whatever was used.
+func (p MediaPrice) Cost(use MediaUse) (float64, bool) {
+	if len(p.parts) == 0 {
+		return 0, false
+	}
+	res := strings.ToLower(strings.TrimSpace(use.Resolution))
+	total := 0.0
+	for _, x := range p.parts {
+		price := x.price
+		if r, ok := x.byRes[res]; ok && res != "" {
+			price = r
+		}
+		n, counted := use.Of[x.key]
+		if !counted {
+			if price == 0 && len(x.byRes) == 0 {
+				continue
+			}
+			return 0, false
+		}
+		total += n * price / perUnit(x.key)
+	}
+	return total, true
+}
+
+// mediaPriceOf is a v2 media model's price, false when it has none: no
+// cost at all, or a part without a price.
+func mediaPriceOf(m v2Model) (MediaPrice, bool) {
+	if m.Cost == nil || len(m.Cost.all) == 0 {
+		return MediaPrice{}, false
+	}
+	var p MediaPrice
+	for modality, io := range m.Cost.all {
+		for dir, part := range map[string]*v2Part{"input": io.Input, "output": io.Output} {
+			if part == nil {
+				continue
+			}
+			if part.Price == nil || *part.Price < 0 {
+				return MediaPrice{}, false
+			}
+			unit, scale := part.Unit, 1.0
+			if unit == "minute" {
+				unit, scale = UnitSecond, 1.0/60
+			}
+			x := mediaPart{key: MediaPart(modality, dir, unit), price: *part.Price * scale}
+			for _, o := range part.Overrides {
+				if r, ok := o.resolution(); ok && o.Price != nil && *o.Price >= 0 {
+					if x.byRes == nil {
+						x.byRes = map[string]float64{}
+					}
+					x.byRes[r] = *o.Price * scale
+				}
+			}
+			p.parts = append(p.parts, x)
+		}
+	}
+	return p, true
+}
+
+// resolution is the resolution an override holds at, when that is all it
+// is about.
+func (o v2Override) resolution() (string, bool) {
+	raw, ok := o.When["resolution"]
+	if !ok || len(o.When) != 1 {
+		return "", false
+	}
+	var c struct {
+		Equals string `json:"equals"`
+	}
+	if json.Unmarshal(raw, &c) != nil || c.Equals == "" {
+		return "", false
+	}
+	return strings.ToLower(c.Equals), true
+}
+
+// mediaIndex is the media models' prices by provider and id, and the
+// maker's own id of each (canonical_id, "openai/whisper-large-v3"), by the
+// id hosts list it under.
+type mediaIndex struct {
+	prices map[string]map[string]MediaPrice
+	makers map[string]string // a bare id in lower case → maker/model
+}
+
+var (
+	mediaMu sync.Mutex
+	media   mediaIndex
+)
+
+// setMedia keeps v2's media models' prices: called as the catalog loads.
+func setMedia(v2 map[string]v2Provider) {
+	idx := mediaIndex{prices: map[string]map[string]MediaPrice{}, makers: map[string]string{}}
+	for pid, p := range v2 {
+		for id, m := range p.Models {
+			if !isMediaKind(m.Type) {
+				continue
+			}
+			if c := strings.TrimSpace(m.Canonical); strings.Contains(c, "/") {
+				if _, ok := idx.makers[strings.ToLower(bareID(id))]; !ok {
+					idx.makers[strings.ToLower(bareID(id))] = c
+				}
+			}
+			pr, ok := mediaPriceOf(m)
+			if !ok {
+				continue
+			}
+			if idx.prices[pid] == nil {
+				idx.prices[pid] = map[string]MediaPrice{}
+			}
+			idx.prices[pid][id] = pr
+		}
+	}
+	mediaMu.Lock()
+	media = idx
+	mediaMu.Unlock()
+}
+
+func isMediaKind(t string) bool {
+	for _, k := range v2MediaKinds {
+		if t == k {
+			return true
+		}
+	}
+	return false
+}
+
+// MediaPricedBy is the price of a media model (an image, video, speech
+// or transcription one) at the first of providers (models.dev ids) that
+// prices it, by its own id, then its id without a path or case; else its
+// maker's own price (the provider canonical_id names: Groq's
+// whisper-large-v3 is OpenAI's). False when none prices it.
+func MediaPricedBy(providers []string, id string) (MediaPrice, bool) {
+	loadGen()
+	mediaMu.Lock()
+	idx := media
+	mediaMu.Unlock()
+	if pr, ok := idx.at(providers, id); ok {
+		return pr, true
+	}
+	c := idx.makers[strings.ToLower(bareID(id))]
+	if maker, model, ok := strings.Cut(c, "/"); ok {
+		return idx.at([]string{maker}, model)
+	}
+	return MediaPrice{}, false
+}
+
+func (idx mediaIndex) at(providers []string, id string) (MediaPrice, bool) {
+	for _, pid := range providers {
+		if pr, ok := idx.prices[pid][id]; ok {
+			return pr, true
+		}
+	}
+	b := strings.ToLower(bareID(id))
+	for _, pid := range providers {
+		for mid, pr := range idx.prices[pid] {
+			if strings.ToLower(bareID(mid)) == b {
+				return pr, true
+			}
+		}
+	}
+	return MediaPrice{}, false
+}
+
+// v2Media is whether the v2 file kept has the media models, so a file
+// kept before magpie read them is fetched again at once (v2Missing). It
+// is read once a change of the file.
+var v2Media struct {
+	sync.Mutex
+	mod  time.Time
+	size int64
+	has  bool
+}
+
+func v2HasMedia(st os.FileInfo) bool {
+	v2Media.Lock()
+	defer v2Media.Unlock()
+	if st.ModTime().Equal(v2Media.mod) && st.Size() == v2Media.size {
+		return v2Media.has
+	}
+	b, err := os.ReadFile(V2Path())
+	if err != nil {
+		return true // unknown: the next day's Sync fetches it
+	}
+	v2Media.mod, v2Media.size = st.ModTime(), st.Size()
+	v2Media.has = bytes.Contains(b, []byte(`"type":"transcription"`)) || bytes.Contains(b, []byte(`"type": "transcription"`))
+	return v2Media.has
+}

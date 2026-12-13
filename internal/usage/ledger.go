@@ -497,8 +497,8 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 		if !f.keepsRow(&row) {
 			return
 		}
-		if pr != nil && r.Input+r.Output > 0 {
-			row.Cost, row.Priced = r.CostAt(*pr), true
+		if r.pricedBy(pr) {
+			row.Cost, row.Priced = r.costBy(pr), true
 		}
 		row.Agent, row.Client = reportedAs(r.Agent)
 		if !r.IsRejected() {
@@ -1039,7 +1039,7 @@ func (t *Totals) addRow(r Row) {
 	switch {
 	case r.Priced:
 		t.Cost += r.Cost
-	case r.Input+r.Output > 0:
+	case r.billable():
 		t.Unpriced++
 	}
 }
