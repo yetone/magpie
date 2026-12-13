@@ -427,6 +427,10 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 	// the cards magpie showed, sent back as the client's own calls
 	// (ownCardCall): nothing, as the cards are, with their results
 	var cardsGone map[string]bool
+	// a message's text, decoded into: declared once, as a string a
+	// decoder fills lives on the heap, and declared in the loop it was
+	// one allocation for every message of every request
+	var s string
 	for mi, m := range a.Messages {
 		msg := Message{Role: m.Role}
 		cards := 0 // the blocks of such cards in this message
@@ -434,7 +438,7 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 			r.Messages = append(r.Messages, msg)
 			continue
 		}
-		var s string
+		s = ""
 		trimmed := trimJSON(m.Content)
 		if facts && len(trimmed) > 0 && trimmed[0] == '"' {
 			if sv, ok := factStringView(trimmed); ok {

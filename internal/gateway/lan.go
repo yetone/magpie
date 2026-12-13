@@ -1002,7 +1002,7 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 	r = keepCodexListAuth(r, ok)
 	r.Header = r.Header.Clone()
 	r.Header.Set("Authorization", "Bearer "+Token)
-	for _, h := range []string{"x-api-key", "x-goog-api-key"} {
+	for _, h := range []string{"X-Api-Key", "X-Goog-Api-Key"} {
 		if r.Header.Get(h) != "" {
 			r.Header.Set(h, Token)
 		}
@@ -1101,7 +1101,7 @@ func callerKeys(r *http.Request) []string {
 		a = ""
 	}
 	add(a)
-	for _, h := range []string{"x-api-key", "x-goog-api-key"} {
+	for _, h := range []string{"X-Api-Key", "X-Goog-Api-Key"} {
 		add(r.Header.Get(h))
 	}
 	add(r.URL.Query().Get("key"))

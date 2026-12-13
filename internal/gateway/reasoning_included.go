@@ -267,7 +267,7 @@ func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol,
 // (responses_session_id), so a spawned thread on another model is told
 // apart. Else the session, for a client that sends neither.
 func codexThreadOf(h http.Header) string {
-	for _, k := range []string{"thread-id", "x-client-request-id"} {
+	for _, k := range []string{"Thread-Id", "X-Client-Request-Id"} {
 		if v := strings.TrimSpace(h.Get(k)); v != "" {
 			return v[:min(len(v), 128)]
 		}
