@@ -90,6 +90,12 @@ func lookCSS(s settings.Settings) string {
 	if s.Wallpaper != 0 {
 		if fi, err := os.Stat(settings.WallpaperPath()); err == nil && fi.Mode().IsRegular() {
 			b.WriteString(wallCSS(s))
+			// the text inked again for the picture's own ends (wallink.go)
+			if tone, ok := wallToneFile(settings.WallpaperPath(), s.Wallpaper); ok {
+				if ink := wallInkCSS(s, tone); ink != "" {
+					b.WriteString(wallSupports + ink + "}\n")
+				}
+			}
 		}
 	}
 	// Increase contrast comes after the accent, in rules of the same
