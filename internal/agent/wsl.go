@@ -2612,7 +2612,7 @@ var wslViaCandidates = func() []string {
 
 // wslViaListening waits until the gateway listens at ip, as told from here
 // (a connection from Windows itself is let in there); the gateway in
-// another process looks for new vias every 10s. A var for the tests.
+// another process looks for new vias every 3s. A var for the tests.
 var wslViaListening = func(ip string) bool {
 	addr := net.JoinHostPort(ip, gateway.Port())
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
@@ -2673,7 +2673,7 @@ func wslFindVia(d distro, shut string) bool {
 	if shut == url(d.Gateway) && wslNetListening(d.Gateway) {
 		// the WSL network's address, found shut, may have been asked
 		// before the gateway listened there: WSL's adapter comes and goes
-		// with its VM, and the gateway looks for it every 10s
+		// with its VM, and the gateway looks for it every 3s
 		// (gateway.serveWSL). It is asked again once the gateway answers
 		// there from Windows, and kept when it answers: a via is only for
 		// a distro that can't reach it. Once taken, a via is let go only

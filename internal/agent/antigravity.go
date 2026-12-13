@@ -142,6 +142,9 @@ type agyFile struct {
 	// ready makes gw answer before the file names it (a distro's relay),
 	// tried again at once for a pick; nil: nothing to do
 	ready func(pick bool)
+	// unready takes away what ready left in place, as the file leaves
+	// magpie (the relay's start in a distro); nil: nothing to do
+	unready func()
 }
 
 func newAgyFile(path string) agyFile {
@@ -166,6 +169,16 @@ func newAgyFileAt(at place, path string) agyFile {
 		f.ready = func(pick bool) {
 			if dd.live() { // a stopped distro isn't started for it
 				antigravityRelay(dd, pick)
+			}
+		}
+		f.unready = func() { antigravityUnhook(dd) }
+	} else if d != nil {
+		// one moved to mirrored networking reaches the gateway at
+		// 127.0.0.1 itself: the relay's start left there under NAT goes
+		dd := *d
+		f.ready = func(bool) {
+			if dd.live() {
+				antigravityUnhook(dd)
 			}
 		}
 	}
@@ -286,6 +299,9 @@ func (f agyFile) connect(ref string) error {
 // leave takes the file off magpie onto v, a model of the user's own, or
 // what they had (""); a file not there is made for v only when always
 func (f agyFile) leave(v string, always bool) error {
+	if f.unready != nil {
+		f.unready()
+	}
 	if f.wired() {
 		// back to what the user had
 		if err := f.putRaw("gateway", unstash(f.stashGateway)); err != nil {
@@ -577,6 +593,22 @@ func init() {
 		home, _ := homes()
 		for _, p := range antigravityFiles(home) {
 			if f := newAgyFile(p); f.wired() {
+				return antigravityBase(f.model())
+			}
+		}
+		return ""
+	}
+	// and in WSL mode, the start model of a running distro's server:
+	// a stopped distro is never woken by a read here
+	gateway.AntigravityStartWSL = func() string {
+		if !wslLooks() {
+			return ""
+		}
+		for _, d := range wslKnown() {
+			if d.Home == "" || !d.live() {
+				continue
+			}
+			if f := newAgyFile(d.local(d.Home + "/.gemini/config/config.json")); f.wired() {
 				return antigravityBase(f.model())
 			}
 		}

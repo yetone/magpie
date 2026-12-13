@@ -1,8 +1,11 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
@@ -335,6 +338,81 @@ func TestAntigravityStartModelKeepsItsLevels(t *testing.T) {
 				t.Errorf("AntigravityMenuModels() = %d with %d models listed", n, len(bases))
 			}
 		})
+	}
+}
+
+// CyberCaius on Discord: in the app's WSL mode most models had no level
+// to pick. Its language server there reads the distro's config.json, so
+// the model it starts on is read there too (AntigravityStartWSL): for a
+// catalog asked from WSL first, and for one asked from this computer (a
+// mirrored distro's) when no file of this computer's is wired. Read from
+// Windows' files alone, it got its levels only when it came early.
+func TestAntigravityStartInWSLKeepsItsLevels(t *testing.T) {
+	t.Cleanup(provider.AntigravityBuiltinForTest())
+	setup(t, provider.Anthropic, &fake{})
+	t.Setenv("MAGPIE_ADDR", "")
+	fakeWSLNet(t, "172.17.32.1/20")
+	var ids []string
+	var models []catalog.Model
+	for i := range 40 {
+		id, efforts := fmt.Sprintf("m%02d", i), []string{"low", "medium", "high"}
+		if i == 36 {
+			id = "gemini-4-neon"
+		}
+		ids = append(ids, id)
+		models = append(models, catalog.Model{ID: id, Efforts: efforts})
+	}
+	if err := provider.Save(provider.Provider{ID: "cpa", Name: "cpa", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: ids}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("cpa", "http://127.0.0.1:1/v1", models); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "cpa/gemini-4-neon"
+	wasHere, wasWSL := AntigravityStart, AntigravityStartWSL
+	t.Cleanup(func() { AntigravityStart, AntigravityStartWSL = wasHere, wasWSL })
+	listed := func(here, wsl string, fromWSL bool) []string {
+		t.Helper()
+		AntigravityStart = func() string { return here }
+		AntigravityStartWSL = func() string { return wsl }
+		req := httptest.NewRequest("GET", "/v1/models?format="+AntigravityFormat, nil)
+		req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+		if fromWSL {
+			req = httptest.NewRequest("GET", "http://172.17.32.1:3425/v1/models?format="+AntigravityFormat, nil)
+			req.RemoteAddr = "172.17.40.2:50000"
+			req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("172.17.32.1"), Port: 3425}))
+			req.Header.Set("Authorization", "Bearer "+WSLKey()+"-antigravity")
+		}
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		var got struct {
+			List []struct{ ModelID string } `json:"list"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.List) == 0 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		var ids []string
+		for _, m := range got.List {
+			ids = append(ids, m.ModelID)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		name, here, wsl string
+		fromWSL         bool
+		want            string
+	}{
+		{"asked from WSL", "cpa/m00", ref, true, ref},
+		{"asked from WSL, no distro wired", "cpa/m00", "", true, "cpa/m00"},
+		{"asked here, nothing here wired", "", ref, false, ref},
+		{"asked here", "cpa/m00", ref, false, "cpa/m00"},
+	} {
+		got := listed(c.here, c.wsl, c.fromWSL)
+		for _, l := range []string{"low", "medium", "high"} {
+			if !slices.Contains(got, c.want+":"+l) {
+				t.Errorf("%s: %s:%s not listed: %v", c.name, c.want, l, got)
+			}
+		}
 	}
 }
 

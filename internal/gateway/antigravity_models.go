@@ -48,7 +48,7 @@ func antigravityModels(w http.ResponseWriter, r *http.Request) {
 func antigravityList(r *http.Request) []map[string]any {
 	shown := catalogFor(r)
 	labels := provider.LabelsFor(agentOf(r), shown)
-	start := antigravityStartNow()
+	start := antigravityStartFor(r)
 	list := make([]map[string]any, 0, AntigravityMenuMax)
 	for _, p := range antigravityFit(shown, start) {
 		e := shown[p.i]
@@ -66,6 +66,15 @@ func antigravityList(r *http.Request) []map[string]any {
 // (its models.defaultModelId, without the level), "" for none of
 // magpie's: the agent package reads it from the app's file.
 var AntigravityStart func() string
+
+// AntigravityStartWSL is AntigravityStart for the app in WSL mode: the
+// model the config.json of a running distro's language server is set to
+// start on. Read for a catalog asked from WSL, and for one asked from
+// this computer when no file of this computer's says (a mirrored
+// distro's server calls 127.0.0.1): the start model read from Windows'
+// files alone got no levels in WSL mode unless it came early in the list
+// (CyberCaius on Discord).
+var AntigravityStartWSL func() string
 
 // AntigravityMenuMax is how many of a gateway's models Antigravity's app
 // takes: its language server (2.30.0 on Windows, 2.30 and 2.35.1 on
@@ -159,6 +168,28 @@ func antigravityStartNow() string {
 		return ""
 	}
 	return AntigravityStart()
+}
+
+// antigravityStartFor is the model the app that asks r is set to start
+// on: a WSL distro's for a request from WSL, else this computer's, else
+// a running distro's.
+func antigravityStartFor(r *http.Request) string {
+	wsl := func() string {
+		if AntigravityStartWSL == nil {
+			return ""
+		}
+		return AntigravityStartWSL()
+	}
+	if fromWSL(r) {
+		if s := wsl(); s != "" {
+			return s
+		}
+		return antigravityStartNow()
+	}
+	if s := antigravityStartNow(); s != "" {
+		return s
+	}
+	return wsl()
 }
 
 // antigravityPick is a model the app's catalog lists, shown[i], and the
