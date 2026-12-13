@@ -4507,22 +4507,35 @@ only to the members that take one, else those nothing is known of, else a
 A sound (`isAudio`: a `File` part of `audio/*`, Gemini's `inlineData`,
 Chat's `input_audio`, or Codex's `input_audio` with a data: URL in
 `audio_url`, in a message or a tool's output: `audioPart`, gpt666666 on X,
-`TestCodexAudioRead`; a `file_id` alone is OpenAI's and is left out) goes to a plugin's Messages model as an `audio`
-block, the video block's shape under its own type, only when the plugin's
-model is one its source says takes `audio` (`takesAudio`; `Request.audioOn`,
-set in `buildFor` for a plugin's provider) and the sound is the user's,
-given inline: agy-cli's plugin (its `gemini-*`) reads it, and turns away
-one by its address or in the model's turn. Anthropic's own API has no
-audio block, and a vendor or relay that speaks Messages may turn one away,
-so every other model is told of it in words, whatever a provider's list
-or models.dev says (`attachmentText`), as before, and so is a
-sound given by its address or in the model's turn. A routing group doesn't route by it: each member it tries is given the sound
-as that member takes it, and none is passed over or turned away for it.
+`TestCodexAudioRead`; a `file_id` alone is OpenAI's and is left out) goes
+as itself, when the user gave it inline, to a model its source says takes
+`audio` (`takesAudio`), on an API that carries one (`hearsOn`;
+`Request.audioOn`, set in `buildFor`, the one place every rebuilt request
+passes: a web search magpie takes over, a translation, a fallback, a group
+member). On Messages that is a plugin's model only, as an `audio` block,
+the video block's shape under its own type: agy-cli's plugin (its
+`gemini-*`) reads it. Anthropic's own API has no audio block, and a vendor
+or relay that speaks Messages may turn one away. On Responses it is an
+`input_audio` with a data: URL in `audio_url`, OpenAI's
+`ResponseInputAudioURL`, which a Codex account reads too; Mistral's
+Responses API is left out, since nothing says how it reads a sound. On
+Chat Completions it is an `input_audio` in the shape the vendor reads
+(`chatAudioOf`): OpenAI's `{data, format}` (Gemini's compatible API and
+relays read it too), Mistral's base64 string, and DashScope's `data:` URL
+in `data`. Before, a rebuilt Responses request told an API-key provider's
+gpt-6.3-astra "[attachment audio/mpeg]" while the same request relayed as
+sent was heard (慕慕珍珍 on Discord). Every other model is told of it in
+words, whatever a provider's list or models.dev says (`attachmentText`),
+and so is a sound given by its address or in the model's turn (a
+Gemini model hears one inline whatever it is). A routing group doesn't route by it: each member it tries
+is given the sound as that member takes it, and none is passed over or
+turned away for it.
 
 Covered by `TestPluginGetsTheVideoBlock` (the reporter's body to a plugin),
 `TestVideoReachesEveryAPI`, `TestVideoForAModelThatTakesNone`,
 `TestGroupVideoGoesToMembersThatTakeIt`, `TestGroupInputsAreItsMembers` and
-`TestAudioReachesAPluginModelThatTakesIt`.
+`TestAudioReachesAPluginModelThatTakesIt`, `TestResponsesAudioSurvivesARebuild`,
+`TestResponsesAudioReachesAChatUpstream` and `TestChatAudioByVendor`.
 
 ## An image the describer can't describe
 

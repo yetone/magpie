@@ -118,7 +118,12 @@ func audioPart(audioURL, data, format string) (Part, bool) {
 		return Part{}, false
 	}
 	if strings.HasPrefix(data, "data:") {
-		// a data: URL where the bare base64 goes, as some tools send it
+		// a data: URL where the bare base64 goes, as some tools send it;
+		// DashScope's docs write one with no type ("data:;base64,…"),
+		// whose format says what it is
+		if p := imagePart(data); p.Data != "" && p.MediaType == "" {
+			return Part{Kind: File, MediaType: audioType(format), Data: p.Data}, true
+		}
 		return audioPart(data, "", "")
 	}
 	return Part{Kind: File, MediaType: audioType(format), Data: data}, true
