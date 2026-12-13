@@ -8672,6 +8672,17 @@ function routingPage(part) {
   // member's provider from its model (tmr11235 on X: "Kimi Code · K3.1 Pro
   // · OpenCode Go · Kimi K3.1 Pro" read as one run of names)
   const memberJoin = (g) => g?.routing === "order" ? " → " : t(", ");
+  // providerNote: a member row's note in the group's editor, its provider
+  // first, a way to the provider's editor as on the card (memberLine;
+  // connor_yang on Discord), then the rest as plain words
+  function providerNote(pid, name, rest) {
+    const sm = el("small"), more = rest.filter(Boolean);
+    if (!name) return sm.append(more.join(" · ")), sm;
+    const pv = el("span", "", name);
+    if (pid) opens(pv, "provider", pid, t("Open {name} in Providers", { name }));
+    sm.append(pv, ...more.map((x) => " · " + x));
+    return sm;
+  }
   // memberLine: the members on a group's card, each one piece — its
   // provider quiet, its model after — parted by memberJoin. On a card
   // (named), the provider's name opens its editor, as Routing's names do
@@ -12873,8 +12884,8 @@ function routingPage(part) {
         nm.title = memberName(id);
         n.append(nm);
         const out = m && !s && memberOut(d.accounts, id);
-        if (m || s) n.append(el("small", "", subOf(id) || makesOf(id, g) ? memberNote(id, g) : [m.providerName, memberAccount(id)?.name, out && t("not allowed in this group")].filter(Boolean).join(" · ")));
-        else if (info?.providerOff) n.append(el("small", "", `${info.name} · ${offShort(info)}`));
+        if (m || s) n.append(subOf(id) || makesOf(id, g) ? el("small", "", memberNote(id, g)) : providerNote(m.provider, m.providerName, [memberAccount(id)?.name, out && t("not allowed in this group")]));
+        else if (info?.providerOff) n.append(providerNote(info.provider, info.name, [offShort(info)]));
         if (info?.free && !s) {
           const fr = el("small", "rt-free", t("free"));
           fr.title = t("Free first uses it before paid ones, and Cheapest first counts it as costing nothing");

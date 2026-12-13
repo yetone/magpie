@@ -481,7 +481,12 @@ set to it when the chip isn't drawn. The page moves to it only when
 A name is a way only while its provider is in `/api/providers`. Beside a
 heading's name, a Switch off shown on hover opens the same how-long menu
 as the Providers page's switch (`providerOffFor`, `offfor.js`). See
-`routing-open-names.test.cjs`.
+`routing-open-names.test.cjs`. On Routing groups a member's provider is
+such a name too, on its group's card (`memberLine`) and in the group
+editor's model rows (`providerNote`); a click on one opens the
+provider, not the group, and with the editor's changes unsaved it asks
+first, as leaving the page does. See `group-provider-names.test.cjs`
+and `group-editor-provider-names.test.cjs`.
 
 ### Routing group editor's member logos
 
