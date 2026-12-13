@@ -8060,23 +8060,29 @@ magpie.plugin("library", (ctx) => {
   // the market's orders, site/libshares.js's: the most used this week,
   // the most new users and likes this week, the most liked, the newest
   const MKT_SORTS = [["top", "Most used"], ["hot", "Most popular"], ["liked", "Most liked"], ["new", "Newest"]];
+  // a skill's installs, a repository's its skills' together
+  const installsOf = (e) => (e.skills ? e.skills.reduce((n, x) => n + (x.installs || 0), 0) : e.installs || 0);
+  // skills.sh's search tells each skill's installs (gandli on X): as it
+  // comes, magpie's own first, then the most installed and what the search
+  // finds, or the most installed first. Kept per browser, as a list's order.
+  const SKILL_MKT_SORTS = [["match", "Suggested"], ["installs", "Most installed"]];
   // mktSort is the market's order, picked from a menu as the Plugins
   // page's Sort is: four don't fit a narrow window side by side
-  function mktSort(now, pick) {
+  function mktSort(now, pick, sorts = MKT_SORTS) {
     const b = el("button", "pm-pop mk-sort");
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
     b.setAttribute("aria-expanded", "false");
     const cur = el("b");
     const show = () => {
-      cur.textContent = t((MKT_SORTS.find(([v]) => v === now) || MKT_SORTS[0])[1]);
+      cur.textContent = t((sorts.find(([v]) => v === now) || sorts[0])[1]);
       b.setAttribute("aria-label", t("Sort") + ": " + cur.textContent);
     };
     show();
     b.append(cur, svg(CHEV, 10, 1.8));
     b.onclick = (e) => {
       e.stopPropagation();
-      openProtoMenu(b, MKT_SORTS.map(([v, name]) => ({ v, name, note: "" })), now, (v) => {
+      openProtoMenu(b, sorts.map(([v, name]) => ({ v, name, note: "" })), now, (v) => {
         if (v === now) return;
         now = v;
         show();
@@ -13121,6 +13127,12 @@ magpie.plugin("library", (ctx) => {
     rh.append(el("span", "label", t("Discover")), el("span", "grow"));
     const note = el("span", "note mk-note");
     rh.append(note);
+    if (kind === "skills") rh.append(mktSort(sortOf("mktSkills", SKILL_MKT_SORTS), (v) => {
+      try { localStorage.setItem("magpie.sort.mktSkills", v); } catch {}
+      m.shown = MARKET_PAGE;
+      drawMarket(kind, box);
+      describeSkills();
+    }, SKILL_MKT_SORTS));
     box.append(rh);
     const find = el("div", "mk-find");
     const inp = el("input");
@@ -13206,7 +13218,8 @@ magpie.plugin("library", (ctx) => {
   function entriesOf(kind) {
     const m = market[kind];
     if (kind !== "skills") return m.items;
-    if (m.entriesFor === m.items) return m.entries;
+    const pick = sortOf("mktSkills", SKILL_MKT_SORTS);
+    if (m.entriesFor === m.items && m.entriesBy === pick) return m.entries;
     const by = new Map(), out = [];
     for (const x of m.items) {
       if (x.featured || !x.source) { out.push(x); continue; }
@@ -13216,7 +13229,11 @@ magpie.plugin("library", (ctx) => {
       g.skills.push(x);
     }
     m.entries = out.map((e) => (e.skills?.length === 1 ? e.skills[0] : e));
+    // the most installed first, a repository's card by its skills' installs
+    // together, as its card counts them; the rest keep their order
+    if (pick === "installs") m.entries.sort((a, b) => installsOf(b) - installsOf(a));
     m.entriesFor = m.items;
+    m.entriesBy = pick;
     return m.entries;
   }
 
@@ -13764,7 +13781,7 @@ magpie.plugin("library", (ctx) => {
     const d = el("p", "mk-desc mk-names", names);
     d.title = names;
     const foot = el("div", "mk-foot");
-    const installs = g.skills.reduce((n, x) => n + (x.installs || 0), 0);
+    const installs = installsOf(g);
     if (installs) {
       const n = el("span", "mk-installs");
       n.append(svg(GLYPH.down, 11, 1.5), el("span", "", compact(installs)));
@@ -13796,7 +13813,7 @@ magpie.plugin("library", (ctx) => {
     const who = el("div", "mk-who");
     who.append(el("div", "mk-name big", g.repo));
     const meta = el("div", "mk-meta");
-    const installs = g.skills.reduce((n, x) => n + (x.installs || 0), 0);
+    const installs = installsOf(g);
     if (installs) meta.append(el("span", "mk-badge", t("{n} installs", { n: compact(installs) })));
     who.append(meta);
     head.append(logo(g.icon, g.repo), who, extLink("https://github.com/" + g.repo, "GitHub"));
