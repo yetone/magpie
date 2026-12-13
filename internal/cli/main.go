@@ -1146,6 +1146,9 @@ func fieldForValue(a *agent.Agent, v string) *agent.Field {
 		}
 	}
 	for i := 1; i < len(a.Fields); i++ {
+		if a.Fields[i].Options == nil {
+			continue
+		}
 		for _, o := range a.Fields[i].Options(vals) {
 			if o.Value == v {
 				return &a.Fields[i]

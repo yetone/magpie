@@ -591,6 +591,11 @@ func (m *model) openFieldPicker() {
 			}
 		},
 	}
+	// a field typed in (Codex's account name) has no list to wait for
+	if f.Options == nil {
+		m.pk.input = newInput(tr("type a value, then enter"))
+		m.pk.empty = ""
+	}
 	m.pk.refilter()
 	m.mode = modePick
 	m.back = modeList

@@ -913,6 +913,10 @@ func (a *Agent) Values() map[string]string {
 // (provider.ShownName): by its provider/model id with Model IDs as names
 // on, as the agents' lists name it (#8645).
 func (a *Agent) Picks(f Field, cur map[string]string) []Option {
+	// a field typed in (Codex's account name) offers none
+	if f.Options == nil {
+		return nil
+	}
 	opts := shownLabels(f.Options(cur))
 	if !provider.OwnModelsLeftOut(a.ListsFor()) || !slices.ContainsFunc(opts, func(o Option) bool { return o.Ref != "" }) {
 		return opts
@@ -955,6 +959,9 @@ func Own(o Option) bool { return o.Ref == "" && o.Value != "" && !o.Served }
 // catalog offers models of the agent's own too, which Picks can leave out.
 func (a *Agent) OwnModels(cur map[string]string) bool {
 	for _, f := range a.Fields {
+		if f.Options == nil {
+			continue
+		}
 		opts := f.Options(cur)
 		if slices.ContainsFunc(opts, func(o Option) bool { return o.Ref != "" }) && slices.ContainsFunc(opts, Own) {
 			return true

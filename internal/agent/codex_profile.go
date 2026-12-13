@@ -8,8 +8,10 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lastgood"
@@ -61,17 +63,88 @@ func codexProviderTable(v1, token, name string) []edit.KV {
 // codexProviderName is the name of magpie's provider table in path. The
 // Codex app shows a provider's name as the account in its profile menu
 // when no ChatGPT account is signed in, and showed every magpie user as
-// "magpie" (YUZZ on Discord). So it is this computer's user's name, and a
-// name the user gave the table themselves is kept: it was written over
-// with "magpie" on every switch. Only the provider's id ("magpie") is
-// what Codex, its threads and magpie key on; nothing compares the name.
-func codexProviderName(path, table string) string {
+// "magpie" (YUZZ on Discord). So a name the table has already is kept,
+// whether the user wrote it there by hand or through the Account name
+// field: it was written over with "magpie" on every switch. With none,
+// it is the field's name (codexNameKey: the table wasn't there when it was
+// set, or magpie.config.toml went with a Disconnect), else this computer's
+// user's name. Only the provider's id ("magpie") is what Codex, its
+// threads and magpie key on; nothing compares the name.
+func codexProviderName(at place, path, table string) string {
 	if t, err := edit.GetTOMLTable(path, table); err == nil {
 		if n := t["name"]; strings.TrimSpace(n) != "" && n != magpieID {
 			return n
 		}
 	}
+	if n := stashShared()[at.key(codexNameKey)]; n != "" {
+		return n
+	}
 	return osUserName()
+}
+
+// codexNameKey is where the Account name field keeps the name it was given,
+// for a table written after it: "" for this computer's user's name.
+const codexNameKey = "codex.name"
+
+// codexNameField is Codex's Account name, under Advanced in its settings
+// (YUZZ on Discord, with Codex on several computers): the name the Codex
+// app shows for magpie's provider, [model_providers.magpie]'s name in
+// path. The table is the one place it lives once written, so the field
+// reads it from there, a name the user wrote by hand included, and setting
+// it writes that key alone, the rest of the table and the file left as
+// they are. Empty is this computer's user's name, the field's default, so
+// the field reads empty while the table has that (or the old "magpie").
+// With no table yet it is kept for the next connect (codexNameKey). It is
+// the user's own (Own): Disconnect and a profile leave it, and a name
+// written by hand afterwards stays theirs (codexProviderName). Codex reads
+// it as it starts. `magpie codex account_name <name>` sets it too.
+func codexNameField(at place, path, table string) Field {
+	return Field{
+		Key: "account_name", Label: "account name", Quiet: true, Own: true,
+		Setting: &agentplug.Setting{
+			Key: "account_name", Type: "text", Default: osUserName(), Advanced: true,
+			File: filepath.Base(path), Path: table + ".name",
+			Label: "Account name",
+			Labels: map[string]string{
+				"zh":    "账号名称",
+				"zh-TW": "帳號名稱",
+				"ja":    "アカウント名",
+				"de":    "Kontoname",
+			},
+		},
+		Get: func() string {
+			// a file that can't be read is unknown: the name kept for it
+			t, err := edit.GetTOMLTable(path, table)
+			if err != nil || t == nil {
+				return stashShared()[at.key(codexNameKey)]
+			}
+			if n := strings.TrimSpace(t["name"]); n == "" || n == magpieID || n == osUserName() {
+				return ""
+			}
+			return t["name"]
+		},
+		Set: func(v string) error {
+			v = strings.TrimSpace(v)
+			if strings.ContainsFunc(v, unicode.IsControl) {
+				return fmt.Errorf("account name: one line of text, not %q", v)
+			}
+			t, err := edit.GetTOMLTable(path, table)
+			if err != nil {
+				return err
+			}
+			if t != nil {
+				n := v
+				if n == "" {
+					n = osUserName()
+				}
+				if err := edit.SetTOMLKey(path, table, "name", n); err != nil {
+					return err
+				}
+			}
+			stash(map[string]string{at.key(codexNameKey): v})
+			return nil
+		},
+	}
 }
 
 // osUserName is the name of the user this runs as: their full name, else
@@ -225,7 +298,7 @@ func codexProfileIn(at place) *Agent {
 	wired := func() bool { return get("model_provider") == magpieID && isMagpie(get("model")) }
 	// put writes the profile as it should be, touching nothing else
 	put := func(model string) error {
-		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()), codexProviderName(path, table))...); err != nil {
+		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()), codexProviderName(at, path, table))...); err != nil {
 			return err
 		}
 		if err := writeOwnList(catalogPath, ownList()); err != nil {
@@ -331,7 +404,7 @@ func codexProfileIn(at place) *Agent {
 			},
 		},
 	}, path, catalogPath)
-	a.Fields = append(a.Fields, codexScopeField(at, func() *Agent { return a }, wired))
+	a.Fields = append(a.Fields, codexScopeField(at, func() *Agent { return a }, wired), codexNameField(at, path, table))
 	return a
 }
 
