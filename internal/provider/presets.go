@@ -496,8 +496,8 @@ var presets = []PresetDef{
 	// /api/plan, with a key of its own; pay-as-you-go is /api/v3, which
 	// both plans' pages warn bills apart. Their versioned paths are used as
 	// written: no /v1 goes on them. Coding's /models lists Ark's general
-	// catalog, not the plan's models; Agent's returns 404. Only pay-as-you-go's
-	// /models is asked.
+	// catalog, not the plan's models; Agent's returns 404, or 401 to the
+	// plan's key. Only pay-as-you-go's /models is asked.
 	{ID: "volcengine", Name: "Volcengine Ark", Icon: "volcengine-color", Kind: KindVendor,
 		Chat: "https://ark.cn-beijing.volces.com/api/coding/v3", Responses: "https://ark.cn-beijing.volces.com/api/coding/v3", Anthropic: "https://ark.cn-beijing.volces.com/api/coding",
 		Note:    "火山方舟 · Coding / Agent Plan",
