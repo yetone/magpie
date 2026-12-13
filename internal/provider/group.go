@@ -525,9 +525,9 @@ type Member struct {
 	// models are met in its own order.
 	At int
 	// Also are the other places further down the walk that have the same
-	// model at the same effort, which the group asks once, where it was
-	// met first: a rule naming a later group in the group still has it,
-	// in that group's own order (#2361).
+	// model at the same effort, on the same accounts (viaHolds), which
+	// the group asks once, where it was met first: a rule naming a later
+	// group in the group still has it, in that group's own order (#2361).
 	Also []Member
 }
 
@@ -1756,8 +1756,9 @@ func dropFormer(gs []Group, id string) {
 
 // membersIn are a group's models, ready now, in its order: a group in it
 // gives its own there, as deep as they go. A model met again is left
-// where it was first — the same model at another effort is another
-// member — and a group that would be in itself is cut there. A manual
+// where it was first — the same model at another effort, or held to
+// other accounts by a group it is reached through, is another member —
+// and a group that would be in itself is cut there. A manual
 // group has only the member picked (see Manual), however deep.
 func membersIn(entries []Entry, all []Group, g Group) []Member {
 	return membersOff(entries, all, g, disabledNow())
@@ -1847,6 +1848,14 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if acct != "" {
 				key = WithMemberAccount(key, acct)
 			}
+			// a group it is reached through that holds its provider to
+			// some accounts (Group.Accounts) makes it another member: two
+			// groups in the group with the same model on accounts of their
+			// own are each asked on theirs, not the second folded into the
+			// first and its accounts never asked (abcd___1 on Discord)
+			if h := viaHolds(via, p.ID); h != "" {
+				key += "\x00" + h
+			}
 			var here []string
 			if len(path) == 0 {
 				here = []string{id}
@@ -1878,6 +1887,31 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 		return nil // none, as before it was made at its size
 	}
 	return out
+}
+
+// viaHolds is what the groups via hold provider pid to (Group.Accounts),
+// spelled the same for the same holds: each group's entries of pid's
+// accounts, sorted, "" when none holds it. A group whose accounts name
+// only other providers leaves pid's every account, as AllowsAccount has
+// it, so it holds nothing here.
+func viaHolds(via []Group, pid string) string {
+	pid = strings.ToLower(strings.TrimSpace(pid))
+	var holds []string
+	for _, g := range via {
+		var of []string
+		for _, a := range g.Accounts {
+			a = strings.ToLower(strings.TrimSpace(a))
+			if i := strings.LastIndex(a, "/"); i < 0 || a[:i] == pid {
+				of = append(of, a)
+			}
+		}
+		if len(of) > 0 {
+			slices.Sort(of)
+			holds = append(holds, strings.Join(slices.Compact(of), ","))
+		}
+	}
+	slices.Sort(holds)
+	return strings.Join(slices.Compact(holds), ";")
 }
 
 // resolveAlso resolves a group member that a media route says belongs to p

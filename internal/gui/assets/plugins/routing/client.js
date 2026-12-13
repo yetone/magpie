@@ -3163,9 +3163,16 @@ function routingPage(part) {
       // a pinned member is the same model on one stable account, not the
       // first member of its provider (#9671): that pin's place, else the
       // member that serves every account
-      const pin = pinOf(r, w);
-      let m = members.findIndex((x) => same(x) && splitMember(x)[2].toLowerCase() === pin);
-      if (m < 0) m = members.findIndex((x) => x.startsWith(w.provider + "/"));
+      // and of the group it is reached through: two groups in the group
+      // with the same model on accounts of their own are two members, and
+      // each one's accounts sit at its own (abcd___1 on Discord)
+      const pin = pinOf(r, w), vias = r.group?.via || [], wv = viaKey(w);
+      const at = (ok) => {
+        const i = members.findIndex((x, j) => ok(x) && (vias[j] || "") === wv);
+        return i < 0 ? members.findIndex(ok) : i;
+      };
+      let m = at((x) => same(x) && splitMember(x)[2].toLowerCase() === pin);
+      if (m < 0) m = at((x) => x.startsWith(w.provider + "/"));
       return [w.fallback ? 1 : 0, m < 0 ? members.length : m, w.name || w.provider, w.aside ? 1 : 0, rankOf(w), w.who || "", w.id];
     };
     const cmp = (x, y) => {
