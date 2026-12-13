@@ -320,15 +320,25 @@ func (s *usageSniffer) parse(b []byte) {
 			Usage *rUsage `json:"usage"`
 			// numbers read as float64: a vendor's odd one (a fractional
 			// created_at) must not cost the usage in the same event
-			Seq      *float64 `json:"sequence_number"`
-			Response struct {
-				ID      string  `json:"id"`
-				Model   string  `json:"model"`
-				Created float64 `json:"created_at"`
-				Usage   *rUsage `json:"usage"`
+			Seq       *float64        `json:"sequence_number"`
+			Reasoning *replyReasoning `json:"reasoning"`
+			Response  struct {
+				ID        string          `json:"id"`
+				Model     string          `json:"model"`
+				Created   float64         `json:"created_at"`
+				Usage     *rUsage         `json:"usage"`
+				Reasoning *replyReasoning `json:"reasoning"`
 			} `json:"response"`
 		}
 		if json.Unmarshal(b, &v) == nil {
+			// what the reply's response says of the reasoning its usage
+			// counts (reasoning_included.go): a stream's response.* events
+			// carry it in their response, a whole reply at its top
+			if r := v.Response.Reasoning; s.sse && r != nil {
+				s.u.reasoningContext = r.context()
+			} else if r := v.Reasoning; !s.sse && r != nil {
+				s.u.reasoningContext = r.context()
+			}
 			if !s.sse {
 				s.u.add(Usage{ResponseID: v.ID})
 			} else if strings.HasPrefix(v.Type, "response.") {
@@ -379,6 +389,19 @@ func (s *usageSniffer) parse(b []byte) {
 			}
 		}
 	}
+}
+
+// replyReasoning is a Responses reply's reasoning object.
+type replyReasoning struct {
+	Context string `json:"context"`
+}
+
+// context is what it names, "-" for none.
+func (r *replyReasoning) context() string {
+	if r.Context == "" {
+		return "-"
+	}
+	return r.Context
 }
 
 // saw keeps a model the reply named.

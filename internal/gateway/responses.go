@@ -2270,6 +2270,9 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 				Message string `json:"message"`
 			} `json:"error"`
 			Output []rItem `json:"output"`
+			// whose usage counts the reasoning of every turn, or of
+			// this one alone (reasoning_included.go)
+			Reasoning *replyReasoning `json:"reasoning"`
 		} `json:"response"`
 		Error *struct {
 			Message string `json:"message"`
@@ -2475,7 +2478,11 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 			}
 		}
 		emit(Event{Kind: KStop, Stop: stop})
-		emit(Event{Kind: KUsage, Usage: ev.Response.Usage.usage()})
+		u := ev.Response.Usage.usage()
+		if ev.Response.Reasoning != nil {
+			u.reasoningContext = ev.Response.Reasoning.context()
+		}
+		emit(Event{Kind: KUsage, Usage: u})
 	case "error":
 		d.endCall(emit)
 		msg := ev.Message

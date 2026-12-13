@@ -5355,6 +5355,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 		}
 		call.Provider, call.To, call.Usage = c.p.ID, "", Usage{}
+		// Codex is told its usage counts every turn's reasoning when this
+		// model said so last (reasoning_included.go, #9984)
+		claimReasoning(hw, r, agent, from, c)
 		model = c.model
 		lastTried = c.p
 		where = c.p.Where()
@@ -5973,6 +5976,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			break
 		}
 		hw.settle()
+		if hw.code() > 0 && hw.code() < 400 && !hw.refused {
+			heardReasoning(r, agent, call.Kind, from, c, call.To, call.Usage)
+		}
 		if hw.handedOver {
 			// its refusal came after its reasoning went to the agent: the
 			// next try's stream follows it as the same reply

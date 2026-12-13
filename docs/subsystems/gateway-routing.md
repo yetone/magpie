@@ -5225,7 +5225,10 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   originator `orca_desktop`), which is sent `codex.response.metadata`
   alone, so its model list recovers (#7129,
   `TestCodexEmbeddedSocketCatalogMetadataOnly`). A whole JSON reply is told
-  as its stream would be. A
+  as its stream would be. Codex 0.177 reads `x-reasoning-included` on a
+  socket from the upgrade's reply alone, not from `response.metadata`; the
+  upgrade says it as [Reasoning counted in the usage](#reasoning-counted-in-the-usage)
+  tells. A
   refused turn is an `error` frame with the status, the error object and
   the headers Codex acts on (`Retry-After`, `x-codex-*`, `x-ratelimit-*`).
 - The conversation a turn continues is the socket's own: each completed
@@ -5278,6 +5281,49 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   is sent the whole conversation each turn, since those protocols keep
   nothing between requests. A socket's conversation doesn't outlive the
   socket or the gateway.
+
+## Reasoning counted in the usage
+
+Codex counts a conversation's context as the last reply's usage plus its
+own estimate of the encrypted reasoning items before the last turn boundary,
+unless the reply says its usage counts them already: `x-reasoning-included`,
+read by its presence (codex-rs 0.177.1 `sse/responses.rs` over HTTP; on a
+socket the upgrade's reply alone, `responses_websocket.rs`; core
+`history.rs` `get_total_token_usage`). A relay that keeps every turn's
+reasoning counts it in its input tokens and sends no such header, so Codex
+counted that reasoning twice, and a 700k window compacted at 210k
+(210262 + 419829 estimated + 454 > 630000, #9984, #8822).
+
+magpie says it for an upstream that says so itself (`reasoning_included.go`):
+a Responses reply whose response names `reasoning.context` `"all_turns"`,
+the setting under which the Responses API keeps earlier turns' reasoning
+in the context it counts. Codex sends no context outside Responses Lite,
+and the API's default, `current_turn`, drops it. A relayed reply's sniffer
+reads it from `response.created`/`response.completed` or a whole reply, and
+a translated one's `responsesDecoder` from `response.completed`
+(`Usage.reasoningContext`): a Codex turn offering `web_search` to a provider
+that runs no search is translated on Responses, not relayed. What each provider's model last said is kept in
+`reasoning-included.json` beside `providers.json`, so the first turn after a
+restart is counted as the ones before it were; a file that can't be read is
+not written over. Each Codex turn (by `User-Agent`/`originator` or agent) on a
+Responses provider carries the header as a note on its try
+(`claimReasoning`, so a keepalive's early headers carry it too) when the
+candidate's model last said `all_turns`. A reply naming another context, a
+reasoning object naming none (the default, `current_turn`), or a turn
+translated to another protocol takes the claim back for the next turn; a
+reply with no reasoning object leaves what was known. A ChatGPT account's turns
+are as they were: magpie says nothing of them (`reasonedFor`).
+
+On the socket the upgrade says it for the conversation (`thread-id`, else
+`x-client-request-id`, `codexThreadOf`) when its last turn went to such a
+model. A turn whose answer finds magpie's word now otherwise than the
+upgrade's (a new conversation's first turn, a model switched to or from
+such a relay) closes the socket once it has ended, and Codex opens another
+for its next request (its `is_closed`), whose upgrade says it as it is now.
+Only a conversation's own turns (its main thread's, and `collab_spawn`)
+note the model it went to. `TestReasoningIncludedLearnedFromReply`,
+`TestReasoningIncludedLearnedFromLargeReply`,
+`TestReasoningIncludedNotOnChatGPT`, `TestReasoningIncludedOnSocketUpgrade`.
 
 ## A Realtime session
 

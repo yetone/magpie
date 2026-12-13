@@ -680,6 +680,10 @@ type Usage struct {
 	// began (after): its prompt counts are the reply's from now on, a
 	// zero too, as what the earlier one counted is the reply's Deferred
 	restart bool
+	// reasoningContext: the reasoning.context a Responses reply's response
+	// named, "-" for a reasoning object naming none; "" for no reasoning
+	// object at all (reasoning_included.go)
+	reasoningContext string
 
 	Reasoning int `json:"reasoning"`
 	// Served: the model the vendor's reply says answered, when it named
@@ -856,6 +860,9 @@ func (u *Usage) add(v Usage) {
 	u.searches = max(u.searches, v.searches)
 	if v.Reasoning > 0 {
 		u.Reasoning = v.Reasoning
+	}
+	if v.reasoningContext != "" {
+		u.reasoningContext = v.reasoningContext
 	}
 	if v.Served != "" {
 		u.Served = v.Served

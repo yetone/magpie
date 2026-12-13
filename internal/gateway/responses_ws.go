@@ -182,6 +182,9 @@ type responsesSocket struct {
 	away    bool // the gateway is ending: close after this turn
 	turning bool
 
+	// reasoned: the upgrade said x-reasoning-included (reasoning_included.go)
+	reasoned bool
+
 	// for the log
 	frames, continued int
 	got, sent         int64
@@ -201,6 +204,17 @@ func (s *Server) serveResponsesSocket(w http.ResponseWriter, r *http.Request) bo
 		http.Error(w, "magpie is restarting", http.StatusServiceUnavailable)
 		return true
 	}
+	// Codex reads whether a reply's usage counts every turn's reasoning
+	// on the upgrade's reply alone, for every request on the socket: said
+	// for the conversation's last turn, as magpie said it over HTTP
+	// (reasoning_included.go); a turn that ends saying otherwise closes
+	// the socket after it
+	reasonedSaid := false
+	if fromCodex(r.Header) || agentOf(r) == "codex" {
+		if reasonedSaid = reasonedThreadSays(codexThreadOf(r.Header)); reasonedSaid {
+			w.Header().Set(reasoningIncludedHeader, "true")
+		}
+	}
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		log.Printf("responses socket from %s: %v", PeerText(r), err)
@@ -212,7 +226,7 @@ func (s *Server) serveResponsesSocket(w http.ResponseWriter, r *http.Request) bo
 		most = s.codexLimitOf()
 	}
 	c.SetReadLimit(most)
-	sock := &responsesSocket{s: s, o: o, path: r.URL.Path, c: c, ctx: o.ctx}
+	sock := &responsesSocket{s: s, o: o, path: r.URL.Path, c: c, ctx: o.ctx, reasoned: reasonedSaid}
 	if !s.sockets.add(sock) {
 		c.Close(websocket.StatusGoingAway, "magpie is restarting")
 		return true
@@ -350,6 +364,13 @@ func (rs *responsesSocket) serve() {
 			rs.c.Close(websocket.StatusGoingAway, "magpie is restarting")
 			return
 		}
+		if all, told := t.reasoned.said(); told && all != rs.reasoned {
+			// what the upgrade said of the usage is Codex's for the whole
+			// socket: it opens another for its next request, whose
+			// upgrade says it as it is now
+			rs.c.Close(websocket.StatusNormalClosure, "the reply's usage is counted otherwise from here")
+			return
+		}
 	}
 }
 
@@ -387,6 +408,7 @@ type socketTurnRun struct {
 	ids           []string // the response ids it gave
 	cut           bool     // its reply ended before its end
 	interruptedID string   // an explicitly accepted interrupt, not a client disconnect
+	reasoned      reasonedTurn
 }
 
 func (t *socketTurnRun) interrupt(id string) bool {
@@ -536,7 +558,9 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 		socketTurnBody(body)
 	}
 	turnID := topGet(body, "client_metadata").Get("turn_id").String()
-	req := rs.request(ctx, body)
+	// what magpie says of the turn's usage once it is answered
+	// (reasoning_included.go), held to what the upgrade said
+	req := rs.request(withReasonedTurn(ctx, &t.reasoned), body)
 	if req.Header.Get("X-Codex-Turn-State") == "" && turnID != "" && turnID == rs.stateTurn {
 		req.Header.Set("X-Codex-Turn-State", rs.turnState)
 	}
