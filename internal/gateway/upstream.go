@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
@@ -205,7 +206,60 @@ func replyEnds(proto provider.Protocol, data, stop string) bool {
 }
 
 // eventType is an event's own "type", "" when it names none.
+//
+// It is read as decoding the event into a struct with a Type field
+// reads it (eventTypeDecoded): any valid JSON object, its member named
+// "type" in any case, the last of them, a string. A translated stream
+// asks it of every event, twice (saidOver, replyEnds), and the decode
+// allocated six times an event; this reads data in place, and a plain
+// type is data's own bytes.
 func eventType(data string) string {
+	if len(data) >= validMemoMin {
+		return eventTypeDecoded(data)
+	}
+	b := unsafe.Slice(unsafe.StringData(data), len(data)) // read, never written
+	if !jsonCheck(b) {
+		return ""
+	}
+	lead := skipJSONSpace(b, 0)
+	if b[lead] != '{' {
+		return ""
+	}
+	v0, v1 := -1, -1
+	eachMemberAt(b[lead:], func(k0, k1, s, e int) bool {
+		if typeKey(b[lead+k0 : lead+k1]) {
+			v0, v1 = lead+s, lead+e
+		}
+		return true
+	})
+	if v0 < 0 || b[v0] != '"' {
+		return "" // none, null, or not a string
+	}
+	if plainASCII(b[v0+1 : v1-1]) {
+		return data[v0+1 : v1-1]
+	}
+	t, _ := unquoteJSON(b[v0:v1])
+	return t
+}
+
+// typeKey tells whether a quoted key names "type" as encoding/json
+// matches a field's name to it: in any case. No rune outside ASCII folds
+// to t, y, p or e.
+func typeKey(quoted []byte) bool {
+	if len(quoted) == 6 {
+		k := quoted[1:5]
+		return k[0]|0x20 == 't' && k[1]|0x20 == 'y' && k[2]|0x20 == 'p' && k[3]|0x20 == 'e'
+	}
+	if bytes.IndexByte(quoted, '\\') < 0 {
+		return false
+	}
+	s, _ := unquoteJSON(quoted)
+	return strings.EqualFold(s, "type")
+}
+
+// eventTypeDecoded is eventType by decoding: a long event's, which the
+// validity memo would remember for nothing.
+func eventTypeDecoded(data string) string {
 	var v struct {
 		Type json.RawMessage `json:"type"`
 	}
