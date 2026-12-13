@@ -96,6 +96,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".row.provider", { hasText: "Relay" }).click();
       await page.locator(".editor .mchips .mchip").first().waitFor();
       const chip = (text) => page.locator(".editor .mchips .mchip", { hasText: text });
+      // with models picked the editor draws the picks alone (Picked only,
+      // 9b538a3f3e): let the unpicked gpt-5.1 out, as a reader would (#6096)
+      await page.locator(".editor .mchips .mchips-rest").click();
+      await chip("gpt-5.1").waitFor();
       const menu = page.locator(".pop.row-menu");
       const picked = () => page.locator(".editor .mchips .mchip.on").count();
       const wait = async (n) => { for (let i = 0; i < 60 && copies.length < n; i++) await page.waitForTimeout(50); };
