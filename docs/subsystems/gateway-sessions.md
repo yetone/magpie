@@ -1484,7 +1484,24 @@ offered for a read-only or WSL session, or one with no file or folder. There
 are two kinds:
 
 - **From the file as it is.** oh-my-pi forks a Pi session: `Carry.Command`
-  is `omp --fork <file>` run in the session's folder (#845).
+  is `omp --fork <file>` run in the session's folder (#845). A Claude Code
+  session goes on between plain `claude` and `claude-magpie`
+  ([`carry_claude.go`](../../internal/sessions/carry_claude.go), baranwang
+  on X): both keep the same `~/.claude/projects` file, so the line is the
+  other one's `--resume <id>` in the session's folder. Offered only while
+  magpie's `claude-magpie` launcher is beside the magpie command a
+  terminal runs (`update.Launcher`) and plain claude isn't wired to the
+  gateway itself (`provider.ClaudeThroughMagpie`), checked at most every
+  30s. Listed, it is claude-magpie's carry; `sessions.ClaudeSide` turns a
+  session whose last call through the gateway (the gateway's `Via`) came
+  within 5 minutes of its last turn around: `Resume` is claude-magpie's
+  line and the carry plain claude's. The list, `sessions/one`,
+  `sessions/manage`, `sessions/terminal` (`usage.ClaudeSides`) and the
+  TUI's list turn it the same way. The page names each by its command,
+  under Claude Code's logo. Thinking another model wrote is left to Claude
+  Code (it strips thinking signed by another model and, on a signature
+  refusal, strips it all and retries) and to the gateway
+  (`withoutForeignThinking`).
 - **Converted** (`Carry.Convert`, no command). Claude Code, Codex,
   OpenCode, Grok Build, Pi and omp sessions each go on in any of the other
   five (`convertsTo`; OpenCode, Grok Build, Pi and omp from @Crayon_CN on

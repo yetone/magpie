@@ -289,7 +289,10 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			vias := usage.Vias(since.Add(-time.Minute))
 			for _, s := range list {
 				s.Path = tilde(s.Path)
-				out.Sessions = append(out.Sessions, managedJSON{Managed: s, Via: viaOf(vias, s.Session), Keys: otherKeys(s.Session)})
+				via := viaOf(vias, s.Session)
+				// plain claude's or claude-magpie's, by where its last turn went
+				sessions.ClaudeSide(&s.Session, usage.LastVia(via))
+				out.Sessions = append(out.Sessions, managedJSON{Managed: s, Via: via, Keys: otherKeys(s.Session)})
 			}
 			sizes := sessions.GatewaySizes()
 			for _, g := range gateway {

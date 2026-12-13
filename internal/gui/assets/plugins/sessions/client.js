@@ -1563,7 +1563,7 @@ magpie.plugin("sessions", (ctx) => {
     line(t("Session ID"), s.id, copyBtn(s.id, t("Session id")));
     if (s.resume) line(t("Resume"), el("code", "", s.resume), copyBtn(s.resume, t("Resume command")));
     for (const c of s.carry || []) {
-      const agent = agentOf(c.agent).name;
+      const agent = carryAgent(s, c.agent).name;
       if (!c.convert) line(t("Continue in {agent}", { agent }), el("code", "", c.command), copyBtn(c.command, t("Command")));
       else {
         // made only when asked: a new session of that agent's, this one only read
@@ -1635,11 +1635,21 @@ magpie.plugin("sessions", (ctx) => {
   // iconItems gives each agent in the menu just opened its icon, as its button has
   const iconItems = (opts) => document.querySelectorAll(".proto-menu .pm-item").forEach((b, i) => opts[i]?.icon && b.firstChild.after(icon(opts[i].icon)));
   const agentOf = (id) => data?.agents.find((x) => x.agent === id) || { agent: id, name: id, icon: id };
+  // carryAgent is the agent a carry goes to, as its menu and details name
+  // it: a Claude Code session goes on between plain claude and
+  // claude-magpie, the same Claude Code, so each goes by the command that
+  // starts it, under Claude Code's logo
+  const carryAgent = (s, id) => {
+    if (id !== "claude-magpie" && !(id === "claude" && s.agent === "claude")) return agentOf(id);
+    return { agent: id, name: id, icon: agentOf("claude").icon };
+  };
 
   // carryPick is the other agents that can carry a session on (#845):
   // from its file as it is (oh-my-pi forks a Pi session), or from a new
   // session of theirs converted from it (Claude Code, Codex, OpenCode, Grok
-  // Build, Pi and omp, each into the others), in the app's menu: copy the command, or open it in the session terminal.
+  // Build, Pi and omp, each into the others), or a Claude Code one between
+  // plain claude and claude-magpie (baranwang on X), in the app's menu:
+  // copy the command, or open it in the session terminal.
   function carryPick(s) {
     const b = el("button", "sess-pick sess-carry");
     b.type = "button";
@@ -1652,7 +1662,7 @@ magpie.plugin("sessions", (ctx) => {
       if (b.classList.contains("open")) return closeProtoMenu();
       const opts = [];
       for (const c of s.carry) {
-        const { name, icon: ic } = agentOf(c.agent);
+        const { name, icon: ic } = carryAgent(s, c.agent);
         const title = c.convert ? t("A new {agent} session is made from this conversation", { agent: name }) : c.command;
         opts.push({ v: "copy\x01" + c.agent, name, icon: ic, literalName: true, note: c.convert ? "Convert, then copy the command" : "Copy the command", title });
         if (data.terminal) opts.push({ v: "term\x01" + c.agent, name, icon: ic, literalName: true, note: c.convert ? "Convert, then open in session terminal" : "Open in session terminal", title });

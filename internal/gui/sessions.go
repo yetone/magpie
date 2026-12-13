@@ -182,6 +182,8 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			// drawn as the agent it ran in: Claude Desktop's Code tab's
 			// sessions are in Claude Code's folder (Session.App)
 			j.Name, j.Icon, j.Via = s.Agent, "generic", viaOf(vias, s)
+			// plain claude's or claude-magpie's, by where its last turn went
+			sessions.ClaudeSide(&j.Session, usage.LastVia(j.Via))
 			if a, ok := agents[cmp.Or(s.App, s.Agent)]; ok {
 				j.Name, j.Icon = a.Shared, a.Icon
 			}
@@ -292,6 +294,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			since = s.Last
 		}
 		j.Via = viaOf(usage.Vias(since.Add(-time.Minute)), s)
+		sessions.ClaudeSide(&j.Session, usage.LastVia(j.Via))
 		j.Path = tilde(j.Path)
 		writeJSON(rw, j)
 	})
@@ -392,6 +395,10 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		s, ok := sessions.Find(in.Agent, in.ID)
+		// the side the page listed it on: plain claude's or claude-magpie's
+		one := []sessions.Session{s}
+		usage.ClaudeSides(one)
+		s = one[0]
 		run := s.Resume
 		if ok && in.In == "" {
 			run = sessions.ResumeNow(s)
@@ -1546,12 +1553,7 @@ func openMacTerminal(command, label, choice string) error {
 // viaOf is what the gateway sent a session's calls to, under any key its
 // gateway record can carry (sessions.GatewayKeys: Raft's Pi says it is Pi).
 func viaOf(x usage.ViaIndex, s sessions.Session) []usage.Via {
-	for _, k := range sessions.GatewayKeys(s) {
-		if v := x.Of(k); v != nil {
-			return v
-		}
-	}
-	return nil
+	return x.OfSession(s)
 }
 
 // statsAnswer writes the stats answer to w as an Encoder of
