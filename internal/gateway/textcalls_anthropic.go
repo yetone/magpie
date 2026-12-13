@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -64,7 +65,9 @@ func (t *anthropicTextCalls) flush() []byte {
 // messagesEvent is a Messages stream event of v.
 func messagesEvent(typ string, v any) []byte {
 	b, _ := marshalPlain(v)
-	return []byte("event: " + typ + "\ndata: " + string(b) + "\n\n")
+	out := make([]byte, 0, len("event: \ndata: \n\n")+len(typ)+len(b))
+	out = append(append(append(out, "event: "...), typ...), "\ndata: "...)
+	return append(append(out, b...), "\n\n"...)
 }
 
 func (t *anthropicTextCalls) textDelta(s string) []byte {
@@ -75,14 +78,21 @@ func (t *anthropicTextCalls) textDelta(s string) []byte {
 // event is one whole event, given on, held or made into others.
 func (t *anthropicTextCalls) event(ev []byte) []byte {
 	data := eventData(ev)
-	var m map[string]json.RawMessage
-	if len(data) == 0 || decodeJSON(data, &m) != nil || m == nil {
+	// the few members read, never kept, so they share ev's bytes; the
+	// whole event is a map only where it is written again
+	var head struct {
+		Type         json.RawMessage `json:"type"`
+		Index        json.RawMessage `json:"index"`
+		Delta        json.RawMessage `json:"delta"`
+		ContentBlock json.RawMessage `json:"content_block"`
+	}
+	if len(data) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) || decodeJSONView(data, &head) != nil {
 		return ev
 	}
 	var typ string
-	decodeJSON(m["type"], &typ)
+	decodeJSONFacts(head.Type, &typ)
 	var index int
-	decodeJSON(m["index"], &index)
+	decodeJSON(head.Index, &index)
 	switch typ {
 	case "content_block_start":
 		pre := t.release()
@@ -91,7 +101,7 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
-		decodeJSON(m["content_block"], &cb)
+		decodeJSON(head.ContentBlock, &cb)
 		if cb.Type == "tool_use" || cb.Type == "server_tool_use" {
 			t.native = true
 		}
@@ -106,7 +116,7 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}
-		decodeJSON(m["delta"], &d)
+		decodeJSON(head.Delta, &d)
 		if !t.text || index != t.idx {
 			return ev
 		}
@@ -117,6 +127,7 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 			t.startHeld = nil
 			return append(out, ev...)
 		}
+		whole := t.pending == ""
 		s := t.pending + d.Text
 		t.pending = ""
 		if t.holding {
@@ -134,6 +145,15 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 		}
 		out := t.startHeld
 		t.startHeld = nil
+		if whole && s == d.Text {
+			// the delta goes on as it came, not decoded and encoded again:
+			// most of a reply's deltas, each one of Claude Code's every
+			// streamed word
+			if out == nil {
+				return ev
+			}
+			return append(out, ev...)
+		}
 		return append(out, t.textDelta(s)...)
 	case "content_block_stop":
 		if !t.text || index != t.idx {
@@ -148,7 +168,7 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 		return append(out, ev...)
 	case "message_delta":
 		var pre []byte
-		if t.holding && !t.native && !hasReview(m["delta"]) {
+		if t.holding && !t.native && !hasReview(head.Delta) {
 			if calls, rest, ok := parseTextCalls(t.held, t.names); ok {
 				t.held, t.holding = "", false
 				rest = t.pending + rest
@@ -179,7 +199,8 @@ func (t *anthropicTextCalls) event(ev []byte) []byte {
 					pre = append(pre, messagesEvent("content_block_stop", map[string]any{"type": "content_block_stop", "index": at})...)
 				}
 				t.top = next + len(calls)
-				if len(calls) > 0 {
+				var m map[string]json.RawMessage
+				if len(calls) > 0 && decodeJSON(data, &m) == nil && m != nil {
 					var delta map[string]json.RawMessage
 					if decodeJSON(m["delta"], &delta) == nil && delta != nil {
 						delta["stop_reason"] = json.RawMessage(`"tool_use"`)
