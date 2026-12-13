@@ -103,6 +103,7 @@ const L = {
   en: {
     tabs: ["Overview", "Requests", "Sessions", "Context"],
     cols: ["Time", "Agent", "Requested", "Provider · account", "Sent", "Served", "Effort", "In", "Out", "Cache write", "Cache read", "Cache hit rate", "Cost", "TTFT", "Duration", "Speed", "Status"],
+    inAll: "In + cache",
     sum: "130 requests", pager: "1–100 of 130", older: "Older", newer: "Newer", failed: "Failed", export: "Export CSV",
     why: "The vendor was asked for gpt-6-sol, but its reply says gpt-6-luna answered",saved: "Saved 130 requests to ~/Downloads/magpie-requests-30d-2026-09-29.csv",
     none: "No requests match these filters.", bad: "Failed: the agent was answered 429", via: "Codex · via office-mac",
@@ -110,6 +111,7 @@ const L = {
   zh: {
     tabs: ["概览", "请求", "会话", "上下文"],
     cols: ["时间", "Agent", "请求模型", "供应商 · 账号", "发送模型", "实际模型", "推理强度", "输入", "输出", "缓存写入", "缓存读取", "缓存命中率", "费用", "首字耗时", "耗时", "速度", "状态"],
+    inAll: "输入（含缓存）",
     sum: "130 个请求", pager: "第 1–100 条，共 130 条", older: "较早", newer: "较新", failed: "失败", export: "导出 CSV",
     why: null, saved: "已将 130 个请求保存到 ~/Downloads/magpie-requests-30d-2026-09-29.csv",
     none: "没有符合这些筛选条件的请求。", bad: "失败：Agent 收到的是 429", via: "Codex · 来自 office-mac",
@@ -224,7 +226,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await page.locator(":is(#usageTab .opt, .nav-s):visible").allTextContents(), w.tabs);
         assert.equal(asked.at(-1).get("period"), "today");
         assert.equal(asked.at(-1).get("offset"), "0");
-        assert.deepEqual(await page.locator(".led thead th").allTextContents(), w.cols);
+        // In holds the cache where the cache columns are left out, and says so
+        const tight = await page.locator(".led").evaluate((e) => e.classList.contains("tight"));
+        assert.deepEqual(await page.locator(".led thead th").allTextContents(), w.cols.map((c) => c === w.cols[7] && tight ? w.inAll : c));
         assert.equal(await page.locator(".led tbody tr").count(), 100, "a page of 100");
         assert.equal(await page.locator("#ledSum").textContent().then((s) => s.split(" · ")[0]), w.sum);
         assert.equal((await page.locator("#ledPager > span").textContent()), w.pager);

@@ -2056,6 +2056,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* the input, as the whole prompt while the cache columns are left out */
 .led.tight .in-split .in-own { display: none; }
 .led.tight .in-split::after { content: attr(data-all); }
+/* its longer header, the cache included, takes a second line before a column goes */
+.led.tight th.in-all { white-space: normal; word-break: keep-all; }
 .led.tight .model, .led.tight .where { max-width: 160px; }
 .led.tight th, .led.tight td { padding-left: 6px; padding-right: 6px; }
 .led.tighter .price-reference, .led.tight2 .lc-opt2 { display: none; }

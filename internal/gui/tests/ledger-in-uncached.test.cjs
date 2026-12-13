@@ -93,14 +93,14 @@ async function ledgerIn(page) {
   await page.locator(".led tbody tr.led-row").nth(ROWS.length - 1).waitFor({ timeout: 15000 });
   return page.evaluate(() => {
     const table = document.querySelector(".led"), heads = [...table.tHead.rows[0].cells];
-    const i = heads.findIndex((h) => h.textContent === t("In"));
+    const i = heads.findIndex((h) => h.textContent === t(h.classList.contains("in-all") && table.classList.contains("tight") ? "In + cache" : "In"));
     const cell = (r) => table.tBodies[0].rows[r].cells[i];
     const says = (c) => (c.innerText + (getComputedStyle(c, "::after").content.match(/^"(.*)"$/)?.[1] || "")).trim();
     const tight = table.classList.contains("tight");
     const read = (on) => { table.classList.toggle("tight", on); return { cached: says(cell(0)), plain: says(cell(1)) }; };
     const wide = read(false), narrow = read(true);
     table.classList.toggle("tight", tight);
-    return { wide, narrow, head: heads[i].title, own: fmtN(2), whole: fmtN(60402), plain: fmtN(1234),
+    return { wide, narrow, tight, headText: heads[i].textContent, words: { own: t("In"), whole: t("In + cache") }, head: heads[i].title, own: fmtN(2), whole: fmtN(60402), plain: fmtN(1234),
       shortTip: t("Input not read from or written to the cache"), longTip: t("Input not read from or written to the cache. Where the cache columns are left out, the whole prompt") };
   });
 }
@@ -167,6 +167,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               assert.equal(got.wide.cached, got.own);
               assert.equal(got.narrow.cached, got.whole, "off: the whole prompt with the cache columns left out");
               assert.equal(got.head, got.longTip);
+              assert.equal(got.headText, got.tight ? got.words.whole : got.words.own, "off: the header says In + cache where In is the whole prompt");
               assert.deepEqual(errors, []);
             } finally {
               await context.close();
@@ -181,6 +182,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               assert.equal(got.narrow.cached, got.own, "with them left out, still the vendor's in");
               for (const v of [got.wide, got.narrow]) assert.equal(v.plain, got.plain);
               assert.equal(got.head, got.shortTip, "the header says In leaves the cache out");
+              assert.equal(got.headText, got.words.own, "on: In at every width");
               if (lang !== "en") assert.notEqual(got.shortTip, "Input not read from or written to the cache", "translated");
               assert.deepEqual(errors, []);
             } finally {

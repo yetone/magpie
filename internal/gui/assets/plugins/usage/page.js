@@ -4251,7 +4251,7 @@ new ResizeObserver(() => {
     // hundred rows restyles them twice and lays them out)
     if (!wrap.clientWidth) return;
     wrap.style.setProperty("--ledw", wrap.clientWidth + "px");
-    if (wrap.clientWidth !== ledFitW) { ledFitW = wrap.clientWidth; ledFit(); }
+    if (wrap.clientWidth !== ledFitW) { ledFitW = wrap.clientWidth; ledFit(true); }
     ledHScroll();
   });
 }).observe($("#ledWrap"));
@@ -4408,15 +4408,30 @@ const ledNoSpeed_ = (r) => {
 const ledFloorSpeed = (r) => { const f = ledFloor_(r); return f ? f.n / (f.w / 1000) : 0; };
 
 // the table as wide as the window, when leaving out what the row's details
-// say anyway makes it so: else it scrolls sideways (#799)
-function ledFit() {
+// say anyway makes it so: else it scrolls sideways (#799). The width decides
+// it: fresh, a new width fits it from the start; else (the newest page read
+// again, a filter, a row grown) it leaves out no less than it did at this
+// width, so a refresh only ever takes a step further and never puts the
+// cache columns back under the reader (supermc5657 on Discord: In and the
+// cache apart, a refresh later together)
+let ledFitLevel = 0, ledFitAt = 0;
+const LED_FIT_STEPS = ["tight", "tighter", "tight2"];
+function ledFit(fresh) {
   const wrap = $("#ledWrap"), table = wrap.querySelector("table.led");
   let hint = $("#ledTight");
   if (!table) { if (hint) hint.hidden = true; return; }
-  table.classList.remove("tight", "tight2", "tighter");
   const over = () => wrap.scrollWidth > wrap.clientWidth + 1;
-  const tight = over();
-  table.classList.toggle("tight", tight);
+  // In says the whole prompt where the cache columns are left out, and its
+  // header says so too, so one word never means two numbers (supermc5657)
+  const inHead = table.tHead.querySelector("th.in-all");
+  const step = (n) => {
+    LED_FIT_STEPS.forEach((c, i) => table.classList.toggle(c, i < n));
+    if (inHead) inHead.textContent = t(n ? "In + cache" : "In");
+  };
+  const w = wrap.clientWidth;
+  // out of sight it has no width to fit by: it keeps what it had
+  let n = !w || (!fresh && w === ledFitAt) ? ledFitLevel : 0;
+  step(n);
   // still too wide (#860: a Windows window at 175%, its wider fonts): the
   // price reference line goes too, in the cost's tooltip and the details
   // as well, names are cut shorter, whole in their tooltips, and headers
@@ -4424,8 +4439,12 @@ function ledFit() {
   // go (#2522), its value under the duration: a column is the larger loss,
   // and two Windows windows a little apart in width showed it on one and
   // not the other (unscientific9 on Discord)
-  if (tight && over()) table.classList.add("tighter");
-  if (tight && over()) table.classList.add("tight2");
+  if (w) {
+    while (n < LED_FIT_STEPS.length && over()) step(++n);
+    ledFitLevel = n;
+    ledFitAt = w;
+  }
+  const tight = n > 0;
   if (!hint) {
     hint = el("span", "led-tight");
     hint.id = "ledTight";
@@ -4700,7 +4719,8 @@ function renderLedger() {
   const optCls = (opt) => opt === 2 ? " lc-opt2" : opt ? " lc-opt" : "";
   const uncachedIn = !!state.settings?.inUncached;
   for (const [name, cls, opt, tip] of LED_COLS) {
-    const th = el("th", (cls || "") + optCls(opt), t(name));
+    // In as the whole prompt is In + cache (ledFit); as the vendor's in, In
+    const th = el("th", (cls || "") + optCls(opt) + (name === "In" && !uncachedIn ? " in-all" : ""), t(name));
     if (tip) th.title = t(uncachedIn && name === "In" ? "Input not read from or written to the cache" : tip);
     head.append(th);
   }

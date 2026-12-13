@@ -73,7 +73,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               const table = document.querySelector(".led"), heads = [...table.tHead.rows[0].cells];
               const col = (name) => heads.findIndex((h) => h.textContent === t(name));
               const shown = (e) => e.getClientRects().length > 0;
-              const i = col("In"), r = col("Cache read");
+              // In's header says In + cache in the layout that adds the cache in
+              const i = heads.findIndex((h) => h.classList.contains("in-all")), r = col("Cache read");
               const cell = (row) => table.tBodies[0].rows[row].cells[i];
               const tight = table.classList.contains("tight");
               // each way the window can lay it out: the class is what
@@ -87,7 +88,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               const wide = read(false), narrow = read(true);
               table.classList.toggle("tight", tight);
               return {
-                tight, wide, narrow, head: heads[i].title, cachedTip: cell(0).title,
+                tight, wide, narrow, head: heads[i].title, cachedTip: cell(0).title, headText: heads[i].textContent, words: { own: t("In"), whole: t("In + cache") },
                 want: { own: fmtN(2), ownExact: ledNum(2), whole: fmtN(60402), plain: fmtN(1234) },
                 tip: t("Prompt {all}: {in} new · {read} cache read · {write} cache write", { all: ledNum(60402), in: ledNum(2), read: ledNum(52000), write: ledNum(8400) }),
               };
@@ -100,6 +101,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             for (const v of [got.wide, got.narrow]) assert.equal(v.text, got.want.own, "its text is the vendor's in, as every count's is");
             assert.equal(got.cachedTip, got.want.ownExact + "\n" + got.tip, "the exact in first, then the prompt");
             assert(got.head.length > 0, "the header says what In counts");
+            assert.equal(got.headText, got.tight ? got.words.whole : got.words.own, "the header's word is the number's");
             if (lang !== "en") assert.notEqual(got.tip, "Prompt 60,402: 2 new · 52,000 cache read · 8,400 cache write", "translated");
             assert.deepEqual(errors, []);
           } finally {
