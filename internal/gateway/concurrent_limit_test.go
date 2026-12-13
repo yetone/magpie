@@ -82,6 +82,24 @@ func TestConcurrentLimitIsRateNotQuota(t *testing.T) {
 			wantBusy: false,
 		},
 		{
+			// Kimi Code's own allowance spent is no concurrency cap: it
+			// stays as it was read before (its "billing" reads as credit)
+			name:     "kimi billing cycle 403 stays credit",
+			status:   http.StatusForbidden,
+			body:     `{"error":{"code":null,"message":"You've reached your usage limit for this billing cycle.","param":null,"type":"rate_limit_error"}}`,
+			wantFail: failCredit,
+			wantPass: false,
+			wantBusy: false,
+		},
+		{
+			name:     "concurrency cap beside a daily window stays quota",
+			status:   http.StatusForbidden,
+			body:     `{"error":{"message":"You've reached your concurrent request limit and your daily limit. It resets tomorrow."}}`,
+			wantFail: failQuota,
+			wantPass: false,
+			wantBusy: false,
+		},
+		{
 			name:     "plain 403 stays other",
 			status:   http.StatusForbidden,
 			body:     `{"error":{"message":"Forbidden"}}`,
@@ -169,7 +187,7 @@ func TestConcurrentLimit403RetriesAndFailsOver(t *testing.T) {
 		if code != http.StatusOK || !strings.Contains(body, "ok") || a.n != 1 || b.n != 1 {
 			t.Fatalf("group failover: code=%d a=%d b=%d body=%s", code, a.n, b.n, body)
 		}
-		r := s.trace.routes[len(s.trace.routes)-1]
+		r := lastRoute(s)
 		if len(r.Tries) < 2 || r.Tries[0].Fail != failRate || r.Tries[0].Rest == nil || r.Tries[0].Rest.Why != failRate {
 			t.Fatalf("unexpected first try: %+v", r.Tries)
 		}
