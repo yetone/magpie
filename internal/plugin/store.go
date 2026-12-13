@@ -403,14 +403,18 @@ func hostPart() string {
 // without touching plugins.json (#952: a terminal's update to 0.1.18 left
 // the app's host answering with 0.1.17 until it was killed).
 func listStamp() string {
-	var b strings.Builder
-	for _, p := range []string{listPath(), filepath.Join(Dir(), "package.json"), filepath.Join(Dir(), "bun.lock"), filepath.Join(Dir(), "bun.lockb")} {
+	dir := Dir()
+	var buf [128]byte
+	b := buf[:0]
+	for _, p := range [...]string{listPath(), filepath.Join(dir, "package.json"), filepath.Join(dir, "bun.lock"), filepath.Join(dir, "bun.lockb")} {
 		if fi, err := os.Stat(p); err == nil {
-			fmt.Fprint(&b, fi.ModTime().UnixNano(), " ", fi.Size())
+			b = strconv.AppendInt(b, fi.ModTime().UnixNano(), 10)
+			b = append(b, ' ')
+			b = strconv.AppendInt(b, fi.Size(), 10)
 		}
-		b.WriteString(";")
+		b = append(b, ';')
 	}
-	return b.String()
+	return string(b)
 }
 
 // installedPart is all of a seenStamp except plugins.json's own stamp:
