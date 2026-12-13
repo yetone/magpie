@@ -1,7 +1,7 @@
-// A row of the Import from other apps dialog: a provider another app has,
-// its tick, and when magpie has one by that name already, how it comes in.
-// openImportApps imports this before the dialog draws (renderImportApps),
-// so it weighs nothing on the core.
+// The Import from other apps dialog (renderImportApps) and its rows
+// (importAppRow): a provider another app has, its tick, and when magpie has
+// one by that name already, how it comes in. openImportApps imports this
+// before the dialog opens, so it weighs nothing on the core.
 window.importAppRow = function importAppRow(ia, s, it, recount, boxes) {
   const p = it.provider;
   const pick = ia.picks[s.id + "\n" + it.ref];
@@ -72,4 +72,141 @@ window.importAppRow = function importAppRow(ia, s, it, recount, boxes) {
   row.append(box, icon(p.icon || "generic"), who);
   if (tag) row.append(tag);
   return row;
+};
+
+// appIcon is an import source's logo; Claude Code, Codex, OpenCode and
+// Antigravity's CLI have their marks among the vendor icons rather than an
+// app tile of their own.
+const appIcon = (id) => "icons/" + ({ "claude-code": "claudecode-color.svg", codex: "codex-color.svg", opencode: "opencode.svg", agy: "antigravity-color.svg" }[id] || `app-${id}.png`);
+
+window.renderImportApps = function renderImportApps(ia) {
+  const ed = el("div", "editor new importapps");
+  ed.onclick = (e) => e.stopPropagation();
+  const h = el("div", "ehead");
+  h.append(el("b", "", t("Import from other apps")));
+  ed.append(h);
+  const bar = el("div", "bar");
+  const count = el("span", "note grow");
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.onclick = cancelEdit;
+  const go = el("button", "text primary", t("Import"));
+  const recount = () => {
+    const n = Object.values(ia.picks).filter((x) => x.on).length;
+    count.textContent = n ? t("{n} selected", { n }) : "";
+    go.disabled = !n;
+  };
+  bar.append(count, cancel, go);
+  if (ia.loading) {
+    ed.append(el("div", "appnote", t("Reading other apps…")), bar);
+    go.disabled = true;
+    return ed;
+  }
+  if (ia.error) {
+    ed.append(el("div", "warnbox", ia.error), bar);
+    go.disabled = true;
+    return ed;
+  }
+  ed.append(el("div", "appnote", t("magpie reads these apps' settings and changes nothing in them. Pick the providers to bring over.")));
+  // one tab per app magpie can import from, so which ones it can is plain
+  // at a glance; each shows how many providers it has to bring over
+  const tabs = el("div", "apptabs");
+  tabs.setAttribute("role", "tablist");
+  const list = el("div", "applist");
+  const secs = {};
+  const pickable = (s) => s.items.some((it) => ia.picks[s.id + "\n" + it.ref]);
+  if (!ia.sources.some((s) => s.id === ia.tab)) {
+    ia.tab = (ia.sources.find(pickable) || ia.sources.find((s) => s.found) || ia.sources[0])?.id;
+  }
+  const showTab = (id) => {
+    ia.tab = id;
+    for (const [sid, [tab, sec]] of Object.entries(secs)) {
+      tab.classList.toggle("on", sid === id);
+      tab.setAttribute("aria-selected", String(sid === id));
+      sec.hidden = sid !== id;
+    }
+    list.scrollTop = 0;
+  };
+  for (const s of ia.sources) {
+    const sec = el("div", "appsrc");
+    const tab = el("button", "apptab" + (s.found && !s.error ? "" : " missing"));
+    tab.setAttribute("role", "tab");
+    const tlogo = el("img", "applogo");
+    tlogo.src = appIcon(s.id);
+    tlogo.alt = "";
+    tlogo.draggable = false;
+    const n = s.items.filter((it) => ia.picks[s.id + "\n" + it.ref]).length;
+    tab.append(tlogo, el("span", "", s.name), el("span", "count", s.found && !s.error ? String(n) : "–"));
+    tab.title = s.found ? (s.error || t(n === 1 ? "1 provider to bring over" : "{n} providers to bring over", { n })) : t("Not found on this computer");
+    tab.onclick = () => showTab(s.id);
+    tabs.append(tab);
+    secs[s.id] = [tab, sec];
+    const sh = el("div", "apphead");
+    const logo = el("img", "applogo");
+    logo.src = appIcon(s.id);
+    logo.alt = "";
+    logo.draggable = false;
+    sh.append(logo, el("b", "", s.name), el("code", "", s.path.replace(/^\/Users\/[^/]+|^\/home\/[^/]+/, "~")));
+    sec.append(sh);
+    if (!s.found) sec.append(el("div", "appempty", t("Not found on this computer")));
+    else if (s.error) sec.append(el("div", "appempty", s.error));
+    else if (!s.items.length) sec.append(el("div", "appempty", t("No providers in it")));
+    // everything this app has that can come over, on or off at once
+    const mine = s.items.map((it) => ia.picks[s.id + "\n" + it.ref]).filter(Boolean);
+    const boxes = [];
+    const all = el("input");
+    all.type = "checkbox";
+    const allState = () => {
+      const n = mine.filter((x) => x.on).length;
+      all.checked = n > 0 && n === mine.length;
+      all.indeterminate = n > 0 && n < mine.length;
+    };
+    const tick = () => { allState(); recount(); };
+    for (const it of s.items) sec.append(importAppRow(ia, s, it, tick, boxes));
+    if (mine.length) {
+      const lab = el("label", "appall");
+      all.onchange = () => {
+        for (const x of mine) x.on = all.checked;
+        for (const b of boxes) b.checked = all.checked;
+        tick();
+      };
+      lab.append(all, el("span", "", t("Select all")));
+      sh.append(lab);
+      allState();
+    }
+    list.append(sec);
+  }
+  ed.append(tabs, list);
+  showTab(ia.tab);
+  go.onclick = async () => {
+    const picks = [];
+    for (const [k, v] of Object.entries(ia.picks)) {
+      if (!v.on) continue;
+      const [source, ref] = k.split("\n");
+      picks.push({ source, ref, mode: v.mode, ...(v.name?.trim() ? { name: v.name.trim() } : {}) });
+    }
+    go.classList.add("busy");
+    try {
+      const r = await api("importapps", { picks });
+      providers = r.state;
+      importingApps = null;
+      adding = false;
+      editing = null;
+      draft = null;
+      providerDiscovery = [];
+      discoveryAt = 0;
+      discoveryRun++;
+      discoveryPending = false;
+      renderProviders();
+      discoverLocalProviders(true);
+      state = await api("state");
+      renderAgents();
+      status(t("Imported {n}: {names}", { n: r.added.length, names: r.added.join(", ") }), "ok");
+    } catch (e) {
+      go.classList.remove("busy");
+      if (!editorError(e.message, "err")) statusErr(e);
+    }
+  };
+  ed.append(bar);
+  recount();
+  return ed;
 };
