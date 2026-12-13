@@ -527,6 +527,7 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"advisor model":                    "顾问模型",
 		"account":                          "账号",
 		"account name":                     "账号名称",
+		"display name":                     "显示名称",
 		"auto mode":                        "自动模式",
 		"permission mode":                  "权限模式",
 		"opus effort":                      "opus 推理强度",

@@ -266,7 +266,7 @@ func claudeDesktop(home string) *Agent {
 				return []Option{{Value: magpieID, Label: "magpie", Icon: "magpie",
 					Note: "Desktop's third-party gateway: Code and Cowork on magpie's models, no Anthropic sign-in (restart Desktop)"}}
 			},
-		}, desktopGatewayField(ps, func() error { return desktopApply(home, ps, magpieID) })}, append(desktopTierFields(home, ps), desktopSubagentField(ps), desktopSubagentEffortField(ps))...),
+		}, desktopGatewayField(ps, func() error { return desktopApply(home, ps, magpieID) })}, append(desktopTierFields(home, ps), desktopSubagentField(ps), desktopSubagentEffortField(ps), desktopNameField(ps))...),
 		// a Desktop already on magpie gets the import and tool search
 		// policies too (desktopSeedImport, desktopSeedToolSearch,
 		// desktopSeedPrefer1M, Claude Magpie's desktopSeedNoUpdates), and a
@@ -821,14 +821,22 @@ func desktopOn(p desktopPaths) error {
 		if err := os.MkdirAll(p.library, 0o755); err != nil {
 			return err
 		}
-		was := []byte("{}\n")
+		was, fresh := []byte("{}\n"), false
 		if kept := unstash(desktopProfile + p.key); kept != "" && desktopObjectBytes([]byte(kept)) {
 			was = []byte(kept)
 		} else if own := desktopOwnGatewayProfile(p); own != nil {
 			was = own
+		} else {
+			fresh = true
 		}
 		if err := os.WriteFile(p.prof, was, 0o600); err != nil {
 			return err
+		}
+		// the Display name set before Desktop was on magpie
+		if fresh {
+			if err := desktopSeedName(p.prof); err != nil {
+				return err
+			}
 		}
 	}
 	gw := desktopGateway()

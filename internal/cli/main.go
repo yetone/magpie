@@ -1011,7 +1011,13 @@ func set(a *agent.Agent, key, value string) error {
 	if wired && now != "" && !a.Wired() {
 		fmt.Println(muted.Render(fmt.Sprintf("  disconnected from magpie: %s is %s's own, sent to the endpoint it had before magpie; magpie %s <model> with one of magpie's models connects it again", now, a.Name, a.ID)))
 	}
-	if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
+	// a setting in the agent's own file (Codex's account name, Desktop's
+	// display name) is read at its next start, as the Agents page says;
+	// the agent's Notice is about connecting it (Desktop's told a display
+	// name set before a connect to sign in with Anthropic again)
+	if f.Own && f.Setting != nil && f.Setting.File != "" {
+		fmt.Println(muted.Render("  ↻ takes effect when " + a.Name + " next starts"))
+	} else if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
 		if n := a.Notice(); n != "" {
 			fmt.Println(muted.Render("  ↻ " + n))
 		}
