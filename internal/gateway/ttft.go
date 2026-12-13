@@ -209,10 +209,8 @@ func sseStrLen(raw []byte) int {
 	if bytes.IndexByte(inner, '\\') < 0 {
 		return len(inner)
 	}
-	if s, ok := unquoteJSON(raw); ok {
-		return len(s)
-	}
-	return 0
+	n, _ := unquotedLen(raw)
+	return n
 }
 
 // sseStrEq reports whether raw is a JSON string equal to want without

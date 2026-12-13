@@ -237,26 +237,101 @@ func liveResponsesContent(b []byte) int {
 // liveAnthropicContent counts content_block_delta's text, thinking and
 // tool input, and a tool_use block's name.
 func liveAnthropicContent(b []byte) int {
-	var v struct {
-		Type  string `json:"type"`
-		Delta struct {
-			Text        string `json:"text"`
-			Thinking    string `json:"thinking"`
-			PartialJSON string `json:"partial_json"`
-		} `json:"delta"`
-		ContentBlock struct {
-			Type string `json:"type"`
-			Name string `json:"name"`
-		} `json:"content_block"`
-	}
-	if decodeJSONFacts(b, &v) != nil {
+	// read in place, as decoding into
+	//	struct {
+	//		Type  string
+	//		Delta struct{ Text, Thinking, PartialJSON string }
+	//		ContentBlock struct{ Type, Name string }
+	//	}
+	// reads it: keys in any case, a later member over an earlier one, a
+	// null leaving what was read, any other kind of value failing it all.
+	// Decoded, it was an allocation an event of every native reply.
+	if !jsonCheck(b) {
 		return 0
 	}
-	n := len(v.Delta.Text) + len(v.Delta.Thinking) + len(v.Delta.PartialJSON)
-	if v.ContentBlock.Type == "tool_use" {
-		n += len(v.ContentBlock.Name)
+	lead := skipJSONSpace(b, 0)
+	if b[lead] != '{' {
+		return 0 // null decodes to nothing; anything else fails
+	}
+	var text, think, partial, name int
+	tool, ok := false, true
+	eachMember(b[lead:], func(k, v []byte) bool {
+		switch {
+		case jsonFieldIs(k, "TYPE"):
+			ok = v[0] == '"' || v[0] == 'n'
+		case jsonFieldIs(k, "DELTA"):
+			ok = jsonStructMembers(v, func(k, v []byte) bool {
+				switch {
+				case jsonFieldIs(k, "TEXT"):
+					return jsonStringLen(v, &text)
+				case jsonFieldIs(k, "THINKING"):
+					return jsonStringLen(v, &think)
+				case jsonFieldIs(k, "PARTIAL_JSON"):
+					return jsonStringLen(v, &partial)
+				}
+				return true
+			})
+		case jsonFieldIs(k, "CONTENT_BLOCK"):
+			ok = jsonStructMembers(v, func(k, v []byte) bool {
+				switch {
+				case jsonFieldIs(k, "TYPE"):
+					switch v[0] {
+					case 'n':
+					case '"':
+						tool = sseStrEq(v, "tool_use")
+					default:
+						return false
+					}
+				case jsonFieldIs(k, "NAME"):
+					return jsonStringLen(v, &name)
+				}
+				return true
+			})
+		}
+		return ok
+	})
+	if !ok {
+		return 0
+	}
+	n := text + think + partial
+	if tool {
+		n += name
 	}
 	return n
+}
+
+// jsonStructMembers reads v, a member's valid value, as a struct field
+// does: null is nothing, an object each of its members, anything else
+// fails. f says whether a member's value fits its field.
+func jsonStructMembers(v []byte, f func(k, v []byte) bool) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '{':
+		ok := true
+		eachMember(v, func(k, v []byte) bool {
+			ok = f(k, v)
+			return ok
+		})
+		return ok
+	}
+	return false
+}
+
+// jsonStringLen sets *n to the decoded length of v, a valid string value,
+// as a string field takes it; null leaves *n. Anything else fails.
+func jsonStringLen(v []byte, n *int) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '"':
+		l, ok := unquotedLen(v)
+		if ok {
+			*n = l
+		}
+		return ok
+	}
+	return false
 }
 
 // liveGeminiContent counts a chunk's parts, each new.

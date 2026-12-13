@@ -173,7 +173,8 @@ func TestLiveContentAsUnmarshalled(t *testing.T) {
 
 // TestLiveContentAllocations: a plain text event, as nearly every event
 // of a stream is, is counted with the decoded struct its one allocation
-// (and a Chat chunk's choices), where json.Unmarshal took 6 to 16.
+// (and a Chat chunk's choices), where json.Unmarshal took 6 to 16. An
+// Anthropic event, escaped or not, is read in place with none.
 func TestLiveContentAllocations(t *testing.T) {
 	for _, c := range []struct {
 		p    provider.Protocol
@@ -181,11 +182,12 @@ func TestLiveContentAllocations(t *testing.T) {
 		most float64
 	}{
 		{provider.Chat, `{"choices":[{"delta":{"content":"word and more "},"finish_reason":null,"index":0}],"created":1765700000,"id":"chatcmpl-msg_1","model":"m1","object":"chat.completion.chunk","usage":null}`, 2},
-		{provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word and more "}}`, 1},
+		{provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word and more "}}`, 0},
+		{provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word\tand \"more"}}`, 0},
 		{provider.Responses, `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"word and more "}`, 1},
 	} {
 		b := []byte(c.ev)
-		if liveContentOf(c.p, b) != len("word and more ") {
+		if liveContentOf(c.p, b) != len("word and more ") && liveContentOf(c.p, b) != len("word\tand \"more") {
 			t.Fatalf("%v: counted %d", c.p, liveContentOf(c.p, b))
 		}
 		if n := testing.AllocsPerRun(100, func() { liveContentOf(c.p, b) }); n > c.most && !raceOn {
