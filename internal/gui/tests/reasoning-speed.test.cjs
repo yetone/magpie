@@ -9,6 +9,9 @@
 // tell the least its answer wrote at (zzzkl3994 on Discord); one that didn't reason is timed as before. The Routing page's rows,
 // a session's average and the Usage page's rows and their tooltip all say
 // it, in English, Chinese, Japanese and German; no backend, the API is faked.
+// The Usage row's tooltip says beside its speed the whole request's, its
+// output over its duration, the first token's wait counted (renguangqian
+// on Discord).
 // A reply whose stream showed when it began to reason counts all its output,
 // reasoning and tool calls included, from its first output (Archivemylife on
 // X): a Codex turn's preamble, reasoning and shell call, 1,239 tokens over
@@ -89,11 +92,11 @@ function serve(lang) {
 }
 
 const L = {
-  "zh-TW": { s: (n) => `${n} token/秒`, speed: "速度", note: /首個正文後/, rule: /推理和工具呼叫/ },
-  en: { s: (n) => `${n} tok/s`, speed: "Speed", note: /200 answer tokens in 1\.5 s after the first text, the 2,000 reasoning tokens before it left out/, rule: /[Rr]easoning and tool calls/ },
-  zh: { s: (n) => `${n} token/秒`, speed: "速度", note: /首个正文后 1\.5 秒 输出 200 个正文 token，之前的 2,000 个推理 token 不计/, rule: /推理和工具调用/ },
-  ja: { s: (n) => `${n} トークン/秒`, speed: "速度", note: /回答 200 トークン（その前の推論 2,000 トークンは含めず）/, rule: /推論とツール呼び出し/ },
-  de: { s: (n) => `${n} Token/s`, speed: "Tempo", note: /200 Antwort-Token in .* nach dem ersten Text, ohne die 2\.000 Reasoning-Token davor/, rule: /Reasoning und Tool-Aufrufe/ },
+  "zh-TW": { s: (n) => `${n} token/秒`, whole: (n) => `算上等首字的時間 ${n} token/秒`, speed: "速度", note: /首個正文後/, rule: /推理和工具呼叫/ },
+  en: { s: (n) => `${n} tok/s`, whole: (n) => `${n} tok/s counting the wait for the first token`, speed: "Speed", note: /200 answer tokens in 1\.5 s after the first text, the 2,000 reasoning tokens before it left out/, rule: /[Rr]easoning and tool calls/ },
+  zh: { s: (n) => `${n} token/秒`, whole: (n) => `算上等首字的时间 ${n} token/秒`, speed: "速度", note: /首个正文后 1\.5 秒 输出 200 个正文 token，之前的 2,000 个推理 token 不计/, rule: /推理和工具调用/ },
+  ja: { s: (n) => `${n} トークン/秒`, whole: (n) => `最初のトークンを待つ時間を含めると ${n} トークン/秒`, speed: "速度", note: /回答 200 トークン（その前の推論 2,000 トークンは含めず）/, rule: /推論とツール呼び出し/ },
+  de: { s: (n) => `${n} Token/s`, whole: (n) => `${n} Token/s mit der Wartezeit auf das erste Token`, speed: "Tempo", note: /200 Antwort-Token in .* nach dem ersten Text, ohne die 2\.000 Reasoning-Token davor/, rule: /Reasoning und Tool-Aufrufe/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -148,6 +151,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const cell = (i) => page.locator(".led tbody tr.led-row").nth(i).locator("td").filter({ visible: true }).nth(col);
       assert.equal((await cell(0).textContent()).trim(), w.s(133));
       assert.match(await cell(0).getAttribute("title"), w.note);
+      // beside it, the whole request's (renguangqian on Discord): its 2,200
+      // output tokens over 15.5 s, the 14 s wait counted, 142; a row that
+      // tells only the least it wrote at, the wait counted already, has none
+      const whole = new RegExp(w.whole("N").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&").replace("N", "[\\d,.]+"));
+      assert(String(await cell(0).getAttribute("title")).includes(w.whole(142)), "the whole request's speed: " + await cell(0).getAttribute("title"));
+      assert(String(await cell(3).getAttribute("title")).includes(w.whole(71)));
+      assert.doesNotMatch(String(await cell(2).getAttribute("title")), whole, "a least speed has no second one");
       assert.equal((await cell(1).textContent()).trim(), w.s(100));
       // no speed of its own, but its 100 answer tokens all came in the 1 s
       // after its first token: at least 100 tok/s (夜松云 on Discord)
