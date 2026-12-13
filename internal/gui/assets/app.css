@@ -4305,6 +4305,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 :where(:is(.editor, .modal .editor.framed > .ebody, .editor .more .inner, .connect) > label.by-json:not(.tick)) { padding-top: 8.5px; }
 .editor .ehead { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--line-2); }
 .editor .ehead .ic { width: 20px; height: 20px; }
+.editor .ehead .eback { flex: none; margin-left: -7px; white-space: nowrap; }
 .editor .icon-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* a line of text 30px tall, the icon in its middle: its baseline is a text
    line's, so the field's name sits level with the box's middle */

@@ -6,6 +6,12 @@
 // shows while anything is masked, after the masked-words rows, and then
 // the providers sent unmasked (unmaskedRow).
 
+// a rule's kind as its placeholders have it (redact.RuleKind)
+function maskRuleKind(k) {
+  const x = String(k || "").trim().toUpperCase().replace(/[ .-]/g, "_").replace(/[^A-Z0-9_]/g, "").replace(/^_+|_+$/g, "");
+  return x || "CUSTOM";
+}
+
 // redactRouteRow: where a request masking would change goes instead
 // (redactRouteTo, jessyoungyu on X): Off masks it as before; a model whose
 // provider the user set to Send requests unmasked (maskRouteModels, on

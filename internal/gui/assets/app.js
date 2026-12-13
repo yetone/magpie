@@ -9743,6 +9743,9 @@ function drawEditor(p, presetID) {
 
   {
     const h = el("div", "ehead");
+    // the way back to the Routing page it was opened from (routing's
+    // client.js editorBack)
+    window.editorBack?.(h);
     const copyOf = draft.copyOf && provById(draft.copyOf);
     h.append(icon(p?.icon || (copyOf && draft.icon) || pr?.icon || "generic"), el("b", "", p ? p.name : copyOf ? t("Copy of {name}", { name: copyOf.name }) : pr ? pr.name : t("Custom provider")));
     if (pr?.kind === "partner") { if (partnerNote(pr)) h.append(el("span", "note", partnerNote(pr))); } else if (pr?.note) h.append(el("span", "note", t(pr.note)));
@@ -21881,11 +21884,6 @@ const MASK_ACT_SUB = {
   warn: "Goes to the vendor as written, and is recorded below",
   block: "The request is held back: nothing is sent, and the agent is told why",
 };
-// a rule's kind as its placeholders have it (redact.RuleKind)
-function maskRuleKind(k) {
-  const x = String(k || "").trim().toUpperCase().replace(/[ .-]/g, "_").replace(/[^A-Z0-9_]/g, "").replace(/^_+|_+$/g, "");
-  return x || "CUSTOM";
-}
 
 // a rule open to change in its place; its row is in ruleedit.js, loaded
 // on its Edit (editRedactRule)

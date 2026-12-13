@@ -64,6 +64,29 @@ magpie.plugin("routing", (ctx) => {
 
 // The page, drawn once app.js is set up; part is its part, given the hooks
 // app.js calls
+// toProvider: a provider's editor on Providers, opened from a Routing
+// page, with the way back to it (chen on Discord: a provider's name led to
+// Providers and nothing led back). jumpFrom (app.js) gives the header its
+// Back, and the editor leads there too while it covers the header.
+function toProvider(id, o) {
+  jumpFrom("providers");
+  return openProvider(id, o);
+}
+// editorBack: the editor's head (app.js drawEditor) leads back to the
+// Routing page it was opened from, as the header's Back does: the sheet
+// covers the header. It asks first about changes, as leaving the page
+// does (show)
+window.editorBack = (h) => {
+  const from = backTo?.view;
+  if (from === view || (from !== "routing" && from !== "groups")) return;
+  const page = t(pageName(from)), b = el("button", "text eback", "‹ " + page);
+  b.type = "button";
+  b.title = t("Back to {page}", { page });
+  b.setAttribute("aria-label", b.title);
+  b.onclick = () => $("#navBack").click();
+  h.append(b);
+};
+
 function routingPage(part) {
   const box = $("#rt");
   if (!box) return;
@@ -3933,7 +3956,7 @@ function routingPage(part) {
     const [kind, id] = b.dataset.to.split("\u0000"), model = b.dataset.model;
     const asked = window.scrollOnPurpose?.(e, 3000);
     if (kind === "group") return window.routingOpenGroup?.(id, null, asked);
-    await openProvider(id);
+    await toProvider(id);
     // the editor is drawn, and again as the list comes in: lit once the
     // same one is there a moment later (as finder.js has it). A chip in a
     // list filtered or cut short (#685) is filtered to.
@@ -4993,7 +5016,7 @@ function routingPage(part) {
     const b = el("button", "link", t("Set a fallback"));
     b.onclick = async () => {
       advanced = { of: id, open: true };
-      await openProvider(id);
+      await toProvider(id);
       // an editor first drawn waits for advgroups.js (app.js advMod)
       await advMod();
       if (editing !== id) return;
@@ -6948,7 +6971,7 @@ function routingPage(part) {
   // Codex sent it) is Codex's provider's, its account the one signed in.
   async function signInAgain(w) {
     const own = w.provider === "openai" && w.agent === "codex";
-    await openProvider(own ? "codex" : w.provider);
+    await toProvider(own ? "codex" : w.provider);
     startSignIn(own ? "codex" : w.agent || w.provider, false, undefined, own ? {} : { user: w.who });
   }
 
