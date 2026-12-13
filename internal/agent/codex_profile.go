@@ -276,7 +276,9 @@ func codexProfileIn(at place) *Agent {
 	get := func(k string) string { v, _ := edit.GetTOMLTop(path, k); return v }
 	// the catalog as Codex reads it from this file: beside it, so by name
 	catalogRef := filepath.Base(catalogPath)
-	list := func() []byte { return codexcat.CatalogAt(magpieModels("codex"), get("model_reasoning_effort")) }
+	list := func() []byte {
+		return codexcat.CatalogUsedAudio(magpieModels("codex"), get("model_reasoning_effort"), nil, codexAudioAt(at))
+	}
 	ownList := func() []byte {
 		cur, _ := edit.Read(catalogPath)
 		return codexcat.Keep(cur, list())

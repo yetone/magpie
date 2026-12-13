@@ -302,7 +302,14 @@ func CatalogAt(ms []catalog.Model, effort string) []byte { return CatalogUsed(ms
 // and a ChatGPT account's own (ChatGPTOwn), kept where the Codex app reads
 // them (FitOwn).
 func CatalogUsed(ms []catalog.Model, effort string, used []string) []byte {
-	entries := entriesAt(ms, 0, effort)
+	return CatalogUsedAudio(ms, effort, used, ReadersAudio())
+}
+
+// CatalogUsedAudio is CatalogUsed for Codexes that do (audio) or may not
+// know "audio" as an input kind (TakesAudio), instead of the ones that read
+// this machine's catalogs (ReadersAudio).
+func CatalogUsedAudio(ms []catalog.Model, effort string, used []string, audio bool) []byte {
+	entries := entriesAt(ms, 0, effort, audio)
 	FitOwn(entries, used, OwnIn(ms))
 	out := struct {
 		Models []any `json:"models"`
@@ -482,16 +489,88 @@ func deepSeek(id string) bool {
 // rest take Codex's defaults. A model's default effort is ModelDefault's
 // for the effort this machine's Codex starts new sessions at.
 func Entries(ms []catalog.Model, after int) []any {
-	return entriesAt(ms, after, NewSessionEffort())
+	return entriesAt(ms, after, NewSessionEffort(), ReadersAudio())
+}
+
+// EntriesAudio is Entries for a Codex that does (audio) or may not know
+// "audio" as an input kind: the one asking, by its client_version
+// (TakesAudio).
+func EntriesAudio(ms []catalog.Model, after int, audio bool) []any {
+	return entriesAt(ms, after, NewSessionEffort(), audio)
 }
 
 // EntriesAt is Entries for a particular Codex home's default effort,
 // instead of the home this magpie was started with.
 func EntriesAt(ms []catalog.Model, after int, effort string) []any {
-	return entriesAt(ms, after, effort)
+	return entriesAt(ms, after, effort, ReadersAudio())
 }
 
-func entriesAt(ms []catalog.Model, after int, effort string) []any {
+// AudioFrom is the first Codex whose input_modalities takes "audio":
+// InputModality::Audio (codex-rs protocol/src/openai_models.rs, added in
+// openai/codex#33982, 56395bddaf; first released in rust-v0.145.0, while
+// rust-v0.144.6 has Text and Image alone).
+const AudioFrom = "0.145.0"
+
+// TakesAudio says a Codex of version v ("0.177.3", "0.177.0-alpha.2.1")
+// knows "audio" as an input kind: at or after AudioFrom. One of no known
+// version, or a pre-release of AudioFrom itself, does not: a kind Codex
+// doesn't know fails its whole config, every model's ("unknown variant
+// `pdf`, expected one of `text`, `image`, `audio`" in Codex 0.177.3,
+// 慕慕珍珍 on Discord), so the word is written only where it is known to
+// be read.
+func TakesAudio(v string) bool {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	num, pre, _ := strings.Cut(v, "-")
+	xs, ys := strings.Split(num, "."), strings.Split(AudioFrom, ".")
+	if len(xs) < 3 {
+		return false
+	}
+	for i := range 3 {
+		x, err := strconv.Atoi(xs[i])
+		if err != nil {
+			return false
+		}
+		y, _ := strconv.Atoi(ys[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return pre == ""
+}
+
+// ReadersTakeAudio says whether every Codex that reads the catalogs magpie
+// writes on this machine (the CLI, the app's, the editor extensions') is
+// known to take "audio" (TakesAudio); set by agent. nil says none is.
+var ReadersTakeAudio func() bool
+
+// ReadersAudio is ReadersTakeAudio's answer, false when it is nil.
+func ReadersAudio() bool { return ReadersTakeAudio != nil && ReadersTakeAudio() }
+
+// codexKind says k is an input kind Codex's InputModality has, audio
+// from AudioFrom on; never pdf or video, which models.dev lists too.
+func codexKind(k string, audio bool) bool {
+	return k == "text" || k == "image" || k == "audio" && audio
+}
+
+// inputKinds are the input_modalities of the entry magpie makes for m:
+// text, image when it takes images (Images, the user's say included), and
+// audio when its source lists it (InputModalities: models.dev's
+// ["text","image","audio","pdf"] for gpt-6.3-astra) and the Codex reading
+// the entry knows the word (audio). A routing group's are its members',
+// as its images are: the gateway sends a sound only to a member that
+// takes one (takesAudio there).
+func inputKinds(m catalog.Model, audio bool) []string {
+	in := []string{"text"}
+	if m.Images {
+		in = append(in, "image")
+	}
+	if audio && slices.Contains(m.InputModalities, "audio") {
+		in = append(in, "audio")
+	}
+	return in
+}
+
+func entriesAt(ms []catalog.Model, after int, effort string, audio bool) []any {
 	own := CacheEntries()
 	v1 := V1()
 	work := settings.Load().ForAgent("codex")
@@ -501,7 +580,7 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 		priority := after + i + 1
 		// magpie's own entry for m, which an entry of Codex's or a
 		// vendor's takes a field from where it lacks one Codex needs
-		made := func() *model { return madeEntry(own, m, priority, work, autoReview, v1, effort) }
+		made := func() *model { return madeEntry(own, m, priority, work, autoReview, v1, effort, audio) }
 		if slug, ok := OwnSlug(m); ok && own[slug] != nil {
 			raw := own[slug]
 			e := ownEntry(raw, m.ID, shownName(m), priority)
@@ -520,7 +599,7 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 			entries = append(entries, e)
 			continue
 		}
-		if e, ok := listedEntry(m, priority, work, autoReview, v1, effort); ok {
+		if e, ok := listedEntry(m, priority, work, autoReview, v1, effort, audio); ok {
 			complete(e, made)
 			entries = append(entries, e)
 			continue
@@ -533,13 +612,13 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 // madeEntry is the entry magpie makes for m, at priority, where neither
 // Codex's own cache nor m's vendor gives one: the model as magpie knows it,
 // with every field Codex requires.
-func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string) *model {
+func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string, audio bool) *model {
 	text, msgs := officialFor(own, m.ID)
 	e := model{
 		Slug: m.ID, DisplayName: shownName(m), Description: m.Name + " via magpie",
 		Instructions: text, Messages: msgs, Efforts: []level{},
 		Shell: "unified_exec", Visibility: "list", InAPI: true, Priority: priority,
-		ApplyPatch: "freeform", Tools: []string{}, Modalities: []string{"text"},
+		ApplyPatch: "freeform", Tools: []string{}, Modalities: inputKinds(m, audio),
 		Tiers: []tier{}, SearchTool: true, Parallel: true,
 		AutoReview: autoReview, EffectivePct: effectivePct,
 	}
@@ -570,9 +649,7 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 	} else if m.AgentsV2 {
 		e.MultiAgent = "v2"
 	}
-	if m.Images {
-		e.Modalities = append(e.Modalities, "image")
-	} else if !strings.HasPrefix(m.ID, "group/") && !strings.HasPrefix(m.ID, "auto/") { // a routing group, a found one as auto/<model>
+	if !m.Images && !strings.HasPrefix(m.ID, "group/") && !strings.HasPrefix(m.ID, "auto/") { // a routing group, a found one as auto/<model>
 		// Codex turns a pasted image away itself, saying only that the
 		// model doesn't take images; /model says where that is changed
 		// (KimYx0207 on X). The description still ends " via magpie",
@@ -1631,7 +1708,7 @@ func shownName(m catalog.Model) string {
 // entry, its description ending " via magpie" so it is told from Codex's
 // own (catalog.MagpieAdded). False when m has none, or one magpie can't
 // read, which is then made as any other model's.
-func listedEntry(m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string) (map[string]any, bool) {
+func listedEntry(m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string, audio bool) (map[string]any, bool) {
 	var raw map[string]any
 	if len(m.Codex) == 0 || json.Unmarshal(m.Codex, &raw) != nil || raw == nil {
 		return nil, false
@@ -1733,6 +1810,17 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 		} else if !m.Images && has {
 			e["input_modalities"] = slices.DeleteFunc(slices.Clone(in), func(x any) bool { return x == "image" })
 		}
+		// and only kinds the Codex reading it knows (codexKind): a
+		// vendor's pdf, or its audio to a Codex before AudioFrom, fails
+		// Codex's whole config. Audio the model's source lists is said
+		// where the vendor's entry left it out, as magpie's own entry
+		// says it (inputKinds)
+		in, _ = e["input_modalities"].([]any)
+		in = slices.DeleteFunc(slices.Clone(in), func(x any) bool { k, _ := x.(string); return !codexKind(k, audio) })
+		if audio && slices.Contains(m.InputModalities, "audio") && !slices.Contains(in, any("audio")) {
+			in = append(in, "audio")
+		}
+		e["input_modalities"] = in
 	}
 	// Fast, where the user said the model serves it and the vendor's
 	// entry offers no such tier (#8107: a sub2api's service_tiers: []).

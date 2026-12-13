@@ -19,6 +19,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
@@ -164,6 +165,12 @@ func init() {
 			}
 		}
 		return out
+	}
+	// and whether every Codex that reads the catalogs magpie writes here
+	// knows "audio" as an input kind (codexAudioAt)
+	codexcat.ReadersTakeAudio = func() bool {
+		home, _ := homes()
+		return codexAudioAt(here(home))
 	}
 	provider.CodexHoldMatters = func() bool {
 		home, _ := homes()

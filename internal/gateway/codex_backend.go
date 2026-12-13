@@ -2931,7 +2931,9 @@ func (s *Server) codexModels(w http.ResponseWriter, r *http.Request) {
 			own = append(own, e)
 		}
 	}
-	all := codexMerged(own, cached)
+	// audio said only to a Codex that knows the word, by the version it
+	// asks as (codexcat.TakesAudio)
+	all := codexMerged(own, cached, codexcat.TakesAudio(r.URL.Query().Get("client_version")))
 	// the list is the backend's and magpie's, and so is its ETag
 	w.Header().Set("ETag", codexcat.WithTag(etag, codexListTag()))
 	writeJSON(w, 200, map[string]any{"models": all})
@@ -2941,7 +2943,9 @@ func (s *Server) codexModels(w http.ResponseWriter, r *http.Request) {
 // own, the backend's entries (cached when they are Codex's last list, not
 // the backend's answer), as the user narrowed and set them on the codex
 // provider, with magpie's models after them. The entries are written into.
-func codexMerged(own []any, cached bool) []any {
+// audio says the Codex reading it knows "audio" as an input kind
+// (codexcat.TakesAudio).
+func codexMerged(own []any, cached, audio bool) []any {
 	defer provider.Hold()()
 	// the slugs the sign-in's list has, before the user's narrowing: a
 	// ChatGPT account's model it lacks is listed by magpie's id after it
@@ -3079,7 +3083,7 @@ func codexMerged(own []any, cached bool) []any {
 			mine[m.ID] = true
 		}
 	}
-	all := append(own, codexcat.Entries(ms, len(own)+100)...)
+	all := append(own, codexcat.EntriesAudio(ms, len(own)+100, audio)...)
 	if at, ok := provider.CodexOrder(); ok {
 		codexcat.Order(all, at)
 	}

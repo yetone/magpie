@@ -202,7 +202,7 @@ func CodexDesktopCatalog() (b []byte, ok bool) {
 		if !revoked && len(own) == 0 {
 			return nil, false
 		}
-		b, err := json.MarshalIndent(map[string]any{"models": codexTakeoverTwins(codexMerged(own, true))}, "", " ")
+		b, err := json.MarshalIndent(map[string]any{"models": codexTakeoverTwins(codexMerged(own, true, codexcat.ReadersAudio()))}, "", " ")
 		return b, err == nil
 	}
 	if body == nil {
@@ -215,7 +215,7 @@ func CodexDesktopCatalog() (b []byte, ok bool) {
 	if json.Unmarshal(body, &list) != nil || len(list.Models) == 0 {
 		return nil, false
 	}
-	b, err := json.MarshalIndent(map[string]any{"models": codexTakeoverTwins(codexMerged(list.Models, false))}, "", " ")
+	b, err := json.MarshalIndent(map[string]any{"models": codexTakeoverTwins(codexMerged(list.Models, false, codexcat.ReadersAudio()))}, "", " ")
 	if err != nil {
 		return nil, false
 	}
