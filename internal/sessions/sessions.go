@@ -3377,14 +3377,21 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 	}
 	var run string
 	switch agent {
-	case "claude":
-		run = "claude --resume " + id
-	case ClaudeMagpie:
-		// Claude Code on magpie's gateway, its launcher passing the
-		// arguments on (carry_claude.go)
-		run = ClaudeMagpie + " --resume " + id
+	case "claude", ClaudeMagpie:
+		// claude-magpie is Claude Code on magpie's gateway, its launcher
+		// passing the arguments on (carry_claude.go). Either finds the
+		// session only in the config folder it is kept in (claude_folder.go)
+		run = agent + " --resume " + id
+		if dir := claudeResumeFolder(path); dir != "" && distro == "" {
+			home, _ := os.UserHomeDir()
+			run = ClaudeFolderLine(dir, agent, home, runtime.GOOS) + " --resume " + id
+		}
 	case "codex":
 		run = "codex resume " + id
+		if dir := codexResumeFolder(path); dir != "" && distro == "" {
+			home, _ := os.UserHomeDir()
+			run = folderLine("CODEX_HOME", dir, "codex", home, runtime.GOOS) + " resume " + id
+		}
 	case "opencode":
 		run = "opencode --session " + id
 	case "pi":

@@ -3,9 +3,10 @@ package sessions
 // A Claude Code session is carried on between plain claude, on the user's
 // own account, and claude-magpie (`magpie claude run`: the same Claude
 // Code given magpie's --settings), both ways (baranwang on X). Both keep
-// their sessions in the same ~/.claude/projects folder and resume them
-// by id, so nothing is converted: the other one's `--resume <id>` picks
-// the same file up.
+// their sessions in the config folder they run on (~/.claude, or the one
+// CLAUDE_CONFIG_DIR names) and resume them by id, so nothing is
+// converted: the other one's `--resume <id>`, on the session's folder
+// (claude_folder.go), picks the same file up.
 //
 // A conversation made through magpie may hold thinking another model
 // wrote, unsigned or signed by another vendor. Claude Code itself takes
@@ -20,7 +21,8 @@ package sessions
 // Which side a session is on: its calls went through magpie's gateway
 // (the usage log's Via) up to its last turn. Plain claude sends nothing
 // through the gateway unless it is wired to magpie itself, and then both
-// go through magpie and neither is offered.
+// go through magpie and neither is offered: wired as the session's folder
+// is, Claude Magpie's ~/.claude-magpie-desktop or ~/.claude-work.
 
 import (
 	"os"
@@ -37,36 +39,41 @@ import (
 // gateway (update.Launchers), and the agent id of a carry to it.
 const ClaudeMagpie = "claude-magpie"
 
-// claudeMagpieThere says a session of plain claude's can be carried on in
-// claude-magpie: magpie wrote its launcher beside the magpie command a
-// terminal runs, and plain claude doesn't go through magpie already. A
-// var so tests can say, and no in a test that doesn't (the launcher is
-// looked for in the shells' PATHs); looked at again after thereFor.
-var claudeMagpieThere = func() bool {
+// claudeMagpieThere says a session of plain claude's kept in the Claude
+// Code config folder dir can be carried on in claude-magpie: magpie wrote
+// its launcher beside the magpie command a terminal runs, and plain
+// claude on that folder doesn't go through magpie already (its own
+// settings.json: ~/.claude's may not, ~/.claude-work's may). A var so
+// tests can say, and no in a test that doesn't (the launcher is looked
+// for in the shells' PATHs); each folder looked at again after thereFor.
+var claudeMagpieThere = func(dir string) bool {
 	if testing.Testing() {
 		return false
 	}
 	home, _ := os.UserHomeDir()
-	where := thereWhere{home: home, path: os.Getenv("PATH")}
+	where := thereWhere{dir: dir, home: home, path: os.Getenv("PATH")}
 	claudeThere.Lock()
 	defer claudeThere.Unlock()
-	if t := claudeThere.t; t.where == where && !t.at.IsZero() && time.Since(t.at) < thereFor {
+	if t, ok := claudeThere.at[dir]; ok && t.where == where && time.Since(t.at) < thereFor {
 		return t.ok
 	}
-	ok := update.Launcher(ClaudeMagpie) != "" && !provider.ClaudeThroughMagpie()
-	claudeThere.t = there{ok, time.Now(), where}
+	ok := update.Launcher(ClaudeMagpie) != "" && !provider.ClaudeFolderThroughMagpie(dir)
+	if claudeThere.at == nil || len(claudeThere.at) > 64 {
+		claudeThere.at = map[string]there{}
+	}
+	claudeThere.at[dir] = there{ok, time.Now(), where}
 	return ok
 }
 
 var claudeThere struct {
 	sync.Mutex
-	t there
+	at map[string]there
 }
 
 // claudeCarry is the carry of a Claude Code session to claude-magpie, at
 // first: ClaudeSide turns it to plain claude's for one on magpie.
 func claudeCarry(s Session) []Carry {
-	if s.Agent != "claude" || !claudeMagpieThere() {
+	if s.Agent != "claude" || !claudeMagpieThere(claudeDirOf(s.Path)) {
 		return nil
 	}
 	if run := resumeCommand("", ClaudeMagpie, s.ID, s.Cwd, s.Path); run != "" {

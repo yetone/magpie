@@ -1,8 +1,11 @@
 package sessions
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -11,7 +14,7 @@ import (
 // agent is installed to convert to.
 func claudeMagpieSetup(t *testing.T, there bool) {
 	oldThere, oldAgent := claudeMagpieThere, agentThere
-	claudeMagpieThere = func() bool { return there }
+	claudeMagpieThere = func(string) bool { return there }
 	agentThere = func(string) bool { return false }
 	t.Cleanup(func() { claudeMagpieThere, agentThere = oldThere, oldAgent })
 }
@@ -112,5 +115,98 @@ func TestClaudeSessionSideByGateway(t *testing.T) {
 	ClaudeSide(&s, last)
 	if s.Resume != plain || s.Carry != nil {
 		t.Fatalf("without claude-magpie: resume %q carry %+v", s.Resume, s.Carry)
+	}
+}
+
+// A Claude Code session is picked up on the config folder it is kept in
+// (baranwang on X: a session of `CLAUDE_CONFIG_DIR=~/.claude-magpie-desktop
+// claude` was resumed on ~/.claude, "No conversation found with session
+// ID"). Resume and the carry both name the session's folder, plain claude
+// and claude-magpie alike, except ~/.claude while magpie runs on it; the
+// carry to claude-magpie is offered as the session's own folder is wired
+// (one whose plain claude goes through magpie already offers none). With
+// CLAUDE_CONFIG_DIR set elsewhere, ~/.claude is named too.
+func TestClaudeSessionResumedOnItsFolder(t *testing.T) {
+	setupCalls(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	Reset()
+	home, _ := os.UserHomeDir()
+	user := func(id string) string {
+		return `{"type":"user","timestamp":"` + stamp(0) + `","message":{"role":"user","content":"hello"},"cwd":"/work/app","sessionId":"` + id + `"}`
+	}
+	for id, folder := range map[string]string{"own1": ".claude", "magpie1": ".claude-magpie", "desk1": ".claude-magpie-desktop", "work1": ".claude-work"} {
+		writeLines(t, filepath.Join(home, folder, "projects", "-work-app", id+".jsonl"), user(id))
+	}
+	// plain claude on Claude Magpie's folder goes through magpie: no carry
+	asked := map[string]bool{}
+	old, oldAgent := claudeMagpieThere, agentThere
+	claudeMagpieThere = func(dir string) bool {
+		asked[filepath.Base(dir)] = true
+		return filepath.Base(dir) != ".claude-magpie-desktop"
+	}
+	agentThere = func(string) bool { return false }
+	t.Cleanup(func() { claudeMagpieThere, agentThere = old, oldAgent })
+
+	cd := "cd '/work/app' && "
+	on := func(folder string) string { return "CLAUDE_CONFIG_DIR=~/" + folder + " " }
+	if runtime.GOOS == "windows" {
+		cd = "Set-Location -LiteralPath '/work/app'; "
+		on = func(folder string) string { return `$env:CLAUDE_CONFIG_DIR="$HOME\` + folder + `"; ` }
+	}
+	rows := func() map[string]Session {
+		out := map[string]Session{}
+		for _, s := range List(0) {
+			if s.Agent == "claude" {
+				out[s.ID] = s
+			}
+		}
+		return out
+	}
+	got := rows()
+	for id, want := range map[string]struct {
+		resume string
+		carry  []Carry
+	}{
+		"own1":    {cd + "claude --resume own1", []Carry{{Agent: ClaudeMagpie, Command: cd + "claude-magpie --resume own1"}}},
+		"magpie1": {cd + on(".claude-magpie") + "claude --resume magpie1", []Carry{{Agent: ClaudeMagpie, Command: cd + on(".claude-magpie") + "claude-magpie --resume magpie1"}}},
+		"desk1":   {cd + on(".claude-magpie-desktop") + "claude --resume desk1", nil},
+		"work1":   {cd + on(".claude-work") + "claude --resume work1", []Carry{{Agent: ClaudeMagpie, Command: cd + on(".claude-work") + "claude-magpie --resume work1"}}},
+	} {
+		s, ok := got[id]
+		if !ok {
+			t.Fatalf("%s not listed: %v", id, got)
+		}
+		if s.Resume != want.resume || !slices.Equal(s.Carry, want.carry) {
+			t.Errorf("%s: resume %q carry %+v\nwant resume %q carry %+v", id, s.Resume, s.Carry, want.resume, want.carry)
+		}
+	}
+	for _, f := range []string{".claude", ".claude-magpie", ".claude-magpie-desktop", ".claude-work"} {
+		if !asked[f] {
+			t.Errorf("claude-magpie's carry wasn't asked of %s's own folder: %v", f, asked)
+		}
+	}
+	// on the side of magpie's gateway, both lines keep the folder
+	s := got["magpie1"]
+	ClaudeSide(&s, s.Last)
+	if s.Resume != cd+on(".claude-magpie")+"claude-magpie --resume magpie1" || s.Carry[0].Command != cd+on(".claude-magpie")+"claude --resume magpie1" {
+		t.Errorf("magpie's side: resume %q carry %+v", s.Resume, s.Carry)
+	}
+
+	// Claude Code set to a folder of its own: ~/.claude is named, and that
+	// folder by its whole path, quoted
+	own := filepath.Join(home, "it's claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", own)
+	writeLines(t, filepath.Join(own, "projects", "-work-app", "set1.jsonl"), user("set1"))
+	Reset()
+	got = rows()
+	quoted := "CLAUDE_CONFIG_DIR='" + strings.ReplaceAll(own, "'", `'\''`) + "' "
+	if runtime.GOOS == "windows" {
+		quoted = "$env:CLAUDE_CONFIG_DIR='" + strings.ReplaceAll(own, "'", "''") + "'; "
+	}
+	if r := got["set1"].Resume; r != cd+quoted+"claude --resume set1" {
+		t.Errorf("a session of the folder set: %q", r)
+	}
+	if r := got["own1"].Resume; r != cd+on(".claude")+"claude --resume own1" {
+		t.Errorf("~/.claude's session with another folder set: %q", r)
 	}
 }

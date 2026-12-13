@@ -1487,12 +1487,23 @@ are two kinds:
   is `omp --fork <file>` run in the session's folder (#845). A Claude Code
   session goes on between plain `claude` and `claude-magpie`
   ([`carry_claude.go`](../../internal/sessions/carry_claude.go), baranwang
-  on X): both keep the same `~/.claude/projects` file, so the line is the
-  other one's `--resume <id>` in the session's folder. Offered only while
-  magpie's `claude-magpie` launcher is beside the magpie command a
-  terminal runs (`update.Launcher`) and plain claude isn't wired to the
-  gateway itself (`provider.ClaudeThroughMagpie`), checked at most every
-  30s. Listed, it is claude-magpie's carry; `sessions.ClaudeSide` turns a
+  on X): both read the same file, so the line is the other one's
+  `--resume <id>` in the session's folder. `claude --resume` finds a
+  session only under the config folder it was made with, so `Resume` and
+  this carry name that folder
+  ([`claude_folder.go`](../../internal/sessions/claude_folder.go):
+  `CLAUDE_CONFIG_DIR=~/.claude-work claude --resume <id>`, PowerShell's
+  `$env:CLAUDE_CONFIG_DIR=…;`), every folder but `~/.claude` while magpie
+  runs with no `CLAUDE_CONFIG_DIR` (v0.1.6371 named none, and a session
+  of Claude Magpie's `~/.claude-magpie-desktop` answered "No conversation
+  found"). claude-magpie hands claude the shell's environment, its
+  `--settings` over that folder's own. A session converted into Claude
+  Code is written to `ClaudeDir` and named the same way. Offered only
+  while magpie's `claude-magpie` launcher is beside the magpie command a
+  terminal runs (`update.Launcher`) and plain claude on the session's
+  folder isn't wired to the gateway itself
+  (`provider.ClaudeFolderThroughMagpie`, that folder's settings.json),
+  checked at most every 30s a folder. Listed, it is claude-magpie's carry; `sessions.ClaudeSide` turns a
   session whose last call through the gateway (the gateway's `Via`) came
   within 5 minutes of its last turn around: `Resume` is claude-magpie's
   line and the carry plain claude's. The list, `sessions/one`,
@@ -2535,6 +2546,12 @@ gone, `MoveCodexProvider` moves it to the one Codex is on first (its files
 in magpie's trash), and it resumes there (mrten_95615 on Discord). A WSL
 distro's Codex session is as listed. `TestCodexResumeOnItsProvider`; both
 cases were resumed by a real Codex 0.166.0 in a sandbox `CODEX_HOME`.
+`codex resume <id>` looks only in its own home's `sessions`, so a
+session of another Codex home (`~/.codex-work`, `CodexDirs`) is listed as
+`CODEX_HOME=~/.codex-work codex resume <id>`, every home but `~/.codex`
+while magpie runs with no `CODEX_HOME`, as a Claude Code session names its
+config folder ([`claude_folder.go`](../../internal/sessions/claude_folder.go),
+`TestCodexSessionResumedInItsHome`); `ResumeNow` keeps that prefix.
 
 The Sessions page draws only main sessions on top. A session's subagents are
 folded under its row ("2 subagents"); unfolded, each is a row of its task and

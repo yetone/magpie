@@ -148,6 +148,10 @@ func init() {
 		at := here(home)
 		return claudeRouted(at, filepath.Join(at.claudeDir(), "settings.json"))
 	}
+	provider.ClaudeFolderThroughMagpie = func(dir string) bool {
+		home, _ := homes()
+		return claudeRouted(place{home: home, dir: dir}, filepath.Join(dir, "settings.json"))
+	}
 	// and the codex the Codex app and the editor extensions carry, which
 	// the backend's model list is asked for too: the app runs ahead of
 	// npm's latest, and lists models no release asks for yet

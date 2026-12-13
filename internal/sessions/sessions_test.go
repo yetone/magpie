@@ -129,16 +129,19 @@ func TestList(t *testing.T) {
 	if !cx.Last.Equal(time.Date(2026, 9, 23, 0, 27, 20, 0, time.UTC)) {
 		t.Fatalf("codex last %s", cx.Last)
 	}
-	want := `cd '/work/it'\''s' && codex resume 01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd`
+	// Codex runs on the home CODEX_HOME names here, so the line names it
+	want := `cd '/work/it'\''s' && CODEX_HOME=` + shellQuote(CodexDir()) + ` codex resume 01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd`
 	if runtime.GOOS == "windows" {
-		want = `Set-Location -LiteralPath '/work/it''s'; codex resume 01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd`
+		want = `Set-Location -LiteralPath '/work/it''s'; $env:CODEX_HOME='` + strings.ReplaceAll(CodexDir(), "'", "''") + `'; codex resume 01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd`
 	}
 	if cx.Resume != want {
 		t.Fatalf("resume %q", cx.Resume)
 	}
-	want = "cd '/work/app' && claude --resume 11111111-2222-3333-4444-555555555555"
+	// Claude Code runs on the folder CLAUDE_CONFIG_DIR names here, not
+	// ~/.claude, so the line names it (claude_folder.go)
+	want = "cd '/work/app' && CLAUDE_CONFIG_DIR=" + shellQuote(ClaudeDir()) + " claude --resume 11111111-2222-3333-4444-555555555555"
 	if runtime.GOOS == "windows" {
-		want = "Set-Location -LiteralPath '/work/app'; claude --resume 11111111-2222-3333-4444-555555555555"
+		want = "Set-Location -LiteralPath '/work/app'; $env:CLAUDE_CONFIG_DIR='" + strings.ReplaceAll(ClaudeDir(), "'", "''") + "'; claude --resume 11111111-2222-3333-4444-555555555555"
 	}
 	if cc.Resume != want {
 		t.Fatalf("resume %q", cc.Resume)
