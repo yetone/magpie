@@ -37,8 +37,12 @@ func bareErrors(r io.Reader) io.Reader {
 type bareErrorReader struct {
 	r   io.Reader
 	in  []byte // read and not yet judged: a line not ended
+	buf []byte // in's buffer, what is read goes in after it
 	out []byte // judged, to hand on
-	err error
+	// gone: how much of out was handed on; out's buffer is used again
+	// once all of it was
+	gone int
+	err  error
 	// mid: what went on last stopped inside a line, whose rest goes on
 	// as it comes
 	mid bool
@@ -46,12 +50,14 @@ type bareErrorReader struct {
 	bare []byte
 	// blank: the last line handed on was blank, or none was; an event
 	// written in is set apart from a data line before it otherwise
-	blank   bool
-	scratch []byte
+	blank bool
 }
 
+// bareRead is how much bareErrorReader reads from its stream at a time.
+const bareRead = 32 << 10
+
 func (b *bareErrorReader) Read(p []byte) (int, error) {
-	for len(b.out) == 0 {
+	for b.gone == len(b.out) {
 		if b.err != nil {
 			if len(b.in) > 0 || len(b.bare) > 0 {
 				b.judge(true)
@@ -59,20 +65,26 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 			}
 			return 0, b.err
 		}
-		if b.scratch == nil {
-			b.scratch = make([]byte, 32<<10)
+		// what is held of a line moves to the front of in's buffer, and
+		// the stream is read into the room after it: a long reply's
+		// every read was copied once more, into an in grown afresh as
+		// judge took lines off its front, and judged into an out made
+		// afresh each time (34 MB of a live magpie's 35 minutes)
+		if len(b.buf)-len(b.in) < bareRead {
+			b.buf = make([]byte, max(2*len(b.buf), len(b.in)+bareRead))
 		}
-		n, err := b.r.Read(b.scratch)
-		b.in = append(b.in, b.scratch[:n]...)
+		b.in = b.buf[:copy(b.buf, b.in)]
+		n, err := b.r.Read(b.buf[len(b.in):])
+		b.in = b.in[:len(b.in)+n]
 		b.err = err
 		if n > 0 {
 			b.judge(false)
 		}
 	}
-	n := copy(p, b.out)
-	b.out = b.out[n:]
-	if len(b.out) == 0 {
-		b.out = nil
+	n := copy(p, b.out[b.gone:])
+	b.gone += n
+	if b.gone == len(b.out) {
+		b.out, b.gone = b.out[:0], 0
 	}
 	return n, nil
 }
