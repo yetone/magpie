@@ -121,6 +121,9 @@ magpie.plugin("library", (ctx) => {
     backup: "M3.2 8.3a4.8 4.8 0 1 0 1.4-3.4 M2.8 2.9v2.4h2.4 M8 5.6V8.3l1.9 1.2",
     power: "M8 2.5v5 M4.7 4.6a4.8 4.8 0 1 0 6.6 0",
     x: "M4.5 4.5l7 7 M11.5 4.5l-7 7",
+    // an eye, open and struck through: a section shown again, or hidden
+    eye: "M2.3 8s2.1-3.9 5.7-3.9S13.7 8 13.7 8s-2.1 3.9-5.7 3.9S2.3 8 2.3 8z M8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+    eyeOff: "M2.3 8s2.1-3.9 5.7-3.9S13.7 8 13.7 8s-2.1 3.9-5.7 3.9S2.3 8 2.3 8z M8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z M3 13 13 3",
     // Reconnect: a server connected to anew
     reconnect: "M12.6 8a4.6 4.6 0 1 1-1.35-3.25 M11.6 2.4v2.6H9",
   };
@@ -1463,6 +1466,58 @@ magpie.plugin("library", (ctx) => {
     const shown = all.filter(([id]) => !hide.has(id) || id === askedTab);
     return shown.length ? shown : all.slice(0, 1);
   }
+  // A right-click on a tab hides it, and the same menu on any tab brings
+  // back each one hidden (JiYiice on X: many of the tabs are never used).
+  // It saves the plugin's hide setting, as Plugins › Built-in › Library's
+  // Sections does; one tab always shows. From 1024 points the sidebar
+  // lists the tabs (app.js navSubs): a right-click on its row is its tab's.
+  function tabMenu(e, b = e.target.closest(".opt"), at = b) {
+    if (!b?.dataset.seg) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const again = agentMenu?.anchor === at;
+    closeAgentMenu();
+    closeProtoMenu();
+    if (again) return;
+    const id = b.dataset.seg, all = allTabs(), hide = hiddenTabs();
+    const nameOf = (x) => all.find(([y]) => y === x)?.[1] || x;
+    const shown = shownTabs().filter(([x]) => !hide.has(x));
+    const acts = [];
+    if (!hide.has(id)) {
+      const last = shown.length <= 1;
+      acts.push({ name: t("Hide {tab}", { tab: nameOf(id) }), literal: true, icon: GLYPH.eyeOff, off: last, why: last ? t("One section always shows") : "", run: () => setHidden([...hide, id], t("{name} hidden. Right-click a section to show it again", { name: nameOf(id) })) });
+    }
+    all.filter(([x]) => hide.has(x)).forEach(([x, name], i) => {
+      acts.push({ sep: i === 0 && acts.length > 0, name: t("Show {tab}", { tab: name }), literal: true, icon: GLYPH.eye, run: () => setHidden([...hide].filter((y) => y !== x), "", x) });
+    });
+    if (acts.length) openRowMenu(at, acts, { x: e.clientX, y: e.clientY });
+  }
+  document.addEventListener("contextmenu", (e) => {
+    const s = e.target.closest?.('.nav-sub[data-view="library"] .nav-s');
+    if (!s || typeof navSubItems !== "function") return;
+    // the sidebar's rows in its order (navicons.js navSections), each its tab
+    const items = navSubItems("library"), order = window.navSections?.("library", items, t) || items.map((b, i) => [b, i]);
+    const b = order[[...s.parentElement.querySelectorAll(".nav-s")].indexOf(s)]?.[0];
+    if (b) tabMenu(e, b, s);
+  });
+  async function setHidden(ids, said, open) {
+    try {
+      await saveHidden(ids.join(","));
+      if (said) status(said, "ok");
+      if (open) openTab(open);
+    } catch (err) {
+      status(t(err.message), "err");
+    }
+  }
+  // the hidden tabs saved: the plugin's config comes back through
+  // applyFeatures (magpie.configure, then onConfig draws the page)
+  async function saveHidden(next) {
+    const list = await api("plugins/builtin", { id: "library", config: { hide: next } });
+    if (state.settings) state.settings.builtins = list;
+    applyFeatures(list);
+    return list;
+  }
+
   // the tab open is one the page shows, or the first it does; the pick
   // is kept for when its tab shows again
   function shownTab() {
@@ -1481,6 +1536,7 @@ magpie.plugin("library", (ctx) => {
     const n = (k) => (counts?.[k] ? " · " + counts[k] : "");
     const tabs = segs(shownTabs(n), on, openTab);
     tabs.classList.add("lib-tabs");
+    tabs.oncontextmenu = tabMenu;
     head.append(tabs);
     // the buttons keep together at the end, on a line of their own when the
     // window is too narrow for the tabs and them
@@ -14138,9 +14194,7 @@ magpie.plugin("library", (ctx) => {
         const next = [...hide].filter((id) => !all.some(([x]) => x === id))
           .concat(all.map(([id]) => id).filter((id) => !shown.includes(id))).join(",");
         try {
-          const list = await api("plugins/builtin", { id: "library", config: { hide: next } });
-          if (state.settings) state.settings.builtins = list;
-          applyFeatures(list);
+          await saveHidden(next);
           const was = String(f.config?.hide || "");
           f.config = { ...f.config, hide: next };
           hide.clear();

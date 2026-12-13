@@ -2,6 +2,9 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Hide {tab}": "隐藏 {tab}",
+    "Show {tab}": "显示 {tab}",
+    "{name} hidden. Right-click a section to show it again": "已隐藏 {name}。右键点按任一分区可以重新显示",
     "Reconnect server": "重新连接",
     "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "重新连接它，再列一次它的工具。Agent 不用重启 magpie 就能拿到新的工具列表。",
     "{name} reconnected": "已重新连接 {name}",
@@ -1558,6 +1561,9 @@ magpie.strings({
     "updates / day": "次/天",
   },
   "zh-TW": {
+    "Hide {tab}": "隱藏 {tab}",
+    "Show {tab}": "顯示 {tab}",
+    "{name} hidden. Right-click a section to show it again": "已隱藏 {name}。在任一分區上按右鍵可以重新顯示",
     "Reconnect server": "重新連線",
     "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "重新連線它，再列一次它的工具。Agent 不用重啟 magpie 就能拿到新的工具清單。",
     "{name} reconnected": "已重新連線 {name}",
@@ -3114,6 +3120,9 @@ magpie.strings({
     "updates / day": "次/天",
   },
   ja: {
+    "Hide {tab}": "{tab} を非表示",
+    "Show {tab}": "{tab} を表示",
+    "{name} hidden. Right-click a section to show it again": "{name} を非表示にしました。セクションを右クリックすると再表示できます",
     "Reconnect server": "再接続",
     "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "接続し直して、ツールをもう一度一覧にします。エージェントは magpie を再起動しなくても新しい一覧を受け取ります。",
     "{name} reconnected": "{name} に再接続しました",
@@ -4670,6 +4679,9 @@ magpie.strings({
     "updates / day": "回/日",
   },
   de: {
+    "Hide {tab}": "{tab} ausblenden",
+    "Show {tab}": "{tab} einblenden",
+    "{name} hidden. Right-click a section to show it again": "{name} ausgeblendet. Ein Rechtsklick auf einen Bereich blendet ihn wieder ein",
     "Reconnect server": "Neu verbinden",
     "Connect to it anew and list its tools again. Agents get the new list without restarting magpie.": "Neu verbinden und seine Werkzeuge erneut auflisten. Agenten erhalten die neue Liste, ohne dass magpie neu gestartet wird.",
     "{name} reconnected": "{name} neu verbunden",

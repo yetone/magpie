@@ -133,7 +133,12 @@ as" (#3897).
   it is open (`askedTab`). Its row on Plugins › Built-in gets the
   Sections link at `mount` (`featWho.library`), whose menu saves through
   `POST /api/plugins/builtin` as each tab is ticked
-  (`library-sections.test.cjs`).
+  (`library-sections.test.cjs`). The page sets it too (JiYiice on X): a
+  right-click on a tab, in its strip or its sidebar row, opens the app
+  menu (`tabMenu`) with Hide, and Show for each hidden tab, which brings
+  it back and opens it; both save the same `hide` (`saveHidden`), and the
+  status line says where a hidden tab comes back
+  (`library-tab-hide.test.cjs`).
 - **Routing** (`plugins/routing`, `Client: i18n.js, routing.css,
   client.js`): the page that was `routing.js`, Essential. Its part's `html`
   is the page's head and boxes that were index.html's; the rest of the page
