@@ -2153,6 +2153,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-dl dd { margin: 0; min-width: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .led-dl dd.bad { color: var(--red); font-weight: calc(600 + var(--ui-shift, 0)); }
 .led-dl dd.said { color: var(--fg); white-space: pre-wrap; }
+/* the setting one of magpie's own requests is set in (ownAsk) */
+.led-dl .led-own.link { padding: 0; font-size: inherit; white-space: normal; text-align: start; }
 .led-dl dd.muted { color: var(--muted); }
 .led-dl .led-route-link { padding: 0; font: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
 .led-dl .led-name { margin-left: 6px; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }

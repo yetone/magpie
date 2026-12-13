@@ -1191,8 +1191,60 @@ function holdsUnknownLine(why) {
 // says them (here and ownline.js), and this file is loaded beside app.js in
 // every window, so they live with it, out of the core's budget.
 function ownWhy() {
-  return t("Requests magpie made by itself, not an agent: a routing group's classifier, a web search or an image description. They count against the key or account like any other request.");
+  return t("Requests magpie made by itself, not an agent: a routing group's classifier, a web search, an image description, or the Plugins page's and the Library's listings translated. They count against the key or account like any other request.");
 }
+// ownAsk: what one of magpie's own requests was for, and the setting that
+// picks its model or turns it off, null for an agent's. freefcw on X saw a
+// request under Magpie's own requests translating the listings and asked
+// what it was and where to turn it off: Settings › Models › Advanced ›
+// Translation, which nothing on it named. r is a route or a ledger row:
+// its kind is the one callKind tagged it with (the magpie-*/1
+// User-Agents), and Magpie Memory's requests are agent "memory"'s.
+// [Settings' tab, its row, the words after Settings › Models]
+const OWN_ASKS = {
+  translate: ["models", "#translateRow", "Advanced", "Translation"],
+  group_draft: ["models", "#groupDraftRow", "Advanced", "Group drafting"],
+  vision: ["models", "#visionRow", "Image recognition"],
+  web_search: ["models", "#searcherRow", "Web search"],
+  web_fetch: ["models", "#searchReaderRow", "Web search", "Advanced", "Read pages with"],
+};
+function ownAsk(r) {
+  // a page whose feature is switched off has no link
+  const page = (v, name, then) => {
+    const nav = $(`#nav button[data-view="${v}"]`);
+    return nav && !featureHides(nav) ? { name, where: [nav.textContent.trim()], go: async () => { jumpFrom(v); if (await show(v) !== false) then?.(); } } : { name, where: [] };
+  };
+  // Magpie Memory's own: its name stands for the agent's id
+  if (r?.agent === "memory") return { ...page("library", t("Memory"), () => magpie.call("library", "memory")), agent: true };
+  if (!r?.kind || !/^magpie($|-)/.test(r.agent || "")) return null;
+  const name = Object.hasOwn(REQUEST_KINDS, r.kind) ? t(REQUEST_KINDS[r.kind].name) : r.kind;
+  // a group's classifier and review are set in its editor
+  if (r.kind === "routing" || r.kind === "group_review") return page("groups", name);
+  const a = OWN_ASKS[r.kind];
+  return a ? { name, where: [t("Settings"), t("Models"), ...a.slice(2).map((w) => t(w))], go: (e) => openSettingsAt(e, a[0], a[1]) } : { name, where: [] };
+}
+// ownAskLink: the link to that setting, or null
+function ownAskLink(own, cls) {
+  if (!own?.where.length) return null;
+  const b = el("button", "link " + (cls || ""), own.where.join(" › "));
+  b.type = "button";
+  b.title = t("Where its model is picked or it is turned off");
+  b.onclick = (e) => { e.stopPropagation(); own.go(e); };
+  return b;
+}
+// ownFoot: the context window's foot for one of magpie's own requests, null
+// for an agent's: its feature's name put into the crumbs cr (for Magpie
+// Memory's, in place of the agent), and the link to its setting
+function ownFoot(r, cr) {
+  const own = ownAsk(r);
+  if (!own) return null;
+  if (own.agent) cr[0] = own.name;
+  else if (!cr.includes(own.name)) cr.splice(1, 0, own.name);
+  return { link: ownAskLink(own, "ctx-own") };
+}
+window.ownAsk = ownAsk;
+window.ownAskLink = ownAskLink;
+window.ownFoot = ownFoot;
 function ownBadge() {
   const b = el("span", "own-badge", t("magpie's own"));
   b.title = ownWhy();
@@ -3096,6 +3148,9 @@ function ledDetail(r) {
   // the agent named it: a subagent's, a title, an approval check… — a
   // model the conversation never picked reads as what it is (#714)
   if (r.kind) add("Called for", window.kindName ? window.kindName(r.kind) : r.kind);
+  // one magpie made by itself names the setting that picks its model or
+  // turns it off, a click away (freefcw on X)
+  add("Set in", ownAskLink(ownAsk(r), "led-own"));
   if (r.ttft_ms) add("First token", ledTook(r.ttft_ms));
   // of it, what came before the request went to the vendor, and the
   // vendor's wait from then to its first token. Before it, magpie's own

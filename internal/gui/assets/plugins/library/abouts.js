@@ -21,7 +21,15 @@
   let io = null;
 
   const known = (lang) => { let m = had.get(lang); if (!m) had.set(lang, (m = new Map())); return m; };
-  const put = (p, s) => { p.textContent = s; if (shown.get(p)?.title) p.title = s; };
+  // a translated one says so on hover, and where it is turned off: a
+  // model translates them (freefcw on X found a translation under Magpie's
+  // own requests and no setting for it)
+  const said = () => t("Translated by a model. {where} turns it off.", { where: [t("Settings"), t("Models"), t("Advanced"), t("Translation")].join(" › ") });
+  const put = (p, s) => {
+    p.textContent = s;
+    p.dataset.translated = "";
+    p.title = shown.get(p)?.title ? s + "\n\n" + said() : said();
+  };
   const fresh = (p, s) => s && s.lang === locale && p.isConnected && p.textContent === s.text;
   const rested = (lang, text) => Date.now() - (asked.get(lang + "\0" + text) || 0) < ASK_AGAIN;
 
@@ -38,6 +46,8 @@
     text = (text || "").trim();
     shown.set(p, { name: name || "", text, title: !!title, lang: locale });
     if (title) p.title = text;
+    else if ("translated" in p.dataset) p.removeAttribute("title");
+    delete p.dataset.translated;
     p.textContent = text;
     if (locale === "en" || !text) return p;
     const tr = known(locale).get(text);

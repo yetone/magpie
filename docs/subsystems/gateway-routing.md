@@ -1441,6 +1441,16 @@ every caller does.
     agent's. Unset, they go as before, on the agent's.
   - Classifiers asked at their own API (System One, Decisions, a decision
     group) take `askWaited`'s identity, built the same way.
+  - Each says, in the GUI, what it was for and where it is set (freefcw on
+    X found a listings translation there and no setting for it):
+    `ownAsk` in `plugins/usage/page.js` names the feature from its call
+    kind (`REQUEST_KINDS`) and links its row: Translation and Group
+    drafting under Settings › Models › Advanced, Image recognition, Web
+    search and its reader, a classifier's or a review's the Routing groups
+    page, Memory's (agent `memory`) the Library's Memory tab. The context
+    window's card (`context.js`) puts the name in its path and the link in
+    its foot, the ledger's details a "Set in" row, the Routing page's kind
+    note the same words (`own-ask-setting.test.cjs`).
   - A plan's own search service is asked with the key itself:
     `ownAccountOn` picks the one `OwnAgent` is set to (Kimi Code's,
     ChatGPT's, WorkBuddy's search; `glmSearch` keeps only that GLM key),

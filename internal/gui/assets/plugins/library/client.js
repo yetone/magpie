@@ -14299,6 +14299,13 @@ magpie.plugin("library", (ctx) => {
       if (MCP_PERIODS.some(([k]) => k === period)) mcpPeriod = period;
       if (!page.hidden && lib) openMCPCalls();
     },
+    // the Memory tab, from a request Magpie Memory made (ownAsk, the
+    // Usage page's script): Learn from conversations is set there
+    memory: async () => {
+      askedTab = "memory";
+      if (tab !== "memory") openTab("memory");
+      await loading;
+    },
     // a new variable for one agent, from its row's menu on the Agents page
     // (agentEnvActs): the editor over the Environment variables tab, that
     // agent alone picked
