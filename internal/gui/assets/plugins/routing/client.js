@@ -9648,23 +9648,46 @@ function routingPage(part) {
       // (Edit) or folds into the group it saved; Smart edit's box opens
       // out of the group's row or editor and folds back into its row
       const from = old ? (old.ed === ed && !old.smart && n !== gSmartBox ? null : old.h) : ed && (k === "" || k === SMART_SLOT) ? 0 : null;
+      // opening in place of the row clicked, it is held where that was
+      if (from != null && ed && old) heldOpens(n, old.top);
       if (from != null) slotMorph(n, from, ed, old?.top);
       if (!ed && saved === k) savedMark(n);
     }
+  }
+  // heldOpens: a part drawn in place of what was clicked, a row opening into
+  // its editor, is what the click holds (app.js hold), where the row was: it
+  // opens down from there. Else, every row about it drawn anew too, the hold
+  // fell to a part under it that stays (the groups magpie found, folded
+  // under the last of the reader's own), and the editor opened upward, off
+  // the top (chen on Discord; routing-group-opens-down.test.cjs)
+  function heldOpens(n, top) {
+    const v = n.closest(".view");
+    if (!held || held.v !== v) return;
+    held.chain.unshift([n, top, pathIn(v, n)]);
+    held.lay = null;
+    hold(held);
   }
   function slotMorph(n, from, opening, top) {
     const to = n.getBoundingClientRect().height;
     if (Math.abs(to - from) < 1) return false;
     const shape = opening ? { duration: 570, easing: SPRING } : { duration: 420, easing: IOS_EASE };
-    n.style.overflow = "hidden";
+    // clipped, but no box that scrolls (clip, not hidden): an editor
+    // taller than the window keeps its Save and Cancel at the window's
+    // foot as it opens, as it does once open (chen on Discord: they came
+    // in at the foot about a second late)
+    n.style.overflow = CSS.supports("overflow", "clip") ? "clip" : "hidden";
     const grow = n.animate([{ height: from + "px" }, { height: to + "px" }], shape);
     grow.finished.then(() => { n.style.overflow = ""; }, () => { n.style.overflow = ""; });
     if (!opening && top < 0) foldInSight(n, grow, from, to, top);
     if (opening) {
       // its parts come in from just above, one after another; those past
-      // the first dozen together
+      // the first dozen together. Save and Cancel held at the window's
+      // foot are there at once: with its foot out of sight they are no
+      // part coming in
+      const vb = gView().getBoundingClientRect(), pinned = n.getBoundingClientRect().top + to > vb.bottom;
       let i = 0;
       for (const c of n.children) {
+        if (pinned && c.classList.contains("bar")) continue;
         c.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }],
           { duration: 420, delay: 40 + Math.min(i++, 12) * 18, easing: IOS_EASE, fill: "backwards" });
       }
