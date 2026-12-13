@@ -13,7 +13,11 @@ import (
 // of them keeps asking for it, and its next request is refused (#200:
 // Copilot switched off, an agent still on copilot/…). Reseat moves such
 // agents along with the change: to the same model from a provider still on,
-// else back to the agent's own default.
+// else, for the field magpie connects it by, to another of magpie's models,
+// so the agent stays connected (Xezn_w on X: the provider of the model an
+// agent was on switched off, and the agent was taken off magpie with it).
+// Only with none of magpie's models left for it does it go back to its own
+// default, as no agent can be connected to magpie then.
 
 // Move is one of an agent's fields moved off a model magpie no longer serves.
 type Move struct {
@@ -79,7 +83,10 @@ func picks() []pick {
 
 // Reseat makes a change to the providers (change) and moves every agent
 // whose model it stopped serving: to that model from another provider
-// that serves it, else to the agent's own default. It answers the moves.
+// that serves it, else, in the field Connect picks magpie's model in, to
+// the model Connect would start it on (firstOf), else to the field's
+// default (a Claude Code tier then follows the main model). It answers the
+// moves.
 // Its error is the change's alone: once the change is made, an agent that
 // can't be moved is a move with its Error and the others are still moved.
 // An error then would say the change failed when it was made — the panel,
@@ -106,15 +113,24 @@ func Reseat(change func() error) ([]Move, error) {
 		}
 		var to Option
 		if f.Options != nil {
-			to = sameModel(f.Options(vals), p.ref, p.a.ID)
+			opts := f.Options(vals)
+			to = sameModel(opts, p.ref, p.a.ID)
+			// the same model elsewhere keeps the agent's suffix after it
+			// (omp's thinking level); another model, or the agent's own
+			// default, has none
+			if to.Value != "" {
+				_, suffix, _ := p.a.split(p.val)
+				to.Value += suffix
+			} else if f.Unpick == nil && p.a.connectsBy(f.Key, vals) {
+				// the agent's own default in the field it is connected by
+				// is the agent off magpie: another of magpie's models keeps
+				// it on. dsh's Unpick keeps its route as it is.
+				if o := p.a.firstOf(opts); o.Ref != "" && served(o.Ref) {
+					to = o
+				}
+			}
 		}
 		m := Move{Agent: p.a.Name, Field: f.Label, From: p.ref, To: to.Ref}
-		// the same model elsewhere keeps the agent's suffix after it (omp's
-		// thinking level); the agent's own default has none
-		if to.Value != "" {
-			_, suffix, _ := p.a.split(p.val)
-			to.Value += suffix
-		}
 		var err error
 		if to.Value == "" && f.Unpick != nil {
 			// the agent's own model back, still connected: what magpie
@@ -131,6 +147,13 @@ func Reseat(change func() error) ([]Move, error) {
 	}
 	slices.Reverse(moves)
 	return moves, nil
+}
+
+// connectsBy: key is the field Connect picks magpie's model in, the first
+// that lists one (pickField).
+func (a *Agent) connectsBy(key string, vals map[string]string) bool {
+	f, _ := a.pickField(vals, func(o Option) bool { return o.Ref != "" })
+	return f != nil && f.Key == key
 }
 
 // samePick: a field's value now is still the pick read before the change.

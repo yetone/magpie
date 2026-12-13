@@ -813,24 +813,9 @@ func (a *Agent) connect() (Connection, error) {
 	// Gemini CLI its model, its first field being how it signs in), else one
 	// whose value is magpie itself
 	vals := a.Values()
-	var f *Field
-	var opts []Option
-	for pass := 0; pass < 2 && f == nil; pass++ {
-		for i := range a.Fields {
-			if a.Fields[i].Options == nil {
-				continue
-			}
-			list := a.Fields[i].Options(vals)
-			for _, o := range list {
-				if pass == 0 && o.Ref != "" || pass == 1 && o.Value == magpieID {
-					f, opts = &a.Fields[i], list
-					break
-				}
-			}
-			if f != nil {
-				break
-			}
-		}
+	f, opts := a.pickField(vals, func(o Option) bool { return o.Ref != "" })
+	if f == nil {
+		f, opts = a.pickField(vals, func(o Option) bool { return o.Value == magpieID })
 	}
 	if f == nil {
 		if err := a.noModelLeft(); err != nil {
@@ -856,7 +841,7 @@ func (a *Agent) connect() (Connection, error) {
 	// alias): on the account it is signed in to (its vendor's) first, then
 	// on a subscription, before a key's; else its own vendor's; else a
 	// subscription's; else the first
-	var pick, same, alike, own, sub, group string
+	var same, alike string
 	sameRank, alikeRank := -1, -1
 	for _, o := range opts {
 		if o.Value == magpieID {
@@ -876,9 +861,6 @@ func (a *Agent) connect() (Connection, error) {
 			}
 			return Connection{How: "magpie", Field: f.Key, Value: magpieID}, nil
 		}
-		if o.Ref != "" && o.Group == RoutingGroups && group == "" {
-			group = o.Value
-		}
 		if o.Ref == "" || o.Group == RoutingGroups {
 			continue
 		}
@@ -888,9 +870,6 @@ func (a *Agent) connect() (Connection, error) {
 		} else if o.sub {
 			rank = 1
 		}
-		if pick == "" {
-			pick = o.Value
-		}
 		id := o.Ref[strings.LastIndex(o.Ref, "/")+1:]
 		if cur != "" && (id == cur || strings.TrimSuffix(id, "[1m]") == cur) && rank > sameRank {
 			same, sameRank = o.Value, rank
@@ -899,12 +878,6 @@ func (a *Agent) connect() (Connection, error) {
 		if cur != "" && !strings.Contains(cur, "-") && strings.Contains(id+"-", "-"+cur+"-") && rank > alikeRank {
 			alike, alikeRank = o.Value, rank
 		}
-		if own == "" && (o.own || o.Group == a.Name) {
-			own = o.Value
-		}
-		if sub == "" && o.sub {
-			sub = o.Value
-		}
 	}
 	// the model it is on, of its own, as magpie serves it on a sign-in of
 	// the user's, which its field lists as its own (Codex's on a ChatGPT
@@ -912,7 +885,7 @@ func (a *Agent) connect() (Connection, error) {
 	if same == "" && alike == "" && cur != "" && a.OwnVia != nil {
 		same = a.OwnVia(cur)
 	}
-	how := "first"
+	how, pick := "first", ""
 	switch {
 	case same != "":
 		pick, how = same, "same"
@@ -921,19 +894,63 @@ func (a *Agent) connect() (Connection, error) {
 		}
 	case alike != "":
 		pick, how = alike, "alike"
-	case own != "":
-		pick = own
-	case sub != "":
-		pick = sub
-	case pick == "" && group != "":
-		// only routing groups are shown it (its models hidden, or its own
-		// account's alone beside them): the first group (#939)
-		pick = group
+	default:
+		pick = a.firstOf(opts).Value
 	}
 	if pick == "" {
 		return Connection{}, fmt.Errorf("magpie has no models %s can use: add a subscription or a provider first", a.Name)
 	}
 	return Connection{How: how, Field: f.Key, Value: pick}, a.Apply(f.Key, pick)
+}
+
+// pickField is the first of the agent's fields with an option that is
+// one of magpie's (is), and its options: where Connect picks magpie's model
+// (Gemini CLI's model, its first field being how it signs in), else magpie
+// itself. nil when no field has one.
+func (a *Agent) pickField(vals map[string]string, is func(Option) bool) (*Field, []Option) {
+	for i := range a.Fields {
+		if a.Fields[i].Options == nil {
+			continue
+		}
+		list := a.Fields[i].Options(vals)
+		if slices.ContainsFunc(list, is) {
+			return &a.Fields[i], list
+		}
+	}
+	return nil, nil
+}
+
+// firstOf is the model of opts an agent is put on when magpie has none of
+// the one it is on (Connect's "first"): the first of its own vendor's (the
+// account it is signed in to), else a subscription's, else the first; with
+// only routing groups shown it (its models hidden, or its own account's
+// alone beside them), the first group (#939). None when opts has none
+// of magpie's models.
+func (a *Agent) firstOf(opts []Option) Option {
+	var first, own, sub, group Option
+	for _, o := range opts {
+		if o.Ref != "" && o.Group == RoutingGroups && group.Value == "" {
+			group = o
+		}
+		if o.Ref == "" || o.Group == RoutingGroups {
+			continue
+		}
+		if first.Value == "" {
+			first = o
+		}
+		if own.Value == "" && (o.own || o.Group == a.Name) {
+			own = o
+		}
+		if sub.Value == "" && o.sub {
+			sub = o
+		}
+	}
+	for _, o := range []Option{own, sub, first} {
+		if o.Value != "" {
+			return o
+		}
+	}
+	return group
 }
 
 // connectWas is the model an agent is on before it is connected, as a

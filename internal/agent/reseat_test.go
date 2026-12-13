@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,7 +87,8 @@ func mustApplyAs(t *testing.T, a *Agent, key, v, want string) {
 
 // #200: a provider switched off takes its models away from the agents on
 // them — to the same model from a provider still on, the same model spelt
-// another way, else the agent's own default — not left for the next
+// another way, else another of magpie's models in the field the agent is
+// connected by and the default in another (a tier) — not left for the next
 // request to be refused.
 func TestReseatOff(t *testing.T) {
 	reseatHome(t)
@@ -108,8 +110,10 @@ func TestReseatOff(t *testing.T) {
 			t.Errorf("claude %s: %q, want %q", k, got, w)
 		}
 	}
-	if got := h.Field("model").Get(); got != "" {
-		t.Errorf("hermes: %q, want its own default", got)
+	// nothing else serves only-here: Hermes stays on magpie, on the first
+	// model it would be connected on (Xezn_w on X), not its own default
+	if got := h.Field("model").Get(); got != "magpie/deepseek/pro" || !h.Wired() {
+		t.Errorf("hermes: %q (wired %v), want magpie/deepseek/pro", got, h.Wired())
 	}
 	got := map[string]Move{}
 	for _, m := range moves {
@@ -119,7 +123,7 @@ func TestReseatOff(t *testing.T) {
 		"Claude Code model":  {Agent: "Claude Code", Field: "model", From: "cop/gpt-5", To: "ds/gpt-5"},
 		"Claude Code opus":   {Agent: "Claude Code", Field: "opus", From: "cop/claude-sonnet-4.5", To: "ds/claude-sonnet-4-5-20250929"},
 		"Claude Code haiku":  {Agent: "Claude Code", Field: "haiku", From: "cop/only-here"}, // follows the main model
-		"Hermes Agent model": {Agent: "Hermes Agent", Field: "model", From: "cop/only-here"},
+		"Hermes Agent model": {Agent: "Hermes Agent", Field: "model", From: "cop/only-here", To: "deepseek/pro"},
 	} {
 		if got[k] != w {
 			t.Errorf("%s: %+v, want %+v", k, got[k], w)
@@ -149,9 +153,16 @@ func TestReseatDelete(t *testing.T) {
 	if moves, err = Reseat(func() error { return provider.Delete("cop") }); err != nil || len(moves) != 1 {
 		t.Fatalf("delete: %+v %v", moves, err)
 	}
-	// nothing else serves it: Claude Code as installed
+	// nothing else serves it: another of magpie's models, still connected
+	if got := c.Field("model").Get(); got != "deepseek/pro" || !c.Wired() {
+		t.Fatalf("claude: %q (wired %v)", got, c.Wired())
+	}
+	// none of magpie's models left at all: Claude Code as installed
+	if moves, err = Reseat(func() error { return provider.Delete("deepseek") }); err != nil || len(moves) != 1 || moves[0].To != "" {
+		t.Fatalf("the last provider: %+v %v", moves, err)
+	}
 	if got := c.Field("model").Get(); got != "" {
-		t.Fatalf("claude: %q", got)
+		t.Fatalf("claude with no provider: %q", got)
 	}
 }
 
@@ -198,7 +209,7 @@ func TestReseatUnmovable(t *testing.T) {
 	if _, err := provider.Find("cop"); err == nil {
 		t.Fatal("cop still there")
 	}
-	if got := c.Field("model").Get(); got != "" {
+	if got := c.Field("model").Get(); got != "deepseek/pro" {
 		t.Errorf("claude not moved: %q", got)
 	}
 	var stuck *Move
@@ -281,5 +292,79 @@ func TestReseatKeepsAFoundGroupWithAProviderOff(t *testing.T) {
 	}
 	if got := c.Field("model").Get(); got != "auto/gpt-5" {
 		t.Errorf("claude model on again: %q", got)
+	}
+}
+
+// Xezn_w on X: the provider of the model an agent was on switched off,
+// and magpie took the agent off magpie with it. Every agent magpie
+// connects stays connected when the model it is on goes, however it goes
+// (switched off, removed, unchecked in the provider's model list): it
+// moves to another of magpie's models, never to its own vendor's default.
+func TestReseatKeepsEveryAgentConnected(t *testing.T) {
+	for name, change := range map[string]func() error{
+		"off":       func() error { return provider.SetOff("gone", true) },
+		"removed":   func() error { return provider.Delete("gone") },
+		"unchecked": func() error { return provider.SetModels("gone", []string{"other-one"}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, _ := codexHome(t, "", "")
+			managed := claudeManaged
+			claudeManaged = func() string { return filepath.Join(home, "managed-settings.json") }
+			t.Cleanup(func() { claudeManaged = managed })
+			if err := provider.Save(provider.Provider{ID: "gone", Name: "Gone", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"only-here", "other-one"}}); err != nil {
+				t.Fatal(err)
+			}
+			type on struct {
+				a   *Agent
+				key string
+			}
+			var ons []on
+			for _, a := range All() {
+				if a.Launch != nil || a.Native != nil || a.WSL != "" || len(a.Fields) == 0 {
+					continue
+				}
+				if err := a.Connect(); err != nil || !a.Wired() || !a.Detected() {
+					continue
+				}
+				vals := a.Values()
+				f, opts := a.pickField(vals, func(o Option) bool { return o.Ref != "" })
+				if f == nil {
+					continue
+				}
+				i := slices.IndexFunc(opts, func(o Option) bool { return o.Ref == "gone/only-here" })
+				if i < 0 {
+					continue
+				}
+				if err := a.Apply(f.Key, opts[i].Value); err != nil || !a.Wired() {
+					t.Logf("%s: not put on gone/only-here: %v", a.ID, err)
+					continue
+				}
+				ons = append(ons, on{a, f.Key})
+			}
+			if len(ons) < 20 {
+				t.Fatalf("only %d agents on gone/only-here", len(ons))
+			}
+			moves, err := Reseat(change)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range ons {
+				v := o.a.Field(o.key).Get()
+				if !o.a.Wired() {
+					t.Errorf("%s: taken off magpie, %s %q", o.a.ID, o.key, v)
+					continue
+				}
+				// an unchecked model magpie still serves may stay (pickedInstead)
+				if model, _, _ := o.a.split(v); strings.Contains(model, "only-here") && !served("gone/only-here") {
+					t.Errorf("%s: still on %q", o.a.ID, v)
+				}
+			}
+			for _, m := range moves {
+				if m.Error != "" {
+					t.Errorf("%s %s: %s", m.Agent, m.Field, m.Error)
+				}
+			}
+			t.Logf("%d agents, %d moves", len(ons), len(moves))
+		})
 	}
 }
