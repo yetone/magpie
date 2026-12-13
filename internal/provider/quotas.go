@@ -95,9 +95,12 @@ type Quota struct {
 	BalanceSplit []BalancePart `json:"balanceSplit,omitempty"`
 	// SharedBalance is the first of the keys whose Balance is this key's
 	// account's too (SubscriptionQuota's)
-	SharedBalance string     `json:"sharedBalance,omitempty"`
-	Error         string     `json:"error,omitempty"`
-	AsOf          *time.Time `json:"asOf,omitempty"` // the cached reading's time, nil for a new one
+	SharedBalance string `json:"sharedBalance,omitempty"`
+	// CreditsPool is the first of the ChatGPT accounts whose workspace's
+	// credits this Balance is (SubscriptionQuota's): add it up once
+	CreditsPool string     `json:"creditsPool,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	AsOf        *time.Time `json:"asOf,omitempty"` // the cached reading's time, nil for a new one
 	// ReadDeferred says no request was made this time, rather than one failed.
 	ReadDeferred bool `json:"readDeferred,omitempty"`
 	// ReadWhenAsked: AsOf is the reading the user last asked for
@@ -276,7 +279,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			r := Quota{Provider: q.Provider, Name: q.Name, Kind: g.kind, Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
-				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
+				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {

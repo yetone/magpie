@@ -200,3 +200,25 @@ test("a window of some models that the others don't report is unknown together, 
   const counted = merge([acct("a", [est], m), acct("b", [est], m), acct("c", [credits], m)], now);
   assert.deepEqual(by(counted, "deepseek-v4.1-flash tokens (est.)").map((x) => [x.amount, x.without, x.display]), [[undefined, 1, "Unknown"]]);
 });
+
+test("one workspace's credits told by several ChatGPT seats count once", () => {
+  const seat = (user, balance, extra) => acct(user, [{ name: "5 hours", used: 20 }], { provider: "codex", plan: "team", balance, creditsPool: "a", ...extra });
+  const bal = (subs) => by(merge(subs, now), "Balance")[0];
+  // five seats, two telling the workspace's: its 16,723.7, not 33,447.4
+  let w = bal([seat("a", "16723.7 credits"), seat("b", "16723.7 credits"), ...["c", "d", "e"].map((u) => seat(u, undefined, { creditsPool: undefined }))]);
+  assert.deepEqual([w.balance, w.accounts, w.seats, w.one], [16723.7, 2, 2, true]);
+  // read a moment apart while it is spent: the newest reading stands
+  w = bal([seat("a", "100 credits", { readAt: iso(now - 1000) }), seat("b", "90 credits", { readAt: iso(now) }), seat("c", "95 credits", { readAt: iso(now - 500) })]);
+  assert.equal(w.balance, 90);
+  // beside another account's own credits: the workspace's once, and those
+  w = bal([seat("a", "100 credits"), seat("b", "100 credits"), seat("p", "7.5 credits", { creditsPool: undefined })]);
+  assert.deepEqual([w.balance, w.accounts, w.seats, w.one], [107.5, 3, 2, false]);
+  // two workspaces, the same amount in each, are two; so is a remote
+  // magpie's pool of the same name
+  w = bal([seat("a", "100 credits"), seat("b", "100 credits"), seat("c", "100 credits", { creditsPool: "c" }), seat("d", "100 credits", { creditsPool: "c" })]);
+  assert.deepEqual([w.balance, w.seats, w.one], [200, 4, false]);
+  assert.equal(bal([seat("a", "100 credits"), seat("a", "100 credits", { from: "mini" })]).balance, 200);
+  // no pool said: added up as before
+  w = bal([seat("a", "100 credits", { creditsPool: undefined }), seat("b", "100 credits", { creditsPool: undefined })]);
+  assert.deepEqual([w.balance, w.seats], [200, undefined]);
+});

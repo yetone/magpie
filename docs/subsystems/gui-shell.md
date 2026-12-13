@@ -1397,6 +1397,11 @@ each place is drawn again once it is in. All three come from
   three items, keeps it. A routing group's line counts an account with
   a balance and no window among its provider's others (`memberCards`);
   a provider of keys with balances alone still has no line.
+  ChatGPT seats of one workspace each tell the workspace's credits, not
+  a share of their own: `creditsPool` (`setCreditsPools`, matched on the
+  sign-ins' workspace id, which no card says) counts them once, as last
+  read, and the tooltip says so. Two seats' 16,723.7 read 33,447.4
+  (`TestCodexSeatsShareTheWorkspacesCredits`, `usage-merge.test.cjs`).
 
 No account is named in it, and each account stays below it as it was.
 There is no switch: it is additive, and the figure follows used or left
