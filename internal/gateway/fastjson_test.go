@@ -265,3 +265,30 @@ func FuzzDecodeJSON(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, data []byte) { fjCompare(t, data) })
 }
+
+// TestDecodeJSONSliceAllocatesItsArray: a slice decoded takes one
+// allocation, its array. reflect.MakeSlice boxed its header in a second,
+// and every Chat chunk's choices was such a slice, twice a chunk.
+func TestDecodeJSONSliceAllocatesItsArray(t *testing.T) {
+	type el struct {
+		X int `json:"x"`
+	}
+	type two struct {
+		A []int `json:"a"`
+		B []el  `json:"b"`
+	}
+	b := []byte(`{"a":[1,2,3],"b":[{"x":1},{"x":2}]}`)
+	v := new(two)
+	n := testing.AllocsPerRun(50, func() {
+		*v = two{}
+		if err := decodeJSON(b, v); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !reflect.DeepEqual(*v, two{A: []int{1, 2, 3}, B: []el{{1}, {2}}}) {
+		t.Fatalf("decoded %+v", *v)
+	}
+	if n > 2 {
+		t.Fatalf("two slices took %.0f allocations, want their two arrays", n)
+	}
+}

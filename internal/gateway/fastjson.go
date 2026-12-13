@@ -572,13 +572,24 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 			elems = append(elems, el)
 			return true
 		})
-		s := reflect.MakeSlice(t, len(elems), len(elems))
+		if len(elems) == 0 {
+			v.Set(reflect.MakeSlice(t, 0, 0)) // [] is an empty slice, not nil
+			return nil
+		}
+		// grown where it is, the slice takes one allocation, its array:
+		// reflect.MakeSlice boxed its header in another. A failed fill
+		// leaves it part filled; the decode that called zeroes it all
+		// (decodeValid)
+		if !v.IsNil() {
+			v.SetZero()
+		}
+		v.Grow(len(elems))
+		v.SetLen(len(elems))
 		for i, el := range elems {
-			if err := fillJSON(el, s.Index(i), share); err != nil {
+			if err := fillJSON(el, v.Index(i), share); err != nil {
 				return err
 			}
 		}
-		v.Set(s)
 		return nil
 	case reflect.Map:
 		if t.Key() != stringType {
