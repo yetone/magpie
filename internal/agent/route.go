@@ -571,11 +571,18 @@ func describedNow() bool {
 
 var builtSeen stampedLists[bool]
 
-// maxTokens is the output limit an agent is handed for m, kept within the
-// context window it is handed with it: models.dev lists some models' output
-// above their window (deepseek-chat's 384000 against 128000). An unknown
-// window leaves the output as it is.
-func maxTokens(m catalog.Model) int { return provider.OutputWithin(m.Context, m.Output) }
+// maxTokens is the output limit an agent is handed for m, leaving room in
+// the context window it is handed with it: models.dev lists some models'
+// output at or above their window (deepseek-chat's 384000 against 128000),
+// which provider.OutputWithin reads as a budget the request shares. A Max
+// output the user set goes as typed, within the window. An unknown window
+// leaves the output as it is.
+func maxTokens(m catalog.Model) int {
+	if m.OutputSet {
+		return provider.TypedOutputWithin(m.Context, m.Output)
+	}
+	return provider.OutputWithin(m.Context, m.Output)
+}
 
 // outputOr is the output limit an agent is handed for m: the Max output the
 // user set for it (catalog.Model.OutputSet), kept within its window, else

@@ -357,6 +357,12 @@ type Group struct {
 	// group carries both its window (Context) and its compaction and no
 	// provider needs either set for it. 0 leaves it to those.
 	Compact int `json:"compact,omitempty"`
+	// Output is the reply limit agents are told for the group, in tokens,
+	// when the user names one: rather than its members' longest, read
+	// beside the group's window (OutputWithin). It is told as typed,
+	// within the window, and asks no member for more than its own (the
+	// gateway lowers each, withMaxOutput). 0 is its members'.
+	Output int `json:"output,omitempty"`
 	// Levels are the reasoning levels agents are offered for the group,
 	// lowest first, when the user names them (#295): rather than those
 	// every member has, so that a member with few doesn't take the rest
@@ -2311,6 +2317,9 @@ func buildGroupEntries(entries []Entry) []Entry {
 				e.Context, e.WindowSet = smallest, typed
 			}
 		}
+		if g.Output > 0 {
+			e.Output, e.OutputSet = g.Output, true
+		}
 		e.Family = g.Family
 		out = append(out, e)
 	}
@@ -2545,6 +2554,7 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 		g.Context = ContextSmallest
 	}
 	g.Compact = max(g.Compact, 0)
+	g.Output = max(g.Output, 0)
 	// the members it names and its patterns, without what the patterns
 	// matched when it was read: those are found again below, and stored
 	// never

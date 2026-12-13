@@ -30,7 +30,9 @@ const groupUsage = `usage:
                                           context (how long a request agents are told it takes: 272k; smallest
                                           is its smallest model's; empty is its largest model's),
                                           compact (where Codex and Claude Code compact a conversation on it: 200k;
-                                          empty leaves it to its models' and Long conversations), levels (the reasoning levels agents are offered:
+                                          empty leaves it to its models' and Long conversations),
+                                          output (the reply limit agents are told for it: 64k; empty is its models'),
+                                          levels (the reasoning levels agents are offered:
                                           levels=none,low,medium,high,xhigh,max; empty is those every model has —
                                           a model without the one asked is sent its nearest),
                                           family (a tag: magpie visible shows agents families, not each group),
@@ -567,6 +569,15 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				g.Compact = 0
 			default:
 				g.Compact, err = parseTokens(v)
+			}
+		case "output", "max-output":
+			// the reply limit agents are told for the group; empty or 0
+			// is its members' again
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "", "default", "members":
+				g.Output = 0
+			default:
+				g.Output, err = parseTokens(v)
 			}
 		case "levels", "level":
 			// the reasoning levels agents are offered; empty is those every

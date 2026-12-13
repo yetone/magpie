@@ -367,7 +367,7 @@ func obsCopilotModels(now int64) []obsCopilotModel {
 		}
 		info.Modalities = &obsMods{Input: in, Output: []string{"text"}}
 		if m.Context > 0 || m.Output > 0 {
-			info.Limits = &obsLimits{Context: m.Context, Output: m.Output}
+			info.Limits = &obsLimits{Context: m.Context, Output: maxTokens(m)}
 		}
 		if len(m.Efforts) > 0 {
 			info.Reasoning = true

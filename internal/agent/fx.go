@@ -265,8 +265,8 @@ func fxProviderAt(cur, v1 string, efforts bool) map[string]any {
 			e["context_window"] = m.Context
 		}
 		// fx refuses an output limit that isn't below the context window
-		if m.Output > 0 && (m.Context == 0 || m.Output < m.Context) {
-			e["max_output_tokens"] = m.Output
+		if out := maxTokens(m); out > 0 && (m.Context == 0 || out < m.Context) {
+			e["max_output_tokens"] = out
 		}
 		if levels := fxEfforts(m.Efforts); efforts && len(levels) > 0 {
 			e["reasoning_efforts"] = levels

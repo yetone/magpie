@@ -243,8 +243,8 @@ func openBotEntry(gw string) openBotProvider {
 			e.ContextWindow = m.Context
 		}
 		// OpenBot ignores maxOutput with no window and wants it below one
-		if e.ContextWindow > 0 && m.Output >= 256 && m.Output <= 1_000_000 && m.Output < e.ContextWindow {
-			e.MaxOutput = m.Output
+		if out := maxTokens(m); e.ContextWindow > 0 && out >= 256 && out <= 1_000_000 && out < e.ContextWindow {
+			e.MaxOutput = out
 		}
 		e.ReasoningEfforts = openBotEffortField(m)
 		e.Inputs = openBotInputs(m)

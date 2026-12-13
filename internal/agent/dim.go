@@ -94,7 +94,7 @@ func dimLimits(model string) (ctx, out int) {
 	ref := strings.TrimPrefix(model, magpieID+"/")
 	for _, m := range sharedModels("dim") {
 		if m.ID == ref {
-			ctx, out = m.Context, m.Output
+			ctx, out = m.Context, maxTokens(m)
 			break
 		}
 	}

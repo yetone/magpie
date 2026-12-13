@@ -706,15 +706,23 @@ func TestOutputChecksTheKeyItStores(t *testing.T) {
 	}
 }
 
-// #1438: a reply limit is handed out within the window beside it, and an
-// unknown window or output, or one already within, is left as it is.
+// #1438, 辰林鸭 on Discord: a vendor's reply limit is handed out leaving
+// room in the window beside it. One over three quarters of the window is a
+// budget the request shares, told as a quarter of it; one at or under
+// three quarters is the vendor's own and stays, and so does an unknown
+// window or output.
 func TestOutputWithin(t *testing.T) {
 	for _, c := range []struct{ window, output, want int }{
-		{256000, 500000, 256000}, // Grok's window, models.dev's output
-		{128000, 64000, 64000},   // within: unchanged
-		{128000, 128000, 128000}, // at the window: unchanged
-		{0, 500000, 500000},      // unknown window
-		{256000, 0, 0},           // unknown output
+		{256000, 500000, 64000},    // Grok's window, models.dev's output
+		{512000, 1000000, 128000},  // a group told 512K, Kimi K3's 1M in it
+		{512000, 512000, 128000},   // at the window: no room left for the request
+		{1000000, 1000000, 250000}, // Kimi K3 itself
+		{128000, 64000, 64000},     // within: unchanged
+		{131072, 98304, 98304},     // GLM-4.5's, three quarters: the vendor's own
+		{131072, 98305, 32768},     // a token over three quarters
+		{204800, 131072, 131072},   // MiniMax's
+		{0, 500000, 500000},        // unknown window
+		{256000, 0, 0},             // unknown output
 		{0, 0, 0},
 	} {
 		if got := OutputWithin(c.window, c.output); got != c.want {
@@ -722,6 +730,22 @@ func TestOutputWithin(t *testing.T) {
 		}
 		if got := (Entry{Context: c.window, Output: c.output}).PublishedOutput(); got != c.want {
 			t.Errorf("PublishedOutput of %d/%d = %d, want %d", c.window, c.output, got, c.want)
+		}
+	}
+}
+
+// A Max output the user typed is published as typed, only kept within the
+// window: magpie's reading of a vendor's figure never overrides it.
+func TestTypedOutputWithin(t *testing.T) {
+	for _, c := range []struct{ window, output, want int }{
+		{256000, 500000, 256000},
+		{512000, 400000, 400000},
+		{512000, 512000, 512000},
+		{128000, 64000, 64000},
+		{0, 500000, 500000},
+	} {
+		if got := (Entry{Context: c.window, Output: c.output, OutputSet: true}).PublishedOutput(); got != c.want {
+			t.Errorf("typed %d beside %d published as %d, want %d", c.output, c.window, got, c.want)
 		}
 	}
 }

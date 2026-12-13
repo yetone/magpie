@@ -3646,7 +3646,7 @@ func claudeOutput(models ...string) int {
 	}
 	output := map[string]int{}
 	for _, m := range sharedModels("claude") {
-		output[m.ID] = m.Output
+		output[m.ID] = maxTokens(m)
 	}
 	n := 0
 	for _, ref := range models {

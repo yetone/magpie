@@ -74,7 +74,8 @@ func TestProviderModelOutputSaid(t *testing.T) {
 
 // #1438 (yhong91): a model's reply limit is shown within the window shown
 // beside it, as agents are told it and /v1/models gives it — models.dev's
-// 500000 for grok-4.7 against the 256000 its backend lists. One within its
+// 500000 for grok-4.7 against the 256000 its backend lists, a budget the
+// window shares, so a quarter of it (provider.OutputWithin). One within its
 // window, or with no window known, is shown as it was, and so is a group's.
 func TestProviderModelOutputWithinTheWindow(t *testing.T) {
 	home := t.TempDir()
@@ -104,7 +105,7 @@ func TestProviderModelOutputWithinTheWindow(t *testing.T) {
 	for _, m := range providerInfo(*p, nil).Models {
 		got[m.ID] = [2]int{m.Context, m.Output}
 	}
-	for id, want := range map[string][2]int{"grok-4.7": {256000, 256000}, "own-within": {128000, 64000}, "own-nowindow": {0, 500000}} {
+	for id, want := range map[string][2]int{"grok-4.7": {256000, 64000}, "own-within": {128000, 64000}, "own-nowindow": {0, 500000}} {
 		if got[id] != want {
 			t.Errorf("%s: the page says window, output %v; want %v", id, got[id], want)
 		}
@@ -112,7 +113,7 @@ func TestProviderModelOutputWithinTheWindow(t *testing.T) {
 	seen := false
 	for _, g := range providersState().Gateway.Groups {
 		seen = seen || g.ID == provider.GroupPrefix+"g"
-		if g.ID == provider.GroupPrefix+"g" && (g.Context != 256000 || g.Output != 256000) {
+		if g.ID == provider.GroupPrefix+"g" && (g.Context != 256000 || g.Output != 64000) {
 			t.Errorf("the group: window %d, output %d", g.Context, g.Output)
 		}
 	}

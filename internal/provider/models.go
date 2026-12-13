@@ -4248,7 +4248,8 @@ type Entry struct {
 	// the least of its members')
 	Output int `json:"output,omitempty"`
 	// OutputSet is set when Output is a Max output the user typed on the
-	// provider, for the model or for all of its models (outputOf). An
+	// provider, for the model or for all of its models (outputOf), or on
+	// the routing group (Group.Output). An
 	// agent's own cap on a vendor's figure gives way to it (#2064).
 	OutputSet bool `json:"-"`
 	// Family is the provider's or group's tag (see Visible).
@@ -5052,6 +5053,16 @@ func (p Provider) ReplyLimit(m catalog.Model) int {
 // ReplyLimitIn is ReplyLimit from settings s already read.
 func (p Provider) ReplyLimitIn(m catalog.Model, s settings.Settings) int { return p.replyLimit(m, s) }
 
+// PublishedReplyLimitIn is ReplyLimitIn as it is handed out beside window:
+// a Max output the user set as typed (TypedOutputWithin), else the vendor's
+// figure with room left for the request (OutputWithin).
+func (p Provider) PublishedReplyLimitIn(m catalog.Model, s settings.Settings, window int) int {
+	if outputOf(s, p.ID, m.ID) > 0 {
+		return TypedOutputWithin(window, p.replyLimit(m, s))
+	}
+	return OutputWithin(window, p.replyLimit(m, s))
+}
+
 func (p Provider) replyLimit(m catalog.Model, s settings.Settings) int {
 	output := m.Output
 	if output == 0 {
@@ -5068,25 +5079,53 @@ func (p Provider) replyLimit(m catalog.Model, s settings.Settings) int {
 	return output
 }
 
-// OutputWithin is a reply limit as it is published beside a window: kept
-// within it. models.dev lists some models' output above the window their
-// vendor's own list gives (Grok's grok-4.7: 500000 against the 256000 its
-// backend says, #1438; deepseek-chat's 384000 against 128000, #338), and a
-// client that reads both sizes its replies past what the window holds. An
-// unknown window or output is left as it is. Every place that hands out the
-// pair uses it — the agents' files, the gateway's model lists, the GUI and
-// the CLI — while a request is still lowered only to the model's own limit
-// (Entry.Output, withMaxOutput).
+// OutputWithin is a reply limit as it is published beside a window: one
+// that leaves the window room for the request. models.dev lists some
+// models' output at or above their window (Grok's grok-4.7: 500000 against
+// the 256000 its backend says, #1438; deepseek-chat's 384000 against
+// 128000, #338; Kimi K3's 1M beside its 1M window), a budget the request
+// and the reply share rather than a reply's own limit, and a group told a
+// window shorter than its longest member's output had that output cut to
+// the window. An agent keeps the output it is told free of its window, so
+// told both alike it had no room left: Antigravity's swarm members failed
+// at start on a 512000-token group told 512000 of output ("所需上下文预算
+// 472000", 辰林鸭 on Discord), and agents that compact at the window less
+// the output compacted at once. A figure over three quarters of the window
+// is read as such a shared budget, and a quarter of the window is
+// published instead; one at or under three quarters (GLM-4.5's 98304 of
+// 131072, MiniMax's 131072 of 204800) is the vendor's own reply limit and
+// stays. An unknown window or output is left as it is. Every place that
+// hands out the pair uses it — the agents' files, the gateway's model
+// lists, the GUI and the CLI — while a request is still lowered only to
+// the model's own limit (Entry.Output, withMaxOutput). A Max output the
+// user typed is published as typed (TypedOutputWithin).
 func OutputWithin(window, output int) int {
+	if window > 0 && output > window/4*3 {
+		return window / 4
+	}
+	return output
+}
+
+// TypedOutputWithin is a Max output the user typed, published beside a
+// window: as typed, only kept from going past the window. magpie's reading
+// of a vendor's figure (OutputWithin) never overrides a number the user
+// set.
+func TypedOutputWithin(window, output int) int {
 	if window > 0 && output > window {
 		return window
 	}
 	return output
 }
 
-// PublishedOutput is e's reply limit as it is handed out beside its window
-// (OutputWithin).
-func (e Entry) PublishedOutput() int { return OutputWithin(e.Context, e.Output) }
+// PublishedOutput is e's reply limit as it is handed out beside its window:
+// the user's Max output as typed (TypedOutputWithin), else the vendor's
+// figure with room left for the request (OutputWithin).
+func (e Entry) PublishedOutput() int {
+	if e.OutputSet {
+		return TypedOutputWithin(e.Context, e.Output)
+	}
+	return OutputWithin(e.Context, e.Output)
+}
 
 func outputOf(s settings.Settings, providerID, model string) int {
 	if n := s.ModelOutputs[providerID+"/"+model]; n > 0 {

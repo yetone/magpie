@@ -283,7 +283,7 @@ func liveAgentFor(gw string) liveAgentWant {
 		}
 		k := liveAgentKindOf(m)
 		e := entry(k)
-		lm := liveAgentModel{ID: m.ID, ContextWindow: max(m.Context, 0), MaxTokens: max(m.Output, 0)}
+		lm := liveAgentModel{ID: m.ID, ContextWindow: max(m.Context, 0), MaxTokens: max(maxTokens(m), 0)}
 		if m.Name != "" && m.Name != m.ID {
 			lm.DisplayName = m.Name
 		}
