@@ -3984,8 +3984,9 @@ function routingPage(part) {
     void n.offsetWidth;
     n.classList.add("find-lit");
   }
-  {
-    const v = $("#view-routing");
+  // on Routing, and a provider named on a group's card (connor_yang on
+  // Discord: Routing's names opened their provider, a group's didn't)
+  for (const v of [$("#view-routing"), gView()]) {
     v?.addEventListener("click", (e) => {
       const b = e.target.closest?.(".rt-open[data-to]");
       if (b) { e.stopPropagation(); openNamed(e, b); }
@@ -8603,9 +8604,11 @@ function routingPage(part) {
     if (s) return { pv: t("routing group"), mn: s.name, at: "" };
     const acct = memberAccount(id);
     const at = (acct ? ` · ${acct.name}` + (memberOut(g?.accounts, id) ? ` (${t("not allowed in this group")})` : "") : "") + (f ? ` · ${fixedWords(f)}` : "") + (fastIn(g, id) ? ` · ${speedIn(g, id)}` : "") + (freeIn(g, id) ? ` · ${t("free")}` : "");
-    if (m) return { pv: m.providerName, mn: modelName(m), at };
-    if (i?.providerOff) return { pv: i.name, mn: i.model, at: `${at} (${offShort(i)})` };
-    return i?.name ? { pv: i.name, mn: i.model, at } : { pv: "", mn: id, at: "" };
+    // pid: the provider, which a card's line opens (memberLine)
+    const pid = m?.provider || i?.provider || "";
+    if (m) return { pv: m.providerName, mn: modelName(m), at, pid };
+    if (i?.providerOff) return { pv: i.name, mn: i.model, at: `${at} (${offShort(i)})`, pid };
+    return i?.name ? { pv: i.name, mn: i.model, at, pid } : { pv: "", mn: id, at: "" };
   }
   function memberLabel(g, id) {
     const p = memberParts(g, id);
@@ -8617,13 +8620,19 @@ function routingPage(part) {
   // · OpenCode Go · Kimi K3.1 Pro" read as one run of names)
   const memberJoin = (g) => g?.routing === "order" ? " → " : t(", ");
   // memberLine: the members on a group's card, each one piece — its
-  // provider quiet, its model after — parted by memberJoin
-  function memberLine(g, ids, offs) {
+  // provider quiet, its model after — parted by memberJoin. On a card
+  // (named), the provider's name opens its editor, as Routing's names do
+  // (opens); a picking row's is plain words
+  function memberLine(g, ids, offs, named) {
     const line = el("div", "mem");
     ids.forEach((id, n) => {
       if (n) line.append(el("span", "sep", memberJoin(g)));
       const p = memberParts(g, id), b = el("span", "mbr");
-      if (p.pv) b.append(el("span", "pv", p.pv), " ");
+      if (p.pv) {
+        const pv = el("span", "pv", p.pv);
+        if (named && p.pid) opens(pv, "provider", p.pid, t("Open {name} in Providers", { name: p.pv }));
+        b.append(pv, " ");
+      }
       b.append(el("span", "mn", p.mn));
       const at = p.at + (offs && g.off?.includes(id) ? ` (${t("off")})` : "");
       if (at) b.append(at);
@@ -12122,7 +12131,7 @@ function routingPage(part) {
     if (up) main.append(updateLine(g, up));
     const manual = g.routing === "manual";
     const bars = g.decides ? [] : groupQuota(g);
-    const mem = manual ? pickRow(g) : memberLine(g, shownMembers(g), true);
+    const mem = manual ? pickRow(g) : memberLine(g, shownMembers(g), true, true);
     main.append(mem);
     // with the plans shown, the members a bar of their provider's already
     // stands for are not said again (chen on Discord): the line lists the
@@ -12131,7 +12140,7 @@ function routingPage(part) {
     const rest = !manual && planRest(g, bars);
     if (rest) {
       mem.classList.add("rt-gall");
-      if (rest.length) { const line = memberLine(g, rest, true); line.classList.add("rt-grest"); main.append(line); }
+      if (rest.length) { const line = memberLine(g, rest, true, true); line.classList.add("rt-grest"); main.append(line); }
     }
     main.append(...bars);
     const tokens = !g.decides && tokenLine(g);
@@ -12201,7 +12210,9 @@ function routingPage(part) {
     // with something else selected still opens it
     let selAtDown = "";
     row.onpointerdown = () => { selAtDown = String(getSelection() || ""); };
-    row.onclick = () => {
+    row.onclick = (e) => {
+      // a provider's name opens the provider, not the group (memberLine)
+      if (e.target.closest?.(".rt-open[data-to]")) return;
       const s = getSelection();
       if (s && !s.isCollapsed && row.contains(s.focusNode) && String(s) !== selAtDown) return;
       open();
