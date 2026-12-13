@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,37 +25,47 @@ func readSSEAlive(r io.Reader, fn func(event, data string) error, alive func()) 
 	if _, ok := r.(*bareErrorReader); !ok {
 		r = bareErrors(r)
 	}
+	// The scanner's buffer comes from a pool and goes back to it: no line
+	// is kept past the scan that read it (what fn is given is copied).
+	held := readSSELines.Get().(*[]byte)
+	defer readSSELines.Put(held)
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), 32<<20)
+	sc.Buffer((*held)[:0], 32<<20)
 	var event string
-	var data []string
+	var named []string // the stream's event names, each made a string once
+	var data []byte    // the event's data lines, joined with newlines
+	lines := 0
 	flush := func() error {
-		if len(data) == 0 {
+		if lines == 0 {
 			event = ""
 			return nil
 		}
-		err := fn(event, strings.Join(data, "\n"))
-		event, data = "", nil
+		err := fn(event, string(data))
+		event, data, lines = "", data[:0], 0
 		if err == nil && alive != nil {
 			alive()
 		}
 		return err
 	}
 	for sc.Scan() {
-		line := sc.Text()
+		line := sc.Bytes()
 		switch {
-		case line == "":
+		case len(line) == 0:
 			if err := flush(); err != nil {
 				return err
 			}
-		case strings.HasPrefix(line, ":"):
+		case line[0] == ':':
 			if alive != nil {
 				alive()
 			}
-		case strings.HasPrefix(line, "event:"):
-			event = strings.TrimSpace(line[6:])
-		case strings.HasPrefix(line, "data:"):
-			data = append(data, strings.TrimPrefix(line[5:], " "))
+		case bytes.HasPrefix(line, readEventField):
+			event = eventName(&named, bytes.TrimSpace(line[6:]))
+		case bytes.HasPrefix(line, readDataField):
+			if lines > 0 {
+				data = append(data, '\n')
+			}
+			data = append(data, bytes.TrimPrefix(line[5:], readFieldSpace)...)
+			lines++
 		}
 	}
 	if err := flush(); err != nil {
@@ -63,6 +73,29 @@ func readSSEAlive(r io.Reader, fn func(event, data string) error, alive func()) 
 	}
 	return sc.Err()
 }
+
+// eventName is v as a string, the one named has if it has it: a stream
+// names its events from a few names, again and again.
+func eventName(named *[]string, v []byte) string {
+	for _, n := range *named {
+		if n == string(v) {
+			return n
+		}
+	}
+	n := string(v)
+	if len(*named) < 16 {
+		*named = append(*named, n)
+	}
+	return n
+}
+
+var (
+	readEventField, readDataField, readFieldSpace = []byte("event:"), []byte("data:"), []byte(" ")
+	// readSSELines are readSSEAlive's scanner buffers. Each stream read had
+	// one of 64 KB made afresh: a live magpie's 35 minutes allocated
+	// 46 MB of them.
+	readSSELines = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
+)
 
 // sseWriter writes events to a client and flushes each one.
 type sseWriter struct {
