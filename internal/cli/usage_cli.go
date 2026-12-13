@@ -123,21 +123,26 @@ func usageTo(out io.Writer, args []string) error {
 	// ending now, where the presets begin at a local midnight (#2075)
 	var last time.Duration
 	take := func(flag string, parse func(string) (time.Duration, error)) (bool, error) {
-		v := ""
+		v, seen := "", false
 		for i := 0; i < len(args); i++ {
 			switch a := args[i]; {
 			case a == flag && i+1 < len(args):
 				v, args = args[i+1], slices.Delete(slices.Clone(args), i, i+2)
+				seen = true
 				i--
 			case strings.HasPrefix(a, flag+"="):
 				v, args = strings.TrimPrefix(a, flag+"="), slices.Delete(slices.Clone(args), i, i+1)
+				seen = true
 				i--
 			case a == flag || strings.HasPrefix(a, flag+"="):
 				return true, fmt.Errorf("%s takes a value\n%s", flag, how)
 			}
 		}
-		if v == "" {
+		if !seen {
 			return false, nil
+		}
+		if v == "" {
+			return true, fmt.Errorf("%s takes a value\n%s", flag, how)
 		}
 		d, err := parse(v)
 		if err != nil {

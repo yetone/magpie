@@ -953,7 +953,7 @@ func untold(p provider.Provider) provider.Quota {
 
 // quotaHistoryCmd: magpie quota history [<provider|account>…] [--days <n>] [--json]
 func quotaHistoryCmd(args []string) error {
-	asJSON, days := false, ""
+	asJSON, days, daysSeen := false, "", false
 	var only []string
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
@@ -961,9 +961,9 @@ func quotaHistoryCmd(args []string) error {
 			asJSON = true
 		case a == "--days" && i+1 < len(args):
 			i++
-			days = args[i]
+			days, daysSeen = args[i], true
 		case strings.HasPrefix(a, "--days="):
-			days = strings.TrimPrefix(a, "--days=")
+			days, daysSeen = strings.TrimPrefix(a, "--days="), true
 		case a == "help" || a == "-h" || a == "--help":
 			fmt.Println(quotaUsage)
 			return nil
@@ -973,7 +973,8 @@ func quotaHistoryCmd(args []string) error {
 			only = append(only, strings.ToLower(a))
 		}
 	}
-	if days != "" {
+	// an empty --days= is a mistake, not the default window (#10030)
+	if daysSeen {
 		if n, err := strconv.ParseFloat(days, 64); err != nil || n <= 0 {
 			return fmt.Errorf("--days takes a number of days, such as 1 or 7, not %q", days)
 		}
