@@ -1415,56 +1415,11 @@ test that reaches it, not only the new feature's own.**
   them where the binary isn't (mote has no opencode).
 - Seen 1× (2026-12-04).
 
-**An allocation budget runs once under -race before it lands, and a run
-promised for after the push is not a run.**
-- 3ae84cf1f6 (12-09) added TestSticksWrittenAConversationAtATime with a
-  2 MB budget. Under -race sync.Pool drops a quarter of what is put back,
-  so json.Encoder's state is made afresh and the write takes 2.6 MB on
-  every run. Its own CI run was cancelled by the next push, and the
-  "full gateway package runs on mote after the push" never came back
-  with a result. The race job was red at 2f1cc94532 until the budget
-  was gated on raceOn, as TestMarshalBodyAllocatesTwoBodies already was.
-- A test that counts bytes or allocations runs with -race once. Anything
-  that goes through a sync.Pool is checked only where raceOn is false.
-- fd9ea28470 (12-09, the plugin request body) said the full gateway
-  package and suite would run after the push, "the result goes on the
-  release". v0.1.5973's notes carry no run, and its own CI run was
-  cancelled by the next push; it was first run whole by 5c0eff209d's
-  CI, green by luck. Run it before the push, or write "not run".
-- Two hours after this lesson was written, ba0ab5f203 and 930558481f
-  added TestChatPromptSizesCopyNoTexts and
-  TestResponsesPromptSizesCopyNoTexts, TotalAlloc budgets of 3/4 the
-  body, with no pool in the path. Under -race the window took 2.2 to
-  2.9 MB against 0.4 and 0.9 (5 of 5 red alone on WSL), and the race
-  job was red at 930558481f until d7db4d6c9d. Neither body ran -race.
-  The cause is not only a pool: -race allocates for itself, so every
-  byte or allocation count needs its one -race run.
-- The same day, a third time: 948db44e76 read request bodies into pooled
-  chunks and added TestRequestBodyChunksCopiedOnce, a budget that needs
-  the pool warm, with no -race run; it was red in the race job. Its
-  body also said "the existing readSized tests pass unchanged" from a
-  `-run` subset on WSL. On CI the pool was empty after a shard's
-  earlier GCs, and TestRequestBodyNotCopiedForItsLastBytes went red on
-  all three gateway jobs (8.59 MB against 8.52). Every push for ~50
-  minutes went out on that red until 1c61ae20fa.
-- A budget whose number depends on a pool or cache holds with it empty,
-  or warms it inside the test. Check it with the pool empty, not only
-  in the order one `-run` happens to give.
-- 12-10: 9430d7a180 added TestDrawersCopyTheListOnce, a TotalAlloc
-  budget of two lists, run on Windows and mote without -race. Under
-  -race Drawers took 138768 B against the plain run's 73232, past the
-  budget's 126400, 20 of 20 red on mote, and CI's Race step runs every
-  gateway test. 6ab44ac858 gates the budget on raceOn.
-- Done right on 12-11: TestRequestBodyChunksCopiedOnce went red again
-  in a loaded full gateway run (4.27 MB for a 2.1 MB body), because two
-  collections between fill and read emptied the pool. 9b5082f62f
-  counts the chunks the pool makes and subtracts them, so the budget
-  bounds the body's copies whatever the collector did. It also checks
-  pool reuse apart, with collections held. The red was reproduced by a
-  goroutine calling runtime.GC() in a loop, and three wrong copies were
-  put back by hand to show the new test goes red. Count what a budget
-  is about; don't raise it, and don't take the least of N.
-- Seen 2× (2026-12-09, 2026-12-10).
+**An allocation budget runs once under -race before it lands** is in
+the code standards since 12-14: seen 12-09, 12-10 and 12-13. A run
+promised for after the push is not a run ("A record is written once
+its run has ended"). See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A deferred write keeps the destination it was armed for.**
 - redact's redact-sent save waits 5s on a timer and wrote wherever the
@@ -2133,6 +2088,20 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A byte or allocation count runs once under -race before it lands**
+  (12-09, 12-10, 12-13). On 12-13 36f6f507ae added
+  TestWriterStreamAllocates, a TotalAlloc budget of 10 times a 1 MB
+  stream, and ran internal/redact without -race. Under -race it took
+  138 times, red on every finished race job and in halfking's fork's
+  CI, until da6dc9bde4 (#10100). The 12-09 and 12-10 evidence (five
+  budgets, the pool that must be warm, 9b5082f62f's count of what the
+  pool made) is in the code standards' row.
+- **Chosen tests inside a package miss that package's guards** was
+  missed again on 12-13: d7a85c7896 added the first agent field with no
+  Options, ran internal/agent with a `-run` of its own words, and the
+  every-agent loops in the package's tests panicked on CI until
+  768ac7b437. It fixed the non-test readers of that field and not the
+  tests that read it the same way.
 - **A test that counts days holds every clock it reads** (10-15,
   12-03, 12-12). On 12-12 TestGLM54UsageRowPriced stamped its calls a
   minute before the real now and summed Today; CI reached it at 00:01
