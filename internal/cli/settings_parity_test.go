@@ -24,7 +24,13 @@ func guiSettingsKeys(t *testing.T) []string {
 	t.Helper()
 	assets := filepath.Join("..", "gui", "assets")
 	key := regexp.MustCompile(`[{,]\s*([A-Za-z_]\w*)\s*[:,}]`)
-	var keys []string
+	// a proxy row (app.js's proxyRow) saves its own key, as
+	// savePrefs({ ...keep, [o.key]: … }): the keys pluginproxy.js draws its
+	// rows for, each ["key", itsState, …] (#10120: syncProxy is sent by its
+	// row alone, out of prefsKeep)
+	rowKey := regexp.MustCompile(`\[\s*"([A-Za-z_]\w*)",\s*\w+State\b`)
+	var keys, rows []string
+	rowsSave := false
 	add := func(src string) {
 		for _, m := range key.FindAllStringSubmatch(src, -1) {
 			keys = append(keys, m[1])
@@ -39,6 +45,12 @@ func guiSettingsKeys(t *testing.T) []string {
 			return err
 		}
 		src := string(b)
+		rowsSave = rowsSave || strings.Contains(src, "savePrefs({ ...keep, [o.key]:")
+		if strings.Contains(src, "proxyRow(") {
+			for _, m := range rowKey.FindAllStringSubmatch(src, -1) {
+				rows = append(rows, m[1])
+			}
+		}
 		if i := strings.Index(src, "function prefsKeep(s) {"); i >= 0 {
 			body := src[i:]
 			body = body[strings.Index(body, "return {")+len("return"):]
@@ -57,6 +69,10 @@ func guiSettingsKeys(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !rowsSave {
+		t.Fatalf("proxyRow no longer saves its row's key as savePrefs({ ...keep, [o.key]: … }): read its rows' keys where it saves them (%v)", rows)
+	}
+	keys = append(keys, rows...)
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	if len(keys) < 60 {
