@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -297,17 +298,33 @@ func installLoading(ctx context.Context, r Release, progress func(done int64)) (
 	return held, nil
 }
 
-// install is Install without removing the versions before it.
+// installing holds this process to one download at a time. KeepCurrent's
+// first look and a download for a Claude account just added (Alex on
+// Discord, in Docker) both put lastLoading in place of a release that
+// doesn't load the tap, and wrote the same .part at once: one rename
+// failed under the other.
+var installing sync.Mutex
+
+// install is Install without removing the versions before it. A version
+// another install put in place while this one waited is taken as it is:
+// only a build that passed the manifest's checks is renamed there.
 func install(ctx context.Context, r Release, progress func(done int64)) (string, error) {
 	dir := filepath.Join(Root(), r.Version)
 	if !versionRe.MatchString(r.Version) {
 		return "", fmt.Errorf("not a version: %q", r.Version)
 	}
+	installing.Lock()
+	defer installing.Unlock()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	exe := filepath.Join(dir, exeName(runtime.GOOS))
-	tmp := exe + ".part"
+	if st, err := os.Stat(exe); err == nil && st.Mode().IsRegular() {
+		return exe, nil
+	}
+	// this process's own: `magpie claude-code install` in a terminal may
+	// download beside the serving magpie
+	tmp := fmt.Sprintf("%s%s%d", exe, partSuffix, os.Getpid())
 	if err := download(ctx, r, tmp, progress); err != nil {
 		os.Remove(tmp)
 		return "", err
@@ -319,8 +336,13 @@ func install(ctx context.Context, r Release, progress func(done int64)) (string,
 	return exe, nil
 }
 
+// partSuffix and a process id name a download under way, beside the
+// binary it becomes.
+const partSuffix = ".part-"
+
 // prune removes every version but kept: what a run takes is the newest, and
-// each is ~240 MB. A folder with a download under way (a .part) stays.
+// each is ~240 MB. A folder with a download under way (a .part, or the
+// .part-<pid> of a process) stays.
 // Removing the binary of a Claude Code still running is fine on Linux and
 // macOS (the run keeps its file); on Windows that one stays, for the next
 // prune.
@@ -331,11 +353,23 @@ func prune(kept string) {
 			continue
 		}
 		dir := filepath.Join(Root(), e.Name())
-		if _, err := os.Stat(filepath.Join(dir, exeName(runtime.GOOS)+".part")); err == nil {
+		if downloading(dir) {
 			continue
 		}
 		_ = os.RemoveAll(dir)
 	}
+}
+
+// downloading is whether dir holds a download under way.
+func downloading(dir string) bool {
+	part := exeName(runtime.GOOS) + ".part"
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if n := e.Name(); n == part || strings.HasPrefix(n, part+"-") {
+			return true
+		}
+	}
+	return false
 }
 
 // download fetches r to to, once more over HTTP/1.1 when the connection

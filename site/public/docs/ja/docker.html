@@ -202,7 +202,7 @@ docker logs magpie</pre>
       <pre id="ex-signin">docker exec -it magpie magpie accounts add codex</pre>
     </div>
     <p>表示されたリンクを開いてサインインし、ブラウザが最後に表示したアドレスを貼り付けます。ブラウザ UI からはファイルからサインインを取り込むこともできます。</p>
-    <p>Claude サブスクリプションのサインインとリクエストは Claude Code を通りますが、イメージには入っていません。先に magpie に Anthropic 公式のビルドをダウンロードさせます。バージョン、ダウンロード元、保存先を示して確認してからダウンロードし、Anthropic のマニフェストにある SHA-256 で検証します。ボリューム上の <code>/config/cache</code> に保存されるので新しいイメージでも残り、magpie が Claude Code の最新リリースに自動で保ちます。起動の 1 分後と、その後 6 時間ごとに確認し、新しいバージョンがあれば同じように検証してダウンロードします。更新のたびに入れ直す必要はありません。バージョンを固定するには <code>-e DISABLE_AUTOUPDATER=1</code> を設定します。Claude Code がないときは <code>magpie accounts add claude</code> もダウンロードを提案します。</p>
+    <p>Claude サブスクリプションのサインインとリクエストは Claude Code を通りますが、イメージには入っていません。コマンドを打つ必要はありません：<span class="ui">プロバイダ</span>で Claude にサインインすると、magpie が先にダウンロードしてからサインインします。コールバックのアドレスは上と同じように貼り付けます。setup-token やインポートで追加した Claude アカウントでもダウンロードされ、まだないときは Claude アカウントへの最初のリクエストでもダウンロードが始まります。そのリクエストには magpie がダウンロード中だと返り、1〜2 分後にはアカウントが応答します。magpie は Anthropic 公式のビルドをダウンロードし、Anthropic のマニフェストにある SHA-256 で検証します。ボリューム上の <code>/config/cache</code> に保存されるので新しいイメージでも残り、magpie が Claude Code の最新リリースに自動で保ちます。起動の 1 分後と、その後 6 時間ごとに確認し、新しいバージョンがあれば同じように検証してダウンロードします。更新のたびに入れ直す必要はありません。バージョンを固定するには <code>-e DISABLE_AUTOUPDATER=1</code> を設定します。ターミナルからは次のコマンドですぐにダウンロードでき、バージョン、ダウンロード元、保存先を示します。Claude Code がないときは <code>magpie accounts add claude</code> もダウンロードを提案します：</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-claude-code">コピー</button>
@@ -237,7 +237,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><th>パス</th><th>中身</th></tr>
       <tr><td><code>/config/magpie</code></td><td>magpie 自身のファイル：<code>settings.json</code>、プロバイダ、ゲートウェイキー、ルーティンググループ、そしてプラグインが動く Bun（<code>runtimes/bun</code>、初めてプラグインを使うときにダウンロード）</td></tr>
       <tr><td><code>/config/home</code></td><td>コンテナの <code>HOME</code>：サインインは各エージェントが保存する場所（<code>~/.codex</code>、<code>~/.claude</code>…）に保存されます</td></tr>
-      <tr><td><code>/config/cache</code></td><td>モデルカタログと、<code>magpie claude-code install</code> がダウンロードした Claude Code</td></tr>
+      <tr><td><code>/config/cache</code></td><td>モデルカタログと、magpie がダウンロードした Claude Code</td></tr>
       <tr><td><code>/config/data</code>、<code>/config/state</code></td><td>magpie が保存するその他のもの</td></tr>
     </table></div>
     <p>古いイメージで作ったボリュームもそのまま使えます。magpie は起動時に足りないフォルダを作ります。古いイメージで行ったサインイン（ボリュームの外に保存されていたもの）だけはやり直しが必要です。</p>

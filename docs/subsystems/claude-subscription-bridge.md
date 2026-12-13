@@ -17,9 +17,20 @@ one in WSL. The download is Anthropic's native build from
 `downloads.claude.ai/claude-code-releases`, the "latest" channel, as
 `claude.ai/install.sh` takes it: the release's `manifest.json` gives the
 platform's SHA-256 and size, and a build that doesn't match both is not
-kept. It is only made when the user asks (`magpie claude-code install`, or
-yes to `magpie accounts add claude`'s offer on a machine without one), for
-a server or a container (Jorben on Discord). It is not on PATH and stands
+kept. It is made for a machine without Claude Code, a server or a
+container (Jorben on Discord): by `magpie claude-code install`, by yes to
+`magpie accounts add claude`'s offer, by a Claude sign-in in the window
+(`cliFor("claude")`, Kabubu01 on X), and, for an account that never ran
+that sign-in, by `provider.FetchClaudeCode` (Alex on Discord, in Docker):
+the window starts it when a Claude account is added by setup-token or
+import, and `claudeToRun` when a run or an account's test finds no Claude
+Code. That run is answered 503 with `claudeMissingSaid`, "magpie is
+downloading…" or the download's failure; routing reads it as a full
+room's (`claudeNoRoom`), so no Claude account rests and another provider
+in a group answers. One download runs at a time (`claude_code_fetch.go`):
+a sign-in waits for the one under way, and after one ends
+`FetchClaudeCode` starts no other for `claudeCodeRetry` (10 minutes), so
+a failing download isn't asked again for every request. It is not on PATH and stands
 in for no agent. It doesn't update itself (every run magpie starts sets
 `DISABLE_AUTOUPDATER`), so the serving magpie keeps it current
 (`claudecode.KeepCurrent`, a `WhileServing` loop): a minute after it
@@ -30,7 +41,12 @@ next look, not at once, as a run being started may hold its path;
 magpie downloaded none, when the machine has its own `claude`, or when
 `DISABLE_AUTOUPDATER` is set for magpie (alextjy on Discord: a container's
 download stayed at its first version across image updates). A failed look
-keeps the download as it is and is logged.
+keeps the download as it is and is logged. `KeepCurrent`'s look and a
+download for an account just added can fall in the same minute, and both
+put the same release in place of one that doesn't load the tap: installs
+in one process take turns (`claudecode.installing`), one whose version
+is already in place takes it as it is, and each process writes its own
+`claude.part-<pid>`, which `prune` leaves alone.
 
 With Claude's accounts kept apart from Claude Code (`provider.ClaudeIsolated`,
 #9811), no run is in the user's own `~/.claude`: every account, the first

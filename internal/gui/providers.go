@@ -2176,6 +2176,11 @@ const sponsorMail = "mailto:yetoneful@gmail.com?subject=Sponsoring%20magpie"
 // (agent.OpenAppLink); tests stand in for the system's answer.
 var appLink = agent.OpenAppLink
 
+// fetchClaudeCode starts magpie's download of Claude Code for a Claude
+// account added without a sign-in (provider.FetchClaudeCode); a var so
+// tests download nothing.
+var fetchClaudeCode = provider.FetchClaudeCode
+
 func providerRoutes(mux *http.ServeMux, w Windows) {
 	importAppsRoutes(mux)
 	pluginRoutes(mux, w)
@@ -4596,6 +4601,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
+		// the account's requests run through Claude Code, which no
+		// sign-in downloaded for it (Alex on Discord, in Docker)
+		fetchClaudeCode()
 		writeJSON(rw, map[string]string{"user": user})
 	})
 	// Accounts brought in from another tool's export (Antigravity's, from
@@ -4661,6 +4669,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				more = []provider.ImportedAccount{{Status: "failed", Error: err.Error()}}
 			}
 			res = append(res, more...)
+		}
+		if in.Agent == "claude" && slices.ContainsFunc(res, func(a provider.ImportedAccount) bool {
+			return a.Status == "added" || a.Status == "updated" || a.Status == "exists"
+		}) {
+			// as for a setup-token: no sign-in downloaded Claude Code
+			// for an account imported
+			fetchClaudeCode()
 		}
 		agent.SyncCatalogSoon()
 		writeJSON(rw, struct {

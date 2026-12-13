@@ -52,6 +52,8 @@ func TestMain(m *testing.M) {
 	// a run in a container (CI's Go in Docker) is not a magpie in one: the
 	// tests of gateway mode say when they are
 	containerKept = func() bool { return false }
+	// nor is Claude Code downloaded for a Claude account a test adds
+	fetchClaudeCode = func() (bool, error) { return false, nil }
 	os.Exit(testenv.RunIn(m, func(string) { testenv.Offline() }))
 }
 

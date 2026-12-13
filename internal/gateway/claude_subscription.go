@@ -870,6 +870,41 @@ func claudeBinary() (claudeCLI, error) {
 	return claudeCLI{}, errors.New("Claude Code is not installed; install it and run `claude auth login`, " + claudecode.InstallHint)
 }
 
+// fetchClaudeCode is provider.FetchClaudeCode; a var so tests never
+// download Claude Code.
+var fetchClaudeCode = provider.FetchClaudeCode
+
+// claudeMissingSaid is in the words of claudeToRun's errors, as routing
+// finds them (claudeNoRoom).
+const claudeMissingSaid = "Claude Code is not on this computer yet"
+
+// claudeMissing is claudeToRun's error: no Claude Code to run, the same
+// for every Claude account. It is answered 503, as a full claudeRoom is:
+// no account rests for it, and another provider is asked.
+type claudeMissing struct{ error }
+
+func (e *claudeMissing) Unwrap() error { return e.error }
+
+// claudeToRun is claudeBinary for a run a request or an account's test
+// asks for. With no Claude Code here, magpie's download of it is started
+// (provider.FetchClaudeCode), and the error says so: an account added by
+// setup-token or imported never ran the sign-in that downloads it, and in
+// magpie's Docker image its requests asked for `magpie claude-code
+// install` typed into the container (Alex on Discord).
+func claudeToRun() (claudeCLI, error) {
+	binary, err := claudeBinary()
+	if err == nil {
+		return binary, nil
+	}
+	switch fetching, ferr := fetchClaudeCode(); {
+	case fetching:
+		return claudeCLI{}, &claudeMissing{errors.New(claudeMissingSaid + ": magpie is downloading Anthropic's build of it, about 240 MB; try again in a minute or two")}
+	case ferr != nil:
+		return claudeCLI{}, &claudeMissing{fmt.Errorf(claudeMissingSaid+": magpie's download of it failed (%v) and is tried again in a few minutes, %s", ferr, claudecode.InstallHint)}
+	}
+	return claudeCLI{}, &claudeMissing{err}
+}
+
 func (c claudeCLI) command(ctx context.Context, args ...string) *exec.Cmd {
 	if c.wsl != nil {
 		return c.wsl.Command(ctx, args...)
@@ -1047,9 +1082,10 @@ func (b *subscriptionBridge) start(ctx context.Context, req *Request, model, con
 		return nil, nil, err
 	}
 	var full *claudeFull
+	var missing *claudeMissing
 	var refused *cliSchemaRefused
 	var tui *tuiRefusal
-	if err != nil && (from != nil || req.replayed) && !errors.As(err, &full) && !errors.As(err, &refused) && !errors.As(err, &tui) && ctx.Err() == nil {
+	if err != nil && (from != nil || req.replayed) && !errors.As(err, &full) && !errors.As(err, &missing) && !errors.As(err, &refused) && !errors.As(err, &tui) && ctx.Err() == nil {
 		log.Printf("claude: Claude Code could not go on from the conversation's saved session (%v); a new one is told the whole conversation", err)
 		req.branch, req.told = nil, true
 		return b.startTrusted(ctx, req, model, configDir, owner, nil)
@@ -1121,7 +1157,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		// -p run did and keeps its session.
 		asUnpasted(req)
 	}
-	binary, err := claudeBinary()
+	binary, err := claudeToRun()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -9190,9 +9226,10 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		// the account: a 503 passes it to the next (#2956)
 		code := 502
 		var full *claudeFull
+		var missing *claudeMissing
 		var refused *cliSchemaRefused
 		var tui *tuiRefusal
-		if errors.As(err, &full) {
+		if errors.As(err, &full) || errors.As(err, &missing) {
 			code = 503
 		} else if errors.As(err, &refused) || errors.As(err, &tui) {
 			code = 400

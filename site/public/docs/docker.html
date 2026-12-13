@@ -202,7 +202,7 @@ docker logs magpie</pre>
       <pre id="ex-signin">docker exec -it magpie magpie accounts add codex</pre>
     </div>
     <p>Open the link it prints, sign in, then paste the address the browser ended on. The browser UI can also import sign-ins from a file.</p>
-    <p>A Claude subscription is signed in to and answered through Claude Code, which the image doesn’t have. Have magpie download Anthropic’s own build first: it says the version, where it comes from and where it goes, asks, and checks the download’s SHA-256 against Anthropic’s manifest. It is kept in <code>/config/cache</code>, on the volume, so a new image keeps it, and magpie keeps it at Claude Code’s newest release by itself: it looks a minute after it starts and every six hours, and downloads a newer one the same way. Nothing needs installing again after an update. To hold a version, set <code>-e DISABLE_AUTOUPDATER=1</code>. <code>magpie accounts add claude</code> offers it too when Claude Code is missing.</p>
+    <p>A Claude subscription is signed in to and answered through Claude Code, which the image doesn’t have. Nothing needs typing for it: the Claude sign-in on <span class="ui">Providers</span> downloads it first, then signs in, its address pasted as above. A Claude account added by setup-token or import has it downloaded too, and so does the first request for a Claude account while it is still missing: that request is answered that magpie is downloading it, and a minute or two later the account answers. magpie downloads Anthropic’s own build and checks its SHA-256 against Anthropic’s manifest. It is kept in <code>/config/cache</code>, on the volume, so a new image keeps it, and magpie keeps it at Claude Code’s newest release by itself: it looks a minute after it starts and every six hours, and downloads a newer one the same way. Nothing needs installing again after an update. To hold a version, set <code>-e DISABLE_AUTOUPDATER=1</code>. From a terminal, this downloads it at once, saying the version, where it comes from and where it goes, and <code>magpie accounts add claude</code> offers it too when Claude Code is missing:</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-claude-code">Copy</button>
@@ -237,7 +237,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><th>Path</th><th>Holds</th></tr>
       <tr><td><code>/config/magpie</code></td><td>magpie’s own files: <code>settings.json</code>, providers, gateway keys, routing groups, and Bun, which plugins run on (<code>runtimes/bun</code>, downloaded the first time one is used)</td></tr>
       <tr><td><code>/config/home</code></td><td>the container’s <code>HOME</code>: sign-ins kept where their agent keeps them (<code>~/.codex</code>, <code>~/.claude</code>…)</td></tr>
-      <tr><td><code>/config/cache</code></td><td>the model catalog and the Claude Code <code>magpie claude-code install</code> downloaded</td></tr>
+      <tr><td><code>/config/cache</code></td><td>the model catalog and the Claude Code magpie downloaded</td></tr>
       <tr><td><code>/config/data</code>, <code>/config/state</code></td><td>the rest of what magpie keeps</td></tr>
     </table></div>
     <p>A volume made by an older image keeps working: magpie adds the folders it lacks when it starts. Only sign-ins made with that older image, which lived outside the volume, have to be made again.</p>

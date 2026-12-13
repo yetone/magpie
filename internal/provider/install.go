@@ -52,7 +52,7 @@ func cliFor(agent string) (agentCLI, bool) {
 				return "wsl:" + c.wsl.Distro
 			}
 			return c.path
-		}, native: downloadClaudeCode, manual: "magpie claude-code install"}, true
+		}, native: fetchClaudeCode, manual: "magpie claude-code install"}, true
 	case "devin":
 		return agentCLI{Name: "Devin CLI", find: func() string { return DevinExecutable() },
 			sh:    "curl -fsSL https://cli.devin.ai/install.sh | bash",

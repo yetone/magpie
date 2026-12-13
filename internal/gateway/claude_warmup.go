@@ -49,7 +49,7 @@ func warmClaude(ctx context.Context, configDir string) error {
 // it is how a Claude account's model test runs (provider.ProbeClaudeVia),
 // so the test asks Anthropic as Claude Code does, through Claude Code.
 func askClaude(ctx context.Context, configDir, model string) error {
-	binary, err := claudeBinary()
+	binary, err := claudeToRun()
 	if err != nil {
 		return err
 	}
