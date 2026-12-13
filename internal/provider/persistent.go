@@ -14,11 +14,15 @@ import (
 // reasoning.effort "disabled", the API's word for it (codex-rs protocol
 // openai_models/reasoning_effort.rs). Codex's own catalog
 // (models-manager/models.json) lists it on gpt-6.3-astra alone, and Codex
-// drops it on Bedrock and Vertex, which don't take "disabled"
-// (model-provider capabilities.rs). A ChatGPT account's list says it
-// already; OpenAI's own API is offered it here. Another vendor's
-// gpt-6.3-astra (Copilot's, a relay's) isn't: whether it takes "disabled"
-// is unknown, and the gateway sends max there (fitEffort).
+// offers it on every provider it asks on Responses, a relay's base_url
+// too, but Bedrock and Vertex, which don't take "disabled" (model-provider
+// capabilities.rs). magpie does the same: a ChatGPT account's list says it
+// already, and GPT-6.3 Astra at a key's provider that asks it on
+// Responses (OpenAI's own API, a relay, a custom URL) is offered it here
+// (lmio07426558 on X: a relay's Astra showed 低 to 最高 and no 持续). A
+// model asked on Chat or Anthropic's Messages there can't say it, and
+// isn't offered it; one a request reaches on such an API anyway is sent
+// its strongest level (the gateway's persistentOn).
 
 // persistentFamily reports whether a bare id names a GPT Astra from 6.3 on,
 // its dated snapshots included: not gpt-6.2-astra, nor a Sol or Terra.
@@ -40,32 +44,46 @@ func OffersPersistent(model string) bool {
 	return catalog.IsOneLike(id, persistentFamily)
 }
 
-// TakesPersistent reports whether p is OpenAI's own API with a key, which
-// takes reasoning.effort "disabled" as Codex sends it there. A ChatGPT
-// account's models say whether they have it in their own list.
-func (p Provider) TakesPersistent() bool {
-	return p.Account == nil && !p.IsPlugin() && openAIHost(HostOf(p.Base(Responses)))
+// takesPersistent reports whether p asks model on the Responses API, where
+// Persistent can be said: a key's provider (not an account, whose list
+// says it, nor a plugin's or another magpie's, whose lists are theirs),
+// not Bedrock or Vertex, with Responses among the APIs model is asked on
+// (APIs: the one the user set, else its list's), or among the APIs p
+// speaks where no list says.
+func (p Provider) takesPersistent(model string) bool {
+	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.IsBedrock() || p.IsVertex() {
+		return false
+	}
+	speaks := p.Speaks()
+	apis := p.apisAmong(speaks, model)
+	if len(apis) == 0 {
+		apis = speaks
+	}
+	return slices.Contains(apis, Responses)
 }
 
-// withPersistent adds Codex's persistent to the levels of a model that
-// offers it and reasons.
-func withPersistent(model string, efforts []string) []string {
-	if len(efforts) == 0 || slices.Contains(efforts, "persistent") || !OffersPersistent(model) {
+// withPersistent adds Codex's persistent to the levels a list gives a
+// model that offers it and reasons, at a provider that asks it on
+// Responses (takesPersistent): what its list says, for every reader of
+// it (Known, the agents' lists, the provider editor's levels).
+func (p Provider) withPersistent(model string, efforts []string) []string {
+	if len(efforts) == 0 || slices.Contains(efforts, PersistentEffort) || !OffersPersistent(model) || !p.takesPersistent(model) {
 		return efforts
 	}
-	return append(slices.Clone(efforts), "persistent")
+	return append(slices.Clone(efforts), PersistentEffort)
+}
+
+// ListedEfforts are the reasoning levels m's list gives it at p
+// (EffortsOf), with Persistent where p can send it (withPersistent): the
+// levels the provider editor offers to keep.
+func (p Provider) ListedEfforts(m catalog.Model) []string {
+	return p.withPersistent(m.ID, effortsOf(m))
 }
 
 // HasPersistent reports whether a request for persistent goes to model at
-// p as persistent: the model's levels list it (a ChatGPT account's), or it
-// is GPT-6.3 Astra at OpenAI's own API with levels known, which magpie's
-// list offers it on (withPersistent) unless the user set its levels
-// themselves.
+// p as persistent: the model's levels list it, as a ChatGPT account's
+// list does and magpie's does where p asks it on Responses
+// (withPersistent), unless the user set its levels themselves.
 func (p Provider) HasPersistent(model string) bool {
-	levels := p.Efforts(model)
-	if slices.Contains(levels, "persistent") {
-		return true
-	}
-	return len(levels) > 0 && p.TakesPersistent() && OffersPersistent(model) &&
-		len(heldSettings().ModelEffortOverrides[p.ID+"/"+model]) == 0
+	return slices.Contains(p.Efforts(model), PersistentEffort)
 }

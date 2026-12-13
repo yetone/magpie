@@ -14,13 +14,13 @@ import (
 // lmio07426558 on X: GPT-6.3 Astra's Persistent, Codex's way of working on
 // one task for up to a day. Codex sends it to the Responses API as
 // reasoning.effort "disabled" (codex-rs reasoning_effort.rs), so that is
-// what OpenAI's API is sent for it from every client: Codex's own
-// "disabled" as it came, another agent's "persistent" (the word the
-// model's list says), and Chat's or Messages' translated to Responses. An
-// API that can't say it (Chat Completions upstream) and a vendor whose
-// model doesn't list it (a relay's gpt-6.3-astra) get the model's
-// strongest level, max. Other models, and a Chat client's own "disabled",
-// go as before.
+// what OpenAI's API, a relay's and a custom URL's Responses are sent for
+// it from every client (lmio07426558 again: a relay's Astra had no 持续):
+// Codex's own "disabled" as it came, another agent's "persistent" (the
+// word the model's list says), and Chat's or Messages' translated to
+// Responses. An API that can't say it (Chat Completions upstream, a relay
+// asked on Chat) gets the model's strongest level, max. Other models, and
+// a Chat client's own "disabled", go as before.
 func TestPersistentReachesTheResponsesAPI(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -48,8 +48,14 @@ func TestPersistentReachesTheResponsesAPI(t *testing.T) {
 		Responses: "https://api.openai.com/v1", Models: []string{"gpt-6.3-astra"}}, "chat")
 	save(provider.Provider{ID: "relay", Name: "Relay", Key: "k",
 		Responses: "https://relay.test/v1", Models: []string{"gpt-6.3-astra"}}, "responses")
+	// the reporter's: a relay with Responses and Anthropic's Messages,
+	// its Astra on Auto
+	save(provider.Provider{ID: "both", Name: "Both", Key: "k", Responses: "https://both.test/v1",
+		Anthropic: "https://both.test", Models: []string{"gpt-6.3-astra"}}, "")
+	save(provider.Provider{ID: "relaychat", Name: "Relay on Chat", Key: "k", Chat: "https://chat.test/v1",
+		Responses: "https://chat.test/v1", Models: []string{"gpt-6.3-astra"}}, "chat")
 
-	for ref, want := range map[string]bool{"oai/gpt-6.3-astra": true, "oaichat/gpt-6.3-astra": true, "oai/gpt-6.3-sol": false, "relay/gpt-6.3-astra": false} {
+	for ref, want := range map[string]bool{"oai/gpt-6.3-astra": true, "oaichat/gpt-6.3-astra": false, "oai/gpt-6.3-sol": false, "relay/gpt-6.3-astra": true, "both/gpt-6.3-astra": true, "relaychat/gpt-6.3-astra": false} {
 		id, model, _ := strings.Cut(ref, "/")
 		p, err := provider.Find(id)
 		if err != nil {
@@ -60,9 +66,9 @@ func TestPersistentReachesTheResponsesAPI(t *testing.T) {
 		}
 	}
 
-	// groups: an OpenAI key's member has it through magpie's own list
-	// (provider.withPersistent), which persistentFor counts
-	for name, members := range map[string][]string{"Key First": {"oai/gpt-6.3-astra", "relay/gpt-6.3-astra"}, "Relay First": {"relay/gpt-6.3-astra", "oai/gpt-6.3-astra"}} {
+	// groups: a member asked on Responses has it through magpie's own
+	// list (provider.withPersistent), which persistentFor counts
+	for name, members := range map[string][]string{"Key First": {"oai/gpt-6.3-astra", "relaychat/gpt-6.3-astra"}, "Relay First": {"relay/gpt-6.3-astra", "oai/gpt-6.3-astra"}, "Chat First": {"relaychat/gpt-6.3-astra", "oai/gpt-6.3-astra"}} {
 		if err := provider.SaveGroup(provider.Group{Name: name, Members: members, Routing: provider.Ordered}); err != nil {
 			t.Fatal(err)
 		}
@@ -95,10 +101,14 @@ func TestPersistentReachesTheResponsesAPI(t *testing.T) {
 		{"chat upstream, chat", "/v1/chat/completions", chat("oaichat/gpt-6.3-astra", "persistent"), nil, "/chat/completions", "max"},
 		{"chat upstream, from responses", "/v1/responses", resp("oaichat/gpt-6.3-astra", "persistent"), nil, "/chat/completions", "max"},
 		{"chat upstream, codex's", "/v1/responses", resp("oaichat/gpt-6.3-astra", "disabled"), codex, "/chat/completions", "max"},
-		{"relay, codex's", "/v1/responses", resp("relay/gpt-6.3-astra", "disabled"), codex, "/responses", "max"},
-		{"relay, another agent's", "/v1/responses", resp("relay/gpt-6.3-astra", "persistent"), nil, "/responses", "max"},
+		{"relay, codex's", "/v1/responses", resp("relay/gpt-6.3-astra", "disabled"), codex, "relay.test/v1/responses", "disabled"},
+		{"relay, another agent's", "/v1/responses", resp("relay/gpt-6.3-astra", "persistent"), nil, "relay.test/v1/responses", "disabled"},
+		{"relay on auto, codex's", "/v1/responses", resp("both/gpt-6.3-astra", "disabled"), codex, "both.test/v1/responses", "disabled"},
+		{"relay on auto, chat built as responses", "/v1/chat/completions", chat("both/gpt-6.3-astra", "persistent"), nil, "both.test/v1/responses", "disabled"},
+		{"relay on chat, codex's", "/v1/responses", resp("relaychat/gpt-6.3-astra", "disabled"), codex, "chat.test/v1/chat/completions", "max"},
 		{"group, the key's member first", "/v1/responses", resp("group/key-first", "disabled"), codex, "api.openai.com/v1/responses", "disabled"},
-		{"group, the relay first", "/v1/responses", resp("group/relay-first", "disabled"), codex, "relay.test/v1/responses", "max"},
+		{"group, the relay first", "/v1/responses", resp("group/relay-first", "disabled"), codex, "relay.test/v1/responses", "disabled"},
+		{"group, the chat relay first", "/v1/responses", resp("group/chat-first", "disabled"), codex, "chat.test/v1/chat/completions", "max"},
 		// as before
 		{"another level", "/v1/responses", resp("oai/gpt-6.3-astra", "xhigh"), codex, "/responses", "xhigh"},
 		{"another model", "/v1/responses", resp("oai/gpt-6.3-sol", "high"), codex, "/responses", "high"},

@@ -2724,7 +2724,7 @@ func (p Provider) Known(model string) []string {
 	}
 	for _, m := range p.Available() {
 		if m.ID == model {
-			return effortsOf(m)
+			return p.ListedEfforts(m)
 		}
 	}
 	// one of Devin's variants an agent was set to, which the list offers as
@@ -2734,7 +2734,7 @@ func (p Provider) Known(model string) []string {
 			return []string{l}
 		}
 	}
-	return p.knownElsewhere(model)
+	return p.withPersistent(model, p.knownElsewhere(model))
 }
 
 // KnownBorrowed reports whether the model's levels (Known) are not its
@@ -4681,6 +4681,10 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 		// its word, over models.dev's for the same id (Decorate)
 		e.Efforts = lv
 	}
+	// Codex's Persistent on GPT-6.3 Astra where the provider asks it on
+	// Responses, which a ChatGPT account's list says already
+	// (persistent.go); the levels the user keeps or sets decide after
+	e.Efforts = p.withPersistent(m.ID, e.Efforts)
 	if n, ok := modelNameIn(s.ModelNames, p.ID, m.ID); ok {
 		e.Name, e.Default = n, name
 	} else {
@@ -4713,12 +4717,6 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 	if len(override) == 0 && (p.Account == nil || p.Account.Agent != "codex") && len(m.Codex) == 0 {
 		e.Efforts = withUltra(m.ID, e.Efforts)
 		e.AgentsV2 = slices.Contains(e.Efforts, "ultra")
-	}
-	// Codex's Persistent on GPT-6.3 Astra at OpenAI's own API, which a
-	// ChatGPT account's list says already (persistent.go); the id is read
-	// first, so every other model skips the provider's host
-	if len(override) == 0 && OffersPersistent(m.ID) && p.TakesPersistent() {
-		e.Efforts = withPersistent(m.ID, e.Efforts)
 	}
 	// one the user said takes no reasoning ask offers none and is sent
 	// none (SetModelReasonless), whatever its list says

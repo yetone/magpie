@@ -5578,13 +5578,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// Codex's Persistent mode, which a group offers for the member
 		// that has it, at its top level to a member that hasn't
 		if isGroup {
-			levels := c.p.Efforts(c.model)
-			if c.p.HasPersistent(c.model) && !slices.Contains(levels, provider.PersistentEffort) {
-				// an OpenAI key's, offered it by magpie's list
-				// (provider.withPersistent): it has it
-				levels = append(slices.Clone(levels), provider.PersistentEffort)
-			}
-			attemptBody = persistentFor(from, attemptBody, levels)
+			attemptBody = persistentFor(from, attemptBody, c.p.Efforts(c.model))
 		}
 		// a member sent fast is, in its vendor's words, where its model
 		// has a fast mode; else it goes as the agent asked

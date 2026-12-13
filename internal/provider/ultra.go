@@ -63,5 +63,7 @@ func withUltra(model string, efforts []string) []string {
 	if !slices.Contains(efforts, "max") || slices.Contains(efforts, "ultra") || !OffersUltra(model) {
 		return efforts
 	}
-	return append(slices.Clone(efforts), "ultra")
+	// right after max: Persistent, where a list has it, stays last
+	i := slices.Index(efforts, "max") + 1
+	return slices.Insert(slices.Clone(efforts), i, "ultra")
 }
