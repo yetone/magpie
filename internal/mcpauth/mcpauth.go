@@ -39,6 +39,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
@@ -287,6 +288,33 @@ func read() (map[string]*Record, error) {
 	return m, nil
 }
 
+// view is the sign-ins as the file has them now, kept from the last read
+// while the file is the same, and shared: never changed. A file is only
+// ever replaced whole (writePrivate), so it is read without fileMu: the
+// MCP hub asks for a server's sign-in on each request it passes, and each
+// ask took the lock across magpies and parsed the file again.
+func view() map[string]*Record {
+	m, err := filememo.ReadNow("mcpauth", path(), parseRecords)
+	if err == nil {
+		return m
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	// one that doesn't parse is read as before, from its last good copy
+	fileMu.Lock()
+	defer fileMu.Unlock()
+	return load()
+}
+
+func parseRecords(b []byte) (map[string]*Record, error) {
+	var m map[string]*Record
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 func validRecords(b []byte) bool {
 	var m map[string]*Record
 	return json.Unmarshal(b, &m) == nil
@@ -333,9 +361,7 @@ func update(f func(m map[string]*Record) bool) error {
 
 // Get is the sign-in to the server by that name.
 func Get(name string) (Record, bool) {
-	fileMu.Lock()
-	defer fileMu.Unlock()
-	r := load()[name]
+	r := view()[name]
 	if r == nil {
 		return Record{}, false
 	}
@@ -353,9 +379,7 @@ type Server struct {
 
 // Servers are the servers magpie is signed in to, by name.
 func Servers() []Server {
-	fileMu.Lock()
-	m := load()
-	fileMu.Unlock()
+	m := view()
 	out := make([]Server, 0, len(m))
 	for name, r := range m {
 		if r != nil {
@@ -471,9 +495,7 @@ func all(r *Record) []*Record {
 // Accounts are the sign-ins to the server by that name, in the order they
 // were made; none when magpie isn't signed in to it.
 func Accounts(name string) []Account {
-	fileMu.Lock()
-	defer fileMu.Unlock()
-	r := load()[name]
+	r := view()[name]
 	if r == nil {
 		return nil
 	}
