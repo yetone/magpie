@@ -163,7 +163,7 @@ func (h *holdWriter) handOffAfter(status int, msg string) {
 	h.flush()
 	h.handedOver, h.passing = true, false
 	h.refused, h.failure, h.failMsg = true, status, msg
-	h.ended, h.tail = false, nil
+	h.ended, h.tailN = false, 0
 	if h.alive != nil {
 		h.alive.sent = true
 	}
@@ -198,7 +198,7 @@ func (h *holdWriter) handOver(status int, msg string, refused bool) {
 	// the refusal's own end (message_stop, [DONE]) wasn't sent: the
 	// reply isn't whole, and the next one's stream follows without its
 	// 200 and headers again
-	h.ended, h.tail = false, nil
+	h.ended, h.tailN = false, 0
 	if h.alive != nil {
 		h.alive.sent = true
 	}

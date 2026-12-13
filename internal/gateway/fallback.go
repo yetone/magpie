@@ -3429,8 +3429,11 @@ type holdWriter struct {
 	// an empty reply is asked again in place as often (emptyRetries)
 	thoughtThrough bool
 
-	ended bool   // the stream's last event was written: the reply is whole
-	tail  []byte // the end of the last write, for a marker split across two
+	ended bool // the stream's last event was written: the reply is whole
+	// tail is the end of the last write, tail[:tailN], for a marker split
+	// across two; none yet (0) is the stream's start, which starts a line
+	tail  [holdTail]byte
+	tailN int
 	// ctx is the agent's request: a stream's last event written once it
 	// has gone reached nobody, and doesn't make the reply whole (#751)
 	ctx context.Context
@@ -3836,23 +3839,73 @@ var streamEnds = [][]byte{
 	[]byte("\ndata: [DONE]"), []byte("\ndata:[DONE]"), // Chat Completions
 }
 
+// holdTail is how much of a stream's last write see reads the next after:
+// longer than any of streamEnds.
+const holdTail = 32
+
 // see notes a stream's last event going by. An agent may hang up as soon as
 // it has that — Codex does — and a reply it had whole is not canceled.
 func (h *holdWriter) see(b []byte) {
 	if h.ended || h.ctx != nil && h.ctx.Err() != nil {
 		return
 	}
-	buf := append(h.tail, b...)
-	if len(h.tail) == 0 {
-		buf = append([]byte{'\n'}, b...) // the stream starts a line
+	// tail and write are read joined; an event's write fits on the stack
+	var stack [1024]byte
+	buf := stack[:0]
+	if h.tailN+len(b)+1 > len(stack) {
+		buf = make([]byte, 0, h.tailN+len(b)+1)
 	}
-	for _, m := range streamEnds {
-		if bodyHasBytes(buf, m) {
-			h.ended = true
-			return
+	if h.tailN == 0 {
+		buf = append(buf, '\n') // the stream starts a line
+	}
+	buf = append(append(buf, h.tail[:h.tailN]...), b...)
+	if streamEnded(buf) {
+		h.ended = true
+		return
+	}
+	h.tailN = copy(h.tail[:], buf[len(buf)-min(len(buf), holdTail):])
+}
+
+// streamEnded is whether b holds one of streamEnds. Each of them starts
+// at a quote or a line's start, so b is read once from each quote and
+// from each newline, not searched ten times: "type" is in every event,
+// and each search for a quoted marker stopped at every quote (~5% of a
+// Chat stream's CPU, BenchmarkScratchLongStream).
+func streamEnded(b []byte) bool {
+	for i := 0; ; i++ {
+		j := bytes.IndexByte(b[i:], '"')
+		if j < 0 {
+			break
+		}
+		i += j
+		v, ok := bytes.CutPrefix(b[i:], []byte(`"type":`))
+		if !ok {
+			continue
+		}
+		v, _ = bytes.CutPrefix(v, []byte(" "))
+		if bytes.HasPrefix(v, []byte(`"response.completed"`)) || bytes.HasPrefix(v, []byte(`"response.incomplete"`)) ||
+			bytes.HasPrefix(v, []byte(`"message_stop"`)) {
+			return true
 		}
 	}
-	h.tail = append(h.tail[:0], buf[max(len(buf)-32, 0):]...)
+	for i := 0; ; i++ {
+		j := bytes.IndexByte(b[i:], '\n')
+		if j < 0 {
+			return false
+		}
+		i += j
+		if v, ok := bytes.CutPrefix(b[i:], []byte("\nevent:")); ok {
+			v, _ = bytes.CutPrefix(v, []byte(" "))
+			if bytes.HasPrefix(v, []byte("message_stop")) {
+				return true
+			}
+		} else if v, ok := bytes.CutPrefix(b[i:], []byte("\ndata:")); ok {
+			v, _ = bytes.CutPrefix(v, []byte(" "))
+			if bytes.HasPrefix(v, []byte("[DONE]")) {
+				return true
+			}
+		}
+	}
 }
 
 // holdLongest is the longest a stream is held waiting for its first
