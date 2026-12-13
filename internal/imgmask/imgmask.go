@@ -30,6 +30,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"strings"
 	"sync"
 	"unicode"
@@ -432,6 +433,9 @@ const pad = 0.2
 type patch struct {
 	box   image.Rectangle
 	label string
+	// lo and hi are how far left and right a box with a label may be
+	// widened for it (room)
+	lo, hi int
 }
 
 // patchesOf is where the value p found in text (textOf's of lines, at
@@ -465,9 +469,46 @@ func patchesOf(lines []Line, pos []at, text string, p redact.Place) []patch {
 		}
 	}
 	if len(out) > 0 {
-		out[widest].label = p.Hit.Placeholder
+		q := &out[widest]
+		q.label = p.Hit.Placeholder
+		q.lo, q.hi = room(lines, q.box)
 	}
 	return out
+}
+
+// room is how far box may be widened to the left (lo) and to the right
+// (hi) with no word beside it on its line covered: to the nearest word's
+// edge on each side, the rest of a word the value is part of
+// (OPENAI_API_KEY= before a key) holding it at its own edge, and as far
+// as the image goes where no word is. A word of another line counts when
+// it is level with box: a card's or a table's columns are read as lines
+// of their own.
+func room(lines []Line, box image.Rectangle) (lo, hi int) {
+	lo, hi = math.MinInt32, math.MaxInt32
+	for _, l := range lines {
+		for _, w := range l {
+			b := w.Box
+			if mid := (b.Min.Y + b.Max.Y) / 2; mid < box.Min.Y || mid >= box.Max.Y {
+				if mid = (box.Min.Y + box.Max.Y) / 2; mid < b.Min.Y || mid >= b.Max.Y {
+					continue
+				}
+			}
+			switch {
+			case b.Max.X <= box.Min.X:
+				lo = max(lo, b.Max.X)
+			case b.Min.X >= box.Max.X:
+				hi = min(hi, b.Min.X)
+			default:
+				if b.Min.X < box.Min.X {
+					lo = max(lo, box.Min.X)
+				}
+				if b.Max.X > box.Max.X {
+					hi = min(hi, box.Max.X)
+				}
+			}
+		}
+	}
+	return lo, hi
 }
 
 // part is the box of the characters from byte a to byte b of typed, w's
@@ -574,13 +615,23 @@ func cover(img decoded, boxes []patch) (t string, out []byte, err error) {
 		draw.Draw(n, b, src, b.Min, draw.Src)
 		m = n
 	}
-	for _, p := range boxes {
+	// every box is painted before any placeholder is drawn, so a box
+	// grown over its neighbour's doesn't paint over its placeholder
+	labels := make([]image.Rectangle, len(boxes))
+	for i, p := range boxes {
 		r := p.box
 		grow := max(2, int(float64(r.Dy())*pad+0.5))
-		r = r.Inset(-grow).Add(b.Min).Intersect(b)
-		draw.Draw(m, r, ink, image.Point{}, draw.Src)
+		r = r.Inset(-grow)
 		if p.label != "" {
-			label(m, r, p.label, paper)
+			r = widen(r, p.box.Dy(), p.label, max(p.lo+grow, 0), min(p.hi-grow, b.Dx()))
+		}
+		r = r.Add(b.Min).Intersect(b)
+		draw.Draw(m, r, ink, image.Point{}, draw.Src)
+		labels[i] = r
+	}
+	for i, p := range boxes {
+		if p.label != "" {
+			label(m, labels[i], p.label, paper)
 		}
 	}
 	var w bytes.Buffer
@@ -660,37 +711,75 @@ var labelFont = sync.OnceValue(func() *opentype.Font {
 // the replies all the same.
 const minLabel = 9
 
-// label draws s in src across r, as large as it fits, centred: in
-// nothing when it can't be drawn at minLabel.
-func label(m draw.Image, r image.Rectangle, s string, src image.Image) {
+// labelEm is s's letters' height and its width, drawn in labelFont at
+// 1px: a size times them is how tall and how wide s is at that size.
+// Measured at 100px, which the hinting can't round.
+func labelEm(s string) (h, w float64, ok bool) {
 	f := labelFont()
 	if f == nil {
-		return
+		return 0, 0, false
 	}
-	// measured at 100px, then drawn at the size that fits r: 90% of its
-	// height, 94% of its width
 	const at = 100
 	big, err := opentype.NewFace(f, &opentype.FaceOptions{Size: at, DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
-		return
+		return 0, 0, false
 	}
+	defer big.Close()
 	mt := big.Metrics()
-	h := float64(mt.Ascent+mt.Descent) / 64
-	w := float64(font.MeasureString(big, s)) / 64
-	big.Close()
-	if h <= 0 || w <= 0 {
+	h = float64(mt.Ascent+mt.Descent) / 64 / at
+	w = float64(font.MeasureString(big, s)) / 64 / at
+	return h, w, h > 0 && w > 0
+}
+
+// labelSize is the size s fits r at: 90% of its height, 94% of its width.
+func labelSize(r image.Rectangle, h, w float64) float64 {
+	return min(0.9*float64(r.Dy())/h, 0.94*float64(r.Dx())/w)
+}
+
+// widen is r, the box painted over a value whose own letters are text
+// pixels tall, made wide enough for s, its placeholder, to be drawn as
+// tall as those letters and at minLabel at least: to the right first,
+// where a line goes on after the value (Password: …), then to the left,
+// no further than lo and hi (room). A placeholder is longer than a
+// password or a phone number, whose box was too narrow for 9px letters
+// and went plain, so a model saw a black block where it was and nothing
+// to name it by (rigentei on X, an ssh login card's password). A box
+// with no room around it stays as it is, and its placeholder is drawn as
+// large as fits, or not at all.
+func widen(r image.Rectangle, text int, s string, lo, hi int) image.Rectangle {
+	h, w, ok := labelEm(s)
+	if !ok {
+		return r
+	}
+	size := max(minLabel, min(0.9*float64(r.Dy())/h, 0.9*float64(text)/h))
+	if size > 0.9*float64(r.Dy())/h || labelSize(r, h, w) >= size {
+		// too low for minLabel however wide, or wide enough
+		return r
+	}
+	more := int(math.Ceil(size*w/0.94)) - r.Dx()
+	right := min(more, max(0, hi-r.Max.X))
+	r.Max.X += right
+	r.Min.X -= min(more-right, max(0, r.Min.X-lo))
+	return r
+}
+
+// label draws s in src across r, as large as it fits, centred: in
+// nothing when it can't be drawn at minLabel.
+func label(m draw.Image, r image.Rectangle, s string, src image.Image) {
+	h, w, ok := labelEm(s)
+	if !ok {
 		return
 	}
-	size := min(at*0.9*float64(r.Dy())/h, at*0.94*float64(r.Dx())/w)
+	size := labelSize(r, h, w)
 	if size < minLabel {
 		return
 	}
-	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone})
+	face, err := opentype.NewFace(labelFont(), &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone})
 	if err != nil {
 		return
 	}
 	defer face.Close()
-	mt = face.Metrics()
+	mt := face.Metrics()
 	tw := font.MeasureString(face, s)
 	x := fixed.I(r.Min.X) + (fixed.I(r.Dx())-tw)/2
 	y := fixed.I(r.Min.Y) + (fixed.I(r.Dy())-mt.Ascent-mt.Descent)/2 + mt.Ascent
@@ -762,7 +851,7 @@ func outKey(sum [32]byte, boxes []patch) [32]byte {
 	h.Write(sum[:])
 	for _, p := range boxes {
 		r := p.box
-		fmt.Fprintf(h, "%d,%d,%d,%d,%q;", r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, p.label)
+		fmt.Fprintf(h, "%d,%d,%d,%d,%q,%d,%d;", r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, p.label, p.lo, p.hi)
 	}
 	var k [32]byte
 	h.Sum(k[:0])
