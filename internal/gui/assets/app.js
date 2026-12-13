@@ -20273,8 +20273,10 @@ function renderSettings() {
   modDraw("drawRam", () => import("./ramuse.js"), () => drawRam());
   const cli = row(t("Command line"), t("Checking your shells…"), "");
   modDraw("renderCLI", () => import("./clirow.js"), () => renderCLI(cli));
-  // served to other machines (magpie web), the one they reach (noahhrreion)
-  const gw = web && s.publicURL || s.gateway;
+  // served to other machines (magpie web), the one they reach:
+  // MAGPIE_PUBLIC_URL's (noahhrreion), else the page's own (KaCli on
+  // Discord; setGwShown, the gateway plugin's, which index.html loads)
+  const gw = self.setGwShown?.(s) || s.gateway;
   row(t("Gateway URL"), t("the address every agent is pointed at"), gw, copyBtn(gw, t("Gateway URL")));
   // Claude Code elsewhere (Docker): the host runs this curl
   if (web) {

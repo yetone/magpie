@@ -122,8 +122,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+  // (remote-page-addresses.test.cjs: on magpie web opened from another
+  // computer, at the address the page was opened at; KaCli on Discord)
   test(`${engine}: without MAGPIE_PUBLIC_URL Connect starts at this computer's address`, async (t) => {
-    const { page, errors, open, shown, settingsTab } = await setup(t, engine, "en", 1100, { lanURLs: ["http://192.168.1.10:3999"], web: true });
+    const { page, errors, open, shown, settingsTab } = await setup(t, engine, "en", 1100, { lanURLs: ["http://192.168.1.10:3999"] });
     await open();
     assert.equal(await shown("#connectAddress"), LOCAL + "/v1");
     assert.equal(await shown("#gatewayLan .gw-url:first-child code"), LOCAL);

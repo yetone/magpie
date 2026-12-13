@@ -3,8 +3,8 @@
 // MCP server addresses (Image recognition, Image generation, Web search)
 // still said 127.0.0.1. While magpie is shared, each now has the gateway's
 // This computer / Local network switch beside it; the pick is kept, a page
-// other machines opened starts at the network address, and with sharing off
-// there is no switch. Chromium and WebKit, every language; no backend.
+// other machines opened starts at the address it was opened at (KaCli on
+// Discord), and with sharing off there is no switch. Chromium and WebKit, every language; no backend.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -54,10 +54,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
-  test(`${engine}: a page other machines opened starts at the network address; sharing off has no switch`, async (t) => {
+  test(`${engine}: a page other machines opened starts at the address it was opened at; sharing off has no switch`, async (t) => {
     let h = await setup(t, engine, "en", 1100, { lan: true, web: true });
     await h.open();
-    await h.page.waitForFunction((a) => document.querySelector("#imageMcpRow code")?.textContent === a, LAN + ROWS.imageMcpRow);
+    await h.page.waitForFunction((a) => document.querySelector("#imageMcpRow code")?.textContent === a, "http://magpie.test" + ROWS.imageMcpRow);
     assert.equal(await h.page.locator("#imageMcpRow .segs").count(), 1);
     assert.deepEqual(h.errors, []);
     h = await setup(t, engine, "en", 1100, { lan: false });

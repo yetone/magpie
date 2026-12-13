@@ -322,7 +322,7 @@ function renderGateway() {
   const fix = gatewayFixButton(g, older);
   if (g.running && !older && !g.paused) {
     const chat = el("button", "text action gw-chat", t("Chat page"));
-    const url = (web && g.publicURL || g.url) + "/deepseek-chat/";
+    const url = gwShown(g) + "/deepseek-chat/";
     chat.onclick = () => api("open", { url }).catch(statusErr);
     // the two together, so a narrow card wraps them as one
     const acts = el("span", "gw-acts");
@@ -368,9 +368,9 @@ function renderGatewayLan() {
     list.append(r);
   };
   // served to other machines' browsers (magpie web), the address shown is
-  // the one they reach, MAGPIE_PUBLIC_URL's, not this computer's loopback
-  // (#1551)
-  const shown = web && g.publicURL || g.url;
+  // the one they reach, MAGPIE_PUBLIC_URL's (#1551) or the page's own
+  // (pageAt), not this computer's loopback
+  const shown = gwShown(g);
   const { urls, others, sub } = gwLAN(g);
   line(addrWho(g, shown, others), shown);
   if (g.lan) {
@@ -631,8 +631,9 @@ function renderConnect() {
   // the address picked is kept (coeo91): an address not offered right now
   // (the network not up yet after a start) shows this computer's, and the
   // pick comes back with it. With none picked, MAGPIE_PUBLIC_URL is where
-  // it starts: it says the address other machines use (#1551)
-  const first = g.publicURL && urls.includes(g.publicURL) ? g.publicURL : g.url;
+  // it starts: it says the address other machines use (#1551); else, on a
+  // page another computer opened, where that one reaches the gateway
+  const first = g.publicURL && urls.includes(g.publicURL) ? g.publicURL : gwLAN(g).here || g.url;
   connectURL = urls.includes(connectWant) ? connectWant : first;
   // a gateway MAGPIE_ADDR puts on the network (a Docker image's, whose
   // host is another machine to it) is shown with a gateway key everywhere

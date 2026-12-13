@@ -250,7 +250,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 
   // the admin finds the page's address under the gateway keys, the one
-  // other machines reach, and copies it
+  // other machines reach, and copies it: on a page opened from another
+  // computer, the address it was opened at (KaCli on Discord)
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     test(`${engine} ${lang}: the gateway keys say where their holders look`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -264,7 +265,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=gateway");
       const line = page.locator("#gatewayKeys .gw-key-page");
       await line.waitFor();
-      assert.equal(await line.locator("code").textContent(), "http://192.168.1.10:3999/me");
+      assert.equal(await line.locator("code").textContent(), "http://magpie.test/me");
       const text = await line.locator("span").first().textContent();
       if (lang === "en") assert.equal(text, "Key holders see their usage and setup at");
       else assert.notEqual(text, "Key holders see their usage and setup at");
