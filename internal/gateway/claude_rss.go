@@ -130,7 +130,7 @@ func (b *subscriptionBridge) letGoOversized(r *subscriptionRun, key, why string)
 		return
 	}
 	delete(b.idle, key)
-	b.shelve(r)
+	b.shelve(r, false)
 	r.idleKey = ""
 	b.mu.Unlock()
 	log.Printf("claude: Claude Code pid %d (%s) is let go: %s; its conversation's next turn resumes its session in a new one", r.pid(), r.model, why)

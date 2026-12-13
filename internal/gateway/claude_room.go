@@ -282,7 +282,7 @@ func letGoForRoom(most int) bool {
 			b.mu.Unlock()
 			return true // taken meanwhile: the room is looked at again
 		}
-		b.shelve(idle)
+		b.shelve(idle, false)
 		delete(b.idle, idleKey)
 		if idle.idleKey == idleKey {
 			idle.idleKey = ""

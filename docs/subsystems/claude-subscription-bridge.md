@@ -1661,6 +1661,28 @@ the first message, where its mark holds. Tested by
 `TestClaudeTUIConversationKeepsItsInstructionsWhereTheFirstAskHadThem` and
 `TestClaudeTUIResumedSessionIsGivenItsInstructions`.
 
+The messages of such a first turn missed the cache too. Its run is let go
+once answered (`ended`: a one-off ask has no next turn, and its Claude Code
+kept idle would push the conversations' own out), and with it went its
+session, so the conversation's second turn found nothing to go on from: a
+new run was told the conversation anew, in `-p` as one message where the
+first run had the first turn alone, in the interactive mode as a transcript
+`replaySession` wrote, neither the bytes the first run had sent. That run
+read the system prompt alone from the cache and wrote the rest, while a turn
+after a tool call (its run kept) read it all (connect_kai on X, #10046: 0
+read and 10,930 written, on both `/v1/chat/completions` and
+`/v1/messages`). The run is still let go, but its session is shelved under
+the key its next turn comes by (`shelveOneOff`), so that turn resumes it
+(`unshelve`) told only its own messages, and Claude Code sends the first
+turn's lines as the first run sent them. Most one-off asks are never
+followed: their sessions (`savedSession.oneOff`, kept in
+`claude-shelf.json`) take `oneOffShelfMost` places of the shelf at most and
+are let go before any conversation's (`trimShelf`).
+`TestClaudeFollowUpOfAOneOffFirstTurnGoesOnFromItsSession` (both modes,
+both protocols: the second run resumes the first run's session, whose file
+begins with the bytes the first run wrote, and is told the new turn alone)
+and `TestClaudeOneOffSessionsKeepConversationsOnTheShelf`.
+
 A Codex thread's instructions carry its collaboration mode (a
 `<collaboration_mode>` part of a developer message: Default or Plan).
 The Responses read lifts the developer messages before the first reply
@@ -3237,7 +3259,8 @@ that are used up (`KeptClaudeLimits`, from Claude Code's
 `claude-shelf.json`, so the entry survives a restart while the account
 waits; an entry whose `until` is further than `quotaShelfLongest` past its
 `at` is unknown. The shelf still holds `shelfMost` at most, the longest
-waiting let go first (`trimShelf`).
+waiting let go first, one-off asks' sessions before any other
+(`trimShelf`).
 `TestClaudeTurnRefusedForTheLimitKeepsItsSessionTillTheReset` (both modes:
 two refusals, a restart, then the turn resumes the cut session told the
 turn alone), `TestQuotaShelfFor`.

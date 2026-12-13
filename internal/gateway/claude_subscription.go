@@ -2829,21 +2829,22 @@ func (r *subscriptionRun) ended(req *Request, said, stop string, ok bool) {
 		// classifier, Claude Code's auto mode classifier with its
 		// transcript in several user messages (#250) — has no next turn:
 		// kept, it would be a Claude Code process idle for idleLongest,
-		// several at once, pushing out the conversations' own
+		// several at once, pushing out the conversations' own. Its
+		// session is kept (shelveOneOff): a conversation whose client
+		// offers no tools begins as one, and its next turn resumes it
+		r.nameOwner()
+		_, key, conv := r.turnAfter(req, said)
+		if r.bridge != nil {
+			r.bridge.shelveOneOff(r, key, conv)
+		}
 		r.abort()
 		return
 	}
 	// kept under the name the next turn comes by: a run that began on
 	// Claude Code's own sign-in before it had one has named it since
 	r.nameOwner()
-	reply := Message{Role: "assistant", Parts: []Part{{Kind: Text, Text: said}}}
-	msgs := append(req.Messages[:len(req.Messages):len(req.Messages)], reply)
-	key := turnKey(r.owned(), req, msgs)
-	conv := ""
+	msgs, key, conv := r.turnAfter(req, said)
 	keys := conversationKeys(r.owned(), msgs)
-	if len(keys) > 0 {
-		conv = keys[len(keys)-1]
-	}
 	loose := newLooseTurn(r.owned(), req, msgs, true)
 	r.bridge.mu.Lock()
 	r.loose = loose
@@ -2863,6 +2864,48 @@ func (r *subscriptionRun) ended(req *Request, said, stop string, ok bool) {
 	}
 	r.endIn(idleLongest)
 	r.sizeUp(2, func(why string) { r.bridge.letGoOversized(r, key, why) })
+}
+
+// turnAfter is the conversation as req and the reply said leave it, and
+// where its next turn comes by: turnKey of it, and the conversation
+// whatever the model (convKey), "" when it has no reply.
+func (r *subscriptionRun) turnAfter(req *Request, said string) (msgs []Message, key, conv string) {
+	reply := Message{Role: "assistant", Parts: []Part{{Kind: Text, Text: said}}}
+	msgs = append(req.Messages[:len(req.Messages):len(req.Messages)], reply)
+	key = turnKey(r.owned(), req, msgs)
+	if keys := conversationKeys(r.owned(), msgs); len(keys) > 0 {
+		conv = keys[len(keys)-1]
+	}
+	return msgs, key, conv
+}
+
+// shelveOneOff keeps the session of r, a one-off ask's run let go once
+// answered, on the shelf for the turn that would follow it (key; conv
+// its conversation whatever the model). A conversation whose client
+// offers no tools has a first turn just like a one-off ask's: with the
+// session let go too, its next turn's run was told the conversation anew,
+// as one message or a transcript magpie wrote of it, a prefix the cache
+// had never seen, and wrote it all to the cache again (connect_kai on X,
+// #10046: 0 read and 10,930 written of about 11k, where a turn after a
+// tool call read it all; m4rs0n on Discord: 1,273 read of 8,565). Resumed,
+// Claude Code sends the lines the first run wrote, as that run would have
+// sent them. Most one-off asks are never followed, so their sessions hold
+// oneOffShelfMost places at most and go first (trimShelf).
+func (b *subscriptionBridge) shelveOneOff(r *subscriptionRun, key, conv string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r.mu.Lock()
+	gone := r.closed || r.handed || r.rewound
+	r.mu.Unlock()
+	if gone || r.idleKey != "" {
+		return
+	}
+	r.idleKey, r.idleAt = key, time.Now()
+	if conv != "" {
+		r.convKey = conv
+	}
+	b.shelve(r, true)
+	r.idleKey = ""
 }
 
 // keepIdle leaves run waiting for the turn after the conversation key
@@ -2914,7 +2957,7 @@ func (b *subscriptionBridge) keepIdle(r *subscriptionRun, key, conv string) bool
 				oldKey, oldest = k, run
 			}
 		}
-		b.shelve(oldest)
+		b.shelve(oldest, false)
 		// the key found, not the run's own: each pass takes one entry out
 		delete(b.idle, oldKey)
 		if oldest.idleKey == oldKey {
@@ -2935,6 +2978,10 @@ func (b *subscriptionBridge) keepIdle(r *subscriptionRun, key, conv string) bool
 // shelfMost is how many saved sessions the shelf keeps, the longest
 // waiting let go first: each is a file of its conversation.
 const shelfMost = 64
+
+// oneOffShelfMost is how many of them may be one-off asks' (shelveOneOff),
+// which go before any conversation's.
+const oneOffShelfMost = 16
 
 // savedSession is the saved Claude Code session of a run let go past
 // idleMost or stopped in its turn. Its conversation's next turn resumes it,
@@ -2997,6 +3044,9 @@ type savedSession struct {
 	// system prompt (appendsPrompt), which the session doesn't keep: the
 	// run that resumes it is given them so again
 	appended bool
+	// oneOff: its run was a one-off ask's (shelveOneOff), likely never
+	// followed: it is let go before a conversation's (trimShelf)
+	oneOff bool
 
 	// cachePrefix is the marks, and the cache lifetime, of the run whose
 	// session this is: the run that goes on from it keeps both. Every
@@ -3113,7 +3163,7 @@ func (s *savedSession) savedLines() (map[string]callLine, int) {
 // shelve keeps run's session, when it has one, for its conversation's
 // next turn (b.mu held). The file is the shelf's from here: the run, let
 // go, leaves it.
-func (b *subscriptionBridge) shelve(run *subscriptionRun) {
+func (b *subscriptionBridge) shelve(run *subscriptionRun, oneOff bool) {
 	run.mu.Lock()
 	sid, sessions, rewound, replied, tools := run.sessionID, run.sessions, run.rewound, run.replied, maps.Clone(run.tools)
 	run.mu.Unlock()
@@ -3121,7 +3171,7 @@ func (b *subscriptionBridge) shelve(run *subscriptionRun) {
 		return
 	}
 	key := run.idleKey
-	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: run.convKey, key: key, behind: run.behindKey, loose: run.loose, tools: tools, at: run.idleAt, cachePrefix: run.cachePrefix, appended: run.appended, lean: run.lean}
+	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: run.convKey, key: key, behind: run.behindKey, loose: run.loose, tools: tools, at: run.idleAt, cachePrefix: run.cachePrefix, appended: run.appended, lean: run.lean, oneOff: oneOff}
 	s.lines, s.lineSeq = run.keptLines()
 	if run.tui {
 		s.behindLine, s.behindMsg = run.behindLine, run.behindMsg
@@ -3198,12 +3248,25 @@ func (s *savedSession) expires() time.Time {
 }
 
 // trimShelf lets the longest waiting go while the shelf holds more than
-// shelfMost (b.mu held).
+// shelfMost, or more than oneOffShelfMost one-off asks' sessions: theirs
+// first (b.mu held).
 func (b *subscriptionBridge) trimShelf() {
-	for len(b.shelf) > shelfMost {
+	for {
+		oneOffs := 0
+		for _, e := range b.shelf {
+			if e.oneOff {
+				oneOffs++
+			}
+		}
+		if len(b.shelf) <= shelfMost && oneOffs <= oneOffShelfMost {
+			return
+		}
 		var oldKey string
 		var oldest *savedSession
 		for k, e := range b.shelf {
+			if oneOffs > 0 && !e.oneOff {
+				continue
+			}
 			if oldest == nil || e.at.Before(oldest.at) {
 				oldKey, oldest = k, e
 			}
@@ -9789,7 +9852,7 @@ func (b *subscriptionBridge) letGoIdle(why string) []*subscriptionRun {
 	b.mu.Lock()
 	for key, run := range b.idle {
 		if run.idleKey == key {
-			b.shelve(run)
+			b.shelve(run, false)
 		}
 		delete(b.idle, key)
 		run.idleKey = ""
