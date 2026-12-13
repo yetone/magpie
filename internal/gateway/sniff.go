@@ -313,7 +313,7 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 		if ok {
 			s.saw(v.ModelVersion)
-			s.u.add(Usage{ResponseID: v.ResponseID})
+			s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.ResponseID)})
 			if u := v.UsageMetadata; u != nil {
 				s.u.add(s.prompt.fit(Usage{CacheRead: u.Cached, Output: u.Candidates + u.Thoughts, Reasoning: u.Thoughts}, u.Prompt))
 			}
@@ -327,7 +327,7 @@ func (s *usageSniffer) parse(b []byte) {
 		if ok {
 			s.saw(v.Model)
 			if v.Error == nil {
-				s.u.add(Usage{ResponseID: v.ID})
+				s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.ID)})
 			}
 			if v.Usage != nil {
 				s.u.add(v.Usage.streamed(&s.prompt))
@@ -343,16 +343,16 @@ func (s *usageSniffer) parse(b []byte) {
 			// counts (reasoning_included.go): a stream's response.* events
 			// carry it in their response, a whole reply at its top
 			if r := v.Response.Reasoning; s.sse && r != nil {
-				s.u.reasoningContext = r.context()
+				s.u.reasoningContext = kept(s.u.reasoningContext, r.context())
 			} else if r := v.Reasoning; !s.sse && r != nil {
-				s.u.reasoningContext = r.context()
+				s.u.reasoningContext = kept(s.u.reasoningContext, r.context())
 			}
 			if !s.sse {
-				s.u.add(Usage{ResponseID: v.ID})
+				s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.ID)})
 			} else if strings.HasPrefix(v.Type, "response.") {
-				s.u.add(Usage{ResponseID: v.Response.ID})
+				s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.Response.ID)})
 				if v.Response.ID != "" {
-					s.resp.id = v.Response.ID
+					s.resp.id = kept(s.resp.id, v.Response.ID)
 				}
 				if v.Response.Created > 0 {
 					s.resp.created = int64(v.Response.Created)
@@ -376,9 +376,9 @@ func (s *usageSniffer) parse(b []byte) {
 		}
 		if ok {
 			if !s.sse {
-				s.u.add(Usage{ResponseID: v.ID})
+				s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.ID)})
 			} else if v.Type == "message_start" {
-				s.u.add(Usage{ResponseID: v.Message.ID})
+				s.u.add(Usage{ResponseID: kept(s.u.ResponseID, v.Message.ID)})
 			}
 			s.saw(v.Message.Model)
 			s.saw(v.Model)
@@ -534,14 +534,17 @@ type sniffMessagesUnion struct {
 }
 
 // decode reads b once for proto into its union in un (sniffUnion),
-// through decodeJSON: a text delta's text is stepped over, not decoded,
-// and no encoding/json state is made for it.
+// through decodeJSONFacts: a text delta's text is stepped over, not
+// decoded, and no encoding/json state is made for it. A string of plain
+// ASCII is b's own bytes, not a copy: an event's type, its reply's id and
+// model were copied out of every event. parse keeps what it holds past
+// the event through kept.
 func (o *sniffOnce) decode(proto provider.Protocol, b []byte, un *sniffUnion) bool {
 	switch proto {
 	case provider.Gemini:
 		u := &un.gemini
 		*u = sniffGeminiUnion{}
-		if decodeJSON(b, u) != nil {
+		if decodeJSONFacts(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
@@ -549,7 +552,7 @@ func (o *sniffOnce) decode(proto provider.Protocol, b []byte, un *sniffUnion) bo
 	case provider.Chat:
 		u := &un.chat
 		*u = sniffChatUnion{}
-		if decodeJSON(b, u) != nil {
+		if decodeJSONFacts(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
@@ -557,7 +560,7 @@ func (o *sniffOnce) decode(proto provider.Protocol, b []byte, un *sniffUnion) bo
 	case provider.Responses:
 		u := &un.responses
 		*u = sniffResponsesUnion{}
-		if decodeJSON(b, u) != nil {
+		if decodeJSONFacts(b, u) != nil {
 			return false
 		}
 		r := u.Response
@@ -567,7 +570,7 @@ func (o *sniffOnce) decode(proto provider.Protocol, b []byte, un *sniffUnion) bo
 	default:
 		u := &un.messages
 		*u = sniffMessagesUnion{}
-		if decodeJSON(b, u) != nil {
+		if decodeJSONFacts(b, u) != nil {
 			return false
 		}
 		o.head = sniffHead{Type: u.Type, Error: u.Error, Response: u.Response}
@@ -602,8 +605,19 @@ func (r *replyReasoning) context() string {
 // saw keeps a model the reply named.
 func (s *usageSniffer) saw(model string) {
 	if model != "" {
-		s.served = model
+		s.served = kept(s.served, model)
 	}
+}
+
+// kept is v to hold past the event it was read from: sniffOnce.decode
+// leaves a string as the event's own bytes, which the next write writes
+// over, so one not held already is copied. The id and model a reply
+// names in each event are copied once.
+func kept(held, v string) string {
+	if v == held {
+		return held
+	}
+	return strings.Clone(v)
 }
 
 // lastEvent reports whether an event of this type ends a stream.

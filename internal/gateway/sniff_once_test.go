@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -243,6 +244,55 @@ func TestMayStopSkipsNoStop(t *testing.T) {
 		b := []byte(e)
 		if n := testing.AllocsPerRun(20, func() { upstreamStopIn(b, &v) }); n != 0 {
 			t.Errorf("%s: %.0f allocations, want none", e, n)
+		}
+	}
+}
+
+// TestSniffHoldsNoViewOfItsBuffer: what a sniffer holds of a reply (its
+// id, model, reasoning context) is read from events whose strings are
+// the buffer's own bytes (sniffOnce.decode), and is still what the reply
+// said after later events have written over that buffer. Each value is
+// named only early in the stream, the rest being long text that would
+// show through a view.
+func TestSniffHoldsNoViewOfItsBuffer(t *testing.T) {
+	// the first event is the longest, so each later one is written into
+	// the same bytes (flushEvent keeps the buffer)
+	z, pad := strings.Repeat("z", 100), strings.Repeat("p", 600)
+	var msgs, chat, resp, gem strings.Builder
+	msgs.WriteString("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_keep\",\"model\":\"claude-keep\",\"usage\":{\"input_tokens\":3}},\"pad\":\"" + pad + "\"}\n\n")
+	chat.WriteString("data: {\"id\":\"chatcmpl-keep\",\"model\":\"gpt-keep\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}}],\"pad\":\"" + pad + "\"}\n\n")
+	resp.WriteString("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_keep\",\"model\":\"gpt-5-keep\",\"status\":\"in_progress\",\"reasoning\":{\"context\":\"ctx-keep\"}},\"pad\":\"" + pad + "\"}\n\n")
+	gem.WriteString("data: {\"responseId\":\"g-keep\",\"modelVersion\":\"gemini-keep\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}],\"pad\":\"" + pad + "\"}\n\n")
+	for i := range 40 {
+		fmt.Fprintf(&msgs, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"%s%d\"}}\n\n", z, i)
+		fmt.Fprintf(&chat, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s%d\"}}]}\n\n", z, i)
+		fmt.Fprintf(&resp, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":%d,\"delta\":\"%s\"}\n\n", i+1, z)
+		fmt.Fprintf(&gem, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"%s%d\"}]}}]}\n\n", z, i)
+	}
+	cases := []struct {
+		proto                         provider.Protocol
+		stream, id, model, respID, rc string
+	}{
+		{provider.Anthropic, msgs.String(), "msg_keep", "claude-keep", "", ""},
+		{provider.Chat, chat.String(), "chatcmpl-keep", "gpt-keep", "", ""},
+		{provider.Responses, resp.String(), "resp_keep", "gpt-5-keep", "resp_keep", "ctx-keep"},
+		{provider.Gemini, gem.String(), "g-keep", "gemini-keep", "", ""},
+	}
+	for _, c := range cases {
+		for _, n := range []int{1, 7, 64, 512, len(c.stream)} {
+			s := newSniffer(c.proto, "text/event-stream")
+			b := make([]byte, n)
+			for at := 0; at < len(c.stream); at += n {
+				m := copy(b, c.stream[at:])
+				s.write(b[:m])
+				for j := range b[:m] {
+					b[j] = 'q'
+				}
+			}
+			if s.u.ResponseID != c.id || s.served != c.model || s.resp.id != c.respID || c.rc != "" && s.u.reasoningContext != c.rc {
+				t.Errorf("%v in chunks of %d: id %q model %q response %q context %q, want %q %q %q %q",
+					c.proto, n, s.u.ResponseID, s.served, s.resp.id, s.u.reasoningContext, c.id, c.model, c.respID, c.rc)
+			}
 		}
 	}
 }
