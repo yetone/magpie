@@ -867,13 +867,24 @@ switch that anyone with the file and the passphrase can use those accounts.
   only when that side still has it as of the last sync; otherwise the side
   that changed since wins, this computer when both did. `ApplySignIns`
   checks each row's hash again before it writes, so a renewal in between
-  is kept. A computer with the tick off sends no sign-ins, so the others
-  remove nothing for it; turning it off, a Restore or a replaced server
-  file clears the record of the last sync. An account used on two computers
-  can be signed out on one when the other renews its refresh token, and the
-  form says so (`TestMergeSignInsTheLaterRenewedStays`,
+  is kept. The bundle keeps `Stay` and `Local` from both computers, and the
+  CLI's preview, the sync result and the GUI's sync row
+  (`sync-sign-in-stay`) name the `Stay` and `Local` subscriptions that
+  aren't signed in here, so a sign-in left on its original computer is not
+  mistaken for a successful copy (#9861, Flandern on Discord). Each sync
+  records the ids this computer kept (`state.SignInsKept`); one it no
+  longer keeps (signed out, or now carried) is taken out of the server's
+  `Stay` and `Local` (`SignIns.LetGo`), so the others stop being told
+  about it (`TestSignInsLetGo`). A computer with the tick off
+  sends no sign-ins, so the others remove nothing for it; turning it off,
+  a Restore or a replaced server file clears the record of the last sync.
+  An account used on two computers can be signed out on one when the other
+  renews its refresh token, and the form says so
+  (`TestMergeSignInsTheLaterRenewedStays`,
   `TestMergeSignInsRemovedOnlyWhenTheOtherSideRemovedIt`,
-  `TestApplySignInsKeepsWhatChangedSinceTheMerge`, `sync-signins.test.cjs`).
+  `TestApplySignInsKeepsWhatChangedSinceTheMerge`,
+  `TestSyncKeepsRotatingSignInStay`, `sync-signins.test.cjs`,
+  `sync-sign-in.test.cjs`).
 - **Left out here** (`Config.SignInsExcept`, provider ids; Ethereal499 on
   X): under the Sign-ins tick, **Not synced** picks subscriptions whose
   sign-ins stay on this computer. [`SignIns.Except`](../../internal/provider/signins_except.go)

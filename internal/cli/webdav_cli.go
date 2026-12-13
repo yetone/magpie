@@ -968,6 +968,9 @@ func syncShow(k syncKind) error {
 	if len(v.SignIn) > 0 {
 		fmt.Println("  synced settings use these, not signed in on this computer (sync carries settings, not sign-ins, unless sign-ins=yes; to use one here: magpie accounts add <id>):", strings.Join(v.SignIn, ", "))
 	}
+	if len(v.SignInsStay) > 0 {
+		fmt.Println("  sign-ins stay on the computer they came from and aren't signed in here:", strings.Join(v.SignInsStay, ", "))
+	}
 	if n := v.Notice; n != nil && n.Restored {
 		fmt.Println("  Restored from the server:", partNames(n.Here))
 		fmt.Println(muted.Render("  This computer's setup from before is kept in " + tilde(n.Saved) + " (magpie " + cmd + " undo puts it back; magpie " + cmd + " dismiss clears this)"))
@@ -1052,6 +1055,9 @@ func printPlan(p davsync.Plan, k syncKind) {
 	if p.SignIns > 0 {
 		fmt.Printf("  sign-ins: %d change here\n", p.SignIns)
 		changes++
+	}
+	if len(p.SignInsStay) > 0 {
+		fmt.Println("  sign-ins stay on the computer they came from and aren't signed in here:", strings.Join(p.SignInsStay, ", "))
 	}
 	if len(p.PluginsGone) > 0 {
 		fmt.Println("  plugins removed here, as another computer removed them:", strings.Join(p.PluginsGone, ", "))

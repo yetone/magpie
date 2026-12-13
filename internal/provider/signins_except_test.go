@@ -17,6 +17,8 @@ func TestSignInsExcept(t *testing.T) {
 			"zed":                   json.RawMessage(`3`),
 		},
 		Codex: "codex|me@x.com|org",
+		Stay:  map[string]string{"claude": "Claude", "minimax-code": "MiniMax Code"},
+		Local: map[string]string{"codearts": "Huawei Cloud CodeArts", "officeace": "OfficeAce"},
 	}
 	if k, h := s.Except(nil); k != s || h != nil {
 		t.Fatal("nothing left out isn't s as it is")
@@ -24,17 +26,26 @@ func TestSignInsExcept(t *testing.T) {
 	if k, h := s.Except([]string{" "}); k != s || h != nil {
 		t.Fatal("a blank id left something out")
 	}
-	for _, ids := range [][]string{{"claude", "kiro-plugin", "codex"}, {"claude-plugin", "kiro", "codex"}} {
+	for _, ids := range [][]string{{"claude", "kiro-plugin", "codex", "codearts"}, {"claude-plugin", "kiro", "codex", "codearts"}} {
 		kept, held := s.Except(ids)
 		if len(kept.Logins) != 1 || kept.Logins[0].Agent != "gemini" || kept.Codex != "" || len(kept.Plugins) != 1 || kept.Plugins["zed"] == nil {
 			t.Fatalf("%v kept %+v", ids, kept)
 		}
+		if kept.Stay["minimax-code"] != "MiniMax Code" || kept.Local["officeace"] != "OfficeAce" || kept.Stay["claude"] != "" || kept.Local["codearts"] != "" {
+			t.Fatalf("%v kept the wrong Stay/Local names: %+v", ids, kept)
+		}
 		if len(held.Logins) != 1 || held.Logins[0].Agent != "claude" || held.Codex != s.Codex || len(held.Plugins) != 2 || held.Plugins["kiro"] == nil || held.Plugins["claude-plugin#c@x.com"] == nil {
 			t.Fatalf("%v held %+v", ids, held)
+		}
+		if held.Stay["claude"] != "Claude" || held.Local["codearts"] != "Huawei Cloud CodeArts" {
+			t.Fatalf("%v held the wrong Stay/Local names: %+v", ids, held)
 		}
 		back := kept.With(held)
 		if len(back.Logins) != 2 || len(back.Plugins) != 3 || back.Codex != s.Codex {
 			t.Fatalf("%v put back %+v", ids, back)
+		}
+		if back.Stay["claude"] != "Claude" || back.Stay["minimax-code"] != "MiniMax Code" || back.Local["codearts"] != "Huawei Cloud CodeArts" || back.Local["officeace"] != "OfficeAce" {
+			t.Fatalf("%v put back the wrong Stay/Local names: %+v", ids, back)
 		}
 	}
 	if _, h := s.Except([]string{"grok"}); h != nil {

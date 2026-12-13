@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -141,5 +142,100 @@ func TestSyncSignIns(t *testing.T) {
 	now(t)
 	if h := here(t); strings.Contains(h, "cursor-b") || !strings.Contains(h, "kiro-2") || !strings.Contains(h, "gem-a-1") {
 		t.Fatalf("a's sign-ins after b turned them off:\n%s", h)
+	}
+}
+
+// A rotating plugin sign-in stays on the computer that signed in (#9861).
+// The shared sync bundle must keep that fact, or the next computer sees a
+// successful sync with no account and no explanation.
+func TestSyncKeepsRotatingSignInStay(t *testing.T) {
+	fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	cfg := Config{URL: srv.URL + "/dav/", User: "me", Password: "pw", Passphrase: "correct horse", SignIns: true}
+	serverBundle := func(t *testing.T) *backup.Bundle {
+		t.Helper()
+		fake.mu.Lock()
+		data := append([]byte(nil), fake.files["/dav/magpie/magpie.magpie-backup"]...)
+		fake.mu.Unlock()
+		b, err := backup.Open(data, cfg.Passphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &b
+	}
+
+	a, b := newComputer(t), newComputer(t)
+	a.use(t)
+	if err := plugin.EditAuth(func(m map[string]json.RawMessage) (bool, error) {
+		m["minimax-code"] = json.RawMessage(`{"type":"oauth","access":"mini-a","refresh":"mini-r","expires":5000,"accountId":"a@x.com"}`)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := serverBundle(t).SignIns; got == nil || got.Stay["minimax-code"] == "" {
+		t.Fatalf("the first bundle doesn't name the rotating sign-in that stayed: %+v", got)
+	}
+
+	b.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.EditAuth(func(m map[string]json.RawMessage) (bool, error) {
+		m["zed"] = json.RawMessage(`{"type":"api","key":"zed-b"}`)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncPreviewed(context.Background(), p.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := serverBundle(t).SignIns; got == nil || got.Stay["minimax-code"] == "" {
+		t.Fatalf("the second sync lost the rotating sign-in's Stay information: %+v", got)
+	}
+	auth, err := plugin.AuthEntries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := auth["minimax-code"]; ok {
+		t.Fatal("the rotating sign-in was copied to the second computer")
+	}
+	if p, err = Preview(context.Background()); err != nil || len(p.SignInsStay) != 1 {
+		t.Fatalf("b's preview names %v as signed in elsewhere (%v), want minimax-code's", p.SignInsStay, err)
+	}
+	if v := Status(); len(v.SignInsStay) != 1 {
+		t.Fatalf("b's status names %v as signed in elsewhere, want minimax-code's", v.SignInsStay)
+	}
+
+	// a signs out of it: the file stops naming it, and b stops being told
+	a.use(t)
+	if err := plugin.EditAuth(func(m map[string]json.RawMessage) (bool, error) {
+		delete(m, "minimax-code")
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := serverBundle(t).SignIns; got != nil && got.Stay["minimax-code"] != "" {
+		t.Fatalf("the file still names the sign-in a signed out of: %+v", got.Stay)
+	}
+	b.use(t)
+	if err := Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if v := Status(); len(v.SignInsStay) != 0 {
+		t.Fatalf("b is still told %v is signed in elsewhere", v.SignInsStay)
 	}
 }

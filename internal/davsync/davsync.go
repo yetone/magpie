@@ -380,6 +380,13 @@ type state struct {
 	// when not known (never synced with them, or a blind write went
 	// over), when none is taken for removed.
 	SignIns map[string]string `json:"signIns"`
+	// SignInsStay are the subscriptions whose sign-ins stayed on another
+	// computer and aren't signed in here, as the last sync said.
+	SignInsStay []string `json:"signInsStay,omitempty"`
+	// SignInsKept are the subscriptions (ids) this computer named in the
+	// server's file at the last sync as signed in here and not carried
+	// (SignIns.Kept): one gone from here since is taken out of the file.
+	SignInsKept []string `json:"signInsKept,omitempty"`
 	// Plugins is the plugins (by name) the last sync left both on the
 	// server and here: one gone from a side since was removed there, and
 	// goes from the other (pluginPlan). Nil when not known (never synced
@@ -840,6 +847,9 @@ type View struct {
 	// account here: sync carries no sign-in, so each is to be signed in to
 	// on this computer before it is listed
 	SignIn []string `json:"signIn,omitempty"`
+	// SignInsStay are the subscriptions whose sign-ins stay on another
+	// computer and aren't signed in here.
+	SignInsStay []string `json:"signInsStay,omitempty"`
 	// Own is the agent fields picked on this computer after a sync set
 	// them, which sync leaves as they are here (own.go)
 	Own []OwnField `json:"own,omitempty"`
@@ -910,6 +920,9 @@ func Status() View {
 			if ps, err := provider.Stored(); err == nil {
 				v.SignIn = provider.NotSignedIn(ps)
 			}
+		}
+		if c.SignIns {
+			v.SignInsStay = st.SignInsStay
 		}
 	}
 	v.Usage, v.SignIns, v.SignInsExcept, v.ProviderSettingsHere = c.Usage, c.SignIns, c.SignInsExcept, c.ProviderSettingsHere
@@ -1313,7 +1326,11 @@ func hashes(b backup.Bundle) map[string]string {
 		"library":   h(lib),
 	}
 	if b.SignIns != nil { // as before them, without them
-		out["signins"] = h(b.SignIns.Hashes())
+		signIns := b.SignIns.Hashes()
+		out["signins"] = h(signIns)
+		if len(b.SignIns.Stay) > 0 || len(b.SignIns.Local) > 0 {
+			out["signins"] = h([]any{signIns, b.SignIns.Stay, b.SignIns.Local})
+		}
 	}
 	if b.Memory != nil { // as before it, without it
 		out["memory"] = b.Memory.Hash()
@@ -1894,6 +1911,9 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	if unchanged {
 		st.ended(ctx, d) // the server's file is the one last read whole
 		if maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) {
+			if pv != nil && c.SignIns {
+				pv.SignInsStay = slices.Clone(st.SignInsStay)
+			}
 			return nil // nothing changed on either side
 		}
 		// changed here: merged with the server's file as last seen, or,
@@ -1969,8 +1989,10 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.Proxies = c.syncs("providers")
 		st.Local = hashesOwn(local, afterW)
 		st.SignIns = nil
+		st.SignInsStay, st.SignInsKept = nil, nil
 		if c.SignIns {
 			st.SignIns = local.SignIns.Hashes()
+			st.SignInsKept = local.SignIns.Kept()
 		}
 		st.Plugins = nil
 		if c.syncs("providers") {
@@ -1987,6 +2009,9 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.ended(ctx, d)
 		st.Server = ver
 		remember(data)
+		if pv != nil && c.SignIns {
+			pv.SignInsStay = slices.Clone(st.SignInsStay)
+		}
 		return nil // nothing changed on either side
 	}
 	remote, err := backup.Open(data, c.Passphrase)
@@ -2188,7 +2213,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		}
 	}
 	if pv != nil {
-		return previewed(pv, c, local, remote, merged, bringIn, here, there, goneThere, st.SignIns)
+		return previewed(pv, c, local, remote, merged, bringIn, here, there, goneThere, st.SignIns, st.SignInsKept)
 	}
 	var saved string
 	if len(here)+len(there) > 0 {
@@ -2300,17 +2325,21 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	// each account staying, and what came from the server put in here
 	// without writing over what changed here meanwhile
 	var shared map[string]string
+	var signInsStay []string
 	if c.SignIns {
 		var plan provider.SignInPlan
 		// the server's of the subscriptions left out here: not put in
 		// here, and going on up as they were, for the others
 		theirs, held := remote.SignIns.Except(c.SignInsExcept)
+		theirs = theirs.LetGo(letGo(st.SignInsKept, local.SignIns))
 		merged.SignIns, plan, shared = provider.MergeSignIns(local.SignIns, theirs, st.SignIns)
 		merged.SignIns = merged.SignIns.With(held)
+		res, err := provider.ApplySignIns(plan)
+		if err != nil {
+			return fmt.Errorf("bringing in the sign-ins: %w", err)
+		}
+		signInsStay = res.Stay
 		if !plan.Empty() {
-			if _, err := provider.ApplySignIns(plan); err != nil {
-				return fmt.Errorf("bringing in the sign-ins: %w", err)
-			}
 			if local, err = collect(c); err != nil {
 				return err
 			}
@@ -2372,8 +2401,11 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.Applied = &applied{At: time.Now(), Parts: bringIn, File: before, After: now}
 	}
 	st.SignIns = nil
+	st.SignInsStay, st.SignInsKept = nil, nil
 	if c.SignIns {
 		st.SignIns = bothSides(shared, local.SignIns.Hashes())
+		st.SignInsStay = slices.Clone(signInsStay)
+		st.SignInsKept = local.SignIns.Kept()
 	}
 	st.Plugins = nil
 	if merged.Plugins != nil && c.syncs("providers") {
@@ -2385,6 +2417,15 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		st.Plugins = append(both, stuck...)
 	}
 	return nil
+}
+
+// letGo is the subscriptions this computer named as kept here at its last
+// sync (state.SignInsKept) that local no longer has: signed out here since,
+// so the server's file stops naming them, or every other computer would be
+// told to sign in to them for good (#9861).
+func letGo(was []string, local *provider.SignIns) []string {
+	now := local.Kept()
+	return slices.DeleteFunc(slices.Clone(was), func(id string) bool { return slices.Contains(now, id) })
 }
 
 // pluginNames is the names of the plugins in es, nil for none.

@@ -7,13 +7,16 @@
 // has a line to say, so it weighs nothing on the core.
 
 // syncSignIns puts Sync's lines about sign-ins under its row (sub): the
-// subscriptions the synced settings use that aren't signed in here
+// subscriptions the synced settings use that aren't signed in here, and
+// the ones that stay signed in on another computer
 window.syncSignIns = function (v, sub) {
   // subscriptions synced with no account here (悠悠哥 on Discord)
   // with sign-ins synced, it is one no other computer shared
   if (v.signIn?.length) sub.after(el("div", "sub wraps sync-sign-in", v.signIns
     ? t("Your synced settings use {names}, which isn't signed in on this computer, and no other computer synced its sign-in. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })
     : t("Your synced settings use {names}, which isn't signed in on this computer. Sync carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })));
+  // sign-ins that work on one computer at a time stay where they are (#9861)
+  if (v.signInsStay?.length) sub.after(el("div", "sub wraps sync-sign-in-stay", t("{names}: signed in on another computer and not synced, since each works on one computer at a time. To use it here, sign in in Providers › Add a provider.", { names: v.signInsStay.join(", ") })));
 };
 
 // syncBar ends a Sync form with its error line and its buttons, and gives

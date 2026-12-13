@@ -447,6 +447,10 @@ type SignInPlan struct {
 	remove []string
 	seen   map[string]string // id → hash read here; absent: not here
 	codex  *signInRec        // for Codex where it is signed out
+	// Stay are the subscriptions whose sign-ins stayed on another computer
+	// and aren't signed in here. They change no credential, but the sync
+	// result still says to sign in to them here.
+	Stay []string
 }
 
 // Empty says the plan changes nothing.
@@ -507,7 +511,10 @@ func MergeSignIns(local, remote *SignIns, prev map[string]string) (*SignIns, Sig
 		shared[id] = r
 		plan.put = append(plan.put, r)
 	}
-	out := &SignIns{}
+	out := &SignIns{
+		Stay:  mergedNames(local, remote, func(s *SignIns) map[string]string { return s.Stay }),
+		Local: mergedNames(local, remote, func(s *SignIns) map[string]string { return s.Local }),
+	}
 	hashes := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(shared)) {
 		r := shared[id]
@@ -533,8 +540,54 @@ func MergeSignIns(local, remote *SignIns, prev map[string]string) (*SignIns, Sig
 	if c, ok := shared[out.Codex]; ok && c.login != nil && prev == nil {
 		plan.codex = &c
 	}
+	here := map[string]json.RawMessage{}
+	if local != nil {
+		here = maps.Clone(local.Plugins)
+		if here == nil {
+			here = map[string]json.RawMessage{}
+		}
+		for id := range local.Stay {
+			here[id] = nil
+		}
+		for id := range local.Local {
+			here[id] = nil
+		}
+	}
+	plan.Stay = remote.staying(here)
+	// and those taken from the vendor's app there, which renew only from
+	// it (CodeArts): to be signed in to here all the same
+	if remote != nil {
+		have := map[string]bool{}
+		for k := range here {
+			have[plugin.ProviderOf(k)] = true
+		}
+		for id, name := range remote.Local {
+			if name = cmp.Or(strings.TrimSpace(name), id); id != "" && !have[id] && !slices.Contains(plan.Stay, name) {
+				plan.Stay = append(plan.Stay, name)
+			}
+		}
+	}
+	slices.Sort(plan.Stay)
 	sort.Slice(plan.put, func(i, j int) bool { return plan.put[i].id < plan.put[j].id })
 	return out, plan, hashes
+}
+
+// mergedNames keeps both computers's names for sign-ins that never ride the
+// sync, with this computer's name winning when both know the subscription.
+func mergedNames(local, remote *SignIns, names func(*SignIns) map[string]string) map[string]string {
+	var out map[string]string
+	if remote != nil {
+		out = maps.Clone(names(remote))
+	}
+	if local != nil {
+		for id, name := range names(local) {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[id] = name
+		}
+	}
+	return out
 }
 
 // RestoreSignIns puts a backup's sign-ins in: those not here are added,
@@ -655,6 +708,7 @@ func appBound(raw json.RawMessage) bool {
 // plugin-auth.json's, each read afresh.
 func ApplySignIns(p SignInPlan) (SignInsResult, error) {
 	var res SignInsResult
+	res.Stay = slices.Clone(p.Stay)
 	if p.Empty() {
 		return res, nil
 	}
