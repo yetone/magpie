@@ -62,6 +62,11 @@ func TestWriterStreamAllocates(t *testing.T) {
 		}
 		t.Fatalf("stream differs at %d:\n got %.200q\nwant %.200q", i, got[max(i-80, 0):], want.String()[max(i-80, 0):])
 	}
+	if raceOn {
+		// -race allocates ~16× the plain run's bytes (#10100); the stream
+		// is checked above, the count only without it
+		return
+	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	run()
