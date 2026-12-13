@@ -8389,6 +8389,8 @@ function routingPage(part) {
   async function groupAction(action, body, ok) {
     if (action === "delete" && !await confirmRemoval(groups?.groups.find((g) => g.id === body.id)?.name || body.id,
       "This routing group will no longer be available to agents.")) return;
+    // an editor or Smart create's box folding into the row it saved
+    const folds = action === "save" && ((!!gEdit && (gEdit.id || "") === (body.from || "")) || !!gSmart?.saving);
     try {
       groups = groupsFrom(await api("groups/" + action, body));
       if (action === "save" && gEdit) { gMorph = [gEdit.id, body.id]; gSaved = body.id; }
@@ -8403,8 +8405,10 @@ function routingPage(part) {
       // into sight, as the reader's own scroll — and only when it really is out
       // of sight: readerScrolls lets go of the held element for a second, so
       // calling it on a row already in view would drop the hold the next editor
-      // opens under (backToReader, app.js, guards the same way).
-      const saved = body.id || body.from || "";
+      // opens under (backToReader, app.js, guards the same way). Only then:
+      // a row a switch, a menu or its routing tag changed is not followed
+      // to where it went, as no click moves the page (Jiabubu on Discord).
+      const saved = folds && (body.id || body.from || "");
       const row = saved && gList.querySelector(`.rt-group[data-id="${CSS.escape(saved)}"]`);
       const view = row && gFolded !== saved && gView();
       if (view) {
@@ -8721,7 +8725,14 @@ function routingPage(part) {
   // off), then the ones magpie found. The page's order alone: agents'
   // pickers and the groups a request falls back to follow the arranged
   // order (provider.PinGroup)
-  const groupBand = (g) => (g.auto ? 4 : g.pinned ? 0 : 2) + (g.disabled ? 1 : 0);
+  const groupBand = (g, off = g.disabled) => (g.auto ? 4 : g.pinned ? 0 : 2) + (off ? 1 : 0);
+  // gStay: a group switched on or off while the reader is on the page keeps
+  // its place in the list, listed as on or off as it was before the switch,
+  // until they leave the page (Jiabubu on Discord: the row went to the other
+  // part of the list and the page followed it there, so which switch was
+  // clicked was lost). listBand is the band it is listed in now.
+  const gStay = new Map();
+  const listBand = (g) => groupBand(g, gStay.has(g.id) ? gStay.get(g.id) : g.disabled);
   // foundApart: the found groups are a section of their own, under the
   // user's, when there are both
   const foundApart = () => {
@@ -9507,7 +9518,7 @@ function routingPage(part) {
     // come first and the ones magpie found last (groupBand), so the groups
     // the user changes aren't lost among what magpie finds (an X user)
     const listed = groups.groups.filter((g) => !g.hidden);
-    const all = listed.slice().sort((a, b) => groupBand(a) - groupBand(b)), hidden = groups.groups.filter((g) => g.hidden);
+    const all = listed.slice().sort((a, b) => listBand(a) - listBand(b)), hidden = groups.groups.filter((g) => g.hidden);
     const words = gQ.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // the group being changed stays, whatever the filter
     const shown = words.length ? all.filter((g) => gEdit?.id === g.id || gSmart?.of?.id === g.id || groupMatches(g, words)) : all;
@@ -12014,7 +12025,7 @@ function routingPage(part) {
   // pickedRow: a group while picking: its box, logos and name; a click
   // anywhere on it picks it or lets it go
   function pickedRow(g) {
-    const row = el("label", "rt-group rt-gpick" + (g.ready ? "" : " off"));
+    const row = el("label", "rt-group rt-gpick" + groupLook(g));
     row.dataset.id = g.id;
     const cb = el("input");
     cb.type = "checkbox";
@@ -12032,6 +12043,12 @@ function routingPage(part) {
     else if (g.template) nm.append(pickedTag());
     main.append(nm, memberLine(g, shownMembers(g)));
     row.append(cb, ics, main);
+    const said = stateTag(g);
+    if (said) {
+      const tags = el("span", "tags");
+      tags.append(said);
+      row.append(tags);
+    }
     return row;
   }
   // drawFound: the switch for the groups magpie finds on its own — a
@@ -12213,8 +12230,17 @@ function routingPage(part) {
     k.title = t("picked by magpie from your models as they change — changing a pick makes it yours");
     return k;
   }
+  // groupLook: how a group's row says it is switched off or has no member
+  // ready, the same on its card and while picking (Jiabubu on Discord:
+  // picking, both were the same grey), its tag saying which
+  const groupLook = (g) => (g.ready ? "" : " off") + (g.disabled ? " disabled" : "");
+  function stateTag(g) {
+    if (g.disabled) return el("span", "tag idle", t("switched off"));
+    if (!g.ready) return el("span", "tag bad", t("no member ready"));
+    return null;
+  }
   function groupRow(g) {
-    const row = el("div", "rt-group" + (g.ready ? "" : " off") + (g.disabled ? " disabled" : ""));
+    const row = el("div", "rt-group" + groupLook(g));
     row.dataset.id = row.dataset.gslot = g.id;
     const ics = groupHandle(g, row);
     const main = el("div", "main");
@@ -12306,8 +12332,8 @@ function routingPage(part) {
       k.title = offs.map(offWords).join("\n");
       tags.append(k);
     }
-    if (g.disabled) tags.append(el("span", "tag idle", t("switched off")));
-    else if (!g.ready) tags.append(el("span", "tag bad", t("no member ready")));
+    const said = stateTag(g);
+    if (said) tags.append(said);
     const edit = el("button", "text", t("Edit"));
     edit.onclick = (e) => { e.stopPropagation(); open(); };
     const open = () => openGroupEditor(g);
@@ -12339,6 +12365,8 @@ function routingPage(part) {
       sw.onclick = async (e) => {
         e.stopPropagation(); // the card opens the editor; this switches
         const held = document.activeElement === sw;
+        // listed where it is till the reader leaves the page (gStay)
+        if (!gStay.has(g.id)) gStay.set(g.id, !!g.disabled);
         await groupAction("switch", { id: g.id, on: !!g.disabled }, t(g.disabled ? "{name} switched on" : "{name} switched off", { name: g.name }));
         if (held) gList.querySelector(`.rt-group[data-id="${CSS.escape(g.id)}"] .rt-gon`)?.focus({ preventScroll: true });
       };
@@ -12410,7 +12438,7 @@ function routingPage(part) {
       // an editor open in the list is no row to move past: the rows
       // dragged among are the cards, and where one is let go is named by
       // the card it lands on
-      const band = groupBand(g), rows = [...gList.children].filter((r) => r.classList.contains("rt-group") && bandOf(r.dataset.id) === band);
+      const band = listBand(g), rows = [...gList.children].filter((r) => r.classList.contains("rt-group") && bandOf(r.dataset.id) === band);
       groupArranging = dragRows(e, b, row, gList, rows, (to) => moveGroup(g.id, shownGroups().indexOf(rows[to].dataset.id)), closeAgentMenu, arranged);
     };
     return b;
@@ -12456,7 +12484,7 @@ function routingPage(part) {
   // nextTo: where a group moved one up (-1) or down goes, among them all:
   // the place of the card listed next to it, so a filtered list moves it
   // past the one the reader sees; -1 at either end
-  const bandOf = (id) => { const g = groups.groups.find((x) => x.id === id); return g ? groupBand(g) : -1; };
+  const bandOf = (id) => { const g = groups.groups.find((x) => x.id === id); return g ? listBand(g) : -1; };
   function nextTo(id, by) {
     // within its band (groupBand): on and off, pinned, the user's and the
     // found ones are listed apart
@@ -14703,6 +14731,9 @@ function routingPage(part) {
   // back on the page, the same groups aren't drawn again either (#4652)
   // on either page: Routing names the groups too (its stage, the story)
   for (const v of [$("#view-routing"), gView()]) new MutationObserver(() => { if (!v.hidden) loadGroups(true); }).observe(v, { attributes: true, attributeFilter: ["hidden"] });
+  // the page left, the groups switched while on it go to their own part
+  // of the list (gStay), drawn so before the reader comes back
+  new MutationObserver(() => { if (gView().hidden && gStay.size) { gStay.clear(); renderGroups(); } }).observe(gView(), { attributes: true, attributeFilter: ["hidden"] });
   window.addEventListener("focus", () => { if (shown() || gShown()) loadGroups(true); });
   for (const v of [$("#view-routing"), gView()]) new MutationObserver(keepGroupCaches).observe(v, { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("visibilitychange", keepGroupCaches);

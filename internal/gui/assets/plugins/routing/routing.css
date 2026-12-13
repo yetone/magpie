@@ -999,6 +999,13 @@ button.rt-session { cursor: pointer; }
 body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 4px); }
 .rt-group.rt-gpick { cursor: default; }
 .rt-group.rt-gpick.on { background: var(--card-2); }
+/* picking, a narrow list's row is its box, its logos and its words, a
+   tag under the words: the card's columns (Edit, the switch) left its
+   words pushed to the right edge */
+@container rt-groups (max-width: 1000px) {
+  .rt-groups > .rt-group.rt-gpick { grid-template-columns: auto auto minmax(0, 1fr); }
+  .rt-groups > .rt-group.rt-gpick > .tags { grid-column: 3; }
+}
 .rt-gedit { cursor: default; scroll-margin-top: 12px; }
 /* the rows folded under Advanced keep the editor's own columns, so their
    fields start where the ones above do; a label longer than the column

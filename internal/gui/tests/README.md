@@ -33,6 +33,17 @@ English and Chinese at 980px and 420px on Chromium and WebKit, with
 Playwright's clock; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`group-switch-stays.test.cjs` checks that a routing group's switch leaves
+the page where it was (Jiabubu on Discord: the group went to the ones off
+further down and the page followed it). Scrolled to a group among 26, its
+switch clicked off and on again stays at its place under the pointer and
+nothing scrolls. Picking (Select), a group switched off keeps its words,
+greys its logos and says it is off, one with no member ready is dimmed and
+says so, as on their cards, and a narrow list keeps the words by the
+logos. All five languages at 1100px and 420px on Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS` and
+`WIDTHS` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each.
+
 `routing-quotas-in-sight.test.cjs` checks that Routing's allowances stay
 current while it is in sight (JNDliuliuM on X: they stood as first read
 until a card was refreshed by hand on Providers). A minute after the last

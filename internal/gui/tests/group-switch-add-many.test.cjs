@@ -8,7 +8,10 @@
 //   posts on true. A group magpie found has no switch (it is removed).
 // - justacati on X: a group switched off is listed after the ones on, and
 //   back in its place when it is on again; Move down on the last one on
-//   is not offered, as it would move it nowhere one can see.
+//   is not offered, as it would move it nowhere one can see. Jiabubu on
+//   Discord: a group switched while the page is open stays where it was
+//   (the page followed it to its new place), and is listed with the ones
+//   off once the reader leaves the page and comes back.
 // - The editor's Add a model picker stays open: each model clicked is added
 //   and ticked, clicked again it is taken out; each says the other groups
 //   it is in. Saved, the members are the ones picked, in the order picked.
@@ -104,9 +107,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction((m) => document.querySelector("#status").textContent.includes(m), w.offSaid);
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("rt-gon")), true, "the keyboard left the switch");
       const order = () => page.locator(".rt-group[data-id]").evaluateAll((rs) => rs.map((r) => r.dataset.id));
+      // switched on this page, it stays where it was clicked
+      assert.deepEqual(await order(), ["g", "other", "auto-one"], "the group switched off moved while the page is open");
+      assert.equal(await at(), before, "the switch moved the page");
       // the user's own before the found (group-pin-found.test.cjs), each
-      // with its ones on first
-      assert.deepEqual(await order(), ["other", "g", "auto-one"], "the group switched off is not listed after the ones on");
+      // with its ones on first, once the reader is back on the page
+      await page.locator('#nav button[data-view="agents"]').click();
+      await page.locator('#nav button[data-view="groups"]').click();
+      await card("g").waitFor();
+      assert.deepEqual(await order(), ["other", "g", "auto-one"], "back on the page, the group switched off is not listed after the ones on");
+      await page.locator(".rt-gsec").evaluate((x) => x.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+      const back = await at();
       // the last one on can't be moved down into the ones off
       await card("other").locator(".rt-ghandle").click();
       const down = page.locator(".menu-item, [role=menuitem]").filter({ hasText: lang === "en" ? "Move down" : "下移" });
@@ -122,8 +134,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await sw().click();
       await page.waitForFunction(() => !document.querySelector('.rt-group[data-id="g"]')?.classList.contains("disabled"));
       assert.deepEqual(posts.at(-1), { path: "/api/groups/switch", body: { id: "g", on: true } });
-      assert.deepEqual(await order(), ["g", "other", "auto-one"], "switched on again, the group is not back in its place");
-      assert.equal(await at(), before, "the switch moved the page");
+      assert.deepEqual(await order(), ["other", "g", "auto-one"], "switched on again on the page, the group moved");
+      assert.equal(await at(), back, "the switch moved the page");
+      await page.locator('#nav button[data-view="agents"]').click();
+      await page.locator('#nav button[data-view="groups"]').click();
+      await card("g").waitFor();
+      assert.deepEqual(await order(), ["g", "other", "auto-one"], "back on the page, the group switched on is not back in its place");
 
       // Add a model: several in one go
       await card("g").locator("button", { hasText: w.edit }).click();
