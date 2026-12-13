@@ -14948,55 +14948,14 @@ function accountModels(p, ref, isKey, name) {
   const open = acctModels?.id === p.id && acctModels.ref === ref;
   pill.classList.toggle("open", open);
   pill.setAttribute("aria-expanded", open ? "true" : "false");
-  pill.onclick = () => { acctModels = open ? null : { id: p.id, ref, chosen: [...own] }; renderProviders(); };
+  // the picker is acctmodels.js's: fetched while the row is drawn and
+  // waited for on a click, so it opens whole, never empty then filled
+  if (typeof window.acctModelsBox != "function") import("./acctmodels.js").catch(() => {});
+  pill.onclick = () => modDraw("acctModelsBox", () => import("./acctmodels.js"), () => { acctModels = open ? null : { id: p.id, ref, chosen: [...own] }; renderProviders(); }, statusErr);
   if (!open) return [pill, null];
+  // the picker itself is acctmodels.js's
   const box = el("div", "acct-models");
-  const chips = el("div", "mchips");
-  // Served models, and media models enabled in the provider editor. Media
-  // models are kept apart from p.models because agents cannot chat with them.
-  const ids = acctOffered(p);
-  const foot = el("div", "acm-foot");
-  const save = el("button", "text primary", t("Save"));
-  const post = async (allow, msg) => {
-    const was = acctModels;
-    acctModels = null;
-    if (!await accountAction("provider/accountmodels", { id: p.id, account: ref, allow, offered: allow.length ? acctOffered(p) : undefined }, msg)) { acctModels = was; renderProviders(); }
-  };
-  const draw = () => {
-    for (const id of acctModels.chosen) if (!ids.includes(id)) ids.push(id);
-    chips.replaceChildren();
-    const tells = modelTells(ids.map((id) => p.models.find((x) => x.id === id) || { id }));
-    for (const id of ids) {
-      const m = p.models.find((x) => x.id === id) || { id, name: p.drawNames?.[id] };
-      const on = acctModels.chosen.includes(id);
-      const c = el("button", "mchip pick" + (on ? " on" : ""));
-      c.append(el("span", "", m?.name && m.name !== id ? m.name : id));
-      const tell = tellTag(tells.get(id));
-      if (tell) c.append(tell);
-      if (m?.name && m.name !== id) c.title = id;
-      c.onclick = () => { acctModels.chosen = on ? acctModels.chosen.filter((x) => x !== id) : [...acctModels.chosen, id]; draw(); };
-      chips.append(c);
-    }
-    if (!ids.length) chips.append(el("span", "hint", t("Pick the provider's models first.")));
-    save.disabled = !acctModels.chosen.length;
-  };
-  draw();
-  save.onclick = () => { save.classList.add("busy"); post(acctModels.chosen, t("{who} serves only {models}", { who: name, models: acctModels.chosen.join(", ") })); };
-  const av = el("button", "text action", t("Select all available"));
-  av.title = t(isKey ? "Ticks every model this key's own list has, un-ticked ones too" : "Ticks every model this account's own list has, else every model shown");
-  av.onclick = async () => {
-    const was = acctModels, r = await api("provider/keylisted", { id: p.id, account: ref }).catch((e) => (status(e.message, "warn"), null));
-    if (acctModels !== was || r === null) return;
-    for (const id of r?.known ? r.models.filter((x) => ids.includes(x)) : ids) if (!was.chosen.includes(id)) was.chosen.push(id);
-    chips.isConnected ? draw() : renderProviders();
-  };
-  const all = el("button", "text action", t("All models"));
-  all.title = t("Every model of the provider, as an account without a list of its own");
-  all.onclick = () => own.length ? post([], t("{who} serves every model again", { who: name })) : (acctModels = null, renderProviders());
-  const x = el("button", "text", t("Cancel"));
-  x.onclick = () => { acctModels = null; renderProviders(); };
-  foot.append(el("span", "hint", t(isKey ? "Only the models picked go to this key; the others go to the provider's other keys." : "Only the models picked go to this account; the others go to the provider's other accounts.")), el("span", "grow"), av, all, x, save);
-  box.append(chips, foot);
+  modDraw("acctModelsBox", () => import("./acctmodels.js"), () => acctModelsBox(box, p, ref, isKey, name, own), statusErr);
   return [pill, box];
 }
 

@@ -120,6 +120,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: name }).first().click();
       await page.locator(wait).first().waitFor();
+      // the picker (acctmodels.js) is fetched while a models pill is drawn;
+      // a subscription with one account has none, so nothing is fetched
+      if (await page.locator(".editor .accts .amodels").count()) await page.waitForFunction(() => typeof window.acctModelsBox == "function");
       return { page, errors, posts };
     };
     const row = (page, id) => page.locator(`.editor .accts .acc[data-account-id="${id}"]`);
