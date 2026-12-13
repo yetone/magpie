@@ -70,7 +70,7 @@ type backend struct {
 	// lets more than one read at once, a request with one of them waits
 	// for that read instead of reading it beside it (subagents started
 	// at once send one system prompt each)
-	reading readingSet
+	reading map[[32]byte]chan struct{} // guarded by cache.mu
 }
 
 func (b *backend) size() int {
@@ -244,6 +244,10 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				return
 			}
 			units := b.missing(texts, miss, got)
+			if len(units) == 0 {
+				miss = b.still(texts, miss, got, out)
+				continue
+			}
 			if early && !answered && !slices.ContainsFunc(units, func(u string) bool { return !backlog[textSum(u)] }) {
 				answer(result{slices.Clone(out), &Partial{Missing: len(miss), Of: len(texts), Err: afterSent}})
 				rctx = after
@@ -262,22 +266,20 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				}
 				units = keep
 			}
-			chunks, parts, wait, release := b.reading.claim(units, b.size())
-			if len(chunks) == 0 && wait != nil {
-				// another request reads what is left: what it finds
-				// comes through the cache
-				select {
-				case <-wait:
-				case <-rctx.Done():
-					answer(result{nil, errWaitEnded})
-					return
+			chunks, parts, wait, release := b.claim(units)
+			if len(chunks) == 0 {
+				// Another request is reading the remaining texts or has
+				// already finished them since we looked in the cache.
+				if wait != nil {
+					select {
+					case <-wait:
+					case <-rctx.Done():
+						answer(result{nil, errWaitEnded})
+						return
+					}
 				}
 				miss = b.still(texts, miss, got, out)
 				continue
-			}
-			if len(chunks) == 0 {
-				answer(result{nil, fmt.Errorf("the local masking model has no text to read for %d texts", len(miss))})
-				return
 			}
 			found, err := classifySafely(classify, chunks[:1])
 			if err != nil {
@@ -347,53 +349,52 @@ func (b *backend) still(texts []string, miss []int, got map[[32]byte][]redact.Fo
 	return left
 }
 
-// readingSet are the texts and pieces requests read now, by hash, each
-// with what is closed when its read ends. Its zero value is empty.
-type readingSet struct {
-	mu sync.Mutex
-	m  map[[32]byte]chan struct{}
-}
-
-// claim leaves out of units those another request reads now, and
-// claims the first chunk of the rest for this one: the rest's chunks and
-// parts (joinAt, at size), what is closed when a read of one left out
-// ends (nil when none was), and release, which ends this one's claim
-// once what it found is in the cache.
-func (r *readingSet) claim(units []string, size int) (chunks []string, parts [][]part, wait <-chan struct{}, release func()) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// claim takes the first chunk still to read. A request can finish and
+// release a text between missing and claim, so check the cache and the
+// reads in progress under the same lock. A waiter looks again when
+// the first read it found ends.
+func (b *backend) claim(units []string) (chunks []string, parts [][]part, wait <-chan struct{}, release func()) {
 	var rest []string
+	var ks [][32]byte
+	var n int
+	b.cache.mu.Lock()
 	for _, u := range units {
-		if c, ok := r.m[textSum(u)]; ok {
+		k := textSum(u)
+		if c := b.reading[k]; c != nil {
 			if wait == nil {
 				wait = c
 			}
 			continue
 		}
+		if fs, ok := b.cache.get(k); ok && fits(fs, u) {
+			continue
+		}
+		if len(rest) > 0 && n+len(u) > b.size() {
+			break
+		}
 		rest = append(rest, u)
+		ks = append(ks, k)
+		n += len(u) + len(sep)
 	}
-	chunks, parts = joinAt(rest, size)
-	if len(chunks) == 0 {
+	if len(rest) == 0 {
+		b.cache.mu.Unlock()
 		return nil, nil, wait, func() {}
 	}
-	if r.m == nil {
-		r.m = map[[32]byte]chan struct{}{}
+	if b.reading == nil {
+		b.reading = make(map[[32]byte]chan struct{})
 	}
 	c := make(chan struct{})
-	var ks [][32]byte
-	for _, p := range parts[0] {
-		k := textSum(p.s)
-		if _, ok := r.m[k]; !ok {
-			r.m[k] = c
-			ks = append(ks, k)
-		}
+	for _, k := range ks {
+		b.reading[k] = c
 	}
+	b.cache.mu.Unlock()
+	chunks, parts = joinAt(rest, b.size())
 	return chunks, parts, wait, func() {
-		r.mu.Lock()
+		b.cache.mu.Lock()
 		for _, k := range ks {
-			delete(r.m, k)
+			delete(b.reading, k)
 		}
-		r.mu.Unlock()
+		b.cache.mu.Unlock()
 		close(c)
 	}
 }
