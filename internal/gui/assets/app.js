@@ -21327,27 +21327,12 @@ function sideEffortChip(val, levels, saved, now, cls, dflt, save) {
   val.append(b);
 }
 
-// a reply's model (replyModel): asked for, the member (#822), or the vendor's (ZoeCats)
-const REPLY_MODELS = [
-  ["", "The model asked for", "The group, alias or provider/model the agent asked for. A reply the vendor named as asked keeps the vendor's name"],
-  ["member", "The member that answered", "magpie's provider/model that answered (workbuddy/glm-5.3-flash), for every agent, groups included"],
-  ["vendor", "The vendor's own name", "As the vendor wrote it (glm-5.3-flash-202606), for every agent, groups included"],
-];
+// a reply's model (replyModel): the row, its picker drawn by replymodel.js
 function replyModelRow(s, keep) {
-  const r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val"), n = t("Model name in replies");
+  const r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val");
   r.id = "replyModelRow";
-  who.append(el("div", "name", n), el("div", "sub", t("What a reply's model says when the request went out under another name than the agent asked for. The X-Magpie-Model header names the member to an agent on this computer, not to a caller with a gateway key or on another computer, and a request's X-Magpie-Response-Model (asked, member or vendor) picks for itself")));
-  const cur = REPLY_MODELS.find(([v]) => v === (s.replyModel || "")) || REPLY_MODELS[0], b = el("button", "sess-pick reply-model");
-  b.type = "button";
-  b.title = n;
-  menuOpener(b);
-  b.append(el("span", "", t(cur[1])), svg(CHEV, 11, 1.6));
-  b.onclick = (e) => {
-    e.stopPropagation();
-    if (b.classList.contains("open")) return closeProtoMenu();
-    openProtoMenu(b, REPLY_MODELS.map(([v, name, note]) => ({ v, name, note })), cur[0], (v) => v !== cur[0] && savePrefs({ ...keep, replyModel: v }), "Model name in replies", "sess-menu", "right");
-  };
-  val.append(b);
+  who.append(el("div", "name", t("Model name in replies")), el("div", "sub", t("What a reply's model says when the request went out under another name than the agent asked for. The X-Magpie-Model header names the member to an agent on this computer, not to a caller with a gateway key or on another computer, and a request's X-Magpie-Response-Model (asked, member or vendor) picks for itself")));
+  modDraw("replyModelPick", () => import("./replymodel.js"), () => val.replaceChildren(replyModelPick(s, keep)));
   r.append(who, val);
   return r;
 }
