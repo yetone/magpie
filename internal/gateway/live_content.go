@@ -17,8 +17,10 @@ import (
 //
 // Only a stream is counted: a whole JSON reply arrives at once and has
 // nothing to show while it is out, and counting it would hold a copy of
-// it. An event is decoded and dropped; only its content's length stays.
-// What isn't known counts 0.
+// it. An event is decoded and dropped; only its content's length stays,
+// so it is decoded by decodeJSONFacts, which reads a plain string in
+// place: every event of every stream is read here, and json.Unmarshal
+// cost a Chat chunk ~16 allocations. What isn't known counts 0.
 
 // liveLineMost is the longest SSE line kept across writes: one longer is
 // not counted rather than held.
@@ -165,7 +167,7 @@ func liveChatContent(b []byte) int {
 			Delta liveChatDelta `json:"delta"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	n := 0
@@ -190,15 +192,14 @@ func liveContentLen(raw json.RawMessage) int {
 	}
 	switch raw[0] {
 	case '"':
-		var s string
-		if json.Unmarshal(raw, &s) == nil {
+		if s, ok := factStringView(raw); ok && jsonCheck(raw) {
 			return len(s)
 		}
 	case '[':
 		var parts []struct {
 			Text string `json:"text"`
 		}
-		if json.Unmarshal(raw, &parts) == nil {
+		if decodeJSONFacts(raw, &parts) == nil {
 			n := 0
 			for _, p := range parts {
 				n += len(p.Text)
@@ -220,7 +221,7 @@ func liveResponsesContent(b []byte) int {
 			Name string `json:"name"`
 		} `json:"item"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	if strings.HasSuffix(v.Type, ".delta") {
@@ -248,7 +249,7 @@ func liveAnthropicContent(b []byte) int {
 			Name string `json:"name"`
 		} `json:"content_block"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	n := len(v.Delta.Text) + len(v.Delta.Thinking) + len(v.Delta.PartialJSON)
@@ -273,7 +274,7 @@ func liveGeminiContent(b []byte) int {
 			} `json:"content"`
 		} `json:"candidates"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	n := 0
