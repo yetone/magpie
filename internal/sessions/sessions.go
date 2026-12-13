@@ -2276,6 +2276,7 @@ func Reset() {
 	grokKinds.reset()
 	wslReset()
 	forgetHermesPrints()
+	dimForget()
 	forgetAgySummaries()
 	forgetThere()
 	forgetPIDesktopTitles()
