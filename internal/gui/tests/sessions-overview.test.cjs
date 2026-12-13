@@ -218,6 +218,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const hs = await tools.locator(".sess-weeks .stack").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
         assert(hs[3] > hs[0], hs.join());
         assert.equal(await tools.locator(".sess-weeks .stack").last().locator("i").count(), 3);
+        // two rows high beside the week by hour and the top sessions, so
+        // no card is left half a row on its own (Dark_Modest on Discord)
+        const box = async (id) => page.locator(id).boundingBox();
+        const [tb, hb, pb, sb, kb] = await Promise.all(["#sessTools", "#sessHours", "#sessTop", "#sessShape", "#sessSkills"].map(box));
+        assert.equal(tb.y, hb.y, "tool use beside the week by hour");
+        assert(tb.x < hb.x && Math.abs(tb.y + tb.height - (pb.y + pb.height)) < 1, "down to the top sessions' end: " + JSON.stringify([tb, hb, pb]));
+        assert(sb.y > tb.y + tb.height && sb.y === kb.y, "the session shape and the top skills share the row under it");
         // borders are hairlines, never a stripe down the left
         const left = await page.locator("#sessTools, #sessShape, #sessSkills").evaluateAll((es) => es.map((e) => getComputedStyle(e).borderLeftWidth));
         assert.deepEqual(left, ["1px", "1px", "1px"]);
@@ -263,6 +270,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
 
       await t.test("a project picked from its bar, the page left where it was", async () => {
+        // brought into sight by the wheel, as a reader would: tool use beside
+        // the week by hour leaves the bars out of sight after the top
+        // sessions, and a scroll made by code is put back by the click guard
+        await page.mouse.move(500, 400);
+        for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -400);
+        await page.waitForFunction(() => document.querySelector("#view-usage").scrollTop === 0);
         await page.locator("#sessProjects").scrollIntoViewIfNeeded();
         const bar = page.locator("#sessProjects .sess-bar", { hasText: "beta" });
         const y = (await bar.boundingBox()).y;

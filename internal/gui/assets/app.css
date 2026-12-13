@@ -2264,7 +2264,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .sess-grid[hidden] { display: none; }
 .sess-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 10px; min-width: 0; display: flex; flex-direction: column; }
-@container (max-width: 700px) { .sess-grid { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 700px) { .sess-grid { grid-template-columns: minmax(0, 1fr); } .sess-card.tall { grid-row: auto; } }
 .sess-card-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; min-height: 20px; }
 .sess-card-head .label { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .sess-card-head .grow { flex: 1; }
@@ -2297,7 +2297,9 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-hours i:hover { outline: 1px solid var(--fg-2); outline-offset: -1px; }
 .sess-hours .wd { padding-right: 6px; line-height: 14px; white-space: nowrap; }
 .sess-hours .hr { line-height: 1.4; white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }
-.sess-card.wide { grid-column: 1 / -1; }
+/* tool use stands two rows high beside the week by hour and the top
+   sessions, near the top, with no half row left over (Dark_Modest) */
+.sess-card.tall { grid-row: span 2; }
 .sess-card.stale .sess-shape, .sess-card.stale .sess-tools-cols, .sess-card.stale .sess-skills { opacity: .55; transition: opacity .2s; }
 .sess-shape { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 150px; }
 .sess-shape .col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 4px; }
@@ -2308,8 +2310,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-shape .plot i.none { height: 2px; border-radius: 1px; background: var(--line); }
 .sess-shape .col.peak .plot i, .sess-shape .col:hover .plot i:not(.none) { background: var(--accent); }
 .sess-shape .col span { font-size: 10.5px; color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sess-tools-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; }
-@container (max-width: 700px) { .sess-tools-cols { grid-template-columns: minmax(0, 1fr); } }
+.sess-tools-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .sess-bar.tool .n { display: flex; align-items: center; gap: 7px; }
 .sess-bar.tool .n span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .sess-bar.tool .track i { opacity: .85; }

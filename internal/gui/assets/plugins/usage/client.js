@@ -127,11 +127,11 @@ magpie.plugin("usage", (ctx) => {
     <div class="sess-grid" id="sessGrid" hidden>
       <section class="sess-card" id="sessProjects"></section>
       <section class="sess-card" id="sessModels"></section>
+      <section class="sess-card tall" id="sessTools"></section>
       <section class="sess-card" id="sessHours"></section>
       <section class="sess-card" id="sessTop"></section>
       <section class="sess-card" id="sessShape"></section>
       <section class="sess-card" id="sessSkills"></section>
-      <section class="sess-card wide" id="sessTools"></section>
     </div>
     <div class="row-head" id="sessListHead" hidden>
       <span class="label" data-t>Latest sessions</span>
