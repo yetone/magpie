@@ -30,8 +30,8 @@ func TestRollingWindowIsAPeriod(t *testing.T) {
 	if !p.Since(now).Equal(at(10, 9, 12)) {
 		t.Errorf("Since: %v, want Oct 9 12:00", p.Since(now))
 	}
-	if !p.Until(now).IsZero() {
-		t.Errorf("Until: %v, want zero (it runs up to now)", p.Until(now))
+	if !p.Until(now).Equal(now.Add(aheadKept)) { // a clock a little ahead is still now (#10031)
+		t.Errorf("Until: %v, want %v past now", p.Until(now), aheadKept)
 	}
 	s := Summarize(p)
 	if s.Calls != 2 || s.Period != p {

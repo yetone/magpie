@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/csv"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,60 @@ func TestUsageRollingWindow(t *testing.T) {
 	}
 	if s := b.String(); !strings.Contains(s, "last 1 day") || !strings.Contains(s, "1 call") {
 		t.Errorf("summary says neither its window nor its count:\n%s", s)
+	}
+}
+
+// A call stamped ahead of now isn't counted in today, --last 24h or
+// --days 1 (#10031, the reporter's three calls), and all keeps it.
+func TestUsagePeriodsLeaveFutureCallsOut(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	for _, c := range []struct {
+		model string
+		at    time.Time
+	}{
+		{"ten-days-ago", now.AddDate(0, 0, -10)},
+		{"current", now},
+		{"future", now.Add(48 * time.Hour)},
+	} {
+		stats.Append(stats.Record{Time: c.at, Agent: "codex", Provider: "a", Model: c.model, Input: 5, Output: 2, Status: 200})
+	}
+	for _, args := range [][]string{
+		{"usage", "--csv", "today"},
+		{"usage", "--csv", "--last", "24h"},
+		{"usage", "--csv", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if len(recs) != 2 || !slices.Contains(recs[1], "current") {
+			t.Errorf("%v: want the header and current:\n%s", args, b.String())
+		}
+	}
+	for _, args := range [][]string{
+		{"usage", "today"},
+		{"usage", "--last", "24h"},
+		{"usage", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if s := b.String(); !strings.Contains(s, "7 tokens") || !strings.Contains(s, "1 call ") {
+			t.Errorf("%v: want 7 tokens in 1 call:\n%s", args, s)
+		}
+	}
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "--csv", "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := csv.NewReader(strings.NewReader(b.String())).ReadAll(); len(recs) != 4 {
+		t.Errorf("all: %d rows, want the header and all 3 calls:\n%s", len(recs), b.String())
 	}
 }
 

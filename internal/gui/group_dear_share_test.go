@@ -95,7 +95,7 @@ func TestSavingsPriceMembersOnceAMinute(t *testing.T) {
 		t.Fatalf("%d passes over the members in a minute's reads, want 1", n)
 	}
 	// and the figures are the ones each priced on its own gives
-	if got, want := routingSavings(now, usage.Week).Groups, sumSavings(usage.Week.Since(now), dearMembers(now), nil); len(got) != 1 || got[0].ID != "g0" || got[0].groupSaving != want["g0"] {
+	if got, want := routingSavings(now, usage.Week).Groups, sumSavings(usage.Week.Since(now), usage.Week.Until(now), dearMembers(now), nil); len(got) != 1 || got[0].ID != "g0" || got[0].groupSaving != want["g0"] {
 		t.Fatalf("week: %+v, want %+v", got, want)
 	}
 	// a minute later they are priced again

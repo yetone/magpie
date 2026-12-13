@@ -130,12 +130,32 @@ func (p Period) Known() bool {
 	return p.IsRange() || p.Last() > 0
 }
 
+// aheadKept is how far past now a rolling window still counts a call: one
+// logged on another computer whose clock runs a little ahead (#10031), as
+// feedSkew allows a call's file and record to disagree.
+const aheadKept = 5 * time.Minute
+
 // Until is when the period ends, as of now: the midnight after a picked
-// range's last day, or the minute its end names, zero for a preset, which
-// runs up to now.
+// range's last day, or the minute its end names; the midnight after today
+// for today, 7 days and 30 days, as a range picked to end today would; a
+// rolling window's now, with aheadKept to spare; zero for all, which keeps
+// every call (#10031). A call stamped past it, from a clock run ahead or a
+// file brought in, is counted once its day comes, and is in all until
+// then.
+//
+// A preset's end moves only when its start does, at midnight, so what is
+// cached by a period's bounds (partKey, the summary's prefix, pageKeyOf)
+// holds all day as it did with no end.
 func (p Period) Until(now time.Time) time.Time {
 	if _, until, ok := p.bounds(now.Location()); ok {
 		return until
+	}
+	if p.Last() > 0 {
+		return now.Add(aheadKept)
+	}
+	switch p {
+	case Today, Week, Month:
+		return time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 	}
 	return time.Time{}
 }

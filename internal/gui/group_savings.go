@@ -59,7 +59,7 @@ func groupSavings(now time.Time) map[string]groupSaving {
 		savings.at = now
 		return savings.out
 	}
-	out := sumSavings(usage.Week.Since(now), dearest, nil)
+	out := sumSavings(usage.Week.Since(now), usage.Week.Until(now), dearest, nil)
 	savings.at, savings.out, savings.from = now, out, from
 	return out
 }
@@ -179,11 +179,12 @@ func dearMembers(now time.Time) map[string]dear {
 	return dearest
 }
 
-// sumSavings is groupSaving of each group in dearest for its calls since
-// then; each call it counts is given to each, if it is not nil, too: a
-// priced one with its price, cost and alone, one of no known price with
-// none (p nil).
-func sumSavings(since time.Time, dearest map[string]dear, each func(id string, r usage.Record, p *catalog.Price, cost, alone float64)) map[string]groupSaving {
+// sumSavings is groupSaving of each group in dearest for its calls from
+// since to until (none past it when until is zero; one stamped ahead of
+// the period's end is not in it, #10031); each call it counts is given to
+// each, if it is not nil, too: a priced one with its price, cost and
+// alone, one of no known price with none (p nil).
+func sumSavings(since, until time.Time, dearest map[string]dear, each func(id string, r usage.Record, p *catalog.Price, cost, alone float64)) map[string]groupSaving {
 	savedPasses.Add(1)
 	out := map[string]groupSaving{}
 	if len(dearest) == 0 {
@@ -191,6 +192,9 @@ func sumSavings(since time.Time, dearest map[string]dear, each func(id string, r
 	}
 	price := usage.Pricer()
 	usage.Visit(since, func(r usage.Record) {
+		if !until.IsZero() && !r.Time.Before(until) {
+			return
+		}
 		if r.HandedOn || r.IsRejected() || r.Input+r.Output+r.CacheRead+r.CacheWrite == 0 {
 			// a try another took over, one never sent, or one that
 			// spent nothing (cancelled, refused): no call to weigh
@@ -304,7 +308,7 @@ func savedLocked(now time.Time, p usage.Period) (routingSaving, map[string]*save
 	byGroup := map[string]map[string]*[2]float64{} // id → day → [cost, alone]
 	proofs := map[string]*savedProof{}
 	first := ""
-	per := sumSavings(since, dearest, func(id string, r usage.Record, pr *catalog.Price, cost, alone float64) {
+	per := sumSavings(since, p.Until(now), dearest, func(id string, r usage.Record, pr *catalog.Price, cost, alone float64) {
 		proofs[id] = proofs[id].add(r, pr, cost, alone)
 		if pr == nil {
 			return
