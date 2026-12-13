@@ -162,6 +162,179 @@ type liveChatToolCall struct {
 }
 
 func liveChatContent(b []byte) int {
+	if !jsonCheck(b) {
+		return 0
+	}
+	if n, ok := liveChatInPlace(b); ok {
+		return n
+	}
+	return liveChatDecoded(b)
+}
+
+// liveChatInPlace counts a Chat chunk read in place, as liveChatDecoded
+// would, when every key it reads is its field's own name, written once
+// in its object, with a value of its field's kind: a chunk as vendors
+// write it. ok is false for anything else (a key in other case or
+// escaped, one given twice, a value of another kind), which the decode
+// settles as encoding/json does. b is valid JSON. Decoded, a chunk was
+// a reflect walk and a slice an event of every Chat reply.
+func liveChatInPlace(b []byte) (n int, ok bool) {
+	ok = true
+	var seen uint8
+	eachMember(b, func(k, v []byte) bool {
+		if string(k) != `"choices"` {
+			ok = liveOtherKey(k)
+			return ok
+		}
+		if ok = seen == 0 && (v[0] == '[' || v[0] == 'n'); !ok {
+			return false
+		}
+		seen = 1
+		if v[0] == '[' {
+			eachElement(v, func(el []byte) bool {
+				ok = liveChatChoice(el, &n)
+				return ok
+			})
+		}
+		return ok
+	})
+	return n, ok
+}
+
+// liveOtherKey is whether a key no field is named by is sure to name
+// none: plain ASCII with no capital and no escape, so no field's name
+// folds to it.
+func liveOtherKey(k []byte) bool {
+	for _, c := range k[1 : len(k)-1] {
+		if c >= 0x80 || c == '\\' || 'A' <= c && c <= 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// liveChatChoice adds a choice's delta to *n, in place: null is nothing.
+func liveChatChoice(el []byte, n *int) bool {
+	switch el[0] {
+	case 'n':
+		return true
+	case '{':
+	default:
+		return false
+	}
+	ok, seen := true, false
+	eachMember(el, func(k, v []byte) bool {
+		if string(k) != `"delta"` {
+			ok = liveOtherKey(k)
+			return ok
+		}
+		if ok = !seen && (v[0] == '{' || v[0] == 'n'); !ok || v[0] == 'n' {
+			seen = true
+			return ok
+		}
+		seen = true
+		var seenDelta uint8
+		eachMember(v, func(k, v []byte) bool {
+			var bit uint8
+			switch string(k) {
+			case `"content"`:
+				bit = 1
+			case `"reasoning_content"`:
+				bit = 2
+			case `"reasoning"`:
+				bit = 4
+			case `"reasoning_text"`:
+				bit = 8
+			case `"tool_calls"`:
+				bit = 16
+			default:
+				ok = liveOtherKey(k)
+				return ok
+			}
+			if ok = seenDelta&bit == 0; !ok {
+				return false
+			}
+			seenDelta |= bit
+			switch bit {
+			case 1:
+				*n += liveContentLen(v)
+			case 16:
+				ok = liveChatToolCalls(v, n)
+			default:
+				var l int
+				if ok = jsonStringLen(v, &l); ok {
+					*n += l
+				}
+			}
+			return ok
+		})
+		return ok
+	})
+	return ok
+}
+
+// liveChatToolCalls adds the names and arguments of a delta's tool calls
+// to *n, in place.
+func liveChatToolCalls(v []byte, n *int) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '[':
+	default:
+		return false
+	}
+	ok := true
+	eachElement(v, func(el []byte) bool {
+		switch el[0] {
+		case 'n':
+			return true
+		case '{':
+		default:
+			ok = false
+			return false
+		}
+		seen := false
+		eachMember(el, func(k, v []byte) bool {
+			if string(k) != `"function"` {
+				ok = liveOtherKey(k)
+				return ok
+			}
+			if ok = !seen && (v[0] == '{' || v[0] == 'n'); !ok || v[0] == 'n' {
+				seen = true
+				return ok
+			}
+			seen = true
+			var seenFn uint8
+			eachMember(v, func(k, v []byte) bool {
+				var bit uint8
+				switch string(k) {
+				case `"name"`:
+					bit = 1
+				case `"arguments"`:
+					bit = 2
+				default:
+					ok = liveOtherKey(k)
+					return ok
+				}
+				if ok = seenFn&bit == 0; !ok {
+					return false
+				}
+				seenFn |= bit
+				var l int
+				if ok = jsonStringLen(v, &l); ok {
+					*n += l
+				}
+				return ok
+			})
+			return ok
+		})
+		return ok
+	})
+	return ok
+}
+
+// liveChatDecoded is liveChatContent by decoding the chunk whole.
+func liveChatDecoded(b []byte) int {
 	var v struct {
 		Choices []struct {
 			Delta liveChatDelta `json:"delta"`
