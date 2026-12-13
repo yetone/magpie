@@ -210,49 +210,75 @@ func saysItsEnd(p provider.Provider, proto provider.Protocol, model string) bool
 // a stream for whether it carried anything at all (void).
 type chatTail struct {
 	usage, calls, text, thought bool
-	// chunk is where see decodes each chunk: one for the stream, not
-	// one on the heap a chunk
-	chunk chatTailChunk
+	// chunk and choice are where see decodes each chunk and each of its
+	// choices: one of each for the stream, not one on the heap a chunk
+	chunk  chatTailChunk
+	choice chatTailChoice
 }
 
+// chatTailChunk is a Chat chunk as see reads it. Its choices are read one
+// at a time into chatTail.choice: decoded as a slice, each chunk's
+// choices took an array of their own, one allocation for every chunk of
+// every Chat reply.
 type chatTailChunk struct {
-	Choices []struct {
-		Delta struct {
-			Content          string            `json:"content"`
-			Refusal          string            `json:"refusal"`
-			ToolCalls        []json.RawMessage `json:"tool_calls"`
-			FunctionCall     json.RawMessage   `json:"function_call"`
-			ReasoningContent json.RawMessage   `json:"reasoning_content"`
-			Reasoning        json.RawMessage   `json:"reasoning"`
-			ReasoningText    json.RawMessage   `json:"reasoning_text"`
-			ReasoningDetails []json.RawMessage `json:"reasoning_details"`
-		} `json:"delta"`
-		Message struct {
-			Content   string            `json:"content"`
-			ToolCalls []json.RawMessage `json:"tool_calls"`
-		} `json:"message"`
-	} `json:"choices"`
-	Usage *cUsage `json:"usage"`
+	Choices json.RawMessage `json:"choices"`
+	Usage   *cUsage         `json:"usage"`
+}
+
+type chatTailChoice struct {
+	Delta struct {
+		Content          string            `json:"content"`
+		Refusal          string            `json:"refusal"`
+		ToolCalls        []json.RawMessage `json:"tool_calls"`
+		FunctionCall     json.RawMessage   `json:"function_call"`
+		ReasoningContent json.RawMessage   `json:"reasoning_content"`
+		Reasoning        json.RawMessage   `json:"reasoning"`
+		ReasoningText    json.RawMessage   `json:"reasoning_text"`
+		ReasoningDetails []json.RawMessage `json:"reasoning_details"`
+	} `json:"delta"`
+	Message struct {
+		Content   string            `json:"content"`
+		ToolCalls []json.RawMessage `json:"tool_calls"`
+	} `json:"message"`
 }
 
 func (t *chatTail) see(data []byte) {
-	v := &t.chunk
+	v, c := &t.chunk, &t.choice
 	*v = chatTailChunk{}
 	// every chunk of every Chat reply is read here, and only whether each
 	// value is there is kept: its text is not copied (decodeJSONFacts)
 	// and nothing of it is kept past the chunk: its values are views of
 	// the stream's buffer
-	defer func() { *v = chatTailChunk{} }()
+	defer func() { *v, *c = chatTailChunk{}, chatTailChoice{} }()
 	if decodeJSONFacts(data, v) != nil {
 		return // [DONE], or nothing to read
 	}
-	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)
-	for _, c := range v.Choices {
-		d := c.Delta
-		t.calls = t.calls || len(d.ToolCalls) > 0 || rawSays(d.FunctionCall) || len(c.Message.ToolCalls) > 0
-		t.text = t.text || d.Content != "" || d.Refusal != "" || c.Message.Content != ""
-		t.thought = t.thought || rawSays(d.ReasoningContent) || rawSays(d.Reasoning) || rawSays(d.ReasoningText) || len(d.ReasoningDetails) > 0
+	// a chunk whose choices aren't a list, or one of whose choices isn't
+	// one, tells nothing, as when the chunk was decoded whole
+	calls, text, thought := t.calls, t.text, t.thought
+	if ch := v.Choices; len(ch) > 0 && string(ch) != "null" {
+		if ch[0] != '[' {
+			return
+		}
+		ok := true
+		eachElement(ch, func(el []byte) bool {
+			*c = chatTailChoice{}
+			if decodePart(el, c, shareText) != nil {
+				ok = false
+				return false
+			}
+			d := &c.Delta
+			calls = calls || len(d.ToolCalls) > 0 || rawSays(d.FunctionCall) || len(c.Message.ToolCalls) > 0
+			text = text || d.Content != "" || d.Refusal != "" || c.Message.Content != ""
+			thought = thought || rawSays(d.ReasoningContent) || rawSays(d.Reasoning) || rawSays(d.ReasoningText) || len(d.ReasoningDetails) > 0
+			return true
+		})
+		if !ok {
+			return
+		}
 	}
+	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)
+	t.calls, t.text, t.thought = calls, text, thought
 }
 
 // rawSays tells whether a JSON value carries something: not left out,
