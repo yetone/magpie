@@ -585,6 +585,18 @@ forwarded or translated; `TestEffortRequiredRefusalAskedAgainAtLow`), or
 turns none or minimal away in `alwaysThinks`' words, which name no levels
 (`needsReasoning`: Kimi Code's K3.1 Pro on Chat, #3739,
 `TestKimiChatThinkingOffRefused`), then at the model's lowest from the start.
+A Chat request that named its level in `reasoning.effort` (OpenRouter's
+shape) or `output_config.effort` alone, turned away so by an upstream that
+reads `reasoning_effort` only, is asked again with `reasoning_effort` at
+the client's own level, fitted to the model's, not at low (IcyLiqu1d on X,
+with Amp: high went out as low; `TestChatReasoningEffortObjectWinsOverLow`).
+`bodyEffort` reads a Chat body's level where `chatEffort` does
+(`reasoning_effort`, else `reasoning.effort`, else `output_config.effort`),
+so the request log, fitting and deciders read that level as asked, and
+`withChatEffort` writes a changed level in the place it was read from,
+never a second one beside it (`TestChatReasoningEffortObjectReadAndFitted`,
+`TestChatEffortWrittenWhereAsked`). A Chat `thinking` budget is read by
+`chatEffort` for a translated request, not by `bodyEffort`.
 A held stream gets the same retry when an error event inside its HTTP 200
 refuses none or minimal and names the levels taken, before anything
 reaches the client (#4311, `streamEffortRefused`). The error has to name
