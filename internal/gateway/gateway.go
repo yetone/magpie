@@ -5865,7 +5865,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 						return true, time.Time{}
 					}
 				}
-				release, inLane, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), c.p.QueueLimit, time.Duration(c.p.QueueWait)*time.Second, move)
+				queue := c.p.QueueLimit
+				if c.p.NoQueue {
+					// none waits (hxy920830 on X): turned away at once, to
+					// the next key, account or member, else a 429
+					queue = -1
+				}
+				release, inLane, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), queue, time.Duration(c.p.QueueWait)*time.Second, move)
 			}
 			if err == nil {
 				// the reply's reading has the turns come back by now

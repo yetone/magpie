@@ -8,7 +8,10 @@
 // select): the provider's, no limit, a number, or Other… typed in place,
 // each posted to provider/accountconcurrency. The editor has the queue's
 // length and wait under Concurrency, saved with it and refused when not a
-// whole number in range. A click moves nothing. In English and Chinese.
+// whole number in range. No queue, ticked beside Queue size, has none
+// wait (hxy920830 on X): the length and wait are greyed, the hint says
+// where a request goes instead, and Save sends noQueue; a provider saved
+// so opens with it ticked. A click moves nothing. In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -37,8 +40,8 @@ const codex = () => ({
   proxy: "", maxConcurrency: null, accountConcurrency: { "spare@example.com": 4 },
 });
 
-function serve(lang, posts, lanes) {
-  const relay = fresh();
+function serve(lang, posts, lanes, extra) {
+  const relay = { ...fresh(), ...extra };
   const providers = { providers: [relay, codex()], presets: [], excluded: [], gateway: { running: true, window: true, lanes: lanes.now } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -75,18 +78,20 @@ const words = {
     busy: "1/1 running · 2 queued", running: "3 running", one: "1 at once", two: "2 at once", three: "3 at once", four: "4 at once", five: "5 at once", seven: "7 at once", none: "No limit at once",
     menu: "Requests at once", def: "Provider's", other: "Other…", save: "Save", cancel: "Cancel", close: "Close", queue: "Queue size", wait: "Queue wait",
     badQueue: "Queue size: a whole number from 0 to 10000",
+    noQueue: "No queue", noQueueHint: "Past the limit a request goes to the next key, account or member at once, and with none free it is turned away",
   },
   zh: {
     busy: "1/1 运行中 · 2 排队", running: "3 运行中", one: "并发 1", two: "并发 2", three: "并发 3", four: "并发 4", five: "并发 5", seven: "并发 7", none: "并发不限",
     menu: "同时请求数", def: "沿用提供商", other: "其他…", save: "保存", cancel: "取消", close: "关闭", queue: "排队上限", wait: "排队等待",
     badQueue: "排队上限：0 到 10000 的整数",
+    noQueue: "不排队", noQueueHint: "超过同时请求数时，请求立刻交给下一个 Key、账号或成员；都没有空位时立刻拒绝",
   },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     const w = words[lang];
-    const open = async (t, name, lanes) => {
+    const open = async (t, name, lanes, extra) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(async () => {
         if (process.env.ARTIFACT_DIR) {
@@ -101,7 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const posts = [];
-      await page.route("**/*", serve(lang, posts, lanes));
+      await page.route("**/*", serve(lang, posts, lanes, extra));
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: name }).first().click();
       await page.locator(".editor .accts .acc .alane").first().waitFor({ state: "attached" });
@@ -337,6 +342,58 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "Requests at once", "Provider's", "Any number at once", "A number of your own, up to 1000",
       ].flatMap((k) => ["zh", "ja", "de"].filter((l) => !I18N[l][k]).map((l) => `${l}: ${k}`)));
       assert.deepEqual(missing, [], "every string has its Chinese, Japanese and German");
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: No queue beside Queue size greys the queue, says where a request goes instead, and is saved`, async (t) => {
+      const lanes = { now: {}, reads: 0 };
+      const { page, errors, posts } = await open(t, "Relay", lanes);
+      const ql = page.locator(".editor input.queue-limit"), qw = page.locator(".editor input.queue-wait");
+      const nq = page.locator(".editor label.no-queue input");
+      const hint = page.locator(".editor .queue-row").locator("xpath=..").locator(".hint.expl");
+      assert.equal(await page.locator(".editor label.no-queue").textContent(), w.noQueue);
+      assert.equal(await nq.isChecked(), false);
+      assert.equal(await ql.isDisabled(), false);
+      // beside the length, on its line, and the length as narrow as before
+      const [a, b] = await Promise.all([ql, page.locator(".editor label.no-queue")].map((l) => l.evaluate((e) => e.getBoundingClientRect().toJSON())));
+      assert(b.left >= a.right && Math.abs((b.top + b.bottom) / 2 - (a.top + a.bottom) / 2) <= 3, `No queue at ${JSON.stringify(b)}, the length at ${JSON.stringify(a)}`);
+      assert.equal(await ql.evaluate((e) => e.getBoundingClientRect().width), await page.locator(".editor input.concurrency").evaluate((e) => e.getBoundingClientRect().width));
+      // in sight first, as Playwright's click would bring it: the tick
+      // itself moves nothing after that
+      await page.locator(".editor label.no-queue").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(100);
+      const before = await scrolled(page);
+      await page.locator(".editor label.no-queue").click();
+      await page.waitForTimeout(100);
+      assert.equal(await nq.isChecked(), true);
+      assert.equal(await ql.isDisabled(), true);
+      assert.equal(await qw.isDisabled(), true);
+      assert.equal(await hint.textContent(), w.noQueueHint);
+      assert.equal(await scrolled(page), before, "the tick scrolled");
+      const n = posts.length;
+      await page.locator(".editor .bar").getByRole("button", { name: w.save, exact: true }).click();
+      const p = await posted(posts, n);
+      assert.equal(p.action, "save");
+      assert.equal(p.body.noQueue, true);
+      assert.equal(p.body.queueLimit, 3, "the queue's length is kept for when it is turned off");
+      assert.equal(p.body.queueWait, 30);
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: a provider saved with No queue opens with it ticked, and unticked it saves off`, async (t) => {
+      const lanes = { now: {}, reads: 0 };
+      const { page, errors, posts } = await open(t, "Relay", lanes, { noQueue: true });
+      const nq = page.locator(".editor label.no-queue input");
+      assert.equal(await nq.isChecked(), true);
+      assert.equal(await page.locator(".editor input.queue-limit").isDisabled(), true);
+      await page.locator(".editor label.no-queue").click();
+      assert.equal(await page.locator(".editor input.queue-limit").isDisabled(), false);
+      const n = posts.length;
+      await page.locator(".editor .bar").getByRole("button", { name: w.save, exact: true }).click();
+      const p = await posted(posts, n);
+      assert.equal(p.body.noQueue, false);
+      const missing = await page.evaluate((ks) => ks.flatMap((k) => ["zh", "zh-TW", "ja", "de"].filter((l) => !I18N[l][k]).map((l) => `${l}: ${k}`)), ["No queue", words.en.noQueueHint]);
+      assert.deepEqual(missing, [], "every language has them");
       assert.deepEqual(errors, []);
     });
   }

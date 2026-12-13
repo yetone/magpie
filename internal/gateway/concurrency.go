@@ -190,7 +190,9 @@ type lane struct {
 // group or an agent. A provider's QueueLimit bounds how many wait for each
 // of its lanes: one more is turned away at once (errQueueFull), and one
 // that waited QueueWait seconds is turned away (errQueueWait) and leaves
-// the queue. Turned away, a try is passed on as a failure that rests
+// the queue. One set to queue none (NoQueue, hxy920830 on X) turns away
+// at once a request that finds every slot taken. Turned away, a try is
+// passed on as a failure that rests
 // nobody: to the next key, account or member, else told to the agent as a
 // 429 in its API's own shape, with Retry-After.
 //
@@ -238,7 +240,8 @@ func (l *lanes) acquire(ctx context.Context, who string, limit int) (release fun
 	return release, err == nil
 }
 
-// take is acquire with at most queue waiting (0: no bound) for at most
+// take is acquire with at most queue waiting (0: no bound, below 0: none,
+// the provider's NoQueue) for at most
 // wait (0: as long as it takes): errQueueFull, errQueueWait, or ctx's
 // error when it ended first, with no slot taken. waited is how long it
 // stood in the queue: 0 when a slot was free at once or there is no
@@ -274,7 +277,8 @@ func (l *lanes) take(ctx context.Context, who string, limit, queue int, wait tim
 		l.mu.Unlock()
 		return l.releaser(who, ln), 0, nil
 	}
-	if queue > 0 && len(ln.queue) >= queue {
+	if queue < 0 || queue > 0 && len(ln.queue) >= queue {
+		// at its bound, or it queues none (NoQueue): turned away at once
 		l.mu.Unlock()
 		return nil, 0, errQueueFull
 	}
@@ -528,6 +532,9 @@ func laneMessage(c candidate, err error, queued int64) string {
 		return fmt.Sprintf("%s: %s; try again then", c.label(), e.Error())
 	}
 	lim := c.p.LaneLimit()
+	if errors.Is(err, errQueueFull) && c.p.NoQueue {
+		return fmt.Sprintf("%s: %d requests at once is its limit, all in use, and it is set to queue none; try again shortly", c.label(), lim)
+	}
 	if errors.Is(err, errQueueFull) {
 		return fmt.Sprintf("%s: %d requests at once is its limit, and its queue is full (%d waiting); try again shortly", c.label(), lim, c.p.QueueLimit)
 	}

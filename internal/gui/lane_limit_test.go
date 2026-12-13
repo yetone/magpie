@@ -101,6 +101,31 @@ func TestLaneLimitRoutes(t *testing.T) {
 	if got = find(); got.QueueLimit != 0 || got.QueueWait != 0 {
 		t.Fatalf("null left %d %d", got.QueueLimit, got.QueueWait)
 	}
+	// No queue (hxy920830 on X): saved, kept by a form without it, shown,
+	// and turned off again
+	if w := post("save", `{"id":"lane-test","name":"Lane","chat":"https://example.invalid/v1","queueLimit":3,"noQueue":true}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got = find(); !got.NoQueue || got.QueueLimit != 3 {
+		t.Fatalf("noQueue %v queue %d, want it on and the length kept", got.NoQueue, got.QueueLimit)
+	}
+	if w := post("save", `{"id":"lane-test","name":"Lane","chat":"https://example.invalid/v1"}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if !find().NoQueue {
+		t.Fatal("an older form turned No queue off")
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/providers", nil))
+	if !strings.Contains(w.Body.String(), `"id":"lane-test"`) || !strings.Contains(w.Body.String(), `"noQueue":true`) {
+		t.Fatalf("/api/providers doesn't say noQueue: %.300s", w.Body)
+	}
+	if w := post("save", `{"id":"lane-test","name":"Lane","chat":"https://example.invalid/v1","noQueue":false}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if find().NoQueue {
+		t.Fatal("noQueue false left it on")
+	}
 	// back to the provider's
 	if w := post("accountconcurrency", `{"id":"lane-test","account":"`+id+`","limit":null}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)

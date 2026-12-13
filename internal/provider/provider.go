@@ -283,6 +283,11 @@ type Provider struct {
 	// it is turned away as having waited too long (#892). 0 waits as long
 	// as it takes.
 	QueueWait int `json:"queueWait,omitempty"`
+	// NoQueue turns away at once a request that finds every slot of its
+	// key or account taken, instead of having it wait (hxy920830 on X):
+	// it goes to the next key, account or member, else the agent gets a
+	// 429. QueueLimit and QueueWait are kept for when it is turned off.
+	NoQueue bool `json:"noQueue,omitempty"`
 	// MaxRPM is how many requests a minute each of its keys or accounts
 	// sends the vendor, over a rolling 60 seconds (coeo91 on Discord:
 	// OpenRouter's free models take 20 a minute, which a limit at once
@@ -1486,7 +1491,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.AgentAccounts = pk.AgentAccounts // the account each agent uses
 	a.MaxConcurrency, a.PinUpstream = pk.MaxConcurrency, pk.PinUpstream
 	a.MaxAccounts = pk.MaxAccounts
-	a.AccountConcurrency, a.QueueLimit, a.QueueWait = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait
+	a.AccountConcurrency, a.QueueLimit, a.QueueWait, a.NoQueue = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait, pk.NoQueue
 	a.AccountWeights = pk.AccountWeights
 	a.MaxRPM = pk.MaxRPM
 	a.MaxSessions = pk.MaxSessions
