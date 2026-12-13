@@ -48,7 +48,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/*", serve(posts));
     await page.goto("http://magpie.test/?view=providers");
-    await page.locator(".row.provider").click();
+    await page.locator(".row.provider[data-id]").click();
     await page.getByRole("button", { name: "Model settings" }).click();
     await sheetIn(page);
     const list = page.locator(".mnames:not([hidden])");

@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     test(`${engine} ${lang}: a model failure scrolls over an editor whose other background stays inert`, async (t) => {
       const { page, errors } = await open(t, lang, "dark", 390, "model-scroll", false, capped);
-      await page.locator(".row.provider").first().click();
+      await page.locator(".row.provider[data-id]").first().click();
       await page.locator(".editor .mchips .mchip").first().waitFor();
       const name = await page.evaluate(() => t("Test models"));
       await page.locator(".editor .mfoot").getByRole("button", { name, exact: true }).click();

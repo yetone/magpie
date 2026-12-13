@@ -70,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, posts));
         await page.goto("http://magpie.test/?view=providers");
         const tr = (k, v = {}) => page.evaluate(([k, v]) => t(k, v), [k, v]);
-        await page.locator(".row.provider").click();
+        await page.locator(".row.provider[data-id]").click();
 
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
         await sheetIn(page);

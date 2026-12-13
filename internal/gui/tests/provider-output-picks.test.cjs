@@ -56,7 +56,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", serve(lang, posts));
       await page.goto("http://magpie.test/?view=providers");
       const zh = lang === "zh";
-      await page.locator(".row.provider").click();
+      await page.locator(".row.provider[data-id]").click();
       await unfold(page);
       const box = page.locator("input.outputs");
       await box.waitFor();
