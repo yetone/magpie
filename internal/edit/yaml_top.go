@@ -8,25 +8,49 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // GetYAMLTop reads a top-level scalar key from a YAML file. Quoted keys and
 // string values are decoded; malformed files return ("", false).
 func GetYAMLTop(path, key string) (string, bool) {
-	raw, err := readHeld(path)
+	top, err := filememo.Read("yaml top", path, parseYAMLTopScalars)
 	if err != nil {
 		return "", false
 	}
-	root, _, err := parseYAMLTop(raw)
+	v, ok := top[key]
+	return v, ok
+}
+
+// parseYAMLTopScalars is what GetYAMLTop reads of a file: its top-level
+// keys whose values are scalars, each the first entry of its key; none
+// for a file that isn't a valid YAML mapping. It is made once each time
+// the file changes and shared by every look: Goose's model is three
+// looks on each window poll, and each parsed the whole config again
+// (42 MB of a live magpie's allocations in 35 minutes).
+func parseYAMLTopScalars(b []byte) (map[string]string, error) {
+	root, _, err := parseYAMLTop(TrimBOM(b))
 	if err != nil || root == nil {
-		return "", false
+		return nil, nil
 	}
-	n := lookupYAML(root, []string{key})
-	if n == nil || n.Kind != yaml.ScalarNode {
-		return "", false
+	top := make(map[string]string, len(root.Content)/2)
+	var seen map[string]bool
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		k, v := root.Content[i].Value, root.Content[i+1]
+		if _, ok := top[k]; ok || seen[k] {
+			continue
+		}
+		if v.Kind != yaml.ScalarNode {
+			if seen == nil {
+				seen = map[string]bool{}
+			}
+			seen[k] = true
+			continue
+		}
+		top[k] = v.Value
 	}
-	return n.Value, true
+	return top, nil
 }
 
 // SetYAMLTop sets top-level scalar keys without reformatting other entries.
