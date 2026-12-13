@@ -304,6 +304,10 @@ func claudeDesktop(home string) *Agent {
 							errs = append(errs, err)
 						}
 					}
+					// and the extensions installed since
+					if err := desktopCarryExtensions(p); err != nil {
+						errs = append(errs, err)
+					}
 				}
 			}
 			return joinErrs(errs)
@@ -750,7 +754,7 @@ const (
 	desktopMCPData = "claude-desktop.mcp-seen-data"
 )
 
-var desktopStashKeys = []string{desktopStashed, desktopMode, desktopMode3p, desktopApplied, desktopMade, desktopProfile, desktopLocale, desktopImport, desktopSearch, desktopLong, desktopNoUpd, desktopSSH, desktopMCP, desktopMCPSeen, desktopMCPData, desktopModelsMark, desktopDiscoveryMark}
+var desktopStashKeys = []string{desktopStashed, desktopMode, desktopMode3p, desktopApplied, desktopMade, desktopProfile, desktopLocale, desktopImport, desktopSearch, desktopLong, desktopNoUpd, desktopSSH, desktopMCP, desktopMCPSeen, desktopMCPData, desktopExt, desktopExtSeed, desktopModelsMark, desktopDiscoveryMark}
 
 // desktopAdoptStash moves the stash a packaged Desktop's folders got
 // before they had keys of their own (when magpie wrote only one set) onto
@@ -891,6 +895,9 @@ func desktopOn(p desktopPaths) error {
 
 	desktopCarryLocale(p)
 	if err := desktopCarryMCP(p); err != nil {
+		return err
+	}
+	if err := desktopCarryExtensions(p); err != nil {
 		return err
 	}
 	// a pick for a tier: the list its behavesAs goes in
@@ -1268,6 +1275,7 @@ func desktopOff(p desktopPaths) error {
 	if err := desktopUncarryMCP(p); err != nil {
 		return err
 	}
+	desktopUncarryExtensions(p)
 
 	// Claude-3p's config.json magpie made only to carry the language:
 	// gone again when it still holds nothing but that language
