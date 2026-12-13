@@ -136,12 +136,9 @@ func planVideomaker(p provider.Provider, model string) bool {
 // OfferedDrawers are of its image models: the video models a list offers to
 // pick from and Automatic picks among. A request that names a hidden one
 // still makes its video (bareVideomaker and videosCreate read Videomakers).
+// One disabled in Settings › Models is left out too (offeredOf).
 func OfferedVideomakers(p provider.Provider) []catalog.Model {
-	ms := Videomakers(p)
-	if len(p.HiddenVideomakers) == 0 {
-		return ms
-	}
-	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return p.VideomakerHidden(m.ID) })
+	return offeredOf(p, Videomakers(p), p.VideomakerHidden)
 }
 
 // customVideomakers are the video models of a provider set up with a base

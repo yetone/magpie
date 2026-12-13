@@ -4661,7 +4661,8 @@ project. Settings › Models shows the address (`#imageMcpRow`, below
 Discord), in [`image_mcp_models.go`](../../internal/gateway/image_mcp_models.go).
 `mediaModels` lists what may be asked, as provider/model: Settings' default
 first (`Drawer`, `videomaker`), then each provider's `OfferedDrawers` (a
-model the user unticked is left out) or `OfferedVideomakers` (likewise),
+model the user unticked or disabled is left out) or `OfferedVideomakers`
+(likewise),
 from providers that
 are on and not decide-only. `mediaModelsFor` keeps only those the calling
 key may use (`refAllowed`: `allows`, or `groupAllowed` for a group ref). The
@@ -4835,7 +4836,12 @@ chips and the row are `mediaChips` in modelorder.js, which the editor
 waits for (`advMod`), out of app.js's core budget;
 `media-select-all.test.cjs`.
 
-`gateway.OfferedDrawers` is `Drawers` less the hidden ones. It is what
+`gateway.OfferedDrawers` is `Drawers` less the hidden ones, and less one
+disabled in Settings › Models (`modelOff`, through `offeredOf`), which the
+image routes refuse (#1867): it was still listed by `/v1/models?kind=image`
+and taken by Automatic and the Image MCP, as an embedding model disabled
+is not (`apiListed`); `OfferedVideomakers` likewise
+(`TestDisabledMediaModelsLeaveTheLists`). It is what
 lists image models to pick from or picks among: `AutoDrawer`,
 `drawerObjects` (another magpie's `X-Magpie-Drawers` list) and Aside's
 image options. Settings › Models › Images (`settingsState`) leaves them out too,

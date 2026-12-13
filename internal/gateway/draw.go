@@ -488,13 +488,24 @@ func drawersOf(p provider.Provider) []catalog.Model {
 // (provider.HiddenDrawers, 321sssrt on X): the image models a list offers
 // to pick from and Automatic picks among. A request that names a hidden
 // one still draws with it (resolveDrawing reads Drawers), as does a
-// Settings › Models › Images pick of one made before it was hidden.
+// Settings › Models › Images pick of one made before it was hidden. One
+// disabled in Settings › Models is left out too: the image routes refuse
+// it (#1867), as apiListed leaves out a disabled embedding model.
 func OfferedDrawers(p provider.Provider) []catalog.Model {
-	ms := Drawers(p)
-	if len(p.HiddenDrawers) == 0 {
+	return offeredOf(p, Drawers(p), p.DrawerHidden)
+}
+
+// offeredOf are ms less those hidden says the user unticked and those
+// disabled in magpie (modelOff), a copy only when one goes.
+func offeredOf(p provider.Provider, ms []catalog.Model, hidden func(string) bool) []catalog.Model {
+	gone := func(m catalog.Model) bool {
+		_, off := modelOff(p, m.ID, p.ID+"/"+m.ID)
+		return off || hidden(m.ID)
+	}
+	if !slices.ContainsFunc(ms, gone) {
 		return ms
 	}
-	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return p.DrawerHidden(m.ID) })
+	return slices.DeleteFunc(slices.Clone(ms), gone)
 }
 
 // DrawerHidden is whether ref (provider/model), a model Settings › Models › Images
