@@ -153,12 +153,12 @@ func hadReading(provider, user string) bool {
 }
 
 // readDeferred is whether err says no read was made this time (allowances
-// read only when asked, a Claude account's /usage not run) rather than a
-// read that failed. A read held back by holdUnasked fails inside the
-// vendor's HTTP call, so its error carries errNotAsked wrapped: "Get
-// \"https://…\": not read yet: …".
+// read only when asked, agy-cli's and agy-tui's alike, a Claude account's
+// /usage not run) rather than a read that failed. A read held back by
+// holdUnasked fails inside the vendor's HTTP call, so its error carries
+// errNotAsked wrapped: "Get \"https://…\": not read yet: …".
 func readDeferred(err string) bool {
-	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked} {
+	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked, errAgyTUINotAsked} {
 		if strings.Contains(err, e.Error()) {
 			return true
 		}
