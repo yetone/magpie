@@ -11,6 +11,8 @@ function load(data) {
   let visible = true, timer = null, timerDelay = 0;
   const context = vm.createContext({
     groups: data, locale: "en", shown: () => visible, gShown: () => false,
+    // the found groups' fold head is made as the page is (0bf45b2a2b)
+    el: () => ({ append() {} }),
     setTimeout: (fn, ms) => { timer = fn; timerDelay = ms; return 1; }, clearTimeout: () => { timer = null; },
     t: (s, vars) => Object.entries(vars || {}).reduce((s, [k, v]) => s.replaceAll("{" + k + "}", v), context.locale === "zh" && s === "routing group" ? "路由组" : s),
   });
