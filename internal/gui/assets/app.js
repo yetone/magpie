@@ -9366,7 +9366,9 @@ function keepPin() {
 function openModal(content, quiet) {
   const m = $("#modal"), d = m.firstElementChild;
   const fresh = m.hidden || m.classList.contains("out");
-  const top = m.hidden ? 0 : d.querySelector(".ebody")?.scrollTop || 0;
+  const prevBody = fresh ? null : d.querySelector(".ebody");
+  const top = prevBody?.scrollTop || 0;
+  const wasHolds = !!prevBody?.classList.contains("holds");
   // Model settings scrolls inside the body: keep its place.
   const names = !fresh && d.querySelector(".mnames:not([hidden])");
   const namesAt = names && { provider: names.dataset.provider, top: names.scrollTop };
@@ -9413,7 +9415,7 @@ function openModal(content, quiet) {
   if (modalPin.el && modalPin.el === active) modalPin.el = focus && said(focus) === me && focus === document.activeElement && typedField(focus) ? focus : null;
   modalHold.copy = copy;
   const body = content.querySelector(":scope > .ebody");
-  if (body) body.scrollTop = top; // a re-render keeps the place
+  if (body) { body.scrollTop = top; if (wasHolds && body.scrollHeight > body.clientHeight + 1) body.classList.add("holds"); } // a re-render keeps the place
   const nextNames = content.querySelector(".mnames:not([hidden])");
   if (namesAt && nextNames?.dataset.provider === namesAt.provider) nextNames.scrollTop = namesAt.top;
   if (fresh) {
@@ -10131,10 +10133,12 @@ function drawEditor(p, presetID) {
   const key = input(draft.key || "", p?.key.set ? t("{masked} · paste a new key to replace it", { masked: p.key.masked }) : copied?.key.set ? t("{masked} · {name}'s key, or paste another", { masked: copied.key.masked, name: copied.name }) : t(pr?.keyHint || (pr?.noKey || p?.key.optional ? "optional for local servers" : "paste an API key")), "password");
   // many keys pasted at once (361 on Discord): the first is the key, the others its accounts
   const keyCount = el("span", "hint key-count");
+  let keyNote = null;
   const countKeys = () => {
     const n = splitKeys(key.value).length;
     keyCount.textContent = n > 1 ? t("{n} keys", { n }) : "";
     keyCount.title = n > 1 ? t("The first is tried first; the other {n} are added to its accounts", { n: n - 1 }) : "";
+    if (keyNote) keyNote.style.display = n > 1 ? "none" : "";
   };
   key.oninput = () => { draft.key = key.value; countKeys(); };
   // a pasted curl command fills the form (@mark_li21 on X)
@@ -10234,7 +10238,20 @@ function drawEditor(p, presetID) {
   // a project's fields stay with two keys or more: they aren't a key's
   if (vertex) ed.append(...vertexFields());
   // keys are replaced in Accounts; the box is for no key yet (Kylin_Cloud on X)
-  else if (!p?.keyList?.length) ed.append(...field(t("API key"), keyWrap, isNew ? t("Kept in ~/.config/magpie/providers.json, readable by you alone. Nothing is read from your shell.") : ""));
+  // with an optional note for the first key (marovole on X)
+  else if (!p?.keyList?.length) {
+    let keyBox = keyWrap;
+    if (!p?.account && !pr?.noKey && !p?.key?.optional) {
+      keyNote = input(draft.keyName || "", t("Name (optional), e.g. Team"));
+      keyNote.className = "key-note-field";
+      keyNote.oninput = () => { draft.keyName = keyNote.value; };
+      keyNote.onkeydown = key.onkeydown;
+      countKeys();
+      keyBox = el("div", "stack");
+      keyBox.append(keyWrap, keyNote);
+    }
+    ed.append(...field(t("API key"), keyBox, isNew ? t("Kept in ~/.config/magpie/providers.json, readable by you alone. Nothing is read from your shell.") : ""));
+  }
 
   // blank, the preset's (treeman_26897)
   if (remoteNew) {
@@ -10737,6 +10754,7 @@ function drawEditor(p, presetID) {
     if (waiting) return waiting.then((ok) => ok && save());
     // new: an Add never replaces a provider that has the id already
     const body = { id: p ? slug(draft.id) || p.id : draft.id, from: p?.id, name: draft.name, preset: draft.preset, key: draft.key || "", chat: draft.chat, responses: draft.responses, anthropic: draft.anthropic, gemini: (draft.gemini || "").trim(), catalog: draft.catalog, models: p ? chosenIds() : draft.extra, headers: headersOf(draft.headers), new: isNew };
+    if (keyNote && draft.keyName?.trim() && splitKeys(draft.key || "").length < 2) body.keyName = draft.keyName.trim();
     if (isNew && draft.copyOf) body.copyOf = draft.copyOf;
     const xb = extraBodyOf(draft.extraBody);
     if (xb.error) { shown(ed.querySelector(".extra-body textarea"))?.focus(NO_SCROLL); return editorError(t("Extra body: {why}", { why: xb.error }), "warn"); }
@@ -15033,12 +15051,23 @@ function renderKeyAccounts(p) {
     const offFor = (e, at) => (e.stopPropagation(), import("./offfor.js").then(() => keyOffForMenu(e, at, p, k), () => {}));
     dot.onclick = (e) => k.on ? offFor(e, dot) : accountAction("keys/on", { id: p.id, ref: k.id });
     // a named key's name is the user's own (own-name), not an account
-    // to hide; an unnamed one shows its value, hidden as a key
+    // to hide; an unnamed one shows its value, hidden as a key, with an
+    // explicit Add note button beside it so renaming isn't hidden (marovole on X)
     const name = el("button", "n rename" + (k.name ? " own-name" : " mono"), keyShown(k));
     name.title = t("Rename");
-    name.onclick = () => renameIn(name, k.name || "", t("Name, e.g. Personal or Team"), (n) => accountAction("keys/rename", { id: p.id, ref: k.id, name: n }));
+    const doRename = () => {
+      row.querySelector(".key-note")?.remove();
+      renameIn(name, k.name || "", t("Name, e.g. Personal or Team"), (n) => accountAction("keys/rename", { id: p.id, ref: k.id, name: n }));
+    };
+    name.onclick = doRename;
     row.append(dot, name);
     if (k.name) row.append(el("span", "plan mono", k.masked));
+    else {
+      const note = el("button", "key-note", t("Add note"));
+      note.title = t("Rename");
+      note.onclick = (e) => { e.stopPropagation(); doRename(); };
+      row.append(note);
+    }
     // a key rotated at the vendor (#1869): its new value pasted in place
     const edit = el("button", "key-edit");
     edit.title = t("Paste a new value for this key; its name, place and settings stay");
