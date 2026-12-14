@@ -3705,6 +3705,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		asked = m
 		move(m, why)
 	}
+	// Codex's compaction on the model set for it, whichever route it came
+	// by: the summary codexCompact asks for, and the one Codex asks itself
+	// under a provider of its own on /v1 (Mahiro on Discord)
+	if m := s.codexCompactServed(r, agent, call.Kind, asked, body); m != "" {
+		asked = m
+		move(m, movedCodexCompact)
+	}
 	// the Codex app's prompt suggestions on the model set for them, not
 	// the one its server names, which falls back to the provider's
 	// default ("auto") on magpie; one the ChatGPT backend's route already

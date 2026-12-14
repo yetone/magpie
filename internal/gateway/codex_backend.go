@@ -236,10 +236,8 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 			// compaction, and its sealed item goes back as it came (#1099)
 			body, compact := codexInputAs(body, true, native)
 			if compact {
-				// a compaction magpie makes goes on the model set for it
-				if to := codexCompactTo(r, model, native, s.nativeCompactionFor); to != "" {
-					body = withModel(body, to)
-				}
+				// on the model set for it, as serve puts each summary
+				// ask of a compaction (codexCompactServed)
 				s.codexCompact(w, r, body)
 				return
 			}
