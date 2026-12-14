@@ -49,7 +49,7 @@ func addFolder(s *skillscan.Scanner, root, prefix string, left, files *int) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if skipInSkill(name) || installedDirs[name] {
+			if SkipInSkill(name) || installedDirs[name] {
 				return filepath.SkipDir
 			}
 			return nil
@@ -57,7 +57,7 @@ func addFolder(s *skillscan.Scanner, root, prefix string, left, files *int) {
 		if *files+len(list) >= scanFilesMax {
 			return filepath.SkipAll
 		}
-		if !d.Type().IsRegular() || skipInSkill(name) || fromInstall(name, false, true) {
+		if !d.Type().IsRegular() || SkipInSkill(name) || fromInstall(name, false, true) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
@@ -123,7 +123,7 @@ func folderStamp(root string) string {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && p != root && (skipInSkill(d.Name()) || installedDirs[d.Name()]) {
+		if d.IsDir() && p != root && (SkipInSkill(d.Name()) || installedDirs[d.Name()]) {
 			return filepath.SkipDir
 		}
 		if n++; n > scanFilesMax*2 {
