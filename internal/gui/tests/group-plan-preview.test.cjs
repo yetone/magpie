@@ -7,12 +7,15 @@
 // usage — and those that can't take a request after them, saying why.
 // Picking another routing asks again, once; one the request decides says
 // so instead of an order. At 420px and 1024px, in every language,
-// Chromium and WebKit.
+// Chromium and WebKit. At 420px the routing's segments sit below the
+// window: the reader wheels them into sight (reach), since the page puts
+// back a scroll that isn't theirs (#10109).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
@@ -105,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a routing picked, held mid-window: the editor's Save bar sits over its foot
         const pick = async (v) => {
           const b = ed.locator(".segs", { has: page.locator('.opt[data-seg="fit"]') }).locator(`.opt[data-seg="${v}"]`);
-          await b.evaluate((x) => x.scrollIntoView({ block: "center" }));
+          await reach(page, b);
           await b.click();
         };
         const rows = box.locator(".rt-gplan-list > li");
