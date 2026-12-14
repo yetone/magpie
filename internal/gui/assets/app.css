@@ -4542,15 +4542,18 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
    capitals and the baseline, the words are what is centred. A box sized by
    its padding gets back what the trim took (--trim), so no box changes
    size; a text button holding more than words (an icon, a count) is let
-   be, and so is an engine without text-box, as before. */
+   be, and so is an engine without text-box, as before. A chip's words are
+   its name (a bare span) and its tell: its test dot and badges are boxes
+   of their own, which the trim and padding drew as an oval and a sliver
+   (CyberCaius on Discord). */
 @supports (text-box: trim-both cap alphabetic) {
-  .opt, .seg button, .cxpick, .text:not(:has(> *)), .mchip > span, .acc .plan, .acc.add > .n, label.tick > span {
+  .opt, .seg button, .cxpick, .text:not(:has(> *)), .mchip > :is(span:not([class]), .mtell), .acc .plan, .acc.add > .n, label.tick > span {
     text-box: trim-both cap alphabetic; --trim: calc((1lh - 1cap) / 2);
   }
   /* its words in a block of their own, which a flex box doesn't give */
   .text.action:not(:has(> *)) { display: inline-block; }
   /* words beside an icon or a box keep their line's height */
-  .mchip > span, .acc.add > .n, label.tick > span { padding-block: var(--trim); }
+  .mchip > :is(span:not([class]), .mtell), .acc.add > .n, label.tick > span { padding-block: var(--trim); }
 }
 /* and the page's own Discover tab, where there is no sidebar (plugindot.js) */
 #view-plugins.partner-new .lib-tabs > .opt[data-seg="discover"]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
