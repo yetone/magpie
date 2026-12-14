@@ -276,31 +276,27 @@ type toolUseIDs struct {
 	client *heldIDs        // the client's
 	seen   map[string]bool // this reply's own, so far
 	sse    bool
-	buf    []byte
+	buf    stageBuf
 }
 
 // said is whether the client holds id or this reply has said it.
 func (t *toolUseIDs) said(id string) bool { return t.seen[id] || t.client.has(id) }
 
 func (t *toolUseIDs) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	out, rest := tidyEvents(t.buf, t.event)
-	t.buf = rest
-	return out
+	return tidyEvents(&t.buf, t.event)
 }
 
 func (t *toolUseIDs) flush() []byte {
-	b := t.buf
-	t.buf = nil
 	if !t.sse {
-		return t.whole(b)
+		return t.whole(t.buf.take())
 	}
 	// what events remain go as they came, the reply may end inside one
-	out, rest := tidyEvents(b, t.event)
-	return append(out, rest...)
+	out := tidyEvents(&t.buf, t.event)
+	return append(out, t.buf.take()...)
 }
 
 func (t *toolUseIDs) event(ev []byte) []byte {

@@ -50,7 +50,7 @@ func geminiToolNames(body []byte) map[string]bool {
 type responsesTextCalls struct {
 	names map[string]bool
 	sse   bool
-	buf   []byte
+	buf   stageBuf
 	seq   int // the last sequence_number sent on, -1 before the first
 	// numbers: the stream numbers its events, so the reply's own are too
 	numbers bool
@@ -71,18 +71,16 @@ type responsesTextCalls struct {
 }
 
 func (t *responsesTextCalls) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	out, rest := tidyEvents(t.buf, t.event)
-	t.buf = rest
+	out := tidyEvents(&t.buf, t.event)
 	return t.numbered(out)
 }
 
 func (t *responsesTextCalls) flush() []byte {
-	b := t.buf
-	t.buf = nil
+	b := t.buf.take()
 	if !t.sse {
 		return t.whole(b)
 	}

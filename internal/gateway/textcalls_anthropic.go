@@ -26,7 +26,7 @@ import (
 type anthropicTextCalls struct {
 	names map[string]bool
 	sse   bool
-	buf   []byte
+	buf   stageBuf
 
 	idx       int    // the open text block's index
 	text      bool   // a text block is being read
@@ -41,18 +41,16 @@ type anthropicTextCalls struct {
 }
 
 func (t *anthropicTextCalls) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	out, rest := tidyEvents(t.buf, t.event)
-	t.buf = rest
+	out := tidyEvents(&t.buf, t.event)
 	return out
 }
 
 func (t *anthropicTextCalls) flush() []byte {
-	b := t.buf
-	t.buf = nil
+	b := t.buf.take()
 	if !t.sse {
 		return t.whole(b)
 	}
