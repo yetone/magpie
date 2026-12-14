@@ -10253,6 +10253,33 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if proto == provider.Responses && sse && !fromCodex(r.Header) && agentOf(r) != "codex" {
 		enumTidy = &responsesEnumTidy{}
 	}
+	// the stages' arrays go to the next reply's once this one is written
+	defer func() {
+		if ints != nil {
+			ints.buf.free()
+		}
+		if ids != nil {
+			ids.buf.free()
+		}
+		if phases != nil {
+			phases.buf.free()
+		}
+		if toolIDs != nil {
+			toolIDs.buf.free()
+		}
+		if thinkSigs != nil {
+			thinkSigs.buf.free()
+		}
+		if enumTidy != nil {
+			enumTidy.buf.free()
+		}
+		switch t := written.(type) {
+		case *anthropicTextCalls:
+			t.buf.free()
+		case *responsesTextCalls:
+			t.buf.free()
+		}
+	}()
 	// out is what a filter let through, through ids, phases, toolIDs and
 	// thinkSigs
 	out := func(b []byte) []byte {

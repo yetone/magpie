@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"sync"
 
 	"github.com/tidwall/gjson"
 )
@@ -184,14 +185,43 @@ type stageBuf struct {
 	b     []byte
 	gone  int    // b's first gone bytes went on, as a view
 	spare []byte // the array views were given from before b's
+	// b's and spare's arrays when take gave what was held, for free
+	taken, takenSpare []byte
+}
+
+// stageArrays are the arrays finished replies' stages held, for the next
+// reply's: each stage grew two afresh for every reply, doubling to the
+// size of a read (~110 KB a stage, BenchmarkScratchLongStream).
+var stageArrays sync.Pool
+
+// stageArrayMost is the largest array kept for another reply: a stage
+// holding a reply asked whole grows to that reply's size. stageArrayLeast
+// is the smallest: a short reply's array would only grow again in a long
+// one's stage, the long one's own array never kept.
+const (
+	stageArrayLeast = 16 << 10
+	stageArrayMost  = 256 << 10
+)
+
+func stageArray() []byte {
+	if a, ok := stageArrays.Get().([]byte); ok {
+		return a
+	}
+	return nil
 }
 
 // add puts p after what is held, and is what is held.
 func (s *stageBuf) add(p []byte) []byte {
 	if s.gone > 0 {
+		if s.spare == nil {
+			s.spare = stageArray()
+		}
 		next := append(append(s.spare[:0], s.b[s.gone:]...), p...)
 		s.spare, s.b, s.gone = s.b[:0], next, 0
 		return s.b
+	}
+	if s.b == nil {
+		s.b = stageArray()
 	}
 	s.b = append(s.b, p...)
 	return s.b
@@ -204,11 +234,31 @@ func (s *stageBuf) give(n int) []byte {
 	return v
 }
 
-// take is what is held, the stage done with it.
+// take is what is held, the stage done with it. Its arrays stay the
+// stage's until free, for what take gives, and what was given before it,
+// is read after.
 func (s *stageBuf) take() []byte {
 	b := s.b[s.gone:]
-	*s = stageBuf{}
+	if s.taken == nil && s.takenSpare == nil {
+		s.taken, s.takenSpare = s.b, s.spare
+	}
+	s.b, s.spare, s.gone = nil, nil, 0
 	return b
+}
+
+// free gives the stage's arrays to the next reply's stages, once nothing
+// it gave on is read again: the reply is over and its writes copied out.
+func (s *stageBuf) free() {
+	for _, a := range [...][]byte{s.b, s.spare, s.taken, s.takenSpare} {
+		keepStageArray(a)
+	}
+	*s = stageBuf{}
+}
+
+func keepStageArray(a []byte) {
+	if c := cap(a); c >= stageArrayLeast && c <= stageArrayMost {
+		stageArrays.Put(a[:0])
+	}
 }
 
 // tidyEvents is each whole event held through event, the events gone from

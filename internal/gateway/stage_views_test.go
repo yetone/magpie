@@ -37,6 +37,13 @@ func (s *anthropicStages) flush() []byte {
 	return append(got, s.thinkSigs.flush()...)
 }
 
+// free is passthrough's end: the stages' arrays go to the next reply's.
+func (s *anthropicStages) free() {
+	s.ints.buf.free()
+	s.toolIDs.buf.free()
+	s.thinkSigs.buf.free()
+}
+
 // stageStream is a Messages stream of n text deltas, with what each stage
 // changes in it when edits: an unsigned thinking block, a call's 2500.0,
 // and a tool_use id said twice.
