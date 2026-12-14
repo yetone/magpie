@@ -785,9 +785,11 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 		who := callerOf(r)
 		call := Call{Time: start, From: provider.Chat, Agent: who.agent, Via: who.via, Model: d.Model, headers: headerLogOf(r.Context())}
 		usage.Saw(agentOf(r))
+		// every fail is before any provider is asked: magpie's own refusal
 		fail := func(code int, msg string) {
 			call.Status, call.Error, call.Millis = code, msg, time.Since(start).Milliseconds()
 			writeError(w, provider.Chat, code, msg)
+			call.refused = true
 			s.record(call)
 		}
 		named := d.Model != "" // a gateway key's models hold one the caller names (#882)

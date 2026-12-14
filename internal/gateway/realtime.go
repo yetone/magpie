@@ -160,52 +160,57 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, code, msg)
 		s.record(call)
 	}
+	// turnAway is refuse before any provider is dialled: magpie's own
+	turnAway := func(code int, msg string) {
+		call.refused = true
+		refuse(code, msg)
+	}
 	// a page of another origin (the library's check, made before anything
 	// is dialled): corsGuard let a page on this computer by, which a
 	// browser's WebSocket isn't held from by CORS
 	if !sameOriginSocket(r) {
-		refuse(http.StatusForbidden, "magpie opens a realtime session only for a client that isn't a web page, or a page at magpie's own address")
+		turnAway(http.StatusForbidden, "magpie opens a realtime session only for a client that isn't a web page, or a page at magpie's own address")
 		return
 	}
 	if s.realtimes.ending() {
-		refuse(http.StatusServiceUnavailable, "magpie is restarting")
+		turnAway(http.StatusServiceUnavailable, "magpie is restarting")
 		return
 	}
 	if asked == "" {
-		refuse(http.StatusBadRequest, "name the model: /v1/realtime?model=<provider>/<model> (qwen-token-plan/qwen-audio-3.0-realtime-plus, openai/gpt-realtime)")
+		turnAway(http.StatusBadRequest, "name the model: /v1/realtime?model=<provider>/<model> (qwen-token-plan/qwen-audio-3.0-realtime-plus, openai/gpt-realtime)")
 		return
 	}
 	if msg, off := idOff(asked); off {
-		refuse(http.StatusForbidden, toldOff(r, asked, msg))
+		turnAway(http.StatusForbidden, toldOff(r, asked, msg))
 		return
 	}
 	if _, _, isGroup := provider.FindGroup(asked); isGroup {
-		refuse(http.StatusBadRequest, "a realtime session goes to one model: name a model, not the routing group "+asked)
+		turnAway(http.StatusBadRequest, "a realtime session goes to one model: name a model, not the routing group "+asked)
 		return
 	}
 	p, model, code, msg := resolveRealtimeModel(r, asked)
 	if code != 0 {
-		refuse(code, msg)
+		turnAway(code, msg)
 		return
 	}
 	if msg, off := modelOff(p, model, asked); off {
-		refuse(http.StatusForbidden, toldOff(r, asked, msg))
+		turnAway(http.StatusForbidden, toldOff(r, asked, msg))
 		return
 	}
 	if keyWho, held := keyHolds(r); held && !modelAllowed(keyWho, p, model) {
 		st, msg := keyModelRefusal(w, keyWho, asked)
-		refuse(st, msg)
+		turnAway(st, msg)
 		return
 	}
 	tries, code, msg := s.onKeys(r, p, model, asked)
 	if code != 0 {
-		refuse(code, msg)
+		turnAway(code, msg)
 		return
 	}
 	if keyWho, held := accountHolds(r); held {
 		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
 		if len(tries) == 0 {
-			refuse(http.StatusForbidden, keyAccountsError(keyWho, asked))
+			turnAway(http.StatusForbidden, keyAccountsError(keyWho, asked))
 			return
 		}
 	}

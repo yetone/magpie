@@ -630,7 +630,7 @@ func (s *Server) keepDecide(ctx context.Context, p provider.Provider, rec *usage
 	rec.RouteID = tr.ID
 	call := Call{Route: tr.ID, Time: rec.Time, From: provider.Chat, To: provider.Chat, Model: model, Provider: p.ID,
 		Agent: rec.Agent, Kind: "routing", Status: rec.Status, Millis: rec.Millis, Error: rec.Error,
-		Usage: Usage{Input: rec.Input, Output: rec.Output}}
+		Usage: Usage{Input: rec.Input, Output: rec.Output}, refused: d.off}
 	if d.sent != nil {
 		rec.Archive = archiveOwn(call, d.sent, d.body, d.status, d.header, d.answer)
 		call.Archive = rec.Archive
@@ -648,6 +648,9 @@ func (s *Server) keepDecide(ctx context.Context, p provider.Provider, rec *usage
 // sent and its body (in the provider's own shape), for the request archive,
 // and the answer's status, body and headers.
 type decided struct {
+	// off: the model is one the user disabled, so nothing was sent
+	// (Call.refused)
+	off    bool
 	sent   *http.Request
 	body   []byte
 	status int
@@ -666,7 +669,7 @@ func (s *Server) postDecideSent(ctx context.Context, p provider.Provider, model 
 	// classifier, a decision group's members: a model the user disabled
 	// (#1867) is never asked
 	if msg, off := modelOff(p, model, p.ID+"/"+model); off {
-		return decided{}, errors.New(msg)
+		return decided{off: true}, errors.New(msg)
 	}
 	ctx = s.metered(p.Via(ctx), p, "") // counted against its MaxRPM (rpm.go)
 	u, err := p.DecideModelURL(ctx, model)
