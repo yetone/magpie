@@ -46,8 +46,8 @@ func TestIdleParsesLetGoAndComeBackFromDisk(t *testing.T) {
 	if ccDirs() == 0 {
 		t.Fatal("before: no Claude Code folder's listing kept; the test lists none")
 	}
-	// folders are listed so only on macOS (dirent.Stats)
-	if i, r := memos(); i == 0 || r == 0 && runtime.GOOS == "darwin" {
+	// folders are listed so on macOS and Windows (dirent.Stats)
+	if i, r := memos(); i == 0 || r == 0 && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") {
 		t.Fatalf("before: %d Codex identity lists and %d folders' rollouts kept; the test reads none", i, r)
 	}
 

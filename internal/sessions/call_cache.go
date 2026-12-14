@@ -97,11 +97,31 @@ func CallCacheVersion() string {
 const maxKeptCalls = 131072
 const maxKeptFiles = 64
 
+// fileCallMeta records a file's last-seen (size, mod) and latest parsed call
+// timestamp so callsFor can prune unchanged old files without skipping files
+// whose ModTime was left behind by NTFS.
+type fileCallMeta struct {
+	size, mod, latest int64
+}
+
+func latestCallNano(calls []Call) int64 {
+	var latest int64
+	for _, c := range calls {
+		if !c.Time.IsZero() {
+			if ns := c.Time.UnixNano(); ns > latest {
+				latest = ns
+			}
+		}
+	}
+	return latest
+}
+
 var callsMu sync.Mutex
 var callIO [64]sync.Mutex
 var callGeneration uint64
 var callCache = map[string]*callFile{}
 var callCounts = map[string]int{} // small allocation hints, never call records
+var callMeta = map[string]fileCallMeta{}
 var callOrder []string
 var callRoot string
 
@@ -124,6 +144,7 @@ func resetCalls() {
 	callCache, callOrder = map[string]*callFile{}, nil
 	callContinuations, callContinuationOrder = map[string]callContinuation{}, nil
 	callCounts = map[string]int{}
+	callMeta = map[string]fileCallMeta{}
 	callRoot = ""
 	callSwept = time.Time{}
 	callGeneration++
@@ -147,6 +168,7 @@ func pruneCalls(files []file) {
 		callGeneration++
 		callCache, callOrder, callRoot = map[string]*callFile{}, nil, root
 		callCounts = map[string]int{}
+		callMeta = map[string]fileCallMeta{}
 	}
 	on := pathSet()
 	defer putPathSet(on)
@@ -167,6 +189,11 @@ func pruneCalls(files []file) {
 		if _, ok := on[path]; !ok {
 			delete(callCounts, path)
 			gone = true
+		}
+	}
+	for path := range callMeta {
+		if _, ok := on[path]; !ok {
+			delete(callMeta, path)
 		}
 	}
 	order = callContinuationOrder[:0]
@@ -235,6 +262,7 @@ func keepCalls(path string, st *callFile) {
 		callRoot = callCacheDir()
 	}
 	callCounts[path] = len(st.Calls)
+	callMeta[path] = fileCallMeta{size: st.Size, mod: st.Mod, latest: latestCallNano(st.Calls)}
 	delete(callCache, path)
 	order := callOrder[:0]
 	for _, p := range callOrder {

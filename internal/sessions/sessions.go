@@ -708,7 +708,20 @@ type file struct {
 	// cold: the WSL distro the file is in isn't running, and the file, as
 	// last listed, is not to be opened (that would start the distro)
 	cold bool
-	more *fileMore // nil for a file with none of it; shared by copies
+	// changedDelta is whole seconds (rounded up) NTFS ChangeTime is past mod,
+	// kept in the 4-byte padding before more so file stays 80 bytes.
+	changedDelta uint32
+	more         *fileMore // nil for a file with none of it; shared by copies
+}
+
+// changedTime is f's NTFS ChangeTime (rounded up to a second) when Windows
+// left mod behind it, else f.mod.Time().
+func (f file) changedTime() time.Time {
+	t := f.mod.Time()
+	if f.changedDelta == 0 || t.IsZero() {
+		return t
+	}
+	return t.Add(time.Duration(f.changedDelta) * time.Second)
 }
 
 // modTime is a file's modification time in unix nanoseconds, 0 for none:
@@ -897,7 +910,7 @@ func stat(f *file) bool {
 	if err != nil || !fi.Mode().IsRegular() {
 		return false
 	}
-	f.size, f.mod = fi.Size(), modOf(fi.ModTime())
+	f.size, f.mod, f.changedDelta = fi.Size(), modOf(fi.ModTime()), dirent.ChangedDelta(f.path, fi.ModTime())
 	return true
 }
 
@@ -936,16 +949,17 @@ func statFiles(files []file, follow bool) []file {
 				return
 			}
 			if s.Mode == 0 {
-				f.size, f.mod, ok[i] = s.Size, modOf(s.ModTime()), true
+				f.size, f.mod, f.changedDelta, ok[i] = s.Size, modOf(s.ModTime()), s.ChangedDelta(), true
 				return
 			}
 		}
 		fi, err := statOne(f.path, follow)
 		switch {
 		case err == nil && fi.Mode().IsRegular():
-			f.size, f.mod, ok[i] = fi.Size(), modOf(fi.ModTime()), true
-			if last, seen := statMemo.Load(f.path); !seen || last != (statGood{f.size, f.mod}) {
-				statMemo.Store(f.path, statGood{f.size, f.mod})
+			delta := dirent.ChangedDelta(f.path, fi.ModTime())
+			f.size, f.mod, f.changedDelta, ok[i] = fi.Size(), modOf(fi.ModTime()), delta, true
+			if last, seen := statMemo.Load(f.path); !seen || last != (statGood{f.size, f.mod, delta}) {
+				statMemo.Store(f.path, statGood{f.size, f.mod, delta})
 			}
 		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			// A stat that failed for any reason but the file's absence says
@@ -953,7 +967,7 @@ func statFiles(files []file, follow bool) []file {
 			// it last was, or the session vanishes until the next good poll.
 			if last, seen := statMemo.Load(f.path); seen {
 				g := last.(statGood)
-				f.size, f.mod, ok[i] = g.size, g.mod, true
+				f.size, f.mod, f.changedDelta, ok[i] = g.size, g.mod, g.changedDelta, true
 			}
 		default:
 			statMemo.Delete(f.path)
@@ -974,8 +988,9 @@ func statFiles(files []file, follow bool) []file {
 // statGood is a file's size and time as statFiles last read them; statMemo
 // holds them by path for a stat that fails and says nothing of the file.
 type statGood struct {
-	size int64
-	mod  modTime
+	size         int64
+	mod          modTime
+	changedDelta uint32
 }
 
 var statMemo sync.Map
@@ -1578,12 +1593,12 @@ func listedRollouts(root string) ([]file, bool) {
 				}
 				if len(seen) > 0 && filepath.Base(seen[0].path) == name {
 					f := seen[0]
-					f.size, f.mod = e.Size, modOf(e.ModTime())
+					f.size, f.mod, f.changedDelta = e.Size, modOf(e.ModTime()), e.ChangedDelta()
 					out.add(f)
 					continue
 				}
 				if m := rolloutName.FindStringSubmatch(name); m != nil {
-					out.add(file{agent: "codex", key: "codex:" + m[1], path: filepath.Join(shown, name), main: true, size: e.Size, mod: modOf(e.ModTime())})
+					out.add(file{agent: "codex", key: "codex:" + m[1], path: filepath.Join(shown, name), main: true, size: e.Size, mod: modOf(e.ModTime()), changedDelta: e.ChangedDelta()})
 				}
 			}
 		}
@@ -2354,8 +2369,12 @@ func listing(limit, made int) ([]Session, int, bool) {
 	groups := byKey(files, nil)
 	latest := make(map[string]time.Time, len(groups))
 	for _, f := range files {
-		if f.mod.After(modOf(latest[f.key])) {
-			latest[f.key] = f.mod.Time()
+		t := f.changedTime()
+		if st := cache[f.path]; st != nil && st.Last.After(t) {
+			t = st.Last
+		}
+		if t.After(latest[f.key]) {
+			latest[f.key] = t
 		}
 	}
 	keys := make([]string, 0, len(groups))

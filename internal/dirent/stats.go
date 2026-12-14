@@ -15,13 +15,33 @@ import (
 // what is kept of a history's listings is ~130k entries, and its 24 bytes
 // made an entry 56 bytes where it is now 40 (#2278).
 type Stat struct {
-	Size int64
-	Mod  int64
-	Mode fs.FileMode
+	Size         int64
+	Mod          int64
+	Mode         fs.FileMode
+	changedDelta uint32 // whole seconds (rounded up) NTFS ChangeTime is past Mod; 0 otherwise
 }
 
 // ModTime is Mod as a time, as os.Lstat's ModTime has it.
 func (s Stat) ModTime() time.Time { return time.Unix(0, s.Mod) }
+
+// ChangedDelta is how many whole seconds (rounded up) the filesystem's
+// metadata/content change time is past Mod, or 0 when Mod stands.
+func (s Stat) ChangedDelta() uint32 { return s.changedDelta }
+
+// ChangedTime is when the entry's contents or metadata last changed:
+// ModTime everywhere, or NTFS ChangeTime rounded up to a second when
+// Windows kept LastWriteTime behind it.
+func (s Stat) ChangedTime() time.Time {
+	if s.changedDelta == 0 {
+		return s.ModTime()
+	}
+	return time.Unix(0, s.Mod).Add(time.Duration(s.changedDelta) * time.Second)
+}
+
+// ChangedDelta returns how many whole seconds (rounded up) path's NTFS
+// ChangeTime is past mod, or 0 on systems where ModTime stands or when
+// path cannot be queried.
+func ChangedDelta(path string, mod time.Time) uint32 { return changedDeltaOfFile(path, mod) }
 
 // Entry is one entry of a Listing.
 type Entry struct {

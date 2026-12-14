@@ -404,7 +404,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 	shares := map[string]*share{}
 	apps := appsOf(files)
 	for _, f := range files {
-		if f.mod.Before(modOf(since)) || (copies[f.key] != "" && copied[f.path] == nil) {
+		if copies[f.key] != "" && copied[f.path] == nil {
 			continue
 		}
 		st := cmp.Or(f.m().antigravityUsage, cache[f.path])
@@ -415,6 +415,9 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 			st = own
 		}
 		if st == nil {
+			continue
+		}
+		if !since.IsZero() && !st.Last.IsZero() && st.Last.Before(since) {
 			continue
 		}
 		cwd := folder[f.key]
