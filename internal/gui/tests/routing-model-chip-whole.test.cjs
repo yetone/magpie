@@ -25,7 +25,9 @@ const iso = (ms) => new Date(ms).toISOString();
 const intent = "任务主要依靠视觉或界面判断，需要先读懂截图、设计稿和页面布局再动手修改样式与交互";
 const who = "someone.with.a.long.address@example-company.test";
 const acct = (model, fixed, extra) => ({ id: "codex-1", provider: "codex", name: "Codex", who, plan: "prolite", kind: "account", icon: "generic", model, ...(fixed ? { fixed } : {}), known: true, used: 30, ...extra });
-const members = ["codex/gpt-6.1-terra", "codex/gpt-6.1-sol:medium", "codex/gpt-6-astra:high", "codex/gpt-6-luna:low", "openrouter/vendor/a-model-with-a-long-name-v2"];
+// Leave less room for the 429 even with narrower Windows fonts.
+const sol = "gpt-6.1-sol-preview-0611";
+const members = ["codex/gpt-6.1-terra", `codex/${sol}:medium`, "codex/gpt-6-astra:high", "codex/gpt-6-luna:low", "openrouter/vendor/a-model-with-a-long-name-v2"];
 
 // how: "live" (answering, one gone on from, one resting), "failed" (the
 // last try failed to the agent), "fold" (three keys of one model, one answering)
@@ -41,17 +43,17 @@ function routeOf(how) {
       rule: { ...rule, use: "relay/gpt-6.1-terra-preview-long-0611" },
       order: [key(1), key(2), key(3)], tries: [{ id: "relay-1", model: "gpt-6.1-terra-preview-long-0611", start: iso(t0 + 100) }], done: false };
   }
-  const order = [acct("gpt-6.1-terra"), acct("gpt-6.1-sol", "medium"),
+  const order = [acct("gpt-6.1-terra"), acct(sol, "medium"),
     acct("gpt-6-astra", "high", { rest: { why: "rate", status: 429, model: "gpt-6-astra", until: iso(Date.now() + 3600e3) } }),
     acct("gpt-6-luna", "low"),
     { id: "openrouter", provider: "openrouter", name: "OpenRouter", kind: "provider", icon: "generic", model: "vendor/a-model-with-a-long-name-v2" }];
   if (how === "failed") {
     return { ...base, order, done: true, status: 504, error: "no first token", ms: 1200,
-      tries: [{ id: "codex-1", model: "gpt-6.1-sol", fixed: "medium", start: iso(t0), done: true, status: 429, fail: "rate", ms: 200 },
+      tries: [{ id: "codex-1", model: sol, fixed: "medium", start: iso(t0), done: true, status: 429, fail: "rate", ms: 200 },
         { id: "codex-1", model: "gpt-6.1-terra", start: iso(t0 + 300), done: true, status: 504, fail: "slow", ms: 1200, error: "no first token" }] };
   }
   return { ...base, order, done: false,
-    tries: [{ id: "codex-1", model: "gpt-6.1-sol", fixed: "medium", start: iso(t0), done: true, status: 429, fail: "rate", ms: 200 },
+    tries: [{ id: "codex-1", model: sol, fixed: "medium", start: iso(t0), done: true, status: 429, fail: "rate", ms: 200 },
       { id: "codex-1", model: "gpt-6.1-terra", start: iso(t0 + 300) }] };
 }
 
