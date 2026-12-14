@@ -1166,6 +1166,19 @@ before the next append; complete earlier lines remain available. No headers are
 stored. Known secrets and secret-named JSON
 fields are scrubbed, but arbitrary sensitive text is not guaranteed removable.
 Response capture uses an 8 MiB temporary spool; input is bounded to 8 MiB too.
+Each direction of a turn keeps 64 KiB of parts
+([`gatewayBound`](../../internal/sessions/gateway.go)). The input's budget
+goes first to the request's own user text, the text parts of the user
+message it ends on (`gatewayAsked`), shared evenly when they are over it;
+a request that ends on a tool's result asks nothing new and reserves
+nothing, so its question isn't shown again as new. What is
+left goes to the system prompt, tool list and history in request order. Kept
+parts stay in request order. A system prompt and tool list over the budget
+would otherwise leave a short new question out of the recording, so it
+could be neither read nor searched (#6541). Every message is the end of the request
+sent right after it, so each is recorded at least once; history
+dropped from a later turn is not repeated in the transcript. The output's
+budget is spent in order, from the reply's start.
 Normalized turns are bounded to 1 MiB on disk, individual parts to 64 KiB,
 and each daily session file to 256 MiB, or the store's limit when that is
 lower. A full daily session file rejects further recording that day. Hourly

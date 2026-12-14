@@ -96,6 +96,90 @@ func gatewayIdentity(agent, id string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// gatewayPartBudget is what each direction of a turn keeps, so history
+// cannot crowd out the reply.
+const gatewayPartBudget = 64 << 10
+
+// gatewayAsked is where the request's own user text is: the text parts of
+// the user message it ends on, the run of user parts at its end. A request
+// that ends on a tool's result (a "tool" part) carries on a turn and asks
+// nothing new: the question that started it was the end of the request
+// before, and was kept there. Kept again here, with the history before it
+// left out, the transcript couldn't tell it was history and showed it
+// twice (choco9527, #6541).
+func gatewayAsked(parts []Part) []int {
+	var asked []int
+	said := false
+	for i := len(parts) - 1; i >= 0 && parts[i].Role == "user"; i-- {
+		if parts[i].Kind == "text" {
+			asked = append(asked, i)
+			said = said || strings.TrimSpace(parts[i].Text) != ""
+		}
+	}
+	if !said {
+		return nil
+	}
+	return asked
+}
+
+// gatewayBound scrubs parts and keeps them within gatewayPartBudget, in
+// their own order. With asked, the request's own user text is kept first
+// and what is left goes to the rest in order: a system prompt and tool list
+// over the budget would otherwise leave a short new question out, so it
+// could be neither read nor searched (#6541). Every message is the end of
+// the request sent right after it, so each is recorded at least once.
+// Several asked parts over the budget share it evenly, smallest first, so a
+// long reminder beside the question cannot take it all.
+func gatewayBound(parts []Part, asked bool) ([]Part, bool) {
+	const each = 128 // a part's own cost beside its text and name
+	left := gatewayPartBudget
+	cut := false
+	kept := make([]bool, len(parts))
+	out := make([]Part, len(parts))
+	take := func(i, n int) {
+		p := parts[i]
+		p.Text = string(redact.ScrubJSON([]byte(p.Text)))
+		p.Name = redact.Scrub(p.Name)
+		n = max(n, 0)
+		if len(p.Text) > n {
+			for n > 0 && !utf8.ValidString(p.Text[:n]) {
+				n--
+			}
+			p.Cut += utf8.RuneCountInString(p.Text[n:])
+			p.Text = p.Text[:n]
+			cut = true
+		}
+		left -= len(p.Text) + len(p.Name) + each
+		kept[i], out[i] = true, p
+	}
+	if asked {
+		idx := gatewayAsked(parts)
+		size := func(i int) int { return len(parts[i].Text) + len(parts[i].Name) }
+		slices.SortStableFunc(idx, func(a, b int) int { return size(a) - size(b) })
+		for k, i := range idx {
+			take(i, max(left, 0)/(len(idx)-k)-len(parts[i].Name)-each)
+		}
+	}
+	for i := range parts {
+		if kept[i] {
+			continue
+		}
+		if left <= 0 {
+			cut = true
+			continue
+		}
+		take(i, left)
+	}
+	res := []Part{}
+	for i, ok := range kept {
+		// an asked part given no room at all is left out, not kept empty
+		if ok && (out[i].Text != "" || parts[i].Text == "") {
+			res = append(res, out[i])
+		}
+	}
+	return res, cut
+}
+
 // SaveGatewayTurn keeps a bounded, scrubbed exchange. Recording is checked again
 // under the same lock as disable-and-clear, so in-flight requests cannot refill it.
 func SaveGatewayTurn(turn GatewayTurn) error {
@@ -128,32 +212,11 @@ func saveGatewayTurn(turn GatewayTurn, generation uint64) error {
 	if cutoff := gatewayCutoff(settings.Shared(), time.Now()); turn.Time.Before(cutoff) {
 		return nil
 	}
-	bound := func(parts []Part) []Part {
-		left := 64 << 10 // Each direction gets its own budget; history cannot crowd out the reply.
-		out := []Part{}
-		for _, p := range parts {
-			if left <= 0 {
-				turn.Cut = true
-				break
-			}
-			p.Text = string(redact.ScrubJSON([]byte(p.Text)))
-			p.Name = redact.Scrub(p.Name)
-			if len(p.Text) > min(left, 64<<10) {
-				n := min(left, 64<<10)
-				for n > 0 && !utf8.ValidString(p.Text[:n]) {
-					n--
-				}
-				p.Cut += utf8.RuneCountInString(p.Text[n:])
-				p.Text = p.Text[:n]
-				turn.Cut = true
-			}
-			left -= len(p.Text) + len(p.Name) + 128
-			out = append(out, p)
-		}
-		return out
-	}
-	turn.Input = bound(turn.Input)
-	turn.Output = bound(turn.Output)
+	var cut bool
+	turn.Input, cut = gatewayBound(turn.Input, true)
+	turn.Cut = turn.Cut || cut
+	turn.Output, cut = gatewayBound(turn.Output, false)
+	turn.Cut = turn.Cut || cut
 	b, err := json.Marshal(turn)
 	if err != nil {
 		return err
