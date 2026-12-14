@@ -306,9 +306,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		writeJSON(rw, trafficNow())
 	})
 	// the heatmap (#1369): the last 53 weeks a day each, of the requests the
-	// page's filters keep, read from the same index as the page
+	// page's filters keep, read from the same index as the page, coalesced
+	// and kept briefly while the log is actively written (#10229)
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		h, err := usage.HeatmapOfContext(r.Context(), ledgerFilter(r))
+		h, err := usageapi.HeatmapContext(r.Context(), ledgerFilter(r))
 		if usageUnread(rw, err) {
 			return
 		}

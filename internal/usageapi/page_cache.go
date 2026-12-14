@@ -1,6 +1,8 @@
 package usageapi
 
 import (
+	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,11 +46,135 @@ type usagePageSummaryCache struct {
 
 var pageSummaries usagePageSummaryCache
 
-// summarizePage and summaryState are usage's, apart for the cache's tests.
+// heatmapCache keeps recent heatmaps by filter while the log is actively
+// appended to (#10229): concurrent polls for /api/usage/heatmap coalesce
+// into one build and stand for usagePageSummaryTTL, matching pageSummaries.
+type heatmapCacheKey struct {
+	root   string
+	filter usage.Filter
+	state  string
+}
+
+type heatmapEntry struct {
+	value usage.Heatmap
+	until time.Time
+}
+
+type heatmapFlight struct {
+	done  chan struct{}
+	value usage.Heatmap
+	ok    bool
+}
+
+type heatmapCache struct {
+	sync.Mutex
+	entries map[heatmapCacheKey]heatmapEntry
+	flights map[heatmapCacheKey]*heatmapFlight
+}
+
+var heatmaps heatmapCache
+
+// summarizePage, heatmapOf and summaryState are usage's, apart for the cache's tests.
 var (
 	summarizePage = usage.SummarizeTopIn
+	heatmapOf     = usage.HeatmapOfContext
 	summaryState  = usage.SummaryStateKey
 )
+
+// HeatmapContext returns the last 53 weeks' daily heatmap for f, coalescing
+// concurrent callers and reusing recent answers for usagePageSummaryTTL while
+// usage.jsonl is being written (#10229). Changes to settings, prices, clears,
+// providers, catalog or the calendar day move SummaryStateKey immediately.
+func HeatmapContext(ctx context.Context, f usage.Filter) (usage.Heatmap, error) {
+	f.Day = ""
+	if f.Zone == nil {
+		f.Zone = usage.Zone("")
+	}
+	key := heatmapCacheKey{root: usage.Path(), filter: f, state: summaryState(f.Zone)}
+	h, err := heatmaps.get(ctx, key, func(ctx context.Context) (usage.Heatmap, error) {
+		return heatmapOf(ctx, f)
+	})
+	if err != nil {
+		return usage.Heatmap{}, err
+	}
+	h.Days = slices.Clone(h.Days)
+	return h, nil
+}
+
+func (c *heatmapCache) get(ctx context.Context, key heatmapCacheKey, work func(context.Context) (usage.Heatmap, error)) (usage.Heatmap, error) {
+	for {
+		now := time.Now()
+		c.Lock()
+		if entry, ok := c.entries[key]; ok {
+			if now.Before(entry.until) {
+				c.Unlock()
+				return entry.value, nil
+			}
+			delete(c.entries, key)
+		}
+		if flight := c.flights[key]; flight != nil {
+			c.Unlock()
+			select {
+			case <-flight.done:
+				if flight.ok {
+					return flight.value, nil
+				}
+				if err := ctx.Err(); err != nil {
+					return usage.Heatmap{}, err
+				}
+				continue
+			case <-ctx.Done():
+				return usage.Heatmap{}, ctx.Err()
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			c.Unlock()
+			return usage.Heatmap{}, err
+		}
+		if c.flights == nil {
+			c.flights = map[heatmapCacheKey]*heatmapFlight{}
+		}
+		flight := &heatmapFlight{done: make(chan struct{})}
+		c.flights[key] = flight
+		c.Unlock()
+
+		value, err, ok := func() (v usage.Heatmap, err error, ok bool) {
+			defer func() {
+				if ok {
+					return
+				}
+				c.Lock()
+				if c.flights[key] == flight {
+					delete(c.flights, key)
+				}
+				close(flight.done)
+				c.Unlock()
+			}()
+			v, err = work(ctx)
+			if err != nil {
+				return usage.Heatmap{}, err, false
+			}
+			return v, nil, true
+		}()
+		if !ok {
+			return usage.Heatmap{}, err
+		}
+
+		now = time.Now()
+		c.Lock()
+		flight.value, flight.ok = value, true
+		if c.entries == nil || len(c.entries) >= usagePageSummaryEntries {
+			c.entries = map[heatmapCacheKey]heatmapEntry{}
+		}
+		c.entries[key] = heatmapEntry{value: value, until: now.Add(usagePageSummaryTTL)}
+		if c.flights[key] == flight {
+			delete(c.flights, key)
+		}
+		close(flight.done)
+		c.Unlock()
+		return value, nil
+	}
+}
 
 // pageSummary is the Usage page's summary of this log and period in the
 // reader's zone (#8494). With the log written several times a second
