@@ -1674,8 +1674,28 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 			return s
 		}
 		if o.Secrets && flags&flagArgs != 0 && namedSecret(key, s) {
+			if o.allows("SECRET", s) {
+				return s
+			}
+			act := o.Actions["SECRET"]
+			if act != Warn && act != Block {
+				act = ""
+			}
+			h := Hit{Kind: "SECRET", By: ByRule, Action: act}
+			h.Head, h.Len = Hint("SECRET", s)
+			if act == Warn {
+				if o.Seen != nil {
+					h.Placeholder = tag("SECRET", s)
+					o.Seen(h)
+				}
+				return s
+			}
 			p := put("SECRET", s)
 			total++
+			if o.Seen != nil {
+				h.Placeholder = p
+				o.Seen(h)
+			}
 			return p
 		}
 		if !masked(flags, key, s) || flags&flagDefs != 0 {
