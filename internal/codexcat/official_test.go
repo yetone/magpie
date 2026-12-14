@@ -66,6 +66,57 @@ func TestBundledIsCodexOwn(t *testing.T) {
 	if want := codexOwn(t); !reflect.DeepEqual(bundled(), want) {
 		t.Errorf("bundled has %d models' instructions, Codex's models.json %d, or a text differs", len(bundled()), len(want))
 	}
+	// bundledToolMode matches Codex's bundled models.json entry for entry (#10188).
+	b, err := os.ReadFile(codexDir + "models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Models []struct {
+			Slug     string `json:"slug"`
+			ToolMode string `json:"tool_mode"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range file.Models {
+		if got := bundledToolMode(m.Slug); got != m.ToolMode {
+			t.Errorf("bundledToolMode(%q) = %q, want %q", m.Slug, got, m.ToolMode)
+		}
+	}
+}
+
+// Models whose official Codex entry sets tool_mode (such as GPT-6.3-Astra's
+// code_mode_only) keep it even when built through madeEntry (no local
+// models_cache.json, or served by a plugin/relay); GPT-5.5, non-OpenAI
+// models, and mixed routing groups leave tool_mode unset (#10188).
+func TestOfficialToolModeInherited(t *testing.T) {
+	v1Home(t, `{"models":[]}`)
+	got := entryBySlug(t, []catalog.Model{
+		{ID: "codex/gpt-6.3-astra", Name: "GPT-6.3-Astra"},
+		{ID: "codex-pure/gpt-6.3-astra", Name: "GPT-6.3-Astra"},
+		{ID: "relay/gpt-5.5", Name: "GPT-5.5"},
+		{ID: "anthropic/claude-opus-5", Name: "Claude Opus 5"},
+		{ID: "group/astra", Name: "Astra", Members: []string{"codex/gpt-6.3-astra", "codex-pure/gpt-6.3-astra"}},
+		{ID: "group/mixed", Name: "Mixed", Members: []string{"codex/gpt-6.3-astra", "anthropic/claude-opus-5"}},
+	})
+	for _, slug := range []string{"codex/gpt-6.3-astra", "codex-pure/gpt-6.3-astra", "group/astra"} {
+		if got[slug]["tool_mode"] != "code_mode_only" {
+			t.Errorf("%s: tool_mode = %v, want code_mode_only", slug, got[slug]["tool_mode"])
+		}
+	}
+	for _, slug := range []string{"relay/gpt-5.5", "anthropic/claude-opus-5", "group/mixed"} {
+		if v, ok := got[slug]["tool_mode"]; ok {
+			t.Errorf("%s: unexpected tool_mode = %v", slug, v)
+		}
+	}
+	// When models_cache.json names a tool_mode for a model, non-codex providers inherit it too.
+	v1Home(t, `{"models":[{"slug":"gpt-6.3-astra","base_instructions":"cached","tool_mode":"code_mode_only"}]}`)
+	cached := entryBySlug(t, []catalog.Model{{ID: "codex-pure/gpt-6.3-astra", Name: "GPT-6.3-Astra"}})
+	if cached["codex-pure/gpt-6.3-astra"]["tool_mode"] != "code_mode_only" {
+		t.Errorf("cached plugin model: tool_mode = %v, want code_mode_only", cached["codex-pure/gpt-6.3-astra"]["tool_mode"])
+	}
 }
 
 func entryBySlug(t *testing.T, ms []catalog.Model) map[string]map[string]any {
