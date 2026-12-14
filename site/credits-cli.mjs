@@ -43,7 +43,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, logins, handlesOf, checkedX, replay, cards, deck, anchors, unlinked, authorKey, MAGPIE, PLUGINS } from "./credits.mjs";
+import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, renderWallHead, wallData, logins, handlesOf, checkedX, replay, cards, deck, anchors, unlinked, authorKey, MAGPIE, PLUGINS } from "./credits.mjs";
 import { isMain } from "./entry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -565,7 +565,11 @@ async function cmdWall(out = join(here, "public", "contributors.json")) {
   put(out, JSON.stringify(data) + "\n");
   const dir = join(dirname(out), "contributors");
   mkdirSync(dir, { recursive: true });
-  for (const lang of ["en", "zh", "ja"]) put(join(dir, `${lang}.html`), renderWall(data, lang) + "\n");
+  for (const lang of ["en", "zh", "ja"]) {
+    put(join(dir, `${lang}.html`), renderWall(data, lang) + "\n");
+    put(join(dir, `${lang}-head.html`), renderWallHead(data, lang) + "\n");
+  }
+  put(join(dir, "wall.json"), JSON.stringify(wallData(data)) + "\n");
   put(join(dir, "replay.json"), JSON.stringify(replay(people, tags, times)) + "\n");
   // each person's card, read by cards.js; a card no one has any more goes
   const cdir = join(dir, "c");

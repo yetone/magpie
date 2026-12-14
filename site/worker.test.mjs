@@ -724,6 +724,40 @@ test("contributors: each language's page gets its own table, and keeps its line 
   }
 });
 
+test("contributors: prefers the lean head fragment by default, and serves the full static table on ?all=1", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { renderWall, renderWallHead } = await import("./credits.mjs");
+  const data = { people: Array.from({ length: 35 }, (_, i) => ({ name: `user${i}`, via: ["GitHub"], github: `user${i}`, releases: [{ v: "0.1.1", what: ["fix"] }] })) };
+  const page = (p) => new URL(`./public${p}.html`, import.meta.url);
+  const env = {
+    ASSETS: {
+      fetch: async (r) => {
+        const p = new URL(r.url).pathname.replace(/\.html$/, "");
+        const hm = p.match(/^\/contributors\/(en|zh|ja)-head$/);
+        if (hm) return new Response(renderWallHead(data, hm[1]), { headers: { "Content-Type": "text/html" } });
+        const fm = p.match(/^\/contributors\/(en|zh|ja)$/);
+        if (fm) return new Response(renderWall(data, fm[1]), { headers: { "Content-Type": "text/html" } });
+        try { return new Response(readFileSync(page(p), "utf8"), { headers: { "Content-Type": "text/html; charset=utf-8" } }); } catch { return new Response("nf", { status: 404 }); }
+      },
+    },
+  };
+  const was = globalThis.HTMLRewriter;
+  globalThis.HTMLRewriter = FakeRewriter;
+  try {
+    const get = async (path) => (await worker.fetch(new Request(`https://usemagpie.ai${path}`, { headers: { Cookie: "lang=en" } }), env, ctx)).text();
+    const lean = await get("/docs/zh/contributors");
+    assert.ok(lean.includes('data-wall="/contributors/wall.json"'));
+    assert.ok(lean.includes('rel="preload" href="/contributors/wall.json"'));
+    assert.ok(lean.includes('rel="preload" href="/contributors/replay.json"'));
+    assert.equal((lean.match(/<tr id="/g) || []).length, 30);
+    const full = await get("/docs/zh/contributors?all=1");
+    assert.ok(!full.includes('data-wall="/contributors/wall.json"'));
+    assert.equal((full.match(/<tr id="/g) || []).length, 35);
+  } finally {
+    globalThis.HTMLRewriter = was;
+  }
+});
+
 test("contributors: the pages say how to be left off, and every docs footer links them", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const dir = (d) => new URL(`./public/docs/${d}`, import.meta.url);

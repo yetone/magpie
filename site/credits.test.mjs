@@ -2,7 +2,7 @@
 // one from yetone/magpie's own history, word for word.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards, deck, unlinked, authorKey } from "./credits.mjs";
+import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, renderWallHead, wallData, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards, deck, unlinked, authorKey } from "./credits.mjs";
 import { titleOf } from "./cards.js";
 import { authors, commitLogins, excluded, same, xAccounts, profiles, aliases, toLookUp, honoured, discordJoins, xOfLink, discordOfLink } from "./credits-cli.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from "node:fs";
@@ -791,6 +791,35 @@ test("the finder matches a name, login or X account, any case, a leading @ left 
   assert.ok(matches(bjz, "BJZ"));
   assert.ok(matches(rowKeys("教父", ""), "教"));
   assert.equal(norm("  @@Foo "), "foo");
+});
+
+test("renderWallHead caps initial rows and omits collapsed details bodies, while wallData carries every row compactly", () => {
+  const people = Array.from({ length: 45 }, (_, i) => ({
+    name: i === 0 ? "top-dev" : `dev-${i}`,
+    via: i === 0 ? ["GitHub", "WeChat"] : ["Discord"],
+    github: i === 0 ? "top-dev" : undefined,
+    releases: Array.from({ length: i === 0 ? 6 : 1 }, (_, j) => ({ v: `0.1.${100 + j}`, what: [`gateway: change ${j}`] })),
+  }));
+  const data = { plugins: { zcode: "@magpie-community/opencode-zcode-auth" }, xAccounts: { "top-dev": "topdevx" }, people };
+  for (const [lang, allRe] of [["en", /Show all 45 contributors/], ["zh", /查看全部 45 位贡献者/], ["ja", /全 45 人を表示/]]) {
+    const head = renderWallHead(data, lang, 10);
+    assert.equal((head.match(/<tr id="/g) || []).length, 10, `${lang} row cap`);
+    assert.ok(head.includes('data-wall="/contributors/wall.json"'), lang);
+    assert.ok(head.includes('data-total="45"'), lang);
+    assert.match(head, /<details data-more="3"><summary>[^<]+<\/summary><noscript>/, `${lang} lazy details`);
+    assert.doesNotMatch(head, /change 4/, `${lang} omits collapsed items from initial HTML`);
+    assert.match(head, /href="\?all=1"/, `${lang} noscript full link`);
+    assert.match(head, allRe, `${lang} noscript count`);
+  }
+  const wd = wallData(data);
+  assert.equal(wd.r.length, 45);
+  assert.deepEqual(wd.p, data.plugins);
+  assert.ok(wd.v.includes("GitHub · WeChat"), "preserves all platform labels");
+  assert.equal(wd.r[0][0], "top-dev");
+  assert.equal(wd.r[0][6], 6, "total count kept");
+  assert.equal(wd.r[0][8], "topdevx", "search keys preserved");
+  assert.equal(wd.r[0][9].length, 3, "only top 3 visible items embedded");
+  assert.ok(wd.t[0].length > 0 && wd.t[1].length === wd.t[0].length && wd.t[2].length === wd.t[0].length, "titles aligned across en/zh/ja");
 });
 
 // --- the community plugins (magpie-community/plugins) ---

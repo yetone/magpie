@@ -269,23 +269,29 @@
     else if (bottom > toc.scrollTop + toc.clientHeight - 40) toc.scrollTop = bottom - toc.clientHeight + 40;
   }
 
-  // reading position
+  // reading position (rAF-throttled; caches metrics so scroll never calls getComputedStyle)
   const heads = secs.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
-  let last = null;
+  const wide = matchMedia("(min-width: 901px)");
+  let pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 84;
+  let last = null, spyRaf = 0;
   const spy = () => {
-    const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 84;
     let i = -1;
-    heads.forEach((h, j) => { if (h && h.getBoundingClientRect().top <= pad + 24) i = j; });
+    for (let j = 0; j < heads.length; j++) {
+      const h = heads[j];
+      if (h && h.getBoundingClientRect().top <= pad + 24) i = j;
+    }
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) i = heads.length - 1;
     const on = secs[i] || null;
     if (on === last) return;
     last = on;
-    secs.forEach((a) => a.classList.toggle("on", a === on));
+    for (let j = 0; j < secs.length; j++) secs[j].classList.toggle("on", secs[j] === on);
     label.textContent = on ? on.textContent : title;
-    if (on && getComputedStyle(bar).display === "none") keepInView(on, false);
+    if (on && wide.matches) keepInView(on, false);
   };
-  addEventListener("scroll", spy, { passive: true });
-  addEventListener("resize", spy);
+  const onScroll = () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyRaf = 0; spy(); }); };
+  const onResize = () => { pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 84; onScroll(); };
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("resize", onResize, { passive: true });
   spy();
 })();
 

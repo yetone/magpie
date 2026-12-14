@@ -487,19 +487,28 @@ export async function relay(req, url) {
 const WEB_ANALYTICS = `<script>if(!(navigator.doNotTrack=="1"||window.doNotTrack=="1"||navigator.globalPrivacyControl)){!function(t,e){var o,n,p,r;e.__SV||(window.posthog&&window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+" (stub)"},o="capture register unregister opt_out_capturing opt_in_capturing has_opted_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init("${POSTHOG_KEY}",{api_host:location.origin+"/r",ui_host:"https://us.posthog.com",persistence:"localStorage",person_profiles:"identified_only",capture_pageview:true,capture_pageleave:true,autocapture:true,enable_heatmaps:true,capture_dead_clicks:true,capture_exceptions:true,capture_performance:{web_vitals:true,network_timing:true},session_recording:{maskAllInputs:true,blockSelector:"[data-no-record]"},disable_surveys:true,respect_dnt:true})}</script>`;
 const BEACON = WEB_ANALYTICS;
 
-// The contributors page: its #wall gets the table credits-cli.mjs rendered
-// for that language at deploy. Without it (a deploy that couldn't build
-// it) the page keeps the line it is written with.
+// The contributors page: its #wall gets the lean head table credits-cli.mjs
+// rendered for that language at deploy (upgraded by wall.js with
+// /contributors/wall.json into a virtualized window). ?all=1 (or a deploy
+// that only has the full fragment) serves the complete static table.
 const WALL_PAGE = /^\/docs\/(?:(zh|ja)\/)?contributors(?:\.html)?$/;
 export async function withWall(res, env, url) {
   const m = url.pathname.match(WALL_PAGE);
   if (!m || !res.ok || !(res.headers.get("Content-Type") || "").startsWith("text/html")) return res;
+  const lang = m[1] || "en";
+  const wantAll = url.searchParams.get("all") === "1";
+  const tryPaths = wantAll ? [`/contributors/${lang}.html`] : [`/contributors/${lang}-head.html`, `/contributors/${lang}.html`];
   let table = "";
-  try {
-    const got = await env.ASSETS.fetch(new Request(new URL(`/contributors/${m[1] || "en"}.html`, url)));
-    if (got.ok) table = await got.text();
-  } catch {}
-  if (!table.includes("<table")) return res;
+  for (const p of tryPaths) {
+    try {
+      const got = await env.ASSETS.fetch(new Request(new URL(p, url)));
+      if (got.ok) {
+        const text = await got.text();
+        if (text.includes("<table")) { table = text; break; }
+      }
+    } catch {}
+  }
+  if (!table) return res;
   return new HTMLRewriter().on("#wall", { element: (el) => el.setInnerContent(table, { html: true }) }).transform(res);
 }
 
