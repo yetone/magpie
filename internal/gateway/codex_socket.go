@@ -243,21 +243,36 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 			key = ""
 		}
 	}
-	if k := codexKeepTake(key); k != nil && netproxy.FreshAsked(req.Context()) {
+	// why a turn that carries on from an earlier one goes whole
+	why := ""
+	switch k := codexKeepTake(key); {
+	case k == nil && key == "" && shape == nil && codexKeepKey(req, body) != "":
+		why = "its input can't be compared with the last turn's"
+	case k == nil && key == "":
+		why = "it names no conversation (session-id, thread-id or prompt_cache_key)"
+	case k == nil:
+		why = "pool miss: no socket kept for its conversation"
+	case netproxy.FreshAsked(req.Context()):
 		// asked again on a connection of its own (FirstToken's one more
 		// try): the kept socket may be the one that stalled
 		k.close()
-	} else if k != nil {
+		why = "asked again on a fresh connection"
+	default:
 		send, after := msg, ""
 		translated, _ := req.Context().Value(translatedSocketInputKey{}).(bool)
 		if relay && codexDeltaLapsed(req.URL.Host) {
 			// it answered a delta not as one lately: whole on its socket
-		} else if d, ok := k.delta(body, shape, translated); ok {
+			why = "the host answered a delta as a whole conversation lately"
+		} else if d, w := k.delta(body, shape, translated); w == "" {
 			send = create(d)
 			if relay {
 				after = k.replyID
 			}
+		} else {
+			why = w
 		}
+		codexWholeWhy(req.URL.Host, body, len(send), why)
+		why = ""
 		if codexMessageTooBig(req.URL.Host, len(send)) {
 			k.close()
 		} else {
@@ -265,8 +280,10 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 			if !errors.Is(err, errCodexSocketAgain) {
 				return res, err
 			}
+			why = "the kept socket failed before the reply (closed, an error frame, or a delta not answered as one)"
 		}
 	}
+	codexWholeWhy(req.URL.Host, body, len(msg), why)
 	if codexMessageTooBig(req.URL.Host, len(msg)) {
 		return viaHTTP()
 	}
@@ -285,6 +302,32 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 		return viaHTTP()
 	}
 	return res, err
+}
+
+// codexWholeWhy logs why a turn that carries on from an earlier one (its
+// input has a reply's items) goes to host whole, size bytes, rather than
+// as its new input after previous_response_id; nothing for "" or a
+// conversation's first turn. Max on Discord asked for it: a provider
+// sent every turn whole and nothing said why. It names the reason, the
+// fields and the item kinds, never what they hold.
+func codexWholeWhy(host string, body []byte, size int, why string) {
+	if why == "" || !codexContinues(body) {
+		return
+	}
+	log.Printf("codex: a turn to %s goes whole (%d bytes): %s", host, size, why)
+}
+
+// codexContinues says body's input has an item of an earlier reply: a
+// call, reasoning, or the assistant's message.
+func codexContinues(body []byte) bool {
+	found := false
+	topGet(body, "input").ForEach(func(_, it gjson.Result) bool {
+		typ := it.Get("type").String()
+		found = typ == "reasoning" || strings.HasSuffix(typ, "_call") ||
+			(typ == "message" || typ == "") && it.Get("role").String() == "assistant"
+		return !found
+	})
+	return found
 }
 
 var (
@@ -823,7 +866,9 @@ type codexSocketBody struct {
 	shape  *codexTurnShape // nil: the socket isn't kept after the turn
 	output []itemSum
 	// sealed: which of output are reasoning items (codexKept.sealed)
-	sealed  []bool
+	sealed []bool
+	// relayed: output as magpie hands it on (codexKept.relayed)
+	relayed []itemSum
 	pending []byte
 	done    bool
 	err     error
@@ -857,8 +902,11 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 	case "response.output_item.done":
 		if b.shape != nil {
 			if sum, ok := codexReplyItem(data); ok {
+				it := topGet(data, "item")
+				relayed, _ := codexRelayedItem([]byte(it.Raw))
 				b.output = append(b.output, sum)
-				b.sealed = append(b.sealed, topGet(data, "item").Get("type").String() == "reasoning")
+				b.sealed = append(b.sealed, it.Get("type").String() == "reasoning")
+				b.relayed = append(b.relayed, relayed)
 			} else {
 				b.shape = nil
 			}
@@ -869,7 +917,7 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 			// kept for the conversation's next turn, which may carry on
 			// from this one
 			b.k.fields, b.k.input = b.shape.fields, b.shape.sums
-			b.k.output, b.k.sealed, b.k.replyID = b.output, b.sealed, id
+			b.k.output, b.k.sealed, b.k.relayed, b.k.replyID = b.output, b.sealed, b.relayed, id
 			codexKeepPut(b.k)
 		} else {
 			b.k.closeNormally()

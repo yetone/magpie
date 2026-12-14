@@ -217,7 +217,7 @@ func TestCodexKeptDeltaDoesNotIgnoreDifferentReasoning(t *testing.T) {
 		output:  []itemSum{reasoningSum, messageSum},
 		sealed:  []bool{true, false},
 	}
-	if delta, ok := k.delta([]byte(`{"model":"gpt-5.5","input":[`+userPing+`,`+other+`,`+asstPong+`,`+userAgain+`]}`), second, true); ok {
+	if delta, why := k.delta([]byte(`{"model":"gpt-5.5","input":[`+userPing+`,`+other+`,`+asstPong+`,`+userAgain+`]}`), second, true); why == "" {
 		t.Errorf("different reasoning went as a delta: %s", delta)
 	}
 	without := []byte(`{"model":"gpt-5.5","input":[` + userPing + `,` + asstPong + `,` + userAgain + `]}`)
@@ -225,7 +225,7 @@ func TestCodexKeptDeltaDoesNotIgnoreDifferentReasoning(t *testing.T) {
 	if !ok {
 		t.Fatal("native input is not a shape")
 	}
-	if delta, ok := k.delta(without, shape, false); ok {
+	if delta, why := k.delta(without, shape, false); why == "" {
 		t.Fatalf("native request that removed reasoning went as a delta: %s", delta)
 	}
 }
