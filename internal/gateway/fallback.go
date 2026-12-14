@@ -3852,20 +3852,27 @@ func (h *holdWriter) see(b []byte) {
 	// tail and write are read joined; an event's write fits on the stack
 	var stack [1024]byte
 	buf := stack[:0]
-	if n := h.tailN + len(b) + 1; n > len(stack) {
-		jb := joinBuf(n)
-		defer joinDone(jb)
-		buf = *jb
-	}
 	if h.tailN == 0 {
 		buf = append(buf, '\n') // the stream starts a line
 	}
-	buf = append(append(buf, h.tail[:h.tailN]...), b...)
-	if streamEnded(buf) {
+	buf = append(buf, h.tail[:h.tailN]...)
+	if len(buf)+len(b) <= len(stack) {
+		buf = append(buf, b...)
+		if streamEnded(buf) {
+			h.ended = true
+			return
+		}
+		h.tailN = copy(h.tail[:], buf[len(buf)-min(len(buf), holdTail):])
+		return
+	}
+	// a longer write is read where it is, and joined to the tail only as
+	// far as an end begun in the tail reaches: it was copied whole with
+	// the tail into a buffer of its size
+	if streamEnded(append(buf, b[:holdTail]...)) || streamEnded(b) {
 		h.ended = true
 		return
 	}
-	h.tailN = copy(h.tail[:], buf[len(buf)-min(len(buf), holdTail):])
+	h.tailN = copy(h.tail[:], b[len(b)-holdTail:])
 }
 
 // streamEnded is whether b holds one of streamEnds. Each of them starts

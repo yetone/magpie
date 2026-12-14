@@ -228,14 +228,25 @@ func (s *toolScan) add(p []byte) {
 	// tail and piece are read joined; an event's piece fits on the stack.
 	// Both were copied to the heap on every write, ~2 allocations an event.
 	var buf [1024]byte
-	b := buf[:0]
-	if n := s.tailN + len(p); n > len(buf) {
-		jb := joinBuf(n)
-		defer joinDone(jb)
-		b = *jb
+	if s.tailN+len(p) <= len(buf) {
+		b := append(append(buf[:0], s.tail[:s.tailN]...), p...)
+		s.see(scanReply(b), b)
+		s.tailN = copy(s.tail[:], b[len(b)-min(len(b), toolScanTail):])
+		return
 	}
-	b = append(append(b, s.tail[:s.tailN]...), p...)
-	says := scanReply(b)
+	// a longer piece is read where it is, and joined to the tail only as
+	// far as a mark begun in the tail reaches: it was copied whole with
+	// the tail into a buffer of its size (~90 KB of a long reply's, and
+	// two copies of each read). Each mark is read in one or the other
+	// with what it is read with joined, its spaces aside.
+	w := append(append(buf[:0], s.tail[:s.tailN]...), p[:2*toolScanTail]...)
+	s.see(scanReply(w), w)
+	s.see(scanReply(p), p)
+	s.tailN = copy(s.tail[:], p[len(p)-toolScanTail:])
+}
+
+// see notes what scanReply found in b, and b's end of the reply.
+func (s *toolScan) see(says replySays, b []byte) {
 	s.saw = s.saw || says&saysTool != 0
 	if !s.cut && says&saysCut != 0 {
 		s.cut, s.ended = true, true
@@ -243,33 +254,6 @@ func (s *toolScan) add(p []byte) {
 	if !s.ended {
 		s.ended = says&saysEnd != 0 || bodyHas(b, "data: [DONE]") || bodyHas(b, "data:[DONE]") ||
 			bodyHas(b, "event: message_stop") || bodyHas(b, "event:message_stop")
-	}
-	s.tailN = copy(s.tail[:], b[len(b)-min(len(b), toolScanTail):])
-}
-
-// joinPool holds what a write larger than the stack's 1 KiB is read in,
-// joined with the tail before it (toolScan.add, holdWriter.see): each such
-// write took a new one, ~350 KB of a long relayed reply apiece.
-var joinPool = sync.Pool{New: func() any { return new([]byte) }}
-
-// joinPoolMost is the largest buffer joinPool keeps: a whole reply read at
-// once is not held on to.
-const joinPoolMost = 64 << 10
-
-// joinBuf is an empty buffer of at least n bytes, from joinPool; joinDone
-// gives it back.
-func joinBuf(n int) *[]byte {
-	jb := joinPool.Get().(*[]byte)
-	if cap(*jb) < n {
-		*jb = make([]byte, 0, max(n, 4<<10))
-	}
-	*jb = (*jb)[:0]
-	return jb
-}
-
-func joinDone(jb *[]byte) {
-	if cap(*jb) <= joinPoolMost {
-		joinPool.Put(jb)
 	}
 }
 
