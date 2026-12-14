@@ -1214,18 +1214,36 @@ func (s *Server) hubMCPRun(r *http.Request, agent string, t hubTool, args json.R
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)
 	}
-	// for an agent that answers a server's questions, the wait is held
-	// while one is asked of its user (hub_ask.go); for any other, it is
-	// the call's deadline, as the server is told
-	ctx, cancel := context.WithTimeout(r.Context(), hubWait(t.Wait))
+	// for an agent that answers a server's questions (hub_ask.go) or asks
+	// for progress (hub_notes.go), the wait is held while the user is asked
+	// and reset on notifications/progress up to hubProgressCap; for any
+	// other, it is the call's fixed deadline, as the server is told
+	note, progress := HubNoteOf(r.Context())
+	answers := hubAnswers(r, agent)
+	callWait := hubWait(t.Wait)
+	var ctx context.Context
+	var cancel context.CancelFunc
 	var wait *hubWaitTimer
-	if hubAnswers(r, agent) {
-		cancel()
+	if answers || progress {
 		ctx, cancel = context.WithCancel(r.Context())
-		wait = newHubWaitTimer(hubWait(t.Wait), cancel)
+		var capWait time.Duration
+		if progress {
+			capWait = max(callWait, hubProgressCap)
+		}
+		wait = newHubWaitTimer(callWait, capWait, cancel)
 		defer wait.stop()
+	} else {
+		ctx, cancel = context.WithTimeout(r.Context(), callWait)
 	}
 	defer cancel()
+	if progress {
+		ctx = WithHubNote(ctx, func(method string, params json.RawMessage) {
+			if method == "notifications/progress" {
+				wait.pulse()
+			}
+			note(method, params)
+		}, true)
+	}
 	if t.Own != "" {
 		// the gateway's own route, as a call at its own address
 		return s.hubOwnRun(r.WithContext(ctx), t, args)

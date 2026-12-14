@@ -149,23 +149,37 @@ func hubAsker(r *http.Request, agent, server string, w *hubWaitTimer) HubAsk {
 	}
 }
 
-// hubWaitTimer ends a call's context once its wait passes, and is held
-// while the agent's user is asked something: the wait starts again once
-// they answer.
+// hubProgressCap is the longest a hub call may stay open on
+// notifications/progress heartbeats alone when the server has no longer
+// call timeout in the Library (zhDoveLie on X).
+var hubProgressCap = 10 * time.Minute
+
+// hubWaitTimer ends a call's context once its wait passes, is held while
+// the agent's user is asked something (again restarts it), and is reset
+// by pulse on notifications/progress up to limit.
 type hubWaitTimer struct {
-	mu     sync.Mutex
-	wait   time.Duration
-	t      *time.Timer
-	asking int
+	mu      sync.Mutex
+	wait    time.Duration
+	limit   time.Time
+	t       *time.Timer
+	asking  int
+	stopped bool
 }
 
-func newHubWaitTimer(wait time.Duration, cancel func()) *hubWaitTimer {
-	return &hubWaitTimer{wait: wait, t: time.AfterFunc(wait, cancel)}
+func newHubWaitTimer(wait, capWait time.Duration, cancel func()) *hubWaitTimer {
+	var limit time.Time
+	if capWait > 0 {
+		limit = time.Now().Add(capWait)
+	}
+	return &hubWaitTimer{wait: wait, limit: limit, t: time.AfterFunc(wait, cancel)}
 }
 
 func (w *hubWaitTimer) hold() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
 	w.asking++
 	w.t.Stop()
 }
@@ -173,9 +187,30 @@ func (w *hubWaitTimer) hold() {
 func (w *hubWaitTimer) again() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
 	if w.asking--; w.asking == 0 {
 		w.t.Reset(w.wait)
 	}
 }
 
-func (w *hubWaitTimer) stop() { w.t.Stop() }
+func (w *hubWaitTimer) pulse() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopped || w.asking > 0 || w.limit.IsZero() {
+		return
+	}
+	rem := time.Until(w.limit)
+	if rem <= 0 {
+		return
+	}
+	w.t.Reset(min(w.wait, rem))
+}
+
+func (w *hubWaitTimer) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+	w.t.Stop()
+}

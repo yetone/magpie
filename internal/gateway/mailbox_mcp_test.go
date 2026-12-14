@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,105 @@ func TestMailboxMCPWait(t *testing.T) {
 		}
 	case <-time.After(40 * time.Second):
 		t.Fatal("the wait never ended")
+	}
+}
+
+// A wait with Accept: text/event-stream and a _meta.progressToken answers
+// on a Streamable HTTP event stream, sending notifications/progress
+// heartbeats while it blocks and ending with the tool result (zhDoveLie on
+// X). The schema accepts up to 300s (default 30s); a wait without a token
+// or without SSE stays plain JSON.
+func TestMailboxMCPWaitProgressSSE(t *testing.T) {
+	fresh(t)
+	wasEvery := mailboxProgressEvery
+	mailboxProgressEvery = 25 * time.Millisecond
+	t.Cleanup(func() { mailboxProgressEvery = wasEvery })
+
+	h := lanGuard(New().Handler())
+	listW := mcpPostTo(h, MailboxMCPPath, "127.0.0.1:50000", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	var listResp struct {
+		Result struct {
+			Tools []struct {
+				Name        string `json:"name"`
+				InputSchema struct {
+					Properties struct {
+						Timeout struct {
+							Maximum int `json:"maximum"`
+							Default int `json:"default"`
+						} `json:"timeout"`
+					} `json:"properties"`
+				} `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(listW.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("tools/list decode: %v", err)
+	}
+	var gotMax, gotDef int
+	for _, tl := range listResp.Result.Tools {
+		if tl.Name == mailboxWaitTool {
+			gotMax = tl.InputSchema.Properties.Timeout.Maximum
+			gotDef = tl.InputSchema.Properties.Timeout.Default
+		}
+	}
+	if gotMax != 300 || gotDef != 30 {
+		t.Fatalf("wait timeout schema: max=%d default=%d, want max=300 default=30", gotMax, gotDef)
+	}
+
+	mailboxCall(t, h, mailboxPostTool, `{"channel":"sync","text":"start"}`, "", MemoryClientHeader, "claude-code")
+
+	// Streamable HTTP with progressToken: heartbeats arrive before the result.
+	for _, tok := range []string{`"wait-tok"`, `7`} {
+		_, _, sc := mailboxCall(t, h, mailboxReadTool, `{"channel":"sync"}`, "")
+		since := int64(sc["next"].(float64))
+		done := make(chan []map[string]json.RawMessage, 1)
+		go func() {
+			body := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wait","arguments":{"channel":"sync","since":` + strconv.FormatInt(since, 10) + `,"timeout":300},"_meta":{"progressToken":` + tok + `}}}`
+			w := mcpPostTo(h, MailboxMCPPath, "127.0.0.1:50000", body, "Accept", "application/json, text/event-stream")
+			done <- noteEvents(t, w)
+		}()
+		time.Sleep(85 * time.Millisecond)
+		mailboxCall(t, h, mailboxPostTool, `{"channel":"sync","text":"reply for `+strings.Trim(tok, `"`)+`"}`, "", MemoryClientHeader, "codex-mcp-client")
+		var evs []map[string]json.RawMessage
+		select {
+		case evs = <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("token %s: wait never finished", tok)
+		}
+		if len(evs) < 3 {
+			t.Fatalf("token %s: got %d events %v, want >=2 progress heartbeats + result", tok, len(evs), evs)
+		}
+		prev := 0.0
+		for i, ev := range evs[:len(evs)-1] {
+			if string(ev["method"]) != `"notifications/progress"` {
+				t.Fatalf("token %s: event %d method=%s, want notifications/progress", tok, i, ev["method"])
+			}
+			var p struct {
+				ProgressToken json.RawMessage `json:"progressToken"`
+				Progress      float64         `json:"progress"`
+				Message       string          `json:"message"`
+			}
+			json.Unmarshal(ev["params"], &p)
+			if string(p.ProgressToken) != tok || p.Progress <= prev || !strings.Contains(p.Message, "sync") {
+				t.Fatalf("token %s: bad progress event %d: %s", tok, i, ev["params"])
+			}
+			prev = p.Progress
+		}
+		last := evs[len(evs)-1]
+		if string(last["id"]) != "9" || !strings.Contains(string(last["result"]), "reply for "+strings.Trim(tok, `"`)) {
+			t.Fatalf("token %s: final event %v", tok, last)
+		}
+	}
+
+	// Without progressToken (even with SSE Accept), response stays JSON.
+	w := mcpPostTo(h, MailboxMCPPath, "127.0.0.1:50000",
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"wait","arguments":{"channel":"sync","since":0,"timeout":300}}}`,
+		"Accept", "application/json, text/event-stream")
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("without progressToken got Content-Type %q, want application/json", ct)
+	}
+	if m := readMCP(t, w); m.Error != nil || len(m.Result.Content) == 0 || !strings.Contains(m.Result.Content[0].Text, "start") {
+		t.Fatalf("without progressToken result: %+v", m)
 	}
 }
 
