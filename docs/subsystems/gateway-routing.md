@@ -4982,6 +4982,18 @@ routes). The add form's Fetch models only lists them
 (`.mchips.still`, no pointer). `TestUntickedAPIModelsLeaveTheListsOnly`,
 `TestAPIModelsHidden`, `provider-api-model-ticks.test.cjs`.
 
+Each chip of these rows, and of Image and Video models, has a right-click
+as a chat model's does (`mediaActs` in modelorder.js; JonahFu on X): Copy
+model ID always, and Test this model where the provider's test asks that
+kind as the gateway would. An image model is drawn with (`tinyDrawing`),
+an embedding or rerank model is asked to embed or rank (`tinyRetrieval`,
+not on an account); a video, speech-to-text or text-to-speech model has
+no test, so none is offered. The test judges an embedding or rerank model
+by its id and by the kind its fetched list or plan gives it
+(`Provider.retrievalOf`), as `RetrievalModels` lists it: by the id alone,
+a list's `"type": "embedding"` on an id with no "embed" in it was asked
+to chat. `TestTestRetrievalTheListNames`, `media-chip-menu.test.cjs`.
+
 Every embedding or rerank model such a list shows is served by the id it
 gives, a provider set to Select none included: Select none serves no
 chat model, but its embedding and rerank models are listed and handed to

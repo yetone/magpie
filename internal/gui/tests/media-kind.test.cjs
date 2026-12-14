@@ -6,7 +6,8 @@
 // "Makes: Auto…": the pick opens the app's menu, is staged — the chip
 // tagged, its tick unchanged, nothing saved — and goes with the Save as
 // modelPrefs' kind. A Video models chip the user marked shows its tag and
-// its pick. A subscription's image models have no such menu. In English,
+// its pick. A subscription's image models have no such pick, only the
+// test and Copy model ID every media chip has (JonahFu on X). In English,
 // Chinese, Japanese and German, at a wide and a narrow window.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -50,10 +51,10 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { auto: "Makes: Auto…", video: "Video model", videoAct: "Makes: Video model…", tagVideo: "video", save: "Save", staged: "clip-x makes videos once saved" },
-  zh: { auto: "类型：自动…", video: "视频模型", videoAct: "类型：视频模型…", tagVideo: "视频", save: "保存", staged: "保存后 clip-x 将作为视频模型" },
-  ja: { auto: "種類：自動…", video: "動画モデル", videoAct: "種類：動画モデル…", tagVideo: "動画", save: "保存", staged: "保存すると clip-x は動画モデルになります" },
-  de: { auto: "Erzeugt: Automatisch…", video: "Videomodell", videoAct: "Erzeugt: Videomodell…", tagVideo: "Video", save: "Speichern", staged: "clip-x erzeugt nach dem Speichern Videos" },
+  en: { test: "Test this model", copy: "Copy model ID", auto: "Makes: Auto…", video: "Video model", videoAct: "Makes: Video model…", tagVideo: "video", save: "Save", staged: "clip-x makes videos once saved" },
+  zh: { test: "测试此模型", copy: "复制模型 ID", auto: "类型：自动…", video: "视频模型", videoAct: "类型：视频模型…", tagVideo: "视频", save: "保存", staged: "保存后 clip-x 将作为视频模型" },
+  ja: { test: "このモデルをテスト", copy: "モデル ID をコピー", auto: "種類：自動…", video: "動画モデル", videoAct: "種類：動画モデル…", tagVideo: "動画", save: "保存", staged: "保存すると clip-x は動画モデルになります" },
+  de: { test: "Dieses Modell testen", copy: "Modell-ID kopieren", auto: "Erzeugt: Automatisch…", video: "Videomodell", videoAct: "Erzeugt: Videomodell…", tagVideo: "Video", save: "Speichern", staged: "clip-x erzeugt nach dem Speichern Videos" },
 };
 
 // scroll the chip in and let the frame pass before the right-click, or
@@ -107,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const pressed = await clip.getAttribute("aria-pressed");
         await rclick(clip);
         await rowMenu.getByRole("menuitem", { name: w.auto }).waitFor();
-        assert.equal(await rowMenu.getByRole("menuitem").count(), 1, "Makes… alone");
+        assert.deepEqual(await rowMenu.getByRole("menuitem").allTextContents(), [w.test, w.copy, w.auto], "test, copy, then Makes…");
         await rowMenu.getByRole("menuitem", { name: w.auto }).click();
         await kindMenu.waitFor();
         assert.equal(await kindMenu.locator(".pm-item").count(), 5, "Auto, image, video, speech and transcription");
@@ -131,8 +132,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await open("Codex Sub");
         await rclick(drawer("gpt-image-9"));
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-        assert.equal(await rowMenu.count(), 0, "no menu to mark it");
+        await rowMenu.waitFor();
+        assert.deepEqual(await rowMenu.getByRole("menuitem").allTextContents(), [w.test, w.copy], "no pick to mark it");
         assert.deepEqual(errors, []);
       });
     }
