@@ -11,6 +11,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { strings } = require("./strings.cjs");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -108,7 +109,9 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
         assert.equal(fit.shown, "繁體中文");
         assert.ok(fit.inside && !fit.sideways && !fit.cut, `${width}px: ${JSON.stringify(fit)}`);
         assert.ok(fit.units, "Number units (萬 / 億) is offered in Traditional Chinese too");
-        await page.locator("#langPick").click();
+        const language = page.locator("#langPick");
+        await reach(page, language);
+        await language.click();
         const items = page.locator(".proto-menu .pm-item");
         await items.first().waitFor();
         const menu = await items.evaluateAll((bs) => bs.map((b) => { const n = b.querySelector(".pm-name"); return { name: n.textContent, cut: n.scrollWidth > n.clientWidth + 1, inside: b.getBoundingClientRect().right <= innerWidth }; }));

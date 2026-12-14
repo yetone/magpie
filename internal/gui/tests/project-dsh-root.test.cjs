@@ -89,6 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ['chromium',
         await page.goto('http://magpie.test/');
         await page.locator('button[data-view="library"]').click();
         const card = page.locator('#view-library .lib-project').filter({ has: page.locator('.lib-projhead .lib-src', { hasText: /^~\/repo\/app$/ }) });
+        await wheelTo(page, card.locator('.lib-projhead'));
         await card.locator('.lib-projhead').click();
         const row = (name) => card.locator('.lib-projskill').filter({ has: page.locator('.who > .name', { hasText: new RegExp('^' + name + '$') }) });
         const dsh = row('pdf').locator('.lib-ag[data-agent="dsh"]');
@@ -138,6 +139,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ['chromium',
         await page.evaluate(() => localStorage.setItem('magpie.libTab', 'plugins'));
         await page.reload();
         await page.locator('button[data-view="library"]').click();
+        await wheelTo(page, card.locator('.lib-projhead'));
         await card.locator('.lib-projhead').click();
         const pluginRow = (p, name) => p.locator('.lib-projplugin').filter({ has: page.locator('.who > .name', { hasText: new RegExp('^' + name + '$') }) });
         const pluginDsh = pluginRow(card, 'pdf-kit').locator('.lib-ag[data-agent="dsh"]');

@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -164,6 +164,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // added from the field: saved as the gateway cleaned it
         await field.fill("http://LocalHost:3000/");
+        await reach(page, add);
         let before = await scroll();
         await add.click();
         await box.locator(".row:not(.rule-row) .name", { hasText: "http://localhost:3000" }).waitFor();
@@ -179,8 +180,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a browser extension, by its origin as copied from its page
         const ext = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
         await row.locator("input").fill(ext.toUpperCase() + "/");
+        await reach(page, add);
         before = await scroll();
-        await row.locator("button", { hasText: w.add }).click();
+        await add.click();
         await box.locator(".row:not(.rule-row) .name", { hasText: ext }).waitFor();
         assert.deepEqual(posts.at(-1), ["http://localhost:3000", "https://app.example.com", ext.toUpperCase() + "/"]);
         assert.equal(await scroll(), before, "adding an extension moved the page");
