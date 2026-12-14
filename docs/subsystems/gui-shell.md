@@ -154,6 +154,17 @@ Pick fits the controls and about five rows, the list can span the button
 within the window, below its title bar. `agent-models-only-picked.test.cjs`
 checks both widths with the extra switch visible (#10185).
 
+### Why an agent's model list is missing a provider
+
+`GET /api/agent-models/{id}` also lists providers switched off or used only
+for Usage in `left`, with `reason` set to `off` or `usage`. `agentLeftOut`
+reads those flags without fetching their models. The list links to each
+provider's editor. At the top of All, `disabledRules` counts the rules in
+Settings › Models, since a wildcard can cover several models. A row excluded
+by `magpie visible` carries *Outside scope* until a pick widens that scope
+(`#10181`, `TestAgentModelsExplainMissingProviders`, `agent-models-left.test.cjs`,
+`desktop-model-kept.test.cjs`).
+
 ### Allowance card refreshes
 
 A card refresh applies only the requested account from the API's full

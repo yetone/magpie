@@ -6090,7 +6090,9 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 .am-all:focus-visible { opacity: 1; }
 .am-all:hover { background: var(--accent-soft); }
 @media (hover: none) { .am-all { opacity: 1; } }
-/* a provider left out, serving only through routing groups (agentleft.js) */
+/* Why models and providers are missing (agentleft.js) */
+.am-disabled { margin: 6px 12px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.am-mr > .am-tag { flex: none; margin-left: 0; }
 .am-rr.am-lo .am-ri { margin-right: 24px; color: var(--muted); }
 .am-g.am-lo .am-gh { gap: 8px; height: 30px; padding: 0 10px 0 28px; color: var(--muted); font-size: 12px; }
 .am-g.am-lo .am-gh > .ic { width: 14px; height: 14px; flex: none; }

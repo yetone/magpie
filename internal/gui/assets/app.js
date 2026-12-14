@@ -3471,10 +3471,9 @@ async function openAgentModels(a, anchor, ev) {
   // magpie's (DeepSeek Harness's), which ownHidden leaves out (#1642)
   // joins: shown only its picks, it takes in the models ticked in a
   // provider's editor too (eiyuuzaki2333 on X)
-  // left: providers it leaves out, serving only through routing groups,
-  // which it names (agentleft.js; Sec_211 on X)
-  let models, ordered = false, only = false, own = false, ownHidden = false, tierRows = false, tierRowsHidden = false, joins = false, left;
-  try { [{ models, ordered, only = false, own = false, ownHidden = false, tierRows = false, tierRowsHidden = false, joins = false, left = [] }] = await Promise.all([api("agent-models/" + encodeURIComponent(a.id)), import("./agentjoin.js").catch(() => {}), import("./modelorder.js").catch(() => {}), import("./agentleft.js").catch(() => {})]); }
+  // left: providers it leaves out and why (agentleft.js)
+  let models, ordered = false, only = false, own = false, ownHidden = false, tierRows = false, tierRowsHidden = false, joins = false, left, disabledRules;
+  try { [{ models, ordered, only = false, own = false, ownHidden = false, tierRows = false, tierRowsHidden = false, joins = false, left = [], disabledRules }] = await Promise.all([api("agent-models/" + encodeURIComponent(a.id)), import("./agentjoin.js").catch(() => {}), import("./modelorder.js").catch(() => {}), import("./agentleft.js").catch(() => {})]); }
   catch (e) {
     if (agentModelsLoading === loading) { loading.drop(); statusErr(e); }
     return;
@@ -3571,7 +3570,7 @@ async function openAgentModels(a, anchor, ev) {
   // its models alone, so a long list is one click away rather than a
   // scroll down past the others (蓝猫 on Discord); a search looks in all
   let railed = false, pick = "";
-  const to = (n) => { pick = n; q.value = ""; list.scrollTop = 0; draw(); }, lo = self.amLeft?.(left, a.name, to);
+  const to = (n) => { pick = n; q.value = ""; list.scrollTop = 0; draw(); }, lo = self.amLeft?.(left, a.name, to, disabledRules);
   const rail = el("div", "am-rail"), body = el("div", "am-body");
   const lay = () => {
     railed = groups.length + left.length > 2 && innerWidth >= 600;
@@ -3838,7 +3837,9 @@ async function openAgentModels(a, anchor, ev) {
           if (route && !m.icons?.length) lg.append(svg(FAN, 14, 1.5));
           lg.classList.add("lg");
           // by maker, a row says whose it is: its provider's logo and name
-          r.append(lg, n, ...(g.label ? [el("span", "x am-pv", m.group)] : []), el("span", "x", ctxShort(m.context)), ck);
+          r.append(lg, n, ...(g.label ? [el("span", "x am-pv", m.group)] : []), el("span", "x", ctxShort(m.context)));
+          if (m.kept && !m.inUse) lo?.kept(r);
+          r.append(ck);
           if (m.inUse) r.setAttribute("aria-disabled", "true");
           else r.onclick = () => {
             m.hidden = !m.hidden;
