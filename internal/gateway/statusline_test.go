@@ -236,8 +236,8 @@ func TestStatuslineHeldKeyScope(t *testing.T) {
 		{"a key held to nothing", host, secrets[0], every},
 		{"a key held to alpha's models", host, secrets[1], []string{"alpha One", "alpha Two"}},
 		{"a key held to alpha's Two", host, secrets[2], []string{"alpha Two"}},
-		// alpha/m2 spends alpha's windows too, and beta isn't its
-		{"a key held to some of alpha's models", host, secrets[4], nil},
+		// alpha's keys both serve m1 (Yi_timeL on X), and beta isn't its
+		{"a key held to some of alpha's models", host, secrets[4], []string{"alpha One", "alpha Two"}},
 	} {
 		code, b := do(StatuslinePath, c.from, c.secret)
 		if code != 200 || !slices.Equal(cards(b), c.want) {
@@ -295,7 +295,7 @@ func TestStatuslineHeldKeyScope(t *testing.T) {
 		1: {"[models]", "[alpha]", true},
 		2: {"[models accounts]", "[alpha]", true},
 		3: {"[models]", "<nil>", false},
-		4: {"[models]", "[]", true},
+		4: {"[models]", "[alpha]", true},
 	} {
 		if i == 0 {
 			continue

@@ -1772,17 +1772,32 @@ them (`TestTraceNamesCallerKey`, `routing-by-key.test.cjs`).
 `TestHeldKeyToldNoAccounts` covers every one of these from loopback and
 the LAN, for a key held each of the three ways and one held to nothing.
 A held key whose owner set `access.Key.Quotas` (#2216) is told the four
-quota routes through `scopeQuotas` (`quotas_scope.go`) instead: cards of
-providers whose every catalog model `modelAllowed` lets it use, and of
-those only accounts `AllowsAccount` lets it use, matched by the card's
-`User` against `AccountIDs` (a name two accounts share must be allowed
-both; a card no account is known by, only where the list names none of
-the provider's). Remote cards (`From`) are never told. A refresh of a
-card outside the scope is refused, one naming none reads the scope's
-cards only, and a scope with no card answers the cards routes as held.
-`TestHeldKeyToldItsOwnQuotas` covers each route for a provider-wide key,
-a key with some of a provider's models, an account-held key, a provider's
-only key, and a key told nothing, each red when its check is removed.
+quota routes, the accounts list and a pin's 404 through `scopeQuotas`
+(`quotas_scope.go`) instead: cards of providers with a catalog model
+`modelAllowed` lets it use, or a member of a routing group `groupAllowed`
+lets it use, so a provider ticked "Only through routing groups", which
+is in the catalog through its groups alone, is told too (huige545 on X),
+as is a key held to one model (Yi_timeL on X; the rule was every model
+of the provider, direct entries only). For a provider whose every
+model it may use, every account; for one it may use some models of, an
+account only when it serves one of them (`AccountServes`) on the
+accounts the group it is reached through is held to (`Group.Accounts`,
+`Member.Account`, `memberAccounts`). Of those, only accounts
+`AllowsAccount` lets it use, matched by the card's `User` against
+`AccountIDs` (a name two accounts share must be allowed both; a card no
+account is known by, only where the list names none of the provider's
+and the key may use every model, or one on every account). Remote cards
+(`From`) are never told. A refresh of a card outside the scope is
+refused, one naming none reads the scope's cards only, and a scope with
+no card answers the cards routes as held. `TestHeldKeyToldItsOwnQuotas`
+covers each route for a provider-wide key, a key with some of a
+provider's models, an account-held key, a provider's only key, and a key
+told nothing; `TestKeyHeldToSomeModelsToldTheirQuotas` a key held to one
+model, to one an account doesn't serve, to another provider's, to a
+group held to an account, and to a model with its own account list;
+`TestHeldKeyQuotasForUnlistedProviderInRoutingGroup` a provider reached
+through groups alone, with an account left out and a group bound to
+another key.
 
 ### Bandwidth
 

@@ -222,14 +222,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 			out["models"] = who.Models
 		}
 		if who.Quotas {
-			ps := []string{}
-			for id, every := range newQuotaScope(who, provider.Catalog()).every {
-				if every {
-					ps = append(ps, id)
-				}
-			}
-			slices.Sort(ps)
-			out["quotaProviders"] = ps
+			out["quotaProviders"] = newQuotaScope(who, provider.Catalog()).providers()
 		}
 	}
 	// an issued key is held to the limits of the key it was issued under
