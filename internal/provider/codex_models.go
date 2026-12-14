@@ -1174,6 +1174,17 @@ func (e Entry) levelsUnknown() bool {
 	return !catalog.Lists(e.Model) && !catalog.Knows(e.Model)
 }
 
+// CodexApart is codexApart for every entry of shown, as a Codex handed the
+// whole list is named it: what tells an entry from another its label
+// (labels) would call the same in Codex's picker. The catalogs magpie
+// writes for a Codex here (magpie-models.json, a profile's, T3 Code's) name
+// their entries so too, and not only the gateway's own answer: two groups
+// alike, a group magpie found (auto/<model>) and one the user made
+// (group/<id>) named the same, were the same row in Codex's /model (#10092).
+func CodexApart(shown []Entry, labels []string) []string {
+	return codexApart(shown, labels, func(Entry) bool { return true })
+}
+
 // codexApart is, for each of shown that is listed, what tells it from
 // another listed entry its label (labels) would call the same in Codex's
 // picker (catalog.Model.Apart): its provider's id, or its own id where
