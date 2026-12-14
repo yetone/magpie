@@ -6490,15 +6490,20 @@ function routingPage(part) {
     const hasShare = (w) => !w.unlimited && !quotaNoShare(w), shares = ws.filter(hasShare);
     // an account with only its plan's credits (WorkBuddy AI's with no extra
     // ones) has them stop it; with fewer than two such, they aren't added up
-    const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter((w) => hasShare(w) && alike(w));
+    // a window some accounts have no data for (without) is not one that
+    // stops them: with what is set aside gone, it is the figure of those
+    // it holds alone (WorkBuddy AI's refused deepseek day, #10123); its
+    // figure with the estimate's accounts is in ws, and said with them
+    const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter((w) => hasShare(w) && alike(w) && !w.without);
     // the bar is the plan's window of them (planWindow), its credits added
     // up over the accounts, not a 5 hours one of them used up (chen)
-    const bar = barWindow(stops.length ? stops : shares);
+    // (nor is the bar one some accounts have no data for)
+    const bar = barWindow(stops.length ? stops : shares.filter((w) => !w.without));
     const top = bar || ws[0];
     const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
     // (its figure by the window's short name, as every row: winLine; its
     // whole name on hover)
-    const line = (w) => winName(w) + " " + quotaText(w), said = (w) => winShort(w) + " " + quotaText(w);
+    const line = (w) => winName(w) + " " + quotaText(w) + noData(w), said = (w) => winShort(w) + " " + quotaText(w);
     const soon = ws.map((w) => w.firstReset).filter(Boolean).sort()[0];
     // when the figure's window starts again, the soonest of the accounts',
     // as an account's own row says it
@@ -6518,7 +6523,8 @@ function routingPage(part) {
     const part = (w) => {
       const at = Date.parse(w.firstReset || w.resetsAt || ""), up = usedUp(w), v = up ? t("used up") : quotaText(w);
       const r = !(at > now()) ? "" : up ? t("back in {d}", { d: dur(at - now()) }) : resetInText(new Date(at));
-      return { k: winShort(w), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts })) };
+      return { k: winShort(w), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }),
+        w.without && t("{n} more have no data for it: left out", { n: w.without })) };
     };
     const wins = [...gone, ...more, ...others.filter((w) => !gone.includes(w))].sort((x, y) => windowHours(x) - windowHours(y)).map(part);
     return {
@@ -6530,6 +6536,10 @@ function routingPage(part) {
         unknown && t("{n} couldn't be read", { n: unknown })),
     };
   }
+  // noData: a window's figure some accounts have no data for, as the
+  // accounts' strip says it (mergeQuotas, #10123): " · 5 more have no data
+  // for it: left out"
+  function noData(w) { return w.without ? " · " + t("{n} more have no data for it: left out", { n: w.without }) : ""; }
   // winsOf: each of an account's windows, as the Usage page's card names
   // it, for a tooltip: "5 hours 40% used · resets in 2h"
   function winsOf(w, q) {
@@ -8877,11 +8887,13 @@ function routingPage(part) {
         // read as a Max's too), so only what adds up whatever the plan is
         // said, as a fold says it (foldQuota)
         const all = mergeQuotas(subs), alike = (w) => w.plan === undefined;
-        [ws, stops, unknown] = [all.windows.filter(alike), mergeQuotas(subs.map(stopping)).windows.filter(alike), all.unknown + (all.unread || 0)];
+        // a window some accounts have no data for is none that stops them
+        // (foldQuota's stops)
+        [ws, stops, unknown] = [all.windows.filter(alike), mergeQuotas(subs.map(stopping)).windows.filter((w) => alike(w) && !w.without), all.unknown + (all.unread || 0)];
       }
       ws = familyWindows(ws) || [];
       if (!ws.length) continue;
-      const fig = planFigure(familyWindows(stops) || []) || planFigure(ws);
+      const fig = planFigure(familyWindows(stops) || []) || planFigure(ws.filter((w) => !w.without));
       if (!fig) continue;
       const line = el("div", "mem rt-gquota rt-gplan");
       const name = el("span", "pv");
@@ -8895,7 +8907,7 @@ function routingPage(part) {
       line.append(name, bar, said);
       line.dataset.provider = key;
       line.title = tipLines(pv, subs.length > 1 && t("{n} accounts", { n: subs.length }),
-        ...ws.map((w) => winName(w) + (w.plan ? " · " + planName(w.plan) : "") + " " + quotaText(w)),
+        ...ws.map((w) => winName(w) + (w.plan ? " · " + planName(w.plan) : "") + " " + quotaText(w) + noData(w)),
         unknown && t("{n} couldn't be read", { n: unknown }),
         t("What is left of this provider's accounts the group can use, together: amounts of one unit added up, a share the mean of the accounts on one plan. Each account is on the Usage page."));
       lines.push(line);

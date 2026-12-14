@@ -1391,17 +1391,30 @@ each place is drawn again once it is in. All three come from
   stay, so `familyWindows` folds the result as an account's;
 - a window that counts some models only (`forModels`, from
   `provider.WithModelScope`) and that other accounts of its plans don't
-  report, though they serve one of those models, is unknown together: a
-  `text` row, "Unknown", with no bar, and its tooltip counts the others
-  (`without`). Such a window can be there only while it holds its
-  account: WorkBuddy AI's refusal card for deepseek-v4.1-flash, Google AI
-  Studio's model while it cools down, a Claude model's week before it
-  starts. Before, the strip said the held accounts' mean under "All 8
-  accounts", "0% left" while one of them had 99,952,114 of 100,000,000
-  left (ywxzm03 on X, #10123, `usage-merge.test.cjs`,
-  `usage-unknown-together.test.cjs`). The table's provider row says
-  Unknown in such a column, and a routing line leaves the row out of
-  its bar as any `text` window;
+  report, though they serve one of those models, is the figure of the
+  accounts that report it, and its tooltip counts the others as having
+  no data for it, left out (`without`): never counted as none left nor
+  as full. Such a window can be there only while it holds its account or
+  something was spent of it: WorkBuddy AI's deepseek-v4.1-flash day,
+  Google AI Studio's model while it cools down, a Claude model's week
+  before it starts. An account whose card for it has no figure ("?",
+  `text`) has no data for it either. One window a vendor's card names
+  two ways is one (`sameWindow`): windows of the same models
+  (`forModels`), as long (`period`), family and pool, with no account
+  having two of them, take the counted one's name, and where a share
+  (WorkBuddy's refusal card, 100% used, no count) meets a count (the
+  ledger's estimate, "(est.)"), each is its share and the row their
+  mean. 88c5c9f317 had the strip say "Unknown" there, after it read "0%
+  left" over "All 8 accounts" while one of them had 99,952,114 of
+  100,000,000 left; the reporter asked for the figure, as each account
+  has one (ywxzm03 on X, #10123, `usage-merge.test.cjs`,
+  `usage-no-data-left-out.test.cjs`). The table's provider row says the
+  column's mean of those that have it, its hover the others (`unread`).
+  On the Routing page such a row is none of a fold's or a group line's
+  stops, nor their bar (with what is set aside gone it is the refused
+  accounts' alone, which would say the day used up for all of them); it
+  is said on hover with its no-data count
+  (`routing-fold-no-data.test.cjs`);
 - the accounts' own balances (a card's `balance`, "1,200 credits",
   "$12.50"), what each has left besides its windows, are added up as a
   last item, Balance, when two or more have one in one unit: a word

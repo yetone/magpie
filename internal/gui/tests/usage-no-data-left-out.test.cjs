@@ -1,14 +1,17 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A window that counts some models only and that the other accounts don't
-// report is unknown over the accounts together, never the figure of the
-// ones that report it (ywxzm03 on X, #10123): WorkBuddy AI's eight
+// A window that counts some models only is, over the accounts together,
+// the figure of the accounts that report it, and the hover says how many
+// have no data for it (ywxzm03 on X, #10123): WorkBuddy AI's eight
 // accounts, two refused deepseek-v4.1-flash (the plugin's card, 100% used
 // and no count), one with the ledger's estimate under its own name, five
-// with no card. The "All 8 accounts" strip read "deepseek-v4.1-flash tokens
-// 0% left" while one account had 99,952,114 of 100,000,000 left. The strip
-// on Usage → Overview and in the tray panel says Unknown with no bar, and
-// so does the provider's row in the Overview's table. Every language, both
-// engines; the API is faked.
+// with no card. 88c5c9f317 made the "All 8 accounts" strip say Unknown
+// there, as it had read "0% left" while one account had 99,952,114 of
+// 100,000,000 left; the reporter asked for the figure, as each account has
+// one. The two cards are one day of the same models: the strip on Usage →
+// Overview and in the tray panel says one row, the mean of the three
+// (66.7% used), with a bar, the five left out and said on hover; the
+// provider's row in the Overview's table says the column's mean, and its
+// hover the five. Every language, both engines; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -26,7 +29,7 @@ const QUOTAS = [
   wb("a@x.y", [credits, refused]), wb("b@x.y", [credits, refused]), wb("c@x.y", [credits, est]),
   ...["d", "e", "f", "g", "h"].map((u) => wb(u + "@x.y", [credits])),
 ];
-const UNKNOWN = { en: "Unknown", zh: "未知", "zh-TW": "未知", ja: "不明", de: "Unbekannt" };
+const NO_DATA = { en: "5 more have no data for it", zh: "另有 5 个账号没有这项数据", "zh-TW": "另有 5 個帳號沒有這項資料", ja: "ほかに 5 アカウントはこの項目のデータがなく", de: "5 weitere haben dazu keine Daten" };
 
 function server(lang) {
   const settings = { lang, theme: "light", tray: "panel", currency: "usd", usageOrder: [], panelUsageHidden: [], usageCardsHidden: [], usageWindowsHidden: [] };
@@ -59,17 +62,18 @@ const strip = (p, scope) => p.locator(scope + " .quota-all-w").evaluateAll((ws) 
   bar: !!w.querySelector(".quota-all-bar"),
   title: w.title,
 })));
-function unknownRow(rows, lang) {
+function dayRow(rows, lang) {
   const flash = rows.filter((r) => r.name.startsWith("deepseek-v4.1-flash"));
   assert.equal(flash.length, 1, JSON.stringify(rows));
-  assert.equal(flash[0].n, UNKNOWN[lang], "not 0% left, not 100% used");
-  assert.equal(flash[0].bar, false);
-  assert.match(flash[0].title, /6/, "the tooltip counts the six that don't report it");
-  assert.ok(rows.some((r) => r.bar), "the windows every account reports still have their bar");
+  // the mean of 100, 100 and 0.05: 66.7% used, 33.3% left
+  assert.match(flash[0].n, /66[.,]7|33[.,]3/, "the figure of the three that report it, not 0% left nor Unknown");
+  assert.equal(flash[0].bar, true);
+  assert.ok(flash[0].title.includes(NO_DATA[lang]), `the tooltip counts the five with no data for it: ${flash[0].title}`);
+  assert.ok(rows.every((r) => r.bar), "every row has its bar");
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": a window the other accounts don't report is unknown together", async (t) => {
+  test(engine + ": a window some accounts have no data for is the figure of the others, and says how many", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
@@ -85,17 +89,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.route("**/*", server(lang));
         await p.goto("http://magpie.test/?view=usage");
         await p.waitForSelector("#subscriptionUsage .quota-all .quota-all-w", { timeout: 20000 });
-        unknownRow(await strip(p, "#subscriptionUsage .quota-all"), lang);
+        dayRow(await strip(p, "#subscriptionUsage .quota-all"), lang);
         // the table's row of the provider's accounts
         await p.evaluate(() => localStorage.setItem("magpie.quotaView", '"table"'));
         await p.reload();
         await p.waitForSelector("#subscriptionUsage .qt tr.qt-group", { timeout: 20000 });
         const cells = await p.locator('#subscriptionUsage .qt tr.qt-group[data-provider="workbuddy-ai"] td.qt-w').evaluateAll((cs) => cs.map((c) => [c.textContent, c.querySelector(".qt-win")?.title || "", !!c.querySelector(".quota-track")]));
-        const day = cells.find(([text]) => text === UNKNOWN[lang]);
+        // the day's column: the estimate is in it too, so the mean is of
+        // the three and five have nothing there
+        const day = cells.find(([, title]) => title);
         assert.ok(day, JSON.stringify(cells));
-        assert.equal(day[2], false, "no bar");
-        // the estimate is in the column too: five have nothing there
-        assert.match(day[1], /5/);
+        assert.match(day[0], /^(67|33)%$/, JSON.stringify(cells));
+        assert.equal(day[2], true, "a bar");
+        assert.ok(day[1].includes(NO_DATA[lang]), day[1]);
         assert.ok(cells.some(([text]) => text === "10%"), "Credits' mean still says it");
         assert.deepEqual(errors, []);
       });
@@ -111,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.route("**/*", server(lang));
         await p.goto("http://magpie.test/?mode=panel");
         await p.waitForSelector("#panelQuota .pq-all .quota-all-w", { timeout: 20000 });
-        unknownRow(await strip(p, "#panelQuota .pq-all"), lang);
+        dayRow(await strip(p, "#panelQuota .pq-all"), lang);
         assert.deepEqual(errors, []);
       });
     }

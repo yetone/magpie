@@ -36,9 +36,11 @@
 // reset (runsOut, 煮酒 on Discord): runsOut, and runsOutAt the first of
 // them. Each account says only its soonest batch (runsOutAt), so that is
 // the least of it. A window of some models only (forModels) that other
-// accounts of its plans serve those models without reporting is unknown
-// together (without, which see): a text row saying so, never the figure
-// of the accounts it holds (#10123).
+// accounts of its plans serve those models without reporting is the
+// figure of those that report it, and says how many have no data for it
+// (without, which see): they are left out, never counted as none left or
+// as full (#10123). One window the vendor's card names two ways, a
+// refusal on some accounts and an estimate on others, is one (sameWindow).
 //
 // quotaAll: the strip of them under a Usage card's or the tray panel's
 // head: "All 3 accounts", each window's figure and a thin bar, and how many
@@ -58,14 +60,14 @@ function windowSpan(name) {
 }
 const ONE_BALANCE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(\D*)$/;
 function mergeQuotas(subs, now = Date.now()) {
-  const read = subs.filter((q) => !q.error && (q.windows?.length || q.balance));
+  const read = sameWindow(subs.filter((q) => !q.error && (q.windows?.length || q.balance)));
   // not asked yet isn't a reading that failed: magpie reads agy's usage
   // only when the user refreshes the account (agy_asked.go)
   const unread = subs.filter((q) => /^not read yet: magpie reads allowances only when you ask/.test(q.error || "")).length;
   const unknown = subs.length - read.length - unread;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
-  // the window whatever its kind: who reports it (has), its text rows too
+  // the window whatever its kind: who reports a figure of it (has)
   const idOf = (w) => JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || ""]);
   const has = new Map();
   const entry = (q, w) => {
@@ -83,7 +85,8 @@ function mergeQuotas(subs, now = Date.now()) {
     return m;
   };
   for (const q of read) {
-    for (const w of [...(q.windows || []), ...(q.modelsOffWindows || [])]) {
+    // an account with a figure of it: a text row says none
+    for (const w of [...(q.windows || []), ...(q.modelsOffWindows || [])].filter((w) => !w.text)) {
       const k = idOf(w);
       if (!has.has(k)) has.set(k, new Set());
       has.get(k).add(q);
@@ -158,15 +161,16 @@ function mergeQuotas(subs, now = Date.now()) {
   const shared = new Set([...by.values()].filter((m) => m.n >= 1 && m.n + m.off >= 2).map((m) => m.g));
   // without: how many accounts of a window's plans don't report it, when
   // it counts some models only (forModels) and they serve one of them. Such
-  // a window can be there only while it holds the account: WorkBuddy AI's
-  // deepseek-v4.1-flash tokens are a card once WorkBuddy refused the model,
-  // Google AI Studio's model a window while it cools down. The others are
-  // not held by it as far as magpie knows, and nothing says what they have
-  // left of it, so the accounts' figure together is unknown, never the
-  // figure of those it holds (ywxzm03 on X, #10123: "0% left" over eight
-  // accounts while one still had 99,952,114 of 100,000,000). An account
-  // whose models are listed (models) and serve none of its models is none
-  // of them.
+  // a window can be there only while it holds the account or something was
+  // spent of it: WorkBuddy AI's deepseek-v4.1-flash tokens are a card once
+  // WorkBuddy refused the model or the ledger has a day's spending, Google
+  // AI Studio's model a window while it cools down. Nothing says what the
+  // others have left of it, so the figure is of the accounts that report
+  // it, and the others are said as having no data for it: never counted
+  // as none left, which took the row to 0% (ywxzm03 on X, #10123: "0%
+  // left" over eight accounts while one still had 99,952,114 of
+  // 100,000,000), nor as full. An account whose models are listed (models)
+  // and serve none of its models is none of them.
   const without = (m) => {
     if (!m.models.size) return 0;
     const holders = has.get(m.id);
@@ -184,15 +188,7 @@ function mergeQuotas(subs, now = Date.now()) {
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };
     if (m.off) out.off = m.off;
     const lack = without(m);
-    if (lack) {
-      // others of its plans don't report it: what is left together isn't known
-      Object.assign(out, { without: lack, text: true, display: "Unknown" });
-      if (plans.size > 1 && m.kind[0] === "p") out.plan = m.plan;
-      if (m.soon) out.firstReset = new Date(m.soon).toISOString();
-      if (!rows.has(m.g)) rows.set(m.g, []);
-      rows.get(m.g).push(out);
-      continue;
-    }
+    if (lack) out.without = lack;
     if (m.kind === "u") out.unlimited = true;
     else if (m.kind === "c") Object.assign(out, { amount: m.amount, limit: m.limit, used: (100 * m.amount) / m.limit });
     else if (m.kind === "b") out.balance = m.balance;
@@ -219,6 +215,50 @@ function mergeQuotas(subs, now = Date.now()) {
       ...(seats && { seats, one: pools.length === 1 && seats === b.n }) });
   }
   return { accounts: read.length, unknown, ...(unread && { unread }), windows };
+}
+// sameWindow: read with one window the vendor names two ways given one
+// name. WorkBuddy AI's deepseek-v4.1-flash day is "deepseek-v4.1-flash
+// tokens" on an account WorkBuddy refused it (100% used, no count) and
+// "deepseek-v4.1-flash tokens (est.)" on one the ledger counts (ywxzm03
+// on X, #10123): apart, the refused accounts' row read 0% left over the
+// accounts and the estimate's account was one with no data for it. Windows
+// are one when they count the same models (forModels), run as long
+// (period) and are of one family and pool, and no account has two of
+// them. A counted name is kept (the estimate's), and where shares and
+// counts meet, each is its share (a count's amount of its limit), so the
+// row is their mean as any share's is, never a refusal added to a count.
+// The cards are copies; read itself is left as it is.
+function sameWindow(read) {
+  const keyOf = (w) => w.text || !(w.period > 0) || !w.forModels?.length ? ""
+    : JSON.stringify([[...new Set(w.forModels.map((x) => String(x).toLowerCase()))].sort(), w.family || "", w.pool || "", w.period]);
+  const sets = new Map();
+  for (const q of read) {
+    for (const w of [...(q.windows || []), ...(q.modelsOffWindows || [])]) {
+      const k = keyOf(w);
+      if (!k) continue;
+      if (!sets.has(k)) sets.set(k, { names: new Map(), of: new Map(), twice: false });
+      const s = sets.get(k);
+      if (!s.names.has(w.name)) s.names.set(w.name, false);
+      if (w.limit > 0) s.names.set(w.name, true);
+      if (s.of.has(q) && s.of.get(q) !== w.name) s.twice = true;
+      s.of.set(q, w.name);
+    }
+  }
+  const one = new Map();
+  for (const [k, s] of sets) {
+    if (s.names.size < 2 || s.twice) continue;
+    const counts = [...s.names.values()];
+    one.set(k, { name: [...s.names].find(([, c]) => c)?.[0] ?? [...s.names.keys()][0], share: counts.includes(true) && counts.includes(false) });
+  }
+  if (!one.size) return read;
+  const as = (w) => {
+    const o = one.get(keyOf(w));
+    if (!o) return w;
+    if (!o.share || !(w.limit > 0)) return { ...w, name: o.name };
+    const { amount, limit, ...x } = w;
+    return { ...x, name: o.name, used: w.used != null ? w.used : (100 * Math.max(0, amount || 0)) / limit };
+  };
+  return read.map((q) => ({ ...q, windows: q.windows?.map(as), modelsOffWindows: q.modelsOffWindows?.map(as) }));
 }
 // quotaAll: the strip (above)
 function quotaAll(cards, cls = "", max = Infinity) {
@@ -270,8 +310,8 @@ function quotaAll(cards, cls = "", max = Infinity) {
     if (w.runsOut) item.append(el("span", "quota-all-out", t("{n} expire within 7 days", { n: countFormat.format(w.runsOut) + (w.unit ? " " + t(w.unit) : "") })));
     item.title = tipLines(
       name + " · " + quotaText(w),
-      w.without ? t("{n} more don't report it: what is left of it together isn't known", { n: w.without })
-        : w.one ? "" : w.accounts > 1 ? t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }) : t("One account's alone"),
+      w.one ? "" : w.accounts > 1 ? t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }) : t("One account's alone"),
+      w.without && t("{n} more have no data for it: left out", { n: w.without }),
       w.seats && t("{n} accounts in a shared workspace: its credits are counted once", { n: w.seats }),
       w.off && t("{n} more serve none of its models: left out", { n: w.off }),
       w.unknown && t("{n} more read before it started again: left out", { n: w.unknown }),
