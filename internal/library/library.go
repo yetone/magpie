@@ -143,6 +143,11 @@ type Library struct {
 	// as new again (skill_takeover.go). This computer's own: Collect
 	// doesn't carry it
 	FoundLeft []string `json:"foundLeft,omitempty"`
+	// FoundSkip are the agents the user left out of finding skills in the
+	// agents (foundSkills, windy on Discord): none of their skills is
+	// listed under the agents' own or offered to take over. None by
+	// default. This computer's own, as FoundLeft is
+	FoundSkip []string `json:"foundSkip,omitempty"`
 	// kept is where a change put what it kept aside before the sync, for
 	// the sync to keep the agents' files beside it
 	kept *backups

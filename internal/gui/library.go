@@ -1513,6 +1513,12 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.TakeOverSkills(in.Names)
 		case "skills/leave-found":
 			err = library.LeaveFoundSkills(in.Names)
+		case "skills/found-skip":
+			// agents whose skills aren't looked for (windy on Discord);
+			// a result, so the page says what changed
+			if err = library.SetFoundSkip(in.Agents); err == nil {
+				res = &library.Result{Changed: []string{}, Problems: []library.Problem{}}
+			}
 		case "skills/hand-over":
 			// out of ~/.agents/skills, into the library's own folder (tnt1223)
 			res, err = library.HandOverSkills(oneOrMore(in.Name, in.Names))

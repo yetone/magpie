@@ -170,6 +170,29 @@ func LeaveFoundSkills(names []string) error {
 	return l.save()
 }
 
+// SetFoundSkip leaves the agents named out of finding skills in the
+// agents (FoundSkip): their skills aren't listed under the agents' own or
+// offered to take over, and every other agent is looked through again.
+// None looks through every agent. Nothing in an agent or the library is
+// changed. An agent named must be here with skills, unless it was left
+// out already: the page keeps one that isn't shown any more.
+func SetFoundSkip(agents []string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := load()
+	if err != nil {
+		return err
+	}
+	for _, id := range agents {
+		// one left out before stays so while it isn't here
+		if t := targetByID(id); (t == nil || t.Skills == "") && !slices.Contains(l.FoundSkip, id) {
+			return fmt.Errorf("%q is no agent with skills here", id)
+		}
+	}
+	l.FoundSkip = slices.Compact(slices.Sorted(slices.Values(agents)))
+	return l.save()
+}
+
 // NewFoundSkills are the skills the page offers to take over (newFound),
 // for magpie library skill take-over --new.
 func NewFoundSkills() ([]string, error) {

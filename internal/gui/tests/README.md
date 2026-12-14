@@ -3715,3 +3715,13 @@ the dialog nothing but its head, body and bar. In all five languages at
 947px and 420px on Chromium and WebKit; `MAGPIE_ASSETS` selects older
 assets to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run, and
 `ARTIFACT_DIR` keeps a screenshot of each.
+
+`skill-found-skip.test.cjs` checks leaving an agent out of finding skills
+(windy on Discord: Hermes has many skills for itself only). Under Skills'
+Advanced, "Look for skills in" reads All agents, then All but the ones left
+out; its menu ticks this computer's agents with skills, a twin with its
+agent, and posts the ones unticked once it closes, only when changed. One
+left out that isn't shown stays left out, and Advanced opens by itself while
+one is. Every language at 980px and 420px on Chromium and WebKit, with no
+click moving the page; `MAGPIE_ASSETS` selects older assets to see it fail,
+`BROWSER` and `LANGS` narrow a run.

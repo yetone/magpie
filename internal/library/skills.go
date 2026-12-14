@@ -3093,7 +3093,9 @@ func foundSkills(l *Library) []FoundSkill {
 	for _, t := range Targets() {
 		// Claude Desktop's are its own, built in or made there, kept in its
 		// manifest: one brought in would leave it a link it can't read from
-		if t.Skills != "" && !t.indexed() {
+		// and an agent the user left out is looked through for none
+		// (FoundSkip)
+		if t.Skills != "" && !t.indexed() && !slices.Contains(l.FoundSkip, t.Agent.ID) {
 			places = append(places, place{dir: t.Skills, agent: t.Agent.ID, nests: nestsSkills(t)})
 		}
 	}
@@ -3107,16 +3109,22 @@ func foundSkills(l *Library) []FoundSkill {
 			ns = append(ns, nestedSkill{e.Name(), filepath.Join(pl.dir, e.Name())})
 		}
 		// Hermes's in category folders (skill_nested.go), after those at
-		// the first level, which go first by a name both have: those
-		// Hermes put there itself are its own
+		// the first level, which go first by a name both have. Those
+		// Hermes put there itself, at either level, are its own
+		// (hermesOwn), and leave the name to another
 		if pl.nests {
-			bundled := hermesBundled(pl.dir)
+			h := hermesOwnIn(pl.dir)
+			mine := func(n nestedSkill) bool {
+				m, _ := readMeta(n.path)
+				return !h.own(pl.dir, n.path, m.Name)
+			}
+			ns = slices.DeleteFunc(ns, func(n nestedSkill) bool { return !mine(n) })
 			had := map[string]bool{}
 			for _, n := range ns {
 				had[n.name] = true
 			}
 			for _, n := range nestedIn(pl.dir, true) {
-				if !had[n.name] && !bundled[n.name] {
+				if !had[n.name] && mine(n) {
 					had[n.name] = true
 					ns = append(ns, n)
 				}
