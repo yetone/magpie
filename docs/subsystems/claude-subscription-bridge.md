@@ -444,8 +444,12 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   `TestReadyQuestionReadAgainWaitsAgain` and
   `TestReadyLeavesAQuestionThatStaysToItsUser` hold it;
 - pastes each user message into the prompt (bracketed paste) and presses
-  Enter. A message opening with `/`, `!`, `#` or `&` is pasted after a
-  line break, so it is words, not a command (`pasteable`). Bidi marks are
+  Enter. A message opening with `/`, `!`, `#` or `&` is pasted after
+  `[user message]` and a line break (`userMark`), so it is words, not a
+  command (`pasteable`), whether or not a turn is going. A line break
+  alone held nothing: Claude Code 2.1.346 trims the message and ran
+  `/bug` as its command, a feedback dialog that took the turn, which went
+  to `-p` after 45s. Bidi marks are
   taken out first (`bidiMark`): Claude Code 2.1.332 holds a message it
   took them out of for review, and the run ended in a 502. It holds a
   message that opens with `/` or `!`, or is `exit` or `quit`, after

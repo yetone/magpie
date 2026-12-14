@@ -1238,21 +1238,17 @@ func dropLeft() {
 // pasteable is text as a paste can carry it: no escape that would end the
 // paste early, nor other control characters, its lines ended by \n; and
 // not opening with what Claude Code's prompt takes as a command (/) or a
-// shell line (!), a memory (#) or a background task (&). busy is for a
-// message sent while a turn is going, which Claude Code queues.
-func pasteable(text string, busy bool) string {
+// shell line (!), a memory (#) or a background task (&).
+func pasteable(text string) string {
 	text = pasteClean(text)
-	// After a line break the prompt takes it as words: a space before it
-	// is trimmed, and a zero-width one taken out of the paste. Claude Code
-	// trims a queued message, though, and runs one opening with / as a
-	// command even so, or drops it: that one is marked as the user's
-	// words, as the bridge marks them after a tool's result.
+	// A line break before it is no hold: Claude Code trims the message it
+	// is given, queued or not, and runs one opening with / as a command
+	// even so (2.1.346: "\n/bug" opened its feedback dialog, and the run
+	// went to -p after 45s). So it is marked as the user's words, as the
+	// bridge marks them after a tool's result, whether or not a turn is
+	// going.
 	if t := strings.TrimLeft(text, " \t\n"); t != "" && strings.ContainsRune("/!#&", rune(t[0])) {
-		if busy {
-			text = userMark + t
-		} else {
-			text = "\n" + t
-		}
+		text = userMark + t
 	}
 	return text
 }
@@ -1509,7 +1505,7 @@ func typedWait(n int) time.Duration {
 // the prompt after it (2.1.318).
 func (s *shim) send(pieces []piece) error {
 	s.rowsMu.Lock()
-	before, busy := s.rows, s.busy
+	before := s.rows
 	s.said = []heardRow{} // kept from now on (heard), till send returns
 	s.rowsMu.Unlock()
 	defer s.heardAll()
@@ -1535,7 +1531,7 @@ func (s *shim) send(pieces []piece) error {
 			p.text = strings.Map(noFormat, p.text)
 		}
 		if i == 0 {
-			p.text = pasteable(p.text, busy)
+			p.text = pasteable(p.text)
 		} else {
 			p.text = pasteClean(p.text)
 		}
