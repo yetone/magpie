@@ -80,6 +80,9 @@ type QuotaHistory struct {
 	Provider string      `json:"provider"`
 	User     string      `json:"user"`
 	Lines    []QuotaLine `json:"lines"`
+	// Misses are the account's stretches with no new reading and why
+	// (quota_misses.go): given by WithQuotaMisses, for the Usage page.
+	Misses []QuotaMiss `json:"misses,omitempty"`
 }
 
 // quotaHist is the file: account ("provider|user") → window → points.
@@ -234,7 +237,13 @@ func newCycle(a, b QuotaPoint) bool {
 	if a.ResetsAt == nil || b.ResetsAt == nil { // begun, or over
 		return true
 	}
-	if !a.ResetsAt.After(b.At) { // its reset has passed
+	// its reset has passed, unless b tells that reset still to come, read a
+	// little differently: Codex tells a window's reset up to minutes later
+	// from one reading to the next, Claude at :59:00 and then :00:00, and a
+	// reading between the two is of the same cycle (shangyuan0818 on
+	// Discord: taken for a new one, a 5-hour window's run of readings drew
+	// as a dot and hours of nothing)
+	if !a.ResetsAt.After(b.At) && !(b.ResetsAt.After(b.At) && b.ResetsAt.Sub(*a.ResetsAt).Abs() <= quotaHistSlack) {
 		return true
 	}
 	moved := b.ResetsAt.Sub(*a.ResetsAt)
@@ -291,7 +300,8 @@ func addPoint(pts []QuotaPoint, n QuotaPoint) []QuotaPoint {
 	}
 	if k >= 2 {
 		p1, p2 := pts[k-2], pts[k-1]
-		if !newCycle(p1, p2) && !newCycle(p2, n) {
+		// p2 goes for n, so p1 and n are of one cycle too
+		if !newCycle(p1, p2) && !newCycle(p2, n) && !newCycle(p1, n) {
 			// a grant that changed the whole changed what is left too
 			flat := math.Abs(n.Left-p2.Left) < 0.05 && math.Abs(p2.Left-p1.Left) < 0.05 && n.Limit == p2.Limit && p2.Limit == p1.Limit
 			if flat || n.At.Sub(p1.At) < quotaHistGap {
@@ -340,6 +350,7 @@ func quotaHistKey(provider, user string) string { return provider + "|" + string
 func noteQuotaHistory(qs []SubscriptionQuota, now time.Time) {
 	quotaHistMu.Lock()
 	defer quotaHistMu.Unlock()
+	noteQuotaMisses(qs, now)
 	path := quotaHistPath()
 	if lastNotedPath != path {
 		// another history file: the noted times say nothing about it

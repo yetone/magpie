@@ -16782,8 +16782,9 @@ function quotaLines(sub) {
 function quotaCycleBreak(a, b) {
   if (a.reset == null && b.reset == null) return b.left > a.left + 5;
   if (a.reset == null || b.reset == null) return true;
-  if (a.reset <= b.at) return true;
   const moved = b.reset - a.reset, slack = 5 * 60e3;
+  // a reset passed, unless b tells it still to come, read a little later
+  if (a.reset <= b.at && !(b.reset > b.at && Math.abs(moved) <= slack)) return true;
   const rolling = moved > 0 && Math.abs(moved - (b.at - a.at)) <= slack;
   if (!rolling && Math.abs(moved) <= slack && b.left > a.left + 5) return true;
   return moved > b.at - a.at + slack || moved < -slack;
@@ -17080,7 +17081,10 @@ function quotaCurve(sub) {
     // at its end belongs to the next cycle, not this cycle's last figure.
     const shown = history?.shown || lines;
     drawQuotaPlot(g, shown, x0, Math.max(x0 + 1, x1), W, H, now);
-    box.hover = { x0, x1: Math.max(x0 + 1, x1), lines: shown.map((l, i) => ({ label: l.label, color: `var(--c${(i % 7) + 1})`, points: l.points, text: (p) => quotaLeftText(p.left) })) };
+    // a stretch with no readings is shaded, and says why when pointed at,
+    // rather than left a hole (shangyuan0818 on Discord; plugins/usage)
+    const gaps = quotaGapBands(g, shown, x0, Math.max(x0 + 1, x1), W, H, now, !picked, quotaHistOf(sub));
+    box.hover = { x0, x1: Math.max(x0 + 1, x1), gaps, lines: shown.map((l, i) => ({ label: l.label, color: `var(--c${(i % 7) + 1})`, points: l.points, text: (p) => quotaLeftText(p.left) })) };
     box.title = quotaCurveTitle();
     const r = picked ? t("Past cycle") : quotaRangeName(quotaRange);
     range.textContent = r;

@@ -7083,6 +7083,72 @@ function quotaDaysField(b) {
   i.select();
 }
 
+// an account's stretches with no new reading, and why (quota_misses.go),
+// as numbers, read once for each read of the history
+const quotaMissesRead = new WeakMap();
+function quotaMisses(h) {
+  let ms = quotaMissesRead.get(h);
+  if (!ms) quotaMissesRead.set(h, ms = (h.misses || []).map((m) => ({
+    from: Date.parse(m.from), to: Date.parse(m.to), why: m.why || "", held: m.held ? Date.parse(m.held) : null,
+  })));
+  return ms;
+}
+// quotaGaps: the stretches of [x0, x1] the lines leave empty, as {from,
+// to}: between a cycle's last reading and the next cycle's first, far
+// apart, where the line breaks, and, live, since the last reading. Two
+// readings of one cycle are joined by a line, so nothing is left to say.
+const QUOTA_GAP = 10 * 60e3;
+function quotaGaps(lines, x0, x1, now, live) {
+  const holes = [];
+  for (const l of lines) {
+    const pts = l.points;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (b.at - a.at >= QUOTA_GAP && quotaCycleBreak(a, b)) holes.push([a.at, b.at]);
+    }
+    const last = pts[pts.length - 1];
+    if (live && last && now - last.at >= QUOTA_GAP) holes.push([last.at, now]);
+  }
+  holes.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [f, e] of holes) {
+    const from = Math.max(f, x0), to = Math.min(e, x1);
+    if (to - from <= 0) continue;
+    const prev = out[out.length - 1];
+    if (prev && from <= prev.to) prev.to = Math.max(prev.to, to);
+    else out.push({ from, to });
+  }
+  return out;
+}
+// quotaGapWhy: what is known of a gap, a line each: each read that failed
+// over it, in its own words, a reading that stood in for new ones, and,
+// where nothing was noted, that magpie made no reading
+function quotaGapWhy(gap, misses) {
+  const out = [], over = [];
+  for (const m of misses || []) {
+    if (m.to < gap.from || m.from > gap.to) continue;
+    over.push([Math.max(m.from, gap.from), Math.min(m.to, gap.to)]);
+    const s = m.why ? t("Couldn't be read: {why}", { why: m.why })
+      : m.held != null ? t("The reading from {when} stood; it wasn't read again", { when: quotaCycleDate(m.held) }) : "";
+    if (s && !out.includes(s)) out.push(s);
+  }
+  let seen = 0, end = -Infinity;
+  for (const [f, to] of over.sort((a, b) => a[0] - b[0])) {
+    if (to > end) { seen += to - Math.max(f, end); end = to; }
+  }
+  if (gap.to - gap.from - seen >= QUOTA_GAP) out.push(t("magpie made no reading: it wasn't running, the computer slept, or nothing asked for one (Background refresh off)"));
+  return out.length > 4 ? [...out.slice(0, 3), out[out.length - 1]] : out;
+}
+// quotaGapBands: shades a quota curve's stretches with no readings on g,
+// each with what is known of why (h, the account's history), and gives them
+// for the hover to name
+function quotaGapBands(g, lines, x0, x1, W, H, now, live, h) {
+  const gaps = quotaGaps(lines, x0, x1, now, live), misses = h && quotaMisses(h);
+  for (const gp of gaps) gp.why = quotaGapWhy(gp, misses);
+  g.prepend(...gaps.map((gp) => sv("rect", { x: ((gp.from - x0) / (x1 - x0)) * W, width: Math.max(0.5, ((gp.to - gp.from) / (x1 - x0)) * W), y: 0, height: H, class: "qc-gap" })));
+  return gaps;
+}
+
 // curveHover: a curve's readings nearest the pointer, each line's with its
 // figure and when it was read (shangyuan0818 on X), from what box.hover says
 // was drawn last; a mouse's alone, a touch is the click that zooms
@@ -7111,14 +7177,17 @@ function curveHover(box, g, W, H) {
       for (const p of l.points) if (p.at >= h.x0 && p.at <= h.x1 && (!best || Math.abs(p.at - at) < Math.abs(best.at - at))) best = p;
       return best && { l, p: best };
     }).filter(Boolean);
-    if (!near.length) return hide();
-    const first = near.reduce((a, b) => Math.abs(b.p.at - at) < Math.abs(a.p.at - at) ? b : a);
+    // a stretch with no readings says so, and why, over its whole width
+    const gap = h.gaps?.find((gp) => at >= gp.from && at <= gp.to);
+    if (!near.length && !gap) return hide();
+    const first = gap ? { p: { at } } : near.reduce((a, b) => Math.abs(b.p.at - at) < Math.abs(a.p.at - at) ? b : a);
     const x = ((first.p.at - h.x0) / (h.x1 - h.x0)) * W;
     hot.setAttribute("x1", x);
     hot.setAttribute("x2", x);
     if (!hot.isConnected) g.append(hot);
-    tip.replaceChildren(el("b", "", quotaCycleDate(first.p.at)));
-    for (const { l, p } of near) {
+    tip.replaceChildren(el("b", "", gap ? t("No readings, {from} – {to}", { from: quotaCycleDate(gap.from), to: quotaCycleDate(gap.to) }) : quotaCycleDate(first.p.at)));
+    if (gap) for (const w of gap.why || []) tip.append(el("p", "qc-why", w));
+    else for (const { l, p } of near) {
       const row = el("div"), sw = el("i");
       sw.style.background = l.color;
       row.append(sw, el("span", "", l.label), el("em", "", l.text(p)));

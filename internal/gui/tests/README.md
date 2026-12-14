@@ -2784,6 +2784,14 @@ line, the 2 days / Cycle control turning every card without moving the page,
 no curve without readings, the theme's chart colours in light and dark, and
 the tray card's thin current-cycle line, in Chinese and English.
 
+`quota-gap-why.test.cjs` checks a quota curve's stretches with no readings
+(shangyuan0818 on Discord): the break between two cycles and the time since
+the last reading are shaded, and pointing at one names it and says why, a
+failed read in its own words, a reading that stood in with its time, and
+magpie making no reading for the rest. A reading taken just past a reset
+the vendor then tells a few minutes later is one line with the one before,
+not a dot. Every language, Chromium and WebKit, the API faked.
+
 `default-curve-palette.test.cjs` checks the default chart colours (#8403):
 each neighbouring pair of `--c1`…`--c7` at CIE76 ΔE 40 or more and every
 colour at least 3:1 on its card, a quota curve's first two lines and their

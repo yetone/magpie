@@ -5417,6 +5417,9 @@ The gateway and usage:
 - `quotas.json` — the last allowance each account reported
 - `quota-history.json`, `balance-history.json` — allowance and balance
   readings over time, for the Usage page's charts
+- `quota-misses.json` — each account's stretches with no new allowance
+  reading and why (a failed read, a cached reading that stood in), for the
+  Usage page's charts
 - `usage-alerts.json` — the usage alerts already shown, so a restart
   doesn't show them again
 - `client-shapes.json` — the headers the gateway last let through for each

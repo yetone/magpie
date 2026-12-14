@@ -1024,13 +1024,36 @@ login) changes its whole as it goes, so readings that left the same share
 of different wholes are not folded as a flat run, and the spend fit
 carries across a grant in credits (`topUp`, `inAmounts` in
 [`window_spend.go`](../../internal/usage/window_spend.go)). `newCycle` preserves a boundary
-when the previous deadline passes,
+when the previous deadline passes (unless the new reading tells a deadline
+still to come within five minutes of the old one: Codex tells a window's
+reset up to minutes later from one reading to the next, Claude at :59:00
+and then :00:00, so a reading taken between the two is of the same cycle,
+`TestQuotaHistoryResetJitter`; taken for a new cycle, a flat run moved its
+last point past the old deadline and the Usage page drew the run as a dot
+and then hours of nothing, shangyuan0818 on Discord),
 appears/disappears, moves backward by more than five minutes or forward by
 more than the elapsed sampling time plus five minutes. A refill of more
 than five percentage points with a deadline unchanged within five minutes
 is also a boundary: a manual or vendor reset need not change the deadline.
 Smaller corrections and a rolling deadline advancing with time do not
-split that window. These are observed boundaries, not a record of who reset
+split that window. A flat run is kept as its ends, and its last point moves
+on only for a reading of the same cycle as its first.
+
+What a stretch with no new reading was is kept beside the history in
+`quota-misses.json` ([`quota_misses.go`](../../internal/provider/quota_misses.go)),
+by account, from the same readings `noteQuotaHistory` is given: a failed
+read with its error (a deferred one aside), or a cached reading older than
+ten minutes (`AsOf`, `ReadAt`) that stood in, with its time. Spans of one
+kind join across up to an hour; 45 days and 400 spans an account are kept.
+`WithQuotaMisses` adds them to `/api/usage/quotas/history` only (not the
+gateway's or the CLI's history, not a sync). Where nothing was noted, magpie
+made no reading at all: it wasn't running, the computer slept, or nothing
+asked (the Usage page reads while it is shown, the gateway as an account is
+used, Background refresh is off by default). The Usage page shades a gap
+where a curve breaks between cycles, or since its last reading, and names
+the reasons when pointed at (`quotaGapBands` in
+[`plugins/usage/page.js`](../../internal/gui/assets/plugins/usage/page.js),
+`TestQuotaMissesSayWhy`, `quota-gap-why.test.cjs`). These are observed boundaries, not a record of who reset
 it; multiple resets between readings and refills hidden by subsequent
 spending cannot be recovered. Sampling compression and sync merging keep
 readings on both sides of detected boundaries.

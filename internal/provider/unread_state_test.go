@@ -23,6 +23,11 @@ func TestUnreadStateKeptAside(t *testing.T) {
 		{"sign-in-seen.json", signInSeenPath, func() { signedInByMagpie("codex", "a") }},
 		{"quota-history.json", quotaHistPath, func() { writeQuotaHist(quotaHist{}) }},
 		{"balance-history.json", balanceHistPath, func() { writeBalanceHist(balanceHist{}) }},
+		{"quota-misses.json", quotaMissesPath, func() {
+			bad := histCard("a@x.com", 10, time.Now().Add(time.Hour), 40, time.Now().Add(48*time.Hour))
+			bad.Error = "HTTP 429"
+			noteQuotaHistory([]SubscriptionQuota{bad}, time.Now())
+		}},
 		{"credits-daily.json", creditsPath, func() {
 			noteDailyCredits([]SubscriptionQuota{wbCard("workbuddy", "me", 1, 10)}, time.Now())
 		}},

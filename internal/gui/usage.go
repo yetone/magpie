@@ -572,7 +572,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// (#651); ?days= back
 	mux.HandleFunc("GET /api/usage/quotas/history", func(rw http.ResponseWriter, r *http.Request) {
 		days := r.URL.Query().Get("days")
-		hs := provider.QuotaHistories(provider.QuotaHistorySince(days, time.Now()), "", "")
+		since := provider.QuotaHistorySince(days, time.Now())
+		// with why a stretch has no readings, where this computer knows
+		hs := provider.WithQuotaMisses(provider.QuotaHistories(since, "", ""), since)
 		// and a remote magpie's, for its cards (office/codex)
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
