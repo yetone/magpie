@@ -283,9 +283,11 @@ func (l *lanes) take(ctx context.Context, who string, limit, queue int, wait tim
 		return nil, 0, errQueueFull
 	}
 	ch := make(chan struct{})
+	// mark the wait phase before releasing l.mu so Active() already reads
+	// "slot" the moment Waiting increments for observers
+	defer notePhase(ctx, "slot")()
 	ln.queue = append(ln.queue, ch)
 	l.mu.Unlock()
-	defer notePhase(ctx, "slot")()
 	queued := time.Now()
 	var timeout <-chan time.Time
 	if wait > 0 {
