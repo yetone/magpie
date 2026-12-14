@@ -8306,12 +8306,21 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 	// each learned once, and the thinking blocks Claude says were signed
 	// for another conversation or account (thinking_bound.go)
 	for range 3 {
-		if err != nil || to != provider.Anthropic || res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusUnprocessableEntity {
+		if err != nil || to != provider.Anthropic {
+			return res, err
+		}
+		// a bridge to Gemini may refuse a system block that isn't text
+		// with a 500 (anthropic_shapes.go): read in those words alone
+		bridged := res.StatusCode == http.StatusInternalServerError
+		if res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusUnprocessableEntity && !bridged {
 			return res, err
 		}
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
 		res.Body = io.NopCloser(bytes.NewReader(b))
+		if bridged && !systemTextOnly.Match(b) {
+			return res, nil
+		}
 		sent := s.withoutRefusedShapes(p, body)
 		betas := len(s.refuseBetas(p, b)) > 0
 		shapes := s.refuseShapes(p, b, body)
