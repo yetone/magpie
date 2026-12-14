@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestStagesKeepArraysForTheNextReply: a long reply through ints, toolIDs
@@ -20,17 +21,48 @@ func TestStagesKeepArraysForTheNextReply(t *testing.T) {
 		s.flush()
 		s.free()
 	}
-	// one P: a sync.Pool gives back what one P put in the order it was
-	// put, but a goroutine moved to another P takes another P's arrays
-	// from the other end, a stage a smaller one than it needs, and half
-	// the runs grew ~82 KB again (#10158, #10159).
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	reply()
-	// a short reply's array is offered first, as passthrough gives it:
-	// kept, the long reply's stage would take it and grow it again
-	short := func() { keepStageArray(make([]byte, 0, 4<<10)); reply() }
-	if n := allocBytes(short); n > 16<<10 && !raceOn {
-		t.Errorf("%d bytes allocated a %d-byte reply, want at most %d", n, len(in), 16<<10)
+	// a short reply's stage is given back first, as passthrough gives it:
+	// its set, kept, would leave the long reply's stage growing again
+	short := func() {
+		var b stageBuf
+		b.add(make([]byte, 100))
+		b.free()
+		reply()
+	}
+	// on every P, as many runs as #10159 measured: in a sync.Pool, what a
+	// P put first sat in its private slot, which a goroutine on another P
+	// never reads, and half the runs grew ~82 KB again
+	for i := range 40 {
+		if n := allocBytes(short); n > 16<<10 && !raceOn {
+			t.Fatalf("run %d: %d bytes allocated a %d-byte reply, want at most %d", i, n, len(in), 16<<10)
+		}
+	}
+}
+
+// TestStageSetsGoAfterTwoCollections: the sets finished stages gave back
+// are not held for good: untaken, they go at the second collection after,
+// as a sync.Pool's would, and no more than stageSetsMost are held.
+func TestStageSetsGoAfterTwoCollections(t *testing.T) {
+	held := func() int {
+		stageSets.mu.Lock()
+		defer stageSets.mu.Unlock()
+		return len(stageSets.sets) + len(stageSets.old)
+	}
+	for range stageSetsMost + 8 {
+		b := stageBuf{b: make([]byte, 0, 20<<10)} // none taken
+		b.free()
+	}
+	if n := held(); n == 0 || n > stageSetsMost {
+		t.Fatalf("%d sets held, want 1 to %d", n, stageSetsMost)
+	}
+	// a collection's end is seen on the finalizer goroutine, after it
+	for deadline := time.Now().Add(30 * time.Second); held() > 0; {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sets still held after collections", held())
+		}
+		runtime.GC()
+		time.Sleep(time.Millisecond)
 	}
 }
 

@@ -3,6 +3,8 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/tidwall/gjson"
@@ -187,12 +189,76 @@ type stageBuf struct {
 	spare []byte // the array views were given from before b's
 	// b's and spare's arrays when take gave what was held, for free
 	taken, takenSpare []byte
+	set               *stageSet // a finished stage's arrays, for this one's
 }
 
-// stageArrays are the arrays finished replies' stages held, for the next
-// reply's: each stage grew two afresh for every reply, doubling to the
-// size of a read (~110 KB a stage, BenchmarkScratchLongStream).
-var stageArrays sync.Pool
+// stageSet is the arrays one finished stage held, largest first, for the
+// next reply's stage to take together.
+type stageSet struct {
+	a [4][]byte
+}
+
+// stageSets are the sets finished replies' stages held, for the next
+// reply's: each stage grew two arrays afresh for every reply, doubling to
+// the size of a read (~110 KB a stage, BenchmarkScratchLongStream). Not a
+// sync.Pool: what one P put first sits in that P's private slot, where a
+// reply's goroutine moved to another P never finds it, and half of long
+// replies grew ~82 KB again (#10159). As a sync.Pool's, what isn't taken
+// again goes at the second collection after it was given back: no reply's
+// arrays are held for good.
+var stageSets struct {
+	mu        sync.Mutex
+	sets, old []*stageSet // given back since the last collection, and before it
+	armed     bool        // a collection's end is watched
+}
+
+// stageSetsMost is the most sets held: some ten long replies at once.
+const stageSetsMost = 32
+
+func takeStageSet() *stageSet {
+	l := &stageSets
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, from := range [...]*[]*stageSet{&l.sets, &l.old} {
+		if n := len(*from); n > 0 {
+			set := (*from)[n-1]
+			(*from)[n-1] = nil
+			*from = (*from)[:n-1]
+			return set
+		}
+	}
+	return nil
+}
+
+func keepStageSet(set *stageSet) {
+	l := &stageSets
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.sets) >= stageSetsMost {
+		return
+	}
+	l.sets = append(l.sets, set)
+	if !l.armed {
+		l.armed = true
+		afterStageGC()
+	}
+}
+
+// afterStageGC ages the sets at the end of the next collection: those
+// given back before it go, those given back since are old.
+func afterStageGC() {
+	type tick struct{ _ *byte } // a pointer keeps it off the tiny allocator
+	runtime.SetFinalizer(&tick{}, func(*tick) {
+		l := &stageSets
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		clear(l.old)
+		l.old, l.sets = l.sets, l.old[:0]
+		if l.armed = len(l.old) > 0; l.armed {
+			afterStageGC()
+		}
+	})
+}
 
 // stageArrayMost is the largest array kept for another reply: a stage
 // holding a reply asked whole grows to that reply's size. stageArrayLeast
@@ -203,9 +269,19 @@ const (
 	stageArrayMost  = 256 << 10
 )
 
-func stageArray() []byte {
-	if a, ok := stageArrays.Get().([]byte); ok {
-		return a
+// array is the largest array left in the stage's set, the set taken from
+// the pool when the stage first needs one; nil when none is left.
+func (s *stageBuf) array() []byte {
+	if s.set == nil {
+		if s.set = takeStageSet(); s.set == nil {
+			return nil
+		}
+	}
+	for i, a := range s.set.a {
+		if a != nil {
+			s.set.a[i] = nil
+			return a
+		}
 	}
 	return nil
 }
@@ -214,14 +290,14 @@ func stageArray() []byte {
 func (s *stageBuf) add(p []byte) []byte {
 	if s.gone > 0 {
 		if s.spare == nil {
-			s.spare = stageArray()
+			s.spare = s.array()
 		}
 		next := append(append(s.spare[:0], s.b[s.gone:]...), p...)
 		s.spare, s.b, s.gone = s.b[:0], next, 0
 		return s.b
 	}
 	if s.b == nil {
-		s.b = stageArray()
+		s.b = s.array()
 	}
 	s.b = append(s.b, p...)
 	return s.b
@@ -246,19 +322,38 @@ func (s *stageBuf) take() []byte {
 	return b
 }
 
-// free gives the stage's arrays to the next reply's stages, once nothing
-// it gave on is read again: the reply is over and its writes copied out.
+// free gives the stage's arrays to the next reply's stage, as one set,
+// once nothing it gave on is read again: the reply is over and its writes
+// copied out.
 func (s *stageBuf) free() {
+	set := s.set
+	var keep [4][]byte
+	n := 0
 	for _, a := range [...][]byte{s.b, s.spare, s.taken, s.takenSpare} {
-		keepStageArray(a)
+		if c := cap(a); c >= stageArrayLeast && c <= stageArrayMost {
+			keep[n] = a[:0]
+			n++
+		}
+	}
+	if set != nil {
+		// arrays the stage didn't take are still the set's, and kept
+		for _, a := range set.a {
+			if a != nil && n < len(keep) {
+				keep[n] = a
+				n++
+			}
+		}
 	}
 	*s = stageBuf{}
-}
-
-func keepStageArray(a []byte) {
-	if c := cap(a); c >= stageArrayLeast && c <= stageArrayMost {
-		stageArrays.Put(a[:0])
+	if n == 0 {
+		return // the set, if any, goes: a stage would take it for nothing
 	}
+	slices.SortFunc(keep[:n], func(x, y []byte) int { return cap(y) - cap(x) })
+	if set == nil {
+		set = new(stageSet)
+	}
+	set.a = keep
+	keepStageSet(set)
 }
 
 // tidyEvents is each whole event held through event, the events gone from
