@@ -169,13 +169,32 @@ func TestAnthropicDeltaInPlaceAsDecoded(t *testing.T) {
 	}
 }
 
-// TestAnthropicDeltaAllocatesTheText: a text delta costs the text's
-// string and nothing else.
+// TestAnthropicDeltaAllocatesTheText: a text delta with no escape costs
+// nothing, its text the event's own bytes; one with escapes costs what
+// unquoteJSON makes of it (its buffer, and a copy when \u escapes left
+// it much too big) and nothing else.
 func TestAnthropicDeltaAllocatesTheText(t *testing.T) {
-	data := anthropicDeltaEvents[0]
 	var n int
 	emit := func(e Event) { n += len(e.Text) }
-	if a := testing.AllocsPerRun(100, func() { decodeAnthropic(data, emit) }); a > 1 && !raceOn {
-		t.Fatalf("%.0f allocations a delta, want 1", a)
+	for i, want := range []float64{0, 0, 2, 2} {
+		data := anthropicDeltaEvents[i]
+		if a := testing.AllocsPerRun(100, func() { decodeAnthropic(data, emit) }); a != want && !raceOn {
+			t.Errorf("%s: %.0f allocations a delta, want %.0f", data, a, want)
+		}
+	}
+	for _, data := range []string{
+		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\": 1"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Let me think."}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"1, 2"}}`,
+	} {
+		ev, ok := anthropicDeltaInPlace(data)
+		if !ok || ev.Text == "" {
+			t.Fatalf("%s: not read in place", data)
+		}
+		if plain := !strings.Contains(data, `\`); plain {
+			if a := testing.AllocsPerRun(100, func() { anthropicDeltaInPlace(data) }); a != 0 && !raceOn {
+				t.Errorf("%s: %.0f allocations, want 0", data, a)
+			}
+		}
 	}
 }
