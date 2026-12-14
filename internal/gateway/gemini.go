@@ -153,7 +153,9 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 	var wrap struct {
 		Request map[string]any `json:"request"`
 	}
-	if err := json.Unmarshal(buildCodeAssistSent(r, model, agent), &wrap); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(buildCodeAssistSent(r, model, agent)))
+	dec.UseNumber()
+	if err := dec.Decode(&wrap); err != nil {
 		return nil, err
 	}
 	if wrap.Request == nil {
