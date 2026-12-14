@@ -461,6 +461,18 @@ SSH key. Tests: `TestGitPluginLeavesTheTypedTokenOut`,
 `TestOldPluginTokensLeftOut`, `TestGitPluginSignInLeavesTheTypedTokenOut`
 and `TestPluginTokenNotCarried`.
 
+## Plugins with the same display name
+
+Discover compares names across the registry and the GitHub listings it adds,
+before a search or a filter narrows the list. For a shared name, the card,
+daily pick and rankings show the full GitHub `owner/repo` or the registry
+package name under the name; the by-line then leaves out its package-name
+fallback. The source can wrap so the end of a long name stays readable on a
+phone (`showSource` in [`plugins.js`](../../internal/gui/assets/plugins.js),
+which hands it to the week's pick in
+[`pluginweek.js`](../../internal/gui/assets/pluginweek.js);
+`plugin-own-words.test.cjs`, #10175).
+
 ## A GitHub listing's licence
 
 The Discover list is not read from GitHub by each desktop: the community repo's `tagged` workflow (`scripts/tagged.mjs` there, the same reading as `readTagged`) builds `tagged.json` on its `dist` branch every half hour, usemagpie.ai passes it on at `/api/plugins/tagged` (`taggedPlugins` in `site/worker.js`), and `askCatalog` ([`catalog.go`](../../internal/plugin/catalog.go)) asks usemagpie.ai, then the dist branch (jsDelivr with the 「国内镜像」 switch), and only then GitHub's own search. `parseCatalog` keeps just entries whose spec is `github:<repo>` or the package named from it, drops a file older than 48 hours, and never trusts an address the file makes up. Stars, owner avatars and https icons are as the build read them, up to an hour old; a tagged repository shows within the hour, not ten minutes. `MAGPIE_PLUGIN_CATALOG` puts an address first, `off` keeps to GitHub. The same workflow keeps each listed plugin's README at `readmes/<key>.md` on `dist` (`<key>` is the npm name or `github/owner/repo`, `readmeKey`), usemagpie.ai passes it on at `/api/plugins/readme` (`pluginReadme`), and `ReadmeIn` asks it (`cachedReadme` in [`readme_cache.go`](../../internal/plugin/readme_cache.go), 5 seconds an address) before npm or GitHub, since npm's human check answers a page that isn't the package's; an installed plugin's own folder still comes first, and only the plain README.md is kept, so a reader's language README is read from npm or GitHub only when the copy is missing. Tests: `TestTaggedReposFromTheBuiltList`, `TestReadmeFromTheKeptCopyBeforeNPM`, `site/worker.test.mjs`.

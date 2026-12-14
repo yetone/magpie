@@ -24,7 +24,7 @@ export function picks(listings, { usersOf, likesOf, hotOf, byHot, entryOf }) {
 // file when its page is first drawn and draws them only once picks has
 // answered, so they weigh nothing on the core; it hands over the helpers
 // its cards are drawn with.
-export function draw(grid, p, { opens, byline, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn }) {
+export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn }) {
   function hero(l) {
     const box = el("article", "pm-hero");
     opens(box, l);
@@ -48,7 +48,9 @@ export function draw(grid, p, { opens, byline, logo, kindOf, usersOf, likesOf, h
     more.type = "button";
     more.onclick = (ev) => { ev.stopPropagation(); detail(l); };
     acts.append(actionFor(l.package, l.name, l), more);
-    box.append(el("div", "pm-eyebrow", t("Today's pick")), top, sumIn(el("p", "pm-hsum", summary(l)), l), stats, acts);
+    box.append(el("div", "pm-eyebrow", t("Today's pick")), top);
+    showSource(box, l);
+    box.append(sumIn(el("p", "pm-hsum", summary(l)), l), stats, acts);
     return box;
   }
   function rankList(title, note, list, line) {
@@ -61,6 +63,7 @@ export function draw(grid, p, { opens, byline, logo, kindOf, usersOf, likesOf, h
       opens(row, l);
       const who = el("div", "pm-rwho");
       who.append(el("b", "", l.name), el("span", "", line(l)));
+      showSource(who, l);
       row.append(el("span", "pm-rnum", String(i + 1)), logo(l.icon || l.npm?.icon, false, kindOf(l)), who, actionFor(l.package, l.name, l));
       box.append(row);
     });

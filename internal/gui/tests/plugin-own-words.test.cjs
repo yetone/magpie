@@ -24,7 +24,11 @@ const repos = [
     description: "a repository description", package: "magpie-plain", version: "1.0.0" },
   { ...base, spec: "github:someone/magpie-zhonly", repo: "someone/magpie-zhonly", url: "https://github.com/someone/magpie-zhonly",
     description: "zh-only's description", package: "magpie-zhonly", version: "1.0.0", summary: { zh: "只有中文" } },
+  { ...base, spec: "github:someone/magpie-officeace-for-other-workspaces", repo: "someone/magpie-officeace-for-other-workspaces",
+    url: "https://github.com/someone/magpie-officeace-for-other-workspaces", name: "OfficeAce", package: "officeace-second",
+    summary: { en: "Unofficial: OfficeAce", zh: "非官方：OfficeAce" } },
 ];
+const listings = [{ package: "@magpie-community/officeace", name: "OfficeAce", community: true }];
 
 function server(lang) {
   return async (route) => {
@@ -37,10 +41,10 @@ function server(lang) {
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/gateway/trace") return json({ routes: [] });
     if (url.pathname === "/api/plugins/updates") return json({ checked: "2026-10-01T00:00:00Z", waiting: [], updated: [] });
-    if (url.pathname === "/api/plugins/listings") return json({ listings: [] });
+    if (url.pathname === "/api/plugins/listings") return json({ listings });
     if (url.pathname === "/api/plugins/github") return json({ topic: "magpie-plugin", repos });
     if (url.pathname === "/api/plugins/market" || url.pathname === "/api/plugins") {
-      return json({ listings: [], state: { bun: true, bunVersion: "1.3.0", plugins: [] } });
+      return json({ listings, state: { bun: true, bunVersion: "1.3.0", plugins: [] } });
     }
     if (url.pathname.startsWith("/api/")) return json({});
     if (!/^\/[\w./-]*$/.test(url.pathname) || url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
@@ -98,6 +102,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a summary with no English keeps GitHub's description in English
         const zh = card("magpie-zhonly");
         assert.equal((await zh.locator(".pm-sum").textContent()).trim(), lang.startsWith("zh") ? "只有中文" : "zh-only's description");
+
+        // Same name, author and summary, different repositories (#10175).
+        // The source stays legible even when only one matches the search.
+        const second = card("magpie-officeace-for-other-workspaces");
+        const community = page.locator('.pm-card[data-pkg="@magpie-community/officeace"]').first();
+        assert.equal(await plain.locator(".pm-source").count(), 0);
+        assert.equal(await office.locator(".pm-by .warn").count(), 1);
+        assert.equal(await community.locator(".pm-verified").count(), 1);
+        for (const [item, source] of [[office, repos[0].repo], [second, repos[3].repo], [community, listings[0].package]]) {
+          assert((await item.innerText()).includes(source), `missing source: ${source}`);
+          assert(await item.locator(".pm-source").evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+        }
+        await page.locator("#view-plugins .pm-find input").fill("other-workspaces");
+        await office.waitFor({ state: "detached" });
+        assert.equal(await second.locator(".pm-source").innerText(), repos[3].repo);
         assert.deepEqual(errors, []);
         await page.context().close();
       });
