@@ -135,6 +135,18 @@ magpie.plugin("sessions", (ctx) => {
   // page when the agent or the filter changes.
   const SM_PAGE = 100;
   const drawnIn = new Map();
+  // The server gives an agent's newest SM_LOAD sessions first, and the next
+  // ones when the reader scrolls to the end of the list or asks for them
+  // (choco9527 on Discord: ~12,000 gateway sessions were all read and sent
+  // each time the page opened). A filter, and a session opened from another
+  // page, ask for every one: what they match or open can be any of them.
+  const SM_LOAD = 500;
+  let everyOf = "";  // the agent whose every session is asked for
+  let olderBusy = false;
+  const askAll = (a) => !!query.trim() || (!!a && everyOf === a);
+  const manageURL = (a, n, from) => "sessions/manage?agent=" + encodeURIComponent(a) +
+    (askAll(a) ? "" : "&limit=" + Math.max(SM_LOAD, n || 0) + (from ? "&offset=" + from : ""));
+  const sessionsOf = (d) => (d?.sessions || []).map((s) => ({ ...s, models: s.models || [] }));
   // The folders are drawn a page at a time too, under FOLDERS in drawnIn:
   // an app that runs Codex once per picture in a folder of its own left
   // 11,358 folders of one session each, and drawing them all made 114,000
@@ -213,9 +225,9 @@ magpie.plugin("sessions", (ctx) => {
     fillT = setTimeout(async () => {
       if (n !== loading || view !== "sessions") return;
       let d;
-      try { d = await api("sessions/manage?agent=" + encodeURIComponent(was)); } catch { return fillSoon(); }
+      try { d = await api(manageURL(was, data.sessions.length)); } catch { return fillSoon(); }
       if (n !== loading || !data || data.agent !== was || d?.agent !== was) return;
-      data = { ...data, ...d, agents: d?.agents || [], sessions: (d?.sessions || []).map((s) => ({ ...s, models: s.models || [] })), trash: d?.trash || [], agent: was };
+      data = { ...data, ...d, agents: d?.agents || [], sessions: sessionsOf(d), trash: d?.trash || [], agent: was };
       if (view === "sessions" && !trashOn) redrawList(); // the pages shown stay
       fillSoon();
     }, 1500);
@@ -224,12 +236,17 @@ magpie.plugin("sessions", (ctx) => {
   async function load(name) {
     const n = ++loading;
     clearTimeout(fillT);
+    olderBusy = false;
     if (!data) draw();
+    const want = name ?? agent;
+    if (everyOf !== want) everyOf = "";
     try {
-      const d = await api("sessions/manage?agent=" + encodeURIComponent(name ?? agent));
+      // as many as the reader has loaded of this agent's, a first page of
+      // another's
+      const d = await api(manageURL(want, data?.agent === want ? data.sessions?.length : 0));
       if (n !== loading) return;
       // models may be null for a session that spent nothing
-      data = { ...d, agents: d?.agents || [], sessions: (d?.sessions || []).map((s) => ({ ...s, models: s.models || [] })), trash: d?.trash || [], agent: d?.agent || "" };
+      data = { ...d, agents: d?.agents || [], sessions: sessionsOf(d), trash: d?.trash || [], agent: d?.agent || "" };
       failed = "";
       talks.clear(); // read again when shown: a session may have gone on
       if (agent !== d.agent) { agent = d.agent; picked.clear(); }
@@ -240,6 +257,39 @@ magpie.plugin("sessions", (ctx) => {
     }
     if (view === "sessions") { draw(); speedsOn(); }
     if (n === loading) fillSoon();
+  }
+
+  // older adds the agent's next SM_LOAD sessions under those loaded, or
+  // every one left (all); only the list is drawn again, so the filter keeps
+  // its focus and the pages drawn stay
+  async function older(all) {
+    if (olderBusy || !data?.more || !data.sessions) return;
+    olderBusy = true;
+    const n = loading, was = data.agent, from = data.sessions.length;
+    if (all) everyOf = was;
+    page?.querySelector(".sm-older")?.setAttribute("disabled", "");
+    let d = null;
+    try { d = await api(all ? manageURL(was) : manageURL(was, SM_LOAD, from)); } catch {}
+    if (n !== loading || !data || data.agent !== was) return;
+    olderBusy = false;
+    if (d?.agent === was) {
+      const rows = sessionsOf(d);
+      let sessions = rows;
+      if (!all) {
+        // what came in since is in both; the first stays
+        const have = new Set(data.sessions.map((s) => s.id));
+        sessions = [...data.sessions, ...rows.filter((s) => !have.has(s.id))];
+      }
+      data = { ...data, agents: d.agents || data.agents, sessions, total: d.total, more: !!d.more };
+    }
+    if (view === "sessions" && !trashOn) redrawList();
+    fillSoon();
+  }
+
+  // the end of the list coming into sight as the reader scrolls loads more
+  function olderNear() {
+    const b = !olderBusy && data?.more && page?.querySelector(".sm-older");
+    if (b && b.getBoundingClientRect().top < innerHeight + 400) older();
   }
 
   // reveal: the Sessions page, from the Usage page's list (#752):
@@ -255,6 +305,7 @@ magpie.plugin("sessions", (ctx) => {
     }
     trashOn = false;
     if (s.id) {
+      everyOf = agent; // the session can be past the first page
       clearTimeout(typeT);
       typed = null;
       query = "";
@@ -301,6 +352,7 @@ magpie.plugin("sessions", (ctx) => {
     drawnIn.clear();
     searchSoon(now);
     redrawList();
+    if (query.trim() && data?.more) older(true);
   }
 
   // searchSoon searches what was said for the filter's words, a moment on
@@ -1129,6 +1181,13 @@ magpie.plugin("sessions", (ctx) => {
     }
     if (rest.length) tree.append(othersBox(rest, restTops, q));
     if (others) tree.append(others);
+    if (data.more) {
+      const b = el("button", "text sess-page-more sm-older", t("Show older sessions"));
+      b.type = "button";
+      b.disabled = olderBusy;
+      b.onclick = (e) => { e.stopPropagation(); older(); };
+      tree.append(b);
+    }
     toFocus();
   }
 
@@ -2471,7 +2530,10 @@ magpie.plugin("sessions", (ctx) => {
   ctx.slots.add("page", {
     key: "sessions",
     title: "Sessions",
-    mount(main) { page = main; },
+    mount(main) {
+      page = main;
+      main.addEventListener("scroll", olderNear, { passive: true });
+    },
     open: () => load(),
     relang: () => load(),
     reveal,

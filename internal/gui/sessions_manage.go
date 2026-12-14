@@ -160,8 +160,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, sp)
 	})
-	// manage is the agents with sessions, and every session of ?agent=
-	// (the one with the most when none is named), and the trash.
+	// manage is the agents with sessions, and the sessions of ?agent= (the
+	// one with the most when none is named), newest first, ?limit= of them
+	// from ?offset= (every one without a limit), and the trash.
 	mux.HandleFunc("GET /api/sessions/manage", func(rw http.ResponseWriter, r *http.Request) {
 		// the Codex app's list forgets the threads deleted before it
 		// was told of each delete, once a run
@@ -188,6 +189,11 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			// Reads: which agents' own sessions magpie may read; the page
 			// asks first when nothing is decided (asked false)
 			Reads readsJSON `json:"reads"`
+			// Total: the agent's rows, of which Sessions are the ?limit=
+			// from ?offset= asked (every one when no limit is), newest
+			// first; More: there are rows after them
+			Total int  `json:"total"`
+			More  bool `json:"more,omitempty"`
 		}{Reads: readsNow(), Agents: []manageAgentJSON{}, Sessions: []managedJSON{}, Terminal: runtime.GOOS == "darwin" && !isWeb(w),
 			Trash: trashJSON(looks), TrashDir: tilde(sessions.TrashDir()), Recorded: sessions.HasGatewayConversations()}
 		s := settings.Shared()
@@ -275,47 +281,84 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			for _, s := range list {
 				native[s.ID] = true
 			}
-			since := time.Now()
+			// Every row is placed by its last activity first, from what is
+			// known of it already; only the page of rows asked for (limit
+			// and offset) is then given its title, size and where its calls
+			// went. Each gateway row's title walked every day folder of the
+			// recording store again, and the calls since the oldest
+			// session's start were read for all of them: ~12,000 gateway
+			// sessions (choco9527 on Discord) held the page for minutes.
+			type row struct {
+				managedJSON
+				g *usage.GatewaySession
+			}
+			rows := make([]row, 0, len(list)+len(gateway))
 			for _, s := range list {
+				rows = append(rows, row{managedJSON: managedJSON{Managed: s}})
+			}
+			for i := range gateway {
+				g := &gateway[i]
+				if g.Agent != out.Agent || native[g.ID] {
+					continue
+				}
+				// placed and counted by these; made whole if on the page
+				s := sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID, Start: g.Start, Last: g.Last}
+				rows = append(rows, row{managedJSON: managedJSON{Managed: sessions.Managed{Session: s, Deletable: true}}, g: g})
+			}
+			// newest first, and rows of one time by id, so each page's
+			// boundary falls in the same place on every ask: rows of one
+			// time across it are neither given twice nor left out
+			// (choco9527, #6541)
+			sort.SliceStable(rows, func(i, j int) bool {
+				a, b := &rows[i].Session, &rows[j].Session
+				if !a.Last.Equal(b.Last) {
+					return a.Last.After(b.Last)
+				}
+				return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Path, b.Path)) < 0
+			})
+			// the agent's tab counts the conversations it lists, every one,
+			// not only the page's: a Codex subagent thread whose parent is
+			// gone is no row (keptSubagents), and one drawn under its
+			// conversation is part of it (sessions.CountConversations,
+			// shangyuan0818 on X)
+			for i := range out.Agents {
+				if out.Agents[i].Agent == out.Agent {
+					out.Agents[i].Count = sessions.CountConversations(len(rows), func(i int) *sessions.Session { return &rows[i].Session })
+				}
+			}
+			out.Total = len(rows)
+			q := r.URL.Query()
+			offset, _ := strconv.Atoi(q.Get("offset"))
+			offset = min(max(offset, 0), len(rows))
+			end := len(rows)
+			if limit, _ := strconv.Atoi(q.Get("limit")); limit > 0 {
+				end = min(end, offset+limit)
+			}
+			rows = rows[offset:end]
+			out.More = end < out.Total
+			since := time.Now()
+			for _, s := range rows {
 				if !s.Start.IsZero() && s.Start.Before(since) {
 					since = s.Start
 				}
 			}
-			for _, g := range gateway {
-				if g.Agent == out.Agent && !g.Start.IsZero() && g.Start.Before(since) {
-					since = g.Start
-				}
-			}
 			vias := usage.Vias(since.Add(-time.Minute))
-			for _, s := range list {
+			// one index of the recording store for every title and size
+			records := sessions.ReadGatewayRecords()
+			for _, s := range rows {
+				if g := s.g; g != nil {
+					gs := sessions.MergeExternal(nil, []sessions.ExternalSession{gatewayListed(*g, records.Title)})[0]
+					addCodexModelEffort(&gs, modelEffort)
+					// its size is the conversation text magpie recorded of it
+					m := sessions.Managed{Session: gs, Deletable: true, Size: records.Size(gs.Agent, gs.ID)}
+					out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(gs.Agent + "|" + gs.ID)})
+					continue
+				}
 				s.Path = tilde(s.Path)
 				via := viaOf(vias, s.Session)
 				// plain claude's or claude-magpie's, by where its last turn went
 				sessions.ClaudeSide(&s.Session, usage.LastVia(via))
-				out.Sessions = append(out.Sessions, managedJSON{Managed: s, Via: via, Keys: otherKeys(s.Session)})
-			}
-			sizes := sessions.GatewaySizes()
-			for _, g := range gateway {
-				if g.Agent != out.Agent || native[g.ID] {
-					continue
-				}
-				s := gatewaySession(g)
-				addCodexModelEffort(&s, modelEffort)
-				// its size is the conversation text magpie recorded of it
-				m := sessions.Managed{Session: s, Deletable: true, Size: sizes(s.Agent, s.ID)}
-				out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(s.Agent + "|" + s.ID)})
-			}
-			sort.SliceStable(out.Sessions, func(i, j int) bool {
-				return out.Sessions[i].Last.After(out.Sessions[j].Last)
-			})
-			// the agent's tab counts the conversations it lists: a Codex
-			// subagent thread whose parent is gone is no row
-			// (keptSubagents), and one drawn under its conversation is part
-			// of it (sessions.CountConversations, shangyuan0818 on X)
-			for i := range out.Agents {
-				if out.Agents[i].Agent == out.Agent {
-					out.Agents[i].Count = sessions.CountConversations(len(out.Sessions), func(i int) *sessions.Session { return &out.Sessions[i].Session })
-				}
+				out.Sessions = append(out.Sessions, managedJSON{Managed: s.Managed, Via: via, Keys: otherKeys(s.Session)})
 			}
 		}
 		writeJSON(rw, out)

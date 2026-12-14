@@ -516,6 +516,7 @@ const gatewayTitleLines = 8
 // GatewayTitle is what a gateway session was first asked, made one short
 // line, from the first turns magpie recorded of it; "" when it recorded
 // none or nothing the user wrote.
+// A listing of many asks GatewayTitler, or ReadGatewayRecords, once.
 func GatewayTitle(agent, id string) string { return GatewayTitler()(agent, id) }
 
 // GatewayTitler is GatewayTitle for a listing's many sessions: whether
@@ -546,6 +547,7 @@ func GatewayTitler() func(agent, id string) string {
 // gatewayWhere is each recorded session's days after cutoff, by its
 // identity, oldest first.
 func gatewayWhere(root string, cutoff time.Time) map[string][]string {
+	gatewayIndexReads.Add(1)
 	where := map[string][]string{}
 	days, _ := gatewayDays(root, cutoff)
 	for i := len(days) - 1; i >= 0; i-- {

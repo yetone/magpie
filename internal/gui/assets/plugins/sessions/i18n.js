@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Show older sessions": "显示更早的会话",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "提示词、回复和工具结果可能包含私有代码与文件。是否在此服务器保存（{keep}）？已识别的密钥会被遮蔽，但不能保证所有敏感信息都被移除。",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "已开启：Agent 经网关发送的内容和回复只保存在这台电脑上，{keep}，可在每个网关会话下查看",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "已关闭：网关会话只显示用量。开启后，对话内容只保存在这台电脑上，{keep}",
@@ -126,6 +127,7 @@ magpie.strings({
     "Only what the user and the agent said, without thinking or tool calls": "只含用户和 Agent 说的话，不含思考和工具调用",
   },
   "zh-TW": {
+    "Show older sessions": "顯示更早的會話",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "提示詞、回覆和工具結果可能包含私人程式碼與檔案。是否在此伺服器儲存（{keep}）？已辨識的金鑰會被遮蔽，但無法保證所有敏感資訊都被移除。",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "已開啟：Agent 經閘道傳送的內容和回覆只儲存在這臺電腦上，{keep}，可在每個閘道會話下查看",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "已關閉：閘道會話只顯示用量。開啟後，對話內容只儲存在這臺電腦上，{keep}",
@@ -250,6 +252,7 @@ magpie.strings({
     "Only what the user and the agent said, without thinking or tool calls": "只含使用者和 Agent 說的話，不含思考和工具呼叫",
   },
   ja: {
+    "Show older sessions": "以前のセッションを表示",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "プロンプト、応答、ツールの結果には非公開のコードやファイルが含まれる場合があります。このサーバーに保存しますか（{keep}）？検出された秘密情報は隠されますが、すべての機密情報の除去は保証されません。",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "オン：エージェントがゲートウェイ経由で送った内容と応答は、このコンピューターにのみ保存され（{keep}）、各ゲートウェイセッションで読めます",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "オフ：ゲートウェイセッションには使用量のみ表示されます。オンにすると、会話の内容はこのコンピューターにのみ保存されます（{keep}）",
@@ -374,6 +377,7 @@ magpie.strings({
     "Only what the user and the agent said, without thinking or tool calls": "ユーザーとエージェントの発言のみ。思考とツール呼び出しは含めません",
   },
   de: {
+    "Show older sessions": "Ältere Sitzungen anzeigen",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "Prompts, Antworten und Werkzeugergebnisse können privaten Code und Dateien enthalten. Auf diesem Server speichern, {keep}? Erkannte Geheimnisse werden maskiert, aber vollständiger Datenschutz ist nicht garantiert.",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "An: Was Agenten über das Gateway senden, und die Antworten werden nur auf diesem Computer gespeichert, {keep}, zum Nachlesen in jeder Gateway-Sitzung",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "Aus: Gateway-Sitzungen zeigen nur ihren Verbrauch. Eingeschaltet wird ihr Text nur auf diesem Computer gespeichert, {keep}",

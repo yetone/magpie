@@ -187,6 +187,19 @@ counts as in its list, and on `/api/sessions/delete`, a native session is any
 session file the agent keeps, one nothing was said in too, with no limit
 (`sessions.NativeIDs`); one pass over the agents' files (`sessions.Manage`)
 reads only the agent shown and the agents with gateway sessions (#2776).
+The page asks for the agent's newest 500 rows (`?limit=500`), and the next
+500 (`&offset=`) when the reader scrolls to the list's end or clicks Show
+older sessions; `total` is the agent's rows and `more` says there are rows
+after the page. The rows are placed by their last activity first, from what
+is known of them already, and only the page's are given a title, a size and
+their calls (`usage.Vias` from the page's oldest start). One
+`sessions.ReadGatewayRecords` a request indexes the recording store once
+for every title and size: each gateway row's title walked every day folder
+again before, and ~12,000 gateway sessions held the page for minutes
+(choco9527 on Discord). With no limit every row comes, as before; a filter,
+and a session opened from Usage, ask for every one. See
+[`internal/sessions/gateway_records.go`](../../internal/sessions/gateway_records.go),
+`TestSessionsManagePages` and `sessions-manage-older.test.cjs`.
 It answers before a first read of a long history (hey_boyce on X: the page
 stood on its placeholder rows on its first open). A file it would read whole
 (no parse kept, an older index, a file written over, or a Claude Code or
@@ -241,7 +254,7 @@ Gateway projections have no path,
 resume command or terminal action: the agent's own files of them are not on
 this computer. Their rows carry `gateway: true`; the Sessions page groups them
 under "Seen through the gateway" rather than "No folder", and their size is the
-text magpie recorded of them (`sessions.GatewaySizes`), shown only when there
+text magpie recorded of them (`GatewayRecords.Size`), shown only when there
 is some. The overview's top summaries (`MergeExternalStats`) carry
 `gateway: true` too, and Usage › Sessions names such a row "Gateway session"
 where a folder would be, with "(prompt not recorded)" when no text was kept,
