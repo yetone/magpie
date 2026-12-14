@@ -67,6 +67,30 @@ func byteCapRefusal(status int, errBody []byte) bool {
 	return status == http.StatusRequestEntityTooLarge || bodyCapWords.MatchString(words)
 }
 
+// bedrockByteCapLeast is the least a request weighs before Amazon Bedrock's
+// HTTP 400 "Input is too long." is read as a refusal of its bytes rather than
+// the model's context window (hohopat1 on X: Codex + Amazon Bedrock GPT-6.3
+// Astra succeeded on 207 requests up to 31,999,899 bytes and failed all 5 over
+// 32,000,228 bytes with HTTP 400 "Input is too long."). Bedrock's runtime caps
+// a request at 25 MB and Mantle at 32,000,000 bytes, answering both with the
+// same 400 wording as a token overflow, which hits tooLongRe so byteCapRefusal
+// returns false. A smaller request with that wording stays a context overflow.
+const (
+	bedrockByteCapLeast   = 20_000_000
+	bedrockByteCapCeiling = 25_000_000
+)
+
+var bedrockInputTooLongRe = lazyre.New(`(?i)\binput is too long\b`)
+
+// bedrockByteCapRefusal reports whether Amazon Bedrock refused a large request
+// with HTTP 400 "Input is too long.".
+func bedrockByteCapRefusal(p provider.Provider, status int, errBody []byte, sent int) bool {
+	if !p.IsBedrock() || status != http.StatusBadRequest || sent < bedrockByteCapLeast {
+		return false
+	}
+	return bedrockInputTooLongRe.Match(wordsOf(errBody))
+}
+
 // pageCapLeast is the least a request weighs before a proxy's page in
 // place of the API's answer is read as a refusal of its bytes.
 const pageCapLeast = 4 << 20
@@ -191,18 +215,26 @@ func (s *Server) capFit(p provider.Provider, to provider.Protocol, path string, 
 // 413 that names the size, the cap and what was kept.
 func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provider.Protocol, path string, body []byte, in http.Header, res *http.Response) (*http.Response, error) {
 	var err error
+	cur := body
+	learned := false
+	var bedrockCap int
 	for range 3 {
 		if res.StatusCode < 400 || countsTokens(path) {
-			return res, nil
+			break
 		}
 		b := peekError(res)
-		// body as it came is never smaller than what was sent: a page
-		// to a small one is ruled out before body is fitted
-		page := !byteCapRefusal(res.StatusCode, b)
-		if page && !pageOverSize(res.StatusCode, b, len(body)) {
+		// cur as it came is never smaller than what was sent: a small
+		// request's page or Bedrock 400 is ruled out before body is fitted
+		explicit := byteCapRefusal(res.StatusCode, b)
+		bedrock := !explicit && bedrockByteCapRefusal(p, res.StatusCode, b, len(cur))
+		page := !explicit && !bedrock
+		if page && !pageOverSize(res.StatusCode, b, len(cur)) {
 			return res, nil
 		}
-		sent := s.capSent(p, to, path, body)
+		sent := s.capSent(p, to, path, cur)
+		if bedrock && sent < bedrockByteCapLeast {
+			return res, nil
+		}
 		if page && sent < pageCapLeast {
 			return res, nil
 		}
@@ -210,31 +242,55 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 		if n == 0 {
 			n = capRoom(sent) // it said no number: less than was sent
 		}
-		if page {
+		switch {
+		case page:
 			// a page is a guess at a cap, not a vendor's word: it isn't
 			// kept for the provider's later requests
 			if k := s.bodyCaps.of(p.ID); k > 0 && k < n {
 				n = k
 			}
-		} else {
+		case bedrock:
+			// Bedrock uses the same 400 wording for token overflow and
+			// byte cap: keep the cap once shrinking the body actually
+			// answers
+			if k := s.bodyCaps.of(p.ID); k > 0 && k < n {
+				n = k
+			}
+		default:
 			n = s.bodyCaps.learn(p.ID, n)
+			learned = true
 		}
 		fitted, left, ok := withoutOldImages(to, body, capRoom(n))
 		if !ok || len(fitted) >= sent {
+			if bedrock && sent < bedrockByteCapCeiling {
+				return res, nil
+			}
 			res.Body.Close()
 			return overCap(res, b, p, len(body), statedCap(b, len(body)), images(to, body), page), nil
 		}
 		log.Printf("%s refused a request of %s (HTTP %d: %s); asking again with the %d oldest images left out (%s)", p.Name, mb(sent), res.StatusCode, provider.APIError(b, ""), left, mb(len(fitted)))
 		res.Body.Close()
+		cur = fitted
+		if bedrock {
+			bedrockCap = n
+		}
 		// fitted is under capNear already, so forwardOnce sends it as it is
 		if res, err = s.forwardOnce(ctx, p, to, path, fitted, in); err != nil {
 			return res, err
 		}
 	}
-	if res.StatusCode >= 400 {
+	if res.StatusCode < 400 {
+		if bedrockCap > 0 && !learned {
+			s.bodyCaps.learn(p.ID, bedrockCap)
+		}
+		return res, nil
+	}
+	if !countsTokens(path) {
 		b := peekError(res)
-		page := !byteCapRefusal(res.StatusCode, b)
-		if !page || pageOverSize(res.StatusCode, b, len(body)) && s.capSent(p, to, path, body) >= pageCapLeast {
+		explicit := byteCapRefusal(res.StatusCode, b)
+		bedrock := !explicit && bedrockByteCapRefusal(p, res.StatusCode, b, len(cur))
+		page := !explicit && !bedrock
+		if explicit || bedrock && s.capSent(p, to, path, cur) >= bedrockByteCapCeiling || page && pageOverSize(res.StatusCode, b, len(cur)) && s.capSent(p, to, path, cur) >= pageCapLeast {
 			// refused as often as it was asked smaller: said as a 413, so
 			// Codex's compaction asks as text (summaryTooLarge)
 			res.Body.Close()

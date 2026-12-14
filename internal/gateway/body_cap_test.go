@@ -289,3 +289,124 @@ func compactionOverByteCapEveryTime(t *testing.T, header ...string) {
 		}
 	}
 }
+
+// Amazon Bedrock refuses a request over its byte cap (25 MB on runtime,
+// 32,000,000 bytes on Mantle; hohopat1 on X) with HTTP 400 "Input is too
+// long.", the same wording it uses for a token overflow. Above the floor,
+// refitOverCap leaves out the oldest history images, retries and learns
+// the cap once a smaller body answers; a small request or a non-Bedrock
+// provider with the same 400 stays an untouched token overflow.
+func TestBedrockInputTooLongOverByteCap(t *testing.T) {
+	const bedrockCapBody = `{"message":"Input is too long."}`
+	const bedrockMost = 32_000_000
+	const model = "openai.gpt-6.3-astra"
+	session := func() string { return strings.Replace(screenshotSession(false), `"fake/m1"`, `"fake/`+model+`"`, 1) }
+
+	setupBedrock := func(t *testing.T, preset string, most int) (*capped, *Server) {
+		t.Helper()
+		fresh(t)
+		noRests()
+		t.Cleanup(noRests)
+		unknownLimit(t, 10*time.Minute)
+		unroutedLimits(t, unroutedShow, 10*time.Minute)
+		up := &capped{proto: provider.Responses, most: most, status: 400, ctype: "application/json", body: bedrockCapBody}
+		srv := httptest.NewServer(up)
+		t.Cleanup(srv.Close)
+		if err := provider.Save(provider.Provider{
+			ID: "fake", Name: "Bedrock", Preset: preset, Key: "k",
+			Responses: srv.URL + "/v1", Models: []string{model},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return up, New()
+	}
+
+	t.Run("mantle strips old images and learns cap", func(t *testing.T) {
+		up, s := setupBedrock(t, "bedrock-mantle", bedrockMost)
+		code, body := postResponses(t, s, session())
+		if code != 200 || !strings.Contains(body, "SUMMARY") {
+			t.Fatalf("first turn failed: %d %.400s", code, body)
+		}
+		calls := up.calls()
+		if len(calls) != 2 || len(calls[0]) <= bedrockMost {
+			t.Fatalf("asked %d times (first %d bytes)", len(calls), len(calls[0]))
+		}
+		if len(calls[1]) >= bedrockMost || strings.Contains(string(calls[1]), "SHOT00") || !strings.Contains(string(calls[1]), "SHOT19") || !strings.Contains(string(calls[1]), imageLeftOut) {
+			t.Fatalf("second ask wasn't fitted properly (%d bytes)", len(calls[1]))
+		}
+		// cap was learned: the next oversized turn goes fitted in one ask
+		code, body = postResponses(t, s, session())
+		if code != 200 || !strings.Contains(body, "SUMMARY") {
+			t.Fatalf("next turn failed: %d %.400s", code, body)
+		}
+		if calls = up.calls(); len(calls) != 3 {
+			t.Fatalf("next turn was asked %d times, want 1 fitted ask", len(calls)-2)
+		}
+	})
+
+	t.Run("small bedrock 400 stays token overflow", func(t *testing.T) {
+		up, s := setupBedrock(t, "bedrock-mantle", 0)
+		small := `{"model":"fake/` + model + `","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"old"},{"type":"input_image","image_url":"` + screenshot(0) + `"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"now"}]}]}`
+		code, body := postResponses(t, s, small)
+		if code != 200 || failedCode(body) != "context_length_exceeded" {
+			t.Fatalf("expected context_length_exceeded: %d %.400s", code, body)
+		}
+		if len(up.calls()) != 1 {
+			t.Fatalf("small bedrock 400 retried %d times, want 1", len(up.calls()))
+		}
+		if s.bodyCaps.of("fake") != 0 {
+			t.Fatalf("small bedrock 400 learned bogus cap %d", s.bodyCaps.of("fake"))
+		}
+	})
+
+	t.Run("non-bedrock 400 Input is too long is untouched", func(t *testing.T) {
+		up, s := setupBedrock(t, "", bedrockMost)
+		code, body := postResponses(t, s, session())
+		if code != 200 || failedCode(body) != "context_length_exceeded" {
+			t.Fatalf("expected context_length_exceeded: %d %.400s", code, body)
+		}
+		if len(up.calls()) != 1 {
+			t.Fatalf("non-bedrock 400 retried %d times, want 1", len(up.calls()))
+		}
+		if s.bodyCaps.of("fake") != 0 {
+			t.Fatalf("non-bedrock 400 learned cap %d", s.bodyCaps.of("fake"))
+		}
+	})
+
+	t.Run("bedrock still overflowing after image strip stays 400 and learns nothing", func(t *testing.T) {
+		up, s := setupBedrock(t, "bedrock", 0)
+		code, body := postResponses(t, s, session())
+		if code != 200 || failedCode(body) != "context_length_exceeded" {
+			t.Fatalf("expected context_length_exceeded: %d %.400s", code, body)
+		}
+		if len(up.calls()) < 2 {
+			t.Fatalf("expected retry after stripping old images, got %d calls", len(up.calls()))
+		}
+		if strings.Contains(body, "no earlier image") || strings.Contains(body, "takes in one request") {
+			t.Fatalf("token overflow after strip misreported as byte cap: %.400s", body)
+		}
+		if s.bodyCaps.of("fake") != 0 {
+			t.Fatalf("unresolved bedrock 400 learned bogus cap %d", s.bodyCaps.of("fake"))
+		}
+	})
+
+	t.Run("bedrock over ceiling with no earlier images becomes 413 overCap", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString(`{"model":"fake/` + model + `","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"all of these"}`)
+		for i := range 20 {
+			fmt.Fprintf(&b, `,{"type":"input_image","image_url":"%s"}`, screenshot(i))
+		}
+		b.WriteString(`]}]}`)
+		up, s := setupBedrock(t, "bedrock-mantle", bedrockMost)
+		code, body := postResponses(t, s, b.String())
+		if code != 200 || failedCode(body) != "context_length_exceeded" {
+			t.Fatalf("Codex wasn't told to compact: %d %.400s", code, body)
+		}
+		if !strings.Contains(body, "no earlier image") || !strings.Contains(body, "Bedrock takes in one request") {
+			t.Fatalf("missing overCap details: %.400s", body)
+		}
+		if len(up.calls()) != 1 {
+			t.Fatalf("asked %d times, want 1", len(up.calls()))
+		}
+	})
+}
