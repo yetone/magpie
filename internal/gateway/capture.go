@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"os"
@@ -21,24 +20,46 @@ const callBodyLimit = 256 << 10
 // export wants uncut (#538).
 const wholeBodyLimit = -1
 
+// capturedBody is a reply's first callBodyLimit bytes. It is only ever
+// appended to, so the bytes text has given are never written again and
+// text shares them; a bytes.Buffer grew past the limit (to twice its last
+// size) and was copied again into the string, ~950 KiB an attempt for a
+// reply of 256 KiB or more (BenchmarkScratchLongStream).
 type capturedBody struct {
-	buf       bytes.Buffer
+	buf       []byte
 	truncated bool
 }
 
 func (c *capturedBody) add(p []byte) {
-	if c.buf.Len() >= callBodyLimit {
+	if len(c.buf) >= callBodyLimit {
 		c.truncated = c.truncated || len(p) > 0
 		return
 	}
-	n := min(len(p), callBodyLimit-c.buf.Len())
-	_, _ = c.buf.Write(p[:n])
+	n := min(len(p), callBodyLimit-len(c.buf))
+	if len(c.buf)+n > cap(c.buf) {
+		// doubled, from a page, never past the limit
+		nb := make([]byte, len(c.buf), min(max(2*cap(c.buf), len(c.buf)+n, 4<<10), callBodyLimit))
+		copy(nb, c.buf)
+		c.buf = nb
+	}
+	c.buf = append(c.buf, p[:n]...)
 	if n < len(p) {
 		c.truncated = true
 	}
 }
 
-func (c *capturedBody) text() string { return c.buf.String() }
+// bytes is what was captured, to read only.
+func (c *capturedBody) bytes() []byte { return c.buf }
+
+// text is what was captured, sharing its bytes unless far more room is
+// behind them than they use, which a string kept in Recent calls would
+// keep too.
+func (c *capturedBody) text() string {
+	if cap(c.buf)-len(c.buf) > len(c.buf)/8 {
+		return string(c.buf)
+	}
+	return unsafe.String(unsafe.SliceData(c.buf), len(c.buf))
+}
 
 // captureRequestBody is a request's first callBodyLimit bytes, copied once:
 // through a capturedBody it was copied into a buffer and then again into

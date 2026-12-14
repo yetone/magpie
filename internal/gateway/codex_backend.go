@@ -1388,7 +1388,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			ttft, text := first.ms()
 			replyDigest := ""
 			if captureTitle && status < 400 && msg == "" && !titleReply.truncated {
-				replyDigest = titleReplyDigest(titleReply.buf.Bytes(), nil)
+				replyDigest = titleReplyDigest(titleReply.bytes(), nil)
 			}
 			prompt := promptRead() // outside the trace's lock, which reading it takes
 			sentPrompt = prompt
