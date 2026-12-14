@@ -65,6 +65,7 @@ async function loadGatewayKeys() {
     // A fresh list also refreshes a selected credential, which may have rotated.
     connectSecret = null;
     gatewayKeys = out.keys || [];
+    gatewayAccountNames = out.accountNames || gatewayAccountNames;
     gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
     gatewayKeysErr = "";
     renderGatewayKeys();
@@ -93,11 +94,18 @@ async function refreshGatewayKeys() {
   try { out = await api("caller-keys"); } catch { return; }
   if (read !== gatewayKeysRead || gatewayKeysBusy) return;
   const keys = out.keys || [];
-  if (JSON.stringify(keys) === JSON.stringify(gatewayKeys)) return;
+  const names = out.accountNames || gatewayAccountNames;
+  const groups = out.accountGroups || gatewayAccountGroups;
+  if (
+    JSON.stringify(keys) === JSON.stringify(gatewayKeys) &&
+    JSON.stringify(names) === JSON.stringify(gatewayAccountNames) &&
+    JSON.stringify(groups) === JSON.stringify(gatewayAccountGroups)
+  ) return;
+  if (gatewayKeyDraft !== null || gatewayLimit !== null || $("#gatewayKeys .rename-in")) return;
   gatewayKeys = keys;
-  gatewayAccountNames = out.accountNames || gatewayAccountNames;
-  gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
-  if (gatewayKeyDraft === null && gatewayLimit === null && !$("#gatewayKeys .rename-in")) renderGatewayKeys();
+  gatewayAccountNames = names;
+  gatewayAccountGroups = groups;
+  renderGatewayKeys();
 }
 // the timer: only while the Gateway page is in sight, as a look with
 // nothing to do wakes the web content process all the same (#3185), and
