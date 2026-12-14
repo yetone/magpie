@@ -2175,7 +2175,7 @@ func (e *chatEncoder) chunk(delta map[string]any, finish any, usage any) {
 		choices = append(choices, map[string]any{"index": 0, "delta": delta, "finish_reason": finish})
 	}
 	e.w.event("", map[string]any{"id": e.id, "object": "chat.completion.chunk", "created": e.created,
-		"model": e.model, "choices": choices, "usage": usage})
+		"model": e.w.modelName(e.model), "choices": choices, "usage": usage})
 }
 
 // deltaChunk writes the chunk chunk writes for a delta of one string,
@@ -2189,8 +2189,9 @@ func (e *chatEncoder) deltaChunk(lead, text string, tool int) {
 	const head = `data: {"choices":[{"delta":`
 	const mid = `,"finish_reason":null,"index":0}],"created":`
 	const tail = `,"object":"chat.completion.chunk","usage":null}` + "\n\n"
+	model := e.w.modelName(e.model)
 	b := make([]byte, 0, len(head)+len(lead)+jsonStringSize(text)+len(mid)+20+
-		len(`},"index":}]}`)+20+len(`,"id":`)+jsonStringSize(e.id)+len(`,"model":`)+jsonStringSize(e.model)+len(tail))
+		len(`},"index":}]}`)+20+len(`,"id":`)+jsonStringSize(e.id)+len(`,"model":`)+jsonStringSize(model)+len(tail))
 	b = append(b, head...)
 	b = append(b, lead...)
 	b = appendJSONString(b, text)
@@ -2206,7 +2207,7 @@ func (e *chatEncoder) deltaChunk(lead, text string, tool int) {
 	b = append(b, `,"id":`...)
 	b = appendJSONString(b, e.id)
 	b = append(b, `,"model":`...)
-	b = appendJSONString(b, e.model)
+	b = appendJSONString(b, model)
 	b = append(b, tail...)
 	e.w.raw(b)
 }

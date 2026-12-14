@@ -39,6 +39,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/tidwall/gjson"
@@ -137,6 +138,9 @@ type memberWriter struct {
 	mode     int // memberUnknown, …
 	buf      bytes.Buffer
 	finished bool
+	// streaming is mode == memberStream, for streamName, which an
+	// encoder asks from wherever it writes
+	streaming atomic.Bool
 }
 
 const (
@@ -200,6 +204,17 @@ func (m *memberWriter) decide(code int, first []byte) {
 	if m.mode != memberAsIs {
 		h.Del("Content-Length") // the name put in isn't as long as the vendor's
 	}
+	m.streaming.Store(m.mode == memberStream)
+}
+
+// streamName is the name this writer puts in a stream's events for their
+// model, "" while it puts none: before the stream's first write, for a
+// reply it passes as it is, or for the vendor's own name.
+func (m *memberWriter) streamName() string {
+	if !m.streaming.Load() {
+		return ""
+	}
+	return m.target()
 }
 
 func (m *memberWriter) WriteHeader(code int) {
