@@ -8,13 +8,16 @@ window.accountExportSheet = function (sub) {
   const flow = signing;
   const box = el("div", "signing export");
   const tt = el("span", "tt");
-  box.append(tt);
   const logins = (providers?.providers || []).find((p) => p.account?.agent === flow.agent)?.account?.logins || [];
   if (flow.done) {
-    box.append(el("span", "mark", "✓"));
+    box.append(el("span", "mark", "✓"), tt);
     tt.append(el("span", "n", t("Saved to {path}", { path: flow.done.path })));
     const rs = el("span", "results");
-    for (const u of flow.done.accounts) rs.append(el("span", "res added", agentShown(flow.agent, u)));
+    for (const u of flow.done.accounts) {
+      const row = el("span", "res added");
+      row.append(el("span", "u", agentShown(flow.agent, u)));
+      rs.append(row);
+    }
     for (const s of flow.done.skipped || []) {
       const row = el("span", "res failed");
       row.append(el("span", "u", agentShown(flow.agent, s.user)), el("span", "why", s.error));
@@ -26,7 +29,7 @@ window.accountExportSheet = function (sub) {
     box.append(done);
     return box;
   }
-  box.append(el("span", "mark", "↓"));
+  box.append(el("span", "mark", "↓"), tt);
   tt.append(el("span", "n", t("Export {name} accounts", { name: sub.name })),
     el("span", "s why", t("The file holds each account's live sign-in: whoever has it is signed in as that account. Keep it private and delete it once it is imported.")));
   if (flow.agent === "codex") tt.append(el("span", "s", t("A ChatGPT sign-in can be renewed in one place only: the first tool to renew it signs the other out.")));
