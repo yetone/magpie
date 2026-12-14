@@ -443,6 +443,27 @@ func PruneGatewayConversations(now time.Time) error {
 	return nil
 }
 
+// gatewayHistoryMatch reports whether kept is a prefix of previous, allowing
+// the final retained history part to be a budget-truncated prefix of the full
+// part recorded earlier.
+func gatewayHistoryMatch(kept, previous []Part) bool {
+	if len(kept) == 0 || len(kept) > len(previous) {
+		return false
+	}
+	if !slices.Equal(kept[:len(kept)-1], previous[:len(kept)-1]) {
+		return false
+	}
+	a, b := kept[len(kept)-1], previous[len(kept)-1]
+	if a == b {
+		return true
+	}
+	if a.Cut <= b.Cut || !strings.HasPrefix(b.Text, a.Text) {
+		return false
+	}
+	a.Text, a.Cut = b.Text, b.Cut
+	return a == b
+}
+
 // GatewayTranscript reads recent captured exchanges. Remove only matching
 // history prefixes, never equal text found elsewhere in a chat.
 func GatewayTranscript(agent, id string) (Transcript, error) {
@@ -565,10 +586,13 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 			system = context
 		}
 		fresh := input
+		matched := false
 		if len(previous) > 0 && len(input) >= len(previous) && slices.Equal(input[:len(previous)], previous) {
 			fresh = input[len(previous):]
-		} else if n := turn.History; n > 0 && n < len(previous) && n < len(input) && slices.Equal(input[:n], previous[:n]) {
+			matched = true
+		} else if n := turn.History; n > 0 && n <= len(input) && gatewayHistoryMatch(input[:n], previous) {
 			fresh = input[n:]
+			matched = true
 		}
 		for _, p := range fresh {
 			// a turn WorkBuddy (or Cursor) sends as its context and the
@@ -590,7 +614,11 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 				return out, nil
 			}
 		}
-		previous = append(slices.Clone(input), turn.Output...)
+		if matched {
+			previous = append(append(previous, fresh...), turn.Output...)
+		} else {
+			previous = append(slices.Clone(input), turn.Output...)
+		}
 	}
 	return out, nil
 }
