@@ -3429,8 +3429,13 @@ func putBack(s *Skill) (bool, error) {
 		if err := move(lib, h.Dir); err != nil && !errors.As(err, &left) {
 			return false, err
 		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		// its folder is gone: nothing to give back, so it is removed as
+		// any other is (windy on Discord: the lstat's error was the
+		// removal's, and the skill could never be taken out)
+		return false, nil
 	} else {
-		// its folder is gone: nothing to give back
+		// one that couldn't be looked at isn't known to be gone
 		return false, err
 	}
 	for _, e := range h.Entries {
