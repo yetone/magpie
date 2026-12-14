@@ -343,6 +343,9 @@ func loginReading(ctx context.Context, l Login) loginUsageEntry {
 	return e
 }
 
+// loginNow is the clock the cache's minute is told by; a test holds it.
+var loginNow = time.Now
+
 // cachedLoginReading is loginReading as read or kept.
 func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 	key := l.Agent + "/" + strings.ToLower(l.User)
@@ -359,13 +362,13 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 	held := holding(ctx)
 	c.Lock()
 	e, ok := c.m[key]
-	if ok && (held || time.Since(e.at) < time.Minute) {
+	if ok && (held || loginNow().Sub(e.at) < time.Minute) {
 		c.Unlock()
 		if held {
 			if e.readAt.IsZero() {
 				e.readAt = e.at // as it really was: a careful provider counts its age
 			}
-			e.at = time.Now() // as good as it gets until asked: Allowances keeps it its minute
+			e.at = loginNow() // as good as it gets until asked: Allowances keeps it its minute
 		}
 		return e
 	}
@@ -374,7 +377,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		if q.Error != "" && ok && q.Provider != "claude" {
 			q = e.q // a hiccup keeps what was known
 		}
-		return loginUsageEntry{at: time.Now(), q: q, read: read}
+		return loginUsageEntry{at: loginNow(), q: q, read: read}
 	}
 	r := c.pending[key]
 	if r == nil && held {

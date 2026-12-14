@@ -38,9 +38,17 @@ func resetUsed(t *testing.T) {
 func TestAllowancesCountFromTheReading(t *testing.T) {
 	signIn(t)
 	rememberLogins(true) // this home's account, not the last test's
+	// the clock the cache's minute is told by, held at the moment the
+	// reading was made: under load the ask can outlast the minute's slack
+	// left, and a reading re-dated to then says nothing of what this is of
+	// (#8797). Registered before resetUsed's wait for reads, so it is put
+	// back once none runs.
+	now := time.Now()
+	loginNow = func() time.Time { return now }
+	t.Cleanup(func() { loginNow = time.Now })
 	resetUsed(t)
-	read := time.Now().Add(-50 * time.Second)
-	five := time.Now().Add(2 * time.Hour)
+	read := now.Add(-50 * time.Second)
+	five := now.Add(2 * time.Hour)
 	loginUsageCache.Lock()
 	loginUsageCache.m = map[string]loginUsageEntry{"codex/me@example.com": {at: read,
 		q: SubscriptionQuota{Provider: "codex", Windows: []QuotaWindow{{Name: "5 hours", Used: 96, ResetsAt: &five, Span: 5 * time.Hour}}}}}
