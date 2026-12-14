@@ -3796,6 +3796,15 @@ func claudeStandInAt(at place, path, model string) string {
 	if main != "" && bare(main) == bare(model) {
 		return main
 	}
+	// so is a model of /model's own list, by the id the list gives it,
+	// that magpie still serves: settings.json's "model" says only the
+	// last pick, and every Claude Code running beside it keeps the one
+	// it picked (clt00_1 on X: with several terminals open, a pick in
+	// one moved every other's turns onto it, their Claude ids sent to a
+	// tier that had followed that pick)
+	if claudePickerLists(path, model) && claudeServedAsAsked(model) {
+		return model
+	}
 	// a tier set to the very model asked for, which magpie no longer
 	// serves (its provider deleted), has nothing to stand in with: the
 	// main model does, rather than the same id going on to a 404
@@ -3972,6 +3981,58 @@ func magpiesPicker(path string) bool {
 		}
 	}
 	return true
+}
+
+// claudePickerLists says whether model, as Claude Code asks for it, is a
+// row of its /model list that names a model by id: one of modelPicker's
+// options, magpie's or the user's, or the user's own custom row. A tier's
+// word (a row of "sonnet") names no model of its own.
+func claudePickerLists(path, model string) bool {
+	id := strings.TrimSuffix(model, "[1m]")
+	if id == "" || contains(claudeTiers, id) {
+		return false
+	}
+	same := func(v string) bool { return strings.TrimSuffix(v, "[1m]") == id }
+	if v, _ := edit.GetJSON(path, "env."+claudeCustomOptionEnv); v != "" && same(v) {
+		return true
+	}
+	raw, has := edit.GetJSON(path, "modelPicker")
+	if !has {
+		return false
+	}
+	var p struct {
+		Options []struct {
+			Model string `json:"model"`
+		} `json:"options"`
+	}
+	if json.Unmarshal([]byte(raw), &p) != nil {
+		return false
+	}
+	for _, o := range p.Options {
+		if same(o.Model) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeServedAsAsked says whether magpie serves model as Claude Code
+// names it: a provider's model or a routing group, by its ref, its bare
+// id (the Claude subscription's, a group's) or the dashed spelling
+// Claude Code is given (provider.ClaudeSpelled).
+func claudeServedAsAsked(model string) bool {
+	m, _ := tierAt(claudeReadOwn(model))
+	ref := strings.TrimSuffix(m, "[1m]")
+	if ref == "" {
+		return false
+	}
+	if isMagpie(ref) || provider.IsGroupRef(ref) {
+		return true
+	}
+	if _, ok := provider.GroupFor(ref); ok {
+		return true
+	}
+	return slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == ref || e.Model == ref })
 }
 
 // claudeCustomOptionEnv is the one row a user adds to Claude Code's /model
