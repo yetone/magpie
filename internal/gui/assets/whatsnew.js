@@ -396,7 +396,35 @@ function noteLink(text, url) {
 // WN_WAIT the update's own notes are shown.
 const WN_WAIT = 15000;
 let wnAsking = false;
+// wnWhen: Settings' When to show what's new (humorce on Discord), as the
+// server's Settings.WhatsNewWhen reads it: not chosen, the old switch
+// off (noWhatsNew) is Off, and anything else Before updating
+const wnWhen = (s) => ["off", "before", "after"].includes(s?.whatsNew) ? s.whatsNew : s?.noWhatsNew ? "off" : "before";
+
+// Settings' When to show what's new, under the What's new row: Off, they
+// wait there (Alex on Discord); Before updating, the default, in the ask
+// before a restart to update, and the restart's first start keeps quiet;
+// After updating, no ask, and the update's first start shows them
+window.wnWhenPick = function wnWhenPick(b, s, keep) {
+  const when = wnWhen(s), names = { off: "Off", before: "Before updating", after: "After updating" };
+  b.type = "button";
+  b.dataset.value = when;
+  b.setAttribute("aria-label", t("When to show what's new"));
+  b.replaceChildren(el("span", "", t(names[when])), svg(CHEV, 11, 1.6));
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, Object.entries(names).map(([v, name]) => ({ v, name, note: "" })), when, (v) => v !== when && savePrefs({ ...keep, whatsNew: v }), "When to show what's new", "sess-menu", "right");
+  };
+};
+
 async function confirmUpdate(u, go, b) {
+  // the notes come before the restart on Before updating alone; Off and
+  // After updating restart at once
+  if (wnWhen(prefs || state?.settings) !== "before") {
+    b?.classList.remove("busy");
+    return go();
+  }
   if (wnAsking) return b?.classList.remove("busy");
   wnAsking = true;
   // the notes' answer asks the feed again first, and names a release out

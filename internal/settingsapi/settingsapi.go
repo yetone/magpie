@@ -52,7 +52,7 @@ var Keys = []string{
 	"groupSink", "groupFirstToken", "groupPatience", "fallback",
 	"searcher", "searcherThen", "searcherEffort", "searchFirst",
 	// updates
-	"noUpdatePill", "noWhatsNew", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
+	"noUpdatePill", "whatsNew", "noWhatsNew", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
 }
 
 // Choices are the values a setting with a closed set takes, for
@@ -72,6 +72,7 @@ var Choices = map[string][]string{
 	"trayUsageEvery":  ints(settings.TrayEvery),
 	"dayStart":        {"0", "1", "2", "3", "4", "5", "6"},
 	"updateChannel":   {settings.UpdateStable, settings.UpdateDaily},
+	"whatsNew":        {settings.WhatsNewOff, settings.WhatsNewBefore, settings.WhatsNewAfter},
 	"updateSource":    {settings.UpdateSourceSite, settings.UpdateSourceGitHub},
 	"updateEvery":     ints(settings.UpdateEveries),
 	"searchFirst":     {settings.SearchFirstModel, settings.SearchFirstAPI},
@@ -203,9 +204,24 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	if _, sent := fields["noAutoDownload"]; !sent {
 		in.NoAutoDownload = cur.NoAutoDownload
 	}
-	// nor whether the release notes open by themselves after an update
-	if _, sent := fields["noWhatsNew"]; !sent {
+	// nor when the release notes open by themselves (humorce on Discord),
+	// nor the switch it took the place of, which a magpie from before it
+	// reads: the one changed decides, the other follows it
+	whenSent, offSent := fields["whatsNew"], fields["noWhatsNew"]
+	if whenSent == nil {
+		in.WhatsNew = cur.WhatsNew
+	}
+	if offSent == nil {
 		in.NoWhatsNew = cur.NoWhatsNew
+	}
+	switch {
+	case in.WhatsNew != cur.WhatsNew:
+		in.NoWhatsNew = in.WhatsNew == settings.WhatsNewOff
+	case in.NoWhatsNew == cur.NoWhatsNew:
+	case in.NoWhatsNew:
+		in.WhatsNew = settings.WhatsNewOff
+	case in.WhatsNew == settings.WhatsNewOff:
+		in.WhatsNew = ""
 	}
 	// nor whether replies ask for a shorter final answer, drawn by the
 	// gateway's settings script (#8530)

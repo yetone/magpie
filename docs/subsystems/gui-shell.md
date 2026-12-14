@@ -2303,13 +2303,27 @@ See `TestWhatsNewSinceLastUpdateSurvivesRestart`,
 `TestWhatsNewUnreadableRangeMarkerKeepsFiles` and
 `TestWhatsNewRangeWriteFailureKeepsLastVersion`.
 
-Settings' Show what's new after updates, under the What's new row, turned
-off (`noWhatsNew`) keeps the notes from opening by themselves after an
-update (Alex on Discord). `whatsNew.get` answers the start's ask with
-`show` false, so the window and magpie web's page both stay quiet, and
-asks with `all` (the What's new row) still have the notes. Settings that
-can't be read count as off. A save that doesn't send the switch keeps it
-(`settingsapi.Merge`). See `TestWhatsNewSwitchOffKeepsItShut` and
+Settings' When to show what's new (`whatsNew`), under the What's new row,
+is a menu of Off, Before updating and After updating (humorce on Discord).
+`Settings.WhatsNewWhen` reads it; not chosen, the old switch `noWhatsNew`
+on reads as Off (Alex on Discord), and anything else as Before updating,
+the default. Before updating puts the notes in the ask before a restart to
+update (`confirmUpdate` in whatsnew.js, which reads the same rule as
+`wnWhen` and restarts at once on the other two; the menu is its
+`wnWhenPick`); that
+restart's `updated-in-app` marker keeps `whatsNew.get`'s `show` false on
+the new version's first start, while an update put in outside magpie
+still shows them then. After updating restarts at once and shows them on
+that first start, marker or not. Off does neither. The window and magpie
+web's page both follow `show`, and asks with `all` (the What's new row's
+Open) have the notes whatever the setting. Settings that can't be read
+count as Off. `settingsapi.Merge` keeps the two keys in step: a save that
+changes `whatsNew` sets `noWhatsNew` to whether it is Off, so a magpie
+from before reads Off as off, and a save from such a magpie that turns
+`noWhatsNew` on sets Off, off again clears Off. A save that sends neither
+keeps both. See `TestWhatsNewSwitchOffKeepsItShut`,
+`TestWhatsNewWhenAfterARestartToUpdate`,
+`TestWhatsNewAndTheOldSwitchFollowEachOther` and
 `whats-new-switch.test.cjs`.
 
 While an update waits (ready, available, downloading or found), the same
