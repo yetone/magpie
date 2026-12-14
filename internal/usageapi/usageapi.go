@@ -564,6 +564,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	}
 	// what each is of: the rows of the filter, or, for the dimension the
 	// filter has picked, of the rows without that pick
+	upstreams := provider.ShownUpstreams()
 	sharesJSON := func(by map[string][]usage.Share) map[string][]Share {
 		out := map[string][]Share{}
 		for _, d := range usage.Dimensions {
@@ -586,6 +587,9 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 					prov, model, _ := strings.Cut(s.ID, "/")
 					a := which(prov)
 					ls.Name, ls.Icon = models.or(prov, model)+" · "+a.Name, a.Icon
+					if up := upstreams[s.ID]; up != "" {
+						ls.Name += " › " + up
+					}
 				case "callerKey":
 					// the key's own name, as the key filter says it; the
 					// GUI translates the name of the calls with none

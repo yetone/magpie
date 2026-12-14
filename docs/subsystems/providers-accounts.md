@@ -777,6 +777,10 @@ model from two of the remote's providers can be told apart. Ids stay as
 they were, and a remote older than the field names its models as before
 (`TestRemoteMagpieUpstreamNames`, `TestServedByAndUpstreamLabel`,
 `name-suffix-remote.test.cjs`).
+Usage's *Model · provider* split uses the same upstream name for the
+ranking and chart (`ShownUpstreams`, `TestLedgerNamesRemoteUpstreams`).
+It reads the current catalog when the page opens, so the switch also
+applies to past calls. Each row still filters by the full model id.
 
 A listed model's window, reply limit and levels come from the vendor's
 list first; only what it leaves out is filled from models.dev. `Decorate`

@@ -4537,7 +4537,7 @@ func KeptToAgent() []Entry {
 // id, so only the names the user gave are in it (ShownName, #8645).
 // Shared, only for reading.
 func ShownNames() map[string]string {
-	names := listedNames()
+	names := listedNames().models
 	s := HeldSettings()
 	if !s.IDNames {
 		return names
@@ -4553,18 +4553,30 @@ func ShownNames() map[string]string {
 	return out
 }
 
-// listedNames is ShownNames with Model IDs as names off.
-func listedNames() map[string]string {
-	return heldOf("shown names", func() map[string]string {
-		return keptOf("shown names", func() map[string]string {
-			out := map[string]string{}
+// ShownUpstreams names the provider behind each Remote magpie model whose
+// upstream names are on. Like ShownNames, it is keyed by the full model
+// reference and shared for reading only.
+func ShownUpstreams() map[string]string { return listedNames().upstreams }
+
+type listedModelNames struct {
+	models, upstreams map[string]string
+}
+
+// Collect both names in the same catalog pass, before applying IDNames.
+func listedNames() listedModelNames {
+	return heldOf("shown names", func() listedModelNames {
+		return keptOf("shown names", func() listedModelNames {
+			out := listedModelNames{models: map[string]string{}, upstreams: map[string]string{}}
 			for _, es := range [][]Entry{Served(), heldOffEntries()} {
 				for _, e := range es {
 					if e.Group != "" || e.Provider == nil {
 						continue
 					}
 					if name := cmp.Or(e.Plain, e.Name); name != "" && name != e.Model {
-						out[e.ID] = name
+						out.models[e.ID] = name
+					}
+					if by := e.upstream(); by != "" {
+						out.upstreams[e.ID] = by
 					}
 				}
 			}
