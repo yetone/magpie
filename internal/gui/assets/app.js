@@ -10018,8 +10018,7 @@ function drawEditor(p, presetID) {
       ed.append(...field(t("Account"), acct, t("{agent}'s sign-in, read from its own files. Sign out there and this provider goes away.", { agent: a.agentName })));
     }
     ed.append(...field(t("Models"), renderModels(p), pluginFilterNote(subOf(a.agent))));
-    if (p.drawIds?.length) ed.append(...renderDrawers(p));
-    if (p.filmIds?.length) ed.append(...renderVideomakers(p));
+    ed.append(...self.mediaRows?.(p) || []);
     ed.append(...retrievalRows(p));
     // the subscription's own warm-up, check-in and resets first
     // and Advanced opened when one is on, as for Routing: the user who set
@@ -10592,8 +10591,7 @@ function drawEditor(p, presetID) {
   if (p) ed.append(...field(t("Models"), renderModels(p), ""));
   // Azure's models are its deployments, listed with the key (#1995)
   else if (pr?.id === "azure") ed.append(...field(t("Models"), el("div", "hint azure-models", t("No need to type them: once added, magpie lists the deployments this key can call. Type a deployment's name as a model id only if that list can't be fetched.")), ""));
-  if (p?.drawIds?.length) ed.append(...renderDrawers(p));
-  if (p?.filmIds?.length) ed.append(...renderVideomakers(p));
+  ed.append(...self.mediaRows?.(p) || []);
   ed.append(...retrievalRows(p));
   {
     // the window agents are told a model has, over what the vendor or
@@ -12459,17 +12457,6 @@ function renderModels(p) {
   box.append(why, lost, hid);
   draw();
   return box;
-}
-
-// renderDrawers: its image models, ticked to be offered, drawn by
-// mediaChips (modelorder.js, in before an editor draws)
-function renderDrawers(p) {
-  return field(t("Image models"), self.mediaChips?.("mchips drawers", p.drawIds, "hiddenDrawers", p, p.drawNames, "image") || el("div"), p.drawPicks ? t("ChatGPT's image backend picks the GPT Image version itself and doesn't say which; to choose one, use an OpenAI API key") : t("Settings › Models › Images lists the ticked ones. Agents don't chat with these, so they aren't among its models."));
-}
-
-// renderVideomakers: its video models, ticked to be offered (axelburks on Discord)
-function renderVideomakers(p) {
-  return field(t("Video models"), self.mediaChips?.("mchips videomakers", p.filmIds, "hiddenVideomakers", p, null, "video") || el("div"), t("Only the ticked ones are offered when making a video. Agents don't chat with these, so they aren't among its models."));
 }
 
 // retrievalRows: its embedding, rerank and audio models, which aren't

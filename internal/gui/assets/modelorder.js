@@ -296,6 +296,16 @@ function mediaActs(c, p, id, kind, tag) {
   return acts;
 }
 
+// mediaRows: a provider editor's Image models and Video models rows, the
+// ones of it there are (axelburks on Discord for video), here with
+// mediaChips rather than in the core
+window.mediaRows = function (p) {
+  const rows = [];
+  if (p?.drawIds?.length) rows.push(...field(t("Image models"), mediaChips("mchips drawers", p.drawIds, "hiddenDrawers", p, p.drawNames, "image"), p.drawPicks ? t("ChatGPT's image backend picks the GPT Image version itself and doesn't say which; to choose one, use an OpenAI API key") : t("Settings › Models › Images lists the ticked ones. Agents don't chat with these, so they aren't among its models.")));
+  if (p?.filmIds?.length) rows.push(...field(t("Video models"), mediaChips("mchips videomakers", p.filmIds, "hiddenVideomakers", p, null, "video"), t("Only the ticked ones are offered when making a video. Agents don't chat with these, so they aren't among its models.")));
+  return rows;
+};
+
 // mediaChips: a provider editor's image or video models (drawIds,
 // filmIds), each ticked to be offered, a click unticking it into
 // draft[key] (hiddenDrawers, hiddenVideomakers, hiddenApiModels), its
