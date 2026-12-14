@@ -1197,7 +1197,7 @@ func TestClaudeDesktopWindowsCarriesTheAppDataServers(t *testing.T) {
 			desktopWrite(t, filepath.Join(data, "Local State"), `{}`)
 			own := filepath.Join(data, "claude_desktop_config.json")
 			desktopWrite(t, own, `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","C:\\Users\\me"]}},"preferences":{"menuBarEnabled":false}}`)
-			ownBefore, _ := os.ReadFile(own)
+			ownBytes, _ := os.ReadFile(own)
 			var before []map[string]string
 			for _, p := range targets {
 				before = append(before, desktopTree(t, p))
@@ -1213,7 +1213,7 @@ func TestClaudeDesktopWindowsCarriesTheAppDataServers(t *testing.T) {
 					t.Fatalf("%s's mcpServers: %v, want %v", p.dir3p, got, want)
 				}
 			}
-			if b, _ := os.ReadFile(own); string(b) != string(ownBefore) {
+			if b, _ := os.ReadFile(own); string(b) != string(ownBytes) {
 				t.Fatalf("the user's own file written:\n%s", b)
 			}
 			if err := f.Set(""); err != nil {
@@ -1229,10 +1229,11 @@ func TestClaudeDesktopWindowsCarriesTheAppDataServers(t *testing.T) {
 }
 
 // A Windows Desktop put on magpie before the carry read %APPDATA%\Claude
-// got none of its servers and was marked carried: Sync carries them once
-// more, and only once, so a server the user then takes out in 3p mode
-// stays out. Where the servers were read from the right file all along
-// (one folder for both, as on a Mac) Sync carries nothing again.
+// got none of its servers and was marked carried: Sync carries every one
+// once more, and only once, so a server the user then takes out in 3p
+// mode stays out. Where the servers were read from the right file all
+// along (one folder for both, as on a Mac) one the user took out stays
+// out.
 func TestClaudeDesktopSyncCarriesTheAppDataServersOnce(t *testing.T) {
 	for _, goos := range []string{"windows", "darwin"} {
 		t.Run(goos, func(t *testing.T) {
@@ -1247,13 +1248,17 @@ func TestClaudeDesktopSyncCarriesTheAppDataServersOnce(t *testing.T) {
 			} else {
 				macApp(t, filepath.Join(home, "Applications"), "Claude.app", claudeDesktopApp.id, "Claude")
 			}
+			desktopWrite(t, p.mcpFrom, `{"mcpServers":{"fs":{"command":"fs"}}}`)
 			a := claudeDesktop(home)
 			if err := a.Field("provider").Set("magpie"); err != nil {
 				t.Fatal(err)
 			}
-			// as the carry before left it: marked, nothing carried
-			forget(desktopMCPData + p.key)
-			desktopWrite(t, p.mcpFrom, `{"mcpServers":{"fs":{"command":"fs"}}}`)
+			// the user took it out in 3p mode, and the stash is as the
+			// carry before left it: marked, with no names kept
+			if err := edit.DelJSON(p.config3p, "mcpServers"); err != nil {
+				t.Fatal(err)
+			}
+			forget(desktopMCPData+p.key, desktopMCPFrom+p.key)
 			if err := a.Sync(); err != nil {
 				t.Fatal(err)
 			}
@@ -1275,6 +1280,88 @@ func TestClaudeDesktopSyncCarriesTheAppDataServersOnce(t *testing.T) {
 			}
 			if _, has := desktopJSON(t, p.config3p)["mcpServers"]; has {
 				t.Fatal("Sync brought back a server the user took out")
+			}
+		})
+	}
+}
+
+// A server added to the user's own claude_desktop_config.json while
+// Desktop is on magpie, as an MCP server's README says to
+// (~/Library/Application Support/Claude, %APPDATA%\Claude), never reached
+// 3p mode: the carry ran once, at switching on. Each Sync now copies the servers added there
+// since; one the user took out in 3p mode stays out; a copy still as
+// carried follows a change in the user's file, and one the user changed
+// in 3p mode stays theirs; off takes back what was carried. A Desktop on
+// magpie from before the names were kept gets the ones added since too.
+func TestClaudeDesktopSyncCarriesTheServersAddedSince(t *testing.T) {
+	for _, goos := range []string{"darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			home, _ := desktopSandbox(t)
+			old := desktopdir.OS
+			desktopdir.OS = goos
+			t.Cleanup(func() { desktopdir.OS = old })
+			p := desktopUsualSets(goos, home, os.Getenv)[0]
+			if goos == "windows" {
+				desktopWrite(t, filepath.Join(home, "AppData", "Local", "AnthropicClaude", "claude.exe"), "")
+			} else {
+				macApp(t, filepath.Join(home, "Applications"), "Claude.app", claudeDesktopApp.id, "Claude")
+			}
+			desktopWrite(t, p.mcpFrom, `{"mcpServers":{"a":{"command":"a"}},"preferences":{"menuBarEnabled":false}}`)
+			desktopWrite(t, p.config3p, `{"mcpServers":{"x":{"command":"x"}}}`)
+			a := claudeDesktop(home)
+			f := a.Field("provider")
+			if err := f.Set("magpie"); err != nil {
+				t.Fatal(err)
+			}
+			cmd := func(c string) map[string]any { return map[string]any{"command": c} }
+			sync := func(want map[string]any, why string) {
+				t.Helper()
+				if err := a.Sync(); err != nil {
+					t.Fatal(err)
+				}
+				if got := desktopJSON(t, p.config3p)["mcpServers"]; !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s: %v, want %v", why, got, want)
+				}
+			}
+			set := func(file, path string, v any) {
+				t.Helper()
+				if err := edit.SetJSON(file, edit.KV{Path: path, Value: v}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sync(map[string]any{"a": cmd("a"), "x": cmd("x")}, "on")
+
+			set(p.mcpFrom, "mcpServers.b", cmd("b"))
+			sync(map[string]any{"a": cmd("a"), "b": cmd("b"), "x": cmd("x")}, "added since")
+			// taken out in 3p mode: stays out
+			if err := edit.DelJSON(p.config3p, "mcpServers.b"); err != nil {
+				t.Fatal(err)
+			}
+			sync(map[string]any{"a": cmd("a"), "x": cmd("x")}, "taken out")
+			// changed in the user's file: the copy follows
+			set(p.mcpFrom, "mcpServers.a.command", "a2")
+			sync(map[string]any{"a": cmd("a2"), "x": cmd("x")}, "changed in the user's file")
+			// changed in 3p mode: theirs from then on
+			set(p.config3p, "mcpServers.a.command", "a-3p")
+			set(p.mcpFrom, "mcpServers.a.command", "a3")
+			sync(map[string]any{"a": cmd("a-3p"), "x": cmd("x")}, "changed in 3p mode")
+			// a Desktop on magpie from before the names were kept
+			forget(desktopMCPFrom + p.key)
+			set(p.mcpFrom, "mcpServers.c", cmd("c"))
+			sync(map[string]any{"a": cmd("a-3p"), "c": cmd("c"), "x": cmd("x")}, "kept no names")
+			own, _ := os.ReadFile(p.mcpFrom)
+			sync(map[string]any{"a": cmd("a-3p"), "c": cmd("c"), "x": cmd("x")}, "again")
+			if b, _ := os.ReadFile(p.mcpFrom); string(b) != string(own) {
+				t.Fatalf("the user's own file written:\n%s", b)
+			}
+			if err := f.Set(""); err != nil {
+				t.Fatal(err)
+			}
+			if got := desktopJSON(t, p.config3p)["mcpServers"]; !reflect.DeepEqual(got, map[string]any{"a": cmd("a-3p"), "x": cmd("x")}) {
+				t.Fatalf("off: %v", got)
+			}
+			if v := stashShared()[desktopMCPFrom+p.key]; v != "" {
+				t.Fatalf("off kept the names: %s", v)
 			}
 		})
 	}

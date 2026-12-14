@@ -129,6 +129,21 @@ func TestClaudeDesktopIsolatedMovesThere(t *testing.T) {
 	if tw := DesktopTwinApp(home); tw == nil || tw.Path != iso.config3p || tw.Dir != iso.dir3p || !tw.Detected() {
 		t.Errorf("the twin's app %+v, want %s, here", tw, iso.config3p)
 	}
+	// a server the Library gives Claude Desktop later is in the user's own
+	// file: Sync leaves the twin as it is
+	twin, _ := os.ReadFile(iso.config3p)
+	if err := edit.SetJSON(usual.config, edit.KV{Path: "mcpServers.lib", Value: map[string]any{"command": "lib"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(iso.config3p); string(b) != string(twin) {
+		t.Fatalf("Sync gave the twin the user's Desktop's server:\n%s", b)
+	}
+	if err := edit.DelJSON(usual.config, "mcpServers.lib"); err != nil {
+		t.Fatal(err)
+	}
 	// off magpie and on again, while isolated: only Claude-Magpie-3p
 	if err := a.Field("provider").Set(""); err != nil {
 		t.Fatal(err)
