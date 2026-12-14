@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -19,8 +20,16 @@ func TestStagesKeepArraysForTheNextReply(t *testing.T) {
 		s.flush()
 		s.free()
 	}
+	// one P: a sync.Pool gives back what one P put in the order it was
+	// put, but a goroutine moved to another P takes another P's arrays
+	// from the other end, a stage a smaller one than it needs, and half
+	// the runs grew ~82 KB again (#10158, #10159).
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	reply()
-	if n := allocBytes(reply); n > 16<<10 && !raceOn {
+	// a short reply's array is offered first, as passthrough gives it:
+	// kept, the long reply's stage would take it and grow it again
+	short := func() { keepStageArray(make([]byte, 0, 4<<10)); reply() }
+	if n := allocBytes(short); n > 16<<10 && !raceOn {
 		t.Errorf("%d bytes allocated a %d-byte reply, want at most %d", n, len(in), 16<<10)
 	}
 }
