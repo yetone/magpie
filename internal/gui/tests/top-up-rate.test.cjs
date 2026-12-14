@@ -33,7 +33,8 @@ const plain = { ...base, id: "plain", name: "Plain", keyList: [key("aaaaaaaaaa",
 const sub = { ...base, id: "codex", name: "Codex Sub", icon: "openai", account: { kind: "codex" }, key: { set: false }, keyList: [] };
 
 function serve(lang, posts) {
-  const providers = { providers: [relay, plain, sub], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const solo = { ...plain, id: "solo", name: "Solo", keyGroupRates: { aaaaaaaaaa: 0.12 } };
+  const providers = { providers: [relay, plain, sub, solo], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -89,6 +90,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: a relay's top-up rate times each key's group rate`, async (t) => {
       const { page, errors, posts, w } = await open(t, "Relay");
+      assert.deepEqual(await page.locator(".row.provider .group-rate").allTextContents(), ["0.12×"]);
+      assert.deepEqual(await page.locator(".editor .rename + .group-rate").allTextContents(), ["1×", "2.5×"]);
       for (const s of strings) assert(w[s], `${s} has its ${lang}`);
       assert(await page.locator(".editor details.advanced").evaluate((d) => d.open), "a top-up rate opens Advanced");
       await box(page).waitFor();
