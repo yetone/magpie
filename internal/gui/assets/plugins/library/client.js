@@ -12391,7 +12391,8 @@ magpie.plugin("library", (ctx) => {
     const own = s.kind !== "folder" && !s.missing || fromShared;
     const path = tilde(fromShared ? s.shared : s.kind === "folder" ? s.source : libSkillPath(s.name));
     const theirs = back ? (lib.problems || []).filter((p) => p.own && p.agent && p.what === "skill:" + s.name).map((p) => nameOf(p.agent)) : [];
-    const keep = keepLines(ed, (keep) => back ? [!own
+    // its folder gone, nothing of it is left on disk to keep or delete
+    const keep = keepLines(ed, (keep) => s.missing ? [t("It will be removed from the library and the agents it was given to.")] : back ? [!own
       ? t("It is taken out of every agent it was given to. The folder it was linked from, {path}, stays where it is.", { path })
       : keep ? t("It is taken out of every agent it was given to, and its folder, {path}, is moved to magpie's backups.", { path })
       : t("It is taken out of every agent it was given to, and its folder, {path}, is deleted, with no copy kept.", { path }),
@@ -12456,9 +12457,13 @@ magpie.plugin("library", (ctx) => {
         show();
       } catch (e) {
         body.replaceChildren(el("pre", "lib-md", e.message));
-        bar.replaceChildren(el("span", "grow"), button(t("Close"), "", closeLibModal));
+        bar.replaceChildren(removeIt(), el("span", "grow"), button(t("Close"), "", closeLibModal));
       }
     };
+    // taken out from its sheet too, as every other kind's editor does
+    // (windy on Discord: only the row's trash, shown on hover, took one
+    // out, and a skill whose folder is gone opens here to its error)
+    const removeIt = () => button(t("Remove from the library"), "danger lib-skillrm", () => confirmRemoveSkill(s));
     const swap = async (f) => {
       if (f === cur?.file || fileDirty() && !(await confirmDiscard())) return;
       ta = null;
@@ -12476,7 +12481,7 @@ magpie.plugin("library", (ctx) => {
       const where = el("span", "note");
       where.append(pathLink(cur.path));
       keep.hidden = !noteDirty();
-      bar.replaceChildren(where, el("span", "grow"), button(t("Edit"), "", edit), button(t("Close"), "", closeLibModal), keep);
+      bar.replaceChildren(removeIt(), where, el("span", "grow"), button(t("Edit"), "", edit), button(t("Close"), "", closeLibModal), keep);
     };
     const edit = () => {
       ta = el("textarea", "lib-text lib-skilltext");
