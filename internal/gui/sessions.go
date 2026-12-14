@@ -756,6 +756,8 @@ func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd string)
 	overviews.Unlock()
 	if k == nil {
 		overviewsMade.Add(1)
+		// Keep both token rankings in one response: the cache switch
+		// changes the top eight without requesting another overview.
 		k = &overviewKept{out: st.Overview(agentID, model, cwd, 8)}
 		for _, top := range k.out.Top {
 			for i := range top {

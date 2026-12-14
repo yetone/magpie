@@ -322,3 +322,30 @@ func sortedByLast(ss []Summary) bool {
 	}
 	return true
 }
+
+func TestOverviewTopTokensWithCache(t *testing.T) {
+	for _, last := range []Tokens{
+		{Input: 91, Output: 1, CacheRead: 10000},
+		{Input: 91, Output: 1, CacheWrite: 10000},
+		{CacheRead: 10000},
+	} {
+		st := Stats{From: "2026-01-01", To: "2026-01-01"}
+		for i := 1; i <= 9; i++ {
+			s := Summary{Key: strconv.Itoa(i), Tokens: Tokens{Input: 100 - i, Output: 1}}
+			if i == 9 {
+				s.Tokens = last
+			}
+			st.Sessions = append(st.Sessions, s)
+		}
+		top := st.Overview("", "", "", 8).Top
+		for by, want := range map[string]string{"tokens": "12345678", "tokens_with_cache": "91234567"} {
+			var got string
+			for _, s := range top[by] {
+				got += s.Key
+			}
+			if got != want {
+				t.Errorf("last=%+v %s: got %q, want %q", last, by, got, want)
+			}
+		}
+	}
+}

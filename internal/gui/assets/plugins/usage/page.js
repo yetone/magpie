@@ -6248,9 +6248,10 @@ function renderSessTop() {
   box.append(head);
   slide(seg, "sessTop");
   let list = ov.top?.[sessTopBy] || [];
-  // ranked without the cache, shown with it: ranked again by the count the
-  // reader sees, so the numbers still run down (#2591)
-  if (sessTopBy === "tokens" && usageWithCache) list = [...list].sort((a, b) => usageTokens(b) - usageTokens(a));
+  if (sessTopBy === "tokens" && usageWithCache) {
+    // Only older servers need the best-effort reordering of the first eight.
+    list = ov.top?.tokens_with_cache ?? [...list].sort((a, b) => usageTokens(b) - usageTokens(a));
+  }
   const body = el("div", "sess-tops");
   if (!list.length) body.append(el("div", "sess-none", ov.top ? t("Nothing in this range.") : "…"));
   const icons = new Map((sessions?.sessions || []).map((s) => [s.app || s.agent, s.icon]));
