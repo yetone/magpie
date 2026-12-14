@@ -47,6 +47,13 @@ type Method struct {
 // magpie's asking: keyless, or its prompts ask the key.
 func (m Method) NoKey() bool { return m.Keyless || m.KeyAsked }
 
+// TakesAPIKey is whether an "api" method asks the user for an API key
+// (directly or through its prompts, as KeyAsked does), rather than being
+// a keyless public sign-in or an OAuth flow.
+func (m Method) TakesAPIKey() bool {
+	return m.Type == "api" && (!m.Keyless || m.KeyAsked)
+}
+
 // KeyTitle is what an "api" method's key is asked as: its label, as
 // OpenCode's dialog titles it, unless that only says "API key" (or
 // nothing), when it is name's API key.
@@ -279,6 +286,15 @@ type Provider struct {
 	// asking for more accounts at once); 0 for none said. The user's
 	// setting on the provider goes over it.
 	MaxAccounts int `json:"maxAccounts,omitempty"`
+}
+
+// TakesAPIKey is whether any of the provider's sign-in methods takes an
+// API key from the user. A plugin whose methods are all OAuth (e.g.
+// agy-tui, agy-cli) or keyless public access (e.g. OpenCode Zen Free)
+// returns false, even when its callback saves an OpenCode "api" record
+// holding an opaque handle or token instead of a refresh token.
+func (p Provider) TakesAPIKey() bool {
+	return slices.ContainsFunc(p.Methods, Method.TakesAPIKey)
 }
 
 // Option is a switch a plugin declares for its provider (auth.options,

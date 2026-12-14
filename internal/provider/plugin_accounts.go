@@ -66,24 +66,29 @@ func (p Provider) publicAccount() bool {
 }
 
 // pluginLabels names each account: by named (the agent's own, as the
-// agent is signed in now), else its id, else the end of its key, else what
-// it signed in with; a name two share gets the account's slot. The slot
-// goes on after the own name, so the own account never reads as another
-// signed in to the same one (dev on Discord: ZCode's, its id "ZCode",
-// named as one magpie signed in, and Remove on that one took the own).
+// agent is signed in now), else its id, else — when the plugin takes API
+// keys (or its methods are unknown) — the end of its key or "API key",
+// else "Signed in"; a name two share gets the account's slot. An
+// OAuth-only or keyless-only plugin whose callback saved an OpenCode
+// "api" record (such as an opaque CLI handle) is never named "API key
+// …xxxx" or "API key". The slot goes on after the own name, so the own
+// account never reads as another signed in to the same one (dev on
+// Discord: ZCode's, its id "ZCode", named as one magpie signed in, and
+// Remove on that one took the own).
 func pluginLabels(pp plugin.Provider, named map[string]string) map[string]string {
 	out := map[string]string{}
 	seen := map[string]int{}
+	apiKeys := len(pp.Methods) == 0 || pp.TakesAPIKey()
 	for _, a := range pp.Accounts {
 		l := named[a.Key]
 		if l == "" {
 			l = a.AccountID
 		}
-		if l == "" && a.Hint != "" {
+		if l == "" && apiKeys && a.Hint != "" {
 			l = "API key …" + a.Hint
 		}
-		if l == "" {
-			l = map[string]string{"api": "API key", "oauth": "Signed in"}[a.Type]
+		if l == "" && apiKeys && a.Type == "api" {
+			l = "API key"
 		}
 		if l == "" {
 			l = "Signed in"
