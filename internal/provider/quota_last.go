@@ -58,8 +58,13 @@ func lastQuotasPath() string { return filepath.Join(filepath.Dir(Path()), "quota
 // hour after a chat (punk2sang on X). A connection the path dropped is
 // out of reach in Go's words too: "server closed idle connection" (one
 // closed as it was dialled, before the request went out), a broken pipe,
-// "transport connection broken".
-var passing = lazyre.New(`(?i)ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|server closed idle connection|broken pipe|transport connection broken|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d`)
+// "transport connection broken". A lost network is read in each
+// system's words: Windows refuses with "connectex: … actively refused
+// it" (#5341) and closes a reset with "wsarecv: An existing connection
+// was forcibly closed by the remote host.", which carries no WSA code
+// for ECONN[A-Z]+ to find; neither matched, so the row lost its last
+// reading there.
+var passing = lazyre.New(`(?i)ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|connectex:.*actively refused it|forcibly closed|server closed idle connection|broken pipe|transport connection broken|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d`)
 
 // keyTag names a key's card among the last readings, by what it is (a
 // plan's windows, a balance) and a digest of the key, never the key: a
