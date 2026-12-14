@@ -21,6 +21,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -1450,8 +1451,8 @@ func download(ctx context.Context, a Asset, path string) error {
 		return nil
 	}
 	var err error
-	// the tries go to a's own address, then, once it answered busy
-	// (which trying it again didn't get past on 2026-11-08) or for the
+	// the tries go to a's own address, then, once it answered busy,
+	// timed out, stalled or couldn't be resolved, or for the
 	// last tries after connections that broke, to the routes after it:
 	// github.com's address of a file the feed names elsewhere (GitHub,
 	// through the user's mirror when one is set), then GitHub's API
@@ -1484,6 +1485,11 @@ func download(ctx context.Context, a Asset, path string) error {
 		if viaAPI {
 			tctx = withAPIRoute(ctx)
 		}
+		// Probe only on the first automatic site attempt. Keep pinned
+		// sources, explicit mirrors and every subsequent retry as they are.
+		if try != 0 || !toGitHub || !toAPI {
+			on.GitHub = ""
+		}
 		if err = fetch(tctx, on, path); err == nil || ctx.Err() != nil || !Network(err) {
 			break
 		}
@@ -1494,7 +1500,7 @@ func download(ctx context.Context, a Asset, path string) error {
 		if toAPI {
 			left++
 		}
-		if left > 0 && (busyErr(err) || try >= len(retryWaits)-left) {
+		if left > 0 && (errors.Is(err, errFasterRoute) || leaveRoute(err) || try >= len(retryWaits)-left) {
 			if toGitHub {
 				toGitHub = false
 				before = append(before, fmt.Sprintf("%v (from %s)", err, hostOf(on.URL)))
@@ -1533,6 +1539,14 @@ func download(ctx context.Context, a Asset, path string) error {
 // removeFile is os.Remove; tests have it fail as a file another program
 // holds open does on Windows.
 var removeFile = os.Remove
+
+// leaveRoute skips repeated waits for an unreachable host. A connection
+// cut short (unexpected EOF) still gets its HTTP/1.1 retry at the same host.
+func leaveRoute(err error) bool {
+	var e net.Error
+	return busyErr(err) || errors.Is(err, errStalled) || errors.As(err, new(*net.DNSError)) ||
+		(errors.As(err, &e) && e.Timeout())
+}
 
 // clearFile removes what an earlier download left at path, nil when
 // nothing is there. One that can't go is an error that says why, never
@@ -1720,6 +1734,9 @@ func fetch(ctx context.Context, a Asset, path string) error {
 	// disk) is not, and isn't tried again
 	idle.Reset(stallAfter)
 	in := &readErr{r: res.Body, idle: idle}
+	if a.GitHub != "" && a.Size-have >= 4<<20 {
+		in.r = &slowBody{Reader: res.Body, ctx: tctx, idle: idle, url: a.GitHub, size: a.Size, done: have, start: time.Now()}
+	}
 	var body io.Reader = in
 	if report, ok := ctx.Value(progressKey{}).(func(done, total int64)); ok {
 		total := res.ContentLength
