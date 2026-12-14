@@ -331,8 +331,12 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			offset, _ := strconv.Atoi(q.Get("offset"))
 			offset = min(max(offset, 0), len(rows))
 			end := len(rows)
-			if limit, _ := strconv.Atoi(q.Get("limit")); limit > 0 {
-				end = min(end, offset+limit)
+			// a limit past the rows left is all of them: offset+limit
+			// would wrap past MaxInt to an end before offset, and the
+			// slice's panic ends the app, whose window's requests Wails
+			// serves with no recover
+			if limit, _ := strconv.Atoi(q.Get("limit")); limit > 0 && limit < end-offset {
+				end = offset + limit
 			}
 			rows = rows[offset:end]
 			out.More = end < out.Total

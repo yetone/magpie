@@ -3,6 +3,7 @@ package gui
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -109,6 +110,12 @@ func TestSessionsManagePages(t *testing.T) {
 	}
 	if past := get("&limit=3&offset=40"); len(past.Sessions) != 0 || past.More {
 		t.Fatalf("past the end: %v more %v", ids(past), past.More)
+	}
+	// a limit offset+limit wraps past MaxInt with is every row left, not a
+	// panic: Wails serves the window's requests with no recover, so a
+	// handler's panic ends the app
+	if huge := get(fmt.Sprintf("&limit=%d&offset=1", math.MaxInt)); len(huge.Sessions) != n-1 || huge.More || huge.Total != n {
+		t.Fatalf("the largest limit: %v more %v total %d", ids(huge), huge.More, huge.Total)
 	}
 }
 
