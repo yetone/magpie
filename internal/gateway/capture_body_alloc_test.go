@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -15,13 +14,16 @@ func TestCapturedBodyGrowsToTheLimit(t *testing.T) {
 	reply := []byte(strings.Repeat("data: {\"type\":\"content_block_delta\"}\n\n", 300<<10/38))
 	for _, piece := range []int{1 << 10, 4 << 10, 16 << 10, 100 << 10, len(reply)} {
 		var c capturedBody
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		for i := 0; i < len(reply); i += piece {
-			c.add(reply[i:min(i+piece, len(reply))])
-		}
-		text := c.text()
-		runtime.ReadMemStats(&after)
+		var text string
+		// the least of three runs: TotalAlloc counts what every goroutine
+		// the package left running allocates too (#10143)
+		n := allocBytes(func() {
+			c = capturedBody{}
+			for i := 0; i < len(reply); i += piece {
+				c.add(reply[i:min(i+piece, len(reply))])
+			}
+			text = c.text()
+		})
 		if text != string(reply[:callBodyLimit]) || !c.truncated {
 			t.Fatalf("pieces of %d: %d bytes, truncated %v, want the first %d, truncated", piece, len(text), c.truncated, callBodyLimit)
 		}
@@ -31,7 +33,7 @@ func TestCapturedBodyGrowsToTheLimit(t *testing.T) {
 		if piece > 16<<10 {
 			bound += uint64(min(piece, callBodyLimit))
 		}
-		if n := after.TotalAlloc - before.TotalAlloc; n > bound && !raceOn {
+		if n > bound && !raceOn {
 			t.Errorf("pieces of %d: %d bytes allocated, want at most %d", piece, n, bound)
 		}
 		if n := testing.AllocsPerRun(20, func() { _ = c.text() }); n != 0 && !raceOn {
