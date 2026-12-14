@@ -12614,10 +12614,11 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		col.add(ev)
 	}))
 	err = readSSE(rd, func(_, data string) error {
-		tail.see([]byte(data))
-		found.see(actual, []byte(data))
-		u.add(Usage{Upstream: upstreamOf([]byte(data)), Tier: upstreamTier([]byte(data)), searches: found.count()})
-		ended = ended || replyEnds(actual, data, upstreamStop([]byte(data)))
+		b := eventBytes(data)
+		tail.see(b)
+		found.see(actual, b)
+		u.add(Usage{Upstream: upstreamOf(b), Tier: upstreamTier(b), searches: found.count()})
+		ended = ended || replyEnds(actual, data, upstreamStop(b))
 		return dec(data, see)
 	})
 	// a Chat reply that carried nothing at all and no finish_reason, but

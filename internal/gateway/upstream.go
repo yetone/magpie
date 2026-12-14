@@ -98,8 +98,20 @@ func upstreamOf(b []byte) string {
 // what the upstream said of it — a relay's "end_turn" after a few words,
 // or nothing at all (蓝猫 on Discord). "" when this one says none.
 func upstreamStop(b []byte) string {
+	if !mayStop(b) {
+		return "" // v, which escapes to the decode, made only for a stop
+	}
 	var v stopFacts
 	return upstreamStopIn(b, &v)
+}
+
+// eventBytes is an event's data as bytes for the readers of every event
+// that take them, its own bytes, not a copy: each reads them and none
+// writes them (chatTail.see, searchTally.see, upstreamStop, upstreamOf,
+// upstreamTier). A copy for each was five allocations an event of every
+// translated reply.
+func eventBytes(data string) []byte {
+	return unsafe.Slice(unsafe.StringData(data), len(data))
 }
 
 // mayStop says whether b may name a stop upstreamStop reads, without
