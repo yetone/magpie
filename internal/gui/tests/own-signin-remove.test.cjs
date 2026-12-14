@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // An agent's own sign-in (kiro-cli's here) can be removed in magpie, even
 // while it is first: Remove says magpie only hides it, its files left as
-// they are, and posts login/forget; one of magpie's in use first still has
-// no Remove. In English and Chinese.
+// they are, and posts login/forget. The active managed Kiro account has
+// its own removal notice. In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -43,6 +43,10 @@ const title = {
   zh: "不再显示和使用 Kiro 自己的登录；文件保持原样，Kiro 重新登录后再次出现",
 };
 const remove = { en: "Remove", zh: "移除" };
+const managedTitle = {
+  en: "magpie forgets this account's sign-in; the account itself is untouched",
+  zh: "magpie 移除这个账号的登录信息；账号本身不受影响",
+};
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
@@ -72,8 +76,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       ], posts);
       const mine = page.locator(".accts .acc", { hasText: "me@example.com" });
       await more(mine);
+      const managed = mine.getByRole("button", { name: remove[lang], exact: true });
+      assert.equal(await managed.getAttribute("title"), managedTitle[lang]);
       await more(page.locator(`.accts .acc[data-account-id="Kiro account"]`));
-      assert.equal(await mine.getByRole("button", { name: remove[lang], exact: true }).count(), 0, "the first of magpie's has no Remove");
       const own = page.locator(".accts .acc", { hasText: "Kiro account" }).getByRole("button", { name: remove[lang], exact: true });
       assert.equal(await own.getAttribute("title"), title[lang]);
       await own.click();

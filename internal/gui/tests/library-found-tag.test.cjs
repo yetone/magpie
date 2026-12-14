@@ -126,9 +126,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // the buttons take a click where they are: nothing lies over them
             for (const k of ["bring", "rm"]) {
               const sel = k === "bring" ? "button.action" : "button.lib-icon.danger";
-              await r.locator(":scope > " + sel).evaluate((e) => e.scrollIntoView({ block: "center" }));
-              const b = await r.locator(":scope > " + sel).evaluate((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
-              const hit = await page.evaluate(([x, y, sel]) => { const e = document.elementFromPoint(x, y); return e?.closest(sel) ? "" : (e ? e.tagName + "." + e.className + " in " + e.parentElement?.className : "nothing") + " at " + [x, y, innerHeight]; }, [b.x + b.w / 2, b.y + b.h / 2, sel]);
+              const hit = await r.locator(":scope > " + sel).evaluate((button) => {
+                button.scrollIntoView({ block: "center", behavior: "instant" });
+                const box = button.getBoundingClientRect();
+                const x = box.x + box.width / 2, y = box.y + box.height / 2;
+                const target = document.elementFromPoint(x, y);
+                if (button.contains(target)) return "";
+                return (target ? target.tagName + "." + target.className : "nothing") + " at " + [x, y, innerHeight];
+              });
               assert.equal(hit, "", `${where} ${name}: its ${k} is covered`);
             }
           }
