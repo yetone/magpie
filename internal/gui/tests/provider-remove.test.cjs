@@ -85,11 +85,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const del = page.locator(".editor .bar button.danger", { hasText: w.remove });
         await del.scrollIntoViewIfNeeded();
         await page.waitForTimeout(150);
-        const top = await del.evaluate((e) => e.getBoundingClientRect().top);
+        const scroll = () => page.evaluate(() => [window.scrollY, document.querySelector(".editor .ebody").scrollTop]);
+        const before = await scroll();
         await del.click();
         assert.deepEqual(deletes, [], "Remove waits for confirmation");
         await page.locator("dialog.action-confirm[open] button").last().click();
-        return { page, errors, deletes, top, del };
+        return { page, errors, deletes, before, scroll, del };
       };
       const rows = (page) => page.locator(".row.provider").allTextContents();
 
@@ -117,10 +118,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
 
       await t.test("kept", async () => {
-        const { page, errors, deletes, top, del } = await open("kept");
+        const { page, errors, deletes, before, scroll, del } = await open("kept");
         await page.locator(".editor .editor-error").waitFor();
         assert.equal(await page.locator(".editor .editor-error").textContent(), "disk full");
-        assert.equal(await del.evaluate((e) => e.getBoundingClientRect().top) <= top, true, "the Remove click didn't push the page down");
+        // An inline error grows the centered dialog in both directions.
+        assert.deepEqual(await scroll(), before, "neither the page nor the editor scrolled");
+        assert(await del.evaluate((e) => {
+          const rect = e.getBoundingClientRect();
+          return rect.top >= 0 && rect.bottom <= innerHeight;
+        }), "Remove stays in view");
         assert.deepEqual(deletes, ["relay"]);
         assert((await rows(page)).some((r) => r.includes("Relay")), "still listed");
         assert.deepEqual(errors, []);
