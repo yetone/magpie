@@ -14,10 +14,12 @@ import (
 // of what it may use (access.Key.Quotas, Kenoia, #2216). It is then told
 // a card only when:
 //
-//   - the card's provider is one of this magpie's, in the catalog, and
-//     the key may use every model the catalog lists of it: a key held to
-//     some of a provider's models is told nothing of the provider, since
-//     its quota is spent by the models the key may not use as well; and
+//   - the card's provider is one of this magpie's, in the catalog (directly
+//     or through a routing group, e.g. a provider with "Only through routing
+//     groups" ticked, huige545 on X), and the key may use every model the
+//     catalog exposes of it: a key held to some of a provider's models is
+//     told nothing of the provider, since its quota is spent by the models
+//     the key may not use as well; and
 //   - the card's account or key is one the key may use (AllowsAccount):
 //     when the key's account list names the provider, the card's account
 //     must be one it names, matched by who is signed in or the key's
@@ -54,16 +56,48 @@ func scopeQuotas(w http.ResponseWriter, r *http.Request) (*quotaScope, bool) {
 
 func newQuotaScope(who access.Identity, catalog []provider.Entry) *quotaScope {
 	s := &quotaScope{who: who, every: map[string]bool{}, refs: map[string][]provider.AccountRef{}}
+	type modelKey struct{ provider, model string }
+	seen := map[modelKey]bool{}
+	var find func(string) (provider.Group, []provider.Member, bool)
 	for _, e := range catalog {
-		if e.Group != "" || e.Provider.ID == "" {
+		if e.Group != "" {
+			if find == nil {
+				find = provider.GroupFinder()
+			}
+			g, ms, ok := find(e.ID)
+			if !ok {
+				continue
+			}
+			gOK := groupAllowed(who, g, ms)
+			for _, m := range ms {
+				if m.Provider.ID == "" {
+					continue
+				}
+				k := modelKey{m.Provider.ID, m.Model}
+				allowed := gOK
+				if allowed {
+					if _, spent := spentFor(who, m.Provider, m.Model); spent {
+						allowed = false
+					}
+				}
+				if !allowed && !m.Provider.Unlisted && len(who.Models) > 0 {
+					allowed = modelAllowed(who, m.Provider, m.Model)
+				}
+				seen[k] = seen[k] || allowed
+			}
 			continue
 		}
-		id := e.Provider.ID
-		ok, seen := s.every[id]
-		if seen && !ok {
+		if e.Provider == nil || e.Provider.ID == "" {
 			continue
 		}
-		s.every[id] = modelAllowed(who, *e.Provider, e.Model)
+		k := modelKey{e.Provider.ID, e.Model}
+		seen[k] = seen[k] || modelAllowed(who, *e.Provider, e.Model)
+	}
+	for k, ok := range seen {
+		if cur, has := s.every[k.provider]; has && !cur {
+			continue
+		}
+		s.every[k.provider] = ok
 	}
 	return s
 }
