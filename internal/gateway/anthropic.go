@@ -2186,6 +2186,15 @@ func fullInput(in json.RawMessage) bool {
 
 // decodeAnthropic turns an Anthropic event stream into events.
 func decodeAnthropic(data string, emit func(Event)) error {
+	if e, ok := anthropicDeltaInPlace(data); ok {
+		emit(e)
+		return nil
+	}
+	return decodeAnthropicDecoded(data, emit)
+}
+
+// decodeAnthropicDecoded is decodeAnthropic by decoding the event whole.
+func decodeAnthropicDecoded(data string, emit func(Event)) error {
 	var ev struct {
 		Type    string `json:"type"`
 		Message struct {
