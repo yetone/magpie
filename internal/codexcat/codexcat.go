@@ -832,6 +832,13 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 			if !slices.Contains(e.Tools, "clock") {
 				e.Tools = append(e.Tools, "clock")
 			}
+			// and the turn budget and deadline it gives it there: a relay
+			// has no entry in Codex's cache, and the bundled catalog's
+			// instructions alone leave these out, so Codex showed
+			// Persistent with no budget instructions or deadline (#10136)
+			if persistentAstra(m.ID) {
+				e.Messages = withPersistentTurnBudget(msgs)
+			}
 		}
 		e.Efforts = append(e.Efforts, l)
 	}
@@ -1949,6 +1956,51 @@ var effortLabels = map[string]string{"none": "None", "minimal": "Minimal", "low"
 // persistentDescription is Codex's own description of its Persistent
 // (models-manager/models.json, gpt-6.3-astra).
 const persistentDescription = "Keep working on long-running tasks"
+
+// persistentAstra reports whether the model is GPT-6.3 Astra or a later one
+// of its family (a dated snapshot, a relay's rename read through), the models
+// whose Persistent the budget is for, as provider.OffersPersistent says it.
+func persistentAstra(id string) bool {
+	bare := strings.ToLower(strings.TrimSpace(id))
+	if i := strings.LastIndex(bare, "/"); i >= 0 {
+		bare = bare[i+1:]
+	}
+	if bare == "" {
+		return false
+	}
+	f := catalog.FamilyOf(bare)
+	return f.Name == "gpt-astra" && slices.Compare(f.Version, []int{6, 3}) >= 0
+}
+
+// withPersistentTurnBudget keeps the model_messages an entry already has,
+// adding Codex's own turn budget for Persistent where they lack one. A relay
+// has no entry in Codex's cache, and the bundled catalog carries instructions
+// alone, so its generated entry had no budget instructions or deadline even
+// though it listed Persistent (#10136). The budget is gpt-6.3-astra's in
+// openai/codex rust-v0.177.4 (models-manager/models.json).
+func withPersistentTurnBudget(msgs map[string]any) map[string]any {
+	if _, ok := msgs["persistent_turn_budget"]; ok {
+		return msgs
+	}
+	if msgs == nil {
+		msgs = map[string]any{}
+	} else {
+		msgs = maps.Clone(msgs)
+	}
+	msgs["persistent_turn_budget"] = map[string]any{
+		"instructions": `# Instructions
+
+Be extremely persistent. Use your 24-hour time budget fully to produce the best answer you can. Keep improving and verifying your work before submitting your final answer.
+
+Before ending your turn, ask yourself what you would do next if the user simply replied “keep going.” If that would meaningfully improve, complete, or verify the requested result and is within scope, do it now and reassess.
+
+You will be given a deadline to complete your task. Make sure to be as thorough as possible within that time budget. You can use clock.curr_time to check current time after long periods of thinking.`,
+		"deadline_template":        "The task deadline is {{ deadline }}.",
+		"budget_seconds":           86400,
+		"refresh_interval_seconds": 43200,
+	}
+	return msgs
+}
 
 // effortLabel is the display name of an effort, the effort itself when it
 // has none.
