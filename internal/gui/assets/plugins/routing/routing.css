@@ -19,6 +19,12 @@
 /* lit: the way the request shown went, over; only a request in flight flows (#2386) */
 .rt-wires path.lit { stroke: var(--agent, var(--muted)); }
 .rt-wires path.rest { stroke-dasharray: 2 6; opacity: .45; }
+/* the first draw in sight again says what the wires are now, not a change
+   to glide from what they were before the page went out of sight: a rest
+   that ran out meanwhile took its wire's .45 away only as the page was
+   shown, and the wire faded in from there (#9455). Set by resume(), for
+   that draw alone. */
+.rt-wires.settle path { transition: none; }
 /* a flowing wire is drawn by its copy in .rt-flows, a layer of its own, so
    the wires that don't move aren't drawn again each frame (#3164) */
 .rt-wires path.flown { visibility: hidden; animation: none; }

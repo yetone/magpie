@@ -7125,6 +7125,12 @@ function routingPage(part) {
   // (@shittosurunano on X). Any other draw (the reader's, a quota come
   // in) is the next frame's, a paced one waiting included.
   let drawing = 0, painting = 0, pacing = 0, drawnAt = -1e9, drawCost = 0;
+  // settling: the draw that brings the page back in sight is on its way, and
+  // the wires are to be drawn as they are, not glided to from what they
+  // were out of sight (#9455). settleDone ends it, whatever became of that
+  // draw.
+  let settling = false;
+  const settleDone = () => { settling = false; wires.classList.remove("settle"); };
   function renderAll(paced) {
     if (drawing) return;
     const wait = paced ? Math.min(250, drawnAt + 3 * drawCost - performance.now()) : 0;
@@ -7148,11 +7154,16 @@ function routingPage(part) {
   }
   function drawAll() {
     drawing = 0;
-    if (!shown()) return;
+    if (!shown()) { settleDone(); return; }
     const t0 = performance.now();
     render(); renderLog(); renderHist();
     drawnAt = performance.now();
     drawCost = drawnAt - t0;
+    // resume()'s draw is done. The class stays on through this frame — it is
+    // what the frame's own style is worked out with — and comes off in the
+    // next one, by which the wires are already drawn as they are and only
+    // their next change glides.
+    if (settling) requestAnimationFrame(settleDone);
   }
   const newest = () => (day ? past : [...routes.values()]).filter(matchesPurpose).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
   // told: the request the live card tells of. Following the newest, with
@@ -7647,6 +7658,17 @@ function routingPage(part) {
     stopPlays();
     if (!loaded) return;
     if (!pinned && !rp) cur = told();
+    // The wires are drawn as they are now, not as they were when the page
+    // went out of sight. A wire's rest ends by its time alone and render()
+    // runs only in sight, so a rest that ran out meanwhile took its wire's
+    // .45 away in the very draw that showed the page again: the wire was
+    // painted faded and glided up to full, as if routing had just lit it
+    // (#9455: a group's edge faint, then more visible, on each switch to
+    // Routing). This draw sets no transition (routing.css .settle) and the
+    // class is off again once it is drawn (drawAll), so a change made while
+    // the page is in sight still glides.
+    settling = true;
+    wires.classList.add("settle");
     if (cur) sync("back");
     else empty();
     for (const r of underWay()) play(r.id);
