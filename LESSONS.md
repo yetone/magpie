@@ -2193,7 +2193,11 @@ standards since 10-18, widened to a worktree and its logs. See
   after 8c00b130f5 took the least of five polls: the extra bytes were
   in every round, from os.Environ() copying ~25,000 slots earlier tests
   left. A profile of the full package run against a lone run found it;
-  00bf1c0852 compacts the environment first.
+  00bf1c0852 compacts the environment first. On 12-14 97c235af37's
+  TestCapturedBodyGrowsToTheLimit read TotalAlloc once, beside the
+  package's own allocBytes (least of three runs), and was 1480 bytes
+  over on macOS CI (#10143, 40eab4564f). Grep the package for its
+  helper before writing a MemStats pair.
 - **A path or rule that differs by OS is tested on each OS** (10-11,
   12-04, 12-05). On 12-05 32a6edd7ae's TestCindyOffReadsNoneOfItsAgyOrCodex
   placed Cindy's files under CindyDirs() and then set XDG_CONFIG_HOME.
