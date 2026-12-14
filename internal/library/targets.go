@@ -1100,6 +1100,18 @@ func wslTargetOf(a *agent.Agent) *Target {
 		t.Instructions = filepath.Join(d, "GEMINI.md")
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp_config.json"), Format: fmtAntigravity}
 		t.Skills = filepath.Join(d, "skills")
+	case "alma":
+		// as targetOf's, under the distro's home: an Alma there (its
+		// desktop app or alma-server, whichever folder keeps its data)
+		// reads ~/.config/alma's skills, mcp.json and USER.md, and the
+		// skills of the distro's Claude Code and Codex besides
+		d := j(h, ".config", "alma")
+		t.Instructions = filepath.Join(d, "USER.md")
+		t.Profile = true
+		t.Skills = filepath.Join(d, "skills")
+		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp.json"), Format: fmtAlma}
+		at := strings.SplitN(a.ID, "@", 2)[1]
+		t.SkillsAlso = []string{"claude@" + at, "codex@" + at}
 	case "crush":
 		// its crush.json is the distro's ~/.config/crush's (agent.crushIn),
 		// CRUSH.md and skills beside it

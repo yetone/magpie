@@ -29,6 +29,7 @@ type fakeAlma struct {
 	writes    []string
 	keys      []string // the API keys sent
 	n         int
+	health    map[string]any // /api/health's answer, when not only a status
 }
 
 func (f *fakeAlma) provider(id string) map[string]any {
@@ -56,6 +57,10 @@ func (f *fakeAlma) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/") // api, providers, id, models
 	switch {
 	case r.URL.Path == "/api/health":
+		if f.health != nil {
+			reply(200, f.health)
+			break
+		}
 		reply(200, map[string]any{"status": "ok"})
 	case r.URL.Path == "/api/settings" && r.Method == "GET":
 		reply(200, f.settings)

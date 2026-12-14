@@ -789,6 +789,18 @@ var wslKinds = []wslKind{
 		restart: newNotice("{agent} in WSL {distro}: its gateway and WebUI take this at their next reply; restart an open `nanobot agent` chat to use it there.")},
 	{id: "paimon", name: "Paimon", dir: ".config/paimon", bin: "paimon", in: paimonIn,
 		restart: newNotice("{agent} in WSL {distro} reads its model at start-up — restart open paimon sessions there to use this.")},
+	// Alma's desktop app (its folder made once opened) or alma-server,
+	// reached at Windows' localhost (alma_wsl.go): it reads its providers
+	// live, so nothing waits on a restart
+	{id: "alma", name: "Alma", dir: ".config/alma", bin: "alma-server", in: almaIn,
+		asleep: func(key string) func(map[string]string) []Option {
+			if key != "model" {
+				return nil
+			}
+			// its own providers are what its API says, which is asked only
+			// while the distro runs
+			return func(map[string]string) []Option { return withVia(nil, "alma", magpieID+"/") }
+		}},
 	{id: "miniq", name: "miniQ", dir: ".local/share/miniq", bin: "miniq", in: miniqIn,
 		restart: newNotice("{agent} in WSL {distro}: magpie tells its running daemon; if it still answers with the old model, restart miniQ there.")},
 	// Ante ships macOS and Linux builds alone, and suggests WSL on Windows,
@@ -967,7 +979,7 @@ func (k wslKind) found(d distro) bool {
 	if k.accept != nil && !k.accept(d) {
 		return false
 	}
-	return k.dir != "" && d.Has["dir:"+k.dir] || k.bin != "" && d.Has["bin:"+k.bin] || k.file != "" && d.Has["file:"+k.file]
+	return k.dir != "" && d.Has["dir:"+k.dir] || k.id == "alma" && d.Has["dir:"+almaWSLDataDir] || k.bin != "" && d.Has["bin:"+k.bin] || k.file != "" && d.Has["file:"+k.file]
 }
 
 // memo is the key a field of the agent is kept under in distro.Values:
@@ -2184,6 +2196,7 @@ var wslProbeScript = sync.OnceValue(func() string {
 		}
 	}
 	s += `[ -d "$HOME/` + wslCopilotDir + `" ] && echo dir:` + wslCopilotDir + `; `
+	s += `[ -d "$HOME/` + almaWSLDataDir + `" ] && echo dir:` + almaWSLDataDir + `; `
 	for _, dir := range wslAntigravityDirs {
 		s += `[ -d "$HOME/` + dir + `" ] && echo dir:` + dir + `; `
 	}
@@ -2208,7 +2221,7 @@ var wslProbeScript = sync.OnceValue(func() string {
 // they lead (distro.Links): each agent's folder and its skills, and the
 // folders and files the agents keep beside theirs.
 func wslLinkPaths() []string {
-	out := []string{".config", ".local", ".local/share", ".agents", ".agents/skills", ".gemini", ".gemini/config", ".gemini/skills", ".kimi", ".reasonix", ".claude.json", ".slock", ".kimi-code/sessions", wslCopilotDir}
+	out := []string{".config", ".local", ".local/share", ".agents", ".agents/skills", ".gemini", ".gemini/config", ".gemini/skills", ".kimi", ".reasonix", ".claude.json", ".slock", ".kimi-code/sessions", wslCopilotDir, almaWSLDataDir}
 	for _, k := range wslKinds {
 		if k.dir != "" {
 			out = append(out, k.dir, k.dir+"/skills")
