@@ -73,6 +73,8 @@ var Vars = []string{
 	// PenguinHarness's data root and the Project its CLI works in
 	// ($PENGUIN_HOME/$PENGUIN_PROJECT_ID/.project_config.toml)
 	"PENGUIN_HOME", "PENGUIN_PROJECT_ID",
+	// and where its installer puts the penguin CLI ($PENGUIN_INSTALL_DIR/bin)
+	"PENGUIN_INSTALL_DIR",
 	// Devin CLI's sessions folder ($DEVIN_SESSIONS_DIR/cli)
 	"DEVIN_SESSIONS_DIR",
 	// omp

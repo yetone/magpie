@@ -75,6 +75,15 @@ func (a *Agent) cliHeld() (held, known bool) {
 		}
 	case "opencode":
 		at = []string{filepath.Join(home, ".opencode", "bin", exe("opencode"))}
+	case "penguin":
+		// its install.sh and install.ps1: <PENGUIN_INSTALL_DIR, else
+		// ~/.penguin>/bin, put on PATH by a link in ~/.local/bin or the
+		// user's Path in the registry, neither with --no-modify-path
+		root := appdir.Getenv("PENGUIN_INSTALL_DIR")
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(home, ".penguin")
+		}
+		at = []string{filepath.Join(root, "bin", "penguin"), filepath.Join(root, "bin", "penguin.cmd")}
 	case "codex":
 		at = []string{filepath.Join(home, ".codex", "packages", "standalone")}
 	case "agy":
