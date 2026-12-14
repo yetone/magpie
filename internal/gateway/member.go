@@ -134,10 +134,8 @@ type memberWriter struct {
 	member string // the provider/model id of the try that answers
 	wire   string // the name that try goes out under
 
-	mode int // memberUnknown, …
-	buf  bytes.Buffer
-	// named is the scratch a stream's named lines are written from
-	named    []byte
+	mode     int // memberUnknown, …
+	buf      bytes.Buffer
 	finished bool
 }
 
