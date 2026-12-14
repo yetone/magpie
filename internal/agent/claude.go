@@ -1306,7 +1306,9 @@ func claudeIn(at place) *Agent {
 				continue
 			}
 			if replace {
-				tierWords = append(tierWords, t)
+				if !provider.PickerTiersHidden("claude") {
+					tierWords = append(tierWords, t)
+				}
 			} else if _, e := tierAt(v); e != "" {
 				onTier = append(onTier, v)
 			}

@@ -399,18 +399,19 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// round — keyed by agent, not by "<provider>/<model>" — so they are
 	// not among them, and belong to the Agents page.
 	in.Visible, in.HiddenModels, in.OrderedModels = cur.Visible, cur.HiddenModels, cur.OrderedModels
-	in.PickedModels = cur.PickedModels       // "only models I pick" (#1337)
-	in.OwnModelsHidden = cur.OwnModelsHidden // an agent's own models left out (#1642)
-	in.OwnModelsShown = cur.OwnModelsShown   // and Codex's switched on under Usage only
-	in.PicksJoin = cur.PicksJoin             // a provider's picks taken in (eiyuuzaki2333)
-	in.FastPicks = cur.FastPicks             // switched in the agents' pickers (#954)
-	in.UltraPicks = cur.UltraPicks           // and sent Ultrafast (#1954)
-	in.AgentEfforts = cur.AgentEfforts       // picked in an agent's row (#1003)
-	in.PluginCheckins = cur.PluginCheckins   // set on its own (plugin-checkin)
-	in.RelayCheckins = cur.RelayCheckins     // set on its own (relay-checkin)
-	in.CheckinAtOf = cur.CheckinAtOf         // set on its own (checkin-at)
-	in.PluginOptions = cur.PluginOptions     // set on its own (plugin-option)
-	in.CheckinOff = cur.CheckinOff           // set on its own (checkin-account)
+	in.PickedModels = cur.PickedModels           // "only models I pick" (#1337)
+	in.OwnModelsHidden = cur.OwnModelsHidden     // an agent's own models left out (#1642)
+	in.OwnModelsShown = cur.OwnModelsShown       // and Codex's switched on under Usage only
+	in.PickerTiersHidden = cur.PickerTiersHidden // Claude /model tier rows left out when lineup replaced
+	in.PicksJoin = cur.PicksJoin                 // a provider's picks taken in (eiyuuzaki2333)
+	in.FastPicks = cur.FastPicks                 // switched in the agents' pickers (#954)
+	in.UltraPicks = cur.UltraPicks               // and sent Ultrafast (#1954)
+	in.AgentEfforts = cur.AgentEfforts           // picked in an agent's row (#1003)
+	in.PluginCheckins = cur.PluginCheckins       // set on its own (plugin-checkin)
+	in.RelayCheckins = cur.RelayCheckins         // set on its own (relay-checkin)
+	in.CheckinAtOf = cur.CheckinAtOf             // set on its own (checkin-at)
+	in.PluginOptions = cur.PluginOptions         // set on its own (plugin-option)
+	in.CheckinOff = cur.CheckinOff               // set on its own (checkin-account)
 	// set on their own (checkin-all)
 	in.CheckinAllOff, in.CheckinAllOffBy = cur.CheckinAllOff, cur.CheckinAllOffBy
 	settings.CarryPerModel(&in, &cur)

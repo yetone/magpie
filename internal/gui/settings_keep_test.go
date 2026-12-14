@@ -123,6 +123,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		PickedModels:            map[string][]string{"opencode": {"p/m"}},
 		OwnModelsHidden:         []string{"dsh"},
 		OwnModelsShown:          []string{"codex"},
+		PickerTiersHidden:       []string{"claude"},
 		PicksJoin:               []string{"opencode"},
 		OrderedModels:           map[string][]string{"codex": {"group/g", "p/n"}},
 		FastPicks:               map[string][]string{"codex": {"p/n"}},

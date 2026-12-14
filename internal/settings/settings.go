@@ -1589,6 +1589,11 @@ type Settings struct {
 	// its ChatGPT subscription leaves them out of its picker (#2530)
 	// unless they are here (provider.OwnModelsLeftOut).
 	OwnModelsShown []string `json:"ownModelsShown,omitempty"`
+	// PickerTiersHidden are the agents, by id, whose /model picker omits
+	// the extra tier rows (opus, sonnet, haiku, fable) when the built-in
+	// lineup is replaced (sleepy_shibe on Discord). Only Claude Code's is
+	// read; absent means tier rows stay on by default.
+	PickerTiersHidden []string `json:"pickerTiersHidden,omitempty"`
 	// AgentEfforts are the reasoning efforts the gateway asks for on an
 	// agent's requests, by agent id, for an agent whose own config can't
 	// carry one (Cursor Private Inference, #1003): one of the levels in

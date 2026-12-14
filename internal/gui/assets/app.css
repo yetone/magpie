@@ -6127,10 +6127,10 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 .am-only > span, .am-join > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .am-foot .am-reset { flex: none; }
 /* the agent's own models, beside magpie's in its picker or not (#1642) */
-.am-own { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
-.am-own .lib-switch { flex: none; }
-.am-own > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.pop.am-pop.ordering .am-own { display: none; }
+.am-own, .am-tiers { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.am-own .lib-switch, .am-tiers .lib-switch { flex: none; }
+.am-own > span, .am-tiers > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.pop.am-pop.ordering .am-own, .pop.am-pop.ordering .am-tiers { display: none; }
 /* Codex's list in the order it shows it (#855): the whole list, dragged by
    any row; its grip shows only on the row under the pointer */
 .pop.am-pop.ordering .am-search, .pop.am-pop.ordering .am-rail, .pop.am-pop.ordering .am-by { display: none; }

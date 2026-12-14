@@ -543,9 +543,11 @@ func agentModelsAPI(mux *http.ServeMux) {
 		// left: the providers its list leaves out, as they serve only
 		// through routing groups, which the list names (agentLeftOut)
 		models := agentModelList(a)
-		writeJSON(rw, map[string]any{"models": models, "left": agentLeftOut(models), "ordered": len(provider.ModelOrder(a.ListsFor())) > 0, "only": only,
-			"joins": provider.PicksJoin(a.ListsFor()),
-			"own":   a.OwnModels(a.Values()), "ownHidden": provider.OwnModelsLeftOut(a.ListsFor())})
+		id := a.ListsFor()
+		writeJSON(rw, map[string]any{"models": models, "left": agentLeftOut(models), "ordered": len(provider.ModelOrder(id)) > 0, "only": only,
+			"joins": provider.PicksJoin(id),
+			"own":   a.OwnModels(a.Values()), "ownHidden": provider.OwnModelsLeftOut(id),
+			"tierRows": id == "claude", "tierRowsHidden": provider.PickerTiersHidden(id)})
 	})
 	// hidden is every entry to take out of the agent's lists; the others
 	// are shown, and one the agent is set to is kept in whatever is asked
@@ -573,8 +575,9 @@ func agentModelsAPI(mux *http.ServeMux) {
 			Order  *[]string
 			Only   *bool
 			// OwnHidden, sent as ownHidden
-			OwnHidden *bool
-			Joins     *bool
+			OwnHidden      *bool
+			TierRowsHidden *bool
+			Joins          *bool
 			// Widen: models its visibility keeps that were ticked, whose
 			// providers or groups it is shown from now on
 			Widen []string
@@ -606,6 +609,14 @@ func agentModelsAPI(mux *http.ServeMux) {
 				return
 			}
 			writeJSON(rw, map[string]any{"ownHidden": provider.OwnModelsLeftOut(a.ListsFor())})
+			return
+		}
+		if in.TierRowsHidden != nil {
+			if err := provider.SetPickerTiersHidden(a.ListsFor(), *in.TierRowsHidden); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]any{"tierRowsHidden": provider.PickerTiersHidden(a.ListsFor())})
 			return
 		}
 		if in.Joins != nil {
