@@ -729,7 +729,7 @@
     }
     c.append(top, sum, meta);
     c.onclick = () => detail(l);
-    c.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); detail(l); } };
+    c.onkeydown = (ev) => { if (ev.target === c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); detail(l); } };
     return c;
   }
 
