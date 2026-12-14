@@ -903,18 +903,24 @@ func timeline(p Period, now, first time.Time) (since time.Time, bucket string, p
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	bucket, pts = "day", []Point{}
 	var n, hours int
-	// a rolling window ends now: an hour each of two days or less, else a
-	// day each from when it began (#2075)
+	// a rolling window ends now: clock hours (:00) through now's hour for two
+	// days or less, else calendar days from its first day (#2075). Call
+	// filtering still uses exact p.Since(now) = now-d.
 	if d := p.Last(); d > 0 {
 		since = now.Add(-d)
 		if d <= 48*time.Hour {
 			bucket = "hour"
-			for h := 0; h <= int(d.Hours()); h++ {
-				t := since.Add(time.Duration(h) * time.Hour)
+			floorHour := func(t time.Time) time.Time {
+				return t.Add(-time.Duration(t.Minute())*time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()))
+			}
+			since = floorHour(since)
+			end := floorHour(now)
+			for t := since; !t.After(end); t = t.Add(time.Hour) {
 				pts = append(pts, Point{Label: hourLabel(t), Time: t})
 			}
 		} else {
-			n = int(d.Hours())/24 + 1
+			since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
+			n = calendarDays(since, day) + 1
 			for i := 0; i < n; i++ {
 				t := since.AddDate(0, 0, i)
 				pts = append(pts, Point{Label: t.Format("Jan 2"), Time: t})
