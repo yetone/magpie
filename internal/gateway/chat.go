@@ -2164,6 +2164,9 @@ type chatEncoder struct {
 	tool    int
 	sigs    int // reasoning_details entries given
 	col     collector
+	// out is the array each delta's chunk is written in, again for the
+	// next: what it is written to copies what it keeps, as a Writer does
+	out []byte
 }
 
 func (e *chatEncoder) chunk(delta map[string]any, finish any, usage any) {
@@ -2190,7 +2193,7 @@ func (e *chatEncoder) deltaChunk(lead, text string, tool int) {
 	const mid = `,"finish_reason":null,"index":0}],"created":`
 	const tail = `,"object":"chat.completion.chunk","usage":null}` + "\n\n"
 	model := e.w.modelName(e.model)
-	b := make([]byte, 0, len(head)+len(lead)+jsonStringSize(text)+len(mid)+20+
+	b := slices.Grow(e.out[:0], len(head)+len(lead)+jsonStringSize(text)+len(mid)+20+
 		len(`},"index":}]}`)+20+len(`,"id":`)+jsonStringSize(e.id)+len(`,"model":`)+jsonStringSize(model)+len(tail))
 	b = append(b, head...)
 	b = append(b, lead...)
@@ -2209,6 +2212,7 @@ func (e *chatEncoder) deltaChunk(lead, text string, tool int) {
 	b = append(b, `,"model":`...)
 	b = appendJSONString(b, model)
 	b = append(b, tail...)
+	e.out = b
 	e.w.raw(b)
 }
 

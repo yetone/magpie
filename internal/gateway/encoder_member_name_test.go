@@ -113,8 +113,9 @@ func TestEncoderNamesAsMemberWriter(t *testing.T) {
 }
 
 // TestEncoderNamedDeltaCopiesNothing: a text delta of a Chat reply that
-// names a member is one allocation, its own line; the memberWriter's copy
-// to rename it is gone.
+// names a member allocates nothing when the encoder names it, its line
+// written in the encoder's own array; the memberWriter's copy to rename
+// it is gone, and is the one allocation left when it renames.
 func TestEncoderNamedDeltaCopiesNothing(t *testing.T) {
 	for _, own := range []bool{false, true} {
 		rec := httptest.NewRecorder()
@@ -135,7 +136,7 @@ func TestEncoderNamedDeltaCopiesNothing(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), `"model":"z/glm-5"`) {
 			t.Fatalf("own %v: not named: %s", own, rec.Body.String())
 		}
-		if want := map[bool]float64{false: 2, true: 1}[own]; n != want && !raceOn {
+		if want := map[bool]float64{false: 1, true: 0}[own]; n != want && !raceOn {
 			t.Errorf("own %v: %.0f allocations a delta, want %.0f", own, n, want)
 		}
 	}

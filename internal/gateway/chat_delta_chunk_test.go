@@ -55,8 +55,9 @@ func TestChatDeltaChunkAsMarshalled(t *testing.T) {
 }
 
 // TestChatEncoderDeltasThroughEvent: the encoder's own text, reasoning
-// and arguments events write what chunk writes, and each chunk costs one
-// allocation, its bytes, where the map marshalled for it cost ~30.
+// and arguments events write what chunk writes, and a chunk costs no
+// allocation once the encoder's array has grown: the map marshalled for
+// it cost ~30, and its own bytes one more before.
 func TestChatEncoderDeltasThroughEvent(t *testing.T) {
 	run := func(hand bool) string {
 		rec := httptest.NewRecorder()
@@ -96,8 +97,35 @@ func TestChatEncoderDeltasThroughEvent(t *testing.T) {
 		tool       int
 	}{{`{"content":`, "word and more ", -1}, {`{"reasoning_content":`, "so <", -1}, {`{"tool_calls":[{"function":{"arguments":`, `{"a":`, 0}} {
 		e.deltaChunk(c.lead, c.text, c.tool)
-		if n := testing.AllocsPerRun(50, func() { rec.Body.Reset(); e.deltaChunk(c.lead, c.text, c.tool) }); n > 1 && !raceOn {
-			t.Errorf("%s: %.0f allocations, want 1", c.lead, n)
+		if n := testing.AllocsPerRun(50, func() { rec.Body.Reset(); e.deltaChunk(c.lead, c.text, c.tool) }); n != 0 && !raceOn {
+			t.Errorf("%s: %.0f allocations, want 0", c.lead, n)
 		}
+	}
+}
+
+// TestChatDeltasWrittenInOneArray: deltas long and short, one after
+// another, each come out as an encoder made for it alone writes it, the
+// array they are written in grown, shrunk to and written over.
+func TestChatDeltasWrittenInOneArray(t *testing.T) {
+	alone := func(lead, text string, tool int) string {
+		rec := httptest.NewRecorder()
+		e := &chatEncoder{w: &sseWriter{w: rec, f: rec}, model: "m1", id: "chatcmpl-msg_1", created: 1765700000, started: true}
+		e.deltaChunk(lead, text, tool)
+		return rec.Body.String()
+	}
+	rec := httptest.NewRecorder()
+	e := &chatEncoder{w: &sseWriter{w: rec, f: rec}, model: "m1", id: "chatcmpl-msg_1", created: 1765700000, started: true}
+	var want strings.Builder
+	for i, n := range []int{3, 4000, 0, 17, 9000, 1, 200, 70000, 5} {
+		lead, tool := `{"content":`, -1
+		if i%3 == 1 {
+			lead, tool = `{"tool_calls":[{"function":{"arguments":`, i
+		}
+		text := strings.Repeat(string(rune('a'+i))+"\"< ", n)
+		want.WriteString(alone(lead, text, tool))
+		e.deltaChunk(lead, text, tool)
+	}
+	if got := rec.Body.String(); got != want.String() {
+		t.Fatalf("differs from each written alone at byte %d", firstDiff(got, want.String()))
 	}
 }
