@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -67,6 +68,8 @@ func TestProviderSaveLocalPresetAtItsURLs(t *testing.T) {
 		m.ID, m.Chat, m.Responses, m.Anthropic, m.Decide = "", "", "", "", ""
 		d.Name, m.Name = "", ""
 		d.Models, m.Models = nil, nil
+		// when each was saved is not the preset's (Provider.Edited)
+		d.Edited, m.Edited = time.Time{}, time.Time{}
 		if d.Preset != c.id || d.Icon != c.id || !reflect.DeepEqual(d, m) {
 			t.Fatalf("%s moved lost its preset's: default %+v\nmoved %+v", c.id, d, m)
 		}
