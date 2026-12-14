@@ -201,7 +201,8 @@ func ocrIn(at place) *Agent {
 }
 
 // ocrNotOurs turns away an `ocr` command that isn't Open Code Review's:
-// one under no folder named for it.
+// one under no folder named for it, whose launcher names none either (npm's
+// ocr.cmd in %APPDATA%\npm, bun's ocr.exe by its ocr.bunx: launches).
 func ocrNotOurs(bin string) bool {
 	for _, p := range []string{bin, evalLink(bin)} {
 		s := strings.ToLower(filepath.ToSlash(p))
@@ -209,7 +210,8 @@ func ocrNotOurs(bin string) bool {
 			return false
 		}
 	}
-	return true
+	s := strings.ToLower(launches(bin))
+	return !strings.Contains(s, "open-code-review") && !strings.Contains(s, "opencodereview")
 }
 
 // ocrOwnModels is the provider/model pairs OCR's config.json sets up of

@@ -18,9 +18,6 @@ package agent
 // Its judge (mu.json, MU_JUDGE) is mu's own and is left alone.
 
 import (
-	"bytes"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -56,21 +53,15 @@ func muDir(at place) string {
 // notMuAgent says a mu command found on PATH is another program's: the
 // common one is maildir-utils' mu (djcb/mu, brew's and distros' mu), a
 // compiled program. mu-agent's is its kyrn/bin/mu.mjs, reached through a
-// link (npm's on a Mac and Linux, `mu link`'s) or a shim naming it (npm's
-// mu.cmd and mu.ps1 on Windows).
+// link (npm's and bun's on a Mac and Linux, `mu link`'s) or a launcher
+// naming it (npm's mu.cmd and mu.ps1 on Windows, bun's mu.exe by its
+// mu.bunx, Volta's by its bins/mu.json: launches), or the mu.cmd `mu link`
+// writes on Windows, which names the clone's kyrn\bin\mu.cmd relative to
+// itself and carries its mark (shimContent in mu.mjs).
 func notMuAgent(bin string) bool {
-	real := bin
-	if r, err := filepath.EvalSymlinks(bin); err == nil {
-		real = r
-	}
-	if s := filepath.ToSlash(real); strings.HasSuffix(s, "/mu.mjs") || strings.Contains(s, "/mu-agent/") {
+	if s := filepath.ToSlash(evalLink(bin)); strings.HasSuffix(s, "/mu.mjs") || strings.Contains(s, "/mu-agent/") {
 		return false
 	}
-	f, err := os.Open(real)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	head, _ := io.ReadAll(io.LimitReader(f, 8<<10))
-	return !bytes.Contains(head, []byte("mu.mjs")) && !bytes.Contains(head, []byte("mu-agent"))
+	said := launches(bin)
+	return !strings.Contains(said, "mu.mjs") && !strings.Contains(said, "mu-agent") && !strings.Contains(said, "mu-link-shim")
 }

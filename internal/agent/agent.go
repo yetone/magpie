@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"debug/buildinfo"
+	"encoding/json"
 	"fmt"
 	"io"
 	"iter"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/edit"
@@ -757,6 +759,48 @@ func binsFrom(first, name string) iter.Seq[string] {
 			}
 		}
 	}
+}
+
+// launches is what the launcher at bin says it starts, for a binNot that
+// tells a package's command from another program of the same name by
+// more than its folder: the first 8KB of the file a link leads to (npm's,
+// pnpm's and yarn's shims and a script name the script they run), then
+// what a package manager keeps beside a launcher that names nothing.
+// `bun add -g` on Windows makes <name>.exe, one program for every package,
+// and <name>.bunx beside it, the script's path in UTF-16 (bun's
+// BinLinkingShim). Volta's launcher is a link to its volta-shim (macOS,
+// Linux) or `volta run %~n0` (Windows), and the package it runs is in
+// <Volta>/tools/user/bins/<name>.json. Taking bun's mu.exe for some other
+// mu had mu "CLI not found" on Windows, once its desktop app made its
+// absence tell there (JunOnes1 on X).
+func launches(bin string) string {
+	var b bytes.Buffer
+	if f, err := os.Open(evalLink(bin)); err == nil {
+		io.Copy(&b, io.LimitReader(f, 8<<10))
+		f.Close()
+	}
+	stem := strings.TrimSuffix(filepath.Base(bin), filepath.Ext(bin))
+	if strings.EqualFold(filepath.Ext(bin), ".exe") {
+		if f, err := os.Open(filepath.Join(filepath.Dir(bin), stem+".bunx")); err == nil {
+			raw, _ := io.ReadAll(io.LimitReader(f, 8<<10))
+			f.Close()
+			u := make([]uint16, len(raw)/2)
+			for i := range u {
+				u[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
+			}
+			b.WriteByte('\n')
+			b.WriteString(string(utf16.Decode(u)))
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(bin)), "tools", "user", "bins", stem+".json")); err == nil {
+		var c struct {
+			Package string `json:"package"`
+		}
+		if json.Unmarshal(raw, &c) == nil && c.Package != "" {
+			b.WriteString("\nnode_modules/" + c.Package + "/")
+		}
+	}
+	return b.String()
 }
 
 // agentDir reports whether p is a folder an agent itself made. Skill
