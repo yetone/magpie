@@ -4297,10 +4297,14 @@ function ledHScroll() {
 $("#ledWrap").addEventListener("scroll", (e) => ledFollowed(e, () => $("#ledHScroll")), { passive: true });
 $("#ledHScroll").addEventListener("scroll", (e) => ledFollowed(e, () => $("#ledWrap")), { passive: true });
 // a window that changes size redraws the chart at its new width
-// a new width fits the table again, on the next frame, and so do the
-// details' width (--ledw) and the scrollbar: each changes the table's or the
-// wrap's height, which this would be told of in its own call, and WebKit
-// reports that as a ResizeObserver loop (number-units' page error)
+// a new width fits the table again, on the next frame, and so does the
+// scrollbar: each changes the table's or the wrap's height, which this
+// would be told of in its own call, and WebKit reports that as a
+// ResizeObserver loop (number-units' page error). The width it was fit at
+// is data-fit-w, which no style reads: a custom property set on the wrap
+// (--ledw, read by nothing since 98c4b2e81) restyled every row of the table
+// at each step of a window being dragged (Jiabubu on Discord: the page
+// redraws slowly as the window is resized)
 let ledFitW = 0, ledFitFrame = 0;
 new ResizeObserver(() => {
   if (ledFitFrame) return;
@@ -4311,8 +4315,8 @@ new ResizeObserver(() => {
     // again at the width it had fits nothing again (#4064: each fit of a
     // hundred rows restyles them twice and lays them out)
     if (!wrap.clientWidth) return;
-    wrap.style.setProperty("--ledw", wrap.clientWidth + "px");
     if (wrap.clientWidth !== ledFitW) { ledFitW = wrap.clientWidth; ledFit(true); }
+    wrap.dataset.fitW = wrap.clientWidth;
     ledHScroll();
   });
 }).observe($("#ledWrap"));
@@ -4487,11 +4491,20 @@ function ledFit(fresh) {
   const inHead = table.tHead.querySelector("th.in-all");
   const step = (n) => {
     LED_FIT_STEPS.forEach((c, i) => table.classList.toggle(c, i < n));
-    if (inHead) inHead.textContent = t(n ? "In + cache" : "In");
+    const head = t(n ? "In + cache" : "In");
+    if (inHead && inHead.textContent !== head) inHead.textContent = head;
   };
   const w = wrap.clientWidth;
   // out of sight it has no width to fit by: it keeps what it had
   let n = !w || (!fresh && w === ledFitAt) ? ledFitLevel : 0;
+  // each step this table was too wide at, and the width it took there,
+  // which a window's width doesn't change: a new width passes those still
+  // too wide without restyling the hundred rows at each and laying them
+  // out (Jiabubu on Discord: every frame of a window being dragged went
+  // through each step from the first). A table told it grew (ledGrow)
+  // measures them again.
+  const need = !fresh || !table.fitNeed ? (table.fitNeed = []) : table.fitNeed;
+  if (w) while (n < LED_FIT_STEPS.length && need[n] > w + 1) n++;
   step(n);
   // still too wide (#860: a Windows window at 175%, its wider fonts): the
   // price reference line goes too, in the cost's tooltip and the details
@@ -4501,7 +4514,7 @@ function ledFit(fresh) {
   // and two Windows windows a little apart in width showed it on one and
   // not the other (unscientific9 on Discord)
   if (w) {
-    while (n < LED_FIT_STEPS.length && over()) step(++n);
+    while (n < LED_FIT_STEPS.length && over()) { need[n] = wrap.scrollWidth; step(++n); }
     ledFitLevel = n;
     ledFitAt = w;
   }
@@ -4998,7 +5011,6 @@ function renderLedger() {
     table.tBodies[0].append(tr);
   }
   wrap.replaceChildren(table);
-  wrap.style.setProperty("--ledw", wrap.clientWidth + "px");
   ledFit();
   ledHScroll();
   ledGrow.disconnect();

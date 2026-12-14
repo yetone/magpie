@@ -19246,7 +19246,10 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
 
   const tip = el("div", "tip");
   tip.hidden = true;
-  plot.append(g, tip);
+  // the plot has the chart already: putting it in again took WebKit ~8ms
+  // to take its hundreds of shapes out and back, at every frame of a
+  // window being resized (Jiabubu on Discord)
+  plot.append(tip);
   const name = (c) => t(c.name || c.id || "—");
   // counts short, as the axis says them (skyhuang1994)
   const val = (v, id) => speed || metric === "cost" || metric === "traffic" ? ledFormatLong(metric, v, ledProv(l, split, id)) : ledFormat(metric, v);

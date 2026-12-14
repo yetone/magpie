@@ -127,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.locator(".led tbody tr.led-row").nth(BASE.length - 1).waitFor({ timeout: 15000 });
             // as wide as the page grows: in Chinese every column fits, in
             // the other languages' longer words In holds the cache already
-            await page.waitForFunction(() => document.querySelector("#ledWrap").style.getPropertyValue("--ledw"));
+            await page.waitForFunction(() => document.querySelector("#ledWrap").dataset.fitW);
             await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
             const wide = await shown(page);
             if (lang === "zh") assert(wide.cacheShown, "a wide window shows the cache columns");
@@ -159,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               if (!s.tight && s.slack >= 4 && s.slack <= 40) break;
               const vw = page.viewportSize().width;
               await page.setViewportSize({ width: Math.round(vw - (s.tight ? -60 : s.slack - 24)), height: 760 });
-              await page.waitForFunction(() => { const w = document.querySelector("#ledWrap"); return w.style.getPropertyValue("--ledw") === w.clientWidth + "px"; });
+              await page.waitForFunction(() => { const w = document.querySelector("#ledWrap"); return w.dataset.fitW === String(w.clientWidth); });
               await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
             }
             const fits = await shown(page);
