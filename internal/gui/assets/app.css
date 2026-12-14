@@ -5922,6 +5922,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .editor label { text-align: left; }
   body.web :is(.editor, .modal .editor.framed > .ebody) > label:where(:not(.tick)) { padding-top: 8px; }
   body.web .editor .segs { max-width: 100%; flex-wrap: wrap; }
+  body.web .editor .route-pick .opt { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 28px; }
   body.web .editor .proxy-row { flex-wrap: wrap; }
   body.web .editor .proxy-row input.proxy-url { flex-basis: 100%; }
   body.web .editor .bar { flex-wrap: wrap; }
