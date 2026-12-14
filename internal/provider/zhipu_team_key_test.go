@@ -36,6 +36,10 @@ func TestZhipuKeyTeamFields(t *testing.T) {
 		defer mu.Unlock()
 		key := r.Header.Get("Authorization")
 		switch r.Header.Get("X-Host") + r.URL.Path {
+		case "open.bigmodel.cn/api/biz/customer/getCustomerInfo":
+			// an account with a project of its own and no team's (#10141)
+			w.Write([]byte(`{"code":200,"msg":"ok","success":true,"data":{"organizations":[
+				{"organizationId":"o1","projects":[{"projectId":"p1","projectType":1}]}]}}`))
 		case "open.bigmodel.cn/api/monitor/usage/quota/limit", "bigmodel.cn/api/monitor/usage/quota/limit":
 			if r.URL.Query().Get("type") != "2" {
 				// a team's key has no plan of its own
@@ -67,6 +71,7 @@ func TestZhipuKeyTeamFields(t *testing.T) {
 	}
 	forget()
 	t.Cleanup(forget)
+	forgetZhipuFound(t)
 
 	for _, p := range []Provider{
 		{ID: "team", Name: "Team", Chat: "https://open.bigmodel.cn/api/coding/paas/v4", Key: "team-k", ZhipuTeam: &ZhipuTeam{" org-1 ", "proj-1\n"}},

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -175,8 +176,10 @@ func TestZhipuKeyTeamWindows(t *testing.T) {
 	if u.quota.Header.Get("Bigmodel-Project") != "tp1" {
 		t.Fatalf("asked with: %v", u.quota.Header)
 	}
-	// a key that isn't a seat magpie holds is asked without them, and has none
-	if _, ws, err := zhipuKeyTeamWindows(context.Background(), ZCodeBigModelBase, "other.key", nil); err != nil || len(ws) != 0 {
+	// a key that isn't a seat magpie holds, whose account refuses it
+	// (#10141), has none, and that is unknown rather than no team
+	forgetZhipuFound(t)
+	if _, ws, err := zhipuKeyTeamWindows(context.Background(), ZCodeBigModelBase, "other.key", nil); !errors.As(err, new(zhipuTeamUnknown)) || len(ws) != 0 {
 		t.Fatalf("another key: %v %+v", err, ws)
 	}
 }
