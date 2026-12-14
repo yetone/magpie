@@ -134,7 +134,9 @@ func (l *Library) syncMCPOnly() *Result {
 	}
 	for _, t := range l.held(all) {
 		l.cindyLeftovers(t, b, res)
-		l.syncMCP(t, b, res)
+		if t.left.mcp {
+			l.syncMCP(t, b, res)
+		}
 	}
 	l.syncProjects(res)
 	res.Backup = b.dir
@@ -207,15 +209,25 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	// for the others to get rather than be undone (takeEdits); one in a
 	// gone agent's copy too, before that copy is taken out
 	steps = append(steps, func(l *Library) { l.takeEdits(append(slices.Clone(all), gone...), res) })
+	// each only for what it still holds on disk (Target.left): a place
+	// the uninstall took away is never made again to take nothing out
 	for _, t := range gone {
 		steps = append(steps, func(l *Library) {
 			l.cindyLeftovers(t, b, res)
-			l.syncMCP(t, b, res)
-			l.syncHooks(t, b, res)
-			l.syncEnv(t, b, res)
-			if t.OMB != "" {
+			if t.left.mcp {
+				l.syncMCP(t, b, res)
+			}
+			if t.left.hooks {
+				l.syncHooks(t, b, res)
+			}
+			if t.left.env {
+				l.syncEnv(t, b, res)
+			}
+			switch {
+			case !t.left.skills:
+			case t.OMB != "":
 				l.syncOMBSkills(t, res, all)
-			} else {
+			default:
 				l.syncSkills(t, res, all)
 			}
 		})
@@ -623,6 +635,10 @@ type AgentView struct {
 	// Gone: not installed here any more, and listed only for what magpie
 	// gave it to be taken out (held); it is given nothing new
 	Gone bool `json:"gone,omitempty"`
+	// Holds, for a Gone agent, are the kinds of what magpie gave it that
+	// are still on disk ("skills", "mcp", "hooks", "env"): the rows of
+	// those list it, and no other (withGone in client.js)
+	Holds []string `json:"holds,omitempty"`
 	// Remote: not on this computer, and connected to the MCP router at its
 	// own address from another one (remote_agents.go): it is given the
 	// router's servers alone, and magpie writes nothing for it
@@ -1034,11 +1050,17 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	// an agent gone from here that still has what magpie gave it: listed on
 	// the rows of what it has, for that to be taken out (held)
 	gone := l.held(targets)
+	// Skills and MCP only for a kind it still holds, the rows of which
+	// list it (withGone in client.js)
 	for _, t := range gone {
-		av := AgentView{ID: t.Agent.ID, Name: t.Agent.Name, Icon: t.Agent.Icon, Skills: t.Skills, Gone: true}
-		if t.MCP != nil {
+		av := AgentView{ID: t.Agent.ID, Name: t.Agent.Name, Icon: t.Agent.Icon, Gone: true}
+		if t.left.skills {
+			av.Skills = t.Skills
+		}
+		if t.MCP != nil && t.left.mcp {
 			av.MCP = t.MCP.Path
 		}
+		av.Holds = t.left.names()
 		v.Agents = append(v.Agents, av)
 	}
 	// a stopped WSL distro's agents, by what magpie last knew of them:

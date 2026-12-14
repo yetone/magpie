@@ -572,6 +572,30 @@ func libraryStatus() error {
 		}
 		return strings.Join(ids, ", ")
 	}
+	// a skill's or server's agents as the page lists them (windy on
+	// Discord): those here, and one not installed here only while it still
+	// holds that kind, to be taken out. A tick for an agent that isn't
+	// here is kept in the library for the day it is, and not listed.
+	listed := map[string]library.AgentView{}
+	for _, a := range v.Agents {
+		listed[a.ID] = a
+	}
+	here := func(ids []string, holds func(library.AgentView) string) []string {
+		out := []string{}
+		for _, id := range ids {
+			a, ok := listed[id]
+			switch {
+			case !ok:
+			case !a.Gone:
+				out = append(out, id)
+			case holds(a) != "":
+				out = append(out, id+muted.Render(" (not installed here)"))
+			}
+		}
+		return out
+	}
+	skillsOf := func(a library.AgentView) string { return a.Skills }
+	mcpOf := func(a library.AgentView) string { return a.MCP }
 	fmt.Println(bold.Render("Instructions"))
 	var to []string
 	for _, a := range v.Instructions.Agents {
@@ -598,7 +622,7 @@ func libraryStatus() error {
 		if s.Command != "" {
 			what = strings.TrimSpace(s.Command + " " + strings.Join(s.Args, " "))
 		}
-		fmt.Printf("  %s %s → %s\n", bold.Render(s.Name), muted.Render(what), on(s.Agents))
+		fmt.Printf("  %s %s → %s\n", bold.Render(s.Name), muted.Render(what), on(here(s.Agents, mcpOf)))
 		if s.Local {
 			fmt.Println("   ", muted.Render("not synced: a sync never carries it to your other computers · magpie library mcp local "+s.Name+" off"))
 		}
@@ -657,7 +681,7 @@ func libraryStatus() error {
 		fmt.Println(" ", muted.Render("none yet"))
 	}
 	for _, s := range v.Skills {
-		fmt.Printf("  %s → %s\n", bold.Render(s.Name), on(s.Agents))
+		fmt.Printf("  %s → %s\n", bold.Render(s.Name), on(here(s.Agents, skillsOf)))
 		if s.Missing {
 			fmt.Println("   ", amber.Render("!"), muted.Render("its folder is gone"))
 		}

@@ -1,7 +1,9 @@
 package library
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -82,6 +84,11 @@ type Target struct {
 	// gave it (held): a sync only takes things out of it, as they are
 	// unticked, and gives it nothing.
 	Gone bool
+	// left, for a Gone agent, are the kinds of what magpie gave it that
+	// are still on disk where they were put (goneLeft): a kind whose place
+	// the uninstall or the user took away has nothing to take out, so no
+	// row lists the agent for it and a sync opens nothing of it
+	left goneKinds
 	// SharedToo is an agent that reads ~/.agents/skills besides its own
 	// folder only from some version on (Pi, omp: sharedSince), with that
 	// version here; the others that always do are in readsShared
@@ -1457,11 +1464,83 @@ func (l *Library) held(have []*Target) []*Target {
 		}
 		in[a.ID] = true
 		if t := targetOf(a); t != nil && t.open() {
+			// what it was given is still where magpie put it: an
+			// uninstall that took the agent's folders with it took
+			// magpie's things too, and the agent holds nothing (windy on
+			// Discord: uninstalled agents with their folders deleted
+			// stayed on every skill's row)
+			t.left = goneLeft(t, l.Applied[a.ID])
+			if !t.left.any() {
+				continue
+			}
 			t.Gone = true
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// goneKinds are the kinds of what magpie gave an agent no longer
+// installed here that it still holds.
+type goneKinds struct{ skills, mcp, hooks, env bool }
+
+func (k goneKinds) any() bool { return k.skills || k.mcp || k.hooks || k.env }
+
+// names are k's kinds as AgentView.Holds says them.
+func (k goneKinds) names() []string {
+	var out []string
+	for _, n := range []struct {
+		on   bool
+		name string
+	}{{k.skills, "skills"}, {k.mcp, "mcp"}, {k.hooks, "hooks"}, {k.env, "env"}} {
+		if n.on {
+			out = append(out, n.name)
+		}
+	}
+	return out
+}
+
+// goneLeft is which of what a records as given to t (an agent not
+// installed here) are still on disk: its skills folder (or Claude
+// Desktop's skills plugins, OpenMausBot's store, and the settings.json
+// holding the skill router's rules), its MCP file, the
+// file its hooks are in and the one its variables are in. Only a place
+// known to be gone holds nothing: a look that fails for another reason
+// is unknown, and the agent is listed for it still (leftAt).
+func goneLeft(t *Target, a *Applied) goneKinds {
+	var k goneKinds
+	if a == nil {
+		return k
+	}
+	if len(a.Skills) > 0 || a.Router {
+		k.skills = leftAt(t.Skills) || leftAt(t.OMB) || slices.ContainsFunc(t.Desktop, leftAt)
+	}
+	// the router's rules in Claude Code's settings.json go with its skills
+	if len(a.RouterRules) > 0 && leftAt(t.Settings) {
+		k.skills = true
+	}
+	if len(a.MCP) > 0 {
+		k.mcp = t.MCP != nil && leftAt(t.MCP.Path)
+	}
+	if len(a.Hooks) > 0 {
+		sp, _ := hookSpecOf(t)
+		k.hooks = sp == nil || leftAt(sp.path)
+	}
+	if len(a.Env) > 0 {
+		p, _ := envFile(t)
+		k.env = p == "" || leftAt(p)
+	}
+	return k
+}
+
+// leftAt is whether p is on disk, or may be: only a look that says it
+// isn't there (not exist) is an answer of "gone".
+func leftAt(p string) bool {
+	if p == "" {
+		return false
+	}
+	_, err := os.Lstat(p)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // junctionBlind are the agents that, on Windows, skip a junction in a
