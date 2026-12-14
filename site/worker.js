@@ -80,6 +80,10 @@
 //                          liking them (libshares.js); /r/<id> is a rule's
 //                          page only for a 12-letter id, so the PostHog
 //                          relay's /r/ paths below are not reached
+//   /p/<spec>, /plugin?name=<spec>
+//                          shared plugin landing page (pluginpage.js): opens
+//                          magpie://plugin?name=<spec> automatically and shows
+//                          the plugin's details with Open in magpie / Download
 //
 // Everything else is the static site in public/.
 
@@ -88,6 +92,7 @@ import { PARTNERS } from "./partners.js";
 import { SPONSORS } from "./sponsors.js";
 import { serve as serveFile, held, onR2, mirror, githubFile } from "./files.js";
 import { handle as pluginStats, prune as prunePlugins } from "./pluginstats.js";
+import { page as pluginPage } from "./pluginpage.js";
 import { api as shareAPI, page as sharePage, content as shareContent, prune as pruneShares, CONTENT as SHARE_HOST } from "./shares.js";
 import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./groups.js";
 import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from "./libshares.js";
@@ -158,6 +163,10 @@ export default {
     }
     if (url.pathname.startsWith("/c/")) {
       const got = (await cardPicture(req, env, ctx)) || (await cardPage(req, env, ctx));
+      if (got) return got;
+    }
+    if (url.pathname === "/p" || url.pathname.startsWith("/p/") || url.pathname === "/plugin" || url.pathname === "/plugin/") {
+      const got = await pluginPage(req, env, ctx, { tagged: () => taggedData(ctx).then((r) => r?.data || null) });
       if (got) return got;
     }
     if (url.pathname === "/api/plugins/tagged") return taggedPlugins(ctx);
@@ -1624,9 +1633,9 @@ const TAGGED = [
   "https://raw.githubusercontent.com/magpie-community/plugins/dist/tagged.json",
   "https://cdn.jsdelivr.net/gh/magpie-community/plugins@dist/tagged.json",
 ];
-export async function taggedPlugins(ctx) {
+export async function taggedData(ctx) {
   const hit = await cached("tagged");
-  if (hit && Array.isArray(hit.plugins)) return json(hit, 200, { "Cache-Control": "public, max-age=600" });
+  if (hit && Array.isArray(hit.plugins)) return { data: hit, age: 600 };
   for (const u of TAGGED) {
     try {
       const res = await fetch(u, { headers: UA });
@@ -1635,13 +1644,18 @@ export async function taggedPlugins(ctx) {
       if (got.version !== 1 || !Array.isArray(got.plugins) || !got.plugins.length) continue;
       remember(ctx, "tagged", got, 600);
       remember(ctx, "tagged-good", got, KEEP);
-      return json(got, 200, { "Cache-Control": "public, max-age=600" });
+      return { data: got, age: 600 };
     } catch (e) {
       console.log("tagged", u, e);
     }
   }
   const good = await cached("tagged-good");
-  if (good && Array.isArray(good.plugins)) return json(good, 200, { "Cache-Control": "public, max-age=60" });
+  if (good && Array.isArray(good.plugins)) return { data: good, age: 60 };
+  return null;
+}
+export async function taggedPlugins(ctx) {
+  const got = await taggedData(ctx);
+  if (got) return json(got.data, 200, { "Cache-Control": `public, max-age=${got.age}` });
   return json({ error: "no list yet" }, 503, NO_STORE);
 }
 

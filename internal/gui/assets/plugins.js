@@ -76,8 +76,8 @@
   // package's name, which another repository can give too (#3685)
   const ghRepo = (spec) => { const m = /^(?:github:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?(?:www\.|ssh\.)?github\.com(?::\d+(?=\/))?[/:])([^/#\s]+\/[^/#\s]+?)(?:\.git)?(?:[/#].*)?$/i.exec(spec) || (isGit(spec) && /^([^:/#]+\/[^:/#]+)(?:#.*)?$/.exec(spec)); return m ? m[1].toLowerCase() : ""; };
   const entryOf = (pkg) => {
-    const g = (tagged || []).find((x) => x.package === pkg)?.github;
-    return mine?.plugins?.find((e) => name(e.spec) === pkg || (g && ghRepo(e.spec) === g.repo.toLowerCase()));
+    const gr = (tagged || []).find((x) => x.package === pkg)?.github?.repo.toLowerCase() || ghRepo(pkg);
+    return mine?.plugins?.find((e) => name(e.spec) === pkg || (gr && ghRepo(e.spec) === gr));
   };
   // npm has the versions of a package: not a folder's, nor a git one's
   const onNPM = (spec) => !isPath(spec) && !isGit(spec);
@@ -249,20 +249,24 @@
     window.renderPluginDot?.();
   }
 
+  let loadCore = null, loadTaggedP = null;
   async function load() {
     backAt = performance.now();
     window.pmPartners?.again();
     if (!mine && !listings) draw();
     const mineIn = loadMine().then(() => { draw(); window.renderPluginDot?.(); });
     const listed = loadListings().then(draw);
+    const taggedIn = loadTagged().then(drawBody);
+    loadCore = Promise.all([mineIn, listed]);
+    loadTaggedP = Promise.all([mineIn, listed, taggedIn]);
     // npm is asked of the listings and what is installed, never of
     // GitHub's list: it doesn't wait for it (the week did, ~20s on a
     // first look: the owner, 11-27)
-    Promise.all([mineIn, listed]).then(() => askNPM());
+    loadCore.then(() => askNPM());
     const parts = [
       mineIn,
       listed,
-      loadTagged().then(drawBody),
+      taggedIn,
       loadBuiltins(),
       providers ? null : loadProviders().then(drawBody, () => {}),
     ];
@@ -625,7 +629,7 @@
       return b;
     }
     if (!e) {
-      if (listed && !listed.github && !listed.npm?.version && !listed.npm.u) {
+      if (listed && !listed.github && !isGit(pkg) && !listed.npm?.version && !listed.npm.u) {
         b.textContent = t("Coming soon");
         b.disabled = true;
         b.title = t("Not on npm yet");
@@ -1997,7 +2001,7 @@
   function mdLoad() { return import("./pluginmd.js").catch(() => {}); }
   function markdown(src, o) { return window.pluginMarkdown ? window.pluginMarkdown(src, o) : el("div", "pm-md", src); }
   async function detail(l) {
-    await mdLoad();
+    const [pl] = await Promise.all([import("./pluginlink.js").catch(() => null), mdLoad()]);
     // a folder plugin: what it is comes from the folder, not from npm; a
     // git one's from the folder it was installed to
     const local = isPath(l.package) || isGit(l.package);
@@ -2052,10 +2056,12 @@
     };
     // npm is where a package's page is; a folder on this computer has none
     if (!local) link("npm", "https://www.npmjs.com/package/" + l.package);
-    link(l.github ? "GitHub" : t("Source"), l.npm?.repository);
+    link(l.github || l.package.startsWith("github:") ? "GitHub" : t("Source"), l.npm?.repository);
     if (l.npm?.homepage && l.npm.homepage !== l.npm.repository && !l.npm.homepage.startsWith(l.npm.repository + "#")) link(t("Homepage"), l.npm.homepage);
     const like = local ? null : window.pmCounts?.like(l.package, () => { const e = entryOf(l.package); return !!e && !e.off; });
     if (like) links.append(like);
+    const share = pl?.shareButton(l.package);
+    if (share) links.append(share);
     main.append(links);
     if (l.github) {
       const w = el("p", "pm-note warn");
@@ -2126,16 +2132,19 @@
     } catch (e) {
       if (had) return;
       upd.textContent = "—";
-      fill(el("p", "pm-note", t(l.github && isGit(l.package) && !entryOf(l.package) ? "GitHub didn't answer: {error}" : local ? "Couldn't read the folder's README: {error}" : "npm didn't answer: {error}", { error: e.message })));
+      fill(el("p", "pm-note", t(isGit(l.package) && !entryOf(l.package) ? "GitHub didn't answer: {error}" : local ? "Couldn't read the folder's README: {error}" : "npm didn't answer: {error}", { error: e.message })));
     }
   }
 
   // opened on the Plugins tab (?view=plugins): app.js showed it before
   // this file was here to load it
   if (view === "plugins") load();
-  // a package's sheet over the page the reader is on, for a plugin page's
+  // a plugin's sheet over the page the reader is on, for a plugin page's
   // magpie.openPlugin, or the window opened by a magpie://plugin link
   // (?plugin=): pluginlink.js
-  window.pluginOpen = (n) => import("./pluginlink.js").then((m) => m.open(n, async () => (mine && listings || await load(), [[listings, tagged], npm, detail])));
+  window.pluginOpen = (n) => import("./pluginlink.js").then((m) => m.open(n, async () => {
+    if (!mine || !listings) await (loadCore || load());
+    return [listings, async () => (tagged || await (loadTaggedP || load()), tagged), npm, detail];
+  }));
   if (params.has("plugin")) pluginOpen(params);
 })();

@@ -4054,20 +4054,29 @@ asked this way; the update downloads as usual.
 
 ### Plugin links
 
-A plugin's author, or a page that lists plugins, can link to one:
+A plugin's author, a page that lists plugins, or the *Share* button on a
+plugin's detail sheet can link to one:
 
 ```
+https://usemagpie.ai/p/opencode-acme-auth
+https://usemagpie.ai/p/@magpie-community/opencode-zed-auth
+https://usemagpie.ai/p/github/owner/repo
 magpie://plugin?name=opencode-acme-auth
 magpie://plugin?name=%40magpie-community%2Fopencode-zed-auth
+magpie://plugin?name=github%3Aowner%2Frepo
 ```
 
-Opening one brings up magpie's Plugins on the package's sheet: its README,
-publisher, license and *Install*. Nothing is installed until you press
-*Install*. A package magpie's list doesn't have says that nobody at magpie
-has reviewed it. Only an npm package's name is taken (no version, path,
-git repository or URL), and a link that comes within two seconds of the
-last is dropped. `magpie import <link>` prints the package and the
-`magpie plugin add` command for it, and installs nothing.
+Opening a `usemagpie.ai/p/…` share link in a browser automatically launches
+the matching `magpie://plugin?name=…` link (with *Open in magpie* and
+*Download* buttons if the browser needs a click or magpie isn't installed).
+Opening the `magpie://plugin` link brings up magpie's Plugins on the
+plugin's sheet: its README, publisher, license and *Install*. Nothing is
+installed until you press *Install*. A plugin magpie's list doesn't have
+says that nobody at magpie has reviewed it. Only an npm package's name or
+`github:owner/repo` is taken (no version, ref, path, other git host or URL),
+and a link that comes within two seconds of the last is dropped.
+`magpie import <link>` prints the plugin and the `magpie plugin add` command
+for it, and installs nothing.
 
 A plugin's own page asks the same with `magpie.openPlugin(name)`
 ([Pages in the window](https://usemagpie.ai/docs/plugins#pages)).

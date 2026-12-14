@@ -204,8 +204,9 @@ config, so it is not how an app registers itself.
   and agent rows come from adapters in magpie's source.
 - `magpie://import` links add a *provider* (a source of models, with its
   key), not an agent or an app; see [Import links](reference.md#import-links).
-- `magpie://plugin?name=<npm package>` and a plugin page's
-  `magpie.openPlugin(name)` open the package's sheet in Plugins, where the
+- `magpie://plugin?name=<npm package or github:owner/repo>` (and its web
+  share link `https://usemagpie.ai/p/…`) and a plugin page's
+  `magpie.openPlugin(name)` open the plugin's sheet in Plugins, where the
   user reads it and presses Install; neither installs it. See
   [Plugin links](reference.md#plugin-links).
 

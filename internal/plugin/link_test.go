@@ -7,12 +7,14 @@ import (
 
 func TestParseLink(t *testing.T) {
 	good := map[string]string{
-		"magpie://plugin?name=%40magpie-community%2Fopencode-zed-auth": "@magpie-community/opencode-zed-auth",
-		"magpie://plugin?name=@magpie-community/opencode-zed-auth":     "@magpie-community/opencode-zed-auth",
-		"MAGPIE://Plugin?name=opencode-foo":                            "opencode-foo",
-		"magpie:plugin?name=opencode-foo":                              "opencode-foo",
-		"magpie:///plugin?name=opencode-foo":                           "opencode-foo",
-		"  magpie://plugin/?name=a.b_c~d-e  ":                          "a.b_c~d-e",
+		"magpie://plugin?name=%40magpie-community%2Fopencode-zed-auth":     "@magpie-community/opencode-zed-auth",
+		"magpie://plugin?name=@magpie-community/opencode-zed-auth":         "@magpie-community/opencode-zed-auth",
+		"MAGPIE://Plugin?name=opencode-foo":                                "opencode-foo",
+		"magpie:plugin?name=opencode-foo":                                  "opencode-foo",
+		"magpie:///plugin?name=opencode-foo":                               "opencode-foo",
+		"  magpie://plugin/?name=a.b_c~d-e  ":                              "a.b_c~d-e",
+		"magpie://plugin?name=github%3Amiaocell%2Fmagpie-doubao-work-auth": "github:miaocell/magpie-doubao-work-auth",
+		"magpie://plugin?name=github:Owner/My.Plugin_1":                    "github:Owner/My.Plugin_1",
 	}
 	for link, want := range good {
 		got, err := ParseLink(link)
@@ -23,8 +25,9 @@ func TestParseLink(t *testing.T) {
 			t.Errorf("IsLink(%q) = false", link)
 		}
 	}
-	// a link names a package and nothing else: no version, path, git
-	// repository, URL, upper case or a name npm wouldn't take
+	// a link names an npm package or github:owner/repo and nothing else:
+	// no version, ref, path, other git host, URL, upper-case npm name or
+	// anything npm or GitHub wouldn't take
 	bad := []string{
 		"magpie://plugin",
 		"magpie://plugin?name=",
@@ -34,7 +37,16 @@ func TestParseLink(t *testing.T) {
 		"magpie://plugin?name=%2Ftmp%2Fevil",
 		"magpie://plugin?name=.%2Fevil",
 		"magpie://plugin?name=C%3A%5Cevil",
-		"magpie://plugin?name=github%3Aowner%2Frepo",
+		"magpie://plugin?name=github%3Aowner%2Frepo%23main",
+		"magpie://plugin?name=github%3Aowner%2Frepo%401.0.0",
+		"magpie://plugin?name=github%3Aowner%2Frepo.git",
+		"magpie://plugin?name=github%3Aowner%2Frepo%2Fsub",
+		"magpie://plugin?name=github%3A..%2Frepo",
+		"magpie://plugin?name=github%3Aowner%2F..",
+		"magpie://plugin?name=github%3Aowner%2F.",
+		"magpie://plugin?name=github%3Aowner",
+		"magpie://plugin?name=GITHUB%3Aowner%2Frepo",
+		"magpie://plugin?name=gitlab%3Aowner%2Frepo",
 		"magpie://plugin?name=owner%2Frepo",
 		"magpie://plugin?name=https%3A%2F%2Fevil.example%2Fx.tgz",
 		"magpie://plugin?name=file%3A%2F%2F%2Ftmp%2Fx",
@@ -65,5 +77,11 @@ func TestParseLink(t *testing.T) {
 	}
 	if !NPMName(strings.Repeat("a", 214)) || NPMName(strings.Repeat("a", 215)) {
 		t.Error("npm's 214-character limit")
+	}
+	if !GitHubSpec("github:miaocell/magpie-doubao-work-auth") || GitHubSpec("github:miaocell/magpie-doubao-work-auth#main") {
+		t.Error("GitHubSpec check")
+	}
+	if !LinkName("@magpie-community/opencode-zed-auth") || !LinkName("github:miaocell/magpie-doubao-work-auth") || LinkName("gitlab:a/b") {
+		t.Error("LinkName check")
 	}
 }
