@@ -29,6 +29,10 @@ function serve(lang, gateway) {
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/settings") return json({ lang, theme: "light", web: true, gatewayOn: gateway, gatewayWhy: gateway ? "no-agents" : "" });
     if (url.pathname === "/api/groups") return json({ groups: [] });
+    if (url.pathname === "/api/library") return json({
+      agents: [], instructions: { agents: [], sets: [] }, servers: [], foundServers: [],
+      projects: [], foundSkills: [], skills: [], problems: [], hooks: [],
+    });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/plugins/market") return json({ listings: [], state: { bun: true, bunVersion: "1.3.0", plugins: [], picker: false } });

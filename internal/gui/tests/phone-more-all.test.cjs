@@ -18,7 +18,7 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
 const HOME = "/Users/me";
-// an agent on this computer: the Library's every tab, a dozen
+// an agent on this computer: the Library's every tab
 const claude = { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude/mcp.json` };
 const lib = { dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME, agents: [claude], instructions: { agents: [], sets: [] }, servers: [], foundServers: [], projects: [], foundSkills: [], skills: [], problems: [], hooks: [] };
 
@@ -117,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const at = rows.findIndex((r) => r.v === v && !r.sub);
         assert.deepEqual(rows.slice(at + 1, at + 1 + subs[v].length).map((r) => r.v), subs[v].map((s) => v + ":" + s.id), v + "'s tabs under it");
       }
-      assert.equal(subs.library.length, 12, "the Library's dozen with an agent");
+      assert.equal(subs.library.length, 13, "all Library tabs with an agent");
       assert.equal(subs.usage.length, 4);
       assert.equal(subs.plugins.length, 3);
       assert.ok(subs.settings.length >= 6, "Settings' tabs");
