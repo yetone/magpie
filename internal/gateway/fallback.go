@@ -1044,16 +1044,32 @@ func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.
 		}
 		weighedHeads, wg := weighAs(provider.Provider{ID: provider.GroupPrefix + g.ID, Routing: routing}, heads, "", from, pl.dry)
 		var out []candidate
+		var priceSet settings.Settings
+		var priceAt time.Time
 		for i, c := range weighedHeads {
 			k := at[c.seat()][0]
 			at[c.seat()] = at[c.seat()][1:]
 			u := units[k]
 			if u.cs != nil {
 				// what the group's order counted, its head carries: each
-				// of the unit's carries it too, for affinity (speedKept)
-				for _, uc := range u.cs {
+				// of the unit's carries it too, for affinity (speedKept),
+				// and under a price-routed group each row keeps the price
+				// it was weighed at (enocxzlw on X)
+				for j, uc := range u.cs {
 					uc.probes = append(slices.Clip(uc.probes), c.probes...)
 					out = append(out, uc)
+					if wg.price != nil && j < len(u.order) && u.order[j].Price == nil {
+						pr, ok := wg.price[uc.restID()]
+						if !ok {
+							if priceAt.IsZero() {
+								priceSet, priceAt = settings.Shared(), priceClock()
+							}
+							pr, ok = seatPriceOf(uc, priceSet, priceAt)
+						}
+						if ok {
+							u.order[j].Price = &SeatPrice{Input: pr.in, Output: pr.out, CacheRead: pr.cache, Peak: pr.peak}
+						}
+					}
 				}
 				pl.order = append(pl.order, u.order...)
 				continue

@@ -7973,6 +7973,7 @@ function routingPage(part) {
     steady(renderHist);
     renderPanel();
     if (!gEdit && !gsec.contains(document.activeElement)) renderGroups();
+    else gPlanRefresh?.();
   });
 
   // ---------- routing groups ----------
@@ -8285,7 +8286,7 @@ function routingPage(part) {
     return [c.field, c.op, v].filter(Boolean).join(" ");
   }
   const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  let groups = null, gEdit = null; // gEdit: { id: "" for a new one, draft }
+  let groups = null, gEdit = null, gPlanRefresh = null; // gEdit: { id: "" for a new one, draft }
   // Built on first lookup, shared by the stage and the groups page. Maps
   // point at the current response's objects; they never copy model data.
   let groupIndex = null, groupIndexTimer = 0;
@@ -10416,7 +10417,7 @@ function routingPage(part) {
   function groupPlanBox(body) {
     const box = el("div", "rt-gplan");
     box.hidden = true;
-    let sent = "", timer = 0, seq = 0;
+    let sent = "", timer = 0, seq = 0, askedAt = 0;
     const show = (g, res) => {
       const rows = res?.rows || [];
       if (!rows.length && !res?.out?.length) { box.hidden = true; box.replaceChildren(); return; }
@@ -10449,6 +10450,7 @@ function routingPage(part) {
       const g = body(), key = JSON.stringify(g);
       if (key === sent) return;
       sent = key;
+      askedAt = performance.now();
       const n = ++seq;
       if (!g.members.length && !g.match.length) return show(g, null);
       let res = null;
@@ -10461,8 +10463,19 @@ function routingPage(part) {
       if (n === seq) show(g, res);
     };
     const soon = () => { clearTimeout(timer); timer = setTimeout(ask, 180); };
+    // refresh: a provider's rate windows, prices or the clock may have
+    // changed while the editor stayed open (enocxzlw on X), so drop the
+    // memoized draft key and ask the gateway again; quiet skips a focus
+    // right after the editor asked.
+    const refresh = (quiet = false) => {
+      if (!box.isConnected) return;
+      if (quiet && askedAt && performance.now() - askedAt < 1000) return;
+      sent = "";
+      clearTimeout(timer);
+      ask();
+    };
     soon();
-    return { box, soon };
+    return { box, soon, refresh };
   }
   const PLAN_DEPENDS = {
     fit: "The request's length decides: the smallest window that holds it goes first.",
@@ -13429,6 +13442,7 @@ function routingPage(part) {
     // Discord): the gateway's own plan of the draft, dry (groups/plan)
     const gPlan = groupPlanBox(() => ({ id: idOf(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", off: d.off.filter((x) => d.members.includes(x)), fast: d.fast.filter((x) => d.members.includes(x)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x, n]) => d.members.includes(x) && n > 1)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r)) }));
     planSoon = gPlan.soon;
+    gPlanRefresh = gPlan.refresh;
     rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; rHint.textContent = gHint(v); drawFig(); draw(); drawRules(); drawSink(); }), rHint, rFig, gPlan.box);
     rw.append(el("div", "hint", t(GROUP_NEST)));
     advIn.append(el("label", "", t("Routing")), rw);
@@ -14730,13 +14744,26 @@ function routingPage(part) {
   // loaded when the view is shown, and again when the window comes back
   // back on the page, the same groups aren't drawn again either (#4652)
   // on either page: Routing names the groups too (its stage, the story)
-  for (const v of [$("#view-routing"), gView()]) new MutationObserver(() => { if (!v.hidden) loadGroups(true); }).observe(v, { attributes: true, attributeFilter: ["hidden"] });
+  for (const v of [$("#view-routing"), gView()]) {
+    let was = v.hidden;
+    new MutationObserver(() => {
+      const hidden = v.hidden;
+      if (was && !hidden) {
+        loadGroups(true);
+        gPlanRefresh?.();
+      }
+      was = hidden;
+    }).observe(v, { attributes: true, attributeFilter: ["hidden"] });
+  }
   // the page left, the groups switched while on it go to their own part
   // of the list (gStay), drawn so before the reader comes back
   new MutationObserver(() => { if (gView().hidden && gStay.size) { gStay.clear(); renderGroups(); } }).observe(gView(), { attributes: true, attributeFilter: ["hidden"] });
-  window.addEventListener("focus", () => { if (shown() || gShown()) loadGroups(true); });
+  window.addEventListener("focus", () => { if (shown() || gShown()) { loadGroups(true); gPlanRefresh?.(true); } });
   for (const v of [$("#view-routing"), gView()]) new MutationObserver(keepGroupCaches).observe(v, { attributes: true, attributeFilter: ["hidden"] });
-  document.addEventListener("visibilitychange", keepGroupCaches);
+  document.addEventListener("visibilitychange", () => {
+    keepGroupCaches();
+    if (!document.hidden && (shown() || gShown())) gPlanRefresh?.(true);
+  });
   // the groups' rows say what is left of their accounts, drawn again when
   // the Usage page's readings come while the page is open (Routing's own
   // second does it there); the page may be open already, from ?view=groups

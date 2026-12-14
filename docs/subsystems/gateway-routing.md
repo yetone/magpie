@@ -432,8 +432,16 @@ minute, as the Allowance reads setting allows); nothing else is read.
 The editor asks again, debounced, when what it would send changes (the
 routing, members, weights, accounts, pause rules), and only while
 Advanced is open; a pause rule half typed is left out of the preview.
-Rows that move slide to their new place. `TestGroupPlan*`,
-`TestGroupPlanRoute`, `group-plan-preview.test.cjs`.
+It also drops the memoized draft key and asks again when the page
+becomes visible again (switching back from Providers after changing a
+provider's rate windows or prices), on window focus / visibility return,
+and on `magpie-costs-changed` (enocxzlw on X). Under a price-routed
+group (`Cheapest`, `FreeCheapest`), `planLevel` copies each weighed
+seat's `SeatPrice` (with active rate windows applied through `PriceAt`)
+onto units that keep their own routing (`ownRouting` providers and
+nested groups) so their preview and trace rows carry their scaled price
+instead of reading unpriced. Rows that move slide to their new place.
+`TestGroupPlan*`, `TestGroupPlanRoute`, `group-plan-preview.test.cjs`.
 
 ### A group's history
 
