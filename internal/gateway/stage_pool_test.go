@@ -66,6 +66,55 @@ func TestStageSetsGoAfterTwoCollections(t *testing.T) {
 	}
 }
 
+// #10228: after a single GC rotates sets into old (len(old)==stageSetsMost),
+// returning more sets must evict from old so len(sets)+len(old) never exceeds
+// stageSetsMost, and evicted slots in old's backing array are cleared.
+func TestStageSetsCapAcrossBothGenerations(t *testing.T) {
+	stageSets.mu.Lock()
+	wasArmed := stageSets.armed
+	clear(stageSets.sets)
+	clear(stageSets.old)
+	stageSets.sets = stageSets.sets[:0]
+	oldBacking := make([]*stageSet, stageSetsMost)
+	for i := range oldBacking {
+		oldBacking[i] = &stageSet{}
+	}
+	stageSets.old = oldBacking
+	stageSets.armed = true
+	stageSets.mu.Unlock()
+	t.Cleanup(func() {
+		stageSets.mu.Lock()
+		clear(stageSets.sets)
+		clear(stageSets.old)
+		stageSets.sets = stageSets.sets[:0]
+		stageSets.old = stageSets.old[:0]
+		stageSets.armed = wasArmed
+		stageSets.mu.Unlock()
+	})
+
+	for i := range stageSetsMost + 4 {
+		keepStageSet(&stageSet{})
+		stageSets.mu.Lock()
+		total := len(stageSets.sets) + len(stageSets.old)
+		oldLen := len(stageSets.old)
+		stageSets.mu.Unlock()
+		if total > stageSetsMost {
+			t.Fatalf("after return %d: %d sets held across sets+old, want <= %d", i+1, total, stageSetsMost)
+		}
+		if i < stageSetsMost && oldLen > stageSetsMost-(i+1) {
+			t.Fatalf("after return %d: len(old)=%d, want <= %d", i+1, oldLen, stageSetsMost-(i+1))
+		}
+	}
+	stageSets.mu.Lock()
+	for i, s := range oldBacking {
+		if s != nil {
+			stageSets.mu.Unlock()
+			t.Fatalf("evicted oldBacking[%d] still non-nil", i)
+		}
+	}
+	stageSets.mu.Unlock()
+}
+
 // TestStagesApartAtOnce: replies relayed at once, their stages' arrays
 // given back and out again to another's, each come out as read alone,
 // their edits made, in pieces of every size.

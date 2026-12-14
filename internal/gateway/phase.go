@@ -237,6 +237,11 @@ func keepStageSet(set *stageSet) {
 	if len(l.sets) >= stageSetsMost {
 		return
 	}
+	for len(l.sets)+len(l.old) >= stageSetsMost && len(l.old) > 0 {
+		n := len(l.old) - 1
+		l.old[n] = nil
+		l.old = l.old[:n]
+	}
 	l.sets = append(l.sets, set)
 	if !l.armed {
 		l.armed = true
