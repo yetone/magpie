@@ -85,3 +85,32 @@ func TestGroupPlanRouteMatched(t *testing.T) {
 		t.Fatalf("patterns alone: %q", got)
 	}
 }
+
+// POST /api/groups/plan previews only the accounts the drafted group is
+// held to (Group.Accounts, abcd___1 on Discord).
+func TestGroupPlanRouteAccounts(t *testing.T) {
+	sandboxHome(t)
+	if err := provider.Save(provider.Provider{
+		ID: "acme", Name: "Acme", Key: "sk-one", Chat: "http://127.0.0.1:1/v1",
+		Keys:   []provider.KeyAccount{{Key: "sk-two"}},
+		Models: []string{"big"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	two := "acme/" + provider.KeyID("sk-two")
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	w := httptest.NewRecorder()
+	body := `{"group": {"id": "a", "name": "A", "members": ["acme/big"], "accounts": ["` + two + `"]}}`
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/plan", strings.NewReader(body)))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var got gateway.GroupPlan
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rows) != 1 || strings.Replace(got.Rows[0].ID, "#", "/", 1) != two || len(got.Out) != 0 {
+		t.Fatalf("draft accounts preview: rows %+v out %+v, want only %s", got.Rows, got.Out, two)
+	}
+}

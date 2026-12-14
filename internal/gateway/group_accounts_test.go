@@ -430,3 +430,52 @@ func TestNestedGroupsSameModelOwnAccounts(t *testing.T) {
 		t.Fatalf("the same accounts twice: %d members, want one with C's place in Also", len(ms))
 	}
 }
+
+// A group held to some accounts of a provider previews only those accounts
+// under Advanced → Routing (abcd___1 on Discord): PlanGroup has no live
+// request carrying heldByGroup, so top-level Group.Accounts must hold in
+// planGroupAs, across every routing, without leaking excluded accounts into
+// Rows or Out, and intersecting with a nested group's own hold.
+func TestPlanGroupHoldsToOwnAccounts(t *testing.T) {
+	groupAccountsSetup(t)
+	mine, work := "relay/"+provider.KeyID("sk-mine"), "relay/"+provider.KeyID("sk-work")
+	for _, routing := range []string{"", provider.Ordered, provider.Drain, provider.Rotate, provider.Weighted} {
+		g := provider.Group{ID: "own-" + routing, Name: "A", Members: []string{"relay/m"}, Routing: routing, Accounts: []string{mine}}
+		plan := PlanGroup(g)
+		if len(plan.Rows) != 1 || strings.Replace(plan.Rows[0].ID, "#", "/", 1) != mine {
+			t.Fatalf("%q: rows %+v, want only %s", routing, plan.Rows, mine)
+		}
+		if len(plan.Out) != 0 {
+			t.Fatalf("%q: excluded account leaked into Out: %+v", routing, plan.Out)
+		}
+	}
+	// an excluded account at a spend cap stays omitted from Out too, while
+	// the group's own capped account still shows in Out
+	st := settings.Load()
+	st.ModelPrices = map[string]settings.ModelPrice{"relay/m": {Input: new(1.0), Output: new(1.0), CacheRead: new(0.0), CacheWrite: new(0.0)}}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	rp.KeySpendCaps = map[string]provider.SpendCap{provider.KeyID("sk-work"): {USD: 1, Period: provider.SpendTotal, Since: since}}
+	if err := provider.Save(*rp); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: time.Now().Add(-time.Minute), Agent: "codex", Provider: "relay", Model: "m", ProviderKeyID: provider.KeyID("sk-work"), Input: 2e6, Status: 200})
+	plan := PlanGroup(provider.Group{ID: "a", Name: "A", Members: []string{"relay/m"}, Accounts: []string{mine}})
+	if len(plan.Rows) != 1 || strings.Replace(plan.Rows[0].ID, "#", "/", 1) != mine || len(plan.Out) != 0 {
+		t.Fatalf("capped excluded account: rows %+v out %+v, want only %s in rows", plan.Rows, plan.Out, mine)
+	}
+	// outer Group.Accounts intersects with a nested group's Accounts
+	if err := provider.SaveGroup(provider.Group{ID: "sub", Name: "Sub", Members: []string{"relay/m"}, Accounts: []string{work}}); err != nil {
+		t.Fatal(err)
+	}
+	both := PlanGroup(provider.Group{ID: "outer", Name: "Outer", Members: []string{"group/sub"}, Accounts: []string{mine}})
+	if len(both.Rows) != 0 || len(both.Out) != 0 {
+		t.Fatalf("disjoint outer/inner accounts: rows %+v out %+v, want empty", both.Rows, both.Out)
+	}
+}

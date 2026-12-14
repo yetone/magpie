@@ -821,12 +821,18 @@ func (s *Server) planGroup(g provider.Group, ms []provider.Member, from provider
 
 // planGroupAs is planGroup, dry for a preview (PlanGroup): every pool's
 // strategy, the group's and each member's, orders from its state and
-// changes none of it (weighAs).
+// changes none of it (weighAs). A dry preview has no request carrying
+// heldByGroup, so it holds to g's own accounts (Group.Accounts) here as
+// planFallbackGroup does (abcd___1 on Discord).
 func planGroupAs(g provider.Group, ms []provider.Member, from provider.Protocol, dry bool) ([]candidate, planned) {
 	pl := planned{routing: g.Routing, grouped: true, dry: dry}
 	var asides []candidate
 	var wAsides []Weighed
-	out := planLevel(g, ms, 0, from, &pl, &asides, &wAsides, nil)
+	var hold []provider.Group
+	if dry && len(g.Accounts) > 0 {
+		hold = []provider.Group{g}
+	}
+	out := planLevel(g, ms, 0, from, &pl, &asides, &wAsides, hold)
 	// a member never another's stand-in goes only where the group's
 	// first, or those before it, are so set too
 	var other bool
