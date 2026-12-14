@@ -126,9 +126,9 @@ func TestSniffStreamAllocates(t *testing.T) {
 
 // TestSniffChunksReadAsWhole: a stream read in chunks of any size, with
 // the caller's buffer written over after each write, gives the usage and
-// the end it gives read whole. The sniffer keeps what is left of a line
-// at its buffer's front between writes, and lets a buffer a line of
-// over 64 KB grew go.
+// the end it gives read whole. The sniffer reads a write's whole lines
+// where they are, holds only what is left of a line between writes, and
+// lets a buffer a line of over 64 KB grew go.
 func TestSniffChunksReadAsWhole(t *testing.T) {
 	long := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + strings.Repeat("x", 90<<10) + `"}}`
 	cases := []struct {
