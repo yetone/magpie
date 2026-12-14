@@ -884,17 +884,10 @@ func perLogin(ctx context.Context, ls []Login, face cardFace) []func() Subscript
 	return out
 }
 
+// accountJSON reads an account's JSON at url into dst, tried again when
+// the way to the vendor fails under it (accountGet).
 func accountJSON(ctx context.Context, url, token string, headers map[string]string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	res, err := Keyed(http.DefaultClient).Do(req)
+	res, err := accountGet(ctx, url, token, headers)
 	if err != nil {
 		return err
 	}
