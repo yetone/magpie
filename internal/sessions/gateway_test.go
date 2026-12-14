@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -370,5 +371,44 @@ func TestGatewayConversationQuotaRunsInBackground(t *testing.T) {
 	}
 	if tr, err := GatewayTranscript("pi", "s"); err != nil || tr.Captured != 1 {
 		t.Fatalf("cleanup removed current turn: %+v %v", tr, err)
+	}
+}
+
+func TestGatewayPartialHistory(t *testing.T) {
+	gatewayHome(t)
+	if err := SetGatewayRecording(true, false); err != nil {
+		t.Fatal(err)
+	}
+	q1 := Part{Role: "user", Kind: "text", Text: "first question"}
+	a1 := Part{Role: "assistant", Kind: "text", Text: "first answer"}
+	q2 := Part{Role: "user", Kind: "text", Text: "second question"}
+	a2 := Part{Role: "assistant", Kind: "text", Text: "second answer"}
+	for _, size := range []int{1024, 65186, 70000} {
+		for _, next := range []Part{q2, q1} {
+			id := fmt.Sprintf("%d/%s", size, next.Text)
+			system := Part{Role: "system", Kind: "text", Name: "System prompt", Text: strings.Repeat("s", size)}
+			turn := GatewayTurn{Agent: "pi", Session: id, Time: time.Now(), Input: []Part{system, q1}, Output: []Part{a1}}
+			if err := SaveGatewayTurn(turn); err != nil {
+				t.Fatal(err)
+			}
+			turn.Time = turn.Time.Add(time.Second)
+			turn.Input, turn.Output = []Part{system, q1, a1, next}, []Part{a2}
+			if err := SaveGatewayTurn(turn); err != nil {
+				t.Fatal(err)
+			}
+			tr, err := GatewayTranscript("pi", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []Part
+			for _, p := range tr.Parts {
+				if p.Role != "system" {
+					got = append(got, p)
+				}
+			}
+			if tr.Captured != 2 || tr.Cut != (size != 1024) || !slices.Equal(got, []Part{q1, a1, next, a2}) {
+				t.Errorf("%s: captured=%d cut=%t parts=%v", id, tr.Captured, tr.Cut, got)
+			}
+		}
 	}
 }

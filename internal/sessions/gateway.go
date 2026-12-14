@@ -86,6 +86,9 @@ type GatewayTurn struct {
 	Input   []Part    `json:"input"`
 	Output  []Part    `json:"output"`
 	Cut     bool      `json:"cut,omitempty"`
+	// History counts non-system parts retained before the new question
+	// when the input budget cut the replayed history short.
+	History int `json:"history,omitempty"`
 }
 
 func gatewayDir() string { return filepath.Join(settings.Dir(), "gateway-conversations") }
@@ -131,6 +134,11 @@ func gatewayAsked(parts []Part) []int {
 // Several asked parts over the budget share it evenly, smallest first, so a
 // long reminder beside the question cannot take it all.
 func gatewayBound(parts []Part, asked bool) ([]Part, bool) {
+	out, cut, _ := gatewayBoundHistory(parts, asked)
+	return out, cut
+}
+
+func gatewayBoundHistory(parts []Part, asked bool) ([]Part, bool, int) {
 	const each = 128 // a part's own cost beside its text and name
 	left := gatewayPartBudget
 	cut := false
@@ -152,8 +160,17 @@ func gatewayBound(parts []Part, asked bool) ([]Part, bool) {
 		left -= len(p.Text) + len(p.Name) + each
 		kept[i], out[i] = true, p
 	}
+	start := 0
 	if asked {
 		idx := gatewayAsked(parts)
+		// Locate the final user message before truncation can make two
+		// separate questions look like one run of user parts.
+		if len(idx) != 0 {
+			start = idx[len(idx)-1]
+			for start > 0 && parts[start-1].Role == "user" {
+				start--
+			}
+		}
 		size := func(i int) int { return len(parts[i].Text) + len(parts[i].Name) }
 		slices.SortStableFunc(idx, func(a, b int) int { return size(a) - size(b) })
 		for k, i := range idx {
@@ -170,14 +187,18 @@ func gatewayBound(parts []Part, asked bool) ([]Part, bool) {
 		}
 		take(i, left)
 	}
+	history := 0
 	res := []Part{}
 	for i, ok := range kept {
 		// an asked part given no room at all is left out, not kept empty
 		if ok && (out[i].Text != "" || parts[i].Text == "") {
+			if cut && i < start && parts[i].Role != "system" {
+				history++
+			}
 			res = append(res, out[i])
 		}
 	}
-	return res, cut
+	return res, cut, history
 }
 
 // SaveGatewayTurn keeps a bounded, scrubbed exchange. Recording is checked again
@@ -213,7 +234,7 @@ func saveGatewayTurn(turn GatewayTurn, generation uint64) error {
 		return nil
 	}
 	var cut bool
-	turn.Input, cut = gatewayBound(turn.Input, true)
+	turn.Input, cut, turn.History = gatewayBoundHistory(turn.Input, true)
 	turn.Cut = turn.Cut || cut
 	turn.Output, cut = gatewayBound(turn.Output, false)
 	turn.Cut = turn.Cut || cut
@@ -422,8 +443,8 @@ func PruneGatewayConversations(now time.Time) error {
 	return nil
 }
 
-// GatewayTranscript reads recent captured exchanges. Only a full matching
-// previous history prefix is removed, never equal text found elsewhere in a chat.
+// GatewayTranscript reads recent captured exchanges. Remove only matching
+// history prefixes, never equal text found elsewhere in a chat.
 func GatewayTranscript(agent, id string) (Transcript, error) {
 	out := Transcript{Parts: []Part{}, Source: "gateway"}
 	if agent == "" || id == "" {
@@ -546,6 +567,8 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 		fresh := input
 		if len(previous) > 0 && len(input) >= len(previous) && slices.Equal(input[:len(previous)], previous) {
 			fresh = input[len(previous):]
+		} else if n := turn.History; n > 0 && n < len(previous) && n < len(input) && slices.Equal(input[:n], previous[:n]) {
+			fresh = input[n:]
 		}
 		for _, p := range fresh {
 			// a turn WorkBuddy (or Cursor) sends as its context and the
