@@ -12108,6 +12108,58 @@ magpie.plugin("library", (ctx) => {
     return card;
   }
 
+  function skillPickerList(list, rows, picked, filter, drawRow, onPick) {
+    list.replaceChildren();
+    const groups = new Map();
+    for (const row of rows) {
+      const path = row.path || "";
+      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+      if (!groups.has(dir)) groups.set(dir, []);
+      groups.get(dir).push(row);
+    }
+    const q = filter.toLowerCase();
+    const boxes = [];
+    const sync = () => {
+      for (const [box, paths] of boxes) {
+        const count = paths.filter((path) => picked.has(path)).length;
+        box.checked = count > 0 && count === paths.length;
+        box.indeterminate = count > 0 && count < paths.length;
+      }
+    };
+    const changed = () => { sync(); onPick(); };
+    for (const [dir, group] of groups) {
+      const visible = group.filter((row) => !q || [row.displayName, row.name, row.description, row.path].join(" ").toLowerCase().includes(q));
+      if (groups.size > 1 && visible.length) {
+        const paths = visible.filter((row) => !row.have).map((row) => row.path);
+        const header = el("label", "lib-pick-directory");
+        const box = el("input");
+        box.type = "checkbox";
+        box.disabled = !paths.length;
+        box.onchange = () => {
+          for (const path of paths) box.checked ? picked.add(path) : picked.delete(path);
+          changed();
+        };
+        boxes.push([box, paths]);
+        header.append(box, el("span", "", dir || t("Root directory")));
+        list.append(header);
+      }
+      for (const row of visible) {
+        const key = row.key ?? row.path;
+        const box = el("input");
+        box.type = "checkbox";
+        box.disabled = row.have;
+        box.onchange = () => {
+          if (box.checked) picked.add(key); else picked.delete(key);
+          changed();
+        };
+        boxes.push([box, [key]]);
+        drawRow(row, box);
+      }
+    }
+    sync();
+    return sync;
+  }
+
   function probeResult(p) {
     const box = el("div", "lib-probe");
     const c = p.found.candidates;
@@ -12120,10 +12172,13 @@ magpie.plugin("library", (ctx) => {
     head.append(el("span", "note", c.length === 1 ? t("1 skill in {src}", { src }) : t("{n} skills in {src}", { n: c.length, src })));
     head.append(el("span", "grow"));
     const fresh = c.filter((x) => !x.have);
-    if (fresh.length > 1) {
+    const every = button("", "", () => {
       const allOn = fresh.every((x) => p.pick.has(x.path));
-      head.append(button(allOn ? t("Select none") : t("Select all"), "", () => { for (const x of fresh) allOn ? p.pick.delete(x.path) : p.pick.add(x.path); render(); }));
-    }
+      for (const x of fresh) allOn ? p.pick.delete(x.path) : p.pick.add(x.path);
+      syncBoxes();
+      syncGo();
+    });
+    if (fresh.length > 1) head.append(every);
     const scanHint = el("div", "lib-scanpickhint-wrap");
     scanHint.hidden = true;
     box.append(head, ...left, scanHint);
@@ -12138,19 +12193,11 @@ magpie.plugin("library", (ctx) => {
       box.append(f);
     }
     const list = el("div", "lib-picks");
-    let scanGen = 0;
+    let syncBoxes, scanGen = 0;
     const drawList = () => {
-      list.replaceChildren();
-      const q = p.filter.toLowerCase();
       const scans = [];
-      for (const x of c) {
-        if (q && !((x.displayName || x.name) + " " + x.description).toLowerCase().includes(q)) continue;
+      syncBoxes = skillPickerList(list, c, p.pick, p.filter, (x, cb) => {
         const r = el("label", "lib-pick" + (x.have ? " dim" : ""));
-        const cb = el("input");
-        cb.type = "checkbox";
-        cb.checked = p.pick.has(x.path);
-        cb.disabled = x.have;
-        cb.onchange = () => { if (cb.checked) p.pick.add(x.path); else p.pick.delete(x.path); syncGo(); };
         const w = el("span", "who");
         const name = el("span", "name", x.displayName || x.name);
         if (skillProblem(x)) name.append(frontmatterTag(x));
@@ -12166,12 +12213,11 @@ magpie.plugin("library", (ctx) => {
         else if (x.as) r.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(r);
         if (x.scan && !x.have) { scans.push(x.scan); withCheck((k) => k.pickTag(x.scan, r)); }
-      }
+      }, syncGo);
       const gen = ++scanGen;
       if (scans.length) withCheck((k) => { if (gen === scanGen) k.pickHint(scanHint, scans); });
       else { scanHint.replaceChildren(); scanHint.hidden = true; }
     };
-    drawList();
     box.append(list);
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
@@ -12188,7 +12234,13 @@ magpie.plugin("library", (ctx) => {
       if (await change("skills/install", installBody(p, { source: p.source, paths: [...p.pick], agents: p.agents }), installedSay(p, n))) { probe = null; render(); }
       else { go.disabled = false; syncGo(); }
     });
-    const syncGo = () => { const n = p.pick.size; go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n }); go.disabled = !n; };
+    const syncGo = () => {
+      const n = p.pick.size;
+      go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n });
+      go.disabled = !n;
+      every.textContent = fresh.every((x) => p.pick.has(x.path)) ? t("Select none") : t("Select all");
+    };
+    drawList();
     syncGo();
     foot.append(go);
     box.append(foot);
@@ -14009,29 +14061,18 @@ magpie.plugin("library", (ctx) => {
     ed.append(bar);
     // the rows: the repository's skills once fetched, else the list's
     const rows = () => r.found
-      ? r.found.candidates.map((c) => ({ key: c.path, name: c.name, displayName: c.displayName || c.name, description: c.description,
+      ? r.found.candidates.map((c) => ({ key: c.path, path: c.path, name: c.name, displayName: c.displayName || c.name, description: c.description,
         frontmatterError: c.frontmatterError, sub: c.description || c.path || "", have: c.have, as: c.as, scan: c.scan }))
-      : g.skills.map((x) => ({ key: "m:" + x.skillId, name: x.name, sub: x.description || "", have: !!x.have, as: x.have && x.have !== x.name ? x.have : "" }));
+      : g.skills.map((x) => ({ key: "m:" + x.skillId, name: x.name, description: x.description, sub: x.description || "", have: !!x.have, as: x.have && x.have !== x.name ? x.have : "" }));
     const syncGo = () => { const n = r.pick.size; go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n }); go.disabled = !n; };
     const list = el("div", "lib-picks");
     const scanHint = el("div", "lib-scanpickhint-wrap");
     scanHint.hidden = true;
-    const ticks = new Map(); // each row's box, by its key: Select all ticks them in place
-    let scanGen = 0;
+    let syncBoxes, scanGen = 0;
     const drawList = () => {
-      list.replaceChildren();
-      ticks.clear();
-      const q = r.filter.toLowerCase();
       const scans = [];
-      for (const x of rows()) {
-        if (q && !((x.displayName || x.name) + " " + x.name + " " + x.sub).toLowerCase().includes(q)) continue;
+      syncBoxes = skillPickerList(list, rows(), r.pick, r.filter, (x, cb) => {
         const row = el("label", "lib-pick" + (x.have ? " dim" : ""));
-        const cb = el("input");
-        cb.type = "checkbox";
-        cb.checked = r.pick.has(x.key);
-        cb.disabled = x.have;
-        cb.onchange = () => { if (cb.checked) r.pick.add(x.key); else r.pick.delete(x.key); draw(); };
-        ticks.set(x.key, cb);
         const w = el("span", "who");
         const name = el("span", "name", x.displayName || x.name);
         if (skillProblem(x)) name.append(frontmatterTag(x));
@@ -14045,7 +14086,7 @@ magpie.plugin("library", (ctx) => {
         else if (x.as) row.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(row);
         if (x.scan && !x.have) { scans.push(x.scan); withCheck((k) => k.pickTag(x.scan, row)); }
-      }
+      }, draw);
       const gen = ++scanGen;
       if (scans.length) withCheck((k) => { if (gen === scanGen) k.pickHint(scanHint, scans); });
       else { scanHint.replaceChildren(); scanHint.hidden = true; }
@@ -14063,7 +14104,7 @@ magpie.plugin("library", (ctx) => {
     const every = button("", "mk-repoall", () => {
       const fresh = rows().filter((x) => !x.have), on = !fresh.every((x) => r.pick.has(x.key));
       for (const x of fresh) on ? r.pick.add(x.key) : r.pick.delete(x.key);
-      for (const [k, cb] of ticks) cb.checked = r.pick.has(k);
+      syncBoxes();
       draw();
     });
     const hd = el("div", "lib-probehead");

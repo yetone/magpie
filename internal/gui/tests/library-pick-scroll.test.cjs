@@ -45,7 +45,11 @@ function serve(lang, st) {
     }
     if (url.pathname === "/api/library/market/skills") return json({ items: structuredClone(items) });
     if (url.pathname === "/api/library/market/servers") return json({ items: [] });
-    if (url.pathname === "/api/library/skills/probe") return json({ source: route.request().postDataJSON().source, kind: "github", candidates: structuredClone(candidates) });
+    if (url.pathname === "/api/library/skills/probe") return json({ source: route.request().postDataJSON().source, kind: "github", candidates: structuredClone(st.candidates || candidates) });
+    if (url.pathname === "/api/library/skills/install") {
+      st.install = route.request().postDataJSON();
+      return json({});
+    }
     if (url.pathname === "/api/library/icon") return route.fulfill({ status: 404, body: "" });
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -90,6 +94,45 @@ async function down(list) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const market of [false, true]) {
+    test(`${engine}: ${market ? "Discover" : "Find skills"} installs the selected directory`, async (t) => {
+      const st = { loads: 0, candidates: [
+        { name: names[0], path: `skills/tools/${names[0]}` },
+        { name: names[1], path: `skills/tools/${names[1]}` },
+        { name: names[2], path: `skills/tools/${names[2]}`, have: true },
+        { name: names[3], path: `skills/writing/${names[3]}` },
+        { name: names[4], path: names[4] },
+      ] };
+      const { page, errors } = await open(engine, "en", t, st);
+      let picker;
+      if (market) {
+        await page.locator('#view-library .mk-card[data-id="repo:mattpocock/skills"]').click();
+        picker = page.locator("#modal .mk-reposheet");
+      } else {
+        const src = page.locator('#view-library input[data-lib="source"]');
+        await src.fill("mattpocock/skills");
+        await src.press("Enter");
+        picker = page.locator("#view-library .lib-probe");
+      }
+      const tools = picker.getByRole("checkbox", { name: "skills/tools", exact: true });
+      await tools.waitFor();
+      if (market) {
+        for (const box of await picker.locator(".lib-pick input:not(:disabled)").all()) {
+          await box.uncheck();
+        }
+      }
+      await tools.check();
+      assert.equal(await picker.locator(".lib-pick input:checked").count(), 2);
+      const first = picker.locator(".lib-pick").filter({ hasText: names[0] }).locator("input");
+      await first.uncheck();
+      assert.equal(await tools.evaluate((box) => box.indeterminate), true);
+      await tools.check();
+      await picker.getByRole("button", { name: "Install 2 skills" }).click();
+      assert.deepEqual(st.install?.paths.sort(), st.candidates.slice(0, 2).map((x) => x.path));
+      assert.deepEqual(errors, []);
+    });
+  }
+
   for (const lang of ["en", "zh"]) {
     const w = words[lang];
     const install = (n) => (n === 1 ? w.one : w.n.replace("{n}", n));
@@ -160,7 +203,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const top = await down(list());
       await probe.locator(".lib-pick").nth(29).locator("input").click();
       assert.equal(await list().evaluate((l) => l.scrollTop), top, "a tick keeps the list's place");
-      // Select all draws the page again
+      // Select all updates the boxes and keeps the list in place
       await probe.locator(".lib-probehead button").click();
       assert.equal(await probe.locator(".lib-pick input:checked").count(), 40);
       assert.equal(await list().evaluate((l) => l.scrollTop), top, "Select all keeps the list's place");

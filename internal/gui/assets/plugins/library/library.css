@@ -509,6 +509,9 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-filter { height: 26px; margin: 0 4px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; outline: none; }
 .lib-filter:focus { border-color: var(--accent); }
 .lib-picks { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; }
+.lib-pick-directory { display: flex; align-items: flex-start; gap: 10px; padding: 7px 6px; color: var(--muted); font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
+.editor label.lib-pick-directory { text-align: start; }
+.lib-pick-directory input { margin: 1px 0 0; accent-color: var(--fg); flex: none; }
 .lib-pick { display: flex; align-items: flex-start; gap: 10px; padding: 7px 6px; border-radius: 8px; cursor: default; }
 .lib-pick:hover:not(.dim) { background: var(--pill); }
 .lib-pick.dim { opacity: .55; }
