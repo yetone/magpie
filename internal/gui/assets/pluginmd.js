@@ -19,7 +19,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   // at most 1000 long, a link's parts stop at a bracket, and what is cut
   // (comments, scripts) is found with indexOf, once.
   let text = src.replace(/\r\n?/g, "\n");
-  if (!literal) text = cut(text).replace(/\[\s*!\[[^[\]]*\]\([^()[\]]*\)\s*\]\([^()[\]]*\)/g, ""); // a badge: a picture in a link
+  if (!literal) text = stripOutsideFences(text);
   const lines = text.split("\n");
   // a link: to the web, opened outside; to a heading of the README
   // ("#-quick-start"), there, as the reader asked
@@ -119,12 +119,12 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
         continue;
       }
     }
-    const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)/);
+    const fence = openFenceLine(line);
     if (fence) {
       flush();
       const code = [];
       i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith(fence[1])) code.push(lines[i++]);
+      while (i < lines.length && !isClosingFenceLine(lines[i], fence.ch, fence.len)) code.push(lines[i++]);
       i++;
       const pre = el("pre", "", "");
       pre.append(el("code", "", code.join("\n")));
@@ -207,34 +207,168 @@ function mathEl(tex, display, src) {
   return e;
 }
 
-// cut is text without its HTML comments, scripts and styles; one left
-// open stays, as written
-function cut(text) {
-  let out = "", at = 0;
+function openFenceLine(line) {
+  let j = 0;
+  while (j < line.length && (line[j] === " " || line[j] === "\t")) j++;
+  const ch = line[j];
+  if (ch !== "`" && ch !== "~") return null;
+  let k = j;
+  while (k < line.length && line[k] === ch) k++;
+  const len = k - j;
+  if (len < 3) return null;
+  if (ch === "`" && line.indexOf("`", k) >= 0) return null;
+  return { ch, len };
+}
+
+function isClosingFenceLine(line, ch, len) {
+  let j = 0;
+  while (j < line.length && (line[j] === " " || line[j] === "\t")) j++;
+  let k = j;
+  while (k < line.length && line[k] === ch) k++;
+  if (k - j < len) return false;
+  while (k < line.length && (line[k] === " " || line[k] === "\t")) k++;
+  return k === line.length;
+}
+
+// findNextFence finds the next fenced code block starting at or after from,
+// scanning only around literal ``` / ~~~ markers so long whitespace stays O(n).
+function findNextFence(text, from) {
+  let search = from;
   for (;;) {
-    const a = text.indexOf("<!--", at);
-    if (a < 0) break;
-    const b = text.indexOf("-->", a + 4);
-    if (b < 0) break;
-    out += text.slice(at, a);
-    at = b + 3;
+    const a = text.indexOf("```", search);
+    const b = text.indexOf("~~~", search);
+    let idx = -1;
+    if (a >= 0 && (b < 0 || a < b)) idx = a;
+    else if (b >= 0) idx = b;
+    if (idx < 0) return null;
+    const lineStart = text.lastIndexOf("\n", idx - 1) + 1;
+    const nl = text.indexOf("\n", idx);
+    const lineEnd = nl < 0 ? text.length : nl;
+    if (lineStart >= from) {
+      const f = openFenceLine(text.slice(lineStart, lineEnd));
+      if (f) return { start: lineStart, lineEnd, ch: f.ch, len: f.len };
+    }
+    search = lineEnd + 1;
+    if (search >= text.length) return null;
   }
-  text = out + text.slice(at);
-  const open = /<(script|style)\b/gi, shut = {};
-  out = "";
-  at = 0;
-  let m;
-  while ((m = open.exec(text))) {
-    const tag = m[1].toLowerCase();
-    if (shut[tag]) continue;
-    const close = new RegExp(`</${tag}\\s*>`, "gi");
-    close.lastIndex = m.index;
-    const c = close.exec(text);
-    if (!c) { shut[tag] = true; continue; } // none after here, so none after any later one
-    out += text.slice(at, m.index);
-    at = open.lastIndex = c.index + c[0].length;
+}
+
+function findFenceEnd(text, afterOpenLine, ch, len) {
+  let pos = afterOpenLine;
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const lineEnd = nl < 0 ? text.length : nl;
+    if (isClosingFenceLine(text.slice(pos, lineEnd), ch, len)) {
+      return nl < 0 ? text.length : nl + 1;
+    }
+    if (nl < 0) break;
+    pos = nl + 1;
   }
-  return out + text.slice(at);
+  return text.length;
+}
+
+const BADGE_RE = /\[\s*!\[[^[\]]*\]\([^()[\]]*\)\s*\]\([^()[\]]*\)/g;
+
+// stripOutsideFences removes closed HTML comments, <script>/<style> blocks,
+// and badge links from prose in a single O(n) forward scan while leaving
+// fenced code blocks verbatim (#10223).
+function stripOutsideFences(text) {
+  const openTagRe = /<(script|style)\b/gi;
+  const closeScriptRe = /<\/script\s*>/gi;
+  const closeStyleRe = /<\/style\s*>/gi;
+  const noTag = { script: false, style: false };
+  let noComment = false;
+
+  let nextComment = -1;
+  let nextTag = null; // { index, tag } | false
+  let nextFence = undefined; // { start, lineEnd, ch, len } | null
+
+  const peekComment = (pos) => {
+    if (noComment) return Infinity;
+    if (nextComment < pos) {
+      const idx = text.indexOf("<!--", pos);
+      if (idx < 0) { noComment = true; nextComment = Infinity; }
+      else nextComment = idx;
+    }
+    return nextComment;
+  };
+  const peekTag = (pos) => {
+    if (noTag.script && noTag.style) return null;
+    if (nextTag === false) return null;
+    if (nextTag && nextTag.index >= pos && !noTag[nextTag.tag]) return nextTag;
+    openTagRe.lastIndex = pos;
+    let m;
+    while ((m = openTagRe.exec(text))) {
+      const tag = m[1].toLowerCase();
+      if (!noTag[tag]) {
+        nextTag = { index: m.index, tag };
+        return nextTag;
+      }
+    }
+    nextTag = false;
+    return null;
+  };
+  const peekFence = (pos) => {
+    if (nextFence === null) return null;
+    if (nextFence === undefined || nextFence.start < pos) {
+      nextFence = findNextFence(text, pos);
+    }
+    return nextFence;
+  };
+
+  let out = "";
+  let prose = "";
+  let pos = 0;
+  const flushProse = () => {
+    if (!prose) return;
+    out += prose.replace(BADGE_RE, "");
+    prose = "";
+  };
+
+  while (pos < text.length) {
+    const cAt = peekComment(pos);
+    const tHit = peekTag(pos);
+    const tAt = tHit ? tHit.index : Infinity;
+    const fHit = peekFence(pos);
+    const fAt = fHit ? fHit.start : Infinity;
+    const minAt = Math.min(cAt, tAt, fAt);
+    if (minAt === Infinity) {
+      prose += text.slice(pos);
+      break;
+    }
+    if (fAt <= cAt && fAt <= tAt) {
+      prose += text.slice(pos, fHit.start);
+      flushProse();
+      const afterOpen = fHit.lineEnd < text.length ? fHit.lineEnd + 1 : text.length;
+      const end = findFenceEnd(text, afterOpen, fHit.ch, fHit.len);
+      out += text.slice(fHit.start, end);
+      pos = end;
+      continue;
+    }
+    if (cAt <= tAt) {
+      const end = text.indexOf("-->", cAt + 4);
+      if (end < 0) {
+        noComment = true;
+        nextComment = Infinity;
+        continue;
+      }
+      prose += text.slice(pos, cAt);
+      pos = end + 3;
+      continue;
+    }
+    const closeRe = tHit.tag === "script" ? closeScriptRe : closeStyleRe;
+    closeRe.lastIndex = tHit.index;
+    const closed = closeRe.exec(text);
+    if (!closed) {
+      noTag[tHit.tag] = true;
+      nextTag = null;
+      continue;
+    }
+    prose += text.slice(pos, tHit.index);
+    pos = closed.index + closed[0].length;
+  }
+  flushProse();
+  return out;
 }
 
 // closing is a heading's words without the #s and spaces that close it
