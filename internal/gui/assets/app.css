@@ -3893,6 +3893,8 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 @media (min-width: 521px) { #gatewayKeys .acc:not(:hover) > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set, .open, :focus) { max-width: 0; padding: 0; margin-left: -9px; box-shadow: none; } }
 /* the MCP servers a key held to some may use: cut, and gives way first */
 #gatewayKeys .amodels.key-mcp { display: inline-block; flex: 0 1 auto; min-width: 24px; max-width: 180px; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+/* long limit, excluded-account, and session badges shrink and truncate on narrow cards (#10224) */
+#gatewayKeys .amodels:is(.limit, .key-out, .key-sessions) { display: inline-block; flex: 0 1 auto; min-width: 0; max-width: 100%; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 /* a read-only key's tag, always shown, never a button */
 #gatewayKeys .amodels.key-readonly { display: inline-block; flex: 0 1 auto; min-width: 0; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 #gatewayKeys .amodels.key-readonly:hover { color: var(--accent); background: var(--accent-soft); }
@@ -4116,14 +4118,14 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .signing.import textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .signing.import .acts { align-items: center; gap: 8px; margin-top: 4px; }
 .signing.import .fname { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
-.signing.import .why { color: var(--red); }
-.signing.import .results { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
-.signing.import .res { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; height: auto; padding: 0; border-radius: 0; background: none; color: var(--fg); font-size: 12px; font-variant-numeric: normal; }
-.signing.import .res .u { font-weight: calc(450 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
-.signing.import .res .st { color: var(--muted); font-size: 11.5px; }
-.signing.import .res.added .st, .signing.import .res.updated .st { color: var(--green); }
-.signing.import .res.failed .st { color: var(--red); }
-.signing.import .res .why { flex-basis: 100%; font-size: 11.5px; overflow-wrap: anywhere; }
+.signing:is(.import, .export) .why { color: var(--red); }
+.signing:is(.import, .export) .results { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.signing:is(.import, .export) .res { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; height: auto; padding: 0; border-radius: 0; background: none; color: var(--fg); font-size: 12px; font-variant-numeric: normal; }
+.signing:is(.import, .export) .res .u { font-weight: calc(450 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
+.signing:is(.import, .export) .res .st { color: var(--muted); font-size: 11.5px; }
+.signing:is(.import, .export) .res.added .st, .signing:is(.import, .export) .res.updated .st { color: var(--green); }
+.signing:is(.import, .export) .res.failed .st { color: var(--red); }
+.signing:is(.import, .export) .res .why { flex-basis: 100%; font-size: 11.5px; overflow-wrap: anywhere; }
 .signing .spinner { width: 16px; height: 16px; flex: none; margin-top: 1px; border-radius: 50%; border: 1.75px solid var(--line); border-top-color: var(--fg); animation: spin .8s linear infinite; }
 .signing .mark { width: 16px; height: 16px; flex: none; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--card); font-size: 11px; font-weight: calc(700 + var(--ui-shift, 0)); }
 .fallback { display: grid; gap: 6px; }
