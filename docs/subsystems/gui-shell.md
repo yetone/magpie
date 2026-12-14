@@ -146,6 +146,14 @@ at once. Later openings reuse the settings and controls already loaded.
 `agent-details-ready.test.cjs` holds both responses and checks the final
 animation frame against the natural height in both engines and five languages.
 
+### Room for the agent's model list
+
+`openAgentModels` in [`app.js`](../../internal/gui/assets/app.js) measures
+the list with its current switches and provider rail. When neither side of
+Pick fits the controls and about five rows, the list can span the button
+within the window, below its title bar. `agent-models-only-picked.test.cjs`
+checks both widths with the extra switch visible (#10185).
+
 ### Allowance card refreshes
 
 A card refresh applies only the requested account from the API's full

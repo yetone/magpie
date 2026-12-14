@@ -3683,6 +3683,7 @@ async function openAgentModels(a, anchor, ev) {
     onlySw.classList.toggle("on", only);
     onlySw.setAttribute("aria-checked", String(only));
     joinBox.hidden = !only;
+    stand();
     me.changed = true;
     // the models shown stay as they are, so the list drawn needs nothing
     // new; what comes back is the same, but for one added meanwhile
@@ -3695,6 +3696,7 @@ async function openAgentModels(a, anchor, ev) {
         onlySw.classList.toggle("on", only);
         onlySw.setAttribute("aria-checked", String(only));
         joinBox.hidden = !only;
+        if (box.isConnected) stand();
       });
   };
   ownSw.onclick = (e) => {
@@ -3892,6 +3894,7 @@ async function openAgentModels(a, anchor, ev) {
     place();
     list.scrollTop = 0;
     draw();
+    stand();
   };
   const mark = () => { byP.classList.toggle("on", !byMaker); byM.classList.toggle("on", byMaker); };
   mark();
@@ -3959,12 +3962,22 @@ async function openAgentModels(a, anchor, ev) {
     box.style.setProperty("--ox", Math.max(18, Math.min(w - 18, r.left + Math.min(r.width, 60) / 2 - x)) + "px");
   }
   place();
-  // under the line, or over it where there's no room; the list scrolls.
-  // Again as a phone's keyboard comes and goes.
+  // Measure with the whole window available, including after the phone's
+  // keyboard goes away. Keep a short list by Pick. If neither side fits
+  // the controls and about five rows, let the list span Pick (#10185).
   const stand = () => {
-    const r = me.anchor.getBoundingClientRect(), below = innerHeight - r.bottom - 8 - pad, above = r.top - 8 - popTop(pad), up = Math.min(560, box.scrollHeight) > below && above > below;
+    const r = me.anchor.getBoundingClientRect(), top = popTop(pad);
+    const below = innerHeight - r.bottom - 8 - pad, above = r.top - 8 - top;
+    const room = Math.max(0, innerHeight - pad - top), max = Math.min(560, room);
+    box.style.maxHeight = max + "px";
+    const height = box.offsetHeight;
+    const across = Math.max(above, below) < height - Math.max(0, list.offsetHeight - 150);
+    const up = !across && height > below && above > below;
     box.classList.toggle("up", up);
-    Object.assign(box.style, { top: up ? "" : r.bottom + 8 + "px", bottom: up ? innerHeight - r.top + 8 + "px" : "", maxHeight: Math.min(560, up ? above : below) + "px" });
+    box.classList.toggle("across", across);
+    box.style.bottom = up ? innerHeight - r.top + 8 + "px" : "";
+    box.style.top = up ? "" : (across ? top + (room - max) / 2 : r.bottom + 8) + "px";
+    if (!across) box.style.maxHeight = Math.min(max, up ? above : below) + "px";
   };
   stand();
   anchor.classList.add("open");

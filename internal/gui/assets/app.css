@@ -6030,6 +6030,7 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 /* the arrow at the line it grows from */
 .pop.am-pop::before { content: ""; position: absolute; left: calc(var(--ox, 24px) - 6px); top: -5px; width: 12px; height: 12px; background: var(--pop-bg); transform: rotate(45deg); border-radius: 2px 0 0 0; box-shadow: -.5px -.5px 0 color-mix(in srgb, var(--fg) 10%, transparent); }
 .pop.am-pop.up::before { top: auto; bottom: -5px; border-radius: 0 0 2px 0; box-shadow: .5px .5px 0 color-mix(in srgb, var(--fg) 10%, transparent); }
+.pop.am-pop.across::before { display: none; }
 .am-head { padding: 0 12px; }
 /* the title, and by provider or by maker at its right */
 .am-ht { display: flex; align-items: center; gap: 8px; }
