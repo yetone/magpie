@@ -272,3 +272,53 @@ func TestDeferredMarkupForAToolLeftOut(t *testing.T) {
 		t.Errorf("Claude Code's system message not kept: %s", gjson.Get(b, "messages").Raw)
 	}
 }
+
+// A tool Claude Code defines inline, in a tool_addition or in ToolSearch's
+// answer, reaches an API that has no deferred tools as one of the
+// request's tools: dropped with its block, the model was never offered
+// it. A definition the tools list has already wins.
+func TestInlineDefinitionsReachOtherAPIs(t *testing.T) {
+	body := `{"model":"m","max_tokens":32,"tools":[{"name":"Read","description":"top","input_schema":{"type":"object"}}],"messages":[` +
+		`{"role":"user","content":"hi"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"ToolSearch","input":{"query":"select:Fetch2"}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":[{"type":"tool_definition","definition":{"name":"Fetch2","description":"fetch","input_schema":{"type":"object"}}}]}]},` +
+		`{"role":"system","content":[{"type":"text","text":"use Lookup"},` +
+		`{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"Lookup","description":"look up","input_schema":{"type":"object","properties":{"q":{"type":"string"}}}}}},` +
+		`{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"Read","description":"inline","input_schema":{"type":"object"}}}}]},` +
+		`{"role":"user","content":"go"}]}`
+	for _, c := range []struct {
+		to      provider.Protocol
+		advised bool
+	}{{provider.Chat, false}, {provider.Responses, false}, {provider.Gemini, false}, {provider.Chat, true}, {provider.Responses, true}, {provider.Gemini, true}} {
+		to := c.to
+		r, err := parseTranslated(provider.Provider{ID: "x"}, provider.Anthropic, to, []byte(body), c.advised)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := build(to, r, "m", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		offered := map[string]string{}
+		for _, tool := range r.Tools {
+			offered[tool.Name] = tool.Description
+		}
+		if offered["Lookup"] != "look up" || offered["Fetch2"] != "fetch" || offered["Read"] != "top" {
+			t.Errorf("%s advised=%v: tools offered %v, want Lookup, Fetch2 and the top Read", to, c.advised, offered)
+		}
+		for _, want := range []string{`"look up"`, `"fetch"`, "use Lookup"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s advised=%v: %s is missing: %s", to, c.advised, want, s)
+			}
+		}
+		for _, no := range []string{`"tool_addition"`, `"tool_definition"`, `"inline"`} {
+			if strings.Contains(s, no) {
+				t.Errorf("%s advised=%v: %s went: %s", to, c.advised, no, s)
+			}
+		}
+		if n := strings.Count(s, `"top"`); n != 1 {
+			t.Errorf("%s advised=%v: Read is offered %d times: %s", to, c.advised, n, s)
+		}
+	}
+}

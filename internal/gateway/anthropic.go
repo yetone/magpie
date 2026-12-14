@@ -366,6 +366,12 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 // built for a Messages upstream, what the IR has no words for kept as it
 // came (Request.asSent, #9906).
 func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asSent bool) (*Request, error) {
+	if !asSent && !facts && bodyHas(body, `"tool_definition"`) {
+		// a tool Claude Code defines inline, in a tool_addition or in
+		// ToolSearch's answer, joins the tools: its block is dropped
+		// below, and the model was never offered it
+		body = withoutDeferredTools(body)
+	}
 	decode := decodeJSON
 	if facts {
 		decode = decodeJSONFacts
