@@ -146,7 +146,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 /* one of magpie's own requests: the setting it is set in, on a line of
    its own where the crumbs leave it too little room */
 .ctx-foot.own { flex-wrap: wrap; row-gap: 2px; }
-.ctx-own.link { font-size: 11px; padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ctx-own.link { font-size: 11px; padding: 0; max-width: 100%; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .ctx-session { display: flex; align-items: center; gap: 12px; margin-top: -4px; }
 .ctx-session .ctx-spark { flex: 1; height: 34px; }
 .ctx-spark { position: relative; display: block; width: 100%; }
