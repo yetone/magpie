@@ -79,15 +79,41 @@ func longestPrefix(id string, slugs func(func(string) bool)) string {
 // of the ChatGPT account it last listed (models_cache.json, own), which
 // are this Codex version's and carry model_messages too, else its bundled
 // catalog's (bundled, instructions alone, whose model_messages may not be
-// the shape an older Codex reads). A routing group may hand a turn to any
-// model, and a model no entry matches is unknown to Codex: both get
-// Prompt, Codex's for an unknown model.
-func officialFor(own map[string]map[string]any, id string) (string, map[string]any) {
-	return officialIn(own, id, true)
+// the shape an older Codex reads). A routing group takes its members'
+// instructions (and model_messages) when every member resolves to the
+// same ones, so a group of one model on several providers runs on that
+// model's text; one that may hand a turn to different texts takes Prompt,
+// as a model no entry matches (unknown to Codex) does.
+func officialFor(own map[string]map[string]any, m catalog.Model) (string, map[string]any) {
+	if strings.HasPrefix(m.ID, "group/") {
+		return officialGroup(own, m.Members)
+	}
+	return officialIn(own, m.ID, true)
 }
 
-// officialIn is officialFor, with a GPT model past every entry Codex has
-// taking its generation's text only when newer is set.
+// officialGroup is officialFor for a routing group: the text and
+// model_messages every member resolves to, when they all resolve to the
+// same ones. Prompt and none when any two differ, and for a group with
+// no member ids (one of another magpie's list), as the group itself may
+// hand a turn to any of its members (#10198).
+func officialGroup(own map[string]map[string]any, members []string) (string, map[string]any) {
+	if len(members) == 0 {
+		return Prompt, nil
+	}
+	text, msgs := officialIn(own, members[0], true)
+	for _, id := range members[1:] {
+		t, ms := officialIn(own, id, true)
+		if t != text || !reflect.DeepEqual(ms, msgs) {
+			return Prompt, nil
+		}
+	}
+	return text, msgs
+}
+
+// officialIn is officialFor for one model id, with a GPT model past every
+// entry Codex has taking its generation's text only when newer is set.
+// A group/ id carries one model's id alone: officialFor resolves it by
+// its members, and Official (newer false) gives Prompt.
 func officialIn(own map[string]map[string]any, id string, newer bool) (string, map[string]any) {
 	if strings.HasPrefix(id, "group/") {
 		return Prompt, nil
@@ -613,7 +639,7 @@ func entriesAt(ms []catalog.Model, after int, effort string, audio bool) []any {
 // Codex's own cache nor m's vendor gives one: the model as magpie knows it,
 // with every field Codex requires.
 func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string, audio bool) *model {
-	text, msgs := officialFor(own, m.ID)
+	text, msgs := officialFor(own, m)
 	e := model{
 		Slug: m.ID, DisplayName: shownName(m), Description: m.Name + " via magpie",
 		Instructions: text, Messages: msgs, Efforts: []level{},

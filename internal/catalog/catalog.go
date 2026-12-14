@@ -66,6 +66,12 @@ type Model struct {
 	// from the user's provider limits: a model's own provider limit, or the
 	// least known limit among a group's current members. 0 is not known.
 	ImageCountBudget int `json:"-"`
+	// Members, on a routing group, are the models it hands turns to, as the
+	// ids they are served under here ("provider/model", a group in it
+	// followed down to its models): codexcat resolves a group's Codex
+	// instructions by them (#10198). Empty for any other model, and for a
+	// group of another magpie's list, whose members aren't known here.
+	Members []string `json:"-"`
 	// InputModalities and OutputModalities are what the model takes and
 	// gives (text, image, audio, video, pdf) as its source listed them;
 	// nil is not said. Images (and the user's override of it) still

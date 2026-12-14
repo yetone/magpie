@@ -477,11 +477,18 @@ func buildModels(agent string) []catalog.Model {
 		// them: what an agent plugin's connect is told (cleary5779)
 		m.Endpoints = provider.NativeEndpoints(e)
 		if e.Group != "" {
+			groupMembers := members(e.ID)
+			// the group's members as the ids they are served under here:
+			// codexcat gives the group its members' instructions when they
+			// all resolve to the same ones (#10198)
+			for _, member := range groupMembers {
+				m.Members = append(m.Members, member.Provider.ID+"/"+member.Model)
+			}
 			// a group's, the APIs every member relays as it is
 			// (provider.GroupEndpoints), which /v1/models leaves out: a
 			// remote magpie sends a group's request on in the client's
 			// API, for the other side to pick per member
-			m.Endpoints = provider.GroupEndpoints(members(e.ID))
+			m.Endpoints = provider.GroupEndpoints(groupMembers)
 		}
 		// Codex's /fast on a ChatGPT account's own GPT model, which
 		// OpenCode has no command for and takes as variants (#2379); a
