@@ -2700,18 +2700,23 @@ func (e *responsesEncoder) response(status string, extra map[string]any) map[str
 	return out
 }
 
+// A Chat relay may send just "chatcmpl" until the last frame. By
+// then response.created has named the turn, and another turn under
+// the same id would replace it in prevResponses (#10199).
+func translatedResponseID(id string) string {
+	id = strings.TrimPrefix(id, "resp_")
+	if id == "" || id == "chatcmpl" {
+		id = newID()
+	}
+	return "resp_" + id
+}
+
 func (e *responsesEncoder) start(ev Event) {
 	if e.started {
 		return
 	}
 	e.started, e.item = true, -1
-	e.id, e.created = ev.MsgID, time.Now().Unix()
-	if e.id == "" {
-		e.id = newID()
-	}
-	if !strings.HasPrefix(e.id, "resp_") {
-		e.id = "resp_" + e.id
-	}
+	e.id, e.created = translatedResponseID(ev.MsgID), time.Now().Unix()
 	if ev.Model != "" {
 		e.model = ev.Model
 	}
@@ -3048,13 +3053,7 @@ func renderResponses(res Result, model string, named map[string]nsTool) []byte {
 			output = append(output, responsesSearchItem(p.Text, p.Hits))
 		}
 	}
-	id := res.ID
-	if id == "" {
-		id = newID()
-	}
-	if !strings.HasPrefix(id, "resp_") {
-		id = "resp_" + id
-	}
+	id := translatedResponseID(res.ID)
 	if res.Model != "" {
 		model = res.Model
 	}

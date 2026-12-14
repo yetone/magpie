@@ -232,3 +232,34 @@ func TestDoneRouteKeepsTheClientResponseID(t *testing.T) {
 		})
 	}
 }
+
+// Some Chat streams name every turn "chatcmpl". A follow-up by id
+// must still name just one of those turns (#10199).
+func TestTranslatedPlaceholderResponseID(t *testing.T) {
+	fresh(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(strings.ReplaceAll(chatSSEReply("answer"), `"c1"`, `"chatcmpl"`)))
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Chat: up.URL + "/v1", Models: []string{"model"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	seen := map[string]bool{}
+	for _, stream := range []bool{false, true} {
+		for _, input := range []string{"first", "second"} {
+			b, _ := json.Marshal(map[string]any{"model": "fake/model", "input": input, "stream": stream})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(string(b))))
+			if rec.Code != 200 {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			id := clientResponseID(t, provider.Responses, rec.Body.String(), stream)
+			if !strings.HasPrefix(id, "resp_") || seen[id] {
+				t.Errorf("stream=%t input=%s: missing or reused response id %q", stream, input, id)
+			}
+			seen[id] = true
+		}
+	}
+}

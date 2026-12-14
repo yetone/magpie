@@ -5487,7 +5487,11 @@ included). `previousResponse` in
 - Every Responses reply magpie passes with status 200, not failed or
   cancelled, is kept by its id with the conversation it answered (input,
   then output) in `prevResponses`: in memory only, least recently used
-  first out past 256 MB, each kept 6 hours (`prevTTL`, `prevCap`). A
+  first out past 256 MB, each kept 6 hours (`prevTTL`, `prevCap`).
+  When translating Chat to Responses, the bare placeholder `chatcmpl`
+  gets a fresh id per turn, in JSON and from the first stream event,
+  so one conversation cannot replace another under `resp_chatcmpl`
+  (`translatedResponseID`, #10199). A
   request with `store: false` keeps nothing. Codex over HTTP sends
   `store: false` with the whole input and never names a previous response
   (only its websocket request has the field), so nothing changes for it.
