@@ -12753,7 +12753,9 @@ const subOf = (agent) => {
   if (own && pl && movedSub(agent)) {
     const { name, icon, plans, risk, hint, sites, importable } = own;
     // a moved Factory's imported API keys go to its plugin (factory_key.go)
-    return { ...pl, name, icon, plans, risk, hint, sites, importable: importable || pl.importable, moved: true };
+    // a risk its plugin declares (#9171) adds to the built-in's, never
+    // takes it away
+    return { ...pl, name, icon, plans, risk: risk || pl.risk, hint, sites, importable: importable || pl.importable, moved: true };
   }
   return own || pl;
 };
@@ -12778,7 +12780,9 @@ function pluginMethod(sub, site) {
 // magpie, signs in and carries the requests.
 function pluginSubs() {
   return ((providers || panelAccts)?.plugins || []).map((x) => ({
-    agent: x.id, pid: x.pid, name: x.name, icon: x.icon, plugin: x, own: true, single: !!x.single, importable: x.importable, risk: x.id == "agy-cli" || x.id == "agy-tui",
+    // risk: magpie's own for agy-cli and agy-tui, else what the plugin's
+    // package.json declares (magpie.providers.<id>.risk, #9171)
+    agent: x.id, pid: x.pid, name: x.name, icon: x.icon, plugin: x, own: true, single: !!x.single, importable: x.importable, risk: x.id == "agy-cli" || x.id == "agy-tui" || !!x.risk,
     get plans() { return t("from the plugin {spec}", { spec: x.spec }); },
   }));
 }

@@ -30,8 +30,26 @@ const NOTES = {
 // from Claude Code); the CLI says provider.AntigravityRisk
 window.AGY_RISK = "Google may suspend an Antigravity account it sees used from another agent. Use one you can afford to lose.";
 
-// riskNoteOf: what is said before agent's first account is signed in
-window.riskNoteOf = (agent) => t(NOTES[agent] || AGY_RISK);
+// PLUGIN_RISK: said for a plugin's provider whose package.json declares
+// magpie.providers.<id>.risk true, with no note of its own (#9171: the
+// plugin's author is the one who finds out, TeleAgent and Floatboat); the
+// CLI says provider.PluginRiskNote
+const PLUGIN_RISK = "This plugin's author warns that its vendor may suspend or ban an account it sees used outside the vendor's own apps. Use an account you can afford to lose.";
+
+// ownRisk: a subscription magpie itself warns about, whose words stand
+// whatever its plugin declares: a plugin adds a warning, never changes or
+// takes away magpie's
+const ownRisk = (agent) => Object.hasOwn(NOTES, agent) || /^agy-(cli|tui)$/.test(agent) || !!SUBS.find((x) => x.agent === agent)?.risk;
+
+// riskNoteOf: what is said before agent's first account is signed in;
+// a plugin's own note is its words as plain text, never translated
+window.riskNoteOf = (agent) => {
+  if (!ownRisk(agent)) {
+    const pl = subOf(agent)?.plugin;
+    if (pl?.risk) return pl.riskNote || t(PLUGIN_RISK);
+  }
+  return t(NOTES[agent] || AGY_RISK);
+};
 
 // the mark: a caution, not a state. "Account risk" beside "Smart" read as
 // "my account is flagged" (ggbr on Discord: 是表示我现在账号已经被封控了吗),
