@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -182,7 +183,9 @@ func withRecallScope(r *http.Request) *http.Request {
 	if _, ok := r.Context().Value(recallScopeKey{}).(string); ok {
 		return r
 	}
-	sum := sha256.Sum256([]byte(callerKey(r)))
+	// identifyCaller puts Token in place of every accepted gateway key before
+	// this runs, so the key's own KeyID keeps callers apart (#10126).
+	sum := sha256.Sum256([]byte(access.Caller(r.Context()).KeyID + "\x00" + callerKey(r)))
 	scope := hex.EncodeToString(sum[:16]) + "/" + agentOf(r)
 	return r.WithContext(context.WithValue(r.Context(), recallScopeKey{}, scope))
 }
