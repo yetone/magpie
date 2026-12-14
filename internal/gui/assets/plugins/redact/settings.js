@@ -182,8 +182,31 @@ function wordList(key, list, ph, label, save, savedNow) {
   const no = el("button", "text", t("Cancel"));
   no.type = "button";
   no.onclick = close;
+  // a file of words (JenrySun on X: one Export wrote, or the user's own)
+  // is read into the box, after what it holds, and imported as a paste
+  // is: added to the list, never in place of it
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".txt,.csv,text/plain,text/csv";
+  file.hidden = true;
+  file.onchange = async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    if (f.size > WORDS_FILE_MAX) return void status(t("{name} is too big for a list of words", { name: f.name }), "err");
+    let text;
+    try { text = await f.text(); } catch (e) { return void status(e.message, "err"); }
+    const had = area.value.replace(/\s+$/, "");
+    area.value = had ? had + "\n" + text : text;
+    wordImport = { key, text: area.value };
+    counted();
+    area.focus(NO_SCROLL);
+  };
+  const pick = el("button", "text word-import-file", t("Choose a file…"));
+  pick.type = "button";
+  pick.onclick = () => file.click();
   const bar = el("div", "word-import-bar");
-  bar.append(count, el("span", "grow"), no, bring);
+  bar.append(pick, file, count, el("span", "grow"), no, bring);
   imp.append(area, bar);
   counted();
   box.append(imp);
@@ -197,13 +220,53 @@ function wordList(key, list, ph, label, save, savedNow) {
     imp.hidden = false;
     area.focus(NO_SCROLL);
   };
-  const out = el("button", "text word-copy", t("Copy"));
+  // Export, in the app's menu: Copy, or Save as a file (JenrySun on X), a
+  // word a line either way, as Import… takes it back
+  const out = el("button", "text word-export");
   out.type = "button";
-  out.title = t("Copy the list, one word a line");
+  menuOf(out);
+  out.append(el("span", "", t("Export")), svg(CHEV, 11, 1.6));
   out.disabled = !cur.length;
-  out.onclick = () => copy(cur.map((o) => o.w).join("\n"), "", out, t("Words copied: {n}", { n: cur.length }));
+  out.onclick = (e) => {
+    e.stopPropagation();
+    if (out.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(out, [
+      { v: "copy", name: "Copy", note: "" },
+      { v: "file", name: "Save as a file", note: "" },
+    ], null, (v) => {
+      out.focus(NO_SCROLL);
+      const text = cur.map((o) => o.w).join("\n");
+      if (v === "copy") copy(text, "", out, t("Words copied: {n}", { n: cur.length }));
+      else saveWords(key, text, out);
+    }, "Export", "word-export-menu", "right");
+  };
   box.tools = [open, out];
   return box;
+}
+// WORDS_FILE_MAX: the most of a file Import… reads, far past any list
+const WORDS_FILE_MAX = 4 << 20;
+// saveWords: a list as a text file, a word a line. In magpie web the
+// browser downloads what the page has; in the app the server writes the
+// saved list to Downloads and the status says where
+async function saveWords(key, text, b) {
+  const name = key === "allow" ? "magpie-never-mask" : "magpie-masked-words";
+  if (web) {
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([text + "\n"], { type: "text/plain;charset=utf-8" }));
+    a.download = name + ".txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    return;
+  }
+  b.disabled = true;
+  try {
+    const r = await api("masking/words/export", { list: key });
+    status(t("Saved to {path}", { path: r.path }), "ok");
+  } catch (err) {
+    status(err.message, "err");
+  } finally {
+    b.disabled = false;
+  }
 }
 // wordRow: the row a wordList sits under, its words above and the list
 // across the row's width

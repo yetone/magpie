@@ -5,8 +5,11 @@
 // commas, is added after the words the list has, a word already in it or
 // pasted twice passed over, and the status says how many were added. A
 // redraw keeps the box and what it holds; Escape and Cancel close it and
-// save nothing; a save that fails says no count. Copy puts the list on the
-// clipboard a word a line. Every language, Chromium and WebKit, narrow.
+// save nothing; a save that fails says no count. Choose a file… reads a
+// file into the box after what it holds (JenrySun on X). Export, the app's
+// menu, has Copy, the list on the clipboard a word a line, and Save as a
+// file: magpie web downloads it, the app asks the server to write it and
+// says where. Every language, Chromium and WebKit, narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -20,7 +23,7 @@ function serve(lang, box) {
   return async (r) => {
     const req = r.request(), url = new URL(req.url());
     const json = (data) => r.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${box.web !== false}};` });
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: box.settings });
     if (url.pathname === "/api/settings") {
@@ -36,6 +39,10 @@ function serve(lang, box) {
       box.allowed.push(b.allow);
       box.settings = { ...box.settings, redactAllow: b.allow };
       return json(box.settings);
+    }
+    if (url.pathname === "/api/masking/words/export") {
+      box.exported.push(req.postDataJSON());
+      return json({ path: "~/Downloads/magpie-masked-words.txt", n: 5 });
     }
     if (url.pathname === "/api/copy") {
       box.copied.push(req.postDataJSON().text);
@@ -79,7 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      const box = { saved: [], allowed: [], copied: [], fail: false,
+      const box = { saved: [], allowed: [], copied: [], exported: [], fail: false,
         settings: { lang, theme: "light", redact: true, redactPersonal: false, redactWords: ["Nightjar", "百度"], redactAllow: ["ops@company.com"] } };
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, box));
@@ -136,7 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // and Cancel closes it too, emptied for next time
       await open.click();
       await area.fill("Plover");
-      await page.locator(`${LIST("words")} .word-import-bar button:not(.primary)`).click();
+      await page.locator(`${LIST("words")} .word-import-bar button:not(.primary):not(.word-import-file)`).click();
       assert.equal(await area.isVisible(), false);
       await open.click();
       assert.equal(await area.inputValue(), "");
@@ -153,13 +160,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       box.fail = false;
       await drawn(page, "words", five);
 
-      // Copy: the list a word a line, as Import takes it
-      const copy = page.locator(`${ROW("words")} .word-copy`);
-      await reach(page, copy);
-      await copy.click();
+      // a file is read into the box after what it holds, and counted as
+      // a paste is; nothing is saved until Import
+      await open.click();
+      await area.fill("Plover");
+      const pick = page.locator(`${LIST("words")} .word-import-file`);
+      assert.equal((await pick.textContent()).trim(), await said(page, "Choose a file…"));
+      assert.deepEqual(await fits(page, "words"), { over: [], page: false }, "the box with its file button fits a narrow window");
+      if (process.env.ARTIFACT_DIR) await page.locator(ROW("words")).screenshot({ path: path.join(process.env.ARTIFACT_DIR, `words-import-${engine}-${lang}.png`) });
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), pick.click()]);
+      await chooser.setFiles({ name: "words.txt", mimeType: "text/plain", buffer: Buffer.from("Kestrel\nHeron, Egret\n") });
+      await page.waitForFunction((sel) => document.querySelector(sel).value === "Plover\nKestrel\nHeron, Egret\n", `${LIST("words")} textarea.word-import-in`);
+      assert.equal(await count.textContent(), await said(page, "New words: {n}", { n: 3 }));
+      await area.press("Escape");
+      assert.equal(box.saved.length, 1, "a file read in saves nothing");
+
+      // Export, in the app's menu: Copy, the list a word a line, as Import
+      // takes it
+      const exp = page.locator(`${ROW("words")} .word-export`);
+      assert.equal((await exp.textContent()).trim(), await said(page, "Export"));
+      assert.equal(await exp.getAttribute("aria-haspopup"), "menu");
+      await reach(page, exp);
+      await exp.click();
+      const menu = page.locator(".word-export-menu");
+      await menu.waitFor();
+      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [await said(page, "Copy"), await said(page, "Save as a file")]);
+      if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `words-export-${engine}-${lang}.png`) });
+      await menu.locator(".pm-item").first().click();
       await until(() => box.copied.length === 1, "copied once");
       assert.equal(box.copied[0], five.join("\n"));
       await page.waitForFunction((want) => document.querySelector("#status").textContent === want, await said(page, "Words copied: {n}", { n: 5 }));
+      // and Save as a file: magpie web downloads the list, a word a line
+      await exp.click();
+      await menu.waitFor();
+      const [file] = await Promise.all([page.waitForEvent("download"), menu.locator(".pm-item").nth(1).click()]);
+      assert.equal(file.suggestedFilename(), "magpie-masked-words.txt");
+      assert.equal(await fs.readFile(await file.path(), "utf8"), five.join("\n") + "\n");
+      assert.deepEqual(box.exported, [], "magpie web writes nothing on the server");
 
       // Never mask takes an import the same way
       const allowOpen = page.locator(`${ROW("allow")} .word-import-open`);
@@ -180,6 +217,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(LIST("words")).waitFor();
       await settingsDrawn(page);
       assert.deepEqual(await words(page, "words"), five);
+
+      // in the app, Save as a file asks the server, which writes the saved
+      // list, and the status says where
+      box.web = false;
+      await page.reload();
+      await page.locator(LIST("words")).waitFor();
+      await settingsDrawn(page);
+      for (const key of ["words", "allow"]) {
+        const b = page.locator(`${ROW(key)} .word-export`);
+        await reach(page, b);
+        await b.click();
+        await page.locator(".word-export-menu .pm-item").nth(1).click();
+        await until(() => box.exported.length === (key === "words" ? 1 : 2), `exported ${JSON.stringify(box.exported)}`);
+        assert.deepEqual(box.exported.at(-1), { list: key });
+        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, await said(page, "Saved to {path}", { path: "~/Downloads/magpie-masked-words.txt" }));
+        await page.evaluate(() => (document.querySelector("#status").textContent = ""));
+      }
       assert.deepEqual(errors, []);
     });
   }
