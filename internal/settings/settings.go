@@ -129,6 +129,14 @@ type Settings struct {
 	// only, Settings › General › Advanced; a save of the Settings page never
 	// changes it. Off, as magpie opens, has the head's button alone.
 	ProvidersFootAdd bool `json:"providersFootAdd,omitempty"`
+	// NoNameLinks makes the names that open their settings on Routing and
+	// Routing groups (a group's, a provider's, a model's: .rt-open in
+	// plugins/routing/client.js) plain words again: no underline, nothing
+	// on hover, and a click on one does what a click on the words around
+	// it does. Settings › General › Advanced (chen on Discord, 12-15). Set
+	// by /api/settings/name-links only; a save of the Settings page never
+	// changes it. Off means the names open their settings, as magpie opens.
+	NoNameLinks bool `json:"noNameLinks,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision
 	// (usrname1833 on Discord). "" follows the system's

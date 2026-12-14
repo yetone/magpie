@@ -524,6 +524,22 @@ provider, not the group, and with the editor's changes unsaved it asks
 first, as leaving the page does. See `group-provider-names.test.cjs`
 and `group-editor-provider-names.test.cjs`.
 
+Settings › General › Advanced › Names open their settings (chen on
+Discord, 12-15) turns every one of these names back into plain words:
+Off saves `noNameLinks` in settings.json through
+`POST /api/settings/name-links` `{"on":false}` (a save of the Settings
+page keeps it, `settingsapi.Merge`), and boot.js and each settings read
+mark the root `data-name-links="off"` (`plugins/routing/saved.js`).
+`opens` keeps where a name leads in `data-to` and `data-to-title`, and
+`dress` gives it `.rt-open`, its tabindex, role and title only while the
+root isn't marked; `routingNameLinks` dresses every name again when the
+mark changes, the provider headings kept off the page (`provHeads`)
+too. With no `.rt-open`, no underline, pointer or hover is drawn and the
+click handlers above don't match it, so a click on the name does what a
+click beside it does (a heading folds, a group's card opens the group).
+The mode chips (`.rt-go`) stay. See `routing-name-links-off.test.cjs`
+and `TestSettingsNoNameLinks`.
+
 ### Routing group editor's member logos
 
 A group's editor (`.rt-gedit` in

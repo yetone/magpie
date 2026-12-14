@@ -1558,6 +1558,11 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if s.ProvidersFootAdd {
 			boot["providersFootAdd"] = true
 		}
+		// and Routing's names left plain words, so the first drawing has
+		// no underline to take back (routing/client.js nameLinks)
+		if s.NoNameLinks {
+			boot["noNameLinks"] = true
+		}
 		// and the sidebar's groups folded, Plugins' among them, so their
 		// pages are away from the first paint (layout.js)
 		if f := navFolded(s); len(f) > 0 {
@@ -2635,6 +2640,30 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s.ProvidersFootAdd = *in.On
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
+	// whether the names on Routing and Routing groups open their settings
+	// (NoNameLinks; chen on Discord, 12-15): Settings › General › Advanced
+	mux.HandleFunc("POST /api/settings/name-links", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On *bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.On == nil {
+			http.Error(rw, `send "on"`, http.StatusBadRequest)
+			return
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s.NoNameLinks = !*in.On
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return

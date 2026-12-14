@@ -3965,29 +3965,54 @@ function routingPage(part) {
     row.classList.add("rt-found");
     row.querySelector(".segs .opt.on")?.focus({ preventScroll: true });
   }
+  // Settings › General › Advanced › Names open their settings Off (chen
+  // on Discord, 12-15; settings.NoNameLinks, the root marked by saved.js):
+  // every name opens marks is plain words, no underline, no hover, and a
+  // click on it does what a click on the words around it does. Each keeps
+  // where it leads (data-to, data-to-title) for when it is On again.
+  const linksOff = () => document.documentElement.dataset.nameLinks === "off";
+  // dress: a name a way to its settings (.rt-open, a button with its
+  // title) while it leads somewhere and the names are links; plain words
+  // otherwise
+  function dress(e) {
+    const on = !!e.dataset.to && !linksOff();
+    e.classList.toggle("rt-open", on);
+    if (on) {
+      e.tabIndex = 0;
+      e.setAttribute("role", "button");
+      e.title = e.dataset.toTitle || "";
+    } else {
+      e.removeAttribute("tabindex");
+      e.removeAttribute("role");
+      e.removeAttribute("title");
+    }
+  }
   // opens makes a name a way to its settings (openNamed): a group's
   // editor, a provider's, or a model lit among its provider's
   function opens(e, kind, id, title, model = "") {
-    e.classList.add("rt-open");
     e.dataset.to = kind + "\u0000" + id;
+    e.dataset.toTitle = title;
     if (model) e.dataset.model = model;
-    e.tabIndex = 0;
-    e.setAttribute("role", "button");
-    e.title = title;
+    dress(e);
   }
   // leads keeps a name on the stage a way to its settings while id is
   // known, and plain words when it isn't (its provider not in the list):
   // written only when it changes, as the stage is told again each second
   function leads(e, kind, id, title) {
     const to = id ? kind + "\u0000" + id : "";
-    if ((e.dataset.to || "") === to && (!to || e.title === title)) return;
+    if ((e.dataset.to || "") === to && (!to || e.dataset.toTitle === title) && e.classList.contains("rt-open") === (!!to && !linksOff())) return;
     if (to) return opens(e, kind, id, title);
-    e.classList.remove("rt-open");
     delete e.dataset.to;
-    e.removeAttribute("tabindex");
-    e.removeAttribute("role");
-    e.removeAttribute("title");
+    delete e.dataset.toTitle;
+    dress(e);
   }
+  // routingNameLinks: every name dressed again once the root's mark
+  // changed (saved.js's sync), those on the pages and the provider
+  // headings kept to be drawn again (provHeads)
+  window.routingNameLinks = () => {
+    for (const e of document.querySelectorAll("[data-to-title]")) dress(e);
+    for (const { h } of provHeads.values()) h.querySelectorAll("[data-to-title]").forEach(dress);
+  };
   // ownOf: the provider a seat's settings are under; Codex's own sign-in
   // (relayed as Codex sent it) is the codex provider's, as signInAgain has
   function ownOf(w) { return w.provider === "openai" && w.agent === "codex" ? "codex" : w.provider; }

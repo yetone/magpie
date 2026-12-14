@@ -180,6 +180,11 @@
   // 12-09; settings.NoGroupTokens), marked here as the savings are, since
   // sync is where each settings read lands
   if (window.bootPrefs?.noGroupTokens) document.documentElement.dataset.groupTokens = "off";
+  // and the names on Routing and Routing groups left plain words by
+  // Settings › General › Advanced › Names open their settings (chen on
+  // Discord, 12-15; settings.NoNameLinks): marked here, which runs from
+  // the start, as client.js's page is drawn only once it is first shown
+  if (window.bootPrefs?.noNameLinks) document.documentElement.dataset.nameLinks = "off";
   // drawnIn: the currency every place was last drawn in
   let drawnIn = "";
   function draw() {
@@ -700,6 +705,11 @@
     const s = typeof applyPrefs === "function" && applyPrefs.painted ? state.settings : null;
     if (s?.noGroupTokens) document.documentElement.dataset.groupTokens = "off";
     else if (s) delete document.documentElement.dataset.groupTokens;
+    if (s && !!s.noNameLinks !== (document.documentElement.dataset.nameLinks === "off")) {
+      if (s.noNameLinks) document.documentElement.dataset.nameLinks = "off";
+      else delete document.documentElement.dataset.nameLinks;
+      window.routingNameLinks?.();
+    }
     if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff() && !!s.noSavingsPanel === panelOff() && !!s.noGroupSavings === groupsOff())) {
       // the currency moved since (a rate read after the first draw)
       if (drawnIn && drawnIn !== sumIn()) draw();

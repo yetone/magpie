@@ -354,6 +354,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether Providers' list has an Add provider at its foot, set by
 	// its row in General's Advanced alone
 	in.ProvidersFootAdd = cur.ProvidersFootAdd
+	// nor whether Routing's names open their settings, set by its row in
+	// General's Advanced alone
+	in.NoNameLinks = cur.NoNameLinks
 	// nor whether a plain open of magpie shows its window, set by its row
 	// in General's Advanced alone
 	in.OpenInTray = cur.OpenInTray

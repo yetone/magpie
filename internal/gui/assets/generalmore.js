@@ -109,8 +109,16 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/providers-foot-add", { on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.pvFootLay?.(); })
       .catch(settingsErr)));
+  // Names open their settings: the group, provider and model names on
+  // Routing and Routing groups that open their settings (chen on Discord,
+  // 12-15); Off, they are plain words (routing/client.js dress)
+  const linksOff = !!s.noNameLinks && !featuresOff.has("routing");
+  $("#nameLinksSegs").replaceChildren(segsOO(!linksOff, (on) =>
+    writingPrefs(api("settings/name-links", { on }))
+      .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
+      .catch(settingsErr)));
   // the fallback font's row is in every mode, so the fold is too
   const fallback = drawFallbackFont(s);
   $("#generalMore").hidden = false;
-  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff || footAdd || tray) $("#generalMore").open = true;
+  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff || footAdd || linksOff || tray) $("#generalMore").open = true;
 };
