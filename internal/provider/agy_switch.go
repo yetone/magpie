@@ -70,8 +70,35 @@ var agyBusyWindow = time.Minute
 
 var agyHomeIDRe = lazyre.New(`^[a-z0-9]{8,32}$`)
 
+const (
+	// agyStateDir is the agy-cli plugin's state folder since 0.1.258
+	// (account.mjs STATE_DIR); older versions and Windows runs where the
+	// rename was blocked by an open handle keep accounts under agyOldStateDir.
+	agyStateDir    = "agy-bridge"
+	agyOldStateDir = "magpie-agy-bridge"
+)
+
+// agyStateRoot is the agy-cli plugin's state folder under base: agy-bridge
+// when it exists or neither exists yet, and magpie-agy-bridge when only the
+// pre-0.1.258 folder is present (matching account.mjs stateDir).
+func agyStateRoot(base string) string {
+	dir := filepath.Join(base, agyStateDir)
+	if _, err := os.Stat(dir); err == nil {
+		return dir
+	}
+	old := filepath.Join(base, agyOldStateDir)
+	if _, err := os.Stat(old); err == nil {
+		return old
+	}
+	return dir
+}
+
 // agyAccountHome is the home of the agy-cli account whose sign-in names
-// id (the plugin's account.mjs homeOf), "" when id isn't one.
+// id (the plugin's account.mjs homeOf), "" when id isn't one. Since
+// agy-cli 0.1.258 renamed magpie-agy-bridge to agy-bridge on first use,
+// an account whose sign-in moved lives under agy-bridge/accounts/<id>
+// while pre-0.1.258 or rename-blocked runs still keep it under
+// magpie-agy-bridge/accounts/<id> (JerryZ18909 on X).
 func agyAccountHome(id string) string {
 	if !agyHomeIDRe.MatchString(id) {
 		return ""
@@ -84,7 +111,21 @@ func agyAccountHome(id string) string {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "magpie-agy-bridge", "accounts", id)
+	cur := filepath.Join(base, agyStateDir, "accounts", id)
+	if _, err := os.Stat(agyTokenFile(cur)); err == nil {
+		return cur
+	}
+	old := filepath.Join(base, agyOldStateDir, "accounts", id)
+	if _, err := os.Stat(agyTokenFile(old)); err == nil {
+		return old
+	}
+	if _, err := os.Stat(cur); err == nil {
+		return cur
+	}
+	if _, err := os.Stat(old); err == nil {
+		return old
+	}
+	return filepath.Join(agyStateRoot(base), "accounts", id)
 }
 
 // agyStored is a sign-in as agy stores it, decoded.
