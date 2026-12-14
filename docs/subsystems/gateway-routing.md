@@ -3986,7 +3986,12 @@ Discord, after dsh-tavily-pool): a counter per vendor moves the first key
 asked on by one each search. `pick` `order` (`provider.SearchPickOrder`,
 `magpie search add … pick=order`, In order in Settings) always starts from
 the first. Only a refusal (`searchRefused`: 401, 402, 403, 429, 432, 433)
-goes on to the next key; any other error ends the search there.
+goes on to the next key; any other error ends the search there, after up to
+two short retries on the same key or account when the failure is explicitly
+transient (`searchTransient` in [`search_api.go`](../../internal/gateway/search_api.go):
+408/502/503/504 via `searchFailed`, a per-attempt timeout while the caller's
+context is still live, or an upstream "temporarily unavailable" / gateway
+error message; #10225; also applied in `askSearchSignedIn` and `askReader`).
 
 A refused key rests (`searchRestFor`): 401 and 403 ten minutes ("turned
 away"), 402 an hour ("out of credit"), a rate limit its `Retry-After` held

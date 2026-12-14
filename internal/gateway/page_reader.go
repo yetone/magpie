@@ -155,30 +155,37 @@ func (s *Server) askReader(ctx context.Context, a provider.SearchAPI, v provider
 	var errs []error
 	for _, i := range searchKeyOrder(pick, ids, time.Now()) {
 		t := tries[i]
-		c := ctx
-		if t.p != nil {
-			c = t.p.Via(c)
+		var got plugin.ReadPage
+		var err error
+		for attempt := 0; ; attempt++ {
+			c := ctx
+			if t.p != nil {
+				c = t.p.Via(c)
+			}
+			c, _ = withSearchWire(c, t.key)
+			c, cancel := context.WithTimeout(c, pageReaderTimeout/2)
+			start := time.Now()
+			got, err = s.askPluginRead(c, a, v, page, t)
+			cancel()
+			rec := usage.Record{Kind: kindWebFetch, Requested: a.Name()}
+			switch {
+			case t.account != "":
+				rec.ProviderKeyID, rec.ProviderKeyName = searchKeyID(a.Vendor, t.id), t.user
+			case t.key != "":
+				rec.Host = provider.HostOf(a.Base())
+				rec.ProviderKeyID, rec.ProviderKeyName = searchKeyID(a.Vendor, t.key), provider.MaskSearchKey(t.key)
+			default:
+				rec.Host = provider.HostOf(a.Base())
+			}
+			found := 0
+			if err == nil {
+				found = 1
+			}
+			s.logSearch(c, rec, page, start, found, err)
+			if err == nil || attempt >= searchTransientRetries || !searchTransient(ctx, err) || !waitSearchRetry(ctx, attempt) {
+				break
+			}
 		}
-		c, _ = withSearchWire(c, t.key)
-		c, cancel := context.WithTimeout(c, pageReaderTimeout/2)
-		start := time.Now()
-		got, err := s.askPluginRead(c, a, v, page, t)
-		cancel()
-		rec := usage.Record{Kind: kindWebFetch, Requested: a.Name()}
-		switch {
-		case t.account != "":
-			rec.ProviderKeyID, rec.ProviderKeyName = searchKeyID(a.Vendor, t.id), t.user
-		case t.key != "":
-			rec.Host = provider.HostOf(a.Base())
-			rec.ProviderKeyID, rec.ProviderKeyName = searchKeyID(a.Vendor, t.key), provider.MaskSearchKey(t.key)
-		default:
-			rec.Host = provider.HostOf(a.Base())
-		}
-		found := 0
-		if err == nil {
-			found = 1
-		}
-		s.logSearch(c, rec, page, start, found, err)
 		if err == nil {
 			wakeSearchKey(a.Vendor, t.id)
 			return got, nil
@@ -237,6 +244,9 @@ func (s *Server) askPluginRead(ctx context.Context, a provider.SearchAPI, v prov
 			}
 			if keyRefusal(r.Status) {
 				return got, searchRefused{r.Status, msg, r.RetryAfter}
+			}
+			if r.Status > 0 {
+				return got, searchFailed{r.Status, msg}
 			}
 			return got, errors.New(msg)
 		}
