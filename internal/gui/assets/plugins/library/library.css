@@ -1508,7 +1508,8 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-scannotes .chev { display: inline-flex; transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
 .lib-scannotes.open .chev { transform: rotate(180deg); }
 @media (hover: hover) and (pointer: fine) { .lib-scannotes:hover { color: var(--fg); } }
-.lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr { font-size: 11.5px; }
+.lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr, .lib-scanhint { font-size: 11.5px; }
+.lib-scanhint { margin-top: -2px; }
 .lib-scanerr { overflow-wrap: anywhere; }
 .lib-tag.lib-scantag { cursor: pointer; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-tag.lib-scantag:hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }

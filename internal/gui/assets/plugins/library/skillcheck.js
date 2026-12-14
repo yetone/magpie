@@ -80,7 +80,7 @@
     if (ws.length) {
       const head = el("div", "lib-scantitle");
       const h = el("b", "", title || t("Found in its files"));
-      h.title = t("Read on this computer, nothing sent. Each is a thing to look at, not a verdict.");
+      h.title = t("Read on this computer, nothing sent.");
       head.append(h, el("span", "grow"));
       if (remove) {
         const b = el("button", "text danger lib-scanremove", t("Remove…"));
@@ -88,7 +88,8 @@
         b.onclick = (e) => { e.stopPropagation(); remove(); };
         head.append(b);
       }
-      box.append(head, items(ws, open));
+      // the check reads words, so say plainly a finding may be harmless
+      box.append(head, el("div", "note lib-scanhint", t("Each is worth a look, not a verdict: some may be fine.")), items(ws, open));
     }
     if (notes.length) {
       const more = el("button", "lib-scannotes");
