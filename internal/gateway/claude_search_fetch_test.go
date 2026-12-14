@@ -151,7 +151,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	} {
 		body := `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search"},` + toolJSON + `],"messages":[{"role":"user","content":"read go.dev"}]}`
 		own, mcp := run(context.Background(), provider.Anthropic, "/v1/messages", true, false, body)
-		if own != "WebSearch" || strings.Contains(mcp, `"magpie_web_fetch"`) || (!strings.Contains(toolJSON, `"web_fetch"`) && strings.Contains(mcp, `"name":"web_fetch"`)) {
+		if own != "WebSearch" || strings.Contains(mcp, `"web_fetch_2"`) || strings.Contains(mcp, `"magpie_web_fetch"`) || (!strings.Contains(toolJSON, `"web_fetch"`) && strings.Contains(mcp, `"name":"web_fetch"`)) {
 			t.Fatalf("client fetch tool %s: --tools=%q tools.json=%s", toolJSON, own, mcp)
 		}
 	}
@@ -211,7 +211,7 @@ cb=$(cat "$(printf '%s\n' "$@" | grep -o '"claude-mcp-helper","[^"]*"' | head -1
 read -r _
 target=$(cat "$TEST_FETCH_URL_FILE")
 echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__magpie__web_fetch"}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__tools__web_fetch"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"'"$target"'\"}"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
 res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"'"$target"'"}}' "$cb")
@@ -270,7 +270,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	// the client is shown the read as Anthropic's web_fetch card
 	// (search_fetch_card_test.go), never magpie's own call
-	if strings.Contains(clientBody, `"tool_use"`) || strings.Contains(clientBody, "mcp__magpie") ||
+	if strings.Contains(clientBody, `"tool_use"`) || strings.Contains(clientBody, "mcp__tools") || strings.Contains(clientBody, "mcp__magpie") ||
 		!strings.Contains(clientBody, `"type":"web_fetch_tool_result"`) || !strings.Contains(clientBody, fetchCardMark) {
 		t.Fatalf("client saw magpie's web_fetch call, or no card of it: %s", clientBody)
 	}
@@ -337,7 +337,7 @@ cb=$(cat "$(printf '%s\n' "$@" | grep -o '"claude-mcp-helper","[^"]*"' | head -1
 read -r _
 target=$(cat "$TEST_FETCH_URL_FILE")
 echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf","name":"mcp__magpie__web_fetch"}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf","name":"mcp__tools__web_fetch"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
 res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf","name":"web_fetch","arguments":{"url":"'"$target"'"}}' "$cb")
 printf '%s' "$res" > "$TEST_FETCH_RES_FILE"
@@ -485,7 +485,7 @@ while IFS= read -r line; do
     *control_request*) continue ;;
     *midturn-ping*)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"mp1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_ping1","name":"mcp__magpie__ping"}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_ping1","name":"mcp__tools__ping"}}}'
       echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}}'
       echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
       echo '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}}'
@@ -493,7 +493,7 @@ while IFS= read -r line; do
       (
         curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_ping1","name":"ping","arguments":{}}' "$cb" >/dev/null
         echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"mp2","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_mid","name":"mcp__magpie__web_fetch"}}}'
+        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_mid","name":"mcp__tools__web_fetch"}}}'
         echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
         res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf_mid","name":"web_fetch","arguments":{"url":"http://public.example/mid"}}' "$cb")
         printf '%s' "$res" > "$TEST_MID_RES_FILE"
@@ -507,7 +507,7 @@ while IFS= read -r line; do
       ;;
     *turn2-lingering*)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf2","name":"mcp__magpie__web_fetch"}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf2","name":"mcp__tools__web_fetch"}}}'
       echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
       res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf2","name":"web_fetch","arguments":{"url":"http://public.example/t2"}}' "$cb")
       printf '%s' "$res" > "$TEST_T2_RES_FILE.tmp" && mv "$TEST_T2_RES_FILE.tmp" "$TEST_T2_RES_FILE"
@@ -520,7 +520,7 @@ while IFS= read -r line; do
       ;;
     *)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__magpie__web_fetch"}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__tools__web_fetch"}}}'
       echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
       res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"http://public.example/t1"}}' "$cb")
       printf '%s' "$res" > "$TEST_T1_RES_FILE"
@@ -734,7 +734,7 @@ read -r _
 touch "$TEST_OFFERED_FILE"
 while [ ! -f "$TEST_TURNED_OFF_FILE" ]; do sleep 0.01; done
 echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_inflight","name":"mcp__magpie__web_fetch"}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_inflight","name":"mcp__tools__web_fetch"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
 res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf_inflight","name":"web_fetch","arguments":{"url":"http://public.example/inflight"}}' "$cb")
 printf '%s' "$res" > "$TEST_INFLIGHT_RES_FILE"
@@ -827,13 +827,13 @@ if [ "$1" = auth ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiPro
 cb=$(cat "$(printf '%s\n' "$@" | grep -o '"claude-mcp-helper","[^"]*"' | head -1 | sed 's/.*","//; s/"$//')")
 read -r _
 echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_b1","name":"mcp__magpie__web_fetch"}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf_b1","name":"mcp__tools__web_fetch"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
 res1=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf_b1","name":"web_fetch","arguments":{"url":"http://public.example/within"}}' "$cb")
 printf '%s' "$res1" > "$TEST_BUDGET_RES1_FILE"
 touch "$TEST_AFTER_FIRST_FILE"
 while [ ! -f "$TEST_SPENT_FILE" ]; do sleep 0.01; done
-echo '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_wf_b2","name":"mcp__magpie__web_fetch"}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_wf_b2","name":"mcp__tools__web_fetch"}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_stop","index":1}}'
 res2=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf_b2","name":"web_fetch","arguments":{"url":"http://public.example/over"}}' "$cb")
 printf '%s' "$res2" > "$TEST_BUDGET_RES2_FILE"
@@ -908,7 +908,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	}
 	// the fetch within the budget shows its page, the one past it an
 	// error card telling nothing of the key or its limit
-	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, "mcp__magpie") ||
+	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, "mcp__tools") || strings.Contains(body, "mcp__magpie") ||
 		strings.Count(body, `"type":"web_fetch_tool_result"`) != 2 || !strings.Contains(body, `"error_code":"unavailable"`) {
 		t.Fatalf("client saw magpie's web_fetch call, or not its two cards: %s", body)
 	}

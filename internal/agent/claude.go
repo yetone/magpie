@@ -3986,9 +3986,9 @@ func claudeNarrowed() bool {
 }
 
 // inMagpieWork: a line of Claude Code's history.jsonl is a prompt magpie's
-// bridge gave it, in magpie's own work folder (os.TempDir()'s
-// magpie-claude-work, magpie-claude-work-<uid> off Windows), whatever the
-// path to it (/private/var/… on a Mac, C:/… or a WSL mount on Windows).
+// bridge gave it, in magpie's own work folder (os.TempDir()'s claude-work
+// or legacy magpie-claude-work, with -<uid> off Windows), whatever the path
+// to it (/private/var/… on a Mac, C:/… or a WSL mount on Windows).
 func inMagpieWork(m map[string]json.RawMessage) bool {
 	var project string
 	if json.Unmarshal(m["project"], &project) != nil {
@@ -3996,7 +3996,8 @@ func inMagpieWork(m map[string]json.RawMessage) bool {
 	}
 	base := strings.TrimRight(project, `/\`)
 	base = base[strings.LastIndexAny(base, `/\`)+1:]
-	return base == "magpie-claude-work" || strings.HasPrefix(base, "magpie-claude-work-")
+	return base == "claude-work" || strings.HasPrefix(base, "claude-work-") ||
+		base == "magpie-claude-work" || strings.HasPrefix(base, "magpie-claude-work-")
 }
 
 // claudePermissionModes are the modes Claude Code's permissions.defaultMode

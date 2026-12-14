@@ -42,7 +42,7 @@ const body = (sg) => JSON.stringify({ model: "m", messages: [{ role: "user", con
   await ask(url, JSON.stringify({ model: "m", messages: [] }));
   await ask("https://api.anthropic.com/v1/messages/count_tokens", body([{ c: "a" }]));
   await s.fetch(url, { method: "POST", headers, body: new TextEncoder().encode(body([{ c: "a" }])) });
-  console.log(JSON.stringify({ env: process.env.CLAUDE_CODE_EXTRA_BODY, guardEnv: process.env.MAGPIE_CLAUDE_GUARD || null }));
+  console.log(JSON.stringify({ env: process.env.CLAUDE_CODE_EXTRA_BODY, guardEnv: process.env.CLAUDE_TUI_GUARD || null }));
 })();
 `
 
@@ -78,7 +78,7 @@ func TestTapPutsTheGuardFilesSafeguards(t *testing.T) {
 				pre = "-r"
 			}
 			cmd := exec.Command(path, pre, filepath.Join(dir, "stub.js"), pre, filepath.Join(dir, "tap.js"), filepath.Join(dir, "main.js"), guard)
-			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), GuardEnv+"="+guard, "CLAUDE_CODE_EXTRA_BODY="+start)
+			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), tapGuardEnv+"="+guard, "CLAUDE_CODE_EXTRA_BODY="+start)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v: %s", err, out)
@@ -175,7 +175,7 @@ func TestTapAsksTheGuardFilesEffort(t *testing.T) {
 				pre = "-r"
 			}
 			cmd := exec.Command(path, pre, filepath.Join(dir, "stub.js"), pre, filepath.Join(dir, "tap.js"), filepath.Join(dir, "main.js"), guard)
-			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), GuardEnv+"="+guard)
+			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), tapGuardEnv+"="+guard)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v: %s", err, out)
@@ -269,7 +269,7 @@ func TestTapPutsSafeguardsTooLargeForTheEnvironment(t *testing.T) {
 				pre = "-r"
 			}
 			cmd := exec.Command(path, pre, filepath.Join(dir, "stub.js"), pre, filepath.Join(dir, "tap.js"), filepath.Join(dir, "main.js"), guard)
-			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), GuardEnv+"="+guard, `CLAUDE_CODE_EXTRA_BODY={"safeguards":[]}`)
+			cmd.Env = append(os.Environ(), tapEnv+"="+filepath.Join(dir, "tap.jsonl"), tapGuardEnv+"="+guard, `CLAUDE_CODE_EXTRA_BODY={"safeguards":[]}`)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v: %.2000s", err, out)

@@ -57,7 +57,7 @@ func TestClaudeIdleRunSurvivesARestart(t *testing.T) {
 // A shelf file that doesn't parse whole is unknown: the conversation is told
 // to a new Claude Code, as it is after a start with no file.
 func TestClaudeShelfFileUnreadableFallsBackToReplay(t *testing.T) {
-	for name, content := range map[string]string{"cut off": `{"version":1,"entries":[{"session":"s1","sess`, "not json": "x", "other version": `{"version":99,"entries":[]}`} {
+	for name, content := range map[string]string{"cut off": `{"version":2,"entries":[{"session":"s1","sess`, "not json": "x", "legacy version 1": `{"version":1,"entries":[]}`, "other version": `{"version":99,"entries":[]}`} {
 		t.Run(name, func(t *testing.T) {
 			h := newResumeHarness(t)
 			h.ask("rules A", "a1")

@@ -86,7 +86,7 @@ func TestClaudeTUIAdvisorAnsweredHere(t *testing.T) {
 	var res []mcpToolResult
 	for i := range advisorUses + 1 {
 		id := "toolu_adv" + itoa(i)
-		c.write(tuiRow("msg_a"+itoa(i), `{"type":"tool_use","id":"`+id+`","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+		c.write(tuiRow("msg_a"+itoa(i), `{"type":"tool_use","id":"`+id+`","name":"mcp__tools__advisor","input":{}}`, "tool_use", 2))
 		res = append(res, c.adviceCall(id))
 	}
 	c.write(tuiRow("msg_end", `{"type":"text","text":"Done."}`, "end_turn", 2), tuiDone)
@@ -169,7 +169,7 @@ func TestClaudeTUIAdvisorHeldToTheCallersKey(t *testing.T) {
 	held := access.WithIdentity(context.Background(), access.Identity{KeyID: "friend", KeyName: "Friend", Models: []string{"claude/claude-sonnet-5-5"}})
 	c.run.adviseOn(held, q, New().adviceRound)
 	c.write(tuiRow("msg_a0", `{"type":"text","text":"Let me ask."}`, "tool_use", 4))
-	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv0","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv0","name":"mcp__tools__advisor","input":{}}`, "tool_use", 2))
 	res := c.adviceCall("toolu_adv0")
 	c.write(tuiRow("msg_end", `{"type":"text","text":"Done."}`, "end_turn", 2), tuiDone)
 	if !res.IsError || res.Content[0]["text"] == "Check the tests first." {
@@ -225,7 +225,7 @@ func TestClaudeTUIAdvisorInTheCallersSession(t *testing.T) {
 	s := New()
 	c.run.adviseOn(withAdviseFor(in.Context(), in.Header), q, s.adviceRound)
 	c.write(tuiRow("msg_a0", `{"type":"text","text":"Let me ask."}`, "tool_use", 4))
-	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv0","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv0","name":"mcp__tools__advisor","input":{}}`, "tool_use", 2))
 	res := c.adviceCall("toolu_adv0")
 	c.write(tuiRow("msg_end", `{"type":"text","text":"Done."}`, "end_turn", 2), tuiDone)
 	if res.IsError {
@@ -332,7 +332,7 @@ func TestClaudeTUIAdvisorTimeoutUsesSideDeadline(t *testing.T) {
 	first := c.run.segment
 
 	// Call 1: advisor replies promptly and succeeds under the real defaults.
-	c.write(tuiRow("msg_a0", `{"type":"tool_use","id":"toolu_adv_ok","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+	c.write(tuiRow("msg_a0", `{"type":"tool_use","id":"toolu_adv_ok","name":"mcp__tools__advisor","input":{}}`, "tool_use", 2))
 	okRes := c.adviceCall("toolu_adv_ok")
 	if okRes.IsError || okRes.Content[0]["text"] != "Check the tests first." {
 		t.Fatalf("prompt advisor call failed: %+v", okRes)
@@ -345,7 +345,7 @@ func TestClaudeTUIAdvisorTimeoutUsesSideDeadline(t *testing.T) {
 	t.Cleanup(func() { bridgeAdvisorTimeout, bridgeAdvisorWaitMost = oldTry, oldWhole })
 	hang.Store(true)
 	logs := catchLog(t)
-	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv_hang","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv_hang","name":"mcp__tools__advisor","input":{}}`, "tool_use", 2))
 	slowRes := c.adviceCall("toolu_adv_hang")
 	c.write(tuiRow("msg_end", `{"type":"text","text":"Done."}`, "end_turn", 2), tuiDone)
 	_, _, _, _, raw := c.reply(first)

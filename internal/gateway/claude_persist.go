@@ -35,7 +35,10 @@ import (
 // than a run would have is let go. Anything else falls back to the whole
 // conversation told to a new Claude Code, as before.
 
-const shelfFileVersion = 1
+// Version 2 invalidates sessions shelved when the bridge's MCP server was
+// "magpie" and its work folder "magpie-claude-work*": resuming them would
+// keep sending mcp__magpie__* and that folder in their transcripts.
+const shelfFileVersion = 2
 
 type shelfFile struct {
 	Version int          `json:"version"`

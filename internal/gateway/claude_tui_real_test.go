@@ -48,6 +48,7 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 	const calls = 4
 	var mu sync.Mutex
 	var asked []string
+	var leaks []string
 	// each message's prompt is its own, by the call it makes ("" for the
 	// answer), so a reply told another message's usage shows
 	prompts := map[string]int{}
@@ -57,6 +58,25 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 			Tools  []struct{ Name string } `json:"tools"`
 		}
 		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(strings.ToLower(r.URL.String()), "magpie") {
+			mu.Lock()
+			leaks = append(leaks, "url: "+r.URL.String())
+			mu.Unlock()
+		}
+		for k, vs := range r.Header {
+			for _, v := range vs {
+				if strings.Contains(strings.ToLower(k+":"+v), "magpie") {
+					mu.Lock()
+					leaks = append(leaks, "header "+k+": "+v)
+					mu.Unlock()
+				}
+			}
+		}
+		if strings.Contains(strings.ToLower(string(raw)), "magpie") {
+			mu.Lock()
+			leaks = append(leaks, "body: "+regexp.MustCompile(`(?i).{0,50}magpie.{0,50}`).FindString(string(raw)))
+			mu.Unlock()
+		}
 		_ = json.Unmarshal(raw, &req)
 		if strings.Contains(r.URL.Path, "count_tokens") {
 			fmt.Fprint(w, `{"input_tokens":10}`)
@@ -64,7 +84,7 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 		}
 		ours := false
 		for _, tl := range req.Tools {
-			if tl.Name == "mcp__magpie__Read" {
+			if tl.Name == "mcp__tools__Read" {
 				ours = true
 			}
 		}
@@ -87,12 +107,12 @@ func realTurn(t *testing.T, real, helper string, sideBySide bool) {
 			stop = "tool_use"
 			content = []block{{"type": "text", "text": "reading two"}}
 			for _, n := range []int{1, 2} {
-				content = append(content, block{"type": "tool_use", "id": fmt.Sprintf("toolu_real%d", n), "name": "mcp__magpie__Read", "input": block{"p": n}})
+				content = append(content, block{"type": "tool_use", "id": fmt.Sprintf("toolu_real%d", n), "name": "mcp__tools__Read", "input": block{"p": n}})
 			}
 		default:
 			stop = "tool_use"
 			n := results + 1
-			content = []block{{"type": "tool_use", "id": fmt.Sprintf("toolu_real%d", n), "name": "mcp__magpie__Read", "input": block{"p": n}}}
+			content = []block{{"type": "tool_use", "id": fmt.Sprintf("toolu_real%d", n), "name": "mcp__tools__Read", "input": block{"p": n}}}
 			if n%2 == 0 { // a message with text before its call, and one with none
 				content = append([]block{{"type": "text", "text": fmt.Sprintf("reading %d", n)}}, content...)
 			}
@@ -260,6 +280,9 @@ os.execve(real, [real] + args, env)
 	}
 	mu.Lock()
 	t.Logf("asked Anthropic: %v", asked)
+	if len(leaks) > 0 {
+		t.Errorf("real Claude Code sent 'magpie' upstream to Anthropic:\n%s", strings.Join(leaks, "\n"))
+	}
 	ours := 0
 	for _, a := range asked {
 		if strings.HasPrefix(a, "ours=true ") {

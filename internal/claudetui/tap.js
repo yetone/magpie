@@ -1,42 +1,21 @@
-// magpie's tap on Claude Code's stream (internal/claudetui/tap.go). Claude
-// Code, a Bun program, loads this before itself (BUN_OPTIONS --preload).
-// Its requests to Anthropic go through Bun.FetchSession: this makes that
-// a FetchSession whose fetch is the real one's, the request, connection
-// and TLS untouched, and copies the reply of each of the main turn's
-// requests (x-claude-code-request-class: main), as it streams, to the
-// file MAGPIE_CLAUDE_TAP names: a JSON line an event, and the reply's
-// anthropic-ratelimit-unified-* headers as it opens. Claude Code reads
-// its own copy of the stream as before.
-//
-// MAGPIE_CLAUDE_GUARD names a file of the bridge's holding the
-// CLAUDE_CODE_EXTRA_BODY a turn of the client's gave (its safeguards).
-// Claude Code reads that variable as it builds each request, but only
-// from its own environment, which nothing outside can change once it
-// runs: each request to /v1/messages is given the file's safeguards, as
-// Claude Code would have put them there had the variable said so, and
-// the variable is set to it for the requests after. The file says it was
-// seen (<file>.live) at the first request it could be put in.
-//
-// The file's effort, beside the extra body, is the level the run was told
-// since it started (#5584): each main request asks it in
-// output_config.effort, in place of the --effort Claude Code started
-// with. The interactive mode takes another level only from a person
-// typing /effort, which saves it as the user's default for new sessions;
-// a --settings file is read once, as Claude Code starts.
+// Stream tap loaded before Claude Code via BUN_OPTIONS --preload.
+// Wraps Bun.FetchSession to copy each main turn's SSE stream to CLAUDE_TUI_TAP
+// and apply per-turn safeguards/effort from CLAUDE_TUI_GUARD without touching
+// the transport or TLS stack.
 (() => {
-  const file = process.env.MAGPIE_CLAUDE_TAP;
-  const guard = process.env.MAGPIE_CLAUDE_GUARD;
-  delete process.env.MAGPIE_CLAUDE_GUARD;
+  const file = process.env.CLAUDE_TUI_TAP;
+  const guard = process.env.CLAUDE_TUI_GUARD;
+  delete process.env.CLAUDE_TUI_GUARD;
   if (!file) return;
   // none of it is handed on to what Claude Code runs, nor says it is here
-  delete process.env.MAGPIE_CLAUDE_TAP;
-  const ours = /(^|\s)--preload(=|\s+)\S*magpie-claude-tap-\S*/;
+  delete process.env.CLAUDE_TUI_TAP;
+  const ours = /(^|\s)--preload(=|\s+)\S*claude-tap-\S*/;
   const opts = (process.env.BUN_OPTIONS || "").replace(ours, "").trim();
   if (opts) process.env.BUN_OPTIONS = opts;
   else delete process.env.BUN_OPTIONS;
   const argv = process.execArgv;
   for (let i = argv.length - 1; i >= 0; i--) {
-    if (!/magpie-claude-tap-/.test(argv[i])) continue;
+    if (!/claude-tap-/.test(argv[i])) continue;
     if (argv[i].startsWith("--preload=")) argv.splice(i, 1);
     else if (argv[i - 1] === "--preload") argv.splice(--i, 2);
   }

@@ -116,8 +116,8 @@ func probePreload(path string) (loads, known bool) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return false, false
 	}
-	word := "magpie-preload-" + hex.EncodeToString(nonce[:])
-	dir, err := os.MkdirTemp("", "magpie-claude-preload-")
+	word := "claude-preload-" + hex.EncodeToString(nonce[:])
+	dir, err := os.MkdirTemp("", "claude-preload-")
 	if err != nil {
 		return false, false
 	}

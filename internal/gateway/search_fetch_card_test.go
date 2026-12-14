@@ -32,7 +32,7 @@ cb=$(cat "$(printf '%s\n' "$@" | grep -o '"claude-mcp-helper","[^"]*"' | head -1
 touch "$TEST_STARTS_DIR/$$"
 fetch() {
   echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
-  echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__magpie__web_fetch"}}}'
+  echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__tools__web_fetch"}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"'"$1"'\"}"}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
   res=$(curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"'"$1"'"'"$2"'}}' "$cb")
@@ -192,7 +192,7 @@ func TestClaudeSearchFetchShowsAnthropicClientTheCard(t *testing.T) {
 	if n := utf8.RuneCountInString(c.Content.Source.Data); n > fetchCardChars+1 {
 		t.Errorf("the card carries %d characters of the page, more than %d", n, fetchCardChars+1)
 	}
-	if strings.Contains(whole, "PAGE_TAIL_MARKER") || strings.Contains(whole, `"tool_use"`) || strings.Contains(whole, "mcp__magpie") {
+	if strings.Contains(whole, "PAGE_TAIL_MARKER") || strings.Contains(whole, `"tool_use"`) || strings.Contains(whole, "mcp__tools") || strings.Contains(whole, "mcp__magpie") {
 		t.Fatalf("the client was given the page whole, or magpie's own call: %s", whole)
 	}
 

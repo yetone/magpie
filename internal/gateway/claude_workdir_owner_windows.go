@@ -13,4 +13,4 @@ func othersCanWrite(os.FileInfo) bool { return false }
 
 // claudeWorkName is the work folder's name in the temp folder, the user's
 // own on Windows.
-func claudeWorkName() string { return "magpie-claude-work" }
+func claudeWorkName() string { return "claude-work" }

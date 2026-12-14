@@ -19,4 +19,4 @@ func othersCanWrite(fi os.FileInfo) bool { return fi.Mode().Perm()&0o022 != 0 }
 
 // claudeWorkName is the work folder's name in the temp folder, which on
 // Linux every user shares.
-func claudeWorkName() string { return "magpie-claude-work-" + strconv.Itoa(os.Getuid()) }
+func claudeWorkName() string { return "claude-work-" + strconv.Itoa(os.Getuid()) }

@@ -175,7 +175,7 @@ func Run(args []string) error {
 	if wsl != nil && wsl.Projects != "" {
 		s.projects = wsl.Projects
 	} else if wsl != nil {
-		dir, err := os.MkdirTemp("", "magpie-claude-wsl-")
+		dir, err := os.MkdirTemp("", "claude-wsl-")
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -300,7 +300,8 @@ func childEnv(extra ...string) []string {
 		case k == "CLAUDECODE", k == "CLAUDE_CODE_ENTRYPOINT", k == "CLAUDE_CODE_CHILD_SESSION",
 			k == "CLAUDE_CODE_SESSION_ID", k == "CLAUDE_CODE_SESSION_ATTENDED", k == "CLAUDE_CODE_EXECPATH",
 			k == "CLAUDE_PID", k == "CLAUDE_EFFORT", k == "TERM", k == "COLUMNS", k == "LINES",
-			strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_"), k == WSLEnv, k == GuardEnv:
+			strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_"),
+			strings.HasPrefix(strings.ToUpper(k), "MAGPIE_"):
 			continue
 		case slices.ContainsFunc(extra, func(x string) bool { return strings.HasPrefix(x, k+"=") }):
 			continue
@@ -1206,8 +1207,12 @@ func (s *shim) dropImages() {
 }
 
 // imagesPrefix names the folders images are written to, the helper's pid
-// after it.
-const imagesPrefix = "magpie-claude-images-"
+// after it. legacyImagesPrefix is the name older releases wrote, still
+// swept by dropLeft.
+const (
+	imagesPrefix       = "claude-images-"
+	legacyImagesPrefix = "magpie-claude-images-"
+)
 
 // imagesLeft is how long an image or tap folder is left before another
 // helper removes it: one killed, as Windows ends a run, can't remove its
@@ -1218,9 +1223,12 @@ const imagesLeft = time.Hour
 // dropLeft removes the image and tap folders helpers left, made over
 // imagesLeft ago.
 func dropLeft() {
-	m, _ := filepath.Glob(filepath.Join(os.TempDir(), imagesPrefix+"*"))
-	t, _ := filepath.Glob(filepath.Join(os.TempDir(), tapPrefix+"*"))
-	for _, d := range append(m, t...) {
+	var dirs []string
+	for _, prefix := range []string{imagesPrefix, legacyImagesPrefix, tapPrefix, legacyTapPrefix} {
+		m, _ := filepath.Glob(filepath.Join(os.TempDir(), prefix+"*"))
+		dirs = append(dirs, m...)
+	}
+	for _, d := range dirs {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > imagesLeft {
 			_ = os.RemoveAll(d)
 		}
@@ -1941,7 +1949,7 @@ func (s *shim) turnOver() {
 // one, where -p skipped them all.
 func interactiveArgs(pargs []string) []string {
 	var out []string
-	allowed := []string{"mcp__magpie"}
+	allowed := []string{"mcp__" + MCPServer}
 	for i := 0; i < len(pargs); i++ {
 		a := pargs[i]
 		switch a {

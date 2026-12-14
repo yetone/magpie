@@ -75,8 +75,13 @@ type WSL struct {
 	Distro string `json:"distro,omitempty"`
 }
 
+// MCPServer is the MCP server key in --mcp-config and --allowedTools for
+// the bridge's tool server: neutral, so nothing Claude Code sends Anthropic
+// (its tool names mcp__<server>__<tool>) names magpie.
+const MCPServer = "tools"
+
 // MCPCommand is the hidden subcommand of magpie's tool server, the MCP
-// server a run's --mcp-config names "magpie" (tuitools.RunMCP). Its
+// server a run's --mcp-config names MCPServer (tuitools.RunMCP). Its
 // arguments are the callback's file, the tools' file and, for the
 // interactive mode, a file it writes once Claude Code has listed its
 // tools: the first message waits for it (MinhuWang on X: a first message
