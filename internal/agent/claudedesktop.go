@@ -438,6 +438,9 @@ func desktopCheck(p desktopPaths) string {
 		if prof != p.prof && desktopKeyTaken(open, want) {
 			return want, true // a key of magpie's other than Desktop's own
 		}
+		if desktopKeyShared(open, want) {
+			return want, true // on loopback still, until a sync writes want
+		}
 		return open, ok
 	}, "inferenceGatewayBaseUrl", gw, "inferenceGatewayApiKey", want)
 }
@@ -500,18 +503,30 @@ func desktopAppliedGateway(p desktopPaths) string {
 // desktopKeyApplied gives the profile desktopAppliedGateway finds the
 // key magpie gives Desktop, only where the one it holds is a key this
 // gateway won't take (another magpie's, from the computer it was exported
-// on): one it takes stays, and so does one Desktop sealed that magpie
-// can't open (desktopOpen). Its address and every other setting, its
+// on), or the shared token on Windows (desktopKeyShared), which magpie's
+// own profile is brought off too: one it takes stays, and so does one
+// Desktop sealed that magpie can't open (desktopOpen). Its address and every other setting, its
 // connectors among them, stay as they are.
 func desktopKeyApplied(p desktopPaths) error {
+	want := desktopKey(desktopGateway())
+	// magpie's own profile, written before Desktop was given the WSL
+	// key's form, gets it too
+	if v, _ := edit.GetJSON(p.prof, "inferenceGatewayApiKey"); v != "" {
+		if open, known := desktopOpen("inferenceGatewayApiKey", v); known && desktopKeyShared(open, want) {
+			if err := edit.SetJSON(p.prof, edit.KV{Path: "inferenceGatewayApiKey", Value: want}); err != nil {
+				return err
+			}
+		}
+	}
 	f := desktopAppliedGateway(p)
 	if f == "" {
 		return nil
 	}
-	want := desktopKey(desktopGateway())
 	v, _ := edit.GetJSON(f, "inferenceGatewayApiKey")
-	// a key Desktop sealed that magpie can't open is left as it is
-	if open, known := desktopOpen("inferenceGatewayApiKey", v); !known || desktopKeyTaken(open, want) {
+	// a key Desktop sealed that magpie can't open is left as it is, and
+	// one the gateway takes, but the shared token where Desktop is given
+	// the WSL key's form, which its WSL sessions need (desktopKey)
+	if open, known := desktopOpen("inferenceGatewayApiKey", v); !known || desktopKeyTaken(open, want) && !desktopKeyShared(open, want) {
 		return nil
 	}
 	kvs := []edit.KV{{Path: "inferenceGatewayApiKey", Value: want}}

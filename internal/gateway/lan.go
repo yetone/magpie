@@ -728,6 +728,10 @@ func lanGuard(next http.Handler) http.Handler {
 		r = takeAgentPath(r)
 		if fromWSL(r) {
 			r = asFromLoopback(r)
+		} else if local(r) {
+			// and the WSL key from this computer itself is its token
+			// too: Claude Desktop sends one here and from WSL alike
+			r = wslKeyOnLoopback(r)
 		}
 		// the allow list comes before the key: one that leaked is of no
 		// use from an address left out of it
@@ -750,6 +754,11 @@ func lanGuard(next http.Handler) http.Handler {
 				seen := forwardSeen(r)
 				log.Printf("refused %s %s through a proxy or tunnel (%s): magpie isn't shared", r.Method, r.URL.Path, seen)
 				http.Error(w, "this request came through a proxy or tunnel (it carries "+seen+"), so magpie answers it as one from another machine. An app whose servers make its model calls, with its client on this computer passing them on, arrives the same way (Trae CN does this for a custom model). It is answered only while Settings → Network and sharing → Share on local network is on, or Advanced → Answer tunnels on this computer is, with an enabled gateway key (Gateway → Gateway keys) sent as Authorization: Bearer <key> or x-api-key", http.StatusForbidden)
+				return
+			}
+			if onWSLNet(r) {
+				log.Printf("refused %s %s from WSL (%s) without magpie's WSL key", r.Method, r.URL.Path, r.RemoteAddr)
+				http.Error(w, wslRefused, http.StatusForbidden)
 				return
 			}
 			http.Error(w, "magpie isn't shared on the local network", http.StatusForbidden)

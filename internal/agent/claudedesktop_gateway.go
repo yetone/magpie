@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/desktopdir"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -60,8 +61,37 @@ func desktopGateway() string {
 	return gateway.URL()
 }
 
-// desktopKey is the key Desktop's profile gets at gw.
-func desktopKey(gw string) string { return agentKeyAt("claude-desktop", gw) }
+// desktopKey is the key Desktop's profile gets at gw. On Windows, where
+// it would be the shared TokenFor("claude-desktop"), it is magpie's WSL
+// key with the agent's id after it, which the gateway takes from loopback
+// and from WSL alike as that token: a Code tab session with WSL as its
+// host runs in the distro with the profile's address and key (WSL
+// sessions skip the provider_loopback refusal SSH ones meet, read in
+// 2.7032 and in the reporter's 19.9903.1; its env
+// is Desktop's, which the user's can't override), so under NAT it
+// reaches Windows' address on the WSL network through the relay there,
+// where the gateway takes no key every computer knows: a Docker
+// container on that network could send it too (CyberCaius on Discord:
+// every turn 403 "magpie isn't shared on the local network").
+func desktopKey(gw string) string {
+	k := agentKeyAt("claude-desktop", gw)
+	if desktopdir.OS == "windows" && k == gateway.TokenFor("claude-desktop") {
+		if wk := gateway.WSLKey(); wk != "" {
+			return wk + "-claude-desktop"
+		}
+	}
+	return k
+}
+
+// desktopKeyShared says v, the key a Desktop profile holds, is the shared
+// token where want, magpie's key for it, is the WSL key's form of the
+// same (desktopKey): the gateway takes it on loopback, not from WSL, so
+// it is written over (desktopKeyApplied) and meanwhile not called changed.
+func desktopKeyShared(v, want string) bool {
+	wk := gateway.WSLKeyMade()
+	id, ok := strings.CutPrefix(want, wk+"-")
+	return wk != "" && ok && id != "" && v == gateway.TokenFor(id)
+}
 
 // desktopSeedSSH puts Desktop's sshHostAllowlist in the profile, seeded once with every
 // host where the profile is pointed beyond loopback and has none: 3p mode

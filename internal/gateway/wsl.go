@@ -150,6 +150,15 @@ var ownIP = func(ip net.IP) bool {
 	return ok && slices.Contains(ownAddrs(), a.Unmap())
 }
 
+// wslRefused is lanGuard's answer to a request from a WSL network without
+// the WSL key, while magpie isn't shared: a bare "isn't shared on the
+// local network" told a user who shares nothing, with Claude Desktop's
+// Code tab running in WSL, neither why nor what to do (CyberCaius on
+// Discord).
+const wslRefused = "this request came from WSL's network without magpie's WSL key, so magpie answers it as one from another machine, and magpie isn't shared on the local network. " +
+	"An agent in WSL that magpie connects (the Agents page, the agent under the distro's name) sends the key. So does Claude Desktop's Code tab with WSL as its host, once Desktop is restarted: magpie writes the key into Desktop's gateway profile. " +
+	"Anything else there, a Docker container on WSL's network included, is answered only while Settings → Network and sharing → Share on local network is on, with an enabled gateway key (Gateway → Gateway keys)"
+
 // wslKeyPrefix starts the WSL key. Neither sk-magpie- (a named gateway
 // key's, looked up among the keys) nor magpie- (the token with an agent's
 // id after it, agentOf).
@@ -247,18 +256,7 @@ func wslToken(v, k string) string {
 // fromWSL: r came to an address Windows has on a WSL network, from that
 // network, with the WSL key.
 func fromWSL(r *http.Request) bool {
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(peer)
-	la, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	tcp, ok := la.(*net.TCPAddr)
-	if ip == nil || ip.IsLoopback() || !ok || tcp.IP.IsLoopback() || tcp.IP.IsUnspecified() {
-		return false
-	}
-	if !slices.ContainsFunc(WSLNets(), func(n *net.IPNet) bool { return n.IP.Equal(tcp.IP) && n.Contains(ip) }) &&
-		!(slices.ContainsFunc(wslViaAll(), tcp.IP.Equal) && viaPeer(&net.TCPAddr{IP: ip}, tcp)) {
+	if !onWSLNet(r) {
 		return false
 	}
 	k := wslKeyHeld()
@@ -306,27 +304,71 @@ func takeWSLPathKey(r *http.Request) *http.Request {
 // WSL key put back as the gateway's token, so it is judged, counted and
 // routed as an agent on this machine's is.
 func asFromLoopback(r *http.Request) *http.Request {
-	k := wslKeyHeld()
 	r2 := r.Clone(r.Context())
 	_, port, _ := net.SplitHostPort(r.RemoteAddr)
 	r2.RemoteAddr = net.JoinHostPort("127.0.0.1", port)
-	if a := strings.TrimSpace(r2.Header.Get("Authorization")); len(a) >= 7 && strings.EqualFold(a[:7], "Bearer ") {
+	wslKeysAsTokens(r2)
+	return r2
+}
+
+// onWSLNet: r came to an address Windows has on a WSL network, from that
+// network (a distro's agent, or a Docker Desktop container beside it),
+// whatever key it carries.
+func onWSLNet(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(peer)
+	la, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	tcp, ok := la.(*net.TCPAddr)
+	if ip == nil || ip.IsLoopback() || !ok || tcp.IP.IsLoopback() || tcp.IP.IsUnspecified() {
+		return false
+	}
+	return slices.ContainsFunc(WSLNets(), func(n *net.IPNet) bool { return n.IP.Equal(tcp.IP) && n.Contains(ip) }) ||
+		slices.ContainsFunc(wslViaAll(), tcp.IP.Equal) && viaPeer(&net.TCPAddr{IP: ip}, tcp)
+}
+
+// wslKeyOnLoopback is r, a request from loopback, with the WSL key it
+// carries put back as the gateway's token, as asFromLoopback does: an
+// agent on this computer may be given a key of the WSL key's form, since
+// the same key also goes with it into a distro. Claude Desktop's profile
+// holds one (agent.desktopKey): a Code tab session with WSL as its host
+// runs in the distro with the profile's address and key (2.7032's WSL
+// sessions skip the provider_loopback refusal that SSH ones meet), while
+// Desktop's own chats send the key here. Counted as the agent it names,
+// as WSLKey()+"-<agent>" is from WSL. A request with no key of that form
+// is r itself, and costs no read of the key.
+func wslKeyOnLoopback(r *http.Request) *http.Request {
+	if !slices.ContainsFunc(callerKeys(r), func(v string) bool { return strings.HasPrefix(v, wslKeyPrefix) }) {
+		return r
+	}
+	r2 := r.Clone(r.Context())
+	wslKeysAsTokens(r2)
+	return r2
+}
+
+// wslKeysAsTokens puts the token each WSL key r carries stands for
+// (wslToken) in its place, in every place a key is read. r is a clone of
+// the caller's own.
+func wslKeysAsTokens(r *http.Request) {
+	k := wslKeyHeld()
+	if a := strings.TrimSpace(r.Header.Get("Authorization")); len(a) >= 7 && strings.EqualFold(a[:7], "Bearer ") {
 		if t := wslToken(a[7:], k); t != "" {
-			r2.Header.Set("Authorization", "Bearer "+t)
+			r.Header.Set("Authorization", "Bearer "+t)
 		}
 	}
 	for _, h := range []string{"x-api-key", "x-goog-api-key"} {
-		if t := wslToken(r2.Header.Get(h), k); t != "" {
-			r2.Header.Set(h, t)
+		if t := wslToken(r.Header.Get(h), k); t != "" {
+			r.Header.Set(h, t)
 		}
 	}
-	if q := r2.URL.Query(); q.Has("key") {
+	if q := r.URL.Query(); q.Has("key") {
 		if t := wslToken(q.Get("key"), k); t != "" {
 			q.Set("key", t)
-			r2.URL.RawQuery = q.Encode()
+			r.URL.RawQuery = q.Encode()
 		}
 	}
-	return r2
 }
 
 // wslWatch is how often the gateway looks for WSL networks come or gone:
