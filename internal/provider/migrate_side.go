@@ -210,7 +210,7 @@ func init() {
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
 		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.78", // 0.2.78: an image a tool returns stays on that tool's result, so Read's or a parallel batch's images no longer start a new Run (plugins#2200); the reasons for earlier mins are in this line's git history
+		min:    "0.2.84", // 0.2.84: Free plan "Model unavailable on Free" answers 403 instead of 429 quota (plugins#2507, plugins#2509); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {
