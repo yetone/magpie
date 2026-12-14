@@ -13618,10 +13618,14 @@ function renderAccounts(a, p) {
   const list = el("div", "accts");
   const ls = loginsInOrder(a, p);
   if (p) list.dataset.provider = p.id, list.classList.toggle("weighted", (draft?.routing ?? (p.routing || "")) === "weight");
+  // none read of Antigravity's (provider.UsageWithheld)
+  const quota = a.noUsage ? null : loginUsageOf(a.agent);
+  const quotaGone = (l) => SIGN_IN_GONE.test(quota?.[l.user]?.error || "");
   // a Claude account refused or with no sign-in waits to sign in again
-  const unusable = (l) => a.agent === "claude" && !!l.lapsed;
-  // refused by its vendor (#1363, #1793): Sign in again and Remove
-  const signedOut = (l) => !unusable(l) && (sub?.plugin ? !!l.lapsed || SIGN_IN_GONE.test(quota?.[l.user]?.error || "") : (a.agent === "copilot" && !!l.lapsed) || SIGN_IN_GONE.test(l.lapsed || ""));
+  const unusable = (l) => a.agent === "claude" && (!!l.lapsed || quotaGone(l));
+  // refused by its vendor (#1363, #1793; LhLvc on X): Sign in again and Remove,
+  // also when only the allowance read has noticed the sign-in expired
+  const signedOut = (l) => !unusable(l) && (quotaGone(l) || (sub?.plugin || a.agent === "copilot" ? !!l.lapsed : SIGN_IN_GONE.test(l.lapsed || "")));
   // GHE.com's Copilot is login@host, signed in again there
   const againSite = (l) => !sub?.plugin && a.agent === "copilot" && String(l.user).includes("@") ? String(l.user).split("@").pop() : undefined;
   const several = ls.filter((l) => !unusable(l) && ((l.active && !l.paused) || l.on)).length > 1;
@@ -13639,8 +13643,6 @@ function renderAccounts(a, p) {
   };
   // pausable while another is on (#263)
   const pausable = (a.agent === "claude" || a.agent === "codex") && ls.some((l) => !unusable(l) && !l.active && l.on);
-  // none read of Antigravity's (provider.UsageWithheld)
-  const quota = a.noUsage ? null : loginUsageOf(a.agent);
   // Select, its several ticked accounts removed at once, and its head (accountsbox.js)
   if (p && window.drawLoginPicks?.(list, p, ls, (l) => unusable(l) || signedOut(l), isOn)) return list;
   if (p && editing === p.id) window.loginPickStart?.(list, p, ls);
@@ -13746,7 +13748,7 @@ function renderAccounts(a, p) {
       line.append(again);
       // the one Claude Code is signed in to goes as rmInUse says
       line.append(l.active ? rmInUse() : forgetOf());
-    } else if (l.accessOnly && l.lapsed) {
+    } else if (l.accessOnly && (l.lapsed || quotaGone(l))) {
       row.classList.add("signed-out");
       line.append(el("span", "using", t("Access expired")));
       const again = el("button", "text", t("Import again"));
