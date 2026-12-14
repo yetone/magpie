@@ -15244,7 +15244,12 @@ function keyFoldRows(p, fold) {
     const on = all.filter((k) => k.on).length, dead = all.filter(keyDead).length;
     more.append(ic, el("span", "n", t("All {n} keys", { n: all.length })),
       el("span", "plan", [t("{n} in use", { n: on }), dead ? t("{n} failing", { n: dead }) : ""].filter(Boolean).join(" · ")));
-    more.onclick = () => { keysOpen[p.id] = { q: "" }; renderProviders(); focusKeyFilter(p.id); };
+    more.onclick = () => {
+      keysOpen[p.id] = { q: "" };
+      if (modalHold.at === more) modalHold.at = null;
+      renderProviders();
+      focusKeyFilter(p.id);
+    };
     return { before: [], after: [more] };
   }
   const after = [];
