@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // each model auto picked, by the name the Models list gives it
         assert.deepEqual(await names(), ["auto → GLM 5.3", "auto → " + DS]);
-        assert.equal((await card.locator("tbody tr").first().locator("td").nth(3).textContent()).trim(), "2");
+        assert.equal((await card.locator("tbody tr").first().locator("td").nth(4).textContent()).trim(), "2");
 
         // at the provider too; Check… checks auto, named as auto
         await card.locator(".led-spd-by .opt").nth(1).click();

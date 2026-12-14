@@ -1849,6 +1849,16 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-spd-by .opt { height: 20px; padding: 0 9px; font-size: 11px; }
 .led-spd .led-spd-prov { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; font-size: 11px; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--muted); }
 .led-spd.by-prov tbody td { vertical-align: top; }
+/* at a phone's width the five columns of figures leave the name room:
+   the heads go onto two lines, each a few letters wide at the least, and
+   the columns sit closer (ja's heads ran past the card by 60px once the
+   whole request's time had its column) */
+#ledSpeed { container-type: inline-size; }
+@container (max-width: 480px) {
+  #ledSpeed .led-spd :is(th, td) { padding-left: 8px; }
+  #ledSpeed .led-spd thead th { white-space: normal; vertical-align: bottom; line-break: strict; }
+  #ledSpeed .led-spd-h { min-width: 3em; }
+}
 .led-spd.by-prov td.nm { min-width: 112px; }
 .led-spd th.act, .led-spd td.act { width: 1px; padding-left: 8px; }
 .led-spd td.off { color: var(--amber); }

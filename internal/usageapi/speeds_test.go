@@ -11,7 +11,8 @@ import (
 )
 
 // TestLedgerSendsTheModelSpeedRanking: the Requests tab's ranking reads each
-// model's median speed and first token off the ledger page, with the least
+// model's median speed, first token and whole request's time (Jiabubu on
+// Discord) off the ledger page, with the least
 // tokens a request wrote to count; an empty ledger sends a list, not null.
 func TestLedgerSendsTheModelSpeedRanking(t *testing.T) {
 	h := t.TempDir()
@@ -33,8 +34,12 @@ func TestLedgerSendsTheModelSpeedRanking(t *testing.T) {
 	}
 	s := l.Speeds[0]
 	// 500 tokens in the 10 s after the first token: 50 tok/s, within a bin
-	if s.Requests != 3 || s.Speed < 49 || s.Speed > 51 || s.TTFT < 1950 || s.TTFT > 2050 || s.Name == "" {
+	if s.Requests != 3 || s.Speed < 49 || s.Speed > 51 || s.TTFT < 1950 || s.TTFT > 2050 || s.Took < 11800 || s.Took > 12200 || s.Name == "" {
 		t.Fatalf("%+v", s)
+	}
+	// each speed's own ms, not a row's
+	if b, _ := json.Marshal(l.Speeds); !strings.Contains(string(b), `"ms":1`) {
+		t.Fatalf("the ranking lacks its duration: %s", b)
 	}
 	b, _ := json.Marshal(l)
 	for _, k := range []string{`"speeds":[{`, `"tps":`, `"ttft_ms":`, `"requests":3`, `"speed_min":100`} {

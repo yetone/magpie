@@ -36,6 +36,11 @@ type ModelSpeed struct {
 	SpeedN int     `json:"tps_n,omitempty"`
 	// TTFT is the median ms to the first token, over Requests
 	TTFT int64 `json:"ttft_ms,omitempty"`
+	// Took is the median ms each request took in all (Row.Millis), its
+	// first token's wait and the writing after it, over Requests
+	// (Jiabubu on Discord: what a request costs in time, beside its
+	// first token)
+	Took int64 `json:"ms,omitempty"`
 }
 
 // speedHist counts values by the 2% bin they fall in, so a chunk of
@@ -201,6 +206,7 @@ type modelHist struct {
 	Requests int       `json:"n"`
 	Speed    speedHist `json:"s,omitempty"`
 	TTFT     speedHist `json:"t,omitempty"`
+	Took     speedHist `json:"d,omitempty"`
 	Tries    int       `json:"r,omitempty"`
 	Failed   int       `json:"f,omitempty"`
 	Swapped  int       `json:"w,omitempty"`
@@ -263,6 +269,9 @@ func (s speedRank) add(r *Row) {
 	}
 	m.Requests++
 	m.TTFT.inc(histBin(float64(r.TTFT)), 1)
+	if r.Millis > 0 {
+		m.Took.inc(histBin(float64(r.Millis)), 1)
+	}
 	if n, w := r.Decode(); w > 0 && n >= MinRankTokens {
 		m.Speed.inc(histBin(float64(n)*1000/float64(w)), 1)
 	}
@@ -278,6 +287,7 @@ func (s speedRank) merge(o speedRank) {
 		m.Swapped += x.Swapped
 		m.Speed = m.Speed.plus(x.Speed)
 		m.TTFT = m.TTFT.plus(x.TTFT)
+		m.Took = m.Took.plus(x.Took)
 	}
 }
 
@@ -313,7 +323,7 @@ func (h speedHist) plus(o speedHist) speedHist {
 // keeps them for as long as the chunk is read.
 func (s speedRank) clip() {
 	for _, m := range s {
-		m.Speed, m.TTFT = slices.Clip(m.Speed), slices.Clip(m.TTFT)
+		m.Speed, m.TTFT, m.Took = slices.Clip(m.Speed), slices.Clip(m.TTFT), slices.Clip(m.Took)
 	}
 }
 
@@ -326,7 +336,7 @@ func (m *modelHist) speedOf(model string) ModelSpeed {
 	}
 	return ModelSpeed{
 		Model: model, Asked: asked, Requests: m.Requests, SpeedN: m.Speed.total(),
-		TTFT: int64(m.TTFT.median() + 0.5), Speed: m.Speed.median(),
+		TTFT: int64(m.TTFT.median() + 0.5), Took: int64(m.Took.median() + 0.5), Speed: m.Speed.median(),
 	}
 }
 
