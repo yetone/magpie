@@ -38,6 +38,10 @@ type planQuotaSource struct {
 	sure bool
 }
 
+func miniMaxChinaWalletKey(host, key string) bool {
+	return (host == "api.minimaxi.com" || host == "api.minimax.cn") && strings.HasPrefix(key, "sk-api-")
+}
+
 func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 	for _, base := range []string{p.Chat, p.Anthropic, p.Responses} {
 		coding := strings.Contains(base, "/api/coding/")
@@ -62,6 +66,9 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 			// a pay-as-you-go key has none, and no card
 			return planQuotaSource{"https://api.commandcode.ai/alpha/billing/credits", true, readCommandCodePlan, false}, true
 		case "api.minimaxi.com", "api.minimax.cn", "api.minimax.io":
+			if miniMaxChinaWalletKey(hostOf(base), p.Key) {
+				continue
+			}
 			// a Coding Plan key (sk-cp-…) is told its windows; a
 			// pay-as-you-go key isn't, and gets no card (#387).
 			// api.minimax.cn is MiniMax China's host since mmx-cli
@@ -1093,6 +1100,7 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 			// each key told at its own plan's source: a GLM Coding Plan
 			// key beside a pay-as-you-go one (KeyAccount.Plan)
 			q := p.atKeyPlan(k.Plan)
+			q.Key = k.Key
 			src, ok := planQuotaSourceOf(q)
 			if !ok {
 				continue

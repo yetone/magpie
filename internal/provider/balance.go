@@ -68,6 +68,10 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 	hosts := []string{hostOf(p.Chat), hostOf(p.Responses), hostOf(p.Anthropic)}
 	for _, h := range hosts {
 		switch h {
+		case "api.minimaxi.com", "api.minimax.cn":
+			if miniMaxChinaWalletKey(h, p.Key) {
+				return balanceSource{"https://api.minimax.cn/account/query_balance", readMiniMaxBalance, "", nil, nil, nil}, true
+			}
 		case "api.deepseek.com":
 			return balanceSource{"https://api.deepseek.com/user/balance", readDeepSeek, "", nil, readDeepSeekSplit, nil}, true
 		case "api.moonshot.cn":
@@ -606,6 +610,30 @@ func readDeepSeekSplit(b []byte) []BalancePart {
 		out = append(out, BalancePart{Label: SplitGranted, Text: money(sign, a.granted)}, BalancePart{Label: SplitTopUp, Text: money(sign, a.topped)})
 	}
 	return out
+}
+
+func readMiniMaxBalance(b []byte) (string, error) {
+	var r struct {
+		Base struct {
+			Code *int   `json:"status_code"`
+			Msg  string `json:"status_msg"`
+		} `json:"base_resp"`
+		Available any `json:"available_amount"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", err
+	}
+	if r.Base.Code == nil {
+		return "", errors.New("no MiniMax balance status in the reply")
+	}
+	if *r.Base.Code != 0 {
+		return "", fmt.Errorf("MiniMax balance status %d: %s", *r.Base.Code, r.Base.Msg)
+	}
+	v, ok := number(r.Available)
+	if !ok {
+		return "", errors.New("no balance in the reply")
+	}
+	return money("¥", v), nil
 }
 
 // readMoonshot: {"code":0,"data":{"available_balance":49.58,…},"status":true}
@@ -2303,13 +2331,26 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		src, ok := balanceSourceOf(p)
 		zen := !ok && openCodeZen(p)
 		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) && !hasQuotaGroups(p) {
-			// a key with a balance the user typed: what is left of it
+			// A key with a balance the user typed has a card of its own.
 			if p.TakesOwnBalance() {
 				for _, k := range ownBalanceKeys(p) {
 					jobs = append(jobs, job{k.p, k.user, true, false})
 				}
+				continue
 			}
-			continue
+			// A secondary key may have a balance source even when the first
+			// key is on a plan, as with MiniMax China.
+			ok = slices.ContainsFunc(p.Keys, func(k KeyAccount) bool {
+				if k.Off || k.Key == "" || k.Key == p.Key {
+					return false
+				}
+				q := p.atKeyPlan(k.Plan)
+				q.Key = k.Key
+				return hasBalanceSource(q)
+			})
+			if !ok {
+				continue
+			}
 		}
 		if !zen && hasKeyBalanceAuth(p) {
 			// keys of more than one account, each asked with its own

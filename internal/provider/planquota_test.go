@@ -390,9 +390,6 @@ func TestPlanQuotas(t *testing.T) {
 		case "api.minimaxi.com/v1/token_plan/remains Bearer sk-cp-k":
 			w.Write([]byte(`{"model_remains":[{"model_name":"general","current_interval_remaining_percent":75,"current_interval_status":1,
 				"current_weekly_remaining_percent":96,"current_weekly_status":1}],"base_resp":{"status_code":0,"status_msg":"success"}}`))
-		case "api.minimaxi.com/v1/token_plan/remains Bearer sk-api-k":
-			// a pay-as-you-go key: MiniMax answers 200 with the refusal
-			w.Write([]byte(`{"base_resp":{"status_code":2049,"status_msg":"invalid api key"}}`))
 		case "opencode.ai/zen/go/v1/usage Bearer go-k":
 			w.Write([]byte(`{"usage":{"rolling":{"percent":5,"resetsAt":"2026-09-25T20:00:00Z"}}}`))
 		default:
