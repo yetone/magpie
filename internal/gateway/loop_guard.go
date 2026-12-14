@@ -187,21 +187,31 @@ func hexDigit(c byte) int {
 
 // feed reads b, the next of the reply as the agent is sent it.
 func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
-	g.pending = append(g.pending, b...)
+	// the events are read where they are, b itself when nothing is left
+	// of the last write: what eventSays gives is read before feed returns
+	// and the runs keep copies, so only an event's part to come is copied
+	// (a copy of every write was an allocation an event of every reply)
+	p, own := b, len(g.pending) > 0
+	if own {
+		g.pending = append(g.pending, b...)
+		p = g.pending
+	}
 	for {
-		end := eventEnd(g.pending)
+		end := eventEnd(p)
 		if end < 0 {
 			break
 		}
-		ev := g.pending[:end]
+		ev := p[:end]
 		think, text, args, raw := eventSays(ev)
-		g.pending = g.pending[end:]
+		p = p[end:]
 		if args != "" && g.args.add(args, !raw) {
+			g.keep(p, own)
 			return loopTrip{blank: true, window: g.args.n}, true
 		}
 		if think != "" {
 			if t, ok := g.think.add(think); ok {
 				t.reasoning = true
+				g.keep(p, own)
 				return t, true
 			}
 		}
@@ -215,16 +225,29 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 		}
 		if text != "" {
 			if t, ok := g.text.add(text); ok {
+				g.keep(p, own)
 				return t, true
 			}
 		}
 	}
-	if len(g.pending) == 0 {
-		g.pending = nil
-	} else if len(g.pending) > pendingMost {
-		g.pending = nil
+	if len(p) > pendingMost {
+		p = nil
 	}
+	g.keep(p, own)
 	return loopTrip{}, false
+}
+
+// keep holds p, what is left unread, as pending: its own bytes when own
+// (p is the rest of pending), else a copy of the rest of the write.
+func (g *loopGuard) keep(p []byte, own bool) {
+	switch {
+	case len(p) == 0:
+		g.pending = nil
+	case own:
+		g.pending = p
+	default:
+		g.pending = append([]byte(nil), p...)
+	}
 }
 
 // sseStr is the string raw, a value of a valid event, holds; "" for any
