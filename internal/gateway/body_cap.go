@@ -124,8 +124,9 @@ func pageOverSize(status int, errBody []byte, sent int) bool {
 }
 
 // capSizes are the sizes a refusal names: "33554432 bytes", "32 MB",
-// "32MiB", "40.1 MB".
-var capSizes = lazyre.New(`(?i)(\d+(?:\.\d+)?)\s*(bytes|b|kb|kib|mb|mib|gb|gib)\b`)
+// "32MiB", "40.1 MB". A leading word boundary keeps hex tokens such as a
+// Cloudflare Ray ID ("9f8a1363148b") from reading as a byte count.
+var capSizes = lazyre.New(`(?i)\b(\d+(?:\.\d+)?)\s*(bytes|b|kb|kib|mb|mib|gb|gib)\b`)
 
 // statedCap is the cap a refusal names: the smallest size in its words
 // under what was sent (the body's own size is often named beside it). A
@@ -151,12 +152,13 @@ func statedCap(errBody []byte, sent int) int {
 	return least
 }
 
-// bodyCaps are the caps providers refused requests over, bytes by
-// provider id (or a model's images, image_cap.go), for as long as magpie
-// runs.
+// bodyCaps are the caps providers refused requests over, and the largest
+// request body each provider has already accepted, bytes by provider id (or a
+// model's images, image_cap.go), for as long as magpie runs.
 type bodyCaps struct {
-	mu sync.Mutex
-	m  map[string]int
+	mu       sync.Mutex
+	m        map[string]int
+	accepted map[string]int
 }
 
 func (c *bodyCaps) of(id string) int {
@@ -177,6 +179,38 @@ func (c *bodyCaps) learn(id string, n int) int {
 	}
 	c.m[id] = n
 	return n
+}
+
+// noteAccepted remembers the largest request body id has accepted (<400),
+// so a later transient 502/520 proxy page on a request of the same scale is
+// not mistaken for a fixed proxy byte cap.
+func (c *bodyCaps) noteAccepted(id string, n int) {
+	if id == "" || n <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accepted == nil {
+		c.accepted = map[string]int{}
+	}
+	if n > c.accepted[id] {
+		c.accepted[id] = n
+	}
+}
+
+func (c *bodyCaps) acceptedOf(id string) int {
+	if id == "" {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.accepted[id]
+}
+
+// acceptedPageSize reports whether sent is within (or within a 5% turn-to-turn
+// margin of) the largest request body already accepted by the provider.
+func acceptedPageSize(accepted, sent int) bool {
+	return accepted > 0 && sent <= accepted+accepted/20
 }
 
 // capRoom is what a request is fitted to under a cap: three quarters of
@@ -238,7 +272,18 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 		if page && sent < pageCapLeast {
 			return res, nil
 		}
-		n := statedCap(b, sent)
+		// A provider that has already accepted a request of this scale does
+		// not have a fixed proxy byte cap below it; a non-413 HTML error
+		// page (such as a Cloudflare 502/520 hiccup) stays the gateway error
+		// it was so callers can retry instead of misreading context overflow.
+		if page && res.StatusCode != http.StatusRequestEntityTooLarge && acceptedPageSize(s.bodyCaps.acceptedOf(p.ID), sent) {
+			return res, nil
+		}
+		stated := 0
+		if !page {
+			stated = statedCap(b, sent)
+		}
+		n := stated
 		if n == 0 {
 			n = capRoom(sent) // it said no number: less than was sent
 		}
@@ -266,7 +311,11 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 				return res, nil
 			}
 			res.Body.Close()
-			return overCap(res, b, p, len(body), statedCap(b, len(body)), images(to, body), page), nil
+			reported := 0
+			if !page {
+				reported = statedCap(b, len(body))
+			}
+			return overCap(res, b, p, len(body), reported, images(to, body), page), nil
 		}
 		log.Printf("%s refused a request of %s (HTTP %d: %s); asking again with the %d oldest images left out (%s)", p.Name, mb(sent), res.StatusCode, provider.APIError(b, ""), left, mb(len(fitted)))
 		res.Body.Close()
@@ -290,11 +339,19 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 		explicit := byteCapRefusal(res.StatusCode, b)
 		bedrock := !explicit && bedrockByteCapRefusal(p, res.StatusCode, b, len(cur))
 		page := !explicit && !bedrock
-		if explicit || bedrock && s.capSent(p, to, path, cur) >= bedrockByteCapCeiling || page && pageOverSize(res.StatusCode, b, len(cur)) && s.capSent(p, to, path, cur) >= pageCapLeast {
+		sent := s.capSent(p, to, path, cur)
+		if page && res.StatusCode != http.StatusRequestEntityTooLarge && acceptedPageSize(s.bodyCaps.acceptedOf(p.ID), sent) {
+			return res, nil
+		}
+		if explicit || bedrock && sent >= bedrockByteCapCeiling || page && pageOverSize(res.StatusCode, b, len(cur)) && sent >= pageCapLeast {
 			// refused as often as it was asked smaller: said as a 413, so
 			// Codex's compaction asks as text (summaryTooLarge)
 			res.Body.Close()
-			return overCap(res, b, p, len(body), statedCap(b, len(body)), images(to, body), page), nil
+			reported := 0
+			if !page {
+				reported = statedCap(b, len(body))
+			}
+			return overCap(res, b, p, len(body), reported, images(to, body), page), nil
 		}
 	}
 	return res, nil

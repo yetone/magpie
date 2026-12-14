@@ -8840,6 +8840,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// and a Copilot account's sealed reasoning, kept by its tool calls
 	heardCopilotOpaque(p, to, body, res)
 	noteSignIn(ctx, p.Account, req, res)
+	if res.StatusCode < 400 && !countsTokens(path) {
+		s.bodyCaps.noteAccepted(p.ID, len(body))
+	}
 	if whole {
 		// the stream it was asked as, built from the whole reply
 		res = streamedWhole(to, res)
