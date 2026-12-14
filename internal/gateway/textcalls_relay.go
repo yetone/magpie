@@ -65,6 +65,7 @@ type responsesTextCalls struct {
 	itemIdx  int    // its output_index
 	partIdx  int    // its content_index
 	top      int    // one past the highest output_index seen
+	sawDelta bool   // current text part received output_text.delta events
 	textDone []byte // its output_text.done, held
 	partDone []byte // its content_part.done, held
 	itemDone []byte // its output_item.done, held
@@ -242,9 +243,15 @@ func (t *responsesTextCalls) event(ev []byte) []byte {
 		if s := topGet(data, "item").Get("type").String(); strings.HasSuffix(s, "_call") {
 			t.native = true
 			calledName(&t.called, topGet(data, "item").Get("name").String())
+		} else if s == "message" {
+			t.sawDelta = false
 		}
 		return ev
+	case "response.content_part.added":
+		t.sawDelta = false
+		return ev
 	case "response.output_text.delta":
+		t.sawDelta = true
 		t.itemID = topGet(data, "item_id").String()
 		t.itemIdx = int(topGet(data, "output_index").Int())
 		t.partIdx = int(topGet(data, "content_index").Int())
@@ -274,6 +281,21 @@ func (t *responsesTextCalls) event(ev []byte) []byte {
 		return ev
 	case "response.output_text.done":
 		if !t.holding {
+			// an upstream that sends a message's text only in output_text.done
+			// without output_text.delta events (#9967)
+			if !t.sawDelta && t.pending == "" {
+				if txt := topGet(data, "text").String(); txt != "" {
+					if at, _ := textCallAt(txt); at >= 0 {
+						t.itemID = topGet(data, "item_id").String()
+						t.itemIdx = int(topGet(data, "output_index").Int())
+						t.partIdx = int(topGet(data, "content_index").Int())
+						t.holding = true
+						t.held = txt[at:]
+						t.textDone = append([]byte(nil), ev...)
+						return t.textDelta(txt[:at])
+					}
+				}
+			}
 			// a mark's beginning cut short at the part's end is just text
 			out := t.textDelta(t.pending)
 			t.pending = ""

@@ -12682,7 +12682,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		if names == nil {
 			return see, func() {}
 		}
-		t := &textCallSee{names: names, see: see}
+		t := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
 		return t.event, t.release
 	}
 	var col collector

@@ -326,6 +326,42 @@ func zenSee(f *zenReply, emit func(Event)) func(Event) {
 	return func(ev Event) { f.see(ev, emit) }
 }
 
+// textCallAliases maps the client's original tool names (renamed by
+// zenFreeTools, e.g. bash -> shell or a custom tool -> zenWireName) back
+// to the names offered in request.Tools, so a text-written call that uses
+// the client's name from the system prompt (#9967) is still parsed and
+// mapped through zenReply into a real tool call.
+func (f *zenReply) textCallAliases(names map[string]bool) map[string]string {
+	if f == nil || f.z == nil || len(f.z.back) == 0 {
+		return nil
+	}
+	var aliases map[string]string
+	add := func(alias, offered string) {
+		if alias == "" || names[alias] {
+			return
+		}
+		if aliases == nil {
+			aliases = map[string]string{}
+		}
+		if _, exists := aliases[alias]; !exists {
+			aliases[alias] = offered
+		}
+	}
+	for offered, own := range f.z.back {
+		if !names[offered] {
+			continue
+		}
+		add(own, offered)
+		if low := strings.ToLower(own); low != own {
+			add(low, offered)
+		}
+	}
+	if f.z.shell != nil && names["shell"] {
+		add("bash", "shell")
+	}
+	return aliases
+}
+
 // zenRound is ask with each round's reply turned back into the client's,
 // as zenReply does: a request that searches (searchReply) is asked in rounds.
 func zenRound(z *zenTools, ask round) round {

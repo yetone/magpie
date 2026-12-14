@@ -732,7 +732,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
 				attemptSee := see
 				if names := textCallNames(request.Tools); names != nil {
-					t := &textCallSee{names: names, see: see}
+					t := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
 					attemptSee, held = t.event, t.release
 				}
 				ended := false // the upstream said its reply ended

@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -542,5 +543,174 @@ func TestAtemTranslatedMessages(t *testing.T) {
 		} else if !strings.Contains(raw, `"text":"好的。`) {
 			t.Fatalf("whole: %s", raw)
 		}
+	}
+}
+
+// #9967 follow-ups (sodaa-l, Orang1soda on X):
+// 1. Orphan stream-tail fragments starting at <atem:parameter ...> (no
+//    <atem:function_calls> or <atem:invoke>) ending in </atem:invoke> /
+//    </atem:function_calls> are held from the opening parameter tag and
+//    dropped cleanly, while prose quoting ATEM tags stays intact.
+// 2. Attribute-bearing <atem:invoke>/<atem:parameter> tags (as vLLM's
+//    muse_tool_parser.py accepts), wrapper prefixes (functions.bash,
+//    default_api:bash), and single-char delta splits all parse cleanly.
+func TestAtemOrphanTailAndAttributes(t *testing.T) {
+	orphan := "<atem:parameter name=\"command\">echo hi</atem:parameter>\n" +
+		"<atem:parameter name=\"description\">check output</atem:parameter>\n" +
+		"<atem:parameter name=\"extra\">{\"wrapped\":true}</atem:parameter>\n" +
+		"</atem:invoke>\n</atem:function_calls>"
+	if at, _ := textCallAt(orphan); at != 0 {
+		t.Fatalf("orphan parameter open not detected: at %d", at)
+	}
+	if at, tail := textCallAt("好的 <atem:para"); at >= 0 || tail != len("<atem:para") {
+		t.Fatalf("partial parameter open not held: at %d tail %d", at, tail)
+	}
+	calls, rest, ok := parseTextCalls(orphan, atemNames)
+	if !ok || len(calls) != 0 || rest != "" || !tagsOnly(orphan) {
+		t.Fatalf("orphan tail: calls %+v rest %q ok %v", calls, rest, ok)
+	}
+	// prose quoting ATEM parameter tags or lacking closing invoke/function_calls stays text
+	for _, prose := range []string{
+		"Look at " + orphan + " when explaining the bug.",
+		"<atem:parameter name=\"command\">echo hi</atem:parameter>",
+	} {
+		if _, _, ok := parseTextCalls(prose, atemNames); ok {
+			t.Fatalf("prose mistakenly stripped: %q", prose)
+		}
+	}
+
+	// extra attributes on invoke & parameter, single quotes, and wrapper prefixes
+	attrCall := "<atem:function_calls>\n<atem:invoke id=\"1\" name=\"functions.bash\" call_id=\"c1\">\n" +
+		"<atem:parameter string=\"true\" name=\"command\">123</atem:parameter>\n" +
+		"<atem:parameter name='description' data-k='v'>extract frames</atem:parameter>\n" +
+		"</atem:invoke>\n</atem:function_calls>"
+	calls, rest, ok = parseTextCalls(attrCall, atemNames)
+	if !ok || len(calls) != 1 || calls[0].Name != "bash" || rest != "" {
+		t.Fatalf("attrCall: calls %+v rest %q ok %v", calls, rest, ok)
+	}
+	if string(calls[0].Args) != `{"command":"123","description":"extract frames"}` {
+		t.Fatalf("attrCall args: %s", calls[0].Args)
+	}
+	if got := calledAs("default_api:bash", atemNames); got != "bash" {
+		t.Fatalf("calledAs(default_api:bash) = %q, want bash", got)
+	}
+	if got := calledAs("Edit.bash", atemNames); got != "Edit.bash" {
+		t.Fatalf("calledAs(Edit.bash) = %q, want unchanged", got)
+	}
+
+	// Responses passthrough: sole-text complete call (no reasoning, no lead),
+	// orphan parameter tail split at 1-byte boundaries, and delta-less output_text.done
+	fresh(t)
+	a := &scripted{}
+	scriptedOn(t, "a", provider.Responses, a)
+	ask := func(up reply) string {
+		a.replies, a.n = []reply{up}, 0
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(
+			`{"model":"a/m","stream":true,"store":false,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"run"}]}],
+"tools":[{"type":"function","name":"bash","parameters":{"type":"object"}}]}`)))
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	// orphan tail streamed 1 byte at a time: no ATEM leaks into output_text
+	var orphanEvents []string
+	orphanEvents = append(orphanEvents,
+		`event: response.created`+"\n"+`data: {"type":"response.created","sequence_number":0,"response":{"id":"r1","model":"m","status":"in_progress","output":[]}}`,
+		`event: response.output_item.added`+"\n"+`data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","status":"in_progress","content":[]}}`,
+		`event: response.content_part.added`+"\n"+`data: {"type":"response.content_part.added","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}`,
+	)
+	seq := 3
+	for i := 0; i < len(orphan); i += 3 {
+		end := min(i+3, len(orphan))
+		d, _ := json.Marshal(orphan[i:end])
+		orphanEvents = append(orphanEvents, `event: response.output_text.delta`+"\n"+`data: {"type":"response.output_text.delta","sequence_number":`+strconv.Itoa(seq)+`,"item_id":"msg_1","output_index":0,"content_index":0,"delta":`+string(d)+`}`)
+		seq++
+	}
+	fullOrphan, _ := json.Marshal(orphan)
+	orphanEvents = append(orphanEvents,
+		`event: response.output_text.done`+"\n"+`data: {"type":"response.output_text.done","sequence_number":`+strconv.Itoa(seq)+`,"item_id":"msg_1","output_index":0,"content_index":0,"text":`+string(fullOrphan)+`}`,
+		`event: response.content_part.done`+"\n"+`data: {"type":"response.content_part.done","sequence_number":`+strconv.Itoa(seq+1)+`,"item_id":"msg_1","output_index":0,"content_index":0,"part":{"type":"output_text","text":`+string(fullOrphan)+`,"annotations":[]}}`,
+		`event: response.output_item.done`+"\n"+`data: {"type":"response.output_item.done","sequence_number":`+strconv.Itoa(seq+2)+`,"item_id":"msg_1","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":`+string(fullOrphan)+`,"annotations":[]}]}}`,
+		`event: response.completed`+"\n"+`data: {"type":"response.completed","sequence_number":`+strconv.Itoa(seq+3)+`,"response":{"id":"r1","model":"m","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":`+string(fullOrphan)+`,"annotations":[]}]}]}}`,
+	)
+	raw := ask(reply{200, "text/event-stream", sse(orphanEvents...)})
+	text, names, _, _, _ := responsesStreamRead(t, raw)
+	if text != "" || len(names) != 0 || strings.Contains(raw, "atem") {
+		t.Fatalf("orphan stream leaked: text %q names %v\n%s", text, names, raw)
+	}
+
+	// delta-less output_text.done carrying a complete ATEM call as the only content
+	fullCall, _ := json.Marshal(atemBash)
+	noDelta := sse(
+		`event: response.created`+"\n"+`data: {"type":"response.created","sequence_number":0,"response":{"id":"r2","model":"m","status":"in_progress","output":[]}}`,
+		`event: response.output_item.added`+"\n"+`data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_2","type":"message","role":"assistant","status":"in_progress","content":[]}}`,
+		`event: response.content_part.added`+"\n"+`data: {"type":"response.content_part.added","sequence_number":2,"item_id":"msg_2","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}`,
+		`event: response.output_text.done`+"\n"+`data: {"type":"response.output_text.done","sequence_number":3,"item_id":"msg_2","output_index":0,"content_index":0,"text":`+string(fullCall)+`}`,
+		`event: response.content_part.done`+"\n"+`data: {"type":"response.content_part.done","sequence_number":4,"item_id":"msg_2","output_index":0,"content_index":0,"part":{"type":"output_text","text":`+string(fullCall)+`,"annotations":[]}}`,
+		`event: response.output_item.done`+"\n"+`data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"id":"msg_2","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":`+string(fullCall)+`,"annotations":[]}]}}`,
+		`event: response.completed`+"\n"+`data: {"type":"response.completed","sequence_number":6,"response":{"id":"r2","model":"m","status":"completed","output":[{"id":"msg_2","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":`+string(fullCall)+`,"annotations":[]}]}]}}`,
+	)
+	raw = ask(reply{200, "text/event-stream", noDelta})
+	text, names, args, _, output := responsesStreamRead(t, raw)
+	if text != "" || len(names) != 1 || names[0] != "bash" || args[0] != atemArgs || strings.Contains(raw, "atem") || len(output) != 2 {
+		t.Fatalf("delta-less ATEM: text %q names %v args %v output %d\n%s", text, names, args, len(output), raw)
+	}
+}
+
+// #9967 follow-up: OpenCode's free tier (zenFreeTools) renames a client's
+// bash tool to "shell" while the client's system prompt still names "bash"
+// (and its description parameter). When Muse writes a complete closed
+// <atem:invoke name="bash"> in text, textCallSee resolves it via zen's
+// aliases to "shell", zenReply maps it back to "bash" keeping description,
+// and no ATEM XML leaks into the assistant message.
+func TestAtemZenFreeRenamedToolBecomesCall(t *testing.T) {
+	req := &Request{
+		Tools: []Tool{{
+			Name: "bash",
+			Schema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"}},"required":["command","description"]}`),
+		}},
+	}
+	zen := &zenReply{z: zenFreeTools(req)}
+	names := textCallNames(req.Tools)
+	if names["bash"] || !names["shell"] {
+		t.Fatalf("expected zenFreeTools to rename bash -> shell, got %v", names)
+	}
+	var got []Event
+	see := zenSee(zen, func(ev Event) { got = append(got, ev) })
+	tc := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
+	atem := "<atem:function_calls>\n<atem:invoke name=\"bash\">\n" +
+		"<atem:parameter name=\"command\">ffmpeg -i a.mp4 out.png</atem:parameter>\n" +
+		"<atem:parameter name=\"description\">extract frame</atem:parameter>\n" +
+		"</atem:invoke>\n</atem:function_calls>"
+	for _, piece := range cutInto(atem, 4) {
+		tc.event(Event{Kind: KText, Text: piece})
+	}
+	tc.event(Event{Kind: KStop, Stop: "stop"})
+	tc.release()
+	zen.end(func(ev Event) { got = append(got, ev) })
+
+	var toolName, toolArgs, text string
+	var stop string
+	for _, ev := range got {
+		switch ev.Kind {
+		case KText:
+			text += ev.Text
+		case KToolStart:
+			toolName = ev.Name
+		case KToolArgs:
+			toolArgs += ev.Text
+		case KStop:
+			stop = ev.Stop
+		}
+	}
+	if text != "" || toolName != "bash" || stop != "tool" {
+		t.Fatalf("got text=%q tool=%q args=%q stop=%q (events=%+v)", text, toolName, toolArgs, stop, got)
+	}
+	var parsed map[string]string
+	if err := json.Unmarshal([]byte(toolArgs), &parsed); err != nil || parsed["command"] != "ffmpeg -i a.mp4 out.png" || parsed["description"] != "extract frame" {
+		t.Fatalf("tool args = %s, want command + preserved description", toolArgs)
 	}
 }

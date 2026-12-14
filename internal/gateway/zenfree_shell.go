@@ -97,7 +97,7 @@ func (s *zenShellTool) downstream(raw string) string {
 		return raw
 	}
 	out := map[string]json.RawMessage{}
-	for _, name := range []string{"command", "workdir", "timeout", "background"} {
+	for _, name := range []string{"command", "description", "workdir", "timeout", "background"} {
 		if value, ok := args[name]; ok && s.props[name].Type != "" {
 			out[name] = value
 		}
