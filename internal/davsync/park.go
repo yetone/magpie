@@ -96,9 +96,12 @@ func park(c Config, st *state, local, remote *provider.SignIns, merged *backup.B
 		taken[me] = t
 		changed = true
 	}
-	// asked to take another computer's set
+	// asked to take another computer's set: allowed even when Sign-ins sync
+	// is off on this computer (a freshly reinstalled computer joining sync
+	// shouldn't have to turn Sign-ins on just to claim its parked set;
+	// migken, plugins#2476).
 	st.took = nil
-	if from := st.take; from != "" && from != me && c.SignIns {
+	if from := st.take; from != "" && from != me {
 		if p, ok := parked[from]; ok {
 			set := provider.WithoutExcept(p.Plugins, c.SignInsExcept)
 			res, err := provider.TakeParked(set)
@@ -189,9 +192,11 @@ func ownParked(local *provider.SignIns, me string) provider.ParkedSignIns {
 }
 
 // offers are the parked sets of s this computer can take: another
-// computer's, its subscriptions not left out here, newest first.
+// computer's, its subscriptions not left out here, newest first. Offered
+// even before Sign-ins sync is turned on here so a reinstalled computer
+// sees what is waiting on the server (migken, plugins#2476).
 func offers(c Config, s *provider.SignIns) []Parked {
-	if s == nil || !c.SignIns {
+	if s == nil {
 		return nil
 	}
 	me, _ := usage.Computer()
@@ -219,8 +224,6 @@ func TakeParked(ctx context.Context, from string) (provider.SignInsResult, error
 		return provider.SignInsResult{}, errors.New("no computer named")
 	case !ok:
 		return provider.SignInsResult{}, errors.New("sync is off")
-	case !c.SignIns:
-		return provider.SignInsResult{}, errors.New("sign-ins aren't synced on this computer: turn Sign-ins on in Sync first")
 	case c.FollowServer:
 		// a computer that follows writes nothing, so the computer the set
 		// came from would never be told it was taken

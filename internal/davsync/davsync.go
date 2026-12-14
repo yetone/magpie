@@ -947,8 +947,9 @@ func Status() View {
 				v.SignIn = provider.NotSignedIn(ps)
 			}
 		}
+		v.Parked = st.Parked
 		if c.SignIns {
-			v.SignInsStay, v.Parked = st.SignInsStay, st.Parked
+			v.SignInsStay = st.SignInsStay
 			// one a parked set offers is said there instead
 			for _, p := range st.Parked {
 				v.SignInsStay = slices.DeleteFunc(slices.Clone(v.SignInsStay), func(n string) bool { return slices.Contains(p.Subs, n) })

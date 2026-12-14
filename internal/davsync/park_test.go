@@ -263,3 +263,72 @@ func TestParkedSignInsOnlyWhenChosen(t *testing.T) {
 		t.Fatalf("a's set stayed in the file after it turned keeping off: %+v", got.Parked)
 	}
 }
+
+// Reinstalling magpie and joining sync with Sign-ins left at its default
+// (off) still offers another computer's parked set and lets the user take
+// it here after confirmation; taking it still tells the first computer to
+// let go without uploading this computer's own sign-ins (migken, plugins#2476).
+func TestParkedSignInsOfferedAndTakenWithoutSignInsSync(t *testing.T) {
+	cfg, a, b, server, _ := parkSetup(t)
+	park := cfg
+	park.SignInsPark = true
+	if err := Configure(park); err != nil {
+		t.Fatal(err)
+	}
+	syncHere(t)
+	aID, _ := usage.Computer()
+
+	b.use(t)
+	fresh := cfg
+	fresh.SignIns, fresh.SignInsPark = false, false
+	if err := Configure(fresh); err != nil {
+		t.Fatal(err)
+	}
+	syncHere(t)
+	if miniHere(t) != "" {
+		t.Fatal("b was signed in without asking")
+	}
+	v := Status()
+	if len(v.Parked) != 1 || v.Parked[0].Computer != aID || len(v.Parked[0].Subs) != 1 {
+		t.Fatalf("fresh computer without SignIns sync was offered %+v, want a's set", v.Parked)
+	}
+	res, err := TakeParked(context.Background(), aID)
+	if err != nil {
+		t.Fatalf("TakeParked with SignIns off: %v", err)
+	}
+	if res.Added != 1 || miniHere(t) == "" {
+		t.Fatalf("TakeParked result %+v, mini=%q", res, miniHere(t))
+	}
+	got := server(t).SignIns
+	if _, ok := got.Parked[aID]; ok {
+		t.Fatal("a's set is still offered in the file after b took it")
+	}
+	bID, _ := usage.Computer()
+	if _, ok := got.Parked[bID]; ok {
+		t.Fatal("b parked its own sign-ins even though SignInsPark is off")
+	}
+	if tk := got.Taken[aID]; len(tk.Hashes) != 1 || tk.Done {
+		t.Fatalf("server doesn't tell a its set was taken: %+v", got.Taken)
+	}
+	if v := Status(); len(v.Parked) != 0 {
+		t.Fatalf("b is still offered %+v after taking it", v.Parked)
+	}
+
+	a.use(t)
+	syncHere(t)
+	if miniHere(t) != "" {
+		t.Fatal("a still holds the sign-in b took")
+	}
+	if !server(t).SignIns.Taken[aID].Done {
+		t.Fatalf("a didn't mark the take done: %+v", server(t).SignIns.Taken)
+	}
+
+	b.use(t)
+	syncHere(t)
+	if miniHere(t) == "" {
+		t.Fatal("b lost the sign-in it took")
+	}
+	if len(loadState().Took) != 0 {
+		t.Fatalf("b still waits on a: %+v", loadState().Took)
+	}
+}

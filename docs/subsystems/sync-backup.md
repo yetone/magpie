@@ -870,11 +870,13 @@ switch that anyone with the file and the passphrase can use those accounts.
   changed, sent again whenever one renews ([`park.go`](../../internal/davsync/park.go),
   [`signins_park.go`](../../internal/provider/signins_park.go)). Nothing
   puts a parked set in by itself, since two computers holding one
-  refresh token race as a copy would. Another computer is offered it
-  (`View.Parked`, a line under the sync's status with **Take them
-  here…**, `magpie <kind> status`) and takes it only when asked
-  (`davsync.TakeParked`, `take-parked` on `/api/davsync`, `magpie <kind>
-  take <computer>`): in a sync, put in as `Moved` is, the set taken out of
+  refresh token race as a copy would. Another computer is offered it even before Sign-ins sync is turned on
+  there (`View.Parked`, a line under the sync's status with **Take them
+  here…**, `magpie <kind> status`; a freshly reinstalled computer doesn't
+  have to re-enable Sign-ins sync first to see or claim its parked set) and
+  takes it only when asked (`davsync.TakeParked`, `take-parked` on
+  `/api/davsync`, `magpie <kind> take <computer>`): in a sync, put in as
+  `Moved` is, the set taken out of
   the file and a `SignIns.Taken` record left with the taken sign-ins'
   hashes. The computer they came from, at its next sync, lets go of each
   still as taken (`provider.LetGoTaken`: `plugin.StartMove`, their tokens
@@ -887,7 +889,8 @@ switch that anyone with the file and the passphrase can use those accounts.
   window from the take to that next sync, which the confirmation names:
   take only from a computer that is gone or no longer used
   (`TestParkedSignInsTakenAndLetGo`, `TestParkedSignInRenewedSinceTakeStays`,
-  `TestParkedSignInsOnlyWhenChosen`, `sync-parked.test.cjs`). An automatic
+  `TestParkedSignInsOnlyWhenChosen`, `TestParkedSignInsOfferedAndTakenWithoutSignInsSync`,
+  `sync-parked.test.cjs`). An automatic
   backup and an export don't park.
 - **Taken from the vendor's app: never moved.** A sign-in that CodeArts'
   "Use the CodeArts Agent/Desktop on this machine" took from the vendor's
