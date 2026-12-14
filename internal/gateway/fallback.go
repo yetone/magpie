@@ -3852,8 +3852,10 @@ func (h *holdWriter) see(b []byte) {
 	// tail and write are read joined; an event's write fits on the stack
 	var stack [1024]byte
 	buf := stack[:0]
-	if h.tailN+len(b)+1 > len(stack) {
-		buf = make([]byte, 0, h.tailN+len(b)+1)
+	if n := h.tailN + len(b) + 1; n > len(stack) {
+		jb := joinBuf(n)
+		defer joinDone(jb)
+		buf = *jb
 	}
 	if h.tailN == 0 {
 		buf = append(buf, '\n') // the stream starts a line

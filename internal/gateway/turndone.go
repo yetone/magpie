@@ -229,8 +229,10 @@ func (s *toolScan) add(p []byte) {
 	// Both were copied to the heap on every write, ~2 allocations an event.
 	var buf [1024]byte
 	b := buf[:0]
-	if s.tailN+len(p) > len(buf) {
-		b = make([]byte, 0, s.tailN+len(p))
+	if n := s.tailN + len(p); n > len(buf) {
+		jb := joinBuf(n)
+		defer joinDone(jb)
+		b = *jb
 	}
 	b = append(append(b, s.tail[:s.tailN]...), p...)
 	says := scanReply(b)
@@ -243,6 +245,32 @@ func (s *toolScan) add(p []byte) {
 			bodyHas(b, "event: message_stop") || bodyHas(b, "event:message_stop")
 	}
 	s.tailN = copy(s.tail[:], b[len(b)-min(len(b), toolScanTail):])
+}
+
+// joinPool holds what a write larger than the stack's 1 KiB is read in,
+// joined with the tail before it (toolScan.add, holdWriter.see): each such
+// write took a new one, ~350 KB of a long relayed reply apiece.
+var joinPool = sync.Pool{New: func() any { return new([]byte) }}
+
+// joinPoolMost is the largest buffer joinPool keeps: a whole reply read at
+// once is not held on to.
+const joinPoolMost = 64 << 10
+
+// joinBuf is an empty buffer of at least n bytes, from joinPool; joinDone
+// gives it back.
+func joinBuf(n int) *[]byte {
+	jb := joinPool.Get().(*[]byte)
+	if cap(*jb) < n {
+		*jb = make([]byte, 0, max(n, 4<<10))
+	}
+	*jb = (*jb)[:0]
+	return jb
+}
+
+func joinDone(jb *[]byte) {
+	if cap(*jb) <= joinPoolMost {
+		joinPool.Put(jb)
+	}
 }
 
 // replySays is what scanReply found in a piece of a reply.
