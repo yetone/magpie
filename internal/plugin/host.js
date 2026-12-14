@@ -4086,8 +4086,10 @@ async function load({ provider, account, proxy }) {
 //     plan?, user? (the account as the service names it), until?,
 //     renew?: "auto" | "off", balance?, error?,
 //     resets?: { count, until?, byWindow?, fiveHour?, weekly?, team?
-//       (a team plan's, not the person's own), each?: [{ until? (ISO or
-//       ms; none: it never runs out), window? ("fiveHour", "weekly") }]
+//       (a team plan's, not the person's own), each?: [{ id? (the card a
+//       use by hand names; left out when it is longer than 200, because a
+//       cut one would name a different card), until? (ISO or ms; none: it
+//       never runs out), window? ("fiveHour", "weekly") }]
 //       (every reset still to be used) } (the rate-limit resets the
 //       account may spend),
 //     windows?: [{ name, used (percent, 0–100; left out: the plugin didn't
@@ -4192,7 +4194,10 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
             fiveHour: num(u.resets.fiveHour), weekly: num(u.resets.weekly), team: !!u.resets.team,
             each: (Array.isArray(u.resets.each) ? u.resets.each : [])
               .filter((r) => r && typeof r === "object")
-              .map((r) => ({ until: when(r.until), window: r.window === "fiveHour" || r.window === "weekly" ? r.window : "" })),
+              .map((r) => {
+                const id = text(r.id).trim()
+                return { id: id.length <= 200 ? id : "", until: when(r.until), window: r.window === "fiveHour" || r.window === "weekly" ? r.window : "" }
+              }),
           }
         : null,
     windows: (Array.isArray(u.windows) ? u.windows : []).map((w) => ({

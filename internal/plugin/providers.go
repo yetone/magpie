@@ -2001,6 +2001,9 @@ type UsageResets struct {
 	Weekly   int    `json:"weekly"`
 	Team     bool   `json:"team"` // a team plan's, not the person's own
 	Each     []struct {
+		// ID is the vendor's own id of that card, which a use by hand
+		// names; "": the plugin did not say.
+		ID     string `json:"id"`
 		Until  string `json:"until"` // RFC 3339, "": it never runs out
 		Window string `json:"window"`
 	} `json:"each"`
