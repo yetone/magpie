@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"sync"
 )
 
 // An upstream's event stream can end with its error written as a JSON
@@ -69,6 +70,7 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 				b.judge(true)
 				continue
 			}
+			b.free()
 			return 0, b.err
 		}
 		// what is held of a line moves to the front of in's buffer, and
@@ -77,9 +79,21 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 		// judge took lines off its front, and judged into an out made
 		// afresh each time (34 MB of a live magpie's 35 minutes)
 		if len(b.buf)-len(b.in) < bareRead {
-			b.buf = make([]byte, max(2*len(b.buf), len(b.in)+bareRead))
+			was := b.buf
+			if was == nil {
+				// a reply's first buffer is the last one's, once that was
+				// read to its end: ~32 KB a reply made afresh
+				b.buf = bareBufs.Get().(*[bareRead]byte)[:]
+			} else {
+				b.buf = make([]byte, max(2*len(b.buf), len(b.in)+bareRead))
+			}
+			b.in = b.buf[:copy(b.buf, b.in)]
+			if cap(was) == bareRead {
+				bareBufs.Put((*[bareRead]byte)(was))
+			}
+		} else {
+			b.in = b.buf[:copy(b.buf, b.in)]
 		}
-		b.in = b.buf[:copy(b.buf, b.in)]
 		n, err := b.r.Read(b.buf[len(b.in):])
 		b.in = b.in[:len(b.in)+n]
 		b.err = err
@@ -93,6 +107,19 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 		b.out, b.gone, b.view = b.own[:0], 0, false
 	}
 	return n, nil
+}
+
+// bareBufs are bareErrorReader's first buffers, given back once a
+// stream was read to its end and all of it handed on.
+var bareBufs = sync.Pool{New: func() any { return new([bareRead]byte) }}
+
+// free gives buf back at the stream's end: all of it was handed on, out
+// is in own, and nothing reads buf again.
+func (b *bareErrorReader) free() {
+	if cap(b.buf) == bareRead {
+		bareBufs.Put((*[bareRead]byte)(b.buf))
+	}
+	b.buf, b.in = nil, nil
 }
 
 // pass hands on x, lines of buf going on as they came: where they are,
