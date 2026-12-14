@@ -208,6 +208,7 @@ docker logs magpie</pre>
       <button class="copy" data-copy="ex-claude-code">Copy</button>
       <pre id="ex-claude-code">docker exec -it magpie magpie claude-code install</pre>
     </div>
+    <p>To have magpie download no Claude Code, turn off <span class="ui">Download Claude Code automatically</span> in the Claude subscription’s <span class="ui">Advanced</span>, or run <code>magpie claude-code auto off</code>. It is on unless you turn it off. Off, magpie runs only a Claude Code you installed, and a sign-in or request without one says to install it; a copy magpie downloaded before is no longer run, and a button beside the switch, or <code>magpie claude-code remove</code>, deletes it.</p>
     <p>A Grok (SuperGrok) subscription signs in through xAI’s Grok Build CLI, which the image doesn’t have either. Its sign-in, in the browser UI or with <code>magpie plugin login grok</code>, installs it first, as xAI’s installer does: the stable version from <code>x.ai/cli</code>, kept in <code>/config/home/.grok</code>. To use a Grok Build binary you put on the volume yourself, set <code>GROK_BIN_DIR</code> to the folder holding it.</p>
 
     <h2 id="mcp"><a class="anchor" href="#mcp">MCP servers</a></h2>

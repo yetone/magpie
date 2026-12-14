@@ -208,6 +208,7 @@ docker logs magpie</pre>
       <button class="copy" data-copy="ex-claude-code">复制</button>
       <pre id="ex-claude-code">docker exec -it magpie magpie claude-code install</pre>
     </div>
+    <p>不想让 magpie 下载 Claude Code，就在 Claude 订阅的<span class="ui">高级</span>里关闭<span class="ui">自动下载 Claude Code</span>，或者运行 <code>magpie claude-code auto off</code>。不关就一直是开着的。关闭后，magpie 只用你自己安装的 Claude Code；没有时，登录或请求会提示你安装它。magpie 之前下载的那份不再运行，开关旁的按钮或 <code>magpie claude-code remove</code> 可以删除它。</p>
     <p>Grok（SuperGrok）订阅通过 xAI 的 Grok Build CLI 登录，镜像里同样没有它。在浏览器界面里登录，或者用 <code>magpie plugin login grok</code> 登录时，magpie 会先按 xAI 安装脚本的方式安装它：从 <code>x.ai/cli</code> 下载 stable 版本，放在 <code>/config/home/.grok</code>。要用你自己放进数据卷的 Grok Build，把 <code>GROK_BIN_DIR</code> 设为它所在的文件夹。</p>
 
     <h2 id="mcp"><a class="anchor" href="#mcp">MCP 服务器</a></h2>

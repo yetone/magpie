@@ -2715,6 +2715,12 @@ const I18N = {
     // Keep accounts apart from Claude Code (#9811, claudeapart.js)
     "Keep accounts apart from Claude Code": "账号与 Claude Code 分开",
     "Claude Code's sign-in": "Claude Code 的登录",
+    // Download Claude Code automatically (Alex on Discord, claudeapart.js)
+    "Download Claude Code automatically": "自动下载 Claude Code",
+    "Delete downloaded Claude Code": "删除已下载的 Claude Code",
+    "magpie downloads Claude Code when this computer has none": "这台电脑没有 Claude Code 时，magpie 会自动下载",
+    "magpie no longer downloads Claude Code": "magpie 不再下载 Claude Code",
+    "Deleted the Claude Code magpie downloaded": "已删除 magpie 下载的 Claude Code",
     "magpie never reads or switches Claude Code's own sign-in: each account is signed in in magpie, and the order only says which the gateway uses first.": "magpie 不读取也不切换 Claude Code 自己的登录：每个账号都在 magpie 里登录，顺序只决定网关先用哪个。",
     "magpie no longer reads or switches Claude Code's own sign-in": "magpie 不再读取或切换 Claude Code 自己的登录",
     "magpie reads and switches Claude Code's sign-in again": "magpie 重新读取并切换 Claude Code 的登录",
@@ -9191,6 +9197,12 @@ const I18N = {
     // Keep accounts apart from Claude Code (#9811, claudeapart.js)
     "Keep accounts apart from Claude Code": "帳號與 Claude Code 分開",
     "Claude Code's sign-in": "Claude Code 的登入",
+    // Download Claude Code automatically (Alex on Discord, claudeapart.js)
+    "Download Claude Code automatically": "自動下載 Claude Code",
+    "Delete downloaded Claude Code": "刪除已下載的 Claude Code",
+    "magpie downloads Claude Code when this computer has none": "這台電腦沒有 Claude Code 時，magpie 會自動下載",
+    "magpie no longer downloads Claude Code": "magpie 不再下載 Claude Code",
+    "Deleted the Claude Code magpie downloaded": "已刪除 magpie 下載的 Claude Code",
     "magpie never reads or switches Claude Code's own sign-in: each account is signed in in magpie, and the order only says which the gateway uses first.": "magpie 不讀取也不切換 Claude Code 自己的登入：每個帳號都在 magpie 裡登入，順序只決定閘道先用哪個。",
     "magpie no longer reads or switches Claude Code's own sign-in": "magpie 不再讀取或切換 Claude Code 自己的登入",
     "magpie reads and switches Claude Code's sign-in again": "magpie 重新讀取並切換 Claude Code 的登入",
@@ -15635,6 +15647,12 @@ const I18N = {
     // Keep accounts apart from Claude Code (#9811, claudeapart.js)
     "Keep accounts apart from Claude Code": "アカウントを Claude Code と分ける",
     "Claude Code's sign-in": "Claude Code のサインイン",
+    // Download Claude Code automatically (Alex on Discord, claudeapart.js)
+    "Download Claude Code automatically": "Claude Code を自動でダウンロード",
+    "Delete downloaded Claude Code": "ダウンロードした Claude Code を削除",
+    "magpie downloads Claude Code when this computer has none": "このコンピュータに Claude Code がないとき、magpie がダウンロードします",
+    "magpie no longer downloads Claude Code": "magpie は Claude Code をダウンロードしなくなりました",
+    "Deleted the Claude Code magpie downloaded": "magpie がダウンロードした Claude Code を削除しました",
     "magpie never reads or switches Claude Code's own sign-in: each account is signed in in magpie, and the order only says which the gateway uses first.": "magpie は Claude Code 自身のサインインを読み取りも切り替えもしません。各アカウントは magpie でサインインし、順番はゲートウェイが最初に使うものだけを決めます。",
     "magpie no longer reads or switches Claude Code's own sign-in": "magpie は Claude Code 自身のサインインを読み取ったり切り替えたりしなくなりました",
     "magpie reads and switches Claude Code's sign-in again": "magpie は Claude Code のサインインを再び読み取り、切り替えます",
@@ -22124,6 +22142,12 @@ const I18N = {
     // Keep accounts apart from Claude Code (#9811, claudeapart.js)
     "Keep accounts apart from Claude Code": "Konten von Claude Code getrennt halten",
     "Claude Code's sign-in": "Anmeldung von Claude Code",
+    // Download Claude Code automatically (Alex on Discord, claudeapart.js)
+    "Download Claude Code automatically": "Claude Code automatisch herunterladen",
+    "Delete downloaded Claude Code": "Heruntergeladenes Claude Code löschen",
+    "magpie downloads Claude Code when this computer has none": "magpie lädt Claude Code herunter, wenn dieser Computer keins hat",
+    "magpie no longer downloads Claude Code": "magpie lädt Claude Code nicht mehr herunter",
+    "Deleted the Claude Code magpie downloaded": "Das von magpie heruntergeladene Claude Code wurde gelöscht",
     "magpie never reads or switches Claude Code's own sign-in: each account is signed in in magpie, and the order only says which the gateway uses first.": "magpie liest und wechselt die eigene Anmeldung von Claude Code nie: Jedes Konto wird in magpie angemeldet, und die Reihenfolge sagt nur, welches der Zugangspunkt zuerst verwendet.",
     "magpie no longer reads or switches Claude Code's own sign-in": "magpie liest und wechselt die eigene Anmeldung von Claude Code nicht mehr",
     "magpie reads and switches Claude Code's sign-in again": "magpie liest und wechselt die Anmeldung von Claude Code wieder",

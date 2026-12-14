@@ -5,6 +5,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/claudecode"
 )
 
 // Claude Code for an account that never ran its sign-in.
@@ -83,6 +85,9 @@ func fetchClaudeCode(ctx context.Context) error {
 	if _, ok := findClaudeCLI(); ok {
 		return nil
 	}
+	if claudecode.DownloadOff() {
+		return claudecode.ErrDownloadOff
+	}
 	r := startClaudeCode()
 	select {
 	case <-r.done:
@@ -95,11 +100,15 @@ func fetchClaudeCode(ctx context.Context) error {
 // FetchClaudeCode starts magpie's download of Claude Code when this
 // computer has none magpie can run, and returns at once. fetching is
 // whether one is under way now; err is the last one's failure while
-// claudeCodeRetry holds another back. Both are zero when Claude Code is
-// here.
+// claudeCodeRetry holds another back, or claudecode.ErrDownloadOff when
+// the user turned the download off, which starts none. Both are zero
+// when Claude Code is here.
 func FetchClaudeCode() (fetching bool, err error) {
 	if _, ok := findClaudeCLI(); ok {
 		return false, nil
+	}
+	if claudecode.DownloadOff() {
+		return false, claudecode.ErrDownloadOff
 	}
 	claudeCodeFetch.Lock()
 	r := claudeCodeFetch.run

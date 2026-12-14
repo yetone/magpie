@@ -30,8 +30,9 @@ var keep = struct {
 // volume) would otherwise stay at the version first installed, image
 // update after image update (alextjy on Discord). It does nothing when
 // magpie downloaded none, when the machine has a Claude Code of its own
-// (that one is run, and updates itself), or when DISABLE_AUTOUPDATER is set
-// for magpie: Claude Code's own way of holding a version.
+// (that one is run, and updates itself), when DISABLE_AUTOUPDATER is set
+// for magpie: Claude Code's own way of holding a version, or when the
+// user turned magpie's download off (DownloadOff).
 func KeepCurrent(ctx context.Context) {
 	t := time.NewTimer(keepFirst)
 	defer t.Stop()
@@ -58,7 +59,7 @@ func KeepCurrent(ctx context.Context) {
 // doesn't is listed, removed and never downloaded again.
 func keepOnce(ctx context.Context) (string, error) {
 	path, v := Downloaded()
-	if path == "" || keep.own() != "" || os.Getenv("DISABLE_AUTOUPDATER") != "" {
+	if path == "" || keep.own() != "" || os.Getenv("DISABLE_AUTOUPDATER") != "" || DownloadOff() {
 		return "", nil
 	}
 	prune(v)

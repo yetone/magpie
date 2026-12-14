@@ -10989,6 +10989,8 @@ A Claude subscription is signed in to and answered through Claude Code, which th
 docker exec -it magpie magpie claude-code install
 ```
 
+To have magpie download no Claude Code, turn off Download Claude Code automatically in the Claude subscription’s Advanced, or run `magpie claude-code auto off`. It is on unless you turn it off. Off, magpie runs only a Claude Code you installed, and a sign-in or request without one says to install it; a copy magpie downloaded before is no longer run, and a button beside the switch, or `magpie claude-code remove`, deletes it.
+
 A Grok (SuperGrok) subscription signs in through xAI’s Grok Build CLI, which the image doesn’t have either. Its sign-in, in the browser UI or with `magpie plugin login grok`, installs it first, as xAI’s installer does: the stable version from `x.ai/cli`, kept in `/config/home/.grok`. To use a Grok Build binary you put on the volume yourself, set `GROK_BIN_DIR` to the folder holding it.
 
 ## MCP servers

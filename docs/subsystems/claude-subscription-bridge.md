@@ -48,6 +48,26 @@ in one process take turns (`claudecode.installing`), one whose version
 is already in place takes it as it is, and each process writes its own
 `claude.part-<pid>`, which `prune` leaves alone.
 
+With "Download Claude Code automatically" off (Alex on Discord: a
+desktop install should download nothing and leave nothing behind), magpie
+downloads no Claude Code. It is on by default; the switch sits in the
+Claude subscription's Advanced (`claudeDlField` in `claudeapart.js`,
+`POST /api/settings/claude-code-download`) and in `magpie claude-code auto
+on|off`, and is kept per computer as settings.json's
+`claudeCodeNoDownload` (`settings.ClaudeCodeDownloadOff`; a settings file
+that can't be read counts as off). Off, `claudecode.Find` returns the
+user's own `claude` only, not a download kept from before; `install`
+refuses with `claudecode.ErrDownloadOff` (asked again before the rename,
+so a download under way when it was turned off isn't put in place);
+`KeepCurrent` looks for nothing; `FetchClaudeCode` and the sign-in's
+`missingCLI` start none. A run with no Claude Code is answered 503 with
+"Claude Code is not installed" and the official install command
+(`claudecode.Hint`, `InstallCommand`), routed like the download's 503, and
+a sign-in fails at once with the same command. Turned off with a download
+kept (`claudeCodeKept`), the switch offers "Delete downloaded Claude Code"
+(`POST /api/claude-code/remove`, `claudecode.Remove`), which removes
+`<cache>/claude-code` only, never a `claude` the user installed.
+
 With Claude's accounts kept apart from Claude Code (`provider.ClaudeIsolated`,
 #9811), no run is in the user's own `~/.claude`: every account, the first
 in the order too, is run in its own `claude-accounts/<hash>` config

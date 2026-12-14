@@ -273,6 +273,10 @@ var cliForRoute = map[string]string{
 	"GET /api/model-price":                 "magpie model price",
 	"POST /api/model-price":                "magpie model price",
 	"GET /api/model-price/models":          "magpie model price <model> like",
+
+	// the Claude subscription's Advanced › Download Claude Code automatically
+	"POST /api/settings/claude-code-download": "magpie claude-code auto",
+	"POST /api/claude-code/remove":            "magpie claude-code remove",
 }
 
 var notYet = map[string]string{

@@ -208,6 +208,7 @@ docker logs magpie</pre>
       <button class="copy" data-copy="ex-claude-code">コピー</button>
       <pre id="ex-claude-code">docker exec -it magpie magpie claude-code install</pre>
     </div>
+    <p>magpie に Claude Code をダウンロードさせたくないときは、Claude サブスクリプションの<span class="ui">詳細設定</span>で<span class="ui">Claude Code を自動でダウンロード</span>をオフにするか、<code>magpie claude-code auto off</code> を実行します。オフにしない限りオンのままです。オフのとき、magpie はあなたがインストールした Claude Code だけを使い、ない場合はサインインやリクエストがインストールするよう伝えます。magpie が以前ダウンロードしたものは使われなくなり、スイッチの横のボタンか <code>magpie claude-code remove</code> で削除できます。</p>
     <p>Grok（SuperGrok）サブスクリプションは xAI の Grok Build CLI でサインインしますが、これもイメージにはありません。ブラウザ UI や <code>magpie plugin login grok</code> でサインインすると、magpie が xAI のインストーラーと同じ方法で先にインストールします。<code>x.ai/cli</code> の stable 版を <code>/config/home/.grok</code> に置きます。自分でボリュームに置いた Grok Build を使うときは、<code>GROK_BIN_DIR</code> にそのフォルダを指定します。</p>
 
     <h2 id="mcp"><a class="anchor" href="#mcp">MCP サーバー</a></h2>

@@ -72,9 +72,12 @@ func cliFor(agent string) (agentCLI, bool) {
 }
 
 // missingCLI is the CLI an agent's sign-in needs and this machine lacks.
+// Claude Code isn't one while the user turned magpie's download of it off
+// (claudecode.DownloadOff): the sign-in then fails at once, saying to
+// install it (startClaudeSignIn), with nothing downloaded.
 func missingCLI(agent string) (agentCLI, bool) {
 	c, ok := cliFor(agent)
-	if !ok || c.find() != "" {
+	if !ok || c.find() != "" || agent == "claude" && claudecode.DownloadOff() {
 		return agentCLI{}, false
 	}
 	return c, true

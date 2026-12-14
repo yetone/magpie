@@ -884,6 +884,9 @@ func claudeBinary() (claudeCLI, error) {
 	if t, ok := wslrun.Find("claude"); ok {
 		return claudeCLI{wsl: &t}, nil
 	}
+	if claudecode.DownloadOff() {
+		return claudeCLI{}, errors.New("Claude Code is not installed; " + claudecode.Hint())
+	}
 	return claudeCLI{}, errors.New("Claude Code is not installed; install it and run `claude auth login`, " + claudecode.InstallHint)
 }
 
@@ -914,6 +917,10 @@ func claudeToRun() (claudeCLI, error) {
 		return binary, nil
 	}
 	switch fetching, ferr := fetchClaudeCode(); {
+	case errors.Is(ferr, claudecode.ErrDownloadOff):
+		// the user turned magpie's download off (Alex on Discord): say
+		// how to install it, nothing downloaded
+		return claudeCLI{}, &claudeMissing{errors.New(claudeMissingSaid + ": " + claudecode.Hint())}
 	case fetching:
 		return claudeCLI{}, &claudeMissing{errors.New(claudeMissingSaid + ": magpie is downloading Anthropic's build of it, about 240 MB; try again in a minute or two")}
 	case ferr != nil:
