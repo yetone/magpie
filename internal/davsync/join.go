@@ -59,7 +59,9 @@ func joinProviders(base, local, remote backup.Bundle, own map[string]bool, hereA
 		if b == nil || x == nil {
 			return (b == nil) != (x == nil)
 		}
-		return !b.Edited.Equal(x.Edited)
+		// A local-only model pick advances Edited without changing
+		// anything shared. It must not win over a remote rename.
+		return !b.Edited.Equal(x.Edited) && !same(*b, *x)
 	}
 	j.mix.Providers = joinItems(base.Providers, local.Providers, remote.Providers, func(p provider.Provider) string { return p.ID },
 		func(b, l, r *provider.Provider) (*provider.Provider, bool) {
