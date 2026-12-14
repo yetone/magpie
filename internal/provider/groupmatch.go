@@ -286,6 +286,16 @@ func withMatches(entries []Entry, g Group) Group {
 	return g
 }
 
+// AsRead is g as CheckGroup keeps it, read as the gateway reads its
+// groups (groupsIn): the models its patterns match now among its
+// members, after those it names or where the user placed them. A preview
+// of where a draft's requests would go (groups/plan, groups/replay) is
+// of this, or a pattern's models are left out of it while the gateway
+// routes to them (Jiabubu on Discord).
+func AsRead(g Group) Group {
+	return withMatches(providerEntries(), g.own())
+}
+
 // placedIn are members in the order placed has them: those it names
 // first, as it has them, then the rest in their own order — a model a
 // pattern matches since it was placed, at the end. One placed that isn't

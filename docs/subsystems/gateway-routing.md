@@ -330,7 +330,9 @@ Both boxes can try the draft, or the group as it is, on the user's own
 recent requests (sunruichao on X: a few examples don't show a rule
 pointed the wrong way). Only on a click: `POST /api/groups/replay`
 ([`group_draft.go`](../../internal/gui/group_draft.go)) checks the group
-as a save would (`CheckGroup`), resolves its members as if it were saved
+as a save would (`CheckGroup`), reads it as the gateway reads a saved
+group (`provider.AsRead`: the models its patterns match now among its
+members, where `Placed` puts them), resolves its members as if it were saved
 (`provider.MembersOf`: the other groups as they are, this one as sent),
 and runs `gateway.Replay`
 ([`replay.go`](../../internal/gateway/replay.go)) over
@@ -397,7 +399,11 @@ resting (`firstAwake`), and only its resting channels go last
 
 `POST /api/groups/plan`
 ([`group_draft.go`](../../internal/gui/group_draft.go)) checks the draft
-as a save would (`CheckGroup`; an unnamed draft is `draft`) and answers
+as a save would (`CheckGroup`; an unnamed draft is `draft`), reads it as
+the gateway reads a saved group (`provider.AsRead`: `CheckGroup` keeps the
+named members only, and without this a pattern's models, which the gateway
+routes to, were missing from the preview; Jiabubu on Discord,
+`TestGroupPlanRouteMatched`, `TestGroupReplayRouteMatched`) and answers
 `gateway.PlanGroup`
 ([`group_plan.go`](../../internal/gateway/group_plan.go)): the group's
 members found as if saved (`provider.MembersOf`), the pauses that hold

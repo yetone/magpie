@@ -115,3 +115,42 @@ func TestGroupReplayDraftWithDecisionClassifier(t *testing.T) {
 		}
 	}
 }
+
+// A draft's models found by its patterns are tried on recent requests as
+// the gateway routes them (Jiabubu on Discord): first where the user
+// placed them, not left out for the models it names.
+func TestGroupReplayRouteMatched(t *testing.T) {
+	sandboxHome(t)
+	if err := provider.Save(provider.Provider{ID: "acme", Name: "Acme", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"big", "small"}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := gateway.HistoryDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	b, _ := json.Marshal(gateway.Route{Time: now, Agent: "claude", Session: "s", Prompt: &gateway.Prompt{Tokens: 2_000, Turns: 1}})
+	if err := os.WriteFile(filepath.Join(dir, now.Format("2006-01-02")+".jsonl"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	for body, first := range map[string]string{
+		`{"group": {"id": "draft", "name": "Draft", "match": ["acme/*"], "routing": "order"}}`:                                                                 "acme/big",
+		`{"group": {"id": "draft", "name": "Draft", "match": ["acme/*"], "placed": ["acme/small", "acme/big"], "routing": "order"}}`:                           "acme/small",
+		`{"group": {"id": "draft", "name": "Draft", "members": ["acme/big"], "match": ["acme/s*"], "placed": ["acme/small", "acme/big"], "routing": "order"}}`: "acme/small",
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/replay", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		var got gateway.ReplayResult
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Requests != 1 || got.FallbackTo != first {
+			t.Fatalf("%s: %s", body, w.Body)
+		}
+	}
+}

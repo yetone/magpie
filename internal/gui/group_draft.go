@@ -137,6 +137,7 @@ func groupReplayRoute(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
+		g = provider.AsRead(g) // its pattern's models among its members
 		routes, scope := gateway.RecentRequests(ask.Of)
 		out := gateway.Replay(g, provider.MembersOf(g), routes)
 		out.Scope = scope
@@ -167,6 +168,7 @@ func groupPlanRoute(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, gateway.PlanGroup(g))
+		// with its pattern's models, where the gateway routes them
+		writeJSON(rw, gateway.PlanGroup(provider.AsRead(g)))
 	})
 }
