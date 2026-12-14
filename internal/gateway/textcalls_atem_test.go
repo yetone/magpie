@@ -547,13 +547,13 @@ func TestAtemTranslatedMessages(t *testing.T) {
 }
 
 // #9967 follow-ups (sodaa-l, Orang1soda on X):
-// 1. Orphan stream-tail fragments starting at <atem:parameter ...> (no
-//    <atem:function_calls> or <atem:invoke>) ending in </atem:invoke> /
-//    </atem:function_calls> are held from the opening parameter tag and
-//    dropped cleanly, while prose quoting ATEM tags stays intact.
-// 2. Attribute-bearing <atem:invoke>/<atem:parameter> tags (as vLLM's
-//    muse_tool_parser.py accepts), wrapper prefixes (functions.bash,
-//    default_api:bash), and single-char delta splits all parse cleanly.
+//  1. Orphan stream-tail fragments starting at <atem:parameter ...> (no
+//     <atem:function_calls> or <atem:invoke>) ending in </atem:invoke> /
+//     </atem:function_calls> are held from the opening parameter tag and
+//     dropped cleanly, while prose quoting ATEM tags stays intact.
+//  2. Attribute-bearing <atem:invoke>/<atem:parameter> tags (as vLLM's
+//     muse_tool_parser.py accepts), wrapper prefixes (functions.bash,
+//     default_api:bash), and single-char delta splits all parse cleanly.
 func TestAtemOrphanTailAndAttributes(t *testing.T) {
 	orphan := "<atem:parameter name=\"command\">echo hi</atem:parameter>\n" +
 		"<atem:parameter name=\"description\">check output</atem:parameter>\n" +
@@ -669,7 +669,7 @@ func TestAtemOrphanTailAndAttributes(t *testing.T) {
 func TestAtemZenFreeRenamedToolBecomesCall(t *testing.T) {
 	req := &Request{
 		Tools: []Tool{{
-			Name: "bash",
+			Name:   "bash",
 			Schema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"}},"required":["command","description"]}`),
 		}},
 	}
