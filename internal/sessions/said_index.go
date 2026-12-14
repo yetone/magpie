@@ -144,6 +144,12 @@ func SearchSaid(ctx context.Context, needle, agent, not string, limit int) (Said
 	return saidIdx.searchPick(ctx, needle, saidPick{agent: agent, not: not}, limit)
 }
 
+// SearchSaidTyped is SearchSaid of only what the user typed in each
+// session (SearchSessionTyped).
+func SearchSaidTyped(ctx context.Context, needle, agent, not string, limit int) (SaidFound, error) {
+	return saidIdx.searchPick(ctx, needle, saidPick{agent: agent, not: not, typed: true}, limit)
+}
+
 // SearchSaidSince is SearchSaid of the sessions last used at since or
 // after (`magpie sessions search --days`), leaving out the sessions it
 // is run from (not, CallersOf): those that say needle are named in
@@ -644,10 +650,12 @@ func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since
 }
 
 // saidPick is which sessions a search reads: agent's alone when it is
-// given, none of not's when it is, and those last used at since or after.
+// given, none of not's when it is, and those last used at since or after;
+// and what of them, all that was said or what the user typed.
 type saidPick struct {
 	agent, not string
 	since      time.Time
+	typed      bool // only what the user typed (SearchSessionTyped)
 }
 
 func (p saidPick) has(s Session) bool {
@@ -694,7 +702,7 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		return found[i].s.ID < found[j].s.ID
 	})
 	for _, ss := range self {
-		if _, ok, err := SearchSession(ctx, ss.s, needle); err == nil && ok {
+		if _, ok, err := searchSession(ctx, ss.s, needle, pick.typed); err == nil && ok {
 			out.LeftOut = append(out.LeftOut, SessionRef(ss.s))
 		}
 	}
@@ -711,7 +719,7 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
-		h, ok, err := SearchSession(ctx, ss.s, needle)
+		h, ok, err := searchSession(ctx, ss.s, needle, pick.typed)
 		if err == nil && ok {
 			out.Hits = append(out.Hits, SaidHit{Session: ss.s, Hit: h})
 		}

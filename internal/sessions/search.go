@@ -386,6 +386,12 @@ func equalFoldASCII(a, lower []byte) bool {
 // from its agent's own file; ErrNoTranscript for an agent whose
 // conversations aren't read.
 func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, error) {
+	return searchSession(ctx, s, needle, false)
+}
+
+// searchSession is SearchSession, of only what the user typed (typedPart)
+// when typed.
+func searchSession(ctx context.Context, s Session, needle string, typed bool) (Hit, bool, error) {
 	if !Reads(s.Agent) {
 		return Hit{}, false, ErrNotRead
 	}
@@ -415,6 +421,13 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 	}
 	m := matcher{needle: needle}
 	err := readTranscriptOf(s, keep, func(_ bool, p Part) bool {
+		if typed {
+			q, ok := typedPart(p)
+			if !ok {
+				return ctx.Err() == nil
+			}
+			p = q
+		}
 		return ctx.Err() == nil && m.add(p)
 	})
 	if err == nil {
@@ -445,19 +458,8 @@ func SearchGateway(ctx context.Context, agent, id, needle string) (Hit, bool, er
 	if err := ctx.Err(); err != nil {
 		return Hit{}, false, err
 	}
-	if raw := rawNeedle(needle); raw != "" && agent != "" && id != "" {
-		if paths, err := gatewaySessionPaths(agent, id); err == nil {
-			any := false
-			for _, p := range paths {
-				if mayHold(ctx, p, raw) {
-					any = true
-					break
-				}
-			}
-			if !any {
-				return Hit{}, false, ctx.Err()
-			}
-		}
+	if !gatewayMayHold(ctx, agent, id, needle) {
+		return Hit{}, false, ctx.Err()
 	}
 	t, err := GatewayTranscript(agent, id)
 	if err != nil {

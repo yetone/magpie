@@ -17,6 +17,10 @@
 .sm-agent-menu .pm-name { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .sm-agent-menu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 .sm-filter { width: 200px; flex: 0 1 200px; min-width: 110px; }
+/* the search's menu, beside it: a narrow button, filled while the search
+   looks only at what the user typed */
+.sm-find-opts { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; padding: 0; margin-left: -4px; }
+.sm-find-opts.on { background: var(--pill); color: var(--fg); }
 .sm-trash-btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .sm-trash-btn.on { background: var(--pill); color: var(--fg); }
 .sm-toset { flex: none; white-space: nowrap; }
@@ -145,13 +149,14 @@ body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
 @media (max-width: 420px) {
   /* the search field fills the head's last row here, so the head's own
      margin is the whole space to the list */
-  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
+  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
   .sm-switch { grid-column: 1 / -1; }
   .sm-agent-pick { max-width: 100%; }
   .sm-filter { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; }
-  .sm-select { grid-column: 2; grid-row: 2; }
-  .sm-trash-btn { grid-column: 3; grid-row: 2; justify-self: end; }
-  .sm-toset { grid-column: 4; grid-row: 2; }
+  .sm-find-opts { grid-column: 2; grid-row: 2; margin-left: 0; }
+  .sm-select { grid-column: 3; grid-row: 2; }
+  .sm-trash-btn { grid-column: 4; grid-row: 2; justify-self: end; }
+  .sm-toset { grid-column: 5; grid-row: 2; }
 }
 /* Codex sessions made with another provider, hidden from Codex's history (#887) */
 .row.sm-provider { gap: 10px; min-height: 40px; padding: 8px 11px; height: auto; }
@@ -299,3 +304,9 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 
 /* the rest of a long session, read when asked */
 .sess-talk > .sess-rest { display: block; margin: 12px 0 4px; }
+/* a phone's web page puts the search on the head's last line: its menu
+   stays beside it */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .sm-head > .sm-filter { flex: 1 1 calc(100% - 40px); }
+  body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; }
+}

@@ -77,12 +77,16 @@ var gatewayGeneration uint64 = 1
 
 // GatewayTurn is one captured client-facing exchange. Input may include replayed
 // history; Output is only this request's reply. It is not a native session.
+// Kind is what a call the agent made for itself is (a compaction, a title,
+// a guardian review, a subagent's turn…), "" for a turn the user asked:
+// recorded since the search of what the user typed (SearchGatewayTyped).
 type GatewayTurn struct {
 	Agent   string    `json:"agent"`
 	Session string    `json:"session"`
 	Time    time.Time `json:"time"`
 	Model   string    `json:"model"`
 	Status  int       `json:"status"`
+	Kind    string    `json:"kind,omitempty"`
 	Input   []Part    `json:"input"`
 	Output  []Part    `json:"output"`
 	Cut     bool      `json:"cut,omitempty"`
@@ -464,20 +468,13 @@ func gatewayHistoryMatch(kept, previous []Part) bool {
 	return a == b
 }
 
-// GatewayTranscript reads recent captured exchanges. Remove only matching
-// history prefixes, never equal text found elsewhere in a chat.
-func GatewayTranscript(agent, id string) (Transcript, error) {
-	out := Transcript{Parts: []Part{}, Source: "gateway"}
-	if agent == "" || id == "" {
-		return out, errors.New("no such session")
-	}
-	now := time.Now()
-	cutoff := gatewayCutoff(settings.Shared(), now)
-	gatewayMu.Lock()
-	defer gatewayMu.Unlock()
+// gatewayEach tells fn each turn recorded of agent's session id since
+// cutoff, file by file in the order the days are listed, until fn returns
+// false; cut when a file ended on a line not yet whole. gatewayMu is held.
+func gatewayEach(agent, id string, cutoff time.Time, fn func(GatewayTurn) bool) (cut bool, err error) {
 	days, err := gatewayDays(gatewayDir(), cutoff)
 	if err != nil {
-		return out, err
+		return false, err
 	}
 	var paths []string
 	for _, day := range days {
@@ -487,7 +484,7 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 			continue
 		}
 		if err != nil {
-			return out, err
+			return cut, err
 		}
 		for _, e := range entries {
 			if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".json") || e.Name() == "turns.jsonl") {
@@ -495,48 +492,45 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 			}
 		}
 	}
-	var turns []GatewayTurn
+	more := true
 	keep := func(turn GatewayTurn) {
-		if turn.Agent != agent || turn.Session != id || turn.Time.Before(cutoff) {
-			return
-		}
-		turns = append(turns, turn)
-		if len(turns) > gatewayReadMax*2 {
-			sort.SliceStable(turns, func(i, j int) bool { return turns[i].Time.Before(turns[j].Time) })
-			turns = slices.Clone(turns[len(turns)-gatewayReadMax:])
-			out.Cut = true
+		if more && turn.Agent == agent && turn.Session == id && !turn.Time.Before(cutoff) {
+			more = fn(turn)
 		}
 	}
 	for _, path := range paths {
+		if !more {
+			break
+		}
 		f, err := os.Open(path)
 		if err != nil {
-			return out, err
+			return cut, err
 		}
 		if strings.HasSuffix(path, ".jsonl") {
 			var info os.FileInfo
 			info, err = f.Stat()
 			if err != nil {
 				f.Close()
-				return out, err
+				return cut, err
 			}
 			if info.Size() > gatewaySessionMax {
 				f.Close()
-				return out, errors.New("gateway session exceeds storage limit")
+				return cut, errors.New("gateway session exceeds storage limit")
 			}
 			var end int64
 			end, err = gatewayCompleteSize(f, info.Size())
 			if err != nil {
 				f.Close()
-				return out, err
+				return cut, err
 			}
-			out.Cut = out.Cut || end != info.Size()
+			cut = cut || end != info.Size()
 			scan := bufio.NewScanner(io.LimitReader(f, end))
 			scan.Buffer(make([]byte, 64<<10), gatewayTurnMax+1)
-			for scan.Scan() {
+			for more && scan.Scan() {
 				var turn GatewayTurn
 				if json.Unmarshal(scan.Bytes(), &turn) != nil {
 					f.Close()
-					return out, errors.New("unreadable gateway conversation")
+					return cut, errors.New("unreadable gateway conversation")
 				}
 				keep(turn)
 			}
@@ -555,8 +549,35 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 		}
 		f.Close()
 		if err != nil {
-			return out, err
+			return cut, err
 		}
+	}
+	return cut, nil
+}
+
+// GatewayTranscript reads recent captured exchanges. Remove only matching
+// history prefixes, never equal text found elsewhere in a chat.
+func GatewayTranscript(agent, id string) (Transcript, error) {
+	out := Transcript{Parts: []Part{}, Source: "gateway"}
+	if agent == "" || id == "" {
+		return out, errors.New("no such session")
+	}
+	cutoff := gatewayCutoff(settings.Shared(), time.Now())
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	var turns []GatewayTurn
+	cut, err := gatewayEach(agent, id, cutoff, func(turn GatewayTurn) bool {
+		turns = append(turns, turn)
+		if len(turns) > gatewayReadMax*2 {
+			sort.SliceStable(turns, func(i, j int) bool { return turns[i].Time.Before(turns[j].Time) })
+			turns = slices.Clone(turns[len(turns)-gatewayReadMax:])
+			out.Cut = true
+		}
+		return true
+	})
+	out.Cut = out.Cut || cut
+	if err != nil {
+		return out, err
 	}
 	sort.SliceStable(turns, func(i, j int) bool { return turns[i].Time.Before(turns[j].Time) })
 	if len(turns) > gatewayReadMax {

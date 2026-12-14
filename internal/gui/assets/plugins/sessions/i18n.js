@@ -125,6 +125,8 @@ magpie.strings({
     "Show the rest": "显示其余部分",
     "Messages only": "仅对话消息",
     "Only what the user and the agent said, without thinking or tool calls": "只含用户和 Agent 说的话，不含思考和工具调用",
+    "Search options": "搜索选项",
+    "Only what I typed": "只搜我输入的内容",
   },
   "zh-TW": {
     "Show older sessions": "顯示更早的會話",
@@ -250,6 +252,8 @@ magpie.strings({
     "Show the rest": "顯示其餘部分",
     "Messages only": "僅對話訊息",
     "Only what the user and the agent said, without thinking or tool calls": "只含使用者和 Agent 說的話，不含思考和工具呼叫",
+    "Search options": "搜尋選項",
+    "Only what I typed": "只搜尋我輸入的內容",
   },
   ja: {
     "Show older sessions": "以前のセッションを表示",
@@ -375,6 +379,8 @@ magpie.strings({
     "Show the rest": "残りを表示",
     "Messages only": "メッセージのみ",
     "Only what the user and the agent said, without thinking or tool calls": "ユーザーとエージェントの発言のみ。思考とツール呼び出しは含めません",
+    "Search options": "検索オプション",
+    "Only what I typed": "自分が入力した内容のみ",
   },
   de: {
     "Show older sessions": "Ältere Sitzungen anzeigen",
@@ -500,5 +506,7 @@ magpie.strings({
     "Show the rest": "Rest anzeigen",
     "Messages only": "Nur Nachrichten",
     "Only what the user and the agent said, without thinking or tool calls": "Nur was Nutzer und Agent gesagt haben, ohne Denken und Tool-Aufrufe",
+    "Search options": "Suchoptionen",
+    "Only what I typed": "Nur was ich eingegeben habe",
   },
 });

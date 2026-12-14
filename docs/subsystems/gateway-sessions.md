@@ -1399,6 +1399,41 @@ for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`
 `TestGatewayTitleAndSearch`, `TestSessionsSearch*`; browser
 `sessions-search.test.cjs`.
 
+With `only=typed` (on `/api/sessions/search` and `/api/sessions/said`) only
+what the user typed in each turn is searched (choco9527 on Discord: a team's
+12.7k gateway sessions all matched a word their system prompt, or the history
+sent again with every request, held). The page's search field has a menu
+button beside it whose "Only what I typed" turns it on; the choice is kept in
+`localStorage` (`magpie.sessionsOwnWords`) and the button is marked while it
+is on. In a native file it is the user messages' text parts and the commands
+they ran (`<command-name>` as `/name args`), each read as routing reads the
+user's words (`sessions.UserWords`, set to the gateway's `userWords`: system
+reminders, `<environment_context>` and other text the agent puts in are
+dropped), and not Claude Code's compaction summary or a command's output
+(`notTyped`). In a gateway session every turn recorded in the days kept is
+read, not only the ones the transcript shows, and of each turn only its own
+request's trailing user text (`gatewayAsked`; a WorkBuddy or Cursor block's
+`<user_query>` apart from its context): never the history before it, a tool's
+result that carries a turn on, system or developer messages, tools or a
+reply. A turn the agent made for itself is skipped by its
+`sessions.GatewayTurn.Kind`, which the gateway records
+(`conversationKind`): Codex's `X-Openai-Subagent` calls (title, guardian,
+memories, compaction), a compaction, Claude Code's auto mode check and
+AgentSummary, a Claude Code subagent's turn (`X-Claude-Code-Agent-Id`, kind
+`subagent`) and a Claude Code call with no tools and a small `max_tokens` (a
+title or suggestion, under any key: `claudeCodeAsks`). A turn recorded before
+turns had a Kind is judged by its content (`sessions.GatewayAside`,
+`asideTurn`): a compaction, auto mode or AgentSummary, and a Claude Code turn
+with no tools. An old record's Codex title and guardian calls and Claude Code
+subagent turns can't be told apart, and are searched as the user's. A word
+only in history whose own turn wasn't recorded isn't found.
+Implementation: [`internal/sessions/search_typed.go`](../../internal/sessions/search_typed.go),
+[`internal/gateway/conversation_kind.go`](../../internal/gateway/conversation_kind.go).
+Verification: `TestTypedSearchFindsOnlyWhatTheUserTyped` (Claude Messages,
+Codex Responses, Gemini, OpenAI Chat and legacy turns),
+`TestSearchSessionTypedFindsOnlyTheUsersWords`, `TestGatewayTypedIsTheTurnsOwnAsk`;
+browser `sessions-search-typed.test.cjs`.
+
 ### What was said in every agent's sessions
 
 The same search over every agent at once (cryingLiu on X) can't read the

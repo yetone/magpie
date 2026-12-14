@@ -21,12 +21,19 @@ magpie.plugin("sessions", (ctx) => {
   let agent = "";
   try { agent = localStorage.getItem("magpie.sessionsAgent") || ""; } catch {}
   let query = "";
+  // ownWords searches only what the user typed in each turn, not the system
+  // prompt, the history sent again, replies, tool output or the calls an
+  // agent makes for itself (choco9527 on Discord: a team's 12.7k gateway
+  // sessions all held a word their system prompt did). The field's menu
+  // turns it on; it stays on.
+  let ownWords = false;
+  try { ownWords = localStorage.getItem("magpie.sessionsOwnWords") === "1"; } catch {}
   // The filter also finds a session by what was said in it: the server
   // reads the agent's conversations a moment after the last keystroke, and
   // a new keystroke cancels the read it was on (YOU on Discord: a session
   // the gateway recorded is named ses_…, and its words are how it is
   // remembered). found is that search, for one agent and one query.
-  let found = null;       // { agent, needle, hits: Map(id -> hit), busy, cut, unread, searched, total, error }
+  let found = null;       // { agent, needle, own, hits: Map(id -> hit), busy, cut, unread, searched, total, error }
   let searchCtl = null;
   let searchT = 0;
   // elsewhere is the same words in every other agent's sessions, from
@@ -334,7 +341,7 @@ magpie.plugin("sessions", (ctx) => {
 
   const current = () => data?.agents.find((a) => a.agent === data.agent);
   // the search of what was said, when it is of the agent and words shown
-  const search = () => found && found.agent === data?.agent && found.needle === needleOf(query) ? found : null;
+  const search = () => found && found.agent === data?.agent && found.needle === needleOf(query) && found.own === ownWords ? found : null;
   const hitOf = (s) => search()?.hits.get(s.id);
   const shown = () => {
     const q = query.trim().toLowerCase();
@@ -368,14 +375,14 @@ magpie.plugin("sessions", (ctx) => {
       return;
     }
     elseSoon(needle, 0, now);
-    if (found && found.agent === data.agent && found.needle === needle && !found.busy && !found.error) return;
+    if (found && found.agent === data.agent && found.needle === needle && found.own === ownWords && !found.busy && !found.error) return;
     searchCtl?.abort();
     searchCtl = null;
-    const mine = found = { agent: data.agent, needle, hits: new Map(), busy: true };
+    const mine = found = { agent: data.agent, needle, own: ownWords, hits: new Map(), busy: true };
     searchT = setTimeout(async () => {
       const ctl = searchCtl = new AbortController();
       try {
-        const r = await api(`sessions/search?agent=${encodeURIComponent(mine.agent)}&q=${encodeURIComponent(needle)}`, undefined, undefined, ctl.signal);
+        const r = await api(`sessions/search?agent=${encodeURIComponent(mine.agent)}&q=${encodeURIComponent(needle)}${mine.own ? "&only=typed" : ""}`, undefined, undefined, ctl.signal);
         if (found !== mine) return;
         found = { ...mine, busy: false, hits: new Map((r?.hits || []).map((h) => [h.id, h])), cut: !!r?.cut, unread: !!r?.unread, searched: r?.searched || 0, total: r?.total || 0 };
       } catch (e) {
@@ -399,30 +406,30 @@ magpie.plugin("sessions", (ctx) => {
       return;
     }
     const shown = data?.agent || "";
-    if (!again && elsewhere?.needle === needle && elsewhere.agent === shown && !elsewhere.error) return;
+    if (!again && elsewhere?.needle === needle && elsewhere.agent === shown && elsewhere.own === ownWords && !elsewhere.error) return;
     elseCtl?.abort();
     elseCtl = null;
-    const mine = elsewhere = again ? elsewhere : { needle, agent: shown, hits: [], busy: true };
+    const mine = elsewhere = again ? elsewhere : { needle, agent: shown, own: ownWords, hits: [], busy: true };
     elseT = setTimeout(async () => {
       const ctl = elseCtl = new AbortController();
       try {
-        const r = await api(`sessions/said?q=${encodeURIComponent(needle)}&not=${encodeURIComponent(mine.agent)}&limit=${ELSE_MORE}`, undefined, undefined, ctl.signal);
+        const r = await api(`sessions/said?q=${encodeURIComponent(needle)}&not=${encodeURIComponent(mine.agent)}&limit=${ELSE_MORE}${mine.own ? "&only=typed" : ""}`, undefined, undefined, ctl.signal);
         if (elsewhere !== mine) return;
-        elsewhere = { needle, agent: mine.agent, busy: false, hits: r?.hits || [], indexed: r?.indexed || 0, total: r?.total || 0, listing: !!r?.listing };
+        elsewhere = { needle, agent: mine.agent, own: mine.own, busy: false, hits: r?.hits || [], indexed: r?.indexed || 0, total: r?.total || 0, listing: !!r?.listing };
         if ((elsewhere.listing || elsewhere.indexed < elsewhere.total) && again < 40) {
           const now = elsewhere;
           elseT = setTimeout(() => { if (elsewhere === now) { elsewhere = { ...now }; elseSoon(needle, again + 1); } }, 3000);
         }
       } catch (e) {
         if (ctl.signal.aborted || elsewhere !== mine) return;
-        elsewhere = { needle, agent: mine.agent, busy: false, hits: [], error: e.message };
+        elsewhere = { needle, agent: mine.agent, own: mine.own, busy: false, hits: [], error: e.message };
       }
       if (elseCtl === ctl) elseCtl = null;
       if (view === "sessions" && !trashOn) redrawList();
     }, again || now ? 0 : SEARCH_WAIT);
   }
   // the search elsewhere of the words and agent shown
-  const elseOf = () => elsewhere && data && elsewhere.needle === needleOf(query) && elsewhere.agent === data.agent ? elsewhere : null;
+  const elseOf = () => elsewhere && data && elsewhere.needle === needleOf(query) && elsewhere.agent === data.agent && elsewhere.own === ownWords ? elsewhere : null;
 
   // elseBox is the sessions of other agents that said what was searched
   // for; a click shows the conversation at the words
@@ -795,6 +802,28 @@ magpie.plugin("sessions", (ctx) => {
       if (e.key === "Enter") filterBy(q.value, true);
       else if (e.key === "Escape" && q.value) { e.stopPropagation(); q.value = ""; filterBy("", true); }
     };
+    // what the search looks at: a menu beside the field, marked while it
+    // looks only at what the user typed
+    const opts = el("button", "text sm-find-opts" + (ownWords ? " on" : ""));
+    opts.type = "button";
+    opts.hidden = trashOn;
+    opts.title = t("Search options");
+    opts.setAttribute("aria-label", t("Search options"));
+    opts.setAttribute("aria-haspopup", "menu");
+    opts.setAttribute("aria-expanded", "false");
+    opts.append(svg(PREFS_GLYPH, 13, 1.4));
+    opts.onclick = (e) => {
+      e.stopPropagation();
+      if (opts.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(opts, [{ v: "own", name: "Only what I typed", ticked: ownWords }], null, () => {
+        ownWords = !ownWords;
+        try { localStorage.setItem("magpie.sessionsOwnWords", ownWords ? "1" : "0"); } catch {}
+        drawnIn.clear();
+        searchSoon(true);
+        draw();
+        page.querySelector(".sm-find-opts")?.focus({ preventScroll: true });
+      }, "Search sessions", "sess-menu");
+    };
     const sel = el("button", "text sm-select" + (selecting ? " on" : ""), t(selecting ? "Done" : "Select"));
     sel.type = "button";
     sel.setAttribute("aria-pressed", String(selecting));
@@ -835,7 +864,7 @@ magpie.plugin("sessions", (ctx) => {
       if (go.classList.contains("open")) return closeProtoMenu();
       openProtoMenu(go, to.map((v) => ({ v, name: at[v][2], note: where(at[v][0]) })), null, (v, ev) => reach(ev, v), "Settings", "sess-menu", "right");
     };
-    h.append(q, sel, tr, go);
+    h.append(q, opts, sel, tr, go);
     return h;
   }
 
