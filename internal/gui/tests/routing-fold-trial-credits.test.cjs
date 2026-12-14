@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { settled, reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const now = Date.now();
@@ -81,7 +82,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const trialName = await page.evaluate(() => t("Trial credits"));
             const text = (li) => li.evaluate((e) => e.querySelector(":scope > em").textContent);
             const wins = (li) => li.evaluate((e) => [...e.querySelectorAll(":scope > .wins > span")].map((s) => s.textContent));
+            await settled(page);
+            await reach(page, spent);
             await spent.click();
+            await reach(page, left);
             await left.click();
             await page.waitForFunction(() => document.querySelectorAll(".rt-accts > li.rt-fold:not(.open)").length === 2);
             await page.waitForFunction(([w]) => [...document.querySelectorAll(".rt-accts > li.rt-fold:not(.open) > .wins")].some((e) => e.textContent.includes(w)), [trial]);

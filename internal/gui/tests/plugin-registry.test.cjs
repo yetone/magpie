@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -98,7 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await input.inputValue(), "ftp://npm.example");
 
           await input.fill("https://registry.npmmirror.com/");
-          await row.locator("button", { hasText: w.save }).click();
+          const save = row.locator("button", { hasText: w.save });
+          await reach(page, save);
+          await save.click();
           await row.locator(".pm-reg-from", { hasText: w.here }).waitFor();
           assert.equal((await row.locator(".pm-reg-url").innerText()).trim(), "https://registry.npmmirror.com");
           const def = row.locator("button", { hasText: w.def });

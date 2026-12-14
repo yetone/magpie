@@ -20,6 +20,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { settled, reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const now = Date.now();
@@ -108,6 +109,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(!s.bar, "an open fold has no bar of its own");
             assert.ok(!s.text.includes(words[lang][0]), `open: ${s.text}`);
             // folded: the figure first, and the bar at it
+            await settled(page);
+            await reach(page, same);
             await same.click();
             await page.waitForFunction(([w]) => [...document.querySelectorAll(".rt-accts > li.rt-fold:not(.open) em")].some((e) => e.textContent.startsWith(w)), [words[lang][0]]);
             s = await look(same);
@@ -120,6 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // no account is named in it
             assert.ok(!/@example\.com/.test(s.text.split(" · ")[0]), s.text);
             // different plans: folded, as it was
+            await reach(page, mixed);
             await mixed.click();
             await page.locator(".rt-accts > li.rt-fold:not(.open)").nth(1).waitFor();
             const m = await look(mixed);
