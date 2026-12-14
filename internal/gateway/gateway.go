@@ -10325,18 +10325,30 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			heldTail = append(heldTail, b...)
 			return len(b), nil
 		}
-		pending = append(pending, b...)
-		i := bytes.LastIndexByte(pending, '\n')
-		var err error
-		if i >= 0 {
-			lines := pending[:i+1]
-			if fill != nil {
-				lines = fill.lines(lines)
-			}
-			_, err = w.Write(lines)
-			pending = pending[i+1:]
-			atLine = true
+		// the lines ended go on from b itself when nothing was pending,
+		// and the half line after them moves to the front of pending's
+		// array: pending[i+1:] left that array's front behind, so a long
+		// reply's appends kept outgrowing it (~320 KB of one,
+		// BenchmarkScratchLongStream). No writer keeps what it is given.
+		src := b
+		if len(pending) > 0 {
+			pending = append(pending, b...)
+			src = pending
 		}
+		i := bytes.LastIndexByte(src, '\n')
+		if i < 0 {
+			if len(pending) == 0 {
+				pending = append(pending, b...)
+			}
+			return len(b), nil
+		}
+		lines := src[:i+1]
+		if fill != nil {
+			lines = fill.lines(lines)
+		}
+		_, err := w.Write(lines)
+		pending = append(pending[:0], src[i+1:]...)
+		atLine = true
 		return len(b), err
 	}
 	// unheld puts out the half line a whole reply ended inside: it goes
