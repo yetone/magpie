@@ -377,13 +377,16 @@ func copyHolds(p, lib, as string, untouched bool) (bool, error) {
 	return copyIsFresh(p, h, untouched)
 }
 
-// sameAsLibrary is whether magpie's copy at p has the library's skill at
-// lib's files: one renamed (copyInAs) has them while it is as it was
-// made, its name aside.
+// sameAsLibrary reports whether the copy matches what magpie put there
+// or the current library. Creating desktop.ini changes the directory time
+// even though the copy's files still match its mark. A renamed copy can
+// only be compared with its mark, as its name differs from the library's.
 func sameAsLibrary(p, lib string) bool {
+	if h, ok := markedHash(p); ok && hashDir(p) == h {
+		return true
+	}
 	if named, _, _ := renamed(p); named != "" {
-		h, ok := markedHash(p)
-		return ok && hashDir(p) == h
+		return false
 	}
 	return sameTree(p, lib)
 }

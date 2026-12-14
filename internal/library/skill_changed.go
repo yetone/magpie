@@ -188,7 +188,7 @@ func (l *Library) editState(s *Skill, targets []*Target) (edited, known bool) {
 		if !at.After(made) {
 			continue
 		}
-		if !sameTree(p, lib) && ownHash(p) != ownHash(lib) {
+		if !sameAsLibrary(p, lib) && ownHash(p) != ownHash(lib) {
 			return true, true
 		}
 	}
