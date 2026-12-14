@@ -9227,6 +9227,11 @@ function holdModal(later) {
     if (now == null) return;
     const at0 = modalHold.off + now + modalScrolled(at);
     if (!stood || modalHold.screen == null) { modalHold.screen = at0; return; }
+    // a key switched off or on can move its row (the key in use goes
+    // first): the list stays where it was and the row goes (#5835). Its
+    // row, which WebKit focuses in the switch's place, only when the switch
+    // was pressed: a row's refresh is held where it was
+    if (at.matches(".key-switch") || modalHold.key && at.matches(".acc[data-account-id]")) { modalHold.screen = at0; return; }
     const by = at0 - modalHold.screen;
     if (Math.abs(by) < 0.5) return;
     for (let x = at.parentElement; x && x !== m; x = x.parentElement) {
@@ -9311,7 +9316,8 @@ function keepPin() {
   }).observe(m);
   new MutationObserver(() => holdModal()).observe(d, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden", "open"] });
   // the reader's own press or key: from here the dialog holds its place
-  m.addEventListener("pointerdown", (e) => { modalHold.touched = true; modalMark(e.target); }, true);
+  // a key switch pressed: WebKit then focuses its row, marked by focusin
+  m.addEventListener("pointerdown", (e) => { modalHold.touched = true; modalHold.key = !!e.target.closest(".key-switch"); modalMark(e.target); }, true);
   m.addEventListener("keydown", () => { modalHold.touched = true; }, true);
   m.addEventListener("focusin", (e) => { if (!modalRefocus) modalMark(e.target); }, true);
   // a scroll moves the marked element, never the dialog: one held low with
@@ -9358,7 +9364,9 @@ function openModal(content, quiet) {
   m.hidden = false;
   if (fresh) modalBackground(true);
   if (fresh) markModalSaved();
-  const focus = focusID && content.querySelector("#" + CSS.escape(focusID))
+  const keyID = active?.matches(".key-switch") && active.closest("[data-account-id]")?.dataset.accountId;
+  const focus = keyID && content.querySelector(`[data-account-id="${CSS.escape(keyID)}"] .key-switch`)
+    || focusID && content.querySelector("#" + CSS.escape(focusID))
     || alike(content)[focusNth]
     || content.querySelectorAll(ctl)[focusIndex];
   // the focus given back is not a press: what was pressed stays held, by

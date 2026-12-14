@@ -95,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const scrolled = () => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop > 0).map((e) => `${String(e.className).split(" ")[0]}:${e.scrollTop}`)].join(" "));
         const click = async (id, label) => {
           const b = sw(id);
-          await row(id).scrollIntoViewIfNeeded();
+          await require("./reader.cjs").inEditor(page, row(id));
           // shown off the pointer, Switch off as Switch on (#841)
           await page.mouse.move(0, 0);
           assert.equal(await b.evaluate((e) => getComputedStyle(e).opacity), "1", `${id}'s ${label} is hidden off the pointer`);
