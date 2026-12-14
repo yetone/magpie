@@ -101,6 +101,7 @@ func TestCodexCompactOnItsOwnModelOnV1(t *testing.T) {
 		{"compaction_trigger", systemCompaction, ""},
 		{"Codex's own compaction", codexLocalCompaction, ""},
 		{"Codex's own compaction, marked", codexLocalCompaction, "compact"},
+		{"Codex's own compaction quoting compaction_trigger", strings.Replace(codexLocalCompaction, `"fix the login bug"`, `"compaction_trigger"`, 1), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setup(t, provider.Responses, &fake{t: t})
@@ -193,6 +194,13 @@ func TestCodexCompactServedLeavesSealed(t *testing.T) {
 	}
 	if to := s.codexCompactServed(codex(), "", KindCompact, "fake/m1", []byte(systemCompaction)); to != "" {
 		t.Errorf("a trigger left for its provider moved to %s", to)
+	}
+	// an earlier user message mentioning "compaction_trigger" is plain chat
+	// text, not a native trigger item (#10203): Codex's local compaction
+	// still moves to the configured compaction model
+	quoted := []byte(strings.Replace(codexLocalCompaction, `"fix the login bug"`, `"compaction_trigger"`, 1))
+	if to := s.codexCompactServed(codex(), "", KindCompact, "fake/m1", quoted); to != "cheap/m2" {
+		t.Errorf("local compaction quoting compaction_trigger went on %q, want cheap/m2", to)
 	}
 	if to := s.codexCompactServed(codex(), "", "", "fake/m1", local); to != "" {
 		t.Errorf("a call that is no compaction moved to %s", to)

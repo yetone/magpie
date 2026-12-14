@@ -26,7 +26,7 @@ func (s *Server) codexCompactServed(r *http.Request, agent, kind, asked string, 
 	if !inCompaction(r.Context()) && (kind != KindCompact || agent != "codex" && !fromCodex(r.Header)) {
 		return ""
 	}
-	sealed := unaryCompact(r) || bodyHas(body, `"compaction_trigger"`)
+	sealed := unaryCompact(r) || compactionTriggerIn(body)
 	return codexCompactTo(r, asked, sealed, s.nativeCompactionFor)
 }
 
