@@ -244,25 +244,47 @@ func (m *memberWriter) Write(p []byte) (int, error) {
 		}
 		return m.buf.Write(p)
 	case memberStream:
-		// the whole lines go on in one write, named; the rest waits for
-		// its end
-		m.buf.Write(p)
-		b := m.buf.Bytes()
-		if end := bytes.LastIndexByte(b, '\n'); end >= 0 {
-			_, err := m.w.Write(memberLines(b[:end+1], m.target(), m.paths))
-			m.buf.Next(end + 1)
+		// the whole lines go on named, from where they were written; only
+		// a line a write cuts waits, in buf, for its end. Every write was
+		// copied into buf first, ~70 KB of a long reply's buffer.
+		n, rest := len(p), p
+		target := m.target()
+		if m.buf.Len() > 0 {
+			i := bytes.IndexByte(rest, '\n')
+			if i < 0 {
+				m.buf.Write(rest)
+				return n, m.writeHeld()
+			}
+			m.buf.Write(rest[:i+1])
+			_, err := m.w.Write(memberLines(m.buf.Bytes(), target, m.paths))
+			m.buf.Reset()
 			if err != nil {
-				return len(p), err
+				return n, err
+			}
+			rest = rest[i+1:]
+		}
+		if end := bytes.LastIndexByte(rest, '\n'); end >= 0 {
+			_, err := m.w.Write(memberLines(rest[:end+1], target, m.paths))
+			rest = rest[end+1:]
+			if err != nil {
+				return n, err
 			}
 		}
-		if m.finished && m.buf.Len() > 0 { // no finish is left to write it
-			_, err := m.w.Write(m.buf.Bytes())
-			m.buf.Reset()
-			return len(p), err
-		}
-		return len(p), nil
+		m.buf.Write(rest)
+		return n, m.writeHeld()
 	}
 	return m.w.Write(p)
+}
+
+// writeHeld writes what is held of a cut line once finish has gone by: no
+// finish is left to write it.
+func (m *memberWriter) writeHeld() error {
+	if !m.finished || m.buf.Len() == 0 {
+		return nil
+	}
+	_, err := m.w.Write(m.buf.Bytes())
+	m.buf.Reset()
+	return err
 }
 
 func (m *memberWriter) Flush() {
