@@ -8377,7 +8377,7 @@ function routingPage(part) {
     if (!gEdit && !gsec.contains(document.activeElement)) renderGroups(); // not under someone's hands
   }
   const groupDirty = () => !!gEdit && gEdit.was !== undefined &&
-    (JSON.stringify(gEdit.draft) !== gEdit.was || !!gsec.querySelector(".rt-patadd input")?.value.trim());
+    (JSON.stringify(gEdit.draft) !== gEdit.was || !!(gEdit.patDraft || gsec.querySelector(".rt-patadd input")?.value || "").trim());
   async function cancelGroup() {
     if (groupDirty() && !(await confirmDiscard())) return false;
     gEdit = null;
@@ -8387,17 +8387,18 @@ function routingPage(part) {
   // what app.js asks before the reader leaves the page
   part.dirty = groupDirty;
   part.discard = () => { gEdit = null; renderGroups(); };
-  async function groupAction(action, body, ok) {
+  async function groupAction(action, body, ok, { keepEdit = false } = {}) {
     if (action === "delete" && !await confirmRemoval(groups?.groups.find((g) => g.id === body.id)?.name || body.id,
       "This routing group will no longer be available to agents.")) return;
+    const editBefore = gEdit;
     // an editor or Smart create's box folding into the row it saved
-    const folds = action === "save" && ((!!gEdit && (gEdit.id || "") === (body.from || "")) || !!gSmart?.saving);
+    const folds = action === "save" && !keepEdit && ((!!gEdit && (gEdit.id || "") === (body.from || "")) || !!gSmart?.saving);
     try {
       groups = groupsFrom(await api("groups/" + action, body));
-      if (action === "save" && gEdit) { gMorph = [gEdit.id, body.id]; gSaved = body.id; }
+      if (action === "save" && !keepEdit && gEdit && gEdit === editBefore) { gMorph = [gEdit.id, body.id]; gSaved = body.id; }
       // Smart create's Allow and create: its box folds into the new row
-      if (action === "save" && gSmart?.saving) { gMorph = [SMART_SLOT, body.id]; gSaved = body.id; gSmart = null; gSmartFlow = null; gSmartAbort = null; }
-      gEdit = null;
+      if (action === "save" && !keepEdit && gSmart?.saving) { gMorph = [SMART_SLOT, body.id]; gSaved = body.id; gSmart = null; gSmartFlow = null; gSmartAbort = null; }
+      if ((!keepEdit && gEdit === editBefore) || (gEdit && (gEdit.id === body.id || gEdit.id === body.from))) gEdit = null;
       renderGroups();
       // The editor closed on its Save, and the page is shorter by its height: the
       // click-hold then has nothing of the editor left to hold, and left to the
@@ -9644,7 +9645,7 @@ function routingPage(part) {
         closeAgentMenu();
         if (again) return;
         openRowMenu(b, hidden.map((g) => ({ name: g.id.replace(/^auto-/, ""), icon: REAPPLY, tip: t("Bring it back"),
-          run: () => groupAction("show", { id: g.id }, t("{name} is back", { name: g.id })) })));
+          run: () => groupAction("show", { id: g.id }, t("{name} is back", { name: g.id }), { keepEdit: true }) })));
       };
       h.append(b);
       rows.push(h);
@@ -12380,7 +12381,7 @@ function routingPage(part) {
         const held = document.activeElement === sw;
         // listed where it is till the reader leaves the page (gStay)
         if (!gStay.has(g.id)) gStay.set(g.id, !!g.disabled);
-        await groupAction("switch", { id: g.id, on: !!g.disabled }, t(g.disabled ? "{name} switched on" : "{name} switched off", { name: g.name }));
+        await groupAction("switch", { id: g.id, on: !!g.disabled }, t(g.disabled ? "{name} switched on" : "{name} switched off", { name: g.name }), { keepEdit: true });
         if (held) gList.querySelector(`.rt-group[data-id="${CSS.escape(g.id)}"] .rt-gon`)?.focus({ preventScroll: true });
       };
       row.append(sw);
@@ -12471,7 +12472,7 @@ function routingPage(part) {
         run: async () => {
           if (!await confirmAction(t("Restore {name} to magpie's auto-discovered group?", { name: g.name }),
             t("Your changes are replaced by the group magpie finds now, which follows what it finds again. History keeps your version to go back to."), t("Restore"))) return;
-          groupAction("refind", { id: g.id }, t("{name} is magpie's auto-discovered group again", { name: g.name }));
+          groupAction("refind", { id: g.id }, t("{name} is magpie's auto-discovered group again", { name: g.name }), { keepEdit: true });
         } }] : [],
       // held at the top of this list (an X user: the ones they change
       // were lost among the ones magpie found); a found one is magpie's
@@ -12491,7 +12492,7 @@ function routingPage(part) {
         run: () => shareSheet(g) },
       // the card's own Remove, with its own question first (jimlee0824v2 on X)
       { name: "Remove", icon: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4", sep: true,
-        run: () => groupAction("delete", { id: g.id }, t("{name} removed", { name: g.name })) },
+        run: () => groupAction("delete", { id: g.id }, t("{name} removed", { name: g.name }), { keepEdit: true }) },
     ], at);
   }
   // nextTo: where a group moved one up (-1) or down goes, among them all:
@@ -12592,7 +12593,7 @@ function routingPage(part) {
         e.stopPropagation(); // the card opens the editor; this picks
         if (on) return;
         groupAction("save", { ...savedOf(g), routing: "manual", pick: id },
-          t("{name}: every request to {model}", { name: g.name, model: memberName(id) }));
+          t("{name}: every request to {model}", { name: g.name, model: memberName(id) }), { keepEdit: true });
       };
       box.append(b);
     }
@@ -13369,7 +13370,8 @@ function routingPage(part) {
     }
     const pbox = el("div", "fallback rt-pats");
     const plist = el("div", "fbl");
-    const pin = keys(input("", t("e.g. openrouter/*:free or re:…")));
+    const pin = keys(input(gEdit.patDraft || "", t("e.g. openrouter/*:free or re:…")));
+    pin.oninput = () => { if (gEdit) gEdit.patDraft = pin.value; };
     const pAdd = el("button", "text", t("Add pattern"));
     const drawPats = () => {
       plist.replaceChildren(...d.match.map((p) => {
@@ -13391,6 +13393,7 @@ function routingPage(part) {
       if (!isPattern(p)) return status(t("A pattern has a * in it, or starts with re:"), "warn"), null;
       if (!patternTest(p)) return status(t("{pattern} is not a regular expression magpie can read", { pattern: p }), "warn"), null;
       if (!d.match.includes(p)) d.match.push(p);
+      if (gEdit) gEdit.patDraft = "";
       pin.value = "";
       rematch(); drawPats(); draw(); drawRules();
       return "";
