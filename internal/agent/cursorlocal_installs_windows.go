@@ -43,9 +43,15 @@ func cursorLocalProgram(name string) bool {
 		if !ok {
 			continue
 		}
-		// what follows is a version (a digit first) or nothing, not a
+		// what follows is a version (a digit first), the bracket the
+		// installer puts before one ("(User) 3.24.9"), or nothing, not a
 		// word ("Grok Build Private Inference Helper")
 		rest = strings.TrimLeft(rest, " ")
+		if strings.HasPrefix(rest, "(") {
+			if j := strings.IndexByte(rest, ')'); j > 0 {
+				rest = strings.TrimLeft(rest[j+1:], " ")
+			}
+		}
 		if rest == "" || (rest[0] >= '0' && rest[0] <= '9') {
 			return true
 		}

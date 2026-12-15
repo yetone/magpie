@@ -51,6 +51,9 @@ func TestCursorLocalInstallsNames(t *testing.T) {
 		{"Grok Build Private Inference 3.33.38", true},
 		{"Grok Build Private Inference", true},
 		{"grok build private inference (user)", true},
+		{"Cursor Private Inference (User) 3.24.9", true}, // the old prefix took it
+		{"Grok Build Private Inference (User) 3.33.38", true},
+		{"Grok Build Private Inference (User) Helper", false},
 		{"Grok Build", false},
 		{"Grok Build Private Inference Helper", false},
 		{"Not Cursor Private Inference", false},
