@@ -201,12 +201,32 @@ func heldQuotaHist() quotaHist {
 
 var spanWords = lazyre.New(`(?i)(\d+)\s*-?\s*(h|hr|hour|d|day|w|wk|week|month)s?\b`)
 
+// spanWordsCJK is a length told with a number in Chinese or Japanese
+// ("5 小时", "7 天", "1 个月", "5時間"). A bare 日 or 月 after a number
+// is a date ("12月31日"), not a length, so it is left out.
+var spanWordsCJK = lazyre.New(`(\d+)\s*(小时|小時|時間|天|日間|周|週|星期|个月|個月|か月|ヶ月|ヵ月|カ月)`)
+
+// spanBare is a window named for its period alone, with no number:
+// "Month", "Per day", "Hourly", "每月", "本周", "今月" (ilren3km18ao on X:
+// a plugin's month named so had no start, so no Pace).
+var spanBare = lazyre.New(`(?i)\b(hour|hourly|day|week|month)\b|(每小时|每小時|毎時)|(每天|每日|毎日|今日|今天|当日|當日)|(每周|每週|毎週|本周|本週|今週|每星期)|(每月|毎月|本月|今月|当月|當月|月度|月間)`)
+
+// spanUnits are the lengths spanWordsCJK's and spanBare's words say.
+var spanUnits = map[string]time.Duration{
+	"小时": time.Hour, "小時": time.Hour, "時間": time.Hour, "hour": time.Hour, "hourly": time.Hour,
+	"天": 24 * time.Hour, "日間": 24 * time.Hour, "day": 24 * time.Hour,
+	"周": 7 * 24 * time.Hour, "週": 7 * 24 * time.Hour, "星期": 7 * 24 * time.Hour, "week": 7 * 24 * time.Hour,
+	"个月": 30 * 24 * time.Hour, "個月": 30 * 24 * time.Hour, "か月": 30 * 24 * time.Hour, "ヶ月": 30 * 24 * time.Hour,
+	"ヵ月": 30 * 24 * time.Hour, "カ月": 30 * 24 * time.Hour, "month": 30 * 24 * time.Hour,
+}
+
 // WindowSpan is how long w runs, as windowSpan says: for the gateway,
 // which tells a window's length to a reader that asks it by seconds.
 func WindowSpan(w QuotaWindow) time.Duration { return windowSpan(w) }
 
 // windowSpan is how long a window runs: as its vendor said, else as its
-// name says ("5 hours", "7d", "Weekly"), else 0, not known.
+// name says ("5 hours", "7d", "Weekly", "Month", "5 小时", "每月"), else
+// 0, not known.
 func windowSpan(w QuotaWindow) time.Duration {
 	if w.Span > 0 {
 		return w.Span
@@ -225,6 +245,22 @@ func windowSpan(w QuotaWindow) time.Duration {
 		return 7 * 24 * time.Hour
 	case strings.Contains(n, "monthly"):
 		return 30 * 24 * time.Hour
+	}
+	if m := spanWordsCJK.FindStringSubmatch(w.Name); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			return time.Duration(n) * spanUnits[m[2]]
+		}
+	}
+	if m := spanBare.FindStringSubmatch(w.Name); m != nil {
+		if m[1] != "" {
+			return spanUnits[strings.ToLower(m[1])]
+		}
+		// the group that matched says hour, day, week or month
+		for i, s := range []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour} {
+			if m[2+i] != "" {
+				return s
+			}
+		}
 	}
 	return 0
 }
