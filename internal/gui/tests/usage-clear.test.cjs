@@ -5,7 +5,9 @@
 // sits under the lists. Each asks first, in an alert that says what goes,
 // that key limits and allowances still count it, and that it can't be
 // undone; Cancel sends nothing, Clear POSTs /api/usage/clear and the page
-// is read again. Every language, a wide window, a narrow one and magpie
+// is read again. "Clear all usage…" starts its words where the note above
+// it does (Guanran928 on X: the button's own padding put them a few pixels
+// right of the note's). Every language, a wide window, a narrow one and magpie
 // web on a phone; no backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -14,7 +16,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const reader = require("./reader.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
 const G = (id, name, tokens, extra) => ({ id, name, icon: "generic", calls: 10, input: tokens - 100, output: 100, cache_read: 0, cache_write: 0, cost: 0, ...extra });
 const QWEN = G("ollama/qwen3:32b", "qwen3:32b", 900000, { provider: "ollama", model: "qwen3:32b", sub: "Ollama" });
@@ -128,6 +130,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const all = p.locator("#usageClear");
           await reader.inView(p, all);
           assert.equal((await all.textContent()).trim(), w.all);
+          // its words start where the note's above it do
+          const starts = await p.evaluate(() => [document.querySelector("#usageNote"), document.querySelector("#usageClear span")].map((e) => {
+            const r = document.createRange();
+            r.selectNodeContents(e);
+            return +r.getClientRects()[0].left.toFixed(1);
+          }));
+          assert(Math.abs(starts[0] - starts[1]) <= 0.75, "the note and Clear all usage… start at one place: " + starts);
           await all.click();
           await dialog.waitFor();
           assert.equal((await dialog.locator("h2").textContent()).trim(), w.allTitle);
