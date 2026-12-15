@@ -89,7 +89,7 @@ func TestWarmAtInItsZone(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "codex-warmup.json")
 			f := &fakeWarm{errs: map[string]error{}}
 			w := f.warmer(path)
-			w.ownAt, w.zone = codexWarmAtOf, warmZone(settings.ClockCodexWarm)
+			w.ownAt, w.zone = codexWarmAtOf, warmZone(settings.ClockCodexWarm, settings.ClockCodexWarmOf)
 			var got []string
 			start := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
 			for now := start; now.Before(start.Add(24 * time.Hour)); now = now.Add(5 * time.Minute) {

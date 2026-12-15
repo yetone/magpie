@@ -73,9 +73,14 @@ func TestClocksSetIn(t *testing.T) {
 // a time of day not set; an account's own is kept with its time.
 func TestNormalClockZones(t *testing.T) {
 	s := Settings{BarkDaily: "21:00", CodexWarmAtOf: map[string]string{"a@x": "09:00", "b@x": "off"},
+		ClaudeWarmAtOf: map[string]string{"C@x ": "9:30", "d@x": "off"},
 		ClockZones: map[string]string{ClockBarkDaily: "Asia/Tokyo", ClockCheckin: "Asia/Tokyo",
-			ClockCodexWarmOf("A@x"): "Asia/Tokyo", ClockCodexWarmOf("b@x"): "Asia/Tokyo", ClockClaudeWarm: "Mars/Olympus"}}.normal()
-	if want := map[string]string{ClockBarkDaily: "Asia/Tokyo", "codexWarmAtOf/a@x": "Asia/Tokyo"}; !maps.Equal(s.ClockZones, want) {
+			ClockCodexWarmOf("A@x"): "Asia/Tokyo", ClockCodexWarmOf("b@x"): "Asia/Tokyo", ClockClaudeWarm: "Mars/Olympus",
+			ClockClaudeWarmOf("c@x"): "Asia/Tokyo", ClockClaudeWarmOf("d@x"): "Asia/Tokyo", ClockClaudeWarmOf("a@x"): "Asia/Tokyo"}}.normal()
+	if s.ClaudeWarmAtOf["c@x"] != "09:30" || s.ClaudeWarmAtOf["d@x"] != "off" || len(s.ClaudeWarmAtOf) != 2 {
+		t.Fatalf("claude's own times %v", s.ClaudeWarmAtOf)
+	}
+	if want := map[string]string{ClockBarkDaily: "Asia/Tokyo", "codexWarmAtOf/a@x": "Asia/Tokyo", "claudeWarmAtOf/c@x": "Asia/Tokyo"}; !maps.Equal(s.ClockZones, want) {
 		t.Fatalf("zones %v, want %v", s.ClockZones, want)
 	}
 }

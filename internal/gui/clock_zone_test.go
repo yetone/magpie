@@ -50,7 +50,7 @@ func TestBarkDailyInItsZone(t *testing.T) {
 
 // The routes the times are set on outside the Settings save keep the
 // zone the page sends with them: Bark's daily time and a ChatGPT
-// account's own warm-up time.
+// account's own warm-up time, and a Claude account's.
 func TestTimeRoutesKeepTheZone(t *testing.T) {
 	barkSandbox(t)
 	testenv.Zone(t, time.UTC)
@@ -64,14 +64,19 @@ func TestTimeRoutesKeepTheZone(t *testing.T) {
 	}
 	call("/api/settings/bark", `{"key":"k","daily":"21:00","zone":"Asia/Shanghai"}`)
 	call("/api/settings/codex-warm-at", `{"user":"A@example.com","at":"06:00","zone":"Asia/Shanghai"}`)
+	call("/api/settings/claude-warm-at", `{"user":"C@example.com","at":"08:00","zone":"Asia/Tokyo"}`)
 	s := settings.Load()
 	if s.ClockIn(settings.ClockBarkDaily, time.Local).String() != "Asia/Shanghai" ||
-		s.ClockIn(settings.ClockCodexWarmOf("a@example.com"), time.Local).String() != "Asia/Shanghai" {
+		s.ClockIn(settings.ClockCodexWarmOf("a@example.com"), time.Local).String() != "Asia/Shanghai" ||
+		s.ClockIn(settings.ClockClaudeWarmOf("c@example.com"), time.Local).String() != "Asia/Tokyo" || s.ClaudeWarmAtOf["c@example.com"] != "08:00" {
 		t.Fatalf("zones kept: %v", s.ClockZones)
 	}
 	// set with no zone (an older page), each is on the computer's clock
 	call("/api/settings/bark", `{"daily":"22:00"}`)
 	if err := provider.SetCodexWarmAt("a@example.com", "07:00", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetClaudeWarmAt("c@example.com", "07:00", ""); err != nil {
 		t.Fatal(err)
 	}
 	if s := settings.Load(); s.ClockZones != nil {

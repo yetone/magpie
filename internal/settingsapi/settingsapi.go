@@ -592,8 +592,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CodexNoCredits = cur.CodexNoCredits
 	in.CodexCreditsLast = cur.CodexCreditsLast   // and which only after everything else
 	in.CodexCreditsFirst = cur.CodexCreditsFirst // and which before another account
-	// and each Codex account's own daily warm-up (codex-warm-at)
-	in.CodexWarmAtOf = cur.CodexWarmAtOf
+	// and each Codex and Claude account's own daily warm-up (codex-warm-at,
+	// claude-warm-at)
+	in.CodexWarmAtOf, in.ClaudeWarmAtOf = cur.CodexWarmAtOf, cur.ClaudeWarmAtOf
 	// the zones the times of day were typed in: the browser's, sent as
 	// clockZone (not a setting), for each this save changes. The CLI
 	// sends none, so a time it sets is on this computer's clock.

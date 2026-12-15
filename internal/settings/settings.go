@@ -221,7 +221,7 @@ type Settings struct {
 	TimeZone string `json:"timeZone,omitempty"`
 	// ClockZones are the IANA zones the times of day were typed in, by
 	// the setting they are kept for (ClockCheckin, ClockBarkDaily,
-	// ClockCodexWarm, ClockClaudeWarm, ClockCodexWarmOf): the browser's,
+	// ClockCodexWarm, ClockClaudeWarm, ClockCodexWarmOf, ClockClaudeWarmOf): the browser's,
 	// sent with the Settings page's save. magpie in a UTC container keeps
 	// a check-in its user set to 09:00 in UTC+8 at 09:00 there
 	// (plugins#1346). One with none, every one set before zones were
@@ -590,7 +590,11 @@ type Settings struct {
 	// its name in lower case, "off" for none: two accounts started hours
 	// apart take over from one another, where at one time they run out
 	// together (#957). An account not in it has CodexWarmAt.
-	CodexWarmAtOf map[string]string `json:"codexWarmAtOf,omitempty"`
+	// ClaudeWarmAtOf is a Claude account's own, the same way (DD on
+	// Discord: several setup-token accounts, each to start when the last
+	// runs out). An account not in it has ClaudeWarmAt.
+	CodexWarmAtOf  map[string]string `json:"codexWarmAtOf,omitempty"`
+	ClaudeWarmAtOf map[string]string `json:"claudeWarmAtOf,omitempty"`
 	// CodexAutoReset are the ChatGPT accounts (lower-case) that spend one
 	// of their rate-limit resets by themselves once their weekly window is
 	// used up and no other account can take the request: at most one a
@@ -3538,9 +3542,11 @@ func saveOwn(s Settings, recording, reads bool) error {
 			return fmt.Errorf("a warm-up's time of day must look like 06:00, not %q", at)
 		}
 	}
-	for user, at := range s.CodexWarmAtOf {
-		if _, _, ok := Clock(at); at != "off" && !ok {
-			return fmt.Errorf("%s's warm-up time of day must look like 06:00 or be off, not %q", user, at)
+	for _, of := range []map[string]string{s.CodexWarmAtOf, s.ClaudeWarmAtOf} {
+		for user, at := range of {
+			if _, _, ok := Clock(at); at != "off" && !ok {
+				return fmt.Errorf("%s's warm-up time of day must look like 06:00 or be off, not %q", user, at)
+			}
 		}
 	}
 	if _, _, ok := Clock(s.CheckinAt); s.CheckinAt != "" && !ok {
@@ -4039,23 +4045,8 @@ func (s Settings) normal() Settings {
 	}
 	s.MemberModel = s.ReplyModel == ReplyMember
 	// an account's own, by its name in lower case; one with none follows
-	// CodexWarmAt and isn't kept
-	if s.CodexWarmAtOf != nil {
-		of := map[string]string{}
-		for user, at := range s.CodexWarmAtOf {
-			user, at = strings.ToLower(strings.TrimSpace(user)), strings.ToLower(strings.TrimSpace(at))
-			if h, m, ok := Clock(at); ok {
-				at = fmt.Sprintf("%02d:%02d", h, m)
-			}
-			if user != "" && at != "" {
-				of[user] = at
-			}
-		}
-		s.CodexWarmAtOf = of
-		if len(of) == 0 {
-			s.CodexWarmAtOf = nil
-		}
-	}
+	// CodexWarmAt (ClaudeWarmAt) and isn't kept
+	s.CodexWarmAtOf, s.ClaudeWarmAtOf = normalWarmAtOf(s.CodexWarmAtOf), normalWarmAtOf(s.ClaudeWarmAtOf)
 	// the zones the times were typed in, of the times still set
 	s.ClockZones = normalClockZones(s)
 	return s
@@ -4426,4 +4417,24 @@ func cleanWaysOut(ws []string) []string {
 		}
 	}
 	return out
+}
+
+// normalWarmAtOf is an account's own warm-up times (CodexWarmAtOf,
+// ClaudeWarmAtOf) by its name in lower case, each "15:04" or "off"; nil
+// with none.
+func normalWarmAtOf(in map[string]string) map[string]string {
+	var of map[string]string
+	for user, at := range in {
+		user, at = strings.ToLower(strings.TrimSpace(user)), strings.ToLower(strings.TrimSpace(at))
+		if h, m, ok := Clock(at); ok {
+			at = fmt.Sprintf("%02d:%02d", h, m)
+		}
+		if user != "" && at != "" {
+			if of == nil {
+				of = map[string]string{}
+			}
+			of[user] = at
+		}
+	}
+	return of
 }

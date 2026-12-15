@@ -1916,6 +1916,11 @@ func ForgetLogin(agent, user string) error {
 			log.Printf("codex: %s removed, its auto-use resets and own warm-up time kept: %v", user, serr)
 		}
 	}
+	if err == nil && agent == "claude" {
+		if serr := forgetClaudeAccountSettings(user); serr != nil {
+			log.Printf("claude: %s removed, its own warm-up time kept: %v", user, serr)
+		}
+	}
 	return err
 }
 

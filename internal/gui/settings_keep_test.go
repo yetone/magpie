@@ -248,6 +248,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CodexCreditsLast:        []string{"two@example.com"},
 		CodexCreditsFirst:       []string{"three@example.com"},
 		CodexWarmAtOf:           map[string]string{"me@example.com": "09:00"},
+		ClaudeWarmAtOf:          map[string]string{"me@example.com": "11:00"},
 		TextSize:                125,
 		UpdateSkip:              "0.1.500",
 		UpdateMirror:            "https://mirror.example/",

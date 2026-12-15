@@ -629,13 +629,14 @@ func codexWarmedIn(path string) map[string]time.Time {
 
 // warmZone is the zone a warm-up's times of day are read in, list's
 // (settings.ClockCodexWarm or ClockClaudeWarm) for user "", an
-// account's own (CodexWarmAtOf) by its name: the one each was set in,
-// else this computer's.
-func warmZone(list string) func(user string) *time.Location {
+// account's own (CodexWarmAtOf, ClaudeWarmAtOf) by its name, at its key
+// ownKey gives (settings.ClockCodexWarmOf, ClockClaudeWarmOf): the one
+// each was set in, else this computer's.
+func warmZone(list string, ownKey func(user string) string) func(user string) *time.Location {
 	return func(user string) *time.Location {
 		s := settings.Shared()
 		if user != "" {
-			return s.ClockIn(settings.ClockCodexWarmOf(user), time.Local)
+			return s.ClockIn(ownKey(user), time.Local)
 		}
 		return s.ClockIn(list, time.Local)
 	}
@@ -644,7 +645,12 @@ func warmZone(list string) func(user string) *time.Location {
 // codexWarmAtOf is the ChatGPT accounts' own times of day (settings'
 // CodexWarmAtOf), "" for one that has none.
 func codexWarmAtOf() map[string]string {
-	of := settings.Load().CodexWarmAtOf
+	return ownWarmAts(settings.Load().CodexWarmAtOf)
+}
+
+// ownWarmAts is of, accounts' own times of day as settings keep them,
+// with "" for "off", as codexWarmer.ownAt has them.
+func ownWarmAts(of map[string]string) map[string]string {
 	out := make(map[string]string, len(of))
 	for user, at := range of {
 		if at == "off" {
@@ -671,7 +677,14 @@ func SetCodexWarmAt(user, at, zone string) error {
 		return fmt.Errorf("which ChatGPT account?")
 	}
 	s := settings.Load()
-	of := maps.Clone(s.CodexWarmAtOf)
+	s.CodexWarmAtOf = withOwnWarmAt(s.CodexWarmAtOf, user, at)
+	s.SetClockZone(settings.ClockCodexWarmOf(user), zone)
+	return settings.Save(s)
+}
+
+// withOwnWarmAt is of with user's own time of day at, or, at "", none.
+func withOwnWarmAt(of map[string]string, user, at string) map[string]string {
+	of = maps.Clone(of)
 	if of == nil {
 		of = map[string]string{}
 	}
@@ -679,9 +692,7 @@ func SetCodexWarmAt(user, at, zone string) error {
 	if at = strings.TrimSpace(at); at != "" {
 		of[user] = at
 	}
-	s.CodexWarmAtOf = of
-	s.SetClockZone(settings.ClockCodexWarmOf(user), zone)
-	return settings.Save(s)
+	return of
 }
 
 // KeepCodexWindowsWarm starts the ChatGPT accounts' windows as they reset,
@@ -689,7 +700,7 @@ func SetCodexWarmAt(user, at, zone string) error {
 // codexWarmEvery after that, until ctx ends.
 func KeepCodexWindowsWarm(ctx context.Context) {
 	w := codexWarmer{path: codexWarmPath(), now: time.Now, usage: codexWarmUsage, send: warmCodexLogin,
-		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf, zone: warmZone(settings.ClockCodexWarm),
+		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf, zone: warmZone(settings.ClockCodexWarm, settings.ClockCodexWarmOf),
 		held: func(user string, _ SubscriptionQuota, _ time.Time) bool { return !CodexCredits(user) }, pause: warmSpacing}
 	keepWarm(ctx, "codex", w, func() (string, []string) { s := settings.Load(); return s.CodexWarmup, s.CodexWarmAts })
 }

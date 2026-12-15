@@ -10,6 +10,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -168,10 +169,62 @@ func ClaudeWarmed() map[string]time.Time { return codexWarmedIn(claudeWarmPath()
 // KeepClaudeWindowsWarm starts the Claude accounts' windows as they reset,
 // while settings say to, each with one request send makes.
 func KeepClaudeWindowsWarm(ctx context.Context, send func(ctx context.Context, configDir string) error) {
-	w := codexWarmer{path: claudeWarmPath(), now: time.Now, usage: claudeWarmUsage, send: warmClaudeLogin(send),
-		expect: claudeWindowsExpected, warmed: claudeWarmedNow, held: claudeHeldFull, zone: warmZone(settings.ClockClaudeWarm),
-		pause: warmSpacing}
-	keepWarm(ctx, "claude", w, func() (string, []string) { s := settings.Load(); return s.ClaudeWarmup, s.ClaudeWarmAts })
+	keepWarm(ctx, "claude", claudeWarmer(send), func() (string, []string) { s := settings.Load(); return s.ClaudeWarmup, s.ClaudeWarmAts })
+}
+
+// claudeWarmer is the scheduled Claude warm-up, each account at its own
+// time of day where it has one (claudeWarmAtOf), read in the zone it was
+// set in.
+func claudeWarmer(send func(ctx context.Context, configDir string) error) codexWarmer {
+	return codexWarmer{path: claudeWarmPath(), now: time.Now, usage: claudeWarmUsage, send: warmClaudeLogin(send),
+		expect: claudeWindowsExpected, warmed: claudeWarmedNow, held: claudeHeldFull, ownAt: claudeWarmAtOf,
+		zone: warmZone(settings.ClockClaudeWarm, settings.ClockClaudeWarmOf), pause: warmSpacing}
+}
+
+// claudeWarmAtOf is the Claude accounts' own times of day (settings'
+// ClaudeWarmAtOf), "" for one that has none.
+func claudeWarmAtOf() map[string]string {
+	return ownWarmAts(settings.Load().ClaudeWarmAtOf)
+}
+
+// ClaudeWarmAtOf is the Claude account user's own time of day to start
+// its 5-hour window at, "off" for none; false when it follows settings'
+// ClaudeWarmAts.
+func ClaudeWarmAtOf(user string) (string, bool) {
+	at, ok := settings.Shared().ClaudeWarmAtOf[strings.ToLower(strings.TrimSpace(user))]
+	return at, ok
+}
+
+// SetClaudeWarmAt gives the Claude account user a time of day of its own
+// ("06:00"), set in zone (the browser's, "" for this computer's), none
+// ("off"), or, "", has it follow settings' ClaudeWarmAts again (DD on
+// Discord: several accounts, each to start as the last runs out).
+func SetClaudeWarmAt(user, at, zone string) error {
+	user = strings.ToLower(strings.TrimSpace(user))
+	if user == "" {
+		return fmt.Errorf("which Claude account?")
+	}
+	s := settings.Load()
+	s.ClaudeWarmAtOf = withOwnWarmAt(s.ClaudeWarmAtOf, user, at)
+	s.SetClockZone(settings.ClockClaudeWarmOf(user), zone)
+	return settings.Save(s)
+}
+
+// forgetClaudeAccountSettings drops the removed Claude account user's own
+// daily warm-up time (ClaudeWarmAtOf, its zone with it), or it is listed
+// under Warm up for good, as Codex's was (visamzh on X). A settings file
+// that can't be read is unknown: nothing is written then (settings.Edit).
+func forgetClaudeAccountSettings(user string) error {
+	user = strings.ToLower(strings.TrimSpace(user))
+	if s := settings.Shared(); user == "" || s.ClaudeWarmAtOf[user] == "" {
+		return nil // nothing set for it: no write
+	}
+	return settings.Edit(func(s *settings.Settings) error {
+		of := maps.Clone(s.ClaudeWarmAtOf)
+		delete(of, user)
+		s.ClaudeWarmAtOf = of
+		return nil // its zone goes as the time does (normalClockZones)
+	})
 }
 
 // claudeHeldFull says whether the Claude account user, read as q, is held at 100% of
