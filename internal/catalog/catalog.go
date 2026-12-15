@@ -658,7 +658,8 @@ var (
 	images map[string]bool
 	// inputs are what the models take, by bare id, as most of the
 	// providers serving them list it: Gemini's audio, video and pdf beside
-	// text and images
+	// text and images, with the audio and video its maker's lab file lists
+	// (labMedia)
 	inputs map[string][]string
 	// windows are the models' context windows, by bare id, as most of the
 	// providers serving them give it
@@ -926,6 +927,7 @@ func loadGen() (map[string]mdProvider, int) {
 							inputs[id] = strings.Split(l, ",")
 						}
 					}
+					labMedia(inputs, labFile)
 					efforts = map[string][]string{}
 					for id, by := range levels {
 						efforts[id] = strings.Split(mostListed(by), ",")
@@ -2053,12 +2055,46 @@ func ReleasedOf(id string) string {
 
 // InputsOf is what models.dev says a model of this id takes (text, image,
 // audio, video, pdf), as most of the providers it lists serving it do,
-// found as SeesImages finds it; nil when it doesn't know the model. The
-// list is shared: the caller only reads it.
+// and the audio and video its maker's lab file lists (labMedia), found as
+// SeesImages finds it; nil when it doesn't know the model. The list is
+// shared: the caller only reads it.
 func InputsOf(id string) []string {
 	load()
 	v, _ := lookup(id, inputs)
 	return v
+}
+
+// labMedia adds to inputs, by bare id, the audio and video the model's
+// maker lists it taking (models.dev's lab file, models.json) that most of
+// the providers serving it leave out. Relays copy a model's kinds in part,
+// so a vote of them lost what the model takes: GPT-6.3 Astra Healthcare's
+// audio went to one relay's "text" against OpenAI's own list, and
+// Phi-4-multimodal's to nano-gpt's (ZtqLoXBN9yuE on X: Astra takes audio,
+// and magpie said images and text only). Only audio and video are
+// added, the kinds a model's media are read as (the gateway's audioOn and
+// videoInput, the GUI's chips): images have their own vote (SeesImages),
+// and a pdf is lost to a translated request (#5452), so more of them is
+// not the vendor's word made good. A model no provider lists kinds for
+// is left as it is, with no list to add to; one only its lab lists has
+// the lab's list already (load).
+func labMedia(inputs map[string][]string, labFile map[string]mdModel) {
+	for id, x := range labFile {
+		b := bareID(id)
+		have, ok := inputs[b]
+		if !ok {
+			continue
+		}
+		lab := Kinds(x.Modalities.Input)
+		var add []string
+		for _, k := range []string{"audio", "video"} {
+			if slices.Contains(lab, k) && !slices.Contains(have, k) {
+				add = append(add, k)
+			}
+		}
+		if len(add) > 0 {
+			inputs[b] = kindOrder(append(slices.Clone(have), add...))
+		}
+	}
 }
 
 // kindOrder is a list of kinds in one order, text, image, audio, video
