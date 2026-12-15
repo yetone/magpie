@@ -1217,6 +1217,11 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 /* a member's weight under By weight (#1910), edited in place */
 .rt-gedit .fbrow .rt-weight { font-variant-numeric: tabular-nums; }
 .rt-gedit .fbrow .rt-weight-in { width: 64px; flex: none; height: 24px; font-size: 12px; padding: 0 6px; }
+/* a member's cap on the group's requests at once (Group.Caps), on its
+   row and asked under Advanced for the member picked there */
+.rt-gedit .fbrow .rt-mcap { font-variant-numeric: tabular-nums; }
+.rt-gedit .rt-gcaps input.rt-cap-in { width: 12ch; flex: none; height: 28px; font-size: 12.5px; padding: 0 8px; }
+.rt-gcaps-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 /* a member's own Test (#4540): a dot after the word says what its model
    answered, as a model chip's does on the Providers page (green, a red
    cross, amber queued), and its title gives the time or the error. The word

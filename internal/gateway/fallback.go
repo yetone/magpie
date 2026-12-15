@@ -110,6 +110,11 @@ type candidate struct {
 	// what a member listed after it stands in for (standsInFor)
 	member string
 	place  int
+	// caps are the caps on requests at once (Group.Caps) of the members
+	// it is of, the group asked for's first and a group in it's after:
+	// each a lane of its own, taken before its key's or account's
+	// (memberLanes)
+	caps []memberCap
 	// redact is what the groups the member is in say of masking
 	// (Member.Masking): "" for one that is in none, or none says
 	redact string
@@ -779,7 +784,7 @@ func planFallbackGroup(g provider.Group, ms []provider.Member, from provider.Pro
 	at, leftAt, unlistedAt := len(pl.order), len(pl.left), len(pl.unlistedW)
 	var asides []candidate
 	var wAsides []Weighed
-	out := planLevel(g, ms, 0, from, pl, &asides, &wAsides, []provider.Group{g})
+	out := planLevel(g, g, ms, 0, from, pl, &asides, &wAsides, []provider.Group{g})
 	if peaks(g.Routing) {
 		var order []Weighed
 		out, order = peakBehind(out, pl.order[at:], peakClock(), 0)
@@ -832,7 +837,7 @@ func planGroupAs(g provider.Group, ms []provider.Member, from provider.Protocol,
 	if dry && len(g.Accounts) > 0 {
 		hold = []provider.Group{g}
 	}
-	out := planLevel(g, ms, 0, from, &pl, &asides, &wAsides, hold)
+	out := planLevel(g, g, ms, 0, from, &pl, &asides, &wAsides, hold)
 	// a member never another's stand-in goes only where the group's
 	// first, or those before it, are so set too
 	var other bool
@@ -892,11 +897,12 @@ func innerPatience(m provider.Member) int {
 }
 
 // planLevel orders the models ms of g, a group depth groups down from the
-// one asked for, adding to pl's order as it goes: those set aside and
+// one asked for (root), adding to pl's order as it goes: those set aside and
 // those unlisted it gathers for planGroup to put last.
-func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.Protocol, pl *planned, asides *[]candidate, wAsides *[]Weighed, hold []provider.Group) []candidate {
+func planLevel(root, g provider.Group, ms []provider.Member, depth int, from provider.Protocol, pl *planned, asides *[]candidate, wAsides *[]Weighed, hold []provider.Group) []candidate {
 	keys := func(m provider.Member) []candidate {
 		cs, aside, left, barred := perKeyBarred(m.Provider, m.Model, from)
+		caps := memberCaps(root, m)
 		// a group the member is reached through that is held to some
 		// accounts (Group.Accounts) holds it to them: one it leaves out
 		// is said on the plan's left, held, as a gateway key's are
@@ -926,6 +932,7 @@ func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.
 				l[i].firstToken = innerFirstToken(m)
 				l[i].redact = m.Masking()
 				l[i].patience = innerPatience(m)
+				l[i].caps = caps
 				if len(m.Path) > 0 {
 					l[i].member = m.Path[0]
 				}
@@ -981,7 +988,7 @@ func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.
 					j++
 				}
 				sub := planned{dry: pl.dry}
-				cs := planLevel(m.Via[depth], ms[i:j], depth+1, from, &sub, asides, wAsides, hold)
+				cs := planLevel(root, m.Via[depth], ms[i:j], depth+1, from, &sub, asides, wAsides, hold)
 				cs, sub.order = sinkOwn(m.Via[depth], cs, sub.order, depth+1)
 				pl.left = append(pl.left, sub.left...)
 				pl.capped = append(pl.capped, sub.capped...)
@@ -1094,7 +1101,7 @@ func planLevel(g provider.Group, ms []provider.Member, depth int, from provider.
 				j++
 			}
 			at := len(pl.order)
-			cs := planLevel(m.Via[depth], ms[i:j], depth+1, from, pl, asides, wAsides, hold)
+			cs := planLevel(root, m.Via[depth], ms[i:j], depth+1, from, pl, asides, wAsides, hold)
 			var order []Weighed
 			cs, order = sinkOwn(m.Via[depth], cs, pl.order[at:], depth+1)
 			pl.order = append(pl.order[:at], order...)

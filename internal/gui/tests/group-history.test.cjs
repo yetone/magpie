@@ -35,6 +35,11 @@ const at = (min) => new Date(Date.now() - min * 60000).toISOString();
 const L1 = { id: "mine", name: "Mine", members: ["a/big"], routing: "order" };
 const L2 = { ...L1, match: ["a/e*"], levels: ["low", "high"], accounts: ["a/me@example.com"], keys: ["team"] };
 const L3 = { ...L1 };
+// a member's cap on requests at once (Group.Caps): none, Big held to 2
+// and Small to 1, then Big to 3 alone
+const C1 = { id: "mine", name: "Mine", members: ["a/big", "a/small"], routing: "order" };
+const C2 = { ...C1, caps: { "a/big": 2, "a/small": 1 } };
+const C3 = { ...C1, caps: { "a/big": 3 } };
 
 function serve(lang, posts, kept = [V1, V2, V3]) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -202,6 +207,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+  }
+  for (const lang of LANGS) {
+    test(`${engine} ${lang} 420px: a member's requests at once are told apart, model by model`, async (t) => {
+      const { page, errors, say } = await open(t, engine, lang, 420, [C1, C2, C3]);
+      await page.locator('.rt-group[data-id="mine"] .main').click({ button: "right" });
+      await page.locator(".row-menu .rm-item", { hasText: await say("History…") }).click();
+      const sheet = page.locator("#modal .rt-ghist");
+      await sheet.waitFor();
+      const items = sheet.locator(".rt-ghist-v");
+      assert.equal(await items.nth(0).locator(".what").textContent(), await say("Requests at once"));
+      assert.equal(await items.nth(1).locator(".what").textContent(), await say("Requests at once"));
+      const big = async (n) => "A · Big · " + await say("{n} at once", { n });
+      const small = "A · Small · " + await say("{n} at once", { n: 1 });
+      // Now against v2: Big's 2 and Small's 1 out, Big's 3 in
+      assert.deepEqual(await rows(sheet), [[await say("Requests at once"), `− ${await big(2)}|− ${small}|+ ${await big(3)}`]]);
+      await inside(page, 420, sheet.locator(".rt-ghist-diff"));
+      assert.deepEqual(errors, []);
+    });
   }
   test(`${engine}: the editor's heading opens History; a group with none says so`, async (t) => {
     const { page, errors, say } = await open(t, engine, "en", 1024);

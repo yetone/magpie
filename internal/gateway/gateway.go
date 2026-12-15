@@ -4801,7 +4801,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	// what it asked, for its row (usage.Extra)
 	keepAsked(r.Context(), effortAsked, streams)
-	gaveWay := map[string]bool{} // keys and accounts that gave way, full, to one free (laneMate, waitMate)
+	gaveWay := map[string]bool{} // keys and accounts, with their members' caps, that gave way, full, to one free (laneMate, waitMate; laneSeat)
 	// a full member gives way to another member of the group with room,
 	// unless the group waits for it (Group.WaitFull, Goodwu on Discord):
 	// then only another key or account of its own provider takes it, as
@@ -4811,7 +4811,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// it went to instead (waitMate), for that one's try; given back if it
 	// isn't the one tried next, or when serve ends with it unused
 	var handed struct {
-		who     string
+		seat    string // its laneSeat
 		release func()
 		waited  time.Duration // how long it waited where it was, the first try's
 	}
@@ -5015,7 +5015,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 		}
-		if handed.release != nil && handed.who != c.who() {
+		if handed.release != nil && handed.seat != c.laneSeat() {
 			handed.release()
 			handed.release = nil
 		}
@@ -5050,7 +5050,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// its key or account is full, and another of its provider's,
 			// or of its group, has a slot free: that one is asked first,
 			// this one keeps its place after it (#892)
-			gaveWay[c.who()] = true
+			gaveWay[c.laneSeat()] = true
 			cs := slices.Clone(cands)
 			cands = slices.Insert(slices.Delete(cs, i, i+1), j, c)
 			i--
@@ -5219,7 +5219,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// as it left another's queue (waitMate), is its own turn,
 				// not one out on the account
 				own := 0
-				if handed.release != nil && handed.who == c.who() {
+				if handed.release != nil && handed.seat == c.laneSeat() {
 					own = 1
 				}
 				out, _, _ := s.lanes.out(c.who())
@@ -5966,7 +5966,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 						if !ok {
 							return false, next
 						}
-						mate, handed.who, handed.release = m, m.who(), rel
+						mate, handed.seat, handed.release = m, m.laneSeat(), rel
 						return true, time.Time{}
 					}
 				}
@@ -5976,7 +5976,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					// the next key, account or member, else a 429
 					queue = -1
 				}
-				release, inLane, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), queue, time.Duration(c.p.QueueWait)*time.Second, move)
+				// a slot of each of its members' caps first (member_caps.go),
+				// waiting as for its key's or account's, then that one's,
+				// for what is left of the wait
+				wait := time.Duration(c.p.QueueWait) * time.Second
+				var capsRelease func()
+				capsRelease, inLane, err = s.takeCaps(ctx, c, queue, wait, move)
+				if err == nil {
+					if wait > 0 {
+						wait = max(wait-inLane, time.Millisecond)
+					}
+					var inOwn time.Duration
+					release, inOwn, err = s.lanes.take(ctx, c.who(), c.p.LaneLimit(), queue, wait, move)
+					inLane += inOwn
+					if err != nil {
+						capsRelease()
+					} else if len(c.caps) > 0 {
+						own := release
+						release = func() { own(); capsRelease() }
+					}
+				}
 			}
 			if err == nil {
 				// the reply's reading has the turns come back by now
@@ -6008,7 +6027,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					// failed try's time
 					firstBegan, handed.waited = time.Time{}, inKey+inLane
 				}
-				gaveWay[c.who()] = true
+				gaveWay[c.laneSeat()] = true
 				cands = movedAhead(cands, i, mate)
 				i--
 				continue
@@ -6045,7 +6064,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 			stop()
 		}
-		if handed.release != nil && handed.who == c.who() {
+		if handed.release != nil && handed.seat == c.laneSeat() {
 			// answered without asking (verifyHeld, restrictedHeld,
 			// quotaHeld): the slot taken for it goes back
 			handed.release()

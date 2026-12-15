@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -398,7 +399,8 @@ func (l *lanes) free(who string, limit int) bool {
 // and room in its minute — another key or account of cands[i]'s provider,
 // or with group (a routing group that doesn't wait for a full member,
 // Group.WaitFull) any member — when cands[i]'s key or account is
-// full, or has sent its MaxRPM in the last minute; -1 when it isn't
+// full, or has sent its MaxRPM in the last minute, or its member is full
+// at its group's cap on it (member_caps.go); -1 when it isn't
 // full, gave way once already, or none has room. A reserve is never one
 // (keepAtOnce): it is held back for its provider not to be used from more
 // accounts at once than it lets be, and a full lane is not a failure. Nor
@@ -407,13 +409,13 @@ func (l *lanes) free(who string, limit int) bool {
 // is out.
 func (s *Server) laneMate(cands []candidate, i int, group bool, gave map[string]bool) int {
 	c := cands[i]
-	who := c.who()
-	if gave[who] || s.ready(c) {
+	seat := c.laneSeat()
+	if gave[seat] || s.ready(c) {
 		return -1
 	}
 	for j := i + 1; j < len(cands); j++ {
 		m := cands[j]
-		if m.who() == who || !group && m.p.ID != c.p.ID || m.reserve > 0 {
+		if m.laneSeat() == seat || !group && m.p.ID != c.p.ID || m.reserve > 0 {
 			continue
 		}
 		if _, resting := restedUntil(m); resting {
@@ -452,8 +454,8 @@ func restedUntil(c candidate) (time.Time, bool) {
 // never one, as with laneMate.
 func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]bool, planned []candidate) (mate candidate, release func(), next time.Time, ok bool) {
 	c := cands[i]
-	who := c.who()
-	seat := func(m candidate) string { return m.who() + "|" + m.model }
+	who := c.laneSeat()
+	seat := func(m candidate) string { return m.laneSeat() + "|" + m.model }
 	seen := map[string]bool{}
 	for _, m := range cands[:i+1] {
 		seen[seat(m)] = true
@@ -491,7 +493,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 		return set[m.who()]
 	}
 	for _, m := range pool {
-		if m.who() == who || gave[m.who()] || !group && m.p.ID != c.p.ID {
+		if m.laneSeat() == who || gave[m.laneSeat()] || !group && m.p.ID != c.p.ID {
 			continue
 		}
 		if until, resting := restedUntil(m); resting {
@@ -503,7 +505,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 		if reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) {
 			continue
 		}
-		if rel, took := s.lanes.tryTake(m.who(), m.p.LaneLimit()); took {
+		if rel, took := s.tryTakeSeat(m); took {
 			m.reserve = 0
 			return m, rel, time.Time{}, true
 		}
@@ -516,7 +518,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 func movedAhead(cands []candidate, i int, m candidate) []candidate {
 	cs := slices.Clone(cands)
 	for j := i + 1; j < len(cs); j++ {
-		if cs[j].who() == m.who() && cs[j].model == m.model {
+		if cs[j].laneSeat() == m.laneSeat() && cs[j].model == m.model {
 			cs = slices.Delete(cs, j, j+1)
 			break
 		}
@@ -531,10 +533,11 @@ func dropReserves(cands []candidate, i int, id string) []candidate {
 	return append(slices.Clone(cands[:i+1]), tail...)
 }
 
-// ready is whether c's request would go at once: a slot free in its lane,
-// and room in its minute (rpm.go).
+// ready is whether c's request would go at once: a slot free in its lane
+// and in each of its members' (member_caps.go), and room in its minute
+// (rpm.go).
 func (s *Server) ready(c candidate) bool {
-	return s.lanes.free(c.who(), c.p.LaneLimit()) && s.rpms.free(c.who(), c.p.RPMLimit())
+	return s.lanes.free(c.who(), c.p.LaneLimit()) && s.capsFree(c) && s.rpms.free(c.who(), c.p.RPMLimit())
 }
 
 // laneMessage tells the agent why its request was turned away by c's
@@ -542,6 +545,9 @@ func (s *Server) ready(c candidate) bool {
 func laneMessage(c candidate, err error, queued int64) string {
 	if e := (*errRPM)(nil); errors.As(err, &e) {
 		return fmt.Sprintf("%s: %s; try again then", c.label(), e.Error())
+	}
+	if e := (*errMemberFull)(nil); errors.As(err, &e) {
+		return memberFullMessage(c, e, queued)
 	}
 	lim := c.p.LaneLimit()
 	if errors.Is(err, errQueueFull) && c.p.NoQueue {
@@ -677,6 +683,9 @@ func (s *Server) concurrency(w http.ResponseWriter, r *http.Request) {
 	for _, ln := range lanes {
 		waiting += ln.Waiting
 	}
+	// and those waiting for a slot of a routing group's member's
+	// (member_caps.go), in no key's or account's queue meanwhile
+	waiting += s.capsWaiting()
 	// and those waiting for a slot of their gateway key's (key_slots.go)
 	keys := s.KeyLanes()
 	for _, ln := range keys {
@@ -688,12 +697,16 @@ func (s *Server) concurrency(w http.ResponseWriter, r *http.Request) {
 
 // Lanes is how each key or account with requests out or waiting stands,
 // limit or none (Limit 0), by its who (provider, provider#key,
-// provider@account).
+// provider@account). A group's member's (memberLane) is not one: its
+// requests are counted on their key's or account's too.
 func (s *Server) Lanes() map[string]Lane {
 	s.lanes.mu.Lock()
 	defer s.lanes.mu.Unlock()
 	out := map[string]Lane{}
 	for who, ln := range s.lanes.m {
+		if strings.HasPrefix(who, provider.GroupPrefix) {
+			continue
+		}
 		out[who] = Lane{Busy: ln.busy, Waiting: len(ln.queue), Limit: ln.limit}
 	}
 	return out

@@ -168,6 +168,7 @@ func mapModelRefs(f *file, to func(string) string) {
 			g.Off[k] = to(m)
 		}
 		g.Weights = renamedWeights(g.Weights, to)
+		g.Caps = renamedWeights(g.Caps, to)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, to)
 		g.MapClassifiers(to)
 		g.Pick = to(g.Pick)

@@ -67,6 +67,9 @@ const groupUsage = `usage:
                                           standard=<m1>[,m2…] (the models left at the agent's own speed whatever speed= says),
                                           weight=<m1>=<n>[,m2=<n>…] (each model's share under routing=weight,
                                           1 to 1000; a model not named keeps its own, 1 by default; empty for all 1),
+                                          cap=<m1>=<n>[,m2=<n>…] (how many of the group's requests a model may have
+                                          in flight at once, 1 to 1000: one full is passed for the next model in order
+                                          with room, all full wait; 0 takes one's off, empty every one's),
                                           listed=no (its models leave the lists agents see, offered through the
                                           group alone; listed=yes lists them too again)
   magpie group pick <id> <model>          route the group manually, every request to that one of its models
@@ -737,6 +740,32 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				}
 				g.SetMemberWeight(id, n)
 			}
+		case "cap", "caps":
+			// how many of the group's requests each member may have in
+			// flight at once (sloceanxc on X): those named, the rest kept;
+			// 0 takes one's off, empty every one's
+			if strings.TrimSpace(v) == "" {
+				g.Caps = nil
+			}
+			for _, mc := range splitIDs(v, func(mc string) bool {
+				at := strings.LastIndex(mc, "=")
+				return at > 0 && inGroup(g.Members)(mc[:at])
+			}) {
+				at := strings.LastIndex(mc, "=")
+				if at < 0 {
+					return fmt.Errorf("cap=<model>=<n>, as cap=%s=2, not %q", mc, mc)
+				}
+				n, aerr := strconv.Atoi(strings.TrimSpace(mc[at+1:]))
+				if aerr != nil || n < 0 || n > provider.MaxMemberCap {
+					return fmt.Errorf("%s: a model's requests at once are 1 to %d, or 0 for no cap", mc, provider.MaxMemberCap)
+				}
+				m, _ := provider.MemberFast(mc[:at])
+				id, perr := pickMember(g.Members, m)
+				if perr != nil {
+					return perr
+				}
+				g.SetMemberCap(id, n)
+			}
 		case "pick", "use":
 			// the one member a manual group sends to (#317): routing is
 			// manual then
@@ -752,7 +781,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				g.Review, err = pickMember(g.Members, v)
 			}
 		default:
-			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, weight, listed; magpie group help)", k)
+			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, weight, cap, listed; magpie group help)", k)
 		}
 		if err != nil {
 			return err
@@ -1492,6 +1521,9 @@ func showGroup(g provider.Group) error {
 			}
 			if g.Routing == provider.Weighted {
 				l += fmt.Sprintf(" · weight %d", g.MemberWeight(id))
+			}
+			if n := g.MemberCap(id); n > 0 {
+				l += fmt.Sprintf(" · %d at once", n)
 			}
 			if slices.Contains(g.Matched, id) {
 				l += " · by pattern"

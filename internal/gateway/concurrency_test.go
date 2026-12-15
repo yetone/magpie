@@ -23,6 +23,7 @@ import (
 type slowVendor struct {
 	mu      sync.Mutex
 	order   []string
+	models  map[string]string // the model each tag was asked of
 	out     int
 	most    int
 	release map[string]chan struct{}
@@ -41,6 +42,7 @@ func (v *slowVendor) gate(tag string) chan struct{} {
 func (v *slowVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	var req struct {
+		Model    string `json:"model"`
 		Messages []struct {
 			Content string `json:"content"`
 		} `json:"messages"`
@@ -49,6 +51,10 @@ func (v *slowVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tag := req.Messages[0].Content
 	v.mu.Lock()
 	v.order = append(v.order, tag)
+	if v.models == nil {
+		v.models = map[string]string{}
+	}
+	v.models[tag] = req.Model
 	v.out++
 	v.most = max(v.most, v.out)
 	v.mu.Unlock()
@@ -73,6 +79,13 @@ func (v *slowVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	chunk(" done")
 	io.WriteString(w, "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+}
+
+// modelOf is the model the request tagged tag was asked of.
+func (v *slowVendor) modelOf(tag string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.models[tag]
 }
 
 func (v *slowVendor) seen() []string {

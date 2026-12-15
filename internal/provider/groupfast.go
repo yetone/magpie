@@ -422,6 +422,12 @@ func (g *Group) RenameMember(from, to string) {
 		}
 		return m
 	})
+	g.Caps = renamedWeights(g.Caps, func(m string) string {
+		if m == from {
+			return to
+		}
+		return m
+	})
 	g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string {
 		if m == from {
 			return to
