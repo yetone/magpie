@@ -88,11 +88,6 @@ func TestSettingsSaveKeepsModelChoices(t *testing.T) {
 	}
 }
 
-// Everything in settings the Settings page doesn't send — the models hidden
-// from an agent one by one among it — outlives a save of that page: each
-// field prefsKeep leaves out is set here, and must be as it was after a
-// save of the theme alone. A field added to settings is either sent by the
-// page or has to be set here, and kept by the handler.
 // Settings offers the languages settings.Save takes, in its order: one
 // the window offers and the save refuses can't be picked.
 func TestLocalesAreLangs(t *testing.T) {
@@ -111,6 +106,11 @@ func TestLocalesAreLangs(t *testing.T) {
 	}
 }
 
+// Everything in settings the Settings page doesn't send — the models hidden
+// from an agent one by one among it — outlives a save of that page: each
+// field prefsKeep leaves out is set here, and must be as it was after a
+// save of the theme alone. A field added to settings is either sent by the
+// page or has to be set here, and kept by the handler.
 func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
