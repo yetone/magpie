@@ -72,6 +72,9 @@ type itemMark struct {
 	typ, id, callID string
 	sum             itemSum
 	known           bool
+	// turnless is sum without the item's metadata, where that is a
+	// turn_id alone (codexWithoutTurnID); zero where it isn't
+	turnless itemSum
 }
 
 // remoteSent is one turn sent a remote magpie and answered.
@@ -85,7 +88,7 @@ type remoteSent struct {
 }
 
 func (t *remoteSent) size() int {
-	n := len(t.input)*sha256.Size + len(t.output)*(64+sha256.Size) + len(t.id)
+	n := len(t.input)*sha256.Size + len(t.output)*(64+2*sha256.Size) + len(t.id)
 	for _, m := range t.output {
 		n += len(m.typ) + len(m.id) + len(m.callID)
 	}
@@ -236,7 +239,11 @@ func markOf(item []byte) itemMark {
 		}
 	}
 	sum, known := codexSocketItem(item)
-	return itemMark{typ: r[0].String(), id: r[1].String(), callID: r[2].String(), sum: sum, known: known}
+	m := itemMark{typ: r[0].String(), id: r[1].String(), callID: r[2].String(), sum: sum, known: known}
+	if bare, ok := codexWithoutTurnID(item); ok {
+		m.turnless, _ = codexSocketItem(bare)
+	}
+	return m
 }
 
 // marksMatch is whether items are the reply's output as the client gave
@@ -257,7 +264,14 @@ func marksMatch(want []itemMark, items []json.RawMessage) bool {
 		if r[0].String() != w.typ || r[2].String() != w.callID || w.id != "" && r[1].String() != "" && r[1].String() != w.id {
 			return false
 		}
-		if got := markOf(items[i]); !got.known || got.sum != w.sum {
+		// Codex replays an item without the metadata.turn_id its
+		// upstream gave it (#10297): that one-way absence matches, a
+		// turn_id that differs or metadata of its own doesn't.
+		got := markOf(items[i])
+		if !got.known {
+			return false
+		}
+		if got.sum != w.sum && (w.turnless == (itemSum{}) || got.sum != w.turnless || !codexNoMetadata(items[i])) {
 			return false
 		}
 	}

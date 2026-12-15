@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -119,7 +122,7 @@ func TestCodexKeptDeltaWithStrippedPassthrough(t *testing.T) {
 	if !ok {
 		t.Fatal("nextBody not a shape")
 	}
-	delta, why := k.delta([]byte(nextBody), s, false)
+	delta, why := k.delta([]byte(nextBody), s, false, false)
 	if why != "" {
 		t.Fatalf("stripped passthrough rejected delta: %s", why)
 	}
@@ -140,7 +143,7 @@ func TestCodexKeptDeltaWithStrippedPassthrough(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: not a shape", bad.name)
 		}
-		if _, why := k.delta([]byte(body), sb, false); !strings.HasPrefix(why, "previous output mismatch:") {
+		if _, why := k.delta([]byte(body), sb, false, false); !strings.HasPrefix(why, "previous output mismatch:") {
 			t.Errorf("%s: why = %q, want previous output mismatch", bad.name, why)
 		}
 	}
@@ -240,5 +243,117 @@ func TestTwoHopRemoteMagpieCodexSocketGoesAsDeltas(t *testing.T) {
 		if !gjson.GetBytes(m, "previous_response_id").Exists() {
 			t.Errorf("turn %d went upstream whole (%d bytes, %d items): %s", i+1, len(m), len(gjson.GetBytes(m, "input").Array()), m)
 		}
+	}
+}
+
+// #10297 (hong65201's test, adapted): Codex -> local magpie -> remote
+// magpie over HTTP -> a Responses WebSocket upstream that marks its
+// message and custom_tool_call with metadata.turn_id beside the
+// passthrough. Codex replays both without either, and each hop sent the
+// turn whole: remote_delta's marks and the remote's kept socket both
+// compared the metadata strictly. Both hops now carry on after
+// previous_response_id.
+func TestTwoHopRemoteMagpieMetadataTurnIDGoesAsDeltas(t *testing.T) {
+	fresh(t)
+	freshRemoteTurns(t)
+	socketOn(t)
+
+	up := &fakeSocketBackend{keep: true, whole: true}
+	up.frames = func(turn socketTurn) []string {
+		up.mu.Lock()
+		n := len(up.sockets)
+		up.mu.Unlock()
+		created := fmt.Sprintf(`{"type":"response.created","response":{"id":"resp_%d","object":"response","status":"in_progress","output":[]}}`, n)
+		if prev := gjson.GetBytes(turn.msg, "previous_response_id").String(); prev != "" {
+			created = fmt.Sprintf(`{"type":"response.created","response":{"id":"resp_%d","object":"response","status":"in_progress","previous_response_id":%q,"output":[]}}`, n, prev)
+		}
+		turnID := fmt.Sprintf("019b2c4e-7f1a-7c3d-9e2b-5a6f8d1c4b%02d", n)
+		msg := fmt.Sprintf(`{"id":"msg_%d","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"step %d","annotations":[],"logprobs":[]}],"metadata":{"turn_id":%q},"internal_chat_message_metadata_passthrough":{"turn_id":%q}}`, n, n, turnID, turnID)
+		ctc := fmt.Sprintf(`{"id":"ctc_%d","type":"custom_tool_call","status":"completed","call_id":"call_%d","name":"exec","input":"echo %d","metadata":{"turn_id":%q},"internal_chat_message_metadata_passthrough":{"turn_id":%q}}`, n, n, n, turnID, turnID)
+		items := []string{msg, ctc}
+		frames := []string{created}
+		for i, it := range items {
+			frames = append(frames,
+				fmt.Sprintf(`{"type":"response.output_item.added","output_index":%d,"item":{"id":%q,"type":%q}}`, i, gjson.Get(it, "id").String(), gjson.Get(it, "type").String()),
+				fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, it))
+		}
+		return append(frames, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","object":"response","status":"completed","output":[%s],"usage":{"input_tokens":500,"output_tokens":20,"total_tokens":520}}}`, n, strings.Join(items, ",")))
+	}
+	relaySocket(t, up, provider.SocketOn)
+
+	remoteH := New().Handler()
+	var remoteMu sync.Mutex
+	var remoteBodies [][]byte
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		remoteMu.Lock()
+		remoteBodies = append(remoteBodies, b)
+		remoteMu.Unlock()
+		remoteH.ServeHTTP(w, r)
+	}))
+	t.Cleanup(remoteSrv.Close)
+	if err := provider.Save(provider.Provider{
+		ID:        "office",
+		Name:      "Office",
+		Preset:    provider.RemoteMagpiePreset,
+		Key:       "rk",
+		Models:    []string{"relay/m1"},
+		Chat:      remoteSrv.URL + "/v1",
+		Responses: remoteSrv.URL + "/v1",
+		Anthropic: remoteSrv.URL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	localSrv := httptest.NewServer(New().Handler())
+	t.Cleanup(localSrv.Close)
+
+	post := func(items ...string) {
+		t.Helper()
+		body := `{"model":"office/relay/m1","instructions":"be brief","input":[` + strings.Join(items, ",") + `],` +
+			`"tools":[{"type":"custom","name":"exec","description":"Run a command.","format":{"type":"grammar","syntax":"lark","definition":"start: /[\\s\\S]+/"}}],` +
+			`"tool_choice":"auto","parallel_tool_calls":true,"reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true,` +
+			`"include":["reasoning.encrypted_content"],"prompt_cache_key":"thr-meta-turn-id"}`
+		req, err := http.NewRequest(http.MethodPost, localSrv.URL+"/v1/responses", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "codex_cli_rs/0.177.4")
+		req.Header.Set("Originator", "codex_cli_rs")
+		req.Header.Set("Session-Id", "thr-meta-turn-id")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		got, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK || !strings.Contains(string(got), "response.completed") {
+			t.Fatalf("status %d: %s", res.StatusCode, got)
+		}
+	}
+
+	u1 := `{"type":"message","role":"user","content":[{"type":"input_text","text":"run echo 1"}]}`
+	post(u1)
+	// Codex's replay: no id, status, metadata or passthrough
+	m1 := `{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"step 1"}]}`
+	c1 := `{"type":"custom_tool_call","call_id":"call_1","name":"exec","input":"echo 1"}`
+	o1 := `{"type":"custom_tool_call_output","call_id":"call_1","output":"1"}`
+	post(u1, m1, c1, o1)
+
+	remoteMu.Lock()
+	bodies := remoteBodies
+	remoteMu.Unlock()
+	if len(bodies) != 2 {
+		t.Fatalf("the remote magpie got %d requests, want 2", len(bodies))
+	}
+	if !gjson.GetBytes(bodies[1], "previous_response_id").Exists() {
+		t.Errorf("local to remote: turn 2 went whole (%d items)", len(gjson.GetBytes(bodies[1], "input").Array()))
+	}
+	if posts, sockets := up.counts(); posts != 0 || sockets != 2 {
+		t.Fatalf("%d posts, %d socket turns; want 2 on the upstream socket", posts, sockets)
+	}
+	if m := up.turn(1).msg; !gjson.GetBytes(m, "previous_response_id").Exists() {
+		t.Errorf("remote to upstream: turn 2 went whole (%d bytes, %d items)", len(m), len(gjson.GetBytes(m, "input").Array()))
 	}
 }

@@ -203,6 +203,11 @@ type codexSocket struct{ next http.RoundTripper }
 
 type translatedSocketInputKey struct{}
 
+// rebuiltSocketInputKey marks a turn magpie built from the client's
+// request (translate), not the client's body as it came: what the log of
+// a turn that doesn't carry on from the last says (codexItemShape.against).
+type rebuiltSocketInputKey struct{}
+
 func (t codexSocket) RoundTrip(req *http.Request) (*http.Response, error) {
 	if codexSocketOff.Load() || req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
@@ -280,11 +285,12 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 	default:
 		send, after := msg, ""
 		translated, _ := req.Context().Value(translatedSocketInputKey{}).(bool)
+		rebuilt, _ := req.Context().Value(rebuiltSocketInputKey{}).(bool)
 		if relay && codexDeltaLapsed(k.key) {
 			// it answered this conversation's delta not as one lately:
 			// whole on its socket
 			why = "the host answered this conversation's delta as a whole conversation lately"
-		} else if d, w := k.delta(body, shape, translated); w == "" {
+		} else if d, w := k.delta(body, shape, translated, rebuilt); w == "" {
 			send = create(d)
 			if relay {
 				after = k.replyID
@@ -900,10 +906,14 @@ type codexSocketBody struct {
 	sealed []bool
 	// relayed: output as magpie hands it on (codexKept.relayed)
 	relayed []itemSum
-	pending []byte
-	done    bool
-	err     error
-	closed  atomic.Bool
+	// shapes: output's kinds and members (codexKept.shapes)
+	shapes []codexItemShape
+	// turnless: output without a turn_id's metadata (codexKept.turnless)
+	turnless []codexTurnless
+	pending  []byte
+	done     bool
+	err      error
+	closed   atomic.Bool
 }
 
 // frame is the socket's next frame, nil for one the reply leaves out.
@@ -938,6 +948,8 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 				b.output = append(b.output, sum)
 				b.sealed = append(b.sealed, it.Get("type").String() == "reasoning")
 				b.relayed = append(b.relayed, relayed)
+				b.shapes = append(b.shapes, codexShapeOf([]byte(it.Raw)))
+				b.turnless = append(b.turnless, codexTurnlessItem([]byte(it.Raw)))
 			} else {
 				b.shape = nil
 			}
@@ -948,7 +960,8 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 			// kept for the conversation's next turn, which may carry on
 			// from this one
 			b.k.fields, b.k.input = b.shape.fields, b.shape.sums
-			b.k.output, b.k.sealed, b.k.relayed, b.k.replyID = b.output, b.sealed, b.relayed, id
+			b.k.output, b.k.sealed, b.k.relayed, b.k.shapes, b.k.replyID = b.output, b.sealed, b.relayed, b.shapes, id
+			b.k.turnless = b.turnless
 			codexKeepPut(b.k)
 		} else {
 			b.k.closeNormally()

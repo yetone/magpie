@@ -5700,7 +5700,14 @@ whole conversation every turn. Codex says `store: false`, so
   normalization: it omits the item's own id and status, and nulls, empty
   lists, annotations and logprobs at any depth. Object key order is ignored;
   an assistant message's `final_answer` phase (added by the relay) may be
-  omitted too, while an explicit `commentary` phase still differs.
+  omitted too, while an explicit `commentary` phase still differs. An
+  output item whose `metadata` is a non-empty `turn_id` string and nothing
+  else (chatgpt.com marks its items so) also matches the same item with
+  no metadata at all, absent or null, as Codex replays it
+  (`codexWithoutTurnID`, `codexNoMetadata`; #10297). A `turn_id` that
+  differs, `metadata` the input has of its own, or other metadata on the
+  reply's item still differ (`TestRemoteOutputNormalizationKeepsContentBoundaries`,
+  `TestTwoHopRemoteMagpieMetadataTurnIDGoesAsDeltas`).
   Arguments strings, function names, text and other content still count.
   An unreadable item never matches.
   Anything else goes whole: an edited or shortened history, another

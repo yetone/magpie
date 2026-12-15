@@ -39,6 +39,14 @@ func TestRemoteOutputNormalizationKeepsContentBoundaries(t *testing.T) {
 		{"nested metadata omitted", `{"type":"custom","value":{"text":"answer","extra":null,"unused":[],"annotations":[{"note":"metadata"}],"logprobs":[1]}}`, `{"value":{"text":"answer"},"type":"custom"}`, true},
 		{"nested content edited", `{"type":"custom","value":{"text":"answer"}}`, `{"type":"custom","value":{"text":"edited"}}`, false},
 		{"argument spelling kept", `{"type":"function_call","call_id":"c","name":"tool","arguments":"{\"n\":1}"}`, `{"type":"function_call","call_id":"c","name":"tool","arguments":"{ \"n\": 1 }"}`, false},
+		// #10297: an upstream marks its items with metadata.turn_id and
+		// Codex replays them without it
+		{"turn_id omitted on replay", turnCall10297, replayCall10297, true},
+		{"turn_id omitted, metadata null", turnCall10297, strings.Replace(replayCall10297, `}`, `,"metadata":null}`, 1), true},
+		{"another turn_id on replay", turnCall10297, strings.Replace(replayCall10297, `}`, `,"metadata":{"turn_id":"019b0000-0000-7000-8000-000000000000"}}`, 1), false},
+		{"metadata of its own on replay", turnCall10297, strings.Replace(replayCall10297, `}`, `,"metadata":{}}`, 1), false},
+		{"more than a turn_id omitted", strings.Replace(turnCall10297, `"metadata":{`, `"metadata":{"tag":"keep",`, 1), replayCall10297, false},
+		{"turn_id omitted, input edited", turnCall10297, strings.Replace(replayCall10297, `"pwd"`, `"ls"`, 1), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := marksMatch([]itemMark{markOf([]byte(c.old))}, []json.RawMessage{json.RawMessage(c.next)}); got != c.want {
