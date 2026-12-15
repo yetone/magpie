@@ -1968,8 +1968,10 @@ func persistentAstra(id string) bool {
 	if bare == "" {
 		return false
 	}
-	f := catalog.FamilyOf(bare)
-	return f.Name == "gpt-astra" && slices.Compare(f.Version, []int{6, 3}) >= 0
+	return catalog.IsOneLike(bare, func(b string) bool {
+		f := catalog.FamilyOf(b)
+		return f.Name == "gpt-astra" && slices.Compare(f.Version, []int{6, 3}) >= 0
+	})
 }
 
 // withPersistentTurnBudget keeps the model_messages an entry already has,

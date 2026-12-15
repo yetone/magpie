@@ -113,3 +113,46 @@ func TestPersistentRelayCatalogKeepsTurnBudget(t *testing.T) {
 		t.Errorf("relay/gpt-6.2-astra's levels gained Persistent: %+v", before.Levels)
 	}
 }
+
+// A relay-renamed Astra (tagged or mapped via catalog.UserSame) that
+// provider.OffersPersistent accepts must keep persistent_turn_budget too.
+func TestPersistentRelayRenameKeepsTurnBudget(t *testing.T) {
+	v1Home(t, `{"etag":"W/\"a\"","models":[]}`)
+	prevSame := catalog.UserSame
+	catalog.UserSame = func(bare string) (string, bool) {
+		if bare == "custom-astra-alias" {
+			return "gpt-6.3-astra", true
+		}
+		return "", false
+	}
+	t.Cleanup(func() { catalog.UserSame = prevSame })
+
+	fixture, err := os.ReadFile(persistentBudgetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantBudget map[string]any
+	if err := json.Unmarshal(fixture, &wantBudget); err != nil {
+		t.Fatal(err)
+	}
+	levels := []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	var got struct {
+		Models []struct {
+			Slug     string         `json:"slug"`
+			Messages map[string]any `json:"model_messages"`
+		} `json:"models"`
+	}
+	err = json.Unmarshal(Catalog([]catalog.Model{
+		{ID: "relay/gpt-6.3-astra:nitro", Name: "GPT-6.3 Astra", Efforts: levels, Context: 272000},
+		{ID: "relay/custom-astra-alias", Name: "Custom Astra", Efforts: levels, Context: 272000},
+	}), &got)
+	if err != nil || len(got.Models) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	for _, m := range got.Models {
+		budget, ok := m.Messages["persistent_turn_budget"].(map[string]any)
+		if !ok || !reflect.DeepEqual(budget, wantBudget) {
+			t.Errorf("%s persistent_turn_budget = %#v, want %#v", m.Slug, m.Messages["persistent_turn_budget"], wantBudget)
+		}
+	}
+}
