@@ -9549,6 +9549,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if proto == provider.Responses && !sealsItsOwn(p) {
 		named = namespacedIn(body)
 	}
+	// a call a relay's model made to a tool the client declared custom
+	// (Pi's codemode, Codex's apply_patch), given back as a function call
+	// by a relay that offered it as one, goes back as the custom tool's
+	// call (customsIn)
+	if proto == provider.Responses {
+		named = customsIn(named, body)
+	}
 	// a ChatGPT account is given a declared tool whose name its backend
 	// refuses under another; a call to it goes back by the agent's
 	// (codex_names.go)
