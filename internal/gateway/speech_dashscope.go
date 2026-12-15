@@ -190,6 +190,9 @@ func (a *audioForm) nativeAt(p provider.Provider, model string) (*vendorAsk, str
 	if res := volcSpeechResource(p, model, catalog.ServesTranscription); res != "" {
 		return a.volcTranscription(p, res)
 	}
+	if xiaomiTranscribes(p, model) {
+		return a.xiaomiTranscription(p, model)
+	}
 	if !dashScopeAudio(p, model, catalog.ServesTranscription) {
 		return nil, ""
 	}
