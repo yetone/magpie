@@ -8109,6 +8109,14 @@ function routingPage(part) {
   const [gMore, gMoreList] = advFold({ cls: "rt-gmore", inner: "list rt-gset" });
   gMore.dataset.feature = "groups";
   gMoreList.append(gOne);
+  // the page shown is marked for its width at once. The observer's mark
+  // (byWidth, below) comes a frame later, and that frame was drawn in the
+  // layout the page had when last seen, or the wide one if never seen: a
+  // narrow window entering it from another page had its buttons and the
+  // saved card's sum past its edge (hh0592821 on Discord). Made before the
+  // saved card's own observer (saved.js), which measures it as it draws
+  const gMarks = { max520: (w) => w <= 520, max720: (w) => w <= 720 };
+  if (gView()) new MutationObserver(() => { if (!gView().hidden && gHome()) markNow(gHome(), gMarks); }).observe(gView(), { attributes: true, attributeFilter: ["hidden"] });
   // what the groups saved, over them in large type (saved.js)
   const savedHero = window.routingSavedHero?.();
   gsec.append(gHead, ...(savedHero ? [savedHero] : []), gList, gOff, sHead, gSet, gMore, pHead, pList);
@@ -8124,7 +8132,7 @@ function routingPage(part) {
     if (to && gsec.parentElement !== to) to.append(gsec);
   };
   window.routingGroupsHome();
-  if (gHome()) byWidth(gHome(), { max520: (w) => w <= 520, max720: (w) => w <= 720 });
+  if (gHome()) byWidth(gHome(), gMarks);
   // the toolbar's buttons once the page has scrolled them away (chen on
   // Discord): beside the sidebar they show in the title bar, between the
   // page's name and its icons, as the Add sheet's tools do (addfloat.js);

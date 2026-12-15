@@ -2009,7 +2009,10 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-top .sv-v { flex: none; white-space: nowrap; font-size: 17px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
 .sv-top .sv-pct { flex: none; font-size: 11.5px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
 .sv-top .sv-none { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; padding: 0; }
-.sv-big { margin-top: 4px; font-size: 40px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.03em; color: var(--fg); }
+.sv-big { margin-top: 4px; font-size: 40px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.03em; color: var(--fg); white-space: nowrap; min-width: 0; }
+/* a sum too long for its card even made small (saved.js: fitSum) breaks
+   between its digits rather than leave the card */
+:is(.sv-big, .sv-side > .sv-v).sv-wrap { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 .sv-hero .sv-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .sv-read { margin-top: 14px; font-size: 11px; color: var(--faint); min-height: 15px; }
 .sv-chart { position: relative; height: 88px; margin-top: 4px; touch-action: pan-y; }
