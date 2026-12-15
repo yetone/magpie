@@ -217,7 +217,7 @@
   let npmTries = 0;
   let npmAnswered = false; // npm was asked once: no downloads then means none to rank by
   let countsGone = false; // plugincounts.js didn't load: no magpie counts to wait for
-  let weekPicks;
+  let weekPicks, weekDraw;
   // w(ait): what npm said some time ago was given while npm is asked
   // again (the answer marked stale), and its newer answer, a version
   // published since, is waited for and drawn
@@ -274,8 +274,9 @@
     ];
     import("./plugincounts.js").then(() => window.pmCounts.load(drawBody), () => { countsGone = true; drawBody(); });
     if (!weekPicks) {
-      import("./pluginweek.js").then(({ picks }) => {
+      import("./pluginweek.js").then(({ picks, draw }) => {
         weekPicks = picks;
+        weekDraw = draw;
         drawBody();
       }, () => {
         weekPicks = () => null;
@@ -850,47 +851,6 @@
     box.onkeydown = (ev) => { if (ev.target === box && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); detail(l); } };
   };
 
-  function hero(l) {
-    const box = el("article", "pm-hero");
-    opens(box, l);
-    const top = el("div", "pm-htop");
-    const who = el("div", "pm-who");
-    const nm = el("div", "pm-name");
-    nm.append(el("b", "", l.name));
-    who.append(nm, byline(l));
-    const lg = logo(l.icon || l.npm?.icon, true, kindOf(l));
-    lg.classList.add("hero");
-    top.append(lg, who);
-    const stats = el("div", "pm-stats");
-    const stat = (v, k) => { const s = el("div", "pm-stat"); s.append(el("b", "", v), el("span", "", k)); stats.append(s); };
-    const u = usersOf(l);
-    if (u) stat(count(u), t("Users"));
-    if (hotOf(l) || !u) stat(count(hotOf(l)), t("Downloads last week"));
-    stat(t(SHORT[kindOf(l)]), t("Kind"));
-    if (l.npm?.version) stat("v" + l.npm.version, t("Version"));
-    const acts = el("div", "pm-hact");
-    const more = el("button", "pm-act ghost", t("Details"));
-    more.type = "button";
-    more.onclick = (ev) => { ev.stopPropagation(); detail(l); };
-    acts.append(actionFor(l.package, l.name, l), more);
-    box.append(el("div", "pm-eyebrow", t("Today's pick")), top, sumIn(el("p", "pm-hsum", summary(l)), l), stats, acts);
-    return box;
-  }
-  function rankList(title, note, list, line) {
-    const box = el("div", "pm-rank");
-    const h = el("div", "pm-rhead");
-    h.append(el("b", "", title), el("span", "", note));
-    box.append(h);
-    list.forEach((l, i) => {
-      const row = el("div", "pm-rrow");
-      opens(row, l);
-      const who = el("div", "pm-rwho");
-      who.append(el("b", "", l.name), el("span", "", line(l)));
-      row.append(el("span", "pm-rnum", String(i + 1)), logo(l.icon || l.npm?.icon, false, kindOf(l)), who, actionFor(l.package, l.name, l));
-      box.append(row);
-    });
-    return box;
-  }
   function recSection(all) {
     // GitHub's list too: a repository there can lead Most used or Most
     // liked, so the ranks don't move once drawn
@@ -909,13 +869,7 @@
         for (let i = 0; i < 5; i++) g.append(el("div", "sk"));
         grid.append(g);
       }
-    } else {
-      grid.append(hero(p.day));
-      if (p.used.length) grid.append(rankList(t("Most used"), t("in magpie, last week"), p.used, (l) => t(SHORT[kindOf(l)]) + " · " + t("{n} use it", { n: count(usersOf(l)) })));
-      else grid.append(rankList(t("Most downloaded"), t("last week, on npm"), p.downloaded, (l) => t(SHORT[kindOf(l)]) + " · ↓" + t("{n}/week", { n: count(hotOf(l)) })));
-      if (p.liked.length) grid.append(rankList(t("Most liked"), t("liked in magpie"), p.liked, (l) => "♥ " + count(likesOf(l)) + " · " + t(SHORT[kindOf(l)])));
-      else grid.classList.add("two");
-    }
+    } else weekDraw(grid, p, { opens, byline, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn });
     sec.append(h, grid);
     return sec;
   }
