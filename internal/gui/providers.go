@@ -466,6 +466,11 @@ type providerJSON struct {
 	// offers a test on one of them, an account off tested before it is
 	// turned on
 	TestPicks []provider.TestPick `json:"testPicks,omitempty"`
+	// ServedCheck is set when its accounts can be set beside each other
+	// for the model that answered them, two or more signed-in accounts
+	// that are on (servedCheckable; gateway.ServedStats, gateway.CheckServed): the account rows
+	// say which the backend moved, and a chip's right-click checks each
+	ServedCheck bool `json:"servedCheck,omitempty"`
 	// DecideTest is set when its decision models can each be sent a
 	// System One question (provider.AsksDecideModels): a mixed
 	// provider's Jev too, beside its conversation models
@@ -1351,6 +1356,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		AccountConcurrency: p.AccountConcurrency, AccountWeights: p.AccountWeights, QueueLimit: p.QueueLimit, QueueWait: p.QueueWait, NoQueue: p.NoQueue, FirstToken: p.FirstToken, MaxRPM: p.MaxRPM, MaxSessions: p.MaxSessions, MaxImages: p.MaxImages, ImageSide: p.ImageSide,
 		Outputs: provider.OutputsOf(p.ID), Compacts: provider.CompactsOf(p.ID),
 	}
+	out.ServedCheck = servedCheckable(p.Account != nil, out.TestPicks)
 	if p.Account != nil && p.Account.Agent == p.ID {
 		out.SignInMoves = provider.SignInMovesOf(p.ID)
 	}

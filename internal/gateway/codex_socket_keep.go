@@ -79,6 +79,9 @@ type codexKept struct {
 	key    string // "" for a turn that names no conversation
 	host   string
 	header http.Header // the handshake's, as each reply carries them
+	// model is the one its first turn asked for, which the handshake's
+	// openai-model answered (codexSocket.turn)
+	model  string
 	opened time.Time
 	used   time.Time
 	once   sync.Once

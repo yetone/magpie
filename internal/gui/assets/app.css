@@ -3955,6 +3955,13 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .acct-tests .pm-note .tdot.queued { background: var(--amber); }
 .acct-tests .pm-note .tdot.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
 .acct-tests .pm-note .tdot.wait { animation: tdot 1s ease-in-out infinite alternate; }
+.acct-tests .pm-note .tdot.warn { background: var(--amber); }
+/* an account the backend said another model answered, or far off the
+   others' speed (servedcheck.js): a dot and a word, the reason in its title */
+.acc-line > .served-mark { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; cursor: default; }
+.served-mark .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.served-mark.moved { color: var(--amber); }
+.served-mark.moved .sdot { background: var(--amber); }
 .proto-menu .pm-item { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 8px 7px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: default; outline: none; }
 .proto-menu .pm-item:hover, .proto-menu .pm-item:focus { background: var(--pill); }
 /* a font typed in a browser tab that it can't draw (webfonts.js) */

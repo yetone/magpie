@@ -1235,6 +1235,48 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
   (the Library's MCP servers) don't take the lock yet (#4747).
   `TestClaudeSwitchWaitsForClaudeCodesRefresh`,
   `TestClaudeSwitchStaleAndHeldLocks`.
+- Which model answered each account (蛋仔 on Discord: many ChatGPT
+  accounts, some suspected of answering as a weaker model under the name
+  asked for; [`served_check.go`](../../internal/gateway/served_check.go)).
+  Only the vendor's own word says another model answered. For the
+  ChatGPT backend that is the `openai-model` (or `x-openai-model`) header
+  Codex reads, on the HTTP reply, on the socket's handshake, or in a
+  stream event's `headers` / `response.headers`. It is read only from a
+  try that the backend at `provider.CodexBase` answered (`chatGPTServed`
+  in `appendUsage`, `servedInEvent` in the sniffer), and only when it
+  names a model that `relayAnother` counts as another, never over a body
+  that already names a different model. It is recorded as the call's
+  `Served`, which the ledger's swap marks already show. A kept socket
+  reused for another model drops the handshake's header (`codexKept.model`):
+  said of that turn, it read as a reroute and made Codex warn its user.
+  - `ServedStats` (`POST /api/served/stats`, which sends nothing) reads
+    the last 7 days of a provider's answered calls by account and model.
+    `moved`: at least 2 of the latest 20 calls were moved, and at least
+    half of them. `slower`/`faster`: the account's decode speed is at
+    least 1.5x off the median of the other accounts' at the same model
+    and service tier, with 10 or more calls on each side. A speed is a
+    hint and is said to be one. It finds nothing when every account is
+    served the same way.
+  - `CheckServed` (`POST /api/served/check`, a model chip's *Check each
+    account's model*, `servedcheck.js`) sends one count-to-40 request,
+    pinned by `AccountHeader`, to each signed-in account that is on,
+    three at a time. Each answer is `wrong` when its text is not the
+    count, which fails the check. It is `moved` when the backend named
+    another model. Its time and speed are given, with `unlike` when it
+    is 1.5x off the others' median. A slow right answer is told as slow,
+    never as another model.
+  - Not detectable: a backend that serves a cheaper model under the
+    requested name, and says the requested name in its header and body.
+    No reply field differs then, and only the speed and reasoning hints
+    remain. Nothing asks the model what it is, and no question has an
+    answer magpie would need to keep up to date.
+  - `ServedStats` and `CheckServed` cover every account provider with two
+    or more accounts on (`servedCheckable`); the header signal is the
+    ChatGPT backend's alone. `TestChatGPTMovedTurnRecordedAsServed`,
+    `TestServedHeaderOnlyTheChatGPTBackends`,
+    `TestKeptSocketModelNotSaidOfAnotherModel`, `TestServedStatsVerdicts`,
+    `TestServedCheckUnlikeOthers`, `TestCheckServedAsksEachAccount`,
+    `TestServedCheckOfferedForTwoAccountsOn` and `served-check.test.cjs`.
 
 ### Plan model catalogs
 

@@ -581,6 +581,7 @@ func (t codexSocket) socket(req *http.Request, msg []byte, key string, shape *co
 		header[k] = vs
 	}
 	k.c, k.cancel, k.header, k.opened = c, cancel, header, time.Now()
+	k.model = topGet(msg, "model").String()
 	k.start(ctx)
 	return t.turn(req, k, msg, shape, false, "")
 }
@@ -624,6 +625,15 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 		// again on a later one they would put back what a reply since
 		// changed (codex_cookies.go)
 		header.Del("Set-Cookie")
+		if m := topGet(msg, "model").String(); !strings.EqualFold(m, k.model) {
+			// the handshake named the model its first turn ran on: said
+			// of a turn on another, it reads as that turn moved to the
+			// first's model (servedHeader), and Codex warns its user
+			// so. The turn's own events say which ran it, if any do
+			for _, h := range servedModelHeaders {
+				header.Del(h)
+			}
+		}
 	}
 	body := &codexSocketBody{ctx: req.Context(), k: k, shape: shape}
 	for i := range codexSocketPrelude {

@@ -11659,6 +11659,8 @@ function renderModels(p) {
         } });
         // each account's answer at once (accttests.js; CNYellowMaster on X)
         if (p.testPicks) acts.push({ name: "Test on every account", icon: PLAY_ICON, tip: t("One small request to each account, three at a time, to find the ones that don't answer"), run: () => modDraw("testEveryAccount", () => import("./accttests.js"), () => testEveryAccount(p, id, c, draw), statusErr) });
+        // which model answered each, right or not, how fast (servedcheck.js; 蛋仔 on Discord)
+        if (p.servedCheck) acts.push({ name: "Check each account's model", icon: PLAY_ICON, run: () => modDraw("checkServed", () => import("./servedcheck.js"), () => checkServed(p, id, c), statusErr) });
       }
       // its id as agents and the gateway name it, to paste where a model is
       // typed (ARNO, Discord: 右击菜单除了测试模型外，还能添加拷贝模型id的功能)
@@ -13897,6 +13899,8 @@ function renderAccounts(a, p) {
     list.append(at), import("./codexswitched.js").then(() => at.isConnected && at.replaceWith(...codexSwitched(pv)), () => at.remove());
   }
   if (pv.codexProjects) import("./codexprojects.js").then(() => list.append(codexProjectsNote(codexNote, accountAction)), () => {});
+  // the accounts the backend said another model answered (servedcheck.js)
+  if (p?.servedCheck) import("./servedcheck.js").then(() => servedMarks(list, p), () => {});
   if (signing?.agent === a.agent) list.append(renderSigning(sub));
   else {
     list.append(addRow(t(sub.single && sub.plugin ? "Sign in again" : sub.single ? "Sign in to another {name} account" : sub.plugin?.keys ? "Add another key" : "Add another {name} account", { name: sub.name }), () => startSignIn(a.agent, 0, 0, { where: 1 })));
