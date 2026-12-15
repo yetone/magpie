@@ -1,6 +1,8 @@
 package usage
 
 import (
+	"os"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -16,7 +18,10 @@ func TestProviderLastUsed(t *testing.T) {
 	Append(Record{Time: t1, Provider: "kiro", Model: "m2", Input: 10, Output: 5})
 	Append(Record{Time: t3, Provider: "grok", Model: "m3", HandedOn: true})
 
-	got := ProviderLastUsed()
+	got, ok := ProviderLastUsed()
+	if !ok {
+		t.Fatal("the log read as unknown")
+	}
 	if !got["cursor"].Equal(t2) {
 		t.Fatalf("cursor last = %v, want %v (rejected call must not count)", got["cursor"], t2)
 	}
@@ -25,5 +30,27 @@ func TestProviderLastUsed(t *testing.T) {
 	}
 	if !got["grok"].IsZero() {
 		t.Fatalf("grok last = %v, want zero (TriedOnly must not count)", got["grok"])
+	}
+}
+
+// A usage log that is there but can't be read is unknown, never "no
+// calls": the Plugins page would offer every old plugin as unused
+// (gandli on X). A log not written yet has no calls, and is known.
+func TestProviderLastUsedUnreadLogIsUnknown(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's read can't be refused here by its mode")
+	}
+	pageHome(t)
+	if m, ok := ProviderLastUsed(); !ok || len(m) != 0 {
+		t.Fatalf("no log yet: %v, %v; want none, known", m, ok)
+	}
+	now := holdClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	writeFoldLog(t, now, 50)
+	if err := os.Chmod(Path(), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(Path(), 0o600) })
+	if m, ok := ProviderLastUsed(); ok {
+		t.Fatalf("an unreadable log answered %v as known", m)
 	}
 }

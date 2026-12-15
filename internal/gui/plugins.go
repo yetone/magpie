@@ -366,8 +366,9 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 	// gateway call times, for 30-day idle detection (gandli on X)
 	allProvs := plugin.CachedBySpec()
 	var lastUsed map[string]time.Time
+	logOK := false
 	if len(l.Plugins) > 0 && len(allProvs) > 0 {
-		lastUsed = usage.ProviderLastUsed()
+		lastUsed, logOK = usage.ProviderLastUsed()
 	}
 	now := pluginsNow()
 	// npm's newest, as it said last: asking it again is /api/plugins/npm's
@@ -502,7 +503,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		if why := plugin.Held(plugin.Target(e.Spec)); why != "" && !e.Off && j.Error == "" {
 			j.Error = why
 		}
-		j.Idle = pluginIdleOf(j, allProvs[e.Spec], lastUsed, now)
+		j.Idle = pluginIdleOf(j, allProvs[e.Spec], lastUsed, logOK, now)
 		s.Plugins = append(s.Plugins, j)
 	}
 	// each plugin's own picture, kept and checked as a listed one's; at
@@ -715,9 +716,10 @@ var (
 // pluginIdleOf reports whether a provider-only plugin has gone at least 30 days
 // without sign-in or gateway calls. Non-provider plugins (middleware, gateway,
 // agent, page, panel, action, privacy, MCP tools) and freshly installed or
-// errored plugins are never flagged.
-func pluginIdleOf(j pluginEntryJSON, ps []plugin.Provider, lastUsed map[string]time.Time, now time.Time) *pluginIdleJSON {
-	if j.Error != "" || len(ps) == 0 {
+// errored plugins are never flagged, and neither is any when the usage log
+// couldn't be read (logOK false): an unread log is unknown, not unused.
+func pluginIdleOf(j pluginEntryJSON, ps []plugin.Provider, lastUsed map[string]time.Time, logOK bool, now time.Time) *pluginIdleJSON {
+	if !logOK || j.Error != "" || len(ps) == 0 {
 		return nil
 	}
 	if j.IsMiddleware || j.IsGateway || j.IsAgent || j.IsPage || j.IsPrivacy || j.InMagpieOnly ||

@@ -1,7 +1,10 @@
 package usage
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
+	"os"
 	"sync"
 	"time"
 
@@ -17,17 +20,27 @@ var providerLastCache struct {
 
 // ProviderLastUsed returns the newest non-rejected gateway call time for each
 // provider id (resolved through UsageRenames). Cached per log snapshot version
-// and rename table so repeated UI polls do no log scan when unchanged.
-func ProviderLastUsed() map[string]time.Time {
+// and rename table so repeated UI polls do no log scan when unchanged. False
+// when the log is there but couldn't be read whole: unknown, never "no
+// calls", or every plugin would read as unused on the Plugins page's
+// 30-day offer (gandli on X). A log that isn't there yet has no calls.
+func ProviderLastUsed() (map[string]time.Time, bool) {
 	snapshot := readLogSnapshot()
+	if snapshot.info == nil {
+		if _, err := os.Stat(snapshot.path); !errors.Is(err, fs.ErrNotExist) {
+			return nil, false
+		}
+	} else if !snapshot.complete() {
+		return nil, false
+	}
 	renames := provider.UsageRenames()
 	rk := renames.Key()
-	if LogCalls == nil && snapshot.complete() {
+	if LogCalls == nil {
 		providerLastCache.Lock()
 		if providerLastCache.m != nil && providerLastCache.version == snapshot.version && providerLastCache.renames == rk {
 			out := maps.Clone(providerLastCache.m)
 			providerLastCache.Unlock()
-			return out
+			return out, true
 		}
 		providerLastCache.Unlock()
 	}
@@ -44,10 +57,10 @@ func ProviderLastUsed() map[string]time.Time {
 			m[pid] = r.Time
 		}
 	})
-	if LogCalls == nil && snapshot.complete() {
+	if LogCalls == nil {
 		providerLastCache.Lock()
 		providerLastCache.version, providerLastCache.renames, providerLastCache.m = snapshot.version, rk, m
 		providerLastCache.Unlock()
 	}
-	return maps.Clone(m)
+	return maps.Clone(m), true
 }

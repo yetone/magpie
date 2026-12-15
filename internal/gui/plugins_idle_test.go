@@ -19,41 +19,49 @@ func TestPluginIdleOf(t *testing.T) {
 	newAdded := now.Add(-5 * 24 * time.Hour)
 
 	pOldUnsigned := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-unsigned@latest", AddedAt: oldAdded}}
-	if got := pluginIdleOf(pOldUnsigned, []plugin.Provider{{ID: "foo", SignedIn: false}}, nil, now); got == nil || got.Reason != "unsigned" || got.Days != 45 {
+	if got := pluginIdleOf(pOldUnsigned, []plugin.Provider{{ID: "foo", SignedIn: false}}, nil, true, now); got == nil || got.Reason != "unsigned" || got.Days != 45 {
 		t.Fatalf("old unsigned = %+v, want unsigned 45d", got)
 	}
 
 	pFreshUnsigned := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-fresh@latest", AddedAt: newAdded}}
-	if got := pluginIdleOf(pFreshUnsigned, []plugin.Provider{{ID: "bar", SignedIn: false}}, nil, now); got != nil {
+	if got := pluginIdleOf(pFreshUnsigned, []plugin.Provider{{ID: "bar", SignedIn: false}}, nil, true, now); got != nil {
 		t.Fatalf("fresh unsigned = %+v, want nil", got)
 	}
 
 	pActive := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-active@latest", AddedAt: oldAdded}}
 	last := map[string]time.Time{"baz": now.Add(-3 * 24 * time.Hour), "google-plugin": now.Add(-2 * 24 * time.Hour)}
-	if got := pluginIdleOf(pActive, []plugin.Provider{{ID: "baz", SignedIn: true}}, last, now); got != nil {
+	if got := pluginIdleOf(pActive, []plugin.Provider{{ID: "baz", SignedIn: true}}, last, true, now); got != nil {
 		t.Fatalf("active within 30d = %+v, want nil", got)
 	}
-	if got := pluginIdleOf(pActive, []plugin.Provider{{ID: "google", SignedIn: true}}, last, now); got != nil {
+	if got := pluginIdleOf(pActive, []plugin.Provider{{ID: "google", SignedIn: true}}, last, true, now); got != nil {
 		t.Fatalf("active colliding -plugin within 30d = %+v, want nil", got)
 	}
 
 	pStale := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-stale@latest", AddedAt: oldAdded}, Moved: []string{"cursor"}}
 	lastStale := map[string]time.Time{"cursor": now.Add(-35 * 24 * time.Hour)}
-	if got := pluginIdleOf(pStale, []plugin.Provider{{ID: "cursor", SignedIn: true}}, lastStale, now); got == nil || got.Reason != "unused" || got.Days != 35 {
+	if got := pluginIdleOf(pStale, []plugin.Provider{{ID: "cursor", SignedIn: true}}, lastStale, true, now); got == nil || got.Reason != "unused" || got.Days != 35 {
 		t.Fatalf("stale moved plugin = %+v, want unused 35d", got)
 	}
 
 	// Non-provider plugins are never flagged.
 	pMW := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-mw@latest", AddedAt: oldAdded}, IsMiddleware: true}
-	if got := pluginIdleOf(pMW, []plugin.Provider{{ID: "mw", SignedIn: false}}, nil, now); got != nil {
+	if got := pluginIdleOf(pMW, []plugin.Provider{{ID: "mw", SignedIn: false}}, nil, true, now); got != nil {
 		t.Fatalf("middleware plugin = %+v, want nil", got)
 	}
 	pPage := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-pg@latest", AddedAt: oldAdded}, IsPage: true}
-	if got := pluginIdleOf(pPage, []plugin.Provider{{ID: "pg", SignedIn: false}}, nil, now); got != nil {
+	if got := pluginIdleOf(pPage, []plugin.Provider{{ID: "pg", SignedIn: false}}, nil, true, now); got != nil {
 		t.Fatalf("page plugin = %+v, want nil", got)
 	}
+	// a usage log that couldn't be read is unknown: nothing is offered, an
+	// old plugin never signed in included
+	if got := pluginIdleOf(pOldUnsigned, []plugin.Provider{{ID: "foo", SignedIn: false}}, nil, false, now); got != nil {
+		t.Fatalf("with the log unread = %+v, want nil", got)
+	}
+	if got := pluginIdleOf(pStale, []plugin.Provider{{ID: "cursor", SignedIn: true}}, nil, false, now); got != nil {
+		t.Fatalf("a used plugin with the log unread = %+v, want nil", got)
+	}
 	pErr := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-err@latest", AddedAt: oldAdded}, Error: "boom"}
-	if got := pluginIdleOf(pErr, []plugin.Provider{{ID: "er", SignedIn: false}}, nil, now); got != nil {
+	if got := pluginIdleOf(pErr, []plugin.Provider{{ID: "er", SignedIn: false}}, nil, true, now); got != nil {
 		t.Fatalf("errored plugin = %+v, want nil", got)
 	}
 }
