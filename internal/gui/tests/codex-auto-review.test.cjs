@@ -34,12 +34,12 @@ function settingsPayload(over) {
   };
 }
 
-function server(lang, posted) {
-  let cur = settingsPayload({ lang });
+function server(lang, posted, gateway = false) {
+  let cur = settingsPayload({ lang, ...(gateway ? { web: true, gatewayOn: true } : {}) });
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${gateway}${gateway ? ",gateway:true" : ""}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     // agents below Codex, so its opened row is not the list's end: a choice
     // that rewraps its row at the very bottom must move the list
@@ -59,6 +59,7 @@ function server(lang, posted) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
@@ -71,11 +72,11 @@ function server(lang, posted) {
 }
 
 const want = {
-  en: { name: "Codex auto-review model", own: "Codex’s own pick", session: "Same as the session" },
-  zh: { name: "Codex 自动审批模型", own: "由 Codex 决定", session: "跟随当前会话" },
-  "zh-TW": { name: "Codex 自動審批模型", own: "由 Codex 決定", session: "跟隨目前工作階段" },
-  ja: { name: "Codex 自動レビューのモデル", own: "Codex に任せる", session: "セッションと同じ" },
-  de: { name: "Modell für Codex’ Auto-Review", own: "Wie Codex es wählt", session: "Wie die Sitzung" },
+  en: { name: "Codex auto-review model", own: "Codex’s own pick", session: "Same as the session", models: "Models", more: "Advanced" },
+  zh: { name: "Codex 自动审批模型", own: "由 Codex 决定", session: "跟随当前会话", models: "模型", more: "高级" },
+  "zh-TW": { name: "Codex 自動審批模型", own: "由 Codex 決定", session: "跟隨目前工作階段", models: "模型", more: "進階" },
+  ja: { name: "Codex 自動レビューのモデル", own: "Codex に任せる", session: "セッションと同じ", models: "モデル", more: "詳細設定" },
+  de: { name: "Modell für Codex’ Auto-Review", own: "Wie Codex es wählt", session: "Wie die Sitzung", models: "Modelle", more: "Erweitert" },
 };
 const view = (page) => page.locator("#view-agents").evaluate((v) => v.scrollTop);
 
@@ -150,6 +151,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(300);
       assert.equal(await view(page), before, "the picks scrolled the page");
       assert(!posted.some(([k]) => k === "settings"), "set on its own, not with the other preferences");
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // gateway mode has no Agents page, so no Codex sheet; the other
+  // computers' Codex still reads its auto-review model from magpie's list.
+  // The row is in Settings › Models › Advanced, folded (devjia on Discord:
+  // only /api/settings/codex-auto-review could set it)
+  for (const lang of Object.keys(want)) {
+    test(`${engine} ${lang}: in gateway mode the auto-review model is picked in Settings › Models › Advanced`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 900, height: 700 }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [], posted = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server(lang, posted, true));
+      await watchSettingsReads(page);
+      await page.goto("http://magpie.test/?view=settings&tab=models");
+      assert.equal((await page.locator("#setTab-models").textContent()).trim(), want[lang].models);
+      const more = page.locator("#modelsMore");
+      const row = more.locator("#modelsMoreList #codexAutoReviewRow");
+      await row.waitFor({ state: "attached" });
+      // beside Translation and Group drafting, which redraw over their own rows only
+      await more.locator("#translateRow").waitFor({ state: "attached" });
+      assert.equal(await more.evaluate((d) => d.open), false, "folded under Advanced");
+      assert.equal(await row.isVisible(), false);
+      await more.locator("summary").click();
+      assert.equal((await more.locator("summary").textContent()).trim(), want[lang].more);
+      await row.waitFor();
+      assert.equal((await row.locator(".name").textContent()).trim(), want[lang].name);
+      const pick = row.locator("#codexAutoReviewPick button");
+      assert.equal((await pick.textContent()).trim(), want[lang].own);
+      await pick.click();
+      await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+      await page.locator("#list li:not(.group)").filter({ hasText: "cheap" }).first().click();
+      await row.locator("#codexAutoReviewPick button", { hasText: "cheap" }).waitFor();
+      assert.deepEqual(posted, [["codex-auto-review", { model: "group/cheap" }]]);
+      // drawn again after the pick, the row stays in the fold with Translation
+      assert.equal(await more.locator("#modelsMoreList #codexAutoReviewRow").count(), 1);
+      assert.equal(await more.locator("#modelsMoreList #translateRow").count(), 1);
       assert.deepEqual(errors, []);
     });
   }

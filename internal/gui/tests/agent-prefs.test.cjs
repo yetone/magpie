@@ -241,7 +241,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=settings&tab=general");
       const row = page.locator("#setPage-general #fullContextRow");
       await row.waitFor();
-      for (const id of CODEX.filter((id) => id !== "fullContextRow")) assert.equal(await page.locator(`#view-settings #${id}`).count(), 0, `${id} not in Settings`);
+      // but Codex's auto-review model, which the other computers' Codex
+      // reads from here: Settings › Models › Advanced (codex-auto-review.test.cjs)
+      const review = opts.gateway ? ["codexAutoReviewRow"] : [];
+      for (const id of CODEX.filter((id) => id !== "fullContextRow" && !review.includes(id))) assert.equal(await page.locator(`#view-settings #${id}`).count(), 0, `${id} not in Settings`);
+      for (const id of review) assert.equal(await page.locator(`#setPage-models #modelsMoreList #${id}`).count(), 1, `${id} in Models › Advanced`);
       const segs = row.locator("#fullContextSegs");
       assert.match(await segs.locator(".opt.on").textContent(), /200K/i, "the size set before");
       const num = segs.locator("input.compact-num");
