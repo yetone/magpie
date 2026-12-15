@@ -99,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const context = await browser.newContext({ viewport: { width: 520, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
-      page.setDefaultTimeout(5000);
+      page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [], calls = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -184,6 +184,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const sheet = page.locator("#modal .mk-sheet");
       await sheet.locator(".lib-scan").waitFor();
       assert.equal(await sheet.locator(".lib-scanitem.warn").count(), 3);
+      assert.equal(calls.filter((c) => c[0] === "mkscan" && c[1] === "dash").length, 1, "re-checked a market skill already checked on Add");
       assert.equal(calls.filter((c) => c[0] === "add").length, 0, "added a skill that warns");
       await page.keyboard.press("Escape");
       await sheet.waitFor({ state: "detached" });

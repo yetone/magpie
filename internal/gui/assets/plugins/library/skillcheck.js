@@ -208,19 +208,23 @@
     market: (x, job) => api("library/check/market", { source: x.source, id: x.skillId, job }),
     warns: (r) => warns(r).length,
     // download, when given, shows the files coming, with × and Try again
-    // (client.js); stopped, the box is left empty
-    marketSection(x, box, download) {
+    // (client.js); stopped, the box is left empty. checked is a check made
+    // already (the card's Add), drawn before the sheet opens without fetching
+    // the skill a second time (#10234).
+    marketSection(x, box, download, checked) {
       const draw = (r) => {
-        if (!box.isConnected || !r) return box.replaceChildren();
+        if (!r) return box.replaceChildren();
         const s = section(r);
         if (s) return box.replaceChildren(s);
         const ok = el("div", "note lib-scanclean");
         ok.append(el("span", "", t("Nothing of note found in its files")));
         box.replaceChildren(ok);
       };
-      if (download) return download(box, (job) => this.market(x, job)).then(draw);
+      if (checked) { draw(checked); return Promise.resolve(checked); }
+      const show = (r) => { if (box.isConnected) draw(r); };
+      if (download) return download(box, (job) => this.market(x, job)).then(show);
       box.replaceChildren(el("div", "note lib-scanwait", t("Checking its files…")));
-      this.market(x).then(draw, (e) => {
+      this.market(x).then(show, (e) => {
         if (box.isConnected) box.replaceChildren(el("div", "note lib-scanerr", t("Couldn't check its files: {error}", { error: e.message })));
       });
     },

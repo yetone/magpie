@@ -13785,7 +13785,7 @@ magpie.plugin("library", (ctx) => {
   async function checkedAdd(x, job, ctl) {
     const c = await loadCheck();
     const r = c && await c.market(x, job);
-    if (!r || c.warns(r)) { skillSheet(x); return false; }
+    if (!r || c.warns(r)) { skillSheet(x, r); return false; }
     ctl?.installing();
     return addSkill(x, undefined, job);
   }
@@ -14152,7 +14152,7 @@ magpie.plugin("library", (ctx) => {
     openLib(ed);
   }
 
-  function skillSheet(x) {
+  function skillSheet(x, checked) {
     const s = { dir: "", agents: chosenOf(skillAgents()).map((a) => a.id) };
     const ed = el("div", "editor lib-editor mk-sheet");
     const head = el("div", "mk-sheethead");
@@ -14175,7 +14175,7 @@ magpie.plugin("library", (ctx) => {
     if (!x.have) {
       const check = el("div", "lib-scanbox mk-scan");
       ed.append(check);
-      withCheck((c) => c.marketSection(x, check, download));
+      withCheck((c) => c.marketSection(x, check, download, checked));
     }
     const agentsBox = el("div");
     const drawAgents = () => agentsBox.replaceChildren(agentChips(installAgents(s), s.agents, sheetPick(agentsBox, "skills", (n) => { s.agents = n; drawAgents(); }), { names: true, all: true }));
