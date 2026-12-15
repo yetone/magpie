@@ -409,6 +409,83 @@ func TestRelayDeltaNotAnsweredAsOneGoesWhole(t *testing.T) {
 	}
 }
 
+// #10292 (TXWDDHX): one Claude CLI turn on a relay that answered a
+// delta without echoing previous_response_id sent an OMP session's turns
+// to the same host whole for 24 hours. The fallback is the conversation's
+// alone: another conversation to the host still goes as a delta.
+func TestRelayDeltaIgnoredIsOneConversations(t *testing.T) {
+	socketOn(t)
+	f := &fakeSocketBackend{keep: true, whole: true}
+	reply := keptReply(f)
+	f.frames = func(turn socketTurn) []string {
+		if gjson.GetBytes(turn.msg, "prompt_cache_key").String() == "conv-a" {
+			turn.msg = []byte(`{}`) // conv-a's delta is answered without its echo
+		}
+		return reply(turn)
+	}
+	httpsAt(t, f, "relay", "relay.example", provider.SocketAuto)
+
+	relayPost(t, keptTurn("conv-a", "relay/m1", userPing))
+	relayPost(t, keptTurn("conv-a", "relay/m1", userPing, asstPong, userAgain))
+	if posts, sockets := f.counts(); posts != 0 || sockets != 3 {
+		t.Fatalf("%d posts, %d socket turns; want conv-a's delta tried, then whole", posts, sockets)
+	}
+	relayPost(t, keptTurn("conv-b", "relay/m1", userPing))
+	rec := relayPost(t, keptTurn("conv-b", "relay/m1", userPing, asstPong, userAgain))
+	b := f.turn(4)
+	if got := gjson.GetBytes(b.msg, "previous_response_id").String(); got != "resp-4" || len(gjson.GetBytes(b.msg, "input").Array()) != 1 {
+		t.Fatalf("conv-b's second turn: %s; want a delta after resp-4, as conv-a's missing echo is conv-a's", b.msg)
+	}
+	if n := strings.Count(rec.Body.String(), "event: response.created\n"); n != 1 {
+		t.Errorf("%d response.created: %s", n, rec.Body.String())
+	}
+	relayPost(t, keptTurn("conv-a", "relay/m1", userPing, asstPong, userAgain, asstPong, userPing))
+	if a := f.turn(5); gjson.GetBytes(a.msg, "previous_response_id").Exists() || len(gjson.GetBytes(a.msg, "input").Array()) != 5 {
+		t.Errorf("conv-a's next turn: %s; want it whole while it cools", a.msg)
+	}
+}
+
+// Ten minutes after (codexDeltaCool) the conversation whose delta was
+// answered without its echo tries a delta again (#10292), on its next
+// turn: no turn that was answered is sent again. It was 24 hours.
+func TestRelayDeltaTriedAgainAfterCooling(t *testing.T) {
+	socketOn(t)
+	now := time.Date(2026, 12, 15, 9, 24, 19, 0, time.UTC)
+	codexDeltaNow = func() time.Time { return now }
+	t.Cleanup(func() { codexDeltaNow = time.Now })
+	f := &fakeSocketBackend{keep: true, whole: true}
+	reply := keptReply(f)
+	var dropped atomic.Bool
+	f.frames = func(turn socketTurn) []string {
+		if gjson.GetBytes(turn.msg, "previous_response_id").Exists() && !dropped.Swap(true) {
+			turn.msg = []byte(`{}`) // the first delta alone loses its echo
+		}
+		return reply(turn)
+	}
+	httpsAt(t, f, "relay", "relay.example", provider.SocketAuto)
+
+	relayPost(t, keptTurn("conv-a", "relay/m1", userPing))
+	relayPost(t, keptTurn("conv-a", "relay/m1", userPing, asstPong, userAgain))
+	turn3 := keptTurn("conv-a", "relay/m1", userPing, asstPong, userAgain, asstPong, userPing)
+	now = now.Add(10*time.Minute - time.Second)
+	relayPost(t, turn3)
+	if m := f.turn(3).msg; gjson.GetBytes(m, "previous_response_id").Exists() {
+		t.Fatalf("a turn inside the cooling: %s; want it whole", m)
+	}
+	now = now.Add(2 * time.Second)
+	rec := relayPost(t, keptTurn("conv-a", "relay/m1", userPing, asstPong, userAgain, asstPong, userPing, asstPong, userAgain))
+	if posts, sockets := f.counts(); posts != 0 || sockets != 5 {
+		t.Fatalf("%d posts, %d socket turns; want each turn once after the dropped delta", posts, sockets)
+	}
+	probe := f.turn(4)
+	if got := gjson.GetBytes(probe.msg, "previous_response_id").String(); got != "resp-4" || len(gjson.GetBytes(probe.msg, "input").Array()) != 1 {
+		t.Fatalf("the turn after the cooling: %s; want a delta after resp-4", probe.msg)
+	}
+	if n := strings.Count(rec.Body.String(), "event: response.created\n"); n != 1 || !strings.Contains(rec.Body.String(), `"id":"resp-5"`) {
+		t.Errorf("%d response.created; want the delta's reply: %s", n, rec.Body.String())
+	}
+}
+
 // A relay's socket that answers a new turn with an error frame has the
 // turn go over HTTP; when HTTP takes it, the socket isn't asked again
 // for codexRelayShun.
