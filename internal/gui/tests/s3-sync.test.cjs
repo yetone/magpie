@@ -8,7 +8,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { openPart } = require("./reader.cjs");
+const { openPart, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -92,12 +92,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const top = () => page.evaluate(() => document.querySelector("#view-settings").scrollTop);
       // at the page's end, then back up by the wheel till the choice is in sight
       await toEnd();
-      const segTop = () => page.evaluate(() => document.querySelector(".sync-form .segs").getBoundingClientRect().top - document.querySelector("#view-settings").getBoundingClientRect().top);
-      for (let i = 0; i < 40 && (await segTop()) < 10; i++) { await page.mouse.wheel(0, -40); await page.waitForTimeout(15); }
+      const s3Choice = form.locator(".segs .opt", { hasText: "S3" });
+      // wheeled up until the choice is clear of anything over it, so the
+      // click itself needn't scroll it into sight (#7807)
+      await reach(page, s3Choice);
       await page.waitForTimeout(300);
       const before = await top();
       assert.ok(before > 0, "the settings page must be scrolled");
-      await form.locator(".segs .opt", { hasText: "S3" }).click();
+      await s3Choice.click();
       await page.waitForTimeout(250);
       assert.equal(await top(), before, "picking S3 must not scroll the page");
       assert.deepEqual(await labels(), zh
@@ -128,15 +130,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // going back and forth, the shorter form too, moves nothing
       // the fields filled scrolled the choice out of sight: wheeled back to it
       await page.mouse.move(450, 300);
-      for (let i = 0; i < 40 && (await segTop()) < 10; i++) { await page.mouse.wheel(0, -40); await page.waitForTimeout(15); }
+      const webDAVChoice = form.locator(".segs .opt", { hasText: "WebDAV" });
+      await reach(page, webDAVChoice);
       await page.waitForTimeout(300);
       const at = await top();
       assert.ok(at > 0, "the settings page must still be scrolled");
-      await form.locator(".segs .opt", { hasText: "WebDAV" }).click();
+      await webDAVChoice.click();
       await page.waitForTimeout(250);
       assert.equal(await top(), at, "picking WebDAV must not scroll the page");
       assert.equal(await form.locator(":scope > div").nth(1).locator("input").inputValue(), "https://dav.example.com/dav/");
-      await form.locator(".segs .opt", { hasText: "S3" }).click();
+      await s3Choice.click();
       await page.waitForTimeout(250);
       assert.equal(await top(), at, "picking S3 again must not scroll the page");
       await toEnd(); // the save button, at the form's foot, wheeled into sight
