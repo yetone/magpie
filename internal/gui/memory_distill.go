@@ -47,7 +47,7 @@ func readDistill() (*distillView, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.Done = nil // the marks are the run's, not the page's
+	st.Done, st.Cursors = nil, nil // the marks and cursors are the run's, not the page's
 	v := &distillView{State: st, Auto: distillAuto(), Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
 	// a magpie that doesn't serve the gateway can't read or tidy: its
 	// page says which one does instead of offering buttons that fail (#8204)

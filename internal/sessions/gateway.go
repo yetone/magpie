@@ -558,7 +558,33 @@ func gatewayEach(agent, id string, cutoff time.Time, fn func(GatewayTurn) bool) 
 // GatewayTranscript reads recent captured exchanges. Remove only matching
 // history prefixes, never equal text found elsewhere in a chat.
 func GatewayTranscript(agent, id string) (Transcript, error) {
-	out := Transcript{Parts: []Part{}, Source: "gateway"}
+	return GatewayTranscriptAfter(agent, id, 0)
+}
+
+// GatewayTranscriptAfter is GatewayTranscript from the part after the
+// first after it keeps, numbered as TranscriptAfter numbers a file's
+// parts, and From says after: the rest of a session whose read stopped
+// at transcriptMax. Tail says that read stopped there, so a read from
+// Next gives more; Cut says only that more was recorded than is kept,
+// its first turns dropped past the gatewayReadMax kept too, which no
+// read from further on gives back.
+func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
+	out := Transcript{Parts: []Part{}, Source: "gateway", From: max(0, after)}
+	i := 0
+	emit := func(in bool, p Part) bool {
+		if _, ok := keep(p); !ok {
+			return true
+		}
+		i++
+		if i <= after {
+			return true
+		}
+		if !out.add(in, p) {
+			out.Tail = true
+			return false
+		}
+		return true
+	}
 	if agent == "" || id == "" {
 		return out, errors.New("no such session")
 	}
@@ -600,7 +626,7 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 		}
 		if !slices.Equal(context, system) {
 			for _, p := range context {
-				if !out.add(true, p) {
+				if !emit(true, p) {
 					return out, nil
 				}
 			}
@@ -625,13 +651,13 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 				}
 			}
 			for _, p := range parts {
-				if !out.add(true, p) {
+				if !emit(true, p) {
 					return out, nil
 				}
 			}
 		}
 		for _, p := range turn.Output {
-			if !out.add(false, p) {
+			if !emit(false, p) {
 				return out, nil
 			}
 		}

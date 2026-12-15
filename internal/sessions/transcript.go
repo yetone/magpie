@@ -27,8 +27,12 @@ type Transcript struct {
 	// part of a long session counts its turns against (TurnsOf)
 	Turns       int `json:"turns,omitempty"`
 	TurnsBefore int `json:"turnsBefore,omitempty"`
-	size        int // characters of Parts' text, kept up as they are added
-	whole       bool
+	// Tail is, for a gateway session (GatewayTranscriptAfter), its read
+	// stopped at transcriptMax: a read from Next gives more. Its Cut
+	// also says turns were dropped before the ones kept.
+	Tail  bool `json:"-"`
+	size  int  // characters of Parts' text, kept up as they are added
+	whole bool
 }
 
 // Next is the number of the message a read of the rest starts at (as

@@ -178,6 +178,12 @@ type file struct {
 	// conversations that the user deleted or archived, the last
 	// maxDismissed: never proposed again
 	Dismissed []string `json:"dismissed,omitempty"`
+	// DismissedScoped is Dismissed by the scope each was in (global,
+	// project:<key>, agent:<id>), the last maxDismissedScoped of each: what
+	// is shown to a model reading one project's conversation is that
+	// project's and everyone's alone (DismissedFor). A text thrown away
+	// before it was kept has no scope here, and is in Dismissed alone
+	DismissedScoped map[string][]string `json:"dismissedScoped,omitempty"`
 	// Removed is when each memory deleted for good was deleted, kept
 	// keepRemoved: a sync doesn't bring it back from a computer that
 	// still has it (Combine)
@@ -202,8 +208,12 @@ type file struct {
 	wordIdx *wordIndex
 }
 
-// maxDismissed is how many dismissed texts are kept.
-const maxDismissed = 1000
+// maxDismissed is how many dismissed texts are kept, and
+// maxDismissedScoped how many of each scope's.
+const (
+	maxDismissed       = 1000
+	maxDismissedScoped = 200
+)
 
 // dismiss notes that the user threw m away, when it was distilled: the
 // same text isn't proposed again.
@@ -212,6 +222,16 @@ func dismiss(f *file, m *Memory) {
 		return
 	}
 	n := norm(m.Text)
+	if sc := f.DismissedScoped[m.Scope]; m.Scope != "" && !slices.Contains(sc, n) {
+		if f.DismissedScoped == nil {
+			f.DismissedScoped = map[string][]string{}
+		}
+		sc = append(sc, n)
+		if len(sc) > maxDismissedScoped {
+			sc = sc[len(sc)-maxDismissedScoped:]
+		}
+		f.DismissedScoped[m.Scope] = sc
+	}
 	if slices.Contains(f.Dismissed, n) {
 		return
 	}
@@ -219,6 +239,60 @@ func dismiss(f *file, m *Memory) {
 	if len(f.Dismissed) > maxDismissed {
 		f.Dismissed = f.Dismissed[len(f.Dismissed)-maxDismissed:]
 	}
+}
+
+// DismissedFor is the newest n texts (norm) of distilled memories the user
+// threw away that are everyone's (global) or proj's (nil for none), oldest
+// of them first, newest last; every one when n <= 0. Another project's are
+// never among them: they are shown to a model reading proj's conversation
+// (memdistill), and one project's notes aren't another's to see. Those
+// thrown away with no scope kept (Dismissed alone) aren't either.
+func DismissedFor(proj *Project, n int) ([]string, error) {
+	f, err := viewShared()
+	if err != nil {
+		return nil, err
+	}
+	g := f.DismissedScoped[Global]
+	var pr []string
+	if proj != nil && proj.Key != "" {
+		pr = f.DismissedScoped["project:"+proj.Key]
+	}
+	// newest first, the two taken in turn
+	var out []string
+	for i, j := len(g)-1, len(pr)-1; i >= 0 || j >= 0; {
+		if n > 0 && len(out) >= n {
+			break
+		}
+		if j >= 0 && (i < 0 || len(out)%2 == 0) {
+			if !slices.Contains(out, pr[j]) {
+				out = append(out, pr[j])
+			}
+			j--
+			continue
+		}
+		if !slices.Contains(out, g[i]) {
+			out = append(out, g[i])
+		}
+		i--
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+// Dismissed is the last n texts (norm) of distilled memories the user
+// deleted or archived, every one kept when n <= 0 or n is more than
+// there are. They are in the order they were thrown away, oldest first:
+// the newest is the last.
+func Dismissed(n int) ([]string, error) {
+	f, err := viewShared()
+	if err != nil {
+		return nil, err
+	}
+	d := f.Dismissed
+	if n > 0 && n < len(d) {
+		d = d[len(d)-n:]
+	}
+	return slices.Clone(d), nil
 }
 
 // now is the clock; a variable for tests
@@ -281,7 +355,27 @@ type Input struct {
 }
 
 // Check says what is wrong with a memory's fields, nil when nothing.
+// invalid is an error check gives: the memory itself isn't one that can
+// be kept, not that memory can't be written (IsInvalid).
+type invalid struct{ error }
+
+func (e invalid) Unwrap() error { return e.error }
+
+// IsInvalid says err is a memory Save turned away as not one that can be
+// kept (check), not one memory failed to write.
+func IsInvalid(err error) bool {
+	var e invalid
+	return errors.As(err, &e)
+}
+
 func check(m *Memory) error {
+	if err := checked(m); err != nil {
+		return invalid{err}
+	}
+	return nil
+}
+
+func checked(m *Memory) error {
 	switch {
 	case strings.TrimSpace(m.Text) == "":
 		return errors.New("a memory needs its text")

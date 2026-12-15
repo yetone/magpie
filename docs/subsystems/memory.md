@@ -357,10 +357,74 @@ further (`State.Since`), unless a range is picked.
   the switch, the model, the reasoning level, the range, Keep, the
   conversations done, and the last run's time, counts, error and how
   many it left. A
-  conversation's mark is dropped once it is before `Since`, or older
-  than 30 days and past the oldest conversation listed; before that a
-  conversation older than 30 days was read again every hour
-  (`TestOldConversationReadOnce`). It is written through temp-and-rename
+  conversation's mark is dropped only once it is older than 30 days and
+  past the oldest conversation listed; before that a conversation older
+  than 30 days was read again every hour
+  (`TestOldConversationReadOnce`). A mark before `Since` is kept: it was
+  dropped then, so switching off and on, or a shorter range and then a
+  longer one, read those conversations again
+  (`TestRangeChangesReadNothingAgain`, `TestOffAndOnReadsNothingAgain`).
+- Each conversation read has a cursor (`State.Cursors`, `Cursor`): the
+  parts sent, numbered as `sessions.TranscriptAfter` numbers them, a
+  hash of the 8 parts before it (`partsSum`, `sumMax`) and when it was set
+  (`At`). A conversation that goes on is read from 8 parts before it
+  (`lead`); the last two turns read before go with the new part as
+  context only ("Earlier (already read, context only)"), and quotes are
+  checked against what is sent alone, so nothing read before is proposed
+  again (`TestNewTurnAloneSent`). No user turn since the cursor asks no
+  model (`TestNoNewUserTurnAsksNoModel`); a hash that no longer matches,
+  the last part's the same and one before it written again included, or
+  a conversation now shorter, is read whole
+  (`TestRewrittenSessionReadWhole`,
+  `TestRewrittenBeforeTheLastPartReadWhole`).
+- What is sent (`upTo`) is the new part in order until 24,000 bytes
+  (`budget`); the cursor goes to the last part sent and the rest is sent
+  next run, nothing left out between (`TestBudgetLeavesTheRestForNextRun`).
+  One turn alone over the budget is cut to it and counted sent, so a read
+  never stands still. Before, the middle of a long part was dropped for
+  good. A conversation longer than one read (`Cut` of an agent's file)
+  is read on from its cursor and marked done only once its end is read
+  (`TestCutSessionReadOn`). A read with no user turn and more after it
+  moves the cursor past it, up to 20 such reads a run (`hops`), and is
+  never marked done; one user turn with more after it is sent, `MinTurns`
+  being for a conversation known to be short
+  (`TestCutWithFewTurnsNotDoneUnread`). A gateway-only conversation is read
+  whole and sliced; its `Cut` (first turns dropped past the 128 kept, a
+  turn cut as it was recorded, a last line half-written) reads the same
+  again, so it is never more to read (`readOn`, `TestGatewaySessionSliced`),
+  but what of it didn't fit in what was sent is (`TestGatewayUnsentReadOn`).
+- The cursor and the mark move only once the model answered and what it
+  found was saved: a failed request (`TestModelErrorKeepsTheCursor`), an
+  answer with no JSON array or one that doesn't read (`parse` tells it
+  from `[]`, nothing found), or a save that fails (`keep`; a memory
+  `memory.Save` turns away as no memory, `memory.IsInvalid`, is only left
+  out) leave both, and the part is sent again next run; the run's error
+  says which (`TestUnreadableAnswerKeepsTheCursor`). A cursor of a
+  conversation never marked done goes once it is over 30 days old and the
+  conversation is no longer listed (`TestOrphanCursorForgotten`). The
+  page's view leaves the marks and cursors out. All these fields are
+  `omitempty`: a `distill.json` from before reads as it did, and one
+  written now reads in an older build (`TestOldStateReadsBothWays`); a
+  cursor from before the 8-part hash doesn't match, and its conversation
+  is read whole once.
+- The request lists the newest 40 memories the user threw away that are
+  everyone's or the conversation's project's (`memory.DismissedFor`, kept
+  by scope in `dismissedScoped`, 200 a scope, this computer's alone: a
+  sync carries `dismissed` only), newest first, within 3000 characters,
+  and the instructions leave out what is in "Rejected" in any words
+  (`TestRequestNamesRejected`). Another project's are never shown to the
+  model (`TestRejectedOfAnotherProjectNotSent`,
+  `TestDismissedForKeepsProjectsApart`). A proposal alike one of any
+  scope (`memory.Dismissed`; letters and digits, rune pairs' Jaccard of
+  0.6 or more, `dismissedSimThreshold`, each 8 or more long) isn't saved
+  and is counted in `State.Skipped`, unless the two differ in how often
+  they say no, in their numbers, or in the side of a pair of opposites
+  they name (Chinese or English, enable or disable, upload or download;
+  `guard`): "不上传到云盘" is never the "上传到云盘" thrown away, nor port
+  9090 port 8080 (`TestAlikeButOppositeKept`). A shorter one is compared
+  whole, as `memory.Save` does, and one alike only a memory waiting or in
+  use is saved as before, which is what
+  confirms it (#8712, `TestRejectedSaidAgainLeftOut`). It is written through temp-and-rename
   under a file lock; an unreadable file runs nothing
   (`TestUnreadableStateRunsNothing`). A model's listed id changed through
   `provider.SetModelID` also updates this exact model pick through
