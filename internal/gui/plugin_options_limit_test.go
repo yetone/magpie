@@ -124,8 +124,8 @@ func TestTooLargeSaidIsTranslated(t *testing.T) {
 	}
 	for _, said := range []string{optionsTooLargeSaid, tooLargeSaid} {
 		key, _ := json.Marshal(said)
-		if n := strings.Count(string(words), string(key)+":"); n != 4 {
-			t.Errorf("i18n.js has %q in %d languages, want zh, zh-TW, ja and de", said, n)
+		if n := strings.Count(string(words), string(key)+":"); n != 5 {
+			t.Errorf("i18n.js has %q in %d languages, want zh, zh-TW, ja, de and ko", said, n)
 		}
 	}
 	for n, want := range map[int64]string{64 << 10: "64 KiB", 1 << 20: "1 MiB", 3 << 19: "1.5 MiB", 100: "100 bytes"} {

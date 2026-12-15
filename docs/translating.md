@@ -20,8 +20,9 @@ the Korean glossary.
   (`quota_alert.go`, `signin_alert.go`, `mask_alert.go`,
   `turn_done.go`, `bark_text.go`, `elevated.go`, `installdir.go`,
   `webview2.go`), the gateway's key page (`internal/gateway/keypage.html`)
-  and chat page (`internal/gateway/chatpage/magpie.js`), and the
-  Artifacts shell (`internal/artifact/shell.js`, `app.go`).
+  and chat page (`internal/gateway/chatpage/magpie.js`), the
+  Artifacts shell (`internal/artifact/shell.js`, `app.go`), and an
+  agent setting's `Labels` (`internal/agent`).
 - KEY_FORMAT: `{name}` placeholders and inline tags (`<b>`, `<a href>`,
   `<code>`) in the dictionaries; `%s` and `%d` in the Go maps.
 
@@ -39,7 +40,7 @@ the Korean glossary.
 - CHANGE_DETECTION_SCOPE: `internal/gui/assets/**/*.js`,
   `internal/gui/*.go`, `internal/gateway/keypage.html`,
   `internal/gateway/chatpage/*.js`, `internal/artifact/shell.js`,
-  `internal/artifact/app.go`.
+  `internal/artifact/app.go`, `internal/agent/*.go`.
 - HARDCODED_TEXT_POLICY: every string the user sees goes through `t()`
   and has every language ([code standards](code-standards.md)). Product,
   vendor and model names, commands, flags, paths, environment names,

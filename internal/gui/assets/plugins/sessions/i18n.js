@@ -510,6 +510,7 @@ magpie.strings({
     "Only what I typed": "Nur was ich eingegeben habe",
   },
   ko: {
+    "Show older sessions": "이전 세션 표시",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "프롬프트, 답변, 툴 결과에는 비공개 코드와 파일이 들어 있을 수 있어요. 이 서버에 {keep} 저장할까요? 인식된 비밀 정보는 마스킹되지만, 개인정보 보호를 보장하지는 않아요.",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "켬: 에이전트가 게이트웨이로 보낸 내용과 답변을 이 컴퓨터에만 {keep} 보관하고, 각 게이트웨이 세션에서 읽을 수 있어요",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "끔: 게이트웨이 세션에는 사용량만 표시돼요. 켜면 세션 텍스트를 이 컴퓨터에만 {keep} 보관해요",
@@ -632,5 +633,7 @@ magpie.strings({
     "Show the rest": "나머지 표시",
     "Messages only": "메시지만",
     "Only what the user and the agent said, without thinking or tool calls": "thinking과 툴콜 없이 사용자와 에이전트가 한 말만",
+    "Search options": "검색 옵션",
+    "Only what I typed": "내가 입력한 내용만",
   },
 });
