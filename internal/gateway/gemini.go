@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -341,7 +342,37 @@ func parseGemini(body []byte) (*Request, error) {
 	// clients send only the name, matched to the first call of that name
 	// still unanswered, as Gemini lists a turn's responses in its calls'
 	// order (two calls of one function each get their own answer), else to
-	// the latest call of that name
+	// the latest call of that name.
+	//
+	// Id-less calls get deterministic per-request ordinal IDs (call_g_1,
+	// call_g_2, …) skipping any explicit IDs in g.Contents, so replaying the
+	// same history on later turns produces byte-identical translated prefixes
+	// for upstream prompt caching and agy-tui continuation (#10257).
+	var usedIDs map[string]bool
+	synthSeq := 0
+	nextSynthID := func() string {
+		if usedIDs == nil {
+			usedIDs = map[string]bool{}
+			for _, c := range g.Contents {
+				for _, p := range c.Parts {
+					if p.FunctionCall != nil && p.FunctionCall.ID != "" {
+						usedIDs[p.FunctionCall.ID] = true
+					}
+					if p.FunctionResponse != nil && p.FunctionResponse.ID != "" {
+						usedIDs[p.FunctionResponse.ID] = true
+					}
+				}
+			}
+		}
+		for {
+			synthSeq++
+			cand := "call_g_" + strconv.Itoa(synthSeq)
+			if !usedIDs[cand] {
+				usedIDs[cand] = true
+				return cand
+			}
+		}
+	}
 	names := map[string]string{}
 	open := map[string][]string{} // calls of each name not yet answered
 	for _, c := range g.Contents {
@@ -382,7 +413,7 @@ func parseGemini(body []byte) (*Request, error) {
 				fc := p.FunctionCall
 				id := fc.ID
 				if id == "" {
-					id = "call_" + newID()
+					id = nextSynthID()
 				}
 				names[fc.Name] = id
 				open[fc.Name] = append(open[fc.Name], id)
