@@ -274,7 +274,9 @@ type grokKind struct {
 }
 
 var grokBuild = grokKind{
-	id: "grok", name: "Grok Build", icon: "xai",
+	// Grok Build CLI, not Grok Build: the row configures ~/.grok/config.toml
+	// for xAI's grok CLI, not the official Grok Build desktop app (#10255)
+	id: "grok", name: "Grok Build CLI", icon: "xai",
 	aliases: []string{"grok-build", "grok-cli"},
 	ua:      []string{"grok-shell", "grok-pager", "xai-grok-build"}, // grok-pager: its terminal front end
 	env:     "GROK_HOME", dir: ".grok",
@@ -660,7 +662,7 @@ func grokOwnOptions(dir, path, cur string) []Option {
 	if cur != "" && !seen[cur] && !strings.HasPrefix(cur, magpieID+"/") {
 		out = append([]Option{{Value: cur, Icon: modelIcon("", cur), Direct: "xAI"}}, out...)
 	}
-	return group("Grok Build", out)
+	return group("Grok Build CLI", out)
 }
 
 // what grok says after a change (notice.go)

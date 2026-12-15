@@ -699,7 +699,7 @@ var wslKinds = []wslKind{
 	{id: "morph", name: "Mister Morph", dir: ".morph", in: morphIn,
 		restart: newNotice("{agent} in WSL {distro} uses this for new tasks in its Console — restart open morph chats to use it there.")},
 	// no bin: grok is also other tools' name, as on this machine
-	{id: "grok", name: "Grok Build", dir: ".grok", in: grokIn,
+	{id: "grok", name: "Grok Build CLI", dir: ".grok", in: grokIn,
 		restart: newNotice("{agent} in WSL {distro} reads its settings at start-up — restart open grok sessions to use this."),
 		asleep: func(key string) func(map[string]string) []Option {
 			if key != "model" {

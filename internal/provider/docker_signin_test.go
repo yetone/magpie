@@ -199,7 +199,7 @@ export const P = async () => ({
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.State != "installing" || st.Installing != "Grok Build" {
+	if st.State != "installing" || st.Installing != "Grok Build CLI" {
 		t.Fatalf("started %+v", st)
 	}
 	release()
@@ -207,7 +207,7 @@ export const P = async () => ({
 	if st.State == "waiting" {
 		st = waitPast(t, st.ID, "waiting")
 	}
-	if st.State != "done" || st.User != "me@grok" || ran != "Grok Build" {
+	if st.State != "done" || st.User != "me@grok" || ran != "Grok Build CLI" {
 		t.Fatalf("finished %+v (installer %q)", st, ran)
 	}
 }
@@ -243,13 +243,13 @@ func TestInstallPluginCLIInstallsGrokBuild(t *testing.T) {
 	if err := InstallPluginCLI(context.Background(), "fakeco"); err != nil || len(ran) != 0 {
 		t.Fatalf("a plugin that runs no CLI: %v, installed %v", err, ran)
 	}
-	if got := PluginCLIMissing("grok"); got != "Grok Build" {
-		t.Fatalf("Grok's plugin without Grok Build needs %q", got)
+	if got := PluginCLIMissing("grok"); got != "Grok Build CLI" {
+		t.Fatalf("Grok's plugin without Grok Build CLI needs %q", got)
 	}
 	if err := InstallPluginCLI(context.Background(), "grok"); err != nil {
 		t.Fatal(err)
 	}
-	if len(ran) != 1 || ran[0] != "Grok Build" || !isFile(exe) {
+	if len(ran) != 1 || ran[0] != "Grok Build CLI" || !isFile(exe) {
 		t.Fatalf("installed %v", ran)
 	}
 	if got := PluginCLIMissing("grok"); got != "" {

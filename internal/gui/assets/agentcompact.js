@@ -385,7 +385,7 @@ function settingRow(a, f) {
 // those (compactFill).
 window.compactOwnLines = function (box, s) {
   box.querySelectorAll(".compact-own").forEach((l) => l.remove());
-  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build"]]) {
+  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build CLI"]]) {
     const own = (s.agentCompacts || {})[kind];
     if (!own) continue;
     const what = own.full ? t(own.default ? "Default window" : "Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });

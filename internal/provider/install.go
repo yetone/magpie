@@ -63,7 +63,7 @@ func cliFor(agent string) (agentCLI, bool) {
 			sh: "curl https://cursor.com/install -fsS | bash",
 			ps: "irm 'https://cursor.com/install?win32=true' | iex"}, true
 	case "grok":
-		return agentCLI{Name: "Grok Build", find: func() string { return GrokExecutable() },
+		return agentCLI{Name: "Grok Build CLI", find: func() string { return GrokExecutable() },
 			sh:     "curl -fsSL https://x.ai/cli/install.sh | bash",
 			ps:     "irm https://x.ai/cli/install.ps1 | iex",
 			native: installGrokBuild}, true
