@@ -464,3 +464,23 @@ func sameDir(a, b string) bool {
 	sb, err2 := os.Stat(b)
 	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
 }
+
+// A model whose source lists audio is said to take it, in AstrBot's own
+// order (text, image, audio, tool_use), so AstrBot sends a recording to it
+// instead of a placeholder (ZtqLoXBN9yuE on X: GPT-6.3 Astra takes audio).
+// Video, which AstrBot's enum doesn't have, isn't written.
+func TestAstrBotSaysAudio(t *testing.T) {
+	for _, c := range []struct {
+		m    catalog.Model
+		want []string
+	}{
+		{catalog.Model{ID: "astra", Images: true, InputModalities: []string{"text", "image", "pdf", "audio"}}, []string{"text", "image", "audio", "tool_use"}},
+		{catalog.Model{ID: "ear", InputModalities: []string{"text", "audio"}}, []string{"text", "audio", "tool_use"}},
+		{catalog.Model{ID: "omni", Images: true, InputModalities: []string{"text", "image", "video"}}, []string{"text", "image", "tool_use"}},
+		{catalog.Model{ID: "plain"}, []string{"text", "tool_use"}},
+	} {
+		if got := astrbotModelJSON(c.m)["modalities"]; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: modalities %v, want %v", c.m.ID, got, c.want)
+		}
+	}
+}
