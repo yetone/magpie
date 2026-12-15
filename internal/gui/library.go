@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // The problems of the last change to the library stay on the page until the
@@ -373,6 +374,30 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, m)
 	})
+	// the check of the prompts handed to agents as text
+	// (library.ScanSubagent, ScanCommand): every library subagent's or
+	// slash command's summary, or one's findings by its name (gandli on X)
+	checkOf := func(one func(string) (*skillscan.Report, error), all func() (map[string]library.ScanSummary, error)) http.HandlerFunc {
+		return func(rw http.ResponseWriter, r *http.Request) {
+			if name := r.URL.Query().Get("name"); name != "" {
+				rep, err := one(name)
+				if err != nil {
+					fail(rw, err)
+					return
+				}
+				writeJSON(rw, rep)
+				return
+			}
+			m, err := all()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, m)
+		}
+	}
+	mux.HandleFunc("GET /api/library/check/subagents", checkOf(library.ScanSubagent, library.ScanSubagents))
+	mux.HandleFunc("GET /api/library/check/commands", checkOf(library.ScanCommand, library.ScanCommands))
 	// a market server's check before it is added, filled in as adding it
 	// would: its package is read only where a runner keeps it already
 	mux.HandleFunc("POST /api/library/check/market-server", func(rw http.ResponseWriter, r *http.Request) {

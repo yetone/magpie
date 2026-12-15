@@ -3800,3 +3800,10 @@ language, 420 wide.
 packages tab (gandli on X): the tag beside a package's tags, the reminder
 once, the findings opened under its row and closed, none on a clean one,
 in Chromium and WebKit, every language, at 380 and 980px.
+
+`library-prompt-check.test.cjs` checks the skill check's text rules on
+the Library's subagents and slash commands (gandli on X): the tag on a
+row that warns and the reminder once, the findings in its editor, none
+in a clean one's, and the tag and reminder on the picks found in a
+folder or in the agents, in Chromium and WebKit, every language, 420
+wide.

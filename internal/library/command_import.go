@@ -15,6 +15,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // Slash commands the user already made in their agents, taken into the
@@ -75,6 +76,9 @@ type CommandCandidate struct {
 	State string `json:"state,omitempty"`
 	// Clash: another one found by this name says something else
 	Clash bool `json:"clash,omitempty"`
+	// Scan is the skill check of its prompt, when it found something
+	// (prompt_scan.go)
+	Scan  *skillscan.Report `json:"scan,omitempty"`
 	files map[string]*TakenFile
 }
 
@@ -329,7 +333,9 @@ func ProbeCommands() (*CommandProbe, error) {
 	if err != nil {
 		return nil, err
 	}
-	return l.findCommands(Targets()), nil
+	p := l.findCommands(Targets())
+	scanCommandCandidates(p)
+	return p, nil
 }
 
 // ImportCommands takes the commands found at those paths (each one's

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // Subagents imported from a repository (CHENGJIAHEGOXIS on X): a link to
@@ -61,7 +63,10 @@ type SubagentCandidate struct {
 	State string `json:"state,omitempty"`
 	// As is the name the library has it by, or adds it by, when not Name
 	As string `json:"as,omitempty"`
-	s  *Subagent
+	// Scan is the skill check of the file it would be kept in, when it
+	// found something (prompt_scan.go)
+	Scan *skillscan.Report `json:"scan,omitempty"`
+	s    *Subagent
 }
 
 // SubagentLeft is a file left out.
@@ -97,6 +102,7 @@ func ProbeSubagents(input string) (*SubagentProbe, error) {
 	if l, err := loadLocked(); err == nil {
 		l.markSubagents(p)
 	}
+	scanSubagentCandidates(p)
 	if tmp != "" {
 		// the import that follows uses this download, as a skill's does
 		keepProbe("subagent:"+input, &Probe{Source: input, root: p.root, src: p.src}, tmp)

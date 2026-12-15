@@ -269,6 +269,11 @@
     // the library's Claude Code plugins, by name (library.ScanPlugin):
     // the files they were installed with
     plugins: kind("library/check/plugins", "name"),
+    // the library's subagents and slash commands, by name
+    // (library.ScanSubagent, ScanCommand): their prompts, with the text
+    // rules a skill's get
+    subagents: kind("library/check/subagents", "name"),
+    commands: kind("library/check/commands", "name"),
     // a library skill's row: a tag when its files have warnings
     rowTag(s, lib, nm, open) {
       summaryFor(lib).then((m) => {
