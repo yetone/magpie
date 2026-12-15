@@ -110,6 +110,27 @@ func ForgetReorders() {
 	filememo.Look(path)
 }
 
+// MadeFirst is the user's Make first of one of provider id's accounts
+// (the GUI's, `magpie accounts switch`), after the switch or the reorder
+// itself. Under Smart, the default, the order only settles ties: the
+// account whose quota renews soonest takes the requests, and one just
+// signed in, its windows not started, renews last, so it would wait
+// until every other was 90% used while its row said First (dugujie62 on
+// Discord, CryptoSarom on X). The provider is routed In order from then,
+// so the account made first takes the next request, and the next one in
+// order once it is used up. A routing the user picked themselves (Least
+// used first, Use before expiry, …) is theirs and kept, and an agent with no
+// provider of its own routes nothing: moved answers whether the routing
+// changed.
+func MadeFirst(id string) (moved bool, err error) {
+	p, err := Find(id)
+	if err != nil || p.Account == nil || p.Routing != "" {
+		return false, nil
+	}
+	p.Routing = Ordered
+	return true, Save(*p)
+}
+
 // SetAccountOrder changes the order used by routing, not just its presentation.
 // The first enabled account becomes first through the same switch used by Make
 // first, unless the agent is kept signed in to another (KeepLoginAs) or is

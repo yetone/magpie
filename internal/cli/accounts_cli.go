@@ -252,6 +252,13 @@ func accountsCmd(args []string) error {
 			return err
 		}
 		provider.NoteReordered(id)
+		// first now, so first for requests through magpie too: Smart
+		// would keep them on the account renewing soonest (dugujie62)
+		if moved, err := provider.MadeFirst(id); err != nil {
+			return err
+		} else if moved {
+			fmt.Println(muted.Render("routing for " + id + " is now In order, so requests through magpie go to " + who + " first"))
+		}
 		if p, err := provider.Find(id); err == nil && id == provider.PluginID(provider.AgyCLIID) && p.SwitchOnly {
 			fmt.Println(green.Render("✓"), "agy is now signed in as", who, muted.Render("· the Antigravity app takes it when it starts again"))
 			return nil

@@ -2608,6 +2608,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// default six; left out, it is kept
 			RateReadHours json.RawMessage `json:"rateReadHours"`
 			AccountOrder  []string        `json:"accountOrder"`
+			// First: the arrange is the user's Make first, which routes
+			// a provider under Smart In order (provider.MadeFirst)
+			First bool `json:"first"`
 			// New is set by the editor's Add: the provider is one more, never
 			// one replacing the provider that has its id or name
 			New bool `json:"new"`
@@ -3776,7 +3779,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// Promoting the first row is the same account switch as Make first:
 			// keep the agents' catalogs in sync with the new primary sign-in.
 			var err error
-			moved, err = agent.Reseat(func() error { return provider.SetAccountOrder(in.ID, req.AccountOrder) })
+			moved, err = agent.Reseat(func() error {
+				if err := provider.SetAccountOrder(in.ID, req.AccountOrder); err != nil || !req.First {
+					return err
+				}
+				_, err := provider.MadeFirst(in.ID)
+				return err
+			})
 			if err != nil {
 				fail(rw, err)
 				return
@@ -4407,6 +4416,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// Hours is how long an account turned off stays off, 0 for
 			// until it is turned on again (infiniter on Discord)
 			Hours float64
+			// First: the switch is the user's Make first, which routes
+			// a provider under Smart In order (provider.MadeFirst)
+			First bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -4422,6 +4434,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				agyPick = pick
 				if err == nil && (pick == nil || !pick.Waiting) {
 					provider.NoteReordered(in.Agent)
+					if in.First {
+						_, err = provider.MadeFirst(in.Agent)
+					}
 				}
 				return err
 			}

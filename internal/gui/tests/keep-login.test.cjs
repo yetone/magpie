@@ -163,7 +163,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // Make first arranges the order, no sign-in
       await spare.locator("button.text", { hasText: w.makeFirst }).click();
       await page.waitForFunction(() => !document.querySelector(".editor .busy"));
-      assert.deepEqual(posts[1], { arrange: { id: "codex", accountOrder: ["spare@example.com", "work@example.com"] } });
+      assert.deepEqual(posts[1], { arrange: { id: "codex", accountOrder: ["spare@example.com", "work@example.com"], first: true } });
       assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), top, "the page doesn't move");
       // back to the first account
       await page.locator(".editor .accts .auto-switch button.keep-as").click();

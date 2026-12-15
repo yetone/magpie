@@ -2731,8 +2731,12 @@ finds for a model two providers serve don't need it. Turned off, the gateway
 doesn't list or serve a group of your own, and the Routing groups page has no New
 group button; `magpie groups` still lists them.
 
-**Make first** sets the accounts' order. How much that order counts
-depends on the routing:
+**Make first** sets the accounts' order. Under Quota first, the default,
+it also sets the routing to In order, so the account made first takes the
+next request: Quota first would keep the requests on the account whose
+quota renews soonest, and a newly added account's windows, not started
+yet, renew last. A routing you picked yourself is kept. How much the order
+counts depends on the routing:
 
 | Routing | What the order decides |
 | --- | --- |

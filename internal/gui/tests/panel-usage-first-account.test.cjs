@@ -169,7 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (let i = 0; i < 100 && !log.some((x) => x.startsWith("/api/login/switch")); i++) await page.waitForTimeout(20);
           const sw = log.filter((x) => x.startsWith("/api/login/switch"));
           assert.equal(sw.length, 1, `switches: ${log}`);
-          assert.deepEqual(JSON.parse(sw[0].slice(sw[0].indexOf(" ") + 1)), { agent: "codex", user: "c@example.com" });
+          assert.deepEqual(JSON.parse(sw[0].slice(sw[0].indexOf(" ") + 1)), { agent: "codex", user: "c@example.com", first: true });
           await said(page, await tr(K.signed, { agent: "Codex", user: "c@example.com" }));
           // the menu ticks the new first
           await pick.click();

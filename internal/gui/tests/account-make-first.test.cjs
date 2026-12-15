@@ -89,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(await make.isVisible());
           await make.click();
           for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(50);
-          assert.deepEqual(posts, [{ path: "/api/login/switch", body: { agent: "agy-tui", user: B } }]);
+          assert.deepEqual(posts, [{ path: "/api/login/switch", body: { agent: "agy-tui", user: B, first: true } }]);
           if (process.env.ARTIFACT_DIR) await page.locator(".accts").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `make-first-${engine}-${lang}-${width}.png`) });
 
           assert.deepEqual(errors, []);
