@@ -181,7 +181,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const skillRow = page.locator("#view-library .lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) });
           const chip = skillRow.locator('.lib-agents .lib-ag[data-agent="claude"]');
           assert.doesNotMatch(await chip.getAttribute("class"), /\bon\b/);
-          await chip.scrollIntoViewIfNeeded();
+          // The library can replace this row while a scroll waits for stability
+          await chip.evaluate((el) => el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }));
           const before = await scrolled(page);
           await press(page, chip);
           const sheet = page.locator("#modal .lib-ownask");
