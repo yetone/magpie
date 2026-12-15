@@ -1822,12 +1822,12 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if !ok {
 				p, m, ok = resolveAlso(entries, model, also)
 			}
-			if ok && unpicked(find, p, m) {
+			if ok && (unpicked(find, p, m) || unlistedInLive(find, p, m)) {
 				m = listedSpelling(entries, p.ID, m)
 				entryID = ""
 			}
-			if !ok || unpicked(find, p, m) && (also == nil || !also(p, m)) {
-				continue // none serves it, or the user unchecked it (#3911)
+			if !ok || (unpicked(find, p, m) || unlistedInLive(find, p, m)) && (also == nil || !also(p, m)) {
+				continue // none serves it, the user unchecked it (#3911), or its live list dropped it (#10239)
 			}
 			if also == nil && makesOnlyIn(entries, find, p, m) != "" {
 				continue // an image or video model: no chat goes to it (Sun QAQ on Discord)
@@ -1953,6 +1953,36 @@ func unpicked(find entryOf, p Provider, m string) bool {
 	return now == m || find(p.ID, now) < 0
 }
 
+// unlistedInLive reports whether p has a live model list fetched from its
+// own endpoint (catalog.Live) that does not contain m (#10239). resolveIn
+// accepts any "provider/model" of an enabled provider so a direct request
+// can still ask for an unlisted model (#2642), but in a routing group or
+// fallback a provider whose fetched live list lacks m is already shown as
+// "not served now, skipped" and should not receive routed attempts.
+func unlistedInLive(find entryOf, p Provider, m string) bool {
+	if find(p.ID, m) >= 0 || p.DecidesModel(m) {
+		return false
+	}
+	if p.Account != nil && p.Account.magpieList {
+		return false
+	}
+	live, _, ok := p.live()
+	if !ok || len(live) == 0 {
+		return false
+	}
+	if len(p.liveByID(m)) > 0 {
+		return false
+	}
+	own := p.OwnModelID(m)
+	if slices.ContainsFunc(live, func(x catalog.Model) bool { return strings.EqualFold(x.ID, own) }) {
+		return false
+	}
+	if now := p.nowListedAs(m); now != m && (find(p.ID, now) >= 0 || len(p.liveByID(now)) > 0) {
+		return false
+	}
+	return true
+}
+
 // listedSpelling is provider pid's model m as its list spells it, where
 // the two differ only in case (DeepSeek-V4-Pro for deepseek-v4-pro), else
 // m. A member saved in another case than the provider lists its model by
@@ -1986,10 +2016,10 @@ func ResolveRoute(id string) (Provider, string, bool) {
 		}
 		return -1
 	}
-	if ok && unpicked(find, p, m) {
+	if ok && (unpicked(find, p, m) || unlistedInLive(find, p, m)) {
 		m = listedSpelling(entries, p.ID, m)
 	}
-	if !ok || unpicked(find, p, m) {
+	if !ok || unpicked(find, p, m) || unlistedInLive(find, p, m) {
 		return Provider{}, "", false
 	}
 	return p, m, true
