@@ -523,25 +523,35 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 		})
 	}
 	pending := c.pending
+	if have || pending == nil {
+		// answered from the copy as it stood when it was found kept, taken
+		// in the same hold (c.data is only ever replaced, never changed in
+		// place): taken after letting go, a refresh landing in between
+		// (one with no account replaces every card) or an account change
+		// emptying the cache (forgetAccountCaches) was the answer, and a
+		// kept copy came back as no card at all (#10132)
+		data := c.data
+		c.Unlock()
+		return withDailyCredits(withHeardClaudeCards(visibleQuotas(data)), time.Now())
+	}
 	c.Unlock()
-	if !have && pending != nil {
-		select {
-		case <-pending:
-		case <-ctx.Done():
-			// the caller stopped waiting before the first read since
-			// magpie started landed: a new `magpie quota` process, whose
-			// 15 seconds ran out while an account was still being read.
-			// Nothing said meant every account's card was gone, and the
-			// CLI then called the provider a key with no balance endpoint
-			// (#9061). What was kept stands, saying it wasn't read now.
-			out := visibleQuotas(stillReading(keptCards()))
-			return withDailyCredits(withHeardClaudeCards(out), time.Now())
-		}
+	// nothing kept: the read under way is waited for
+	select {
+	case <-pending:
+	case <-ctx.Done():
+		// the caller stopped waiting before the first read since
+		// magpie started landed: a new `magpie quota` process, whose
+		// 15 seconds ran out while an account was still being read.
+		// Nothing said meant every account's card was gone, and the
+		// CLI then called the provider a key with no balance endpoint
+		// (#9061). What was kept stands, saying it wasn't read now.
+		out := visibleQuotas(stillReading(keptCards()))
+		return withDailyCredits(withHeardClaudeCards(out), time.Now())
 	}
 	c.Lock()
-	out := visibleQuotas(c.data)
+	data := c.data
 	c.Unlock()
-	return withDailyCredits(withHeardClaudeCards(out), time.Now())
+	return withDailyCredits(withHeardClaudeCards(visibleQuotas(data)), time.Now())
 }
 
 // errStillReading is a card's ReadError when its reading kept stands in
