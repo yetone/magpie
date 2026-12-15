@@ -5151,13 +5151,18 @@ body.panel #find { display: none; }
 #maskActList .mask-act .who .sub.act-warn { color: var(--amber); }
 #maskActList .mask-act .who .sub.act-block { color: var(--red); }
 .mask-allow { width: min(320px, 100%); }
-.mask-try { flex-wrap: wrap; row-gap: 10px; }
+/* the space between its parts goes with each part: its line rests out of
+   sight where a pointer can hover (settingshints.js), and the row's gap
+   (.row.pref's 14px, set later: this row's own 10px never applied) kept
+   for that empty line put the box 14px lower than the row's padding,
+   farther from the top than from the bottom (Guanran928 on X) */
+#maskTryList > .mask-try { flex-wrap: wrap; row-gap: 0; }
 .mask-try > .who { flex: 1 1 100%; }
-.mask-try > .who .sub { white-space: normal; }
+.mask-try > .who .sub { white-space: normal; margin-bottom: 10px; }
 .mask-try-in { flex: 1 1 100%; width: 100%; box-sizing: border-box; min-height: 68px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); outline: none; font-family: var(--code-font, var(--code)); font-size: 12px; line-height: 1.5; resize: vertical; transition: border-color .12s, box-shadow .12s; }
 :where(html[data-fonts]) .mask-try-in { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mask-try-in:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.mask-try-out { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mask-try-out { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .mask-try-text { padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); font-family: var(--code-font, var(--code)); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }
 :where(html[data-fonts]) .mask-try-text { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mask-try-hits { display: flex; flex-direction: column; }
