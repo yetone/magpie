@@ -105,3 +105,44 @@ func TestAudioModelsKeepManualAliasesAndPresetKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioModelsIncludeCodexDictation(t *testing.T) {
+	azureHome(t)
+	p := Provider{
+		ID:        "codex",
+		Responses: CodexBase,
+		Account:   &Account{Agent: "codex", User: "me@example.com"},
+		AccountModels: map[string][]string{
+			"me@example.com": {"gpt-6.3-astra"},
+		},
+	}
+	ms := p.AudioModels()
+	if len(ms) != 1 || ms[0].ID != CodexTranscriber || ms[0].Name != "Dictation" || ms[0].Serves != catalog.ServesTranscription {
+		t.Fatalf("AudioModels() = %+v, want codex-transcribe (Dictation)", ms)
+	}
+	// per-account chat model restriction never bars Codex dictation
+	if !p.AccountServes("me@example.com", CodexTranscriber) {
+		t.Fatal("AccountServes barred codex-transcribe on a Codex account restricted to chat models")
+	}
+	// a fetched chat-only /codex/models cache never makes Account.Lists drop codex-transcribe
+	if err := catalog.SaveLive(accountModels("codex", "me@example.com"), CodexBase, []catalog.Model{{ID: "gpt-6.3-astra"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Account.Lists(CodexTranscriber) {
+		t.Fatal("Account.Lists(codex-transcribe) = false after chat-only model list cache")
+	}
+	// local alias and display name are respected
+	if err := settings.Save(settings.Settings{
+		ModelIDs:   map[string]string{"codex/my-stt": CodexTranscriber},
+		ModelNames: map[string]string{"codex/my-stt": "My Dictation"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ms = p.AudioModels()
+	if len(ms) != 1 || ms[0].ID != "my-stt" || ms[0].Name != "My Dictation" || ms[0].Serves != catalog.ServesTranscription {
+		t.Fatalf("aliased AudioModels() = %+v, want my-stt (My Dictation)", ms)
+	}
+	if !p.AccountServes("me@example.com", "my-stt") {
+		t.Fatal("AccountServes barred aliased codex-transcribe")
+	}
+}

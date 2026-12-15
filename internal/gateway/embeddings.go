@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -304,9 +305,15 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			s.record(call)
 			return
 		}
-		out, ctype, err := req.forModel(c.model)
+		var (
+			out   []byte
+			ctype string
+			err   error
+		)
 		if nat != nil {
-			out, ctype = nat.body, "application/json"
+			out, ctype = nat.body, cmp.Or(nat.ctype, "application/json")
+		} else {
+			out, ctype, err = req.forModel(c.model)
 		}
 		if err != nil {
 			tried(400, err)
@@ -336,7 +343,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			if nat.exchange != nil {
 				b, code, err = nat.exchange(s.metered(c.p.Via(ctx), c.p, ""), &http.Client{Transport: s.client.Transport, CheckRedirect: provider.KeepsCredentials})
 			} else {
-				b, got, code, err = s.retrieveSigned(ctx, c.p, nat.proto, nat.url, ctype, out, nat.sign)
+				b, got, code, err = s.retrieveSigned(ctx, c.p, nat.proto, nat.url, ctype, "application/json", out, nat.sign)
 			}
 			if err == nil {
 				if b, got, natIn, natOut, err = nat.answer(ctx, b); err != nil {
@@ -505,16 +512,16 @@ func (s *Server) retrieveFrom(ctx context.Context, p provider.Provider, url stri
 // multipart form's with its boundary, signed as a request of proto's; it
 // also gives the answer's.
 func (s *Server) retrieveAs(ctx context.Context, p provider.Provider, proto provider.Protocol, url, ctype string, body []byte) ([]byte, string, int, error) {
-	return s.retrieveSigned(ctx, p, proto, url, ctype, body, nil)
-}
-
-// retrieveSigned is retrieveAs with sign, when set, signing the request
-// in place of p.Sign (a vendorAsk's).
-func (s *Server) retrieveSigned(ctx context.Context, p provider.Provider, proto provider.Protocol, url, ctype string, body []byte, sign func(http.Header)) ([]byte, string, int, error) {
 	accept := ""
 	if ctype == "application/json" {
 		accept = "application/json"
 	}
+	return s.retrieveSigned(ctx, p, proto, url, ctype, accept, body, nil)
+}
+
+// retrieveSigned is retrieveAs with sign, when set, signing the request
+// in place of p.Sign (a vendorAsk's).
+func (s *Server) retrieveSigned(ctx context.Context, p provider.Provider, proto provider.Protocol, url, ctype, accept string, body []byte, sign func(http.Header)) ([]byte, string, int, error) {
 	res, b, got, code, err := s.retrieveOpenSigned(ctx, p, proto, url, ctype, accept, body, sign)
 	if res == nil {
 		return b, got, code, err
@@ -556,8 +563,14 @@ func (s *Server) retrieveOpenSigned(ctx context.Context, p provider.Provider, pr
 	}
 	if sign != nil {
 		sign(req.Header)
-	} else if err := p.Sign(ctx, req, proto, body); err != nil {
-		return nil, nil, "", 502, err
+	} else {
+		signBody := body
+		if !strings.HasPrefix(ctype, "application/json") {
+			signBody = nil
+		}
+		if err := p.Sign(ctx, req, proto, signBody); err != nil {
+			return nil, nil, "", 502, err
+		}
 	}
 	res, err := p.Do(s.client, req)
 	if err == nil && sign == nil && proto == provider.Gemini {

@@ -79,7 +79,7 @@ func (p Provider) ownServes(ref, model string) bool {
 // none, or it names the model.
 func (p Provider) listServes(ref, model string) bool {
 	ms, ok := p.AccountModels[accountKey(ref)]
-	if !ok || len(ms) == 0 || slices.Contains(ms, model) || codexOwnHidden(p, model) || p.decisionUnlisted(model) {
+	if !ok || len(ms) == 0 || slices.Contains(ms, model) || codexOwnHidden(p, model) || p.decisionUnlisted(model) || p.TranscribesCodex() && p.OwnModelID(model) == CodexTranscriber {
 		return true
 	}
 	own := p.OwnModelID(model)

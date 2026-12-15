@@ -2,6 +2,19 @@ package provider
 
 import "github.com/yetone/magpie/internal/catalog"
 
+// CodexTranscriber is the speech-to-text model a ChatGPT (Codex) account
+// serves through its dictation endpoint (POST /backend-api/transcribe,
+// codex-rs/backend-client/src/client.rs transcribe_audio). ChatGPT picks
+// the transcription model itself and takes no model field, so one id
+// stands for it, just as GPT Image does for ChatGPT image generation.
+const CodexTranscriber = "codex-transcribe"
+
+// TranscribesCodex reports whether p is a ChatGPT (Codex) account whose
+// backend serves dictation at /backend-api/transcribe.
+func (p Provider) TranscribesCodex() bool {
+	return p.Account != nil && p.Account.Agent == "codex" && p.Base(Responses) != ""
+}
+
 // AudioModels are p's models made for /v1/audio/transcriptions and
 // /v1/audio/speech (#8073), apart from chat models that take or give
 // audio, by their local ids and names. A provider that is off keeps
@@ -76,6 +89,9 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 		for _, m := range p.PlanRetrieval(kind) {
 			add(m)
 		}
+	}
+	if p.TranscribesCodex() {
+		add(catalog.Model{ID: CodexTranscriber, Name: "Dictation", Serves: catalog.ServesTranscription})
 	}
 	return out
 }

@@ -2305,7 +2305,13 @@ bodies and options (`serveRetrieval`, under `Provider.OpenAIBase`: a
 plugin's fetch whatever API its chat models are on), and
 [`transcribe.go`](../../internal/gateway/transcribe.go) speech-to-text's
 multipart forms through it as sent, rewriting only the model and a masked
-prompt under the form's own boundary (#2053), and
+prompt under the form's own boundary (#2053) — except for vendors with a
+dictation API of their own (DashScope in [`speech_dashscope.go`](../../internal/gateway/speech_dashscope.go),
+Volcengine openspeech in [`speech_volcengine.go`](../../internal/gateway/speech_volcengine.go),
+and a ChatGPT/Codex account's `POST /backend-api/transcribe` in
+[`speech_codex.go`](../../internal/gateway/speech_codex.go), exposed as
+`codex/codex-transcribe` with `file` and optional `language`, answering
+`json`, `text` or `verbose_json`, refusing `/v1/audio/translations`), and
 [`speech.go`](../../internal/gateway/speech.go) text-to-speech's JSON with
 the model rewritten and `input` and `instructions` masked; its answer,
 audio or SSE, is copied to the client as it comes (`retrieveOpen`,

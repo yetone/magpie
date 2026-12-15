@@ -306,7 +306,8 @@ same models read only, as Embedding models and Rerank models
 `/v1/audio/transcriptions` and `/v1/audio/speech` as Speech to text and
 Text to speech, by their local ids and names (`transcribeIds`/`speechIds`,
 `audioNames`; `provider.AudioModels`: the user's own models, a plugin's
-list, the vendor's and the preset's, judged by the vendor's id a local one
+list, the vendor's, the preset's, and a ChatGPT (Codex) account's
+`codex-transcribe` dictation model, judged by the vendor's id a local one
 stands for; #8073), the add form's Fetch models too. A plugin's model is
 judged by what its plugin says it gives first (`PluginServing`): audio
 alone is speech whatever its id, and audio beside anything else is never

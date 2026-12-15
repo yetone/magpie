@@ -184,6 +184,9 @@ func fetchVendorFile(ctx context.Context, p provider.Provider, url string, limit
 // and a Volcengine Agent Plan's at openspeech (speech_volcengine.go); any
 // other is asked at OpenAI's /audio/transcriptions as the form came.
 func (a *audioForm) nativeAt(p provider.Provider, model string) (*vendorAsk, string) {
+	if codexTranscribes(p, model) {
+		return a.codexTranscription(p)
+	}
 	if res := volcSpeechResource(p, model, catalog.ServesTranscription); res != "" {
 		return a.volcTranscription(p, res)
 	}

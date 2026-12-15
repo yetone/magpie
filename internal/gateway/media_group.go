@@ -100,6 +100,9 @@ func servesKind(kind string) func(p provider.Provider, model string) bool {
 		if p.ServesOf(model) == kind && slices.ContainsFunc(provider.KeptListing(p).Available, func(m catalog.Model) bool { return is(m, model) }) {
 			return true
 		}
+		if kind == catalog.ServesTranscription && !p.ListsOff() && p.TranscribesCodex() && p.OwnModelID(model) == provider.CodexTranscriber {
+			return true
+		}
 		return slices.ContainsFunc(p.PlanRetrieval(kind), func(m catalog.Model) bool { return is(m, model) })
 	}
 }
