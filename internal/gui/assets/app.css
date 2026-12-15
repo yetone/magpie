@@ -4476,7 +4476,7 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 #gwModels[hidden] + #gwMedia > .gw-kind:first-child { margin-top: 2px; }
 #view-gateway .gw-kind .fold { flex: none; }
 #view-gateway .gw-kind .fold:disabled { cursor: default; background: none; }
-#view-gateway .gw-kind .gw-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--code); color: var(--muted); user-select: text; -webkit-user-select: text; }
+#view-gateway .gw-kind .gw-route { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: 11px var(--code); color: var(--muted); user-select: text; -webkit-user-select: text; }
 #view-gateway .gw-kind .copy { flex: none; opacity: 0; }
 #view-gateway .gw-kind:hover .copy, #view-gateway .gw-kind .copy:focus-visible, #view-gateway .gw-kind .copy.done { opacity: 1; }
 @media (hover: none) { #view-gateway .gw-kind .copy { opacity: 1; } }
