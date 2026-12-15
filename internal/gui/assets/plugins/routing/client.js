@@ -13056,14 +13056,15 @@ function routingPage(part) {
           groupArranging = dragRows(e, row, row, list, rows, (to) => moveMember(i, to), () => {}, arranged);
         };
         // what the model is, in the same chips the Gateway page's list says it
-        // in (modelInfo): its reasoning levels, whether it sees images and the
-        // window it holds. A group mixing members that see images with ones
-        // that don't had nothing here to tell one from another, and which
-        // member a picture would reach was only found out by sending one.
+        // in (modelInfo): its reasoning levels, whether it sees images, video
+        // and audio, and the window it holds. A group mixing members that see
+        // images with ones that don't had nothing here to tell one from
+        // another, and which member a picture would reach was only found out
+        // by sending one.
         // A member whose list says nothing of images is marked unknown rather
         // than text-only: magpie counts it text-only for a describer
         // (gateway.blindTo), which is not the same as its list saying so.
-        if (chips) row.append(modelInfo({ ...chips, group: !!s, follows: s && (s.context === -1 ? "smallest" : s.context > 0 ? "own" : ""), images: info?.images ?? chips.images, imagesUnknown: info?.imagesUnknown ?? chips.imagesUnknown }));
+        if (chips) row.append(modelInfo({ ...chips, group: !!s, follows: s && (s.context === -1 ? "smallest" : s.context > 0 ? "own" : ""), images: info?.images ?? chips.images, imagesUnknown: info?.imagesUnknown ?? chips.imagesUnknown, inputs: info?.inputs ?? chips.inputs }));
         // the reasoning the model is sent at in this group: the group's
         // (blank), or one of its own whatever the agent asks. A group in
         // it reasons as it says.

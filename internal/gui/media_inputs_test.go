@@ -72,3 +72,63 @@ func TestGatewayListSaysVideoAndAudio(t *testing.T) {
 		t.Errorf("group/g says %q, want audio (one of its models takes it)", g.Inputs)
 	}
 }
+
+// The Routing page says it too: a model's video and audio reach its picker
+// (modelRef) and a group's member rows (memberJSON), a group in the group
+// with any one of its models' (ZtqLoXBN9yuE on X: GPT-6.3 Astra takes
+// audio, and magpie said images and text only).
+func TestRoutingSaysVideoAndAudio(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{ID: "p", Name: "P", Key: "k", Chat: "http://127.0.0.1:1/v1",
+		Models: []string{"omni", "ear", "text"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("p", "http://127.0.0.1:1/v1", []catalog.Model{
+		{ID: "omni", InputModalities: []string{"text", "image", "video", "audio"}},
+		{ID: "ear", InputModalities: []string{"text", "audio"}},
+		{ID: "text", InputModalities: []string{"text"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []provider.Group{
+		{ID: "g", Name: "G", Members: []string{"p/ear", "p/text"}},
+		{ID: "outer", Name: "Outer", Members: []string{"group/g", "p/omni"}},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := groupsState()
+	refs := map[string][]string{}
+	for _, m := range s.Models {
+		refs[m.ID] = m.Inputs
+	}
+	for id, want := range map[string][]string{"p/omni": {"video", "audio"}, "p/ear": {"audio"}, "p/text": nil} {
+		if _, ok := refs[id]; !ok {
+			t.Fatalf("%s isn't in the Routing page's models: %v", id, refs)
+		}
+		if !slices.Equal(refs[id], want) {
+			t.Errorf("model %s says %q, want %q", id, refs[id], want)
+		}
+	}
+	members := map[string][]string{}
+	for _, g := range s.Groups {
+		for _, m := range g.Info {
+			members[g.ID+" "+m.ID] = m.Inputs
+		}
+	}
+	for k, want := range map[string][]string{
+		"g p/ear": {"audio"}, "g p/text": nil,
+		"outer group/g": {"audio"}, "outer p/omni": {"video", "audio"},
+	} {
+		if _, ok := members[k]; !ok {
+			t.Fatalf("member %s isn't listed: %v", k, members)
+		}
+		if !slices.Equal(members[k], want) {
+			t.Errorf("member %s says %q, want %q", k, members[k], want)
+		}
+	}
+}

@@ -7181,11 +7181,15 @@ function highlight(code, lang) {
 }
 
 // What agents are told of a model on the Gateway list (ARNO on Discord:
-// 支持显示模型或者模型组更多的信息): its reasoning levels, whether it takes
-// images and the context it holds, as small chips at the row's end, and in
-// full in their tooltip; a group's are what its members all have, and the
-// tooltip names its models.
+// 支持显示模型或者模型组更多的信息) and on a routing group's members: its
+// reasoning levels, whether it takes images, video and audio, and the
+// context it holds, as small chips at the row's end, and in full in their
+// tooltip; a group's are what its members all have (its images, video and
+// audio any one of its models'), and the tooltip names its models. Video
+// and audio are said when its source listed them (`inputs`, pingqipai3 and
+// ZtqLoXBN9yuE on X).
 const IMAGE_GLYPH = "M2.5 3.5h11v9h-11zM2.5 10.5l3.25-3.25 3 3 2-2 2.75 2.75M10.25 6.75a.75.75 0 1 0 0-.01";
+const MEDIA_GLYPH = { video: "M2 4.5h8.5v7H2zM10.5 7l3.5-2v6l-3.5-2", audio: "M3 6.5v3M5.5 4.5v7M8 2.5v11M10.5 4.5v7M13 6.5v3" };
 function effortSpan(levels) {
   const say = levels.map((l) => t(l));
   return say.length > 2 ? `${say[0]}–${say[say.length - 1]}` : say.join(" / ");
@@ -7215,6 +7219,12 @@ function modelInfo(m) {
     box.append(c);
   }
   lines.push(t(imgUnknown ? "Images: not known" : m.images ? (m.group ? "Accepts images (one of its models does)" : "Accepts images") : "Text only"));
+  for (const k of ["video", "audio"]) if (m.inputs?.includes(k)) {
+    const c = el("span", "badge mi-media mi-" + k);
+    c.append(svg(MEDIA_GLYPH[k], 11, 1.4));
+    box.append(c);
+    lines.push(t(k === "video" ? (m.group ? "Accepts video (one of its models does)" : "Accepts video") : m.group ? "Accepts audio (one of its models does)" : "Accepts audio"));
+  }
   if (m.context) {
     box.append(el("span", "badge mi-ctx", ctxShort(m.context)));
     // a group's is its largest model's unless it follows its smallest

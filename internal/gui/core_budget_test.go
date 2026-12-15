@@ -18,7 +18,7 @@ import (
 // history. Comments aren't counted, so they are never what pays for a
 // change (#5918).
 const (
-	appScriptBudget  = 1_020_696 // app.js alone
+	appScriptBudget  = 1_021_130 // app.js alone
 	coreScriptBudget = 1_219_776 // every core script, app.js included
 )
 
