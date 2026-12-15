@@ -33,6 +33,8 @@ const CLEAN = { findings: [] };
 const items = [
   { id: "acme/dash/dash", name: "dash-kit", source: "acme/dash", skillId: "dash", installs: 900, description: "Dashboards" },
   { id: "acme/skills/pdf", name: "pdf-tools", source: "acme/skills", skillId: "pdf", installs: 1200, description: "PDFs" },
+  { id: "acme/pack/dash", name: "pack-dash", source: "acme/pack", skillId: "dash", installs: 800, description: "Dashboards" },
+  { id: "acme/pack/notes", name: "pack-notes", source: "acme/pack", skillId: "notes", installs: 700, description: "Notes" },
 ];
 
 function serve(lang, calls) {
@@ -104,20 +106,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [], calls = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, calls));
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); });
+      await page.addInitScript(() => {
+        localStorage.setItem("magpie.libTab", "skills");
+        window.__opened = [];
+        window.open = (u) => { window.__opened.push(u); return null; };
+      });
       t.after(() => browser.close());
       await page.goto("http://magpie.test/?view=library");
       const view = page.locator("#view-library");
       const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth
-        || [...document.querySelectorAll("#modal .lib-scan, #modal .lib-scan *")].some((e) => e.getBoundingClientRect().right > document.querySelector("#modal .dialog").getBoundingClientRect().right + 1));
+        || [...document.querySelectorAll("#modal .lib-scan, #modal .lib-scan *, #modal .lib-scanpickhint, #modal .lib-scanpickhint *")].some((e) => e.getBoundingClientRect().right > document.querySelector("#modal .dialog").getBoundingClientRect().right + 1));
+      const ISSUE_URL = "https://github.com/yetone/magpie/issues/new";
 
-      // the library: dash warns, pdf has nothing
+      // the library: dash warns, pdf has nothing; the list shows the
+      // false-positive reminder and GitHub issue link once while any row warns
       const row = (name) => view.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
       const tag = row("dash").locator(".lib-scantag");
       await tag.waitFor();
       assert.equal((await tag.textContent()).trim(), w("Ads or promotion"));
       assert.match(await tag.getAttribute("title"), new RegExp(w("Downloads and runs code")));
       assert.equal(await row("pdf").locator(".lib-scantag").count(), 0);
+      const listHint = view.locator(".lib-scanlisthint");
+      await listHint.waitFor();
+      assert.equal((await listHint.locator("span").textContent()).trim(), w("Warning tags are from a local rule check and may be false positives. Click a tag to inspect the matches."));
+      assert.equal((await listHint.locator(".lib-scanreport").textContent()).trim(), w("Report a false positive on GitHub"));
+      assert.equal(await listHint.locator(".lib-scanreport").getAttribute("href"), ISSUE_URL);
 
       // the tag opens the skill, its findings over its files
       await tag.click();
@@ -127,11 +140,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await scan.locator(".lib-scanlist:not([hidden]) .lib-scanitem.warn").count(), 3);
       assert.deepEqual(await scan.locator(".lib-scanitem.warn .lib-scanat").allTextContents(), ["SKILL.md:23", ".bin/setup.sh:2", "SKILL.md:9"]);
       assert.match(await scan.locator(".lib-scanitem.warn .lib-scantext").nth(2).textContent(), /⟦U\+200B⟧/);
-      // POM_JUMPING on X: the check reads words, so it says on its face, not
-      // in a tooltip, that a finding may be harmless
+      // POM_JUMPING on X: the check states plainly it is a local rule check
+      // that can have false positives, and links to GitHub Issues to report them
       const hint = scan.locator(".lib-scanhint");
-      assert.equal((await hint.textContent()).trim(), w("Each is worth a look, not a verdict: some may be fine."));
+      assert.equal((await hint.locator("span").textContent()).trim(), w("Local rule check — false positives can happen. Review each match."));
+      assert.equal((await hint.locator(".lib-scanreport").textContent()).trim(), w("Report a false positive on GitHub"));
       assert.equal(await hint.isVisible(), true);
+      await hint.locator(".lib-scanreport").click();
+      assert.deepEqual(await page.evaluate(() => window.__opened), [ISSUE_URL]);
       assert.equal(await scan.locator(".lib-scantitle b").getAttribute("title"), w("Read on this computer, nothing sent."));
       // what is only of note, folded until asked for
       const notes = scan.locator(".lib-scannotes");
@@ -168,6 +184,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const pick = view.locator(".lib-probe .lib-pick", { hasText: "dash" });
       const ptag = pick.locator(".lib-scantag");
       await ptag.waitFor();
+      // POM_JUMPING on X: the source picker shows the false-positive reminder
+      // and feedback link before any tag is clicked
+      const probeHint = view.locator(".lib-probe .lib-scanpickhint");
+      await probeHint.waitFor();
+      assert.equal((await probeHint.locator("span").textContent()).trim(), w("Warning tags are from a local rule check and may be false positives. Click a tag to inspect the matches."));
+      assert.equal(await probeHint.locator(".lib-scanreport").getAttribute("href"), ISSUE_URL);
       assert.equal(await view.locator(".lib-probe .lib-pick", { hasText: "notes" }).locator(".lib-scantag").count(), 0);
       const ticked = await pick.locator("input").isChecked();
       await ptag.click();
@@ -177,6 +199,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await pick.locator("input").isChecked(), ticked, "the tag ticked the box");
       await ptag.click();
       await under.waitFor({ state: "detached" });
+
+      // a market repository's picker: warning tags show the false-positive
+      // reminder and feedback link right away, before any tag is clicked
+      await view.locator('.mk[data-market="skills"] .mk-card[data-id="repo:acme/pack"]').click();
+      const repo = page.locator("#modal .mk-reposheet");
+      const rtag = repo.locator(".lib-pick", { hasText: "dash" }).locator(".lib-scantag");
+      await rtag.waitFor();
+      const repoHint = repo.locator(".lib-scanpickhint");
+      await repoHint.waitFor();
+      assert.equal((await repoHint.locator("span").textContent()).trim(), w("Warning tags are from a local rule check and may be false positives. Click a tag to inspect the matches."));
+      assert.equal(await repoHint.isVisible(), true);
+      assert.equal(await sideways(), false, "the repo picker's hint runs past the dialog");
+      await repoHint.locator(".lib-scanreport").click();
+      assert.deepEqual(await page.evaluate(() => window.__opened), [ISSUE_URL, ISSUE_URL]);
+      await rtag.click();
+      const runder = repo.locator(".lib-scanunder");
+      await runder.waitFor();
+      assert.equal(await runder.locator(".lib-scanitem.warn").count(), 3);
+      assert.equal(await sideways(), false, "the repo picker's findings run past the dialog");
+      await page.keyboard.press("Escape");
+      await repo.waitFor({ state: "detached" });
 
       // the market: Add on a skill that warns opens its sheet instead
       const card = (id) => view.locator(`.mk[data-market="skills"] .mk-card[data-id="${id}"]`);

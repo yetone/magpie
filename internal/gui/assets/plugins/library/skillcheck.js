@@ -43,6 +43,18 @@
     };
     return b;
   }
+  const ISSUE_URL = "https://github.com/yetone/magpie/issues/new";
+  // Local rule checks can produce false positives: say so plainly and link to
+  // GitHub Issues so users can report them (POM_JUMPING on X).
+  function hint(text, cls = "") {
+    const box = el("div", "note lib-scanhint" + (cls ? " " + cls : ""));
+    const a = el("a", "lib-scanreport", t("Report a false positive on GitHub"));
+    a.href = ISSUE_URL;
+    a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); api("open", { url: ISSUE_URL }).catch(() => {}); };
+    box.append(el("span", "", text), " ", a);
+    return box;
+  }
+  const tagHintText = () => t("Warning tags are from a local rule check and may be false positives. Click a tag to inspect the matches.");
   const tagText = (fs) => kindName(fs[0].kind);
   const tagTitle = (fs) => t("Found in its files: {kinds}. Click to see where.", { kinds: kindsOf(fs).map(kindName).join(", ") });
   const serverTitle = (fs) => t("Found in it: {kinds}. Click to see where.", { kinds: kindsOf(fs).map(kindName).join(", ") });
@@ -88,8 +100,9 @@
         b.onclick = (e) => { e.stopPropagation(); remove(); };
         head.append(b);
       }
-      // the check reads words, so say plainly a finding may be harmless
-      box.append(head, el("div", "note lib-scanhint", t("Each is worth a look, not a verdict: some may be fine.")), items(ws, open));
+      // the check matches local rules, so say plainly false positives can
+      // happen and link to GitHub Issues to report them
+      box.append(head, hint(t("Local rule check — false positives can happen. Review each match.")), items(ws, open));
     }
     if (notes.length) {
       const more = el("button", "lib-scannotes");
@@ -144,6 +157,16 @@
         if (fs.length) nm.append(opener(tagText(fs), "lib-scanrow", serverTitle(fs), open));
       });
     },
+    // the library servers list: show the false-positive reminder once when
+    // any visible server carries a warning tag (POM_JUMPING on X)
+    listHint(lib, box, names) {
+      serversOf(lib).then((m) => {
+        if (!box.isConnected) return;
+        if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
+        box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
+        box.hidden = false;
+      });
+    },
     // the server's editor: its findings under its name
     viewSection(name, box, how) {
       api("library/check/servers?name=" + encodeURIComponent(name)).then((r) => {
@@ -181,6 +204,16 @@
         nm.append(opener(tagText(fs), "lib-scanrow", tagTitle(fs), open));
       });
     },
+    // the library skills list: show the false-positive reminder once when
+    // any installed skill carries a warning tag (POM_JUMPING on X)
+    listHint(lib, box, names) {
+      summaryFor(lib).then((m) => {
+        if (!box.isConnected) return;
+        if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
+        box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
+        box.hidden = false;
+      });
+    },
     // the skill's sheet: its findings over its files
     viewSection(name, box, how) {
       api("library/check/skills?name=" + encodeURIComponent(name)).then((r) => {
@@ -201,6 +234,14 @@
         row.after(list);
         b.classList.add("open");
       }));
+    },
+    // a picker whose rows carry warning tags (repoSheet, probeResult): show
+    // the false-positive reminder and GitHub link once above the list before
+    // the user clicks any tag (POM_JUMPING on X)
+    pickHint(box, scans) {
+      if (!scans.some((r) => warns(r).length)) { box.replaceChildren(); box.hidden = true; return; }
+      box.replaceChildren(hint(tagHintText(), "lib-scanpickhint"));
+      box.hidden = false;
     },
     // a market skill, before it is added: its files fetched as adding it
     // would, and read here

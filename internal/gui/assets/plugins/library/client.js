@@ -4295,11 +4295,20 @@ magpie.plugin("library", (ctx) => {
         fold.setAttribute("aria-expanded", String(open));
         fold.title = t(open ? "Fold the servers turned off away" : "Show the servers turned off");
       };
+      const scanHint = el("div", "lib-scanlisthint-wrap");
+      scanHint.hidden = true;
+      const syncScanHint = () => {
+        if (picking) { scanHint.replaceChildren(); scanHint.hidden = true; return; }
+        const names = lib.servers.filter((s) => !s.plugin && !s.bridge && (!s.hidden || !serversOffFolded)).map((s) => s.name);
+        if (names.length) withCheck((c) => c.server.listHint(lib, scanHint, names));
+        else { scanHint.replaceChildren(); scanHint.hidden = true; }
+      };
       fold.onclick = (e) => {
         e.stopPropagation();
         serversOffFolded = !serversOffFolded;
         try { localStorage.setItem("magpie.offServersOpen", serversOffFolded ? "0" : "1"); } catch {}
         syncFold();
+        syncScanHint();
       };
       // in the order the reader picked (#481), A→Z till then
       const fill = () => {
@@ -4334,7 +4343,8 @@ magpie.plugin("library", (ctx) => {
         body.append(rh);
       }
       fill();
-      body.append(list, offHead, offList);
+      body.append(scanHint, list, offHead, offList);
+      syncScanHint();
       if (picking) body.append(pickBar(all));
       const after = el("div", "after-list");
       after.append(button(t("＋ Add server"), "", () => editServer(null)));
@@ -8962,7 +8972,11 @@ magpie.plugin("library", (ctx) => {
         many && [removeEveryButton("skills"), GLYPH.trash],
       ]));
       onlyBundle("skills", lib.skills);
-      body.append(rh, ...bundleBar("skills"));
+      const scanHint = el("div", "lib-scanlisthint-wrap");
+      scanHint.hidden = true;
+      const checkNames = lib.skills.filter((s) => !s.missing).map((s) => s.name);
+      body.append(rh, ...bundleBar("skills"), scanHint);
+      if (checkNames.length) withCheck((c) => c.listHint(lib, scanHint, checkNames));
       drawSkills(box, all);
       body.append(box);
       // under the list, so the skills stay where they were above it
@@ -12022,7 +12036,9 @@ magpie.plugin("library", (ctx) => {
       const allOn = fresh.every((x) => p.pick.has(x.path));
       head.append(button(allOn ? t("Select none") : t("Select all"), "", () => { for (const x of fresh) allOn ? p.pick.delete(x.path) : p.pick.add(x.path); render(); }));
     }
-    box.append(head, ...left);
+    const scanHint = el("div", "lib-scanpickhint-wrap");
+    scanHint.hidden = true;
+    box.append(head, ...left, scanHint);
     if (c.length > 8) {
       const f = el("input", "lib-filter");
       f.type = "text";
@@ -12034,9 +12050,11 @@ magpie.plugin("library", (ctx) => {
       box.append(f);
     }
     const list = el("div", "lib-picks");
+    let scanGen = 0;
     const drawList = () => {
       list.replaceChildren();
       const q = p.filter.toLowerCase();
+      const scans = [];
       for (const x of c) {
         if (q && !((x.displayName || x.name) + " " + x.description).toLowerCase().includes(q)) continue;
         const r = el("label", "lib-pick" + (x.have ? " dim" : ""));
@@ -12059,8 +12077,11 @@ magpie.plugin("library", (ctx) => {
         else if (x.links) r.append(tag(t("links to GitHub"), "lib-as", t("The library's {name} came from a folder. This one takes its place and it updates from GitHub from then on; files of its own that differ are kept with the backups.", { name: x.name })));
         else if (x.as) r.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(r);
-        if (x.scan && !x.have) withCheck((k) => k.pickTag(x.scan, r));
+        if (x.scan && !x.have) { scans.push(x.scan); withCheck((k) => k.pickTag(x.scan, r)); }
       }
+      const gen = ++scanGen;
+      if (scans.length) withCheck((k) => { if (gen === scanGen) k.pickHint(scanHint, scans); });
+      else { scanHint.replaceChildren(); scanHint.hidden = true; }
     };
     drawList();
     box.append(list);
@@ -13886,11 +13907,15 @@ magpie.plugin("library", (ctx) => {
       : g.skills.map((x) => ({ key: "m:" + x.skillId, name: x.name, sub: x.description || "", have: !!x.have, as: x.have && x.have !== x.name ? x.have : "" }));
     const syncGo = () => { const n = r.pick.size; go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n }); go.disabled = !n; };
     const list = el("div", "lib-picks");
+    const scanHint = el("div", "lib-scanpickhint-wrap");
+    scanHint.hidden = true;
     const ticks = new Map(); // each row's box, by its key: Select all ticks them in place
+    let scanGen = 0;
     const drawList = () => {
       list.replaceChildren();
       ticks.clear();
       const q = r.filter.toLowerCase();
+      const scans = [];
       for (const x of rows()) {
         if (q && !((x.displayName || x.name) + " " + x.name + " " + x.sub).toLowerCase().includes(q)) continue;
         const row = el("label", "lib-pick" + (x.have ? " dim" : ""));
@@ -13912,8 +13937,11 @@ magpie.plugin("library", (ctx) => {
         else if (x.have) row.append(tag(t("in the library"), ""));
         else if (x.as) row.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(row);
-        if (x.scan && !x.have) withCheck((k) => k.pickTag(x.scan, row));
+        if (x.scan && !x.have) { scans.push(x.scan); withCheck((k) => k.pickTag(x.scan, row)); }
       }
+      const gen = ++scanGen;
+      if (scans.length) withCheck((k) => { if (gen === scanGen) k.pickHint(scanHint, scans); });
+      else { scanHint.replaceChildren(); scanHint.hidden = true; }
     };
     const filter = el("input", "lib-filter");
     filter.type = "text";
@@ -13935,7 +13963,7 @@ magpie.plugin("library", (ctx) => {
     hd.append(note, el("span", "grow"), every);
     const wait = el("div", "lib-none mk-repowait", t("Looking through the whole repository…"));
     const err = el("div", "lib-none lib-left mk-repoerr");
-    box.append(hd, filter, list);
+    box.append(hd, scanHint, filter, list);
     function draw() {
       const rs = rows(), fresh = rs.filter((x) => !x.have);
       note.textContent = rs.length === 1 ? t("1 skill in {src}", { src: g.repo }) : t("{n} skills in {src}", { n: rs.length, src: g.repo });
