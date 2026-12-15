@@ -3614,7 +3614,15 @@ function routingPage(part) {
     for (const [w, ks] of byWay) for (const k of ks) {
       for (const x of seated(latest.get(k))) { const id = seatRow(latest.get(k), x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
     }
-    for (const r of rs) for (const w of [...r.order, ...(r.left || [])]) { wOf.set(seatRow(r, w), w); rOf.set(seatRow(r, w), r.id); }
+    // each row is the one seated drew: in order, else left as itself, never
+    // the same account left again as held by another group in the group,
+    // whose via names that group (abcd___1 on Discord: A组, B组 and C组
+    // in one group each had their account under the last group's heading)
+    for (const r of rs) {
+      const mine = new Map(), left = r.left || [];
+      for (const w of [...r.order, ...left.filter((x) => !x.held), ...left.filter((x) => x.held)]) if (!mine.has(seatRow(r, w))) mine.set(seatRow(r, w), w);
+      for (const [id, w] of mine) { wOf.set(id, w); rOf.set(id, r.id); }
+    }
     // where each was, of those on the stage: a key folded away was nowhere
     const before = new Map([...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])]
       .filter(([, li]) => li.isConnected).map(([id, li]) => [id, li.getBoundingClientRect().top]));
