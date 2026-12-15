@@ -24,7 +24,9 @@ package provider
 // reached WorkBuddy (a machine just woken, its network not back yet), a
 // minute later, and twice as long each time it still doesn't.
 //
-// Only the Chinese build has the event: WorkBuddy AI ships with it off.
+// This check-in covers WorkBuddy (China) only. WorkBuddy AI has had the
+// same check-in since its 5.12.5 (2026-12-15), and its plugin presses it
+// itself from 0.2.71 (plugins#2538), through plugin_checkin.go.
 
 import (
 	"cmp"

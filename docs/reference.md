@@ -672,7 +672,8 @@ at a URL on the gateway kept for an hour (the same key reads it), a video at
 `--model`). Left out, the one in Settings is used. One that isn't listed, or
 that a gateway key may not use, is refused with the models that may be used.
 
-WorkBuddy (China)'s daily check-in (签到) is pressed from the app's Usage card
+WorkBuddy's daily check-in (签到), in WorkBuddy (China) and, since its 5.12.5
+(plugin 0.2.71), WorkBuddy AI, is pressed from the app's Usage card
 (*Check in now*), `magpie accounts checkin`, or `c` on the TUI's Usage page,
 which checks in every account signed in on this computer at once; its
 WorkBuddy lines say how today's went. A shared magpie's accounts are checked

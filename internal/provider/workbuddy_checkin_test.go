@@ -411,7 +411,8 @@ func TestWorkBuddyCheckinOnTheCard(t *testing.T) {
 }
 
 // The WorkBuddy plugin's accounts are checked in, and their cards say so;
-// WorkBuddy AI's are not, and a sign-in magpie kept from the retired
+// WorkBuddy AI's are not here (its plugin checks them in itself since
+// 0.2.71, plugins#2538), and a sign-in magpie kept from the retired
 // built-in, not moved yet, is checked in by nothing (#694, Dazzle-sys on
 // 0.1.774: two accounts on the card, credits by day, no check-in).
 func TestWorkBuddyCheckinPluginAccounts(t *testing.T) {
