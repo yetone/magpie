@@ -20158,8 +20158,11 @@ function renderSettings() {
   renderCORS(s);
   renderSync();
 
+  // two groups (Guanran928 on X): the version and how magpie updates, then
+  // the rest; #about holds both, the update webhook's fold after it
   const about = $("#about");
-  about.replaceChildren();
+  let box = el("div", "list prefs about-update");
+  about.replaceChildren(box);
   const row = (name, sub, value, ...tools) => {
     const r = el("div", "row pref");
     const who = el("div", "who");
@@ -20169,7 +20172,7 @@ function renderSettings() {
     if (value) val.append(el("code", "", value));
     val.append(...tools);
     r.append(who, val);
-    about.append(r);
+    box.append(r);
     return r;
   };
   renderUpdate(row(t("Version"), "", s.version));
@@ -20229,6 +20232,7 @@ function renderSettings() {
   row(t("Update source"), "", "", src).id = "updateSourceRow";
   // and, in a container, the update webhook under Advanced (updatehook.js)
   modDraw("renderUpdateMirror", () => import("./updatesource.js"), () => src.isConnected && (renderUpdateMirror(mr, s), updateSourcePick(s, keep), pillQuiet(pill, s), hookFold(about, s)), statusErr);
+  about.append((box = el("div", "list prefs")));
   const open = el("button", "text", t("Open"));
   open.onclick = () => api("settings/reveal", {}).catch(statusErr);
   // portable (a data folder beside magpie, #508): everything is in there

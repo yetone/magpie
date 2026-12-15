@@ -1,16 +1,18 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › General in groups (Guanran928 on X): General was one long
-// card. It now has the look in one card (Appearance, Increase contrast,
-// Accent color, Background image, Colorblind mode, Reduce motion, Loading
-// bird, Routing savings, Text size and the fonts) and the rest in the
-// next, Language first. Rows keep their order within each, and nothing is
-// added or taken away. In every
+// Settings › General and About in groups (Guanran928 on X): General was one
+// long card, About one longer still. General now has the look in one card
+// (Appearance, Increase contrast, Accent color, Background image,
+// Colorblind mode, Reduce motion, Loading bird, Routing savings, Text size
+// and the fonts) and the rest in the next, Language first. About has the
+// version and every update setting in one card, Version to Update source,
+// and the rest (Config folder, Log, Command line, …) in the next. Rows keep
+// their order within each, and nothing is added or taken away. In every
 // language, both engines, a wide window and narrow ones:
 // - each named row is in its own group, and no row of the other is;
 // - the two cards stand apart, the first row of each with no line at the
 //   card's top;
-// - Settings' search still finds a row in either group, Language
-//   included, the group with nothing found set aside.
+// - Settings' search still finds a row in either group, Command line and
+//   Language included, the group with nothing found set aside.
 // No backend; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -54,6 +56,10 @@ const GENERAL = {
   look: ["#themeSegs", "#contrastSegs", "#accentPick", "#wallpaperPick", "#colorblindSegs", "#reduceMotionSegs", "#birdSegs", "#textSizeSegs"],
   rest: ["#langPick", "#traySegs", "#plainNamesSegs", "#loginSegs", "#quitAskSegs", "#keepAwakeSegs"],
 };
+const ABOUT = {
+  look: [".whatsnew-row", ".whatsnew-auto-row", ".update-pill-row", ".update-auto-row", ".update-every-row", ".update-channel-row", ".update-download-row", ".update-restart-row", ".update-mirror-row", "#updateSourceRow"],
+  rest: ["#logRow", ".cli-row", "#uninstallRow"],
+};
 
 // where each row sits: its card, that card's place on the page, and the
 // cards' edges; a row's line on the card's top edge is a doubled line
@@ -71,7 +77,9 @@ const groups = (page, part, sets) => page.evaluate(([part, sets]) => {
     return first ? parseFloat(getComputedStyle(first).borderTopWidth) : 0;
   });
   const boxes = lists.map((l) => { const b = l.getBoundingClientRect(); return [b.top, b.bottom]; });
-  return { look: sets.look.map(at), rest: sets.rest.map(at), tops, boxes };
+  // the first card's first row
+  const head = lists[0]?.querySelector(".row .name")?.textContent;
+  return { look: sets.look.map(at), rest: sets.rest.map(at), tops, boxes, head };
 }, [part, sets]);
 
 function oneEach(g, what) {
@@ -97,7 +105,7 @@ const cardsShown = (page, part) => page.evaluate((part) => [...document.querySel
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of LANGS) for (const width of WIDTHS) {
-    test(`${engine} ${lang} ${width}px: Settings › General in two groups`, async (t) => {
+    test(`${engine} ${lang} ${width}px: Settings › General and About each in two groups`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
@@ -114,8 +122,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#accentPick .swatch").first().waitFor();
       oneEach(await groups(page, "general", GENERAL), `${lang} ${width} General`);
 
-      // the search reaches both groups, by English words in every language
-      // too (finder.js reads data-en)
+      await page.goto("http://magpie.test/?view=settings&tab=about");
+      await page.locator("#updateSourcePick > span").waitFor();
+      await page.locator("#about .cli-row").waitFor();
+      const about = await groups(page, "about", ABOUT);
+      oneEach(about, `${lang} ${width} About`);
+      assert.equal(about.head, await page.evaluate(() => t("Version")), "About starts with Version");
+
+      if (process.env.ARTIFACT_DIR) {
+        await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-about.png`), fullPage: true });
+      }
+
+      // the search reaches both groups: About's rows, drawn by app.js, by
+      // the words shown; General's by English words in every language too
+      // (finder.js reads data-en)
+      const tr = (s) => page.evaluate((s) => t(s), s);
+      await search(page, await tr("Command line"));
+      assert.ok(await seen(page, "#about .cli-row"), "Command line is found");
+      assert.equal(await seen(page, "#about .update-channel-row"), false, "an update row isn't");
+      assert.equal(await cardsShown(page, "about"), 1, "About's group with nothing found is set aside");
+      await search(page, await tr("Update channel"));
+      assert.ok(await seen(page, "#about .update-channel-row"), "Update channel is found");
+      assert.equal(await seen(page, "#about .cli-row"), false);
       await search(page, "language");
       assert.ok(await seen(page, "#langPick"), "Language is found");
       assert.equal(await seen(page, "#themeSegs"), false);
