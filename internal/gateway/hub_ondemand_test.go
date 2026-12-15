@@ -444,19 +444,23 @@ func TestHubMCPOtherAppsAskForToolsOnDemand(t *testing.T) {
 // A tool its server marks always loaded (Magpie Artifacts' publish) is
 // listed whole beside find_tools and call_tool, with its _meta, so an
 // agent declares it to its model and an ask for a page reaches it
-// without naming it. Turned off, the mark lists nothing more.
+// without naming it; the server's other tools, the guide included, stay
+// behind find_tools. Turned off, the mark lists nothing more.
 func TestHubOnDemandKeepsAlwaysLoaded(t *testing.T) {
 	fresh(t)
 	tools := manyHubTools(hubOnDemandOver + 2)
-	pub := map[string]json.RawMessage{}
+	var pub map[string]json.RawMessage
 	for _, x := range artifactsMCPTools() {
-		if m := x.(map[string]any); m["name"] == artifactPublishTool {
-			for k, v := range m {
-				pub[k], _ = json.Marshal(v)
-			}
+		m := x.(map[string]any)
+		spec := map[string]json.RawMessage{}
+		for k, v := range m {
+			spec[k], _ = json.Marshal(v)
 		}
+		if m["name"] == artifactPublishTool {
+			pub = spec
+		}
+		tools = append(tools, HubTool{Server: artifactsServerName, Tool: m["name"].(string), Spec: spec})
 	}
-	tools = append(tools, HubTool{Server: artifactsServerName, Tool: artifactPublishTool, Spec: pub})
 	withHub(t, &fakeHub{on: true, tools: map[string][]HubTool{"opencode": tools}})
 	h := lanGuard(New().Handler())
 	body := hubPost(h, "opencode", here, toolsList).Body.String()

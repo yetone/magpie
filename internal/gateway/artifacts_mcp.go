@@ -189,7 +189,7 @@ func artifactsMCPTools() []any {
 					"id":          map[string]any{"type": "string", "description": "An artifact to update (its id or address); left out, a new one is made"},
 					"files": map[string]any{
 						"type":        "object",
-						"description": "Files beside the page, by the relative path the page references (e.g. \"app.js\", \"img/logo.png\"). Each is a local file's path, {\"text\": \"…\"} or {\"base64\": \"…\"} for content given here, or null to remove the file from an update. A file is at most " + artifactLimits + ".",
+						"description": "By the relative path the page uses (\"app.js\", \"img/logo.png\"): a local file's path, {\"text\": …} or {\"base64\": …}, or null to remove it from an update. A file is at most " + artifactLimits + ".",
 						"additionalProperties": map[string]any{"anyOf": []any{
 							map[string]any{"type": "string"},
 							map[string]any{"type": "object", "properties": map[string]any{"from": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "base64": map[string]any{"type": "string"}}},
@@ -198,21 +198,12 @@ func artifactsMCPTools() []any {
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "What the page may do beyond static HTML, as Claude's artifacts declare it: {\"db\": {}, \"user\": {}}. " +
-							"db keeps data outside the page, which the page reads and writes through `await claude.use(\"db\")` (doc, collection, get, set, update, delete, where, orderBy, limit, onSnapshot) and you read and seed with " + artifactDataTool + "; " +
-							"{\"db\": {\"rules\": [{\"path\": \"votes\", \"read\": \"view\", \"write\": \"owner\"}]}} sets who reads and writes where, by levels: view, interact, admin, owner, self. user is who views it, through `await claude.use(\"user\")`. " +
-							"artifact lets the page save itself: `await (await claude.use(\"artifact\")).publish(html)` publishes the whole page, state embedded, as the newest version, and every open view reloads to it; publish({path: content}) saves files and keeps the page running. " +
-							"assets keeps files people add (images, video, PDF, fonts, CSV and text, 20 MiB each): `(await claude.use(\"assets\")).upload(blob)` gives {id, url}; keep the id in db and show it at \"/_blob/\" + id. " +
-							"sample lets the page ask a model: `await (await claude.use(\"sample\"))(input, {onText, tools, modelTier})` gives {text, truncated}, and sample.json(input) a parsed value; {\"sample\": {\"images\": true}} lets it send images too. Each call is memoryless, so send the instructions, data and format with it. " +
-							"comments adds ways into the viewer's comments, which magpie's viewer draws around the page and the viewer can send to you: {\"comments\": {\"composer_only\": true}} gives `(await claude.use(\"comments\")).openComposer({element})`, and {\"comments\": {}} create, reply and sendToClaude too; never build the page's own list of comments. " +
-							"downloads hands the viewer a file the page made, once they say yes: {\"downloads\": true}, then `await (await claude.use(\"downloads\")).save({filename, data})`. " +
-							"tts reads text aloud to the viewer: {\"tts\": {}}, then `await (await claude.use(\"tts\")).speak(text)` on their click, in the voice buttery, airy, glassy or rounded. " +
-							"dictation gives the page the viewer's words as they speak: {\"dictation\": {}}, then `(await claude.use(\"dictation\")).start()` on their click, with onPartial, onFinal and onState. " +
-							"mcp calls the tools of MCP servers in the Library as the viewer, once they allow each server: {\"mcp\": {\"servers\": [{\"server\": \"github\", \"tools\": [\"list_issues\"]}]}}, then `(await claude.use(\"mcp\")).watchTool(server, tool, input, handler)` for data to show and callTool for an action. " +
-							"files reads the files of the folder you publish from, once the viewer allows it: {\"files\": {}}, then `(await claude.use(\"files\")).list({path, recursive})`, read(path) for {bytes, size, revision}, download(path) and asSampleTools(). " +
-							"room reaches whoever has the page open right now, its visitors on usemagpie.ai too: {\"room\": {}}, then `(await claude.use(\"room\"))` emit(topic, data), on(topic, fn), presence(patch), onPeers(fn) and join(name); nothing is kept, so state a late joiner needs goes in db, and {\"room\": {\"topics\": {\"move\": \"interact\"}}} lets signed-in visitors send on move. " +
-							"Any other capability resolves null on the page here, so a page lights it up only when it is there. Left out, an update keeps the version before's; {} clears them. " +
-							"Before writing a page that uses one, read its calls' shapes and answers with " + artifactGuideTool + ".",
+						"description": "What the page may do beyond static HTML, declared as Claude's artifacts do: {\"db\": {}, \"user\": {}}. " +
+							"db: data kept outside the page, which you seed and read with " + artifactDataTool + "; user: who views it; artifact: the page saves itself as a new version; " +
+							"assets: files people add; sample: the page asks a model; comments: ways into the viewer's comments; downloads: hands the viewer a file; " +
+							"tts: reads text aloud; dictation: the viewer's speech as text; mcp: the Library's MCP tools, as the viewer; files: reads the folder you publish from; room: whoever has the page open now. " +
+							"A plain page leaves this out. Before writing a page that uses one, read " + artifactGuideTool + " for how the page calls it and how to declare it. " +
+							"Left out, an update keeps the version before's; {} clears them.",
 					},
 					"label":   map[string]any{"type": "string", "description": "A short name for this version, at most 60 characters"},
 					"version": map[string]any{"type": "integer", "minimum": 1, "description": "The version this publish was built on; a newer one makes it fail instead of being written over"},
@@ -234,8 +225,9 @@ func artifactsMCPTools() []any {
 					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\"]; left out, every one"},
 				},
 			},
+			// not always loaded: only a page that uses a capability needs it,
+			// and publish's capabilities name it for an agent's tool search
 			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
-			"_meta":       hubAlwaysLoadMeta(),
 		},
 		map[string]any{
 			"name":        artifactReadTool,
