@@ -1240,10 +1240,20 @@
 
   // a package or a folder the market doesn't list
   function manual() {
+    const previous = body.querySelector(".pm-manual");
+    const field = previous?.querySelector(".pm-minput");
+    const placeholder = t("npm package, GitHub repo (github:owner/repo) or a folder");
+    // Market updates can arrive while the user is typing a package name
+    if (field && field.disabled === busy.has("+") &&
+        previous.querySelector(".pm-act").disabled === (busy.size > 0) &&
+        field.placeholder === placeholder &&
+        previous.dataset.picker === String(!!mine?.picker)) return previous;
     const box = el("form", "pm-manual");
+    box.dataset.picker = String(!!mine?.picker);
     box.append(el("span", "pm-mlabel", t("Have one in mind?")));
     const spec = el("input", "pm-minput");
-    spec.placeholder = t("npm package, GitHub repo (github:owner/repo) or a folder");
+    if (field) spec.value = field.value;
+    spec.placeholder = placeholder;
     spec.spellcheck = false;
     spec.autocomplete = "off";
     spec.setAttribute("aria-label", t("Plugin"));
@@ -1256,7 +1266,11 @@
       ev.preventDefault();
       const s = spec.value.trim();
       if (!s || busy.size || !await replaceOK(s, true)) return;
-      act("+", "add", { spec: s }, () => status(t("{name} is installed", { name: s }), "ok"));
+      act("+", "add", { spec: s }, () => {
+        const current = body?.querySelector(".pm-manual .pm-minput");
+        if (current?.value.trim() === s) current.value = "";
+        status(t("{name} is installed", { name: s }), "ok");
+      });
     };
     // the field and what acts on it wrap as one: when the row is too narrow
     // (a phone's 44px controls, gandli on X) the label goes above them,
