@@ -3,7 +3,8 @@
 // language (#1508, NovaTrailX): a Chinese window said "ZCode 已接入
 // magpie. ZCode reads its providers at start-up — …" in English. ZCode
 // gives no notice now (it reads magpie's provider while it runs), so the
-// connect is Pencil's, whose notice is the same kind. Every
+// connect is Pencil's, whose notice is the same kind (in its Details,
+// past a short line). Every
 // template in NOTICES, its slots filled, a notice of several joined, and
 // one from a plugin (no template: as given), in every language, in Chromium
 // and WebKit, at a wide and a narrow window. No backend: the API is faked.
@@ -106,10 +107,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // server round trip needs
           await page.waitForFunction(() => document.querySelector('.row.agent[data-id="pencil"] .ag-conn')?.getAttribute("aria-checked") === "true", null, { timeout: 30000 });
           await page.waitForFunction(() => document.querySelector("#status")?.textContent.trim(), null, { timeout: 30000 });
-          const said = (await page.locator("#status").textContent()).trim();
+          // past a short line (keshen754041 on X) the status line says
+          // the change, and the notice is in Pencil's Details, opened from it
+          const more = page.locator("#status .status-act");
+          let said = (await page.locator("#status").textContent()).trim();
+          if (await more.count()) {
+            assert.equal(await page.evaluate(() => document.querySelector("#status").firstChild.textContent.trim()), await page.evaluate(() => t("{agent} is connected to magpie", { agent: "Pencil" })));
+            await more.click();
+            const note = page.locator('.row.agent[data-id="pencil"] .ag-said p');
+            await note.first().waitFor();
+            said = (await note.allTextContents()).join(" ");
+          } else assert.ok(said.startsWith(await page.evaluate(() => t("{agent} is connected to magpie", { agent: "Pencil" }))), said);
           const want = await page.evaluate((z) => t(z), NOTICE);
           assert.ok(said.endsWith(want), said);
-          assert.ok(said.startsWith(await page.evaluate(() => t("{agent} is connected to magpie", { agent: "Pencil" }))), said);
           if (lang === "zh") assert.ok(said.endsWith("Pencil 启动时读取自定义模型，需重启 Pencil 才能在它的模型选择器中看到 magpie 的模型。"), said);
           if (lang !== "en") assert.ok(!said.includes("reads its custom models"), said);
           const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);

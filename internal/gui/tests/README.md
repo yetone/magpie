@@ -1248,6 +1248,15 @@ command starting agy on magpie: the command in its tooltip, a click copying
 it with the page left where it was, none on other agents, in the tray
 panel's opened row too, in English and Chinese.
 
+`agent-connect-short-toast.test.cjs` connects Antigravity CLI on Windows
+and sets it to another model, and connects Qwen Code with zsh's and fish's
+profiles (keshen754041 on X): the status line says one short line, with
+no profile paths or command, and a Details that opens the agent's own
+Details, where why it is on that model, the profiles and the command for a
+terminal open now are kept, selectable, with a Copy. A change whose words
+fit a short line says them whole, with no Details. In the window at a wide
+and a narrow width and in the tray panel, every language, both engines.
+
 `currency.test.cjs` shows a cost in dollars by default and in yuan, at
 magpie's cached exchange rate, once the Settings page's Currency row picks
 cny (#212): the Usage page's total converts, the row's tooltip carries the

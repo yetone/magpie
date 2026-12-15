@@ -1305,6 +1305,10 @@ const I18N = {
     "Connected · switch off to put back what {agent} had before magpie": "已接入 · 关掉即还原 {agent} 接入 magpie 之前的设置",
     "Switch on and {agent}'s model list gets magpie's models": "打开后，{agent} 的模型列表里就有 magpie 的模型",
     "{agent} is connected to magpie": "{agent} 已接入 magpie",
+    // a change said short; the rest in the agent's Details (agentnote.js)
+    "{agent} is connected to magpie · on {model}": "{agent} 已接入 magpie · 使用 {model}",
+    "type {bin} in a new terminal": "在新终端中输入 {bin}",
+    "Last change": "上次更改",
     "{agent} is connected to magpie · back on {model}, what it was on when it was switched off": "{agent} 已接入 magpie · 回到上次断开前用的 {model}",
     "{agent} is connected to magpie · on {model} through magpie, the model it was on": "{agent} 已接入 magpie · 经 magpie 继续用它原来的模型 {model}",
     "{agent} is connected to magpie · on {model} through magpie: it had no model set, so the first of its own": "{agent} 已接入 magpie · 原先未设模型，改用它自己列表中的第一个：{model}",
@@ -7850,6 +7854,10 @@ const I18N = {
     "Connected · switch off to put back what {agent} had before magpie": "已接入 · 關掉即還原 {agent} 接入 magpie 之前的設定",
     "Switch on and {agent}'s model list gets magpie's models": "開啟後，{agent} 的模型列表裡就有 magpie 的模型",
     "{agent} is connected to magpie": "{agent} 已接入 magpie",
+    // a change said short; the rest in the agent's Details (agentnote.js)
+    "{agent} is connected to magpie · on {model}": "{agent} 已接入 magpie · 使用 {model}",
+    "type {bin} in a new terminal": "在新終端機中輸入 {bin}",
+    "Last change": "上次變更",
     "{agent} is connected to magpie · back on {model}, what it was on when it was switched off": "{agent} 已接入 magpie · 回到上次斷開前用的 {model}",
     "{agent} is connected to magpie · on {model} through magpie, the model it was on": "{agent} 已接入 magpie · 經 magpie 繼續用它原來的模型 {model}",
     "{agent} is connected to magpie · on {model} through magpie: it had no model set, so the first of its own": "{agent} 已接入 magpie · 原先未設模型，改用它自己列表中的第一個：{model}",
@@ -14355,6 +14363,10 @@ const I18N = {
     "Connected · switch off to put back what {agent} had before magpie": "接続済み · オフにすると {agent} を magpie 接続前の設定に戻します",
     "Switch on and {agent}'s model list gets magpie's models": "オンにすると {agent} のモデル一覧に magpie のモデルが加わります",
     "{agent} is connected to magpie": "{agent} は magpie に接続されています",
+    // a change said short; the rest in the agent's Details (agentnote.js)
+    "{agent} is connected to magpie · on {model}": "{agent} は magpie に接続されています · {model} を使用",
+    "type {bin} in a new terminal": "新しいターミナルで {bin} と入力",
+    "Last change": "前回の変更",
     "{agent} is connected to magpie · back on {model}, what it was on when it was switched off": "{agent} は magpie に接続されています · オフにする前に使っていた {model} に戻りました",
     "{agent} is connected to magpie · on {model} through magpie, the model it was on": "{agent} は magpie に接続されています · 使っていたモデル {model} を magpie 経由で使用",
     "{agent} is connected to magpie · on {model} through magpie: it had no model set, so the first of its own": "{agent} は magpie に接続されています · モデルが未設定だったため、独自のモデルの最初の {model} を magpie 経由で使用",
@@ -20880,6 +20892,10 @@ const I18N = {
     "Connected · switch off to put back what {agent} had before magpie": "Verbunden · ausschalten, um den Stand von {agent} vor magpie wiederherzustellen",
     "Switch on and {agent}'s model list gets magpie's models": "Einschalten, dann erhält die Modellliste von {agent} die magpie-Modelle",
     "{agent} is connected to magpie": "{agent} ist mit magpie verbunden",
+    // a change said short; the rest in the agent's Details (agentnote.js)
+    "{agent} is connected to magpie · on {model}": "{agent} ist mit magpie verbunden · nutzt {model}",
+    "type {bin} in a new terminal": "tippe {bin} in einem neuen Terminal",
+    "Last change": "Letzte Änderung",
     "{agent} is connected to magpie · back on {model}, what it was on when it was switched off": "{agent} ist mit magpie verbunden · wieder auf {model}, wie beim Ausschalten",
     "{agent} is connected to magpie · on {model} through magpie, the model it was on": "{agent} ist mit magpie verbunden · nutzt über magpie {model}, sein bisheriges Modell",
     "{agent} is connected to magpie · on {model} through magpie: it had no model set, so the first of its own": "{agent} ist mit magpie verbunden · nutzt über magpie {model}: kein Modell war festgelegt, daher das erste eigene",

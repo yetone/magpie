@@ -430,15 +430,26 @@ function icon(name, lazy) {
   return e;
 }
 
-// a change done: its line, with the agent's notice (a warning) when there is one
-const saidOk = (msg, ms) => state.notice ? status(withNotice(msg, state.notice), "warn", 9000) : status(msg, "ok", ms);
+// a change done: its line, with the agent's notice (a warning) when there
+// is one. An agent's change with a notice, or a connect, is said by
+// agentnote.js: past a short line (keshen754041 on X: agy's six lines of
+// paths and a command, gone before they were read), only what changed,
+// the rest kept in its Details. A connect gives no msg but c,
+// agent.Connection, what it was connected on.
+const agentNotes = new Map();
+function saidOk(msg, ms, a, c, notice = state.notice) {
+  if (a && (notice || msg == null)) return import("./agentnote.js").then(() => agentSaid(a, msg, ms, notice, c), () => saidOk(msg ?? t("{agent} is connected to magpie", { agent: a.name }), ms, null, null, notice));
+  if (a && agentNotes.delete(a.id)) renderAgents(); // what an earlier change said is past
+  status(notice ? withNotice(msg, notice) : msg, notice ? "warn" : "ok", notice ? 9000 : ms);
+}
 // statusErr: a failed call's message, as the status line's error
 function statusErr(e) { status(e.message, "err"); }
 function statusTErr(e) { status(t(e.message), "err"); }
 function settingsErr(e) { statusTErr(e); renderSettings(); }
-function status(msg, kind = "", ms = kind === "err" ? 8000 : 3500) {
+function status(msg, kind = "", ms = kind === "err" ? 8000 : 3500, act) {
   const s = $("#status");
   s.textContent = msg;
+  if (act) s.append(" ", act); // a button to the rest (agentnote.js)
   s.title = msg;
   s.className = "status " + kind;
   s.setAttribute("role", kind === "err" ? "alert" : "status");
@@ -659,6 +670,7 @@ function renderAgents() {
         body.append(m);
       }
       if (extras.childNodes.length) body.append(extras);
+      if (agentNotes.has(a.id)) body.append(noteLines(a));
       row.classList.toggle("open", panelOpenAgent === a.id);
       row.setAttribute("aria-expanded", String(panelOpenAgent === a.id));
       row.onclick = (ev) => {
@@ -1258,29 +1270,6 @@ function connectSaid(a) {
   return at ? t("Connected · pick magpie's models with {cmd} in {agent}", { cmd: at, agent: a.name }) : t("Connected · magpie's models are in {agent}'s model list", { agent: a.name });
 }
 
-// connectedSaid: what the switch connected an agent on, and why (#726:
-// switched on, Codex kept its last pick, Claude Code started on a Sonnet
-// through magpie and Antigravity on some model, with nothing to say why).
-// c is agent.Connection: how the model was chosen.
-const CONN_WAS = "{agent} is connected to magpie · on {model} through magpie, the model it was on";
-const CONNECTED_HOW = {
-  again: "{agent} is connected to magpie · back on {model}, what it was on when it was switched off",
-  same: CONN_WAS,
-  alike: CONN_WAS,
-  default: "{agent} is connected to magpie · on {model} through magpie: it had no model set, so the first of its own",
-  first: "{agent} is connected to magpie · on {model} through magpie: magpie doesn't serve the model it was on",
-  remote: "{agent} is connected to magpie · on {model}, as on the remote magpie",
-};
-function connectedSaid(a, c) {
-  const plain = t("{agent} is connected to magpie", { agent: a.name });
-  if (a.native && c?.how === "joined") return plain;
-  if (c?.how === "joined") return t("{agent} is connected to magpie · it stays on its own last pick; magpie's models join its {cmd}", { agent: a.name, cmd: PICKS_IN[kindOf(a)] || "/model" });
-  const now = state.agents.find((x) => x.id === a.id);
-  const f = now && startField(now);
-  const model = f?.value ? optionFor(f, f.value)?.label || f.value : "";
-  return CONNECTED_HOW[c?.how] && model ? t(CONNECTED_HOW[c.how], { agent: a.name, model }) : plain;
-}
-
 // menuOf: b opens a menu, closed now
 const menuOf = (b) => (b.setAttribute("aria-haspopup", "menu"), b.setAttribute("aria-expanded", "false"));
 // libSwitch: a lib-switch button, on or not, named label
@@ -1316,8 +1305,7 @@ async function connectNow(a, at, e, undo) {
   try {
     state = await api("agents/connect/" + a.id, {});
     renderAgents();
-    const msg = connectedSaid(a, state.connected);
-    saidOk(msg, msg !== t("{agent} is connected to magpie", { agent: a.name }) ? 7000 : undefined);
+    saidOk(null, undefined, a, state.connected);
   } catch (err) {
     at.disabled = false;
     undo?.();
@@ -2050,8 +2038,7 @@ async function guideConnect(a, ev) {
     state = await api("agents/connect/" + a.id, {});
     guideBusy = "";
     renderAgents();
-    const msg = connectedSaid(a, state.connected);
-    saidOk(msg, 7000);
+    saidOk(null, 7000, a, state.connected);
   } catch (err) {
     guideBusy = "";
     guideRedraw();
@@ -2315,6 +2302,8 @@ function connectPanel(a, { fields, fieldBtn }) {
     return l;
   };
   const code = (s) => el("code", "ag-code", s);
+  // what its last change said past the toast's short line (agentnote.js)
+  if (agentNotes.has(a.id)) kv(t("Last change"), noteLines(a));
   // where it picks, and when the copies running take it
   const at = PICKS_IN[kindOf(a)];
   if (at || STARTS_WITH.has(kindOf(a))) {
@@ -2604,7 +2593,7 @@ async function reapplyAgent(a, btn) {
     const left = state.agents?.find((x) => x.id === a.id)?.drift;
     if (left) return status(tNotice(left.detail) || t(DRIFT_WHY[left.kind] || DRIFT_WHY.unwired, { agent: a.name, model: left.want }), "err");
     const msg = t("{agent} goes through magpie again", { agent: a.name });
-    saidOk(msg);
+    saidOk(msg, undefined, a);
   } catch (e) {
     glyphBusy(btn, false);
     statusErr(e);
@@ -4960,7 +4949,7 @@ function fieldToggle(a, f) {
     try {
       state = await api("set", { agent: a.id, field: f.key, value: on ? "" : "on" });
       renderAgents();
-      saidOk(t(k.said, { agent: a.name, value: t(on ? "off" : "on") }));
+      saidOk(t(k.said, { agent: a.name, value: t(on ? "off" : "on") }), undefined, a);
     } catch (e) { statusErr(e); }
   };
   return b;
@@ -5299,7 +5288,7 @@ function effortSeg(a, f) {
 // open Claude Code session keeps the level it started with.
 function effortSaid(a, f, o) {
   const msg = `${a.name} ${t(f.label)} → ${effortName(o)}`;
-  saidOk(msg);
+  saidOk(msg, undefined, a);
 }
 
 function renderEffortPicker() {
@@ -6042,10 +6031,11 @@ async function setPick(agent, field, value, opt) {
     // a later pick is already on its way: its answer is the one to draw
     if (seq !== commit.seq) return;
     state = next;
+    agentNotes.delete(agent.id); // what an earlier change said is past
     renderAgents();
     flash();
     const shown = ownOpt(field, opt)?.label || value;
-    if (state.notice) status(withNotice(`${agent.name} → ${shown}`, state.notice), "warn", 9000);
+    if (state.notice) saidOk(`${agent.name} → ${shown}`, undefined, agent);
     else if (leaving && value === "") status(t(agent.id === "reasonix" ? "{agent} no longer goes through magpie; its own settings are back" : "{agent} no longer goes through magpie · on its own default", { agent: agent.name }), "ok", 6000);
     else if (opt?.direct) status(`${agent.name} ${t(field.label)} → ${shown} · ${t("straight to {vendor}, not through magpie", { vendor: opt.direct })}`, "ok", 6000);
     else status(`${agent.name} ${t(field.label)} → ${shown}`, "ok");
