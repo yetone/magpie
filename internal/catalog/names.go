@@ -265,3 +265,89 @@ func hasRun4(s string) bool {
 	}
 	return false
 }
+
+// overdated is a model's name without the dates and releases it says that
+// its id doesn't, and whether it says any: a list or models.dev row that
+// names deepseek-v4.1-flash, an alias that follows DeepSeek's newest
+// release, "DeepSeek V4.1 Flash 1017" (shangyuan0818 on Discord: Usage
+// still said 1017 when 1214 came out) is DeepSeek V4.1 Flash; one that
+// names deepseek-v4.1-flash-1017 "DeepSeek V4.1 Flash 1214" says another
+// release than its own. A snapshot's date is lent to no other id. What
+// counts is a run of four, six or eight digits after the name's first
+// word, or a dashed date (2026-02-15), standing alone; one is the id's
+// when the id's digits have it, or a date's month and day (OpenRouter's
+// qwen3.5-plus-02-15, "Qwen3.5 Plus 2026-02-15"). A version (V4.1), a
+// size (235B) and any other number stand.
+func overdated(id, name string) (string, bool) {
+	if !hasRun4(name) {
+		return "", false
+	}
+	var own []byte
+	for i := 0; i < len(id); i++ {
+		if digit(id[i]) {
+			own = append(own, id[i])
+		}
+	}
+	has := func(s string) bool { return strings.Contains(string(own), s) }
+	sep := func(c byte) bool { return c == ' ' || c == '-' || c == '_' }
+	type cut struct{ from, to int }
+	var cuts []cut
+	for i := 0; i < len(name); {
+		if !digit(name[i]) || i > 0 && digit(name[i-1]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(name) && digit(name[j]) {
+			j++
+		}
+		d, end := name[i:j], j
+		if j-i == 4 && j+6 <= len(name) && name[j] == '-' && name[j+3] == '-' &&
+			digit(name[j+1]) && digit(name[j+2]) && digit(name[j+4]) && digit(name[j+5]) {
+			// a dashed date, as one
+			d, end = d+name[j+1:j+3]+name[j+4:j+6], j+6
+		}
+		next := i + 1
+		if end > i+1 {
+			next = end
+		}
+		switch {
+		case len(d) != 4 && len(d) != 6 && len(d) != 8:
+		case i == 0 || !(sep(name[i-1]) || name[i-1] == '('):
+			// the name's first word, or part of a word: V4.1's, GPT-4o's
+		case end < len(name) && !(sep(name[end]) || name[end] == ')'):
+		case has(d) || snapshotDate(d) && has(d[len(d)-4:]):
+		default:
+			from, to := i, end
+			if name[i-1] == '(' && to < len(name) && name[to] == ')' {
+				from, to = from-1, to+1
+			}
+			for from > 0 && sep(name[from-1]) {
+				from--
+			}
+			cuts = append(cuts, cut{from, to})
+		}
+		i = next
+	}
+	if len(cuts) == 0 {
+		return "", false
+	}
+	var b strings.Builder
+	at := 0
+	for _, c := range cuts {
+		if c.from < at {
+			c.from = at
+		}
+		b.WriteString(name[at:c.from])
+		at = c.to
+	}
+	b.WriteString(name[at:])
+	out := strings.Join(strings.Fields(b.String()), " ")
+	out = strings.ReplaceAll(strings.ReplaceAll(out, "( ", "("), " )", ")")
+	out = strings.TrimSpace(strings.ReplaceAll(out, "()", ""))
+	out = strings.Trim(out, " -_")
+	if out == "" {
+		return "", false
+	}
+	return out, true
+}

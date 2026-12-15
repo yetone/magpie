@@ -77,3 +77,62 @@ func TestDatedReleasesListedApart(t *testing.T) {
 		t.Errorf("the user's name gave way: %q", n)
 	}
 }
+
+// A relay that names its undated alias after the release it points at
+// today lists and shows it as the model, so Usage (which reads
+// ShownNames) doesn't keep a release the alias has moved on from
+// (shangyuan0818 on Discord: deepseek-v4.1-flash still "DeepSeek V4.1
+// Flash 1017" when 1214 came out). An id that says its release keeps it,
+// and is not named after another release.
+func TestUndatedAliasShownWithoutARelease(t *testing.T) {
+	isolateFetchHome(t)
+	isolate(t)
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{
+	  "openrouter": {"models": {
+	    "deepseek/deepseek-v4.1-flash-1017": {"id": "deepseek/deepseek-v4.1-flash-1017", "name": "DeepSeek V4.1 Flash 1017"},
+	    "deepseek/deepseek-v4.1-flash-1214": {"id": "deepseek/deepseek-v4.1-flash-1214", "name": "DeepSeek V4.1 Flash 1214"}}},
+	  "opencode-go": {"models": {
+	    "deepseek-v4.1-flash": {"id": "deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash 1214"}}},
+	  "deepseek": {"models": {
+	    "deepseek-flash": {"id": "deepseek-flash", "name": "DeepSeek V4.1 Flash 1214"}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"object": "list", "data": [
+		  {"id": "deepseek-v4.1-flash", "object": "model", "name": "DeepSeek V4.1 Flash 1017"},
+		  {"id": "deepseek-flash", "object": "model"},
+		  {"id": "deepseek-v4.1-flash-1017", "object": "model", "name": "DeepSeek V4.1 Flash 1214"},
+		  {"id": "deepseek-v4.1-flash-1214", "object": "model", "name": "DeepSeek V4.1 Flash 1214"}]}`))
+	}))
+	defer fake.Close()
+	relay, err := Add(Provider{Name: "Relay", Key: "sk-relay", Chat: fake.URL + "/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := find(All(), relay)
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = find(All(), relay)
+	shown := ShownNames()
+	for id, want := range map[string]string{
+		"deepseek-v4.1-flash":      "DeepSeek V4.1 Flash",
+		"deepseek-flash":           "deepseek-flash", // beside the model whose name it would take
+		"deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash 1017",
+		"deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash 1214",
+	} {
+		got := ""
+		for _, m := range p.Available() {
+			if m.ID == id {
+				got = m.Name
+			}
+		}
+		if got != want {
+			t.Errorf("%s listed as %q, want %q", id, got, want)
+		}
+		if s := shown[relay+"/"+id]; s != want && (want != id || s != "") {
+			t.Errorf("%s shown as %q, want %q", id, s, want)
+		}
+	}
+}

@@ -761,7 +761,7 @@ func loadGen() (map[string]mdProvider, int) {
 					shareCatalog(m)
 					mdev = m
 					votes, reasons := map[string]int{}, map[string]int{}
-					named := map[string]map[string]int{}
+					named, stale := map[string]map[string]int{}, map[string]map[string]int{}
 					dated := map[string]map[string]int{}
 					sizes, outs := map[string]map[int]int{}, map[string]map[int]int{}
 					whole := map[string]map[int]map[int]int{}
@@ -787,10 +787,21 @@ func loadGen() (map[string]mdProvider, int) {
 						// maker's name with the router's prefix (kilo,
 						// helicone): counted as the name it prefixes
 						if n := unrouted(x.Name); n != "" && n != own && n != who {
-							if named[who] == nil {
-								named[who] = map[string]int{}
+							// a name that says a release its id doesn't
+							// (lyceum's "DeepSeek V4.1 Flash 1017" for
+							// deepseek-v4.1-flash) is the model's name
+							// without it, and counts only where no entry
+							// names the model without one
+							to := named
+							if c, ok := overdated(who, n); ok {
+								to, n = stale, c
 							}
-							named[who][n]++
+							if n != own && n != who {
+								if to[who] == nil {
+									to[who] = map[string]int{}
+								}
+								to[who][n]++
+							}
 						}
 						if x.ReleaseDate != "" {
 							if dated[who] == nil {
@@ -943,6 +954,11 @@ func loadGen() (map[string]mdProvider, int) {
 					for id, by := range named {
 						names[id] = mostNamed(by)
 					}
+					for id, by := range stale {
+						if _, ok := names[id]; !ok {
+							names[id] = mostNamed(by)
+						}
+					}
 					// the lab's name is its maker's, over what the
 					// providers serving the model call it: OpenAI's
 					// "o3", not a host's "OpenAI o3"; Mistral's
@@ -960,6 +976,9 @@ func loadGen() (map[string]mdProvider, int) {
 								continue
 							}
 							if n, ok := lab[SameModel(id)]; ok && n != "" {
+								if c, ok := overdated(id, n); ok {
+									n = c
+								}
 								names[id] = n
 							} else if ok {
 								delete(names, id)
@@ -1636,8 +1655,17 @@ func Thinks(id string) bool {
 // NameOf is the name models.dev gives a model of this id, as most of the
 // providers it lists serving it do, matched as SeesImages matches it:
 // without a vendor's prefix, in any case. "" when no provider names it
-// other than by its id.
+// other than by its id. Never a release the id doesn't say (overdated):
+// one spelling's name is read for another's.
 func NameOf(id string) string {
+	n := nameOf(id)
+	if c, ok := overdated(id, n); ok {
+		return c
+	}
+	return n
+}
+
+func nameOf(id string) string {
 	load()
 	b := bareID(id)
 	if n, ok := found(b, names); ok {
@@ -1708,6 +1736,15 @@ func NamedOwned(ms []Model, reserved ...Model) []Model {
 			// the maker's name, as a list writes it its own way:
 			// Codex's "GPT-6.2-Sol" is GPT-6.2 Sol, Kimi's "K3" Kimi K3
 			fallback[i] = n
+		} else if c, ok := overdated(m.ID, m.Name); ok {
+			// a name that says a release its id doesn't (OpenCode
+			// Go's "DeepSeek V4.1 Flash 1214" for deepseek-v4.1-flash,
+			// which goes stale when the alias moves on) is the
+			// model's, or the list's without that release
+			if n := NameFor(m.ID); n != "" {
+				c = n
+			}
+			fallback[i] = c
 		}
 	}
 	fillNames(out, fallback, true, reserved...)
@@ -1789,9 +1826,12 @@ func fillNames(ms []Model, fallback []string, judged bool, reserved ...Model) {
 			// the list's own name, or the id for one it didn't name, or
 			// named by an id (Volcengine's deepseek-v4-1-flash for its
 			// deepseek-v4-1-flash-261017), which would read as that one,
-			// or one that hides the id's date
+			// or one that hides the id's date or says one it doesn't
 			name = ms[i].Name
 			if name == "" || idLike(name) || hid != nil && hid[i] {
+				name = ms[i].ID
+			} else if _, ok := overdated(ms[i].ID, name); ok {
+				// nor one that says a release the id doesn't
 				name = ms[i].ID
 			}
 		}
@@ -1834,10 +1874,26 @@ func keepers(ms []Model, fallback []string, reserved []Model, collisions map[str
 		fixed(m.ID, m.ID)
 		fixed(m.Name, m.ID)
 	}
+	var cut []int
 	for i, m := range ms {
 		fixed(m.ID, m.ID)
 		if fallback[i] == "" {
 			fixed(m.Name, m.ID)
+		} else if c, ok := overdated(m.ID, m.Name); ok && judged && nameKey(c) == nameKey(fallback[i]) {
+			cut = append(cut, i)
+		}
+	}
+	// the list's own name without a release the id doesn't say is
+	// still the list's (OpenCode Go's "DeepSeek V4.1 Flash 1214" for
+	// deepseek-v4.1-flash, beside DeepSeek's unnamed deepseek-flash),
+	// where no model has it as written
+	written := map[string]bool{}
+	for name, c := range by {
+		written[name] = c.fixed != ""
+	}
+	for _, i := range cut {
+		if !written[fallback[i]] {
+			fixed(fallback[i], ms[i].ID)
 		}
 	}
 	seen := map[string]map[string]bool{}
