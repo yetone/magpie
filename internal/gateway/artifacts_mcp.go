@@ -764,8 +764,10 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		} else {
 			b.WriteString("It is private: give the user the address, which opens in a browser signed in to magpie web there.")
 		}
-		if len(v.Capabilities) > 0 {
-			b.WriteString(" What it does beyond showing (its data, Claude, files) works in a browser on magpie's own computer only; there it shows without them.")
+		if len(v.Capabilities) > 0 && remoteKeyed() {
+			// the address alone opens it read only; a browser signed in to
+			// magpie web gets its runtime (ServeArtifactSignedIn)
+			b.WriteString(" What it does beyond showing (its data, Claude, files) works in a browser signed in to magpie web; with the address alone it shows without them.")
 		}
 	case sh == nil && c.away():
 		b.WriteString("Give the user the address: a browser that reaches magpie there opens it, without a key.")
@@ -1039,20 +1041,31 @@ func ServeArtifactElsewhere(w http.ResponseWriter, r *http.Request, base, ref, n
 
 // serveArtifact serves the page or file name of the artifact version ref
 // names, in its folder under base; reader: to another computer's
-// browser. s is the gateway serving it, nil for magpie web.
+// browser. s is the gateway serving it, nil for magpie web's read-only
+// copy. A browser signed in to magpie web (signedInViewer) gets this
+// computer's runtime and shell, at the folder magpie web names.
 func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref, name string, reader bool) {
 	id, n, ok := ArtifactRef(ref)
 	if !ok || strings.Contains(ref, "/") {
 		http.NotFound(w, r)
 		return
 	}
+	// at: the folders as the browser names them
+	at, viewer := ArtifactPagePath, signedInViewer(r)
+	if viewer != nil {
+		at = viewer.At
+	}
 	if !strings.HasPrefix(r.URL.Path, base+ref+"/") {
 		// the page's relative links are to its own folder
-		http.Redirect(w, r, base+ref+"/", http.StatusFound)
+		to := base + ref + "/"
+		if viewer != nil {
+			to = at + ref + "/"
+		}
+		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
-	if app, ok := strings.CutPrefix(name, artifactAPIDir); ok && (s == nil || n == 0) {
-		if s == nil {
+	if app, ok := strings.CutPrefix(name, artifactAPIDir); ok && (s == nil || viewer != nil || n == 0) {
+		if s == nil || viewer != nil {
 			// magpie web serves the page's files, none of its _api
 			http.NotFound(w, r)
 			return
@@ -1114,13 +1127,16 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		if reader {
 			body = artifact.WithRuntime(body, artifact.SharedRuntime(nil)) // no link session there: every capability null
 		} else if artifactRuntimeFor(r) {
-			rt, err := artifact.PageRuntime(art, n, ArtifactPagePath+ref+"/"+strings.TrimSuffix(artifactAPIDir, "/"))
+			rt, err := artifact.PageRuntime(art, n, at+ref+"/"+strings.TrimSuffix(artifactAPIDir, "/"))
 			if err != nil {
 				http.Error(w, "the artifact's runtime can't be made: "+err.Error(), http.StatusInternalServerError)
 				return
 			}
-			rt.Home = ArtifactPagePath + id + "/"
-			rt.Origin = requestOrigin(r)
+			rt.Home = at + id + "/"
+			rt.Origin = viewerOrigin(r)
+			if signedInViewer(r) != nil {
+				rt.Blobs = artifactAssetAt(r)
+			}
 			body = artifact.WithRuntime(body, rt)
 		}
 	}
@@ -1158,21 +1174,27 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 	if v := art.Version(n); v != nil {
 		shown = v.N
 	}
-	src := ArtifactPagePath + ref + "/"
+	at, app := ArtifactPagePath, ArtifactPagePath+art.ID+"/"+strings.TrimSuffix(artifactAPIDir, "/")
+	if v := signedInViewer(r); v != nil {
+		// magpie web's: its app (a manifest and a service worker) is
+		// this computer's alone
+		at, app = v.At, ""
+	}
+	src := at + ref + "/"
 	if r.URL.RawQuery != "" {
 		src += "?" + r.URL.RawQuery
 	}
 	page, nonce := artifact.ShellPage(artifact.ShellConfig{
-		API:     ArtifactPagePath + ref + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
+		API:     at + ref + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
 		Token:   tok,
 		ID:      art.ID,
 		Title:   art.Title,
 		Src:     src,
 		Version: shown,
 		Pinned:  n > 0,
-		Origin:  requestOrigin(r),
+		Origin:  viewerOrigin(r),
 		Lang:    settings.Shared().Lang,
-		App:     ArtifactPagePath + art.ID + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
+		App:     app,
 	})
 	h := w.Header()
 	h.Add("Vary", "Sec-Fetch-Mode")
@@ -1250,6 +1272,16 @@ func requestOrigin(r *http.Request) string {
 		return "https://" + r.Host
 	}
 	return "http://" + r.Host
+}
+
+// viewerOrigin is the origin the viewer shell runs at, which the page
+// posts to: magpie web's, as its browser opened it, for one signed in
+// there, else the one r was made to.
+func viewerOrigin(r *http.Request) string {
+	if v := signedInViewer(r); v != nil && v.Origin != "" {
+		return v.Origin
+	}
+	return requestOrigin(r)
 }
 
 // artifactType is the Content-Type a file is served with, by its name.

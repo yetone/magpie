@@ -44,8 +44,8 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "a line is a JSON object of at most 16 KiB")
 		return
 	}
-	if !local(r) || !loopbackHost(r.Host) {
-		artifactAPIError(w, http.StatusForbidden, "unavailable", "an artifact reads aloud in a browser on this computer, at "+URL())
+	if !artifactViewerOK(r) {
+		artifactAPIError(w, http.StatusForbidden, "unavailable", "an artifact reads aloud in "+artifactViewerWhere())
 		return
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))

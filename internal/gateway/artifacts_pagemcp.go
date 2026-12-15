@@ -150,8 +150,8 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		artifactMCPError(w, http.StatusBadRequest, "bad_request", "", fmt.Sprintf("a call is a JSON object, its input at most %d MiB", artifactMCPInput>>20), nil)
 		return
 	}
-	if !local(r) || !loopbackHost(r.Host) {
-		artifactMCPError(w, http.StatusForbidden, "not_granted", "", "an artifact calls MCP tools in a browser on this computer, at "+URL(), nil)
+	if !artifactViewerOK(r) {
+		artifactMCPError(w, http.StatusForbidden, "not_granted", "", "an artifact calls MCP tools in "+artifactViewerWhere(), nil)
 		return
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))

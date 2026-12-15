@@ -693,6 +693,41 @@
     },
   });
 
+  // a browser signed in to magpie web from another computer: Chrome sends
+  // a sandboxed frame's requests without its sign-in, so /_blob/<id> is
+  // refused there. Its assets are served at the page's own folder
+  // (C.blobs), whose path carries the sign-in: an element showing
+  // /_blob/<id>, and a fetch of one, go there instead.
+  if (C.blobs && !C.shared) {
+    var BLOB = "/_blob/", BLOB_ATTRS = ["src", "href", "poster", "data"];
+    var toBlobs = function (v) { return typeof v === "string" && v.lastIndexOf(BLOB, 0) === 0 ? C.blobs + v.slice(BLOB.length) : v; };
+    var mendBlobs = function (el) {
+      if (!el.getAttribute) return;
+      for (var i = 0; i < BLOB_ATTRS.length; i++) {
+        var v = el.getAttribute(BLOB_ATTRS[i]), to = toBlobs(v);
+        if (v && to !== v) el.setAttribute(BLOB_ATTRS[i], to);
+      }
+    };
+    var mendTree = function (n) {
+      if (n.nodeType !== 1) return;
+      mendBlobs(n);
+      var all = n.querySelectorAll("[src^='/_blob/'],[href^='/_blob/'],[poster^='/_blob/'],[data^='/_blob/']");
+      for (var i = 0; i < all.length; i++) mendBlobs(all[i]);
+    };
+    if (typeof MutationObserver === "function") {
+      new MutationObserver(function (ms) {
+        for (var i = 0; i < ms.length; i++) {
+          if (ms[i].type === "attributes") mendBlobs(ms[i].target);
+          else for (var j = 0; j < ms[i].addedNodes.length; j++) mendTree(ms[i].addedNodes[j]);
+        }
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: BLOB_ATTRS });
+    }
+    if (typeof window.fetch === "function") {
+      var fetch0 = window.fetch;
+      window.fetch = function (input, init) { return fetch0.call(window, toBlobs(input), init); };
+    }
+  }
+
   // -- sample -------------------------------------------------------------
   // the page asking a model: each round goes to <api>/sample and its
   // answer streams back as lines of JSON; a call with tools runs them

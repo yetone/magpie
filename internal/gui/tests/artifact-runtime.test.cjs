@@ -7,7 +7,9 @@
 // and another's (the agent's, told on the events stream), a page that
 // declares artifact publishes itself (its whole page, which every open
 // view reloads to, or files, which keep it running), a page that
-// declares assets uploads a file as its bytes and shows it from /_blob/,
+// declares assets uploads a file as its bytes and shows it from /_blob/
+// (from its own folder, for a browser signed in to magpie web from
+// another computer),
 // a page that declares sample asks the model and streams its answer,
 // runs its own tools between rounds, and is refused before any request
 // for what it gets wrong, and a shared copy resolves every capability null. Under the sandbox CSP magpie serves
@@ -181,6 +183,24 @@ const SAMPLER = `<!doctype html><html><head><title>Sampler</title></head><body><
 })().catch((e) => { window.out = { crash: String(e && e.stack || e) }; });
 </script></body></html>`;
 
+// a page opened from another computer's browser signed in to magpie web:
+// /_blob/ is refused there (Chrome sends the frame's requests without the
+// sign-in), so the runtime shows its assets from blobs, the page's own
+// folder: an <img> in its markup, one it makes, a link and a fetch
+const REMOTE_ID = "b".repeat(32);
+const REMOTE = `<!doctype html><html><head><title>Remote</title></head><body><img id="still" src="/_blob/${REMOTE_ID}"><div id="box"></div><script>
+(async () => {
+  const made = new Image();
+  made.id = "made";
+  document.body.append(made);
+  made.src = "/_blob/${REMOTE_ID}";
+  document.getElementById("box").innerHTML = '<a id="link" href="/_blob/${REMOTE_ID}">open</a>';
+  const r = await fetch("/_blob/${REMOTE_ID}");
+  window.out = { fetched: r.status, type: r.headers.get("content-type") };
+})().catch((e) => { window.out = { crash: String(e && e.stack || e) }; });
+</script></body></html>`;
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
 // a store like magpie's, small: documents by path, a write told to every
 // open events stream
 function fakeMagpie(t) {
@@ -199,6 +219,18 @@ function fakeMagpie(t) {
   const sampler = { calls: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/a/remote/") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP });
+      return res.end(served(REMOTE, { api: "/a/remote/_api", token: "tok", caps: { assets: {} }, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/remote/", blobs: "/a/remote/_api/blob/" }));
+    }
+    if (req.method === "GET" && url.pathname === "/_blob/" + REMOTE_ID) {
+      res.writeHead(401, { "Content-Type": "text/plain" });
+      return res.end("sign in");
+    }
+    if (req.method === "GET" && url.pathname === "/a/remote/_api/blob/" + REMOTE_ID) {
+      res.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin" });
+      return res.end(PNG);
+    }
     if (req.method === "GET" && url.pathname === "/a/gallery/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP });
       return res.end(served(GALLERY, { api: "/a/gallery/_api", token: "tok", caps: { assets: {} }, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/gallery/" }));
@@ -539,6 +571,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const dels = site.gallery.calls.filter((c) => c.what === "assets").map((c) => JSON.parse(c.body));
     assert.deepEqual(dels.map((c) => c.op + ":" + (c.ref || "")), ["list:", "delete:/_blob/" + id, "delete:" + id]);
     assert.ok(site.gallery.calls.some((c) => c.what === "blob"));
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a page signed in from another computer shows /_blob/ from its own folder (${engine})`, async (t) => {
+    const site = await fakeMagpie(t);
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(site.base + "/a/remote/");
+    await page.waitForFunction(() => window.out, null, { timeout: 15000 });
+    assert.deepEqual(await page.evaluate(() => window.out), { fetched: 200, type: "image/png" });
+    await page.waitForFunction(() => ["still", "made"].every((id) => document.getElementById(id).naturalWidth === 1), null, { timeout: 10000 });
+    const at = "/a/remote/_api/blob/" + REMOTE_ID;
+    assert.deepEqual(await page.evaluate(() => ["still", "made"].map((id) => document.getElementById(id).getAttribute("src")).concat(document.getElementById("link").getAttribute("href"))), [at, at, at]);
     assert.deepEqual(errors, []);
   });
 

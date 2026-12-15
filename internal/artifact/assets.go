@@ -305,6 +305,15 @@ func BlobFile(aid string) (string, *Asset, error) {
 
 // blobIn is asset aid in artifact id, if its index lists it and its
 // file is there.
+// AssetFile is BlobFile for an asset of artifact id alone: another
+// artifact's asset, at the same id, is not found.
+func AssetFile(id, aid string) (string, *Asset, error) {
+	if !ValidID(id) || !ValidAssetID(aid) {
+		return "", nil, ErrNotFound
+	}
+	return blobIn(id, aid)
+}
+
 func blobIn(id, aid string) (string, *Asset, error) {
 	list, err := readAssets(id)
 	if err != nil {

@@ -37,6 +37,10 @@ type RuntimeConfig struct {
 	// Origin is magpie's origin, as the browser names it: the viewer
 	// shell's, which the page's runtime speaks to (shell.js)
 	Origin string `json:"origin,omitempty"`
+	// Blobs is where the page's assets are served, for a browser signed
+	// in to magpie web from another computer: an element or a fetch at
+	// /_blob/<id> is sent to <Blobs><id> (runtime.js)
+	Blobs string `json:"blobs,omitempty"`
 	// Shared: the page is a shared copy, on usemagpie.ai. What it
 	// declares of SharedCaps is served there (site/live.js), once the
 	// link's page hands the frame a session; the rest resolves null.

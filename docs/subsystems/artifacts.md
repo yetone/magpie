@@ -198,14 +198,16 @@ address, so:
   `/a/<ref>/` with no key through (`artifactPageAsked`), but not under
   `_api/`. Its page gets the runtime a shared copy gets
   (`artifact.SharedRuntime`): no token, each capability null. Its store
-  (`_api/*`) and assets (`/_blob/`) stay this computer's, so a page that
+  (`_api/*`) and assets (`/_blob/`) are not served to it, so a page that
   keeps data or assets shows what it shows without them there. `magpie
   web`'s port hands `/a/` to the gateway too (`clientPrefixes` in
   [oneport.go](../../internal/gateway/oneport.go), `_api/` left out), so
   the browser UI behind a proxy or in a container opens one at its own
-  address, judged there as from another computer. Off the network the
-  port keeps `/a/` for its own sign-in instead (`onePort`,
-  `gateway.ArtifactsOpenAway`; [In magpie web](#in-magpie-web-signed-in)).
+  address, judged there as from another computer, except a tab signed in
+  to `magpie web`, which gets the whole runtime there (`onePort`,
+  `webSignedIn`). Off the network the port keeps `/a/` for its own
+  sign-in instead (`gateway.ArtifactsOpenAway`;
+  [In magpie web](#in-magpie-web-signed-in)).
 - `nosniff`, `Referrer-Policy: no-referrer`. A numbered version is
   immutable and cached for a year; the newest is `no-cache` with an ETag
   of its version.
@@ -360,7 +362,10 @@ Assets (`assets`), the files a page keeps for the people using it:
   /a/<ref>/_api/upload?t=<token>&type=<type>`, as `text/plain` so the
   opaque origin needs no preflight; the type is `options.type`, else the
   blob's, else `invalid_request`. It answers `{id, url, sizeBytes,
-  contentType}`; `url` is `/_blob/<id>`. `list()` and `delete(id or url)`
+  contentType}`; `url` is `/_blob/<id>`, or the page's token folder's
+  `_api/blob/<id>` for a browser signed in to `magpie web` from another
+  computer ([In magpie web](#in-magpie-web-signed-in)). `list()` and
+  `delete(id or url)`
   are `POST /a/<ref>/_api/assets` with `op`; `delete` answers
   `{deleted}`, false when there is none by that id.
 - The types are the contract's 18 (`AssetTypes`), spelled exactly, no
@@ -978,24 +983,56 @@ magpie itself listens on loopback (#7665,
   addresses. `magpie artifacts` lists them at `ArtifactsAt` itself
   (above).
 - **Sign-in.** Off the network, `onePort` leaves `/a/` to the page, behind
-  `webGuard` (the page's cookie, or a LazyCat box's sign-in). Signed in, a
-  navigation is sent on (302, `no-store`, `no-referrer`) to
-  `/_magpie/a/<token>/<ref>/<file>` (`webArtifactLinks`); any other
-  request mode (a script of a page on the same site, with the Lax cookie)
-  gets 403 and no token.
+  `webGuard` (the page's cookie, or a LazyCat box's sign-in). On the
+  network it leaves `/a/` to the gateway's shared copy, except a tab
+  (a GET or HEAD navigation, `webArtifactTab`) from a browser signed in
+  to the page (`webSignedIn`: the page's cookie, or a LazyCat box's
+  sign-in), which it hands to the page as well (Norcleeh on Discord:
+  magpie in Docker, reached at its LAN address, its key entered once and
+  remembered by the cookie). Signed in, a navigation is sent on (302,
+  `no-store`, `no-referrer`) to `/_magpie/a/<token>/<ref>/<file>`
+  (`webArtifactLinks`); off the network any other request mode (a script
+  of a page on the same site, with the Lax cookie) gets 403 and no token,
+  and on it the shared copy.
 - **The token.** The page runs in the gateway's sandbox, an opaque origin
   whose own requests carry no cookie, so the token in its folder's path
   lets its files in (`webArtifactPages`, ahead of `webGuard`, as a plugin
   page's token is). It is an HMAC of the artifact's id under this run's
-  `pageSecret`: that artifact, every version, GET and HEAD only. A wrong
-  one gets 404; a navigation with one (a tab from before a restart) goes
-  back to `/a/<ref>/`, through the sign-in.
-- **What is served.** `gateway.ServeArtifactElsewhere`: the files,
-  `artifactPageCSP`, `nosniff` and `no-referrer` of `artifactPage`, the
-  page alone (no viewer shell), and the shared copy's runtime
-  (`SharedRuntime`, every capability null). No `_api/` is served there,
-  so a page that keeps data or assets shows without them, and
-  `publish_artifact` says so when the version declares one.
+  `pageSecret`: that artifact, every version. A wrong one gets 404; a
+  navigation with one (a tab from before a restart) goes back to
+  `/a/<ref>/`, through the sign-in.
+- **What is served.** With the gateway in the page's process (`served`:
+  `magpie serve`, the Docker image), `gateway.ServeArtifactSignedIn`:
+  what this computer's browser gets. The viewer shell in a tab (no app
+  to install), the page in its frame with its runtime and token, and
+  each `_api/` call through the gateway's own handlers
+  (`artifactAPIRoutes`), the request marked as a signed-in viewer's by a
+  context value that only this call sets (`artifactViewerOK`; no header
+  decides it, and the gateway's own port never carries it, so a call
+  there from another computer or at a rebound Host is refused as
+  before). Each call still needs the page's or the shell's token, and an
+  Origin of the page's own (the shell's), none, or `null` for the calls
+  and reads `corsGuard` lets a page's sandbox make; any other page,
+  `*.localhost` too, gets `not_granted`. A page's files are GET and HEAD
+  only.
+- **Assets there.** Chrome sends a sandboxed frame's requests without
+  the cookie, so `/_blob/<id>` is refused to the frame there (Safari sends
+  it). The token folder serves the artifact's own assets at
+  `<ref>/_api/blob/<id>` (`artifact.AssetFile`: another artifact's is not
+  found), upload and list give that url, and the runtime sends an
+  element's `src`, `href`, `poster` or `data` and a `fetch` at
+  `/_blob/<id>` there (`RuntimeConfig.Blobs`). A CSS `url(/_blob/…)` is
+  not rewritten, so in Chrome it shows nothing there. `/_blob/<id>` at
+  the page's port answers a signed-in tab (`ServeArtifactBlobSignedIn`).
+- **Not there.** Dictation needs a secure context, which plain http at
+  a LAN address isn't; the app to install is this computer's alone. With
+  the address alone (no sign-in), on the network, the shared copy, and
+  `publish_artifact` says so when the version declares a capability.
+- **Another magpie's gateway.** When the page serves a gateway it doesn't
+  run, `gateway.ServeArtifactElsewhere`: the files, `artifactPageCSP`,
+  `nosniff` and `no-referrer` of `artifactPage`, the page alone (no viewer
+  shell), and the shared copy's runtime (`SharedRuntime`, every
+  capability null), GET and HEAD only.
 
 ## Sharing
 
