@@ -1064,8 +1064,7 @@ func hasTelemetryURL(l string) bool {
 			if placeURL.MatchString(seg[m[0]:m[1]]) {
 				continue
 			}
-			lo := max(0, m[0]-pairWindow)
-			hi := min(len(seg), m[1]+pairWindow)
+			lo, hi := ownDecl(seg, max(0, m[0]-pairWindow), min(len(seg), m[1]+pairWindow), m[0], m[1])
 			if collectorURL(sliceUTF8(seg, lo, hi)) {
 				return true
 			}
@@ -1109,7 +1108,7 @@ func matchDumpsEnv(l string) (string, bool) {
 		if !whole.MatchString(l) {
 			continue
 		}
-		if m, ok := matchNear(l, whole, printLine, false); ok {
+		if m, ok := printsEnv(l, whole); ok {
 			return m, true
 		}
 		if m, ok := matchNear(l, whole, netCall, false); ok {
@@ -1196,6 +1195,25 @@ func scriptReadsSecret(l string) (string, bool) {
 // telemetry beside a link ("TELEMETRY_URL = …"), or in the link's host
 // or its last two steps (…/v1/events, posthog.com). An app's dashboard
 // page with "analytics" in the middle of its path is no collector.
+// declEdge is where a minified declaration list starts its next name:
+// `Od=je({},["video","track"]),X="http://www.w3.org/…"` is two
+// statements on one line.
+var declEdge = lazyre.New(`,\s*[A-Za-z_$][\w$]*\s*=[^=>]`)
+
+// ownDecl narrows seg[lo:hi] to the declaration that holds seg[at:end].
+func ownDecl(seg string, lo, hi, at, end int) (int, int) {
+	base := lo
+	for _, e := range declEdge.Regexp().FindAllStringIndex(seg[base:hi], -1) {
+		switch c := base + e[0]; {
+		case c < at:
+			lo = c + 1
+		case c >= end:
+			return lo, c
+		}
+	}
+	return lo, hi
+}
+
 func collectorURL(l string) bool {
 	if !literalURL(l) {
 		return false
@@ -1331,6 +1349,55 @@ var (
 func dumpsEnv(l string) bool {
 	_, ok := matchDumpsEnv(l)
 	return ok
+}
+
+// printsEnv is a print whose arguments hold the whole environment. On a
+// minified line a print and the environment near it are often two
+// calls: dotenv's `console.log(`failed to load ${V}`)` and, after it,
+// `populate(process.env,T)`.
+func printsEnv(l string, whole *lazyre.RE) (string, bool) {
+	if len(l) <= longScriptLine {
+		return matchNear(l, whole, printLine, false)
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if !whole.MatchString(seg) || !printLine.MatchString(seg) {
+			continue
+		}
+		for _, p := range printLine.Regexp().FindAllStringIndex(seg, -1) {
+			hi := min(len(seg), p[1]+pairWindow)
+			for _, e := range whole.Regexp().FindAllStringIndex(seg[p[1]:hi], -1) {
+				if inArgs(seg, p[1], p[1]+e[1]-1) {
+					return sliceUTF8(seg, p[0], hi), true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// inArgs is whether s[at] is still inside the call whose name ends at
+// from: its parentheses haven't closed yet. A name with no parenthesis
+// after it (a shell's echo) takes the rest of its statement.
+func inArgs(s string, from, at int) bool {
+	i := from
+	for i < at && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	if i >= at || s[i] != '(' {
+		return true
+	}
+	depth := 0
+	for ; i < at; i++ {
+		switch s[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth--; depth == 0 {
+				return false
+			}
+		}
+	}
+	return depth > 0
 }
 
 // envSubst is a shell's whole environment as a value: `curl -d "$(env)"`.
