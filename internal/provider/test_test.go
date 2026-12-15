@@ -371,7 +371,7 @@ func TestTestModelsKeepsAModelOnItsAPI(t *testing.T) {
 // alone the gateway sends Claude Code's (#3766).
 func TestTestModelsAsAClientMovesAsTheGatewayDoes(t *testing.T) {
 	oneHome(t)
-	SawClient(ClientClaudeCode, http.Header{"User-Agent": {"claude-cli/2.1.0 (external, cli)"}, "X-App": {"cli"}})
+	SawClient(ClientClaudeCode, http.Header{"User-Agent": {"claude-cli/2.1.0 (external, cli)"}, "X-App": {"cli"}}, nil)
 	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {

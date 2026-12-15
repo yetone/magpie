@@ -495,7 +495,7 @@ func TestCodexClientSetting(t *testing.T) {
 		t.Fatalf("an account call: %v", acct)
 	}
 	asked := http.Header{}
-	clientHeaders(ClientCodex, asked)
+	clientHeaders(context.Background(), ClientCodex, asked)
 	if asked.Get("originator") != "Codex Desktop" || !strings.HasPrefix(asked.Get("User-Agent"), "Codex Desktop/") {
 		t.Fatalf("a test asked as Codex: %v", asked)
 	}

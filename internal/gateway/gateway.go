@@ -3290,7 +3290,7 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 			}
 			// Claude Code's own, from another magpie too
 			seen.Set("User-Agent", agentUA(r.Context(), r.Header))
-			provider.SawClient(provider.ClientClaudeCode, seen)
+			provider.SawClient(provider.ClientClaudeCode, seen, nil)
 		}
 		// Codex with magpie as its provider asks for a thread's title
 		// here (#743)
@@ -8677,8 +8677,17 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 			req.Header.Set("User-Agent", ua)
 			seen.Set("User-Agent", ua)
 		}
-		if codexNamed(in) {
-			provider.SawClient(provider.ClientCodex, seen)
+		if codexNamed(in) && in.Get("X-Openai-Subagent") == "" {
+			// a turn of the conversation, not a call Codex makes for
+			// itself (callKind), and the client_metadata of its body,
+			// which a relay that serves Codex alone can ask for too
+			var meta []byte
+			if to == provider.Responses {
+				if v, found, ok := topMember(body, "client_metadata"); found && ok {
+					meta = v
+				}
+			}
+			provider.SawClient(provider.ClientCodex, seen, meta)
 		}
 	}
 	if p.IsRemoteMagpie() && codexTurnHeaders(in) {
