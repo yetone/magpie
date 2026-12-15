@@ -20,7 +20,10 @@ import (
 // follows in the same response, as one refused with nothing sent does
 // (#248). Before, the agent had the reasoning, then the refusal, and the
 // next candidate was never asked: GLM's thinking shown as it came, then
-// its filter's stop, and the turn ended with nothing (yhwangl on X).
+// its filter's stop, and the turn ended with nothing (yhwangl on X). A
+// reply that ends with only its reasoning said, where an empty reply goes
+// to a routing group's next member, is handed over the same way
+// (emptyEnded, #7446).
 //
 // What went through is read event by event to know where the next
 // stream's events go: an Anthropic stream's content blocks, a Responses
@@ -106,6 +109,19 @@ func (h *holdWriter) passOver(b []byte) {
 			}
 			o.pending = nil
 			h.handOver(status, msg, false)
+			return
+		case eventEmptyEnd:
+			// the reply's end with only reasoning before it, where an
+			// empty reply goes to the group's next member (emptyFails,
+			// #7446): longcat-2.5's reasoning that a call was next, then
+			// "stop" with none. Its usage and terminator go to nobody,
+			// and the next member's answer follows the reasoning.
+			if !h.emptyFails {
+				o.spoke = true
+				break
+			}
+			o.pending = nil
+			h.handOver(http.StatusBadGateway, emptyEnded, false)
 			return
 		case eventThinking, eventLead, eventBuffering:
 			o.track(ev)

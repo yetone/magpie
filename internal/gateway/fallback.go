@@ -3618,8 +3618,9 @@ type holdWriter struct {
 	tierStamp func(http.Header)
 
 	// emptyFails: a routing group's member stands behind the try, and a
-	// reply of it that ends having said nothing at all fails it, for that
-	// member to answer instead (emptyEnded, #6712); spoke says the held
+	// reply of it that ends having said nothing — reasoning at most, no
+	// text and no call — fails it, for that member to answer instead
+	// (emptyEnded, #6712, #7446); spoke says the held
 	// reply has said something, read whole (wantWhole) past its first
 	// content
 	emptyFails, spoke bool
@@ -4181,9 +4182,10 @@ func (h *holdWriter) scan() {
 			h.failure, h.failMsg, h.refused = status, msg, true
 			return
 		case eventEmptyEnd:
-			if h.emptyFails && !h.spoke && !h.thinking {
-				// nothing said, not even reasoning, and the reply over:
-				// its usage and terminator may follow, which nobody gets
+			if h.emptyFails && !h.spoke {
+				// nothing said, reasoning at most (#7446), and the reply
+				// over: its usage and terminator may follow, which nobody
+				// gets
 				h.failure, h.failMsg = http.StatusBadGateway, emptyEnded
 				if h.stop != nil {
 					h.stop()
@@ -4609,8 +4611,8 @@ func (h *holdWriter) settle() {
 		return
 	}
 	if empty && h.emptyFails && h.status < 400 {
-		// a reply given whole that said nothing at all (emptyEnded), read
-		// in the same parse as for a refusal
+		// a reply given whole that said nothing, reasoning at most
+		// (emptyEnded), read in the same parse as for a refusal
 		h.failure, h.failMsg = http.StatusBadGateway, emptyEnded
 		return
 	}
@@ -5032,8 +5034,9 @@ const (
 	eventThinking     // reasoning, before anything is said: a refusal may yet end it
 	// eventEmptyEnd is a reply's end as it ends a whole turn — a stop,
 	// not a cut at its length nor a filter's — in an event that says
-	// nothing itself. The hold reads one only before anything was said
-	// (scan): such a reply answered nothing at all (#6712, emptyEnded)
+	// nothing itself, reasoning at most. The hold reads one only before
+	// anything was said (scan): such a reply answered nothing (#6712,
+	// #7446, emptyEnded)
 	eventEmptyEnd
 	// eventBlank is text that says nothing: a lone space or newline, as a
 	// relay's reply can begin with before it fails in its stream
@@ -5044,16 +5047,19 @@ const (
 	eventBlank
 )
 
-// emptyEnded is what a try whose reply ended with nothing in it at all —
-// no text, no reasoning, no call — fails with while a routing group's
+// emptyEnded is what a try whose reply ended with nothing in it — no
+// text and no call, reasoning at most — fails with while a routing group's
 // next member stands behind it (holdWriter.emptyFails, #6712): the
 // empty reply's error, which the group answers with its next member and
 // rests nobody for (#1221). aistudio2api, behind the magpie-gemini-web
 // plugin, ended a 200 stream with only its role chunk and finish_reason
 // "stop" when Google's every regeneration came back malformed, and the
 // try stood as answered, the agent's turn ending with no reply and the
-// group's agy-cli and google never asked. The last member's goes as it
-// came: a reply meant to be empty ends there, asked of each member once.
+// group's agy-cli and google never asked. Reasoning is not an answer
+// either (#7446): catpaw's longcat-2.5 ended turn after turn with
+// reasoning that said a tool call was next, then "stop" with no call, and
+// the agent stalled on it. The last member's goes as it came: a reply
+// meant to be empty ends there, asked of each member once.
 const emptyEnded = emptyReply + ": it ended with nothing in it"
 
 // endsEmptyChat, endsEmptyAnthropic and endsEmptyGemini tell whether a
@@ -5467,7 +5473,8 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 			if r, ok := filterReasons[c.FinishReason]; ok {
 				return refusal(r)
 			}
-			if !thinks && endsEmptyGemini(c.FinishReason) {
+			if endsEmptyGemini(c.FinishReason) {
+				// thought text with it is no answer (#7446)
 				return eventEmptyEnd, 0, ""
 			}
 			if c.FinishReason != "" {
@@ -5537,7 +5544,8 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 					// stood as a success
 					return eventError, streamStatus(finishFailed), finishFailed
 				}
-				if !thinks && endsEmptyChat(*c.FinishReason) {
+				if endsEmptyChat(*c.FinishReason) {
+					// reasoning with it is no answer (#7446)
 					return eventEmptyEnd, 0, ""
 				}
 				return eventContent, 0, ""
@@ -5920,8 +5928,8 @@ func refusedReply(b []byte) (string, bool) {
 
 // readWhole reads a whole reply, not streamed, once: whether it is a
 // refusal with nothing said (refusedReply), and whether it is a turn
-// ended with nothing in it at all — no text, no reasoning, no call — as
-// a stream's eventEmptyEnd is (#6712).
+// ended with nothing in it — no text and no call, reasoning at most — as
+// a stream's eventEmptyEnd is (#6712, #7446).
 func readWhole(b []byte) (msg string, refused, empty bool) {
 	var v struct {
 		// Anthropic's
@@ -5962,6 +5970,11 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 	none := func(ps []streamPart) bool {
 		return !slices.ContainsFunc(ps, streamPart.said)
 	}
+	// answersNone: nothing said but reasoning, which answers nothing
+	// (#7446); a refusal's "nothing said" above still counts it
+	answersNone := func(ps []streamPart) bool {
+		return !slices.ContainsFunc(ps, func(p streamPart) bool { return p.said() && !p.thought() })
+	}
 	if r, ok := filterReasons[v.StopReason]; ok && r == "refusal" && none(v.Content) {
 		return refusedDetail(r, v.StopDetails), true, false
 	}
@@ -5985,21 +5998,21 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 	}
 	switch {
 	case endsEmptyAnthropic(v.StopReason):
-		empty = none(v.Content)
+		empty = answersNone(v.Content)
 	case len(v.Choices) > 0:
 		empty = true
 		for _, c := range v.Choices {
 			m := c.Message
-			if !endsEmptyChat(c.FinishReason) || m.Content != nil && m.Content != "" || len(m.ToolCalls) > 0 || m.ReasoningContent != "" || m.Reasoning != "" || m.ReasoningText != "" {
+			if !endsEmptyChat(c.FinishReason) || m.Content != nil && m.Content != "" || len(m.ToolCalls) > 0 {
 				empty = false
 			}
 		}
 	case v.Status == "completed" && v.Output != nil:
-		empty = none(v.Output)
+		empty = answersNone(v.Output)
 	case len(v.Candidates) > 0:
 		empty = true
 		for _, c := range v.Candidates {
-			if !endsEmptyGemini(c.FinishReason) || slices.ContainsFunc(c.Content.Parts, geminiPartSays) {
+			if !endsEmptyGemini(c.FinishReason) || slices.ContainsFunc(c.Content.Parts, geminiPartAnswers) {
 				empty = false
 			}
 		}
@@ -6007,13 +6020,15 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 	return "", false, empty
 }
 
-// geminiPartSays tells whether a Gemini part has anything in it: text,
-// reasoning, or anything that isn't text (a call, an image).
-func geminiPartSays(p json.RawMessage) bool {
+// geminiPartAnswers tells whether a Gemini part answers anything: text
+// that isn't thought, or anything that isn't text (a call, an image).
+// Thought text answers nothing (#7446).
+func geminiPartAnswers(p json.RawMessage) bool {
 	var part struct {
-		Text string `json:"text"`
+		Text    string `json:"text"`
+		Thought bool   `json:"thought"`
 	}
-	return json.Unmarshal(p, &part) != nil || part.Text != "" || !bodyHas(p, `"text"`)
+	return json.Unmarshal(p, &part) != nil || part.Text != "" && !part.Thought || !bodyHas(p, `"text"`)
 }
 
 // errorReply says whether a reply that came whole under a success status
