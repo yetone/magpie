@@ -5004,12 +5004,33 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			handed.release()
 			handed.release = nil
 		}
+		busyHere, busyAt := false, -1
+		if c.p.SessionLimit() > 0 {
+			if convo == "" {
+				convo = capSession(who.agent, r.Header, body)
+			}
+			busyHere, busyAt = s.convoBusy(cands, i, convo)
+		}
 		if handed.release != nil {
 			// it holds a slot of this one already: no giving way
 		} else if staysWithin(aff, c) {
 			// a kept turn's tool result waits for its own lane, below,
 			// not given way: another account would replay the
 			// conversation (#9058)
+		} else if busyHere {
+			// its conversation has a request out here, under its
+			// provider's Sessions at once: it waits for this one's lane,
+			// below, not given way to a free account, which it would
+			// then hold too, a new conversation turned away for it
+			// (WhiCCX on X: one conversation an account)
+		} else if busyAt > i {
+			// its conversation has a request out on that key or account
+			// of the provider, under its Sessions at once: it goes there
+			// first, this one keeps its place after it (WhiCCX on X)
+			m := cands[busyAt]
+			cands = slices.Insert(slices.Delete(slices.Clone(cands), busyAt, busyAt+1), i, m)
+			i--
+			continue
 		} else if j := s.laneMate(cands, i, isGroup, gaveWay); j > i {
 			// its key or account is full, and another of its provider's,
 			// or of its group, has a slot free: that one is asked first,
@@ -5916,7 +5937,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// it is a kept turn's tool result, which waits for its
 				// own (staysWithin, #9058)
 				var move func() (bool, time.Time)
-				if !staysWithin(aff, c) {
+				if !staysWithin(aff, c) && !busyHere {
 					move = func() (bool, time.Time) {
 						m, rel, next, ok := s.waitMate(cands, i, isGroup, gaveWay, all)
 						if !ok {
