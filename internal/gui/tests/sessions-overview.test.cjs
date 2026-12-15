@@ -324,7 +324,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#sessList .empty-state").waitFor();
         assert.equal(await page.locator("#sessList .empty-state").innerText(), lang === "en" ? "No session matches." : "没有匹配的会话。");
         assert(await q.isVisible());
-        await q.press("Escape");
+        assert(await q.evaluate((input) => input === document.activeElement), "search keeps focus after filtering");
+        await page.keyboard.press("Escape");
+        assert.equal(await q.inputValue(), "");
         await page.waitForFunction(() => document.querySelectorAll("#sessList .row.sess").length === 3);
       });
 
