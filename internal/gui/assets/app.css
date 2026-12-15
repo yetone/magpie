@@ -6058,10 +6058,11 @@ body.panel .modal { padding: 16px 12px; }
 .panel-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; }
 .pu-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
 .pu-bar .grow { flex: 1; }
+.pu-tools { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pu-tools .sess-pick { flex: 0 1 auto; } /* narrower, not out of the panel */
 .pu-bar .segs .opt { height: 22px; padding: 0 9px; font-size: 11.5px; }
 .pu-bar .sess-pick { min-width: 0; max-width: 150px; }
 .pu-bar .text { flex: none; font-size: 12px; }
-.pu-bar .pu-again { width: 22px; height: 22px; flex: none; }
 .pu-tot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); }
 .pu-tot .blk { min-width: 0; padding: 8px 10px 8px; }
 .pu-tot .blk + .blk { border-left: 1px solid var(--line-2); }
