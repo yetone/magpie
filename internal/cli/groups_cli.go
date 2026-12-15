@@ -1168,7 +1168,10 @@ func catalogByID() map[string]provider.Entry {
 // servedEntry is the served model a member names: one saved in another
 // case than its provider lists the model by is that model, as the gateway
 // takes it (provider's listedSpelling; @CHENGJIAHEGOXIS on X:
-// deepseek-agents/DeepSeek-V4-Pro read "not served").
+// deepseek-agents/DeepSeek-V4-Pro read "not served"). A member its
+// provider serves without listing (codex/codex-auto-review, or a model
+// typed for a provider with no picks and no fetched list) falls back to
+// provider.ResolveRoute, as the gateway and Routing page do (#10276).
 func servedEntry(names map[string]provider.Entry, model string) (provider.Entry, bool) {
 	if e, ok := names[model]; ok {
 		return e, true
@@ -1180,8 +1183,14 @@ func servedEntry(names map[string]provider.Entry, model string) (provider.Entry,
 			found = id
 		}
 	}
-	e, ok := names[found]
-	return e, ok && found != ""
+	if found != "" {
+		e, ok := names[found]
+		return e, ok
+	}
+	if p, m, ok := provider.ResolveRoute(model); ok {
+		return provider.Entry{ID: p.ID + "/" + m, Provider: &p, Model: m, Name: m}, true
+	}
+	return provider.Entry{}, false
 }
 
 // groups: `magpie groups`
