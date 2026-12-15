@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -138,9 +139,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Update N says the gone ones apart from failures
         await press(page, updN.first());
-        await page.waitForFunction((s) => document.querySelector("#status")?.textContent.trim() === s, w.updated).catch(() => {});
+        await expectStatus(page, w.updated, { trim: true, posts });
         assert.deepEqual(posts[0], { what: "update-some", body: { names: ["minimal"] } });
-        assert.equal((await page.locator("#status").textContent()).trim(), w.updated);
 
         const before = await scrolls(page);
         await press(page, clean);

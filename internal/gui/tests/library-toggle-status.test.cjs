@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -78,8 +79,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const chip = (id) => page.locator(`#view-library .lib-row .lib-ag[data-agent="${id}"]`);
           await chip("dsh").waitFor();
           const said = async (want) => {
-            await page.waitForFunction((want) => document.querySelector("#status").textContent === want, want).catch(() => {});
-            assert.equal(await page.locator("#status").textContent(), want);
+            await expectStatus(page, want);
           };
           await chip("dsh").click();
           await said(w.on);

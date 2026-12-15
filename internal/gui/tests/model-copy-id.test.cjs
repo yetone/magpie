@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const atPointer = async (page, target, menu) => {
   const b = await target.boundingBox(), vw = page.viewportSize().width;
   const px = b.x + b.width / 2, py = b.y + b.height / 2;
@@ -137,8 +138,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the id, not the name it is shown by
       assert.equal(await copyOf("GLM 5.3 Flash"), "zai/glm-5.3-flash");
       // (the fake server has the id before the page has its answer: wait for the footer)
-      await page.waitForFunction((s) => document.querySelector("#status").textContent === s, w.said("zai/glm-5.3-flash")).catch(() => {});
-      assert.equal(await page.locator("#status").textContent(), w.said("zai/glm-5.3-flash"));
+      await expectStatus(page, w.said("zai/glm-5.3-flash"));
       assert.equal(await copyOf("cline-free/mimo-v2.6-flash"), "cline-free/mimo-v2.6-flash");
       assert.equal(await copyOf("gpt-5.1"), "gpt-5.1");
       // one picked by hand, which the vendor's list doesn't have
@@ -146,8 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the full id, as the gateway takes it: the provider's id, then the
       // model's own, a slash in it or not; said in the footer
       assert.equal(await copyOf("GLM 5.3 Flash", w.full), "relay/zai/glm-5.3-flash");
-      await page.waitForFunction((s) => document.querySelector("#status").textContent === s, w.fullSaid("relay/zai/glm-5.3-flash")).catch(() => {});
-      assert.equal(await page.locator("#status").textContent(), w.fullSaid("relay/zai/glm-5.3-flash"));
+      await expectStatus(page, w.fullSaid("relay/zai/glm-5.3-flash"));
       assert.equal(await copyOf("gpt-5.1", w.full), "relay/gpt-5.1");
       assert.equal(await copyOf("by-hand/model-x", w.full), "relay/by-hand/model-x");
       assert.equal(tests.length, 0, "copying tests nothing");

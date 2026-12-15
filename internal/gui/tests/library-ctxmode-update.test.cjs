@@ -12,8 +12,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus, recordNavigationErrors } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
-const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/Users/kwen";
@@ -122,16 +122,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row("Codex").getByRole("switch").isDisabled(), true);
         assert.equal(await row("Codex").locator(".lib-new").count(), 0);
         release();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.codex).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.codex);
+        await expectStatus(page, w.codex);
         // at the latest now: neither
         assert.equal(await up("Codex").count(), 0);
         assert.equal(await row("Codex").locator(".lib-new").count(), 0);
         assert.equal(await row("Codex").getByRole("switch").isDisabled(), false);
 
         await up("OpenCode").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.oc).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.oc);
+        await expectStatus(page, w.oc);
         assert.deepEqual(calls, [{ agent: "codex" }, { agent: "opencode" }]);
         await ctx.close();
       });

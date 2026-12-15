@@ -17,6 +17,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
 
@@ -241,10 +242,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Codex switched on while its distro is stopped: sent, Pi kept on,
         // and the status says when it is written
         await sw("Codex").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, asleep).catch(() => {});
+        await expectStatus(page, asleep, { posts });
         assert.deepEqual(posts.map((p) => p.what), ["instructions/save"]);
         assert.deepEqual(posts[0].body, { agents: ["claude", CX, PI] });
-        assert.equal(await page.locator("#status").textContent(), asleep);
         assert.equal(await sw("Codex").getAttribute("aria-checked"), "true");
         // Claude Code switched off: both of the stopped distro's stay on
         await sw("Claude Code").click();

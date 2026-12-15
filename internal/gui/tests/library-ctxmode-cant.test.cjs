@@ -12,6 +12,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
@@ -112,11 +113,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Claude Code with no claude command: on says the download first
         await row("Claude Code").getByRole("switch").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.get).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.get);
+        await expectStatus(page, w.get);
         answer();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.on).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.on);
+        await expectStatus(page, w.on);
         assert.equal(await row("Claude Code").getByRole("switch").getAttribute("aria-checked"), "true");
         assert.deepEqual(calls, [{ agent: "claude", on: true }]);
         // what it kept out is this computer's Claude Code's: WSL's row,

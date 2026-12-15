@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -35,6 +36,7 @@ function serve(lang, posts, retry) {
     if (url.pathname === "/api/providers") return json(providers());
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/update/using") return json({});
     if (route.request().method() === "POST") {
       posts.push({ path: url.pathname, body: route.request().postDataJSON() });
       if (url.pathname === "/api/provider/keychain-retry") read = true;
@@ -84,8 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await line.waitFor({ state: "detached" });
       assert.deepEqual(posts, [{ path: "/api/provider/keychain-retry", body: {} }]);
       // said after the state is read again, which comes after the line goes
-      await page.waitForFunction((done) => document.querySelector("#status")?.textContent === done, w.done).catch(() => {});
-      assert.equal(await page.locator("#status").textContent(), w.done);
+      await expectStatus(page, w.done, { posts });
       assert.deepEqual(errors, []);
     });
 

@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { expectStatus } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const { I18N } = require("./strings.cjs").strings();
@@ -96,8 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await until(() => copies.length > n);
           await menu.waitFor({ state: "detached" });
           assert.equal(copies.at(-1), id, "the bare id");
-          await page.waitForFunction((s) => document.querySelector("#status").textContent === s, say(lang, "Model ID {model} copied").replace("{model}", id)).catch(() => {});
-          assert.equal(await page.locator("#status").textContent(), say(lang, "Model ID {model} copied").replace("{model}", id));
+          await expectStatus(page, say(lang, "Model ID {model} copied").replace("{model}", id));
         }
         assert.equal(await ticked(), on, "copying ticks nothing");
         assert.equal(tests.length, 0, "copying tests nothing");

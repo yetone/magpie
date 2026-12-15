@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
@@ -118,8 +119,7 @@ async function open(browser, lang, width, w) {
 }
 
 async function said(page, want) {
-  await page.waitForFunction((w) => document.querySelector("#status")?.textContent === w, want).catch(() => {});
-  assert.equal(await page.locator("#status").textContent(), want);
+  await expectStatus(page, want);
 }
 
 // waits out a redraw: the list read draws the group again

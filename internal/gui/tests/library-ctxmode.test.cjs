@@ -16,6 +16,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
@@ -192,15 +193,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await card.locator(".lib-ctx-node").count(), 0);
           assert.equal(await card.getByRole("button", { name: w.again, exact: true }).count(), 0);
           await sw("Claude Code").click();
-          await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.on).catch(() => {});
-          assert.equal(await page.locator("#status").textContent(), w.on);
+          await expectStatus(page, w.on);
           assert.equal(await sw("Claude Code").getAttribute("aria-checked"), "true");
           // on now: what it kept out for Claude Code, or that it hasn't yet
           assert.deepEqual(await use("Claude Code"), [rec === "used" ? k.claude : k.unused]);
         }
         await sw("Codex").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.off).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.off);
+        await expectStatus(page, w.off);
         assert.deepEqual(calls, node === "22.22.0" ? [{ agent: "codex", on: false }] : [{ agent: "claude", on: true }, { agent: "codex", on: false }]);
         // nothing runs off the side at a phone's width
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

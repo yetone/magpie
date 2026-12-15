@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -105,8 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // again, and it works: the error goes, the new version is shown
         state.fail = false;
         await v.locator(".lib-cardhead button").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.done).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.done);
+        await expectStatus(page, w.done);
         assert.equal(await err.count(), 0);
         assert.equal(await v.locator(".lib-cardhead .note").first().textContent(), "v0.51.0");
         await ctx.close();

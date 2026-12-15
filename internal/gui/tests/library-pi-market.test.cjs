@@ -10,8 +10,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus, openLibTab } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
-const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "C:\\Users\\nine";
@@ -157,8 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const sub = cardOf("pi-subagents");
         assert.equal(await sub.locator(".mk-add").textContent(), w.install);
         await sub.locator(".mk-add").click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.pending).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.pending);
+        await expectStatus(page, w.pending);
         assert.equal(await page.locator(".proto-menu").count(), 0);
         assert.equal(await cardOf("pi-subagents").locator(".mk-have").textContent(), w.installed);
         const ubuntu = v.locator(".lib-list.lib-pi").nth(1);
@@ -171,8 +170,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert((await menu.textContent()).includes(w.into), await menu.textContent());
         assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Pi", "Pi · WSL Ubuntu"]);
         await menu.locator(".pm-item").first().click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.done).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.done);
+        await expectStatus(page, w.done);
         const here = v.locator(".lib-list.lib-pi").nth(0);
         await here.locator('.lib-pi-row[data-id="npm:pi-web-access"]').waitFor();
 
@@ -182,8 +180,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ed.waitFor();
         assert.equal(await ed.locator(".ehead b").textContent(), w.ask);
         await ed.getByRole("button", { name: w.remove, exact: true }).click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.removed).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.removed);
+        await expectStatus(page, w.removed);
         await here.locator('.lib-pi-row[data-id="npm:pi-subagents"]').waitFor({ state: "detached" });
         await ed.waitFor({ state: "detached" }); // the dialog closes
         // Pi lacks it again

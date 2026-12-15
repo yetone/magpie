@@ -15,6 +15,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ACC_ASSETS || path.resolve(__dirname, "../assets"));
@@ -142,8 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await chip("max@example.com").textContent()).trim(), await say(page, lang, "Weight {n} · {share}%", { n: 3, share: 60 }), at);
       // said once state is read again, after the chips are drawn: wait for it
       const note = await say(page, lang, "{key} weighs {n}", { key: "pro@example.com", n: 2 });
-      await page.waitForFunction((n) => document.querySelector("#status")?.textContent.trim() == n, note).catch(() => {});
-      assert.equal((await page.locator("#status").textContent()).trim(), note, at);
+      await expectStatus(page, note, { trim: true, posts });
 
       // back to Smart hides them
       await page.locator(".editor").getByRole("button", { name: await say(page, lang, "Quota first"), exact: true }).first().click();

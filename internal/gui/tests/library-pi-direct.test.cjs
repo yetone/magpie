@@ -11,8 +11,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
+const { expectStatus, openLibTab } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
-const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "C:\\Users\\nine";
@@ -168,8 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert((await menu.textContent()).includes(w.into), await menu.textContent());
         assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Pi", "Pi · WSL Ubuntu"]);
         await menu.locator(".pm-item").first().click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.done).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.done);
+        await expectStatus(page, w.done);
         await v.locator(".lib-list.lib-pi").nth(0).locator('.lib-pi-row[data-id="npm:pi-rename"]').waitFor();
         // Pi has it now: Install goes to Ubuntu alone, no menu
         assert.equal(await named.locator(".mk-add").textContent(), w.install);
@@ -183,8 +182,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await repo.locator(".mk-add").click();
         await menu.locator(".pm-item").first().waitFor();
         await menu.locator(".pm-item").nth(1).click();
-        await page.waitForFunction((want) => document.querySelector("#status").textContent === want, w.pending).catch(() => {});
-        assert.equal(await page.locator("#status").textContent(), w.pending);
+        await expectStatus(page, w.pending);
         await v.locator(".lib-list.lib-pi").nth(1).locator('.lib-pi-row[data-id="https://github.com/ShaneLevs/pi-rename"]').waitFor();
         // Ubuntu has it by its address; Pi, which has it from npm, still lacks it
         assert.match(await repo.getAttribute("class"), /\bhave\b/);
