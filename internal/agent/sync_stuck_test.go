@@ -128,7 +128,7 @@ func TestSyncCatalogGoesOnPastAPanic(t *testing.T) {
 	if err := provider.Save(provider.Provider{ID: "v", Name: "V", Chat: "http://127.0.0.1:1/v1", Key: "k", Models: []string{"a", "b"}}); err != nil {
 		t.Fatal(err)
 	}
-	if want := id("v/b"); !slices.Contains(names(), want) {
+	if want := id("v/b"); !listed(names, want) {
 		t.Fatalf("v/b added after a sync panicked, Desktop's list: %v", names())
 	}
 }
