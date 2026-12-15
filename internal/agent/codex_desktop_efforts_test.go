@@ -50,8 +50,11 @@ func TestCodexDesktopEfforts(t *testing.T) {
 		}
 		cfg := read()
 		// medium: codexHome's fake/m1, a model nothing knows, is offered
-		// low, medium and high (provider.CodexEfforts)
-		if !strings.Contains(cfg, "# the ones I use\nenabled-reasoning-efforts = [\"high\", \"low\", \"medium\", \"max\"] # mine\nother = 1\n") {
+		// low, medium and high (provider.CodexEfforts); ultra: the Ultra
+		// magpie's entry gives GLM, another vendor's model
+		// (codexcat.Levels), which the app offered only in its own
+		// default list
+		if !strings.Contains(cfg, "# the ones I use\nenabled-reasoning-efforts = [\"high\", \"low\", \"medium\", \"max\", \"ultra\"] # mine\nother = 1\n") {
 			t.Fatalf("config:\n%s", cfg)
 		}
 		// again: nothing missing, nothing written

@@ -2986,7 +2986,10 @@ func codexEnableEfforts(path string, ms []catalog.Model) error {
 			continue
 		}
 		for _, m := range ms {
-			if slices.Contains(m.Efforts, e) {
+			// the levels magpie's entry for it lists, the Ultra it gives
+			// another vendor's model included (codexcat.Levels): the app
+			// offers none of them without it
+			if slices.Contains(codexcat.Levels(m), e) {
 				out, add = append(out, e), true
 				break
 			}
