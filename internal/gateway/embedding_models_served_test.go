@@ -215,3 +215,109 @@ func TestNoEmbeddingModelSaysHowToGetOne(t *testing.T) {
 		t.Errorf("%d %s", code, raw)
 	}
 }
+
+// #10274: a custom OpenAI-compatible provider configured with only a Responses
+// base URL (baseAPI=responses, no separate Chat URL) advertises its embedding
+// and rerank models and serves /v1/embeddings and /v1/rerank at that base URL.
+// A key explicitly restricted to the Responses protocol stays blocked (#9957).
+func TestResponsesOnlyProviderServesEmbeddings(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var hits []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			io.WriteString(w, `{"object":"list","data":[`+
+				`{"id":"gpt-5.4","object":"model"},`+
+				`{"id":"text-embedding-3-small","object":"model"},`+
+				`{"id":"text-embedding-3-large","object":"model"},`+
+				`{"id":"text-embedding-ada-002","object":"model"},`+
+				`{"id":"bge-reranker-v2-m3","object":"model"}]}`)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer resp-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var b struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		hits = append(hits, r.URL.Path+":"+b.Model)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			io.WriteString(w, `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.25,0.75]}],"model":"`+b.Model+`","usage":{"prompt_tokens":2,"total_tokens":2}}`)
+		case "/v1/rerank":
+			io.WriteString(w, `{"results":[{"index":0,"relevance_score":0.95}],"model":"`+b.Model+`","usage":{"total_tokens":2}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer up.Close()
+
+	saveFetched(t, provider.Provider{
+		ID:        "resp-only",
+		Name:      "RespOnly",
+		Responses: up.URL + "/v1",
+		BaseAPI:   "responses",
+		Key:       "resp-key",
+	})
+	s := New()
+
+	code, _, raw := asKey(t, s.Handler(), "", "GET", "/v1/models?kind=embedding", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET /v1/models?kind=embedding: %d %s", code, raw)
+	}
+	for _, want := range []string{"resp-only/text-embedding-3-small", "resp-only/text-embedding-3-large", "resp-only/text-embedding-ada-002"} {
+		if !strings.Contains(string(raw), `"id":"`+want+`"`) {
+			t.Fatalf("catalog missing %s: %s", want, raw)
+		}
+	}
+	alma := EmbeddingModelsFor("alma")
+	if !slices.ContainsFunc(alma, func(e EmbeddingModel) bool { return e.ID == "resp-only/text-embedding-3-small" }) {
+		t.Fatalf("Alma missing resp-only/text-embedding-3-small: %v", alma)
+	}
+
+	for _, id := range []string{"text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002"} {
+		code, body := postRetrieval(t, s, "/v1/embeddings", `{"model":"resp-only/`+id+`","input":["embedding check"]}`)
+		if code != http.StatusOK || !strings.Contains(body, `"embedding":[0.25,0.75]`) {
+			t.Errorf("POST /v1/embeddings %s: %d %s", id, code, body)
+		}
+	}
+	if code, body := postRetrieval(t, s, "/v1/rerank", `{"model":"resp-only/bge-reranker-v2-m3","query":"q","documents":["a"]}`); code != http.StatusOK {
+		t.Errorf("POST /v1/rerank: %d %s", code, body)
+	}
+	mu.Lock()
+	gotHits := slices.Clone(hits)
+	mu.Unlock()
+	wantHits := []string{
+		"/v1/embeddings:text-embedding-3-small",
+		"/v1/embeddings:text-embedding-3-large",
+		"/v1/embeddings:text-embedding-ada-002",
+		"/v1/rerank:bge-reranker-v2-m3",
+	}
+	if !slices.Equal(gotHits, wantHits) {
+		t.Errorf("upstream hits = %v, want %v", gotHits, wantHits)
+	}
+
+	// A key explicitly restricted to the Responses protocol stays blocked on
+	// OpenAI-style embeddings (#9957), both in discovery and on POST.
+	saveFetched(t, provider.Provider{
+		ID:          "resp-restricted",
+		Name:        "RespRestricted",
+		Responses:   up.URL + "/v1",
+		BaseAPI:     "responses",
+		Key:         "resp-key",
+		KeyProtocol: provider.Responses,
+	})
+	code, _, raw = asKey(t, s.Handler(), "", "GET", "/v1/models?kind=embedding", "")
+	if code != http.StatusOK || strings.Contains(string(raw), `"id":"resp-restricted/`) {
+		t.Errorf("restricted key should not be listed: %d %s", code, raw)
+	}
+	code, body := postRetrieval(t, s, "/v1/embeddings", `{"model":"resp-restricted/text-embedding-3-small","input":["embedding check"]}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "restricted to the responses protocol") {
+		t.Errorf("restricted key POST /v1/embeddings: %d %s", code, body)
+	}
+}

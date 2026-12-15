@@ -279,12 +279,15 @@ func (p Provider) test(ctx context.Context) []Result {
 // provider part of model's name is asked for the rest of it, as the gateway
 // asks it (GeminiURLModel).
 func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, body string) {
-	if kind := q.retrievalOf(model); kind != "" && proto == Chat && q.Account == nil {
+	if kind := q.retrievalOf(model); kind != "" && (proto == Chat || proto == Responses && q.Base(Chat) == "") && q.Account == nil {
 		// an embedding or rerank model chats nowhere: it is asked where
 		// the gateway sends it (retrieve), the OpenAI-style base's
 		// /embeddings or /rerank (heatonz on Discord: a relay serving
-		// only those detected nothing, asked on /chat/completions)
-		return tinyRetrieval(q.OpenAIBase(), kind, model)
+		// only those detected nothing, asked on /chat/completions; #10274:
+		// a Responses-only custom provider uses its Responses base)
+		if base := q.OpenAIBase(); base != "" {
+			return tinyRetrieval(base, kind, model)
+		}
 	}
 	if proto == Gemini && !q.IsVertex() && !q.FactoryGemini() {
 		model = q.GeminiURLModel(q.modelOf(ctx), model) // its URL names it, nothing else
@@ -823,6 +826,8 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		// an embedding or rerank model, at the OpenAI-style base's
 		// /embeddings or /rerank, where the gateway sends it (tiny)
 		proto = Chat
+	} else if p.retrievalOf(model) != "" && p.OpenAIBase() != "" && slices.Contains(protos, Responses) {
+		proto = Responses
 	} else if apis := p.APIs(model); apis != nil {
 		if i := slices.IndexFunc(protos, func(pr Protocol) bool { return slices.Contains(apis, pr) }); i >= 0 {
 			proto = protos[i]
