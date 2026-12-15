@@ -16,16 +16,17 @@
 //   its menu, the app's own, lists all six, and a pick saves lang and
 //   draws the page in it, the button staying under the pointer;
 // - no row has a coloured stripe down its left;
-// - every row past the first has its line, the one after the agents' empty
-//   link box too, and as much room above and below its words as any other:
-//   the window's 7px left a row with a line under its name cramped, and the
-//   one-line rows of one height (the owner, 10-22).
+// - every row past the first of its group (the look, the rest) has its
+//   line, the one after the agents' empty link box too, and as much room
+//   above and below its words as any other: the window's 7px left a row
+//   with a line under its name cramped, and the one-line rows of one
+//   height (the owner, 10-22).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const names = { en: "English", zh: "简体中文", "zh-TW": "繁體中文", ja: "日本語", de: "Deutsch" };
@@ -94,10 +95,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }),
           stripes: [...document.querySelectorAll("#setPage-general .row")].filter((r) => parseFloat(getComputedStyle(r).borderLeftWidth) > 1).length,
           sideways: document.documentElement.scrollWidth > innerWidth,
-          rule: [...document.querySelectorAll("#setPage-general .row.pref")].filter((r) => r.getClientRects().length).map((r, i) => {
+          rule: [...document.querySelectorAll("#setPage-general .row.pref")].filter((r) => r.getClientRects().length).map((r) => {
             const b = r.getBoundingClientRect(), w = r.querySelector(".who").getBoundingClientRect(), line = parseFloat(getComputedStyle(r).borderTopWidth);
             const oneLine = ![...r.querySelectorAll(".who .sub")].some((s) => s.getClientRects().length && s.textContent.trim() && !hint(s));
-            return { id: r.id || r.querySelector(".name").textContent, lined: i === 0 || line >= 1, above: w.top - b.top - line, below: b.bottom - w.bottom, height: Math.round(b.height - line), oneLine };
+            // the first row of each group (the look, the rest) has the card's edge above it
+            const first = [...r.closest(".list").querySelectorAll(".row.pref")].find((x) => x.getClientRects().length) === r;
+            return { id: r.id || r.querySelector(".name").textContent, lined: first || line >= 1, above: w.top - b.top - line, below: b.bottom - w.bottom, height: Math.round(b.height - line), oneLine };
           }),
         };
       }, [bare, kept]);
@@ -133,6 +136,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const where = () => pick.evaluate((b) => { const v = document.querySelector("#view-settings"); return { top: b.getBoundingClientRect().top, inPage: b.getBoundingClientRect().top - b.closest(".set-page, section, [id^=setPage-]").getBoundingClientRect().top, scrolled: v.scrollTop }; });
       // the page comes in animated: a place read mid-way isn't where it rests
       const rest = () => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await rest();
+      // Language heads the second group, under the look's (Guanran928 on X):
+      // in a short window it is wheeled to, clear of the tabs held at the
+      // top, as a reader would
+      await reach(page, pick);
       await rest();
       const before = await where();
       const b = await pick.boundingBox();

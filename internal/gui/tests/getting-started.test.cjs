@@ -19,7 +19,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { recordNavigationErrors } = require("./reader.cjs");
+const { recordNavigationErrors, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const shots = process.env.ARTIFACT_DIR;
@@ -287,6 +287,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await pg.waitForTimeout(150);
         assert.ok(await back.isVisible(), "the search finds the row");
         await pg.locator("#setQ").fill("");
+        // in General's second group (Guanran928 on X), wheeled to as a reader
+        // would, so only the click's own scroll is measured
+        await reach(pg, back.locator("button"));
         const before = await pg.locator("#view-settings").evaluate((v) => v.scrollTop);
         await back.locator("button").click();
         await back.waitFor({ state: "hidden" });
