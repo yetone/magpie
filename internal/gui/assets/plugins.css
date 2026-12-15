@@ -1,6 +1,6 @@
 /* Plugins: the market of provider plugins, and the ones installed. */
 #view-plugins { gap: 0; }
-.pm-head { gap: 10px; }
+#view-plugins .pm-head { gap: 10px; }
 .pm-mirror { display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; background: none; border: 0; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .pm-mirror:hover, .pm-mirror.on { color: var(--fg); }
 .pm-mirror:disabled { opacity: .6; cursor: default; }
@@ -126,8 +126,8 @@
 .pm-card:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); border-color: var(--accent); }
 .pm-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pm-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pm-name b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
+:is(#view-plugins, .pm-detail) .pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+:is(#view-plugins, .pm-detail) .pm-name b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .pm-by { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .pm-by > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .pm-verified { display: inline-flex; align-items: center; gap: 3px; color: var(--green); font-weight: calc(500 + var(--ui-shift, 0)); }
@@ -242,10 +242,10 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-arrive .pm-card { animation: pm-arrive .3s cubic-bezier(.23, 1, .32, 1) both; animation-delay: calc(min(var(--i, 0), 12) * 28ms); }
 @keyframes pm-arrive { from { opacity: 0; transform: translateY(4px); } }
 
-.pm-note { margin: 0; padding: 4px 2px; font-size: 12px; color: var(--muted); }
-.pm-note.bad { color: var(--red); }
-.pm-note.warn { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--fg); line-height: 1.5; }
-.pm-note.warn svg { flex: none; margin-top: 2px; color: var(--amber); }
+:is(#view-plugins, .pm-detail) .pm-note { margin: 0; padding: 4px 2px; font-size: 12px; color: var(--muted); }
+:is(#view-plugins, .pm-detail) .pm-note.bad { color: var(--red); }
+:is(#view-plugins, .pm-detail) .pm-note.warn { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--fg); line-height: 1.5; }
+:is(#view-plugins, .pm-detail) .pm-note.warn svg { flex: none; margin-top: 2px; color: var(--amber); }
 .pm-empty { margin: 24px 4px; font-size: 12.5px; color: var(--red); }
 
 /* a package the market doesn't list. It floats at the foot of the view
@@ -414,7 +414,7 @@ body.window .pm-manual { --bleed-l: 16px; }
   body.web .pm-act::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
 }
 @media (max-width: 560px) {
-  .pm-head { flex-wrap: wrap; }
+  #view-plugins .pm-head { flex-wrap: wrap; }
   .pm-find { width: 100%; order: 3; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -422,9 +422,6 @@ body.window .pm-manual { --bleed-l: 16px; }
   .pm-card.ghost .sk, .pm-rec.ghost .sk, .pm-ghlook, .pm-ghlook .dots i, .pm-arrive .pm-card { animation: none; }
   .pm-ghlook .dots i { opacity: .5; }
 }
-/* Discover's own menus use the app's: plugins' .pm-name and .pm-note don't reach them */
-.proto-menu.pm-srcmenu .pm-name, .proto-menu.pm-sortmenu .pm-name { display: block; }
-.proto-menu.pm-srcmenu .pm-note:empty, .proto-menu.pm-sortmenu .pm-note:empty { display: none; }
 .proto-menu.pm-srcmenu .pm-item:last-child { margin-top: 4px; box-shadow: 0 -1px 0 var(--line-2); }
 .pm-like { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--pill); color: var(--fg-2); font: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 .pm-like:disabled { cursor: default; opacity: .55; }

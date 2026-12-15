@@ -1728,7 +1728,6 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 /* back to the groups (galUp), at the toolbar's leading edge */
 .rt-gal-head .rt-gal-up { flex: none; }
 .rt-gal-head .pm-pop { flex: none; }
-.proto-menu.rt-sharemenu .pm-note:empty { display: none; }
 .rt-gal.open .rt-gal-head { display: none; }
 /* narrow: back, Sort and Share… on one line, the search the whole width under them */
 .rt-galpage.max520 .rt-gal-head { flex-wrap: wrap; height: auto; min-height: 26px; row-gap: 8px; }
