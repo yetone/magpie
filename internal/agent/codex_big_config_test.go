@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A config.toml with one table for each project Codex was opened in grows
@@ -38,6 +40,11 @@ func TestCodexSyncDecodesTheConfigOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A sync reads the environment (StampNow's environSum) several times,
+	// and on Unix each os.Environ copy holds every slot the package's
+	// earlier t.Setenv calls left, a cost of the run's history and not of
+	// the config (#10243).
+	testenv.CompactEnv(t)
 	const syncs = 5
 	var m0, m1 runtime.MemStats
 	runtime.GC()
