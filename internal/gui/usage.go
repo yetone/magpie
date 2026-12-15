@@ -634,11 +634,18 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 }
 
 // trafficJSON is the gateway's bytes so far (gateway.Traffic) with its
-// requests in flight; all left out when this process serves no gateway.
+// requests in flight and when the bytes were read (sampled_ms); all left
+// out when this process serves no gateway.
 type trafficJSON struct {
 	*gateway.Traffic
-	Requests *int `json:"requests,omitempty"`
+	Requests  *int  `json:"requests,omitempty"`
+	SampledMS int64 `json:"sampled_ms,omitempty"`
 }
+
+// trafficEpoch anchors sampled_ms: Unix milliseconds that move on the
+// monotonic clock, so a wall clock set back or forward between two
+// readings doesn't skew the rate the page works out from them (#8785).
+var trafficEpoch = time.Now()
 
 // trafficNow is what /api/usage/traffic answers.
 func trafficNow() trafficJSON {
@@ -646,8 +653,10 @@ func trafficNow() trafficJSON {
 	if gw == nil {
 		return trafficJSON{}
 	}
-	t, n := gw.Traffic(), gw.Busy().Requests
-	return trafficJSON{Traffic: &t, Requests: &n}
+	t := gw.Traffic()
+	at := trafficEpoch.UnixMilli() + time.Since(trafficEpoch).Milliseconds()
+	n := gw.Busy().Requests
+	return trafficJSON{Traffic: &t, Requests: &n, SampledMS: at}
 }
 
 // runPluginAction is a plugin card's action pressed (a test's stand-in

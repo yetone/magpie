@@ -52,10 +52,11 @@ function gatewayAt(state) {
   let frozen = null;
   return () => {
     if (state.mode === "elsewhere") return {};
-    if (state.mode === "idle") return { ...(frozen ||= { up: 0, down: 0 }), requests: 0 };
-    const ms = Date.now() - t0;
+    // Run the fixture clock faster than the browser to expose receipt-time estimates
+    const ms = (Date.now() - t0) * 2;
+    if (state.mode === "idle") return { ...(frozen ||= { up: 0, down: 0 }), sampled_ms: t0 + ms, requests: 0 };
     frozen = { up: ms * 1000, down: ms * 40 };
-    return { ...frozen, requests: 2 };
+    return { ...frozen, sampled_ms: t0 + ms, requests: 2 };
   };
 }
 

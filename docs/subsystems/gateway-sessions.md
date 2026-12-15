@@ -1854,9 +1854,15 @@ count the same bytes once. Rows sum into `Totals` and into each chart
 point's `Part` (`add` from rows, `plus` from the request page's cells).
 The Requests chart's Traffic metric draws them per hour/day by model,
 provider or agent. `GET /api/usage/traffic` answers the totals with the
-requests in flight (`{}` when another magpie serves the gateway); the
-Requests card reads it a second apart while it is shown and says
-"↑ x/s · ↓ y/s" over the last ~3s while requests are in flight. Not counted:
+requests in flight and `sampled_ms`, when the totals were read (Unix
+milliseconds moved on the monotonic clock, `trafficEpoch`), or `{}` when
+another magpie serves the gateway. The Requests card reads it a second
+apart while it is shown and says "↑ x/s · ↓ y/s" over the last ~3s while
+requests are in flight, dividing by the time between two `sampled_ms`,
+not between the replies' arrivals: on a busy machine a reply can arrive a
+third of a second late and read as 1.3 MB/s for 1 MB/s (#8785). A reply
+without it (a magpie from before) is timed on the page's clock as
+before, and a switch between the two starts the samples again. Not counted:
 Claude bridge turns (no HTTP to the vendor), and a plugin's row counts the
 local hop to the plugin host. An upload is counted when its try is sent, so
 a large body shows as a burst. `TestTrafficCountsWhatRowsCount`,

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -28,7 +29,8 @@ func TestUsageTrafficSaysWhatTheGatewayCounted(t *testing.T) {
 		t.Fatalf("no gateway served here: %s", b)
 	}
 	served.Store(gateway.New())
-	if b := get(); b != `{"up":0,"down":0,"requests":0}` {
+	var sample map[string]int64
+	if b := get(); json.Unmarshal([]byte(b), &sample) != nil || len(sample) != 4 || sample["sampled_ms"] <= 0 || sample["up"] != 0 || sample["down"] != 0 || sample["requests"] != 0 {
 		t.Fatalf("a gateway served here: %s", b)
 	}
 }

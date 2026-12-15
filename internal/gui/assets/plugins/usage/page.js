@@ -3846,10 +3846,13 @@ async function ledFlowTick() {
   try { x = await api("usage/traffic"); } catch { x = null; } finally { ledFlow.reading = false; }
   if (!ledFlow.timer) return;
   if (!(x?.up >= 0 && x?.down >= 0)) { ledFlow.samples = []; return ledFlowShow(""); }
-  const now = performance.now(), ss = ledFlow.samples;
+  // Measure between counter reads, including when the replies arrive unevenly
+  const stamped = Number.isFinite(x.sampled_ms);
+  const now = stamped ? x.sampled_ms : performance.now(), ss = ledFlow.samples;
+  if (ss.length && (ss.at(-1).stamped !== stamped || now <= ss.at(-1).at)) ss.length = 0;
   // a gateway started again counts from 0: what came before is gone
   if (ss.length && (x.up < ss.at(-1).up || x.down < ss.at(-1).down)) ss.length = 0;
-  ss.push({ at: now, up: x.up, down: x.down });
+  ss.push({ at: now, stamped, up: x.up, down: x.down });
   while (ss.length > 2 && now - ss[1].at >= LED_FLOW_SPAN) ss.shift();
   const a = ss[0], dt = (now - a.at) / 1000;
   const up = dt > 0 ? (x.up - a.up) / dt : 0, down = dt > 0 ? (x.down - a.down) / dt : 0;
