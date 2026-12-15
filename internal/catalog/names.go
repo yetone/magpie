@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -152,4 +153,115 @@ func nameKey(s string) string {
 func snapshotted(b string) bool {
 	i := strings.LastIndexAny(b, "-@")
 	return i > 0 && snapshotDate(b[i+1:])
+}
+
+// stamps are the dates and release numbers in a model's id that tell it
+// from the model's other releases: a run of four or more digits after the
+// id's first word (deepseek-v4.1-flash-1214's 1214, Ark's 261017,
+// claude-haiku-4-5-20251001's date, qwen3-30b-a3b-instruct-2507's 2507),
+// and OpenAI's dashed date as one (gpt-4o-2024-08-06's 20240806). A
+// version's dots (v4.1), a size (30b) and a window mark ([1m]) are none.
+func stamps(id string) []string {
+	if !hasRun4(id) {
+		return nil // most ids: nothing to cut up
+	}
+	b, _ := unmarked(bareID(id))
+	var out []string
+	if k, ok := undated(b); ok {
+		out = append(out, strings.ReplaceAll(b[len(k)+1:], "-", ""))
+		b = k
+	}
+	first := true
+	for _, w := range strings.FieldsFunc(b, func(r rune) bool {
+		return r == '-' || r == '_' || r == '@' || r == ':' || unicode.IsSpace(r)
+	}) {
+		if !first && len(w) >= 4 && strings.Trim(w, "0123456789") == "" {
+			out = append(out, w)
+		}
+		first = false
+	}
+	return out
+}
+
+// carries is whether a model's name says every stamp of its id: the
+// digits, as the name writes them ("GPT-4o (2024-08-06)" for 20240806,
+// "Mistral Large 24.11" for 2411), or a snapshot date's month and day
+// alone ("DeepSeek V4.1 Flash 1017" for Ark's 261017).
+func carries(name string, st []string) bool {
+	var all []byte
+	var runs []string
+	run := -1
+	for i := 0; i <= len(name); i++ {
+		if i < len(name) && digit(name[i]) {
+			all = append(all, name[i])
+			if run < 0 {
+				run = i
+			}
+			continue
+		}
+		if run >= 0 {
+			runs = append(runs, name[run:i])
+			run = -1
+		}
+	}
+	for _, s := range st {
+		if strings.Contains(string(all), s) {
+			continue
+		}
+		if (len(s) == 6 || len(s) == 8) && snapshotDate(s) && slices.Contains(runs, s[len(s)-4:]) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// unhidden is the name a model is shown by when the name its list gives
+// it hides a date or release of its id (clt00_1 on X: a list that named
+// deepseek-v4.1-flash-1017 and deepseek-v4.1-flash-1214 "DeepSeek V4.1
+// Flash" both showed two models no one could tell apart, or one whose
+// release no one could see). A name its maker gives that very id stands,
+// though it leaves the date out (Anthropic's Claude Haiku 4.5 for
+// claude-haiku-4-5-20251001, Volcengine's DeepSeek V4.1 Flash for
+// deepseek-v4-1-flash-260910): the maker has one model by that name.
+// Otherwise the maker's name when it says the date (DeepSeek V4.1 Flash
+// 1214), else the id; but a snapshot's date alone (SameModel's, the same
+// model to magpie) gives way only to a name that says it. ok is false
+// when name stands.
+func unhidden(id, name string) (string, bool) {
+	if name == "" || name == id {
+		return "", false
+	}
+	st := stamps(id)
+	if len(st) == 0 || carries(name, st) {
+		return "", false
+	}
+	n := NameFor(id)
+	switch {
+	case n != "" && nameKey(n) == nameKey(name):
+		return "", false
+	case n != "" && carries(n, st):
+		return n, true
+	}
+	for _, s := range st {
+		if !snapshotDate(s) && !carries(name, []string{s}) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// hasRun4 is whether s has four digits in a row.
+func hasRun4(s string) bool {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if !digit(s[i]) {
+			n = 0
+			continue
+		}
+		if n++; n == 4 {
+			return true
+		}
+	}
+	return false
 }

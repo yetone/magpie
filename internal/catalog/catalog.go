@@ -1708,7 +1708,7 @@ func NamedOwned(ms []Model, reserved ...Model) []Model {
 			fallback[i] = n
 		}
 	}
-	fillNames(out, fallback, reserved...)
+	fillNames(out, fallback, true, reserved...)
 	return out
 }
 
@@ -1724,9 +1724,14 @@ func NamedOwned(ms []Model, reserved ...Model) []Model {
 // others keep the list's name, or their id (shangyuan0818 on Discord: a
 // relay listing both deepseek-v4.1-flash and
 // deepseek/deepseek-v4.1-flash, or claude-haiku-4-5 and its
-// claude-haiku-4-5-20251001, showed every one of them by its id). The
-// caller owns ms.
-func fillNames(ms []Model, fallback []string, reserved ...Model) {
+// claude-haiku-4-5-20251001, showed every one of them by its id). A name
+// the list itself gives different models is no more theirs than one the
+// catalog would: each falls to the maker's name, where no other model
+// has it, or its id. A name that hides a date or release of its id
+// (unhidden) gives way first. Those two only where judged: Decorate's
+// names are an Azure deployment's as the user named it, or go on to
+// NamedOwned. The caller owns ms.
+func fillNames(ms []Model, fallback []string, judged bool, reserved ...Model) {
 	// each model claims its id and its name: sized for them at once, not
 	// grown by doubling on every list
 	owners := make(map[string]string, 2*(len(ms)+len(reserved)))
@@ -1747,17 +1752,32 @@ func fillNames(ms []Model, fallback []string, reserved ...Model) {
 		claim(m.ID, m.ID)
 		claim(m.Name, m.ID)
 	}
+	// a list's own name that hides a date or release of the model's id
+	// (unhidden) gives way to the maker's name that says it, or the id;
+	// a catalog's name is that catalog's for the id, and stands
+	var hid []bool
 	for i, m := range ms {
 		claim(m.ID, m.ID)
 		name := m.Name
 		if fallback[i] != "" {
 			name = fallback[i]
 		}
+		if judged && fallback[i] == "" {
+			if n, ok := unhidden(m.ID, name); ok {
+				if hid == nil {
+					hid = make([]bool, len(ms))
+				}
+				hid[i], fallback[i], name = true, n, n
+			}
+		}
 		claim(name, m.ID)
 	}
 	var keeps map[string]string
 	if collisions != nil {
-		keeps = keepers(ms, fallback, reserved, collisions)
+		keeps = keepers(ms, fallback, reserved, collisions, judged)
+	}
+	if judged && collisions != nil {
+		unshared(ms, fallback, owners, collisions, keeps)
 	}
 	for i, name := range fallback {
 		if name == "" {
@@ -1766,9 +1786,10 @@ func fillNames(ms []Model, fallback []string, reserved ...Model) {
 		if collisions[name] && keeps[name] != sameModelKey(ms[i].ID) {
 			// the list's own name, or the id for one it didn't name, or
 			// named by an id (Volcengine's deepseek-v4-1-flash for its
-			// deepseek-v4-1-flash-261017), which would read as that one
+			// deepseek-v4-1-flash-261017), which would read as that one,
+			// or one that hides the id's date
 			name = ms[i].Name
-			if name == "" || idLike(name) {
+			if name == "" || idLike(name) || hid != nil && hid[i] {
 				name = ms[i].ID
 			}
 		}
@@ -1780,11 +1801,12 @@ func fillNames(ms []Model, fallback []string, reserved ...Model) {
 // sameModelKey of the model that keeps it, "" for none: the one models
 // whose own name or id it is are of (fixed), when they are one model;
 // else the one nameClaim puts first alone.
-func keepers(ms []Model, fallback []string, reserved []Model, collisions map[string]bool) map[string]string {
+func keepers(ms []Model, fallback []string, reserved []Model, collisions map[string]bool, judged bool) map[string]string {
 	type claims struct {
 		fixed, best string
 		fixedApart  bool
-		top, at     int // the best claim's rank, and how many models have it
+		top, at     int      // the best claim's rank, and how many models have it
+		ids         []string // the ids that fixed it
 	}
 	by := map[string]*claims{}
 	of := func(name string) *claims {
@@ -1804,6 +1826,7 @@ func keepers(ms []Model, fallback []string, reserved []Model, collisions map[str
 			c.fixedApart = true
 		}
 		c.fixed = k
+		c.ids = append(c.ids, id)
 	}
 	for _, m := range reserved {
 		fixed(m.ID, m.ID)
@@ -1841,6 +1864,15 @@ func keepers(ms []Model, fallback []string, reserved []Model, collisions map[str
 	for name, c := range by {
 		switch {
 		case c.fixedApart:
+			// named alike by a list: the model it is the maker's name
+			// for, when one is (a relay's DeepSeek V4.1 Flash for both
+			// deepseek-v4.1-flash and its -fast)
+			if !judged {
+				break
+			}
+			if k := makersOwn(name, c.ids); k != "" {
+				out[name] = k
+			}
 		case c.fixed != "":
 			out[name] = c.fixed
 		case c.at == 1:
@@ -1848,6 +1880,62 @@ func keepers(ms []Model, fallback []string, reserved []Model, collisions map[str
 		}
 	}
 	return out
+}
+
+// unshared names each model that gives way on a name its list gave
+// different models too (a relay naming deepseek-v4.1-flash and its
+// -value both DeepSeek V4.1 Flash; #1119's two rows of one name): by its
+// maker's name where that is no other model's and no other one giving
+// way would take it too, else by its id. Which takes what doesn't hang
+// on the list's order.
+func unshared(ms []Model, fallback []string, owners map[string]string, collisions map[string]bool, keeps map[string]string) {
+	var lost map[int]string
+	takers := map[string]map[string]bool{}
+	for i, m := range ms {
+		if fallback[i] != "" || !collisions[m.Name] || keeps[m.Name] == sameModelKey(m.ID) {
+			continue
+		}
+		if lost == nil {
+			lost = map[int]string{}
+		}
+		n := NameFor(m.ID)
+		lost[i] = n
+		if n != "" {
+			if takers[n] == nil {
+				takers[n] = map[string]bool{}
+			}
+			takers[n][sameModelKey(m.ID)] = true
+		}
+	}
+	for i, n := range lost {
+		k := sameModelKey(ms[i].ID)
+		ms[i].Name = ms[i].ID
+		if n == "" || collisions[n] || len(takers[n]) > 1 {
+			continue
+		}
+		if o, ok := owners[n]; ok && sameModelKey(o) != k {
+			continue
+		}
+		ms[i].Name = n
+	}
+}
+
+// makersOwn is the sameModelKey of the one model among ids that name is
+// the maker's name for (NameFor), "" for none or for different ones.
+func makersOwn(name string, ids []string) string {
+	own := ""
+	for _, id := range ids {
+		n := NameFor(id)
+		if n == "" || nameKey(n) != nameKey(name) {
+			continue
+		}
+		k := sameModelKey(id)
+		if own != "" && own != k {
+			return ""
+		}
+		own = k
+	}
+	return own
 }
 
 // sameModelKey is what ids of one model share: SameModel's key without
