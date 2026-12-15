@@ -112,11 +112,11 @@ func agyAccountHome(id string) string {
 		base = filepath.Join(home, ".local", "state")
 	}
 	cur := filepath.Join(base, agyStateDir, "accounts", id)
-	if _, err := os.Stat(agyTokenFile(cur)); err == nil {
+	if agySignedInAt(cur) {
 		return cur
 	}
 	old := filepath.Join(base, agyOldStateDir, "accounts", id)
-	if _, err := os.Stat(agyTokenFile(old)); err == nil {
+	if agySignedInAt(old) {
 		return old
 	}
 	if _, err := os.Stat(cur); err == nil {
@@ -166,6 +166,9 @@ func (s agyStored) expiry() time.Time {
 // the sign-in with the new token in it. Google turning the refresh token
 // away means the account is signed out; failing to reach Google, the
 // sign-in is taken as it is while its access token has a while to run.
+// A sign-in of agy 1.5.30's unified track is taken as it is: it was
+// given to another client than Antigravity's, which Google refuses to
+// renew it through, and agy renews it itself (plugins#2578, #10326).
 func agyRenew(ctx context.Context, raw string) (string, error) {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
@@ -174,6 +177,9 @@ func agyRenew(ctx context.Context, raw string) (string, error) {
 	s, err := agyParse(raw)
 	if err != nil || s.refreshToken() == "" {
 		return "", errors.New("its sign-in can't be renewed: sign in to it again")
+	}
+	if agyUnified(raw) {
+		return raw, nil
 	}
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {s.refreshToken()},
 		"client_id": {antigravityApp.clientID}, "client_secret": {antigravityApp.clientSecret}}
@@ -521,7 +527,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 	if err != nil {
 		return err
 	}
-	file := agyFileStore{path: agyTokenFile(home)}
+	file := agyFileSlots(home)
 	cur, err := file.Read()
 	if err != nil {
 		return fmt.Errorf("%s's sign-in can't be read; sign in to it again", user)
@@ -756,12 +762,13 @@ func agySettleOwn(agent string) (bool, error) {
 			}
 			id := agyNewHomeID()
 			home := agyAccountHome(id)
-			kept := agyTokenFile(agyAccountHome(agyKeptID(email)))
-			if b, rerr := os.ReadFile(kept); rerr != nil {
+			keptHome := agyAccountHome(agyKeptID(email))
+			kept := agyTokenFile(keptHome)
+			if b, rerr := agyFileSlots(keptHome).Read(); rerr != nil {
 				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in kept (%v); it is listed with none, to be signed in to again", email, on, rerr)
-			} else if s, perr := agyParse(agyDecode(string(b))); perr != nil || !strings.EqualFold(s.Email, email) {
+			} else if s, perr := agyParse(agyDecode(b)); perr != nil || !strings.EqualFold(s.Email, email) {
 				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in of its own kept in %s; it is listed with none, to be signed in to again", email, on, kept)
-			} else if werr := (agyFileStore{path: agyTokenFile(home)}).Write(agyDecode(string(b))); werr != nil {
+			} else if werr := agyFileSlots(home).Write(agyDecode(b)); werr != nil {
 				return false, fmt.Errorf("magpie couldn't give %s a home of its own; nothing was changed (%v)", email, werr)
 			}
 			var a map[string]any
