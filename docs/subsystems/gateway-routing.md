@@ -5462,7 +5462,8 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
 - The leg to the vendor cuts its own delta where the vendor keeps a
   turn for the next: the ChatGPT backend and a Responses provider that
   speaks the socket (`Socket`; unset, OpenAI's own API does, as Codex's
-  built-in OpenAI provider does, KawaiiZapic on X) take a turn as its new
+  built-in OpenAI provider does, KawaiiZapic on X; a relay only once the
+  user ticks it, #10309) take a turn as its new
   input after `previous_response_id` on a kept socket (see
   [Providers and accounts](providers-accounts.md)); OpenAI's API, Azure
   and Ark over HTTP take the client's own `previous_response_id`
