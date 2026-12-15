@@ -3108,6 +3108,12 @@ func passing(status int, header http.Header, body []byte, again int) (time.Durat
 	case bodyArrivalTimeout(status, body):
 		return wait, again < lastRetries
 	case busyStatus(status):
+		if _, refused := policyRefusal(body); refused {
+			// a safety/safeguards refusal carried as a 502 (Claude Code's
+			// api_error_status 0 or an older remote magpie, #10216) is about
+			// the request's content, never a passing fault to retry in place
+			return 0, false
+		}
 		if restrictedSaid(status, body) {
 			// an account its vendor restricted is out till the vendor
 			// lifts it: GitHub's refusal of a Copilot account under its
@@ -3355,6 +3361,34 @@ func otherThanClaudeAccounts(left []candidate) []candidate {
 		}
 	}
 	return kept
+}
+
+// otherThanAnthropic is left without any candidate targeting Anthropic/Claude
+// or the same provider that just returned a safeguards/AUP refusal: local
+// Claude subscriptions, direct api.anthropic.com providers, and any provider
+// (remote magpie, Devin, Kiro, relay) serving a Claude model (#10216).
+func otherThanAnthropic(left []candidate, refused candidate, wires map[string]string) []candidate {
+	var kept []candidate
+	for _, x := range left {
+		if isAnthropicCandidate(x, refused, wires) {
+			continue
+		}
+		kept = append(kept, x)
+	}
+	return kept
+}
+
+func isAnthropicCandidate(x, refused candidate, wires map[string]string) bool {
+	if x.p.ID == refused.p.ID || x.claudeAccount() || x.p.VendorHost() == "api.anthropic.com" {
+		return true
+	}
+	if anthropicModel.MatchString(x.model) {
+		return true
+	}
+	if up := provider.UpstreamNameIn(wires, x.p.ID, x.model); up != "" && anthropicModel.MatchString(up) {
+		return true
+	}
+	return false
 }
 
 // matesLast puts last, of the candidates left, the other keys or accounts
@@ -5034,6 +5068,7 @@ const refusedStatus = http.StatusBadRequest
 // finishReason and blockReason.
 var filterReasons = map[string]string{
 	"refusal":                  "refusal",
+	"safeguards":               "safeguards",
 	"content_filter":           "content_filter",
 	"content-filter":           "content_filter",
 	"content_policy_violation": "content_filter",
@@ -5628,6 +5663,36 @@ var sensitiveCode = lazyre.New(`SensitiveContentDetected$`)
 // its usage policy, rather than malformed.
 var flaggedWords = lazyre.New(`(?i)flagged|usage polic`)
 
+// anthropicSafeguardsWords are Anthropic's safeguards/AUP refusal messages
+// (Claude Code's "API Error: Opus 5.5's safeguards flagged this message
+// (https://www.anthropic.com/legal/aup)...", Anthropic's AUP URL in an
+// error message, or a relay's "This request was refused by Anthropic's...").
+// Matched only inside a parsed error object's own message, never in echoed
+// prompts or replies (#10216, oranguice).
+var (
+	safeguardsFlaggedWords = lazyre.New(`(?i)\bsafeguards flagged this message\b`)
+	anthropicAUPWords      = lazyre.New(`(?i)anthropic\.com/legal/aup\b`)
+	anthropicRefusedWords  = lazyre.New(`(?i)\b(?:this )?request was refused by anthropic(?:'s)?\b`)
+	// Anthropic API's 400 invalid_request_error for content filtering,
+	// optionally prefixed with a provider's name ("Claude: Output blocked...").
+	anthropicContentFilterWords = lazyre.New(`(?i)^(?:[^:\n]{1,60}:\s*)?output blocked by content filtering policy\.?$`)
+)
+
+// anthropicSafeguardsText reports whether an error's own message is
+// Anthropic's safeguards/AUP refusal.
+func anthropicSafeguardsText(msg string) bool {
+	return safeguardsFlaggedWords.MatchString(msg) ||
+		anthropicAUPWords.MatchString(msg) ||
+		anthropicRefusedWords.MatchString(msg)
+}
+
+// safeguardsAUPRefusal reports whether a policyRefusal note is Anthropic's
+// safeguards/AUP refusal, which skips all remaining Anthropic/Claude
+// candidates rather than spreading flags across clean Claude accounts (#10216).
+func safeguardsAUPRefusal(note string) bool {
+	return strings.HasPrefix(note, "safety filter: safeguards")
+}
+
 // magpieRefusedLine is the line another magpie ends its error with when
 // its member's safety filter refused the request and nobody there
 // answered it (refusalTold, refusedError): "magpie: <model> refused this
@@ -5678,6 +5743,10 @@ func policyRefusal(raw []byte) (string, bool) {
 		}
 		return refusedNote(reason), true
 	}
+	if anthropicSafeguardsText(msg) {
+		msg, _, _ = strings.Cut(msg, magpieSays)
+		return note("safeguards")
+	}
 	switch r, ok := filterReasons[c]; {
 	case ok:
 		return note(r)
@@ -5692,6 +5761,8 @@ func policyRefusal(raw []byte) (string, bool) {
 		return note("high risk")
 	case errorCodeText(code) == senseTimeRefusedCode && senseTimeRefusedWords.MatchString(msg):
 		return note(senseTimeRefusedCode)
+	case anthropicContentFilterWords.MatchString(strings.TrimSpace(msg)):
+		return note("content_filter")
 	}
 	if m := magpieRefusedLine.FindStringSubmatch(msg); m != nil {
 		// another magpie's refusal (a remote magpie a provider points

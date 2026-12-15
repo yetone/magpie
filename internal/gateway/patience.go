@@ -70,7 +70,8 @@ type busyTry struct {
 func busy(status int, body []byte) bool {
 	switch {
 	case busyStatus(status):
-		return failure(status, body) == failOther && !protectionRefused(status, body) &&
+		_, refused := policyRefusal(body)
+		return failure(status, body) == failOther && !protectionRefused(status, body) && !refused &&
 			!bodyHas(body, didNotStream) &&
 			!bodyHas(body, cutVoidWords) &&
 			!queued(body)
