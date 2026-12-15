@@ -7005,8 +7005,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			small, smallW = elsewhereWeighed(small, smallW, c)
 			last = i == len(cands)-1
 		}
-		if !hw.passing && !hw.refused && hw.failed() && imageSizeLimitRefused(hw.code(), hw.errBody()) {
-			// the image is over this model's size cap (#7870): the
+		if !hw.passing && !hw.refused && hw.failed() && imageLimitRefused(hw.code(), hw.errBody()) {
+			// the image(s) are over this model's size or count cap (#7870, #10284): the
 			// provider's other accounts hold the same cap for that model,
 			// so none of them is sent it; another member is asked, and
 			// nobody rests (restAfterMarked)
