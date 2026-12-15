@@ -8192,6 +8192,18 @@ function advFold({ cls = "", open, keep, editor, inner, label } = {}) {
   if (body) d.append(body);
   return [d, body];
 }
+// moreRows puts a part's rows in a Settings page's one Advanced, its list
+// at the page's foot (devjia on Discord: Models had one under Routing and
+// another after Disabled models). Each part is drawn again on its own and
+// keeps its place in the list's data-parts order; the fold shows while
+// it holds a row.
+function moreRows(list, part, rows) {
+  const parts = list.dataset.parts.split(" "), i = parts.indexOf(part);
+  for (const x of list.querySelectorAll(`:scope > [data-part="${part}"]`)) x.remove();
+  const next = [...list.children].find((x) => parts.indexOf(x.dataset.part) > i) || null;
+  for (const x of rows) { x.dataset.part = part; list.insertBefore(x, next); }
+  list.closest("details").hidden = !list.childElementCount;
+}
 // An editor's fold opens as an iOS disclosure: it and the dialog grow on one
 // spring, rows in one by one; at once with Reduce motion or for a Save
 // (shown). A click while it moves turns it back.
@@ -20287,8 +20299,9 @@ function renderSettings() {
     if (mode === "window" && params.has("uninstall")) params.delete("uninstall"), uninstallMagpie(go);
   }
   // gateway mode leaves out what is written into this computer's agents'
-  // files, and the alerts its desktop would show
-  for (const r of [$("#plainNamesSegs").parentElement, $("#alertHead"), $("#alertList")]) r.hidden = gatewayMode;
+  // files, and the alerts its desktop would show (Telegram's server in
+  // Advanced too)
+  for (const r of [$("#plainNamesSegs").parentElement, $("#alertHead"), $("#alertList"), $("#telegramApiRow")]) r.hidden = gatewayMode;
   // the parts' tabs, one gone whose rows are all hidden here
   setSetTab(setTab);
 }
@@ -21347,7 +21360,7 @@ function renderReplies(s, keep) {
   const rl = $("#routeList");
   rl.replaceChildren(f, a, k, $("#busyLoadRow"), $("#contextCapRow"));
   modDraw("fallbackAllFill", () => import("./fallbackall.js"), () => fallbackAllFill(rl, s, keep));
-  modDraw("keepHeldRow", () => import("./keepheld.js"), () => keepHeldRow($("#routeMoreList"), s, keep));
+  modDraw("keepHeldRow", () => import("./keepheld.js"), () => keepHeldRow($("#modelsMoreList"), s, keep));
 }
 
 // REDACT_KINDS are redact.Categories as Settings lists them: id, name,

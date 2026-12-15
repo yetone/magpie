@@ -154,7 +154,7 @@ window.barkPaint = function (s) {
 function tgApiPaint(s) {
   const box = $("#telegramApiBox");
   const saved = s.telegramAPI || "";
-  if (saved) $("#alertMore").open = true;
+  if (saved) $("#usageMore").open = true;
   // Keep the active input and the button receiving a mouse press through
   // a repaint caused by another alert setting being saved.
   const field = box.querySelector(".tg-api-input");

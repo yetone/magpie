@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Models › Web search › Advanced (#9030): "Fetch pages in search
-// turns" sits under Web search's Advanced fold (shown even with one search API
-// and no page reader, folded while off, open when on), is off by default,
+// Settings › Models › Advanced (#9030): "Fetch pages in search turns" sits
+// in Models' one Advanced with Web search's other rows, first (shown even
+// with one search API and no page reader, folded while off, open when on),
+// is off by default,
 // saves on its own (POST /api/settings/search-fetch), is kept when the rest of
 // the page saves, states the shortened offer and risk note without naming Read
 // pages with or Claude, and fits wide and narrow windows in every language.
@@ -82,17 +83,17 @@ async function press(page, locator) {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const [lang, w] of Object.entries(words)) {
     for (const width of [1100, 560]) {
-      test(`${engine} ${lang} ${width}px: searchFetch sits under Web search › Advanced and toggles on its own`, async (t) => {
+      test(`${engine} ${lang} ${width}px: searchFetch sits under Models › Advanced and toggles on its own`, async (t) => {
         const saved = [], fetches = [];
         const { page, errors } = await open(engine, t, lang, saved, {}, width, fetches);
         assert.equal(await page.locator("#searchList #searchFetchRow").count(), 0, "not in the main list");
-        const more = page.locator("#searchMore");
+        const more = page.locator("#modelsMore");
         await reach(page, more.locator("summary"));
         assert.equal(await more.evaluate((d) => d.open), false, "folded while off");
         assert.equal((await more.locator("summary").textContent()).trim(), w.adv);
         await press(page, more.locator("summary"));
 
-        const row = page.locator("#searchMoreList #searchFetchRow");
+        const row = page.locator("#modelsMoreList #searchFetchRow");
         await reach(page, row);
         assert.equal(await row.locator(".name").textContent(), w.name);
         const sub = await row.locator(".sub").innerText();
@@ -118,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(fetches, [{ on: true }], "set once, on its own");
         assert.equal(saved.length, 0, "the rest of the settings not written");
         await page.waitForFunction(() => prefsBusy === 0);
-        await page.locator("#searchMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
+        await page.locator("#modelsMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY, document.scrollingElement.scrollTop]), before, "the click moved nothing");
 
         // Saving another setting on the page does not send searchFetch and keeps it on.
@@ -127,10 +128,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(saved.at(-1).searchFirst, "api");
         assert.equal("searchFetch" in saved.at(-1), false, "save settings must not overwrite searchFetch");
         await page.waitForFunction(() => prefsBusy === 0);
-        await page.locator("#searchMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
+        await page.locator("#modelsMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
 
         // Turn back off.
-        await press(page, page.locator("#searchMoreList #searchFetchRow .segs button", { hasText: w.off }));
+        await press(page, page.locator("#modelsMoreList #searchFetchRow .segs button", { hasText: w.off }));
         for (let i = 0; i < 50 && fetches.length < 2; i++) await page.waitForTimeout(50);
         assert.deepEqual(fetches.at(-1), { on: false });
         assert.deepEqual(errors, []);
@@ -139,8 +140,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: searchFetch on opens Advanced at load`, async (t) => {
       const { page, errors } = await open(engine, t, lang, [], { searchFetch: true }, 560);
-      assert.equal(await page.locator("#searchMore").evaluate((d) => d.open), true, "Advanced opens when searchFetch is on");
-      await page.locator("#searchMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
+      assert.equal(await page.locator("#modelsMore").evaluate((d) => d.open), true, "Advanced opens when searchFetch is on");
+      await page.locator("#modelsMoreList #searchFetchRow .segs button.on", { hasText: w.on }).waitFor();
       assert.deepEqual(errors, []);
     });
   }

@@ -1212,7 +1212,7 @@ const OWN_ASKS = {
   group_draft: ["models", "#groupDraftRow", "Advanced", "Group drafting"],
   vision: ["models", "#visionRow", "Image recognition"],
   web_search: ["models", "#searcherRow", "Web search"],
-  web_fetch: ["models", "#searchReaderRow", "Web search", "Advanced", "Read pages with"],
+  web_fetch: ["models", "#searchReaderRow", "Advanced", "Read pages with"],
 };
 function ownAsk(r) {
   // a page whose feature is switched off has no link

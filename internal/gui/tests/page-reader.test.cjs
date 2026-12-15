@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Models › Web search › Advanced › Read pages with (iwinux on
+// Settings › Models › Advanced › Read pages with (iwinux on
 // Discord): what reads a page for web_fetch, magpie's own fetch or a
 // search API on the list that a plugin gives and that reads pages. The
 // fold shows when such an API is on even with one API, and the row's menu
@@ -93,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}px: a search API that reads pages is picked to read them, and magpie's own fetch again`, async (t) => {
         const posts = [];
         const { page, errors } = await open(engine, t, lang, [API.s1, API.idle], undefined, posts, width);
-        const more = page.locator("#searchMore");
+        const more = page.locator("#modelsMore");
         await reach(page, more.locator("summary"));
         assert.equal(await more.evaluate((d) => d.open), false, "folded: seldom changed");
         if (adv) assert.equal((await more.locator("summary").textContent()).trim(), adv);
@@ -132,19 +132,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: no API that reads, no row; a reader that can't read says so`, async (t) => {
       {
         const { page, errors } = await open(engine, t, lang, [API.tavily], undefined, [], 560);
-        await press(page, page.locator("#searchMore summary"));
+        await press(page, page.locator("#modelsMore summary"));
         assert.equal(await page.locator("#searchReaderRow").count(), 0, "nothing to choose");
         assert.deepEqual(errors, []);
       }
       {
         const { page, errors } = await open(engine, t, lang, [API.tavily, API.brave], undefined, [], 560);
-        await press(page, page.locator("#searchMore summary"));
+        await press(page, page.locator("#modelsMore summary"));
         await reach(page, page.locator("#searchMixRow"));
         assert.equal(await page.locator("#searchReaderRow").count(), 0);
         assert.deepEqual(errors, []);
       }
       const { page, errors } = await open(engine, t, lang, [API.tavily, API.idle], "idle:crawl", [], 560);
-      await press(page, page.locator("#searchMore summary"));
+      await press(page, page.locator("#modelsMore summary"));
       const row = page.locator("#searchReaderRow");
       await reach(page, row);
       assert.equal((await row.locator("button.page-reader").innerText()).trim(), own);

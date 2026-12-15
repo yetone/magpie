@@ -124,8 +124,8 @@ window.gatewayKeepWords = (s) => {
 // the days the trash keeps them too, or 0 for ever
 window.gatewayKeepDaysOf = (s) => Math.max(gatewayKeepDays(s), 0);
 function renderGatewayKeep(s, keep) {
-  const box = $("#gatewayKeepList");
-  if (!box) return;
+  // none while Sessions is off; its rows leave with it if turned off after
+  if (featuresOff.has("sessions")) return void privacyFold("keep", []);
   const pick = (id, name, now, list, word, save) => {
     const rw = el("div", "row pref");
     rw.id = id;
@@ -153,10 +153,11 @@ function renderGatewayKeep(s, keep) {
     rw.append(who, val);
     return rw;
   };
-  box.replaceChildren(
+  const rows = [
     pick("gatewayKeepDaysRow", "Keep recorded gateway conversations", gatewayKeepDays(s), [1, 3, 7, 14, 30, 90, 365, -1], gatewayDaysName,
       (v) => savePrefs({ ...keep, gatewayKeepDays: v })),
     pick("gatewayKeepMBRow", "Disk space for recorded gateway conversations", gatewayKeepMB(s), [64, 256, 1024, 4096, 16384, -1], gatewaySizeName,
-      (v) => savePrefs({ ...keep, gatewayKeepMB: v })));
-  if (s?.gatewayKeepDays || s?.gatewayKeepMB) $("#privacyMore").open = true;
+      (v) => savePrefs({ ...keep, gatewayKeepMB: v }))];
+  for (const r of rows) r.dataset.feature = "sessions";
+  privacyFold("keep", rows, !!(s?.gatewayKeepDays || s?.gatewayKeepMB));
 }

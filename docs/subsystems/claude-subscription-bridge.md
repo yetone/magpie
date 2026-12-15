@@ -145,7 +145,7 @@ FrierenF on Discord). A run as anyone else has its env as before. Only the
 bridge's run gets it; the warm-up and `/usage` runs don't skip
 permissions.
 
-When **Settings › Models › Web search › Advanced › Fetch pages in search
+When **Settings › Models › Advanced › Fetch pages in search
 turns** (`settings.SearchFetch`, `POST /api/settings/search-fetch`, off by
 default) is enabled, a Claude Code search turn whose client offered no
 URL-fetching tool of its own (`clientOffersFetch`, hosted server-side

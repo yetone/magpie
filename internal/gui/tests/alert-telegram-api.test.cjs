@@ -1,7 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Telegram's Bot API server of one's own (Hexguu on X: api.telegram.org is
-// blocked where they are): Settings › Allowances › Alerts has an Advanced
-// fold under the list, shut until a server is set, with one row for it. The
+// blocked where they are): its row is the last in Settings › Allowances'
+// one Advanced, at the page's foot after Alerts (devjia on Discord: Alerts
+// had an Advanced of its own beside the page's), shut until a server is
+// set. The
 // address is saved through alert-channels on Save or Enter, kept as typed
 // while Telegram's own row is saved beside it, refused when it isn't one,
 // opens the fold once saved, and goes back to Telegram's own when cleared.
@@ -92,16 +94,19 @@ async function open(engine, lang, width, t, posts, start) {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of Object.keys(words)) {
     for (const width of [900, 380]) {
-      test(`${engine} ${lang} ${width}px: Telegram's Bot API server is set under Alerts' Advanced and cleared`, async (t) => {
+      test(`${engine} ${lang} ${width}px: Telegram's Bot API server is set under Allowances' Advanced and cleared`, async (t) => {
         const posts = [];
         const { page, errors } = await open(engine, lang, width, t, posts);
         const w = words[lang];
         const posted = async (n) => { for (let i = 0; i < 250 && posts.length < n; i++) await page.waitForTimeout(20); assert.equal(posts.length, n, "posts " + JSON.stringify(posts)); return posts[n - 1]; };
-        const fold = page.locator("#alertMore"), api = page.locator("#telegramApiBox input.tg-api-input");
+        const fold = page.locator("#usageMore"), api = page.locator("#telegramApiBox input.tg-api-input");
         await api.waitFor({ state: "attached" });
 
-        // under the Alerts list, shut, with one row and no words under it
-        assert.equal(await page.evaluate(() => document.querySelector("#alertList").nextElementSibling.id), "alertMore");
+        // the page's one Advanced, under the Alerts list, shut; its row is
+        // the fold's last, with no words under it
+        assert.equal(await page.evaluate(() => document.querySelector("#alertList").nextElementSibling.id), "usageMore");
+        assert.equal(await page.locator("#setPage-usage details.adv-fold").count(), 1, "one Advanced");
+        assert.equal(await fold.evaluate((d) => d.querySelector(".list").lastElementChild.id), "telegramApiRow");
         assert.equal(await fold.evaluate((d) => d.open), false, "the fold is open with nothing set");
         assert.equal((await fold.locator("summary").textContent()).trim(), w.more);
         await reach(page, fold.locator("summary"));
@@ -114,8 +119,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await api.getAttribute("aria-label"), w.name);
         assert.equal(await api.inputValue(), "");
         assert.deepEqual(await page.locator("#telegramApiBox button").allTextContents(), [w.save]);
-        // the fold leaves room above it, as Usage's does
-        const gap = await page.evaluate(() => document.querySelector("#alertMore").getBoundingClientRect().top - document.querySelector("#alertList").getBoundingClientRect().bottom);
+        // the fold leaves room above it
+        const gap = await page.evaluate(() => document.querySelector("#usageMore").getBoundingClientRect().top - document.querySelector("#alertList").getBoundingClientRect().bottom);
         assert.ok(gap >= 6, "gap above the fold " + gap);
 
         // not an address: refused, and what was typed stays
@@ -163,11 +168,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
-    test(`${engine} ${lang}: a saved Bot API server opens Alerts' Advanced on its own`, async (t) => {
+    test(`${engine} ${lang}: a saved Bot API server opens Allowances' Advanced on its own`, async (t) => {
       const { page, errors } = await open(engine, lang, 900, t, [], { telegramAPI: OWN, telegramSet: true, telegramChat: "42" });
       const api = page.locator("#telegramApiBox input.tg-api-input");
       await api.waitFor();
-      assert.equal(await page.locator("#alertMore").evaluate((d) => d.open), true);
+      assert.equal(await page.locator("#usageMore").evaluate((d) => d.open), true);
       assert.equal(await api.inputValue(), OWN);
       assert.deepEqual(errors, []);
     });

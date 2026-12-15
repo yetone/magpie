@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { openPart } = require("./reader.cjs");
+const { openPart, reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const at = (h) => new Date(Date.now() + h * 3600e3).toISOString();
@@ -163,7 +163,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row.evaluate((r) => r.scrollWidth <= r.clientWidth + 1 && r.getBoundingClientRect().right <= innerWidth), true, `${where}: the row is cut`);
         assert.equal(await page.locator("#cardDetailsRow select").count(), 0, `${where}: the app's menu, not a native select`);
 
-        // the menu: its heading, a ticked item per part; Pace off, closed: saved
+        // the menu: its heading, a ticked item per part; Pace off, closed:
+        // saved. Advanced is the page's foot, wheeled to as a reader does
+        await reach(page, pick);
         await pick.click();
         const menu = page.locator(".proto-menu");
         await menu.waitFor();

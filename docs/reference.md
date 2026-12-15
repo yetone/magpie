@@ -2810,7 +2810,7 @@ which they don't ask again for. Any other 400 is never asked again.
 is held while magpie tries. After 3 seconds the agent is sent the stream's
 start and kept alive, so a proxy in front doesn't hang up on it; from then
 a failure reaches the agent inside the stream, not as an error status.
-Settings › Models › Routing › Advanced › *Start a held stream after* sets
+Settings › Models › Advanced › *Start a held stream after* sets
 the wait: 10 or 30 seconds, or *Never*, for an agent that reads a
 failure's status to retry or fail over by itself (`keepHeldAfter` in
 settings.json, in seconds, -1 for never; #1421).
