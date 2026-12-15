@@ -137,7 +137,7 @@ through. `servesDecision` selects its decision models for a bare model's
 kind group. System One and routing classifiers use the same OpenAI wire
 translation as other `ViaOpenAI` providers. `TestVercelDecisionsForward`.
 
-A Gemini client's whole `generateContent` reply that magpie renders (from another API's upstream) has thought parts only when it asked `generationConfig.thinkingConfig.includeThoughts`, as Google's own does (#7949). Otherwise they are left out, while `usageMetadata.thoughtsTokenCount` still counts them; a thought-only reply keeps its candidate and finish reason. `streamGenerateContent` still carries thought parts because the loop guard reads the streamed reply as it is sent (`Request.hideThoughts`, `render`).
+A Gemini client's whole `generateContent` reply that magpie renders (from another API's upstream) has thought parts only when it asked `generationConfig.thinkingConfig.includeThoughts`, as Google's own does (#7949). Otherwise they are left out, while `usageMetadata.thoughtsTokenCount` still counts them; a thought-only reply with no usage counted keeps its candidate and finish reason (#6712's rule). One whose usage was counted is an empty reply, as for every client (#7446's `chatThoughtEmpty`, #10314), whether or not it asked `includeThoughts`; gemini-cli takes such a reply for an invalid stream (`THINKING_ONLY_RESPONSE`) and asks again too. `streamGenerateContent` still carries thought parts because the loop guard reads the streamed reply as it is sent (`Request.hideThoughts`, `render`).
 
 Routing history's compact `RouteUsage` keeps the key each billed attempt
 went out on (`ProviderKeyID`), its deferred usage and its advisor's calls
