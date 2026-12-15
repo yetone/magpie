@@ -48,7 +48,7 @@ func claudeSubagentIn(at place, path string) string {
 	if v == "" {
 		return ""
 	}
-	if u := env("ANTHROPIC_BASE_URL"); u != at.gw() && !claudeProxied(at, path, u) {
+	if u := env("ANTHROPIC_BASE_URL"); !sameAddress(u, at.gw()) && !claudeProxied(at, path, u) {
 		return ""
 	}
 	if m, _ := tierAt(v); !isMagpie(strings.TrimSuffix(m, "[1m]")) {
