@@ -3874,6 +3874,8 @@ body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head.st
 .acc .acct-models .acm-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .acc .acct-models .hint { font-size: 11px; color: var(--muted); line-height: 1.4; flex: 1 1 220px; }
 .acc .acct-models .acm-foot .grow { flex: 0 0 0; }
+.acc .acct-models .acm-added-in { display: flex; align-items: center; gap: 6px; }
+.acc .acct-models .acm-added-in input { flex: 1 1 auto; min-width: 0; }
 /* a key's own balance query, or its own Ark access key, folded under its Change key box (keyedit.js) */
 .acc .key-bal-auth, .acc .key-access-key, .acc .key-qianfan { flex-basis: 100%; padding: 2px 0 2px 25px; }
 .editor .acc .key-bal-auth .inner, .editor .acc .key-access-key .inner, .editor .acc .key-qianfan .inner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; }

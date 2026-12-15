@@ -68,5 +68,31 @@ window.acctModelsBox = function (box, p, ref, isKey, name, own) {
   const x = el("button", "text", t("Cancel"));
   x.onclick = () => { acctModels = null; renderProviders(); };
   foot.append(el("span", "hint", t(isKey ? "Only the models picked go to this key; the others go to the provider's other keys." : "Only the models picked go to this account; the others go to the provider's other accounts.")), el("span", "grow"), av, all, x, save);
-  box.append(chips, foot);
+  box.append(chips, foot, acctAddedFold(p, ref, isKey, name));
 };
+
+// acctAddedFold: under Advanced, folded, the model ids the account or key
+// was given beyond the provider's list (DD on Discord: Claude Mythos 5.2
+// on one setup-token account, which no list names). Agents are offered
+// them, and they go to this account or key alone.
+function acctAddedFold(p, ref, isKey, name) {
+  const had = p.accountAdded?.[String(ref).toLowerCase()] || [];
+  const [fold, inner] = advFold({ cls: "acm-added", open: had.length > 0 || acctModels?.addedOpen, keep: (o) => { if (acctModels) acctModels.addedOpen = o; }, inner: "acm-added-in" });
+  const i = input(had.join(", "), t(isKey ? "Model ids this key has beyond the list, comma separated" : "Model ids this account has beyond the list, comma separated"));
+  i.setAttribute("aria-label", t("Added model ids"));
+  const save = el("button", "text", t("Save"));
+  const ids = () => [...new Set(i.value.split(/[\s,]+/).filter(Boolean))];
+  const sync = () => { save.disabled = ids().join() === had.join(); };
+  i.oninput = sync;
+  save.onclick = () => {
+    const models = ids();
+    save.classList.add("busy");
+    accountAction("provider/accountadded", { id: p.id, account: ref, allow: models },
+      models.length ? t("{who} also serves {models}", { who: name, models: models.join(", ") }) : t("{who} serves no added models", { who: name }));
+  };
+  const was = i.onkeydown;
+  i.onkeydown = (e) => { was?.(e); if (e.key === "Enter" && !save.disabled) save.onclick(); };
+  sync();
+  inner.append(i, save);
+  return fold;
+}

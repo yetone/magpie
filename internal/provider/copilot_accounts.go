@@ -165,6 +165,7 @@ func moveAccountSettings(id string, moves map[string]string) error {
 			moved = moveKey(p.AccountProxies, from, to) || moved
 			moved = moveKey(p.AccountModels, from, to) || moved
 			moved = moveKey(p.AccountModelsSeen, from, to) || moved
+			moved = moveKey(p.AccountAdded, from, to) || moved
 			moved = moveKey(p.AccountCaps, from, to) || moved
 			moved = moveKey(p.AccountWindowCaps, from, to) || moved
 			moved = moveKey(p.AccountCapsPermille, from, to) || moved

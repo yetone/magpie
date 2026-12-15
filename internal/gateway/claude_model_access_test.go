@@ -171,6 +171,35 @@ func TestClaudeGatedModelGoesToTheAccountThatHasIt(t *testing.T) {
 	}
 }
 
+// DD on Discord: a setup-token account given Claude Mythos 5.2 keeps no
+// list that says so. The user adds the id to that account (AccountAdded):
+// agents are offered it, and it goes to that account alone, the other
+// never asked it, while the other's models stay its own.
+func TestClaudeModelAddedToAnAccountGoesThereAlone(t *testing.T) {
+	asks := claudeMythosAccounts(t, false)
+	if err := provider.SetAccountAdded("claude", "b@example.com", []string{"claude-mythos-5-2"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/models", nil))
+	if !strings.Contains(rec.Body.String(), `"claude/claude-mythos-5-2"`) {
+		t.Errorf("the added model isn't listed: %s", rec.Body)
+	}
+	for i := range 2 {
+		if code, got := claudeAsk(t, s, "claude-mythos-5-2"); code != 200 || got != "tok-b claude-mythos-5-2" {
+			t.Fatalf("Mythos 5.2, ask %d: %d %q", i+1, code, got)
+		}
+	}
+	if n := asksOf(t, asks, "tok-a claude-mythos-5-2"); n != 0 {
+		t.Errorf("A, which didn't add Mythos 5.2, was asked it %d times", n)
+	}
+	if code, got := claudeAsk(t, s, "claude-sonnet-5"); code != 200 || got != "tok-a claude-sonnet-5" {
+		t.Errorf("Sonnet 5 left A, the first account: %d %q", code, got)
+	}
+}
+
 func TestClaudeModelIncludedInPlanGoesBeforeUsageCredits(t *testing.T) {
 	asks := claudeMythosAccounts(t, false)
 	home := os.Getenv("HOME")

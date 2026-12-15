@@ -118,6 +118,6 @@ func withFormerPicks(a Provider) Provider {
 		return out
 	}
 	a.Models, a.PickedFrom = now(a.Models), now(a.PickedFrom)
-	a.AccountModels, a.AccountModelsSeen = eachNow(a.AccountModels), eachNow(a.AccountModelsSeen)
+	a.AccountModels, a.AccountModelsSeen, a.AccountAdded = eachNow(a.AccountModels), eachNow(a.AccountModelsSeen), eachNow(a.AccountAdded)
 	return a
 }

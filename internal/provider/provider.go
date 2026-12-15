@@ -687,6 +687,12 @@ type Provider struct {
 	// which the list never left out on purpose (see AccountServes). A list
 	// saved before it was kept has none, and is read by release date.
 	AccountModelsSeen map[string][]string `json:"accountModelsSeen,omitempty"`
+	// AccountAdded is, for each account (its name in lower case) or key
+	// (its KeyID), the model ids the user added to it beyond the
+	// provider's list (account_added.go): a model a Claude account was
+	// given that no list names. They are listed with the provider's, and
+	// go to the accounts that added them alone.
+	AccountAdded map[string][]string `json:"accountAdded,omitempty"`
 	// AccountCaps is, for a subscription, the share (1–99) of its usage
 	// windows each account the user capped is used to at most, by its name
 	// in lower case: past it, routing takes the account for used up until
@@ -1353,6 +1359,13 @@ func (p Provider) clone() Provider {
 		}
 		p.AccountModelsSeen = m
 	}
+	if p.AccountAdded != nil {
+		m := make(map[string][]string, len(p.AccountAdded))
+		for k, v := range p.AccountAdded {
+			m[k] = slices.Clone(v)
+		}
+		p.AccountAdded = m
+	}
 	p.RateWindows = slices.Clone(p.RateWindows)
 	p.Addresses = slices.Clone(p.Addresses)
 	p.HiddenDrawers = slices.Clone(p.HiddenDrawers)
@@ -1516,6 +1529,7 @@ func accountSettings(a, pk Provider) Provider {
 	// plugin's provider too (isee1_1 on Discord)
 	a.Unredacted = pk.Unredacted
 	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
+	a.AccountAdded = pk.AccountAdded
 	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
 	a.AccountCapsPermille, a.AccountWindowCapsPermille = pk.AccountCapsPermille, pk.AccountWindowCapsPermille
 	a.CapStop, a.CapCareful = pk.CapStop, pk.CapCareful
@@ -2578,6 +2592,7 @@ func normalize(p Provider) Provider {
 	p.AccountModels = normalAccountModels(p.AccountModels)
 	p.AccountModelsAll = normalModelsAll(p.AccountModelsAll, p.AccountModels)
 	p.AccountModelsSeen = normalModelsSeen(p.AccountModelsSeen, p.AccountModels)
+	p.AccountAdded = normalAccountModels(p.AccountAdded)
 	p.AccountCaps = normalAccountCaps(p.AccountCaps)
 	p.AccountWindowCaps = normalWindowCaps(p.AccountWindowCaps)
 	p.AccountCapsPermille = normalCapsPermille(p.AccountCapsPermille, p.AccountCaps)

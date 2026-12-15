@@ -50,6 +50,14 @@ import (
 // when the list held every model it was picked from, or when no account
 // or key that's on serves it by its own list.
 func (p Provider) AccountServes(ref, model string) bool {
+	// a model added to accounts (AccountAdded) goes to those that added
+	// it, and to no other unless the provider lists it anyway
+	if p.accountAdds(ref, model) {
+		return true
+	}
+	if len(p.AccountAdded) > 0 && p.addedOnly(model) {
+		return false
+	}
 	if p.ownServes(ref, model) {
 		return true
 	}

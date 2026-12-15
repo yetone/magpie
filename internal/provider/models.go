@@ -62,6 +62,13 @@ func (p Provider) Available() []catalog.Model {
 var availableBuilt atomic.Int64
 
 func (p Provider) available() []catalog.Model {
+	// with the model ids the user added to an account or key beyond the
+	// list (account_added.go)
+	return p.withAdded(p.availableUnadded())
+}
+
+// availableUnadded is available without the ids accounts added.
+func (p Provider) availableUnadded() []catalog.Model {
 	// an OpenCode Go key's list with Zen's free models, which OpenCode
 	// shows beside it (opencode_go_zen.go)
 	return p.withZenFree(p.withoutOpenCodeDeprecated(p.listed()))
@@ -2112,6 +2119,31 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 	if p.ServesNone() || p.waitsForPicks() {
 		return nil
 	}
+	// a model id the user added to an account is served whatever the
+	// picks, Best in family or the first 24 leave out: they added it to
+	// be asked for (account_added.go)
+	return p.exposeAdded(p.exposedOf(avail), avail)
+}
+
+// exposeAdded is out with each model accounts added (AccountAdded) that
+// avail has and out lacks, after them.
+func (p Provider) exposeAdded(out, avail []catalog.Model) []catalog.Model {
+	if len(p.AccountAdded) == 0 {
+		return out
+	}
+	for _, id := range p.addedIDs() {
+		if slices.ContainsFunc(out, func(m catalog.Model) bool { return m.ID == id }) {
+			continue
+		}
+		if i := slices.IndexFunc(avail, func(m catalog.Model) bool { return m.ID == id }); i >= 0 {
+			out = append(slices.Clip(out), avail[i])
+		}
+	}
+	return out
+}
+
+// exposedOf is ExposedOf without the models accounts added.
+func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 	// where each id's model is: its place in avail, or past avail's end
 	// its place in what pick adds. A map of the models themselves copied
 	// each one (a catalog.Model is several hundred bytes) and grew with
