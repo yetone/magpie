@@ -3677,8 +3677,18 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 							q.Fetch(ctx)
 						}
 					}
-				} else if askHub {
-					provider.AskRemoteHub(ctx, in.ID)
+				} else {
+					if askHub {
+						provider.AskRemoteHub(ctx, in.ID)
+					}
+					if old.Contexts["*"] != p.Contexts["*"] && p.ListHoldsWindow() {
+						// a window set for all its models over a list
+						// that gives one of them less may be over a list
+						// older than the vendor's word: asked again now,
+						// so the page and the agents have the window on
+						// this save (list_holds_window.go; qzcn2 on X)
+						p.Fetch(ctx)
+					}
 				}
 				wg.Wait()
 				cancel()
