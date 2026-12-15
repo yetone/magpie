@@ -89,7 +89,9 @@ func (g *gathered) Write(b []byte) (int, error) { return g.buf.Write(b) }
 // finish writes the reply to w: the response of the stream's
 // response.completed (or response.incomplete), its output filled from the
 // stream's items, or else its text, when the event left it empty.
-// A reply that came whole goes as it came. A stream that failed, or ended
+// A reply that came whole goes as it came. A plugin's or a ChatGPT
+// account's stream that failed is told as the translation tells it
+// (toldWhole, #9902). Another stream that failed, or one that ended
 // before saying its reply had, is a 502, as a translated one is
 // (TestNonStreamEndedShort), never an empty 200 — unless a short probe's
 // reply stopped at its own small limit (endsAtProbeCap): its response as
@@ -153,7 +155,7 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 	if len(resp) == 0 || resp[0] != '{' {
 		msg := failed
 		switch {
-		case streamErr != "" && chatGPTAccount(p):
+		case streamErr != "" && (p.IsPlugin() || chatGPTAccount(p)):
 			return toldWhole(w, p, failData)
 		case streamErr != "":
 			msg = nameOnce(p, streamErr)
@@ -237,10 +239,10 @@ func withStreamedOutput(resp json.RawMessage, items map[int]json.RawMessage) jso
 	return resp
 }
 
-// toldWhole tells a client answered whole the failure a ChatGPT
-// account's stream (chatGPTAccount) ended with (data, its response.failed
-// or error event) as the translation of the same request told it before
-// these were gathered (translate): a request the backend refused as its own fault
+// toldWhole tells a client answered whole the failure a plugin's or a
+// ChatGPT account's stream (chatGPTAccount) ended with (data, its
+// response.failed or error event) as the translation of the same request
+// told it before these were gathered (translate): a request the backend refused as its own fault
 // (requestRefused: an access program the workspace hasn't got) is a 400
 // with its code and param, asked nowhere else; its safety filter's
 // refusal (filterRefused: cyber_policy, #3274) is a refusal, the next
