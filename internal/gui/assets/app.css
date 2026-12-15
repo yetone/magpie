@@ -772,13 +772,16 @@ body:not(.side-nav) .side-toggle .st-pane { opacity: 0; }
 .nav-morph #sideToggle { view-transition-name: side-toggle; }
 .nav-morph .top .actions { view-transition-name: actions; }
 .nav-morph .view:not([hidden]) { view-transition-name: page; }
+/* a tab flies only if it is drawn in both layouts. Artifacts and Routing
+   groups are tabs of the sidebar alone (display: none in the header), so
+   a name of their own gave each one picture, faded in place while every
+   other tab moved (Guanran928 on X): unnamed, they are the sidebar's and
+   slide in and out with it */
 .nav-morph #nav button[data-view="agents"] { view-transition-name: nav-agents; }
 .nav-morph #nav button[data-view="sessions"] { view-transition-name: nav-sessions; }
 .nav-morph #nav button[data-view="library"] { view-transition-name: nav-library; }
-.nav-morph #nav button[data-view="artifacts"] { view-transition-name: nav-artifacts; }
 .nav-morph #nav button[data-view="providers"] { view-transition-name: nav-providers; }
 .nav-morph #nav button[data-view="routing"] { view-transition-name: nav-routing; }
-.nav-morph #nav button[data-view="groups"] { view-transition-name: nav-groups; }
 .nav-morph #nav button[data-view="gateway"] { view-transition-name: nav-gateway; }
 .nav-morph #nav button[data-view="usage"] { view-transition-name: nav-usage; }
 .nav-morph #nav button[data-view="masking"] { view-transition-name: nav-masking; }
