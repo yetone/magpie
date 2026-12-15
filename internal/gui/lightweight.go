@@ -292,7 +292,7 @@ func (h *host) usedPanel() {
 	})
 }
 
-// makePanelAhead makes the Mac's panel, hidden, after magpie is ready and
+// makePanelAhead makes the panel, hidden, after magpie is ready and
 // waits after, so the click that opens it finds its page drawn
 // (panelAhead). Nothing is made when a click made it first, or once this
 // magpie has handed the gateway over: it is about to end.
@@ -369,6 +369,7 @@ func (h *host) mainFullscreen() bool {
 // openMain shows the main window on url ("" where it is), making it again
 // if lightweight mode let it go; on the main thread.
 func (h *host) openMain(url string) {
+	h.mainOpens++
 	h.closing.Store(false) // opened again while leaving full screen: it stays
 	hideWebview(h.panel)
 	// the window a restart by itself brings back: up, not in front
