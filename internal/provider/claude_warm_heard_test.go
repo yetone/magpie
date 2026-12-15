@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -87,5 +88,76 @@ func TestWarmNowClaudeKeepsWhatItsRunTold(t *testing.T) {
 	claudeUsage.Unlock()
 	if len(ws) != 1 || ws[0].Name != "5 hours" || ws[0].Used != 3 || ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(resets) {
 		t.Fatalf("kept %+v, want the five hours 3%% used till %v", ws, resets)
+	}
+}
+
+// The scheduled warm-up spaces its requests (pause): one before each, told
+// how many went before it, and a pause that fails, ctx ended, ends the
+// round with the rest still due.
+func TestWarmRoundSpacesItsRequests(t *testing.T) {
+	f := &fakeWarm{now: time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC), errs: map[string]error{}}
+	f.ws = map[string][]QuotaWindow{}
+	for _, u := range []string{"a@x", "b@x", "c@x"} {
+		f.ws[u] = []QuotaWindow{{Name: "5 hours", Span: fiveHours}}
+	}
+	path := filepath.Join(t.TempDir(), "w.json")
+	w := f.warmer(path)
+	var mu sync.Mutex
+	var pauses []int
+	w.pause = func(_ context.Context, i int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		pauses = append(pauses, i)
+		if i == 2 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}
+	rs := w.warmNow(context.Background(), "all", nil)
+	if len(pauses) != 3 || pauses[0] != 0 || pauses[1] != 1 || pauses[2] != 2 {
+		t.Fatalf("pauses %v, want one before each request, counting those sent", pauses)
+	}
+	if strings.Join(f.sent, ",") != "a@x,b@x" || len(rs) != 2 {
+		t.Fatalf("sent %v (%+v), want the round ended before c", f.sent, rs)
+	}
+	// c is due still, and goes the next round
+	w.pause = nil
+	if rs := w.warmNow(context.Background(), "all", nil); len(rs) != 1 || rs[0].User != "c@x" {
+		t.Fatalf("next round: %+v", rs)
+	}
+	// warmSpacing waits ctx out, no longer
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := warmSpacing(ctx, 1); err == nil {
+		t.Fatal("a pause outlived its ctx")
+	}
+}
+
+// keepWarm gives the usage read and each request its own time, not the
+// round one: a round's pauses don't use up its last request's.
+func TestWarmTimedGivesEachRequestItsOwn(t *testing.T) {
+	var left []time.Duration
+	w := codexWarmer{
+		usage: func(ctx context.Context) map[string]SubscriptionQuota {
+			d, _ := ctx.Deadline()
+			left = append(left, time.Until(d))
+			return nil
+		},
+		send: func(ctx context.Context, _ string) error {
+			d, _ := ctx.Deadline()
+			left = append(left, time.Until(d))
+			return nil
+		}}
+	tw := w.timed(time.Hour)
+	tw.usage(context.Background())
+	_ = tw.send(context.Background(), "a")
+	_ = tw.send(context.Background(), "b")
+	if len(left) != 3 {
+		t.Fatalf("%d deadlines", len(left))
+	}
+	for i, d := range left {
+		if d < 59*time.Minute {
+			t.Errorf("call %d had %v left, want its own hour", i, d)
+		}
 	}
 }

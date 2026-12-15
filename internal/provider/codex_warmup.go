@@ -25,6 +25,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -132,6 +133,12 @@ type codexWarmer struct {
 	// q at now: it is sent nothing while used up (usedUp), as the vendor
 	// would bill the request past the plan (spentPast).
 	held func(user string, q SubscriptionQuota, now time.Time) bool
+	// pause, when set, is waited on before each request a round sends, i
+	// the ones it sent before it: the scheduled warm-up's spacing
+	// (warmSpacing), so accounts on one computer aren't started all in
+	// the same second, each round at the same minute. An error (ctx
+	// ended) ends the round, the rest left due as they were.
+	pause func(ctx context.Context, i int) error
 }
 
 // spentPast says whether a request to q's account now would be billed
@@ -188,7 +195,7 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 	}
 	slices.Sort(users)
 	var out []CodexWarm
-	changed := false
+	changed, sent := false, 0
 	for _, user := range users {
 		q := usage[user]
 		if q.Error != "" {
@@ -279,6 +286,12 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 			due = nil
 		}
 		if len(due) > 0 {
+			if c.pause != nil {
+				if c.pause(ctx, sent) != nil {
+					break // the round ran out: this one and the rest wait, due
+				}
+			}
+			sent++
 			r := CodexWarm{User: user, Windows: due}
 			sctx, heard := withWarmHeard(ctx)
 			err := c.send(sctx, user)
@@ -677,7 +690,7 @@ func SetCodexWarmAt(user, at, zone string) error {
 func KeepCodexWindowsWarm(ctx context.Context) {
 	w := codexWarmer{path: codexWarmPath(), now: time.Now, usage: codexWarmUsage, send: warmCodexLogin,
 		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf, zone: warmZone(settings.ClockCodexWarm),
-		held: func(user string, _ SubscriptionQuota, _ time.Time) bool { return !CodexCredits(user) }}
+		held: func(user string, _ SubscriptionQuota, _ time.Time) bool { return !CodexCredits(user) }, pause: warmSpacing}
 	keepWarm(ctx, "codex", w, func() (string, []string) { s := settings.Load(); return s.CodexWarmup, s.CodexWarmAts })
 }
 
@@ -719,15 +732,13 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 		now := w.now().Round(0)
 		if which, at := prefs(); !leftAlone(name) && warmLook(which, at, w.owned(), now1, last, now, w.dayNow) {
 			last = now
-			c, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			for _, r := range w.warmNow(c, which, at) {
+			for _, r := range w.timed(warmWait).warmNow(ctx, which, at) {
 				if r.Err != "" {
 					log.Printf("%s warm-up: %s's %s window: %s", name, r.User, strings.Join(r.Windows, ", "), r.Err)
 				} else {
 					log.Printf("%s warm-up: started %s's %s window%s", name, r.User, strings.Join(r.Windows, ", "), warmResetsSaid(r.Resets))
 				}
 			}
-			cancel()
 			// what its own read kicked, it has just looked at
 			for len(kick) > 0 {
 				<-kick
@@ -738,6 +749,56 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 		}
 	}
 }
+
+// warmWait is how long a scheduled warm-up waits on its usage read, and
+// on each request it sends.
+const warmWait = 2 * time.Minute
+
+// timed is c with its usage read and each request it sends given d each:
+// a round's spacing (pause) is waited out on no clock but ctx's, so a
+// round of many accounts isn't cut short by its own pauses.
+func (c codexWarmer) timed(d time.Duration) codexWarmer {
+	usage, send := c.usage, c.send
+	c.usage = func(ctx context.Context) map[string]SubscriptionQuota {
+		ctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		return usage(ctx)
+	}
+	c.send = func(ctx context.Context, user string) error {
+		ctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		return send(ctx, user)
+	}
+	return c
+}
+
+// warmSpacing is the scheduled warm-up's pause before its i-th request of
+// a round: a random 0 to 30 seconds before the first, so it isn't sent
+// on the minute every time, and 30 to 90 before each one after, so the
+// accounts of one computer aren't started as one burst from one address
+// (DD on Discord: several Claude accounts warmed in the same second).
+func warmSpacing(ctx context.Context, i int) error {
+	d := rand.N(warmJitter + 1)
+	if i > 0 {
+		d = warmGap + rand.N(2*warmJitter+1)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// warmJitter and warmGap are warmSpacing's: up to warmJitter before a
+// round's first request, warmGap and up to twice warmJitter more before
+// each one after.
+const (
+	warmJitter = 30 * time.Second
+	warmGap    = 30 * time.Second
+)
 
 // warmResetsSaid is what app.log says of the resets a warm-up's run told
 // (CodexWarm.Resets), "" for none.
