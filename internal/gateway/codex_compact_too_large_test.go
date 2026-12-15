@@ -198,6 +198,29 @@ func TestCodexCompactOtherRefusalStays(t *testing.T) {
 	}
 }
 
+func TestCodexCompactSessionTurnLimitCompactsLocally(t *testing.T) {
+	for _, proto := range []provider.Protocol{provider.Chat, provider.Responses} {
+		t.Run(string(proto), func(t *testing.T) {
+			up := &capped{proto: proto, status: http.StatusBadRequest, ctype: "application/json",
+				body: `{"error":{"code":"session_turn_limit_exceeded","message":"This conversation has reached 105 model turns. Run /compact to continue with a summarized context, or /new to start a new session.","type":"invalid_request_error"}}`}
+			cappedOn(t, up)
+			code, body := codexPost(t, bigCompaction())
+			if code != http.StatusOK {
+				t.Fatalf("session turn limit prevented compaction: %d %s", code, body)
+			}
+			got := compactedText(t, body)
+			for _, want := range []string{"fix the login bug", "now add a test", "I fixed main.go", "105 model turns"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("local summary lacks %q: %s", want, got)
+				}
+			}
+			if calls := len(up.calls()); calls != 1 {
+				t.Errorf("asked the capped upstream %d times, want 1", calls)
+			}
+		})
+	}
+}
+
 // The turn itself, refused with DeepSeek's byte cap before Codex's stream
 // began, reaches Codex as response.failed context_length_exceeded, the
 // code it compacts on; another client keeps the 413.
