@@ -85,6 +85,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ask = bar.locator(".pm-idle-ask");
       await ask.waitFor();
       assert.equal(await ask.locator(".pm-idle-item").count(), 2);
+      // a built-in moved onto one: what switching it off does is said, as
+      // the row's own ask says it, and only on that one
+      const cursor = (await page.evaluate(() => SUBS.find((s) => s.agent === "cursor")?.name)) || "cursor";
+      assert.equal(await ask.locator(".pm-idle-loses").count(), 1);
+      assert.equal((await ask.locator(".pm-idle-item", { hasText: "Stale Auth" }).locator(".pm-idle-loses").textContent()).trim(),
+        w("{names} stops working while the plugin is off. Its accounts are kept.").replace("{names}", cursor));
       await ask.locator(".pm-idle-item", { hasText: "Stale Auth" }).locator("input").uncheck();
       const goOff = ask.locator(".pm-idle-foot .pm-act");
       assert.equal((await goOff.textContent()).trim(), w("Disable 1 plugin"));
@@ -96,6 +102,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await bar.locator(".pm-idle-rm").click();
       await ask.waitFor();
       assert.equal(await ask.locator(".pm-idle-item").count(), 3);
+      assert.equal((await ask.locator(".pm-idle-item", { hasText: "Stale Auth" }).locator(".pm-idle-loses").textContent()).trim(),
+        w("{names} stops working until the plugin is installed again. Its accounts are kept.").replace("{names}", cursor));
       const goRm = ask.locator(".pm-idle-foot .pm-act");
       assert.equal((await goRm.textContent()).trim(), w("Remove {n} plugins").replace("{n}", "3"));
       await goRm.click();

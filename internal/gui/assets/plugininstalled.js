@@ -127,6 +127,12 @@ window.pmIdle = function (body, { es, shownName, busy, checking, idleAsk, setIdl
         const moved = (e.moved || []).map((id) => SUBS.find((x) => x.agent === id)?.name || id);
         if (moved.length) meta.push(t("Serves {names}", { names: moved.join(t(", ")) }));
         info.append(el("span", "pm-idle-meta", meta.join(" · ")));
+        // what a built-in moved onto it loses, as the row's own ask says
+        if (moved.length) {
+          info.append(el("span", "pm-idle-meta pm-idle-loses", t(idleAsk.op === "remove"
+            ? "{names} stops working until the plugin is installed again. Its accounts are kept."
+            : "{names} stops working while the plugin is off. Its accounts are kept.", { names: moved.join(t(", ")) })));
+        }
         row.append(cb, info);
         list.append(row);
       }

@@ -306,6 +306,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-idle-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; flex: 1; }
 .pm-idle-name { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); overflow-wrap: anywhere; }
 .pm-idle-meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-idle-loses { flex-basis: 100%; color: var(--fg-2); }
 .pm-idle-foot { display: flex; align-items: center; gap: 6px; }
 .pm-idle-foot .grow { flex: 1; }
 /* Update all's progress, by plugins done, along the bar's flat bottom edge */
