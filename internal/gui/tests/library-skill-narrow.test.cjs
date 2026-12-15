@@ -1,6 +1,6 @@
-// Library › Skills on a narrow page (#8883): a skill whose source line has a
-// handover link keeps its name and source inside the row the virtual list
-// counts on, and a found skill's Add and remove stay beside its text. A name
+// Library › Skills on a narrow page (#8883): a skill keeps its name and
+// description inside the row the virtual list counts on (its source line,
+// with Manage in magpie, is in its sheet since YujunT46308 on X), and a found skill's Add and remove stay beside its text. A name
 // whose clickable check tag wraps under it (code-simplification at 560px) is
 // another case, left out here
 const assert = require("node:assert/strict");
@@ -19,9 +19,9 @@ for (const [name, engine] of engines) {
           const r = await page.evaluate(() => {
             const out = [];
             for (const row of document.querySelectorAll("#view-library .lib-vl > .row.lib-skill")) {
-              if (!row.querySelector(":scope > .who > .lib-src > .lib-handover") || row.querySelector(".name > .lib-tag.link")) continue;
+              if (row.querySelector(".name > .lib-tag.link")) continue;
               const rb = row.getBoundingClientRect();
-              const parts = ["name", "sub", "lib-src"].map((c) => row.querySelector(`:scope > .who > .${c}`)?.getBoundingClientRect()).filter(Boolean);
+              const parts = ["name", "lib-hereline", "sub", "lib-src"].map((c) => row.querySelector(`:scope > .who > .${c}`)?.getBoundingClientRect()).filter(Boolean);
               out.push({ name: row.querySelector(".name")?.firstChild?.textContent, row: [rb.top, rb.bottom], parts: parts.map((b) => [b.top, b.bottom]) });
             }
             const found = [...document.querySelectorAll("#view-library .lib-list > .row.lib-found")].map((row) => {
@@ -32,7 +32,7 @@ for (const [name, engine] of engines) {
             });
             return { rows: out, found };
           });
-          assert.ok(r.rows.length >= 10, `rows with a handover drawn at ${width}: ${r.rows.length}`);
+          assert.ok(r.rows.length >= 10, `skill rows drawn at ${width}: ${r.rows.length}`);
           for (const x of r.rows) for (const [top, bottom] of x.parts) {
             assert.ok(top >= x.row[0] - 0.5 && bottom <= x.row[1] + 0.5, `${width}px: ${x.name}'s text stays in its row: ${JSON.stringify(x)}`);
           }

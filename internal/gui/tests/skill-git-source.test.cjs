@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // sunset on Discord: skills from GitLab, and from a company's own GitLab.
 // The add box says any git repository's address works. A skill from one
-// (kind "git") shows where it came from (a link for an https address, the
-// address as text for an SSH one), has its own Update naming the
+// (kind "git") shows where it came from in its sheet and its row's tooltip
+// (a link for an https address, the address as text for an SSH one), has its own Update naming the
 // repository, and Check for updates is offered for it. A probe of one
 // names the repository. In English and Chinese, in Chromium and WebKit,
 // wide and narrow. No backend: the API is faked here.
@@ -36,6 +36,7 @@ function server(lang, posts) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/library") return route.fulfill({ json: lib() });
+    if (url.pathname === "/api/library/skill") return route.fulfill({ json: { file: "SKILL.md", files: ["SKILL.md"], text: "# x\n", path: `${HOME}/.magpie/library/skills/x` } });
     if (url.pathname === "/api/library/skills/probe") { posts.push(req.postDataJSON()); return route.fulfill({ json: probe }); }
     if (url.pathname.startsWith("/api/library/skills/")) { posts.push(url.pathname.split("/").pop()); return route.fulfill({ json: { ...lib(), result: { changed: [] } } }); }
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
@@ -145,12 +146,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         const row = (name) => v.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
         await row("pdf").waitFor();
-        const link = row("pdf").locator("a.lib-srclink");
+        // where it came from: a line of the row's tooltip, and its sheet
+        assert.equal((await row("pdf").getAttribute("title")).split("\n")[1], HTTPS.replace("https://", ""));
+        assert.equal((await row("review").getAttribute("title")).split("\n")[1], SSH);
+        const sheet = page.locator("#modal .lib-skillfile");
+        const read = async (n) => {
+          await row(n).locator(".name").click();
+          await sheet.locator(".lib-mdview").waitFor();
+        };
+        await read("pdf");
+        const link = sheet.locator(".lib-skillsrc a.lib-srclink");
         assert.equal(await link.getAttribute("href"), HTTPS);
         assert.equal((await link.textContent()).trim(), HTTPS.replace("https://", ""));
-        const ssh = row("review").locator(".lib-src .lib-srclink");
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+        await read("review");
+        const ssh = sheet.locator(".lib-skillsrc .lib-srclink");
         assert.equal(await ssh.evaluate((e) => e.tagName), "SPAN", "an SSH address isn't a link");
         assert.equal((await ssh.textContent()).trim(), SSH);
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
         assert.equal(await row("pdf").locator(".lib-rowacts button.lib-icon").first().getAttribute("title"), w.upd);
         assert.equal((await row("review").locator(".lib-rowacts button.lib-icon").first().getAttribute("title")).split("\n")[0], w.updSSH);
         // under the heading's ⋯ (library-bar-more)
