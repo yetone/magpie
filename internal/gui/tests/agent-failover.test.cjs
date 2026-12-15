@@ -106,7 +106,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => new URL(location.href).searchParams.get("view") === "providers");
         await page.waitForFunction(() => new URL(location.href).searchParams.get("edit") === "codex");
         // its editor, with the accounts to switch off, is what opens
-        await page.waitForFunction(() => !document.querySelector("#modal").hidden && document.querySelector("#modal").innerText.startsWith("ChatGPT"));
+        // (its title, after the "‹ Providers" way back at the head's leading edge)
+        await page.waitForFunction(() => !document.querySelector("#modal").hidden && document.querySelector("#modal .ehead > b")?.textContent === "ChatGPT");
         assert.ok(await page.locator(".row.provider.selected[data-id=codex]").count(), "the ChatGPT row is the one open");
         assert.deepEqual(dialogs, []);
         assert.deepEqual(errors, []);
