@@ -373,16 +373,10 @@ func creditBackoff(id string, header http.Header, body []byte, now time.Time) (d
 	return creditLadder[min(n, len(creditLadder))-1], "credit", n, true
 }
 
-// pointsSpent: AStudio's (iFlytek Astron Studio) 429 for an account
-// whose points are spent, "Astron points exhausted" (煮酒 on Discord: on
-// DeepSeek, GLM-5.2 and Auto, which spend 通用积分). It names no credit or
-// quota, so it read as a rate limit: the account was asked again and
-// again, the request held for the provider's patience, and the agent told
-// it was rate limited. Points are the account's money, as a wallet's
-// balance is (creditWords, brokeWords). Only Astron's words: "points
-// exhausted" alone is also a rate limiter's (rate-limiter-flexible counts
-// requests as points), which a moment does mend.
-const pointsSpent = `\bastron points exhausted\b`
+// pointsSpent: AStudio's 429 for an account whose points are spent,
+// "Astron points exhausted": the account's money, as a wallet's balance is
+// (creditWords, brokeWords). provider.PointsSpent owns the words.
+const pointsSpent = provider.PointsSpent
 
 // allowanceSpent: words saying an allowance is used up, in either order
 // ("You've used this period's free allowance", "allowance exhausted"),

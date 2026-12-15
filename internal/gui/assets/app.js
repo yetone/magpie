@@ -12315,6 +12315,8 @@ function renderModels(p) {
     workOn.disabled = !bad;
     workOn.title = bad ? t("Unpick the models whose last test failed; those that answered, and those not tested, stay picked")
       : t("Every picked model that was tested answered");
+    // and each key's own models from a test of every key (keytests.js)
+    window.keyFit?.(p, workOn);
   };
   if (!decideOnly(p)) { box.append(serves); queueMicrotask(drawServes); }
   if (q || p.models.length > 1) {
@@ -12372,11 +12374,8 @@ function renderModels(p) {
     draw();
     try {
       const r = await provTest(p.id, { ...asTyped(), test: ids, every: !!byKey });
-      if (r.keys) {
-        await import("./keytests.js");
-        status(...keyTestsSaid(p, ids, r.keys, got));
-        return draw();
-      }
+      // keytests.js says how each key did
+      if (r.keys) return await import("./keytests.js"), keyTestsSaid(p, ids, r.keys, got), draw();
       r.results.forEach((x, i) => { got[ids[i]] = x; });
       const i = r.results.findIndex((x) => !x.ok), x = r.results[i], bad = r.results.filter((x) => !x.ok).length;
       // a queued model didn't answer, though it isn't a failure either

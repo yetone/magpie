@@ -66,6 +66,13 @@ type Result struct {
 	// at, once refused at the one it was tested at (testOtherPlace): the
 	// editor moves the provider there.
 	Region string `json:"region,omitempty"`
+	// Refused: the vendor turned the key away from this model, a 401,
+	// 403 or 404 that isn't a quota's or a rate limit's, or a 400 saying
+	// the model isn't served (keyLacksModel). In TestEveryKey only where
+	// the key answered another model, so a dead key's 401 isn't read as
+	// each model's: the editor narrows a key's own models by it
+	// (RainsFlyToDead on X).
+	Refused bool `json:"refused,omitempty"`
 }
 
 // Test sends the smallest possible request to each endpoint the vendor
@@ -692,6 +699,15 @@ func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
 		go func() {
 			defer wg.Done()
 			id, rs := out[i].ID, out[i].Results
+			// a key that answered no model is refused itself, not its
+			// models: its 401 or 403 says nothing of which it may use
+			defer func() {
+				if !slices.ContainsFunc(rs, func(x Result) bool { return x.OK }) {
+					for j := range rs {
+						rs[j].Refused = false
+					}
+				}
+			}()
 			if rs[0] = ask(id, models[0]); !rs[0].OK && rs[0].Status == http.StatusUnauthorized {
 				for j := 1; j < len(rs); j++ {
 					rs[j] = rs[0]
@@ -1527,6 +1543,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	r.otherAPI = catalog.WrongEndpoint(res.StatusCode, b)
 	r.Unserved = catalog.APIRefused(res.StatusCode, b)
 	r.modelGone = !r.otherAPI && !r.Unserved && modelUnservedHere(res.StatusCode, b)
+	r.Refused = keyLacksModel(res.StatusCode, b, r.otherAPI, r.Unserved)
 	return r
 }
 
