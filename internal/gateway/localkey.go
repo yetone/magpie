@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -322,6 +323,18 @@ func (t selfTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	return t.next.RoundTrip(r)
+}
+
+// OwnURL says raw is an address of this gateway's on this computer's
+// loopback (its port, Port), where a request of magpie's own needs the key
+// while one is asked here: a Library server a plugin's tools are served at
+// (#10253).
+func OwnURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !loopbackHost(u.Host) {
+		return false
+	}
+	return u.Port() == Port()
 }
 
 // SelfClient is an http.Client for magpie's own requests to the gateway on

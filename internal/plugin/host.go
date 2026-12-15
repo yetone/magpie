@@ -2558,7 +2558,7 @@ func hostEnv(env []string) []string {
 			out = append(out, "MAGPIE_"+k+"="+v)
 		case "MAGPIE_ADDR":
 			// an empty one is Settings' (hostAddr)
-		case "MAGPIE_EXE":
+		case "MAGPIE_EXE", "MAGPIE_LOCAL_KEY":
 			// this magpie's own, below
 		default:
 			out = append(out, e)
@@ -2571,6 +2571,12 @@ func hostEnv(env []string) []string {
 	// in env stays
 	if k := HostKey(); k != "" && !slices.ContainsFunc(out, func(e string) bool { return strings.HasPrefix(e, "MAGPIE_KEY=") && e != "MAGPIE_KEY=" }) {
 		out = append(out, "MAGPIE_KEY="+k)
+	}
+	// and the local key alone, whatever MAGPIE_KEY is, which opens.js puts
+	// on every call to the gateway a plugin's program makes with no key of
+	// its own or the bare token, as most read MAGPIE_ADDR only (#10253)
+	if k := HostKey(); k != "" {
+		out = append(out, "MAGPIE_LOCAL_KEY="+k)
 	}
 	// a plugin that drives an agent's interactive mode runs
 	// `$MAGPIE_EXE tui-helper` (internal/tuihelper) for its terminal

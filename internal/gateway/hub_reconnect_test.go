@@ -107,3 +107,23 @@ func TestOwnerReconnectReachesTheServingMagpie(t *testing.T) {
 		t.Fatalf("another host: %v", err)
 	}
 }
+
+// While a key is asked of this computer's apps too, the reconnect asked of
+// the serving magpie carries it, as every other ask of magpie's own does
+// (mrchi110108 on X, #10253): without it the serving magpie answered 401.
+func TestOwnerReconnectCarriesTheKeyHere(t *testing.T) {
+	fresh(t)
+	hub := &reconnectHub{}
+	withHub(t, hub)
+	// Front, as the gateway serves: lanGuard asks the key
+	srv := httptest.NewServer(New().Front())
+	defer srv.Close()
+	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+	setKeyHere(t, true)
+	if err := OwnerReconnect(context.Background(), "fake"); err != nil {
+		t.Fatal(err)
+	}
+	if got := hub.names(); len(got) != 1 || got[0] != "fake" {
+		t.Fatalf("reconnected %v", got)
+	}
+}

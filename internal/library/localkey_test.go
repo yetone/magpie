@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
@@ -138,5 +139,44 @@ func TestRunCodexEntryKeyHere(t *testing.T) {
 	}
 	if codex := read(t, cfg); !strings.Contains(codex, RunPath+"mem") || strings.Contains(codex, k) {
 		t.Fatalf("off again:\n%s", codex)
+	}
+}
+
+// A plugin's tools are a Library server at the gateway's own address
+// (pluginURL), which the Library's check asks like any other: while a key
+// is asked of this computer's apps too it carries it, or the gateway
+// answered 401 and the server showed as failing (mrchi110108 on X,
+// #10253). A server at another port, or with a key of its own, is asked
+// as it was, and turned off nothing is added.
+func TestPluginToolsCheckedWithTheKeyHere(t *testing.T) {
+	sandbox(t)
+	ctx := context.Background()
+	own := &Server{Name: "chat", Transport: "http", URL: pluginURL(gateway.URL(), "@magpie-community/opencode-chat"), Plugin: "@magpie-community/opencode-chat"}
+	other := &Server{Name: "mine", Transport: "http", URL: "http://127.0.0.1:1/mcp"}
+	theirs := &Server{Name: "keyed", Transport: "http", URL: gateway.URL() + "/mcp/x", Headers: map[string]string{"Authorization": "Bearer sk-magpie-key-0123"}}
+	auth := func(s *Server) string {
+		t.Helper()
+		h, bad := remoteHeaders(ctx, s)
+		if bad != nil {
+			t.Fatalf("%s: %+v", s.Name, *bad)
+		}
+		return h.Get("Authorization")
+	}
+	if got := auth(own); got != "" {
+		t.Fatalf("off, the plugin's server was asked with %q", got)
+	}
+	k := keyHere(t, true)
+	if got := auth(own); got != "Bearer "+k {
+		t.Errorf("on, the plugin's server was asked with %q", got)
+	}
+	if got := auth(other); got != "" {
+		t.Errorf("on, a server at another port was asked with %q", got)
+	}
+	if got := auth(theirs); got != "Bearer sk-magpie-key-0123" {
+		t.Errorf("on, a server with a key of its own was asked with %q", got)
+	}
+	keyHere(t, false)
+	if got := auth(own); got != "" {
+		t.Errorf("off again, the plugin's server was asked with %q", got)
 	}
 }

@@ -88,7 +88,8 @@ func OwnerReconnect(ctx context.Context, name string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	// with the key while one is asked here too (#10253)
+	res, err := selfAsks.Do(req)
 	if err != nil {
 		return fmt.Errorf("no magpie answers at %s, where the gateway is served, so %s wasn't reconnected: start the gateway, then try again", base, name)
 	}

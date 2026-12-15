@@ -312,3 +312,25 @@ func TestCodexRelayTakesTheLocalKeyOff(t *testing.T) {
 		t.Fatalf("upstream was sent %+v", got)
 	}
 }
+
+// OwnURL is this gateway's port on loopback alone: a server elsewhere on
+// this computer, or on another, is never handed the local key.
+func TestOwnURLIsTheGatewayOnLoopbackAlone(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3591")
+	for u, want := range map[string]bool{
+		"http://127.0.0.1:3591/mcp/tools/x": true,
+		"http://localhost:3591/mcp":         true,
+		"http://[::1]:3591/":                true,
+		"http://127.0.0.1:3592/mcp":         false,
+		"http://localhost/mcp":              false,
+		"http://192.168.1.20:3591/mcp":      false,
+		"https://example.com:3591/mcp":      false,
+		"ftp://127.0.0.1:3591/":             false,
+		"::":                                false,
+	} {
+		if got := OwnURL(u); got != want {
+			t.Errorf("OwnURL(%s) = %v, want %v", u, got, want)
+		}
+	}
+}
