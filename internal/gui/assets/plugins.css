@@ -291,6 +291,23 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-updates .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pm-updates .pm-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .pm-updates .pm-up { flex: none; }
+/* 30-day idle provider plugins banner: quiet monochrome surface, hairline border */
+.pm-idle { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--line-2); font-size: 12px; line-height: 1.35; }
+.pm-idle-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.pm-idle-top .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; color: var(--fg-2); }
+.pm-idle .pm-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.pm-idle-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.pm-idle .pm-act.danger { color: var(--red); }
+.pm-idle-ask { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.pm-idle-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.pm-idle-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; cursor: pointer; }
+.pm-idle-item:hover { background: var(--card); }
+.pm-idle-item input { flex: none; margin: 0; }
+.pm-idle-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; flex: 1; }
+.pm-idle-name { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); overflow-wrap: anywhere; }
+.pm-idle-meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pm-idle-foot { display: flex; align-items: center; gap: 6px; }
+.pm-idle-foot .grow { flex: 1; }
 /* Update all's progress, by plugins done, along the bar's flat bottom edge */
 .pm-prog { position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .pm-prog i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .25s linear; }

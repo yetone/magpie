@@ -1298,6 +1298,43 @@ func Settle() {
 	SetEfficiencyMode(false)
 }
 
+// CachedBySpec returns the last known providers for every plugin in
+// plugins.json, including plugins currently switched off, with sign-ins
+// refreshed from plugin-auth.json and without starting the host.
+func CachedBySpec() map[string][]Provider {
+	checkList()
+	l := list()
+	if len(l.Plugins) == 0 {
+		return nil
+	}
+	provMu.Lock()
+	ps := provCache
+	provMu.Unlock()
+	if ps == nil {
+		ps = savedProviders()
+	}
+	have := map[string]bool{}
+	for _, e := range l.Plugins {
+		have[e.Spec] = true
+	}
+	auth := readAuth()
+	out := map[string][]Provider{}
+	for _, p := range ps {
+		if !have[p.Spec] {
+			continue
+		}
+		p.Accounts = accountsOf(auth, p.ID)
+		p.SignedIn = len(p.Accounts) > 0
+		p.AuthType = ""
+		if p.SignedIn {
+			p.AuthType = p.Accounts[0].Type
+			p.AccountID = p.Accounts[0].AccountID
+		}
+		out[p.Spec] = append(out[p.Spec], p)
+	}
+	return out
+}
+
 // Cached is the plugins' providers as last asked, without starting the
 // host: what is known of them when magpie has only just started. A
 // provider's sign-in is read afresh from plugin-auth.json.

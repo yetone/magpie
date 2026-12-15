@@ -27,6 +27,7 @@
   const busy = new Map(); // package → "add" | "remove" | "upgrade" | "off"
   let editing = null;    // { pkg, text, error }: a middleware's options being edited in its row
   let asking = null;     // { pkg, op }: a remove or switch-off waiting on the user's yes
+  let idleAsk = null;    // { op, pick }: batch disable/remove of 30d-idle plugins waiting on yes
   let checking = false;  // Check for updates: npm being asked now (a spec: that plugin's own Check)
   let checked = null;    // ...and what it said: { at, by: spec → check }
   let upProg = 0;        // Update all: the share of its plugins done (watchUpdate)
@@ -296,7 +297,7 @@
   // an action or a check running, an editor or a question open, a menu or
   // a dialog up, a field of the page being typed in.
   let backAt = 0;
-  const midway = (f = document.activeElement) => busy.size || checking || editing || asking || !$("#modal").hidden ||
+  const midway = (f = document.activeElement) => busy.size || checking || editing || asking || idleAsk || !$("#modal").hidden ||
     $(".pop:not([hidden])") || page.contains(f) && f.matches("input,textarea,[contenteditable]");
   window.pluginsBack = async () => {
     if (!mine || performance.now() - backAt < 15e3 || midway()) return;
@@ -437,6 +438,7 @@
       if (done) done();
     } catch (e) {
       busy.delete(pkg);
+      if (op === "batch-off" || op === "batch-remove") await refresh().catch(() => {});
       draw();
       statusErr(e);
     }
@@ -1375,27 +1377,9 @@
     // what the sidebar's dot is about, said where it's acted on: which
     // plugins have a newer version, and one press to update them all
     const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
-    if (outdated.length) {
-      const bar = el("div", "pm-updates");
-      const names = outdated.map(shownName).join(t(", "));
-      bar.append(el("span", "pm-dot"), el("span", "grow", outdated.length === 1
-        ? t("A newer version of {name} is out", { name: names })
-        : t("Newer versions of {n} plugins are out: {names}", { n: outdated.length, names })));
-      const up = el("button", "pm-act pm-up", busy.has("*") ? t("Updating…") : t("Update all ({n})", { n: outdated.length }));
-      up.type = "button";
-      up.disabled = busy.size > 0 || checking;
-      up.onclick = () => act("*", "update", {}, () => status(t("Plugins updated"), "ok"));
-      bar.append(up);
-      if (busy.get("*") === "update") {
-        const prog = el("span", "pm-prog"), f = el("i");
-        f.style.transform = `scaleX(${upProg})`;
-        prog.append(f);
-        bar.append(prog);
-      }
-      body.append(bar);
-      const ns = outdated.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
-      if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());
-    }
+    if (window.pmUpdates) pmUpdates(body, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
+    // provider plugins idle for 30+ days: batch disable or remove (plugininstalled.js)
+    if (window.pmIdle) pmIdle(body, { es, shownName, busy, checking, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, act, SUBS });
     // narrowed by Discover's kinds and origins (plugininstalled.js), the
     // list drawn whole until that has come
     const f = window.pmInstalled ? pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody }) : (iload(), { shown: es });
@@ -1489,6 +1473,7 @@
       if (names) c.title = t("{names} runs on this plugin in place of the built-in", { names });
       nm.append(c);
     }
+    if (e.idle && window.pmIdleChip) nm.append(pmIdleChip(e.idle));
     // gateway middleware runs in magpie's gateway, not as a subscription:
     // the row says so, and how it is doing, on a line of its own
     const mw = e.middleware;

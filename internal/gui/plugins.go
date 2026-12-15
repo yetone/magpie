@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // OpenCode's provider plugins (internal/plugin): the providers they sign
@@ -215,6 +216,17 @@ type pluginEntryJSON struct {
 	// ToolsServer is the Library's server of those tools, whose agents
 	// the row turns them off and on for (chengming0v0 on Discord)
 	ToolsServer *library.PluginServer `json:"toolsServer,omitempty"`
+	// Idle is set on a provider-only plugin that has neither been signed in
+	// nor received gateway calls for at least 30 days (gandli on X).
+	Idle *pluginIdleJSON `json:"idle,omitempty"`
+}
+
+// pluginIdleJSON marks a provider-only plugin eligible for bulk disable/remove
+// on the Plugins › Installed tab (30+ days unsigned or unused).
+type pluginIdleJSON struct {
+	Reason   string    `json:"reason"` // "unsigned" | "unused"
+	Days     int       `json:"days"`
+	LastUsed time.Time `json:"lastUsed,omitzero"`
 }
 
 // pluginToolJSON is one tool a plugin gives, as its row lists it.
@@ -350,6 +362,14 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 	// whether that is the plugins' own answer or what was kept from before
 	// they were last asked: an empty list means "none" only in the first case
 	answered := plugin.Answered()
+	// providers of all installed plugins (including disabled ones) and last
+	// gateway call times, for 30-day idle detection (gandli on X)
+	allProvs := plugin.CachedBySpec()
+	var lastUsed map[string]time.Time
+	if len(l.Plugins) > 0 && len(allProvs) > 0 {
+		lastUsed = usage.ProviderLastUsed()
+	}
+	now := pluginsNow()
 	// npm's newest, as it said last: asking it again is /api/plugins/npm's
 	known := plugin.InfoCached(npmNames(l.Plugins))
 	mws := middleware.States()
@@ -482,6 +502,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		if why := plugin.Held(plugin.Target(e.Spec)); why != "" && !e.Off && j.Error == "" {
 			j.Error = why
 		}
+		j.Idle = pluginIdleOf(j, allProvs[e.Spec], lastUsed, now)
 		s.Plugins = append(s.Plugins, j)
 	}
 	// each plugin's own picture, kept and checked as a listed one's; at
@@ -675,17 +696,103 @@ func pluginMarketState(ctx context.Context, w Windows) pluginMarketJSON {
 	return m
 }
 
-// addPlugin, removePlugin, updatePlugins and upgradePlugin are what
-// /api/plugins/{op} runs, for tests to stand in for.
+const pluginIdleAfter = 30 * 24 * time.Hour
+
+// addPlugin, removePlugin, setPluginOff, updatePlugins and upgradePlugin are
+// what /api/plugins/{op} and pluginsState run, for tests to stand in for.
 var (
 	addPlugin     = provider.AddPlugin
 	removePlugin  = provider.RemovePlugin
+	setPluginOff  = provider.SetPluginOff
 	updatePlugins = plugin.Update
 	upgradePlugin = plugin.Upgrade
 	dropLeftover  = plugin.RemoveLeftover
 	// how far Update all has gone, which GET /api/plugins/progress gives
 	updateProgress = plugin.UpdateProgress
+	pluginsNow     = time.Now
 )
+
+// pluginIdleOf reports whether a provider-only plugin has gone at least 30 days
+// without sign-in or gateway calls. Non-provider plugins (middleware, gateway,
+// agent, page, panel, action, privacy, MCP tools) and freshly installed or
+// errored plugins are never flagged.
+func pluginIdleOf(j pluginEntryJSON, ps []plugin.Provider, lastUsed map[string]time.Time, now time.Time) *pluginIdleJSON {
+	if j.Error != "" || len(ps) == 0 {
+		return nil
+	}
+	if j.IsMiddleware || j.IsGateway || j.IsAgent || j.IsPage || j.IsPrivacy || j.InMagpieOnly ||
+		j.Middleware != nil || j.Gateway != nil || j.Agent != nil || j.Page != nil ||
+		len(j.Panels) > 0 || len(j.Actions) > 0 || len(j.Tools) > 0 {
+		return nil
+	}
+	signedIn := false
+	var last time.Time
+	check := func(id string) {
+		if id == "" {
+			return
+		}
+		if t := lastUsed[id]; t.After(last) {
+			last = t
+		}
+	}
+	for _, pp := range ps {
+		if pp.SignedIn {
+			signedIn = true
+		}
+		check(pp.ID)
+		check(provider.PluginID(pp.ID))
+		if !strings.HasSuffix(pp.ID, "-plugin") {
+			check(pp.ID + "-plugin")
+		}
+	}
+	for _, id := range j.Moved {
+		check(id)
+	}
+	if !last.IsZero() {
+		age := now.Sub(last)
+		if age < pluginIdleAfter {
+			return nil
+		}
+		return &pluginIdleJSON{Reason: "unused", Days: int(age / (24 * time.Hour)), LastUsed: last}
+	}
+	since := j.AddedAt
+	if since.IsZero() {
+		since = plugin.InstalledAt(j.Spec)
+	}
+	if since.IsZero() {
+		return nil
+	}
+	age := now.Sub(since)
+	if age < pluginIdleAfter {
+		return nil
+	}
+	reason := "unused"
+	if !signedIn {
+		reason = "unsigned"
+	}
+	return &pluginIdleJSON{Reason: reason, Days: int(age / (24 * time.Hour))}
+}
+
+func batchPluginOp(specs []string, fn func(string) error) error {
+	seen := map[string]bool{}
+	var errs []error
+	n := 0
+	for _, s := range specs {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		n++
+		if err := fn(s); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if n == 0 {
+		return errors.New("no plugins selected")
+	}
+	return errors.Join(errs...)
+}
 
 func pluginRoutes(mux *http.ServeMux, w Windows) {
 	pluginCountRoutes(mux)
@@ -919,6 +1026,7 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("POST /api/plugins/{op}", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Spec    string
+			Specs   []string
 			Off     bool
 			Options map[string]any
 			// prefer's: the provider id the plugin is to serve
@@ -947,7 +1055,11 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		case "upgrade":
 			err = upgradePlugin(ctx, plugin.Name(in.Spec))
 		case "off":
-			err = provider.SetPluginOff(ctx, in.Spec, in.Off)
+			err = setPluginOff(ctx, in.Spec, in.Off)
+		case "batch-off":
+			err = batchPluginOp(in.Specs, func(spec string) error { return setPluginOff(ctx, spec, true) })
+		case "batch-remove":
+			err = batchPluginOp(in.Specs, func(spec string) error { return removePlugin(ctx, spec) })
 		case "options":
 			err = plugin.SetOptions(in.Spec, in.Options)
 		case "prefer":
