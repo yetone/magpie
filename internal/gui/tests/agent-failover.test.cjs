@@ -57,11 +57,11 @@ const codexProvider = {
   },
 };
 
-const said = "Not connected · goes through magpie only to fail over to your other ChatGPT accounts";
+const said = "Goes through magpie only to fail over to your other ChatGPT accounts";
 const title = "magpie set openai_base_url in {agent}'s config.toml, so a request the ChatGPT account {agent} is signed in to has no allowance for goes on to your other ChatGPT accounts on in magpie. {agent} keeps to its own models. To stop it, tick Only switch {agent}'s sign-in under Providers › ChatGPT, or switch those accounts off; connecting {agent} adds magpie's models.";
 const manage = "Manage accounts…";
 const only = "Only switch {agent}'s sign-in";
-const plain = "Not connected · {agent} uses its own settings";
+const plain = "{agent} uses its own settings";
 const row = (id) => `.row.agent[data-id="${id}"]`;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

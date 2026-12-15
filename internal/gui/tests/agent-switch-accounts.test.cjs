@@ -79,8 +79,8 @@ const K = {
   manage: "Manage accounts…",
   only: "Only switch {agent}'s sign-in",
   said: "{agent} is now signed in as {user}. New {agent} sessions use this account; one already open keeps its account until it is started again.",
-  onlyLine: "Not connected · switching accounts only",
-  sub: "Not connected · now on its Claude subscription",
+  onlyLine: "Switching accounts only",
+  sub: "Now on its Claude subscription",
 };
 const row = (id) => `.row.agent[data-id="${id}"]`;
 

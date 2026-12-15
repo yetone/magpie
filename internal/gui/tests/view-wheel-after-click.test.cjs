@@ -17,7 +17,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = process.env.MAGPIE_AFTER_CLICK_ASSETS || path.resolve(__dirname, "../assets");
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
-const AGENTS = Array.from({ length: 10 }, (_, i) => ({
+const AGENTS = Array.from({ length: 14 }, (_, i) => ({
   id: "a" + i, name: "Agent " + i, path: "/t/a" + i + ".json", icon: "generic", wired: true,
   fields: [{ key: "model", label: "model", value: "m", options: [{ value: "m", label: "M", ref: "a/m" }] }],
 }));
@@ -91,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.route("**/*", server(lang));
         const view = p.locator("#view-agents");
         await p.goto("http://magpie.test/?view=agents");
-        await p.locator("#view-agents .ag-lead").first().waitFor();
+        await p.locator("#view-agents .row.agent").first().waitFor();
         await p.locator("#profiles .chip").first().waitFor();
         await rested(p, view);
         const r = await view.boundingBox();

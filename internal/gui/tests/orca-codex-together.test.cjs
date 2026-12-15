@@ -66,8 +66,8 @@ function fixture(lang, on, posts, own) {
 // translation, never the English
 const W = {
   en: {
-    on: "Connected · switches on and off with Codex, which it runs",
-    off: "Not connected · switches on and off with Codex and Claude Code, which it runs",
+    on: "Switches on and off with Codex, which it runs",
+    off: "Switches on and off with Codex and Claude Code, which it runs",
     codexAsk: "Orca runs Codex on Codex's own settings, so Orca goes off magpie too",
     orcaAsk: "Orca runs Codex on Codex's own settings, so Codex goes off magpie too",
     said: "Orca runs Codex on Codex's own settings, so Orca is off magpie too.",
@@ -75,8 +75,8 @@ const W = {
     cancel: "Cancel", go: "Disconnect and restore",
   },
   zh: {
-    on: "已接入 · 随它运行的 Codex 一起开关",
-    off: "未接入 · 随它运行的 Codex和Claude Code 一起开关",
+    on: "随它运行的 Codex 一起开关",
+    off: "随它运行的 Codex和Claude Code 一起开关",
     codexAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也会一起断开 magpie",
     orcaAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Codex 也会一起断开 magpie",
     said: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也断开了 magpie。",
@@ -134,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await line.scrollIntoViewIfNeeded();
         const list = await page.evaluate(() => new Intl.ListFormat(intlLang(), { type: "conjunction" }).format(["Codex", "Claude Code"]));
         assert.ok(list.includes("Codex") && list.includes("Claude Code"), list);
-        assert.equal((await line.textContent()).trim(), await want(page, lang, "off", "Not connected · switches on and off with {agents}, which it runs", { agents: list }));
+        assert.equal((await line.textContent()).trim(), await want(page, lang, "off", "Switches on and off with {agents}, which it runs", { agents: list }));
         await fits(page, `${row("orca")} .ag-st`, width);
         await page.close();
 
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page = await open(browser, lang, width, true, posts, errors);
         line = page.locator(`${row("orca")} .ag-st .ag-st-t`);
         await line.scrollIntoViewIfNeeded();
-        assert.equal((await line.textContent()).trim(), await want(page, lang, "on", "Connected · switches on and off with {agents}, which it runs", { agents: "Codex" }));
+        assert.equal((await line.textContent()).trim(), await want(page, lang, "on", "Switches on and off with {agents}, which it runs", { agents: "Codex" }));
         await fits(page, `${row("orca")} .ag-st`, width);
         for (const [id, key, en, vars] of [
           ["codex", "codexAsk", "{app} runs {agent} on {agent}'s own settings, so {app} goes off magpie too", { app: "Orca", agent: "Codex" }],

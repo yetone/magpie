@@ -37,8 +37,8 @@ function server(lang) {
   };
 }
 
-const one = "Not connected · now has 1 provider of its own";
-const many = "Not connected · now has {n} providers of its own";
+const one = "Now has 1 provider of its own";
+const many = "Now has {n} providers of its own";
 const row = (id) => `.row.agent[data-id="${id}"]`;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

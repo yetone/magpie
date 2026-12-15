@@ -102,7 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(posts, ["/api/agents/connect/claude"], c.name);
           await line.locator("button").waitFor({ state: "detached" });
           const after = await row.locator(".ag-st").first().locator(".ag-st-t").textContent();
-          assert.equal(after, await tr(c.off ? "{menu} is off in {agent} · turn it on there to use magpie's {n} models" : "Connected · {n} models in {agent}'s {menu} model menu", v), c.name);
+          assert.equal(after, await tr(c.off ? "{menu} is off in {agent} · turn it on there to use magpie's {n} models" : "{n} models in {agent}'s {menu} model menu", v), c.name);
           assert.equal(await row.locator(".ag-st").first().evaluate((l) => l.classList.contains("wait")), c.off, c.name);
           assert.deepEqual(errors, [], c.name);
           await page.close();

@@ -68,13 +68,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.close();
             continue;
           }
-          const want = await tr("Connected · choose this file in {agent}'s {where} and approve it there", { agent: "Infinitary", where });
+          const want = await tr("Choose this file in {agent}'s {where} and approve it there", { agent: "Infinitary", where });
           assert.ok(!want.includes("{"), `${lang} left a slot: ${want}`);
-          if (lang !== "en") assert.notEqual(want, `Connected · choose this file in Infinitary's ${where} and approve it there`, `${lang} isn't translated`);
+          if (lang !== "en") assert.notEqual(want, `Choose this file in Infinitary's ${where} and approve it there`, `${lang} isn't translated`);
           assert.equal(await line.locator(".ag-st-t").evaluate((w) => w.firstChild.textContent), want);
           assert.deepEqual(await buttons.allTextContents(), [await tr("Copy file path"), await tr("Copy key")]);
           // the count of a menu it may not have yet isn't claimed
-          assert.ok(!(await row.textContent()).includes(await tr("Connected · {n} models in {agent}'s model menu", { n: 100, agent: "Infinitary" })));
+          assert.ok(!(await row.textContent()).includes(await tr("{n} models in {agent}'s model menu", { n: 100, agent: "Infinitary" })));
           const look = await line.evaluate((l) => {
             const w = l.querySelector(".ag-st-t");
             const cut = [w, ...l.querySelectorAll("button")].some((x) => x.scrollWidth > x.clientWidth + 1);

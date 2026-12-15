@@ -49,8 +49,8 @@ function fixture(lang, appOn) {
 }
 
 const W = {
-  en: { off: "Not connected · once connected, start it with magpie's command", on: "On magpie through the Antigravity app · goes off only with it" },
-  zh: { off: "未接入 · 接入后要用 magpie 给的命令启动", on: "经 Antigravity 应用接入 magpie · 只能随它一起断开" },
+  en: { off: "Once connected, start it with magpie's command", on: "On magpie through the Antigravity app · goes off only with it" },
+  zh: { off: "接入后要用 magpie 给的命令启动", on: "经 Antigravity 应用接入 magpie · 只能随它一起断开" },
   "zh-TW": { on: "經 Antigravity 應用接入 magpie · 只能隨它一起斷開" },
   ja: { on: "Antigravity アプリ経由で magpie に接続 · 単独では切断できません" },
   de: { on: "Über die Antigravity-App auf magpie · nur mit ihr trennbar" },

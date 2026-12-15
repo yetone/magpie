@@ -64,11 +64,11 @@ function fixture(lang, offered = true, made = {}) {
 }
 
 const W = {
-  en: { st: "Not connected · connecting puts Claude Magpie on magpie; your own Claude Desktop stays signed in with Anthropic", b: "Use Claude Magpie", tip: "A second Claude Desktop, on magpie, in Applications. Your own Claude Desktop isn't changed. macOS only.", ok: "Open Claude Magpie from Applications" },
-  zh: { st: "未接入 · 接入的是 Claude Magpie，你自己的 Claude Desktop 保持 Anthropic 登录", b: "启用 Claude Magpie", tip: "在「应用程序」里加一个接入 magpie 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不变。仅限 macOS。", ok: "从「应用程序」打开 Claude Magpie" },
-  "zh-TW": { st: "未接入 · 接入的是 Claude Magpie，你自己的 Claude Desktop 維持 Anthropic 登入", b: "啟用 Claude Magpie", tip: "在「應用程式」裡加一個接入 magpie 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不變。僅限 macOS。", ok: "從「應用程式」打開 Claude Magpie" },
-  ja: { st: "未接続 · 接続するのは Claude Magpie です。ご自身の Claude Desktop は Anthropic にサインインしたままです", b: "Claude Magpie を使う", tip: "magpie につながる 2 つ目の Claude Desktop を「アプリケーション」に追加します。ご自身の Claude Desktop は変わりません。macOS のみ。", ok: "「アプリケーション」から Claude Magpie を開いてください" },
-  de: { st: "Nicht verbunden · verbunden wird Claude Magpie; dein eigenes Claude Desktop bleibt bei Anthropic angemeldet", b: "Claude Magpie nutzen", tip: "Ein zweites Claude Desktop auf magpie unter Programme. Dein eigenes Claude Desktop bleibt, wie es ist. Nur macOS.", ok: "Öffne Claude Magpie unter Programme" },
+  en: { st: "Connecting puts Claude Magpie on magpie; your own Claude Desktop stays signed in with Anthropic", b: "Use Claude Magpie", tip: "A second Claude Desktop, on magpie, in Applications. Your own Claude Desktop isn't changed. macOS only.", ok: "Open Claude Magpie from Applications" },
+  zh: { st: "接入的是 Claude Magpie，你自己的 Claude Desktop 保持 Anthropic 登录", b: "启用 Claude Magpie", tip: "在「应用程序」里加一个接入 magpie 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不变。仅限 macOS。", ok: "从「应用程序」打开 Claude Magpie" },
+  "zh-TW": { st: "接入的是 Claude Magpie，你自己的 Claude Desktop 維持 Anthropic 登入", b: "啟用 Claude Magpie", tip: "在「應用程式」裡加一個接入 magpie 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不變。僅限 macOS。", ok: "從「應用程式」打開 Claude Magpie" },
+  ja: { st: "接続するのは Claude Magpie です。ご自身の Claude Desktop は Anthropic にサインインしたままです", b: "Claude Magpie を使う", tip: "magpie につながる 2 つ目の Claude Desktop を「アプリケーション」に追加します。ご自身の Claude Desktop は変わりません。macOS のみ。", ok: "「アプリケーション」から Claude Magpie を開いてください" },
+  de: { st: "Verbinden betrifft Claude Magpie; dein eigenes Claude Desktop bleibt bei Anthropic angemeldet", b: "Claude Magpie nutzen", tip: "Ein zweites Claude Desktop auf magpie unter Programme. Dein eigenes Claude Desktop bleibt, wie es ist. Nur macOS.", ok: "Öffne Claude Magpie unter Programme" },
 };
 const cd = '.row.agent[data-id="claude-desktop"]';
 const twin = `${cd} .ag-twin`;

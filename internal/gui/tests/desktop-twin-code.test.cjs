@@ -65,8 +65,8 @@ function fixture(lang) {
 }
 
 const W = {
-  en: { before: "Not connected · Claude Code · Claude Magpie uses its own settings", after: "On magpie through Claude Magpie" },
-  zh: { before: "未接入 · 用 Claude Code · Claude Magpie 自己的设置", after: "经 Claude Magpie 接入 magpie" },
+  en: { before: "Claude Code · Claude Magpie uses its own settings", after: "On magpie through Claude Magpie" },
+  zh: { before: "用 Claude Code · Claude Magpie 自己的设置", after: "经 Claude Magpie 接入 magpie" },
   "zh-TW": { after: "經 Claude Magpie 接入 magpie" },
   ja: { after: "Claude Magpie 経由で magpie に接続" },
   de: { after: "Über Claude Magpie auf magpie" },

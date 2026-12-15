@@ -66,14 +66,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await row.waitFor();
           const tr = (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v]);
           const v = { n: 215, agent: "Paseo", menu: "Claude Code" };
-          const want = [await tr(c.off ? "{menu} is off in {agent} · turn it on there to use magpie's {n} models" : "Connected · {n} models in {agent}'s {menu} model menu", v)];
+          const want = [await tr(c.off ? "{menu} is off in {agent} · turn it on there to use magpie's {n} models" : "{n} models in {agent}'s {menu} model menu", v)];
           if (c.codex === "off") want.push(await tr("for {other} in {agent}, connect {other}", { other: "Codex", agent: "Paseo" }));
           const line = row.locator(".ag-st").first();
           const words = line.locator(".ag-st-t");
           assert.equal(await words.textContent(), want.join(" · "), c.name);
           assert.ok(!want[0].includes("{"), `${lang} left a slot: ${want[0]}`);
           // the old words, which read as every menu in Paseo
-          assert.ok(!(await row.textContent()).includes(await tr("Connected · {n} models in {agent}'s model menu", { n: 215, agent: "Paseo" })), c.name);
+          assert.ok(!(await row.textContent()).includes(await tr("{n} models in {agent}'s model menu", { n: 215, agent: "Paseo" })), c.name);
           const look = await line.evaluate((l) => {
             const w = l.querySelector(".ag-st-t");
             return { wait: l.classList.contains("wait"), cut: w.scrollWidth > w.clientWidth + 1, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };

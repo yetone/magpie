@@ -148,7 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // foot must stay below the window, or the browser moves the page
           // up itself, which is a scroll
           await page.goto("http://magpie.test/?view=agents");
-          await page.locator("#view-agents .ag-lead").first().waitFor();
+          await page.locator("#view-agents .row.agent").first().waitFor();
           await page.waitForFunction(() => { const v = document.getElementById("view-agents"); return v.scrollHeight > v.clientHeight * 3; });
           await page.evaluate(() => {
             const d = document.createElement("div");

@@ -58,9 +58,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await watchOpens(page);
     // the list opens from Pick in the connected row, opened
     await page.locator('.row.agent[data-id="codex"] .ag-link').click();
-    // "elsewhere" is the page's lead line: the opened row holds Codex's own
-    // settings and its Disconnect button, so a fixed point could hit one
-    const lead = await page.locator("#agentsLead").boundingBox();
+    // "elsewhere" is the Profiles label under the list: the opened row holds
+    // Codex's own settings and its Disconnect button, so a fixed point could
+    // hit one, and the line over the list is gone once an agent is connected
+    const lead = await page.locator("#view-agents .profiles > .label").boundingBox();
     const away = () => page.mouse.click(lead.x + lead.width / 2, lead.y + lead.height / 2);
     const entry = page.locator('.row.agent[data-id="codex"] .ag-exp .ag-chips .ag-quiet');
     await entry.waitFor();

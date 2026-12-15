@@ -90,11 +90,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // has each copy whole. The reporter's case first: one editor's Codex.
 const folded = {
   ide: { copies: [{ kind: "ide", since: days(1) }],
-    say: { en: "reload the editor's window", zh: "重新加载编辑器窗口", "zh-TW": "重新載入編輯器視窗", ja: "エディタのウィンドウを再読み込み", de: "Editorfenster neu laden" } },
+    say: { en: "Reload the editor's window", zh: "重新加载编辑器窗口", "zh-TW": "重新載入編輯器視窗", ja: "エディタのウィンドウを再読み込み", de: "Editorfenster neu laden" } },
   app: { copies: [{ kind: "app", since: days(1) }],
-    say: { en: "quit and reopen the Codex app", zh: "退出并重开 Codex 应用", "zh-TW": "結束並重開 Codex 應用程式", ja: "Codex アプリを終了", de: "Codex-App beenden" } },
+    say: { en: "Quit and reopen the Codex app", zh: "退出并重开 Codex 应用", "zh-TW": "結束並重開 Codex 應用程式", ja: "Codex アプリを終了", de: "Codex-App beenden" } },
   embedded: { copies: [{ kind: "embedded", app: "Agents Anywhere", since: days(1) }],
-    say: { en: "reopen Agents Anywhere", zh: "重开 Agents Anywhere", "zh-TW": "重開 Agents Anywhere", ja: "Agents Anywhere を開き直す", de: "Agents Anywhere neu öffnen" } },
+    say: { en: "Reopen Agents Anywhere", zh: "重开 Agents Anywhere", "zh-TW": "重開 Agents Anywhere", ja: "Agents Anywhere を開き直す", de: "Agents Anywhere neu öffnen" } },
   several: { copies: codex.staleCopies,
     say: { en: "3 copies of Codex", zh: "3 个运行中的 Codex", "zh-TW": "3 個執行中的 Codex", ja: "Codex 3 件", de: "3 Codex-Instanzen" } },
 };

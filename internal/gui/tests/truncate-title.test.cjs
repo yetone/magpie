@@ -26,7 +26,7 @@ async function serve(route) {
   await route.fulfill({ body: await fs.readFile(file), contentType });
 }
 
-const line = "Connected · switch the opus · sonnet · haiku tiers in /model";
+const line = "Switch the opus · sonnet · haiku tiers in /model";
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": text cut with an ellipsis shows its full text on hover", async (t) => {

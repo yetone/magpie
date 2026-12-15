@@ -18,7 +18,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = process.env.MAGPIE_COAST_ASSETS || path.resolve(__dirname, "../assets");
-const AGENTS = Array.from({ length: 14 }, (_, i) => ({
+const AGENTS = Array.from({ length: 20 }, (_, i) => ({
   id: "a" + i, name: "Agent " + i, path: "/t/a" + i + ".json", icon: "generic", wired: true,
   fields: [{ key: "model", label: "model", value: "m", options: [{ value: "m", label: "M", ref: "a/m" }] }],
 }));
@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.route("**/*", server(lang));
         const view = p.locator("#view-agents");
         await p.goto("http://magpie.test/?view=agents");
-        await p.locator("#view-agents .ag-lead").first().waitFor();
+        await p.locator("#view-agents .row.agent").first().waitFor();
         await rested(p, view);
         const over = await view.evaluate((v) => v.scrollHeight - v.clientHeight);
         assert(over > 600, `the page must be tall enough to coast: ${over}`);

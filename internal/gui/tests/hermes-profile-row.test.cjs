@@ -53,11 +53,11 @@ function server(lang, sets) {
 }
 
 const W = {
-  en: "Connected · starts on the model picked here",
-  zh: "已接入 · 用这里选的模型启动",
-  "zh-TW": "已接入 · 用這裡選的模型啟動",
-  ja: "接続済み · ここで選んだモデルで起動",
-  de: "Verbunden · startet mit dem hier gewählten Modell",
+  en: "Starts on the model picked here",
+  zh: "用这里选的模型启动",
+  "zh-TW": "用這裡選的模型啟動",
+  ja: "ここで選んだモデルで起動",
+  de: "Startet mit dem hier gewählten Modell",
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

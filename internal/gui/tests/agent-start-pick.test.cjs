@@ -55,8 +55,8 @@ function server(lang, posts) {
 }
 
 const words = {
-  en: { pick: "Pick a model", def: "default", on: "Connected · pick magpie's models with /model in Codex" },
-  zh: { pick: "选模型", def: "默认", on: "已接入 · 在 Codex 里用 /model 选 magpie 的模型" },
+  en: { pick: "Pick a model", def: "default", on: "Pick magpie's models with /model in Codex" },
+  zh: { pick: "选模型", def: "默认", on: "在 Codex 里用 /model 选 magpie 的模型" },
 };
 const row = '.row.agent[data-id="codex"]';
 
@@ -80,8 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "Pick one of magpie's models: {agent} is connected and starts on it",
         "Its last pick",
         "Unset, {agent} starts on its own last pick",
-        "Connected · starts on the model picked here",
-        "Switch an agent on and the models you set up in magpie show up as the {magpie} provider in its own model list; or pick its model right here.",
+        "Starts on the model picked here",
       ].filter((k) => !I18N.zh[k]));
       assert.deepEqual(missing, [], "every string has its Chinese");
       const tops = () => page.evaluate(() => [document.scrollingElement.scrollTop, document.querySelector("#view-agents")?.scrollTop]);

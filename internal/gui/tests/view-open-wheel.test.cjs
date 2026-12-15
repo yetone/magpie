@@ -123,7 +123,7 @@ for (const engine of ["chromium", "webkit"]) {
         const gate = { on: false };
         await p.route("**/*", server(lang, gate));
         await p.goto("http://magpie.test/?view=agents");
-        await p.locator("#view-agents .ag-lead").first().waitFor();
+        await p.locator("#view-agents .row.agent").first().waitFor();
         await p.waitForTimeout(500);
         // unheard: the window learns it on the page before, as the reader's
         // first scroll there teaches it (and it is kept for the next start)

@@ -22,7 +22,7 @@ const { chromium, webkit } = require("playwright");
 // MAGPIE_SLOW_ASSETS: an older assets folder, to see the test fail on it
 const assets = process.env.MAGPIE_SLOW_ASSETS || path.resolve(__dirname, "../assets");
 const HOME = "/home/au";
-const AGENTS = Array.from({ length: 14 }, (_, i) => ({
+const AGENTS = Array.from({ length: 20 }, (_, i) => ({
   id: "a" + i, name: "Agent " + i, path: "/t/a" + i + ".json", icon: "generic", wired: true,
   fields: [{ key: "model", label: "model", value: "m", options: [{ value: "m", label: "M", ref: "a/m" }] }],
 }));
@@ -55,7 +55,7 @@ function server(lang) {
 
 const PAGES = [
   { view: "library", ready: "#view-library .lib-body:not(.lib-skel) .lib-row" },
-  { view: "agents", ready: "#view-agents .ag-lead" },
+  { view: "agents", ready: "#view-agents .row.agent" },
 ];
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
 const FRAME = 400; // ms each frame takes while the page is slow

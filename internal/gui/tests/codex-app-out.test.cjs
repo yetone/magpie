@@ -143,8 +143,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         for (const [name, usedUp, key] of [
-          ["its reset's time known", { user: "spent@example.com", until }, "Connected · ChatGPT allowance used up until {when}"],
-          ["its reset's time unknown", { user: "spent@example.com" }, "Connected · ChatGPT allowance used up until the reset"],
+          ["its reset's time known", { user: "spent@example.com", until }, "ChatGPT allowance used up until {when}"],
+          ["its reset's time unknown", { user: "spent@example.com" }, "ChatGPT allowance used up until the reset"],
         ]) {
           await t.test(name, async () => {
             const page = await browser.newPage({ viewport: { width, height: 800 } });

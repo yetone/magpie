@@ -87,7 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(() => browser.close());
         await page.goto("http://magpie.test/" + (where === "panel" ? "?mode=panel" : ""));
         await page.locator(cd).waitFor();
-        const said = (n) => page.evaluate((n) => t("Connected · {n} models in {agent}'s model menu", { n, agent: "ZCode" }), n);
+        const said = (n) => page.evaluate((n) => t("{n} models in {agent}'s model menu", { n, agent: "ZCode" }), n);
 
         let menu;
         if (where === "window") {
