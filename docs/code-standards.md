@@ -133,8 +133,9 @@ listed as not run, never left out.
 4. **GUI tests in both engines.** A change to `internal/gui/assets` runs the
    Playwright tests it touches in Chromium and WebKit (`make test-ui`, or
    `BROWSER=webkit node --test …`). The suite must also pass in Chinese,
-   English, and `gui-zh-tw`/`gui-ja`/`gui-de` (every string has its
-   Traditional Chinese, Japanese and German, with the same placeholders).
+   English, and `gui-zh-tw`/`gui-ja`/`gui-de`/`gui-ko` (every string has
+   its Traditional Chinese, Japanese, German and Korean, with the same
+   placeholders).
    CI doesn't run this suite, so it is run locally. Run the whole suite, not only the touched page's tests, when a
    change adds an API the GUI calls, a selector or class other pages share,
    a CSS feature older WebKit lacks (`:has()`), or a layout breakpoint. On

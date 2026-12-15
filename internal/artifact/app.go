@@ -213,6 +213,7 @@ var offlineWords = map[string][2]string{
 	"zh-TW": {"magpie 沒有在執行", "打開 magpie，這個應用程式就會打開。"},
 	"ja":    {"magpie が起動していません", "magpie を開くと、このアプリも開きます。"},
 	"de":    {"magpie läuft nicht", "Öffne magpie, dann öffnet sich diese App."},
+	"ko":    {"magpie가 실행 중이 아니에요", "magpie를 열면 이 앱도 함께 열려요."},
 }
 
 // offlinePage is the page the app shows while magpie can't be reached:

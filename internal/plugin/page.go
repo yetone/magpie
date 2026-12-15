@@ -35,7 +35,7 @@ type WindowSpec struct {
 type PageSpec struct {
 	Title string // "" when it names none
 	// Titles are its title in other languages, by the window's language
-	// ("zh", "zh-TW", "ja", "de"): magpie.page.titles
+	// ("zh", "zh-TW", "ja", "de", "ko"): magpie.page.titles
 	Titles map[string]string
 	Icon   string // a file in the page's folder, relative to it, or ""
 	File   string // the page's HTML, inside the plugin's folder

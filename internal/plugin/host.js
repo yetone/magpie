@@ -2911,12 +2911,13 @@ const shown = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 // first of a key kept; at most MAX_OPTIONS; one without a key or a label is
 // left out. labels, descriptions and confirms are the same words in the
 // window's other languages ({"zh": "…", "zh-TW": "…", "ja": "…", "de":
-// "…"}), as a page's titles are (plugins#590): label stays a string beside
-// them, so an older magpie still reads the option. filtersModels says the
-// plugin's model list leaves models out while the switch is on, which the
-// editor says by the models. placement "top" draws the switch under the
-// accounts, above Routing, for one about the whole plugin (#5269); anything
-// else, or none, keeps it under the models, where an older magpie draws it.
+// "…", "ko": "…"}), as a page's titles are (plugins#590): label stays a
+// string beside them, so an older magpie still reads the option.
+// filtersModels says the plugin's model list leaves models out while the
+// switch is on, which the editor says by the models. placement "top" draws
+// the switch under the accounts, above Routing, for one about the whole
+// plugin (#5269); anything else, or none, keeps it under the models, where
+// an older magpie draws it.
 const MAX_OPTIONS = 16
 const OPTION_KEY = /^[a-z0-9_-]{1,40}$/
 // inLanguages are words by language, each capped at n, at most 16, without
@@ -4260,7 +4261,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
 // which OpenCode ignores):
 //   actions: [{ id ([a-z0-9_-]{1,40}), label, confirm? (asked before it runs),
 //     labels?, confirms? (the same words in the window's other languages,
-//     {"zh": "…", "zh-TW": "…", "ja": "…", "de": "…"}) }]
+//     {"zh": "…", "zh-TW": "…", "ja": "…", "de": "…", "ko": "…"}) }]
 // and the plugin runs one when the user clicks it, never on its own:
 //   auth.action(getAuth, provider, { id, signal }) → {
 //     message? (what came of it, shown on the card), messages? (by language),

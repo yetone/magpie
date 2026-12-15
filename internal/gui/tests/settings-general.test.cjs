@@ -123,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
       if (width === 1000) assert.equal(new Set(rows.rule.filter((r) => r.oneLine).map((r) => r.height)).size, 1, `one-line rows of more than one height: ${JSON.stringify(rows.rule)}`);
 
-      // Language: one button showing the language, the app's menu listing all six
+      // Language: one button showing the language, the app's menu listing all seven
       const pick = page.locator("#langPick");
       assert.equal(await pick.evaluate((b) => b.tagName), "BUTTON");
       assert.equal(await page.locator("#setPage-general select").count(), 0, "no native <select>");
@@ -149,7 +149,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await items.first().waitFor();
       assert.equal(await pick.getAttribute("aria-expanded"), "true");
       const menu = await items.evaluateAll((bs) => bs.map((b) => ({ name: b.querySelector(".pm-name").textContent, on: b.classList.contains("on"), inside: b.getBoundingClientRect().right <= innerWidth && b.getBoundingClientRect().left >= 0 })));
-      assert.deepEqual(menu.map((m) => m.name), [system[lang], "English", "简体中文", "繁體中文", "日本語", "Deutsch"]);
+      assert.deepEqual(menu.map((m) => m.name), [system[lang], "English", "简体中文", "繁體中文", "日本語", "Deutsch", "한국어"]);
       assert.deepEqual(menu.filter((m) => m.on).map((m) => m.name), [names[lang]]);
       assert.ok(menu.every((m) => m.inside), `the menu runs off the window: ${JSON.stringify(menu)}`);
       // pick another language: saved, and the page drawn in it

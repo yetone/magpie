@@ -79,7 +79,7 @@ func TestToolLoopNoticeInTheConversationsLanguage(t *testing.T) {
 		langZH:   {"parse 为什么会 panic？帮我看看", "这一轮在发给模型之前已被停止"},
 		langZHTW: {"parse 為什麼會 panic？幫我看看這個", "這一輪在送給模型之前已被停止"},
 		langJA:   {"parse がパニックするのはなぜ？", "このターンはモデルに送る前に止めました"},
-		langKO:   {"parse가 왜 패닉하나요?", "이 턴은 모델에 보내기 전에 중단되었습니다"},
+		langKO:   {"parse가 왜 패닉하나요?", "이 turn은 모델에 보내기 전에 중단했어요"},
 		langDE:   {"Warum stürzt parse ab? Kannst du das prüfen?", "Dieser Zug wurde angehalten"},
 	}
 	for lang, a := range asks {

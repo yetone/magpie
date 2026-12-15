@@ -90,16 +90,17 @@
     "zh-TW": { gone: "圖片只保留一小時，這張已過期。", draw: "要生成圖片，請在 magpie 的 設定 › 模型 › 影像 中選擇模型" },
     ja: { gone: "画像は 1 時間だけ保存されます。この画像は期限切れです。", draw: "画像を生成するには、magpie の 設定 › モデル › 画像 でモデルを選んでください" },
     de: { gone: "Bilder werden eine Stunde lang aufbewahrt; dieses ist abgelaufen.", draw: "Zum Erzeugen von Bildern ein Modell in magpie wählen: Einstellungen › Modelle › Bilder" },
+    ko: { gone: "이미지는 1시간만 보관돼요. 이 이미지는 만료됐어요.", draw: "이미지를 생성하려면 magpie의 설정 › 모델 › 이미지에서 모델을 선택해 주세요" },
   };
   // The page speaks zh-CN or en-US (its <html lang>): its Chinese is in
   // Traditional characters where the browser is, and its English is
-  // the browser's Japanese or German, which the page doesn't have.
+  // the browser's Japanese, German or Korean, which the page doesn't have.
   function words() {
     var page = (document.documentElement.lang || "").toLowerCase();
     var nav = (navigator.language || "en").toLowerCase();
     if (page.indexOf("zh") === 0) return /^zh-(tw|hk|mo|hant)/.test(nav) ? WORDS["zh-TW"] : WORDS.zh;
     if (page === "" && nav.indexOf("zh") === 0) return /^zh-(tw|hk|mo|hant)/.test(nav) ? WORDS["zh-TW"] : WORDS.zh;
-    return WORDS[nav.slice(0, 2) === "ja" || nav.slice(0, 2) === "de" ? nav.slice(0, 2) : "en"];
+    return WORDS[/^(ja|de|ko)/.test(nav) ? nav.slice(0, 2) : "en"];
   }
   var shot = document.createElement("style");
   shot.textContent = [

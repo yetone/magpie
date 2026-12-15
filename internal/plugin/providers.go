@@ -30,7 +30,7 @@ type Method struct {
 	Type  string `json:"type"`
 	Label string `json:"label"`
 	// Labels is Label by the window's language ("zh", "zh-TW", "ja",
-	// "de"), magpie's own field beside OpenCode's (host.js byLang)
+	// "de", "ko"), magpie's own field beside OpenCode's (host.js byLang)
 	Labels map[string]string `json:"labels,omitempty"`
 	// Placeholder is the hint an "api" method gives in its key's field
 	// (magpie's own field: OpenCode's says "API key")
@@ -310,7 +310,7 @@ type Option struct {
 	// says turning it on does something the user should agree to
 	Confirm string `json:"confirm,omitempty"`
 	// Labels, Descriptions and Confirms are the same words in the window's
-	// other languages, by its language ("zh", "zh-TW", "ja", "de"), as a
+	// other languages, by its language ("zh", "zh-TW", "ja", "de", "ko"), as a
 	// page's Titles are (plugins#590); the plain ones are the fallback
 	Labels       map[string]string `json:"labels,omitempty"`
 	Descriptions map[string]string `json:"descriptions,omitempty"`

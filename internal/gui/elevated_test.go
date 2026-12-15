@@ -9,7 +9,7 @@ import (
 // magpie running as administrator by the tray menu's own words for it.
 func TestElevatedNoticeSaysWhatToDo(t *testing.T) {
 	_, en := elevatedNotice("en")
-	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de"} {
+	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de", "ko"} {
 		title, body := elevatedNotice(lang)
 		quit := trayText(lang, "Quit magpie")
 		if title == "" || !strings.Contains(body, quit) || strings.Contains(body, "%") {

@@ -60,8 +60,8 @@ func TestAgyRunningSaidIsTranslated(t *testing.T) {
 	}
 	for _, said := range saids {
 		key, _ := json.Marshal(said)
-		if n := strings.Count(string(words), string(key)+":"); n != 4 {
-			t.Errorf("i18n.js has %q in %d languages, want zh, zh-TW, ja and de", said, n)
+		if n := strings.Count(string(words), string(key)+":"); n != 5 {
+			t.Errorf("i18n.js has %q in %d languages, want zh, zh-TW, ja, de and ko", said, n)
 		}
 	}
 }

@@ -208,7 +208,7 @@ type Setting struct {
 	Key string `json:"key"`
 	// Label and Hint are the row's words; Labels and Hints the same
 	// words in the window's other languages, by its language ("zh",
-	// "zh-TW", "ja", "de"), as a provider option's labels are
+	// "zh-TW", "ja", "de", "ko"), as a provider option's labels are
 	// (plugins#590); the plain ones are the fallback
 	Label  string            `json:"label"`
 	Labels map[string]string `json:"labels,omitempty"`

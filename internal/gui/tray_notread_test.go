@@ -19,7 +19,7 @@ func TestTrayNotReadSince(t *testing.T) {
 		{Name: "5 hours", NotReadSince: &reset},
 		{Name: "Weekly", Used: 30, ResetsAt: &week},
 	}}
-	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de"} {
+	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "de", "ko"} {
 		label, tip := trayCardText(lang, card, now, true, false, nil)
 		if !strings.HasPrefix(label, "—") || strings.Contains(label, "100%") {
 			t.Errorf("%s label %q", lang, label)

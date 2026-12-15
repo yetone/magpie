@@ -112,8 +112,8 @@ func TestNativeFetchI18nComplete(t *testing.T) {
 		"Off: search turns run plain web search without reading pages. On: uses DeepSeek's own web tools and Fetch API.",
 	} {
 		quoted := `"` + key + `":`
-		if n := strings.Count(src, quoted); n != 4 {
-			t.Errorf("i18n.js has %q in %d languages, want 4 (zh, zh-TW, ja, de)", key, n)
+		if n := strings.Count(src, quoted); n != 5 {
+			t.Errorf("i18n.js has %q in %d languages, want 5 (zh, zh-TW, ja, de, ko)", key, n)
 		}
 	}
 	if !strings.Contains(src, `"Web fetch in native search": "原生搜索附带网页抓取"`) {

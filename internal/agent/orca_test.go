@@ -406,7 +406,7 @@ func TestOrcaCodexAsTUISwitch(t *testing.T) {
 	if f == nil || !f.Own || !f.Live || f.CLI || f.Setting == nil || f.Setting.Type != "toggle" || !f.Setting.Advanced || f.Setting.DefaultText() != "false" || f.Setting.File != "" {
 		t.Fatalf("the switch is %+v", f)
 	}
-	for _, lang := range []string{"zh", "zh-TW", "ja", "de"} {
+	for _, lang := range []string{"zh", "zh-TW", "ja", "de", "ko"} {
 		if f.Setting.Labels[lang] == "" {
 			t.Errorf("no %s label", lang)
 		}

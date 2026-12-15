@@ -30,6 +30,7 @@ const words = {
   "zh-TW": ["使用", "模型", "觀測", "擴充", "外掛"],
   ja: ["利用", "モデル", "観測", "拡張", "プラグイン"],
   de: ["Arbeit", "Modelle", "Einblick", "Zusätze", "Erweiterungen"],
+  ko: ["작업", "모델", "인사이트", "확장", "플러그인"],
 };
 
 // magpie's side: settings.json's folds, shared by every context

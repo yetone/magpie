@@ -44,6 +44,7 @@ var translateLangs = map[string]string{
 	"zh-TW": "Traditional Chinese as written in Taiwan (zh-TW)",
 	"ja":    "Japanese",
 	"de":    "German",
+	"ko":    "Korean",
 }
 
 const (
@@ -325,7 +326,7 @@ func parseTranslations(reply string, n int) []string {
 
 // cleanTranslation is got as one line of plain text, or "" when it can't
 // be orig's translation into lang: empty, far longer than orig, or, into
-// Chinese or Japanese, with none of their characters.
+// Chinese, Japanese or Korean, with none of their characters.
 func cleanTranslation(orig, got, lang string) string {
 	got = strings.Map(func(r rune) rune {
 		switch {
@@ -365,7 +366,7 @@ func hasLetters(s string) bool {
 
 func hasCJK(s string) bool {
 	for _, r := range s {
-		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
 			return true
 		}
 	}

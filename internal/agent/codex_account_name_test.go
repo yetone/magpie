@@ -29,7 +29,7 @@ func TestCodexAccountNameField(t *testing.T) {
 	if s := f.Setting; s.DefaultText() != "Ada Lovelace" || s.Label != "Account name" || s.File != "config.toml" || s.Path != "model_providers.magpie.name" {
 		t.Fatalf("its setting is %+v", s)
 	}
-	for _, lang := range []string{"zh", "zh-TW", "ja", "de"} {
+	for _, lang := range []string{"zh", "zh-TW", "ja", "de", "ko"} {
 		if f.Setting.Labels[lang] == "" {
 			t.Errorf("no %s label", lang)
 		}

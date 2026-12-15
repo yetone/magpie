@@ -58,11 +58,11 @@ plugins' scripts and `app.js`, all classic scripts sharing one scope. It is
   `magpie.pages()` adds the plugins' pages to the views `show` and
   `?view=` know.
 - **Words.** A plugin's `i18n.js` calls `magpie.strings({zh, "zh-TW", ja,
-  de})`, added to i18n.js's `I18N` before app.js translates anything. A key
-  already there is logged and not taken. `tests/strings.cjs` reads them as
-  the page does, for `gui-de`, `gui-ja`, `gui-zh-tw` and `i18n-keys`
-  (no key in two files, every key of a plugin's file in all four
-  languages).
+  de, ko})`, added to i18n.js's `I18N` before app.js translates anything. A
+  key already there is logged and not taken. `tests/strings.cjs` reads them
+  as the page does, for `gui-de`, `gui-ja`, `gui-ko`, `gui-zh-tw` and
+  `i18n-keys` (no key in two files, every key of a plugin's file in all
+  five languages).
 - **Error boundary.** A hook that throws, or whose promise fails, is caught
   in `run`: logged with `[magpie] <plugin>: <key>.<hook>`, and the page is
   replaced by a card saying "This page stopped working", the error's message
@@ -535,7 +535,7 @@ remembering its layer (`Source`):
 - `go test ./internal/pluginrt/ -run 'TestSchemaOf|TestValidate|TestSetConfig'`.
 - `go test ./internal/gui/ -run 'TestBuiltin|TestBootSaysBuiltinsOff'`
   (`TestBuiltinConfig`, `TestBuiltinClientsLoaded`).
-- `i18n-keys`, `gui-de`, `gui-ja`, `gui-zh-tw`, and a moved page's own
+- `i18n-keys`, `gui-de`, `gui-ja`, `gui-ko`, `gui-zh-tw`, and a moved page's own
   tests (`sessions-*`, `session-*`, `sess-*`; `library-*`, `skill-*`,
   `mcp-*`, `found-skill-*`) in Chromium and WebKit.
 - `internal/gui/tests/builtins.test.cjs` (the settings form) and

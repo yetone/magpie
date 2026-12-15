@@ -181,8 +181,43 @@ func alertClockDe(at, now time.Time) string {
 	return at.Format("2.1. um 15:04")
 }
 
+// alertWindowKo is a window's name in Korean, as alertWindowZh.
+func alertWindowKo(name string) string {
+	if m := hoursName.FindStringSubmatch(name); m != nil {
+		return m[1] + "시간"
+	}
+	if m := daysName.FindStringSubmatch(name); m != nil {
+		return m[1] + "일"
+	}
+	switch name {
+	case "Weekly":
+		return "주간"
+	case "Monthly":
+		return "월간"
+	case "Daily":
+		return "일간"
+	}
+	return name
+}
+
+// alertClockKo is provider.ResetClock in Korean.
+func alertClockKo(at, now time.Time) string {
+	loc := settings.Location()
+	at, now = at.In(loc), now.In(loc)
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, loc) }
+	switch days := int(math.Round(day(at).Sub(day(now)).Hours() / 24)); {
+	case days <= 0:
+		return at.Format("15:04")
+	case days == 1:
+		return "내일 " + at.Format("15:04")
+	case days < 7:
+		return [...]string{"일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"}[at.Weekday()] + " " + at.Format("15:04")
+	}
+	return fmt.Sprintf("%d월 %d일 %s", at.Month(), at.Day(), at.Format("15:04"))
+}
+
 // alertText is a usage alert as a notification says it, in the language
-// (en, zh, zh-TW, ja or de): the card, and what reached the line. left says a
+// (en, zh, zh-TW, ja, de or ko): the card, and what reached the line. left says a
 // window by how much of it is left, as the Usage page does when set to.
 func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now time.Time) (title, body string) {
 	title = a.Name
@@ -203,6 +238,8 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 			return title, fmt.Sprintf("残高が %s まで減りました（通知ライン %s）", a.Balance, line)
 		case "de":
 			return title, fmt.Sprintf("Guthaben auf %s gesunken (Warnschwelle %s)", a.Balance, line)
+		case "ko":
+			return title, fmt.Sprintf("잔액이 %s까지 줄었어요 (알림 기준 %s)", a.Balance, line)
 		}
 		return title, fmt.Sprintf("Balance down to %s (alert at %s)", a.Balance, line)
 	}
@@ -252,6 +289,16 @@ func alertText(lang string, a provider.QuotaAlert, bal float64, left bool, now t
 		}
 		return title, body
 	}
+	if lang == "ko" {
+		body = fmt.Sprintf("%s 사용량 %s 사용됨", alertWin(a, alertWindowKo), pct)
+		if left {
+			body = fmt.Sprintf("%s 사용량 %s 남음", alertWin(a, alertWindowKo), pct)
+		}
+		if a.ResetsAt != nil {
+			body += ", " + alertClockKo(*a.ResetsAt, now) + "에 초기화"
+		}
+		return title, body
+	}
 	body = fmt.Sprintf("%s: %s used", a.Window, pct)
 	if left {
 		body = fmt.Sprintf("%s: %s left", a.Window, pct)
@@ -273,7 +320,7 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 		n := strconv.FormatFloat(math.Round(a.Amount*100)/100, 'f', -1, 64)
 		if u := a.Unit; u != "" {
 			if u == "credits" {
-				u = map[string]string{"zh": "积分", "zh-TW": "點數", "ja": "クレジット", "de": "Credits"}[lang]
+				u = map[string]string{"zh": "积分", "zh-TW": "點數", "ja": "クレジット", "de": "Credits", "ko": "크레딧"}[lang]
 				if u == "" {
 					u = "credits"
 				}
@@ -289,6 +336,8 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 			return fmt.Sprintf("%sが %s 残っています、%s に期限切れになります", alertWin(a, alertWindowJa), n, alertClockJa(at, now))
 		case "de":
 			return fmt.Sprintf("%s: noch %s übrig, verfällt %s", alertWin(a, alertWindowDe), strings.Replace(n, ".", ",", 1), alertClockDe(at, now))
+		case "ko":
+			return fmt.Sprintf("%s %s 남음, %s에 만료. 그 전에 사용하세요", alertWin(a, alertWindowKo), n, alertClockKo(at, now))
 		}
 		return fmt.Sprintf("%s: %s left, expiring %s — use it before then", a.Window, n, provider.ResetClock(at, now))
 	}
@@ -302,6 +351,8 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 			return fmt.Sprintf("未使用のリセット %d 回分が %s に期限切れになります", a.Credits, alertClockJa(at, now))
 		case "de":
 			return fmt.Sprintf("%d ungenutzte Resets verfallen %s", a.Credits, alertClockDe(at, now))
+		case "ko":
+			return fmt.Sprintf("사용하지 않은 초기화권 %d개가 %s에 만료돼요", a.Credits, alertClockKo(at, now))
 		}
 		if a.Credits == 1 {
 			return "1 reset unused, expiring " + provider.ResetClock(at, now)
@@ -318,6 +369,8 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 		return fmt.Sprintf("%s枠が %s 残っています、%s にリセット", alertWin(a, alertWindowJa), pct, alertClockJa(at, now))
 	case "de":
 		return fmt.Sprintf("%s: noch %s übrig, Zurücksetzung %s", alertWin(a, alertWindowDe), strings.Replace(pct, ".", ",", 1), alertClockDe(at, now))
+	case "ko":
+		return fmt.Sprintf("%s 사용량 %s 남음, %s에 초기화. 그 전에 사용하세요", alertWin(a, alertWindowKo), pct, alertClockKo(at, now))
 	}
 	return fmt.Sprintf("%s: %s left, renews %s — use it before then", a.Window, pct, provider.ResetClock(at, now))
 }

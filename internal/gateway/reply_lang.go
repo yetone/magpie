@@ -15,7 +15,7 @@ import (
 // notice). conversationLang tells the language from what the user wrote,
 // by its script: kana is Japanese, Hangul Korean, Han Chinese (Traditional
 // when its common characters are), and Latin German when its common words
-// are, else English. Those are the GUI's languages, and Korean.
+// are, else English. Those are the GUI's languages.
 
 // Languages a gateway text is written in.
 const (

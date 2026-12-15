@@ -18,12 +18,13 @@ func TestTrayEgressTip(t *testing.T) {
 		"zh-TW": "不在 Anthropic 支援的地區內",
 		"ja":    "サポート対象地域外",
 		"de":    "außerhalb der von Anthropic unterstützten Regionen",
+		"ko":    "Anthropic 지원 지역 밖",
 	} {
 		got := trayEgressTip(lang, cn)
 		if !strings.Contains(got, want) || !strings.Contains(got, "CN") {
 			t.Errorf("%s: %q", lang, got)
 		}
-		for _, w := range []string{"ban", "封", "安全", "sicher"} {
+		for _, w := range []string{"ban", "封", "安全", "sicher", "차단", "안전"} {
 			if strings.Contains(got, w) {
 				t.Errorf("%s: the warning says %q: %s", lang, w, got)
 			}
@@ -46,6 +47,7 @@ func TestTrayEgressTipMine(t *testing.T) {
 		"zh-TW": "不在你允許的出口內",
 		"ja":    "許可した出口に含まれていません",
 		"de":    "keinen der von dir erlaubten Ausgänge",
+		"ko":    "허용한 출구 밖이에요",
 	} {
 		got := trayEgressTip(lang, r)
 		if !strings.Contains(got, want) || !strings.Contains(got, "203.0.113.9 (JP)") || strings.Contains(got, "Anthropic") {

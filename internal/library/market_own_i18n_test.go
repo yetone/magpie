@@ -35,7 +35,7 @@ func TestOwnServersSaidInEveryLanguage(t *testing.T) {
 			cur[k] = true
 		}
 	}
-	langs := []string{"zh", "zh-TW", "ja", "de"}
+	langs := []string{"zh", "zh-TW", "ja", "de", "ko"}
 	for _, l := range langs {
 		if len(tables[l]) == 0 {
 			t.Fatalf("i18n.js has no %s table", l)

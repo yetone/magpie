@@ -66,6 +66,11 @@ var webView2Words = map[string][2]string{
 			"Installieren Sie sie von:\r\n%s\r\n\r\noder im Terminal:\r\nwinget install Microsoft.EdgeWebView2Runtime\r\n\r\n" +
 			"Bis dahin öffnet \"magpie web\" magpie im Browser und \"magpie tui\" im Terminal.\r\n\r\n" +
 			"Die Download-Seite jetzt öffnen?"},
+	"ko": {"magpie에 WebView2가 필요해요",
+		"magpie 창을 띄우려면 Microsoft Edge WebView2 Runtime이 필요한데, 이 컴퓨터에 설치되어 있지 않아요.\r\n\r\n" +
+			"아래에서 설치해 주세요:\r\n%s\r\n\r\n또는 터미널에서:\r\nwinget install Microsoft.EdgeWebView2Runtime\r\n\r\n" +
+			"설치하기 전까지는 \"magpie web\" 명령으로 브라우저에서, \"magpie tui\" 명령으로 터미널에서 magpie를 쓸 수 있어요.\r\n\r\n" +
+			"지금 다운로드 페이지를 열까요?"},
 }
 
 // webViewOcclusion is Chromium's tracking of whether a window is covered,

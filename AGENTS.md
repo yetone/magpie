@@ -11,6 +11,12 @@ semantic change description, and review rules.
 
 Write and review changes against the [code standards](docs/code-standards.md).
 
+## Translations
+
+Before adding or changing a string the user sees, read
+[translating](docs/translating.md): where each language's words live,
+what checks them, and the Korean glossary.
+
 ## Community PRs
 
 Before reviewing a community PR, read [contributors](docs/contributors.md):

@@ -63,6 +63,7 @@ const tags = {
   "zh-TW": { many: "Codex, Antigravity CLI 等 6 個 中不同", one: "Codex 中不同" },
   ja: { many: "Codex, Antigravity CLI ほか 6 件 では異なります", one: "Codex では異なります" },
   de: { many: "abweichend in Codex, Antigravity CLI und 6 weitere", one: "abweichend in Codex" },
+  ko: { many: "Codex, Antigravity CLI 외 6개에서 다름", one: "Codex에서 다름" },
 };
 
 const LANGS = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");

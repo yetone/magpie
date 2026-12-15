@@ -15,7 +15,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const LANGS = { en: "More", zh: "更多", "zh-TW": "更多", ja: "その他", de: "Mehr" };
+const LANGS = { en: "More", zh: "更多", "zh-TW": "更多", ja: "その他", de: "Mehr", ko: "더 보기" };
 
 function serve(lang, gateway) {
   const providers = { providers: [], presets: [], excluded: [], gateway: { running: true, window: true } };

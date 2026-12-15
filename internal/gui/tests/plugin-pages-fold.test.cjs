@@ -21,7 +21,7 @@ const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname,
 const entry = (name) => ({ spec: "/x/" + name, name, key: "plugin-" + name, title: name, reads: [], url: `/_magpie/plugin/${"a".repeat(32)}/${name}.html` });
 const pages = [...["alpha", "beta", "gamma"].map(entry), { ...entry("dash"), replaces: "usage" }];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
-const word = { en: "Plugins", zh: "插件", "zh-TW": "外掛", ja: "プラグイン", de: "Erweiterungen" };
+const word = { en: "Plugins", zh: "插件", "zh-TW": "外掛", ja: "プラグイン", de: "Erweiterungen", ko: "플러그인" };
 
 // magpie's side: settings.json's pluginPagesFolded, which boot.js lists in
 // navFolded, shared by every context
