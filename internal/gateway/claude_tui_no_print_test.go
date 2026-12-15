@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -123,5 +124,57 @@ exec "$claude" "$@"
 	}
 	if b, _ := os.ReadFile(env); strings.Count(string(b), "trust=") != 1 {
 		t.Fatalf("turned off, the helper ran again: %q", b)
+	}
+}
+
+// A warm-up's run through the interactive mode's helper tells, of its
+// rate_limit_event, when each window renews (DD on Discord: whether the
+// "hi" started the account's windows was known from nothing but a usage
+// read a setup-token account never has). The event as the helper's tap
+// writes it from the reply's headers, and as Claude Code's own -p event
+// tells the window it is about: "allowed", a reset and no share used.
+func TestAskClaudeTUITellsTheResets(t *testing.T) {
+	for _, c := range []struct {
+		name, info string
+		resets     map[string]int64
+		used       map[string]float64
+	}{
+		{"tap", `{"unifiedWindows":{"five_hour":{"utilization":0.02,"resetsAt":1797310800,"status":"allowed"},"seven_day":{"utilization":0.31,"resetsAt":1797829200,"status":"allowed"}},"status":"allowed"}`,
+			map[string]int64{"five_hour": 1797310800, "seven_day": 1797829200}, map[string]float64{"five_hour": 0.02, "seven_day": 0.31}},
+		{"Claude Code's own", `{"status":"allowed","resetsAt":1797310800,"rateLimitType":"five_hour","isUsingOverage":false}`,
+			map[string]int64{"five_hour": 1797310800}, map[string]float64{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			newScriptHarness(t, "ok", `echo '{"type":"rate_limit_event","rate_limit_info":`+c.info+`}'`)
+			claudeTUIRuns = true
+			t.Cleanup(func() { claudeTUIRuns = false })
+			helper := filepath.Join(t.TempDir(), "magpie")
+			testenv.Program(t, helper, `#!/bin/sh
+shift; claude=$1; shift
+exec "$claude" "$@"
+`)
+			claudeTUIHelper = helper
+			t.Cleanup(func() { claudeTUIHelper = "" })
+			var resets map[string]int64
+			used := map[string]float64{}
+			told := 0
+			old := claudeWarmTold
+			t.Cleanup(func() { claudeWarmTold = old })
+			claudeWarmTold = func(_ context.Context, ls []provider.ClaudeLimit, rs map[string]int64) {
+				told++
+				resets = rs
+				for _, l := range ls {
+					used[l.Kind] = l.Used
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := askClaude(ctx, "", "haiku"); err != nil {
+				t.Fatal(err)
+			}
+			if told != 1 || !maps.Equal(resets, c.resets) || !maps.Equal(used, c.used) {
+				t.Fatalf("told %d times: resets %v, used %v; want %v, %v", told, resets, used, c.resets, c.used)
+			}
+		})
 	}
 }

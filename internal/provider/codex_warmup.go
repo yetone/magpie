@@ -74,6 +74,10 @@ type warmWindow struct {
 	// Absent is an expected window the account hasn't (windowAbsent),
 	// never warmed while its reading leaves it out.
 	Absent bool `json:"absent,omitempty"`
+	// Told is a ResetsAt the warm-up's own run said (ClaudeWarmTold):
+	// till then the window runs, whatever a reading that knows no reset
+	// (one from before the warm-up, a setup-token account's) says.
+	Told bool `json:"told,omitempty"`
 }
 
 // warmState is every account's windows, by lower-cased user and window name.
@@ -95,6 +99,9 @@ type CodexWarm struct {
 	User    string   `json:"user"`
 	Windows []string `json:"windows"`
 	Err     string   `json:"error,omitempty"`
+	// Resets is when each window the request's run said renews, by name:
+	// one it said that of started (ClaudeWarmTold).
+	Resets map[string]time.Time `json:"resets,omitempty"`
 }
 
 // codexWarmer is the warm-up with what it reads and sends given, for tests;
@@ -218,10 +225,17 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 				continue
 			}
 			cur := asOf(w, now)
+			if toldRuns(p, cur, now) {
+				// the warm-up's run said it runs till then; the reading
+				// knows no reset of its own
+				t := p.ResetsAt
+				cur.ResetsAt = &t
+			}
 			unstarted[w.Name] = idle(cur, now)
 			n := warmWindow{Used: cur.Used, Warmed: p.Warmed, Daily: p.Daily}
 			if cur.ResetsAt != nil {
 				n.ResetsAt = *cur.ResetsAt
+				n.Told = p.Told && n.ResetsAt.Equal(p.ResetsAt)
 			}
 			if unstarted[w.Name] {
 				n.Idle, n.Retry = p.Idle, p.Retry // not started yet: it waits on
@@ -266,7 +280,9 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 		}
 		if len(due) > 0 {
 			r := CodexWarm{User: user, Windows: due}
-			err := c.send(ctx, user)
+			sctx, heard := withWarmHeard(ctx)
+			err := c.send(sctx, user)
+			started := map[string]bool{}
 			for _, name := range due {
 				n, p := next[name], prev[name]
 				switch {
@@ -276,6 +292,16 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 					if day, ok := days[name]; ok {
 						n.Daily = day
 					}
+					if at, ok := heard.resetOf(name, now); ok {
+						// the run said when the window renews: it started
+						// (a Claude account's rate_limit_event), whatever
+						// the usage read before it said
+						n.ResetsAt, n.Told, started[name] = at, true, true
+						if r.Resets == nil {
+							r.Resets = map[string]time.Time{}
+						}
+						r.Resets[name] = at
+					}
 				case !onReset[name]:
 					// the day's start only: tried again while it is due
 				case p.Failed+1 >= warmTries: // given up on this reset
@@ -284,7 +310,7 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 				default:
 					n.Pending, n.Failed = true, p.Failed+1
 				}
-				if onReset[name] && !n.Pending && unstarted[name] {
+				if onReset[name] && !n.Pending && unstarted[name] && !started[name] {
 					// not started as far as is known: another later
 					n.Idle = p.Idle + 1
 					n.Retry = now.Add(min(warmRetry<<min(p.Idle, 8), warmRetryMax))
@@ -373,11 +399,19 @@ func mapsEqual(a, b map[string]warmWindow) bool {
 	for k, x := range a {
 		y, ok := b[k]
 		if !ok || !x.ResetsAt.Equal(y.ResetsAt) || x.Used != y.Used || !x.Warmed.Equal(y.Warmed) || x.Failed != y.Failed || x.Pending != y.Pending || x.Daily != y.Daily ||
-			x.Idle != y.Idle || !x.Retry.Equal(y.Retry) || x.Absent != y.Absent {
+			x.Idle != y.Idle || !x.Retry.Equal(y.Retry) || x.Absent != y.Absent || x.Told != y.Told {
 			return false
 		}
 	}
 	return true
+}
+
+// toldRuns says whether the window seen as p, read now as cur, runs as
+// the warm-up's own run said (Told): its reset still to come, and cur,
+// from before the warm-up or of an account whose usage is never read,
+// knows no reset and nothing used.
+func toldRuns(p warmWindow, cur QuotaWindow, now time.Time) bool {
+	return p.Told && now.Before(p.ResetsAt) && cur.ResetsAt == nil && cur.Used == 0
 }
 
 // asOf is w as of now, its reset made absolute: a window read before a
@@ -690,7 +724,7 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 				if r.Err != "" {
 					log.Printf("%s warm-up: %s's %s window: %s", name, r.User, strings.Join(r.Windows, ", "), r.Err)
 				} else {
-					log.Printf("%s warm-up: started %s's %s window", name, r.User, strings.Join(r.Windows, ", "))
+					log.Printf("%s warm-up: started %s's %s window%s", name, r.User, strings.Join(r.Windows, ", "), warmResetsSaid(r.Resets))
 				}
 			}
 			cancel()
@@ -703,6 +737,19 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 			t.Reset(time.Minute)
 		}
 	}
+}
+
+// warmResetsSaid is what app.log says of the resets a warm-up's run told
+// (CodexWarm.Resets), "" for none.
+func warmResetsSaid(rs map[string]time.Time) string {
+	if len(rs) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, name := range slices.Sorted(maps.Keys(rs)) {
+		parts = append(parts, name+" "+rs[name].Local().Format("Jan 2 15:04"))
+	}
+	return " (it said it renews: " + strings.Join(parts, ", ") + ")"
 }
 
 // warmLook says whether keepWarm looks at the windows now: a warm-up is

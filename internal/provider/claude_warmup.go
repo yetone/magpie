@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/settings"
@@ -39,6 +40,7 @@ func warmClaudeLogin(send func(ctx context.Context, configDir string) error) fun
 	return func(ctx context.Context, user string) error {
 		// the account's own proxy, which send's Claude Code runs with too
 		ctx = ViaLogin(ctx, "claude", user)
+		ctx, heard := withWarmHeard(ctx)
 		ls := Logins("claude")
 		i := slices.IndexFunc(ls, func(l Login) bool { return strings.EqualFold(l.User, user) })
 		if i < 0 {
@@ -54,9 +56,86 @@ func warmClaudeLogin(send func(ctx context.Context, configDir string) error) fun
 		// then, for the switch too (claude_said_out.go)
 		if err != nil {
 			noteClaudeSaid(ls[i].User, err.Error(), time.Now())
+		} else if ws := heard.told(); len(ws) > 0 {
+			// what the run's rate_limit_event said the account has left:
+			// a setup-token account's usage is never read, so this is all
+			// the Usage page and routing know of it
+			NoteClaudeLimits(ls[i].User, ws)
 		}
 		return err
 	}
+}
+
+// warmHeard is what a warm-up's Claude Code run said of the account's
+// allowance in its rate_limit_event (ClaudeWarmTold): the windows it told
+// a share used of, and when each window it named renews. A reset told is
+// the window started: Anthropic gives one only to a window that runs.
+// Before, a warm-up read nothing of its run but the result, so whether a
+// window started was known only from the next usage read, which a
+// setup-token account never has (DD on Discord), and each warm-up of such
+// an account was taken as one that left its window not started.
+type warmHeard struct {
+	mu     sync.Mutex
+	limits []ClaudeLimit
+	resets map[string]time.Time // by window name (claudeKinds)
+}
+
+type warmHeardKey struct{}
+
+// withWarmHeard is ctx with somewhere for ClaudeWarmTold to put what a
+// run said, the one ctx has already when it has one.
+func withWarmHeard(ctx context.Context) (context.Context, *warmHeard) {
+	if h, ok := ctx.Value(warmHeardKey{}).(*warmHeard); ok {
+		return ctx, h
+	}
+	h := &warmHeard{}
+	return context.WithValue(ctx, warmHeardKey{}, h), h
+}
+
+// ClaudeWarmTold tells the warm-up whose run ctx is what the run's
+// rate_limit_event said: ls, the windows it told a share used of
+// (gateway's claudeLimits), and resets, when each window it named renews,
+// by Claude Code's kind (five_hour) in Unix seconds. Nothing outside a
+// warm-up.
+func ClaudeWarmTold(ctx context.Context, ls []ClaudeLimit, resets map[string]int64) {
+	h, ok := ctx.Value(warmHeardKey{}).(*warmHeard)
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.limits = append(h.limits, ls...)
+	for kind, at := range resets {
+		i := slices.IndexFunc(claudeKinds, func(k struct {
+			kind, name, model string
+			span              time.Duration
+		}) bool {
+			return k.kind == kind
+		})
+		if i < 0 || at <= 0 {
+			continue
+		}
+		if h.resets == nil {
+			h.resets = map[string]time.Time{}
+		}
+		h.resets[claudeKinds[i].name] = time.Unix(at, 0)
+	}
+}
+
+// told is the windows the run told a share used of.
+func (h *warmHeard) told() []ClaudeLimit {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.limits)
+}
+
+// resetOf is when the run said window name renews, if it said and that
+// is after now: the window runs.
+func (h *warmHeard) resetOf(name string, now time.Time) (time.Time, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t, ok := h.resets[name]
+	return t, ok && t.After(now)
 }
 
 // claudeWindowsExpected is the windows every Claude account has: Anthropic
