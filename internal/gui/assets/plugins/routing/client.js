@@ -12841,10 +12841,10 @@ function routingPage(part) {
       if (keep) list.querySelector(`.rt-mhandle[data-at="${to}"]`)?.focus({ preventScroll: true });
     };
     // memberHandle is a member's place in the order, which is also
-    // its handle (PAMI on Discord: only Up, one step a click): drag it to
-    // move the model, or Alt+↑/↓ from the keyboard; Up and Down stay
-    // beside it. The grip that says so shows only on hover, as on the
-    // groups' cards.
+    // its handle (PAMI on Discord: only Up, one step a click): drag it or
+    // the row to move the model, or Alt+↑/↓ from the keyboard (Guanran928
+    // on X: with a drag handle, Up and Down buttons beside it were noise).
+    // The grip that says so shows only on hover, as on the groups' cards.
     const memberHandle = (id, i, row) => {
       const b = el("button", "i ag-handle rt-mhandle", String(i + 1));
       b.type = "button";
@@ -13260,8 +13260,6 @@ function routingPage(part) {
           row.title = skipsChatWords();
           n.append(el("small", "rt-nochat", t("chats skip it")));
         }
-        if (i) { const up = el("button", "text", t("Up")); up.onclick = () => moveMember(i, i - 1); row.append(up); }
-        if (i < d.members.length - 1) { const down = el("button", "text", t("Down")); down.onclick = () => moveMember(i, i + 1); row.append(down); }
         if (matched) {
           // a pattern's: it follows the catalog, so it is switched off
           // rather than taken out — the pattern would find it again
