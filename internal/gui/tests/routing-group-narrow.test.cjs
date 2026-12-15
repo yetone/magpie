@@ -89,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await rows.nth(groups.groups.length - 1).waitFor();
         // every group's plans and the week's savings are drawn
         await page.locator('.rt-group[data-id="mix"] .rt-gquota').nth(1).waitFor();
-        await page.locator(".rt-gsave").waitFor();
+        await page.locator('.rt-group[data-id="glm"] .rt-gsave').waitFor();
         await page.mouse.move(0, 0);
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });

@@ -896,6 +896,10 @@ button.rt-session { cursor: pointer; }
 .rt-gedit .fallback:not(.rt-rules) > .fbl:not(.sorting) > .fbrow > .n, .rt-gaccts > .fbrow > .n { user-select: text; -webkit-user-select: text; }
 .rt-group .rt-gnote { margin-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .rt-group .mem { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
+/* a saving line drawn on a group (a $0 one too) is a whole 16px, not
+   11.5px type's 16.09, so it moves the rows under it by whole pixels and
+   their names' letters keep meeting their logos (routing-group-row-align) */
+.rt-group .rt-gsave { line-height: 16px; }
 /* a member reads as one piece, its provider quiet and its model after,
    so the list's own comma or arrow is what parts one from the next
    (tmr11235 on X) */
@@ -1921,10 +1925,10 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* a small card and its ×, which hides the small cards and leaves the
    Routing groups page's panel (Settings › General's Routing savings,
    On, brings them back); with Routing savings off, nothing of it is drawn;
-   the page's panel's Hide takes each group's saving line with it, and
-   the line's own Hide this line takes the lines alone */
+   the page's panel's Hide takes the panel alone, and the line's own Hide
+   this line (Savings on group cards) takes the lines alone */
 .sv-box { position: relative; }
-.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero, .rt-gsave), :root[data-savings-panel="off"] :is(.sv-hero, .rt-gsave), :root[data-group-savings="off"] .rt-gsave { display: none; }
+.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero, .rt-gsave), :root[data-savings-panel="off"] .sv-hero, :root[data-group-savings="off"] .rt-gsave { display: none; }
 .sv-box > .sv-side { width: 100%; }
 /* .icon's 44px on a phone's page (app.css) would cover the card: drawn
    small. Over the card's own layers */

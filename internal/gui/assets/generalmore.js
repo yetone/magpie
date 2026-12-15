@@ -87,8 +87,11 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
   // Savings on group cards: the line under each routing group's Tokens
   // row, what its last 7 days saved, on its own, the page's panel and the
   // small cards kept (chen, 12-07); the line's right-click Hide this line
-  // turns it off and says to come here. Routing savings Off hides it too
+  // turns it off and says to come here. Routing savings Off hides the
+  // lines too, so the row leaves while it is Off, not saying On over
+  // lines no card shows (chen, 12-16); the page's panel's Hide doesn't
   const groupsOff = !!s.noGroupSavings && !featuresOff.has("routing") && !featuresOff.has("groups");
+  $("#groupSavingsRow").hidden = !!s.noSavings;
   $("#groupSavingsSegs").replaceChildren(segsOO(!groupsOff, (on) =>
     writingPrefs(api("settings/savings", { groups: on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })

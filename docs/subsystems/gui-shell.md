@@ -941,12 +941,20 @@ The page asks for it as it draws the groups, at most once a minute
 as new quotas are, no group's editor is open and no field of the section
 is in use: an answer that comes in then waits for the next draw, so
 nothing moves under the field being typed in. The tray panel draws no
-cards and never asks. `savingLine` draws nothing for a group with no priced call or less
-than a cent saved. The line is put away with the page's savings panel:
-its Hide (`noSavingsPanel`) or Settings › General's Routing savings Off
-(`noSavings`) hides every group's line too (routing.css, at once), and
-`askSavings` doesn't ask while either is set (`savingsAway`), asking
-again as soon as the root's mark is cleared (chen, 12-06: "没必要").
+cards and never asks. Once the answer is read, `savingLine` draws a line
+on every group of two or more members (none while the answer is unknown:
+not read yet, or the read failed): a group that saved less than a cent
+says $0 less, and one with no priced call, or left out of the answer,
+says $0 saved and, on hover, why (chen, 12-16: the switch said On and no
+card had a line, since a line was drawn only for a saving). Settings ›
+General's Routing savings Off (`noSavings`) hides every group's line too
+(routing.css, at once), and `askSavings` doesn't ask while it or the
+lines' own mark is set (`savingsAway`), asking again as soon as the
+root's mark is cleared (chen, 12-06: "没必要"); while it is Off,
+Savings on group cards leaves Settings › General › Advanced, so that row
+never says On over lines Off hides. The page's panel's Hide
+(`noSavingsPanel`) took the lines too from 12-06 until 12-16; since
+they have their own switch, it no longer does.
 The lines also go on their own, the panel and the small cards kept
 (chen, 12-07): a right-click on a line opens the app's menu
 (`openRowMenu`, not the card's) with Hide this line alone, which saves
@@ -1215,7 +1223,7 @@ the tray panel's line, and keeps the Routing groups page's panel (chen,
 The page's card has a Hide of its own, a text button before its chevron
 while the card is open (folded, the row is the sum and the chevron; Hide
 fades in and out with the periods and Share, chen, 12-06): it hides that
-card and each group's saving line, the small cards kept, and the status line says where it
+card alone, the small cards and each group's saving line kept, and the status line says where it
 comes back (chen, 12-06; `noSavingsPanel`,
 through `{"panel":false}`, on the root from boot.js as
 `data-savings-panel`, so it is gone from the first paint).

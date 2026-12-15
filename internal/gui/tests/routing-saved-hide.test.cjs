@@ -15,8 +15,11 @@
 // where it comes back, and On in Settings brings it back too. Only while
 // the panel is open: it goes and comes back as the periods and Share do
 // when the panel folds (chen, 12-06). Each group's own saving line goes
-// with the panel, by its Hide or by Off in Settings, and isn't asked for
-// while away (chen, 12-06: "没必要"). Every language, Chromium and WebKit.
+// with Off in Settings, and isn't asked for while away (chen, 12-06:
+// "没必要"); Savings on group cards, its own row, leaves while Off. The
+// panel's Hide keeps the lines: they have their own switch since 12-07,
+// and a hidden panel left them hidden under a switch that said On (chen,
+// 12-16). Every language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -46,6 +49,7 @@ const words = {
   "zh-TW": { label: "智慧路由已省", note: "已隱藏這張卡片，在 設定 › 常規 › 智慧路由已省 選 開啟 即可恢復", hide: "隱藏", panel: "已隱藏這個面板，在 設定 › 常規 › 智慧路由已省 選 開啟 即可恢復" },
   ja: { label: "ルーティングで節約", note: "カードを隠しました。設定 › 一般 › ルーティングで節約 を オン にすると戻ります", hide: "非表示", panel: "パネルを隠しました。設定 › 一般 › ルーティングで節約 を オン にすると戻ります" },
   de: { label: "Durch Routing gespart", note: "Karte ausgeblendet; „An“ bei Einstellungen › Allgemein › Durch Routing gespart holt sie zurück", hide: "Ausblenden", panel: "Bereich ausgeblendet; „An“ bei Einstellungen › Allgemein › Durch Routing gespart holt ihn zurück" },
+  ko: { label: "라우팅 절감액", note: "카드를 숨겼어요. 설정 › 일반 › 라우팅 절감액에서 다시 표시할 수 있어요", hide: "숨기기", panel: "패널을 숨겼어요. 설정 › 일반 › 라우팅 절감액에서 다시 표시할 수 있어요" },
 };
 
 // st: the saved settings, as the server keeps them (api.go's
@@ -252,7 +256,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator("#status").textContent(), w.panel);
       assert.equal(await shown(page, ".modal"), false, "no sheet asks");
       assert.equal(await shown(page, "#view-groups .sv-hero"), false, "the panel gone");
-      assert.equal(await shown(page, "#view-groups .rt-gsave"), false, "each group's saving line gone with it");
+      assert.equal(await shown(page, gsave), true, "each group's saving line kept: Savings on group cards is its own");
       // the small cards and Routing savings are kept
       assert.equal(await page.evaluate(() => [document.documentElement.dataset.savings, document.documentElement.dataset.savingsCard].join()), ",");
       assert.equal(await shown(page, "#side .sv-sidebox .sv-side"), true, "the sidebar card kept");
@@ -268,13 +272,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.reload();
       await page.locator("#side .sv-sidebox .sv-v").waitFor({ timeout: boot });
       await page.locator('#view-groups .rt-group[data-id="mix"]').waitFor({ timeout: boot });
-      const asked = gasked(log);
       await page.waitForTimeout(3000); // the first read's moment (saved.js waits 800ms), and the settings'
       log.slow = 0;
       assert.equal(await page.evaluate(() => document.documentElement.dataset.savingsPanel), "off");
       assert.equal(await page.evaluate(() => window.__heroSeen), false, "the panel never drawn after a reload");
-      assert.equal(await shown(page, "#view-groups .rt-gsave"), false, "no group's saving line after a reload");
-      assert.equal(gasked(log), asked, "a group's week not asked for while away");
+      // the reloaded page asks for the week and draws each line, the panel hidden
+      await page.locator(gsave).waitFor({ timeout: boot });
 
       // Settings › General's On brings it back
       await page.evaluate(() => window.show("settings"));
@@ -407,7 +410,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const row = page.locator("#savingsRow");
     await row.locator(".segs").waitFor({ timeout: boot });
     assert.match(await row.locator(".opt").nth(0).getAttribute("class"), /\bon\b/, "Off");
+    // Savings on group cards doesn't say On over lines Off hides
+    await page.locator("#groupSavingsSegs .segs").waitFor({ state: "attached", timeout: boot });
+    assert.equal(await shown(page, "#groupSavingsRow"), false, "Savings on group cards away while Off");
     await row.locator(".opt").nth(1).click();
+    await page.waitForFunction(() => !document.querySelector("#groupSavingsRow").hidden);
     await page.locator("#side .sv-sidebox .sv-v").waitFor({ timeout: boot });
     await page.evaluate(() => window.show("groups"));
     await page.locator("#view-groups .sv-hero .sv-fold").waitFor({ timeout: boot });
