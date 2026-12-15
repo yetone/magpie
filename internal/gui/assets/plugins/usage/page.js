@@ -2109,7 +2109,9 @@ function drawBound(card, first, part) {
     const box = card.appendChild(el("div", "subscription-acct subscription-bound"));
     box.dataset.bound = q.provider;
     const head = el("div", "subscription-account");
-    head.append(first.remote ? remoteUsageHandle(q, box, card) : icon(q.icon), el("b", "", first.remote ? fromName(q) : quotaName(q)));
+    const name = el("b", "", first.remote ? fromName(q) : quotaName(q));
+    name.title = name.textContent;
+    head.append(first.remote ? remoteUsageHandle(q, box, card) : icon(q.icon), name);
     if (!q.user && (q.plan || q.until)) head.append(planSpan(q));
     box.append(head);
     for (const s of subs) part(s, subs, box, !!card.dataset.folded || !usageAcctOpen(s, subs));

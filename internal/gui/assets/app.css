@@ -1330,6 +1330,10 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .subscription-head:last-child { margin-bottom: 0; }
 .subscription-head .ic { width: 17px; height: 17px; }
 .subscription-head b { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
+/* a long name ends in an ellipsis, whole in its tooltip (kokodayoxie on X:
+   an unbroken one ran out of its card, over the next card and the page's
+   side, with the card's own buttons pushed out after it) */
+.subscription-head > b, .subscription-bound > .subscription-account > b { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .subscription-account { display: flex; align-items: baseline; gap: 7px; margin: 0 0 6px; font-size: 11px; color: var(--fg-2); }
 /* every account after the first has a hairline over it, whatever the one
    before ends with (normalcoder_ on X: a check-in row or magpie's own
