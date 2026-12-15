@@ -1743,6 +1743,35 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .quota-head .us-ciall { font-variant-numeric: tabular-nums; }
 .quota-head .us-ciall:disabled { color: var(--muted); }
 .row.stat.hid > :not(.us-unhide) { opacity: .55; }
+/* a Usage list's bars start at one place and are one width, as a bar
+   chart's do (Guanran928 on X): each row is a grid of the logo, the name's
+   column, the bar, the figures, the cost and the actions, the figures'
+   columns as wide as the list's widest (usageLineUp). Laid out by flex,
+   each bar ended where its own row's figures began, the Other row's began
+   by its chevron, and the rows opened under Other were indented with
+   their bars */
+.row.us-bars { --us-who: 180px; display: grid; grid-template-columns: 16px var(--us-who) minmax(5em, 1fr) var(--us-num, auto) var(--us-cost, auto) var(--us-act, auto); }
+.row.us-bars > * { grid-row: 1; }
+.row.us-bars > :first-child { grid-column: 1; }
+.row.us-bars > .who { grid-column: 2; min-width: 0; }
+.row.us-bars > .share { grid-column: 3; }
+.row.us-bars > .num { grid-column: 4; }
+.row.us-bars > .cost { grid-column: 5; }
+.row.us-bars > :is(.us-more, .us-unhide) { grid-column: 6; margin: 0; }
+/* where a pointer hovers, the actions show over the bar's end, as before */
+@media (hover: hover) { .row.us-bars > .us-more { grid-column: 3; justify-self: end; } }
+/* the rows under Other are indented: their name's column gives it back */
+.us-folded > .row.us-bars { --us-who: 168px; }
+/* a list with no room for a bar beside the name, and magpie web on a
+   phone: the figures and the bar go under the name, the bar the row's
+   width */
+.us-stack .row.us-bars { grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 6px 8px; }
+.us-stack .row.us-bars > .cost { grid-column: 3; }
+.us-stack .row.us-bars > :is(.us-more, .us-unhide) { grid-column: 4; justify-self: auto; }
+.us-stack .row.us-bars > .num { grid-column: 2 / -1; grid-row: 2; min-width: 0; align-items: flex-start; }
+.us-stack .row.us-bars > .num small { max-width: 100%; white-space: normal; }
+.us-stack .row.us-bars > .share { grid-column: 2 / -1; grid-row: 3; margin: 0; }
+.us-stack .us-folded > .row.us-bars > .share { margin-left: -12px; }
 .usage-note { padding: 10px 4px 2px; font-size: 11px; color: var(--faint); user-select: text; -webkit-user-select: text; }
 /* a way to what the note names, read as part of its sentence (#usageScope) */
 .usage-note .link { font-size: inherit; padding: 0; white-space: normal; }

@@ -1419,7 +1419,7 @@ function renderUsage() {
     return !p || !(decideOnly(p) || g.model && decidesModel(p, g.model));
   };
   const row = (id, g, act) => {
-    const r = el("div", "row stat");
+    const r = el("div", "row stat us-bars");
     r.dataset.id = g.id || "";
     r.append(icon(g.icon || "generic"));
     const who = el("div", "who");
@@ -1593,6 +1593,7 @@ function renderUsage() {
   });
   list("usageAccounts", usageSorted(u.accounts || [], "accounts"));
   list("usageKeys", usageSorted(u.callerKeys || [], "keys"));
+  usageLineUp();
   $("#usageNote").textContent = t(usageVia === "all"
     ? "Counted from gateway usage reports and agents' own session files · {path}"
     : "Counted from the providers' own usage reports on every call through the gateway · {path}", { path: u.path });
@@ -6519,6 +6520,55 @@ function renderSessSkills() {
   if (su.count > su.top.length) body.append(el("div", "sess-more", t("+{n} more", { n: su.count - su.top.length })));
   box.append(body);
   sessLineUp(body);
+}
+
+// every bar of a Usage list starts at one place and is one width, as a bar
+// chart's do (Guanran928 on X). A row is a grid of its own (.us-bars): the
+// logo, the name's column, the bar, the figures, the cost and the actions.
+// Laid out one by one, each row's bar ended where its own figures began,
+// so a long "… cached · hit rate" line had a short bar. The figures' columns
+// are now as wide as the list's widest (--us-num, --us-cost, --us-act),
+// measured here once the rows are drawn and again when the list's width
+// changes; the Agents list and the hidden ones opened under it are one.
+// A list with no room for the name's column, a bar of 5em and the figures
+// in one line, and magpie web on a phone, puts the figures and the bar
+// under the name (.us-stack): there each bar is the row's width
+const USAGE_BAR_LISTS = [["#usageAgents", "#usageAgentsHid .list"], ["#usageModels"], ["#usageAccounts"], ["#usageKeys"]];
+const USAGE_PHONE = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px)";
+const usageBarsResized = new ResizeObserver((es) => {
+  if (es.some((e) => Math.abs(e.contentRect.width - (e.target.usW || 0)) > 0.5)) usageLineUp();
+});
+function usageLineUp() {
+  const groups = USAGE_BAR_LISTS.map((g) => g.map((s) => $(s)).filter((b) => b?.isConnected));
+  // every list's columns unset, then all read, then all set: a layout or
+  // two for all of them, not one for each row
+  for (const b of groups.flat()) {
+    usageBarsResized.observe(b);
+    b.classList.remove("us-stack");
+    for (const v of ["--us-num", "--us-cost", "--us-act"]) b.style.removeProperty(v);
+  }
+  const phone = document.body.classList.contains("web") && matchMedia(USAGE_PHONE).matches;
+  const set = groups.map((boxes) => {
+    const w = { num: 0, cost: 0, act: 0 }, rows = [];
+    for (const b of boxes) {
+      b.usW = b.offsetWidth;
+      if (!b.usW) continue;
+      const own = [...b.querySelectorAll(".row.us-bars")];
+      rows.push(...own.slice(0, 1));
+      for (const r of own) {
+        for (const c of r.children) {
+          const k = c.classList.contains("num") ? "num" : c.classList.contains("cost") ? "cost" : getComputedStyle(c).gridColumnStart === "6" ? "act" : "";
+          if (k) w[k] = Math.max(w[k], c.getBoundingClientRect().width);
+        }
+      }
+    }
+    return { boxes, w, rows };
+  }).filter((g) => g.rows.length);
+  for (const { boxes, w } of set) for (const b of boxes) for (const k in w) b.style.setProperty("--us-" + k, Math.ceil(w[k]) + "px");
+  // a row wider than its list has no room for its bar's 5em
+  for (const { boxes, rows } of set) {
+    if (phone || rows.some((r) => r.scrollWidth > r.clientWidth + 0.5)) for (const b of boxes) b.classList.add("us-stack");
+  }
 }
 
 // sessLineUp gives every row of a card of bars the columns of the widest:
