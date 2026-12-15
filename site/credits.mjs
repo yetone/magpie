@@ -399,8 +399,26 @@ function human(name, email) {
 }
 const coName = (c) => (typeof c === "string" ? { name: c, email: "" } : c);
 
+// The files that only say who someone is: which X or Discord account is
+// which GitHub login, which names are one person, which X names link, who
+// is left off. A commit that changes nothing else records an identity,
+// not a contribution.
+export const IDENTITY_FILES = ["site/contributors-aliases.txt", "site/contributors-same.txt", "site/contributors-x.txt", "site/contributors-exclude.txt"];
+
+// bookkeeping says whether c is about the contributors themselves, not
+// work a person's report or patch led to: a "contributors:" subject (an
+// alias, a review note in docs/contributors.md), or a commit whose files
+// (c.files, when the reader knows them) are all IDENTITY_FILES. Its body
+// names the person it is about ("HeavenZhi asked on X …", 70b073db5b),
+// which is no credit: the page listed "HeavenZhi on X is HeavenZhi on
+// GitHub" as one of HeavenZhi's changes.
+export function bookkeeping(c) {
+  if (/^contributors:\s/i.test(String(c.subject || ""))) return true;
+  return Array.isArray(c.files) && c.files.length > 0 && c.files.every((f) => IDENTITY_FILES.includes(f));
+}
+
 // Each commit's people. commits: [{ subject, body, author, email, parents,
-// coauthors: [{ name, email }] }]
+// coauthors: [{ name, email }], files? }]; a bookkeeping one has none.
 // issueAuthors: Map or object of "repo#n" → login (a bot's ends in "[bot]").
 // xAccounts: Map or object of GitHub login → the X handle its public profile
 // names, or a list of them ("" for none).
@@ -426,7 +444,9 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
   const onDiscord = (name) => dOf(lower(name)) || dOf(lower(sameOf(lower(name)) || "")) || "";
   const ex = new Set([...exclude].map((s) => lower(String(s).trim())).filter(Boolean));
   const onX = xLogins(xAccounts);
-  const parsed = commits.map((c) => {
+  const books = commits.map(bookkeeping);
+  const parsed = commits.map((c, i) => {
+    if (books[i]) return { names: [], refs: [] };
     const p = parse(c.subject, c.repo || MAGPIE);
     p.names.push(...parseBody(String(c.subject).split(" — ").slice(1).join(" — ") + "\n\n" + (c.body || "")));
     p.refs = commitRefs(c);
@@ -435,6 +455,7 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
   // names credited plainly anywhere, so a lone bracketed one can be trusted
   const known = new Set();
   commits.forEach((c, i) => {
+    if (books[i]) return;
     for (const n of parsed[i].names) if (n.sure) known.add(lower(n.name));
     for (const r of parsed[i].refs) { const a = authorOf(refKey(r)); if (a) known.add(lower(a)); }
     if (human(c.author, c.email)) known.add(lower(c.author));
@@ -452,6 +473,7 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
     return b.split(/[\s(,:;]/, 1)[0] === n && !/^[0-9a-f]{7,}$/.test(n) && !/^\S+\s+\(a sponsor\)/.test(b);
   };
   return commits.map((c, i) => {
+    if (books[i]) return [];
     const people = new Map();
     const add = (name, via, github) => {
       name = String(name || "").trim();

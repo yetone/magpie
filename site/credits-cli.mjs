@@ -38,21 +38,23 @@
 // under. A commit author or co-author who wrote their own address is
 // credited under the GitHub account GitHub ties that address to
 // (commitLogins); the address is never written out. Names in
-// contributors-exclude.txt are never given.
+// contributors-exclude.txt are never given. A commit that only records who
+// someone is, a "contributors:" subject or one that changes these lists
+// and nothing else (credits.mjs bookkeeping), credits no one.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, renderWallHead, wallData, logins, handlesOf, checkedX, replay, cards, deck, anchors, unlinked, authorKey, MAGPIE, PLUGINS } from "./credits.mjs";
+import { credit, everyone, thanks, IDENTITY_FILES, wall, refKey, commitRefs, renderWall, renderWallHead, wallData, logins, handlesOf, checkedX, replay, cards, deck, anchors, unlinked, authorKey, MAGPIE, PLUGINS } from "./credits.mjs";
 import { isMain } from "./entry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const warn = (m) => process.stderr.write(`credits: ${m}\n`);
 
 const SEP = "\x1f", END = "\x1e";
-function log(args, gitDir) {
+export function log(args, gitDir) {
   const out = execFileSync("git", [...(gitDir ? ["--git-dir", gitDir] : []), "log", `--format=%H${SEP}%P${SEP}%an${SEP}%ae${SEP}%s${SEP}%(trailers:key=Co-authored-by,valueonly,separator=%x1d)${SEP}%D${SEP}%ct${SEP}%b${END}`, ...args], { encoding: "utf8", maxBuffer: 1 << 30 });
-  return out.split(END).map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => {
+  const commits = out.split(END).map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => {
     const [sha, parents, author, email, subject, co, refs, time, body] = r.split(SEP);
     return {
       sha, author, email, subject, body: body || "", time: Number(time) || 0,
@@ -65,6 +67,24 @@ function log(args, gitDir) {
       tags: (refs || "").split(", ").map((s) => s.replace(/^tag: /, "")).filter((t) => /^v\d+\.\d+\.\d+$/.test(t)),
     };
   });
+  return withFiles(commits, args, gitDir);
+}
+
+// withFiles gives each commit that touched an identity file (credits.mjs
+// IDENTITY_FILES) every file it changed, so credit() can tell a commit
+// that only records who someone is (bookkeeping) from work. Only those
+// commits are asked, two git calls in all, whatever the history's size.
+function withFiles(commits, args, gitDir) {
+  const git = (a) => execFileSync("git", [...(gitDir ? ["--git-dir", gitDir] : []), ...a], { encoding: "utf8", maxBuffer: 1 << 30 });
+  const shas = git(["log", "--format=%H", ...args, "--", ...IDENTITY_FILES.map((f) => `:(top)${f}`)]).split("\n").filter(Boolean);
+  if (!shas.length) return commits;
+  const files = new Map();
+  for (const r of git(["log", "--no-walk=unsorted", "--format=%x1e%H", "--name-only", ...shas]).split("\x1e").filter((r) => r.trim())) {
+    const [sha, ...fs] = r.split("\n").map((l) => l.trim()).filter(Boolean);
+    files.set(sha, fs);
+  }
+  for (const c of commits) if (files.has(c.sha)) c.files = files.get(c.sha);
+  return commits;
 }
 
 // --- the community plugins (magpie-community/plugins) ---

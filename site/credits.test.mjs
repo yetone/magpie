@@ -1120,3 +1120,63 @@ test("a commit author's own address is the GitHub account GitHub names for it, a
     assert.deepEqual((await commitLogins(ruShi, { fetchImpl: gone, tok: "t" })).asked, {});
   } finally { process.stderr.write = err; }
 });
+
+// A commit that records who someone is (an alias line, a "contributors:"
+// subject) names that person in its body, and is no change of theirs:
+// usemagpie.ai/docs/contributors listed "HeavenZhi on X is HeavenZhi on
+// GitHub" as one of HeavenZhi's, and "wxkwxk666 on X is wxk66 on GitHub"
+// as one of wxkwxk666's.
+test("a commit that only records who someone is credits no one", () => {
+  const me = { author: "yetone", email: "yetoneful@gmail.com" };
+  const heaven = { ...me, v: "0.1.6511", subject: "contributors: HeavenZhi on X is HeavenZhi on GitHub", files: ["site/contributors-aliases.txt"],
+    body: "HeavenZhi asked on X (2132681234140762280, 12-15) for their\ncontributor card to be merged with github.com/HeavenZhi. The GitHub profile's Twitter\nusername is HeavenZhi and its Social accounts list x.com/HeavenZhi, so the\nalias line joins: the contributors page's HeavenZhi entry (credited on X\nfor 15621efac2 and 8b9784a4c3) now links GitHub HeavenZhi." };
+  const wxk = { ...me, v: "0.1.6411", subject: "contributors: wxkwxk666 on X is wxk66 on GitHub", files: ["site/contributors-aliases.txt"],
+    body: "wxkwxk666 asked on X for the Check in all opt-out that wxk66 filed as\n#9907; the coordinator checked the two are one person. Like every alias\nline it joins nothing by itself: wxk66's profile today has no Twitter\nusername and no Social accounts, so the credits join once the profile\nnames the X account." };
+  // a "credits:" subject (59f69678d4's) is known by its files: only the
+  // alias list. Its body is written the way a credit is, so only the files
+  // keep it off the page.
+  const discord = { ...me, v: "0.1.6600", subject: "credits: HeavenZhi on Discord is HeavenZhi on GitHub (said in #general)", files: ["site/contributors-aliases.txt"],
+    body: "HeavenZhi on Discord asked in #general (1582240373458079815, 12-15) for their\ncontributor card to go under GitHub login HeavenZhi." };
+  const work = { ...me, v: "0.1.5509", subject: "gateway: Codex that Orca, LobeHub or Kettu runs is counted as Codex (HeavenZhi on X)" };
+  const wxkWork = { ...me, v: "0.1.6411", subject: "checkin: a provider or an account can be left out of Check in all (#9907, wxkwxk666 on X)" };
+  const per = credit([heaven, wxk, discord, work, wxkWork], { issueAuthors: { "yetone/magpie#9907": "wxk66" } });
+  assert.deepEqual(per.slice(0, 3), [[], [], []]);
+  assert.deepEqual(per[3].map((p) => p.name), ["HeavenZhi"]);
+  assert.deepEqual(per[4].map((p) => p.name).sort(), ["wxk66", "wxkwxk666"]);
+  const people = wall([heaven, wxk, discord, work, wxkWork], { issueAuthors: { "yetone/magpie#9907": "wxk66" } });
+  const rows = Object.fromEntries(people.map((p) => [p.name, p.releases.map((r) => [r.v, r.what])]));
+  assert.deepEqual(rows.HeavenZhi, [["0.1.5509", ["gateway: Codex that Orca, LobeHub or Kettu runs is counted as Codex"]]]);
+  assert.deepEqual(rows.wxkwxk666, [["0.1.6411", ["checkin: a provider or an account can be left out of Check in all"]]]);
+  // nor does it make a lone bracketed name elsewhere trusted
+  assert.deepEqual(credit([heaven, { ...me, subject: "gateway: a fix (heavenzhi)" }])[1], []);
+
+  // the alias list beside code is work, and so is a body like it under
+  // another subject with no files known
+  assert.deepEqual(credit([{ ...discord, files: ["site/contributors-aliases.txt", "site/credits.mjs"] }])[0].map((p) => p.name), ["HeavenZhi"]);
+  assert.deepEqual(credit([{ ...discord, files: undefined }])[0].map((p) => p.name), ["HeavenZhi"]);
+  // every identity file counts, and only those
+  for (const f of ["site/contributors-same.txt", "site/contributors-x.txt", "site/contributors-exclude.txt"]) assert.deepEqual(credit([{ ...discord, files: [f] }])[0], [], f);
+  assert.deepEqual(credit([{ ...discord, files: ["docs/contributors.md"] }])[0].map((p) => p.name), ["HeavenZhi"]);
+});
+
+test("the CLI's log gives an identity commit its files", async () => {
+  const cli = await import("./credits-cli.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "credits-ids-"));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "yetone", GIT_AUTHOR_EMAIL: "yetoneful@gmail.com", GIT_COMMITTER_NAME: "yetone", GIT_COMMITTER_EMAIL: "yetoneful@gmail.com" };
+  const run = (args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env }).trim();
+  const commit = (subject, files) => {
+    for (const [f, text] of Object.entries(files)) { mkdirSync(join(dir, dirname(f)), { recursive: true }); writeFileSync(join(dir, f), text); }
+    run(["add", "-A"]);
+    run(["commit", "-q", "-m", subject]);
+    return run(["rev-parse", "HEAD"]);
+  };
+  try {
+    run(["init", "-q", "-b", "main"]);
+    const a = commit("gateway: a fix (Ann on X)", { "internal/x.go": "1", "site/contributors-same.txt": "" });
+    const b = commit("credits: Ann on Discord is ann on GitHub\n\nAnn asked in #general for it.", { "site/contributors-aliases.txt": "x" });
+    const c = commit("site: a page (Bob on X)", { "site/page.html": "p" });
+    const got = cli.log(["--reverse", "main"], join(dir, ".git"));
+    assert.deepEqual(got.map((x) => [x.sha, x.files]), [[a, ["internal/x.go", "site/contributors-same.txt"]], [b, ["site/contributors-aliases.txt"]], [c, undefined]]);
+    assert.deepEqual(credit(got).map((ps) => ps.map((p) => p.name)), [["Ann"], [], ["Bob"]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
