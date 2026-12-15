@@ -3,7 +3,8 @@
 // on this computer never read or switched (provider.SetClaudeIsolated
 // through provider/isolated). It takes effect at once, as Only switch
 // does. app.js imports this when a Claude editor's Advanced draws
-// (apartRow), so it weighs nothing on the core. With Only switch on, the
+// (apartRow), and chooseSheet when Claude's sign-in opens, so it
+// weighs nothing on the core or on any other sign-in. With Only switch on, the
 // opposite ask, it isn't offered.
 window.apartField = function (p) {
   const [l, c] = tick(t("Keep accounts apart from Claude Code"), !!p.isolated);
@@ -17,8 +18,9 @@ window.apartField = function (p) {
 // no Claude Code. Off, magpie downloads none and runs only a claude the
 // user installed (settings' claudeCodeNoDownload, claudecode.DownloadOff),
 // and offers to delete the copy it downloaded before: magpie's cache
-// folder, never a claude of the user's (claudecode.Remove).
-window.claudeDlField = function () {
+// folder, never a claude of the user's (claudecode.Remove). bare: the
+// switch alone, with no field's name, for Claude's sign-in (claudeDlRow).
+window.claudeDlField = function (bare) {
   const box = el("div", "stack claude-dl");
   const draw = () => {
     const [l, c] = tick(t("Download Claude Code automatically"), !prefs.claudeCodeNoDownload);
@@ -39,7 +41,17 @@ window.claudeDlField = function () {
     draw();
   };
   draw();
-  return field("Claude Code", box); // a name, the same in every language
+  return bare ? box : field("Claude Code", box); // a name, the same in every language
+};
+// claudeDlRow: the same switch in Claude's sign-in sheet (chooseSheet),
+// under its proxy (Alex on Discord): a user with no Claude subscription
+// yet has no editor to find it in, and that sign-in is where magpie
+// downloads Claude Code. Settings not read yet, it comes in once they are.
+window.claudeDlRow = function () {
+  if (prefs) return claudeDlField(true);
+  const at = el("span");
+  loadSettings().then(() => { if (at.isConnected && prefs) at.replaceWith(claudeDlField(true)); }, () => {});
+  return at;
 };
 window.claudeRows = async function (p, at) {
   if (!prefs) await loadSettings().catch(() => {});

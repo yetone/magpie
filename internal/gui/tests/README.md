@@ -2492,6 +2492,12 @@ may ban the account, as Command Code's does, and asks nothing of the backend
 until "Sign in anyway"; the click moves nothing, no left-border accent.
 English and Chinese, Chromium and WebKit.
 
+`claude-download-signin.test.cjs` checks Claude's sign-in, with no Claude
+subscription yet, offers "Download Claude Code automatically" under its
+proxy, posts settings/claude-code-download on each click, and with it off
+fails "Sign in anyway" with "install Claude Code first" instead of hanging.
+Every language, 900 and 420 wide, Chromium and WebKit.
+
 `signin-proxy-first.test.cjs` checks Claude's Add another account asks
 where, with the proxy and its Test, before anything starts (YaCo on
 Discord): a proxy picked or typed there is kept and nothing is posted, Test

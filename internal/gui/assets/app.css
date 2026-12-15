@@ -4096,6 +4096,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .signing.choose > .text { margin: 0; max-width: 100%; white-space: normal; height: auto; min-height: 26px; line-height: 1.3; }
 .signing .acts { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 0 -4px; min-width: 0; }
 .signing .acts .link { color: var(--fg-2); }
+/* Download Claude Code automatically, under Claude's sign-in proxy */
+.signing .claude-dl label.tick { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--fg-2); font-size: 11.5px; cursor: pointer; }
+.signing .claude-dl label.tick input { margin: 0; }
 /* the proxy the sign-in goes through (#1663): a long address ends in an
    ellipsis inside the sheet */
 .signing .acts .via { max-width: 100%; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
