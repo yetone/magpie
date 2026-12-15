@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach, settled } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const who = [["relay", "Relay"], ["moon", "Moon Cloud"]];
@@ -82,10 +83,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a narrow window holds the editor's Cancel and Save over its
         // lower rows: the reader brings the row up first, as they would
-        const inSight = (n) => n.evaluate((e) => e.scrollIntoView({ block: "center" }));
 
         // a click: the provider's editor, and back again
-        await inSight(moon);
+        await reach(page, moon);
         await moon.click();
         await shown(page, "providers");
         await page.waitForFunction(() => editing === "moon" && document.querySelector("#modal:not(.out) .editor"));
@@ -100,15 +100,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await names.first().focus();
         await page.keyboard.press("Enter");
         await shown(page, "providers");
-        await page.waitForFunction(() => editing === "relay");
+        await page.waitForFunction(() => editing === "relay" && document.querySelector("#modal:not(.out) .editor"));
         await back.click();
         await shown(page, "groups");
+        await page.locator("#modal").waitFor({ state: "hidden" });
 
         // the group's changes unsaved: it asks first, and Cancel keeps them
         await openEditor();
         const name = page.locator(".rt-gedit input").first();
         await name.fill("Astra changed");
-        await inSight(names.nth(1));
+        await settled(page);
+        await reach(page, names.nth(1));
         await names.nth(1).click();
         const ask = page.locator("dialog.action-confirm[open]");
         await ask.waitFor();

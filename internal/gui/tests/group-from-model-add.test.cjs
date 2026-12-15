@@ -17,11 +17,15 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 // the rows a group's editor folds under Advanced, opened
 const openAdvanced = async (page) => {
   const d = page.locator(".rt-gedit .rt-gadv");
   await d.waitFor({ state: "attached" });
-  if (!(await d.evaluate((e) => e.open))) await d.locator(":scope > summary").click();
+  if (await d.evaluate((e) => e.open)) return;
+  const summary = d.locator(":scope > summary");
+  await reach(page, summary);
+  await summary.click();
 };
 
 const assets = path.resolve(__dirname, "../assets");
