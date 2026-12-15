@@ -172,6 +172,10 @@ func buildVia(agent, prefix string) []Option {
 		if !e.Free {
 			o.Zero = e.Provider.PricedFree(set, e.Model)
 		}
+		// the agent's own subscription's model, drawn as its own list draws it
+		if _, mine := own[e.Provider.ID]; mine {
+			o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
+		}
 		// a model with a fast mode is switched fast in the picker (#954)
 		if provider.CanFast(*e.Provider, e.Model) {
 			o.FastFor, o.Fast = agent, slices.Contains(fast, e.ID)

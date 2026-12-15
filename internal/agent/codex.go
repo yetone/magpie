@@ -2685,8 +2685,12 @@ func codexIn(at place) *Agent {
 						if a := e.Provider.Account; a != nil && a.User != "" {
 							note = e.Provider.AccountShown(a.User) + " · via magpie"
 						}
-						out = append(out, Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)})
+						o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
+							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)}
+						if codexOwnSub(e) {
+							o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
+						}
+						out = append(out, o)
 					}
 					return append(out, groups...)
 				},
@@ -2713,8 +2717,12 @@ func codexIn(at place) *Agent {
 						if a := e.Provider.Account; a != nil && a.User != "" {
 							note = e.Provider.AccountShown(a.User) + " · via magpie"
 						}
-						out = append(out, Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)})
+						o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
+							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)}
+						if codexOwnSub(e) {
+							o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
+						}
+						out = append(out, o)
 					}
 					return append(out, groups...)
 				},
@@ -3083,6 +3091,14 @@ func codexServedModels() []string {
 		}
 	}
 	return out
+}
+
+// codexOwnSub: e is a model of a ChatGPT account of the user's, the
+// subscription Codex itself is signed in to, which Codex's pickers draw
+// with OpenAI's mark as its own list does (ownSubIcons)
+func codexOwnSub(e provider.Entry) bool {
+	a := e.Provider.Account
+	return e.Group == "" && a != nil && !a.StandIn() && a.Agent == "codex"
 }
 
 // codexViaMagpieFor is viaMagpieFor("codex") keeping the models magpie
