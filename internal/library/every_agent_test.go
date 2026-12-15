@@ -39,6 +39,7 @@ var noLibrary = map[string]string{
 	"tinycast":          "has its own MCP servers in its Settings, not looked at (#5897)",
 	"wox":               "has its own MCP servers and skills in its AI settings, not looked at (#5897)",
 	"nextai-translator": "a translator: no MCP servers, skills or instructions",
+	"deeptutor":         "has its own MCP servers (data/user/settings/mcp.json) and skills, not looked at (#5897)",
 	"copilot-app":       "reads Copilot CLI's ~/.copilot, whose row the Library has; what the app reads there not looked at (#5897)",
 	"kirocrew":          "not looked at (#5897)",
 	"t3code":            "not looked at (#5897)",

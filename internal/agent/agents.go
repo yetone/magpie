@@ -546,6 +546,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		wox(home),
 		juggler(home, cfg),
 		nextai(home, cfg),
+		deeptutor(home, cfg),
 		kiroCrew(home),
 		t3code(home),
 		orca(home, cfg),
