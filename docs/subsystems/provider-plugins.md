@@ -730,3 +730,18 @@ that can't be asked counts the CLI as there, and its authorize says what
 is missing, as before. Where the CLI goes and how it is kept current is
 the plugin's. Tests: `TestPluginInstallsItsCLI`,
 `TestPluginSignInInstallsItsCLI`.
+
+### Host crash isolation and stderr diagnostics
+
+All enabled plugins share one Bun host (`host.js`), so an unawaited rejected
+promise or uncaught callback exception from one incompatible package used to
+exit the host with status 1 and break every plugin provider (#7868, #10291).
+`host.js` catches `unhandledRejection` and `uncaughtException` (tagging work
+started inside a plugin's load with `loadScope`), logs the stack with the
+plugin spec to stderr and the event log, and keeps the host alive for all
+other plugins. If the host still exits unexpectedly (for example via
+`process.exit` or a native crash), `host.go` retains a bounded tail of its
+recent stderr (`stderrTail`, waited on for at most 200 ms after exit so a
+grandchild holding stderr cannot stall reaping) and includes it in `quitErr`.
+Tests: `TestHostSurvivesPluginUnhandledRejectionAndUncaughtException`,
+`TestHostQuitIncludesStderrTail`.

@@ -529,6 +529,13 @@ type host struct {
 	// tree is the child with what it starts (Output.StartTree), ended
 	// together; nil in the fake hosts
 	tree *proc.Tree
+	// stderrTail keeps the last few stderr lines the child wrote before
+	// quitting, so quitErr can show why it exited instead of bare exit
+	// status 1 (#10291). stderrDone closes once drainStderrTo returns.
+	stderrMu    sync.Mutex
+	stderrTail  []string
+	stderrBytes int
+	stderrDone  chan struct{}
 }
 
 // wait is the child's end: what Wait said, once it has ended and the
@@ -549,7 +556,7 @@ func (h *host) wait() error {
 // after 47 hours as a systemd service). proc.Output waits for the child
 // at once and closes the pipe a moment later, which ends the reader too.
 func (h *host) reap() {
-	h.fail(quitErr(h.wait()))
+	h.fail(h.quitErr(h.wait()))
 	live.Lock()
 	delete(live.hosts, h)
 	live.Unlock()
@@ -603,6 +610,60 @@ func quitErr(err error) error {
 		err = errors.New("the plugin host quit")
 	}
 	return fmt.Errorf("the plugin host quit: %v", err)
+}
+
+const (
+	stderrTailLines = 6
+	stderrTailBytes = 1024
+	stderrLineCap   = 300
+	stderrTailWait  = 200 * time.Millisecond
+)
+
+func (h *host) recordStderr(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	if len(line) > stderrLineCap {
+		cut := stderrLineCap
+		for cut > 0 && line[cut]&0xc0 == 0x80 {
+			cut--
+		}
+		line = line[:cut] + "…"
+	}
+	h.stderrMu.Lock()
+	h.stderrTail = append(h.stderrTail, line)
+	h.stderrBytes += len(line)
+	for len(h.stderrTail) > stderrTailLines || (len(h.stderrTail) > 1 && h.stderrBytes > stderrTailBytes) {
+		h.stderrBytes -= len(h.stderrTail[0])
+		h.stderrTail = h.stderrTail[1:]
+	}
+	h.stderrMu.Unlock()
+}
+
+func (h *host) stderrSummary() string {
+	if h.stderrDone != nil {
+		// Wait briefly for drainStderrTo to finish reading buffered bytes
+		// after process exit, without stalling if a grandchild holds stderr.
+		select {
+		case <-h.stderrDone:
+		case <-time.After(stderrTailWait):
+		}
+	}
+	h.stderrMu.Lock()
+	defer h.stderrMu.Unlock()
+	if len(h.stderrTail) == 0 {
+		return ""
+	}
+	return strings.Join(h.stderrTail, "; ")
+}
+
+func (h *host) quitErr(err error) error {
+	base := quitErr(err)
+	if tail := h.stderrSummary(); tail != "" {
+		return fmt.Errorf("%w (%s)", base, tail)
+	}
+	return base
 }
 
 // lineLimit is the longest line this host reads from the child.
@@ -1396,28 +1457,30 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	hctx, hcancel := context.WithCancel(context.Background())
 	h := &host{
 		cmd: cmd, in: in,
-		calls:    map[int64]*call{},
-		dead:     make(chan struct{}),
-		slots:    make(chan struct{}, callLimit()),
-		streams:  make(chan struct{}, streamLimit()),
-		out:      make(chan writeReq, callLimit()),
-		ctrl:     map[int64]*ctrl{},
-		ctrlWake: make(chan struct{}, 1),
-		ctx:      hctx,
-		cancel:   hcancel,
-		proxy:    proxy,
-		proxyAt:  time.Now(),
-		started:  time.Now(),
-		addr:     addr,
-		key:      key,
-		output:   output,
-		waited:   waited,
-		tree:     tree,
+		calls:      map[int64]*call{},
+		dead:       make(chan struct{}),
+		slots:      make(chan struct{}, callLimit()),
+		streams:    make(chan struct{}, streamLimit()),
+		out:        make(chan writeReq, callLimit()),
+		ctrl:       map[int64]*ctrl{},
+		ctrlWake:   make(chan struct{}, 1),
+		ctx:        hctx,
+		cancel:     hcancel,
+		proxy:      proxy,
+		proxyAt:    time.Now(),
+		started:    time.Now(),
+		addr:       addr,
+		key:        key,
+		output:     output,
+		waited:     waited,
+		tree:       tree,
+		stderrDone: make(chan struct{}),
 	}
 	live.hosts[h] = true
 	live.Unlock()
 	go func() {
-		drainStderr(output.Err)
+		defer close(h.stderrDone)
+		drainStderrTo(output.Err, h.recordStderr)
 		output.ErrRead()
 	}()
 
@@ -1617,10 +1680,18 @@ var recycles atomic.Int64
 // stops the scanner; the rest is read and dropped, so the child is never left
 // blocked on a pipe nobody reads, and the log says from where.
 func drainStderr(r io.Reader) {
+	drainStderrTo(r, nil)
+}
+
+func drainStderrTo(r io.Reader, onLine func(string)) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
-		log.Printf("plugin: %s", sc.Text())
+		line := sc.Text()
+		log.Printf("plugin: %s", line)
+		if onLine != nil {
+			onLine(line)
+		}
 	}
 	if errors.Is(sc.Err(), bufio.ErrTooLong) {
 		log.Printf("plugin: a stderr line over 4 MiB; the plugin's stderr is dropped from here on")
@@ -1659,7 +1730,7 @@ func (h *host) read(out io.Reader) {
 	if h.output != nil {
 		h.output.OutRead()
 	}
-	h.fail(quitErr(h.wait()))
+	h.fail(h.quitErr(h.wait()))
 }
 
 var (
