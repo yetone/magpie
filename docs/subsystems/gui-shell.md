@@ -551,9 +551,13 @@ member's slot is the widest stack's 68px, so the names start in one column,
 as on the groups' cards (#4549). A list of single logos keeps them at their
 own width. See `group-member-stack-width.test.cjs`. The groups' cards
 do the same (`logoCell`): their logo cell is as wide as the widest stack
-in the list, so a list whose groups each have one logo leaves no blank
-before the names (the owner, 12-04; `routing-saved.test.cjs`,
-`routing-group-row-align.test.cjs`). At a phone's width a card is a grid
+of every group listed, so a list whose groups each have one logo leaves
+no blank before the names (the owner, 12-04; `routing-saved.test.cjs`,
+`routing-group-row-align.test.cjs`). It counts from the data
+(`groupIcons`), the groups the Found by magpie fold or the filter leave
+out included, not from the rows drawn: sized by the rows drawn, every
+name moved sideways as the fold opened and closed (chen, 12-16;
+`routing-found-fold-shift.test.cjs`). At a phone's width a card is a grid
 whose first column also holds a user's group's switch (32px) beside its
 tags, so that column is `max(--rt-glogos, 32px)` on every row, not
 `auto`, or a group with a switch starts its names further right than a

@@ -9830,18 +9830,22 @@ function routingPage(part) {
     gList.classList.toggle("rt-noplans", gPlansHid);
     const was = filterOnly ? null : slotsOf();
     replaceKeeping(gList, rows);
-    logoCell();
+    logoCell(all);
     if (!filterOnly) { morphSlots(was); renderPools(); }
   }
   // logoCell: the rows' logo cell as wide as the widest stack in the list,
   // not the widest there could be: one logo a row leaves no blank before
   // the names (the owner, 12-04: 这里的空白是什么意思？). A disc is 20px,
-  // each next one 16px on, a lone logo 16px.
-  function logoCell() {
+  // each next one 16px on, a lone logo 16px; stackIcon draws three discs
+  // at most and a "+N" one. Counted over every group listed, the ones the
+  // Found by magpie fold or the filter leave out too, so no name moves
+  // sideways as the fold opens or closes or the filter narrows (chen,
+  // 12-16: the names jumped as the fold was clicked)
+  function logoCell(list) {
     let w = 16;
-    for (const c of gList.querySelectorAll(".rt-group > .ics")) {
-      const n = c.querySelectorAll(":scope > .ic-stack > .disc").length;
-      if (n > 1) w = Math.max(w, 20 + 16 * (n - 1));
+    for (const g of list) {
+      const k = groupIcons(g).length;
+      if (k > 1) w = Math.max(w, 20 + 16 * (Math.min(k, 3) + (k > 3) - 1));
     }
     gList.style.setProperty("--rt-glogos", w + "px");
   }
