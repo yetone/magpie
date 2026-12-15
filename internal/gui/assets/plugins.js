@@ -2024,17 +2024,9 @@
     const share = pl?.shareButton(l.package);
     if (share) links.append(share);
     main.append(links);
-    if (l.github) {
-      const w = el("p", "pm-note warn");
-      // from npm when its author published it there from the repository
-      const from = isGit(l.package)
-        ? "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at magpie has reviewed it. It is installed from the repository as it stands, and runs with your sign-in or your requests."
-        : "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at magpie has reviewed it. It is installed from npm, as its author published it from the repository, and runs with your sign-in or your requests.";
-      w.append(glyph(SHIELD, 12, 1.5), el("span", "", t(from, { owner: l.github.owner, topic })));
-      main.append(w);
-    }
-    // pluginlink.js's, for a package the market doesn't list
-    main.append(l.note || "");
+    // pluginlink.js's: a package someone tagged on GitHub, one the
+    // market doesn't list
+    main.append(l.github && pl?.unofficial(l, isGit(l.package), topic) || "", l.note || "");
     if (l.replaces) main.append(el("p", "pm-note", t("magpie's own sign-in to this subscription is deprecated: this plugin takes its place, and accounts signed in there move to it.")));
     const readme = el("div", "pm-readme");
     const pageKey = l.package + "\n" + (document.documentElement.lang || "en");

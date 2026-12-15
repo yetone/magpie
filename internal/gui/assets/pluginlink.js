@@ -82,6 +82,17 @@ function unlisted(pkg) {
   return w;
 }
 
+// a plugin someone tagged on GitHub (l.github), from its repository
+// (git) or from npm, as its author published it there from the repository
+export function unofficial(l, git, topic) {
+  const w = el("p", "pm-note warn");
+  const from = git
+    ? "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at magpie has reviewed it. It is installed from the repository as it stands, and runs with your sign-in or your requests."
+    : "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at magpie has reviewed it. It is installed from npm, as its author published it from the repository, and runs with your sign-in or your requests.";
+  w.append(svg(SHIELD, 12, 1.5), el("span", "", t(from, { owner: l.github.owner, topic })));
+  return w;
+}
+
 // got is plugins.js's: it ensures mine and listings are loaded and gives
 // [listings, waitTagged(), what npm said of each package, detail(l)]
 export async function open(pkg, got) {
