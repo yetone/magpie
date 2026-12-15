@@ -8574,9 +8574,10 @@ function routingPage(part) {
     let got = false;
     for (const a of Array.isArray(res?.patterns) ? res.patterns : []) {
       if (!a || typeof a.pattern !== "string" || !want.includes(a.pattern) || !a.refused && typeof a.clean !== "string") continue;
-      const said = { refused: a.refused || "", clean: a.clean || "", models: new Set(Array.isArray(a.models) ? a.models : []), over };
+      const said = { refused: a.refused || "", clean: a.clean || "", models: new Set(Array.isArray(a.models) ? a.models : []), meant: typeof a.meant === "string" ? a.meant : "", meantModels: new Set(Array.isArray(a.meantModels) ? a.meantModels : []), over };
       patSaid.set(a.pattern, said);
       if (said.clean) patSaid.set(said.clean, said);
+      if (said.meant) patSaid.set(said.meant, { refused: "", clean: said.meant, models: said.meantModels, meant: "", meantModels: new Set(), over });
       got = true;
     }
     return got;
@@ -13447,10 +13448,20 @@ function routingPage(part) {
         if (!n) row.classList.add("none");
         const rm = el("button", "text", t("Remove"));
         rm.onclick = () => { d.match = d.match.filter((x) => x !== p); rematch(); drawPats(); draw(); drawRules(); };
-        row.append(c, el("span", "grow"), rm);
+        row.append(c, el("span", "grow"));
+        // one that matches nothing: the one its writer most likely meant
+        // (provider.PatternMeant), in its place at a click
+        const meant = !n && patternSaid(p)?.meant;
+        if (meant) {
+          const use = el("button", "text", t("Use {value}", { value: meant }));
+          use.onclick = () => { d.match = [...new Set(d.match.map((x) => x === p ? meant : x))]; redrawPats(); };
+          row.append(use);
+        }
+        row.append(rm);
         return row;
       }));
     };
+    const meantWords = (typed, kept) => t("Patterns match the whole provider/model id, so {typed} matched nothing; added as {kept}", { typed, kept });
     const refusal = (p, why) => why === "id" ? t("A pattern has a * in it, or starts with re:") : t("{pattern} is not a regular expression magpie can read", { pattern: p });
     const redrawPats = () => { rematch(); drawPats(); draw(); drawRules(); };
     // what was typed, as a pattern the group keeps; "" when it was taken
@@ -13463,7 +13474,8 @@ function routingPage(part) {
       if (!typed) return "";
       const said = patternSaid(typed);
       if (said?.refused) return status(refusal(cleanPattern(typed), said.refused), "warn"), null;
-      const p = said ? said.clean : cleanPattern(typed);
+      if (said?.meant) status(meantWords(said.clean, said.meant), "ok", 6000);
+      const p = said ? said.meant || said.clean : cleanPattern(typed);
       if (!said) {
         const local = !isPattern(p) ? "id" : !patternTest(p) ? "regexp" : "";
         askPatterns([typed]).then(() => {
@@ -13471,7 +13483,8 @@ function routingPage(part) {
           const s = patternSaid(typed);
           if (!local) { // taken as p: the gateway's models, its form or its refusal
             if (!s || !d.match.includes(p)) return;
-            d.match = s.refused ? d.match.filter((x) => x !== p) : [...new Set(d.match.map((x) => x === p ? s.clean : x))];
+            d.match = s.refused ? d.match.filter((x) => x !== p) : [...new Set(d.match.map((x) => x === p ? s.meant || s.clean : x))];
+            if (s.meant) status(meantWords(s.clean, s.meant), "ok", 6000);
             if (s.refused) {
               status(refusal(p, s.refused), "warn");
               if (!pin.value.trim()) pin.value = typed, gEdit.patDraft = typed; // back in the box, to be set right

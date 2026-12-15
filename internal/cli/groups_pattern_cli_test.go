@@ -42,6 +42,18 @@ func TestGroupPatternsCLI(t *testing.T) {
 	if !slices.Equal(g.Members, []string{"b/gpt-5.5", "a/only-a", "b/vendor/m"}) || !slices.Equal(g.Match, []string{"re:b/vendor/.*"}) {
 		t.Fatalf("models-= a pattern: %v %v", g.Members, g.Match)
 	}
+	// a pattern written over a model's name matches nothing as typed (the
+	// id is provider/model, and a regexp is anchored): it is kept as meant,
+	// as the group editor adds it (justforlxz on X)
+	if g, err = setGroup("pool", []string{"models+=re:only"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.Match, []string{"re:b/vendor/.*", "re:.*only.*"}) || !slices.Contains(g.Members, "a/only-a") {
+		t.Fatalf("models+=re:only: %v %v", g.Members, g.Match)
+	}
+	if g, err = setGroup("pool", []string{"models-=re:.*only.*"}); err != nil {
+		t.Fatal(err)
+	}
 	// a pattern alone, matching nothing: the group stays, said so
 	if g, err = setGroup("pool", []string{"models=zzz/*"}); err != nil {
 		t.Fatal(err)

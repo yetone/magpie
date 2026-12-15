@@ -176,13 +176,18 @@ func groupPlanRoute(mux *http.ServeMux) {
 // patternSaid is what the gateway makes of a pattern typed into a group's
 // editor: Pattern as typed, Clean as the group keeps it, Refused "id"
 // (a model's id, no pattern) or "regexp" (one magpie can't read, Error
-// says why), and the models it matches now.
+// says why), and the models it matches now. Meant, for one that matches
+// none, is the pattern its writer most likely meant and MeantModels its
+// models (provider.PatternMeant): the editor adds that one in its place,
+// and offers it beside a saved one.
 type patternSaid struct {
-	Pattern string   `json:"pattern"`
-	Clean   string   `json:"clean,omitempty"`
-	Refused string   `json:"refused,omitempty"`
-	Error   string   `json:"error,omitempty"`
-	Models  []string `json:"models"`
+	Pattern     string   `json:"pattern"`
+	Clean       string   `json:"clean,omitempty"`
+	Refused     string   `json:"refused,omitempty"`
+	Error       string   `json:"error,omitempty"`
+	Models      []string `json:"models"`
+	Meant       string   `json:"meant,omitempty"`
+	MeantModels []string `json:"meantModels,omitempty"`
 }
 
 // groupPatternsRoute reads patterns typed into a group's editor as the
@@ -214,6 +219,8 @@ func groupPatternsRoute(mux *http.ServeMux) {
 				s.Clean = clean
 				if m := provider.PatternModels(clean); m != nil {
 					s.Models = m
+				} else {
+					s.Meant, s.MeantModels = provider.PatternMeant(clean)
 				}
 			}
 			out = append(out, s)

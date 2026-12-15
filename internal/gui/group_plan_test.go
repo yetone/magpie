@@ -128,7 +128,7 @@ func TestGroupPatternsRoute(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	groupRoutes(mux)
-	ask := []string{"magpie/acme/free-*", " re:acme/(?i)BIG ", "re:(?P<p>acme)/free-a", "re:acme/[[:alpha:]]+", "re:\\Aacme/free-b\\z", "acme/Big", "re:acme/[bad", "re:acme/Big\\1", "nobody/*"}
+	ask := []string{"magpie/acme/free-*", " re:acme/(?i)BIG ", "re:(?P<p>acme)/free-a", "re:acme/[[:alpha:]]+", "re:\\Aacme/free-b\\z", "acme/Big", "re:acme/[bad", "re:acme/Big\\1", "nobody/*", "re:big", "free-*", "re:^free-a$"}
 	b, _ := json.Marshal(map[string]any{"patterns": ask})
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/patterns", strings.NewReader(string(b))))
@@ -149,6 +149,11 @@ func TestGroupPatternsRoute(t *testing.T) {
 		{Pattern: "re:acme/[bad", Refused: "regexp"},
 		{Pattern: "re:acme/Big\\1", Refused: "regexp"}, // the editor's JavaScript reads \1 as an octal escape
 		{Pattern: "nobody/*", Clean: "nobody/*", Models: []string{}},
+		// written over a model's name, or as grep reads a regexp: what
+		// was meant is offered, and the group is read with it
+		{Pattern: "re:big", Clean: "re:big", Models: []string{}, Meant: "re:.*big.*", MeantModels: []string{"acme/Big"}},
+		{Pattern: "free-*", Clean: "free-*", Models: []string{}, Meant: "*/free-*", MeantModels: []string{"acme/free-a", "acme/free-b"}},
+		{Pattern: "re:^free-a$", Clean: "re:^free-a$", Models: []string{}, Meant: "re:.*/free-a", MeantModels: []string{"acme/free-a"}},
 	}
 	if len(got.Patterns) != len(want) {
 		t.Fatalf("%s", w.Body)
@@ -169,6 +174,11 @@ func TestGroupPatternsRoute(t *testing.T) {
 			grp := provider.AsRead(provider.Group{ID: "g", Name: "g", Match: []string{g.Clean}})
 			if fmt.Sprint(grp.Matched) != fmt.Sprint(g.Models) && len(g.Models) > 0 {
 				t.Errorf("%q: the editor says %v, the group is read with %v", ask[i], g.Models, grp.Matched)
+			}
+		}
+		if g.Meant != "" {
+			if grp := provider.AsRead(provider.Group{ID: "g", Name: "g", Match: []string{g.Meant}}); fmt.Sprint(grp.Matched) != fmt.Sprint(g.MeantModels) {
+				t.Errorf("%q: the editor offers %s for %v, the group is read with %v", ask[i], g.Meant, g.MeantModels, grp.Matched)
 			}
 		}
 	}

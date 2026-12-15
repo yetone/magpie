@@ -453,3 +453,48 @@ func TestFreeRuleSyntax(t *testing.T) {
 		t.Error("an auto-include rule over ids took free:x")
 	}
 }
+
+// A pattern matches the whole provider/model id, so one written over a
+// model's name, or a regexp written as grep reads one, matches nothing
+// (justforlxz on X: "正则我怎么修改都无法匹配到任何模型"). What was most
+// likely meant is offered; the pattern as saved still matches nothing.
+func TestPatternMeant(t *testing.T) {
+	entries := []Entry{
+		{ID: "zhipu/glm-4.6"},
+		{ID: "zhipu/glm-4.5-air"},
+		{ID: "openrouter/z-ai/glm-4.5-air:free", Free: true},
+		{ID: "openai/gpt-5"},
+		{ID: "glmhost/qwen3"},
+	}
+	for _, c := range []struct{ p, meant, models string }{
+		{"gpt*", "*/gpt*", "openai/gpt-5"},
+		{"re:glm", "re:.*glm.*", "zhipu/glm-4.6 zhipu/glm-4.5-air openrouter/z-ai/glm-4.5-air:free glmhost/qwen3"},
+		{"re:glm-4.*", "re:.*glm-4.*", "zhipu/glm-4.6 zhipu/glm-4.5-air openrouter/z-ai/glm-4.5-air:free"},
+		{"re:^glm", "re:.*/glm.*", "zhipu/glm-4.6 zhipu/glm-4.5-air openrouter/z-ai/glm-4.5-air:free"},
+		{"re:^glm-4\\.6$", "re:.*/glm-4\\.6", "zhipu/glm-4.6"},
+		{"re:air$", "re:.*air", "zhipu/glm-4.5-air"},
+		{"re:gpt|qwen", "re:.*(?:gpt|qwen).*", "openai/gpt-5 glmhost/qwen3"},
+		{"glm.*", "re:.*glm.*", "zhipu/glm-4.6 zhipu/glm-4.5-air openrouter/z-ai/glm-4.5-air:free glmhost/qwen3"}, // typed without its re:
+		{"free:glm*", "free:*/glm*", "openrouter/z-ai/glm-4.5-air:free"},
+		{"re:^zhipu/glm", "re:zhipu/glm.*", "zhipu/glm-4.6 zhipu/glm-4.5-air"},
+		// one that matches already, or nothing however it is read
+		{"re:.*glm.*", "", ""},
+		{"glm*", "", ""}, // glmhost/qwen3
+		{"zhipu/*", "", ""},
+		{"re:claude", "", ""},
+		{"re:^glm-4\\.6/x$", "", ""},
+	} {
+		meant, ms := patternMeantIn(entries, c.p)
+		if meant != c.meant || strings.Join(ms, " ") != c.models {
+			t.Errorf("%q: meant %q %v, want %q [%s]", c.p, meant, ms, c.meant, c.models)
+		}
+		if meant != "" {
+			if _, err := compileRule(meant); err != nil {
+				t.Errorf("%q: %q doesn't compile: %v", c.p, meant, err)
+			}
+			if got := matchesIn(entries, Group{Match: []string{c.p}}); len(got) > 0 {
+				t.Errorf("%q: offered %q but matches %v as written", c.p, meant, got)
+			}
+		}
+	}
+}

@@ -446,6 +446,15 @@ func editDistance(a, b string) int {
 	return prev[len(b)]
 }
 
+// meantWords points a pattern that matches nothing to the one its writer
+// most likely meant (provider.PatternMeant), when there is one.
+func meantWords(meant string) string {
+	if meant == "" {
+		return ""
+	}
+	return "; " + meant + " matches"
+}
+
 // applyGroupPairs sets a group's fields from k=v pairs. id is taken only
 // where allowID (a new group's).
 func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (string, error), allowID bool) error {
@@ -461,7 +470,15 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				if err != nil {
 					return nil, err
 				}
-				patterns = append(patterns, ps...)
+				for _, p := range ps {
+					// one that matches nothing as typed is kept as meant,
+					// as the group editor adds it (PatternMeant)
+					if alt, ms := provider.PatternMeant(p); alt != "" {
+						fmt.Printf("%s matches no provider/model id; kept as %s (%d models)\n", p, alt, len(ms))
+						p = alt
+					}
+					patterns = append(patterns, p)
+				}
 				continue
 			}
 			id, err := resolve(m)
@@ -1364,7 +1381,7 @@ func groups() error {
 		}
 		for _, h := range provider.PatternHits(g) {
 			if h.Models == 0 {
-				ms = append(ms, amber.Render(h.Pattern+" (matches nothing)"))
+				ms = append(ms, amber.Render(h.Pattern+" (matches nothing"+meantWords(h.Meant)+")"))
 			} else {
 				ms = append(ms, muted.Render(fmt.Sprintf("%s (%d)", h.Pattern, h.Models)))
 			}
@@ -1473,7 +1490,7 @@ func showGroup(g provider.Group) error {
 		}
 		switch h.Models {
 		case 0:
-			kv(k, h.Pattern+amber.Render("  matches nothing now"))
+			kv(k, h.Pattern+amber.Render("  matches nothing now"+meantWords(h.Meant)))
 		case 1:
 			kv(k, h.Pattern+muted.Render("  1 model"))
 		default:
