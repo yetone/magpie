@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("http://magpie.test/**", serve(lang, asked));
           await page.goto("http://magpie.test/");
-          await page.locator('#nav [data-view="agents"]').click();
+          await page.locator('#nav button[data-view="agents"]').click();
           const field = page.locator('#agents [data-key="model"]').first();
           await field.locator(".badge.load").waitFor();
           const f = await field.evaluate((b, inside) => {

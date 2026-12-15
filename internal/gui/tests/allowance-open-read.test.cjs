@@ -70,8 +70,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const { page, acct, errors, shows, settle, asked } = await open(browser, t, "window", lang);
-      const nav = (v) => page.locator(`#nav [data-view="${v}"]`).click();
-      await page.locator('#nav [data-view="usage"]').waitFor();
+      const nav = (v) => page.locator(`#nav button[data-view="${v}"]`).click();
+      await page.locator('#nav button[data-view="usage"]').waitFor();
       await settle();
       assert.equal(asked(), 0, "the Agents page asks nothing");
 

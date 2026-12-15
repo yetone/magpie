@@ -137,8 +137,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const [hl, cur] = await page.evaluate(() => [document.querySelector(".nav-sub:not(.leaving) .nav-hl").getBoundingClientRect().top, document.querySelector(".nav-s.cur").getBoundingClientRect().top]);
       assert.ok(Math.abs(hl - cur) < 1, `the selection is on the tab: ${hl} ${cur}`);
 
-      // another page without tabs of its own: the list folds away
-      await page.locator('#nav button[data-view="agents"]').click();
+      // another page without tabs of its own: the list folds away (Agents
+      // has its own two since #8318's Other computers)
+      await page.locator('#nav button[data-view="providers"]').click();
       await page.waitForFunction(() => !document.querySelector(".nav-sub"));
 
       // a point narrower, the header's row has them again, and no sidebar
@@ -256,7 +257,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const box = page.locator("#side .nav-sub").first();
       await box.waitFor();
       assert.ok(await box.evaluate((b) => window.navAnims.includes(b)), "the list unrolls");
-      await page.locator('#nav button[data-view="agents"]').click();
+      await page.locator('#nav button[data-view="providers"]').click();
       // folding: out of reach at once, gone once it has played
       assert.equal(await page.locator(".nav-sub:not(.leaving)").count(), 0);
       assert.equal(await page.locator(".nav-s").count(), 0, "its rows are no tabs while they fold");

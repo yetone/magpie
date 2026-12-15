@@ -112,11 +112,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // a page's tabs follow it, as its strip will draw them
       const subs = {};
       for (const r of rows.filter((r) => r.sub)) (subs[r.v.split(":")[0]] ||= []).push({ id: r.v.split(":")[1], name: r.name });
-      assert.deepEqual(Object.keys(subs).sort(), ["library", "plugins", "settings", "usage"]);
+      assert.deepEqual(Object.keys(subs).sort(), ["agents", "library", "plugins", "settings", "usage"]);
       for (const v of Object.keys(subs)) {
         const at = rows.findIndex((r) => r.v === v && !r.sub);
         assert.deepEqual(rows.slice(at + 1, at + 1 + subs[v].length).map((r) => r.v), subs[v].map((s) => v + ":" + s.id), v + "'s tabs under it");
       }
+      assert.deepEqual(subs.agents.map((s) => s.id), ["here", "others"], "Agents' This computer and Other computers");
       assert.equal(subs.library.length, 13, "all Library tabs with an agent");
       assert.equal(subs.usage.length, 4);
       assert.equal(subs.plugins.length, 3);

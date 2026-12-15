@@ -66,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("http://magpie.test/**", serve(lang));
           await page.goto("http://magpie.test/");
-          await page.locator('#nav [data-view="agents"]').click();
+          await page.locator('#nav button[data-view="agents"]').click();
           await page.locator('#agents [data-key="model"]').first().click();
           await page.locator("#list .badge.speed").first().waitFor();
           const [tps, both, first] = said[lang];

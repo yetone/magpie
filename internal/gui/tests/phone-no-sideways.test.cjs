@@ -171,7 +171,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const bad = [];
         for (const [view, sub] of stops) {
           await page.evaluate(([view, sub]) => {
-            document.querySelector(view === "settings" ? "#prefs" : `#nav [data-view="${view}"]`)?.click();
+            document.querySelector(view === "settings" ? "#prefs" : `#nav button[data-view="${view}"]`)?.click();
             if (view === "usage") document.querySelectorAll("#usageTab .opt")[sub]?.click();
             if (view === "settings") document.querySelector("#setTab-" + sub)?.click();
           }, [view, sub]);

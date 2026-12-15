@@ -58,7 +58,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.unroute("http://magpie.test/**").catch(() => {});
             await page.route("http://magpie.test/**", serve(state(wired, value)));
             await page.goto("http://magpie.test/");
-            await page.locator('#nav [data-view="agents"]').click();
+            await page.locator('#nav button[data-view="agents"]').click();
             if (wired) await page.locator("#agents .ag-link").first().click();
             await page.locator('#agents [data-key="model"]').first().click();
             await page.locator("#pickerRail .rail-item").first().waitFor();

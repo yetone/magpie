@@ -1965,7 +1965,7 @@ covers it in both engines, every language and a narrow window.
 - Settings → General is laid out as macOS System Settings is (1ooogle on X): a row says its name alone when that says enough (Appearance, Colorblind mode, Language, Text size, the fonts, the tray click, Open at login, Show in Dock), and keeps one short line where the setting isn't clear from its name or has a consequence (Lightweight mode, Prevent sleep, Session terminal). Codex's, Claude Code's and Grok Build's own settings (Codex subagents, Long conversations, which is all of Grok Build's, background compaction, thread titles and descriptions, composer predictions, the auto-review and memories models) aren't here: they are in the agent's opened row on the Agents page (`AGENT_PREFS`, `connectPanel`), the panel's row has a Settings line that opens them in a sheet (`openAgentPrefs`), as does the agent's menu, and Settings' search finds them with a row that opens that sheet (`#agentPrefLinks`). Each row is one element moved between its places, so its handlers and state go with it (the owner, 10-20; `agent-prefs.test.cjs`). Long conversations is the exception with no Codex, Claude Code or Grok Build here, in gateway mode or a magpie in Docker: it sets the windows the gateway serves, which agents on other computers read, so it stays in General (`renderAgentPrefLinks`, Linka on Discord). A font row's line shows only while its fonts load or fail; the text size keys are the choices' tooltip, and Colorblind mode's note is its Off/On control's (`#colorblindSegs`). The default chart palette (`--c1`…`--c7`) keeps adjacent series at CIE76 ΔE >= 40 and at least 3:1 on its card, in both themes (`default-curve-palette.test.cjs`, #8403). Colorblind mode (`settings.Colorblind`, `data-colorblind="1"` on `:root`, #2073) switches the chart series (`--c1`…`--c7`) in both light and dark themes to an Okabe–Ito palette where adjacent series differ in hue and lightness. On the Usage charts and their ranking a thing keeps its series colour by its id, not its rank (`ledCategories`, #3361): the slot its id hashes to, or the next free one, taken in id order, so a reload or a change of metric or rank doesn't recolour it. On a quota curve each window (`data-series`, its index mod 7, set by `drawQuotaPlot` and `quotaCurve`'s legend only) gets a dash of its own on `path.qc-line`, its legend key shows a sample of that line (`.qc-sample`) for the dot, and the even paces (`line.qc-even`) are dotted; the curve's tooltip says so. The balance curve sets no `data-series` and keeps its solid line, dashed fit and dot. The Context tab's "good" grade takes a blue (`--c1`) in both palettes, as `--c2` is amber in each; outside colorblind mode its tools keep a sky (`--c5`) and its memory an amber (`--c2`), away from results' orange. Language is one menu button showing the language picked, opened in the app's menu (`renderLangPick`). See `settings-general.test.cjs` and `quota-curve.test.cjs`. Open at login reads `autostart.Enabled`, which on macOS 13 and later also asks Background Task Management about magpie's launch agent (`SMAppService.statusForLegacyURL:`, matched by the plist's Label, not its path); a record the user switched off in System Settings › General › Login Items reads as needing allowing, and the row keeps On with one line saying so and a button that opens Login Items (`/api/open` allows that one `x-apple.systempreferences` URL). The status read again when the window comes back to the front clears the line. On macOS 12, in a build without cgo, or when the system can't be asked, the plist alone decides, as before (#2120, `login-allow.test.cjs`, `login_allow_test.go`). On Linux it reads the autostart entry the desktop starts: the user's own over a package's in `$XDG_CONFIG_DIRS` (/etc/xdg when unset), as the XDG Autostart spec has it. Off over a package's entry that starts magpie writes a Hidden entry of the user's over it, and on takes that away rather than writing this copy's path (#3372, `autostart_other.go`).
 - A setting row's line under its name (`.row.pref .sub`, in Settings, Plugins › Built-in and an agent's own settings) wraps whole beside its control, never cut to one line with an ellipsis (arculongus on Discord, `settings-lines-wrap.test.cjs`).
 - In a provider editor's Advanced, a field's name stays on one line in its column, but a tick's words (`label.tick`) wrap beside its box, and a preference's name (`.prov-prefs .row.pref .name`) wraps anywhere in its column: a German tick or a wide interface font pushed the editor's body sideways, and a long name ran past its column (#8121, `provider-editor-overflow.test.cjs`).
-- A dialog's editor is its head, its fields and its buttons: `frame` in [`app.js`](../../internal/gui/assets/app.js) moves every node between the head and the bar into `.ebody`, the part that scrolls, placeholders (`Comment`s) a lazily imported module fills later included. A Remote magpie's Model names and Update rows ([`remotemagpie.js`](../../internal/gui/assets/remotemagpie.js)) are drawn at such a placeholder; left behind, they sat between the head and the fields, the tick at the far left and its label at the far right (LOYSoLuI4PG4WlN on X, `remote-rows-in-body.test.cjs`).
+- A dialog's editor is its head, its fields and its buttons: `frame` in [`app.js`](../../internal/gui/assets/app.js) moves every node between the head and the bar into `.ebody`, the part that scrolls, placeholders (`Comment`s) a lazily imported module fills later included. A Remote magpie's switches, Model names and Update rows ([`remotemagpie.js`](../../internal/gui/assets/remotemagpie.js)) are drawn at such a placeholder; left behind, they sat between the head and the fields, the tick at the far left and its label at the far right (LOYSoLuI4PG4WlN on X, `remote-rows-in-body.test.cjs`).
 - A provider editor's Model settings opens in a sheet of its own over the editor (jwaitq on Discord: the list inside the editor was hard to work in). It is the list `drawNames` draws, left where it is in the editor so its `.editor` rules and lookups hold, wrapped in a window-wide `.msheet` by [`modelsheet.js`](../../internal/gui/assets/modelsheet.js) (imported when it opens) and laid over the window; the editor's other parts are `inert` till it closes, and `modalDepth` leaves the dialog where it is for an element in it. Its fields stage into `draft.modelPrefs` as before, closing it keeps what they staged (a field left mid-typing is blurred, so staged), and only the editor's Save saves. Escape, Done and a click beside it close the sheet alone; an Escape in a field being typed in only puts back what it had, as a field's Escape did, and the next one closes the sheet; a menu open in it closes first, and stays open while the card scrolls by itself (a row drawn shorter as the menu opened, `scrollCloses`) as it does for a view. A model chip's right-click has *Model settings…* (`modelActs` in [`modelorder.js`](../../internal/gui/assets/modelorder.js)), which opens the sheet on that model alone, its search saying the id, till the search is changed; `priceTypedError` opens it on the model whose half-typed price holds a Save. The card's top stays put, so a row growing or a search narrowing it never moves Done from under the pointer. The focus goes in and back to what opened it. It comes in on the strong ease-out in 240ms and leaves in 150ms; with reduced motion it only fades. `model-settings-sheet.test.cjs`, `names-fold.test.cjs`.
 - ⌘F (Ctrl+F off the Mac) finds in the app, which a browser's find doesn't reach (yrmkejun on X; `findHere` in [`app.js`](../../internal/gui/assets/app.js)): the search of the page shown when it has one in sight (Providers, Plugins, Sessions…), focused with its words selected, else Settings' search (`findAnywhere`, as ⌘K and the header's magnifier), which lists other pages' places through [`finder.js`](../../internal/gui/assets/finder.js). Over a dialog it is the dialog's search or nothing; in magpie web it is the browser's own find. Settings' search lists what magpie's own words set on an agent (`ownWords`: Codex's sign-in, applies to, protocol) by its name and its choices' names, so "Always magpie" finds Codex's sign-in; Open opens a connected agent's row, lights the control and opens its choices. An agent that can connect and isn't shows no such control, so none is listed. `find-here.test.cjs` guards it.
 - Settings' search-provider picker offers **Off**, saved as `searcher: "off"`. Its help explains API-only search and suppresses provider fallback/own-search hints while off; the search priority row is hidden because no provider competes with the APIs. See [gateway search behavior](gateway-routing.md#turning-provider-search-off), [`renderSearcher`](../../internal/gui/assets/plugins/search/settings.js), `TestSettingsSearchProviderOff` and `searcher-pick.test.cjs`.
@@ -2925,7 +2925,8 @@ minutes, or why it can't, with the command over it. See
 An update can also be pushed to a Remote magpie from here (KaCli on
 Discord), for a remote whose own link to GitHub is poor. A saved Remote
 magpie's editor draws an Update row (`remotemagpie.js`, which draws
-the Model names tick too, both off the core script) when
+the Model names tick and the Library's and agents' switches too, all off
+the core script) when
 `/api/provider/pushlook` (`provider.RemotePushLook`) says it is behind
 this magpie's latest release and can take one; Push update calls
 `/api/provider/pushupdate` (`provider.PushRemoteUpdate`). That asks the
@@ -3154,7 +3155,9 @@ saves, narrow layouts and all five languages in Chromium and WebKit.
 
 ### Agents on other computers
 
-The Agents page lists, under Other computers, who called this gateway from
+The Agents page's second tab, Other computers (This computer's list is
+the first; beside the sidebar they are its rows under Agents, `NAV_SUBS`,
+and on a phone they are in More), lists who called this gateway from
 another computer in the last 30 days (#8318, phase 1; AGI_on_the_way on X,
 wangtx-wtx, sandro1123). It reads `GET /api/agents/remote`
 (`remote_agents.go`), which folds the usage log (`usage.RemoteCallers`,
@@ -3177,9 +3180,41 @@ that is there but can't be read says so in one line, never "none". The
 section is drawn by `remoteagents.js`, imported once Agents is the page
 open in the window or a browser (`remoteAgentsAt`, from `renderAgents`
 and `show`; never the panel, never while another page is open), asking
-at most every 30s; it isn't there while no other computer has called. A gateway
-that hides the Agents page (`gatewayHides`) draws it on the Gateway page
-under Gateway keys. It is read-only: nothing is asked of or written on the
+at most every 30s. The tab says how many computers it lists; with none it
+says how to pair one (add this magpie as a Remote magpie on the other
+computer and tick "List this computer's agents on this remote"), since
+AGI_on_the_way on X, after phase 1, didn't find it under a long list and
+shown only once a computer had called. The tab picked is kept
+(`magpie.agentsTab`), and the finder has it. A gateway that hides the
+Agents page (`gatewayHides`) draws it on the Gateway page under Gateway
+keys, as a section shown once a computer has called. It is read-only: nothing is asked of or written on the
 other computer, and like the rest of `/api` a gateway key never reaches it.
 See `TestRemoteCallersByDeviceAgentAndKey`, `TestRemoteAgentsByDevice` and
 `remote-agents.test.cjs`.
+
+A computer whose magpie reports its agents (phase 2, `POST
+/v1/magpie/agents/report`, [Remote magpie APIs](gateway-routing.md#remote-magpie-apis))
+is a card of its own, the one heard from last first, before the cards of
+callers only (`devices` in the same answer, `gateway.ReportedDevices`). Its
+head is its name, with the account magpie runs as there when two share a
+name (and the id's start when those match too), and "Reported {when}".
+Each agent it reported is a row with its key, "Set to {model}" (with its
+effort) and, when its calls here have a model, "Last used {model}" with
+when it was last seen: what it is set to there beside what reached this
+gateway, so a model changed on a server can be seen to have taken. A
+caller another magpie passed on (`Via`) is folded into that computer's card
+(`reported`) when one computer alone reported under its name and key; one
+it didn't report is a row there as before. A computer with no agent
+connected says "No agents found". A computer whose key was turned off or
+removed isn't listed, and the key's name is its name now. A reports file
+that can't be read says so in one line, and the callers are still listed.
+The switch is in a Remote magpie's editor beside the Library's switches,
+in sight, not under Advanced, with "Connect new agents to this remote"
+under one Agents heading (`reportAgents`,
+`agent.SetReportAgents`; off tells the remote to forget this computer).
+These four switches are drawn by `remotemagpie.js` with Model names, off
+the core script; `drawEditor` puts their values in the draft before the
+editor takes its baseline (a saved one's all four, a new one's two agent
+switches), so an editor opened and closed untouched asks no Discard.
+`TestRemoteAgentsReported`, `remote-agents.test.cjs` and
+`remote-connect-agents.test.cjs`.

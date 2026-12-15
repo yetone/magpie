@@ -212,7 +212,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // one, which stands once loads say no change
         const changedList = { ...inhouse, models: inhouse.models.map((m) => (m.id === "wide" ? { ...m, tag: "busy hour", tagListed: m.tag } : m)) };
         await page.route("http://magpie.test/api/providers", (route) => { asked["/api/providers"] = (asked["/api/providers"] || 0) + 1; asked.changedList = 1; return route.fulfill({ json: { providers: [changedList], presets: [], excluded: [], gateway: { running: true, window: true } } }); });
-        await page.locator('#nav [data-view="providers"]').click();
+        await page.locator('#nav button[data-view="providers"]').click();
         await page.locator(".row.provider", { hasText: "In-house" }).click();
         const editor = page.locator("#modal:not([hidden]) .editor");
         await editor.locator(".mchips .mchip").first().waitFor();

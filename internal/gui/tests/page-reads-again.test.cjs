@@ -143,7 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => !document.querySelector(".pop.proto-menu:not([hidden])"));
 
         // Agents: another page shown doesn't read the plugins
-        await page.locator('#nav [data-view="agents"]').click();
+        await page.locator('#nav button[data-view="agents"]').click();
         await page.locator("#view-agents").waitFor();
         const onAgents = ctl.seen.plugins;
         await later();
@@ -153,16 +153,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Agents opened from another page reads the agents again once their
         // last read is 15 s old, not sooner
-        await page.locator('#nav [data-view="plugins"]').click();
+        await page.locator('#nav button[data-view="plugins"]').click();
         await row(FOURTH).waitFor();
         let states = ctl.seen.state;
-        await page.locator('#nav [data-view="agents"]').click();
+        await page.locator('#nav button[data-view="agents"]').click();
         await settle();
         assert.equal(ctl.seen.state, states, "read under 15 s ago: not again");
-        await page.locator('#nav [data-view="plugins"]').click();
+        await page.locator('#nav button[data-view="plugins"]').click();
         await later();
         states = ctl.seen.state;
-        await page.locator('#nav [data-view="agents"]').click();
+        await page.locator('#nav button[data-view="agents"]').click();
         for (let i = 0; i < 50 && ctl.seen.state === states; i++) await page.waitForTimeout(50);
         assert.equal(ctl.seen.state, states + 1, "Agents opened reads the agents again");
         assert.deepEqual(errors, []);

@@ -416,7 +416,7 @@ async function closeRequest(page) {
 // on a phone's tab bar where it is past the fifth, More and then its row in
 // More's menu (phonetabs.js).
 async function openPage(page, view) {
-  const tab = page.locator(`#nav [data-view="${view}"]`);
+  const tab = page.locator(`#nav button[data-view="${view}"]`);
   if (await tab.isVisible()) await tab.click();
   else {
     await page.locator("#nav .nav-more").click();

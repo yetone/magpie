@@ -60,7 +60,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, theme));
         await page.goto("http://magpie.test/");
-        await page.locator('#nav [data-view="sessions"]').click();
+        await page.locator('#nav button[data-view="sessions"]').click();
         const view = page.locator("#view-sessions");
         const picker = view.locator(".sm-agent-pick");
         const tabs = view.locator(".sm-agents");

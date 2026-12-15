@@ -109,7 +109,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator("#agentsInstall").evaluate((b) => /Claude Code/.test(b.textContent)), false);
 
         // Usage: reads the allowances afresh
-        await page.locator(`#nav [data-view="usage"]`).click();
+        await page.locator(`#nav button[data-view="usage"]`).click();
         assert.equal(await sync.getAttribute("title"), words[lang].usage);
         await page.waitForTimeout(300);
         const asked = count(ctl, /\/api\/usage\/quotas\?asked=1&all=1$/);
@@ -119,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(count(ctl, /\/api\/sync$/), 0);
 
         // Providers: refreshes the model lists
-        await page.locator(`#nav [data-view="providers"]`).click();
+        await page.locator(`#nav button[data-view="providers"]`).click();
         assert.equal(await sync.getAttribute("title"), words[lang].models);
         await click(page, sync);
         assert.equal(count(ctl, /^POST \/api\/sync$/), 1);

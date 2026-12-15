@@ -69,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message + " " + e.stack));
         await page.route("**/*", serve(lang));
         await page.goto("http://magpie.test/");
-        await page.locator('#nav [data-view="sessions"]').click();
+        await page.locator('#nav button[data-view="sessions"]').click();
         const view = page.locator("#view-sessions");
         const folders = view.locator(".row.sm-folder");
         const more = view.locator(".sm-more-folders");
@@ -104,8 +104,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the bar picks every session, its folder drawn or not
         if (w.all) {
-          await page.locator('#nav [data-view="agents"]').click();
-          await page.locator('#nav [data-view="sessions"]').click();
+          await page.locator('#nav button[data-view="agents"]').click();
+          await page.locator('#nav button[data-view="sessions"]').click();
           assert.equal(await folders.count(), N, "coming back to the page keeps the folders drawn");
           // back to the top as the reader goes there: a scroll of code's own
           // is put back (WebKit)

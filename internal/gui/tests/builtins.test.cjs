@@ -202,7 +202,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the page it is used on, as its sidebar names it
         assert.equal(await page.locator("#builtinList .feat-set").count(), 0, `${where}: no form here`);
         for (const [id, v] of [["budget", "gateway"], ["rotation", "providers"], ["middleware", "plugins"], ["tools", "plugins"]]) {
-          const say = await page.evaluate((v) => document.querySelector(`#nav [data-view="${v}"]`).textContent, v);
+          const say = await page.evaluate((v) => document.querySelector(`#nav button[data-view="${v}"]`).textContent, v);
           assert.equal((await page.locator(`#builtinList [data-id="${id}"] .feat-go`).textContent()).trim(), say, `${where}: ${id} leads to ${v}`);
         }
         // a link that starts its line has its word flush with the row's name

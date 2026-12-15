@@ -102,7 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const bad = [];
             for (const v of VIEWS) {
               if (v === "settings") await page.evaluate(() => document.querySelector("#prefs").click());
-              else await page.evaluate((v) => document.querySelector(`#nav [data-view="${v}"]`).click(), v);
+              else await page.evaluate((v) => document.querySelector(`#nav button[data-view="${v}"]`).click(), v);
               await page.waitForFunction((v) => { const m = document.getElementById("view-" + v); return m && !m.hidden && m.children.length; }, v);
               await page.waitForTimeout(250);
               const s = await page.evaluate(sideways);

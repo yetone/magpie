@@ -48,6 +48,24 @@ function server(lang, posted) {
   };
 }
 
+// the reader scrolls (the wheel) until what they'll click is in view: the
+// app puts back a scroll that isn't the reader's, a test's own included
+async function wheelTo(page, l) {
+  const v = await page.locator("#view-agents").boundingBox();
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
+  for (let i = 0; i < 40 && await l.evaluate((b) => b.getBoundingClientRect().bottom > document.querySelector("#view-agents").getBoundingClientRect().bottom - 8); i++) {
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(50);
+  }
+  // a wheel scroll is eased: the target holds still for three looks in a row
+  for (let last = null, same = 0, i = 0; i < 60 && same < 3; i++) {
+    await page.waitForTimeout(50);
+    const top = await l.evaluate((b) => b.getBoundingClientRect().top);
+    same = top === last ? same + 1 : 0;
+    last = top;
+  }
+}
+
 // the words as i18n.js has them
 const W = {
   en: { name: "Codex client", cli: "Codex CLI", desktop: "Codex Desktop" },
@@ -93,7 +111,8 @@ for (const engine of engines) {
         assert.equal(await page.locator('.row.agent[data-id="claude"] #codexClientRow').count(), 0, "the row in Claude Code's settings");
         await openAgentSettings(page);
         await pick.waitFor();
-        await pick.scrollIntoViewIfNeeded();
+        // at 400px the Agents page's tabs put it under the window's edge
+        await wheelTo(page, pick);
         const box = await pick.boundingBox();
         assert(box && box.x >= 0 && box.x + box.width <= width, `the button runs off the window: ${JSON.stringify(box)}`);
         assert(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), "the page scrolls sideways");

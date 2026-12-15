@@ -1733,6 +1733,37 @@ request alone. `Server.gatewayTrace` in
 `TestHeldKeyToldNoAccounts` in
 [`quotas_held_key_test.go`](../../internal/gateway/quotas_held_key_test.go).
 
+`POST /v1/magpie/agents/report` (`provider.RemoteAgentReportPath`) takes
+another computer's agents for this gateway's Agents page (#8318, phase 2;
+AGI_on_the_way on X, wangtx-wtx). The other computer's magpie posts it
+from its Remote magpie, with the gateway key it was added with, while that
+remote's "List this computer's agents on this remote" is on (Advanced, off
+by default, `remote.<id>.reportAgents` in its stash, or
+`magpie provider report-agents <id> yes`): its name as its calls carry it
+(`Via`, `HostName`), the account magpie runs as, its system and version,
+and each connected agent with the model it is set to (`agent.ReportAgents`
+on the follow loop: at most every minute, sent again on a change or every
+5 minutes). It is guarded as `/v1/magpie/agent-config` is: a gateway key
+even from this computer (401), no request with `Origin` or `Sec-Fetch-*`
+(403), a loopback request under this computer's own name alone (rebinding,
+403), another machine only while magpie is shared, and no read-only key
+(`readOnlyRefused`). A key held to a budget, models or accounts may report;
+it is told nothing back. A report is kept in `remote-devices.json` (0600,
+temp-and-rename) under the hash of its key's id and a 64-hex secret the
+other computer keeps beside its providers.json (`agent-report-id`), never
+the secret itself, so two computers of one name, or with one key, stay
+two, and one can't write over or remove another's without both its key and
+its secret. A body over 64KB is 413; names are cut to plain text; 64
+computers a key, 512 in all, 30 days since each last reported. Turning the
+switch off posts `{"id", "off": true}`, which removes that computer alone. A
+file that can't be parsed is written over from the last good read in this
+process and read as unknown by the page, never as none. Nothing is told
+back and nothing on the other computer is changed from here.
+[`agent_reports.go`](../../internal/gateway/agent_reports.go),
+`TestAgentReportGuards`, `TestAgentReportsApart`, `TestAgentReportKept`,
+and the sender's `TestReportAgentsToTheRemote` in
+[`remote_report_test.go`](../../internal/agent/remote_report_test.go).
+
 `POST /v1/magpie/unrest` (`{"key", "all"}`) lifts a rest in this gateway
 (`Unrest`, or `UnrestAll` with `all`) for a magpie on the same computer that
 shows its rests and doesn't serve it: its Try now and a replaced key

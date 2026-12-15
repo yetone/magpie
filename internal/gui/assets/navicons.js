@@ -99,6 +99,11 @@ window.navFold = (v) => {
   return true;
 };
 window.NAV_SUB_IC = {
+  // a laptop, and two screens: this computer, the others
+  agents: {
+    here: "M4 4h8v5.5H4z M2.5 11.75h11",
+    others: "M2.5 3h7v5h-7z M6.5 8v2.5h7v-5h-4 M4 12.5h3",
+  },
   library: {
     instructions: [["", "M4 2.5h5.5L12 5v8.5H4z"], ["", "M9.5 2.5V5H12"], ["i-ln dr", "M6 8h4"], ["i-ln i-ln2 dr", "M6 10.5h3"]],
     // a brain: Magpie Memory, the same mark its requests carry (agent.others)

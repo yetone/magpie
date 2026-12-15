@@ -73,7 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const fx = fixture(lang, none);
           await page.route("http://magpie.test/**", fx.serve);
           await page.goto("http://magpie.test/");
-          await page.locator('#nav [data-view="agents"]').click();
+          await page.locator('#nav button[data-view="agents"]').click();
           await page.locator('#agents .row.agent[data-id="claude"]').waitFor();
           const field = page.locator('#agents .row.agent[data-id="claude"] [data-key="model"]').first();
           if (!(await field.isVisible())) await page.locator("#agents .ag-link").first().click();

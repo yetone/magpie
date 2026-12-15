@@ -123,6 +123,24 @@ const W = {
   },
 };
 
+// the reader scrolls (the wheel) until what they'll click is in view: the
+// app puts back a scroll that isn't the reader's, a test's own included
+async function wheelTo(page, l) {
+  const v = await page.locator("#view-agents").boundingBox();
+  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
+  for (let i = 0; i < 40 && await l.evaluate((b) => b.getBoundingClientRect().bottom > document.querySelector("#view-agents").getBoundingClientRect().bottom - 8); i++) {
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(50);
+  }
+  // a wheel scroll is eased: the target holds still for three looks in a row
+  for (let last = null, same = 0, i = 0; i < 60 && same < 3; i++) {
+    await page.waitForTimeout(50);
+    const top = await l.evaluate((b) => b.getBoundingClientRect().top);
+    same = top === last ? same + 1 : 0;
+    last = top;
+  }
+}
+
 const omp = '.row.agent[data-id="omp"]';
 const items = (page) => page.locator("#pop:not([hidden]) #list li").evaluateAll((es) => es.map((e) => [e.querySelector(".v")?.textContent, e.querySelector(".n")?.textContent || ""]));
 
@@ -256,6 +274,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // OpenCode's small model doesn't follow the model: a picker, not a square
       const oc = '.row.agent[data-id="opencode"]';
+      // the last row sits under the window's edge at 390px (the Agents
+      // page's tabs take a line above the list), and WebKit's click doesn't
+      // scroll #view-agents to it: scrolled to, as a person would
+      await wheelTo(page, page.locator(`${oc} .ag-link`));
       await page.locator(`${oc} .ag-link`).click();
       await page.locator(`${oc} .ag-exp`).waitFor();
       assert.equal(await page.locator(`${oc} .field.extra`).count(), 0);

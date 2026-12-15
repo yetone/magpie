@@ -1,5 +1,16 @@
 // A Remote magpie's editor rows that only it has, drawn where app.js left
 // `at` once this loads, so they weigh nothing on the core:
+// - its switches, on one not under an account: its MCP servers, skills
+//   and prompts start ticked and send nothing until changed, for magpie to
+//   turn on with a key that may use all of that magpie, the user's own hub
+//   (library.AddedRemote, starballl on X; KoiLx0 on X: its skills and
+//   prompts); an agent connected there, installed here, connected here
+//   too, one disconnected here stays so (agent.SetConnectAgents); this
+//   computer's agents listed on its Agents page (#8318,
+//   agent.SetReportAgents), under the same head, in sight beside the
+//   Library's: the other magpie's Agents page says to tick it
+//   (AGI_on_the_way on X didn't find it under Advanced). Both agent
+//   switches start off.
 // - Model names (lcc580 on X): its models named with the provider serving
 //   each there;
 // - Update (KaCli on Discord), on a saved one: when the magpie there runs
@@ -12,6 +23,20 @@
 window.remoteMagpieRows = async function (p, at, live) {
   if (!live()) return;
   const d = draft;
+  let ticks;
+  if (!p?.account) for (const [k, say, head] of [
+    ["libraryMCP", t("Add its MCP servers to the Library"), t("MCP servers")],
+    ["libraryShared", t("Use its skills and prompts"), t("Skills and prompts")],
+    ["connectAgents", t("Connect new agents to this remote"), t("Agents")],
+    ["reportAgents", t("List this computer's agents on this remote")],
+  ]) {
+    const [l, c] = tick(say, !p && k.startsWith("library") ? d[k] ?? true : (d[k] ??= !!p?.[k]));
+    l.classList.add(k.replace(/(?=[A-Z])/, "-").toLowerCase());
+    c.onchange = () => (d[k] = c.checked);
+    // a head starts a field; a tick with none joins the one before
+    if (head) at.before(...field(head, (ticks = el("div", "agent-ticks"))));
+    ticks.append(l);
+  }
   const [l, c] = tick(t("With the provider serving it there"), !!d.upstreamProviders);
   l.classList.add("upstream-providers");
   c.onchange = () => { d.upstreamProviders = c.checked; d.onUpstreamProviders?.(); };

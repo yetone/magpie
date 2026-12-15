@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, log));
         const open = async () => {
           await page.goto("http://magpie.test/?view=providers");
-          await page.locator('#nav [data-view="sessions"]').first().click();
+          await page.locator('#nav button[data-view="sessions"]').first().click();
           await page.locator('#view-sessions .row.sm-sess[data-id="ses_01"]').waitFor();
         };
         await open();

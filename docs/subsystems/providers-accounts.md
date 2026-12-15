@@ -630,8 +630,8 @@ a group made on the remote is a model of its list, offered at once
 `TestConnectFollowsTheRemoteMagpiesPicks`, `TestSharedModelsTellsTheRefs`.
 
 An agent installed here that isn't connected is left alone, unless the
-remote's editor has "Connect new agents to this remote" on (Advanced, off
-by default; kept per computer in the stash as
+remote's editor has "Connect new agents to this remote" on (beside the
+Library's switches, off by default; kept per computer in the stash as
 `remote.<id>.connectAgents`, `agent.SetConnectAgents`). Then the same
 follow connects an agent the remote has connected, on the remote's pick
 (`connectFromRemote`), and records it as `<agent>.remote.auto`. An agent
@@ -641,6 +641,20 @@ Disconnect mark, and one recorded `on` that is no longer connected
 back on quit (`quit.restored`) is left to RewireOnStart. Connecting it
 by hand records `on` again. `TestRemoteConnectsNewAgents`,
 `TestProviderSaveConnectAgents`.
+
+Beside it, "List this computer's agents on this remote" (in sight, off by
+default, `remote.<id>.reportAgents`, `magpie provider report-agents <id>
+yes|no` for a server with no window) has the same follow tell the remote
+this computer's connected agents and the models they are set to, for its
+Agents page (#8318; `agent.ReportAgents` in
+[`remote_report.go`](../../internal/agent/remote_report.go), the route in
+[Remote magpie APIs](gateway-routing.md#remote-magpie-apis)). It goes out
+from here with the remote's key, so a server behind NAT or in a container
+needs no port open. A secret made once on this computer (`agent-report-id`
+beside providers.json, 0600; a file that can't be read is an error, never a
+new secret) names it there. A remote switched off or removed with its
+switch on is told nothing. `TestReportAgentsToTheRemote`,
+`TestReportSecretUnreadable`.
 
 The CLI and TUI report model-list fetch errors for remote and other mixed providers
 (such as OpenRouter, serving conversation and decision models). Only a

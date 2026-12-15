@@ -64,7 +64,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message + " " + e.stack));
           await page.route("**/*", serve(lang, asked));
           await page.goto("http://magpie.test/");
-          await page.locator('#nav [data-view="sessions"]').click();
+          await page.locator('#nav button[data-view="sessions"]').click();
           await page.locator("#view-sessions .row.sm-sess").first().waitFor();
           return { page, asked, errors };
         };

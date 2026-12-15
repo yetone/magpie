@@ -38,6 +38,8 @@ var keySlotFree = []string{
 	mgmtAPICallPattern, mgmtPattern,
 	// an agent's files for another computer: made here, no model asked
 	"POST " + AgentConfigPath,
+	// another computer's agents told by its magpie: kept here, no model asked
+	"POST " + provider.RemoteAgentReportPath,
 	// Try now from a magpie window beside this one: a program on this
 	// computer alone, never with a gateway key (unrestAsked)
 	"POST " + UnrestPath,

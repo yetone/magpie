@@ -177,7 +177,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     await t.test("main model picker keeps scrolling", async () => {
       await reset();
-      await page.locator('#nav [data-view="agents"]').click();
+      await page.locator('#nav button[data-view="agents"]').click();
       for (const gesture of ["wheel", "track", "drag"]) {
         await page.locator('#agents [data-key="model"]').click();
         await scrollMenu(page, "#list", gesture);

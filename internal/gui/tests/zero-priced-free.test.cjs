@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the agent's model picker
         await page.goto("http://magpie.test/");
-        await page.locator('#nav [data-view="agents"]').click();
+        await page.locator('#nav button[data-view="agents"]').click();
         await page.locator('#agents [data-key="model"]').first().click();
         const row = (label) => page.locator("#list li:not(.group):not(.custom)", { hasText: label }).first();
         await row("Nemotron Lite").waitFor();

@@ -777,7 +777,7 @@ body.side-nav .crumb { display: flex; align-items: baseline; gap: 7px; min-width
    away however far the page is scrolled */
 .crumb > .crumb-up { padding: 0; color: var(--muted); cursor: pointer; transition: color .15s ease; --wails-draggable: no-drag; }
 @media (hover: hover) and (pointer: fine) { .crumb > .crumb-up:hover { color: var(--fg); } }
-body.side-nav :is(#usageTab, #view-library .lib-tabs, #view-plugins .lib-tabs, #setTabs) { display: none !important; }
+body.side-nav :is(#usageTab, #view-library .lib-tabs, #view-plugins .lib-tabs, #setTabs, #view-agents > .ra-head) { display: none !important; }
 /* the sidebar's button (app.js toggleSideNav), in the title bar where a Mac
    app has it: the drawing's left pane filled while the sidebar shows */
 .side-toggle { flex: none; }
@@ -2909,14 +2909,22 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
    gateway hides Agents (remoteagents.js, #8318): a card per device under
    its name, a row per agent and key, when it was last seen at its end */
 .remote-agents { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; flex: none; min-width: 0; }
-.remote-agents > .usage-note { margin: 0; }
+/* the Agents page's tabs (remoteagents.js agentTabs): This computer's list,
+   or Other computers' */
+#view-agents > .ra-head { display: flex; flex: none; margin: 0 0 10px; min-width: 0; }
+#view-agents.ra-others > :not(.ra-head, .remote-agents, .view-room),
+#view-agents:not(.ra-others) > .remote-agents { display: none !important; }
+#view-agents > .remote-agents { margin-top: 0; }
+.remote-agents > .usage-note, .ra-device > .usage-note { margin: 0; }
 /* its head, each device's name and Profiles' after it start on one line,
    the one every section's head over its card keeps (Guanran928 on X: the
    head sat on the card's edge, the names 4px in) */
-.remote-agents > .row-head { padding: 0 2px; }
+.remote-agents > .row-head, .remote-agents > .ra-pair, .ra-device > .usage-note { padding: 0 2px; }
 .ra-device { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ra-device + .ra-device { margin-top: 6px; }
-.ra-device-name { padding: 0 2px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-device-name { display: flex; gap: 10px; padding: 0 2px; font-size: 12px; color: var(--fg-2); white-space: nowrap; min-width: 0; }
+.ra-device-name > span:first-child { overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; }
+.ra-device-name .ra-seen { margin-left: auto; flex: none; color: var(--muted); }
 .ra-row .ra-seen { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ra-row[data-readonly] .name { color: var(--fg-2); }
 .row-head { display: flex; align-items: center; height: 26px; }
@@ -6116,6 +6124,7 @@ body.panel .modal { padding: 16px 12px; }
 .prefs .sync-note .who .sub + .sub { margin-top: 2px; }
 .editor.sync-form { grid-template-columns: 86px minmax(0, 1fr); }
 .editor label.tick { display: flex; align-items: center; gap: 7px; text-align: left; padding-top: 0; color: var(--fg-2); cursor: pointer; }
+.editor .agent-ticks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .editor label.tick input { margin: 0; }
 .editor .fname { flex: 1; min-width: 0; font-size: 12.5px; color: var(--fg-2); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .editor.sync-form .done { grid-column: 1 / -1; font-size: 12.5px; color: var(--fg-2); user-select: text; -webkit-user-select: text; }

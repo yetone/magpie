@@ -166,11 +166,16 @@ var followed struct {
 }
 
 // FollowRemotePicks puts each connected agent's field that is on a Remote
-// magpie's pick onto that pick's change, at most every FollowRemoteEvery.
+// magpie's pick onto that pick's change, at most every FollowRemoteEvery,
+// and tells the Remote magpies switched on for it this computer's agents
+// (ReportAgents).
 func FollowRemotePicks(ctx context.Context) {
 	if !provider.HasPickedMagpie() {
 		return
 	}
+	// this computer's agents, to the remotes switched on for it
+	// (remote_report.go), on their own schedule
+	ReportAgents(ctx)
 	followed.Lock()
 	due := time.Since(followed.last) >= FollowRemoteEvery
 	if due {

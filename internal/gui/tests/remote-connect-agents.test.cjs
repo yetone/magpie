@@ -1,10 +1,15 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // KoiLx0 on X: a client magpie had each agent switched on by hand before
 // it took the remote's models. A Remote magpie's editor has a switch for
-// that, "Connect new agents to this remote", under Advanced: off, and the
-// fold closed, while the backend says it is off; sent as ticked; and with
-// it on, Advanced opens on it ticked. In every language, both engines, at
-// a narrow width with no sideways scroll. No backend: the API is faked.
+// that, "Connect new agents to this remote": off while the backend says
+// it is off, sent as ticked, ticked while it is on. #8318 (AGI_on_the_way
+// on X): beside it, under the same Agents heading, "List this computer's
+// agents on this remote", which works the same way. Both are in sight
+// beside the Library's switches, not under Advanced, where the reporter
+// didn't find it. They are drawn by remotemagpie.js once it loads, and
+// opened and closed untouched the editor asks no Discard. In every
+// language, both engines, at a narrow width with no sideways scroll. No
+// backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -28,7 +33,7 @@ function server(lang, state, saves) {
     if (url.pathname === "/api/provider/save") {
       const body = route.request().postDataJSON();
       saves.push(body);
-      if (body.connectAgents != null) state.p = { ...state.p, connectAgents: body.connectAgents || undefined };
+      for (const k of ["connectAgents", "reportAgents"]) if (body[k] != null) state.p = { ...state.p, [k]: body[k] || undefined };
       return json({ providers: [state.p], presets, excluded: [], gateway: { running: true, window: true } });
     }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -41,16 +46,27 @@ function server(lang, state, saves) {
   };
 }
 
-const L = {
-  en: "Connect new agents to this remote",
-  zh: "自动接入新 agent",
-  "zh-TW": "自動接入新 agent",
-  ja: "新しいエージェントを自動で接続する",
-  de: "Neue Agenten automatisch verbinden",
-};
+const SWITCHES = [
+  ["connectAgents", ".connect-agents", {
+    en: "Connect new agents to this remote",
+    zh: "自动接入新 agent",
+    "zh-TW": "自動接入新 agent",
+    ja: "新しいエージェントを自動で接続する",
+    de: "Neue Agenten automatisch verbinden",
+    ko: "새 에이전트를 이 원격 magpie에 연결",
+  }],
+  ["reportAgents", ".report-agents", {
+    en: "List this computer's agents on this remote",
+    zh: "在对方的 Agent 页列出本机的 agent",
+    "zh-TW": "在對方的 Agent 頁列出本機的 agent",
+    ja: "このコンピューターのエージェントを相手のエージェントページに表示する",
+    de: "Die Agenten dieses Computers auf der Agenten-Seite dort zeigen",
+    ko: "이 컴퓨터의 에이전트를 원격 magpie의 에이전트 페이지에 표시",
+  }],
+];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": a Remote magpie's switch to connect new agents, under Advanced", async (t) => {
+  for (const [key, cls, L] of SWITCHES) test(engine + ": a Remote magpie's " + key + " switch, in sight", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
@@ -69,32 +85,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const save = () => Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/provider/save")), ed.locator(".bar button.primary").first().click()]);
 
-        // off: under Advanced, closed
+        // remotemagpie.js draws the switches once it loads; nothing
+        // touched, the editor closes with no Discard asked
         await open();
-        const adv = ed.locator("details.advanced");
-        const sw = adv.locator(".connect-agents");
-        assert.equal(await sw.count(), 1, "the switch is under Advanced");
+        const sw = ed.locator(cls);
+        await sw.waitFor();
+        await page.keyboard.press("Escape");
+        await ed.waitFor({ state: "detached", timeout: 5000 });
+
+        // off: in sight, not under Advanced (the other magpie's Agents page
+        // says to tick it: AGI_on_the_way on X didn't find it)
+        await open();
+        await sw.waitFor();
+        assert.equal(await sw.count(), 1, "the switch is in the editor");
+        assert.equal(await sw.evaluate((e) => !!e.closest("details.advanced")), false, "not under Advanced");
+        assert.equal(await sw.isVisible(), true, "in sight with Advanced closed");
         assert.equal(await sw.textContent(), words);
-        assert.equal(await adv.evaluate((d) => d.open), false, "Advanced closed while it is off");
+        // both agent switches under one Agents heading, side by side
+        assert.equal(await ed.locator(".connect-agents").evaluate((e) => e.parentElement === document.querySelector(".editor .report-agents").parentElement), true, "one Agents field holds both");
+        assert.equal(await ed.locator("details.advanced").evaluate((d) => d.open), false, "Advanced stays closed");
         assert.equal(await sw.locator("input").isChecked(), false);
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, "no sideways scroll");
 
         // ticked: sent so
-        await adv.locator("summary").click();
         await sw.locator("input").check();
         await save();
-        assert.equal(saves.at(-1).connectAgents, true);
-        await page.keyboard.press("Escape");
+        assert.equal(saves.at(-1)[key], true);
+        // a save closes the editor (providerAction); an Escape pressed
+        // between its answer and the close asked to discard what was saved
         await ed.waitFor({ state: "detached" });
 
-        // on: Advanced opens on it ticked; unticked, sent so
+        // on: still closed Advanced, ticked; unticked, sent so
         await page.evaluate(() => { advanced = null; });
         await open();
-        assert.equal(await adv.evaluate((d) => d.open), true, "Advanced opens while it is on");
+        await sw.waitFor();
+        assert.equal(await ed.locator("details.advanced").evaluate((d) => d.open), false, "Advanced doesn't open for it");
         assert.equal(await sw.locator("input").isChecked(), true);
         await sw.locator("input").uncheck();
         await save();
-        assert.equal(saves.at(-1).connectAgents, false);
+        assert.equal(saves.at(-1)[key], false);
         assert.deepEqual(errors, []);
         await page.context().close();
       });

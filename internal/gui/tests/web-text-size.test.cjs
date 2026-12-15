@@ -214,7 +214,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const [width, height] of [[840, 630], [420, 760]]) {
             const page = await open(lang, [], { width, height, theme, size: 150 });
             for (const v of ["agents", "providers", "gateway", "routing", "usage", "library", "settings"]) {
-              const b = page.locator(v === "settings" ? "#prefs" : `#nav [data-view="${v}"]`);
+              const b = page.locator(v === "settings" ? "#prefs" : `#nav button[data-view="${v}"]`);
               if (!(await b.isVisible())) continue; // past the phone's tab bar
               await b.click();
               await page.waitForTimeout(250);

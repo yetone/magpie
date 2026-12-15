@@ -205,7 +205,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // another view leaves the tab out of the address; Settings again
         // brings it back
-        await page.locator('#nav [data-view="usage"]').click();
+        await page.locator('#nav button[data-view="usage"]').click();
         assert.equal(new URL(page.url()).searchParams.get("tab"), null);
         await page.locator("#prefs").click();
         assert.deepEqual((await shown(page)).url, "settings/sync");

@@ -25,6 +25,9 @@ var keySurfaceNeither = []string{
 	"GET /v1/magpie/usage", "GET /v1/magpie/usage/requests", "POST /v1/magpie/usage/requests",
 	"GET /v1/magpie/limit", "GET /v1/magpie/concurrency", "GET /v1/magpie/library",
 	"GET " + SkillsArchivePath, "GET " + SkillsPullPath,
+	// another computer's magpie telling its agents and their models: it
+	// uses no model and is told nothing back (agent_reports.go)
+	"POST " + provider.RemoteAgentReportPath,
 	// a release's file for another magpie's update (update_files.go)
 	"GET " + update.UpstreamPath + "{sum}",
 	// pages and files answered without a key, joins and proofs
