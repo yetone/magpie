@@ -17,6 +17,10 @@ package provider
 // ends where the window starts again: its reset passed, or moved further
 // than the time between two readings (a rolling window's moves with it).
 // A fixed deadline's refill also starts a cycle, even if the reset stays.
+// A reading the next one takes back (a blip: 75% → 100% → 75% left with
+// the reset unchanged, or a reset untold once between two that tell the
+// same) starts none: it is left out as it is read, and from a history
+// kept before, so a break it made heals for every user.
 // Points older than quotaHistKept go, and a window keeps quotaHistMax.
 //
 // Other computers' points come in through the usage sync (davsync), merged
@@ -106,7 +110,18 @@ func parseQuotaHist(b []byte) (quotaHist, error) {
 		return quotaHist{}, nil
 	}
 	h.monthStarts()
+	h.withoutBlips()
 	return h, nil
+}
+
+// withoutBlips leaves out each window's blips, kept before addPoint left
+// them out as they came.
+func (h quotaHist) withoutBlips() {
+	for _, ws := range h {
+		for name, pts := range ws {
+			ws[name] = withoutBlips(pts)
+		}
+	}
 }
 
 // monthStarts sets each kept month's start a month before its reset, as
@@ -293,6 +308,50 @@ func newCycle(a, b QuotaPoint) bool {
 	return moved > b.At.Sub(a.At)+quotaHistSlack || moved < -quotaHistSlack
 }
 
+// blip says whether b, read between a and c, is a reading c took back:
+// b starts a cycle after a with a's reset or none told, but c is of a's
+// cycle (Norethcy on X: Devin's day read 75%, 100%, then 75% left within
+// minutes with its reset unchanged, and WorkBuddy's credits came once
+// with no reset; each broke the curve and the cycle's spend). A refill
+// that stays, a reset moved on and one that stays untold still break, as
+// c is of b's cycle then, not a's. A reset told elsewhere for one reading
+// is no blip: a stale replica's is quota_stale.go's to judge, by vendor.
+// Nor is a rise in a window with no reset: a pool topped up by a grant
+// and spent from goes up and down so (window_spend.go's topUp).
+func blip(a, b, c QuotaPoint) bool {
+	if a.ResetsAt == nil || c.ResetsAt == nil || b.ResetsAt != nil && b.ResetsAt.Sub(*a.ResetsAt).Abs() > quotaHistSlack {
+		return false
+	}
+	return newCycle(a, b) && !newCycle(a, c)
+}
+
+// withoutBlips is pts with each blip left out, judged against the point
+// kept before it; pts itself when there is none.
+func withoutBlips(pts []QuotaPoint) []QuotaPoint {
+	var out []QuotaPoint // made at the first blip
+	for i, p := range pts {
+		if i > 0 && i+1 < len(pts) {
+			prev := pts[i-1]
+			if out != nil {
+				prev = out[len(out)-1]
+			}
+			if blip(prev, p, pts[i+1]) {
+				if out == nil {
+					out = append(make([]QuotaPoint, 0, len(pts)-1), pts[:i]...)
+				}
+				continue
+			}
+		}
+		if out != nil {
+			out = append(out, p)
+		}
+	}
+	if out == nil {
+		return pts
+	}
+	return out
+}
+
 // pointOf is what w, read at at, says, if it is something to draw; a
 // reset told in seconds counts from now, when the windows were made.
 // Aside is for routing, not history: a measured window is drawn though
@@ -333,6 +392,9 @@ func addPoint(pts []QuotaPoint, n QuotaPoint) []QuotaPoint {
 	k := len(pts)
 	if k > 0 && !n.At.After(pts[k-1].At) {
 		return pts // not newer than what is kept
+	}
+	if k >= 2 && blip(pts[k-2], pts[k-1], n) {
+		pts, k = pts[:k-1], k-1 // n takes the last reading back
 	}
 	if k >= 2 {
 		p1, p2 := pts[k-2], pts[k-1]
@@ -492,6 +554,8 @@ func mergeQuotaHist(a, b quotaHist) (changed bool) {
 				}
 				out = append(out, p)
 			}
+			// a blip either computer kept, or one between their readings
+			out = withoutBlips(out)
 			if !slices.EqualFunc(old, out, samePoint) {
 				a[key][name] = out
 				changed = true

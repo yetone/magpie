@@ -1066,6 +1066,22 @@ appears/disappears, moves backward by more than five minutes or forward by
 more than the elapsed sampling time plus five minutes. A refill of more
 than five percentage points with a deadline unchanged within five minutes
 is also a boundary: a manual or vendor reset need not change the deadline.
+A reading the next one takes back is none (`blip`: it starts a cycle after
+the point before it with that point's reset or none told, while the
+reading after it is of that point's cycle):
+Devin's day read 75%, 100%, then 75% left within minutes with its reset
+unchanged, and WorkBuddy's credits came once with no reset, and each broke
+the curve and the cycle's spend (Norethcy on X). `addPoint` drops it when
+the next reading comes, and `withoutBlips` drops one kept before, as the
+file is parsed (so it heals on every computer and is gone from the file at
+its next write), in a merge of another computer's history, and in a remote
+magpie's answer (`TestQuotaHistoryOneOffReading`,
+`TestQuotaHistoryOneOffReadingKeptBefore`). A refill that stays, a reset
+moved on, and a reset untold from then on still break. A reset told
+elsewhere for one reading is left to the stale-replica rules
+(`quota_stale.go`), and a rise in a window with no reset is no blip: a
+pool topped up by a grant and spent from goes up and down so. Two
+readings in a row taken back are kept.
 Smaller corrections and a rolling deadline advancing with time do not
 split that window. A flat run is kept as its ends, and its last point moves
 on only for a reading of the same cycle as its first.
