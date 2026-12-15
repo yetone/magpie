@@ -208,3 +208,63 @@ func TestWrittenAcrossBubbles(t *testing.T) {
 		}
 	}
 }
+
+// #10238: when T is an interface type (e.g. any in jsonTelemetryFile) and
+// parse returns (nil, nil) for a 0-byte file, subsequent cache hits must
+// return a zero interface rather than panicking on e.v.(T).
+func TestReadNilInterface(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "empty.json")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	parseAny := func(b []byte) (any, error) {
+		calls++
+		return nil, nil
+	}
+	// Fresh file (e.raw != nil): ReadNow and Read both hit the raw-match path.
+	for range 3 {
+		v, err := ReadNow("nil-any-fresh", p, parseAny)
+		if err != nil || v != nil {
+			t.Fatalf("ReadNow fresh: v=%v err=%v", v, err)
+		}
+		v, err = Read("nil-any-fresh", p, parseAny)
+		if err != nil || v != nil {
+			t.Fatalf("Read fresh: v=%v err=%v", v, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("fresh parsed %d times, want 1", calls)
+	}
+
+	// Settled file (e.raw == nil) and held cache hit path.
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+	calls = 0
+	release := Hold()
+	defer release()
+	for range 3 {
+		v, err := ReadNow("nil-any-settled", p, parseAny)
+		if err != nil || v != nil {
+			t.Fatalf("ReadNow settled: v=%v err=%v", v, err)
+		}
+		v, err = Read("nil-any-settled", p, parseAny)
+		if err != nil || v != nil {
+			t.Fatalf("Read settled/held: v=%v err=%v", v, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("settled parsed %d times, want 1", calls)
+	}
+
+	// Non-empty interface type returning (nil, nil).
+	parseStr := func(b []byte) (fmt.Stringer, error) { return nil, nil }
+	for range 2 {
+		v, err := ReadNow("nil-stringer", p, parseStr)
+		if err != nil || v != nil {
+			t.Fatalf("ReadNow stringer: v=%v err=%v", v, err)
+		}
+	}
+}
