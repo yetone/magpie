@@ -643,6 +643,25 @@ func AddExact(ctx context.Context, spec string) (Entry, error) {
 
 // add is Add, an npm package installed at the version given when there is
 // one (installAt), its spec kept as given.
+type holdKey struct{}
+
+// WithHold has an add of a plugin not installed before ask hold about the
+// folder it was fetched to, before it is listed or loaded: an error from
+// hold takes it out again (a folder of the user's own is left as it is)
+// and Add answers a *CheckHeld with that error.
+func WithHold(ctx context.Context, hold func(target string) error) context.Context {
+	return context.WithValue(ctx, holdKey{}, hold)
+}
+
+// CheckHeld is an add WithHold's hold stopped.
+type CheckHeld struct {
+	Spec string
+	Err  error
+}
+
+func (h *CheckHeld) Error() string { return h.Spec + " was not installed: " + h.Err.Error() }
+func (h *CheckHeld) Unwrap() error { return h.Err }
+
 func add(ctx context.Context, spec, version string) (Entry, error) {
 	spec = WithoutUser(strings.TrimSpace(spec))
 	if spec == "" {
@@ -706,6 +725,21 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 			}
 		}
 		return Entry{}, err
+	}
+	// the plugin check (WithHold): read now, after bun fetched it with its
+	// scripts off and before anything loads it. Only a plugin new here:
+	// another version of one installed is the user's already
+	if fresh := !slices.Contains(slices.Collect(maps.Values(was)), Name(spec)); fresh {
+		if hold, _ := ctx.Value(holdKey{}).(func(string) error); hold != nil {
+			if err := hold(Target(spec)); err != nil {
+				if !IsPath(spec) {
+					if bun, berr := Bun(ctx); berr == nil {
+						_ = removeDep(ctx, bun, Name(spec))
+					}
+				}
+				return Entry{}, &CheckHeld{Spec: spec, Err: err}
+			}
+		}
 	}
 	listFileMu.Lock()
 	listMu.Lock()

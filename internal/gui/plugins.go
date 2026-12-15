@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -1023,8 +1025,31 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]any{"registry": registryJSON()})
 	})
+	// the plugin check (library.ScanPackage, gandli on X): each installed
+	// plugin's summary by its spec, the ones with nothing found left out,
+	// or one's findings. Its package as installed on this computer, not
+	// what it fetched into node_modules; nothing is fetched or sent.
+	mux.HandleFunc("GET /api/plugins/scan", func(rw http.ResponseWriter, r *http.Request) {
+		if spec := r.URL.Query().Get("spec"); spec != "" {
+			rep, err := library.ScanPackage(plugin.Target(spec))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, rep)
+			return
+		}
+		out := map[string]library.ScanSummary{}
+		for _, e := range plugin.Load().Plugins {
+			if rep, err := library.ScanPackage(plugin.Target(e.Spec)); err == nil && len(rep.Findings) > 0 {
+				out[e.Spec] = library.SummaryOf(rep)
+			}
+		}
+		writeJSON(rw, out)
+	})
 	// add, remove, update, turn on or off, update by itself or not: each
-	// answers with the list
+	// answers with the list; an add the plugin check held answers
+	// {held: {spec, report}} instead
 	mux.HandleFunc("POST /api/plugins/{op}", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Spec    string
@@ -1035,6 +1060,9 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 			Provider string
 			// autoupdate's: "on", "off", or "" for magpie's default
 			Value string
+			// add's: the warnings of the plugin check the user saw and
+			// installed past (pluginHold)
+			Seen int
 		}
 		// options' Options weigh up to plugin.MaxOptions, as a page's do
 		// (#5688): a 64 KiB cut gave the editor "unexpected EOF"
@@ -1054,7 +1082,12 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		var err error
 		switch r.PathValue("op") {
 		case "add":
-			_, err = addPlugin(ctx, in.Spec)
+			var held *skillscan.Report
+			_, err = addPlugin(pluginHold(ctx, in.Seen, &held), in.Spec)
+			if h := (*plugin.CheckHeld)(nil); errors.As(err, &h) && held != nil {
+				writeJSON(rw, map[string]any{"held": map[string]any{"spec": in.Spec, "report": held}})
+				return
+			}
 		case "remove":
 			err = removePlugin(ctx, in.Spec)
 		case "update":
@@ -1253,4 +1286,22 @@ func taggedWhyKind(err error) string {
 		return "slow"
 	}
 	return ""
+}
+
+// pluginHold has a new plugin's add read the plugin check over the
+// package bun just fetched, with its install scripts off and before
+// anything loads it, and hold it back (taken out again) when the check
+// warns of more than the seen the user installed past: the page shows
+// the findings, and Install again sends their count. Its report goes in
+// *held.
+func pluginHold(ctx context.Context, seen int, held **skillscan.Report) context.Context {
+	return plugin.WithHold(ctx, func(target string) error {
+		rep, err := library.ScanPackage(target)
+		if err != nil || rep.Warns() <= seen {
+			// a package that can't be read is the add's to refuse
+			return nil
+		}
+		*held = rep
+		return fmt.Errorf("the plugin check found %d warnings", rep.Warns())
+	})
 }

@@ -4,7 +4,9 @@
 // (internal/skillscan, docs/subsystems/library.md). Each finding shows its
 // file, line and words; the user decides, and nothing here changes the
 // skill. MCP servers have the same check (library.ScanServer): their
-// settings, and the code they run where it is on this computer.
+// settings, and the code they run where it is on this computer. The
+// Plugins page's plugins have it too (gandli on X), read over their
+// package as installed (library.ScanPackage).
 // client.js imports this when Skills or MCP first draws, or a sheet first
 // opens, so it weighs nothing on the page until then.
 (() => {
@@ -191,8 +193,79 @@
     },
   };
 
+  // a kind read whole by route: each one's summary by name, the ones
+  // with nothing found left out, or one's findings with ?param=name. key
+  // is the page's state the rows are drawn from: a new one reads again.
+  function kind(route, param) {
+    let forKey = null, sum = null;
+    const of = (key) => {
+      if (key !== forKey || !sum) {
+        forKey = key;
+        sum = api(route).then((m) => (m && typeof m === "object" ? m : {}), () => ({}));
+      }
+      return sum;
+    };
+    return {
+      // a row: a tag when it has warnings. open is what the tag does, or
+      // the row the tag opens as a click on it would, with the reminder
+      // over its list once (the Plugins page's, which has no listHint)
+      rowTag(name, key, nm, open) {
+        of(key).then((m) => {
+          const x = m[name];
+          if (!x?.warns || nm.querySelector(".lib-scantag")) return;
+          const fs = (Array.isArray(x.kinds) ? x.kinds : []).map((kind) => ({ kind }));
+          if (!fs.length) return;
+          const row = typeof open !== "function" && open;
+          nm.append(opener(tagText(fs), "lib-scanrow", tagTitle(fs), row ? () => row.click() : open));
+          const ls = row && nm.closest(".list");
+          if (ls && !ls.previousElementSibling?.matches(".lib-scanlisthint")) ls.before(hint(tagHintText(), "lib-scanlisthint"));
+        });
+      },
+      // the list: the false-positive reminder once, when a row has a tag
+      listHint(key, box, names) {
+        of(key).then((m) => {
+          if (!box.isConnected) return;
+          if (!names.some((n) => m[n]?.warns)) { box.replaceChildren(); box.hidden = true; return; }
+          box.replaceChildren(hint(tagHintText(), "lib-scanlisthint"));
+          box.hidden = false;
+        });
+      },
+      // its sheet: the findings, or nothing when there are none
+      viewSection(name, box, how) {
+        return api(route + "?" + param + "=" + encodeURIComponent(name)).then((r) => {
+          const s = section(r, how);
+          if (s && box.isConnected) box.replaceChildren(s);
+          return r;
+        }, () => null);
+      },
+      // what an install was held back on, by what was asked to be
+      // installed (the Plugins page)
+      held: new Map(),
+      // the warnings the user saw of the one held back, for Install past
+      // them; Install takes it back. Nothing held: nothing to send
+      seen(spec) {
+        if (!this.held.has(spec)) return undefined;
+        const n = warns(this.held.get(spec)).length;
+        this.held.delete(spec);
+        return n;
+      },
+      // the sheet of one installed (its entry), else of what an install
+      // of spec was held back on
+      sheet(e, spec, box) {
+        if (e) return this.viewSection(e.spec, box);
+        const s = section(this.held.get(spec));
+        if (s) box.replaceChildren(s);
+      },
+      section: (r, how) => section(r, how),
+      warns: (r) => warns(r).length,
+    };
+  }
+
   window.skillCheck = {
     server,
+    // OpenCode plugins and pi packages on the Plugins page, by spec
+    // (library.ScanPackage): their package as installed here
+    packages: kind("plugins/scan", "spec"),
     // a library skill's row: a tag when its files have warnings
     rowTag(s, lib, nm, open) {
       summaryFor(lib).then((m) => {

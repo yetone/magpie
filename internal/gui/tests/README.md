@@ -3781,3 +3781,11 @@ its editor to close before flashing, editing an existing provider does not
 flash, and system or Settings Reduce motion keeps a static outline with no
 animation. In English (1100px) and Chinese (420px) on Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail.
+
+`plugin-check.test.cjs` checks the skill check on the Plugins page (gandli
+on X). On Installed, a plugin whose package warns has the check's tag on
+its row and the reminder over the list once, a clean one has neither, and
+the tag opens the plugin's sheet with the findings. Install of a new
+plugin that warns is held: the page opens its sheet with what was found
+and says nothing was installed, and Install there sends the warnings seen.
+Every language at 520px on Chromium and WebKit; `BROWSER` narrows a run.

@@ -576,6 +576,7 @@ var notYet = map[string]string{
 	"GET /api/plugins/market":                    P,  // plugins.go
 	"GET /api/plugins/npm":                       P,  // plugins.go
 	"GET /api/plugins/page":                      P,  // plugins.go
+	"GET /api/plugins/scan":                      P,  // plugins.go: the plugin check's findings (gandli on X); no command yet
 	"GET /api/plugins/progress":                  W,  // plugins.go: how far the page's Update all has gone
 	"GET /api/plugins/search":                    P,  // plugins.go
 	"GET /api/plugins/updates":                   P,  // plugins.go
