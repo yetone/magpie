@@ -280,6 +280,8 @@ type unroutedHold struct {
 	// it, so the show timer reads nothing of the request.
 	client                 clientSeen
 	callerKey, callerKeyAs string
+	// from is where its body comes from (bodyFrom), read with client
+	from bodyFrom
 
 	// saved is closed once giveUp, having answered, has written its
 	// report: a test waits for it before its temp HOME goes
@@ -287,11 +289,12 @@ type unroutedHold struct {
 	// masking counts the maskings under way for it: one held there waits
 	// for Settings → Privacy's local model, and its error says so
 	masking atomic.Int32
-	// the body as it arrives (waitedBody): the bytes read, when the last
-	// came (unix nanoseconds), whether a read met its end (or an error),
-	// and stopped once magpie answered for it while it was still
-	// arriving, so its handler reads no more of it
+	// the body as it arrives (waitedBody): the bytes read, when the
+	// first and the last came (unix nanoseconds), whether a read met its
+	// end (or an error), and stopped once magpie answered for it while it
+	// was still arriving, so its handler reads no more of it
 	bodyRead    atomic.Int64
+	bodyFirst   atomic.Int64
 	bodyLast    atomic.Int64
 	bodyEnded   atomic.Bool
 	bodyStopped atomic.Bool
@@ -623,8 +626,10 @@ func (b waitedBody) Read(p []byte) (int, error) {
 	defer done()
 	n, err := b.ReadCloser.Read(p)
 	if n > 0 {
+		now := time.Now().UnixNano()
+		b.u.bodyFirst.CompareAndSwap(0, now)
 		b.u.bodyRead.Add(int64(n))
-		b.u.bodyLast.Store(time.Now().UnixNano())
+		b.u.bodyLast.Store(now)
 	}
 	if err != nil {
 		b.u.bodyEnded.Store(true)
@@ -682,17 +687,24 @@ func (u *unroutedHold) bodyArriving() bool {
 	return read
 }
 
-// bodySaid is how much of u's request's body had come, and when the last
-// of it did: "12 KB of 3 MB, the last 2s ago".
+// bodySaid is how much of u's request's body had come, when the last of
+// it did and at what pace: "12 KB of 3 MB, the last 2s ago, 1.0 KB/s,
+// about 49m more at that pace". The pace is from its first byte to its
+// last, so it is the hop's, not magpie's wait before reading.
 func (u *unroutedHold) bodySaid() string {
-	n, of := u.bodyRead.Load(), ""
-	if d := u.r.ContentLength; d > 0 {
+	n, d, of := u.bodyRead.Load(), u.r.ContentLength, ""
+	if d > 0 {
 		of = " of " + byteWord(d)
 	}
 	if n == 0 {
 		return "none" + of
 	}
-	return fmt.Sprintf("%s%s, the last %s ago", byteWord(n), of, time.Since(time.Unix(0, u.bodyLast.Load())).Round(100*time.Millisecond))
+	last := u.bodyLast.Load()
+	s := fmt.Sprintf("%s%s, the last %s ago", byteWord(n), of, time.Since(time.Unix(0, last)).Round(100*time.Millisecond))
+	if p := bodyPace(n, d, u.bodyFirst.Load(), last); p != "" {
+		s += ", " + p
+	}
+	return s
 }
 
 // byteWord is n bytes in B, KB or MB.
@@ -708,9 +720,14 @@ func byteWord(n int64) string {
 
 // unroutedBodyMsg is the error of a request whose body was still arriving
 // when it had been held for held: the time went to the client sending it,
-// not to magpie, and it says so.
-func unroutedBodyMsg(held time.Duration, body string) string {
-	return fmt.Sprintf("magpie stopped this request after %s because its body was still arriving from the client (read: %s), before it could be routed to any provider. The gateway has a fixed upload allowance of two minutes plus one second per 32 KiB received, up to eight extra minutes. Check the connection or proxy between the client and magpie, or compact the conversation and reduce inline images before retrying. "+heldSay, held, body, heldWhere())
+// not to magpie, and it says so, with the hop it came through and its
+// pace, so the user knows which link to look at.
+func unroutedBodyMsg(held time.Duration, body string, from bodyFrom) string {
+	hint := ""
+	if from.remoteHint() {
+		hint = remoteHintSay
+	}
+	return fmt.Sprintf("magpie stopped this request after %s because its body was still arriving from the client (%s; read: %s), before it could be routed to any provider. The gateway has a fixed upload allowance of two minutes plus one second per 32 KiB received, up to eight extra minutes. Check the connection or proxy between the client and magpie, or compact the conversation and reduce inline images before retrying.%s "+heldSay, held, from.said(), body, hint, heldWhere())
 }
 
 // watchUnrouted watches r, counted as f, until the func it answers is
@@ -720,7 +737,7 @@ func (s *Server) watchUnrouted(w http.ResponseWriter, r *http.Request, f *inflig
 		return w, r, func() {}
 	}
 	ctx, cancel := context.WithCancelCause(r.Context())
-	u := &unroutedHold{s: s, f: f, w: newHeldWriter(w), cancel: cancel, agent: callerFrom(r).agent, client: clientSeenOf(r), saved: make(chan struct{}), gid: goroutineID()}
+	u := &unroutedHold{s: s, f: f, w: newHeldWriter(w), cancel: cancel, agent: callerFrom(r).agent, client: clientSeenOf(r), from: bodyFromOf(r), saved: make(chan struct{}), gid: goroutineID()}
 	u.callerKey, u.callerKeyAs = callerKeyOf(r.Context())
 	// The timers and the context reach u through held alone, let go as
 	// the handler returns. A stopped timer is not gone: the runtime keeps
@@ -851,7 +868,7 @@ func (u *unroutedHold) giveUp(unknown bool) {
 		// "without routing" with the body half in): a 408 says whose
 		// the time was, and an SDK sends it again at once
 		where = " its body still arriving (" + u.bodySaid() + ")"
-		msg, status = unroutedBodyMsg(held, u.bodySaid()), http.StatusRequestTimeout
+		msg, status = unroutedBodyMsg(held, u.bodySaid(), u.from), http.StatusRequestTimeout
 	}
 	f.mu.Unlock()
 	// The report is taken while it is still held, so before it is

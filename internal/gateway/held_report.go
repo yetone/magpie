@@ -143,6 +143,7 @@ func (s *Server) heldReport(u *unroutedHold, held time.Duration, status int, who
 	// a slow body from a body that stopped coming: what had come, and
 	// when the last of it did
 	fmt.Fprintf(&b, "body read: %s\n", u.bodySaid())
+	fmt.Fprintf(&b, "body from: %s\n", u.from.said())
 	bodyRoom.mu.Lock()
 	fmt.Fprintf(&b, "body room: %d of %d bytes held (%s), %d waiting\n", bodyRoom.held, bodyRoom.room, cmpOr(bodyRoom.why, "unset"), len(bodyRoom.queue))
 	bodyRoom.mu.Unlock()

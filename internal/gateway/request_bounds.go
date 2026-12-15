@@ -252,7 +252,7 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 	readFailure := func(err error) ([]byte, int, error) {
 		var timeout net.Error
 		if errors.As(err, &timeout) && timeout.Timeout() {
-			return reject(http.StatusRequestTimeout, errors.New("request body read timed out"))
+			return reject(http.StatusRequestTimeout, errors.New("request body read timed out"+bodyStalledSaid(r, limits.readTimeout)))
 		}
 		return reject(http.StatusBadRequest, err)
 	}

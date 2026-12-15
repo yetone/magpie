@@ -1161,7 +1161,20 @@ incomplete reply. `TestVertexChatArgumentStream` and
   or reduce inline images. The message gives the allowance (two minutes,
   plus a second for each 32 KiB received, up to eight more). It is fixed:
   the request is still arriving from the client, so a longer upstream
-  response timeout doesn't extend it (#8563). An internal hold remains
+  response timeout doesn't extend it (#8563). It and the held report
+  also name the hop (`bodyFrom`, read as the request comes): this
+  computer, this network or the internet, the forwarding headers a proxy
+  or tunnel added (by name only, as reports get posted), whether another
+  magpie sent it and whether it was compressed. They also give the pace
+  from first byte to last and the time the rest would take at it
+  (`bodyPace`). An uncompressed body that came from another computer or
+  through a proxy, not from a magpie, gets advice to add this magpie as a
+  Remote magpie provider, which compresses each turn against the one
+  before (`remote_dict.go`). AdamLin's second magpie reached this one as
+  an OpenAI-compatible URL through Cloudflare Tunnel, so 13.9 MB came
+  whole at about 2 KB/s. The 60s idle 408 ("request body read timed
+  out") says the same (`bodyStalledSaid`). `TestSlowBody408SaysItsHop`
+  and `TestStalledBody408SaysItsHop` cover both. An internal hold remains
   a 504; waiting for
   body room is internal, including before the first read (#4511).
   Between two reads a body is still arriving while less has come than
