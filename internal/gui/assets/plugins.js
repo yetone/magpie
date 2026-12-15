@@ -455,6 +455,8 @@
     draw();
     try {
       const r = await api("plugins/check", { spec });
+      // what it found is said by pluginupdates.js, its words too (whyText)
+      await import("./pluginupdates.js");
       mine = r.state || mine;
       // one plugin's Check adds to what the last check of them all said
       const by = spec ? { ...checked?.by } : {};
@@ -467,8 +469,7 @@
       }
       checked = { at: spec ? checked?.at : r.at, by };
       merge();
-      // what it found, said once (pluginupdates.js)
-      await import("./pluginupdates.js");
+      // what it found, said once
       pmChecked(r.plugins || [], whyText, spec && shownName(entryOf(name(spec)) || { spec }));
     } catch (e) {
       status(t("Couldn't check for updates: {error}", { error: e.message }), "err", 8000);
@@ -477,27 +478,9 @@
     draw();
     window.renderPluginDot?.();
   }
-  // why npm said nothing of a plugin, in the page's words; a git one's
-  // repository, in its own
-  function whyText(c) {
-    if (isGit(c.spec || "")) return t("Couldn't ask {repo} for its newest commit: {error}", { repo: c.spec, error: c.limited ? limitedText(c.limited) : c.error || "" });
-    switch (c.why) {
-      case "offline": return t("npm couldn't be reached — check your connection or proxy");
-      case "limited": return t("npm is turning requests away for now (too many); try again in a few minutes");
-      case "missing": return t("npm doesn't have it");
-      default: return t("npm answered with an error: {error}", { error: c.error || "" });
-    }
-  }
-  // GitHub's rate limit used up, in the page's words as the library's
-  // skill check says it: when it lifts, and how a token raises it (#1942)
-  function limitedText(l) {
-    const d = l.until ? new Date(l.until) : null;
-    const time = d && !isNaN(d) ? d.toLocaleTimeString(intlLang(), { hour: "2-digit", minute: "2-digit" }) : "";
-    if (l.token) return time ? t("GitHub's rate limit for your GitHub token is used up until {time}", { time })
-      : t("GitHub's rate limit for your GitHub token is used up for now");
-    return time ? t("GitHub allows 60 requests an hour without a token, used up until {time}. Add a GitHub token in Settings › Network and sharing to raise it to 5,000.", { time })
-      : t("GitHub allows 60 requests an hour without a token, used up for now. Add a GitHub token in Settings › Network and sharing to raise it to 5,000.");
-  }
+  // why npm said nothing of a plugin, in the page's words (pmWhy, in
+  // pluginupdates.js: only a check, which loads it first, has such a word)
+  const whyText = (c) => pmWhy(c, isGit);
   const checkedAt = (at = checked?.at) => at ? new Date(at).toLocaleTimeString(intlLang(), { hour: "2-digit", minute: "2-digit" }) : "";
 
   // the built-ins with accounts this plugin could run in their place
