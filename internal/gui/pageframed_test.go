@@ -65,7 +65,7 @@ func TestFrameAncestorsAllow(t *testing.T) {
 }
 
 // A page whose service keeps the desktop window out of its frame says so
-// (pluginpages.js framedCheck breaks the page with it), where it stayed
+// (pageframed.js framedCheck breaks the page with it), where it stayed
 // blank; one that lets the window in, that refuses every frame, or whose
 // service is down says nothing. A browser's page, whose service is
 // proxied, and Windows' window aren't asked about.
