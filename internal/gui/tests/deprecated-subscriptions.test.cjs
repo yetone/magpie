@@ -103,7 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the Add sheet: Cursor and Kiro (signed in) badged; Grok (on its
       // plugin) and Claude not; Zed (no account) not there at all
       const sheet = page.locator("#addSheet");
-      await page.locator(".after-list button").first().click();
+      await page.locator("#addProvider").click();
       const cursor = page.locator('.tile[data-pick="Cursor"]');
       await cursor.waitFor();
       assert.equal(await cursor.locator(".badge.deprecated").count(), 1, "Cursor's tile isn't badged");

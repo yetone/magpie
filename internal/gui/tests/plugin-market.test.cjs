@@ -130,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Subscriptions has it, as its last row
         await page.goto("http://magpie.test/?view=providers");
         await page.locator("#addProvider").waitFor();
-        assert.equal(await page.locator("#view-providers .after-list .more-subs").count(), 0);
+        assert.equal(await page.locator("#view-providers :is(.pv-head, .pv-foot) .more-subs").count(), 0);
         await page.locator("#addProvider").click();
         const row = page.locator("#addSheet .tile.more-plugins");
         await row.waitFor();

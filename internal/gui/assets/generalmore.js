@@ -101,8 +101,16 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/group-tokens", { on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
       .catch(settingsErr)));
+  // Add button under the provider list: Add provider at the foot of
+  // Providers' list too, unrolling the sheet there, as it was before it
+  // went to the page's head (chen on Discord, 12-16)
+  const footAdd = !!s.providersFootAdd;
+  $("#pvFootAddSegs").replaceChildren(segsOO(footAdd, (on) =>
+    writingPrefs(api("settings/providers-foot-add", { on }))
+      .then((ns) => { prefs = state.settings = ns; renderSettings(); window.pvFootLay?.(); })
+      .catch(settingsErr)));
   // the fallback font's row is in every mode, so the fold is too
   const fallback = drawFallbackFont(s);
   $("#generalMore").hidden = false;
-  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff || tray) $("#generalMore").open = true;
+  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff || footAdd || tray) $("#generalMore").open = true;
 };
