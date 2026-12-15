@@ -11,6 +11,12 @@
 // runs (SearXNG). They are set on their own; one magpie refuses is said in
 // the row, what was typed kept.
 let searchDraft = { vendor: "tavily", key: "", url: "", err: "" };
+// a search API's name: one whose plugin isn't on now (switched off,
+// removed or withdrawn) is no vendor listed, and is named for its plugin's
+// provider as the Add sheet names it, never by its id (Guanran928 on X)
+function searchAPIName(s, a) {
+  return (s.searchVendors || []).some((v) => v.id === a.vendor) ? a.name : subNames([a.name]);
+}
 function renderSearch(s, keep) {
   const box = $("#searchList");
   box.replaceChildren();
@@ -34,6 +40,7 @@ function renderSearch(s, keep) {
     .then((ns) => { prefs = ns; searchDraft.err = ""; done?.(); renderSettings(); status(t("Saved"), "ok", 1500); })
     .catch((e) => { searchDraft.err = e.message; status(e.message, "err"); renderSettings(); });
   const vendors = s.searchVendors || [];
+  const nameOf = (a) => searchAPIName(s, a);
   const d = searchDraft;
   if (!vendors.some((v) => v.id === d.vendor)) d.vendor = vendors[0]?.id || "";
   const vendor = () => vendors.find((v) => v.id === d.vendor) || {};
@@ -125,19 +132,21 @@ function renderSearch(s, keep) {
       : !auth.on ? t("No account of {name} is on", { name: auth.name })
       : t("Signed in to {name} · accounts on: {n}", { name: auth.name, n: auth.on });
     // its keys are listed under it, each with its own Show and Copy
-    const what = [signedIn || (a.ready ? "" : t("needs its key")), a.url].filter(Boolean).join(" · ");
+    const what = a.gone ? t("Not available: its plugin is off or not installed")
+      : [signedIn || (a.ready ? "" : t("needs its key")), a.url].filter(Boolean).join(" · ");
     // Test asks it for one real search, alone, so the user sees it works;
     // a search costs what it costs, so only a press asks
     const test = el("button", "text search-test");
     test.type = "button";
     test.onclick = () => searchTest(a.vendor);
-    const tools = [test, x];
+    // nothing asks one whose plugin is gone, so it has no Test
+    const tools = a.gone ? [x] : [test, x];
     // switched off it stays, key and all, and no search asks it (#2286)
     const sw = el("button", "lib-switch use-credits search-on" + (a.off ? "" : " on"));
     sw.type = "button";
     sw.setAttribute("role", "switch");
     sw.setAttribute("aria-checked", String(!a.off));
-    sw.setAttribute("aria-label", t("Ask {name}", { name: a.name }));
+    sw.setAttribute("aria-label", t("Ask {name}", { name: nameOf(a) }));
     sw.title = a.off ? t("Off: kept with its key, and never asked") : t("On: asked in its turn");
     sw.append(el("i"));
     sw.onclick = () => {
@@ -146,11 +155,12 @@ function renderSearch(s, keep) {
       set({ vendor: a.vendor, on: !!a.off });
     };
     tools.push(sw);
-    const r = row(`${n + 1}. ${a.name}`, a.off ? [t("Off"), what].filter(Boolean).join(" · ") : what, ...tools);
+    const r = row(`${n + 1}. ${nameOf(a)}`, a.off ? [t("Off"), what].filter(Boolean).join(" · ") : what, ...tools);
     r.classList.add("search-api");
-    if (auth && !a.off && !(auth.signedIn && auth.on)) r.querySelector(".sub").classList.add("err");
-    // with-keys, not :has(), which Safari before 15.4 can't parse
-    if (!auth && (a.keyList?.length || !vendors.find((v) => v.id === a.vendor)?.needURL)) { unit.classList.add("with-keys"); searchKeysRow(s, a, row, set); }
+    if (a.gone || (auth && !a.off && !(auth.signedIn && auth.on))) r.querySelector(".sub").classList.add("err");
+    // with-keys, not :has(), which Safari before 15.4 can't parse; one
+    // whose plugin is gone has a keys row only for keys it kept
+    if (!auth && (a.keyList?.length || (!a.gone && !vendors.find((v) => v.id === a.vendor)?.needURL))) { unit.classList.add("with-keys"); searchKeysRow(s, { ...a, name: nameOf(a) }, row, set); }
     into = box;
     searchTestFill(a.vendor);
   });
@@ -234,7 +244,7 @@ function searchMore(s, asked, set) {
     const cur = mixed.length < 2 ? "order" : mixed.length === asked.length ? "all" : "";
     pref("searchMixRow", t("Ask the search APIs"),
       cur ? t("In order, the next only when one fails or finds nothing; or all at once, their results merged without repeats")
-        : t("Asked together now: {names}", { names: mixed.map((a) => a.name).join(", ") }),
+        : t("Asked together now: {names}", { names: mixed.map((a) => searchAPIName(s, a)).join(", ") }),
       segs([["order", t("In order")], ["all", t("All at once")]], cur,
         (v) => set({ mix: v === "all" ? asked.map((a) => a.vendor) : [] })));
     if (mixed.length > 1) more.open = true;

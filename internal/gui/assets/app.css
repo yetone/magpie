@@ -5430,6 +5430,9 @@ input.words.remote-key { width: 160px; }
    asked in (#2286); its grip shows only under the pointer, and one
    switched off is dimmed but for its switch */
 .row + .search-unit, .search-unit + .search-unit, .search-unit + .row { border-top: 1px solid var(--line-2); }
+/* an API and its keys are one item: a line between them, as between two
+   APIs, made "Keys of …" read as an item of the list (Guanran928 on X) */
+.search-unit > .row.search-api + .row.search-keys { border-top: 0; padding-top: 0; }
 .search-unit { position: relative; background: var(--card); cursor: var(--grab); }
 .search-unit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .search-unit > .grip { position: absolute; left: 4px; top: 50%; translate: 0 -50%; width: 6px; height: 11px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; pointer-events: none; }
