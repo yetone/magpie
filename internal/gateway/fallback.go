@@ -6257,6 +6257,12 @@ func streamStatus(msg string) int {
 		// "context_length_exceeded", whose "exceeded" read as a rate
 		// limit, and the same request was sent again and again (#1944)
 		return 400
+	case originGuess.MatchString(msg):
+		// a CDN's page for the server behind it failing (Cloudflare's
+		// "This typically indicates the origin is overloaded or
+		// misconfigured", #10287): its bad gateway, not a vendor
+		// overloaded, nor its "invalid … response" a request at fault
+		return http.StatusBadGateway
 	case strings.Contains(l, "overloaded"):
 		return 529
 	case demanded(wordsOf([]byte(msg))):

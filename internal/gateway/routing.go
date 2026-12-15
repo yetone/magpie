@@ -539,6 +539,18 @@ var (
 	// isn't out of anything (demanded). Antigravity's "exhausted your
 	// capacity on this model" is its quota, so capacity alone isn't one.
 	demandWords = lazyre.New(`(?i)high demand|(?:heavy|high|unusually high|increased) (?:load|traffic|volume)|experiencing (?:high|heavy|unusually high|increased) (?:demand|load|traffic|volume)|(?:at|over) capacity|capacity (?:issues?|constraints?)|(?:servers?|service|system|model) (?:is |are )?(?:currently |temporarily )?(?:busy|overloaded)|\boverloaded\b|try again shortly|服务器?(?:繁忙|忙碌)|系统繁忙|负载(?:过高|较高|已满)|访问(?:量|人数)?过(?:多|大)`)
+	// originGuess: a CDN's guess, in its own error page, at why the server
+	// behind it failed: Cloudflare's 502 "The origin web server returned an
+	// invalid or incomplete response to Cloudflare. This typically
+	// indicates the origin is overloaded or misconfigured." (HeavenZhi on
+	// X, #10287, a relay's DeepSeek behind it). The relay's server broke a
+	// reply once; no vendor said it is too busy. Read as an overload, the
+	// lone provider wasn't asked again in place, rested on the overload
+	// ladder, and the requests after it were answered "(overloaded: not
+	// asked again before …)" without one try (overloadHeld). Not words
+	// that say overloaded (demanded, saidOverloaded): the 502 is a busy
+	// moment as any other's (busyStatus)
+	originGuess = lazyre.New(`(?i)\bthe origin(?: web)?(?: server)? (?:is|was|may be|might be|could be|seems to be|appears to be) (?:\w+ )?overloaded\b`)
 	// spentSaidWords say an account is out of what it pays for: its balance
 	// (brokeWords) or its allowance used up, which a moment doesn't mend,
 	// busy words beside them or not
@@ -2588,9 +2600,9 @@ func demandRefused(status int, w []byte) bool {
 // demanded says an error's words (wordsOf) are the vendor too busy for
 // anyone just now (demandWords), and say nothing of a balance or an
 // allowance spent (brokeWords, spentSaidWords). Words in a link don't
-// count.
+// count, nor a CDN's guess at its origin (originGuess).
 func demanded(w []byte) bool {
-	w = urlWords.ReplaceAll(w, nil)
+	w = originGuess.ReplaceAll(urlWords.ReplaceAll(w, nil), nil)
 	return demandWords.Match(w) && !brokeWords.Match(w) && !spentSaidWords.Match(w)
 }
 
