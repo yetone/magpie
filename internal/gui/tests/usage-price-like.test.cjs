@@ -7,7 +7,9 @@
 // that keeps it (POST /api/model-price {model, like}) and reads the page
 // again. Other model… searches every model a maker prices in the app's
 // menu, over the sheet. Opened again, the sheet says which model it is
-// counted at, and Restore default takes that away with any price. A model
+// counted at, its boxes greyed at that model's price, cache read and write
+// too (StudyingPython on X), and Restore default takes that away with any
+// price. A model
 // with a list price is offered none of it. Narrow window, both engines,
 // every language; no backend, the API is faked, and MAGPIE_ASSETS selects
 // older assets to see it fail.
@@ -33,7 +35,7 @@ const usage = {
 const P = (input, output) => ({ input, output, cache_read: input / 10, cache_write: 0 });
 const KNOWN = [
   { model: "claude-opus-5", name: "Claude Opus 5", price: P(5, 25) },
-  { model: "claude-opus-5-5", name: "Claude Opus 5.5", price: P(4, 20) },
+  { model: "claude-opus-5-5", name: "Claude Opus 5.5", price: { ...P(4, 20), cache_write: 5, cache_write_1h: 8 } },
   { model: "gemini-4-neon", name: "Gemini 4 Neon", price: P(3, 15) },
   { model: "gpt-6-astra", name: "GPT-6 Astra", price: P(10, 40) },
   ...Array.from({ length: 40 }, (_, i) => ({ model: "filler-model-" + i, name: "Filler " + i, price: P(1, 2) })),
@@ -55,7 +57,8 @@ function serve(lang, state, asks) {
       const model = body ? body.model : url.searchParams.get("model");
       if (body) {
         asks.posts.push(body);
-        if ("like" in body) state.like[model] = body.like; else delete state.like[model];
+        // a price typed keeps the link; Restore default (null) ends it
+        if ("like" in body) state.like[model] = body.like; else if (body.price === null) delete state.like[model];
       } else asks.gets.push(model);
       const like = KNOWN.find((k) => k.model === state.like[model]);
       const maker = model === "sol-7" ? P(0.5, 2) : undefined;
@@ -171,6 +174,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(asks.posts.at(-1), { model: NEON, like: "claude-opus-5-5" });
           assert.equal(asks.known, 1);
           for (let i = 0; i < 50 && asks.usage === before; i++) await p.waitForTimeout(20);
+
+          // StudyingPython on X: opened again, its boxes show greyed what
+          // it is counted at, cache read and write too, and a box left
+          // empty keeps that part, the hour-long cache write with it
+          await note.click();
+          await menu.waitFor();
+          await menu.locator(".pm-item", { hasText: NEON }).click();
+          await sheet.waitFor();
+          const boxes = sheet.locator(".price-ask-parts input");
+          assert.deepEqual(await boxes.evaluateAll((l) => l.map((i) => i.placeholder)), ["4", "20", "0.4", "5"]);
+          assert.deepEqual(await boxes.evaluateAll((l) => l.map((i) => i.value)), ["", "", "", ""]);
+          await boxes.first().fill("2");
+          await sheet.locator(".bar .primary").click();
+          await sheet.waitFor({ state: "detached" });
+          assert.deepEqual(asks.posts.at(-1), { model: NEON, price: { input: 2, output: 20, cache_read: 0.4, cache_write: 5, cache_write_1h: 8 } });
 
           // Restore default takes the link away
           await note.click();

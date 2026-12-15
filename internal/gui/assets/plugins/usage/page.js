@@ -1647,9 +1647,13 @@ async function setModelPrice(model) {
   ed.append(head, el("p", "lib-confirm", t("What {model} costs from every provider that has no price of its own for it. The Usage and Sessions pages count its calls at it, past ones too.", { model })));
   const box = el("div", "price-ask-parts");
   box.append(el("span", "price-ask-unit", t("Price, $ / 1M tokens")));
+  // what an empty box counts at, shown greyed: the maker's list price,
+  // else the price of the model it is counted like, its cache read and
+  // write too (StudyingPython on X)
+  const base = now.maker || now.like?.price || null;
   const cells = [["input", "Input"], ["output", "Output"], ["cache_read", "Cache read"], ["cache_write", "Cache write"]].map(([k, l]) => {
     const part = el("label", "mpart");
-    const i = input(now.price ? shown(now.price[k]) : "", now.maker ? shown(now.maker[k]) : "");
+    const i = input(now.price ? shown(now.price[k]) : "", base ? shown(base[k] || 0) : "");
     i.inputMode = "decimal";
     i.dataset.part = k;
     part.append(el("span", "", t(l)), i);
@@ -1679,14 +1683,16 @@ async function setModelPrice(model) {
     if (typed.every((v) => !v)) return now.price ? send(null, t("{model} is counted at its list price again", { model })) : closeConfirmAsk();
     const price = {};
     for (const [n, i] of cells.entries()) {
-      const k = i.dataset.part, v = typed[n] ? decimalOf(typed[n]) : now.maker ? now.maker[k] : n < 2 ? NaN : 0;
+      const k = i.dataset.part, v = typed[n] ? decimalOf(typed[n]) : base ? base[k] || 0 : n < 2 ? NaN : 0;
       if (!(v >= 0)) {
-        bad.textContent = typed[n] || now.maker ? t("A price is a number of dollars, 0 or more") : t("{id} has no list price: give its input and output prices", { id: model });
+        bad.textContent = typed[n] || base ? t("A price is a number of dollars, 0 or more") : t("{id} has no list price: give its input and output prices", { id: model });
         bad.hidden = false;
         return i.focus(NO_SCROLL);
       }
       price[k] = v;
     }
+    // a cache write taken from it takes its hour-long one with it
+    if (!typed[3] && base?.cache_write_1h) price.cache_write_1h = base.cache_write_1h;
     send(price, t("{model} is counted at the price you set", { model }));
   };
   for (const i of cells) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go.click(); else if (e.key === "Escape") closeConfirmAsk(); };
