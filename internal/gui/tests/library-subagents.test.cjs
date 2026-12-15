@@ -33,6 +33,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/chuan";
@@ -254,6 +255,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await more.evaluate((d) => d.open), false, "Advanced open at first");
         assert.equal((await more.locator("summary").textContent()).trim(), w("Advanced"));
         const edChip = (id) => ed.locator(`.lib-ag[data-agent="${id}"]`);
+        // the sheet's bar lies over whichever control sits at its foot, and
+        // which one that is depends on the language and the engine (#9942):
+        // wheel each one clear first
+        const clickClear = async (l) => { await inEditor(page, l); await l.click(); };
         for (const id of ["claude", "codex", "cursor", "droid", "opencode"]) assert.equal(await edChip(id).getAttribute("aria-pressed"), "true", id);
         assert.equal(await edChip(WSL).getAttribute("aria-pressed"), "false");
         await ed.locator("input").first().fill("test-writer");
@@ -277,14 +282,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const hint = (kind) => ed.locator(".lib-subagenthint-" + kind);
         assert.equal((await hint("skills").textContent()).trim(), w("Not bound for {agents}: theirs uses every skill the agent has", { agents: "Codex, Cursor, Droid, OpenCode" }));
         assert.equal((await hint("mcp").textContent()).trim(), w("Not bound for {agents}: theirs uses every server the agent has", { agents: "Codex, Cursor, OpenCode" }));
-        await edChip("opencode").click();
+        await clickClear(edChip("opencode"));
         assert.equal((await hint("mcp").textContent()).trim(), w("Not bound for {agents}: theirs uses every server the agent has", { agents: "Codex, Cursor" }));
         // the model from the one model picker, the Agents page's (its rail,
         // its search): the agent's pick at first, then a routing group,
         // which only Codex is given
         assert.equal((await ed.locator(".lib-subagentmodel").textContent()).trim(), w("Picked by the agent"));
         assert.equal((await hint("model").textContent()).trim(), w("Each agent runs it on the model it picks for a subagent"));
-        await ed.locator(".lib-subagentmodel").click();
+        await clickClear(ed.locator(".lib-subagentmodel"));
         const mpop = page.locator("#pop.model-picker:not([hidden])");
         await mpop.waitFor();
         assert.ok(await mpop.locator("#pickerRail:not([hidden]) .rail-item").count() >= 3, "the picker's rail");
@@ -300,7 +305,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await hint("model").textContent()).trim(), w("Not set for {agents}: theirs runs on the model the agent picks", { agents: "Claude Code, Cursor, Droid" }));
         // the skills from an app menu
         assert.equal((await ed.locator(".lib-subagentskills").textContent()).trim(), w("None"));
-        await ed.locator(".lib-subagentskills").click();
+        await clickClear(ed.locator(".lib-subagentskills"));
         const menu = page.locator(".proto-menu");
         await menu.waitFor();
         assert.equal((await menu.locator(".pm-head").textContent()).trim(), w("Skills"));
@@ -338,7 +343,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await file.locator(".lib-path").textContent()).trim(), "~/.magpie/library/subagents/reviewer.md");
         await ed.getByText(w("Edit it in any editor or agent: magpie takes the change in and gives it to the agents"), { exact: true }).waitFor();
         assert.equal((await ed.locator(".lib-subagentfile-err").textContent()).trim(), BAD);
-        await file.locator(".lib-path").click();
+        await clickClear(file.locator(".lib-path"));
         for (let i = 0; !reveals.length && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
         assert.deepEqual(reveals, [FILE]);
         assert.equal(await file.locator("button.copy").count(), 1);
