@@ -74,8 +74,9 @@ func TestModelNameAndLevelsReachAgentFiles(t *testing.T) {
 	for _, e := range cx.Models[0].Efforts {
 		levels = append(levels, e.Effort)
 	}
-	// and Ultra after them, which Codex sends as high (pingqipai3 on X)
-	if strings.Join(levels, ",") != "low,high,ultra" {
+	// and Ultra after them, which Codex sends as high (pingqipai3 on X),
+	// and Persistent, GLM-4.6's window being 200K (AGI_on_the_way on X)
+	if strings.Join(levels, ",") != "low,high,ultra,persistent" {
 		t.Fatalf("codex levels: %v", levels)
 	}
 

@@ -21,7 +21,7 @@ func TestCodexDesktopEfforts(t *testing.T) {
 		home, read := codexHome(t, "", config)
 		os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
 		os.WriteFile(catalog.CachePath(), []byte(`{
-		  "zai":{"models":{"glm-5.3-flash":{"id":"glm-5.3-flash","reasoning_options":[{"type":"effort","values":["low","high","max","turbo"]}]}}}}`), 0o644)
+		  "zai":{"models":{"glm-5.3-flash":{"id":"glm-5.3-flash","limit":{"context":200000},"reasoning_options":[{"type":"effort","values":["low","high","max","turbo"]}]}}}}`), 0o644)
 		catalog.Reset()
 		t.Cleanup(catalog.Reset)
 		if err := provider.Save(provider.Provider{ID: "volc", Name: "Volc", Key: "k", Chat: "http://127.0.0.1:1/api/v3",
@@ -50,11 +50,11 @@ func TestCodexDesktopEfforts(t *testing.T) {
 		}
 		cfg := read()
 		// medium: codexHome's fake/m1, a model nothing knows, is offered
-		// low, medium and high (provider.CodexEfforts); ultra: the Ultra
-		// magpie's entry gives GLM, another vendor's model
-		// (codexcat.Levels), which the app offered only in its own
-		// default list
-		if !strings.Contains(cfg, "# the ones I use\nenabled-reasoning-efforts = [\"high\", \"low\", \"medium\", \"max\", \"ultra\"] # mine\nother = 1\n") {
+		// low, medium and high (provider.CodexEfforts); ultra and
+		// persistent: the Ultra and Persistent magpie's entry gives GLM,
+		// another vendor's model with a 200K window (codexcat.Levels),
+		// which the app offered only in its own default list
+		if !strings.Contains(cfg, "# the ones I use\nenabled-reasoning-efforts = [\"high\", \"low\", \"medium\", \"max\", \"ultra\", \"persistent\"] # mine\nother = 1\n") {
 			t.Fatalf("config:\n%s", cfg)
 		}
 		// again: nothing missing, nothing written

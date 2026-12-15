@@ -22,7 +22,10 @@ import (
 // (lmio07426558 on X: a relay's Astra showed 低 to 最高 and no 持续). A
 // model asked on Chat or Anthropic's Messages there can't say it, and
 // isn't offered it; one a request reaches on such an API anyway is sent
-// its strongest level (the gateway's persistentOn).
+// its strongest level (the gateway's persistentOn). This is OpenAI's
+// models only: magpie's Codex catalog offers Persistent on another
+// vendor's model too (codexcat's persistentHere), which the gateway sends
+// its own strongest level (fitEffort).
 
 // persistentFamily reports whether a bare id names a GPT Astra from 6.3 on,
 // its dated snapshots included: not gpt-6.2-astra, nor a Sol or Terra.

@@ -142,10 +142,15 @@ func TestCodexCatalogToolSearch(t *testing.T) {
 	if e := full.Models[0]; e["context_window"] != float64(996147) || e["auto_compact_token_limit"] != nil || e["max_context_window"] != nil {
 		t.Errorf("full context: %v", e)
 	}
-	for _, off := range []string{"tool_mode", "use_responses_lite", "model_messages"} {
+	for _, off := range []string{"tool_mode", "use_responses_lite"} {
 		if v, ok := e[off]; ok {
 			t.Errorf("%s = %v", off, v)
 		}
+	}
+	// Persistent's turn budget is all its messages hold: no instructions
+	// of magpie's (TestPersistentOnOtherVendorsModels)
+	if mm, _ := e["model_messages"].(map[string]any); len(mm) != 1 || mm["persistent_turn_budget"] == nil {
+		t.Errorf("model_messages = %v", e["model_messages"])
 	}
 	// V2 for the Ultra it offers (TestUltraOnOtherVendorsModels)
 	if v := e["multi_agent_version"]; v != "v2" {

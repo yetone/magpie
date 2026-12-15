@@ -67,8 +67,10 @@ func TestCodexCatalogRelaysKnownModelsLevels(t *testing.T) {
 		// Codex's own catalog stops Luna at max
 		"relay/gpt-6-luna-2026-09-22": {"none", "low", "medium", "high", "xhigh", "max"},
 		// another vendor's model is offered Ultra after its own levels,
-		// which Codex sends as its top one (pingqipai3 on X)
-		"relay/glm-5.3-flash":      {"low", "high", "max", "ultra"},
+		// which Codex sends as its top one (pingqipai3 on X), and
+		// Persistent last with a window of 128K or more (AGI_on_the_way
+		// on X), never on one whose window nothing knows
+		"relay/glm-5.3-flash":      {"low", "high", "max", "ultra", "persistent"},
 		"relay/model-x-2026-01-01": {"low", "medium", "high", "ultra"},
 	}
 	// and the dated id has the model's window, which models.dev gives

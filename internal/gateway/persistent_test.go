@@ -165,3 +165,72 @@ func TestPersistentFits(t *testing.T) {
 		t.Errorf(`effortOf("disabled") = %q`, got)
 	}
 }
+
+// AGI_on_the_way on X: Codex's Persistent on magpie's other models.
+// magpie's catalog offers it on another vendor's model (codexcat's
+// persistentHere), and Codex sends it as reasoning.effort "disabled",
+// which no such model takes: each gets its own strongest level, on
+// Anthropic's Messages, on Chat and on a relay's Responses, and a group
+// its member's. Never "disabled", nor the request turned away.
+func TestPersistentOnOtherVendorsModels(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	save := func(p provider.Provider, api string, levels []string) {
+		t.Helper()
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+		var ms []catalog.Model
+		for _, m := range p.Models {
+			if err := provider.SetModelAPI(p.ID+"/"+m, api); err != nil {
+				t.Fatal(err)
+			}
+			ms = append(ms, catalog.Model{ID: m, Efforts: levels, Context: 200_000})
+		}
+		if err := catalog.SaveLive(p.ID, p.Base(provider.Responses), ms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upToMax := []string{"low", "medium", "high", "xhigh", "max"}
+	save(provider.Provider{ID: "ant", Name: "Anthropic", Key: "k", Anthropic: "https://ant.test",
+		Models: []string{"claude-opus-4-8"}}, "", upToMax)
+	save(provider.Provider{ID: "zai", Name: "Z.ai", Key: "k", Chat: "https://zai.test/v1",
+		Models: []string{"glm-5.3"}}, "chat", []string{"low", "high", "max"})
+	save(provider.Provider{ID: "short", Name: "Short", Key: "k", Chat: "https://short.test/v1",
+		Models: []string{"kimi-k3"}}, "chat", []string{"low", "medium", "high"})
+	save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Responses: "https://relay.test/v1",
+		Models: []string{"claude-opus-4-8"}}, "responses", upToMax)
+	if err := provider.SaveGroup(provider.Group{Name: "Mixed", Members: []string{"zai/glm-5.3", "ant/claude-opus-4-8"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+
+	up := &programsUpstream{}
+	s := New()
+	s.client = &http.Client{Transport: up}
+	codex := http.Header{"User-Agent": {"codex_cli_rs/0.177.4 (Mac OS 26.2.0; arm64)"}, "Originator": {"codex_cli_rs"}}
+	resp := func(model string) string {
+		return `{"model":"` + model + `","input":"Keep going.","stream":true,"reasoning":{"effort":"disabled"}}`
+	}
+	for _, c := range []struct{ name, model, at, field, want string }{
+		{"messages", "ant/claude-opus-4-8", "ant.test/v1/messages", "output_config.effort", "max"},
+		{"chat", "zai/glm-5.3", "zai.test/v1/chat/completions", "reasoning_effort", "max"},
+		{"chat, high at most", "short/kimi-k3", "short.test/v1/chat/completions", "reasoning_effort", "high"},
+		{"a relay's responses", "relay/claude-opus-4-8", "relay.test/v1/responses", "reasoning.effort", "max"},
+		{"group", "group/mixed", "zai.test/v1/chat/completions", "reasoning_effort", "max"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(resp(c.model)))
+		for k, vs := range codex {
+			req.Header[k] = vs
+		}
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Errorf("%s: %d %s", c.name, rec.Code, rec.Body.String())
+			continue
+		}
+		u, sent := up.last(t)
+		if got := gjson.GetBytes(sent, c.field).String(); !strings.HasSuffix(u, c.at) || got != c.want || strings.Contains(string(sent), `"disabled"`) {
+			t.Errorf("%s: %s sent %s %q, want %q at %s: %s", c.name, u, c.field, got, c.want, c.at, sent)
+		}
+	}
+}

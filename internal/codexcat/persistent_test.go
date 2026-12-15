@@ -156,3 +156,81 @@ func TestPersistentRelayRenameKeepsTurnBudget(t *testing.T) {
 		}
 	}
 }
+
+// AGI_on_the_way on X: Codex's Persistent mode for magpie's other models.
+// Codex offers it on any model whose entry lists "persistent" and does
+// the mode itself (instructions, a day's deadline, the clock), so
+// magpie's entry for another vendor's model that reasons at levels, with
+// a window of at least 128K, lists it last with Codex's description, the
+// clock and the turn budget. Never the default level. Not a model with no
+// levels, a small or unknown window, an OpenAI model (OpenAI's own list
+// says which have it) or a ChatGPT account's.
+func TestPersistentOnOtherVendorsModels(t *testing.T) {
+	v1Home(t, `{"etag":"W/\"a\"","models":[]}`)
+	fixture, err := os.ReadFile(persistentBudgetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantBudget map[string]any
+	if err := json.Unmarshal(fixture, &wantBudget); err != nil {
+		t.Fatal(err)
+	}
+	upToMax := []string{"low", "medium", "high", "xhigh", "max"}
+	ms := []catalog.Model{
+		{ID: "anthropic/claude-opus-4-8", Name: "Claude Opus", Efforts: upToMax, Context: 1_000_000},
+		{ID: "zhipu/glm-5.3", Name: "GLM-5.3", Efforts: []string{"low", "high", "max"}, Context: 200_000},
+		{ID: "deepseek/deepseek-v4-pro", Name: "DeepSeek V4 Pro", Efforts: []string{"high", "max"}, Context: 128_000},
+		{ID: "group/mixed", Name: "mixed", Efforts: []string{"low", "medium", "high"}, Context: 200_000},
+		{ID: "kimi/kimi-k3", Name: "Kimi K3", Context: 256_000},
+		{ID: "small/qwen-9b", Name: "Qwen 9B", Efforts: upToMax, Context: 32_768},
+		{ID: "relay/unknown", Name: "unknown", Efforts: upToMax},
+		{ID: "openai/gpt-6.3-sol", Name: "GPT-6.3 Sol", Efforts: upToMax, Context: 272_000},
+		{ID: "copilot/gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: upToMax, Context: 272_000},
+		{ID: "codex/some-model", Name: "a ChatGPT account's", Efforts: upToMax, Context: 272_000},
+		// a relay's rename the user said is gpt-6.1-sol
+		{ID: "relay/sol-of-mine", Name: "sol-of-mine", Provider: "openai", Efforts: upToMax, Context: 272_000},
+	}
+	offered := map[string]bool{"anthropic/claude-opus-4-8": true, "zhipu/glm-5.3": true, "deepseek/deepseek-v4-pro": true, "group/mixed": true}
+	type gotLevel struct {
+		Effort      string `json:"effort"`
+		Description string `json:"description"`
+	}
+	var got struct {
+		Models []struct {
+			Slug     string         `json:"slug"`
+			Tools    []string       `json:"experimental_supported_tools"`
+			Messages map[string]any `json:"model_messages"`
+			Default  string         `json:"default_reasoning_level"`
+			Levels   []gotLevel     `json:"supported_reasoning_levels"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(Catalog(ms), &got); err != nil || len(got.Models) != len(ms) {
+		t.Fatalf("%v %d models", err, len(got.Models))
+	}
+	for _, m := range got.Models {
+		has := slices.ContainsFunc(m.Levels, func(l gotLevel) bool { return l.Effort == "persistent" })
+		if has != offered[m.Slug] {
+			t.Errorf("%s: levels %+v, Persistent wanted %v", m.Slug, m.Levels, offered[m.Slug])
+			continue
+		}
+		if !has {
+			continue
+		}
+		if last := m.Levels[len(m.Levels)-1]; last.Effort != "persistent" || last.Description != "Keep working on long-running tasks" {
+			t.Errorf("%s: last level %+v", m.Slug, last)
+		}
+		if !slices.Contains(m.Tools, "clock") {
+			t.Errorf("%s: tools %v, no clock", m.Slug, m.Tools)
+		}
+		if budget, _ := m.Messages["persistent_turn_budget"].(map[string]any); !reflect.DeepEqual(budget, wantBudget) {
+			t.Errorf("%s: persistent_turn_budget %#v", m.Slug, m.Messages["persistent_turn_budget"])
+		}
+		if m.Default == "persistent" {
+			t.Errorf("%s: default level persistent", m.Slug)
+		}
+	}
+	// the levels the agents' effort controls and Settings offer, the same
+	if got := Levels(ms[0]); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}) {
+		t.Errorf("Levels(%s) = %v", ms[0].ID, got)
+	}
+}

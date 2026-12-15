@@ -835,10 +835,10 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 			// and the turn budget and deadline it gives it there: a relay
 			// has no entry in Codex's cache, and the bundled catalog's
 			// instructions alone leave these out, so Codex showed
-			// Persistent with no budget instructions or deadline (#10136)
-			if persistentAstra(m.ID) {
-				e.Messages = withPersistentTurnBudget(msgs)
-			}
+			// Persistent with no budget instructions or deadline (#10136).
+			// Another vendor's model offered it (persistentHere) has
+			// none either
+			e.Messages = withPersistentTurnBudget(msgs)
 		}
 		e.Efforts = append(e.Efforts, l)
 	}
@@ -853,15 +853,20 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 	return &e
 }
 
-// Levels are the efforts magpie's entry for m lists: the model's own, and
-// Codex's Ultra after them where ultraHere. Settings' effort for new
-// sessions offers the same, so Ultra is there to pick wherever Codex's
-// picker has it (EDwinpzy on Discord: max at most there, Ultra in Codex).
+// Levels are the efforts magpie's entry for m lists: the model's own,
+// Codex's Ultra after them where ultraHere, and its Persistent last where
+// persistentHere. Settings' effort for new sessions offers the same, so
+// Ultra is there to pick wherever Codex's picker has it (EDwinpzy on
+// Discord: max at most there, Ultra in Codex).
 func Levels(m catalog.Model) []string {
+	levels := m.Efforts
 	if ultraHere(m) {
-		return append(slices.Clone(m.Efforts), "ultra")
+		levels = append(slices.Clone(levels), "ultra")
 	}
-	return m.Efforts
+	if persistentHere(m) {
+		levels = append(slices.Clone(levels), "persistent")
+	}
+	return levels
 }
 
 // LevelsOf is Levels of the model id among ms; nil when it is none of
@@ -887,6 +892,44 @@ func ultraHere(m catalog.Model) bool {
 		return false
 	}
 	return !openAIModel(m.ID)
+}
+
+// persistentWindow is the least context window a model is offered Codex's
+// Persistent on (persistentHere): a task worked on for hours goes through
+// many compactions, and a smaller window leaves each one little room.
+const persistentWindow = 128_000
+
+// persistentHere reports whether magpie's entry for m offers Codex's
+// Persistent (AGI_on_the_way on X): a model of a vendor other than OpenAI
+// that reasons at levels and has a window of at least persistentWindow.
+// Codex gates the mode on the entry alone: it offers it on a model whose
+// supported_reasoning_levels lists "persistent", gives the model its
+// persistent-mode instructions (model_messages.persistent_instructions, or
+// its built-in templates/persistent_mode.md), the turn budget and deadline
+// and the clock tool itself, and sends reasoning.effort "disabled" (codex-rs
+// 0.177.4 protocol openai_models.rs ModelMessages, openai_models/
+// reasoning_effort.rs, core session/world_state.rs, step_context.rs). No
+// account, server flag or feature switch takes part. "disabled" is a level
+// only GPT-6.3 Astra takes, so the gateway sends such a model its own
+// strongest level instead (fitEffort): what the mode changes for it is
+// Codex's side, the instructions and the day's deadline. Every model magpie
+// gives Codex is one Codex drives through tools; magpie has no list of
+// which call them well. An OpenAI model has Persistent where OpenAI's own
+// list gives it (provider.OffersPersistent), never added here, as with
+// Ultra, by its id or by what models.dev or the user says it is (a relay's
+// rename the user said is gpt-6.1-sol); nor a ChatGPT account's own (codex/).
+func persistentHere(m catalog.Model) bool {
+	if len(m.Efforts) == 0 || slices.Contains(m.Efforts, "persistent") || m.Context < persistentWindow || strings.HasPrefix(m.ID, "codex/") || m.Provider == "openai" {
+		return false
+	}
+	return !openAIModelAs(m.ID)
+}
+
+// openAIModelAs is openAIModel by every spelling catalog.IsOneLike hears
+// as well: a relay's rename the user said is gpt-6.1-sol (settings'
+// ModelSameAs) is an OpenAI model, whatever its own id reads.
+func openAIModelAs(id string) bool {
+	return openAIModel(id) || catalog.IsOneLike(id, openAIModel)
 }
 
 // openAIModel reports whether id (provider/model, a relay's dated or
@@ -1956,23 +1999,6 @@ var effortLabels = map[string]string{"none": "None", "minimal": "Minimal", "low"
 // persistentDescription is Codex's own description of its Persistent
 // (models-manager/models.json, gpt-6.3-astra).
 const persistentDescription = "Keep working on long-running tasks"
-
-// persistentAstra reports whether the model is GPT-6.3 Astra or a later one
-// of its family (a dated snapshot, a relay's rename read through), the models
-// whose Persistent the budget is for, as provider.OffersPersistent says it.
-func persistentAstra(id string) bool {
-	bare := strings.ToLower(strings.TrimSpace(id))
-	if i := strings.LastIndex(bare, "/"); i >= 0 {
-		bare = bare[i+1:]
-	}
-	if bare == "" {
-		return false
-	}
-	return catalog.IsOneLike(bare, func(b string) bool {
-		f := catalog.FamilyOf(b)
-		return f.Name == "gpt-astra" && slices.Compare(f.Version, []int{6, 3}) >= 0
-	})
-}
 
 // withPersistentTurnBudget keeps the model_messages an entry already has,
 // adding Codex's own turn budget for Persistent where they lack one. A relay

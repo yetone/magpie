@@ -13,8 +13,10 @@ import (
 // Astra), which Codex sends as reasoning effort "disabled" with the
 // entry's persistent_instructions (codex-rs protocol
 // openai_models/reasoning_effort.rs). The Codex app offers it on a model
-// whose entry lists it. Never added to a model whose vendor doesn't list
-// it: only a group with such a member offers it beside the others.
+// whose entry lists it. Never added to an OpenAI model whose vendor
+// doesn't list it: only a group with such a member offers it beside the
+// others. Another vendor's model has it in magpie's Codex catalog
+// (codexcat's persistentHere), sent its own strongest level.
 const PersistentEffort = "persistent"
 
 // Codex's Ultra is not a level an API takes: Codex sends the model its max
