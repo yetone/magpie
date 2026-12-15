@@ -226,9 +226,9 @@ func rankKey(model, provider string) string { return model + "\x00" + provider }
 // Nexus's auto was one row of the table whichever model answered).
 func rankedModel(model, served string) string {
 	if p := Picked(model, served); p != "" {
-		return model + pickedArrow + p
+		return strings.ToLower(model) + pickedArrow + strings.ToLower(p)
 	}
-	return model
+	return strings.ToLower(model)
 }
 
 // rankOf is the model and provider of a rankKey.

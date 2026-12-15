@@ -208,7 +208,7 @@ func (f Filter) keepsRecord(r *Record, codexIdentity bool, subagent, parentAgent
 	if f.RouteID != 0 && r.RouteID != f.RouteID {
 		return false
 	}
-	if f.Model != "" && r.Model != f.Model && !sameGroupModel(r.Model, f.Model) {
+	if f.Model != "" && !strings.EqualFold(r.Model, f.Model) && !sameGroupModel(r.Model, f.Model) {
 		return false
 	}
 	if f.Agent != "" && ReportedAs(r.Agent) != f.Agent {
@@ -1225,7 +1225,7 @@ func (r *Row) key(by string) string {
 	case "agent":
 		return r.Agent
 	case "modelAt":
-		return ModelAtKey(r.Provider, r.Model)
+		return ModelAtKey(r.Provider, strings.ToLower(r.Model))
 	case "callerKey":
 		if r.CallerKeyID == "" {
 			return NoCallerKey
@@ -1237,7 +1237,7 @@ func (r *Row) key(by string) string {
 		}
 		return r.Computer
 	}
-	return r.Model
+	return strings.ToLower(r.Model)
 }
 
 // keyer is Row.key for many rows, made once for each provider and model:
@@ -1257,14 +1257,14 @@ func (m keyer) key(r *Row, by string) string {
 	if by != "modelAt" && by != "model" {
 		return r.key(by)
 	}
-	model := r.Model
-	if m.public != nil {
-		var ok bool
-		model, ok = m.models[r.Model]
-		if !ok {
-			model = m.public(r.Model)
-			m.models[r.Model] = model
+	model, ok := m.models[r.Model]
+	if !ok {
+		model = r.Model
+		if m.public != nil {
+			model = m.public(model)
 		}
+		model = strings.ToLower(model)
+		m.models[r.Model] = model
 	}
 	if by == "model" {
 		return model

@@ -86,23 +86,29 @@ func picked(sent, served string) string {
 	return served
 }
 
-// pickedKey is a Models group's key and model for a call of model at
-// prov that answered as served, model given as the summary counts it
-// (UsageAlias'd): "prov/model" and model for a model asked by its own
-// name, "prov/router → picked" and the picked one for a router's call,
-// alias applied to both.
-func pickedKey(prov, model, served string, alias func(string) string) (key, shown string) {
-	asked := model
+// usageModelKey is the case-normalized aggregation key for model after
+// applying any explicit usage alias (#10290). Call pricing still runs on
+// the record's verbatim Model before this key is built.
+func usageModelKey(model string, alias func(string) string) string {
 	if alias != nil {
 		model = alias(model)
 	}
+	return strings.ToLower(model)
+}
+
+// pickedKey is a Models group's key and model for a call of model at
+// prov that answered as served, model given as the summary counts it
+// (UsageAlias'd and case-folded): "prov/model" and model for a model asked
+// by its own name, "prov/router → picked" and the picked one for a router's
+// call, alias and case folding applied to both.
+func pickedKey(prov, model, served string, alias func(string) string) (key, shown string) {
+	asked := model
+	model = usageModelKey(model, alias)
 	p := Picked(asked, served)
 	if p == "" {
 		return prov + "/" + model, model
 	}
-	if alias != nil {
-		p = alias(p)
-	}
+	p = usageModelKey(p, alias)
 	return prov + "/" + model + pickedArrow + p, p
 }
 

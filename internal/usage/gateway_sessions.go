@@ -554,10 +554,7 @@ func countGateway(blocks []*rowChunk, since time.Time, nativeKeys map[string]boo
 			}
 		}
 		tokens := sessions.Tokens{Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h}
-		model := r.Model // priced above by the id it was made under
-		if alias != nil {
-			model = keep.of(alias(model))
-		}
+		model := keep.of(usageModelKey(r.Model, alias)) // priced above by the id it was made under
 		dk := gatewayDayKey{r.Time.In(loc).Format(time.DateOnly), a, model}
 		for _, kept := range []map[gatewayDayKey]*GatewayDayUsage{daily, acc.days} {
 			if kept == nil {
