@@ -19,6 +19,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // Pi's extensions and packages, for each Pi magpie knows of: this
@@ -107,6 +108,9 @@ type PiPackage struct {
 	// next starts
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
+	// Scan is the plugin check of its files where Pi installed them
+	// (scanPiPackage), when it warns
+	Scan *skillscan.Report `json:"scan,omitempty"`
 
 	raw json.RawMessage
 }
@@ -573,6 +577,9 @@ func (p piPlace) packages(s piConf) []PiPackage {
 			continue
 		}
 		pk.Installed, pk.Version = p.installed(pk)
+		if pk.Installed {
+			pk.Scan = p.scanPackage(pk)
+		}
 		out = append(out, pk)
 	}
 	return out

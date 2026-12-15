@@ -3458,6 +3458,15 @@ magpie.plugin("library", (ctx) => {
     }
     const pis = (piView.pis || []).filter((p) => !isHidden({ id: p.id }));
     const live = pis.filter((p) => !p.asleep && !p.err);
+    // the plugin check's reminder, once, when a package has its tag
+    // (gandli on X)
+    const scans = pis.flatMap((p) => (p.packages || []).map((k) => k.scan).filter(Boolean));
+    if (scans.length) {
+      const scanHint = el("div", "lib-scanpickhint-wrap");
+      scanHint.hidden = true;
+      body.append(scanHint);
+      withCheck((c) => c.pickHint(scanHint, scans));
+    }
     for (const p of pis) {
       const rh = el("div", "row-head lib-pi-head");
       rh.dataset.pi = p.id;
@@ -3477,7 +3486,9 @@ magpie.plugin("library", (ctx) => {
           const tags = [tag(k.kind)];
           if (!k.installed) tags.push(tag(t("Not installed"), "", t("Pi installs it when it next starts")));
           else if (k.version) tags.push(tag("v" + k.version));
-          list.append(piRow(p, others, { pkg: k.source }, k.name, k.source, k.on, tags, k.filtered, () => confirmRemovePi(p, k)));
+          const row = piRow(p, others, { pkg: k.source }, k.name, k.source, k.on, tags, k.filtered, () => confirmRemovePi(p, k));
+          list.append(row);
+          if (k.scan) withCheck((c) => c.pickTag(k.scan, row.querySelector(".name"), row));
         }
         if (!(p.extensions || []).length && !(p.packages || []).length) list.append(el("div", "lib-none", t("No extensions or packages yet.")));
       }

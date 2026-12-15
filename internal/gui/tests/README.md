@@ -3795,3 +3795,8 @@ Claude Code plugins (gandli on X): the tag on a row that warns and the
 reminder once, its dialog's findings, none on a clean one, and the tag
 and reminder on Find plugins' picks, in Chromium and WebKit, every
 language, 420 wide.
+
+`library-pi-check.test.cjs` checks the plugin check on the Library's Pi
+packages tab (gandli on X): the tag beside a package's tags, the reminder
+once, the findings opened under its row and closed, none on a clean one,
+in Chromium and WebKit, every language, at 380 and 980px.

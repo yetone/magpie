@@ -299,7 +299,9 @@
     },
     // a skill a source offers: a tag, and its findings under the row when
     // the tag is clicked
-    pickTag(r, row) {
+    // the findings open under `under`, the row itself unless the tag
+    // sits in a part of it (a Pi package's name)
+    pickTag(r, row, under = row) {
       const ws = warns(r);
       if (!ws.length || row.querySelector(".lib-scantag")) return;
       let list = null;
@@ -307,7 +309,7 @@
         if (list) { list.remove(); list = null; b.classList.remove("open"); return; }
         list = section(r);
         list.classList.add("lib-scanunder");
-        row.after(list);
+        under.after(list);
         b.classList.add("open");
       }));
     },

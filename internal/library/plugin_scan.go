@@ -106,3 +106,22 @@ func scanPluginCandidates(p *PluginProbe) {
 		}
 	}
 }
+
+// scanPackage is the plugin check of a Pi package where Pi installed it on
+// this computer (gandli on X): code Pi runs as the OpenCode plugin host
+// runs a plugin's, read in plugin mode, nil when it has no warning. Pi's
+// `pi install` fetches and lists a package in one step, so the check is
+// of what is installed. A Pi in WSL isn't read.
+func (p piPlace) scanPackage(pk PiPackage) *skillscan.Report {
+	if p.root != "" {
+		return nil
+	}
+	d := p.packageDir(pk)
+	if d == "" {
+		return nil
+	}
+	if r := memoScan("pi\x00"+d, d, scanPackageFolder); r.Warns() > 0 {
+		return r
+	}
+	return nil
+}
