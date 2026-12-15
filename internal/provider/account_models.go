@@ -462,19 +462,23 @@ func AccountModelsOf(id, ref string) (string, []string, error) {
 }
 
 // SetModels gives the provider id the models the user picked for its
-// agents; none gives them the vendor's list again. Picks that are the
-// ones saved, with a model listed since served beside them
-// (withNewlyListed), leave it out: the user unticked it (SavePicks).
+// agents; none gives them the vendor's list again, its patterns (Match)
+// gone too. Picks that are the ones saved, with a model listed since
+// served beside them (withNewlyListed), leave it out: the user unticked
+// it (SavePicks).
 func SetModels(id string, models []string) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
 	}
 	ms := normalModels(models)
-	if slices.Equal(ms, normalModels(p.Picks())) && !p.ServesNone() && !p.BestInFamily && !p.FreeOnly {
+	if slices.Equal(ms, normalModels(p.Picks())) && !p.ServesNone() && !p.BestInFamily && !p.FreeOnly && (len(ms) > 0 || len(p.Match) == 0) {
 		return nil
 	}
 	p.Models, p.NoModels, p.BestInFamily, p.FreeOnly = ms, false, false, false
+	if len(ms) == 0 {
+		p.Match = nil // the vendor's list again, as none picked says
+	}
 	return SavePicks(*p)
 }
 

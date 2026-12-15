@@ -1945,7 +1945,7 @@ func resolveAlso(entries []Entry, id string, also func(p Provider, model string)
 // and a model the vendor serves that no list can name (servesUnlisted:
 // Codex's codex-auto-review) had no box to uncheck.
 func unpicked(find entryOf, p Provider, m string) bool {
-	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
+	if !p.picking() || find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
 	// an id a plugin's model was listed by before is that model's
@@ -2083,7 +2083,7 @@ func Unticked(id string) (Provider, string, bool) {
 	}
 	entries := providerEntries()
 	p, m, ok := resolveIn(entries, id)
-	if !ok || len(p.Models) == 0 {
+	if !ok || !p.picking() {
 		return Provider{}, "", false
 	}
 	find := func(pid, model string) int {

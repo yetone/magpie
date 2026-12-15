@@ -2074,7 +2074,7 @@ func (p Provider) keyLists() (*keyLists, bool) {
 
 // ServesNone is the user's Select none (NoModels) with nothing picked:
 // none of its models are served, its balance and usage still read.
-func (p Provider) ServesNone() bool { return p.NoModels && len(p.Models) == 0 }
+func (p Provider) ServesNone() bool { return p.NoModels && !p.picking() }
 
 // waitsForPicks is a provider whose every pick its list stopped listing
 // (Delisted, none left in Models) less than pickWait ago: none are served
@@ -2083,7 +2083,7 @@ func (p Provider) ServesNone() bool { return p.NoModels && len(p.Models) == 0 }
 // the picks are taken as gone for good and the list is served as if none
 // were picked; they still come back with a list that has them.
 func (p Provider) waitsForPicks() bool {
-	return len(p.Models) == 0 && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < pickWait
+	return !p.picking() && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < pickWait
 }
 
 // pickWait is how long a provider whose every pick left its list waits for
@@ -2181,9 +2181,22 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 		// ZCode Start Plan account's GLM-5.3) is left out all the same
 		picks = slices.DeleteFunc(slices.Clone(picks), p.Account.unusable)
 	}
-	if len(picks) > 0 {
+	if len(picks) > 0 || len(p.Match) > 0 {
+		// with patterns (Match), the models they match after the picks,
+		// none when they match none: never the vendor's list
+		if len(picks) > 0 {
+			picks = p.withNewlyListed(picks, avail)
+		}
+		if len(p.Match) > 0 {
+			matched := p.MatchedOf(avail, picks)
+			if p.Account != nil && p.Account.unusable != nil {
+				// as a pick the account can't be served is left out
+				matched = slices.DeleteFunc(matched, p.Account.unusable)
+			}
+			picks = append(slices.Clone(picks), matched...)
+		}
 		noAPI := p.NoAPI()
-		return slices.DeleteFunc(pick(p.withNewlyListed(picks, avail)), func(m catalog.Model) bool { return noAPI(m.ID) })
+		return slices.DeleteFunc(pick(picks), func(m catalog.Model) bool { return noAPI(m.ID) })
 	}
 	// a model listed on none of the APIs the provider has a URL for is
 	// left out before the first 24 are taken (#2094)

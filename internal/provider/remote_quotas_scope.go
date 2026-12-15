@@ -60,7 +60,7 @@ func remoteCardScope(p Provider) cardScope {
 	// exposed is whatever the remote lists, and a provider the remote set to
 	// usage only lists no model, so its cards would be dropped (fcooji on X,
 	// 0.1.3959: Claude Code usage only there, its usage gone here)
-	if len(p.Models) == 0 {
+	if !p.picking() {
 		return all
 	}
 	ms := p.Exposed()

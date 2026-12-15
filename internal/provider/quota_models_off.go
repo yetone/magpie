@@ -180,7 +180,7 @@ func cardModels(p Provider, q SubscriptionQuota) (all []string, serves func(stri
 		return nil, nil, false
 	}
 	own := p.AccountModels[accountKey(ref)]
-	picked := (len(p.Models) > 0 || p.ServesNone()) && !p.waitsForPicks()
+	picked := (p.picking() || p.ServesNone()) && !p.waitsForPicks()
 	if len(own) == 0 && !picked {
 		return nil, nil, false
 	}

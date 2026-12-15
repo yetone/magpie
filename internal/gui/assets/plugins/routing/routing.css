@@ -926,6 +926,9 @@ button.rt-session { cursor: pointer; }
 .rt-gspark rect.now { opacity: .5; }
 /* a pattern the group finds models by, and how many it matches now */
 .rt-group .mem.pat code, .rt-pats code { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); }
+/* a provider's patterns (pickmatch.js), laid out as a group editor's rows */
+.mpats .fbrow .n { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.mpats .fbrow .n small { color: var(--muted); font-size: 11.5px; flex: none; }
 .rt-group .mem.pat.none, .rt-pats .fbrow.none small { color: var(--amber); }
 /* a classifier that failed (#1929): a dot, never a stripe */
 .rt-group .mem.clsfail { color: var(--amber); }

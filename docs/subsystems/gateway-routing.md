@@ -5208,7 +5208,8 @@ a fifth that Claude Code asked for (JackyFill on X).
 
 - `provider.Unticked(id)` (in
   [`group.go`](../../internal/provider/group.go)) is true when the provider
-  has picks, its list has the model (`Available`: the editor's boxes), and
+  has picks, by id or by pattern (`Match`, whose matches count as
+  ticked), its list has the model (`Available`: the editor's boxes), and
   the catalog doesn't serve it (`unpicked`, a plugin's former id
   included). Not unticked: a routing group; a provider with no picks (the
   vendor's list, Best in family, Free only: filters, not boxes); a model

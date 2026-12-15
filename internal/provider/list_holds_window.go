@@ -54,10 +54,15 @@ func (p Provider) ListHoldsWindow() bool {
 	}
 	// by the ids the user lists them by (SetModelID), as Contexts and the
 	// picks name them
-	for _, m := range p.ids().list(live) {
+	listed := p.ids().list(live)
+	picked := p.Models
+	if len(p.Match) > 0 {
+		picked = append(slices.Clone(picked), p.MatchedOf(listed, picked)...)
+	}
+	for _, m := range listed {
 		// one set for the model is its own, never held; a model not
 		// picked isn't served, and holds nothing an agent is told
-		if p.Contexts[m.ID] > 0 || len(p.Models) > 0 && !slices.Contains(p.Models, m.ID) {
+		if p.Contexts[m.ID] > 0 || p.picking() && !slices.Contains(picked, m.ID) {
 			continue
 		}
 		if most := max(catalog.Window(m.Context), m.MaxContext); most > 0 && most < n {

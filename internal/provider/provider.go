@@ -861,6 +861,15 @@ type Provider struct {
 	// Models the user chose to expose. Empty means "the preset's picks, or
 	// everything the vendor lists when that list is short" — unless NoModels.
 	Models []string `json:"models,omitempty"`
+	// Match are patterns picking models beside Models, as a routing
+	// group's Match does (groupmatch.go: a glob with *, "re:…", "free:…"),
+	// over the model's "provider/model" id or its own id (abcd___1 on
+	// Discord: every GLM OpenCode lists, today's and those it lists
+	// later). What they match is worked out each time the provider is
+	// read (MatchedOf), never written into Models. With patterns and no
+	// Models, only the models they match are served, none while they
+	// match none. A file without it reads as before. See pickmatch.go.
+	Match []string `json:"match,omitempty"`
 	// NoModels is the user's Select none (#1818): with no Models picked,
 	// none of its models are served — not to agents, not to any routing
 	// group, not by a "provider/model" id — while its balance and usage
@@ -1290,6 +1299,7 @@ func (p Provider) clone() Provider {
 	p.Keys = slices.Clone(p.Keys)
 	p.Fallback = slices.Clone(p.Fallback)
 	p.Models = slices.Clone(p.Models)
+	p.Match = slices.Clone(p.Match)
 	p.PickedFrom = slices.Clone(p.PickedFrom)
 	p.Delisted = slices.Clone(p.Delisted)
 	p.AutoInclude = slices.Clone(p.AutoInclude)
@@ -2590,10 +2600,11 @@ func normalize(p Provider) Provider {
 	if RateReadHoursOK(p.RateReadHours) != "" {
 		p.RateReadHours = 0
 	}
-	if len(p.Models) > 0 {
+	p.Match = cleanMatch(p.Match)
+	if p.picking() {
 		p.NoModels = false // a pick is no longer Select none
 	}
-	if len(p.Models) > 0 || p.NoModels {
+	if p.picking() || p.NoModels {
 		p.BestInFamily = false // nor Best in family
 		p.FreeOnly = false     // nor Free only
 	}

@@ -787,7 +787,7 @@ func JoinPicks(p Provider, before *Provider) ([]string, error) {
 		for _, m := range before.Models {
 			had[before.ListedModelID(strings.TrimSpace(m))] = true
 		}
-		if len(before.Models) == 0 {
+		if len(before.Models) == 0 || len(before.Match) > 0 {
 			for _, m := range before.Exposed() {
 				had[m.ID] = true
 			}
