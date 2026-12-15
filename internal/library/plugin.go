@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // A bundle is a Claude Code plugin kept in the library as one item
@@ -963,6 +964,9 @@ type PluginCandidate struct {
 	// Have: the library has it already
 	Have bool         `json:"have,omitempty"`
 	Left []PluginLeft `json:"left,omitempty"`
+	// Scan is the plugin check of its files (plugin_scan.go), when they
+	// are here to read
+	Scan *skillscan.Report `json:"scan,omitempty"`
 	// where it is, in the probe's folder
 	dir  string
 	over map[string]any
@@ -1248,6 +1252,7 @@ func ProbePlugins(input string) (*PluginProbe, error) {
 			p.Candidates[i].Have = l.plugin(p.Candidates[i].Name) != nil
 		}
 	}
+	scanPluginCandidates(p)
 	if tmp != "" {
 		// the install that follows uses this download; it is removed
 		// with the probe's life, as a skill's is

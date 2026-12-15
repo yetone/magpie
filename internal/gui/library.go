@@ -353,6 +353,26 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, m)
 	})
+	// the plugin check (library.ScanPlugin): every library Claude Code
+	// plugin's summary, or one's findings by its name. Its files as
+	// installed here; nothing is fetched (gandli on X).
+	mux.HandleFunc("GET /api/library/check/plugins", func(rw http.ResponseWriter, r *http.Request) {
+		if name := r.URL.Query().Get("name"); name != "" {
+			rep, err := library.ScanPlugin(name)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, rep)
+			return
+		}
+		m, err := library.ScanPlugins()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, m)
+	})
 	// a market server's check before it is added, filled in as adding it
 	// would: its package is read only where a runner keeps it already
 	mux.HandleFunc("POST /api/library/check/market-server", func(rw http.ResponseWriter, r *http.Request) {

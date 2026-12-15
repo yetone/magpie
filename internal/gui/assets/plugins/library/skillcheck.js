@@ -266,6 +266,9 @@
     // OpenCode plugins and pi packages on the Plugins page, by spec
     // (library.ScanPackage): their package as installed here
     packages: kind("plugins/scan", "spec"),
+    // the library's Claude Code plugins, by name (library.ScanPlugin):
+    // the files they were installed with
+    plugins: kind("library/check/plugins", "name"),
     // a library skill's row: a tag when its files have warnings
     rowTag(s, lib, nm, open) {
       summaryFor(lib).then((m) => {

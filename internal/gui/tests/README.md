@@ -3789,3 +3789,9 @@ the tag opens the plugin's sheet with the findings. Install of a new
 plugin that warns is held: the page opens its sheet with what was found
 and says nothing was installed, and Install there sends the warnings seen.
 Every language at 520px on Chromium and WebKit; `BROWSER` narrows a run.
+
+`library-plugin-check.test.cjs` checks the skill check on the Library's
+Claude Code plugins (gandli on X): the tag on a row that warns and the
+reminder once, its dialog's findings, none on a clean one, and the tag
+and reminder on Find plugins' picks, in Chromium and WebKit, every
+language, 420 wide.

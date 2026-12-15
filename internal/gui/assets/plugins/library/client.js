@@ -8654,7 +8654,11 @@ magpie.plugin("library", (ctx) => {
     list.append(...[...plugins].sort((a, b) => a.name.localeCompare(b.name)).map((p) => pluginRow(p, all)));
     const head = pluginsHead(plugins);
     if (head) body.append(head);
-    body.append(list, discover("claude"));
+    // the plugin check's reminder, once, when a row has its tag
+    const scanHint = el("div", "lib-scanlisthint-wrap");
+    scanHint.hidden = true;
+    withCheck((c) => c.plugins.listHint(lib, scanHint, plugins.map((p) => p.name)));
+    body.append(scanHint, list, discover("claude"));
     filterPlugins(body);
     if (!agentless()) renderProjects(body, "plugins");
   }
@@ -8714,6 +8718,10 @@ magpie.plugin("library", (ctx) => {
   function pluginPicks(p) {
     const box = el("div", "lib-probe");
     const list = el("div", "lib-picks");
+    // the plugin check of each pick's files, before it is installed
+    const scanHint = el("div", "lib-scanpickhint-wrap");
+    scanHint.hidden = true;
+    const scans = [];
     for (const x of p.found.candidates) {
       const r = el("label", "lib-pick lib-plpick" + (x.have ? " dim" : ""));
       const cb = el("input");
@@ -8729,8 +8737,10 @@ magpie.plugin("library", (ctx) => {
       r.append(cb, w);
       if (x.have) r.append(tag(t("in the library"), ""));
       list.append(r);
+      if (x.scan && !x.have) { scans.push(x.scan); withCheck((k) => k.pickTag(x.scan, r)); }
     }
-    box.append(list);
+    if (scans.length) withCheck((k) => k.pickHint(scanHint, scans));
+    box.append(scanHint, list);
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
     const drawAgents = () => agentsBox.replaceChildren(agentChips(shownAgents(), p.agents, sheetPick(agentsBox, "plugins", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true }));
@@ -8854,6 +8864,8 @@ magpie.plugin("library", (ctx) => {
     // what the last check found, tagged as a skill's is
     if (p.check?.status === "update") nm.append(tag(t("Update available"), "lib-new", p.source));
     else if (p.check?.status === "unknown") nm.append(tag(t("Not checked"), "lib-unchecked", p.check.error));
+    // what the plugin check found in its files (gandli on X)
+    withCheck((c) => c.plugins.rowTag(p.name, lib, nm, () => pluginDetail(p)));
     who.append(nm);
     if (p.description) who.append(el("div", "lib-subagentdesc", p.description));
     // counts, not every name: PStack has a hundred (jinpwng on X); the
@@ -8905,6 +8917,8 @@ magpie.plugin("library", (ctx) => {
     head.append(glyph(GLYPH.folder), el("b", "", p.name));
     ed.append(head);
     if (p.description) ed.append(el("p", "lib-subagentdesc", p.description));
+    const check = el("div", "lib-scanbox");
+    ed.append(check);
     // a plugin's slash commands are Claude Code's, named as it names them
     const commands = (p.commands || []).map((c) => "/" + c.name);
     const rows = [[t("Skills"), p.skills], [t("MCP servers"), p.mcp], [t("Hooks"), p.hooks], [t("Subagents"), p.subagents], [t("Slash commands"), commands], [t("Pi extensions"), p.extensions]].filter(([, v]) => v?.length);
@@ -8948,6 +8962,7 @@ magpie.plugin("library", (ctx) => {
     }
     modal = { dirty: () => false };
     openLib(ed);
+    withCheck((c) => c.plugins.viewSection(p.name, check));
   }
 
   // ---------- skills ----------
