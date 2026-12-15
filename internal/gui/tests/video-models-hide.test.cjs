@@ -5,6 +5,8 @@
 // nowhere. Now they are under Video models, each ticked, a click unticks it
 // (and ticks it back), and Save writes the unticked ones as
 // hiddenVideomakers, beside hiddenDrawers, neither one touching the other.
+// A video model with a name is shown by it, its id the chip's tooltip, as
+// an image model is (baijiu on Discord: the video chips showed ids).
 // Every language, wide and at a phone's width; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -22,7 +24,7 @@ function providerFor(hidden, hiddenDraw) {
     id: "volcengine-2", name: "Volcengine Ark", icon: "volcengine", preset: "volcengine", host: "", chat: "https://ark.cn-beijing.volces.com/api/v3", responses: "", anthropic: "", catalog: "",
     models: [{ id: "doubao-seed-2-1-pro-260915", name: "Doubao Seed 2.1 Pro", on: true }], chosen: [], fetched, agents: [], fallback: [], headers: {},
     key: { set: true, masked: "ark-…one", optional: false }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "", ready: true,
-    draws: drawIds.length, drawIds, hiddenDrawers: hiddenDraw, filmIds, hiddenVideomakers: hidden,
+    draws: drawIds.length, drawIds, hiddenDrawers: hiddenDraw, filmIds, filmNames: { "doubao-seedance-2-0-260128": "Doubao Seedance 2.0" }, hiddenVideomakers: hidden,
   };
 }
 
@@ -93,14 +95,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await editor.getByText(w.field, { exact: true }).first().waitFor();
           await editor.getByText(w.hint).waitFor();
           assert.equal(await editor.locator(".mchips.videomakers .mchip").count(), 3);
-          assert.deepEqual(await ticked("videomakers"), ["doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128"], "the saved hidden one opens unticked");
+          assert.deepEqual(await ticked("videomakers"), ["Doubao Seedance 2.0", "doubao-seedance-2-0-fast-260128"], "the saved hidden one opens unticked");
+          assert.equal(await chip("Doubao Seedance 2.0").getAttribute("title"), "doubao-seedance-2-0-260128", "a named one has its id as the tooltip");
+          assert.equal(await chip("doubao-seedance-2-0-fast-260128").getAttribute("title"), null, "an unnamed one has none");
           assert.deepEqual(await ticked("drawers"), ["doubao-seedream-5-0-pro-260628"], "image models are their own");
           assert.equal(await editor.locator(".mchips.drawers .mchip", { hasText: "seedance" }).count(), 0);
           assert.equal(await chip("doubao-seedance-1-0-pro-fast-251015").getAttribute("aria-pressed"), "false");
           await chip("doubao-seedance-2-0-fast-260128").click();
-          assert.deepEqual(await ticked("videomakers"), ["doubao-seedance-2-0-260128"]);
+          assert.deepEqual(await ticked("videomakers"), ["Doubao Seedance 2.0"]);
           await chip("doubao-seedance-1-0-pro-fast-251015").click();
-          assert.deepEqual(await ticked("videomakers"), ["doubao-seedance-2-0-260128", "doubao-seedance-1-0-pro-fast-251015"]);
+          assert.deepEqual(await ticked("videomakers"), ["Doubao Seedance 2.0", "doubao-seedance-1-0-pro-fast-251015"]);
           assert.deepEqual(await ticked("drawers"), ["doubao-seedream-5-0-pro-260628"], "a video tick leaves the image models be");
           // the section and its chips fit the editor at a phone's width
           const fit = await editor.locator(".mchips.videomakers").evaluate((box) => {
@@ -113,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await editor.waitFor({ state: "detached" });
           assert.deepEqual(saves.at(-1), { videos: ["doubao-seedance-2-0-fast-260128"], images: ["doubao-seedream-5-0-flash-260915"] });
           await openEditor();
-          assert.deepEqual(await ticked("videomakers"), ["doubao-seedance-2-0-260128", "doubao-seedance-1-0-pro-fast-251015"], "reopened as saved");
+          assert.deepEqual(await ticked("videomakers"), ["Doubao Seedance 2.0", "doubao-seedance-1-0-pro-fast-251015"], "reopened as saved");
           assert.equal(await page.locator("select").count(), 0);
           assert.deepEqual(errors, []);
           await page.context().close();

@@ -678,8 +678,9 @@ type providerJSON struct {
 	// its video models (gateway.Videomakers), listed apart in its editor
 	// as its image models are, and those unticked there
 	// (provider.HiddenVideomakers)
-	FilmIDs           []string `json:"filmIds,omitempty"`
-	HiddenVideomakers []string `json:"hiddenVideomakers,omitempty"`
+	FilmIDs           []string          `json:"filmIds,omitempty"`
+	FilmNames         map[string]string `json:"filmNames,omitempty"`
+	HiddenVideomakers []string          `json:"hiddenVideomakers,omitempty"`
 	// what the user said those image and video models make
 	// (provider.ModelKind), by id: they aren't among Models, whose kind is
 	// said there, and a chip's right-click starts from it (iceloon on X)
@@ -1078,7 +1079,7 @@ func gatewayMedia(p provider.Provider, info providerJSON) []gwMediaJSON {
 		}
 	}
 	add(provider.KindImage, info.DrawIDs, info.HiddenDrawers, info.DrawNames)
-	add(provider.KindVideo, info.FilmIDs, info.HiddenVideomakers, nil)
+	add(provider.KindVideo, info.FilmIDs, info.HiddenVideomakers, info.FilmNames)
 	add(catalog.ServesEmbedding, info.EmbedIDs, info.HiddenAPIModels, nil)
 	add(catalog.ServesRerank, info.RerankIDs, info.HiddenAPIModels, nil)
 	// Select none serves no audio model (servedModels)
@@ -1897,6 +1898,15 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	// Seedance had nowhere to be ticked)
 	for _, m := range gateway.VideomakersOf(p, func() []catalog.Model { return ls.Available }) {
 		out.FilmIDs = append(out.FilmIDs, m.ID)
+		if held.IDNames {
+			m.Name = provider.ShownName(held, p.ID+"/"+m.ID, m.Name)
+		}
+		if m.Name != "" && m.Name != m.ID {
+			if out.FilmNames == nil {
+				out.FilmNames = map[string]string{}
+			}
+			out.FilmNames[m.ID] = m.Name
+		}
 		if p.VideomakerHidden(m.ID) {
 			out.HiddenVideomakers = append(out.HiddenVideomakers, m.ID)
 		}
