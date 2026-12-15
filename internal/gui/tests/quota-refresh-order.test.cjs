@@ -7,6 +7,9 @@ const vm = require("node:vm");
 const { test } = require("node:test");
 
 const source = fs.readFileSync(process.env.MAGPIE_APP_JS || path.resolve(__dirname, "../assets/app.js"), "utf8").replace(/\r\n/g, "\n");
+// quotanamed.js, which a card's refresh loads for a read that first names
+// its account; import() is refused in the vm, so it is read in here
+const named = fs.readFileSync(path.resolve(__dirname, "../assets/quotanamed.js"), "utf8").replace(/\r\n/g, "\n");
 function section(start, end) {
   const a = source.indexOf(start), b = source.indexOf(end, a);
   assert(a >= 0 && b > a, `missing ${start}`);
@@ -41,6 +44,8 @@ function page(m = "window") {
     }
     ${section("let quotasLoading =", "function periodDays(")}
     ${section("const quotaRefreshing =", "// familyQuota:")}
+    const window = globalThis;
+    ${named}
     globalThis.p = {
       requests, errors,
       seed: x => { quotas = x; },

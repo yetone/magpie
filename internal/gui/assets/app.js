@@ -18781,6 +18781,7 @@ function quotaRefresh(q, then) {
     const refreshing = { button: b, animation };
     quotaRefreshing.set(key, refreshing);
     const began = quotaRefreshVersion;
+    const named = import("./quotanamed.js").catch(() => {});
     try {
       const qs = await api("usage/quotas/refresh?provider=" + encodeURIComponent(q.provider) + (q.user ? "&user=" + encodeURIComponent(q.user) : ""), {});
       // every card of the account: a plan's and its key's balance share
@@ -18796,22 +18797,10 @@ function quotaRefresh(q, then) {
         quotas.splice(at < 0 ? quotas.length : at, 0, ...read);
         quotasAt = Date.now();
       } else if (Array.isArray(qs)) {
-        // The account was first named by this read. Replace its provider's
-        // cards, preserving other providers and newer completed refreshes.
-        const belongs = x => x.provider === q.provider || q.from && x.provider.startsWith(q.provider + "/");
-        const before = quotas || [], replacement = qs.filter(belongs), next = [];
-        let placed = false;
-        for (const x of before) {
-          if (!belongs(x)) next.push(x);
-          else if (!placed) { next.push(...replacement); placed = true; }
-        }
-        if (!placed) next.push(...replacement);
-        quotas = keepRefreshedQuotas(next, began); quotasAt = Date.now();
-        fresh = !q.user && replacement.find(x => x.error && quotas.includes(x));
-        // Protect the new identities and the old keys they replaced, so a
-        // pending GET can neither erase the new cards nor restore the old.
-        const version = ++quotaRefreshVersion;
-        for (const x of [q, ...before, ...quotas]) if (belongs(x)) quotaRefreshVersions.set(usageAcctKey(x), version);
+        // the account was first named by this read: its provider's cards
+        // are those read now (quotanamed.js, loaded with the press)
+        await named;
+        fresh = quotaNamed(q, qs, began);
       }
       if (then) await then();
       if (fresh?.error) status(quotaError(fresh.error, fresh), "err");
