@@ -8,8 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"sort"
+	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/zipzstd"
 )
 
 // The packed UI must be the tree's: every file, byte for byte, and no other.
@@ -118,6 +122,32 @@ func TestPackedAssetsKeepOnlySmall(t *testing.T) {
 	want, _ := os.ReadFile("assets/i18n.js")
 	if w := packedGet(h, "/i18n.js"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), want) {
 		t.Fatalf("i18n.js gave %d, %d bytes", w.Code, w.Body.Len())
+	}
+}
+
+// Every script, style and svg is packed as Zstandard (build/assetpack),
+// which reader registers: a deflated one is the 0.7MB the release grew by
+// before, and a method nothing registers fails only when its page loads.
+func TestPackedTextIsZstd(t *testing.T) {
+	zr, err := assets.reader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, f := range zr.File {
+		if strings.HasSuffix(f.Name, "/") {
+			continue
+		}
+		switch path.Ext(f.Name) {
+		case ".js", ".css", ".svg", ".html", ".json":
+			n++
+			if f.Method != zipzstd.Method {
+				t.Errorf("%s is packed with method %d, not Zstandard", f.Name, f.Method)
+			}
+		}
+	}
+	if n < 100 {
+		t.Fatalf("only %d scripts, styles and svgs packed", n)
 	}
 }
 
