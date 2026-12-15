@@ -228,7 +228,7 @@ func mapJobModels(s *settings.Settings, move func(string) string) bool {
 	for _, p := range []*string{
 		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
 		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
-		&s.CodexAutoReview, &s.CodexSubagentModel, &s.CodexCompactModel,
+		&s.CodexAutoReview, &s.CodexImages, &s.CodexSubagentModel, &s.CodexCompactModel,
 		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
 		&s.GroupDraft,
 	} {

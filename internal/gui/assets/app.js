@@ -20921,7 +20921,7 @@ function notifyWarn(s) {
 
 // AGENT_PREFS: an agent's own settings rows, by its id (openAgentPrefs)
 const AGENT_PREFS = {
-  codex: ["codexAgentsV1Row", "codexOpenRow", "codexSubagentModelRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow"],
+  codex: ["codexAgentsV1Row", "codexOpenRow", "codexSubagentModelRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"],
   claude: ["fullContextRow"],
   grok: ["fullContextRow"],
 };
@@ -21061,7 +21061,8 @@ function renderAgentPrefs() {
   // said under it (agentcompact.js: Claude Code kept 272K in Docker)
   if (Object.keys(s.agentCompacts || {}).length) modDraw("compactOwnLines", () => import("./agentcompact.js"), () => compactOwnLines(hb, s));
   $("#fullContextSegs").replaceChildren(hb);
-  // Codex's background compaction (#2490), drawn by agentcompact.js
+  // Codex's background compaction (#2490) and where its own image tool
+  // draws, drawn by agentcompact.js
   modDraw("drawCodexAsync", () => import("./agentcompact.js"), () => drawCodexAsync(s));
   renderCodexServiceTier(s);
   renderCodexClient(s);
@@ -21153,9 +21154,9 @@ function condButton(aria) {
 
 // codexPick is the picker for the model one of Codex's side requests goes
 // on: the first options (as Codex sends it, off, the session's) or a model
-// of magpie's, posted to settings/<path>
-function codexPick(s, key, aria, path, first) {
-  const models = s.titleModels || [];
+// of magpie's (models, the chat ones unless named), posted to
+// settings/<path>
+function codexPick(s, key, aria, path, first, models = s.titleModels || []) {
   const v = s[key] || "";
   const o = first.find((x) => x.value === v);
   const b = condButton(aria);

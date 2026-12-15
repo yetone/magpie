@@ -208,6 +208,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CodexPredictions:        "off",
 		CodexSuggestions:        "fake/m1",
 		CodexAutoReview:         "fake/m1",
+		CodexImages:             "session",
 		CodexSubagentModel:      "codex/gpt-6-astra",
 		CodexServiceTier:        "priority",
 		CodexClient:             "desktop",

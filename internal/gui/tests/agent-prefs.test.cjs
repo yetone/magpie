@@ -21,10 +21,11 @@ const { chromium, webkit } = require("playwright");
 const { watchSettingsReads, agentRow, openAgentSettings } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
-const CODEX = ["codexAgentsV1Row", "codexOpenRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow"];
+const CODEX = ["codexAgentsV1Row", "codexOpenRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"];
 // shown in a sheet: every agent's Long conversations gives its place to the
 // agent's own row, one row for one thing (the owner, 11-12)
-const CODEX_SHOWN = CODEX.filter((id) => id !== "fullContextRow");
+// Codex image generation is under the sheet's Advanced, shut while unset
+const CODEX_SHOWN = CODEX.filter((id) => id !== "fullContextRow" && id !== "codexImagesRow");
 const ownLong = (page, box) => page.locator(`${box} .row.agent-compact`).evaluate((r) => r.checkVisibility());
 
 function settingsPayload(over) {

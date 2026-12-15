@@ -41,6 +41,10 @@ import (
 // auto-review on the session's own model.
 const CodexAutoReviewSession = "session"
 
+// CodexImagesSession is the CodexImages that draws Codex's image tool on
+// the provider the conversation's turn went to.
+const CodexImagesSession = "session"
+
 // CodexSubagentLead is CodexSubagentModel's value that puts every Codex
 // subagent on the model its lead's own turns go on, whatever the lead
 // names for it in spawn_agent.
@@ -1272,6 +1276,14 @@ type Settings struct {
 	// model when that is one of magpie's, not on codex-auto-review through
 	// the ChatGPT sign-in (cybercaius on Discord).
 	CodexAutoReview string `json:"codexAutoReview,omitempty"`
+	// CodexImages is where Codex's own image tool (image_gen, sent to the
+	// ChatGPT backend's /images/generations and /images/edits) draws, when
+	// Codex reaches magpie at /backend-api/codex: "" on the ChatGPT
+	// accounts as before, CodexImagesSession on the provider the turn
+	// went to, or an image model's id (provider/model, group/<id>). A
+	// provider reached with an API key is sent the call at its own API
+	// as Codex sent it, its model mapped (kaitalinq on Discord).
+	CodexImages string `json:"codexImages,omitempty"`
 	// CodexSubagentModel is the model the gateway puts every subagent
 	// Codex spawns on (a request x-openai-subagent names collab_spawn),
 	// whatever model its lead asked for in spawn_agent: a model a ChatGPT
@@ -3690,6 +3702,10 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.CodexAutoReview = strings.TrimSpace(s.CodexAutoReview)
 	if s.CodexAutoReview != "" && s.CodexAutoReview != CodexAutoReviewSession && !strings.Contains(s.CodexAutoReview, "/") {
 		return fmt.Errorf("the model for Codex's auto-review must be a model's id such as openai/gpt-5-mini, not %q", s.CodexAutoReview)
+	}
+	s.CodexImages = strings.TrimSpace(s.CodexImages)
+	if s.CodexImages != "" && s.CodexImages != CodexImagesSession && !strings.Contains(s.CodexImages, "/") {
+		return fmt.Errorf("the model for Codex's image generation must be an image model's id such as openai/gpt-image-2, or session, not %q", s.CodexImages)
 	}
 	s.CodexSubagentModel = strings.TrimSpace(s.CodexSubagentModel)
 	if s.CodexSubagentModel != "" && s.CodexSubagentModel != CodexSubagentLead && !strings.Contains(s.CodexSubagentModel, "/") {
